@@ -114,7 +114,7 @@ def diagnose(c: dict) -> list[str]:
             out.append("  that refusal had no video length: the old "
                        "CLEO_DISK_FACTOR x size estimate applied.")
     total = (c.get("tmp_root") or {}).get("total_gb")
-    fits = c.get("fits_now") or []
+    fits = [] if on_modal(c) else c.get("fits_now") or []
     too_big = [f["size_gb"] for f in fits if not f.get("fits")]
     if too_big:
         out.append(f"ROOM: right now a 10-min upload of {safe(min(too_big))} GB "
@@ -149,8 +149,11 @@ def report(c: dict) -> list[str]:
     lines.append(f"reserved by jobs in flight {safe(c.get('reserved_gb'))} GB; "
                  f"room for a new upload {safe(c.get('room_gb'))} GB; proxy "
                  f"cache {safe(c.get('proxy_cache_gb'))} GB")
+    lines.extend(analyses(c.get("work")))
     lines.append("== a 10-minute 1080p upload now ==")
-    for f in c.get("fits_now") or []:
+    if on_modal(c):
+        lines.append("  not limited by this disk: the analyses run on Modal")
+    for f in [] if on_modal(c) else c.get("fits_now") or []:
         lines.append(f"  {safe(f.get('size_gb'))} GB: needs "
                      f"{safe(f.get('need_gb'))} GB -> "
                      f"{'fits' if f.get('fits') else 'REFUSED (507)'}")
@@ -192,6 +195,25 @@ def report(c: dict) -> list[str]:
     lines.extend(database(c.get("database")))
     lines.append("== diagnosis ==")
     lines.extend(diagnose(c))
+    return lines
+
+
+def on_modal(c: dict) -> bool:
+    """The analyses run on Modal (CLEO_EXECUTOR_INGEST=modal with the task
+    queue): Railway never downloads an upload, and its disk limits none."""
+    w = c.get("work")
+    return isinstance(w, dict) and bool(w.get("queue")) and w.get("ingest") == "modal"
+
+
+def analyses(w) -> list[str]:
+    """Where an upload's analysis runs, and how many run and wait."""
+    lines = ["== where uploads are analysed =="]
+    if not isinstance(w, dict):
+        return lines + ["  not reported (a backend older than this check)"]
+    where = {"local": "Railway (this disk)", "modal": "Modal (not on this disk)"}
+    lines.append(f"  analyses run on {where.get(w.get('ingest'), safe(w.get('ingest')))}; "
+                 f"task queue {safe(w.get('queue'))}: {safe(w.get('running_ingest'))} "
+                 f"at once, up to {safe(w.get('max_queue'))} waiting")
     return lines
 
 

@@ -451,6 +451,12 @@ def test_admin_capacity_report(client, r2, auth_on, bearer, monkeypatch):
     assert "total 10 GB" in text and "file_too_large 3" in text
     assert "  4 GB: needs 7.75 GB -> fits" in text
     assert "CLEO_UPLOAD_INITS_PER_HOUR = 60" in text
+    # where the analyses run: here (the default executor), so this disk
+    # is what limits an upload
+    from backend import taskq
+    assert body["work"]["ingest"] == "local"
+    assert body["work"]["queue"] is taskq.enabled()
+    assert "  analyses run on Railway (this disk); task queue " in text
     # the database it runs on (SQLite: no nightly dumps; the Postgres job
     # of CI: its dumps in the test bucket)
     from backend import db
@@ -599,6 +605,40 @@ def test_capacity_counts_whole_windows_and_lists_the_newest(monkeypatch):
     assert recent[1]["at"] == pytest.approx(now - 3600 + 59)
     with pytest.raises(ValueError):
         store.event_counts(0, "upload_refused", "code') OR 1=1 --")
+
+
+def test_capacity_with_the_analyses_on_modal(monkeypatch):
+    """CLEO_EXECUTOR_INGEST=modal with the task queue: Railway never
+    downloads an upload, so its disk limits none. The report says where
+    the analyses run, and ops-inspect drops the fits and the ROOM finding
+    (which a 5 GB volume would otherwise print)."""
+    from backend import taskq
+    FakeDisk(monkeypatch, total=4.838 * GB, free=4.818 * GB)
+    monkeypatch.delenv("CLEO_MAX_QUEUE", raising=False)
+    monkeypatch.delenv("CLEO_MAX_RUNNING_INGEST", raising=False)
+    monkeypatch.setattr(taskq, "enabled", lambda: True)
+    monkeypatch.setattr(taskq, "executor",
+                        lambda kind: "modal" if kind == "ingest" else "local")
+    rep = M.capacity_report()
+    assert rep["work"] == {"queue": True, "ingest": "modal",
+                           "max_queue": 200, "running_ingest": 20}
+    assert not all(f["fits"] for f in rep["fits_now"])   # this disk alone
+    ops = _ops_inspect()
+    text = "\n".join(ops.report(rep))
+    assert "  analyses run on Modal (not on this disk); task queue yes: 20 at " \
+           "once, up to 200 waiting" in text
+    assert "  not limited by this disk: the analyses run on Modal" in text
+    assert "REFUSED" not in text and "ROOM:" not in text
+    # the same disk with the analyses here: the fits and the finding
+    monkeypatch.setattr(taskq, "executor", lambda kind: "local")
+    rep = M.capacity_report()
+    assert rep["work"]["ingest"] == "local" and rep["work"]["max_queue"] == 20
+    text = "\n".join(ops.report(rep))
+    assert "  analyses run on Railway (this disk)" in text
+    assert "  2 GB: needs 6.75 GB -> REFUSED (507)" in text
+    assert "ROOM: right now a 10-min upload of 2 GB or more does not fit" in text
+    # a report from an older backend has no "work"
+    assert "  not reported (a backend older than this check)" in ops.analyses(None)
 
 
 def test_capacity_limits_report_the_defaults_in_use():
