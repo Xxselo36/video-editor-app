@@ -549,9 +549,12 @@ def test_a_silent_container_is_given_up_and_retried(leader, analysis,
                                                      monkeypatch):
     monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
 
+    beats = []
+
     def beat_once_then_hang(kw):
         key = modal_analyze.alive_key(kw["job_id"], kw["token"])
         modal_on.data[key] = {"t": 1.0, "n": 1}
+        beats.append(key)
         return "hang"
     job, tid = _r2_upload_job(r2)
     modal_on.plan = [beat_once_then_hang]
@@ -560,6 +563,8 @@ def test_a_silent_container_is_given_up_and_retried(leader, analysis,
     assert (t.state, t.attempts) == ("succeeded", 2)
     assert modal_on.cancelled_ids[:1] == ["fc-fake0"]
     assert store.get(job.id).status == "awaiting_review"
+    # The gone container's heartbeat doesn't stay behind in the channel.
+    assert beats and beats[0] not in modal_on.data
 
 
 def test_the_last_silent_attempt_names_its_cause(leader, analysis, modal_on,

@@ -409,8 +409,9 @@ class _Channel:
         if self.d is None:
             return
         # (gate / verdict: the container drops them once it has read the
-        # verdict.)
-        for key in (modal_analyze.progress_key(self.job_id, self.token),):
+        # verdict. The heartbeat too, when it ends; not when it is gone.)
+        for key in (modal_analyze.progress_key(self.job_id, self.token),
+                    modal_analyze.alive_key(self.job_id, self.token)):
             try:
                 self.d.pop(key, None)
             except Exception:
