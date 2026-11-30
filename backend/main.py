@@ -3835,15 +3835,15 @@ def _upload_ttl_s(now: float | None = None) -> int:
 
 def _client_ip(request: Request) -> str:
     """The visitor's address. The API runs behind Railway's edge, so the
-    connection's peer is one of its proxies (a different one from
-    request to request): the address the edge saw is the LAST entry of
-    X-Forwarded-For (it appends it; whatever a client sends itself is
-    further left). Without the header (a local run, the tests): the
+    connection's peer is one of its proxies (a different one from request
+    to request). The edge sets X-Real-IP to the address it saw — and
+    replaces one a client sends; X-Forwarded-For is no stable contract
+    there (it is rewritten, and internal hops that change per request can
+    follow the visitor). Without X-Real-IP (a local run, the tests): the
     peer."""
-    fwd = request.headers.get("x-forwarded-for", "")
-    last = fwd.rsplit(",", 1)[-1].strip() if fwd else ""
-    if last:
-        return last[:64]
+    real = request.headers.get("x-real-ip", "").strip()
+    if real:
+        return real[:64]
     return request.client.host if request.client else ""
 
 
@@ -4245,6 +4245,9 @@ def presign_upload_endpoint(
     in flight (429 too_many_active_jobs), a full queue (503 server_busy
     + Retry-After) and too little disk for `size` (507). The 503 of a
     deployment without R2 has a different detail (not "server_busy").
+    Then a URL only with `size` (400 size_required; it is signed into
+    the URL) and within the hourly upload starts of this caller (429
+    too_many_uploads + Retry-After, as a multipart init).
     """
     with _refusals("presign", user, payload.get("size"),
                    payload.get("duration")):
@@ -8156,7 +8159,8 @@ def post_render(job_id: str, payload: dict,
     if job.status != "awaiting_review":
         raise HTTPException(409, f"job not in review state (status={job.status})")
     # UX11 rules only for the v2 export sheet; without the marker the
-    # export behaves exactly as before UX11.
+    # export behaves as before UX11 — the abuse caps (_render_caps) aside,
+    # which hold for every export.
     v2 = payload.get("client") == "v2"
 
     edited = payload.get("subtitles")

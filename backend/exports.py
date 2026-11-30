@@ -192,7 +192,9 @@ def hooks_allowed(job: Any, output_s: float) -> bool:
 def is_v2(job: Any) -> bool:
     """The job's latest export came from the v2 export sheet (POST /render
     {"client": "v2"}, kept as job.export_client). Every UX11 rule that
-    changes an export applies only then; a v1 export behaves as before."""
+    changes an export applies only then; a v1 export behaves as before —
+    except the abuse caps (main._render_caps), which hold for every
+    export."""
     return getattr(job, "export_client", None) == "v2"
 
 

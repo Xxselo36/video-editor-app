@@ -815,9 +815,10 @@ Proxies nicht erzeugen), `CLEO_MEDIA_ORPHAN_MAX` (200 Präfixe pro Lauf),
 (Ordner der lokalen Medien, Default `<CLEO_WORK_ROOT>/media`),
 `R2_ENDPOINT_URL` (nur Tests), `CLEO_UPLOAD_INITS_PER_HOUR` (60:
 so viele fortsetzbare Uploads darf ein Nutzer pro Stunde beginnen —
-bzw. eine Adresse, wenn Accounts aus sind — die des Besuchers: der letzte
-Eintrag von `X-Forwarded-For`, den Railways Edge anhängt, nicht die des
-Proxys; ein einfacher presigned PUT (`/uploads/presign`) zählt mit;
+bzw. eine Adresse, wenn Accounts aus sind — die des Besuchers:
+`X-Real-IP`, das Railways Edge setzt (nicht die Adresse der Verbindung, die
+ein wechselnder Railway-Proxy ist); ein einfacher presigned PUT
+(`/uploads/presign`) zählt mit;
 Fortsetzen und "Nochmal"
 eines gestoppten Uploads zählen nicht; darüber 429 `too_many_uploads`,
 die Web-App (v2) sagt "Zu viele Uploads in kurzer Zeit"; 0 = kein Limit),
@@ -1581,11 +1582,13 @@ bearbeiten“) gehört zum Editor v2** (`NEXT_PUBLIC_EDITOR_V2`, Default
 an, §3.2): v1-Browser (`?editor=v1`, `optin`, `off`) behalten ihren Export-Ablauf und die alte
 Fertig-Ansicht unverändert. **Auch serverseitig gilt jede UX11-Regel
 nur für Exporte aus dem v2-Export-Blatt** (`POST /render` mit
-`"client": "v2"`, am Job als `export_client` vermerkt): Schutzgrenzen,
-Fair-Use-Abbuchung, Sofort-Export, Bonus-Clips nur bei unveränderter
-Timeline, Post-Text behalten. Ein v1-Export (ohne Marker) verhält sich
-genau wie vor UX11 (inkl. Warteschlange statt 429 beim zweiten Export,
-Post-Text bei jedem Export neu, Dateiname `cleo_{id}_{format}.mp4`).
+`"client": "v2"`, am Job als `export_client` vermerkt): Fair-Use-Abbuchung,
+Sofort-Export, Bonus-Clips nur bei unveränderter Timeline, Post-Text
+behalten. Ein v1-Export (ohne Marker) verhält sich wie vor UX11 (Post-Text
+bei jedem Export neu, Dateiname `cleo_{id}_{format}.mp4`) — nur die
+Schutzgrenzen (`CLEO_MAX_RENDERS_PER_JOB_DAY`, `CLEO_MAX_RENDERS_PER_USER`,
+`CLEO_MAX_RENDER_QUEUE`) gelten seit 2026-11-30 für jeden Export, auch ohne
+Marker (vorher konnte ein Skript sie mit einer Anfrage ohne Marker umgehen).
 Neue Dateinamen nur mit `GET /jobs/{id}/download?name=v2` (die
 v2-Fertig-Ansicht, die Vorschau und das ⋯-Menü).
 `/download` antwortet mit `Cache-Control: no-store`, auch seine 307 nach R2: derselbe Link meint nach einem neuen Export die

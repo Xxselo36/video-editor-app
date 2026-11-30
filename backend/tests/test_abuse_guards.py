@@ -28,8 +28,14 @@ def fresh_upload_limit(monkeypatch):
     monkeypatch.setenv("CLEO_DISK_FACTOR", "0")
 
 
-def _presign(client, size=1234, xff=None):
-    headers = {"X-Forwarded-For": xff} if xff else {}
+def _presign(client, size=1234, ip=None, xff=None):
+    """A presign from a visitor at `ip` (X-Real-IP, as Railway's edge sets
+    it), `xff`: an X-Forwarded-For the visitor sends along."""
+    headers = {}
+    if ip:
+        headers["X-Real-IP"] = ip
+    if xff:
+        headers["X-Forwarded-For"] = xff
     body = {"filename": "a.mp4"} if size is None else {"filename": "a.mp4",
                                                        "size": size}
     return client.post("/uploads/presign", json=body, headers=headers)
@@ -67,13 +73,13 @@ def test_presign_wants_the_size_and_signs_it(client, r2, monkeypatch):
 
 def test_presign_counts_as_an_upload_start(client, r2, monkeypatch):
     monkeypatch.setenv("CLEO_UPLOAD_INITS_PER_HOUR", "2")
-    assert _presign(client, xff="203.0.113.7").status_code == 200
-    assert _presign(client, xff="203.0.113.7").status_code == 200
-    r = _presign(client, xff="203.0.113.7")
+    assert _presign(client, ip="203.0.113.7").status_code == 200
+    assert _presign(client, ip="203.0.113.7").status_code == 200
+    r = _presign(client, ip="203.0.113.7")
     assert (r.status_code, r.json()["code"]) == (429, "too_many_uploads")
     assert r.headers["Retry-After"] == "600"
     # another visitor isn't held up by it
-    assert _presign(client, xff="198.51.100.9").status_code == 200
+    assert _presign(client, ip="198.51.100.9").status_code == 200
 
 
 def test_a_failed_presign_is_no_upload_start(client, r2, monkeypatch):
@@ -83,26 +89,31 @@ def test_a_failed_presign_is_no_upload_start(client, r2, monkeypatch):
     def broken(*a, **k):
         raise RuntimeError("r2 down")
     monkeypatch.setattr(storage, "presign_upload", broken)
-    assert _presign(client, xff="203.0.113.7").status_code == 500
+    assert _presign(client, ip="203.0.113.7").status_code == 500
     monkeypatch.setattr(storage, "presign_upload", real)
-    assert _presign(client, xff="203.0.113.7").status_code == 200
+    assert _presign(client, ip="203.0.113.7").status_code == 200
 
 
 # ── the visitor behind Railway's edge ────────────────────────────────
 
 
-def _req(xff=None, peer="10.0.0.1"):
-    return types.SimpleNamespace(
-        headers={"x-forwarded-for": xff} if xff is not None else {},
-        client=types.SimpleNamespace(host=peer))
+def _req(real=None, xff=None, peer="10.0.0.1"):
+    headers = {}
+    if real is not None:
+        headers["x-real-ip"] = real
+    if xff is not None:
+        headers["x-forwarded-for"] = xff
+    return types.SimpleNamespace(headers=headers,
+                                 client=types.SimpleNamespace(host=peer))
 
 
 def test_client_ip_is_the_address_the_edge_saw():
     assert M._client_ip(_req("203.0.113.7")) == "203.0.113.7"
-    # whatever the client sends itself stands further left
-    assert M._client_ip(_req("10.9.9.9, 203.0.113.7")) == "203.0.113.7"
-    assert M._client_ip(_req(" 10.9.9.9 ,  203.0.113.7 ")) == "203.0.113.7"
-    # without the header (a local run): the peer
+    assert M._client_ip(_req(" 203.0.113.7 ")) == "203.0.113.7"
+    # X-Forwarded-For is no contract behind Railway's edge: not read
+    assert M._client_ip(_req("203.0.113.7", xff="10.9.9.9, 10.1.1.1")) == "203.0.113.7"
+    assert M._client_ip(_req(xff="203.0.113.7")) == "10.0.0.1"
+    # without X-Real-IP (a local run): the peer
     assert M._client_ip(_req()) == "10.0.0.1"
     assert M._client_ip(_req("")) == "10.0.0.1"
     assert M._client_ip(types.SimpleNamespace(headers={}, client=None)) == ""
@@ -113,11 +124,11 @@ def test_upload_limits_count_the_visitor_not_the_proxy(client, r2,
     """Before: the key was the connection's peer — one of Railway's
     proxies, a different one per request, so the limit never bit."""
     monkeypatch.setenv("CLEO_UPLOAD_INITS_PER_HOUR", "1")
-    assert _presign(client, xff="203.0.113.7").status_code == 200
-    # the same visitor with a forged entry in front: the same count
-    r = _presign(client, xff="10.9.9.9, 203.0.113.7")
+    assert _presign(client, ip="203.0.113.7").status_code == 200
+    # the same visitor with another X-Forwarded-For: the same count
+    r = _presign(client, ip="203.0.113.7", xff="10.9.9.9, 10.1.1.1")
     assert (r.status_code, r.json()["code"]) == (429, "too_many_uploads")
-    assert _presign(client, xff="203.0.113.8").status_code == 200
+    assert _presign(client, ip="203.0.113.8").status_code == 200
 
 
 # ── a deleted job's spend ────────────────────────────────────────────
@@ -190,3 +201,29 @@ def test_record_modal_marks_the_analysis():
         costs.record_modal(10.0, 8, 16, analysis=True)
         costs.record_modal(5.0)
     assert usage["modal_s"] == 15.0 and usage["modal_analyze_s"] == 10.0
+
+
+def test_the_cost_test_presigns_with_the_size(monkeypatch, tmp_path):
+    """The cost-test workflow's presigned PUTs (videos over 90 MiB): the
+    size goes along (400 size_required without it)."""
+    path = (Path(__file__).resolve().parents[2] / ".github" / "scripts"
+            / "cost_test.py")
+    spec = importlib.util.spec_from_file_location("cost_test_presign", path)
+    ct = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ct)
+    video = tmp_path / "big.mp4"
+    video.write_bytes(b"x" * 16)
+    monkeypatch.setattr(ct, "R2_THRESHOLD", 8)
+    sent = []
+
+    def http(method, path, body=None, headers=None):
+        sent.append((path, body))
+        return {"upload_url": "https://r2/x", "storage_key": "uploads/k.mp4"}
+    monkeypatch.setattr(ct, "http", http)
+    monkeypatch.setattr(ct, "run", lambda *a, **k: types.SimpleNamespace(
+        stdout='{"job_id": "abc"}'))
+    assert ct.upload(video, "tiktok") == "abc"
+    [(p, body)] = sent
+    assert p == "/uploads/presign"
+    import json
+    assert json.loads(body)["size"] == 16
