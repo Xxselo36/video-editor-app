@@ -21,13 +21,23 @@ export async function requestNotificationPermission(): Promise<void> {
   }
 }
 
-/** Notifications allowed in this browser (asked at the upload). */
+// A page notification failed to show here (its constructor threw).
+let broken = false;
+
+/** A page notification can be shown here: allowed (asked at the upload),
+ *  and not Chromium on a phone — Chrome on Android grants the permission
+ *  but only shows notifications through a service worker (`new
+ *  Notification` throws), which this app has none of; nor a browser
+ *  where one already failed. (userAgentData: only Chromium has it.) */
 export function notificationsGranted(): boolean {
-  return typeof Notification !== "undefined" && Notification.permission === "granted";
+  if (broken || typeof Notification === "undefined" || Notification.permission !== "granted") return false;
+  const ua = typeof navigator !== "undefined" ? (navigator as { userAgentData?: { mobile?: boolean } }).userAgentData : undefined;
+  return ua?.mobile !== true;
 }
 
-/** Show a notification only if the page isn't visible right now. */
-export function notifyIfHidden(title: string, body: string): void {
+/** Show a notification only if the page isn't visible right now. `tag`:
+ *  one per subject — a later one with the same tag replaces it. */
+export function notifyIfHidden(title: string, body: string, tag = "cleocuts-render"): void {
   if (typeof Notification === "undefined") return;
   if (Notification.permission !== "granted") return;
   if (typeof document !== "undefined" && document.visibilityState === "visible") {
@@ -39,13 +49,15 @@ export function notifyIfHidden(title: string, body: string): void {
       body,
       icon: "/favicon.ico",
       badge: "/favicon.ico",
-      tag: "cleocuts-render",
+      tag,
     });
     n.onclick = () => {
       window.focus();
       n.close();
     };
   } catch {
-    /* some environments (in-app browsers) throw — non-fatal */
+    // Some environments (in-app browsers, Chrome on Android) throw — non-fatal;
+    // no hidden-tab polling for notifications here any more.
+    broken = true;
   }
 }

@@ -2,9 +2,10 @@
  * "Your video is ready" (lib/notify, features/jobs/jobsStore): the upload
  * asks for notifications, and when Cleo finishes while the tab isn't in
  * view, the browser shows one, in the visitor's language, with the
- * project's name. The poll goes on in the hidden tab for that. In view:
- * none (the page shows it). Before 2026-11-30 the v2 app asked for the
- * permission but never notified.
+ * project's name (as its row shows it). The poll goes on in the hidden
+ * tab for that, also on the project page (whose own poll pauses). In
+ * view: none (the page shows it). Before 2026-11-30 the v2 app asked for
+ * the permission but never notified.
  */
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
@@ -77,12 +78,27 @@ test.describe("your video is ready", { tag: "@editor-v2" }, () => {
     await expect.poll(() => shown(page), { timeout: 60_000 }).toHaveLength(1);
     const [n] = await shown(page);
     expect(n.title).toBe("CleoCuts — dein Video ist fertig");
-    expect(n.body).toContain("benachrichtigt");
+    expect(n.body).toBe("benachrichtigt");
     // Back in view: the row is ready, and nothing more is shown.
     await setHidden(page, false);
     await expect(row).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
     await page.waitForTimeout(3000);
     expect(await shown(page)).toHaveLength(1);
+  });
+
+  test("on the project page (its own poll pauses while hidden): told all the same", async ({ page, stub }) => {
+    await prepare(page);
+    const row = await upload(page, stub, "auf-der-seite.mp4", 25);
+    await row.getByTestId("job-card-open").click();
+    await expect(page).toHaveURL(/\/app\/p\/[0-9a-f]+$/);
+    await expect(page.getByTestId("project")).toHaveAttribute("data-status", "processing");
+    await setHidden(page, true);
+    await expect.poll(() => shown(page), { timeout: 60_000 }).toHaveLength(1);
+    const [n] = await shown(page);
+    expect(n.title).toBe("CleoCuts — dein Video ist fertig");
+    expect(n.body).toBe("auf-der-seite");
+    await setHidden(page, false);
+    await expect(page.getByTestId("project")).toHaveAttribute("data-status", "awaiting_review", { timeout: 30_000 });
   });
 
   test("finished while the tab is in view: no notification", async ({ page, stub }) => {

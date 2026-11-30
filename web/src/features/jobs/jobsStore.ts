@@ -17,7 +17,9 @@
  * The poll runs while a screen uses the projects and the tab is visible
  * (review G9): every 2 s, every 5 s after a minute without a change.
  * With notifications allowed it also runs in a hidden tab (every 5 s),
- * so the "your video is ready" notification comes when Cleo finishes.
+ * so the "your video is ready" notification comes when Cleo finishes —
+ * also from a page that polls only its own project and pauses while
+ * hidden (./watchWhileHidden: the project page, the editor's export).
  *
  * The lists of before UX12 are read once per device (and user) into the
  * new one; they stay as they are (rollback), but nothing writes them.
@@ -41,6 +43,7 @@ import { claimLocalJobs } from "./claim";
 import { hasExportHint, setExportHint } from "./localJobs";
 import {
   capLocal,
+  displayName,
   isUploadId,
   mergeLocal,
   mergeProjects,
@@ -463,6 +466,9 @@ let pollers = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let running = false;
 let again = false;
+/** A full refresh was asked for while a poll was out (the tab came
+ *  back): it runs when that poll ends, not just another tick. */
+let againAll = false;
 let lastChange = Date.now();
 const poller = new JobStatusPoller();
 let listEtag: string | null = null;
@@ -513,12 +519,18 @@ function setRemote(row: Record<string, unknown>): boolean {
     // An export finished while the page watched it.
     if (prev.status === "processing" && next.status === "done") track("export_done", { outputs: 1, hooks: 0 });
     // Cleo finished (the analysis or an export) while the page watched
-    // it: a notification when the tab isn't in view.
-    if (RUNNING.has(prev.status) && FINISHED.has(next.status)) {
+    // it: a notification when the tab isn't in view. Not for an export
+    // that failed (back in review with its error: the row says so).
+    if (RUNNING.has(prev.status) && FINISHED.has(next.status) && !next.renderFailed) {
       const local = locals.find((j) => j.jobId === next.id);
-      // The row's name, as buildProject gives it.
+      const lang = currentLang();
+      // The row's name, as buildProject and ProjectRow show it.
       const name = next.title ?? local?.name ?? (local?.filename || next.filename || "");
-      notifyIfHidden(translate(currentLang(), "app.notify.readyTitle"), name);
+      notifyIfHidden(
+        translate(lang, "app.notify.readyTitle"),
+        displayName(name || translate(lang, "app.library.untitled")),
+        `cleocuts-ready-${next.id}`,
+      );
     }
     if (next.status === "done" || next.status === "error") exportHints.delete(next.id);
     if (JSON.stringify(prev) === JSON.stringify(next)) return false;
@@ -607,6 +619,7 @@ async function loadStatuses(ids: string[], p: JobStatusPoller | null): Promise<b
 async function refreshAll(): Promise<void> {
   if (running) {
     again = true;
+    againAll = true;
     return;
   }
   running = true;
@@ -632,7 +645,9 @@ async function refreshAll(): Promise<void> {
   }
   if (again) {
     again = false;
-    return refreshed ? tick() : refreshAll();
+    const all = againAll || !refreshed;
+    againAll = false;
+    return all ? refreshAll() : tick();
   }
   schedule();
 }
@@ -697,7 +712,9 @@ async function tick(): Promise<void> {
   }
   if (again) {
     again = false;
-    return refreshed ? tick() : refreshAll();
+    const all = againAll || !refreshed;
+    againAll = false;
+    return all ? refreshAll() : tick();
   }
   schedule();
 }
@@ -730,6 +747,12 @@ function onVisibility(): void {
   // Back: fresh status of everything now, quick ticks again.
   lastChange = Date.now();
   void refreshAll();
+}
+
+/** The store's poll for a page that polls only its own project (see
+ *  ./watchWhileHidden); returns the stop. */
+export function watchProjects(): () => void {
+  return acquirePolling();
 }
 
 /** Start the poll while a screen shows projects; returns the stop. */

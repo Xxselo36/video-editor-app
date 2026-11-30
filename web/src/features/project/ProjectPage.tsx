@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { AppPage } from "@/components/AppPage";
 import { useT } from "@/i18n";
 import { EDITOR_V2 } from "@/features/editor/v2/flag";
+import { useWatchWhileHidden } from "@/features/jobs/watchWhileHidden";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
 import { ErrorView } from "./ErrorView";
 import { PreviewSkeleton } from "./PreviewSkeleton";
@@ -41,6 +42,10 @@ const LegacyProject = dynamic(() => import("./LegacyProject").then((m) => m.Lega
 
 export function ProjectPage({ jobId }: { jobId: string }) {
   const poll = useJobPoll(jobId);
+  // Its poll pauses while the tab is hidden: "your video is ready" (the
+  // analysis, an export) comes from the jobs store's meanwhile.
+  const status = poll.load.state === "job" ? poll.load.job.status : null;
+  useWatchWhileHidden(status === "pending" || status === "processing");
   // Known after hydration; until then the build's default.
   const v2 = useProjectsV2() ?? EDITOR_V2;
   return v2 ? <Vorschau {...poll} /> : <LegacyProject {...poll} />;
