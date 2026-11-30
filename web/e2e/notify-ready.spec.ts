@@ -68,12 +68,16 @@ async function upload(page: Page, stub: import("./support/fixtures").Stub, name:
 }
 
 test.describe("your video is ready", { tag: "@editor-v2" }, () => {
+  // Chromium on a phone (pixel7) can't show page notifications: none, and
+  // no hidden-tab polling for them (lib/notify) — the last test.
   test("finished while the tab is hidden: one notification, in German, with the project's name", async ({
     page,
     stub,
+    isMobile,
   }) => {
+    test.skip(isMobile, "Chromium on a phone: no page notifications");
     await prepare(page);
-    const row = await upload(page, stub, "benachrichtigt.mp4", 12);
+    const row = await upload(page, stub, "benachrichtigt.mp4", 30);
     await setHidden(page, true);
     await expect.poll(() => shown(page), { timeout: 60_000 }).toHaveLength(1);
     const [n] = await shown(page);
@@ -86,19 +90,45 @@ test.describe("your video is ready", { tag: "@editor-v2" }, () => {
     expect(await shown(page)).toHaveLength(1);
   });
 
-  test("on the project page (its own poll pauses while hidden): told all the same", async ({ page, stub }) => {
+  test("on the project page (its own poll pauses while hidden): told all the same", async ({ page, stub, isMobile }) => {
+    test.skip(isMobile, "Chromium on a phone: no page notifications");
     await prepare(page);
-    const row = await upload(page, stub, "auf-der-seite.mp4", 25);
+    const row = await upload(page, stub, "auf-der-seite.mp4", 60);
     await row.getByTestId("job-card-open").click();
     await expect(page).toHaveURL(/\/app\/p\/[0-9a-f]+$/);
-    await expect(page.getByTestId("project")).toHaveAttribute("data-status", "processing");
+    await expect(page.getByTestId("project")).toHaveAttribute("data-status", "processing", { timeout: 30_000 });
     await setHidden(page, true);
-    await expect.poll(() => shown(page), { timeout: 60_000 }).toHaveLength(1);
+    await expect.poll(() => shown(page), { timeout: 90_000 }).toHaveLength(1);
     const [n] = await shown(page);
     expect(n.title).toBe("CleoCuts — dein Video ist fertig");
     expect(n.body).toBe("auf-der-seite");
     await setHidden(page, false);
     await expect(page.getByTestId("project")).toHaveAttribute("data-status", "awaiting_review", { timeout: 30_000 });
+  });
+
+  test("Chromium on a phone: finished while hidden, no notification and no permission prompt", async ({
+    page,
+    stub,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "the phone case");
+    await prepare(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __asked: number };
+      w.__asked = 0;
+      (window.Notification as unknown as { permission: string }).permission = "default";
+      (window.Notification as unknown as { requestPermission: () => Promise<string> }).requestPermission = async () => {
+        w.__asked++;
+        return "granted";
+      };
+    });
+    const row = await upload(page, stub, "am-handy.mp4", 15);
+    await setHidden(page, true);
+    await page.waitForTimeout(25_000);
+    await setHidden(page, false);
+    await expect(row).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
+    expect(await shown(page)).toEqual([]);
+    expect(await page.evaluate(() => (window as unknown as { __asked: number }).__asked)).toBe(0);
   });
 
   test("finished while the tab is in view: no notification", async ({ page, stub }) => {

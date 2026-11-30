@@ -4,8 +4,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let made: { title: string; body?: string; tag?: string }[] = [];
 let throws = false;
+let asked = 0;
 class FakeNotification {
   static permission = "granted";
+  static requestPermission = async () => {
+    asked++;
+    return "granted";
+  };
   onclick: (() => void) | null = null;
   constructor(title: string, opts?: { body?: string; tag?: string }) {
     if (throws) throw new TypeError("Illegal constructor");
@@ -24,6 +29,7 @@ async function load(hidden = true) {
 
 beforeEach(() => {
   made = [];
+  asked = 0;
   throws = false;
   FakeNotification.permission = "granted";
   vi.stubGlobal("navigator", { userAgentData: { mobile: false } });
@@ -48,9 +54,19 @@ it("not without the permission, nor without the API (iOS Safari)", async () => {
   expect((await import("./notify")).notificationsGranted()).toBe(false);
 });
 
-it("not Chromium on a phone: it grants the permission but can't show a page notification", async () => {
+it("asks once at an upload where page notifications work", async () => {
+  FakeNotification.permission = "default";
+  await (await load()).requestNotificationPermission();
+  expect(asked).toBe(1);
+});
+
+it("not Chromium on a phone: it grants the permission but can't show a page notification — not even asked", async () => {
   vi.stubGlobal("navigator", { userAgentData: { mobile: true } });
-  expect((await load()).notificationsGranted()).toBe(false);
+  const n = await load();
+  expect(n.notificationsGranted()).toBe(false);
+  FakeNotification.permission = "default";
+  await n.requestNotificationPermission();
+  expect(asked).toBe(0);
 });
 
 it("not after the constructor threw once (another browser without page notifications)", async () => {
