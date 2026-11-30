@@ -68,11 +68,16 @@ def summary(line: str) -> None:
 
 
 def get_capacity(token: str, *, sleep=time.sleep) -> tuple[int, dict | None]:
-    """GET /admin/capacity as the admin; one retry after RETRY_WAIT_S
-    for network errors and 5xx. (status, parsed body or None)."""
+    """GET /admin/capacity as the admin (see get)."""
+    return get(token, "/admin/capacity", sleep=sleep)
+
+
+def get(token: str, path: str, *, sleep=time.sleep) -> tuple[int, dict | None]:
+    """GET an admin path; one retry after RETRY_WAIT_S for network errors
+    and 5xx. (status, parsed body or None)."""
     last = ""
     for attempt in (1, 2):
-        req = urllib.request.Request(API + "/admin/capacity", headers={
+        req = urllib.request.Request(API + path, headers={
             "X-Admin-Token": token, "Accept": "application/json",
             "User-Agent": "cleocuts-ops-inspect"})
         try:
@@ -87,11 +92,56 @@ def get_capacity(token: str, *, sleep=time.sleep) -> tuple[int, dict | None]:
         except ValueError:
             return 0, None
         if attempt == 1:
-            print(f"/admin/capacity: {last}, retrying in {RETRY_WAIT_S} s",
-                  flush=True)
+            print(f"{path}: {last}, retrying in {RETRY_WAIT_S} s", flush=True)
             sleep(RETRY_WAIT_S)
-    print(f"/admin/capacity failed twice ({last})", flush=True)
+    print(f"{path} failed twice ({last})", flush=True)
     return 0, None
+
+
+def codes_text(by_code) -> str:
+    """{code: count} as "code n, code n" (codes and numbers only)."""
+    if not isinstance(by_code, dict) or not by_code:
+        return "none"
+    return ", ".join(f"{exc(k)} {safe(v)}" for k, v in by_code.items())
+
+
+def reliability(m) -> list[str]:
+    """GET /admin/metrics?days=1: analyses and renders that ended, with
+    the failure codes (job_events, so deleted jobs count too)."""
+    lines = ["== analyses and renders (last 24 h) =="]
+    if not isinstance(m, dict):
+        return lines + ["  not available"]
+    a, r = m.get("analysis") or {}, m.get("render") or {}
+    lines.append(f"  analyses: {safe(a.get('done'))} done, {safe(a.get('failed'))} "
+                 f"failed, {safe(a.get('user_caused'))} refused for the "
+                 f"upload itself; failures: {codes_text(a.get('by_code'))}")
+    lines.append(f"  renders: {safe(r.get('done'))} done, {safe(r.get('failed'))} "
+                 f"failed; failures: {codes_text(r.get('by_code'))}; wall time "
+                 f"p50 {safe(r.get('p50_wall_s'))} s, p90 {safe(r.get('p90_wall_s'))} s")
+    return lines
+
+
+def queue(q) -> list[str]:
+    """GET /admin/queue: per kind queued / running / limit, the oldest
+    waiting task, breakers that are not closed, the leadership."""
+    lines = ["== task queue now =="]
+    if not isinstance(q, dict):
+        return lines + ["  not available"]
+    for kind, k in (q.get("kinds") or {}).items():
+        if not isinstance(k, dict):
+            continue
+        lines.append(f"  {safe(kind)} ({safe(k.get('executor'))}): queued "
+                     f"{safe(k.get('queued'))} (oldest {safe(k.get('oldest_queued_s'))} s), "
+                     f"running {safe(k.get('running'))}/{safe(k.get('limit'))}")
+    opened = [(p, b) for p, b in (q.get("breakers") or {}).items()
+              if isinstance(b, dict) and b.get("state") != "closed"]
+    for p, b in opened:
+        lines.append(f"  breaker {safe(p)}: {safe(b.get('state'))}, opened "
+                     f"{safe(b.get('opens'))} time(s), reason {exc(b.get('reason'))}")
+    if not opened:
+        lines.append("  breakers: all closed")
+    lines.append(f"  this process leads the queue: {safe(q.get('leader') is not None)}")
+    return lines
 
 
 def diagnose(c: dict) -> list[str]:
@@ -279,6 +329,9 @@ def main() -> int:
               "401: the secret differs from Railway's)", flush=True)
         return 1
     lines = report(body)
+    _, metrics = get(token, "/admin/metrics?days=1")
+    _, q = get(token, "/admin/queue")
+    lines += reliability(metrics) + queue(q)
     for line in lines:
         print(line, flush=True)
     summary("```\n" + "\n".join(lines) + "\n```")

@@ -641,6 +641,38 @@ def test_capacity_with_the_analyses_on_modal(monkeypatch):
     assert "  not reported (a backend older than this check)" in ops.analyses(None)
 
 
+def test_ops_inspect_prints_reliability_and_the_queue():
+    """ops-inspect also prints GET /admin/metrics?days=1 (what ended, with
+    the failure codes) and GET /admin/queue (what waits and runs now):
+    numbers and codes, never an id or a free-text reason."""
+    ops = _ops_inspect()
+    m = {"analysis": {"done": 3, "failed": 1, "user_caused": 0,
+                      "by_code": {"processing_interrupted": 1}},
+         "render": {"done": 2, "failed": 0, "by_code": {},
+                    "p50_wall_s": 41.0, "p90_wall_s": 80.5}}
+    text = "\n".join(ops.reliability(m))
+    assert ("analyses: 3 done, 1 failed, 0 refused for the upload itself; "
+            "failures: processing_interrupted 1") in text
+    assert ("renders: 2 done, 0 failed; failures: none; wall time p50 41 s, "
+            "p90 80.5 s") in text
+    q = {"kinds": {"ingest": {"executor": "modal", "queued": 0, "running": 1,
+                              "limit": 20, "oldest_queued_s": None}},
+         "breakers": {"groq": {"state": "open", "opens": 2,
+                               "reason": "TimeoutError"},
+                      "anthropic": {"state": "half_open", "opens": 1,
+                                    "reason": "the API said no to job abc"},
+                      "modal": {"state": "closed"}},
+         "leader": "leader-7f3a9c"}
+    text = "\n".join(ops.queue(q))
+    assert "  ingest (modal): queued 0 (oldest - s), running 1/20" in text
+    assert "  breaker groq: open, opened 2 time(s), reason TimeoutError" in text
+    assert "  breaker anthropic: half_open, opened 1 time(s), reason ?" in text
+    assert "this process leads the queue: yes" in text
+    assert "7f3a9c" not in text and "job abc" not in text
+    assert "  not available" in ops.reliability(None)
+    assert "  breakers: all closed" in ops.queue({"kinds": {}, "breakers": {}})
+
+
 def test_capacity_limits_report_the_defaults_in_use():
     limits = {k: f() for k, f in M._CAPACITY_LIMITS.items()}
     assert limits["CLEO_DISK_MEZZ_MBPS"] == M._disk_mezz_mbps() == 40
