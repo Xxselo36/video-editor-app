@@ -93,7 +93,10 @@ def _wait_for(pred, timeout=10.0):
 
 
 def _events(kind=None):
-    return [e for e in store.events(0) if kind is None or e["kind"] == kind]
+    """Job events of `kind`; without: the lifecycle events (all but the
+    spend ledger's, costs.tracking)."""
+    return [e for e in store.events(0)
+            if (e["kind"] == kind if kind else e["kind"] != "spend")]
 
 
 # ── the stubbed analysis (the same for the local and the Modal path) ──
@@ -373,6 +376,9 @@ def test_modal_analysis_dispatch_and_commit(leader, analysis, modal_on, r2,
     assert media.size(job.source_key, store="r2") is None
     assert [e["kind"] for e in _events()] == ["analysis_done"]
     assert "modal_s" in got.costs and got.costs["usd_modal"] > 0
+    # What the container stored is no upload from the API (GET
+    # /admin/costs' egress estimate).
+    assert got.costs["modal_stored_bytes"] == sum(got.media_bytes.values())
     # The progress channel is cleaned up.
     assert not [k for k in modal_on.data if k.startswith("progress:")]
     assert modal_on.data[f"fence:{job.id}"] == f"{tid}:1"

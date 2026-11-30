@@ -1,9 +1,11 @@
 """The open beta's guards a script could walk around (audit 2026-11-30):
 the single presigned PUT carries its size and counts as an upload start,
-the limits see the visitor instead of Railway's proxy, a deleted job's
-spend stays in GET /admin/costs (the daily cost guard), and an analysis
-on Modal isn't charged upload egress. (Every export meeting the abuse
-caps: test_ux11_exports.test_every_export_has_the_abuse_caps.)"""
+the limits see the visitor instead of Railway's proxy, every stage books
+its spend when it happens (GET /admin/costs spend_last_24h_usd, the daily
+cost guard — deleting a job doesn't hide it), and an analysis on Modal
+isn't charged upload egress for what it stored itself. (Every export
+meeting the abuse caps:
+test_ux11_exports.test_every_export_has_the_abuse_caps.)"""
 from __future__ import annotations
 
 import importlib.util
@@ -131,7 +133,7 @@ def test_upload_limits_count_the_visitor_not_the_proxy(client, r2,
     assert _presign(client, ip="203.0.113.8").status_code == 200
 
 
-# ── a deleted job's spend ────────────────────────────────────────────
+# ── the spend ledger ─────────────────────────────────────────────────
 
 
 def _guard():
@@ -143,35 +145,109 @@ def _guard():
     return mod
 
 
-def _costs(client):
-    r = client.get("/admin/costs", headers={"X-Admin-Token": "s3cret"})
+def _costs(client, **params):
+    r = client.get("/admin/costs", params=params,
+                   headers={"X-Admin-Token": "s3cret"})
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def test_a_deleted_job_keeps_its_costs_in_admin_costs(client, monkeypatch):
+def _booked(job_id):
+    return [e["data"] for e in store.events(0, kinds=("spend",))
+            if e["job_id"] == job_id]
+
+
+def test_every_stage_books_what_it_cost(client, monkeypatch):
+    """Booked when the stage ends: deleted afterwards, or while the stage
+    still ran (its row gone, so its costs had nowhere to go), the job's
+    spend stays in spend_last_24h_usd. Before: a deleted job's costs
+    vanished from GET /admin/costs, and so from the daily cost guard."""
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
-    job = store.create(None, {}, filename="a.mp4")
-    store.update(job.id, costs={"usd_total": 0.042}, duration=120.0,
-                 status="awaiting_review")
-    free = store.create(None, {}, filename="b.mp4")        # cost nothing
-    test = store.create(None, {"_cost_test": True}, filename="c.mp4")
-    store.update(test.id, costs={"usd_total": 0.01}, duration=60.0)
-    for j in (job, free, test):
-        assert client.delete(f"/jobs/{j.id}").status_code < 300
+    done = store.create(None, {}, filename="a.mp4")
+    with costs.tracking(done.id, "analyze"):
+        costs.record_groq(600.0)
+    gone = store.create(None, {}, filename="b.mp4")
+    with costs.tracking(gone.id, "render"):
+        store.delete(gone.id)                 # deleted while it renders
+        costs.record_modal(60.0)
+    assert store.get(gone.id) is None
+    [a] = _booked(done.id)
+    [b] = _booked(gone.id)
+    assert a["stage"] == "analyze" and b["stage"] == "render"
+    assert a["usd"] == pytest.approx(store.get(done.id).costs["usd_total"],
+                                     abs=1e-6)
+    # the provider's part and Railway's (a fraction of a cent here)
+    assert a["usd"] >= round(600 * costs.RATES["groq_whisper_s"], 6)
+    assert b["usd"] >= round(60 * 8 * costs.RATES["modal_core_s"], 6)
+    assert "test" not in a
     body = _costs(client)
-    deleted = {r["job_id"]: r for r in body["rows"] if r.get("deleted")}
-    assert set(deleted) == {job.id, test.id}
-    row = deleted[job.id]
-    assert (row["usd_all_in"], row["video_minutes"]) == (0.042, 2.0)
-    assert row["created_at"] and row["updated_at"]
-    assert body["usd_total"] == pytest.approx(0.052)
-    # the cost tests' own jobs can be left out, as live ones
-    only = client.get("/admin/costs", params={"exclude_tests": True},
-                      headers={"X-Admin-Token": "s3cret"}).json()
-    assert [r["job_id"] for r in only["rows"] if r.get("deleted")] == [job.id]
-    # the daily cost guard counts it (its own times: no GET /jobs needed)
-    assert _guard().window_spend(body, None, time.time()) == pytest.approx(0.052)
+    assert body["spend_last_24h_usd"] == pytest.approx(a["usd"] + b["usd"],
+                                                       abs=1e-4)
+    # the rows: the live job only (no second count of anything)
+    assert [r["job_id"] for r in body["rows"]] == [done.id]
+    # deleting it later changes nothing
+    assert client.delete(f"/jobs/{done.id}").status_code < 300
+    after = _costs(client)
+    assert after["spend_last_24h_usd"] == body["spend_last_24h_usd"]
+    assert after["rows"] == []
+
+
+def test_the_ledger_covers_the_last_24_hours(client, monkeypatch):
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    now = time.time()
+    store.record_event("spend", "old", {"usd": 5.0, "stage": "render"},
+                       at=now - 86400 - 60)
+    store.record_event("spend", "new", {"usd": 0.25, "stage": "render"},
+                       at=now - 3600)
+    assert _costs(client)["spend_last_24h_usd"] == pytest.approx(0.25)
+
+
+def test_the_cost_tests_spend_can_be_left_out(client, monkeypatch):
+    """As their rows: exclude_tests leaves the cost tests' own jobs out
+    (the guard counts them — real money)."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    test = store.create(None, {"_cost_test": True}, filename="c.mp4")
+    with costs.tracking(test.id, "analyze"):
+        costs.record_groq(600.0)
+    real = store.create(None, {}, filename="d.mp4")
+    with costs.tracking(real.id, "analyze"):
+        costs.record_groq(60.0)
+    [t] = _booked(test.id)
+    [r] = _booked(real.id)
+    assert t["test"] is True and "test" not in r
+    assert _costs(client)["spend_last_24h_usd"] == pytest.approx(
+        t["usd"] + r["usd"], abs=1e-4)
+    assert _costs(client, exclude_tests=True)["spend_last_24h_usd"] == \
+        pytest.approx(r["usd"], abs=1e-4)
+
+
+def test_the_cost_guard_reads_the_ledger():
+    """One request, the booked number — whatever the rows say (the rows'
+    usd_all_in add storage over the whole retention and miss deleted
+    jobs)."""
+    guard = _guard()
+    now = time.time()
+    asked = []
+
+    def api(booked, rows):
+        def fetch(path, token):
+            asked.append(path)
+            return 200, {"spend_last_24h_usd": booked, "rows": rows}
+        return fetch
+    rows = [{"job_id": "a", "usd_all_in": 50.0}]
+    assert guard.check("t", 10.0, now, fetch=api(3.0, rows)) is True
+    assert guard.check("t", 10.0, now, fetch=api(12.5, [])) is False
+    assert guard.check("t", 10.0, now, fetch=api(0, [])) is True
+    assert asked == ["/admin/costs"] * 3
+    # an API from before the ledger: the rows of the last 24 h, as before
+    old = [{"job_id": "a", "usd_all_in": 12.0, "created_at": now,
+            "updated_at": now},
+           {"job_id": "b", "usd_all_in": 40.0, "created_at": now - 3 * 86400,
+            "updated_at": now - 2 * 86400}]
+    assert guard.check("t", 10.0, now,
+                       fetch=lambda p, t: (200, {"rows": old})) is False
+    assert guard.check("t", 15.0, now,
+                       fetch=lambda p, t: (200, {"rows": old})) is True
 
 
 # ── egress of a Modal analysis ───────────────────────────────────────
@@ -179,20 +255,30 @@ def test_a_deleted_job_keeps_its_costs_in_admin_costs(client, monkeypatch):
 
 def test_a_modal_analysis_is_not_charged_upload_egress(client, r2,
                                                        monkeypatch):
-    """The analysis on Modal stores its results in R2 itself: no upload
-    from the API (GET /admin/costs used to estimate Railway egress for
-    them — about a third of a short video's total)."""
+    """What the analysis on Modal stored in R2 itself is no upload from
+    the API (GET /admin/costs used to estimate Railway egress for it —
+    about a third of a short video's total); what the API uploads besides
+    still is."""
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
-    rows = {}
-    for name, usage in (("modal", {"modal_analyze_s": 60.0}), ("here", {})):
+    ids = {}
+    for name, modal, extra in (("modal", 500_000_000, 0),
+                               ("mixed", 500_000_000, 100_000_000),
+                               ("here", 0, 0)):
         job = store.create(None, {}, filename=f"{name}.mp4", media_store="r2")
+        stored = {f"jobs/{job.id}/mezz.mp4": 500_000_000}
+        if extra:
+            stored[f"jobs/{job.id}/preview/v2.mp4"] = extra
+        usage = {"modal_stored_bytes": float(modal)} if modal else {}
         store.update(job.id, costs={"usd_total": 0.01, **usage},
-                     duration=60.0,
-                     media_bytes={f"jobs/{job.id}/mezz.mp4": 500_000_000})
-        rows[name] = job.id
-    by_id = {r["job_id"]: r for r in _costs(client)["rows"]}
-    assert by_id[rows["modal"]]["usd"]["usd_egress_est"] == 0
-    assert by_id[rows["here"]]["usd"]["usd_egress_est"] > 0
+                     duration=60.0, media_bytes=stored)
+        ids[name] = job.id
+    egress = {r["job_id"]: r["usd"]["usd_egress_est"]
+              for r in _costs(client)["rows"]}
+    assert egress[ids["modal"]] == 0
+    assert egress[ids["mixed"]] == pytest.approx(
+        costs.egress_usd(100_000_000), abs=1e-5)
+    assert egress[ids["here"]] == pytest.approx(
+        costs.egress_usd(500_000_000), abs=1e-5)
 
 
 def test_record_modal_marks_the_analysis():

@@ -1121,26 +1121,6 @@ def _media_of(job: Job) -> list[str]:
     return entries
 
 
-def _record_deleted_costs(job) -> None:
-    """What a job cost, kept as a job_deleted event (EVENTS_KEEP_DAYS) when
-    its row goes: GET /admin/costs lists it on, so the daily cost guard
-    still counts the spend of a job deleted the same day (a script that
-    deletes its jobs stayed invisible). Best effort: never stops the
-    delete."""
-    try:
-        usd = float((job.costs or {}).get("usd_total") or 0.0)
-        if usd <= 0:
-            return
-        store.record_event("job_deleted", job.id, {
-            "usd": round(usd, 5),
-            "video_minutes": round((job.duration or 0) / 60, 2),
-            "created_at": job.created_at, "updated_at": job.updated_at,
-            "test": bool((job.settings or {}).get("_cost_test"))})
-    except Exception as e:
-        print(f"[job {job.id}] keeping its costs on delete failed: "
-              f"{type(e).__name__}", flush=True)
-
-
 def _delete_job(job, late: bool = False) -> None:
     """Remove a job: in one transaction its row goes and its media
     (jobs/{id}/ + the upload) are queued in media_gc — in EVERY store
@@ -1169,7 +1149,6 @@ def _delete_job(job, late: bool = False) -> None:
     entries = _media_of(job)
     where = None  # every store (media.gc_stores)
     remote = _stop_remote_analysis(job.id)
-    _record_deleted_costs(job)
     store.delete(job.id, gc=entries, gc_store=where)
     if job.id and job.id not in _WORK_ROOT_RESERVED and "/" not in job.id:
         shutil.rmtree(_WORK_ROOT / job.id, ignore_errors=True)
@@ -5839,6 +5818,11 @@ def admin_costs(x_admin_token: str = Header(default=""),
     plus legacy local files. Egress: R2 serves for free; the API's
     uploads of the analysis results (mezz / proxy / previews) and legacy
     local files served from here are Railway egress.
+
+    spend_last_24h_usd: what the last 24 h cost as booked when it
+    happened (costs.tracking, every stage), deleted jobs included — the
+    daily cost guard's number (.github/scripts/cost_guard.py). Providers
+    and Railway compute; no storage or egress estimate.
     """
     _require_admin(x_admin_token)
     rows = []
@@ -5877,11 +5861,13 @@ def admin_costs(x_admin_token: str = Header(default=""),
         # Everything in the legacy job folder is sent to the browser at
         # least once (source + preview in the editor, the final
         # downloads); stored objects: the API uploaded the analysis
-        # results (renders are Modal's), R2 serves them for free — unless
-        # the analysis ran on Modal too (it stores its own results).
-        uploaded = 0 if c.get("modal_analyze_s") else sum(
+        # results (renders are Modal's), R2 serves them for free — but
+        # not what an analysis on Modal stored itself (modal_stored_bytes,
+        # worker._analyze_remote).
+        uploaded = max(0, sum(
             n for k, n in stored.items()
             if not k.removeprefix(prefix).startswith("r"))
+            - int(c.get("modal_stored_bytes") or 0))
         c["usd_egress_est"] = costs.egress_usd(
             served + (uploaded if r2 else stored_bytes))
         total = c.get("usd_total", 0.0) + c["usd_storage"] + c["usd_egress_est"]
@@ -5904,25 +5890,6 @@ def admin_costs(x_admin_token: str = Header(default=""),
             "usd_per_video_minute": round(total / minutes, 5) if minutes else None,
             "usage": {k: round(v, 2) for k, v in c.items() if not k.startswith("usd_")},
         })
-    # Deleted jobs (their job_deleted events): what they cost stays in.
-    since = time.time() - EVENTS_KEEP_DAYS * 86400
-    for ev in store.events(since, kinds=("job_deleted",)):
-        d = ev.get("data") or {}
-        if exclude_tests and d.get("test"):
-            continue
-        usd = float(d.get("usd") or 0.0)
-        minutes = float(d.get("video_minutes") or 0.0)
-        rows.append({
-            "job_id": ev.get("job_id"), "deleted": True,
-            "test": bool(d.get("test")),
-            "created_at": d.get("created_at"),
-            "updated_at": d.get("updated_at") or ev.get("at"),
-            "video_minutes": round(minutes, 2), "storage_mb": 0.0,
-            "files_mb": {}, "usd": {"usd_total": round(usd, 5)},
-            "usd_all_in": round(usd, 5),
-            "usd_per_video_minute": round(usd / minutes, 5) if minutes else None,
-            "usage": {},
-        })
     minutes = sum(r["video_minutes"] for r in rows)
     spent = sum(r["usd_all_in"] for r in rows)
     parts: dict[str, float] = {}
@@ -5930,8 +5897,17 @@ def admin_costs(x_admin_token: str = Header(default=""),
         for k, v in r["usd"].items():
             if k != "usd_total":
                 parts[k] = parts.get(k, 0.0) + v
+    # The spend ledger (costs.tracking books every stage when it ends):
+    # what the last 24 h cost, deleted jobs included — the daily cost
+    # guard's number. Provider and Railway costs, no storage estimate.
+    day_ago = time.time() - 86400
+    spent_24h = sum(
+        float((e.get("data") or {}).get("usd") or 0.0)
+        for e in store.events(day_ago, kinds=("spend",))
+        if not (exclude_tests and (e.get("data") or {}).get("test")))
     return {
         "note": "Estimates from backend/costs.py RATES — check provider prices.",
+        "spend_last_24h_usd": round(spent_24h, 4),
         "jobs": len(rows),
         "video_minutes": round(minutes, 2),
         "usd_total": round(spent, 4),

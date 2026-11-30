@@ -612,9 +612,10 @@ GC_BACKOFF_MAX_S = 6 * 3600.0
 
 
 # Job lifecycle events (analysis / render outcomes, backend/main.py
-# _record_event) for the reliability numbers of GET /admin/metrics. A
-# log of their own, so the numbers survive the jobs' deletion; pruned
-# after EVENTS_KEEP_DAYS. Not part of backups or the Postgres cutover
+# _record_event) for the reliability numbers of GET /admin/metrics, and
+# the spend ledger (kind "spend", costs.tracking: GET /admin/costs
+# spend_last_24h_usd). A log of their own, so the numbers survive the
+# jobs' deletion; pruned after EVENTS_KEEP_DAYS. Not part of backups or the Postgres cutover
 # (backend/pg.py TABLES): statistics only, rebuilt by new events.
 _EVENTS_DDL = (
     "CREATE TABLE IF NOT EXISTS job_events ("

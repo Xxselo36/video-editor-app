@@ -53,22 +53,26 @@ Netzwerkfehler, Watchdog, Abbruch), bricht er seinen Aufruf ab, damit
 kein wartender Aufruf später noch einen Container startet.
 
 **Kosten-Check**: Holt `GET /admin/costs` (Header `X-Admin-Token` aus
-dem Secret `CLEO_ADMIN_TOKEN`) und summiert `usd_all_in` aller Jobs,
-die in den letzten 24 h **angelegt oder geändert** wurden. Die
-Zeitstempel kommen aus `GET /jobs` (mit Admin-Token: alle Jobs), denn
-`/admin/costs` hat keine Zeitfilter. Das Ergebnis ist bewusst eine
-**Obergrenze**:
-- Ein alter Job, der heute neu gerendert oder bearbeitet wurde, zählt
-  mit seinen *gesamten* Kosten.
-- `usd_all_in` enthält auch den Speicher für die volle
-  Aufbewahrungszeit und geschätzten Egress, liegt also über dem, was an
-  dem Tag tatsächlich bezahlt wurde.
+dem Secret `CLEO_ADMIN_TOKEN`) und vergleicht `spend_last_24h_usd` mit
+dem Limit: was die letzten 24 h gekostet haben, **gebucht, wenn es
+anfällt**. Jede bezahlte Stufe (Analyse, Render, …) bucht bei ihrem
+Ende, was sie gekostet hat (Groq, Claude, Modal, Railway-CPU/RAM),
+unabhängig vom Projekt:
+- Gelöschte Projekte zählen mit, auch wenn sie mitten in der Arbeit
+  gelöscht wurden.
 - Test-Jobs (cost-test) zählen mit, es ist echtes Geld.
-- Nicht gezählt werden Jobs, die innerhalb der 24 h angelegt **und
-  wieder gelöscht** wurden (sie tauchen in `/admin/costs` nicht mehr
-  auf).
+- Nicht drin sind Speicher und Egress (Schätzungen pro Job in
+  `usd_all_in`, wenige Cent).
+- Gebucht wird seit dem Deploy vom 30.11.2026; Buchungen älter als
+  90 Tage werden gelöscht.
 
-Ist `GET /jobs` nicht verfügbar (Accounts aus → 404, der
+Antwortet eine API ohne `spend_last_24h_usd` (ein Stand von vor dem
+30.11.2026, z. B. nach einem Rollback), summiert der Check stattdessen
+`usd_all_in` aller Jobs, die in den letzten 24 h **angelegt oder
+geändert** wurden: eine Obergrenze für diese Jobs (ein alter, heute neu
+gerenderter Job zählt mit seinen *gesamten* Kosten), gelöschte Jobs
+fehlen darin. Die Zeitstempel kommen dann aus `GET /jobs` (mit
+Admin-Token: alle Jobs). Ist `GET /jobs` nicht verfügbar (Accounts aus → 404, der
 Standard, solange `CLERK_ISSUER` nicht gesetzt ist), nimmt der Check
 erst die Gesamtsumme aller Jobs: Liegt sogar die unter dem Limit, ist
 alles OK. Sonst holt er `updated_at` der Jobs aus `GET /jobs/status`
@@ -226,7 +230,7 @@ vercel-status.com prüfen.
 ### Spend above COST_ALERT_USD_PER_DAY
 
 Die Verarbeitung der letzten 24 h hat mehr gekostet als das Limit
-(Obergrenze, siehe oben). Die Zahlen stehen absichtlich **nicht** im
+(siehe „Kosten-Check“ oben). Die Zahlen stehen absichtlich **nicht** im
 öffentlichen Log. Schau sie dir **lokal** an (nie in einem Workflow):
 
 ```bash
@@ -235,9 +239,12 @@ curl -s -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" \
   https://api.cleocuts.com/admin/costs | python3 -m json.tool | less
 ```
 
-Die `rows` sind nach `usd_all_in` absteigend sortiert. `owner_id` zeigt,
-ob ein einzelner Account (Missbrauch? Endlosschleife?) dahintersteckt,
-`usd` die Aufteilung (Modal, Groq, Claude, Speicher, Egress).
+`spend_last_24h_usd` ist die Zahl, die der Check vergleicht. Die
+`rows` (nur noch vorhandene Projekte) sind nach `usd_all_in` absteigend
+sortiert. `owner_id` zeigt, ob ein einzelner Account (Missbrauch?
+Endlosschleife?) dahintersteckt, `usd` die Aufteilung (Modal, Groq,
+Claude, Speicher, Egress). Ist `spend_last_24h_usd` hoch, die `rows`
+aber nicht: Die teuren Projekte wurden schon gelöscht.
 - Missbrauch oder Fehler: Nutzer sperren bzw. Bug fixen. Die harte
   Kostengrenze für Modal bleibt das Modal-Spend-Limit.
 - Erwartetes Wachstum: Limit anheben unter **Settings → Secrets and
@@ -256,10 +263,10 @@ Der Text der Annotation sagt, was fehlt:
 - **404** auf `/admin/costs`: `CLEO_ADMIN_TOKEN` ist auf Railway nicht
   gesetzt (dann ist der Endpoint aus).
 - **failed twice (HTTP 5xx / Netzwerk)**: API down, siehe Uptime-Alarm.
-- **Can't tell the last 24 h apart**: Weder `GET /jobs` noch
-  `GET /jobs/status` hat geantwortet (siehe „Kosten-Check“ oben). Meist
-  ist die API gerade gestört; sonst die Zeitstempel in `/admin/costs`
-  aufnehmen (siehe unten).
+- **Can't tell the last 24 h apart**: Nur mit einer API ohne
+  `spend_last_24h_usd` (siehe „Kosten-Check“ oben): Weder `GET /jobs`
+  noch `GET /jobs/status` hat geantwortet. Meist ist die API gerade
+  gestört; sonst den aktuellen Stand deployen.
 - **not configured / misconfigured**: Secret `CLEO_ADMIN_TOKEN` fehlt,
   oder das Secret `COST_ALERT_USD_PER_DAY` ist keine positive Zahl.
 
@@ -339,18 +346,5 @@ und 8 GiB:
   kostet dasselbe.
 
 **Kosten-Check und Uptime**: Nur ein paar HTTP-Requests (288 pro Tag
-gegen API und Vercel, 2 Admin-Requests alle 6 h, mit ausgeschalteten
-Accounts und Gesamtsumme über dem Limit zusätzlich 1 Request je 50 Jobs
-an `/jobs/status`). Das ist vernachlässigbar.
-
-## Optional: Zeitstempel in `/admin/costs`
-
-Mit `created_at`/`updated_at` in jeder Zeile von `/admin/costs` braucht
-der Kosten-Check weder `GET /jobs` noch `GET /jobs/status` (ein Request
-statt mehrerer). In `backend/main.py`, `admin_costs()`, im
-`rows.append({...})`:
-
-```python
-            "created_at": job.created_at or None,
-            "updated_at": job.updated_at or None,
-```
+gegen API und Vercel, 1 Admin-Request alle 6 h). Das ist
+vernachlässigbar.

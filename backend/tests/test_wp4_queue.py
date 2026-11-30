@@ -147,7 +147,10 @@ def analysis(monkeypatch):
 
 
 def _events(kind=None):
-    return [e for e in store.events(0) if kind is None or e["kind"] == kind]
+    """Job events of `kind`; without: the lifecycle events (all but the
+    spend ledger's, costs.tracking)."""
+    return [e for e in store.events(0)
+            if (e["kind"] == kind if kind else e["kind"] != "spend")]
 
 
 # ── store: enqueue, claim, fencing ───────────────────────────────────

@@ -1,13 +1,17 @@
 """Cost guard: is the last 24 h of processing spend under the limit?
 
-Reads GET /admin/costs (X-Admin-Token) and adds up usd_all_in of every
-job that was created or updated in the last 24 hours. A job's whole
-cost counts once it had any activity in the window, so the sum is an
-upper bound for the window (a re-render of an old job counts that job's
-earlier costs too). A deleted job stays in the list as a row of its own
-(its job_deleted event, with its times), so deleting a job doesn't hide
-what it cost.
+Reads GET /admin/costs (X-Admin-Token) and compares its
+spend_last_24h_usd with the limit: the spend ledger, where every paid
+stage (analysis, render, …) books what it cost when it ends — Groq,
+Claude, Modal and Railway's CPU/RAM — whatever becomes of the job, so
+deleting a job, even while it runs, doesn't hide what it cost. Storage
+and egress (estimates of a few cents per job) aren't in it. One request.
 
+An API without spend_last_24h_usd (deployed before 2026-11-30): the sum
+of usd_all_in over every job created or updated in the last 24 hours
+instead. A job's whole cost counts once it had any activity in the
+window, so that's an upper bound for its jobs (a re-render of an old job
+counts that job's earlier costs too) — but deleted jobs are missing.
 Job times come from the /admin/costs rows when they carry created_at /
 updated_at, otherwise from GET /jobs (all jobs for the admin token).
 With accounts off /jobs is 404: if even the all-time total is under
@@ -143,6 +147,9 @@ def check(token: str, limit: float, now: float, *, fetch=get_json) -> bool:
     if status != 200 or not isinstance(costs, dict):
         raise CheckError(f"/admin/costs answered HTTP {status}")
 
+    booked = costs.get("spend_last_24h_usd")
+    if isinstance(booked, (int, float)) and not isinstance(booked, bool):
+        return float(booked) <= limit
     rows = costs.get("rows") or []
     if not rows:
         return True
