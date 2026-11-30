@@ -3,7 +3,8 @@
  * asks for notifications, and when Cleo finishes while the tab isn't in
  * view, the browser shows one, in the visitor's language, with the
  * project's name (as its row shows it). The poll goes on in the hidden
- * tab for that, also on the project page (whose own poll pauses). In
+ * tab for that, also on the project page during an export (its own poll
+ * pauses; a running analysis has no row link to it). In
  * view: none (the page shows it). Before 2026-11-30 the v2 app asked for
  * the permission but never notified.
  */
@@ -11,6 +12,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { WEB } from "./support/env";
 import { chooseFile, jobCard, openWithStorage, startGo } from "./support/app";
+import { TOUR_DONE } from "./support/vorschau";
 
 type Shown = { title: string; body?: string };
 
@@ -54,11 +56,18 @@ async function setHidden(page: Page, hidden: boolean) {
   }, hidden);
 }
 
-/** Upload `name` (the stub analyses it in `seconds`) and land on Projects. */
-async function upload(page: Page, stub: import("./support/fixtures").Stub, name: string, seconds: number) {
-  await stub.config({ by_filename: { [name]: { analysis_seconds: seconds } } });
+/** Upload `name` (the stub analyses it in `seconds`; `more`: its other
+ *  stub settings, e.g. render_seconds) and land on Projects. */
+async function upload(
+  page: Page,
+  stub: import("./support/fixtures").Stub,
+  name: string,
+  seconds: number,
+  more: Record<string, unknown> = {},
+) {
+  await stub.config({ by_filename: { [name]: { analysis_seconds: seconds, ...more } } });
   const media = await stub.media("grid.mp4");
-  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de", ...TOUR_DONE });
   await chooseFile(page, { name, mimeType: "video/mp4", buffer: media });
   await startGo(page);
   await expect(page).toHaveURL(`${WEB}/app`, { timeout: 60_000 });
@@ -90,20 +99,26 @@ test.describe("your video is ready", { tag: "@editor-v2" }, () => {
     expect(await shown(page)).toHaveLength(1);
   });
 
-  test("on the project page (its own poll pauses while hidden): told all the same", async ({ page, stub, isMobile }) => {
+  test("an export on the project page (its own poll pauses while hidden): told all the same", async ({
+    page,
+    stub,
+    isMobile,
+  }) => {
     test.skip(isMobile, "Chromium on a phone: no page notifications");
     await prepare(page);
-    const row = await upload(page, stub, "auf-der-seite.mp4", 60);
+    const row = await upload(page, stub, "projektseite.mp4", 4, { render_seconds: 25 });
+    await expect(row).toHaveAttribute("data-state", "ready", { timeout: 60_000 });
     await row.getByTestId("job-card-open").click();
     await expect(page).toHaveURL(/\/app\/p\/[0-9a-f]+$/);
+    await page.getByTestId("preview-finish").first().click();
     await expect(page.getByTestId("project")).toHaveAttribute("data-status", "processing", { timeout: 30_000 });
     await setHidden(page, true);
     await expect.poll(() => shown(page), { timeout: 90_000 }).toHaveLength(1);
     const [n] = await shown(page);
     expect(n.title).toBe("CleoCuts — dein Video ist fertig");
-    expect(n.body).toBe("auf-der-seite");
+    expect(n.body).toBe("projektseite");
     await setHidden(page, false);
-    await expect(page.getByTestId("project")).toHaveAttribute("data-status", "awaiting_review", { timeout: 30_000 });
+    await expect(page.getByTestId("project")).toHaveAttribute("data-status", "done", { timeout: 30_000 });
   });
 
   test("Chromium on a phone: finished while hidden, no notification and no permission prompt", async ({
@@ -122,7 +137,7 @@ test.describe("your video is ready", { tag: "@editor-v2" }, () => {
         return "granted";
       };
     });
-    const row = await upload(page, stub, "am-handy.mp4", 15);
+    const row = await upload(page, stub, "handy.mp4", 15);
     await setHidden(page, true);
     await page.waitForTimeout(25_000);
     await setHidden(page, false);
@@ -133,7 +148,7 @@ test.describe("your video is ready", { tag: "@editor-v2" }, () => {
 
   test("finished while the tab is in view: no notification", async ({ page, stub }) => {
     await prepare(page);
-    const row = await upload(page, stub, "im-blick.mp4", 8);
+    const row = await upload(page, stub, "sichtbar.mp4", 8);
     await expect(row).toHaveAttribute("data-state", "ready", { timeout: 60_000 });
     await page.waitForTimeout(3000);
     expect(await shown(page)).toEqual([]);
