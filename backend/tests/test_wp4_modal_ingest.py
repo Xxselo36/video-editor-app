@@ -539,7 +539,7 @@ def test_no_result_within_the_deadline_cancels_and_fails(
 
 def test_no_sign_of_life_is_given_up_and_retried_on_a_fresh_container(
         leader, analysis, modal_on, r2, monkeypatch):
-    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "1.0")
     job, tid = _r2_upload_job(r2)
     modal_on.plan = ["hang"]          # then the real container code
     _settle(leader)
@@ -556,7 +556,9 @@ def test_no_sign_of_life_is_given_up_and_retried_on_a_fresh_container(
 def test_a_silent_container_is_given_up_and_retried(leader, analysis,
                                                      modal_on, r2,
                                                      monkeypatch):
-    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "1.0")
+    # (the retry, a real container run, keeps beating)
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
 
     beats = []
 
@@ -579,7 +581,7 @@ def test_a_silent_container_is_given_up_and_retried(leader, analysis,
 def test_the_last_silent_attempt_names_its_cause(leader, analysis, modal_on,
                                                  r2, monkeypatch):
     monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "1")
-    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "1.0")
     job, tid = _r2_upload_job(r2)
     modal_on.plan = ["hang"]
     _settle(leader)
@@ -590,16 +592,63 @@ def test_the_last_silent_attempt_names_its_cause(leader, analysis, modal_on,
     assert ev["data"]["code"] == "analyze_unavailable"
 
 
+def test_the_last_stalled_attempt_names_its_cause(leader, analysis, modal_on,
+                                                  r2, monkeypatch):
+    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "1.0")
+
+    def beat_once_then_hang(kw):
+        key = modal_analyze.alive_key(kw["job_id"], kw["token"])
+        modal_on.data[key] = {"t": 1.0, "n": 1, "idle": 0.0}
+        return "hang"
+    job, tid = _r2_upload_job(r2)
+    modal_on.plan = [beat_once_then_hang]
+    _settle(leader)
+    t = ts().get(tid)
+    assert t.state == "dead" and "analyze_stalled" in t.last_error
+    assert "went silent" in t.last_error
+    assert store.get(job.id).error_code == "processing_interrupted"
+    [ev] = _events("analysis_failed")
+    assert ev["data"]["code"] == "analyze_stalled"
+
+
+def test_the_last_stuck_attempt_names_its_cause(leader, analysis, modal_on,
+                                                r2, monkeypatch):
+    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "1.0")
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
+    release = threading.Event()
+
+    def hangs(output_dir):
+        release.wait(10)
+        return _full_result(output_dir)
+    analysis["plan"] = [hangs]
+    job, tid = _r2_upload_job(r2)
+    try:
+        _settle(leader)
+        t = ts().get(tid)
+        assert t.state == "dead" and "analyze_stalled" in t.last_error
+        assert "is stuck" in t.last_error
+        [ev] = _events("analysis_failed")
+        assert ev["data"]["code"] == "analyze_stalled"
+    finally:
+        release.set()
+        th = modal_on.calls["fc-fake0"].thread
+        th.join(10)
+        assert not th.is_alive()
+
+
 def test_a_beating_container_is_not_cut_off(leader, analysis, modal_on, r2,
                                             monkeypatch):
     """A long step without progress (a long transcription): the heartbeat
     keeps the attempt alive past the silence limit."""
-    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
-    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "1.0")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "1.0")
     monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
 
     def slow(output_dir):
-        time.sleep(1.2)
+        time.sleep(2.5)
         return _full_result(output_dir)
     analysis["plan"] = [slow]
     job, tid = _r2_upload_job(r2)
@@ -677,12 +726,12 @@ def test_a_channel_down_from_the_start_leaves_the_deadline_alone(
     """No working channel when the call is spawned (a Modal Dict
     incident): no heartbeat can come, so the life rules don't apply —
     the analysis finishes as before."""
-    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
-    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "1.0")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "1.0")
     modal_on.dict_down = True
 
     def slow(output_dir):
-        time.sleep(1.2)
+        time.sleep(2.5)
         return _full_result(output_dir)
     analysis["plan"] = [slow]
     job, tid = _r2_upload_job(r2)
@@ -698,16 +747,16 @@ def test_a_channel_that_stops_answering_is_not_silence(
     """The Dict fails for a while mid-analysis: the API can't read the
     heartbeat, which says nothing about the container — silence counts
     again only once the channel answers."""
-    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
-    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "1.0")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "1.0")
     monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
     monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
 
     def outage(output_dir):
         modal_on.dict_down = True
-        time.sleep(1.0)
+        time.sleep(2.5)                  # longer than the silence limit
         modal_on.dict_down = False
-        time.sleep(0.2)
+        time.sleep(0.3)
         return _full_result(output_dir)
     analysis["plan"] = [outage]
     job, tid = _r2_upload_job(r2)
@@ -723,7 +772,7 @@ def test_a_stuck_analysis_is_given_up_and_retried(
     """The container is alive (its heartbeat goes on) but the analysis
     hangs — an RPC or an encode without a bound: it is given up as
     stalled and retried, not waited out to a final timeout."""
-    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "1.0")
     monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
     monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
     release = threading.Event()
@@ -749,12 +798,12 @@ def test_a_stuck_analysis_is_given_up_and_retried(
 
 def test_a_long_step_that_checks_for_cancel_is_not_stuck(
         leader, analysis, modal_on, r2, monkeypatch):
-    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "1.0")
     monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
     monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
 
     def long_step(output_dir):
-        end = time.monotonic() + 1.2
+        end = time.monotonic() + 3.0
         while time.monotonic() < end:
             analysis["cancel_check"]()
             time.sleep(0.05)

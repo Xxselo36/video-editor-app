@@ -102,7 +102,7 @@ let storage: import("./test-storage").MemoryStorage;
  *  (and other stored keys: `stored`). */
 async function open(
   local: Row[] = [],
-  { accounts = true, user = "u1", keys = {} as Record<string, string>, poll = true } = {},
+  { accounts = true, user = "u1", keys = {} as Record<string, string>, poll = true, hidden = false } = {},
 ) {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_AUTH_TEST", accounts ? "1" : "");
@@ -113,8 +113,9 @@ async function open(
   vi.stubGlobal("localStorage", storage);
   vi.stubGlobal("sessionStorage", new MemoryStorage());
   vi.stubGlobal("window", fakeWindow(storage));
-  doc.hidden = false;
-  doc.visibilityState = "visible";
+  // The tab as the page opens (hidden: the first answers arrive in it).
+  doc.hidden = hidden;
+  doc.visibilityState = hidden ? "hidden" : "visible";
   listeners.clear();
   vi.stubGlobal("document", doc);
   vi.stubGlobal("fetch", fakeFetch);
@@ -602,12 +603,12 @@ it("no Notification in this browser (iOS Safari): a hidden tab doesn't poll", as
 
 it("a project seen for the first time as finished (the page just opened): no notification", async () => {
   vi.stubGlobal("Notification", FakeNotification);
-  await setHidden(true);
   server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
-  await open([LOCAL_A]);
-  doc.hidden = true;
-  doc.visibilityState = "hidden";
-  await tick();
+  // Opened in a hidden tab: its first answers come while hidden.
+  await open([LOCAL_A], { ...EN, hidden: true });
+  await vi.advanceTimersByTimeAsync(12_000);
+  await flush();
+  expect(rows()).toContain("A:ready:anderswo.mp4"); // seen, already finished
   expect(shown).toEqual([]);
 });
 
