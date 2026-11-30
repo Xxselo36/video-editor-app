@@ -18,6 +18,7 @@ import { refreshMe } from "@/lib/account";
 import { apiFetch } from "@/lib/api";
 import { describeError, jobErrorText } from "@/lib/errors";
 import type { JobStatus } from "@/features/jobs/types";
+import { useWatchWhileHidden } from "@/features/jobs/watchWhileHidden";
 import { reopenJob } from "@/features/project/projectApi";
 
 export type ExportPhase = "closed" | "confirm" | "saving" | "rendering" | "done" | "failed";
@@ -69,6 +70,8 @@ export function useExportFlow({
   const [instant, setInstant] = useState(false);
   // POST /render answered: from then on the job's state is the truth.
   const [posted, setPosted] = useState(false);
+  // A hidden tab: "your video is ready" comes from the jobs store's poll.
+  useWatchWhileHidden(phase === "rendering" && posted);
   const [reopening, setReopening] = useState(false);
   const [reopenError, setReopenError] = useState<string | null>(null);
   const actions = useRef<{ save: () => Promise<void>; reset: () => void } | null>(null);

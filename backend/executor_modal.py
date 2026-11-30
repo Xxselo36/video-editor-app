@@ -233,6 +233,45 @@ def stop_orphans(ts: Any) -> int:
     return n
 
 
+def life_limits() -> tuple[float, float]:
+    """(start, silence) in seconds; 0 turns a rule off.
+    CLEO_MODAL_LIFE_START_S (420): no progress and no heartbeat at all
+    this long after the spawn, so the call never started or its
+    container is gone. CLEO_MODAL_LIFE_SILENCE_S (180): the heartbeat
+    (every modal_analyze.ALIVE_EVERY_S, 20 s) stopped this long ago, so
+    the container died. Either ends the attempt as ours
+    (analyze_unavailable / analyze_stalled): retried on a fresh
+    container long before the deadline. A container from before the
+    heartbeat (a deploy in between) writes progress but no heartbeat,
+    and only the start rule applies to it. Both count only while the
+    channel answers: a Dict that can't be read (or wasn't there when the
+    call was spawned) says nothing about the container, and then the
+    deadline alone applies, as before. 2026-11-30: a call that never
+    delivered held its job for the whole deadline (~18 min for a 1-min
+    video) and then failed it without another attempt."""
+    start = _env_s("CLEO_MODAL_LIFE_START_S", 420.0)
+    silence = _env_s("CLEO_MODAL_LIFE_SILENCE_S", 180.0)
+    return max(0.0, start), max(0.0, silence)
+
+
+def stuck_limit(limit_s: float) -> float:
+    """How long the container's analysis may go without a word (no
+    progress report, no cancel check: the heartbeat's "idle") while the
+    heartbeat goes on, before the attempt counts as stuck
+    (analyze_stalled, retried) — a call that hangs in the container
+    (an RPC or an encode without a bound) instead of waiting out the
+    deadline and failing for good. CLEO_MODAL_STUCK_S, else half the
+    deadline and at least 15 min: far longer than any step that neither
+    reports nor checks for a cancel. 0 turns it off."""
+    raw = os.environ.get("CLEO_MODAL_STUCK_S", "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return max(900.0, 0.5 * limit_s)
+
+
 def deadline_s(seconds: float | None, size_bytes: float | None) -> float:
     """The longest wait for one call (see the module doc)."""
     cap_default = FUNCTION_TIMEOUT_S + 300.0
@@ -300,6 +339,10 @@ def _give_up_reason(exc: BaseException) -> tuple[str, str]:
 # ── one call ─────────────────────────────────────────────────────────
 
 
+# _Channel.alive(): the channel didn't answer (not "no heartbeat").
+UNREADABLE = object()
+
+
 class _Channel:
     """The API side of modal_analyze's Dict: the fence and progress."""
 
@@ -316,13 +359,16 @@ class _Channel:
             _log(f"[modal] analyze channel unavailable ({type(e).__name__}: "
                  f"{e}) — no progress, no remote fence for job {job_id}")
 
-    def set_fence(self) -> None:
+    def set_fence(self) -> bool:
+        """Write this attempt's fence; whether the channel took it."""
         if self.d is None:
-            return
+            return False
         try:
             self.d.put(modal_analyze.fence_key(self.job_id), self.token)
         except Exception as e:
             _log(f"[modal] fence write for job {self.job_id} failed: {e}")
+            return False
+        return True
 
     def superseded(self) -> bool:
         """Is a later fence there: this call stopped on purpose
@@ -336,17 +382,21 @@ class _Channel:
             return False
         return modal_analyze.newer(cur, self.token)
 
-    def relay(self, progress: Callable[[Any, float], None] | None) -> None:
-        if self.d is None or progress is None:
-            return
+    def relay(self, progress: Callable[[Any, float], None] | None) -> bool:
+        """Pass the container's newest progress to `progress`. True when
+        there was a new value (a sign of life)."""
+        if self.d is None:
+            return False
         try:
             v = self.d.get(modal_analyze.progress_key(self.job_id,
                                                       self.token))
         except Exception:
-            return
+            return False
         if not isinstance(v, dict) or v.get("t") == self._last_t:
-            return
+            return False
         self._last_t = v.get("t")
+        if progress is None:
+            return True
         text = str(v.get("text") or "")
         code = v.get("code")
         msg: Any = text
@@ -354,6 +404,20 @@ class _Channel:
             msg = errors.StageMessage(text, code, v.get("params") or {})
         pct = v.get("pct")
         progress(msg, float(pct) if isinstance(pct, (int, float)) else -1)
+        return True
+
+    def alive(self) -> Any:
+        """The container's last heartbeat (modal_analyze.alive_key:
+        {"n": its counter, "idle": seconds}), None before the first one
+        or without a channel, UNREADABLE when the channel didn't
+        answer."""
+        if self.d is None:
+            return None
+        try:
+            v = self.d.get(modal_analyze.alive_key(self.job_id, self.token))
+        except Exception:
+            return UNREADABLE
+        return v if isinstance(v, dict) else None
 
     def read_gate(self) -> dict | None:
         """The container's measured length, once it is there."""
@@ -375,8 +439,9 @@ class _Channel:
         if self.d is None:
             return
         # (gate / verdict: the container drops them once it has read the
-        # verdict.)
-        for key in (modal_analyze.progress_key(self.job_id, self.token),):
+        # verdict. The heartbeat too, when it ends; not when it is gone.)
+        for key in (modal_analyze.progress_key(self.job_id, self.token),
+                    modal_analyze.alive_key(self.job_id, self.token)):
             try:
                 self.d.pop(key, None)
             except Exception:
@@ -411,15 +476,25 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
                                "analyze_unavailable") from e
     poll_s = max(0.01, _env_s("CLEO_MODAL_POLL_S", 10.0))
     start_s = _env_s("CLEO_MODAL_START_TIMEOUT_S", 120.0)
+    life_start_s, life_silence_s = life_limits()
     limit_s = deadline_s(seconds, size)
+    stuck_s = stuck_limit(limit_s)
     ch = _Channel(job_id, token)
     if gate is not None and ch.d is None:
         raise ModalIngestError("analyze channel unavailable: the length of "
                                "this upload can't be checked")
-    ch.set_fence()
+    # The life rules only with a channel that works (life_limits).
+    watch = ch.set_fence()
     call = None
     ok = no_bill = started = False
     stuck = probes = 0
+    # Signs of life: a new progress value or heartbeat (life_limits).
+    life_at: float | None = None
+    beat: Any = None
+    beat_at: float | None = None
+    # The last poll the channel didn't answer: silence counts from after
+    # it (the container may have spoken meanwhile).
+    blind_at: float | None = None
     gate_exc: BaseException | None = None
     gated = gate is None
     t0 = time.monotonic()
@@ -460,7 +535,39 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
                 if not (pipeline._is_poll_timeout(e)
                         and time.monotonic() - t_poll >= wait_s / 2):
                     raise
-            ch.relay(progress)
+            now = time.monotonic()
+            if ch.relay(progress):
+                life_at = now
+            hb = ch.alive()
+            idle = None
+            if hb is UNREADABLE:
+                blind_at = now
+            elif hb is not None:
+                if hb.get("n") != beat:
+                    beat, beat_at, life_at = hb.get("n"), now, now
+                    if isinstance(hb.get("idle"), (int, float)):
+                        idle = float(hb["idle"])
+            if watch and hb is not UNREADABLE:
+                since = max(t0, blind_at or t0)
+                if life_at is None:
+                    if life_start_s > 0 and now - since >= life_start_s:
+                        raise pipeline._ModalGiveUp(
+                            "render_unavailable",
+                            f"no sign of life from the analysis within "
+                            f"{now - t0:.0f} s (not started, or gone "
+                            "before its first word)")
+                elif beat_at is not None and life_silence_s > 0:
+                    quiet = now - max(beat_at, since)
+                    if quiet >= life_silence_s:
+                        raise pipeline._ModalGiveUp(
+                            "render_stalled",
+                            f"the analysis went silent: no heartbeat for "
+                            f"{quiet:.0f} s")
+                if idle is not None and stuck_s > 0 and idle >= stuck_s:
+                    raise pipeline._ModalGiveUp(
+                        "render_stalled",
+                        f"the analysis is stuck: its container is alive "
+                        f"but nothing moved for {idle:.0f} s")
             if not gated:
                 asked = ch.read_gate()
                 if asked is not None:

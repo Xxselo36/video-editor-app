@@ -21,10 +21,15 @@ let effects = false;
 const cleanups: ((() => void) | undefined)[] = [];
 
 type Row = Record<string, unknown>;
-const SUMMARY = ["id", "status", "message", "progress", "stage", "filename", "title", "created_at", "updated_at", "expires_at", "has_output"];
-const STATUS = ["id", "status", "message", "progress", "stage", "title", "created_at", "updated_at", "expires_at", "has_output"];
+const SUMMARY = ["id", "status", "message", "progress", "stage", "filename", "title", "created_at", "updated_at", "expires_at", "has_output", "error", "error_code"];
+const STATUS = ["id", "status", "message", "progress", "stage", "title", "created_at", "updated_at", "expires_at", "has_output", "error", "error_code"];
 
 const server = new Map<string, Row>();
+/** The status requests asked (GET /jobs/status), the list requests. */
+let statusAsked = 0;
+let listAsked = 0;
+/** Set: the status answers wait for it (a request still out). */
+let statusHeld: Promise<void> | null = null;
 /** The account the requests carry (the token). */
 let asUser = "u1";
 /** The list answers this status (0: as it should). */
@@ -46,11 +51,14 @@ function answer(body: unknown, init: RequestInit): Response {
 async function fakeFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const u = new URL(url);
   if (u.pathname === "/jobs" && u.searchParams.get("fields") === "summary") {
+    listAsked++;
     if (listFails) return new Response("{}", { status: listFails });
     const rows = [...server.values()].filter(mine).sort((a, b) => Number(b.created_at) - Number(a.created_at));
     return answer(rows.map((j) => pick(j, SUMMARY)), init);
   }
   if (u.pathname === "/jobs/status") {
+    statusAsked++;
+    if (statusHeld) await statusHeld;
     const ids = (u.searchParams.get("ids") ?? "").split(",").filter(Boolean);
     const ok = (id: string) => server.has(id) && mine(server.get(id)!) && !statusHides.has(id);
     return answer({ jobs: ids.filter(ok).map((id) => pick(server.get(id)!, STATUS)), missing: ids.filter((id) => !ok(id)) }, init);
@@ -75,11 +83,13 @@ async function tick() {
 const listeners = new Map<string, (() => void)[]>();
 const doc = {
   hidden: false,
+  visibilityState: "visible",
   addEventListener: (t: string, f: () => void) => listeners.set(t, [...(listeners.get(t) ?? []), f]),
   removeEventListener: (t: string, f: () => void) => listeners.set(t, (listeners.get(t) ?? []).filter((g) => g !== f)),
 };
 async function setHidden(hidden: boolean) {
   doc.hidden = hidden;
+  doc.visibilityState = hidden ? "hidden" : "visible";
   (listeners.get("visibilitychange") ?? []).forEach((f) => f());
   await flush();
 }
@@ -90,7 +100,10 @@ let storage: import("./test-storage").MemoryStorage;
 
 /** /app opens (accounts on, signed in as `user`) with this device's list
  *  (and other stored keys: `stored`). */
-async function open(local: Row[] = [], { accounts = true, user = "u1", keys = {} as Record<string, string> } = {}) {
+async function open(
+  local: Row[] = [],
+  { accounts = true, user = "u1", keys = {} as Record<string, string>, poll = true, hidden = false } = {},
+) {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_AUTH_TEST", accounts ? "1" : "");
   vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "");
@@ -100,7 +113,9 @@ async function open(local: Row[] = [], { accounts = true, user = "u1", keys = {}
   vi.stubGlobal("localStorage", storage);
   vi.stubGlobal("sessionStorage", new MemoryStorage());
   vi.stubGlobal("window", fakeWindow(storage));
-  doc.hidden = false;
+  // The tab as the page opens (hidden: the first answers arrive in it).
+  doc.hidden = hidden;
+  doc.visibilityState = hidden ? "hidden" : "visible";
   listeners.clear();
   vi.stubGlobal("document", doc);
   vi.stubGlobal("fetch", fakeFetch);
@@ -110,9 +125,11 @@ async function open(local: Row[] = [], { accounts = true, user = "u1", keys = {}
   asUser = user;
   if (accounts) auth.publishAuthState({ loaded: true, signedIn: true, userId: user });
   store = await import("./jobsStore");
-  effects = true;
-  store.useProjects();
-  effects = false;
+  if (poll) {
+    effects = true;
+    store.useProjects();
+    effects = false;
+  }
   await flush();
 }
 
@@ -127,9 +144,27 @@ const RUNNING = { id: "A", owner: "u1", status: "processing", progress: 40, stag
 const READY = { id: "B", owner: "u1", status: "awaiting_review", progress: 100, filename: "bleibt.mp4", created_at: NOW - 100, updated_at: NOW - 50 };
 const LOCAL_A = { jobId: "A", filename: "anderswo.mp4", timestamp: Date.now() - 10_000 };
 
+/** The browser's notifications (lib/notify): what was shown. */
+const shown: { title: string; body?: string; tag?: string }[] = [];
+class FakeNotification {
+  static permission = "granted";
+  onclick: (() => void) | null = null;
+  constructor(title: string, opts?: { body?: string; tag?: string }) {
+    shown.push({ title, body: opts?.body, tag: opts?.tag });
+  }
+  close() {}
+}
+/** The language the notification tests read (any system locale). */
+const EN = { keys: { "cleocuts.lang": "en" } };
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   server.clear();
+  statusAsked = 0;
+  listAsked = 0;
+  statusHeld = null;
+  shown.length = 0;
+  FakeNotification.permission = "granted";
   server.set("A", { ...RUNNING });
   server.set("B", { ...READY });
   listFails = 0;
@@ -494,4 +529,189 @@ it("another account signs in while the list's body is read: none of it lands, al
   for (let i = 0; i < 3; i++) await tick();
   expect(page()).toEqual({ ready: true, serverLoaded: true, rows: ["C:processing:zwei.mp4", "E:ready:eigen.mp4"] });
   aKept();
+});
+
+// ── "your video is ready" (lib/notify) ───────────────────────────────
+
+const READY_TITLE = "CleoCuts — your video is ready";
+
+for (const [what, status] of [
+  ["the analysis", "awaiting_review"],
+  ["an export", "done"],
+] as const) {
+  it(`${what} finishes while the tab is hidden (notifications allowed): polled on, told once, with the row's name`, async () => {
+    vi.stubGlobal("Notification", FakeNotification);
+    await open([{ ...LOCAL_A, name: "Mein Vlog" }], EN);
+    await tick();
+    await setHidden(true);
+    await vi.advanceTimersByTimeAsync(12_000);
+    await flush();
+    expect(shown).toEqual([]);
+    server.set("A", { ...RUNNING, status, progress: 100 });
+    await vi.advanceTimersByTimeAsync(6000);
+    await flush();
+    expect(shown).toEqual([{ title: READY_TITLE, body: "Mein Vlog", tag: "cleocuts-ready-A" }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await setHidden(false);
+    await tick();
+    expect(shown).toHaveLength(1);
+  });
+}
+
+it("finished while the tab is in view: no notification (the page shows it)", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  await open([LOCAL_A], EN);
+  await tick();
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
+  await tick();
+  expect(rows()).toContain("A:ready:anderswo.mp4");
+  expect(shown).toEqual([]);
+});
+
+it("a hidden tab polls slower, and not at all without notifications (as before)", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  await open([LOCAL_A]);
+  await tick();
+  await setHidden(true);
+  let before = statusAsked;
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  // Every 5 s (not every 2 s) while hidden.
+  expect(statusAsked - before).toBeGreaterThanOrEqual(5);
+  expect(statusAsked - before).toBeLessThanOrEqual(7);
+  await setHidden(false);
+  FakeNotification.permission = "denied";
+  await tick();
+  await setHidden(true);
+  before = statusAsked;
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  expect(statusAsked).toBe(before);
+  expect(shown).toEqual([]);
+});
+
+it("no Notification in this browser (iOS Safari): a hidden tab doesn't poll", async () => {
+  await open([LOCAL_A]);
+  await tick();
+  await setHidden(true);
+  const before = statusAsked;
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  expect(statusAsked).toBe(before);
+});
+
+it("a project seen for the first time as finished (the page just opened): no notification", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
+  // Opened in a hidden tab: its first answers come while hidden.
+  await open([LOCAL_A], { ...EN, hidden: true });
+  await vi.advanceTimersByTimeAsync(12_000);
+  await flush();
+  expect(rows()).toContain("A:ready:anderswo.mp4"); // seen, already finished
+  expect(shown).toEqual([]);
+});
+
+it("an export that failed (back in review with its error): no \"ready\" notification", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  await open([LOCAL_A], EN);
+  await tick();
+  await setHidden(true);
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100, error_code: "render_failed" });
+  await vi.advanceTimersByTimeAsync(6000);
+  await flush();
+  expect(shown).toEqual([]);
+});
+
+it("the body is the row's name: no file extension, \"Untitled\" without one; each project its own tag", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  server.set("C", { ...RUNNING, id: "C", filename: null, title: null });
+  await open([LOCAL_A, { jobId: "C", filename: "", timestamp: Date.now() - 5000 }], EN);
+  await tick();
+  await setHidden(true);
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
+  server.set("C", { ...RUNNING, id: "C", filename: null, title: null, status: "awaiting_review", progress: 100 });
+  await vi.advanceTimersByTimeAsync(6000);
+  await flush();
+  expect(shown).toEqual(
+    expect.arrayContaining([
+      { title: READY_TITLE, body: "anderswo", tag: "cleocuts-ready-A" },
+      { title: READY_TITLE, body: "Untitled", tag: "cleocuts-ready-C" },
+    ]),
+  );
+  expect(shown).toHaveLength(2);
+});
+
+it("back while a hidden tab's poll is out: the full refresh (the account's list) still runs", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  await open([LOCAL_A], EN);
+  await tick();
+  await setHidden(true);
+  let release!: () => void;
+  statusHeld = new Promise<void>((r) => (release = r));
+  // The hidden tab's next poll goes out and waits for its answer.
+  await vi.advanceTimersByTimeAsync(6000);
+  await flush();
+  const listsBefore = listAsked;
+  await setHidden(false);
+  statusHeld = null;
+  release();
+  await flush();
+  await tick();
+  expect(listAsked).toBeGreaterThan(listsBefore);
+});
+
+it("the project page (its own poll pauses while hidden): the store watches meanwhile and tells", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  await open([LOCAL_A], { ...EN, poll: false });
+  const { useWatchWhileHidden } = await import("./watchWhileHidden");
+  effects = true;
+  useWatchWhileHidden(true);
+  effects = false;
+  await flush();
+  // In view: the page polls itself, not the store.
+  await vi.advanceTimersByTimeAsync(10_000);
+  await flush();
+  expect(statusAsked).toBe(0);
+  await setHidden(true);
+  await flush();
+  await vi.advanceTimersByTimeAsync(6000);
+  await flush();
+  expect(statusAsked).toBeGreaterThan(0);
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
+  await vi.advanceTimersByTimeAsync(6000);
+  await flush();
+  expect(shown).toEqual([{ title: READY_TITLE, body: "anderswo", tag: "cleocuts-ready-A" }]);
+  // Back in view: the store lets go (the page's own poll goes on).
+  await setHidden(false);
+  const asked = statusAsked;
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  expect(statusAsked).toBe(asked);
+});
+
+it("the project page without notifications: nothing polls while hidden", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  FakeNotification.permission = "default";
+  await open([LOCAL_A], { ...EN, poll: false });
+  const { useWatchWhileHidden } = await import("./watchWhileHidden");
+  effects = true;
+  useWatchWhileHidden(true);
+  effects = false;
+  await setHidden(true);
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  expect(statusAsked).toBe(0);
+});
+
+it("Chrome on a phone (no page notifications) or a constructor that threw: no hidden-tab polling for them", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  vi.stubGlobal("navigator", { languages: ["en-US"], userAgentData: { mobile: true } });
+  await open([LOCAL_A], EN);
+  await tick();
+  await setHidden(true);
+  const before = statusAsked;
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  expect(statusAsked).toBe(before);
 });
