@@ -285,7 +285,7 @@ def test_presign_soft_check(client, enforce, bearer, monkeypatch):
     import backend.storage as storage
     monkeypatch.setattr(storage, "r2_available", lambda: True)
     monkeypatch.setattr(storage, "presign_upload",
-                        lambda filename, content_type, prefix: {
+                        lambda filename, content_type, prefix, size=None: {
                             "storage_key": prefix + "k.mp4"})
     r = client.post("/uploads/presign", headers=bearer(), json={})
     assert r.status_code == 402
@@ -295,7 +295,7 @@ def test_presign_soft_check(client, enforce, bearer, monkeypatch):
                     json={"duration": 6000})
     assert r.json()["detail"]["code"] == "quota_exceeded"
     r = client.post("/uploads/presign", headers=bearer(),
-                    json={"duration": 60})
+                    json={"duration": 60, "size": 1000})
     assert r.status_code == 200
 
 

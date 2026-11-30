@@ -391,7 +391,7 @@ def test_presign_per_user_limit_from_the_database(client, auth_on, bearer,
     assert (r.status_code, r.json()) == (429,
                                          {"detail": "too_many_active_jobs", "code": "too_many_active_jobs", "params": {}})
     assert client.post("/uploads/presign", headers=bearer("user_b"),
-                       json={}).status_code == 200
+                       json={"size": 1000}).status_code == 200
 
 
 # ── crash safety ─────────────────────────────────────────────────────

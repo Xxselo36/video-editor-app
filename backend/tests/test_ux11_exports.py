@@ -729,12 +729,11 @@ def test_instant_export_takes_the_words_that_play(client, render, spec_on):
 
 def test_v1_export_is_unchanged(client, render, paying, monkeypatch):
     """Review A: without {"client": "v2"} an export behaves as before
-    UX11 — no per-account / daily / queue caps, no bonus-clip gate, no
-    fair-use charge, the post text made every time, the old file name."""
+    UX11 — no bonus-clip gate, no fair-use charge, the post text made
+    every time, the old file name. (The abuse caps hold for it too since
+    2026-11-30: test_every_export_has_the_abuse_caps.)"""
     h = paying()
-    monkeypatch.setenv("CLEO_MAX_RENDERS_PER_JOB_DAY", "1")
-    monkeypatch.setenv("CLEO_MAX_RENDER_QUEUE", "1")
-    monkeypatch.setattr(M, "_render_backlog", lambda: 5)
+    monkeypatch.setenv("CLEO_MAX_RENDERS_PER_USER", "0")
     now = time.time()
     a = _fairuse_job(60)
     store.update(a.id, renders_ok=9, render_times=[now - 10, now - 5],
@@ -743,7 +742,6 @@ def test_v1_export_is_unchanged(client, render, paying, monkeypatch):
     render.gate = threading.Event()
     assert client.post(f"/jobs/{a.id}/render", json={"subtitles": UNITS},
                        headers=h).status_code == 200
-    # a second export of the same account at once: queued, not refused
     assert client.post(f"/jobs/{b.id}/render", json={"subtitles": UNITS},
                        headers=h).status_code == 200
     render.gate.set()
@@ -753,7 +751,9 @@ def test_v1_export_is_unchanged(client, render, paying, monkeypatch):
     assert "hook_clips_enabled" not in first["settings"]
     assert _usage_rows(a.id) == {}                           # no charge
     assert store.get(a.id).export_client is None
-    assert store.get(a.id).render_times == [now - 10, now - 5]
+    # its request time is kept, as a v2 export's (the daily cap)
+    assert store.get(a.id).render_times[:2] == [now - 10, now - 5]
+    assert len(store.get(a.id).render_times) == 3
     names = []
     monkeypatch.setattr(M, "_media", lambda job, key, mt, nr, download_name=None,
                         cache=None: names.append(download_name) or {})
@@ -761,6 +761,38 @@ def test_v1_export_is_unchanged(client, render, paying, monkeypatch):
     client.get(f"/jobs/{a.id}/download", params={"name": "v2"}, headers=h)
     assert names[0] == f"cleo_{a.id}_primary.mp4"            # as before
     assert names[1] == "mein_take_cleocuts.mp4"
+
+
+def test_every_export_has_the_abuse_caps(client, render, paying, monkeypatch):
+    """The abuse guards of POST /render hold without {"client": "v2"} too
+    (a script, the v1 editor): before 2026-11-30 such a request skipped
+    all three — reopen + render looped without a bound."""
+    h = paying()
+    now = time.time()
+    # the daily cap per video
+    monkeypatch.setenv("CLEO_MAX_RENDERS_PER_JOB_DAY", "2")
+    job = _review_job(owner="user_a", render_times=[now - 60, now - 30])
+    r = client.post(f"/jobs/{job.id}/render", json={"subtitles": UNITS}, headers=h)
+    assert (r.status_code, r.json()["code"]) == (429, "render_limit")
+    # the waiting exports
+    monkeypatch.setenv("CLEO_MAX_RENDERS_PER_JOB_DAY", "0")
+    monkeypatch.setenv("CLEO_MAX_RENDER_QUEUE", "1")
+    monkeypatch.setattr(M, "_render_backlog", lambda: 5)
+    r = client.post(f"/jobs/{job.id}/render", json={"subtitles": UNITS}, headers=h)
+    assert r.status_code == 503
+    monkeypatch.setattr(M, "_render_backlog", lambda: 0)
+    # one export of an account at a time
+    monkeypatch.setenv("CLEO_MAX_RENDERS_PER_USER", "1")
+    other = _review_job(owner="user_a")
+    render.gate = threading.Event()
+    assert client.post(f"/jobs/{other.id}/render", json={"subtitles": UNITS},
+                       headers=h).status_code == 200
+    r = client.post(f"/jobs/{job.id}/render", json={"subtitles": UNITS}, headers=h)
+    assert (r.status_code, r.json()["code"]) == (429, "too_many_renders")
+    render.gate.set()
+    assert _settled(other.id, "done")
+    # and its request time counts toward the daily cap
+    assert len(store.get(other.id).render_times) == 1
 
 
 def test_v1_export_never_takes_a_speculative_render(client, render, spec_on):

@@ -815,7 +815,10 @@ Proxies nicht erzeugen), `CLEO_MEDIA_ORPHAN_MAX` (200 Präfixe pro Lauf),
 (Ordner der lokalen Medien, Default `<CLEO_WORK_ROOT>/media`),
 `R2_ENDPOINT_URL` (nur Tests), `CLEO_UPLOAD_INITS_PER_HOUR` (60:
 so viele fortsetzbare Uploads darf ein Nutzer pro Stunde beginnen —
-bzw. eine Adresse, wenn Accounts aus sind; Fortsetzen und "Nochmal"
+bzw. eine Adresse, wenn Accounts aus sind — die des Besuchers: der letzte
+Eintrag von `X-Forwarded-For`, den Railways Edge anhängt, nicht die des
+Proxys; ein einfacher presigned PUT (`/uploads/presign`) zählt mit;
+Fortsetzen und "Nochmal"
 eines gestoppten Uploads zählen nicht; darüber 429 `too_many_uploads`,
 die Web-App (v2) sagt "Zu viele Uploads in kurzer Zeit"; 0 = kein Limit),
 `CLEO_DISK_MEZZ_MBPS` (40) / `CLEO_DISK_PREVIEW_MBPS` (10): die

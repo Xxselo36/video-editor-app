@@ -629,7 +629,8 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
         if call is not None and not no_bill:
             costs.record_modal(time.monotonic() - t0,
                                costs.RATES["modal_analyze_cores"],
-                               costs.RATES["modal_analyze_gib"])
+                               costs.RATES["modal_analyze_gib"],
+                               analysis=True)
         ch.close()
     if not isinstance(out, dict) or not (
             isinstance(out.get("error"), dict) or "res" in out):

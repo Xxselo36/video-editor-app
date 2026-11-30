@@ -1121,6 +1121,26 @@ def _media_of(job: Job) -> list[str]:
     return entries
 
 
+def _record_deleted_costs(job) -> None:
+    """What a job cost, kept as a job_deleted event (EVENTS_KEEP_DAYS) when
+    its row goes: GET /admin/costs lists it on, so the daily cost guard
+    still counts the spend of a job deleted the same day (a script that
+    deletes its jobs stayed invisible). Best effort: never stops the
+    delete."""
+    try:
+        usd = float((job.costs or {}).get("usd_total") or 0.0)
+        if usd <= 0:
+            return
+        store.record_event("job_deleted", job.id, {
+            "usd": round(usd, 5),
+            "video_minutes": round((job.duration or 0) / 60, 2),
+            "created_at": job.created_at, "updated_at": job.updated_at,
+            "test": bool((job.settings or {}).get("_cost_test"))})
+    except Exception as e:
+        print(f"[job {job.id}] keeping its costs on delete failed: "
+              f"{type(e).__name__}", flush=True)
+
+
 def _delete_job(job, late: bool = False) -> None:
     """Remove a job: in one transaction its row goes and its media
     (jobs/{id}/ + the upload) are queued in media_gc — in EVERY store
@@ -1149,6 +1169,7 @@ def _delete_job(job, late: bool = False) -> None:
     entries = _media_of(job)
     where = None  # every store (media.gc_stores)
     remote = _stop_remote_analysis(job.id)
+    _record_deleted_costs(job)
     store.delete(job.id, gc=entries, gc_store=where)
     if job.id and job.id not in _WORK_ROOT_RESERVED and "/" not in job.id:
         shutil.rmtree(_WORK_ROOT / job.id, ignore_errors=True)
@@ -3812,16 +3833,31 @@ def _upload_ttl_s(now: float | None = None) -> int:
     return ttl
 
 
+def _client_ip(request: Request) -> str:
+    """The visitor's address. The API runs behind Railway's edge, so the
+    connection's peer is one of its proxies (a different one from
+    request to request): the address the edge saw is the LAST entry of
+    X-Forwarded-For (it appends it; whatever a client sends itself is
+    further left). Without the header (a local run, the tests): the
+    peer."""
+    fwd = request.headers.get("x-forwarded-for", "")
+    last = fwd.rsplit(",", 1)[-1].strip() if fwd else ""
+    if last:
+        return last[:64]
+    return request.client.host if request.client else ""
+
+
 def _check_init_rate(user: User | None, request: Request) -> str | None:
-    """Count one multipart init of this caller (429 too_many_uploads past
-    the limit). Returns the key it was counted under (None: no limit),
-    for _INIT_RATE.refund when the init then fails."""
+    """Count one upload start of this caller — a multipart init or a
+    single presigned PUT (429 too_many_uploads past the limit). Returns
+    the key it was counted under (None: no limit), for _INIT_RATE.refund
+    when the start then fails."""
     limit = _init_limit()
     if limit <= 0:
         return None
     _INIT_RATE.limit = limit
     who = (f"u:{user.id}" if user is not None
-           else f"ip:{request.client.host if request.client else ''}")
+           else f"ip:{_client_ip(request)}")
     if not _INIT_RATE.allow(who):
         raise ApiRefusal(429, "too_many_uploads",
                          headers={"Retry-After": "600"})
@@ -4159,7 +4195,7 @@ async def upload_telemetry(request: Request,
         raise ApiRefusal(400, "invalid_json")
     if not isinstance(body, dict) or not isinstance(body.get("event"), str):
         raise ApiRefusal(400, "event_required")
-    who = _uid(user) or (request.client.host if request.client else "-")
+    who = _uid(user) or _client_ip(request) or "-"
     if not _TELEMETRY.allow(who):
         raise ApiRefusal(429, "too_many_requests")
     fields = []
@@ -4188,6 +4224,7 @@ async def upload_telemetry(request: Request,
 @app.post("/uploads/presign")
 def presign_upload_endpoint(
     payload: dict,
+    request: Request,
     user: User | None = Depends(current_user),
 ):
     """Return a presigned URL for direct-to-R2 upload.
@@ -4211,10 +4248,11 @@ def presign_upload_endpoint(
     """
     with _refusals("presign", user, payload.get("size"),
                    payload.get("duration")):
-        return _presign_upload(payload, user)
+        return _presign_upload(payload, user, request)
 
 
-def _presign_upload(payload: dict, user: User | None):
+def _presign_upload(payload: dict, user: User | None,
+                    request: Request | None = None):
     from backend.storage import r2_available, presign_upload
     # Paywall first, also without R2: the frontend falls back to the
     # legacy upload on 503, which would send the whole file before
@@ -4238,14 +4276,24 @@ def _presign_upload(payload: dict, user: User | None):
                                    resolution=payload.get("resolution"))
     if not r2_available():
         raise _no_direct_upload()
+    # A URL only with the size, signed into it (R2 refuses another
+    # length): without, it took any file up to 5 GiB — also one never
+    # followed by a job, parked in the bucket until its lifecycle rule.
+    if size <= 0:
+        raise ApiRefusal(400, "size_required")
+    # An upload start like a multipart init (the same hourly limit).
+    counted = _check_init_rate(user, request) if request is not None else None
     filename = str(payload.get("filename") or "upload.mp4").strip()
     content_type = str(
         payload.get("content_type") or "video/mp4"
     ).strip() or "video/mp4"
     try:
         info = presign_upload(filename=filename, content_type=content_type,
-                              prefix=auth.upload_prefix(user))
+                              prefix=auth.upload_prefix(user),
+                              size=int(size))
     except Exception as e:
+        if counted is not None:
+            _INIT_RATE.refund(counted)
         raise HTTPException(500, f"presign failed: {e}") from e
     return info
 
@@ -5826,9 +5874,11 @@ def admin_costs(x_admin_token: str = Header(default=""),
         # Everything in the legacy job folder is sent to the browser at
         # least once (source + preview in the editor, the final
         # downloads); stored objects: the API uploaded the analysis
-        # results (renders are Modal's), R2 serves them for free.
-        uploaded = sum(n for k, n in stored.items()
-                       if not k.removeprefix(prefix).startswith("r"))
+        # results (renders are Modal's), R2 serves them for free — unless
+        # the analysis ran on Modal too (it stores its own results).
+        uploaded = 0 if c.get("modal_analyze_s") else sum(
+            n for k, n in stored.items()
+            if not k.removeprefix(prefix).startswith("r"))
         c["usd_egress_est"] = costs.egress_usd(
             served + (uploaded if r2 else stored_bytes))
         total = c.get("usd_total", 0.0) + c["usd_storage"] + c["usd_egress_est"]
@@ -5850,6 +5900,25 @@ def admin_costs(x_admin_token: str = Header(default=""),
             "usd_all_in": round(total, 5),
             "usd_per_video_minute": round(total / minutes, 5) if minutes else None,
             "usage": {k: round(v, 2) for k, v in c.items() if not k.startswith("usd_")},
+        })
+    # Deleted jobs (their job_deleted events): what they cost stays in.
+    since = time.time() - EVENTS_KEEP_DAYS * 86400
+    for ev in store.events(since, kinds=("job_deleted",)):
+        d = ev.get("data") or {}
+        if exclude_tests and d.get("test"):
+            continue
+        usd = float(d.get("usd") or 0.0)
+        minutes = float(d.get("video_minutes") or 0.0)
+        rows.append({
+            "job_id": ev.get("job_id"), "deleted": True,
+            "test": bool(d.get("test")),
+            "created_at": d.get("created_at"),
+            "updated_at": d.get("updated_at") or ev.get("at"),
+            "video_minutes": round(minutes, 2), "storage_mb": 0.0,
+            "files_mb": {}, "usd": {"usd_total": round(usd, 5)},
+            "usd_all_in": round(usd, 5),
+            "usd_per_video_minute": round(usd / minutes, 5) if minutes else None,
+            "usage": {},
         })
     minutes = sum(r["video_minutes"] for r in rows)
     spent = sum(r["usd_all_in"] for r in rows)
@@ -7663,13 +7732,13 @@ def _render_caps(job: Job, user: User | None) -> None:
 
 def _render_start_fields(cur: Job, v2: bool = False) -> dict[str, Any]:
     """What every user export writes when it starts, besides the status:
-    which client exported (exports.is_v2), a v2 export's request time
-    (daily cap) and a speculative render it doesn't take over marked
-    stale."""
-    out: dict[str, Any] = {"export_client": "v2" if v2 else None}
-    if v2:
-        out["render_times"] = [*exports.recent_renders(cur.render_times),
-                               time.time()]
+    which client exported (exports.is_v2), its request time (the daily
+    cap counts every export) and a speculative render it doesn't take
+    over marked stale."""
+    out: dict[str, Any] = {"export_client": "v2" if v2 else None,
+                           "render_times": [
+                               *exports.recent_renders(cur.render_times),
+                               time.time()]}
     spec = cur.spec if isinstance(cur.spec, dict) else None
     if spec and spec.get("status") in ("running", "done"):
         out["spec"] = {**spec, "status": "stale"}
@@ -8110,8 +8179,10 @@ def post_render(job_id: str, payload: dict,
         out.update(instant=True, cost_seconds=0, gen=job.spec.get("gen"))
         return out
 
-    if v2:
-        _render_caps(job, user)
+    # The abuse guards hold for every export (a request without
+    # {"client": "v2"} — a script, the v1 editor — too); the other UX11
+    # rules stay v2's.
+    _render_caps(job, user)
     # UT4 opt-in (CLEO_CAPTION_ENGINE=optin): this request's
     # "caption_engine": "v2" asks for the v2 captions at the job's first
     # render. Kept on the job before the render starts; ignored in the

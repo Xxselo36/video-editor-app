@@ -107,9 +107,11 @@ def record_groq(audio_seconds: float) -> None:
 
 
 def record_modal(wall_seconds: float, cores: float | None = None,
-                 gib: float | None = None) -> None:
+                 gib: float | None = None, analysis: bool = False) -> None:
     """Add one Modal call (container time ≈ call wall time), by default
-    of the render function's size."""
+    of the render function's size. `analysis`: the upload's analysis
+    (analyze_r2), also counted as modal_analyze_s — it stores its own
+    results in R2 (no upload from the API: GET /admin/costs' egress)."""
     bucket = _current()
     if bucket is None:
         return
@@ -117,6 +119,8 @@ def record_modal(wall_seconds: float, cores: float | None = None,
     gib = RATES["modal_gib"] if gib is None else gib
     per_s = (RATES["modal_core_s"] * cores + RATES["modal_gib_s"] * gib)
     _add(bucket, "modal_s", wall_seconds)
+    if analysis:
+        _add(bucket, "modal_analyze_s", wall_seconds)
     _add(bucket, "usd_modal", wall_seconds * per_s)
 
 

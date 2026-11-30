@@ -4,8 +4,9 @@ Reads GET /admin/costs (X-Admin-Token) and adds up usd_all_in of every
 job that was created or updated in the last 24 hours. A job's whole
 cost counts once it had any activity in the window, so the sum is an
 upper bound for the window (a re-render of an old job counts that job's
-earlier costs too); jobs created *and* deleted inside the window are
-gone from the list and not counted.
+earlier costs too). A deleted job stays in the list as a row of its own
+(its job_deleted event, with its times), so deleting a job doesn't hide
+what it cost.
 
 Job times come from the /admin/costs rows when they carry created_at /
 updated_at, otherwise from GET /jobs (all jobs for the admin token).
