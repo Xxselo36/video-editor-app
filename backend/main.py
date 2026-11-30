@@ -6057,6 +6057,18 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
              "need_gb": _gb(_disk_need(s * 1e9, 600)),
              "fits": _disk_need(s * 1e9, 600) <= room}
             for s in (0.5, 1, 2, 3, 4)]
+    # Where an upload's analysis runs. "local": on this box, so it needs
+    # room on this disk, and an upload too big for it alone gets 507
+    # (fits_now). "modal": CLEO_EXECUTOR_INGEST=modal with the task queue,
+    # so Railway never downloads the upload and this disk limits nothing
+    # (_queue_disk_check).
+    queue = taskq.enabled()
+    ingest = taskq.executor("ingest") if queue else "local"
+    work = {"queue": queue, "ingest": ingest,
+            "max_queue": (taskq.max_queue() if queue
+                          else _env_int("CLEO_MAX_QUEUE", 20)),
+            "running_ingest": (taskq.running_limit("ingest") if queue
+                               else _ANALYZE_SLOTS.limit())}
     # Counts per code over each whole window (grouped in the database),
     # and the 50 newest refusals (newest first).
     by_code = {label: store.event_counts(now - span, "upload_refused",
@@ -6073,6 +6085,7 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         "reserved_gb": _gb(others),
         "room_gb": _gb(room),
         "proxy_cache_gb": _gb(_proxy_cache_bytes()),
+        "work": work,
         "fits_now": fits,
         "inflight": {**_INFLIGHT.counts(), "entries": _INFLIGHT.snapshot()},
         "init_rate": {"limit_per_hour": _init_limit(), **_INIT_RATE.stats()},
