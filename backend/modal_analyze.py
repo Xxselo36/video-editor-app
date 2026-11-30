@@ -231,17 +231,23 @@ class Channel:
             return
         every = ALIVE_EVERY_S if every_s is None else max(0.01, every_s)
         key = alive_key(self.job_id, self.token)
+        n = 0
+
+        def put() -> None:
+            nonlocal n
+            n += 1
+            try:
+                self.d.put(key, {"t": time.time(), "n": n})
+            except Exception as e:
+                self._failed("alive write", e)
+
+        # The first one on the caller's thread: the dict (looked up on
+        # first use) is ready before a second thread uses it.
+        put()
 
         def beat() -> None:
-            n = 0
-            while True:
-                n += 1
-                try:
-                    self.d.put(key, {"t": time.time(), "n": n})
-                except Exception as e:
-                    self._failed("alive write", e)
-                if self._alive_stop.wait(every) or self._fenced:
-                    return
+            while not (self._alive_stop.wait(every) or self._fenced):
+                put()
 
         self._alive_thread = threading.Thread(target=beat, daemon=True,
                                               name="analyze-alive")
