@@ -25,6 +25,8 @@ const SUMMARY = ["id", "status", "message", "progress", "stage", "filename", "ti
 const STATUS = ["id", "status", "message", "progress", "stage", "title", "created_at", "updated_at", "expires_at", "has_output"];
 
 const server = new Map<string, Row>();
+/** The status requests asked (GET /jobs/status). */
+let statusAsked = 0;
 /** The account the requests carry (the token). */
 let asUser = "u1";
 /** The list answers this status (0: as it should). */
@@ -51,6 +53,7 @@ async function fakeFetch(url: string, init: RequestInit = {}): Promise<Response>
     return answer(rows.map((j) => pick(j, SUMMARY)), init);
   }
   if (u.pathname === "/jobs/status") {
+    statusAsked++;
     const ids = (u.searchParams.get("ids") ?? "").split(",").filter(Boolean);
     const ok = (id: string) => server.has(id) && mine(server.get(id)!) && !statusHides.has(id);
     return answer({ jobs: ids.filter(ok).map((id) => pick(server.get(id)!, STATUS)), missing: ids.filter((id) => !ok(id)) }, init);
@@ -75,11 +78,13 @@ async function tick() {
 const listeners = new Map<string, (() => void)[]>();
 const doc = {
   hidden: false,
+  visibilityState: "visible",
   addEventListener: (t: string, f: () => void) => listeners.set(t, [...(listeners.get(t) ?? []), f]),
   removeEventListener: (t: string, f: () => void) => listeners.set(t, (listeners.get(t) ?? []).filter((g) => g !== f)),
 };
 async function setHidden(hidden: boolean) {
   doc.hidden = hidden;
+  doc.visibilityState = hidden ? "hidden" : "visible";
   (listeners.get("visibilitychange") ?? []).forEach((f) => f());
   await flush();
 }
@@ -101,6 +106,7 @@ async function open(local: Row[] = [], { accounts = true, user = "u1", keys = {}
   vi.stubGlobal("sessionStorage", new MemoryStorage());
   vi.stubGlobal("window", fakeWindow(storage));
   doc.hidden = false;
+  doc.visibilityState = "visible";
   listeners.clear();
   vi.stubGlobal("document", doc);
   vi.stubGlobal("fetch", fakeFetch);
@@ -127,9 +133,23 @@ const RUNNING = { id: "A", owner: "u1", status: "processing", progress: 40, stag
 const READY = { id: "B", owner: "u1", status: "awaiting_review", progress: 100, filename: "bleibt.mp4", created_at: NOW - 100, updated_at: NOW - 50 };
 const LOCAL_A = { jobId: "A", filename: "anderswo.mp4", timestamp: Date.now() - 10_000 };
 
+/** The browser's notifications (lib/notify): what was shown. */
+const shown: { title: string; body?: string }[] = [];
+class FakeNotification {
+  static permission = "granted";
+  onclick: (() => void) | null = null;
+  constructor(title: string, opts?: { body?: string }) {
+    shown.push({ title, body: opts?.body });
+  }
+  close() {}
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   server.clear();
+  statusAsked = 0;
+  shown.length = 0;
+  FakeNotification.permission = "granted";
   server.set("A", { ...RUNNING });
   server.set("B", { ...READY });
   listFails = 0;
@@ -494,4 +514,85 @@ it("another account signs in while the list's body is read: none of it lands, al
   for (let i = 0; i < 3; i++) await tick();
   expect(page()).toEqual({ ready: true, serverLoaded: true, rows: ["C:processing:zwei.mp4", "E:ready:eigen.mp4"] });
   aKept();
+});
+
+// ── "your video is ready" (lib/notify) ───────────────────────────────
+
+const READY_TITLE = "CleoCuts — your video is ready";
+
+for (const [what, status] of [
+  ["the analysis", "awaiting_review"],
+  ["an export", "done"],
+] as const) {
+  it(`${what} finishes while the tab is hidden (notifications allowed): polled on, told once, with the row's name`, async () => {
+    vi.stubGlobal("Notification", FakeNotification);
+    await open([{ ...LOCAL_A, name: "Mein Vlog" }]);
+    await tick();
+    await setHidden(true);
+    await vi.advanceTimersByTimeAsync(12_000);
+    await flush();
+    expect(shown).toEqual([]);
+    server.set("A", { ...RUNNING, status, progress: 100 });
+    await vi.advanceTimersByTimeAsync(6000);
+    await flush();
+    expect(shown).toEqual([{ title: READY_TITLE, body: "Mein Vlog" }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await setHidden(false);
+    await tick();
+    expect(shown).toHaveLength(1);
+  });
+}
+
+it("finished while the tab is in view: no notification (the page shows it)", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  await open([LOCAL_A]);
+  await tick();
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
+  await tick();
+  expect(rows()).toContain("A:ready:anderswo.mp4");
+  expect(shown).toEqual([]);
+});
+
+it("a hidden tab polls slower, and not at all without notifications (as before)", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  await open([LOCAL_A]);
+  await tick();
+  await setHidden(true);
+  let before = statusAsked;
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  // Every 5 s (not every 2 s) while hidden.
+  expect(statusAsked - before).toBeGreaterThanOrEqual(5);
+  expect(statusAsked - before).toBeLessThanOrEqual(7);
+  await setHidden(false);
+  FakeNotification.permission = "denied";
+  await tick();
+  await setHidden(true);
+  before = statusAsked;
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  expect(statusAsked).toBe(before);
+  expect(shown).toEqual([]);
+});
+
+it("no Notification in this browser (iOS Safari): a hidden tab doesn't poll", async () => {
+  await open([LOCAL_A]);
+  await tick();
+  await setHidden(true);
+  const before = statusAsked;
+  await vi.advanceTimersByTimeAsync(30_000);
+  await flush();
+  expect(statusAsked).toBe(before);
+});
+
+it("a project seen for the first time as finished (the page just opened): no notification", async () => {
+  vi.stubGlobal("Notification", FakeNotification);
+  await setHidden(true);
+  server.set("A", { ...RUNNING, status: "awaiting_review", progress: 100 });
+  await open([LOCAL_A]);
+  doc.hidden = true;
+  doc.visibilityState = "hidden";
+  await tick();
+  expect(shown).toEqual([]);
 });

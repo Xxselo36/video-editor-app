@@ -21,6 +21,11 @@ export async function requestNotificationPermission(): Promise<void> {
   }
 }
 
+/** Notifications allowed in this browser (asked at the upload). */
+export function notificationsGranted(): boolean {
+  return typeof Notification !== "undefined" && Notification.permission === "granted";
+}
+
 /** Show a notification only if the page isn't visible right now. */
 export function notifyIfHidden(title: string, body: string): void {
   if (typeof Notification === "undefined") return;

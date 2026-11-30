@@ -134,6 +134,12 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
+/** The current language outside React (a store, a notification): the
+ *  stored choice, else the browser's; English on the server. */
+export function currentLang(): Lang {
+  return typeof window === "undefined" ? "en" : readLang();
+}
+
 export function setLang(lang: Lang): void {
   try {
     localStorage.setItem(KEY, lang);
