@@ -1125,6 +1125,8 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                         raise _SpendLimitHold(obs.detail or "spend limit")
                     stored = _store_analysis(ctx, job_id, res, progress,
                                              where)
+                    # uploaded from here (costs.LATEST)
+                    costs.merge({"modal_stored_bytes": 0.0})
             except Exception as e:
                 progress.close()
                 if guard.tripped and not ctx.cancelled():

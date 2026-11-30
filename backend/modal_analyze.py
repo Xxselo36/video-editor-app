@@ -228,13 +228,16 @@ class Channel:
                  f"{type(e).__name__}: {e}")
         return cls(d, job_id, token)
 
-    def start_alive(self, every_s: float | None = None) -> None:
+    def start_alive(self, every_s: float | None = None,
+                    usage: dict[str, float] | None = None) -> None:
         """Write alive_key ({"t", "n", "idle"}) now and every ALIVE_EVERY_S
         until stop_alive(), from a daemon thread: the API's sign that this
         container still runs the attempt, and how long the analysis has
         gone without a progress report or a cancel check (idle, seconds:
         a stuck call shows there). Best effort; it stops by itself once a
-        newer attempt fenced this one out."""
+        newer attempt fenced this one out. `usage`: the attempt's cost
+        bucket, sent along as it grows ("usage") — what the API books
+        when the call never comes back (cancelled, given up)."""
         if self.d is None or self._alive_thread is not None:
             return
         every = ALIVE_EVERY_S if every_s is None else max(0.01, every_s)
@@ -245,8 +248,11 @@ class Channel:
             nonlocal n
             n += 1
             idle = round(time.monotonic() - self._touched, 1)
+            beat: dict[str, Any] = {"t": time.time(), "n": n, "idle": idle}
+            if usage is not None:
+                beat["usage"] = dict(usage)   # (copied under the GIL)
             try:
-                self.d.put(key, {"t": time.time(), "n": n, "idle": idle})
+                self.d.put(key, beat)
             except Exception as e:
                 self._failed("alive write", e)
 
@@ -499,7 +505,7 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
     except ValueError:
         alive_every = None
     try:
-        ch.start_alive(alive_every)
+        ch.start_alive(alive_every, usage)
         try:
             with costs.collecting(usage):
                 t = time.monotonic()

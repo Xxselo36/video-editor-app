@@ -95,6 +95,26 @@ def test_transcribes_and_merges_into_the_doc(client, groq):
     assert groq.languages == ["en"]
 
 
+def test_the_groq_call_is_booked(client, groq, monkeypatch):
+    """Never charged, but paid by us: the Groq call goes into the job's
+    costs and the spend ledger (the daily cost guard). Before, it ran
+    outside any tracked stage — invisible to both."""
+    from backend import costs
+    fake = whisper_groq.transcribe_via_groq
+
+    def paid(path, initial_prompt=None, language=None):
+        costs.record_groq(3.4)                     # billed as 10 s
+        return fake(path, initial_prompt=initial_prompt, language=language)
+    monkeypatch.setattr(whisper_groq, "transcribe_via_groq", paid)
+    job = _review_job()
+    assert _span(client, job.id).status_code == 200
+    assert store.get(job.id).costs["groq_audio_s"] == 10.0
+    [spend] = [e["data"] for e in store.events(0, kinds=("spend",))
+               if e["job_id"] == job.id]
+    assert spend["stage"] == "span"
+    assert spend["usd"] >= round(10 * costs.RATES["groq_whisper_s"], 6)
+
+
 def test_called_twice_is_idempotent(client, groq):
     job = _review_job()
     first = _span(client, job.id).json()

@@ -5285,7 +5285,10 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         language = ((job.settings or {}).get("spoken_language")
                     or (job.doc or {}).get("language") or None)
         try:
-            raw, offset = span_tx.transcribe(source, span, language, job.duration)
+            # Groq, paid by us (the job's costs, the spend ledger)
+            with costs.tracking(job_id, "span"):
+                raw, offset = span_tx.transcribe(source, span, language,
+                                                 job.duration)
         except span_tx.SpanError as e:
             raise ApiRefusal(e.status, e.code, **e.extra)
         outcome: dict[str, Any] = {}
@@ -5823,8 +5826,16 @@ def admin_costs(x_admin_token: str = Header(default=""),
     happened (costs.tracking, every stage), deleted jobs included — the
     daily cost guard's number (.github/scripts/cost_guard.py). Providers
     and Railway compute; no storage or egress estimate.
+    spend_ledger_complete: the ledger reaches back a whole day (its
+    oldest booking is older; not so on the first day after the ledger
+    came, or after a database cutover or restore — job_events moves
+    with neither). Until then the guard also looks at
+    active_last_24h_usd: usd_all_in of the jobs created or updated in
+    the last 24 h (the guard's number before the ledger).
     """
     _require_admin(x_admin_token)
+    day_ago = time.time() - 86400
+    active_24h = 0.0
     rows = []
     for job in store.list_all():
         c = dict(job.costs or {})
@@ -5863,7 +5874,8 @@ def admin_costs(x_admin_token: str = Header(default=""),
         # downloads); stored objects: the API uploaded the analysis
         # results (renders are Modal's), R2 serves them for free — but
         # not what an analysis on Modal stored itself (modal_stored_bytes,
-        # worker._analyze_remote).
+        # worker._analyze_remote; an estimate: a first preview the API
+        # replaced later stays subtracted).
         uploaded = max(0, sum(
             n for k, n in stored.items()
             if not k.removeprefix(prefix).startswith("r"))
@@ -5875,6 +5887,8 @@ def admin_costs(x_admin_token: str = Header(default=""),
         is_test = bool((job.settings or {}).get("_cost_test"))
         if exclude_tests and is_test:
             continue
+        if max(job.created_at or 0, job.updated_at or 0) >= day_ago:
+            active_24h += total
         rows.append({
             "job_id": job.id,
             "owner_id": job.owner_id,
@@ -5900,14 +5914,16 @@ def admin_costs(x_admin_token: str = Header(default=""),
     # The spend ledger (costs.tracking books every stage when it ends):
     # what the last 24 h cost, deleted jobs included — the daily cost
     # guard's number. Provider and Railway costs, no storage estimate.
-    day_ago = time.time() - 86400
     spent_24h = sum(
         float((e.get("data") or {}).get("usd") or 0.0)
         for e in store.events(day_ago, kinds=("spend",))
         if not (exclude_tests and (e.get("data") or {}).get("test")))
+    oldest = store.events(0, kinds=("spend",), limit=1)
     return {
         "note": "Estimates from backend/costs.py RATES — check provider prices.",
         "spend_last_24h_usd": round(spent_24h, 4),
+        "spend_ledger_complete": bool(oldest) and oldest[0]["at"] <= day_ago,
+        "active_last_24h_usd": round(active_24h, 4),
         "jobs": len(rows),
         "video_minutes": round(minutes, 2),
         "usd_total": round(spent, 4),

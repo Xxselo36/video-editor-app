@@ -59,12 +59,20 @@ anfällt**. Jede bezahlte Stufe (Analyse, Render, …) bucht bei ihrem
 Ende, was sie gekostet hat (Groq, Claude, Modal, Railway-CPU/RAM),
 unabhängig vom Projekt:
 - Gelöschte Projekte zählen mit, auch wenn sie mitten in der Arbeit
-  gelöscht wurden.
+  gelöscht wurden. Eine Analyse auf Modal, die nicht zurückkommt
+  (gelöscht, abgebrochen, hängengeblieben), bucht, was ihr Container
+  bis zum letzten Herzschlag (alle 20 s) für Groq/Claude gemeldet hat.
 - Test-Jobs (cost-test) zählen mit, es ist echtes Geld.
 - Nicht drin sind Speicher und Egress (Schätzungen pro Job in
   `usd_all_in`, wenige Cent).
 - Gebucht wird seit dem Deploy vom 30.11.2026; Buchungen älter als
   90 Tage werden gelöscht.
+- Reichen die Buchungen noch keinen ganzen Tag zurück
+  (`spend_ledger_complete` ist `false`: am ersten Tag nach dem Deploy
+  oder nach einem Datenbank-Umzug/Restore, die Buchungen ziehen nicht
+  mit um), muss zusätzlich `active_last_24h_usd` unter dem Limit
+  liegen: `usd_all_in` aller Projekte, die in den letzten 24 h angelegt
+  oder geändert wurden.
 
 Antwortet eine API ohne `spend_last_24h_usd` (ein Stand von vor dem
 30.11.2026, z. B. nach einem Rollback), summiert der Check stattdessen
@@ -147,7 +155,7 @@ Renders schlagen fehl, bis das Limit erhöht ist (genau das hat am
    muss grün werden.
 3. Danach schauen, *warum* das Limit erreicht war: Modal Dashboard →
    Usage (welche App, welcher Tag) und `/admin/costs` (siehe
-   Kosten-Alarm). Renders, die in der Zeit fehlgeschlagen sind, stehen
+   „Spend above COST_ALERT_USD_PER_DAY“). Renders, die in der Zeit fehlgeschlagen sind, stehen
    auf Fehler und müssen neu gestartet werden.
 
 ### Modal refused the call (resource exhausted)

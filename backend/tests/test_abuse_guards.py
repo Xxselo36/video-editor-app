@@ -221,33 +221,103 @@ def test_the_cost_tests_spend_can_be_left_out(client, monkeypatch):
         pytest.approx(r["usd"], abs=1e-4)
 
 
+def test_the_ledger_says_whether_it_reaches_back_a_day(client, monkeypatch):
+    """spend_ledger_complete: its oldest booking is a day old — not on its
+    first day, nor after a database cutover or restore (job_events moves
+    with neither). active_last_24h_usd: usd_all_in of the jobs created or
+    updated in the last 24 h (what the guard checks on such a day)."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    body = _costs(client)
+    assert (body["spend_ledger_complete"], body["active_last_24h_usd"]) == (
+        False, 0)
+    store.record_event("spend", "new", {"usd": 0.25, "stage": "render"})
+    assert _costs(client)["spend_ledger_complete"] is False
+    store.record_event("spend", "old", {"usd": 0.5, "stage": "render"},
+                       at=time.time() - 86400 - 60)
+    assert _costs(client)["spend_ledger_complete"] is True
+    fresh = store.create(None, {}, filename="a.mp4")
+    store.update(fresh.id, costs={"usd_total": 0.04}, duration=60.0)
+    old = store.create(None, {}, filename="b.mp4")
+    store.update(old.id, costs={"usd_total": 3.0}, duration=60.0)
+    long_ago = time.time() - 3 * 86400
+    store.modify(old.id, lambda j: {"created_at": long_ago,
+                                    "updated_at": long_ago})
+    assert store.get(old.id).updated_at == pytest.approx(long_ago)
+    body = _costs(client)
+    rows = {r["job_id"]: r["usd_all_in"] for r in body["rows"]}
+    assert body["active_last_24h_usd"] == pytest.approx(rows[fresh.id],
+                                                        abs=1e-4)
+
+
 def test_the_cost_guard_reads_the_ledger():
     """One request, the booked number — whatever the rows say (the rows'
     usd_all_in add storage over the whole retention and miss deleted
-    jobs)."""
+    jobs). While the ledger doesn't reach back a day, the jobs active in
+    the window must be under the limit too."""
     guard = _guard()
     now = time.time()
     asked = []
 
-    def api(booked, rows):
+    def api(booked, complete=True, active=0.0, rows=()):
         def fetch(path, token):
             asked.append(path)
-            return 200, {"spend_last_24h_usd": booked, "rows": rows}
+            return 200, {"spend_last_24h_usd": booked,
+                         "spend_ledger_complete": complete,
+                         "active_last_24h_usd": active, "rows": list(rows)}
         return fetch
-    rows = [{"job_id": "a", "usd_all_in": 50.0}]
-    assert guard.check("t", 10.0, now, fetch=api(3.0, rows)) is True
-    assert guard.check("t", 10.0, now, fetch=api(12.5, [])) is False
-    assert guard.check("t", 10.0, now, fetch=api(0, [])) is True
-    assert asked == ["/admin/costs"] * 3
-    # an API from before the ledger: the rows of the last 24 h, as before
-    old = [{"job_id": "a", "usd_all_in": 12.0, "created_at": now,
-            "updated_at": now},
-           {"job_id": "b", "usd_all_in": 40.0, "created_at": now - 3 * 86400,
-            "updated_at": now - 2 * 86400}]
+    big = [{"job_id": "a", "usd_all_in": 50.0}]
+    assert guard.check("t", 10.0, now, fetch=api(3.0, rows=big)) is True
+    assert guard.check("t", 10.0, now, fetch=api(12.5)) is False
+    assert guard.check("t", 10.0, now, fetch=api(0)) is True
+    # the ledger's first day: the higher of the two
     assert guard.check("t", 10.0, now,
-                       fetch=lambda p, t: (200, {"rows": old})) is False
-    assert guard.check("t", 15.0, now,
-                       fetch=lambda p, t: (200, {"rows": old})) is True
+                       fetch=api(3.0, complete=False, active=12.0)) is False
+    assert guard.check("t", 10.0, now,
+                       fetch=api(12.0, complete=False, active=3.0)) is False
+    assert guard.check("t", 10.0, now,
+                       fetch=api(3.0, complete=False, active=4.0)) is True
+    assert asked == ["/admin/costs"] * 6
+
+
+def test_the_cost_guard_on_an_api_from_before_the_ledger():
+    """No spend_last_24h_usd (e.g. after a rollback): the rows of the last
+    24 h as before — rows without times, GET /jobs 404 (accounts off),
+    the all-time total over the limit, GET /jobs/status for the times."""
+    guard = _guard()
+    now = time.time()
+    rows = [{"job_id": "a", "usd_all_in": 6.0},
+            {"job_id": "b", "usd_all_in": 7.0}]
+
+    def api(updated):
+        asked = []
+
+        def fetch(path, token):
+            asked.append(path.split("?")[0])
+            if path == "/admin/costs":
+                return 200, {"rows": rows}
+            if path == "/jobs":
+                return 404, None
+            return 200, {"jobs": [{"id": k, "updated_at": t}
+                                  for k, t in updated.items()]}
+        return fetch, asked
+    fetch, asked = api({"a": now - 60, "b": now - 3 * 86400})
+    assert guard.check("t", 10.0, now, fetch=fetch) is True
+    assert asked == ["/admin/costs", "/jobs", "/jobs/status"]
+    fetch, _ = api({"a": now - 60, "b": now - 60})
+    assert guard.check("t", 10.0, now, fetch=fetch) is False
+    # the all-time total under the limit: no more requests
+    fetch, asked = api({})
+    assert guard.check("t", 20.0, now, fetch=fetch) is True
+    assert asked == ["/admin/costs", "/jobs"]
+
+
+def test_a_cost_test_deleted_mid_stage_stays_a_test():
+    job = store.create(None, {"_cost_test": True}, filename="c.mp4")
+    with costs.tracking(job.id, "render"):
+        store.delete(job.id)
+        costs.record_modal(10.0)
+    [b] = _booked(job.id)
+    assert b["test"] is True
 
 
 # ── egress of a Modal analysis ───────────────────────────────────────
@@ -279,6 +349,20 @@ def test_a_modal_analysis_is_not_charged_upload_egress(client, r2,
         costs.egress_usd(100_000_000), abs=1e-5)
     assert egress[ids["here"]] == pytest.approx(
         costs.egress_usd(500_000_000), abs=1e-5)
+
+
+def test_the_modal_stored_bytes_are_the_analysis_that_stands():
+    """costs.LATEST: a retry doesn't count them twice, and an analysis on
+    this box afterwards (it uploads from here) sets them to 0."""
+    job = store.create(None, {}, filename="a.mp4")
+    for _ in range(2):
+        with costs.tracking(job.id, "analyze"):
+            costs.merge({"modal_stored_bytes": 500.0, "modal_s": 10.0})
+    got = store.get(job.id).costs
+    assert (got["modal_stored_bytes"], got["modal_s"]) == (500.0, 20.0)
+    with costs.tracking(job.id, "analyze"):
+        costs.merge({"modal_stored_bytes": 0.0})
+    assert store.get(job.id).costs["modal_stored_bytes"] == 0.0
 
 
 def test_record_modal_marks_the_analysis():

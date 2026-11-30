@@ -65,6 +65,12 @@ except ValueError:
 
 _local = threading.local()
 
+# Usage keys whose newest stage replaces the job's value instead of
+# adding to it: what the analysis that stands stored itself on Modal
+# (worker._analyze_remote; 0 after an analysis on this box) — a retry
+# doesn't count it twice.
+LATEST = frozenset({"modal_stored_bytes"})
+
 
 def _cpu_seconds() -> float:
     """Process + child-process CPU time (ffmpeg runs as a subprocess)."""
@@ -193,6 +199,13 @@ def tracking(job_id: str, stage: str):
     """
     from backend.jobs import store
 
+    # A cost test's job (GET /admin/costs exclude_tests) — known before
+    # the stage in case its row is gone by the end.
+    try:
+        job = store.get(job_id)
+        test = bool(job and (job.settings or {}).get("_cost_test"))
+    except Exception:
+        test = False
     bucket: dict[str, float] = {}
     _local.bucket = bucket
     cpu0, t0 = _cpu_seconds(), time.monotonic()
@@ -207,7 +220,6 @@ def tracking(job_id: str, stage: str):
         _add(bucket, "usd_railway",
              cpu_s * RATES["railway_vcpu_s"]
              + wall_s * 2 * RATES["railway_ram_gb_s"])
-        test = False
 
         def _merge(job):
             # On the stored job, under its row lock (store.modify): no
@@ -216,7 +228,10 @@ def tracking(job_id: str, stage: str):
             test = bool((job.settings or {}).get("_cost_test"))
             merged = dict(job.costs or {})
             for k, v in bucket.items():
-                _add(merged, k, v)
+                if k in LATEST:
+                    merged[k] = float(v)
+                else:
+                    _add(merged, k, v)
             merged["usd_total"] = sum(
                 v for k, v in merged.items()
                 if k.startswith("usd_") and k != "usd_total")
