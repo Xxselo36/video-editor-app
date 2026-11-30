@@ -1490,7 +1490,8 @@ nicht mehr.)
 | `CLEO_MODAL_ANALYZE_DEADLINE_S_BASE` / `_PER_S` / `_PER_GB` / `_MAX` | 900 / 3 / 120 / 7500 | Wartezeit auf einen Modal-Aufruf: 900 s + 3 × Videolänge + 120 s pro GB Upload, höchstens 2 h 5 min (Modals eigene Grenze für analyze_r2: 2 h); danach Abbruch, Fehler + Erstattung |
 | `CLEO_MODAL_POLL_S`, `CLEO_MODAL_START_TIMEOUT_S` | 10, 120 | wie beim Render (9.3); nicht gestartet nach 120 s und kein Container → neuer Versuch |
 | `CLEO_MODAL_LIFE_START_S` | 420 | kein Lebenszeichen (kein Fortschritt, kein Herzschlag) so lange nach dem Start des Aufrufs → Versuch abgebrochen (`analyze_unavailable`), neuer Versuch auf frischem Container (0 = aus) |
-| `CLEO_MODAL_LIFE_SILENCE_S` | 180 | der Herzschlag des Containers (alle 20 s, `modal_analyze.ALIVE_EVERY_S`) bleibt so lange aus → Versuch abgebrochen (`analyze_stalled`), neuer Versuch (0 = aus). Vorher wartete ein hängender Aufruf die ganze Frist ab (~18 min bei 1 min Video) und scheiterte ohne zweiten Versuch |
+| `CLEO_MODAL_LIFE_SILENCE_S` | 180 | der Herzschlag des Containers (alle 20 s, `modal_analyze.ALIVE_EVERY_S`) bleibt so lange aus → Versuch abgebrochen (`analyze_stalled`), neuer Versuch (0 = aus). Vorher wartete ein hängender Aufruf die ganze Frist ab (~18 min bei 1 min Video) und scheiterte ohne zweiten Versuch. Beide Regeln gelten nur, solange der Kanal (Modal Dict `cleocuts-analyze`) antwortet: ist er weg oder nicht lesbar, gilt wie früher nur die Frist |
+| `CLEO_MODAL_STUCK_S` | Hälfte der Frist, mind. 900 | der Container lebt (Herzschlag kommt), aber die Analyse selbst meldet so lange keinen Fortschritt und prüft keinen Abbruch („idle“ im Herzschlag) → hängt, Versuch abgebrochen (`analyze_stalled`), neuer Versuch (0 = aus) |
 
 Nicht-geheime Analyse-Schalter von Railway (`CLEO_DISFLUENT_PROMPT`,
 `CLEO_SUSTAINED_VOWEL_CUTS`, `CLEO_GROQ_MAX_RETRY_WAIT`,

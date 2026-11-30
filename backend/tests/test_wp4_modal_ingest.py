@@ -147,6 +147,7 @@ def analysis(monkeypatch):
         progress_cb("Transcribing…", 40)
         if state["gate"] is not None:
             assert state["gate"].wait(20)
+        state["cancel_check"] = kw.get("cancel_check")
         step = state["plan"].pop(0) if state["plan"] else None
         if isinstance(step, BaseException):
             raise step
@@ -181,6 +182,8 @@ class FakeModal:
         self.cancelled_ids: list[str] = []
         self.calls: dict[str, object] = {}
         self.data: dict = {}
+        # True: every Dict operation fails (a Modal Dict incident).
+        self.dict_down = False
         self.dict_names: list[str] = []
         self.progress_seen: list = []
         fake = self
@@ -256,15 +259,21 @@ class FakeModal:
 
         class _DictObj:
             def get(self, key, default=None):
+                if fake.dict_down:
+                    raise ConnectionError("dict down")
                 return fake.data.get(key, default)
 
             def put(self, key, value, skip_if_exists=False):
+                if fake.dict_down:
+                    raise ConnectionError("dict down")
                 if key.startswith("progress:"):
                     fake.progress_seen.append(value)
                 fake.data[key] = value
                 return True
 
             def pop(self, key, default=None):
+                if fake.dict_down:
+                    raise ConnectionError("dict down")
                 return fake.data.pop(key, default)
 
         class _Dict:
@@ -540,7 +549,7 @@ def test_no_sign_of_life_is_given_up_and_retried_on_a_fresh_container(
     assert modal_on.cancelled_ids[:1] == ["fc-fake0"]   # the silent one
     assert store.get(job.id).status == "awaiting_review"
     assert [e["kind"] for e in _events()] == ["analysis_done"]
-    # the heartbeat key goes with the run that wrote it
+    # the API drops each attempt's heartbeat key when the attempt ends
     assert not [k for k in modal_on.data if k.startswith("alive:")]
 
 
@@ -622,25 +631,172 @@ def test_a_container_without_heartbeat_keeps_the_deadline(
     assert "analyze_timeout" in t.last_error
 
 
-def test_container_heartbeat_runs_until_the_end():
-    class D(dict):
-        def put(self, key, value, skip_if_exists=False):
-            self[key] = value
-            return True
+class _PlainDict(dict):
+    def put(self, key, value, skip_if_exists=False):
+        self[key] = value
+        return True
 
-        def pop(self, key, default=None):
-            return dict.pop(self, key, default)
-    d = D()
+    def pop(self, key, default=None):
+        return dict.pop(self, key, default)
+
+
+def test_container_heartbeat_runs_until_the_end():
+    d = _PlainDict()
     key = modal_analyze.alive_key("abcdefabcdef", "7:1")
     ch = modal_analyze.Channel(d, "abcdefabcdef", "7:1")
     ch.start_alive(0.02)
     assert _wait_for(lambda: (d.get(key) or {}).get("n", 0) >= 3, 5)
     ch.stop_alive()
-    assert key not in d
+    n = d[key]["n"]
     time.sleep(0.1)
-    assert key not in d               # the thread is gone: no late write
+    assert d[key]["n"] == n           # the thread is gone: no late write
     assert modal_analyze.Channel(None, "abcdefabcdef", "7:1").start_alive(
         0.02) is None                 # no channel: nothing to do
+
+
+def test_container_heartbeat_says_how_long_the_analysis_was_quiet():
+    """idle: seconds since the analysis last reported progress or checked
+    for a cancel — what tells a stuck call from a long step."""
+    d = _PlainDict()
+    key = modal_analyze.alive_key("abcdefabcdef", "7:1")
+    ch = modal_analyze.Channel(d, "abcdefabcdef", "7:1")
+    ch.start_alive(0.02)
+    try:
+        assert _wait_for(lambda: d[key]["idle"] >= 0.3, 5)
+        ch.progress("Transcribing…", 40)
+        assert _wait_for(lambda: d[key]["idle"] < 0.1, 5)
+        assert _wait_for(lambda: d[key]["idle"] >= 0.3, 5)
+        ch.fenced()                    # a cancel check counts too
+        assert _wait_for(lambda: d[key]["idle"] < 0.1, 5)
+    finally:
+        ch.stop_alive()
+
+
+def test_a_channel_down_from_the_start_leaves_the_deadline_alone(
+        leader, analysis, modal_on, r2, monkeypatch):
+    """No working channel when the call is spawned (a Modal Dict
+    incident): no heartbeat can come, so the life rules don't apply —
+    the analysis finishes as before."""
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
+    modal_on.dict_down = True
+
+    def slow(output_dir):
+        time.sleep(1.2)
+        return _full_result(output_dir)
+    analysis["plan"] = [slow]
+    job, tid = _r2_upload_job(r2)
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("succeeded", 1)
+    assert modal_on.cancelled == 0
+    assert store.get(job.id).status == "awaiting_review"
+
+
+def test_a_channel_that_stops_answering_is_not_silence(
+        leader, analysis, modal_on, r2, monkeypatch):
+    """The Dict fails for a while mid-analysis: the API can't read the
+    heartbeat, which says nothing about the container — silence counts
+    again only once the channel answers."""
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
+
+    def outage(output_dir):
+        modal_on.dict_down = True
+        time.sleep(1.0)
+        modal_on.dict_down = False
+        time.sleep(0.2)
+        return _full_result(output_dir)
+    analysis["plan"] = [outage]
+    job, tid = _r2_upload_job(r2)
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("succeeded", 1)
+    assert modal_on.cancelled == 0
+    assert store.get(job.id).status == "awaiting_review"
+
+
+def test_a_stuck_analysis_is_given_up_and_retried(
+        leader, analysis, modal_on, r2, monkeypatch):
+    """The container is alive (its heartbeat goes on) but the analysis
+    hangs — an RPC or an encode without a bound: it is given up as
+    stalled and retried, not waited out to a final timeout."""
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
+    release = threading.Event()
+
+    def hangs(output_dir):
+        release.wait(10)                  # no progress, no cancel check
+        return _full_result(output_dir)
+    analysis["plan"] = [hangs]
+    job, tid = _r2_upload_job(r2)
+    try:
+        _settle(leader)
+        t = ts().get(tid)
+        assert (t.state, t.attempts) == ("succeeded", 2)
+        assert modal_on.cancelled_ids[:1] == ["fc-fake0"]
+        assert store.get(job.id).status == "awaiting_review"
+        assert [e["kind"] for e in _events()] == ["analysis_done"]
+    finally:
+        release.set()
+        th = modal_on.calls["fc-fake0"].thread
+        th.join(10)
+        assert not th.is_alive()
+
+
+def test_a_long_step_that_checks_for_cancel_is_not_stuck(
+        leader, analysis, modal_on, r2, monkeypatch):
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
+
+    def long_step(output_dir):
+        end = time.monotonic() + 1.2
+        while time.monotonic() < end:
+            analysis["cancel_check"]()
+            time.sleep(0.05)
+        return _full_result(output_dir)
+    analysis["plan"] = [long_step]
+    job, tid = _r2_upload_job(r2)
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("succeeded", 1)
+    assert modal_on.cancelled == 0
+
+
+def test_stuck_limit_defaults(monkeypatch):
+    monkeypatch.delenv("CLEO_MODAL_STUCK_S", raising=False)
+    assert executor_modal.stuck_limit(1082.0) == 900.0     # 1-min video
+    assert executor_modal.stuck_limit(7500.0) == 3750.0    # the longest
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "0")
+    assert executor_modal.stuck_limit(7500.0) == 0.0       # off
+
+
+def test_the_media_goes_first_when_the_run_is_cancelled_at_its_end(
+        analysis, r2, fake_modal, monkeypatch):
+    """Modal cancels an input by raising in the run's thread: one landing
+    while the heartbeat stops must not leave the user's video on a warm
+    container."""
+    class InputCancellation(BaseException):
+        pass
+
+    def cancelled_here(self):
+        raise InputCancellation()
+    monkeypatch.setattr(modal_analyze.Channel, "stop_alive", cancelled_here)
+    made = []
+    real_mkdtemp = modal_analyze.tempfile.mkdtemp
+
+    def mkdtemp(*a, **k):
+        made.append(real_mkdtemp(*a, **k))
+        return made[-1]
+    monkeypatch.setattr(modal_analyze.tempfile, "mkdtemp", mkdtemp)
+    job, tid = _r2_upload_job(r2)
+    with pytest.raises(InputCancellation):
+        modal_analyze.run(job.id, job.source_key, {}, token=f"{tid}:1")
+    assert made and not Path(made[0]).exists()
 
 
 def test_modal_unavailable_is_infra_retried(leader, analysis, modal_on, r2,

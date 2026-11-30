@@ -76,8 +76,11 @@ _FENCE_EVERY_S = 15.0
 _PROGRESS_EVERY_S = 1.0
 # How often the container says it is alive (alive_key), from the start
 # of run() to its end — also while one step runs long without progress
-# (a long transcription, the length gate). The API gives an attempt up
-# when this stops (executor_modal: CLEO_MODAL_LIFE_*).
+# (a long transcription, the length gate) — with how long run()'s own
+# thread has gone without a word (no progress, no cancel check: "idle").
+# The API gives an attempt up when the heartbeat stops, or when the idle
+# time says the run is stuck (executor_modal: CLEO_MODAL_LIFE_*,
+# CLEO_MODAL_STUCK_S).
 ALIVE_EVERY_S = 20.0
 # How long the container waits for the API's length-gate verdict.
 GATE_WAIT_S = 600.0
@@ -210,6 +213,9 @@ class Channel:
         self._failed_logged = False
         self._alive_stop = threading.Event()
         self._alive_thread: threading.Thread | None = None
+        # The last time the analysis itself spoke: a progress report or a
+        # cancel check (the heartbeat's "idle").
+        self._touched = time.monotonic()
 
     @classmethod
     def open(cls, job_id: str, token: str) -> "Channel":
@@ -223,10 +229,12 @@ class Channel:
         return cls(d, job_id, token)
 
     def start_alive(self, every_s: float | None = None) -> None:
-        """Write alive_key ({"t", "n"}) now and every ALIVE_EVERY_S until
-        stop_alive(), from a daemon thread: the API's sign that this
-        container still runs the attempt. Best effort; it stops by
-        itself once a newer attempt fenced this one out."""
+        """Write alive_key ({"t", "n", "idle"}) now and every ALIVE_EVERY_S
+        until stop_alive(), from a daemon thread: the API's sign that this
+        container still runs the attempt, and how long the analysis has
+        gone without a progress report or a cancel check (idle, seconds:
+        a stuck call shows there). Best effort; it stops by itself once a
+        newer attempt fenced this one out."""
         if self.d is None or self._alive_thread is not None:
             return
         every = ALIVE_EVERY_S if every_s is None else max(0.01, every_s)
@@ -236,8 +244,9 @@ class Channel:
         def put() -> None:
             nonlocal n
             n += 1
+            idle = round(time.monotonic() - self._touched, 1)
             try:
-                self.d.put(key, {"t": time.time(), "n": n})
+                self.d.put(key, {"t": time.time(), "n": n, "idle": idle})
             except Exception as e:
                 self._failed("alive write", e)
 
@@ -254,14 +263,11 @@ class Channel:
         self._alive_thread.start()
 
     def stop_alive(self) -> None:
+        """No more heartbeats (no network call here: the API drops the
+        key when the attempt ends, executor_modal._Channel.close)."""
         self._alive_stop.set()
         if self._alive_thread is not None:
             self._alive_thread.join(timeout=5)
-        if self.d is not None:
-            try:
-                self.d.pop(alive_key(self.job_id, self.token), None)
-            except Exception:
-                pass
 
     def _failed(self, what: str, e: BaseException) -> None:
         if not self._failed_logged:
@@ -272,6 +278,7 @@ class Channel:
     def fenced(self, force: bool = False) -> bool:
         """Has another attempt taken the job's keys? Checked at most
         every _FENCE_EVERY_S unless `force`."""
+        self._touched = time.monotonic()
         if self.d is None or self._fenced:
             return self._fenced
         now = time.monotonic()
@@ -330,6 +337,7 @@ class Channel:
                 pass
 
     def progress(self, msg: Any, pct: float | None) -> None:
+        self._touched = time.monotonic()
         if self.d is None:
             return
         now = time.monotonic()
@@ -467,6 +475,9 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
         # isn't there, and results would land where nobody finds them.
         raise ValueError(f"bucket mismatch: the API uses {bucket!r}, the "
                          f"Modal secret cleocuts-r2 {storage.bucket()!r}")
+    # The channel's Dict RPCs: a throttled one gives up instead of
+    # waiting forever (as on the API's side).
+    pipeline._bound_modal_throttling()
     ch = channel if channel is not None else Channel.open(job_id, token)
     if analyze is None:
         analyze = pipeline.analyze_only
@@ -487,8 +498,8 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
         alive_every = float(every) if every else None
     except ValueError:
         alive_every = None
-    ch.start_alive(alive_every)
     try:
+        ch.start_alive(alive_every)
         try:
             with costs.collecting(usage):
                 t = time.monotonic()
@@ -561,9 +572,13 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
         return {"res": out_res, "stored": stored, "usage": usage,
                 "obs": _obs_state(obs), "timings": timings}
     finally:
-        ch.stop_alive()
-        # One user's video: never left on a warm container.
-        shutil.rmtree(work, ignore_errors=True)
+        try:
+            # One user's video: never left on a warm container — first,
+            # whatever lands here (Modal cancels an input by raising in
+            # this thread).
+            shutil.rmtree(work, ignore_errors=True)
+        finally:
+            ch.stop_alive()
 
 
 def _obs_state(obs: Any) -> dict[str, Any]:
