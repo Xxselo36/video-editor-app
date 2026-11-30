@@ -408,20 +408,27 @@ def presign_upload(
     expires_in: int = 3600,
     content_type: str = "video/mp4",
     prefix: str = "uploads/",
+    size: int | None = None,
 ) -> dict[str, Any]:
     """Presigned PUT URL for one direct browser upload (<= 5 GiB).
 
     Returns {"storage_key", "upload_url", "expires_in", "method",
     "headers": {"Content-Type": content_type}}. The client PUTs the file
     body to upload_url with those headers, then hands storage_key to
-    POST /jobs. Keys are `uploads/[<user>/]<uuid><ext>`.
+    POST /jobs. Keys are `uploads/[<user>/]<uuid><ext>`. With `size` the
+    body's length goes into the signature (content-length in
+    X-Amz-SignedHeaders, as mpu_sign's parts): R2 refuses any other
+    length — the browser sends the file's own.
     """
     ext = Path(filename).suffix.lower() or ".mp4"
     storage_key = f"{prefix}{uuid.uuid4().hex}{ext}"
+    params: dict[str, Any] = {"Bucket": bucket(), "Key": storage_key,
+                              "ContentType": content_type}
+    if size is not None:
+        params["ContentLength"] = int(size)
     url = _client().generate_presigned_url(
         "put_object",
-        Params={"Bucket": bucket(), "Key": storage_key,
-                "ContentType": content_type},
+        Params=params,
         ExpiresIn=expires_in,
     )
     return {

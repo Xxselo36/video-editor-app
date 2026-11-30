@@ -324,7 +324,7 @@ def fake_r2(monkeypatch, r2):
     import backend.storage as storage
 
     def presign(filename, expires_in=3600, content_type="video/mp4",
-                prefix="uploads/"):
+                prefix="uploads/", size=None):
         return {"storage_key": f"{prefix}abc.mp4", "upload_url": "https://r2/x"}
     monkeypatch.setattr(storage, "presign_upload", presign)
     r2.put_object(Bucket=storage.bucket(), Key="uploads/user_a/abc.mp4",
@@ -341,7 +341,7 @@ def fake_r2(monkeypatch, r2):
 
 def test_presign_keys_are_namespaced(client, auth_on, bearer, fake_r2):
     r = client.post("/uploads/presign", headers=bearer("user_a"),
-                    json={"filename": "a.mp4"})
+                    json={"filename": "a.mp4", "size": 5})
     assert r.json()["storage_key"] == "uploads/user_a/abc.mp4"
     assert client.post("/uploads/presign", json={}).status_code == 401
 

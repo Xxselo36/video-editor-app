@@ -8,6 +8,9 @@ the current worker thread:
 
 Usage is summed into Job.costs (raw units + USD), so GET /admin/costs
 can report cost per job and per video minute — the basis for pricing.
+Each stage also books what it cost when it ends (a "spend" job event:
+GET /admin/costs spend_last_24h_usd, the daily cost guard), so a job
+deleted afterwards, or while the stage ran, still counts.
 
 All rates are ESTIMATES in USD and can be overridden without a deploy
 via CLEO_COST_RATES='{"railway_vcpu_s": 0.0000077, ...}'. Check them
@@ -62,6 +65,12 @@ except ValueError:
 
 _local = threading.local()
 
+# Usage keys whose newest stage replaces the job's value instead of
+# adding to it: what the analysis that stands stored itself on Modal
+# (worker._analyze_remote; 0 after an analysis on this box) — a retry
+# doesn't count it twice.
+LATEST = frozenset({"modal_stored_bytes"})
+
 
 def _cpu_seconds() -> float:
     """Process + child-process CPU time (ffmpeg runs as a subprocess)."""
@@ -107,9 +116,11 @@ def record_groq(audio_seconds: float) -> None:
 
 
 def record_modal(wall_seconds: float, cores: float | None = None,
-                 gib: float | None = None) -> None:
+                 gib: float | None = None, analysis: bool = False) -> None:
     """Add one Modal call (container time ≈ call wall time), by default
-    of the render function's size."""
+    of the render function's size. `analysis`: the upload's analysis
+    (analyze_r2), also counted as modal_analyze_s (GET /admin/costs'
+    usage: the analyses' share of modal_s)."""
     bucket = _current()
     if bucket is None:
         return
@@ -117,6 +128,8 @@ def record_modal(wall_seconds: float, cores: float | None = None,
     gib = RATES["modal_gib"] if gib is None else gib
     per_s = (RATES["modal_core_s"] * cores + RATES["modal_gib_s"] * gib)
     _add(bucket, "modal_s", wall_seconds)
+    if analysis:
+        _add(bucket, "modal_analyze_s", wall_seconds)
     _add(bucket, "usd_modal", wall_seconds * per_s)
 
 
@@ -186,6 +199,13 @@ def tracking(job_id: str, stage: str):
     """
     from backend.jobs import store
 
+    # A cost test's job (GET /admin/costs exclude_tests) — known before
+    # the stage in case its row is gone by the end.
+    try:
+        job = store.get(job_id)
+        test = bool(job and (job.settings or {}).get("_cost_test"))
+    except Exception:
+        test = False
     bucket: dict[str, float] = {}
     _local.bucket = bucket
     cpu0, t0 = _cpu_seconds(), time.monotonic()
@@ -200,12 +220,18 @@ def tracking(job_id: str, stage: str):
         _add(bucket, "usd_railway",
              cpu_s * RATES["railway_vcpu_s"]
              + wall_s * 2 * RATES["railway_ram_gb_s"])
+
         def _merge(job):
             # On the stored job, under its row lock (store.modify): no
             # other stage's costs get lost, in any process.
+            nonlocal test
+            test = bool((job.settings or {}).get("_cost_test"))
             merged = dict(job.costs or {})
             for k, v in bucket.items():
-                _add(merged, k, v)
+                if k in LATEST:
+                    merged[k] = float(v)
+                else:
+                    _add(merged, k, v)
             merged["usd_total"] = sum(
                 v for k, v in merged.items()
                 if k.startswith("usd_") and k != "usd_total")
@@ -214,3 +240,18 @@ def tracking(job_id: str, stage: str):
             store.modify(job_id, _merge)
         except Exception as e:  # never break a job over bookkeeping
             print(f"[costs] save failed for {job_id}: {e}", flush=True)
+        # The spend ledger (GET /admin/costs spend_last_24h_usd, the daily
+        # cost guard): booked when it happens, whatever becomes of the
+        # job — deleted meanwhile (its row gone, the merge above dropped)
+        # or later.
+        usd = sum(v for k, v in bucket.items()
+                  if k.startswith("usd_") and k != "usd_total")
+        if usd > 0:
+            data: dict[str, Any] = {"usd": round(usd, 6), "stage": stage}
+            if test:  # a cost-test job (GET /admin/costs exclude_tests)
+                data["test"] = True
+            try:
+                store.record_event("spend", job_id, data)
+            except Exception as e:
+                print(f"[costs] booking the spend of {job_id} failed: "
+                      f"{type(e).__name__}", flush=True)

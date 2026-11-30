@@ -408,9 +408,9 @@ class _Channel:
 
     def alive(self) -> Any:
         """The container's last heartbeat (modal_analyze.alive_key:
-        {"n": its counter, "idle": seconds}), None before the first one
-        or without a channel, UNREADABLE when the channel didn't
-        answer."""
+        {"n": its counter, "idle": seconds, "usage": its costs so far}),
+        None before the first one or without a channel, UNREADABLE when
+        the channel didn't answer."""
         if self.d is None:
             return None
         try:
@@ -446,6 +446,15 @@ class _Channel:
                 self.d.pop(key, None)
             except Exception:
                 pass
+
+
+def _usage_of(beat: dict) -> dict[str, float] | None:
+    """The usage of a heartbeat (numbers only), None without one."""
+    usage = beat.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    return {str(k): float(v) for k, v in usage.items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)}
 
 
 def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
@@ -497,6 +506,9 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
     blind_at: float | None = None
     gate_exc: BaseException | None = None
     gated = gate is None
+    # What the container has spent so far (its heartbeat): booked here
+    # when its call doesn't come back with its usage.
+    spent: dict[str, float] | None = None
     t0 = time.monotonic()
     try:
         fn = modal.Function.from_name(APP, FUNCTION)
@@ -540,6 +552,8 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
                 life_at = now
             hb = ch.alive()
             idle = None
+            if isinstance(hb, dict):
+                spent = _usage_of(hb) or spent
             if hb is UNREADABLE:
                 blind_at = now
             elif hb is not None:
@@ -629,7 +643,16 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
         if call is not None and not no_bill:
             costs.record_modal(time.monotonic() - t0,
                                costs.RATES["modal_analyze_cores"],
-                               costs.RATES["modal_analyze_gib"])
+                               costs.RATES["modal_analyze_gib"],
+                               analysis=True)
+        if not ok and call is not None:
+            # No result, so no usage with it: what the container paid
+            # for (Groq, Claude) as its last heartbeat said.
+            last = ch.alive()
+            spent = (_usage_of(last) if isinstance(last, dict)
+                     else None) or spent
+            if spent:
+                costs.merge(spent)
         ch.close()
     if not isinstance(out, dict) or not (
             isinstance(out.get("error"), dict) or "res" in out):

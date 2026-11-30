@@ -3812,16 +3812,31 @@ def _upload_ttl_s(now: float | None = None) -> int:
     return ttl
 
 
+def _client_ip(request: Request) -> str:
+    """The visitor's address. The API runs behind Railway's edge, so the
+    connection's peer is one of its proxies (a different one from request
+    to request). The edge sets X-Real-IP to the address it saw — and
+    replaces one a client sends; X-Forwarded-For is no stable contract
+    there (it is rewritten, and internal hops that change per request can
+    follow the visitor). Without X-Real-IP (a local run, the tests): the
+    peer."""
+    real = request.headers.get("x-real-ip", "").strip()
+    if real:
+        return real[:64]
+    return request.client.host if request.client else ""
+
+
 def _check_init_rate(user: User | None, request: Request) -> str | None:
-    """Count one multipart init of this caller (429 too_many_uploads past
-    the limit). Returns the key it was counted under (None: no limit),
-    for _INIT_RATE.refund when the init then fails."""
+    """Count one upload start of this caller — a multipart init or a
+    single presigned PUT (429 too_many_uploads past the limit). Returns
+    the key it was counted under (None: no limit), for _INIT_RATE.refund
+    when the start then fails."""
     limit = _init_limit()
     if limit <= 0:
         return None
     _INIT_RATE.limit = limit
     who = (f"u:{user.id}" if user is not None
-           else f"ip:{request.client.host if request.client else ''}")
+           else f"ip:{_client_ip(request)}")
     if not _INIT_RATE.allow(who):
         raise ApiRefusal(429, "too_many_uploads",
                          headers={"Retry-After": "600"})
@@ -4159,7 +4174,7 @@ async def upload_telemetry(request: Request,
         raise ApiRefusal(400, "invalid_json")
     if not isinstance(body, dict) or not isinstance(body.get("event"), str):
         raise ApiRefusal(400, "event_required")
-    who = _uid(user) or (request.client.host if request.client else "-")
+    who = _uid(user) or _client_ip(request) or "-"
     if not _TELEMETRY.allow(who):
         raise ApiRefusal(429, "too_many_requests")
     fields = []
@@ -4188,6 +4203,7 @@ async def upload_telemetry(request: Request,
 @app.post("/uploads/presign")
 def presign_upload_endpoint(
     payload: dict,
+    request: Request,
     user: User | None = Depends(current_user),
 ):
     """Return a presigned URL for direct-to-R2 upload.
@@ -4208,13 +4224,17 @@ def presign_upload_endpoint(
     in flight (429 too_many_active_jobs), a full queue (503 server_busy
     + Retry-After) and too little disk for `size` (507). The 503 of a
     deployment without R2 has a different detail (not "server_busy").
+    Then a URL only with `size` (400 size_required; it is signed into
+    the URL) and within the hourly upload starts of this caller (429
+    too_many_uploads + Retry-After, as a multipart init).
     """
     with _refusals("presign", user, payload.get("size"),
                    payload.get("duration")):
-        return _presign_upload(payload, user)
+        return _presign_upload(payload, user, request)
 
 
-def _presign_upload(payload: dict, user: User | None):
+def _presign_upload(payload: dict, user: User | None,
+                    request: Request | None = None):
     from backend.storage import r2_available, presign_upload
     # Paywall first, also without R2: the frontend falls back to the
     # legacy upload on 503, which would send the whole file before
@@ -4238,14 +4258,24 @@ def _presign_upload(payload: dict, user: User | None):
                                    resolution=payload.get("resolution"))
     if not r2_available():
         raise _no_direct_upload()
+    # A URL only with the size, signed into it (R2 refuses another
+    # length): without, it took any file up to 5 GiB — also one never
+    # followed by a job, parked in the bucket until its lifecycle rule.
+    if size <= 0:
+        raise ApiRefusal(400, "size_required")
+    # An upload start like a multipart init (the same hourly limit).
+    counted = _check_init_rate(user, request) if request is not None else None
     filename = str(payload.get("filename") or "upload.mp4").strip()
     content_type = str(
         payload.get("content_type") or "video/mp4"
     ).strip() or "video/mp4"
     try:
         info = presign_upload(filename=filename, content_type=content_type,
-                              prefix=auth.upload_prefix(user))
+                              prefix=auth.upload_prefix(user),
+                              size=int(size))
     except Exception as e:
+        if counted is not None:
+            _INIT_RATE.refund(counted)
         raise HTTPException(500, f"presign failed: {e}") from e
     return info
 
@@ -5255,7 +5285,10 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         language = ((job.settings or {}).get("spoken_language")
                     or (job.doc or {}).get("language") or None)
         try:
-            raw, offset = span_tx.transcribe(source, span, language, job.duration)
+            # Groq, paid by us (the job's costs, the spend ledger)
+            with costs.tracking(job_id, "span"):
+                raw, offset = span_tx.transcribe(source, span, language,
+                                                 job.duration)
         except span_tx.SpanError as e:
             raise ApiRefusal(e.status, e.code, **e.extra)
         outcome: dict[str, Any] = {}
@@ -5788,8 +5821,21 @@ def admin_costs(x_admin_token: str = Header(default=""),
     plus legacy local files. Egress: R2 serves for free; the API's
     uploads of the analysis results (mezz / proxy / previews) and legacy
     local files served from here are Railway egress.
+
+    spend_last_24h_usd: what the last 24 h cost as booked when it
+    happened (costs.tracking, every stage), deleted jobs included — the
+    daily cost guard's number (.github/scripts/cost_guard.py). Providers
+    and Railway compute; no storage or egress estimate.
+    spend_ledger_complete: the ledger reaches back a whole day (its
+    oldest booking is older; not so on the first day after the ledger
+    came, or after a database cutover or restore — job_events moves
+    with neither). Until then the guard also looks at
+    active_last_24h_usd: usd_all_in of the jobs created or updated in
+    the last 24 h (the guard's number before the ledger).
     """
     _require_admin(x_admin_token)
+    day_ago = time.time() - 86400
+    active_24h = 0.0
     rows = []
     for job in store.list_all():
         c = dict(job.costs or {})
@@ -5826,9 +5872,14 @@ def admin_costs(x_admin_token: str = Header(default=""),
         # Everything in the legacy job folder is sent to the browser at
         # least once (source + preview in the editor, the final
         # downloads); stored objects: the API uploaded the analysis
-        # results (renders are Modal's), R2 serves them for free.
-        uploaded = sum(n for k, n in stored.items()
-                       if not k.removeprefix(prefix).startswith("r"))
+        # results (renders are Modal's), R2 serves them for free — but
+        # not what an analysis on Modal stored itself (modal_stored_bytes,
+        # worker._analyze_remote; an estimate: a first preview the API
+        # replaced later stays subtracted).
+        uploaded = max(0, sum(
+            n for k, n in stored.items()
+            if not k.removeprefix(prefix).startswith("r"))
+            - int(c.get("modal_stored_bytes") or 0))
         c["usd_egress_est"] = costs.egress_usd(
             served + (uploaded if r2 else stored_bytes))
         total = c.get("usd_total", 0.0) + c["usd_storage"] + c["usd_egress_est"]
@@ -5836,6 +5887,8 @@ def admin_costs(x_admin_token: str = Header(default=""),
         is_test = bool((job.settings or {}).get("_cost_test"))
         if exclude_tests and is_test:
             continue
+        if max(job.created_at or 0, job.updated_at or 0) >= day_ago:
+            active_24h += total
         rows.append({
             "job_id": job.id,
             "owner_id": job.owner_id,
@@ -5858,8 +5911,19 @@ def admin_costs(x_admin_token: str = Header(default=""),
         for k, v in r["usd"].items():
             if k != "usd_total":
                 parts[k] = parts.get(k, 0.0) + v
+    # The spend ledger (costs.tracking books every stage when it ends):
+    # what the last 24 h cost, deleted jobs included — the daily cost
+    # guard's number. Provider and Railway costs, no storage estimate.
+    spent_24h = sum(
+        float((e.get("data") or {}).get("usd") or 0.0)
+        for e in store.events(day_ago, kinds=("spend",))
+        if not (exclude_tests and (e.get("data") or {}).get("test")))
+    oldest = store.events(0, kinds=("spend",), limit=1)
     return {
         "note": "Estimates from backend/costs.py RATES — check provider prices.",
+        "spend_last_24h_usd": round(spent_24h, 4),
+        "spend_ledger_complete": bool(oldest) and oldest[0]["at"] <= day_ago,
+        "active_last_24h_usd": round(active_24h, 4),
         "jobs": len(rows),
         "video_minutes": round(minutes, 2),
         "usd_total": round(spent, 4),
@@ -7663,13 +7727,13 @@ def _render_caps(job: Job, user: User | None) -> None:
 
 def _render_start_fields(cur: Job, v2: bool = False) -> dict[str, Any]:
     """What every user export writes when it starts, besides the status:
-    which client exported (exports.is_v2), a v2 export's request time
-    (daily cap) and a speculative render it doesn't take over marked
-    stale."""
-    out: dict[str, Any] = {"export_client": "v2" if v2 else None}
-    if v2:
-        out["render_times"] = [*exports.recent_renders(cur.render_times),
-                               time.time()]
+    which client exported (exports.is_v2), its request time (the daily
+    cap counts every export) and a speculative render it doesn't take
+    over marked stale."""
+    out: dict[str, Any] = {"export_client": "v2" if v2 else None,
+                           "render_times": [
+                               *exports.recent_renders(cur.render_times),
+                               time.time()]}
     spec = cur.spec if isinstance(cur.spec, dict) else None
     if spec and spec.get("status") in ("running", "done"):
         out["spec"] = {**spec, "status": "stale"}
@@ -8087,7 +8151,8 @@ def post_render(job_id: str, payload: dict,
     if job.status != "awaiting_review":
         raise HTTPException(409, f"job not in review state (status={job.status})")
     # UX11 rules only for the v2 export sheet; without the marker the
-    # export behaves exactly as before UX11.
+    # export behaves as before UX11 — the abuse caps (_render_caps) aside,
+    # which hold for every export.
     v2 = payload.get("client") == "v2"
 
     edited = payload.get("subtitles")
@@ -8110,8 +8175,10 @@ def post_render(job_id: str, payload: dict,
         out.update(instant=True, cost_seconds=0, gen=job.spec.get("gen"))
         return out
 
-    if v2:
-        _render_caps(job, user)
+    # The abuse guards hold for every export (a request without
+    # {"client": "v2"} — a script, the v1 editor — too); the other UX11
+    # rules stay v2's.
+    _render_caps(job, user)
     # UT4 opt-in (CLEO_CAPTION_ENGINE=optin): this request's
     # "caption_engine": "v2" asks for the v2 captions at the job's first
     # render. Kept on the job before the render starts; ignored in the

@@ -273,9 +273,11 @@ def upload(video: Path, preset: str) -> str:
                            "use a shorter run")
     if size > R2_THRESHOLD:
         # Big files: presigned PUT straight to R2, then /jobs with the key.
+        # The size goes into the URL's signature (curl -T sends exactly it).
         info = http("POST", "/uploads/presign",
                     json.dumps({"filename": video.name,
-                                "content_type": "video/mp4"}).encode(),
+                                "content_type": "video/mp4",
+                                "size": size}).encode(),
                     {"Content-Type": "application/json"})
         run(["curl", "-sS", "--fail-with-body", "-m", "3600", "-X", "PUT",
              "-H", "Content-Type: video/mp4", "-T", str(video),

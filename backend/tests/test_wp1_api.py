@@ -44,8 +44,8 @@ def fake_r2(monkeypatch, r2):
     probe slow."""
     import backend.storage as storage
     monkeypatch.setattr(storage, "presign_upload",
-                        lambda filename, content_type, prefix: {
-                            "storage_key": f"{prefix}abc.mp4"})
+                        lambda filename, content_type, prefix, size=None: {
+                            "storage_key": f"{prefix}abc.mp4", "size": size})
     state = {"size": 1000, "downloads": [], "deleted": [], "delay": 0.0,
              "probes": []}
     real_size, real_delete = M.media.size, M.media.delete

@@ -93,7 +93,10 @@ def _wait_for(pred, timeout=10.0):
 
 
 def _events(kind=None):
-    return [e for e in store.events(0) if kind is None or e["kind"] == kind]
+    """Job events of `kind`; without: the lifecycle events (all but the
+    spend ledger's, costs.tracking)."""
+    return [e for e in store.events(0)
+            if (e["kind"] == kind if kind else e["kind"] != "spend")]
 
 
 # ── the stubbed analysis (the same for the local and the Modal path) ──
@@ -373,6 +376,9 @@ def test_modal_analysis_dispatch_and_commit(leader, analysis, modal_on, r2,
     assert media.size(job.source_key, store="r2") is None
     assert [e["kind"] for e in _events()] == ["analysis_done"]
     assert "modal_s" in got.costs and got.costs["usd_modal"] > 0
+    # What the container stored is no upload from the API (GET
+    # /admin/costs' egress estimate).
+    assert got.costs["modal_stored_bytes"] == sum(got.media_bytes.values())
     # The progress channel is cleaned up.
     assert not [k for k in modal_on.data if k.startswith("progress:")]
     assert modal_on.data[f"fence:{job.id}"] == f"{tid}:1"
@@ -719,6 +725,69 @@ def test_container_heartbeat_says_how_long_the_analysis_was_quiet():
         assert _wait_for(lambda: d[key]["idle"] < 0.1, 5)
     finally:
         ch.stop_alive()
+
+
+def test_container_heartbeat_carries_the_usage_so_far():
+    """usage: the attempt's costs as they grow (Groq, Claude) — what the
+    API books when the call never comes back."""
+    d = _PlainDict()
+    key = modal_analyze.alive_key("abcdefabcdef", "7:1")
+    usage: dict[str, float] = {}
+    ch = modal_analyze.Channel(d, "abcdefabcdef", "7:1")
+    ch.start_alive(0.02, usage)
+    try:
+        assert _wait_for(lambda: d[key].get("usage") == {}, 5)
+        usage["usd_groq"] = 0.0185
+        assert _wait_for(lambda: d[key]["usage"] == {"usd_groq": 0.0185}, 5)
+    finally:
+        ch.stop_alive()
+
+
+def test_a_given_up_attempt_books_what_its_container_spent(
+        leader, analysis, modal_on, r2, monkeypatch):
+    """Its call never comes back, so no usage with it: the Groq / Claude
+    its last heartbeat reported go into the job's costs and the spend
+    ledger all the same (also a job deleted mid-analysis, a timeout).
+    Before: lost — the daily cost guard saw only the Modal time."""
+    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "1.0")
+
+    def paid_then_hang(kw):
+        key = modal_analyze.alive_key(kw["job_id"], kw["token"])
+        modal_on.data[key] = {"t": 1.0, "n": 1, "idle": 0.0, "usage": {
+            "groq_audio_s": 600.0, "usd_groq": 0.0185, "usd_claude": 0.004,
+            "bogus": "x", "flag": True}}
+        return "hang"
+    job, tid = _r2_upload_job(r2)
+    modal_on.plan = [paid_then_hang]
+    _settle(leader)
+    assert ts().get(tid).state == "dead"
+    got = store.get(job.id)
+    assert got.costs["usd_groq"] == pytest.approx(0.0185)
+    assert got.costs["usd_claude"] == pytest.approx(0.004)
+    assert got.costs["groq_audio_s"] == 600.0
+    assert "bogus" not in got.costs and "flag" not in got.costs
+    [spend] = [e["data"] for e in store.events(0, kinds=("spend",))
+               if e["job_id"] == job.id and e["data"]["stage"] == "analyze"]
+    assert spend["usd"] >= 0.0185 + 0.004
+
+
+def test_a_returned_call_books_its_usage_once(leader, analysis, modal_on,
+                                              r2, monkeypatch):
+    """The heartbeats carried the usage too; the call's own result is what
+    counts — once."""
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
+
+    def pays(output_dir):
+        costs.record_groq(600.0)
+        time.sleep(0.4)                   # a few heartbeats carry it
+        return _full_result(output_dir)
+    analysis["plan"] = [pays]
+    job, tid = _r2_upload_job(r2)
+    _settle(leader)
+    assert ts().get(tid).state == "succeeded"
+    assert store.get(job.id).costs["groq_audio_s"] == 600.0
 
 
 def test_a_channel_down_from_the_start_leaves_the_deadline_alone(

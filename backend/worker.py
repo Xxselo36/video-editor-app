@@ -1016,6 +1016,11 @@ def _analyze_remote(ctx: Attempt, job: Any, source_key: str, where: str,
     stored = dict(out.get("stored") or {})
     fields = {"media_bytes": dict(stored.pop("media_bytes", None) or {}),
               "media_store": where, **stored}
+    # Stored by the container, not uploaded from here (GET /admin/costs'
+    # egress estimate).
+    costs.merge({"modal_stored_bytes": float(sum(
+        v for v in fields["media_bytes"].values()
+        if isinstance(v, (int, float))))})
     return dict(out["res"]), fields, dict(out.get("timings") or {})
 
 
@@ -1120,6 +1125,8 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                         raise _SpendLimitHold(obs.detail or "spend limit")
                     stored = _store_analysis(ctx, job_id, res, progress,
                                              where)
+                    # uploaded from here (costs.LATEST)
+                    costs.merge({"modal_stored_bytes": 0.0})
             except Exception as e:
                 progress.close()
                 if guard.tripped and not ctx.cancelled():

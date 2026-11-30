@@ -56,7 +56,8 @@ export async function startRender(
       // (the default v2 gives every eligible job v2 anyway; v1/off ignore it).
       ...(opts.captionsV2 ? { caption_engine: "v2" } : {}),
       // UX11: the v2 export sheet — only then the UX11 rules apply on the
-      // server (fair use, caps, instant export); a v1 export is unchanged.
+      // server (fair use, instant export); the abuse caps hold for every
+      // export.
       ...(opts.client ? { client: opts.client } : {}),
     }),
   });

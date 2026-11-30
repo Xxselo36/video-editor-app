@@ -1,12 +1,21 @@
 """Cost guard: is the last 24 h of processing spend under the limit?
 
-Reads GET /admin/costs (X-Admin-Token) and adds up usd_all_in of every
-job that was created or updated in the last 24 hours. A job's whole
-cost counts once it had any activity in the window, so the sum is an
-upper bound for the window (a re-render of an old job counts that job's
-earlier costs too); jobs created *and* deleted inside the window are
-gone from the list and not counted.
+Reads GET /admin/costs (X-Admin-Token) and compares its
+spend_last_24h_usd with the limit: the spend ledger, where every paid
+stage (analysis, render, …) books what it cost when it ends — Groq,
+Claude, Modal and Railway's CPU/RAM — whatever becomes of the job, so
+deleting a job, even while it runs, doesn't hide what it cost. Storage
+and egress (estimates of a few cents per job) aren't in it. One request.
+While the ledger doesn't reach back a whole day yet
+(spend_ledger_complete false: the first day after it came, or after a
+database cutover or restore), active_last_24h_usd must be under the
+limit too: usd_all_in of the jobs created or updated in the window.
 
+An API without spend_last_24h_usd (deployed before 2026-11-30): the sum
+of usd_all_in over every job created or updated in the last 24 hours
+instead. A job's whole cost counts once it had any activity in the
+window, so that's an upper bound for its jobs (a re-render of an old job
+counts that job's earlier costs too) — but deleted jobs are missing.
 Job times come from the /admin/costs rows when they carry created_at /
 updated_at, otherwise from GET /jobs (all jobs for the admin token).
 With accounts off /jobs is 404: if even the all-time total is under
@@ -104,6 +113,10 @@ def _ts(value) -> float:
         return 0.0
 
 
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def window_spend(costs: dict, job_times: dict[str, tuple] | None,
                  now: float) -> float:
     """Sum of usd_all_in over the jobs active since now - WINDOW_S.
@@ -142,6 +155,15 @@ def check(token: str, limit: float, now: float, *, fetch=get_json) -> bool:
     if status != 200 or not isinstance(costs, dict):
         raise CheckError(f"/admin/costs answered HTTP {status}")
 
+    booked = costs.get("spend_last_24h_usd")
+    if _number(booked):
+        if float(booked) > limit:
+            return False
+        if costs.get("spend_ledger_complete") is True:
+            return True
+        active = costs.get("active_last_24h_usd")
+        if _number(active):
+            return float(active) <= limit
     rows = costs.get("rows") or []
     if not rows:
         return True
@@ -225,9 +247,10 @@ def main() -> int:
     print("cost guard: ABOVE THRESHOLD", flush=True)
     annotate("error", "Spend above COST_ALERT_USD_PER_DAY",
              "Processing spend in the last 24 h is above the limit. Look "
-             "at GET /admin/costs (see OPERATIONS.md → Kosten-Alarm) for "
-             "the jobs behind it; raise the COST_ALERT_USD_PER_DAY repo "
-             "secret if the spend is expected.")
+             "at GET /admin/costs (see OPERATIONS.md → Spend above "
+             "COST_ALERT_USD_PER_DAY) for the spend and the jobs behind "
+             "it; raise the COST_ALERT_USD_PER_DAY repo secret if the "
+             "spend is expected.")
     summary("Cost guard: ABOVE THRESHOLD")
     return 1
 
