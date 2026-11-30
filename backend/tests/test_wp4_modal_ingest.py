@@ -515,6 +515,127 @@ def test_no_result_within_the_deadline_cancels_and_fails(
     assert "analyze_timeout" in t.last_error
     assert modal_on.cancelled >= 1
     assert store.get(job.id).status == "error"
+    # the metrics name it (it was "unknown")
+    [ev] = _events("analysis_failed")
+    assert ev["data"]["code"] == "analyze_timeout"
+
+
+# ── signs of life (2026-11-30) ───────────────────────────────────────
+# A 1-min upload's call never delivered: the job waited for the whole
+# deadline (900 + 3 x 60 + 2 = 1082 s, the measured ~18 min), then failed
+# without another attempt and was counted as "unknown". The container
+# now beats (modal_analyze.ALIVE_EVERY_S); the API ends an attempt without
+# any sign of life, or whose heartbeat stopped, as ours: retried.
+
+
+def test_no_sign_of_life_is_given_up_and_retried_on_a_fresh_container(
+        leader, analysis, modal_on, r2, monkeypatch):
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
+    job, tid = _r2_upload_job(r2)
+    modal_on.plan = ["hang"]          # then the real container code
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("succeeded", 2)
+    assert len(modal_on.spawns) == 2
+    assert modal_on.cancelled_ids[:1] == ["fc-fake0"]   # the silent one
+    assert store.get(job.id).status == "awaiting_review"
+    assert [e["kind"] for e in _events()] == ["analysis_done"]
+    # the heartbeat key goes with the run that wrote it
+    assert not [k for k in modal_on.data if k.startswith("alive:")]
+
+
+def test_a_silent_container_is_given_up_and_retried(leader, analysis,
+                                                     modal_on, r2,
+                                                     monkeypatch):
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
+
+    def beat_once_then_hang(kw):
+        key = modal_analyze.alive_key(kw["job_id"], kw["token"])
+        modal_on.data[key] = {"t": 1.0, "n": 1}
+        return "hang"
+    job, tid = _r2_upload_job(r2)
+    modal_on.plan = [beat_once_then_hang]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("succeeded", 2)
+    assert modal_on.cancelled_ids[:1] == ["fc-fake0"]
+    assert store.get(job.id).status == "awaiting_review"
+
+
+def test_the_last_silent_attempt_names_its_cause(leader, analysis, modal_on,
+                                                 r2, monkeypatch):
+    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
+    job, tid = _r2_upload_job(r2)
+    modal_on.plan = ["hang"]
+    _settle(leader)
+    t = ts().get(tid)
+    assert t.state == "dead" and "analyze_unavailable" in t.last_error
+    assert store.get(job.id).error_code == "processing_interrupted"
+    [ev] = _events("analysis_failed")
+    assert ev["data"]["code"] == "analyze_unavailable"
+
+
+def test_a_beating_container_is_not_cut_off(leader, analysis, modal_on, r2,
+                                            monkeypatch):
+    """A long step without progress (a long transcription): the heartbeat
+    keeps the attempt alive past the silence limit."""
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.3")
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
+
+    def slow(output_dir):
+        time.sleep(1.2)
+        return _full_result(output_dir)
+    analysis["plan"] = [slow]
+    job, tid = _r2_upload_job(r2)
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("succeeded", 1)
+    assert len(modal_on.spawns) == 1 and modal_on.cancelled == 0
+    assert store.get(job.id).status == "awaiting_review"
+
+
+def test_a_container_without_heartbeat_keeps_the_deadline(
+        leader, analysis, modal_on, r2, monkeypatch):
+    """A container from before the heartbeat (a deploy in between) writes
+    progress only: the silence rule never applies to it; the deadline
+    still does."""
+    monkeypatch.setenv("CLEO_MODAL_LIFE_SILENCE_S", "0.2")
+    monkeypatch.setenv("CLEO_MODAL_ANALYZE_DEADLINE_S_MAX", "1.0")
+
+    def progress_once_then_hang(kw):
+        key = modal_analyze.progress_key(kw["job_id"], kw["token"])
+        modal_on.data[key] = {"text": "Transcribing…", "code": None,
+                              "params": {}, "pct": 40.0, "t": 1.0}
+        return "hang"
+    job, tid = _r2_upload_job(r2)
+    modal_on.plan = [progress_once_then_hang]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts, t.error_code) == ("failed", 1, taskq.TIMEOUT)
+    assert "analyze_timeout" in t.last_error
+
+
+def test_container_heartbeat_runs_until_the_end():
+    class D(dict):
+        def put(self, key, value, skip_if_exists=False):
+            self[key] = value
+            return True
+
+        def pop(self, key, default=None):
+            return dict.pop(self, key, default)
+    d = D()
+    key = modal_analyze.alive_key("abcdefabcdef", "7:1")
+    ch = modal_analyze.Channel(d, "abcdefabcdef", "7:1")
+    ch.start_alive(0.02)
+    assert _wait_for(lambda: (d.get(key) or {}).get("n", 0) >= 3, 5)
+    ch.stop_alive()
+    assert key not in d
+    time.sleep(0.1)
+    assert key not in d               # the thread is gone: no late write
+    assert modal_analyze.Channel(None, "abcdefabcdef", "7:1").start_alive(
+        0.02) is None                 # no channel: nothing to do
 
 
 def test_modal_unavailable_is_infra_retried(leader, analysis, modal_on, r2,

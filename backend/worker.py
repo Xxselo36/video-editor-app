@@ -876,6 +876,11 @@ def _ingest_failure(ctx: Attempt, exc: BaseException,
                                                       MediaTransferError)
     result: dict[str, Any] = {"message": msg[:300], "error": msg[:2000],
                               "job_code": job_code, "infra": bool(infra)}
+    if type(exc).__name__ == "ModalIngestError":
+        # Why Modal didn't deliver (analyze_timeout / _stalled /
+        # _unavailable / modal_failed): the analysis_failed event's code
+        # when the job has none of its own (was "unknown").
+        result["modal_code"] = getattr(exc, "modal_code", None)
     groq_error = None
     try:
         from backend.whisper_groq import GroqTranscriptionError

@@ -3540,8 +3540,9 @@ class _QueueOps:
         _remove_upload(job.input_path)
         _gc_ingest_media(t, job, where)
         return ("analysis_failed", job.id, {
-            "code": job_code or ("unknown" if t.state != "dead"
-                                 else t.error_code or "unknown"),
+            "code": job_code or r.get("modal_code") or (
+                "unknown" if t.state != "dead"
+                else t.error_code or "unknown"),
             "infra": infra, "refunded": bool(refunded), "test": test})
 
     def _render_ended(self, t: taskq.Task) -> tuple | None:

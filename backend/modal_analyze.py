@@ -74,6 +74,11 @@ LOCAL_PATH_KEYS = ("normalized_path", "preview_path", "peaks_path",
                    "poster_path", "font_files", "filmstrip_path")
 _FENCE_EVERY_S = 15.0
 _PROGRESS_EVERY_S = 1.0
+# How often the container says it is alive (alive_key), from the start
+# of run() to its end — also while one step runs long without progress
+# (a long transcription, the length gate). The API gives an attempt up
+# when this stops (executor_modal: CLEO_MODAL_LIFE_*).
+ALIVE_EVERY_S = 20.0
 # How long the container waits for the API's length-gate verdict.
 GATE_WAIT_S = 600.0
 _GATE_POLL_S = 0.5
@@ -156,6 +161,10 @@ def progress_key(job_id: str, token: str) -> str:
     return f"progress:{job_id}:{token}"
 
 
+def alive_key(job_id: str, token: str) -> str:
+    return f"alive:{job_id}:{token}"
+
+
 def gate_key(job_id: str, token: str) -> str:
     return f"gate:{job_id}:{token}"
 
@@ -199,6 +208,8 @@ class Channel:
         self._fenced = False
         self._last_progress = float("-inf")
         self._failed_logged = False
+        self._alive_stop = threading.Event()
+        self._alive_thread: threading.Thread | None = None
 
     @classmethod
     def open(cls, job_id: str, token: str) -> "Channel":
@@ -210,6 +221,41 @@ class Channel:
             _log(f"[analyze] progress channel unavailable: "
                  f"{type(e).__name__}: {e}")
         return cls(d, job_id, token)
+
+    def start_alive(self, every_s: float | None = None) -> None:
+        """Write alive_key ({"t", "n"}) now and every ALIVE_EVERY_S until
+        stop_alive(), from a daemon thread: the API's sign that this
+        container still runs the attempt. Best effort; it stops by
+        itself once a newer attempt fenced this one out."""
+        if self.d is None or self._alive_thread is not None:
+            return
+        every = ALIVE_EVERY_S if every_s is None else max(0.01, every_s)
+        key = alive_key(self.job_id, self.token)
+
+        def beat() -> None:
+            n = 0
+            while True:
+                n += 1
+                try:
+                    self.d.put(key, {"t": time.time(), "n": n})
+                except Exception as e:
+                    self._failed("alive write", e)
+                if self._alive_stop.wait(every) or self._fenced:
+                    return
+
+        self._alive_thread = threading.Thread(target=beat, daemon=True,
+                                              name="analyze-alive")
+        self._alive_thread.start()
+
+    def stop_alive(self) -> None:
+        self._alive_stop.set()
+        if self._alive_thread is not None:
+            self._alive_thread.join(timeout=5)
+        if self.d is not None:
+            try:
+                self.d.pop(alive_key(self.job_id, self.token), None)
+            except Exception:
+                pass
 
     def _failed(self, what: str, e: BaseException) -> None:
         if not self._failed_logged:
@@ -430,6 +476,12 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
     def progress(msg: Any, pct: float) -> None:
         ch.progress(msg, pct)
 
+    every = os.environ.get("CLEO_MODAL_ALIVE_EVERY_S", "").strip()
+    try:
+        alive_every = float(every) if every else None
+    except ValueError:
+        alive_every = None
+    ch.start_alive(alive_every)
     try:
         try:
             with costs.collecting(usage):
@@ -503,6 +555,7 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
         return {"res": out_res, "stored": stored, "usage": usage,
                 "obs": _obs_state(obs), "timings": timings}
     finally:
+        ch.stop_alive()
         # One user's video: never left on a warm container.
         shutil.rmtree(work, ignore_errors=True)
 
