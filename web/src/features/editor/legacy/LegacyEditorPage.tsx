@@ -25,7 +25,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppPage } from "@/components/AppPage";
 import { Toast } from "@/components/ui/Toast";
-import { useT } from "@/i18n";
+import { useT, type TFn } from "@/i18n";
 import { updateActiveJob } from "@/lib/activeJobs";
 import { track } from "@/lib/analytics";
 import { apiFetch, whenMediaReady } from "@/lib/api";
@@ -51,10 +51,15 @@ const EditorV2 = dynamic(() => import("@/features/editor/v2/EditorV2"), {
   loading: () => <div style={{ position: "fixed", inset: 0, zIndex: 40, background: "#0d0d10" }} />,
 });
 
+/** An error's message, worded at render: the load answers before the
+ *  viewer's language has loaded (useT words in English until then), and
+ *  a language switch in the header rewords it. */
+type Wording = (t: TFn) => string;
+
 type Load =
   | { state: "loading" }
   | { state: "ready"; job: JobStatus }
-  | { state: "error"; message: string; gone?: boolean };
+  | { state: "error"; message: Wording; gone?: boolean };
 
 /** `v2`: show the v2 editor shell (features/editor/v2) instead of
  *  ReviewScreen — same job data and callbacks (EditorRoute decides). */
@@ -122,15 +127,13 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         if (cancelled) return;
         if (r.status === 404) {
           updateActiveJob(jobId, cardError({ code: "media_expired" }));
-          setLoad({ state: "error", message: t("app.errors.expired"), gone: true });
+          setLoad({ state: "error", message: (tt) => tt("app.errors.expired"), gone: true });
           return;
         }
         if (!r.ok) {
           // 401: sign-in opens (apiFetch); the job itself is fine.
-          setLoad({
-            state: "error",
-            message: t(r.status === 401 ? "app.errors.signInRequired" : "app.notice.loadFailed"),
-          });
+          const key = r.status === 401 ? "app.errors.signInRequired" : "app.notice.loadFailed";
+          setLoad({ state: "error", message: (tt) => tt(key) });
           return;
         }
         const s: JobStatus = await r.json();
@@ -164,14 +167,12 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         setLoad({ state: "ready", job: s });
         track("editor_opened", { lines: lines.length });
       } catch {
-        if (!cancelled) setLoad({ state: "error", message: t("app.notice.offline") });
+        if (!cancelled) setLoad({ state: "error", message: (tt) => tt("app.notice.offline") });
       }
     })();
     return () => {
       cancelled = true;
     };
-    // t: only for the error text of this load.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId, router, attempt]);
 
   // Leaving the route (back, a link): the last edit goes now.
@@ -202,7 +203,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
       // Back to the dashboard — the card shows the export.
       else router.push("/app");
     } catch (err) {
-      setLoad({ state: "error", message: describeError(err, t) });
+      setLoad({ state: "error", message: (tt) => describeError(err, tt) });
     }
   };
 
@@ -210,7 +211,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
     return (
       <AppPage width="md">
         <ErrorView
-          message={load.message}
+          message={load.message(t)}
           actionLabel={load.gone ? t("app.picker.backToDashboard") : undefined}
           onReset={() => {
             if (load.gone) router.push("/app");

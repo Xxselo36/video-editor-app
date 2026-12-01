@@ -138,6 +138,52 @@ test("one list: a row per state, an existing customer's projects, 0 console erro
   expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
 });
 
+test("a failure its reason can't help with: Report a problem, an e-mail with the code, never the job's id; none for a refused video", { tag: "@editor-v2" }, async ({ page, stub }) => {
+  const odd = await stub.seed("error");
+  const unreadable = await stub.seed("err_unreadable");
+  // The server's own trouble: a generic failure, as the status rows list it.
+  await page.route("**/jobs/status?**", async (route: Route) => {
+    const res = await route.fetch();
+    let body = await res.text();
+    try {
+      const data = JSON.parse(body) as { jobs?: Record<string, unknown>[] };
+      for (const row of data.jobs ?? []) {
+        if (row.id === odd.id) Object.assign(row, { error_code: "processing_failed", error_params: {}, refunded: false });
+      }
+      body = JSON.stringify(data);
+    } catch {
+      /* 304: as it is */
+    }
+    await route.fulfill({ response: res, body });
+  });
+  await openWithStorage(page, "/app", {
+    [LANG_KEY]: "de",
+    [JOBS]: [job(odd.id, "kaputt.mp4"), job(unreadable.id, "unlesbar.mov", 120_000)],
+  });
+  const tile = jobCard(page, "kaputt.mp4");
+  await expect(tile).toHaveAttribute("data-state", "failed", { timeout: 15_000 });
+  await expect(tile.getByTestId("job-card-status")).toHaveText("Etwas ist schiefgelaufen. Bitte versuch's erneut.");
+  const report = tile.getByTestId("job-card-report");
+  await expect(report).toHaveText("Problem melden");
+  const href = (await report.getAttribute("href"))!;
+  expect(href).toMatch(/^mailto:[^?@]+@[^?]+\?subject=[^&]+$/);
+  expect(decodeURIComponent(href.split("?subject=")[1])).toBe("Problem mit CleoCuts (processing_failed)");
+  expect(href).not.toContain(odd.id);
+  // The code is in the e-mail, never shown as text.
+  await expect(tile.getByTestId("job-card-code")).toHaveCount(0);
+  await expect(tile).not.toContainText("processing_failed");
+  // The link takes its tap: the row's way into the Vorschau lies under it.
+  const box = (await report.boundingBox())!;
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid"),
+    [box.x + box.width / 2, box.y + box.height / 2])).toBe("job-card-report");
+  // A video the server couldn't read: its reason says what to do.
+  const other = jobCard(page, "unlesbar.mov");
+  await expect(other).toHaveAttribute("data-state", "failed");
+  await expect(other.getByTestId("job-card-status")).toContainText("Diese Videodatei konnten wir nicht lesen");
+  await expect(other.getByTestId("job-card-report")).toHaveCount(0);
+  await expect(other).not.toContainText("unreadable_video");
+});
+
 test("a finished row opens its Vorschau; rename and delete there", { tag: "@editor-v2" }, async ({ page, stub }) => {
   const done = await stub.seed("done");
   const review = await stub.seed("review");

@@ -11,8 +11,18 @@ const apiFetch = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(
 vi.mock("@/lib/api", () => ({ apiFetch: (path: string, init?: RequestInit) => apiFetch(path, init) }));
 vi.mock("@/features/jobs/localJobs", () => ({ setExportHint: () => {} }));
 
-const { changedSince, previewBehind, previewOutdated, startJobPoll, BUILD_MAX_MS, PREVIEW_ERRORS, REQUEST_MS, REST_MS, SAVES_WAIT_MS } =
-  await import("./jobPoll");
+const {
+  changedSince,
+  previewBehind,
+  previewOutdated,
+  startJobPoll,
+  BUILD_MAX_MS,
+  PREVIEW_ERRORS,
+  REQUEST_MS,
+  REST_MS,
+  SAVES_WAIT_MS,
+  UNREACHABLE_AFTER,
+} = await import("./jobPoll");
 const { trackSave } = await import("@/lib/pendingSaves");
 type Load = import("./jobPoll").Load;
 
@@ -503,6 +513,63 @@ describe("requests without an answer (a stalled connection)", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(posts).toBe(2);
     expect(ev.failed).toEqual([]);
+  });
+});
+
+describe("a server that can't be reached (launch audit #22)", () => {
+  it(`counts the failed GETs in a row (UNREACHABLE_AFTER ${UNREACHABLE_AFTER} after about 6 s offline), 0 again with the job`, async () => {
+    let down = true;
+    let gets = 0;
+    apiFetch.mockImplementation(async () => {
+      gets++;
+      if (down) throw new TypeError("Failed to fetch");
+      return json(ready({ status: "processing" }));
+    });
+    const failures: number[] = [];
+    const { ev, on } = events();
+    const poll = startJobPoll("j-off", { ...on, failures: (n) => failures.push(n) });
+    stop = poll.stop;
+    await flush();
+    expect(failures).toEqual([1]);
+    // Again after 2 s, then 4 s: the third failure about 6 s in.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(failures).toEqual([1, 2]);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(failures).toEqual([1, 2, UNREACHABLE_AFTER]);
+    expect(ev.loads).toEqual([]);
+    // "Erneut versuchen" asks at once; a 5xx counts as well.
+    apiFetch.mockImplementationOnce(async () => {
+      gets++;
+      return json({ detail: "bad_gateway" }, 502);
+    });
+    poll.refresh();
+    await flush();
+    expect(failures).toEqual([1, 2, 3, 4]);
+    // Back: the job, and nothing failed any more.
+    down = false;
+    poll.refresh();
+    await flush();
+    expect(lastJob(ev.loads)?.status).toBe("processing");
+    expect(failures).toEqual([1, 2, 3, 4, 0]);
+    expect(gets).toBe(5);
+  });
+
+  it("a gone project (404) is an answer, not a failure", async () => {
+    let first = true;
+    apiFetch.mockImplementation(async () => {
+      if (first) {
+        first = false;
+        throw new TypeError("Failed to fetch");
+      }
+      return json({ detail: "not_found" }, 404);
+    });
+    const failures: number[] = [];
+    const { ev, on } = events();
+    stop = startJobPoll("j-gone", { ...on, failures: (n) => failures.push(n) }).stop;
+    await flush();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(failures).toEqual([1, 0]);
+    expect(ev.loads).toEqual([{ state: "gone" }]);
   });
 });
 

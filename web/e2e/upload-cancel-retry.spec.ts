@@ -99,7 +99,7 @@ test("a failed upload: its reason, then Try again creates the job", { tag: "@edi
   expect((await storedJobs(page)).filter((j) => j.filename === "nochmal.mp4")).toHaveLength(1);
 });
 
-test("storage full and too many uploads say so — not 'busy' — with their code", { tag: "@editor-v2" }, async ({ page, stub }) => {
+test("storage full and too many uploads say so — not 'busy' — and stay worth another try (no code line, no report link)", { tag: "@editor-v2" }, async ({ page, stub }) => {
   const media = await stub.media("grid.mp4");
   await openWithStorage(page, "/app/new");
   // POST /jobs: the video doesn't fit the server's disk right now (507).
@@ -117,7 +117,13 @@ test("storage full and too many uploads say so — not 'busy' — with their cod
   await expect(tile.getByTestId("job-card-status")).toHaveText(
     "This video is too large for our servers right now. Try again in a few minutes or shorten it.",
   );
-  await expect(tile.getByTestId("job-card-code")).toHaveText("Code: server_storage_full");
+  // A capacity answer: Try again stays (launch audit #20); its message
+  // says what to do, so neither a raw code nor "Report a problem" (#21).
+  await expect(tile.getByTestId("job-card-retry")).toBeVisible();
+  await expect(tile.getByTestId("job-card-another")).toHaveCount(0);
+  await expect(tile.getByTestId("job-card-code")).toHaveCount(0);
+  await expect(tile.getByTestId("job-card-report")).toHaveCount(0);
+  await expect(tile).not.toContainText("server_storage_full");
   await page.unroute(`${API}/jobs`);
 
   // The upload API: too many uploads started in a short time (429).
@@ -137,9 +143,12 @@ test("storage full and too many uploads say so — not 'busy' — with their cod
   const second = jobCard(page, "viele.mp4");
   await expect(second).toHaveAttribute("data-state", "upload_failed", { timeout: 30_000 });
   await expect(second.getByTestId("job-card-status")).toHaveText("Too many uploads in a short time. Wait a few minutes.");
-  await expect(second.getByTestId("job-card-code")).toHaveText("Code: too_many_uploads");
-  // The first tile keeps its own reason and code (stored as the code).
-  await expect(tile.getByTestId("job-card-code")).toHaveText("Code: server_storage_full");
+  await expect(second.getByTestId("job-card-report")).toHaveCount(0);
+  await expect(second).not.toContainText("too_many_uploads");
+  // The first tile keeps its own reason (stored as the code).
+  await expect(tile.getByTestId("job-card-status")).toHaveText(
+    "This video is too large for our servers right now. Try again in a few minutes or shorten it.",
+  );
 });
 
 test("once POST /jobs went out there is no Cancel: Starting…, then the project", { tag: "@editor-v2" }, async ({ page, stub }) => {

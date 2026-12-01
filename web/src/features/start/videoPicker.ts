@@ -50,20 +50,27 @@ export function useVideoAccept(): string {
   return useSyncExternalStore(subscribeNever, () => videoAccept(nav()), () => VIDEO_ACCEPT);
 }
 
-/** The extensions of the video files an upload takes (also how the
- *  Vorschau tells a file name's extension from a title's dots). */
-export const VIDEO_EXT = /\.(mov|qt|mp4|m4v|hevc|h265|265|3gp|3g2|webm|mkv|avi|mts|m2ts|mpg|mpeg)$/i;
+/** The extensions of the video files an upload takes (backend/uploads.py
+ *  VIDEO_EXTS and more; also how the Vorschau tells a file name's
+ *  extension from a title's dots). A pick or drop of a file the browser
+ *  doesn't type as a video goes by these (pickedKind): one missing here
+ *  would refuse a real video. The server takes any file ffprobe reads,
+ *  so camera and broadcast formats browsers type oddly or not at all are
+ *  here too (MXF is application/mxf; VOB, DV, TOD, INSV …). */
+export const VIDEO_EXT =
+  /\.(mov|qt|mp4|m4v|hevc|h265|265|3gp|3g2|webm|mkv|avi|mts|m2ts|m2t|ts|tod|mod|mpg|mpeg|m2v|vob|wmv|asf|flv|f4v|ogv|dv|mxf|divx|insv|lrv)$/i;
 
-/** What a pick from the unfiltered input (B) is: a video (as the upload
- *  takes it), an audio file (uploadJob refuses it as no_video), or
- *  anything else (a photo: B's picker lists those too). A file the
- *  browser gives no type goes by its extension. */
+/** What a picked or dropped file is: a video (as the upload takes it),
+ *  an audio file (uploadJob refuses it as no_video), or anything else (a
+ *  photo, a PDF: B's picker lists photos too, and anything can be
+ *  dropped). A file the browser gives no type, or one it doesn't know as
+ *  a video (application/mp4, model/vnd.mts …), goes by its extension: a
+ *  real video is never refused for its type. */
 export function pickedKind(file: Pick<File, "type" | "name">): "video" | "audio" | "other" {
   const type = (file.type || "").toLowerCase();
   if (type.startsWith("video/")) return "video";
   if (type.startsWith("audio/")) return "audio";
-  if ((!type || type === "application/octet-stream") && VIDEO_EXT.test(file.name)) return "video";
-  return "other";
+  return VIDEO_EXT.test(file.name) ? "video" : "other";
 }
 
 /** iOS, a pick from the original-formats input (C): over the upload cap

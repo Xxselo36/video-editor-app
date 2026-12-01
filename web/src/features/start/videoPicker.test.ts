@@ -55,6 +55,26 @@ describe("pickedKind", () => {
     expect(pickedKind({ type: "application/octet-stream", name: "clip.mkv" })).toBe("video");
   });
 
+  it("never refuses a video for an odd type: its extension decides (launch audit #18)", () => {
+    expect(pickedKind({ type: "application/mp4", name: "clip.mp4" })).toBe("video");
+    expect(pickedKind({ type: "model/vnd.mts", name: "00001.MTS" })).toBe("video");
+    expect(pickedKind({ type: "text/plain", name: "export.mov" })).toBe("video");
+    // Every extension the upload API takes (backend/uploads.py VIDEO_EXTS).
+    for (const ext of ["mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp", "3g2", "mts", "m2ts", "ts", "mpg", "mpeg", "wmv", "flv", "hevc", "qt"]) {
+      expect(pickedKind({ type: "", name: `clip.${ext.toUpperCase()}` })).toBe("video");
+    }
+    // Camera and broadcast formats the server reads (ffprobe), which
+    // browsers type oddly or not at all: never refused before the upload.
+    expect(pickedKind({ type: "application/mxf", name: "A001C003.MXF" })).toBe("video");
+    for (const name of ["VTS_01_1.VOB", "clip.dv", "MOV001.TOD", "MOV002.MOD", "VID_0001.insv", "GL010042.LRV", "x.f4v", "x.ogv", "x.asf", "x.m2t", "x.m2v", "x.divx"]) {
+      expect(pickedKind({ type: "", name })).toBe("video");
+    }
+    // A PDF or a photo dropped on the card, a document: not a video.
+    expect(pickedKind({ type: "application/pdf", name: "notes.pdf" })).toBe("other");
+    expect(pickedKind({ type: "image/png", name: "frame.png" })).toBe("other");
+    expect(pickedKind({ type: "application/zip", name: "videos.zip" })).toBe("other");
+  });
+
   it("refuses photos and other files; says audio apart (the app's no_video message)", () => {
     expect(pickedKind({ type: "image/heic", name: "IMG_0043.HEIC" })).toBe("other");
     expect(pickedKind({ type: "image/jpeg", name: "IMG_0044.JPG" })).toBe("other");

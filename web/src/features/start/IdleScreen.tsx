@@ -5,6 +5,7 @@ import Link from "next/link";
 import { IconPhone } from "@/components/Icons";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
+import { TermsNotice } from "./TermsNotice";
 import { useBillingHint } from "./useBillingHint";
 
 export function IdleScreen({
@@ -81,6 +82,12 @@ export function IdleScreen({
           {t("app.upload.orDrag")}
         </div>
       </button>
+      {/* The terms of an upload, next to its drop zone (a link can't sit
+          inside the zone's button). */}
+      <TermsNotice
+        className="mt-3 text-center text-xs leading-relaxed text-[var(--text-muted)] [text-wrap:balance]"
+        linkClassName="text-[var(--text-body)] underline underline-offset-2 hover:opacity-80"
+      />
     </div>
   );
 }

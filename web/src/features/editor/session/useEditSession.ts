@@ -44,6 +44,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/i18n";
+import type { MessageKey } from "@/i18n/messages/en";
 import { apiFetch, isMediaReady, mediaUrl, useMediaReady, useMediaUrl } from "@/lib/api";
 import { buildPlan, EditPlayer, probeProxy } from "@/lib/editPlayback";
 import { sameTimeline, type TimelineSeg } from "@/lib/editSave";
@@ -294,7 +295,8 @@ export function useEditSession({
   // Set when the editor unmounts: no UI state after that (the autosave
   // finishes what is pending on its own, timelineSave close()).
   const closedRef = useRef(false);
-  const [applyError, setApplyError] = useState<string | null>(null);
+  // Its key: worded at render (a language switch in the header rewords it).
+  const [applyError, setApplyError] = useState<MessageKey | null>(null);
   const [applying, setApplying] = useState(false);
   useEffect(() => {
     // Seed from keptSegments the first time they arrive
@@ -991,7 +993,7 @@ export function useEditSession({
     const ok = await getSaver().settle(15_000);
     if (!ok) {
       // Never render an older cut than the one on screen.
-      setApplyError(t("app.errors.saveEditsFailed"));
+      setApplyError("app.errors.saveEditsFailed");
       setApplying(false);
       return;
     }
@@ -1023,7 +1025,7 @@ export function useEditSession({
     retryPreview,
     heldTime,
     applying,
-    applyError,
+    applyError: applyError && t(applyError),
     apply,
     endApply,
     playingSegId,

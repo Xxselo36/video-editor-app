@@ -4,17 +4,21 @@ import { loadLang, translate, type TFn } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   audioWarningText,
+  CAPACITY_CODES,
   cardError,
   cardErrorText,
   cardNoteText,
+  CONTENT_REFUSAL_CODES,
   describeError,
   errorFromApi,
   errorKey,
   jobErrorText,
   legacyCardCode,
   REFUSAL_CODES,
+  refusesVideo,
   renderFailedNote,
   stageText,
+  unexpectedFailure,
 } from "@/lib/errors";
 import { CLIENT_ERROR_KEYS } from "@/lib/errorKeys";
 import { plural, pluralCategory } from "@/lib/i18n/plural";
@@ -140,7 +144,6 @@ describe("upload refusals on the v2 opt-in (Oct 2026: storage full read as 'busy
     for (const code of ["server_storage_full", "too_many_uploads"]) {
       expect(describeError({ code }, tDe, { v2: true })).not.toBe(tDe("app.errors.serverBusy"));
     }
-    expect(tDe("app.projects.errorCode", { code: "server_storage_full" })).toBe("Code: server_storage_full");
   });
 
   it("keeps 'servers are busy' for a full queue — and everywhere on v1", () => {
@@ -148,6 +151,47 @@ describe("upload refusals on the v2 opt-in (Oct 2026: storage full read as 'busy
     expect(describeError(storageFull, tEn)).toBe(tEn("app.errors.serverBusy"));
     expect(describeError(tooMany, tDe)).toBe(tDe("app.errors.serverBusy"));
     expect(cardErrorText(cardError(storageFull), tDe)).toBe(tDe("app.errors.serverBusy"));
+  });
+});
+
+describe("final refusals, capacity answers and unexpected failures (launch audit #20, #21)", () => {
+  it("a refusal of the video itself is final: another video is the way on", () => {
+    for (const code of ["no_audio", "no_video", "video_too_short", "video_too_long", "file_too_large", "unreadable_video", "empty_file"]) {
+      expect(refusesVideo(code)).toBe(true);
+      expect(CONTENT_REFUSAL_CODES.has(code)).toBe(true);
+    }
+    // The connection, a full server, today's beta: the same video may go later.
+    for (const code of ["connection_lost", "server_no_response", "upload_interrupted", "server_busy", "too_many_uploads",
+      "beta_full_today", "server_storage_full", "too_many_active_jobs", "processing_failed", null, undefined]) {
+      expect(refusesVideo(code)).toBe(false);
+    }
+  });
+
+  it("the upload doesn't retry either kind by itself, and keeps their codes", () => {
+    expect([...REFUSAL_CODES].sort()).toEqual([...CONTENT_REFUSAL_CODES, ...CAPACITY_CODES].sort());
+    expect(CAPACITY_CODES.has("beta_full_today")).toBe(true);
+    for (const code of CONTENT_REFUSAL_CODES) expect(CAPACITY_CODES.has(code)).toBe(false);
+  });
+
+  it("offers 'Problem melden' only where the message doesn't say what to do", () => {
+    for (const code of ["processing_failed", "processing_interrupted", "render_failed", "transcription_unavailable",
+      "media_unavailable", "something_new", null]) {
+      expect(unexpectedFailure(code)).toBe(true);
+    }
+    for (const code of [...CONTENT_REFUSAL_CODES, ...CAPACITY_CODES, "no_speech", "connection_lost", "upload_interrupted",
+      "server_no_response", "app_updated", "auth_required"]) {
+      expect(unexpectedFailure(code)).toBe(false);
+    }
+  });
+
+  it("words the two new codes (empty_file, beta_full_today) in English and German", () => {
+    expect(describeError({ code: "empty_file" }, tEn)).toBe("This file is empty. Please choose a video file.");
+    expect(describeError({ code: "empty_file" }, tDe)).toBe("Diese Datei ist leer. Wähle eine Videodatei.");
+    expect(describeError({ code: "beta_full_today" }, tEn, { v2: true })).toBe("The beta is full for today. Please try again tomorrow.");
+    expect(describeError({ code: "beta_full_today" }, tDe)).toBe("Die Beta ist für heute voll. Versuch es morgen noch einmal.");
+    // As the upload API answers them.
+    const full = new ApiError(503, "beta_full_today", { detail: "beta_full_today", code: "beta_full_today", params: {} });
+    expect(cardErrorText(cardError(full), tDe)).toBe("Die Beta ist für heute voll. Versuch es morgen noch einmal.");
   });
 });
 

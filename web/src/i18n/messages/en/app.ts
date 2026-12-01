@@ -53,7 +53,6 @@ export const enApp = {
   "app.errors.serverBusy": "Our servers are busy right now. Please try again in a few minutes.",
   "app.errors.serverStorageFull": "This video is too large for our servers right now. Try again in a few minutes or shorten it.",
   "app.errors.tooManyUploads": "Too many uploads in a short time. Wait a few minutes.",
-  "app.projects.errorCode": "Code: {code}",
   "app.errors.saveEditsFailed": "Couldn't save your edits — check your connection and try again.",
   "app.errors.title": "Something went wrong",
   "app.errors.tryAgain": "Try again",
@@ -278,6 +277,8 @@ export const enApp = {
   "app.upload.tapToChoose": "Tap to choose",
   "app.upload.orDrag": "or drag one in",
   "app.upload.privacyLink": "How we handle your videos",
+  "app.upload.terms": "By uploading, you accept the {terms} and confirm that you're at least 16 and have the rights to your video.",
+  "app.upload.termsLink": "Terms",
   "app.upload.resuming":
     "Resuming the upload where it stopped. Keep this page open.",
   "app.upload.paused": "Waiting for connection… The upload continues automatically.",
@@ -374,8 +375,10 @@ export const enApp = {
   "app.errors.staleRev": "This project was changed in another tab. Reload to see the latest version.",
   "app.errors.docNotReady": "This project isn't ready yet. Please try again in a moment.",
   "app.errors.refunded": "The minutes were credited back.",
-  "app.errors.tryAnotherVideo": "Try another video",
+  "app.errors.tryAnotherVideo": "Choose another video",
   "app.errors.appUpdated": "CleoCuts was just updated. Please reload the page and upload the video again.",
+  "app.errors.emptyFile": "This file is empty. Please choose a video file.",
+  "app.errors.betaFullToday": "The beta is full for today. Please try again tomorrow.",
   "app.warnings.scriptUnsupported": "Captions aren't available for this language's script yet.",
   "app.warnings.smartcamFailed": "Speaker tracking didn't work for this video, so it was centre-cropped.",
   "app.audio.silent": "Audio looks silent — check that your microphone is on and not muted.",
@@ -458,6 +461,8 @@ export const enApp = {
   "app.projects.loadFailed": "Couldn't load your projects. Check your connection and try again.",
   "app.projects.cancelTooLate": "Already processing. It couldn't be cancelled any more.",
   "app.projects.copyManual": "Select the text and copy it.",
+  "app.projects.report": "Report a problem",
+  "app.projects.reportSubject": "Problem with CleoCuts ({code})",
   "app.processing.titleAnalyze": "Getting your video ready",
   "app.processing.step.uploaded": "Uploaded",
   "app.processing.step.listening": "Listening",
@@ -548,6 +553,7 @@ export const enApp = {
   "app.preview.preparing": "The preview is still being prepared.",
   // In the frame: the server couldn't build the preview of the edit (asked twice); Export still renders it
   "app.preview.unavailable": "The preview couldn't be made. Your edits are saved.",
+  "app.preview.offline": "Can't reach the server right now. We'll keep trying.",
   // iPhone and iPad: the share sheet saves it to Photos
   "app.preview.save": "Save video",
   // iPhone / iPad, under "Download" when "Save video" gave up (the file couldn't be fetched in three
