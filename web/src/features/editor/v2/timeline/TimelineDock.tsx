@@ -629,7 +629,12 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
   /** Puts the extent mark where an extension needs it (before a scroll that goes there). */
   const writeExtent = (d: NonNullable<typeof dragRef.current>, k: number) => {
     const sh = shiftOf(d);
-    const x = sh > 0 || d.runway ? (d.total + sh) * k + edgeZonePx(d.view.width) : 0;
+    // never short of the view drawn now: pulled back with the edge (an end
+    // dragged back after the runway), the mark let the browser clamp the
+    // scroll, the strip slid back and the clip shrank far past the finger
+    // (final review); the release lays the strip out again (its FLIP)
+    const x =
+      sh > 0 || d.runway ? Math.max((d.total + sh) * k + edgeZonePx(d.view.width), Math.max(0, d.eff) + d.view.width) : 0;
     const m = extentRef.current;
     if (m && Math.abs(x - extentAt.current) > 0.5) {
       m.style.left = `${x}px`;

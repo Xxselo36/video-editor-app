@@ -332,6 +332,43 @@ test.describe("editor v2: the ripple round", TAG, () => {
     expect(after.x + after.width).toBeLessThanOrEqual(viewRight + 0.5);
   });
 
+  test("the last clip grown past the strip's end and pulled back: the strip stays, the edge under the finger", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    const segs = await withTimeline(stub, job.id, (s) => (s[s.length - 1].end = 31));
+    const last = segs.length - 1;
+    await open(page, job.id, { "cleocuts.test.openSpanS": "8" });
+    const clip = await select(page, last, "end");
+    const view = await box(strip(page));
+    const zone = Math.min(96, Math.max(40, view.width * 0.12));
+    const max0 = await strip(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+    const h = center(await box(clip.getByTestId("clip-trim-end")));
+    const c0 = await box(clip);
+    const grab = h.x - (c0.x + c0.width);
+    const p = await press(page, h.x, h.y);
+    await p.to(Math.max(h.x + 12, view.x + view.width + 16), 10);
+    await page.waitForTimeout(1600);
+    const sl0 = await strip(page).evaluate((el) => el.scrollLeft);
+    expect(sl0).toBeGreaterThan(max0 + 20);
+    // back into the view, two and a half zones in ("hin und her"): the
+    // strip stays where the zone took it and the edge comes back under the
+    // finger (the runway mark went back with the edge, the browser pulled
+    // the scroll back, and the clip shrank far past the finger)
+    const back = view.x + view.width - 2.5 * zone;
+    await p.to(back, 10);
+    await page.waitForTimeout(400);
+    expect(await strip(page).evaluate((el) => el.scrollLeft)).toBeGreaterThan(sl0 - 2);
+    const c1 = await box(clip);
+    expect(Math.abs(c1.x + c1.width - (back - grab))).toBeLessThan(6);
+    await expect(page.getByTestId("ed-trim-readout")).not.toHaveAttribute("data-removing", "true");
+    const shown = await readoutEdge(page);
+    await p.up();
+    // kept where it was let go (give or take the release's word snap, at
+    // most 0.25 s), still longer than at the press — nothing collapsed
+    await expect.poll(async () => (await stub.timeline(job.id))[last][1], SAVED).toBeGreaterThan(31);
+    expect(Math.abs((await stub.timeline(job.id))[last][1] - shown)).toBeLessThanOrEqual(0.25 + 1e-6);
+    expect(await stub.timeline(job.id)).toHaveLength(segs.length);
+  });
+
   test("moving in an edge zone never zooms in, also where the strip can't scroll on; held still there it does", async ({ page, stub }) => {
     const job = await stub.seed("review_speech");
     await open(page, job.id, { "cleocuts.test.openSpanS": "10" });
