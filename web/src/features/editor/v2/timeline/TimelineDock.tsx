@@ -1869,13 +1869,16 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
     const inward = (room: number) => Math.min(1, Math.max(0, 1 - room / READOUT_LEAN_PX));
     const lean = -50 * (1 + inward(scrollX + viewW - x) - inward(x - scrollX));
     if (removing) return { x, lean, text: t("editor.trim.remove"), removing: true, edge: undefined };
-    // the edge's frame, which the release commits and the export uses (the
-    // handle itself moves in 0.01 s): releaseTrim's frame snap, a bound
-    // exact and a kept clip never under MIN_CLIP_S (one frame on, then) ...
-    const snapped = trimBnds
-      ? snapTrimToFrame(segs, trimming.id, trimming.mode, trimBnds, fps, MIN_CLIP_S).find((x) => x.id === trimming.id)
-      : undefined;
-    const used = snapped ? (trimming.mode === "start" ? snapped.start : snapped.end) : frameEdge(edge, fps);
+    // the frame the export cuts at (the handle itself moves in 0.01 s): the
+    // nearest frame of the edge the release commits — releaseTrim's frame
+    // snap, which keeps a kept clip at MIN_CLIP_S or more (a frame on,
+    // then) and a bound exact; an edge not moved commits nothing ...
+    const moved = edge !== (trimming.mode === "start" ? trimming.start0 : trimming.end0);
+    const snapped =
+      moved && trimBnds
+        ? snapTrimToFrame(segs, trimming.id, trimming.mode, trimBnds, fps, MIN_CLIP_S).find((x) => x.id === trimming.id)
+        : undefined;
+    const used = frameEdge(snapped ? (trimming.mode === "start" ? snapped.start : snapped.end) : edge, fps);
     // ... read on the ruler's clock: the edited video's time where the strip
     // draws the edge. The source time read as another second (owner: "29,30 s"
     // above a ruler at 24,0). data-edge keeps the source second.
