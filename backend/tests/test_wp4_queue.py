@@ -810,6 +810,100 @@ def test_other_ffmpeg_failures_are_still_retried(leader, analysis, payload,
     assert analysis["calls"] == 3
 
 
+@pytest.mark.parametrize("exc,job_code", [
+    # a video stream of a codec ffmpeg doesn't know, no tracks at all, a
+    # TS cut after its tables (backend/tests/test_normalize_streams.py)
+    (pipeline.UnusableMediaError("ffmpeg orientation-normalize: no video "
+                                 "stream ffmpeg can decode"),
+     "unreadable_video"),
+    # sound, no picture
+    (pipeline.NoVideoError("ffmpeg orientation-normalize: no video stream, "
+                           "only audio"), "no_video"),
+])
+def test_an_upload_without_a_usable_picture_fails_at_once(
+        leader, analysis, auth_on, exc, job_code):
+    """The normalize found no picture ffmpeg can decode (the overnight
+    'Error opening output file' failures, retried until their attempts
+    ran out): the file's fault — one attempt, content, the honest code;
+    nothing was transcribed, so the minutes go back."""
+    job, tid = _upload_job(owner="user_a", seconds=40)
+    analysis["plan"] = [exc, exc, exc]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.CONTENT, 1)
+    assert analysis["calls"] == 1
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error", job_code)
+    assert got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == (job_code, False)
+
+
+def test_a_codec_this_ffmpeg_cant_decode_is_ours_but_not_retried(
+        leader, analysis, auth_on):
+    """A codec ffmpeg knows but this build has no decoder for: every
+    attempt would fail the same way (no retry), but a build that lost a
+    decoder is our failure — refunded, and the event says infra
+    (/status counts it)."""
+    exc = pipeline.NoDecoderError("ffmpeg orientation-normalize: this "
+                                  "ffmpeg has no decoder for the video "
+                                  "codec evc")
+    job, tid = _upload_job(owner="user_a", seconds=40)
+    analysis["plan"] = [exc, exc, exc]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.INFRA, 1)
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error", "unreadable_video")
+    assert got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == ("unreadable_video",
+                                                         True)
+
+
+def test_a_missing_upload_fails_at_once(leader, analysis, auth_on):
+    """The upload object is gone (expired, deleted under a live job):
+    every attempt would fetch nothing again — failed once, refunded,
+    'Please upload the video again', never analysed."""
+    key = f"uploads/{'ab' * 16}.mp4"
+    job, tid = _upload_job(owner="user_a", seconds=40, source_key=key)
+    Path(job.input_path).unlink()
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.INFRA, 1)
+    assert analysis["calls"] == 0
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error",
+                                            "processing_interrupted")
+    assert got.error == "upload_missing" and got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == (
+        "processing_interrupted", True)
+
+
+def test_failure_log_lines_hold_no_message(leader, analysis, capsys):
+    """The worker's ANALYZE FAILED line and the finalizer's names the
+    class, the codes and ffmpeg's own words — never the message, which
+    can carry what the upload holds (here: a title and a position in
+    ffmpeg's dump); job.error keeps it for admins."""
+    dump = ("ffmpeg orientation-normalize failed (hdr=False):\n"
+            "  Metadata:\n    title           : Mein geheimes Treffen\n"
+            "    location        : +52.5163+013.3777/\n"
+            "[vist#0:0/none @ 0x55d0] Decoding requested, but no decoder "
+            "found for: none\n"
+            "Error opening output file /tmp/x/ws/normalized.mp4.\n")
+    job, _tid = _upload_job()
+    analysis["plan"] = [RuntimeError(dump)] * 3
+    _settle(leader)
+    out = capsys.readouterr().out
+    assert "ANALYZE FAILED" in out
+    assert "Decoding requested, but no decoder found for: none" in out
+    assert "normalized.mp4" in out and "/tmp/x" not in out
+    for secret in ("geheimes", "+52.5163", "Metadata"):
+        assert secret not in out, secret
+    assert "geheimes" in store.get(job.id).error   # admins still see it
+
+
 def test_refused_upload_is_an_analysis_refused_event(leader, analysis,
                                                      monkeypatch):
     job, _tid = _upload_job(settings={"_measure_length": True})

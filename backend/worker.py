@@ -48,7 +48,6 @@ import socket
 import subprocess
 import threading
 import time
-import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
@@ -657,9 +656,10 @@ def run(kind: str, task_id: int, job_id: str, attempt: int,
             return _render(ctx)
         return ctx.fail(taskq.INFRA, f"unknown task kind {kind!r}", False)
     except Exception as e:
+        # (never the message: a database error can quote a row's data)
         _log_error(f"[worker] task {task_id} ({kind} of job {job_id}): "
-                   f"worker error {type(e).__name__}: {e}\n"
-                   f"{traceback.format_exc()}")
+                   f"worker error {errors.failure_summary(e)}\n"
+                   f"{errors.failure_frames(e)}")
         return ctx.fail(taskq.INFRA, f"worker error: {type(e).__name__}: {e}",
                         True)
     finally:
@@ -820,11 +820,21 @@ _INVALID_INPUT = ("Invalid data found when processing input",
                   "moov atom not found")
 
 
-def _never_readable(t: Any, job_code: str | None, msg: str) -> bool:
-    """An ffmpeg failure (unreadable_video) on an upload that POST /jobs's
-    probe couldn't read either (payload "unprobed") and that ffmpeg calls
-    invalid data: a file that is no video, not an infrastructure failure
-    to retry."""
+# The normalize found no picture it can use (pipeline.UnusableMediaError,
+# also rebuilt from a Modal analysis: executor_modal.rebuild_error keeps
+# the code): none ffmpeg can decode, or only sound.
+_UNUSABLE_MEDIA = ("unreadable_video", "no_video")
+
+
+def _never_readable(t: Any, job_code: str | None, msg: str,
+                    exc: BaseException | None = None) -> bool:
+    """A file that is no video we can use, not an infrastructure failure
+    to retry: the normalize found no picture ffmpeg can decode (or only
+    sound: _UNUSABLE_MEDIA), or an ffmpeg failure (unreadable_video) on
+    an upload that POST /jobs's probe couldn't read either (payload
+    "unprobed") and that ffmpeg calls invalid data."""
+    if getattr(exc, "code", None) in _UNUSABLE_MEDIA:
+        return True
     return (job_code == "unreadable_video"
             and bool((t.payload or {}).get("unprobed"))
             and any(s in msg for s in _INVALID_INPUT))
@@ -877,19 +887,33 @@ def _ingest_failure(ctx: Attempt, exc: BaseException,
         return ctx.fail(f"{taskq.REFUSED}:{exc.code}", exc.text, False,
                         {"refused": exc.code, "text": exc.text,
                          "params": exc.params})
-    tb = "".join(traceback.format_exception(type(exc), exc,
-                                            exc.__traceback__))
-    remote_tb = getattr(exc, "_cleo_remote_tb", None)
-    if remote_tb:
-        tb += f"on Modal:\n{remote_tb}"
-    _log(f"[job {job_id}] ANALYZE FAILED (task {t.id}, attempt "
-         f"{t.attempts}/{t.max_attempts}): {exc}\n{tb}")
     msg = str(exc)
     if "No space left on device" in msg:
         msg = "server_storage_full"
     job_code = _analysis_error_code(exc, msg)
     infra = _is_infra_failure(exc, msg) or isinstance(exc,
                                                       MediaTransferError)
+    # The class, the codes and ffmpeg's own words — never the message
+    # (it can hold what the upload carries; job.error keeps it).
+    tb = errors.failure_frames(exc)
+    remote_tb = getattr(exc, "_cleo_remote_tb", None)
+    if remote_tb:
+        tb += f"on Modal:\n{remote_tb}"
+    _log(f"[job {job_id}] ANALYZE FAILED (task {t.id}, attempt "
+         f"{t.attempts}/{t.max_attempts}): "
+         f"{errors.failure_summary(exc, code=job_code or '-', infra=bool(infra))}"
+         f"\n{tb}")
+    if getattr(exc, "code", None) == errors.UPLOAD_MISSING:
+        # The upload isn't there (expired, deleted under a live job):
+        # every attempt would fetch nothing again — failed at once and
+        # refunded, as _ingest's own check for a job without one.
+        _capture(exc, job_id=job_id, phase="analyze")
+        return ctx.fail(taskq.INFRA, "the upload is gone", False,
+                        {"refund": True, "infra": True,
+                         "job_code": "processing_interrupted",
+                         "message": errors.public_text(
+                             "processing_interrupted"),
+                         "error": errors.UPLOAD_MISSING})
     result: dict[str, Any] = {"message": msg[:300], "error": msg[:2000],
                               "job_code": job_code, "infra": bool(infra)}
     if type(exc).__name__ == "ModalIngestError":
@@ -944,7 +968,13 @@ def _ingest_failure(ctx: Attempt, exc: BaseException,
         code, retryable = taskq.CONTENT_NO_SPEECH, False
     elif job_code == "no_audio":
         code, retryable = taskq.CONTENT_NO_AUDIO, False
-    elif _never_readable(t, job_code, msg):
+    elif getattr(exc, "code", None) == "no_decoder":
+        # A codec ffmpeg knows but this build can't decode
+        # (pipeline.NoDecoderError): the same on every attempt, so no
+        # retry — but ours (a build that lost a decoder fails every such
+        # upload): refunded, and the event says infra (/status).
+        code, retryable = taskq.INFRA, False
+    elif _never_readable(t, job_code, msg, exc):
         # The file's fault, not ours: no retry (each one cost a container
         # start and minutes of "processing" for the same answer). Nothing
         # was transcribed: its minutes still go back (`infra` stays for
@@ -1121,9 +1151,12 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                         try:
                             media.get_file(source_key, copy, store=where)
                         except Exception as e:
-                            raise MediaTransferError(
+                            err = MediaTransferError(
                                 f"fetching the upload failed: "
-                                f"{type(e).__name__}: {e}") from e
+                                f"{type(e).__name__}: {e}")
+                            if media.is_missing(e):
+                                err.code = errors.UPLOAD_MISSING
+                            raise err from e
                         input_path = str(copy)
                     if ctx.cancelled():
                         raise InterruptedError("Cancelled")
@@ -1337,11 +1370,12 @@ def _render_failure(ctx: Attempt, exc: BaseException, gen: int,
         return ctx.fail(taskq.INTERRUPTED, "interrupted: shutting down", True,
                         {"free_retry": True, "gen": gen,
                          "out_prefix": out_prefix, "where": where})
-    tb = "".join(traceback.format_exception(type(exc), exc,
-                                            exc.__traceback__))
-    _log(f"[job {t.job_id}] RENDER FAILED (task {t.id}, attempt "
-         f"{t.attempts}/{t.max_attempts}): {exc}\n{tb}")
     job_code = _render_error_code(exc)
+    # (never the message: job.error keeps it)
+    _log(f"[job {t.job_id}] RENDER FAILED (task {t.id}, attempt "
+         f"{t.attempts}/{t.max_attempts}): "
+         f"{errors.failure_summary(exc, code=job_code)}\n"
+         f"{errors.failure_frames(exc)}")
     result = {"job_code": job_code, "error": str(exc)[:500], "gen": gen,
               "out_prefix": out_prefix, "where": where}
     if type(exc).__name__ == "RenderUnavailableError":

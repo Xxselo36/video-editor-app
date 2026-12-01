@@ -608,6 +608,14 @@ def test_telemetry_logs_one_line_without_the_ticket(client, r2, capsys):
     assert "user=-" in line and "ua='Mozilla/5.0 (iPhone)'" in line and "obj=" in line
     assert "spoofed" not in line
     assert t not in out and t.split(".")[1] not in out and "junk" not in line
+    # a value that is no code or number never reaches the log
+    r = client.post("/uploads/telemetry", json={
+        "event": "part_retry", "status": "mein video urlaub.mov",
+        "kind": "x" * 41, "redo": "3\n[upload] forged"})
+    out = capsys.readouterr().out
+    line = [ln for ln in out.splitlines() if ln.startswith("[upload]")][-1]
+    assert "event=part_retry redo=? status=? kind=?" in line
+    assert "urlaub" not in out and "forged" not in out
     r = client.post("/uploads/telemetry", content=b"{" + b" " * 3000 + b"}",
                     headers={"Content-Type": "application/json"})
     assert r.status_code == 413

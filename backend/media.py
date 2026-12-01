@@ -247,6 +247,12 @@ def get_file(key: str, path: str | Path, *, store: str | None = None) -> None:
     _link_or_copy(src, Path(path))
 
 
+def is_missing(exc: BaseException) -> bool:
+    """Did get_file fail because the object isn't there (R2's NoSuchKey
+    or 404, a local file gone) — not a transfer that may work again?"""
+    return isinstance(exc, FileNotFoundError) or storage.is_not_found(exc)
+
+
 def size(key: str, *, store: str | None = None) -> int | None:
     """Size of `key`; None when it doesn't exist. Raises on errors."""
     check_key(key)

@@ -7,10 +7,12 @@ per-segment clips into a single MP4 for the web user to download.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +26,7 @@ from src.ffmpeg_utils import (
     BT709_TV_ARGS,
     BT709_TV_TAGS,
     OWN_UNTAGGED,
+    ffmpeg_cause,
     get_ffmpeg_path,
     get_ffprobe_path,
     source_colors,
@@ -259,7 +262,9 @@ def _extract_hook_clip(
     """
     duration = max(0.5, end - start)
     cmd = [
-        get_ffmpeg_path(), "-y",
+        # -v error: the failure's stderr is ffmpeg's errors, never its
+        # dump of the input (the upload's title, GPS position, …)
+        get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
         *_threads(),
         "-ss", f"{start:.3f}",
         "-i", input_path,
@@ -322,7 +327,7 @@ def _export_format(
         f"pad=w={target_w}:h={target_h}:x=(ow-iw)/2:y=(oh-ih)/2:color=black"
     )
     cmd = [
-        get_ffmpeg_path(), "-y",
+        get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
         *_threads(),
         "-i", input_path,
         "-vf", vf,
@@ -339,13 +344,17 @@ def _export_format(
         raise RuntimeError(f"ffmpeg format-export failed:\n{tail}")
 
 
-def _precheck_audio(input_path: str, max_seconds: float | None = None) -> dict:
+def _precheck_audio(input_path: str, max_seconds: float | None = None,
+                    audio: int | None = None) -> dict:
     """Quick volume / clipping / silence check via ffmpeg volumedetect.
 
     Runs before the heavy pipeline so we can warn the user about a bad
     recording (muted mic, distortion, totally silent) within ~2 seconds
     instead of after a 5-minute render. `max_seconds`: only look at the
-    start (see _max_seconds in analyze_only).
+    start (see _max_seconds in analyze_only). `audio`: the index of the
+    stream the normalize keeps (_pick_streams) — ffmpeg's own choice
+    can be one it has no decoder for (Apple's positional audio next to
+    an iPhone's AAC), which measured nothing: "audio_silent".
 
     Returns: {"mean_db": float|None, "max_db": float|None,
               "warnings": list[str]} — warnings are codes
@@ -355,6 +364,7 @@ def _precheck_audio(input_path: str, max_seconds: float | None = None) -> dict:
     cmd = [
         get_ffmpeg_path(), "-hide_banner",
         "-i", input_path,
+        *(["-map", f"0:{int(audio)}"] if audio is not None else []),
         "-af", "volumedetect",
         "-vn", "-sn", "-dn",
         *(["-t", f"{max_seconds:.3f}"] if max_seconds else []),
@@ -503,43 +513,264 @@ def first_preview_fields(segments: Any, stored: dict[str, Any]
     return {"preview_segments": [], "preview_version": 0}
 
 
-def _default_streams(input_path: str) -> tuple[int | None, int | None]:
-    """(video, audio) stream indexes ffmpeg's automatic stream selection
-    picks: the video with the most pixels (cover art excluded), the audio
-    with the most channels; a stream flagged "default" gets ffmpeg's
-    bonus, ties go to the lower index. Raises when ffprobe fails.
+# ── the normalize's streams ──────────────────────────────────────────
+# The normalize maps one video and at most one audio stream itself.
+# ffmpeg's automatic choice (no -map) failed the whole analysis when the
+# picture it picked had no decoder ("Decoding requested, but no decoder
+# found for: none"), when it found nothing to pick (a moov without
+# tracks, a cut-off TS: "Output file does not contain any stream"),
+# when an image grid outscored the video (HEIF: "-vf" refused on a
+# complex filtergraph's output) or when it copied an audio stream the
+# MP4 muxer refuses (AMR, A-law, WMA, Apple's positional audio, …):
+# every attempt failed the same way, and the task was retried until its
+# attempts ran out.
 
-    The normalize+proxy call needs explicit maps (a filter_complex
-    output), and they must select what the plain `-vf` call selected.
-    """
+
+class UnusableMediaError(RuntimeError):
+    """The upload holds no video the normalize can use — the same on
+    every attempt, so the worker fails it at once (backend/worker.py
+    _ingest_failure) instead of retrying it as ours. `code`:
+
+      unreadable_video  no video stream ffmpeg can decode: none at all,
+                        a codec ffmpeg doesn't know, a stream without a
+                        picture (the file's fault)
+      no_video          sound but no picture: an audio file (the file's)
+
+    The message starts with "ffmpeg", as every normalize failure's
+    (errors.analysis_error_code: job code unreadable_video)."""
+
+    code = "unreadable_video"
+
+
+class NoVideoError(UnusableMediaError):
+    """An audio file: sound, no picture (job code no_video)."""
+
+    code = "no_video"
+
+
+class NoDecoderError(UnusableMediaError):
+    """The only picture is in a codec ffmpeg knows but this build can't
+    decode (EVC, JPEG XS, …): the same on every attempt, but ours — a
+    build that lost a decoder must still show on /status. Failed at once
+    and refunded, counted as our failure (backend/worker.py)."""
+
+    code = "no_decoder"
+
+
+# Audio the mezz keeps exactly as recorded (-c:a copy): what the MP4
+# muxer writes as a standard sample entry. AAC — every phone — stays bit
+# for bit. Anything else (AMR, A-law / mu-law, unsigned 8-bit, DVD or
+# Blu-ray PCM, ADPCM, WMA, Nellymoser, Speex, MP2, Vorbis, DTS, TrueHD,
+# Apple's positional audio, MP3 below 16 kHz) the muxer refuses when it
+# writes the header — the whole normalize failed — or stores as a non-
+# standard entry: it becomes AAC.
+_MEZZ_AUDIO_COPY = frozenset({
+    "aac", "mp3", "ac3", "eac3", "alac", "flac", "opus",
+    "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be",
+    "pcm_s32le", "pcm_s32be", "pcm_f32le", "pcm_f32be",
+    "pcm_f64le", "pcm_f64be",
+})
+# The proxy is what the browser plays: copied only what every browser
+# decodes from MP4 (Chromium plays no AC-3, E-AC-3, ALAC or DTS — silent
+# video, no error), the rest as AAC.
+_PROXY_AUDIO_COPY = frozenset({"aac", "mp3"})
+# The MP4 muxer refuses MP3 below this rate ("not standard").
+_MP3_MIN_RATE = 16000
+# AAC for audio that isn't copied: transparent for speech, as the burn's
+# (the only other lossy pass).
+_MEZZ_AAC = ("-c:a", "aac", "-b:a", "320k")
+_PROXY_AAC = ("-c:a", "aac", "-b:a", "192k")
+# A "default" stream's bonus in ffmpeg's own choice (fftools
+# ffmpeg_mux_init.c map_auto_video / map_auto_audio).
+_DEFAULT_BONUS = 5_000_000
+
+
+@functools.lru_cache(maxsize=4)
+def _without_decoder(ffmpeg: str) -> frozenset[str]:
+    """Codec names the ffmpeg at `ffmpeg` knows but cannot decode (its
+    -codecs list without the D flag: EVC, JPEG XS, LCEVC, Apple's
+    positional audio, …); empty when it can't be asked."""
+    try:
+        out = subprocess.run([ffmpeg, "-hide_banner", "-codecs"],
+                             capture_output=True, text=True,
+                             timeout=30).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return frozenset()
+    names: set[str] = set()
+    listing = False
+    for line in out.splitlines():
+        parts = line.split()
+        if parts and set(parts[0]) == {"-"}:
+            listing = True     # the flags legend ends here
+            continue
+        # " ..V.L. evc   MPEG-5 EVC": no D (decode) flag
+        if (listing and len(parts) >= 2 and len(parts[0]) == 6
+                and parts[0][0] == "." and parts[0][2] in "VA"):
+            names.add(parts[1])
+    return frozenset(names)
+
+
+class _Picked(NamedTuple):
+    """The normalize's streams (_pick_streams)."""
+    video: str                # a -map specifier: "0:<index>" or "0:V:0"
+    audio: int | None         # the audio stream's index, or none
+    audio_codec: str | None   # its codec (ffprobe's name)
+    audio_rate: int           # its sample rate (0: unknown)
+    audio_channels: int       # its channels (0: unknown)
+    # False: ffprobe couldn't read the file (_streams_for)
+    probed: bool = True
+
+
+# ffmpeg's words for a stream it has no decoder for (7 and later; 5 and
+# 6 say "Decoder (codec X) not found for input stream"): the codec's
+# name, "none" for one ffmpeg doesn't know at all.
+_NO_DECODER = re.compile(r"no decoder found for: ([\w-]+)|"
+                         r"Decoder \(codec ([\w-]+)\) not found")
+
+
+def _first_frame(input_path: str, spec: str) -> tuple[bool, str | None]:
+    """Does the ffmpeg the normalize runs decode a picture from stream
+    `spec` of `input_path`? (decoded, the codec ffmpeg said it has no
+    decoder for — "none": a codec it doesn't know). Raises RuntimeError
+    when ffmpeg couldn't run to its own end (missing, killed, timed
+    out): ours, not the file's."""
+    cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-nostdin",
+           *_threads(), "-i", input_path, "-map", spec, "-frames:v", "1",
+           "-f", "framecrc", "-"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise RuntimeError(f"ffmpeg first-frame check failed: "
+                           f"{type(e).__name__}") from e
+    if r.returncode < 0:
+        raise RuntimeError(f"ffmpeg first-frame check killed "
+                           f"(signal {-r.returncode})")
+    if r.returncode == 0 and any(ln and not ln.startswith("#")
+                                 for ln in (r.stdout or "").splitlines()):
+        return True, None
+    m = _NO_DECODER.search(r.stderr or "")
+    return False, (m.group(1) or m.group(2)) if m else None
+
+
+def _pick_streams(input_path: str) -> _Picked:
+    """The streams the normalize maps.
+
+    Video: the one ffmpeg would pick (the most pixels, a "default" one
+    first, ties to the lower index) among those it can decode — never an
+    attached picture (cover art), a timed thumbnail or a dependent
+    stream (a tile of an image grid), nor a codec this ffmpeg knows to
+    have no decoder. One whose codec or size the (older) ffprobe can't
+    tell — Samsung's APV, "unknown" to ffprobe up to 7.1, or a stream
+    that never had a packet — is taken only once ffmpeg decoded a
+    picture of it; when ffprobe sees no video at all, ffmpeg's first
+    one (0:V:0) is tried the same way.
+
+    Audio: the one ffmpeg would pick (a "default" one first, then the
+    most channels) among those it can decode or the MP4 keeps as they
+    are — never one of neither kind (Apple's positional audio next to
+    the AAC of an iPhone recording).
+
+    Raises UnusableMediaError (or a subclass) when no video decodes, and
+    RuntimeError when ffprobe can't read the file at all."""
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error",
          "-show_entries",
-         "stream=index,codec_type,width,height,channels"
-         ":stream_disposition=default,attached_pic",
+         "stream=index,codec_type,codec_name,width,height,channels,"
+         "sample_rate:stream_disposition",
          "-of", "json", input_path],
-        capture_output=True, text=True, timeout=30,
+        capture_output=True, text=True, timeout=60,
     )
     if r.returncode != 0:
-        raise RuntimeError(f"ffprobe failed: {r.stderr[-300:]}")
-    best: dict[str, tuple[int | None, int]] = {
-        "video": (None, -1), "audio": (None, -1),
-    }
+        raise RuntimeError(f"ffprobe failed (exit {r.returncode})")
+    no_decoder = _without_decoder(get_ffmpeg_path())
+    # (score, -index, stream, sure: ffprobe knows its codec and size)
+    video: list[tuple[int, int, dict, bool]] = []
+    audio: list[tuple[int, int, dict]] = []
+    undecodable: list[str] = []
     for st in json.loads(r.stdout or "{}").get("streams") or []:
-        kind = st.get("codec_type")
         disp = st.get("disposition") or {}
+        name = str(st.get("codec_name") or "")
+        known = bool(name) and name not in ("none", "unknown")
+        bonus = _DEFAULT_BONUS if disp.get("default") else 0
+        kind = st.get("codec_type")
         if kind == "video":
-            if disp.get("attached_pic"):
+            if (disp.get("attached_pic") or disp.get("timed_thumbnails")
+                    or disp.get("dependent")):
                 continue
-            score = int(st.get("width") or 0) * int(st.get("height") or 0)
+            if name in no_decoder:
+                undecodable.append(name)
+                continue
+            pixels = int(st.get("width") or 0) * int(st.get("height") or 0)
+            video.append((pixels + bonus, -int(st["index"]), st,
+                          known and pixels > 0))
         elif kind == "audio":
-            score = int(st.get("channels") or 0)
-        else:
-            continue
-        score += 5_000_000 * (1 if disp.get("default") else 0)
-        if score > best[kind][1]:
-            best[kind] = (int(st["index"]), score)
-    return best["video"][0], best["audio"][0]
+            channels = int(st.get("channels") or 0)
+            # no channels: a stream that never had a packet (ffmpeg's
+            # own choice passes it over too)
+            if channels > 0 and ((known and name not in no_decoder)
+                                 or name in _MEZZ_AUDIO_COPY):
+                audio.append((channels + bonus, -int(st["index"]), st))
+    spec = None
+    # a picture stream exists, decodable or not (else: an audio file)
+    pictures = bool(video or undecodable)
+    candidates = [(f"0:{int(st['index'])}", sure) for _s, _i, st, sure
+                  in sorted(video, key=lambda c: c[:2], reverse=True)]
+    if not candidates and not undecodable:
+        candidates = [("0:V:0", False)]
+    for cand, sure in candidates:
+        decoded, missing = (True, None) if sure else _first_frame(
+            input_path, cand)
+        if decoded:
+            spec = cand
+            break
+        pictures = pictures or missing is not None
+        if missing and missing != "none":
+            undecodable.append(missing)
+    if spec is None:
+        if undecodable:
+            raise NoDecoderError(
+                f"ffmpeg orientation-normalize: this ffmpeg has no "
+                f"decoder for the video codec {undecodable[0]}")
+        if audio and not pictures:
+            raise NoVideoError(
+                "ffmpeg orientation-normalize: no video stream, only audio")
+        raise UnusableMediaError(
+            "ffmpeg orientation-normalize: no video stream ffmpeg can "
+            "decode")
+    if not audio:
+        return _Picked(spec, None, None, 0, 0)
+    a = max(audio)[2]
+    return _Picked(video=spec, audio=int(a["index"]),
+                   audio_codec=str(a.get("codec_name") or "") or None,
+                   audio_rate=int(a.get("sample_rate") or 0),
+                   audio_channels=int(a.get("channels") or 0))
+
+
+def _streams_for(input_path: str) -> _Picked:
+    """_pick_streams; when ffprobe can't read the file, ffmpeg's first
+    picture and first sound (`probed` False: the normalize makes the
+    sound AAC, its codec unknown). UnusableMediaError passes."""
+    try:
+        return _pick_streams(input_path)
+    except UnusableMediaError:
+        raise
+    except Exception as e:
+        print(f"[normalize] stream probe failed ({type(e).__name__}), "
+              "mapping the first streams", flush=True)
+        return _Picked("0:V:0", None, None, 0, 0, probed=False)
+
+
+def _audio_args(codec: str | None, rate: int, keep: frozenset[str],
+                aac: tuple[str, ...], channels: int = 0) -> list[str]:
+    """-c:a copy for a codec in `keep` (MP3 from 16 kHz), else `aac`
+    with the channel count named: ffmpeg 9's AAC encoder refuses a
+    layout without an order (Speex decodes to "1 channels"); -ac N makes
+    it the standard one (mono, stereo, … 7.1; more than 8: stereo)."""
+    if codec in keep and (codec != "mp3" or rate >= _MP3_MIN_RATE):
+        return ["-c:a", "copy"]
+    if channels <= 0:
+        return list(aac)
+    return [*aac, "-ac", str(channels if channels <= 8 else 2)]
 
 
 def _normalize_orientation(
@@ -549,8 +780,11 @@ def _normalize_orientation(
     max_seconds: float | None = None,
     proxy_path: str | None = None,
     cfr_rate: str | None = None,
+    streams: _Picked | None = None,
 ) -> bool:
-    """Re-encode the upload with rotation baked in; audio copied as is.
+    """Re-encode the upload with rotation baked in; its AAC (and every
+    audio the MP4 holds as it is) copied bit for bit, any other audio as
+    AAC.
 
     `max_seconds` cuts the output there (everything downstream works on
     this file); see _max_seconds in analyze_only.
@@ -569,21 +803,30 @@ def _normalize_orientation(
     the stream's own rate (r_frame_rate), every frame at its time, a
     held frame repeated (_CFR_OWN_RATE).
 
+    `streams`: what _streams_for(input_path) says (analyze_only asks
+    once for the audio pre-check too); None asks here. Both passes map
+    them explicitly — one video, at most one audio, nothing else (no
+    subtitles, data, cover art or chapters) — never ffmpeg's own
+    choice. A file without a usable picture raises UnusableMediaError
+    (_pick_streams).
+
     Video is re-encoded without -noautorotate so rotation metadata
     (iPhone/most mobile cams) is baked into pixels. MoviePy ignores the
     rotation tag, which is why portrait phone uploads used to come out
-    landscape. No audio filter runs here (no afftdn, no loudnorm): the
-    audio stream is copied; the loudness is only measured
-    (backend/audio_analysis.py) for the v2 render.
+    landscape. No audio filter runs here (no afftdn, no loudnorm); the
+    loudness is only measured (backend/audio_analysis.py) for the v2
+    render.
 
     Uses libx264 because bundled imageio_ffmpeg's videotoolbox is broken.
     """
-    # AUDIO: bit-perfect passthrough via -c:a copy (see cmd list below).
-    # Prior 'anull filter + AAC 192k re-encode' still lost quality on
-    # quiet iPhone audio — audible as hollow/squeaky artifacts when
-    # user played back with volume boosted. Skipping the normalize
-    # re-encode entirely means the burn step is the ONLY lossy AAC
-    # pass, and at 320k that's transparent for speech.
+    # AUDIO: bit-perfect passthrough via -c:a copy for AAC (every phone)
+    # and the rest the MP4 holds as it is (_MEZZ_AUDIO_COPY). Prior
+    # 'anull filter + AAC 192k re-encode' still lost quality on quiet
+    # iPhone audio — audible as hollow/squeaky artifacts when user
+    # played back with volume boosted. Skipping the normalize re-encode
+    # entirely means the burn step is the ONLY lossy AAC pass, and at
+    # 320k that's transparent for speech. Audio the MP4 can't hold (AMR,
+    # A-law, WMA, …) is AAC 320k here: copied, it failed the normalize.
     # Cap longest side at `max_side`. Default 1920 (1080p) for the
     # Railway fast path; caller passes 3840 for 4K when user opts in.
     # Aspect ratio preserved. Even/odd-safe via -2.
@@ -591,6 +834,8 @@ def _normalize_orientation(
         f"scale='if(gt(iw,ih),min({max_side},iw),-2)':"
         f"'if(gt(ih,iw),min({max_side},ih),-2)'"
     )
+    if streams is None:
+        streams = _streams_for(input_path)
 
     # HDR → SDR tonemap. iPhone videos (Dolby Vision / HLG) will clip to
     # pure white without this, because the 8-bit yuv420p output truncates
@@ -610,7 +855,26 @@ def _normalize_orientation(
     cut = ["-t", f"{max_seconds:.3f}"] if max_seconds else []
     cfr = ["-fps_mode", "cfr", "-r", cfr_rate] if cfr_rate else _CFR_OWN_RATE
 
-    head = [get_ffmpeg_path(), "-y", *_threads(), "-i", input_path]
+    if streams.probed:
+        v_in = streams.video
+        a_map = (["-map", f"0:{streams.audio}"]
+                 if streams.audio is not None else [])
+        main_audio = _audio_args(streams.audio_codec, streams.audio_rate,
+                                 _MEZZ_AUDIO_COPY, _MEZZ_AAC,
+                                 streams.audio_channels) if a_map else []
+        proxy_audio = _audio_args(streams.audio_codec, streams.audio_rate,
+                                  _PROXY_AUDIO_COPY, _PROXY_AAC,
+                                  streams.audio_channels) if a_map else []
+    else:
+        # ffprobe couldn't read it: ffmpeg's first picture and first
+        # sound, the sound as AAC (its codec is unknown here).
+        v_in, a_map = "0:V:0", ["-map", "0:a:0?"]
+        main_audio, proxy_audio = list(_MEZZ_AAC), list(_PROXY_AAC)
+
+    # -v error: stderr (the failure's message, job.error) holds ffmpeg's
+    # errors only — not its dump of the upload (title, GPS position, …).
+    head = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
+            *_threads(), "-i", input_path]
     main_out = [
         # 'fast' preset + crf 18 — the normalized file is re-encoded
         # during burn, so investing extra encode time here pays off in
@@ -628,10 +892,11 @@ def _normalize_orientation(
         # our tonemapped pixels as still-HDR).
         *BT709_TV_ARGS,
         *cfr,
-        # Bit-perfect audio passthrough — copies the source AAC stream
-        # unchanged. No re-encode, no filter, no quality loss.
-        "-c:a", "copy",
+        # Bit-perfect audio passthrough where the MP4 takes the stream
+        # as it is (AAC: unchanged, no re-encode, no quality loss).
+        *main_audio,
         *cut,
+        "-map_chapters", "-1",
         "-movflags", "+faststart",
         output_path,
     ]
@@ -640,45 +905,37 @@ def _normalize_orientation(
         # Written under a temp name and renamed when complete, so a
         # half-written proxy is never picked up by preview_source().
         tmp_proxy = str(Path(proxy_path).with_suffix(".tmp.mp4"))
-        try:
-            v_idx, a_idx = _default_streams(input_path)
-        except Exception as e:
-            print(f"[normalize] stream probe failed, no proxy in this "
-                  f"pass: {e}", flush=True)
-            v_idx = a_idx = None
-        if v_idx is not None:
-            cmd = [
-                *head,
-                # split's second output has no label: ffmpeg attaches it
-                # to the first output file (normalized), whose audio is
-                # then still auto-selected exactly as with plain -vf.
-                "-filter_complex",
-                f"[0:{v_idx}]{vf},split=2[proxy_in];"
-                f"[proxy_in]{_PROXY_SCALE}[proxy]",
-                *main_out,
-                "-map", "[proxy]",
-                *(["-map", f"0:{a_idx}"] if a_idx is not None else []),
-                *_proxy_video_args(),
-                *cfr,
-                "-c:a", "copy",
-                *cut,
-                "-movflags", "+faststart",
-                tmp_proxy,
-            ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
-            if result.returncode == 0 and Path(tmp_proxy).is_file():
-                os.replace(tmp_proxy, proxy_path)
-                return True
-            Path(tmp_proxy).unlink(missing_ok=True)
-            tail = result.stderr[-800:] if result.stderr else "(no stderr)"
-            if "No space left on device" in tail:
-                raise RuntimeError(
-                    f"ffmpeg orientation-normalize failed (hdr={is_hdr}):\n{tail}"
-                )
-            print(f"[normalize] normalize+proxy failed, retrying without "
-                  f"proxy:\n{tail}", flush=True)
+        cmd = [
+            *head,
+            "-filter_complex",
+            f"[{v_in}]{vf},split=2[main][proxy_in];"
+            f"[proxy_in]{_PROXY_SCALE}[proxy]",
+            "-map", "[main]", *a_map,
+            *main_out,
+            "-map", "[proxy]", *a_map,
+            *_proxy_video_args(),
+            *cfr,
+            *proxy_audio,
+            *cut,
+            "-map_chapters", "-1",
+            "-movflags", "+faststart",
+            tmp_proxy,
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode == 0 and Path(tmp_proxy).is_file():
+            os.replace(tmp_proxy, proxy_path)
+            return True
+        Path(tmp_proxy).unlink(missing_ok=True)
+        tail = result.stderr[-800:] if result.stderr else "(no stderr)"
+        if "No space left on device" in tail:
+            raise RuntimeError(
+                f"ffmpeg orientation-normalize failed (hdr={is_hdr}):\n{tail}"
+            )
+        print(f"[normalize] normalize+proxy failed (exit "
+              f"{result.returncode}), retrying without proxy: "
+              f"{ffmpeg_cause(result.stderr)}", flush=True)
 
-    cmd = [*head, "-vf", vf, *main_out]
+    cmd = [*head, "-map", v_in, *a_map, "-vf", vf, *main_out]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         tail = result.stderr[-800:] if result.stderr else "(no stderr)"
@@ -760,20 +1017,42 @@ def _is_cfr(path: str, fps: float) -> bool:
                 and abs(real - fps) / fps < 0.005)
 
 
+def _first_audio(path: str) -> tuple[str | None, int, int]:
+    """(codec, sample rate, channels) of the first audio stream of one
+    of our own files; (None, 0, 0) when there is none or ffprobe can't
+    tell."""
+    try:
+        r = subprocess.run(
+            [get_ffprobe_path(), "-v", "error", "-select_streams", "a:0",
+             "-show_entries", "stream=codec_name,sample_rate,channels",
+             "-of", "json", path],
+            capture_output=True, text=True, timeout=30)
+        st = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
+        return (st.get("codec_name") or None, int(st.get("sample_rate") or 0),
+                int(st.get("channels") or 0))
+    except Exception:
+        return None, 0, 0
+
+
 def _make_proxy(source_path: str, proxy_path: str) -> bool:
     """Write the 720p editor proxy of `source_path` in a pass of its own
     (SmartCam output, or a normalize that couldn't produce it). Returns
     False — and leaves no proxy behind — on failure; previews then fall
-    back to the full-size file."""
+    back to the full-size file. Its audio as the browser plays it: the
+    mezz's copied when every browser decodes it (_PROXY_AUDIO_COPY),
+    else AAC."""
     tmp_proxy = str(Path(proxy_path).with_suffix(".tmp.mp4"))
+    codec, rate, channels = _first_audio(source_path)
     cmd = [
-        get_ffmpeg_path(), "-y", *_threads(),
+        get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
+        *_threads(),
         "-i", source_path,
         "-map", "0:V:0", "-map", "0:a:0?",
         "-vf", f"{_PROXY_SCALE},{_to_tv(source_path)}",
         *_proxy_video_args(),
         *_CFR_OWN_RATE,
-        "-c:a", "copy",
+        *_audio_args(codec, rate, _PROXY_AUDIO_COPY, _PROXY_AAC, channels),
+        "-map_chapters", "-1",
         "-movflags", "+faststart",
         tmp_proxy,
     ]
@@ -783,9 +1062,8 @@ def _make_proxy(source_path: str, proxy_path: str) -> bool:
         return True
     Path(tmp_proxy).unlink(missing_ok=True)
     Path(proxy_path).unlink(missing_ok=True)
-    tail = result.stderr[-400:] if result.stderr else "(no stderr)"
-    print(f"[proxy] encode failed, previews use the full file:\n{tail}",
-          flush=True)
+    print(f"[proxy] encode failed (exit {result.returncode}), previews use "
+          f"the full file: {ffmpeg_cause(result.stderr)}", flush=True)
     return False
 
 
@@ -1702,8 +1980,8 @@ def _concat_frame_exact(
     list_path = os.path.join(work, "list.txt")
     _concat_list(clip_paths, list_path)
     graph_args, _script = filter_complex_args(graph, work)
-    cmd = [get_ffmpeg_path(), "-y", *_threads(),
-           "-f", "concat", "-safe", "0", "-i", list_path]
+    cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
+           *_threads(), "-f", "concat", "-safe", "0", "-i", list_path]
     if audio:
         cmd += [*_threads(), "-i", source_path]
     cmd += [*graph_args, "-map", "[vout]"]
@@ -1758,7 +2036,8 @@ def centre_crop(src: str, dst: str, fmt: str) -> bool:
     w, h = (9, 16) if fmt == "portrait" else (16, 9)
     crop = (f"crop=trunc(min(iw\\,ih*{w}/{h})/2)*2"
             f":trunc(min(ih\\,iw*{h}/{w})/2)*2")
-    cmd = [get_ffmpeg_path(), "-y", *_threads(), "-i", src,
+    cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
+           *_threads(), "-i", src,
            "-map", "0:V:0", "-map", "0:a:0?", "-vf", f"{crop},{_to_tv(src)}",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
            *BT709_TV_ARGS, *_CFR_OWN_RATE, "-c:a", "copy",
@@ -1767,8 +2046,8 @@ def centre_crop(src: str, dst: str, fmt: str) -> bool:
     if result.returncode == 0 and Path(dst).is_file():
         return True
     Path(dst).unlink(missing_ok=True)
-    tail = result.stderr[-400:] if result.stderr else "(no stderr)"
-    print(f"[smartcam] centre crop failed:\n{tail}", flush=True)
+    print(f"[smartcam] centre crop failed (exit {result.returncode}): "
+          f"{ffmpeg_cause(result.stderr)}", flush=True)
     return False
 
 
@@ -1901,7 +2180,12 @@ def analyze_only(
         max_seconds = None
 
     _stage("analyze.normalize", 1, "Checking audio…")
-    audio_precheck = _precheck_audio(input_path, max_seconds=max_seconds)
+    # The streams the normalize keeps (one video, one audio): asked once,
+    # for the pre-check too. A file without a usable picture stops here
+    # (UnusableMediaError: the same on every attempt).
+    streams = _streams_for(input_path)
+    audio_precheck = _precheck_audio(input_path, max_seconds=max_seconds,
+                                     audio=streams.audio)
 
     _stage("analyze.normalize", 3)
     normalized_path = str(Path(output_dir) / "normalized.mp4")
@@ -1945,7 +2229,7 @@ def analyze_only(
         input_path, normalized_path, max_side=_max_side,
         max_seconds=max_seconds,
         proxy_path=None if smartcam else proxy_path,
-        cfr_rate=cfr_rate,
+        cfr_rate=cfr_rate, streams=streams,
     )
     if not smartcam and not has_proxy:
         _make_proxy(normalized_path, proxy_path)
@@ -2114,9 +2398,9 @@ def analyze_only(
             if c:
                 s["text"] = c
     except Exception as e:
-        import traceback
-        print(f"[llm] cleanup pass failed (soft): {e}\n"
-              f"{traceback.format_exc()}", flush=True)
+        print(f"[llm] cleanup pass failed (soft): "
+              f"{errors.failure_summary(e)}\n{errors.failure_frames(e)}",
+              flush=True)
 
     # Compute the cut ranges (inverse of kept segments) so the user can
     # see exactly what's being removed, and tap to disable individual
@@ -2433,7 +2717,7 @@ def _apply_segment_effects(
         parts += captions_v2.audio_graph(tl, fps, source=0)
     graph_args, script_path = filter_complex_args(";".join(parts))
     cmd = [
-        get_ffmpeg_path(), "-y",
+        get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
         *_threads(),
         "-i", input_path,
         *graph_args,
@@ -2961,7 +3245,6 @@ def _try_modal_render(
     except ImportError as e:
         raise RenderUnavailableError("modal package not installed") from e
 
-    import traceback
     import uuid
     from backend import costs
 
@@ -3071,7 +3354,9 @@ def _try_modal_render(
                 last_exc = e
                 costs.record_event("modal_failed")
                 print(f"[modal] render attempt {attempt}/{attempts} failed: "
-                      f"{e}\n{traceback.format_exc()}", flush=True)
+                      + errors.failure_summary(
+                          e, code=errors.render_error_code(e))
+                      + f"\n{errors.failure_frames(e)}", flush=True)
                 verdict = _modal_give_up(e, phase)
                 if verdict is not None:
                     code, reason = verdict
@@ -3547,8 +3832,8 @@ def render_only(
                 # Regenerate thumbnail from post-fx primary.
                 _generate_thumbnail(primary_path, thumbnail_path)
         except Exception as e:
-            print(f"[effects] failed, using un-effected output: {e}",
-                  flush=True)
+            print(f"[effects] failed, using un-effected output: "
+                  f"{errors.failure_summary(e)}", flush=True)
 
     # Assemble outputs dict. Modal path already wrote extra-format files
     # to output_dir; local path still needs to encode them below.
@@ -3615,10 +3900,11 @@ def render_only(
                     })
                     outputs[f"hook_{i + 1}"] = clip_path
                 except Exception as e:
-                    print(f"[hooks] clip {i + 1} extract failed: {e}",
-                          flush=True)
+                    print(f"[hooks] clip {i + 1} extract failed: "
+                          f"{errors.failure_summary(e)}", flush=True)
         except Exception as e:
-            print(f"[hooks] detection failed (soft): {e}", flush=True)
+            print(f"[hooks] detection failed (soft): "
+                  f"{errors.failure_summary(e)}", flush=True)
 
     _stage(errors.stage_message("render.finish", "Done"), 100)
     return {"outputs": outputs, "hook_clips": hook_clips}
@@ -3763,8 +4049,8 @@ def _render_v1_primary(mezz_path, primary: Path, segments, effects,
             if fx.exists():
                 os.replace(fx, primary)
         except Exception as e:
-            print(f"[effects] failed, using un-effected output: {e}",
-                  flush=True)
+            print(f"[effects] failed, using un-effected output: "
+                  f"{errors.failure_summary(e)}", flush=True)
             fx.unlink(missing_ok=True)
         lap("effects")
 
@@ -3802,7 +4088,8 @@ def _finish_render(out: Path, primary: Path, output_formats, hooks, stage,
             _extract_hook_clip(str(primary), str(path), float(h["start"]),
                                float(h["end"]))
         except Exception as e:
-            print(f"[hooks] clip {k} extract failed: {e}", flush=True)
+            print(f"[hooks] clip {k} extract failed: "
+                  f"{errors.failure_summary(e)}", flush=True)
             continue
         hook_files.append({"k": k, "path": str(path),
                            "title": h.get("title") or f"Hook {k}",
@@ -4023,7 +4310,6 @@ def _try_modal_render_r2(
         import modal
     except ImportError as e:
         raise RenderUnavailableError("modal package not installed") from e
-    import traceback
     from backend import costs, storage
 
     delays = _modal_retry_delays()
@@ -4088,7 +4374,8 @@ def _try_modal_render_r2(
             last_exc = e
             costs.record_event("modal_failed")
             print(f"[modal] render attempt {attempt}/{attempts} failed: "
-                  f"{e}\n{traceback.format_exc()}", flush=True)
+                  + errors.failure_summary(e, code=errors.render_error_code(e))
+                  + f"\n{errors.failure_frames(e)}", flush=True)
             verdict = _modal_give_up(e, phase)
             if verdict is not None:
                 code, reason = verdict
