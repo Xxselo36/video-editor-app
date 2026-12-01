@@ -1,6 +1,11 @@
 import type { SiteKey } from "../en";
 
 export const trSite: Partial<Record<SiteKey, string>> = {
+  /* ── Search and share: the landing's title and description ── */
+  "site.meta.title": "CleoCuts: kısa videolar için sesle kontrol edilen video editörü",
+  "site.meta.description":
+    "Telefonunla çek ve Cleo ile konuş: bozuk bir çekimden sonra “Cleo cut” de. CleoCuts bozuk çekimleri, duraklamaları ve dolgu kelimelerini siler, sana altyazılı bir 9:16 video verir.",
+
   // ── site.* (Landing) ─────────────────────────────────────────────────
   "site.header.homeAria": "CleoCuts ana sayfa",
   "site.header.openEditor": "Editörü aç",

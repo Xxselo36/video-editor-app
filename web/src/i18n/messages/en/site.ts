@@ -6,6 +6,11 @@
  * "{name}" placeholders are filled at render time.
  */
 export const enSite = {
+  /* ── Search and share: the landing's title and description ── */
+  "site.meta.title": "CleoCuts: voice-controlled video editor for short videos",
+  "site.meta.description":
+    "Film on your phone and talk to Cleo: say “Cleo cut” after a bad take. CleoCuts removes bad takes, pauses and filler words and returns a captioned 9:16 video.",
+
   /* ── Landing: header ── */
   "site.header.homeAria": "CleoCuts home",
   "site.header.openEditor": "Open editor",

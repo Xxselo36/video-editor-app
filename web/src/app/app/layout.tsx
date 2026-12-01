@@ -6,7 +6,9 @@ import { UploadPaywall } from "@/features/upload/UploadPaywall";
 import { AppFlags } from "@/components/AppFlags";
 
 // The editor, library and account are private tools: never in search
-// results (robots.ts also keeps crawlers out of /app).
+// results. robots.ts lets crawlers in so that they read this noindex.
+// Each screen sets its own title (and its tab title in the UI language,
+// components/DocumentTitle).
 export const metadata: Metadata = {
   // A plain string would drop the root "%s · CleoCuts" template for the
   // library and account pages below; restate it.

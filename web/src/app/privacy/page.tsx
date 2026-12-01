@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
 import {
   BACKUP_KEEP_DAYS,
@@ -15,10 +15,11 @@ import { AUTH_ENABLED, BILLING_COPY } from "@/lib/auth";
 import { ERROR_REPORTING_ENABLED } from "@/lib/errorReporting";
 import { ANALYTICS_ENABLED } from "@/lib/analytics";
 
-export const metadata: Metadata = {
+export const generateMetadata = pageMetadata({
+  path: "/privacy",
   title: "Privacy policy – Datenschutz",
   description: "How CleoCuts processes your videos and data: purposes, service providers, storage periods and your rights.",
-};
+});
 
 // Build-time switches (NEXT_PUBLIC_*): the policy describes only what is
 // switched on — accounts (Clerk), paid plans (Lemon Squeezy), error

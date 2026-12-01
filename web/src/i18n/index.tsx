@@ -5,11 +5,16 @@
  * - English is the default and the source of truth (messages/en). It is
  *   bundled with every page; every other language is its own chunk,
  *   loaded on first use (loadLang) — a page carries one language, not 14.
+ * - A route whose URL fixes its language (/de, langs.ts LANDING_PATHS)
+ *   brings that language in its own bundle (registerLang) and wraps its
+ *   page in <RouteLang>: its server render and hydration are in that
+ *   language already, no English first.
  * - First visit: the browser's language, if we have it (langs.ts
  *   detectLang); otherwise English.
  * - The user picks a language in the LanguageSwitcher; the choice is
  *   stored in localStorage and in the `cleo_lang` cookie (for the server:
- *   emails, the /de landing), shared across tabs/pages.
+ *   emails, proxy.ts sending German visitors of / to /de), shared across
+ *   tabs/pages.
  * - <html lang> follows: set before the first paint by the root
  *   layout's inline script (LANG_INIT_SCRIPT), then on every change.
  * - Until a language's messages arrive, useT() answers in English (the
@@ -19,8 +24,8 @@
  *         t("app.card.pct", { pct: 42 })   // "{pct}" placeholders
  * Counts: lib/i18n/plural.ts.
  */
-import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { LANGS, LANG_COOKIE, LANG_STORAGE_KEY, detectLang, isLang, type Lang } from "./langs";
+import { createContext, use, useCallback, useEffect, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { LANGS, LANG_COOKIE, LANG_COOKIE_ATTRS, LANG_STORAGE_KEY, detectLang, isLang, pathLang, type Lang } from "./langs";
 import { en, type Dict, type MessageKey } from "./messages/en";
 
 export { LANGS, type Lang };
@@ -57,6 +62,13 @@ export function registerEnglish(messages: Dict): void {
 const pending = new Map<Lang, Promise<boolean>>();
 const dictListeners = new Set<() => void>();
 
+function dictsChanged(): void {
+  // For tests and debugging: <html data-i18n="en de"> lists the
+  // languages whose messages are here.
+  if (typeof document !== "undefined") document.documentElement.dataset.i18n = Object.keys(DICTS).join(" ");
+  dictListeners.forEach((f) => f());
+}
+
 /** Load a language's messages (once); resolves true when they are there.
  *  A failed load (offline) is retried by the next call. */
 export function loadLang(lang: Lang): Promise<boolean> {
@@ -66,10 +78,7 @@ export function loadLang(lang: Lang): Promise<boolean> {
     p = LOADERS[lang as Exclude<Lang, "en">]()
       .then((dict) => {
         DICTS[lang] = dict;
-        // For tests and debugging: <html data-i18n="en de"> lists the
-        // languages whose messages are here.
-        if (typeof document !== "undefined") document.documentElement.dataset.i18n = Object.keys(DICTS).join(" ");
-        dictListeners.forEach((f) => f());
+        dictsChanged();
         return true;
       })
       .catch(() => false)
@@ -77,6 +86,17 @@ export function loadLang(lang: Lang): Promise<boolean> {
     pending.set(lang, p);
   }
   return p;
+}
+
+/**
+ * A language's messages that a route brings in its own bundle (app/de:
+ * German), registered at module level: there before anything renders,
+ * in the server render as in the browser, so loadLang has nothing left
+ * to fetch. The same for every request — no request state.
+ */
+export function registerLang(lang: Exclude<Lang, "en">, dict: Dict): void {
+  DICTS[lang] = dict;
+  dictsChanged();
 }
 
 /** Are this language's messages loaded? */
@@ -119,11 +139,24 @@ function readLang(): Lang {
   return detectLang(isLang(stored) ? stored : cookieLang(), browserLanguages());
 }
 
+/** The language the page's URL fixes (/de), or null. (Unit tests stub a
+ *  `window` without a path.) */
+function urlLang(): Lang | null {
+  return pathLang(window.location?.pathname ?? "");
+}
+
+/** The page's language outside React: the one its URL fixes (/de), else
+ *  the stored choice or the browser's (as LANG_INIT_SCRIPT has it). */
+function pageLang(): Lang {
+  return urlLang() ?? readLang();
+}
+
 function subscribe(cb: () => void): () => void {
   const onStorage = (e: StorageEvent) => {
     if (e.key !== KEY) return;
-    // Picked in another tab: this tab's <html lang> follows too.
-    document.documentElement.lang = readLang();
+    // Picked in another tab: this tab's <html lang> follows too (not on
+    // /de: there the URL decides).
+    document.documentElement.lang = pageLang();
     cb();
   };
   window.addEventListener(EVENT, cb);
@@ -135,9 +168,10 @@ function subscribe(cb: () => void): () => void {
 }
 
 /** The current language outside React (a store, a notification): the
- *  stored choice, else the browser's; English on the server. */
+ *  one the page's URL fixes (/de), else the stored choice, else the
+ *  browser's; English on the server. */
 export function currentLang(): Lang {
-  return typeof window === "undefined" ? "en" : readLang();
+  return typeof window === "undefined" ? "en" : pageLang();
 }
 
 export function setLang(lang: Lang): void {
@@ -147,25 +181,61 @@ export function setLang(lang: Lang): void {
     /* ignore */
   }
   try {
-    document.cookie = `${LANG_COOKIE}=${lang}; path=/; max-age=31536000; samesite=lax`;
+    // (LANG_INIT_SCRIPT writes it again on every page load.)
+    document.cookie = `${LANG_COOKIE}=${lang}; ${LANG_COOKIE_ATTRS}`;
   } catch {
     /* ignore */
   }
   // Fetch the messages right away (the switch shows English meanwhile).
   void loadLang(lang);
-  document.documentElement.lang = lang;
+  document.documentElement.lang = pageLang();
   window.dispatchEvent(new Event(EVENT));
 }
 
 // Start loading the visitor's language as soon as this module runs,
-// before any component asks for it.
-if (typeof window !== "undefined") void loadLang(readLang());
+// before any component asks for it — not on a page whose URL fixes its
+// language (/de): that route brings its messages itself (registerLang),
+// whichever of its modules runs first.
+if (typeof window !== "undefined" && !urlLang()) void loadLang(readLang());
 
-/** Current language: the stored choice, else the browser's language
- *  (langs.ts detectLang). Server render + hydration are English, the
- *  client switches right after. */
+/** The language the URL fixes for the route below (app/de: "de"), from
+ *  the server render on; null elsewhere. */
+const RouteLangContext = createContext<Lang | null>(null);
+
+/**
+ * A route whose URL fixes its language (/de): everything below it is in
+ * `lang` — in the server render, the hydration and after — not in the
+ * stored choice or the browser's language. The route registers the
+ * language's messages itself (registerLang). <html lang> says so while
+ * the route is shown (LANG_INIT_SCRIPT set it before the first paint of
+ * a page load; this covers arriving from another page), and goes back
+ * to the stored or browser language when the visitor moves on (/app).
+ */
+export function RouteLang({ lang, children }: { lang: Lang; children: ReactNode }) {
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    // Leaving the route: the stored or browser language again (the next
+    // route's own RouteLang, if any, sets its language after this).
+    return () => {
+      document.documentElement.lang = readLang();
+    };
+  }, [lang]);
+  return <RouteLangContext value={lang}>{children}</RouteLangContext>;
+}
+
+/** The language the route's URL fixes (/de: "de"), or null. */
+export function useRouteLang(): Lang | null {
+  return use(RouteLangContext);
+}
+
+/** Current language: the one the route fixes (RouteLang), else the
+ *  stored choice, else the browser's language (langs.ts detectLang).
+ *  Elsewhere than /de the server render and the hydration are English,
+ *  and the client switches right after. */
 export function useLang(): Lang {
-  return useSyncExternalStore(subscribe, readLang, () => "en");
+  const fixed = use(RouteLangContext);
+  const chosen = useSyncExternalStore<Lang>(subscribe, readLang, () => "en");
+  return fixed ?? chosen;
 }
 
 function subscribeDicts(cb: () => void): () => void {
@@ -176,17 +246,16 @@ function subscribeDicts(cb: () => void): () => void {
 }
 
 /** The language whose messages are shown: `lang` once loaded, English
- *  until then. */
+ *  until then. On the server and in the hydration that is English, or
+ *  the language a route registered (registerLang): the same answer on
+ *  both sides. */
 function useShownLang(lang: Lang): Lang {
-  const shown = useSyncExternalStore(
-    subscribeDicts,
-    () => (DICTS[lang] ? lang : "en"),
-    () => "en" as Lang,
-  );
+  const shown = (): Lang => (DICTS[lang] ? lang : "en");
+  const v = useSyncExternalStore(subscribeDicts, shown, shown);
   useEffect(() => {
     void loadLang(lang);
   }, [lang]);
-  return shown;
+  return v;
 }
 
 /** `key` in `lang` — English when that language isn't loaded (yet) or
@@ -216,8 +285,19 @@ export function useT(): TFn {
  * select sits invisibly on top, so a tap still opens the system list —
  * because the longest name ("Bahasa Indonesia") made the header wider
  * than the screen.
+ *
+ * A pick switches in place (setLang); `onPick` replaces that, e.g. on the
+ * landing, where English and German have a page each (/ and /de).
  */
-export function LanguageSwitcher({ className = "" }: { className?: string }) {
+export function LanguageSwitcher({
+  className = "",
+  onPick = setLang,
+  ref,
+}: {
+  className?: string;
+  onPick?: (lang: Lang) => void;
+  ref?: Ref<HTMLSelectElement>;
+}) {
   const lang = useLang();
   const t = useT();
   return (
@@ -248,8 +328,9 @@ export function LanguageSwitcher({ className = "" }: { className?: string }) {
         {lang}
       </span>
       <select
+        ref={ref}
         value={lang}
-        onChange={(e) => setLang(e.target.value as Lang)}
+        onChange={(e) => onPick(e.target.value as Lang)}
         data-testid="language-switcher"
         className="absolute inset-0 cursor-pointer appearance-none rounded-full bg-transparent py-1.5 pl-7 pr-3 text-base opacity-0 sm:static sm:text-xs sm:opacity-100"
         style={{ color: "var(--text-body)" }}

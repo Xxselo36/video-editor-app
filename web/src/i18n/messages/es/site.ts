@@ -1,6 +1,11 @@
 import type { SiteKey } from "../en";
 
 export const esSite: Partial<Record<SiteKey, string>> = {
+  /* ── Search and share: the landing's title and description ── */
+  "site.meta.title": "CleoCuts: editor de video controlado por voz para videos cortos",
+  "site.meta.description":
+    "Graba con tu teléfono y habla con Cleo: di «Cleo cut» después de una toma fallida. CleoCuts quita las tomas fallidas, las pausas y las muletillas, y te devuelve un video 9:16 con subtítulos.",
+
   /* ── Landing: header ── */
   "site.header.homeAria": "Inicio de CleoCuts",
   "site.header.openEditor": "Abrir editor",
