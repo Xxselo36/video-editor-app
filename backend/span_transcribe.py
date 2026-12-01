@@ -40,7 +40,12 @@ Nothing logged carries the presigned URL (redact()).
 
 Billing is off for this: a span transcription is never charged (no
 minutes, no credits) — its cost is a few cents of Groq per hour of
-spans, bounded by the rate limit and the span cap.
+spans. A client that loops over spans can't make that grow: each video
+may have at most its own length transcribed again (budget_s, in Groq's
+billed seconds, kept in job.costs["span_audio_s"] where no client
+writes; main.py: 409 span_limit), on top of the rate limit, the span
+cap and the daily spend cap (main.py: 503 beta_full_today from twice
+the cap, like an export).
 """
 from __future__ import annotations
 
@@ -64,6 +69,11 @@ CONTEXT_S = 0.6
 MAX_RECORDED = 200
 # Calls per minute per user (anonymous: per job).
 RATE_PER_MIN = 20
+# Groq bills every request for at least this long.
+GROQ_MIN_BILLED_S = 10.0
+# Span transcription one video may use, in billed seconds: its own
+# length, but at least this (a short video's few restored pauses).
+BUDGET_MIN_S = 120.0
 # ffmpeg overall, and per read over a URL (a stalled R2 read fails fast).
 FFMPEG_TIMEOUT_S = 45
 RW_TIMEOUT_S = 15
@@ -240,16 +250,38 @@ def raw_words(result: dict | None) -> list[dict]:
     return out
 
 
+def _window(span: dict[str, float],
+            duration: float | None) -> tuple[float, float]:
+    """The audio a call sends: the span and CONTEXT_S around it, inside
+    the recording."""
+    a = max(0.0, span["start"] - CONTEXT_S)
+    b = span["end"] + CONTEXT_S
+    if duration and duration > 0:
+        b = min(b, float(duration))
+    return a, b
+
+
+def billed_s(span: dict[str, float], duration: float | None) -> float:
+    """Groq seconds one call for `span` is billed (at least
+    GROQ_MIN_BILLED_S)."""
+    a, b = _window(span, duration)
+    return max(GROQ_MIN_BILLED_S, b - a)
+
+
+def budget_s(duration: float | None) -> float:
+    """Billed seconds of span transcription one video may use: the
+    editor only asks for footage brought back into the clips, never more
+    than the video."""
+    return max(BUDGET_MIN_S, float(duration or 0.0))
+
+
 def transcribe(source: str, span: dict[str, float], language: str | None,
                duration: float | None) -> tuple[list[dict], float]:
     """(raw words timed from the returned offset, offset) of the span of
     `source`. Raises SpanError 503 when Groq isn't configured, 502 when
     the call or ffmpeg failed."""
     from backend import whisper_groq
-    a = max(0.0, span["start"] - CONTEXT_S)
-    b = span["end"] + CONTEXT_S
-    if duration and duration > 0:
-        b = min(b, float(duration))
+    a, b = _window(span, duration)
     with tempfile.TemporaryDirectory(prefix="cleo-span-") as tmp:
         out = str(Path(tmp) / "span.m4a")
         try:

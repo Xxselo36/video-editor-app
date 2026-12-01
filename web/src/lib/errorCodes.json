@@ -105,6 +105,7 @@
     "request_too_large",
     "server_error",
     "service_unavailable",
+    "span_limit",
     "storage_error",
     "storage_unavailable",
     "test_mode_testers_only",

@@ -229,6 +229,8 @@ PROTOCOL_CODES: frozenset[str] = frozenset({
     "thumbnail_not_ready", "timeline_too_long", "too_many_segments",
     "invalid_segments", "invalid_payload", "too_many_ids",
     "unknown_caption_preset", "busy", "invalid_title", "not_editable",
+    # POST /jobs/{id}/transcribe-span: the video's budget is used up
+    "span_limit",
     # POST /render {"source": "stored"} (the Vorschau's Fertigstellen):
     # only the editor can export this job's captions
     "needs_editor",
