@@ -28,6 +28,7 @@ encoder this ffmpeg lacks is skipped.
 """
 from __future__ import annotations
 
+import errno
 import functools
 import json
 import struct
@@ -733,6 +734,35 @@ def test_without_decoder_lists_known_codecs_only():
     assert "=" not in names and "" not in names
     assert pipeline._without_decoder("/nonexistent/ffmpeg") == frozenset()
 
+
+def test_a_failed_codec_listing_is_asked_again(tmp_path, monkeypatch):
+    """`ffmpeg -codecs` failing once (no process to spare: EAGAIN) says
+    nothing about this ffmpeg, so it isn't kept for the process' life:
+    kept, every later upload in a codec it can't decode (EVC) mapped
+    that stream and failed the normalize — retried as ours until its
+    attempts ran out — instead of failing once as NoDecoderError."""
+    if "evc" not in pipeline._without_decoder(FF):
+        pytest.skip("this ffmpeg decodes EVC")
+    base = _make(tmp_path / "base.mp4", *H264, "-c:a", "aac")
+    src = _retag(base, tmp_path / "in.mp4", b"avc1", b"evc1")
+    ff = tmp_path / "ffmpeg"            # a path never asked before
+    ff.symlink_to(FF)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: str(ff))
+    run, failed = subprocess.run, []
+
+    def eagain_once(cmd, *args, **kwargs):
+        if "-codecs" in cmd and not failed:
+            failed.append(cmd[0])
+            raise BlockingIOError(errno.EAGAIN,
+                                  "Resource temporarily unavailable")
+        return run(cmd, *args, **kwargs)
+    monkeypatch.setattr(pipeline.subprocess, "run", eagain_once)
+    assert pipeline._without_decoder(str(ff)) == frozenset()
+    assert failed == [str(ff)]
+    with pytest.raises(pipeline.NoDecoderError) as e:
+        _normalize(src, tmp_path, True)
+    assert e.value.code == "no_decoder"
+    assert "evc" in pipeline._without_decoder(str(ff))
 
 
 # ── the first-frame check: the file's answer, or ours ───────────────

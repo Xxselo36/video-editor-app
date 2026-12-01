@@ -597,19 +597,15 @@ _DEFAULT_BONUS = 5_000_000
 
 
 @functools.lru_cache(maxsize=4)
-def _without_decoder(ffmpeg: str) -> frozenset[str]:
-    """Codec names the ffmpeg at `ffmpeg` knows but cannot decode (its
-    -codecs list without the D flag: EVC, JPEG XS, LCEVC, Apple's
-    positional audio, …); empty when it can't be asked."""
-    try:
-        out = subprocess.run([ffmpeg, "-hide_banner", "-codecs"],
-                             capture_output=True, text=True,
-                             timeout=30).stdout or ""
-    except (OSError, subprocess.SubprocessError):
-        return frozenset()
+def _codec_listing(ffmpeg: str) -> frozenset[str]:
+    """_without_decoder, kept for the process' life — a complete listing
+    only: one that failed raises (lru_cache keeps no call that raised),
+    and the next pick asks again."""
+    r = subprocess.run([ffmpeg, "-hide_banner", "-codecs"],
+                       capture_output=True, text=True, timeout=30)
     names: set[str] = set()
     listing = False
-    for line in out.splitlines():
+    for line in (r.stdout or "").splitlines():
         parts = line.split()
         if parts and set(parts[0]) == {"-"}:
             listing = True     # the flags legend ends here
@@ -618,7 +614,23 @@ def _without_decoder(ffmpeg: str) -> frozenset[str]:
         if (listing and len(parts) >= 2 and len(parts[0]) == 6
                 and parts[0][0] == "." and parts[0][2] in "VA"):
             names.add(parts[1])
+    if r.returncode != 0 or not listing:
+        raise RuntimeError(f"ffmpeg -codecs listed nothing (exit "
+                           f"{r.returncode})")
     return frozenset(names)
+
+
+def _without_decoder(ffmpeg: str) -> frozenset[str]:
+    """Codec names the ffmpeg at `ffmpeg` knows but cannot decode (its
+    -codecs list without the D flag: EVC, JPEG XS, LCEVC, Apple's
+    positional audio, …); empty when it can't be asked. That empty
+    answer isn't kept: kept, one listing that failed (out of processes,
+    a timeout) made every later upload in such a codec fail the
+    normalize — retried as ours until its attempts ran out."""
+    try:
+        return _codec_listing(ffmpeg)
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        return frozenset()
 
 
 class _Picked(NamedTuple):
