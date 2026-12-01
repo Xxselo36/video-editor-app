@@ -8,22 +8,25 @@ import { ANALYTICS_ENABLED } from "@/lib/analytics";
 import { AnalyticsMount } from "@/components/AnalyticsMount";
 import { SharedClientCode } from "@/components/SharedClientCode";
 import { LANG_INIT_SCRIPT } from "@/i18n/langs";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL, TITLE_TEMPLATE } from "@/lib/site";
 
 // No web fonts: the UI uses the system font stack (globals.css), the
 // Geist fonts were preloaded on every page without being used.
 
 export const metadata: Metadata = {
   // Pages set a short title of their own ("Privacy"); the template makes
-  // it "Privacy · CleoCuts". The landing (a client page) gets the default.
-  title: { default: SITE_TITLE, template: `%s · ${SITE_NAME}` },
+  // it "Privacy · CleoCuts" (and the client the same in the UI language,
+  // components/DocumentTitle). The landing sets a whole title.
+  title: { default: SITE_TITLE, template: TITLE_TEMPLATE },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
   metadataBase: new URL(SITE_URL),
+  // The share card of pages without their own (the app, the sign-in
+  // pages). No og:url here: inherited, it would name every page the
+  // homepage. The public pages set theirs (lib/seo.ts).
   openGraph: {
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
-    url: SITE_URL,
     siteName: SITE_NAME,
     type: "website",
     locale: "en_US",
@@ -46,8 +49,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    // lang is set before the first paint by LANG_INIT_SCRIPT (the stored
-    // or the browser's language) — hence suppressHydrationWarning.
+    // lang is set before the first paint by LANG_INIT_SCRIPT (the one the
+    // URL fixes on /de, else the stored or the browser's language) — hence
+    // suppressHydrationWarning. Static "en" here keeps every route static
+    // (langs.ts LANG_INIT_SCRIPT says why).
     <html lang="en" className="h-full antialiased" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: LANG_INIT_SCRIPT }} />

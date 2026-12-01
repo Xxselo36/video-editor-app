@@ -1,6 +1,11 @@
 import type { SiteKey } from "../en";
 
 export const jaSite: Partial<Record<SiteKey, string>> = {
+  /* ── Search and share: the landing's title and description ── */
+  "site.meta.title": "CleoCuts：声で操作するショート動画エディタ",
+  "site.meta.description":
+    "スマホで撮りながらCleoに話しかけるだけ。失敗したテイクのあとに「Cleo cut」と言えば、CleoCutsが失敗テイク・間・フィラーをカットして、字幕付きの9:16動画に仕上げます。",
+
   // ── site.* (Landing) ─────────────────────────────────────────────────
   "site.header.homeAria": "CleoCuts ホーム",
   "site.header.openEditor": "エディタを開く",

@@ -1,6 +1,11 @@
 import type { SiteKey } from "../en";
 
 export const ruSite: Partial<Record<SiteKey, string>> = {
+  /* ── Search and share: the landing's title and description ── */
+  "site.meta.title": "CleoCuts: видеоредактор с голосовым управлением для коротких видео",
+  "site.meta.description":
+    "Снимай на телефон и говори с Cleo: после неудачного дубля скажи «Cleo cut». CleoCuts убирает неудачные дубли, паузы и слова-паразиты и возвращает видео 9:16 с субтитрами.",
+
   // ── site.* (Landing) ─────────────────────────────────────────────────
   "site.header.homeAria": "CleoCuts — на главную",
   "site.header.openEditor": "Открыть редактор",

@@ -1,12 +1,13 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import { H, LegalPage, LegalTitle, Mail } from "@/components/legal/LegalPage";
 import { OPERATOR } from "@/lib/legal";
 import { DsaSections } from "@/components/legal/DsaSections";
 
-export const metadata: Metadata = {
+export const generateMetadata = pageMetadata({
+  path: "/imprint",
   title: "Imprint – Impressum",
   description: "Legal notice (Impressum) of CleoCuts: operator, address and contact.",
-};
+});
 
 // The operator data lives in lib/legal.ts (one place to fill in).
 function Address({ lang }: { lang: "de" | "en" }) {
