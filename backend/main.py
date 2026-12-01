@@ -106,6 +106,7 @@ from backend import taskq  # noqa: E402
 from backend import leader as task_leader  # noqa: E402
 from backend import uploads as upl
 from backend import prefs as user_prefs  # noqa: E402
+from backend import provider_keys  # noqa: E402
 from backend import span_transcribe as span_tx  # noqa: E402
 from backend.whisper_groq import SPOKEN_LANGUAGES  # noqa: E402
 from backend import worker as task_worker  # noqa: E402
@@ -308,6 +309,107 @@ def _cap_settings(settings: dict) -> dict:
 
 def _server_busy() -> ApiRefusal:
     return ApiRefusal(503, "server_busy", headers={"Retry-After": "120"})
+
+
+def _log_error(line: str, logger: str = "backend.main") -> None:
+    """An ERROR line: Railway's log and, with SENTRY_DSN, Sentry (as
+    backend/leader.py _log_error)."""
+    print(line, flush=True)
+    logging.getLogger(logger).error(line)
+
+
+# ── The daily spend cap (the open beta's hard budget stop) ──────────
+# Every paid stage books what it cost when it ends (the spend ledger,
+# costs.tracking — GET /admin/costs spend_last_24h_usd). Once the
+# non-test spend of the last 24 h reaches CLEO_SPEND_CAP_USD_PER_DAY
+# (default 25; <= 0 switches the cap off) new uploads are refused —
+# multipart init, presign, POST /jobs — with 503 beta_full_today and
+# Retry-After 3600; new exports only from twice the cap, so projects
+# already analysed can still be finished. Running work is never
+# stopped. The sum is read at most once a minute per process; a read
+# that fails keeps the last value. The cost tests' own spend (jobs
+# tagged _cost_test, which needs the admin token: _clean_settings)
+# doesn't count: checking the system must not fill the beta.
+_SPEND_TTL_S = 60.0
+_SPEND_LOCK = threading.Lock()
+# at: when it was last read (monotonic); usd: the sum then (None: never
+# read); error: that read failed; state: what this process last saw
+# (_spend_state), for the one log line per change.
+_SPEND: dict[str, Any] = {"at": float("-inf"), "usd": None, "error": False,
+                          "state": "open"}
+
+
+def _spend_cap_usd() -> float:
+    return _env_float("CLEO_SPEND_CAP_USD_PER_DAY", 25)
+
+
+def _spend_alert_usd() -> float:
+    """GET /status spend_high from this (CLEO_SPEND_ALERT_USD_PER_DAY,
+    default 10 as the cost guard's COST_ALERT_USD_PER_DAY; <= 0: off)."""
+    return _env_float("CLEO_SPEND_ALERT_USD_PER_DAY", 10)
+
+
+def spend_since(since: float, exclude_tests: bool = False) -> float:
+    """What the spend ledger booked from `since` on (GET /admin/costs
+    spend_last_24h_usd); `exclude_tests`: without the cost tests' own."""
+    return sum(
+        float((e.get("data") or {}).get("usd") or 0.0)
+        for e in store.events(since, kinds=("spend",))
+        if not (exclude_tests and (e.get("data") or {}).get("test")))
+
+
+def _spend_state(usd: float | None) -> str:
+    """"open", "uploads" (new uploads refused) or "all" (exports too)."""
+    cap = _spend_cap_usd()
+    if usd is None or cap <= 0 or usd < cap:
+        return "open"
+    return "all" if usd >= 2 * cap else "uploads"
+
+
+_SPEND_FLIPS = {
+    "uploads": "DAILY SPEND CAP REACHED — new uploads refused (503 "
+               "beta_full_today), exports go on up to twice the cap",
+    "all": "TWICE THE DAILY SPEND CAP — new uploads and exports refused "
+           "(503 beta_full_today)",
+    "open": "spend under the daily cap again — uploads and exports "
+            "accepted",
+}
+
+
+def _spend_24h() -> float | None:
+    """The non-test spend of the last 24 h, read at most _SPEND_TTL_S
+    ago (None: not read yet, or never readable). Logs one ERROR line
+    when the cap state this process sees changes (numbers only)."""
+    with _SPEND_LOCK:
+        if time.monotonic() - _SPEND["at"] < _SPEND_TTL_S:
+            return _SPEND["usd"]
+        _SPEND["at"] = time.monotonic()
+        try:
+            _SPEND["usd"] = spend_since(time.time() - 86400,
+                                        exclude_tests=True)
+            _SPEND["error"] = False
+        except Exception as e:
+            _SPEND["error"] = True
+            print(f"[spend] reading the spend ledger failed "
+                  f"({type(e).__name__}) — the last value stays",
+                  flush=True)
+        usd = _SPEND["usd"]
+        state, before = _spend_state(usd), _SPEND["state"]
+        _SPEND["state"] = state
+    if state != before:
+        _log_error(f"[spend] {_SPEND_FLIPS[state]}: {usd or 0:.2f} USD in the "
+                   f"last 24 h, cap {_spend_cap_usd():g} USD per day "
+                   "(CLEO_SPEND_CAP_USD_PER_DAY)")
+    return usd
+
+
+def _check_spend_cap(export: bool = False) -> None:
+    """503 beta_full_today (+ Retry-After) for a new upload from the daily
+    spend cap on, for a new export (`export`) from twice the cap."""
+    state = _spend_state(_spend_24h())
+    if state == "all" or (state == "uploads" and not export):
+        raise ApiRefusal(503, "beta_full_today",
+                         headers={"Retry-After": "3600"})
 
 
 class _SlotQueue:
@@ -863,6 +965,16 @@ def _start_writer(job_id: str, expect: tuple[str, ...], message: str
     return _write
 
 
+def _log_llm_key() -> None:
+    """Startup: without ANTHROPIC_API_KEY backend/llm.py leaves its steps
+    out without a word — every export without post text and hashtags, no
+    bonus clips. Say it as an ERROR (GET /status: anthropic_key)."""
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        _log_error("[llm] ANTHROPIC_API_KEY is not set: exports come "
+                   "without post text and hashtags, and no bonus clips "
+                   "are cut", logger="backend.llm")
+
+
 def _accepts(fn: Callable, name: str) -> bool:
     """Does fn take keyword `name`? (analyze_only's on_normalized.)"""
     try:
@@ -954,6 +1066,10 @@ async def lifespan(app_: FastAPI):
     auth.install_log_filter()
     auth.log_status()
     billing.log_status()
+    _log_llm_key()
+    if auth.production():
+        print(f"[api] /docs, /redoc and /openapi.json off "
+              f"({auth.production()})", flush=True)
     if billing.enabled() and not queue:
         threading.Thread(target=billing.reconcile_loop, daemon=True).start()
     yield
@@ -993,11 +1109,24 @@ async def lifespan(app_: FastAPI):
         await asyncio.sleep(2.0)
 
 
+def _api_docs() -> dict[str, str | None]:
+    """FastAPI's interactive docs: /docs, /redoc and /openapi.json — off
+    in production (auth.production: CLEO_ENV=production or Railway's
+    production environment). Nobody there uses them, and /docs and
+    /redoc load scripts from a CDN and fonts from Google into the
+    visitor's browser; local runs, the tests and the e2e stub keep them."""
+    if auth.production():
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {"docs_url": "/docs", "redoc_url": "/redoc",
+            "openapi_url": "/openapi.json"}
+
+
 app = FastAPI(
     title="Cleo Web Backend",
     version="0.1.0",
     description="Voice-first AI video editor — backend for web app.",
     lifespan=lifespan,
+    **_api_docs(),
 )
 
 # Where uploads + outputs live during processing. Phase 2: local disk.
@@ -1608,12 +1737,17 @@ def _backfill_tick() -> None:
 
 
 def _hourly() -> None:
+    # The retention sweeps (projects, Modal folders, orphaned media,
+    # events) and the backup fail as ERROR lines (Sentry): expired data
+    # that stays, or no nightly dump, are nothing a print in the log
+    # would make anyone notice (GET /status also says backup_stale after
+    # 36 h).
     try:
         n = purge_expired_jobs()
         if n:
             print(f"[retention] deleted {n} expired job(s)", flush=True)
     except Exception as e:
-        print(f"[retention] sweep failed: {e}", flush=True)
+        _log_error(f"[retention] sweep failed: {e}")
     try:
         n = _sweep_stale_claims()
         if n:
@@ -1634,7 +1768,8 @@ def _hourly() -> None:
     try:
         _backup_tick()
     except Exception as e:
-        print(f"[backup] Postgres backup FAILED: {e}", flush=True)
+        _log_error(f"[backup] Postgres backup FAILED: {e} — the next "
+                   "hourly tick tries again")
     try:
         db.drop_sqlite_copy()
     except Exception as e:
@@ -1646,12 +1781,13 @@ def _hourly() -> None:
             print(f"[retention] removed {n} leftover Modal volume "
                   f"folder(s)", flush=True)
     except Exception as e:
-        print(f"[retention] Modal volume sweep failed: {e}", flush=True)
+        _log_error(f"[retention] Modal volume sweep failed: {e}")
     try:
         if _orphan_sweep_due(time.time()):
             sweep_media_orphans()
     except Exception as e:
-        print(f"[media] orphan sweep failed: {e}", flush=True)
+        # A retention sweep too: media of deleted projects would stay.
+        _log_error(f"[media] orphan sweep failed: {e}")
     try:
         check_uploads_lifecycle()
     except Exception as e:
@@ -1663,7 +1799,8 @@ def _hourly() -> None:
     try:
         store.prune_events(time.time() - EVENTS_KEEP_DAYS * 86400)
     except Exception as e:
-        print(f"[events] pruning failed: {e}", flush=True)
+        # The events' retention (EVENTS_KEEP_DAYS): an ERROR as the others.
+        _log_error(f"[events] pruning failed: {e}")
 
 
 def _retention_loop() -> None:
@@ -2047,13 +2184,17 @@ _RESOLUTIONS = ("1080", "1440", "2160", "4k")
 _SMARTCAM_FORMATS = ("portrait", "landscape")
 
 
-def _clean_settings(parsed: dict, user: User | None) -> dict:
+def _clean_settings(parsed: dict, user: User | None,
+                    admin_token: bool = False) -> dict:
     """Only the settings the web app sends, with sane values. Everything
     else is dropped: internal keys (a forged _r2_storage_key would make
     us delete someone else's upload), whisper_model (server default —
     the client must not pick a local model size), unknown resolutions
     and formats. _cost_test (cost_test.py tagging) stays for the service
-    user, and while auth is off."""
+    user, and while auth is off for a request with the admin token
+    (`admin_token`, auth.admin_request): a tagged job's spend is left
+    out of the daily spend cap and the alerts, so nobody else may tag
+    one."""
     out: dict[str, Any] = {}
     # As before UX6 (additive only): any style string is kept. The
     # pipeline cuts tight for every pace but "none" (no cuts).
@@ -2096,7 +2237,8 @@ def _clean_settings(parsed: dict, user: User | None) -> dict:
     if isinstance(formats, list):
         out["output_formats"] = list(dict.fromkeys(
             f for f in formats if isinstance(f, str) and f in EXPORT_FORMATS))
-    if "_cost_test" in parsed and (user is None or user.is_service):
+    if "_cost_test" in parsed and (user.is_service if user is not None
+                                   else admin_token):
         out["_cost_test"] = parsed["_cost_test"]
     return out
 
@@ -2353,6 +2495,157 @@ async def ready():
         return JSONResponse({"status": "not_ready", "reason": "db_error"},
                             status_code=503)
     return {"status": "ready"}
+
+
+# The external monitor's HTTP(s) check (OPERATIONS.md) asks with HEAD
+# and only retries with GET, and FastAPI's GET routes answer HEAD 405:
+# /ready (and /status below) answer it like GET, without a body.
+app.add_api_route("/ready", ready, methods=["HEAD"], include_in_schema=False)
+
+
+# ── GET /status: what the external monitor watches ──────────────────
+# Public, no auth: an uptime service polls it (OPERATIONS.md: a keyword
+# monitor on "ALL_OK", every 5 min) and alerts when the word is gone.
+# Never cached, always 200: {"status": "ALL_OK", "alerts": []} or
+# {"status": "ALERT", "alerts": [codes]} — codes only (STATUS_CODES,
+# what to do per code: OPERATIONS.md), never a number, id or name. The
+# checks run at most once a minute per process, the provider keys at
+# most once an hour (backend/provider_keys.py).
+STATUS_CODES = ("spend_high", "spend_cap", "analyses_failing",
+                "breaker_open", "backup_stale", "anthropic_key", "groq_key",
+                "status_error")
+_STATUS_TTL_S = 60.0
+# Longer than this (a hung database): status_error.
+_STATUS_TIMEOUT_S = 20.0
+# Failed analyses that are the upload's doing, not ours: the metrics'
+# USER_CAUSED_CODES plus the refusals of a file that can't be used.
+_CONTENT_FAILURES = frozenset({
+    "no_speech", "no_audio", "no_video", "video_too_short", "video_too_long",
+    "unreadable_video", "audio_silent", "file_too_large", "empty_file"})
+_STATUS_LOCK = threading.Lock()
+_STATUS: dict[str, Any] = {"at": float("-inf"), "alerts": None}
+# One thread, as /ready: a hung database makes checks time out
+# (status_error) instead of piling up threads.
+_STATUS_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="status")
+
+
+def _analyses_failing(now: float) -> bool:
+    """3 or more analyses of the last 24 h failed for a reason of ours
+    (not the upload's: _CONTENT_FAILURES), more than 20 % of those that
+    ended — cost tests left out. A failure the worker itself calls ours
+    (`infra`) counts whatever its code: an ffmpeg that breaks on every
+    upload says unreadable_video too (errors.analysis_error_code)."""
+    done = failed = 0
+    for e in store.events(now - 86400,
+                          kinds=("analysis_done", "analysis_failed")):
+        data = e.get("data") or {}
+        if data.get("test"):
+            continue
+        if e.get("kind") == "analysis_done":
+            done += 1
+        elif data.get("infra") or data.get("code") not in _CONTENT_FAILURES:
+            failed += 1
+    return failed >= 3 and failed > 0.2 * (done + failed)
+
+
+def _breaker_open(now: float) -> bool:
+    """A provider breaker of the task queue is open (Groq, Anthropic's
+    spend limit, Modal): analyses or renders wait or go without."""
+    if not taskq.enabled():
+        return False
+    ts = _tasks()
+    return any(ts.breaker(p).state(now) == "open" for p in taskq.PROVIDERS)
+
+
+def status_alerts(now: float | None = None) -> list[str]:
+    """The codes GET /status answers with, checked now (STATUS_CODES
+    order). A check that can't run adds status_error (its exception's
+    class in the log), the others still count."""
+    now = time.time() if now is None else now
+    alerts: list[str] = []
+
+    def check(code: str, fn: Callable[[], bool]) -> None:
+        try:
+            if fn():
+                alerts.append(code)
+        except Exception as e:
+            print(f"[status] check {code} failed: {type(e).__name__}",
+                  flush=True)
+            if "status_error" not in alerts:
+                alerts.append("status_error")
+
+    usd = _spend_24h()
+    alert_usd = _spend_alert_usd()
+    check("spend_high", lambda: (usd is not None and alert_usd > 0
+                                 and usd >= alert_usd))
+    check("spend_cap", lambda: _spend_state(usd) != "open")
+    check("analyses_failing", lambda: _analyses_failing(now))
+    check("breaker_open", lambda: _breaker_open(now))
+
+    def backup_stale() -> bool:
+        # Postgres only (pg_backup needs psycopg; SQLite is the file on
+        # the volume: no nightly dump to miss).
+        if db.active() != "postgres":
+            return False
+        from backend import pg_backup
+        return pg_backup.stale(now)
+    check("backup_stale", backup_stale)
+    keys = provider_keys.states()
+    for provider in provider_keys.PROVIDERS:
+        check(f"{provider}_key",
+              lambda p=provider: provider_keys.bad(keys.get(p, "")))
+    if _SPEND["error"] and "status_error" not in alerts:
+        alerts.append("status_error")   # the spend ledger can't be read
+    return sorted(alerts, key=STATUS_CODES.index)
+
+
+def _status_body(alerts: list[str]) -> dict[str, Any]:
+    return {"status": "ALERT" if alerts else "ALL_OK", "alerts": alerts}
+
+
+def _status_cached() -> dict[str, Any] | None:
+    """GET /status's body from checks under _STATUS_TTL_S old, else None."""
+    with _STATUS_LOCK:
+        if (_STATUS["alerts"] is None
+                or time.monotonic() - _STATUS["at"] >= _STATUS_TTL_S):
+            return None
+        return _status_body(list(_STATUS["alerts"]))
+
+
+def status_report() -> dict[str, Any]:
+    """GET /status's body, from checks at most _STATUS_TTL_S old. (The
+    checks run outside the lock: the event loop reads the cache under it,
+    _status_cached, and must never wait for the database.)"""
+    body = _status_cached()
+    if body is not None:
+        return body
+    alerts = status_alerts()
+    with _STATUS_LOCK:
+        _STATUS.update(alerts=alerts, at=time.monotonic())
+    return _status_body(list(alerts))
+
+
+@app.get("/status")
+async def public_status():
+    """For an external uptime monitor (keyword "ALL_OK"): 200 always,
+    never cached; see STATUS_CODES."""
+    # Fresh checks answer on the loop: anyone may call this, and only a
+    # due refresh takes the status thread.
+    body = _status_cached()
+    if body is None:
+        loop = asyncio.get_running_loop()
+        try:
+            body = await asyncio.wait_for(
+                loop.run_in_executor(_STATUS_POOL, status_report),
+                timeout=_STATUS_TIMEOUT_S)
+        except Exception as e:  # a hung database, a check that broke
+            print(f"[status] no answer: {type(e).__name__}", flush=True)
+            body = _status_body(["status_error"])
+    return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+
+app.add_api_route("/status", public_status, methods=["HEAD"],
+                  include_in_schema=False)
 
 
 # Caption-style previews are pre-rendered as PIL images, used by the
@@ -3255,9 +3548,11 @@ def _queue_position_now(task_id: int | None, kind: str) -> int | None:
 
 def _queue_admit(job_id: str, user: User | None, parsed: dict, plan: str,
                  seconds: float | None, size: float | None,
-                 source_key: str | None) -> str:
+                 source_key: str | None, unprobed: bool = False) -> str:
     """POST /jobs after the charge: admission + the claim becoming the
-    job (processing / queued) + its ingest task, in one transaction."""
+    job (processing / queued) + its ingest task, in one transaction.
+    `unprobed`: POST /jobs's probe read nothing of the upload (the
+    worker doesn't retry an ffmpeg failure on it as ours)."""
     service = user is not None and user.is_service
     charged = seconds if seconds else parsed.get("_max_seconds")
     payload = {"v": taskq.WORKER_PROTOCOL, "job_id": job_id,
@@ -3268,7 +3563,8 @@ def _queue_admit(job_id: str, user: User | None, parsed: dict, plan: str,
                # What _disk_need sized the admission by (local_room
                # dispatches by the same formula).
                "resolution": parsed.get("resolution"),
-               "smartcam": bool(pipeline.smartcam_plan(parsed)[0])}
+               "smartcam": bool(pipeline.smartcam_plan(parsed)[0]),
+               **({"unprobed": True} if unprobed else {})}
     fields = dict(settings=parsed, plan=plan, status="processing",
                   **errors.stage("queued"), progress=0.0, queue_position=None)
     return _tasks().admit_ingest(
@@ -3765,16 +4061,19 @@ def _storage_call(what: str, fn: Callable, *args: Any) -> Any:
         raise ApiRefusal(502, "storage_error")
 
 
-# Multipart uploads a caller may open per hour (CLEO_UPLOAD_INITS_PER_HOUR,
-# 0 = no limit): each one is an open upload in R2 (Class-A operations,
+# Uploads a caller may start per hour (CLEO_UPLOAD_INITS_PER_HOUR, 0 = no
+# limit): multipart inits, single presigned PUTs and POST /jobs form
+# uploads. An init or a PUT is an open upload in R2 (Class-A operations,
 # parts kept until the lifecycle rule aborts it, 8 days later) — POST
-# /jobs's admission doesn't see them. Per user; per client address with
-# auth off. In-process (one uvicorn process). Default 60: a resume or a
-# retry of a stopped upload continues its saved ticket (no init), so
-# only new picks count — and testing resume / retry by hand must never
-# run into it.
+# /jobs's admission doesn't see them; a form upload is a body of up to
+# 100 MB through Railway. Per user; per client address with auth off;
+# never for the admin token (the operator's cost and load tests).
+# In-process (one uvicorn process). Default 20 (the open beta: one
+# address can't fill the analysis queue): a resume or a retry of a
+# stopped upload continues its saved ticket (no init), so only new
+# picks count — and testing resume / retry by hand never runs into it.
 def _init_limit() -> int:
-    return max(0, _env_int("CLEO_UPLOAD_INITS_PER_HOUR", 60))
+    return max(0, _env_int("CLEO_UPLOAD_INITS_PER_HOUR", 20))
 
 
 _INIT_RATE = upl.RateLimit(_init_limit(), 3600.0)
@@ -3827,12 +4126,18 @@ def _client_ip(request: Request) -> str:
 
 
 def _check_init_rate(user: User | None, request: Request) -> str | None:
-    """Count one upload start of this caller — a multipart init or a
-    single presigned PUT (429 too_many_uploads past the limit). Returns
-    the key it was counted under (None: no limit), for _INIT_RATE.refund
-    when the start then fails."""
+    """Count one upload start of this caller — a multipart init, a
+    single presigned PUT or a POST /jobs form upload (429
+    too_many_uploads past the limit). Returns the key it was counted
+    under (None: no limit), for _INIT_RATE.refund when the start then
+    fails."""
     limit = _init_limit()
     if limit <= 0:
+        return None
+    if (user is not None and user.is_service) or auth.admin_request(request):
+        # The operator's own tools (X-Admin-Token: the cost test, the load
+        # test's bursts of form uploads) are no visitor; the daily spend
+        # cap still holds them.
         return None
     _INIT_RATE.limit = limit
     who = (f"u:{user.id}" if user is not None
@@ -3923,14 +4228,20 @@ def multipart_init(payload: dict, request: Request,
     """Start a resumable upload: {filename, content_type, size, duration?,
     resolution?} → {ticket, storage_key, part_size, parts_total,
     expires_at, parts: [{part_number, url}] (the first up to 8)}. Refuses
-    like /uploads/presign, in the same order: 402, 413, 429 / 503
-    server_busy, 507, 503 without R2; then 429 too_many_uploads (+
-    Retry-After) past CLEO_UPLOAD_INITS_PER_HOUR (an init that fails
-    after it doesn't count); 409 use_single_put unless
+    like /uploads/presign, in the same order: 402, 400 size_required /
+    empty_file (size 0), 413, 503 beta_full_today (the daily spend cap),
+    429 / 503 server_busy, 507, 503 without R2; then 429
+    too_many_uploads (+ Retry-After) past CLEO_UPLOAD_INITS_PER_HOUR (an
+    init that fails after it doesn't count); 409 use_single_put unless
     CLEO_UPLOAD_MODE=multipart. A resume never inits again (/parts with
     the saved ticket)."""
     with _refusals("init", user, payload.get("size"), payload.get("duration")):
         return _multipart_init(payload, request, user)
+
+
+def _empty_file() -> ApiRefusal:
+    """A file of 0 bytes: nothing to upload (was 413 file_too_large)."""
+    return ApiRefusal(400, "empty_file")
 
 
 def _multipart_init(payload: dict, request: Request, user: User | None):
@@ -3938,11 +4249,16 @@ def _multipart_init(payload: dict, request: Request, user: User | None):
     _require_multipart()
     duration = _to_float(payload.get("duration") or 0)
     _paywall_soft_check(user, duration)
+    if payload.get("size") is None:
+        raise ApiRefusal(400, "size_required")
     size = _to_float(payload.get("size") or 0)
-    if size <= 0 or _too_big(size):
+    if size <= 0:
+        raise _empty_file()
+    if _too_big(size):
         raise _file_too_large()
     if _too_long(duration):
         raise _video_too_long()
+    _check_spend_cap()
     if taskq.enabled():
         _queue_soft_check(user)
         _queue_disk_check(size, duration or None, payload.get("resolution"))
@@ -4219,10 +4535,12 @@ def presign_upload_endpoint(
     the browser reads it) is compared with the minutes left.
 
     Before any bytes are sent it also refuses what POST /jobs would:
-    `size` (bytes) / `duration` over the caps (413 file_too_large +
-    max_gb / video_too_long + max_minutes), too many jobs of this user
-    in flight (429 too_many_active_jobs), a full queue (503 server_busy
-    + Retry-After) and too little disk for `size` (507). The 503 of a
+    an empty file (400 empty_file: `size` 0), `size` (bytes) /
+    `duration` over the caps (413 file_too_large + max_gb /
+    video_too_long + max_minutes), the daily spend cap (503
+    beta_full_today + Retry-After), too many jobs of this user in flight
+    (429 too_many_active_jobs), a full queue (503 server_busy +
+    Retry-After) and too little disk for `size` (507). The 503 of a
     deployment without R2 has a different detail (not "server_busy").
     Then a URL only with `size` (400 size_required; it is signed into
     the URL) and within the hourly upload starts of this caller (429
@@ -4242,11 +4560,15 @@ def _presign_upload(payload: dict, user: User | None,
     duration = _to_float(payload.get("duration") or 0)
     _paywall_soft_check(user, duration)
     size = _to_float(payload.get("size") or 0)
+    # A file of 0 bytes (no size at all: size_required below).
+    if payload.get("size") is not None and size <= 0:
+        raise _empty_file()
     # One PUT: R2 refuses more than 5 GiB, so this cap is never above 5 GB.
     if _too_big(size, single_put=True):
         raise _file_too_large(single_put=True)
     if _too_long(duration):
         raise _video_too_long()
+    _check_spend_cap()
     if taskq.enabled():
         _queue_soft_check(user)
         if size > 0:
@@ -4287,6 +4609,7 @@ _CREATING_KEYS: dict[str, asyncio.Event] = {}
 
 @app.post("/jobs")
 async def create_job(
+    request: Request,
     file: UploadFile = File(None),
     settings: str = Form("{}"),
     storage_key: str = Form(None),
@@ -4324,19 +4647,23 @@ async def create_job(
     upload deleted, nothing charged) or charges it then. Every analysis
     stops at CLEO_MAX_MINUTES (settings._max_seconds).
 
-    Refusals (see presign): 413 file_too_large / video_too_long, 400
-    no_audio (the probe read the streams and none is audio — before any
-    charge), 429 too_many_active_jobs, 503 server_busy + Retry-After,
-    507 server_storage_full. The upload is thrown away only when retrying
-    can't help (402, 400, 413). When the analysis has to wait for a
-    slot the job comes back as status "processing", message "queued"
-    with its queue_position.
+    Refusals (see presign): 400 empty_file, 413 file_too_large /
+    video_too_long, 400 no_audio (the probe read the streams and none is
+    audio — before any charge), 400 unreadable_video (the probe says for
+    certain the file is no video at all), 503 beta_full_today (the daily
+    spend cap) + Retry-After, 429 too_many_active_jobs, 503 server_busy
+    + Retry-After, 507 server_storage_full; a form upload also counts as
+    an upload start (429 too_many_uploads, as presign). The upload is
+    thrown away only when retrying can't help (402, 400, 413). When the
+    analysis has to wait for a slot the job comes back as status
+    "processing", message "queued" with its queue_position.
     """
     # The upload's size / length as far as known, for upload_refused.
     ctx: dict[str, Any] = {"seconds": _to_float(duration or 0) or None}
     try:
         return await _create_job(file, settings, storage_key, filename,
-                                 preset_id, preset_label, duration, user, ctx)
+                                 preset_id, preset_label, duration, user, ctx,
+                                 request)
     except (ApiRefusal, HTTPException) as e:
         await run_in_threadpool(_record_refusal, "jobs", e, user,
                                 ctx.get("size"), ctx.get("seconds"))
@@ -4347,14 +4674,16 @@ async def _create_job(file: UploadFile | None, settings: str,
                       storage_key: str | None, filename: str | None,
                       preset_id: str | None, preset_label: str | None,
                       duration: str | None, user: User | None,
-                      ctx: dict[str, Any]) -> dict:
+                      ctx: dict[str, Any],
+                      request: Request | None = None) -> dict:
     try:
         parsed = json.loads(settings)
     except json.JSONDecodeError:
         raise HTTPException(400, "settings must be valid JSON")
     if not isinstance(parsed, dict):
         raise HTTPException(400, "settings must be a JSON object")
-    parsed = _clean_settings(parsed, user)
+    parsed = _clean_settings(parsed, user, admin_token=(
+        request is not None and auth.admin_request(request)))
 
     if not storage_key:
         if file is None:
@@ -4362,7 +4691,8 @@ async def _create_job(file: UploadFile | None, settings: str,
                 400, "Either 'file' (multipart) or 'storage_key' (R2) required."
             )
         return await _accept_upload(parsed, file, None, filename, preset_id,
-                                    preset_label, user, ctx=ctx)
+                                    preset_label, user, ctx=ctx,
+                                    request=request)
     client_duration = _to_float(duration or 0) or None
 
     # Only keys we handed this caller out (presign) — any other key
@@ -4469,6 +4799,7 @@ async def _accept_upload(
     user: User | None,
     client_duration: float | None = None,
     ctx: dict[str, Any] | None = None,
+    request: Request | None = None,
 ) -> dict:
     """POST /jobs after the settings / key checks: admission, caps,
     duration, charge, job row, analysis thread. `ctx` gets the upload's
@@ -4480,7 +4811,8 @@ async def _accept_upload(
     when the header has none; the analysis worker fetches the object.
     Legacy body (`file`, ≤ 100 MB): probed locally; with media in R2 it
     is stored as jobs/{id}/source{ext} and nothing stays here, otherwise
-    it stays in the work root (input_path) for the worker."""
+    it stays in the work root (input_path) for the worker. It counts as
+    an upload start of the caller (_check_init_rate, with `request`)."""
     bills = _bills(user)
     enforce = bills and billing.enforce()
     if enforce and await run_in_threadpool(
@@ -4496,7 +4828,11 @@ async def _accept_upload(
     own_key: str | None = None
     job_id = new_job_id()
     job = None
-    # 429 / 503 before anything moves; the upload is kept for a retry.
+    # The form upload's count of the hourly upload starts (given back
+    # when we fail it, not when it is refused).
+    counted: str | None = None
+    # 503 / 429 before anything moves; the upload is kept for a retry.
+    await run_in_threadpool(_check_spend_cap)
     queue = taskq.enabled()
     token: str | None = None
     if queue:
@@ -4515,10 +4851,18 @@ async def _accept_upload(
             if size is None:
                 raise ApiRefusal(409, "upload_incomplete")
             ctx["size"] = size
+            if size <= 0:
+                await run_in_threadpool(_discard_upload, None, storage_key)
+                raise _empty_file()
             if _too_big(size):
                 await run_in_threadpool(_discard_upload, None, storage_key)
                 raise _file_too_large()
-            seconds, has_audio, has_video = await _probe_upload(storage_key)
+            probed = await _probe_upload(storage_key)
+            seconds, has_audio, has_video = probed
+            unreadable = bool(getattr(probed, "unreadable", False))
+            # The header probe read nothing at all (the worker's own
+            # failure then isn't retried as ours, worker._ingest_failure).
+            unprobed = seconds is None and has_audio is None and has_video is None
             if seconds is None and client_duration:
                 seconds = client_duration
             if seconds:
@@ -4538,8 +4882,14 @@ async def _accept_upload(
         else:
             size = _upload_size(file)
             ctx["size"] = size
+            if size == 0:
+                raise _empty_file()
             if _too_big(size):
                 raise _file_too_large()
+            # An upload start like a multipart init or a presigned PUT
+            # (the same hourly limit per caller).
+            counted = (_check_init_rate(user, request)
+                       if request is not None else None)
             r2_media = media.is_r2()
             job_input_dir = (_TMP_ROOT if r2_media else _WORK_ROOT) / "uploads"
             job_input_dir.mkdir(parents=True, exist_ok=True)
@@ -4560,7 +4910,20 @@ async def _accept_upload(
             disk_seconds = seconds  # measured (packet scan): the cut too
             has_audio, has_video = await run_in_threadpool(_probe_streams,
                                                            input_path)
+            # The legacy body keeps its answer (accepted, the analysis
+            # tells): the certain refusal is the header probe's, for an
+            # upload in R2 (the web app's path).
+            unreadable = False
+            unprobed = seconds is None and has_audio is None and has_video is None
 
+        if unreadable:
+            # The header probe says for certain the object is no audio /
+            # video file at all (_probe_remote): refused before the
+            # claim, the upload goes — not 3 minutes of "processing" and
+            # two retries before the same answer.
+            await run_in_threadpool(_discard_upload, input_path, storage_key)
+            input_path = None
+            raise ApiRefusal(400, "unreadable_video")
         if _too_long(seconds):
             await run_in_threadpool(_discard_upload, input_path, storage_key)
             input_path = None
@@ -4680,7 +5043,7 @@ async def _accept_upload(
                 # checks, in one transaction (the task queue).
                 outcome = await run_in_threadpool(functools.partial(
                     _queue_admit, job_id, user, parsed, plan, seconds, size,
-                    source_key))
+                    source_key, unprobed=unprobed))
                 if outcome == "too_many_active_jobs":
                     refusal = outcome
                     raise ApiRefusal(429, outcome)
@@ -4744,7 +5107,7 @@ async def _accept_upload(
                 **errors.stage("queued"), queue_position=pos))
             job = await run_in_threadpool(store.get, job.id) or job
         return {"job_id": job.id, **job.to_dict()}
-    except BaseException:
+    except BaseException as e:
         if job is None:
             # Refused or failed before the job existed: nothing will
             # ever read the local copy or our copy of the body (the
@@ -4754,6 +5117,13 @@ async def _accept_upload(
                 _remove_upload(input_path)
             if own_key is not None:
                 _gc_later([own_key], store_="r2")
+            status = (getattr(e, "status", None)
+                      or getattr(e, "status_code", None))
+            if counted is not None and not (isinstance(status, int)
+                                            and status < 500):
+                # Ours (storage, a full queue, a bug), not the upload's:
+                # the caller's next try isn't one more upload start.
+                _INIT_RATE.refund(counted)
         raise
     finally:
         if token is not None:
@@ -4819,6 +5189,41 @@ def _probe_streams(path: str) -> tuple[bool | None, bool | None]:
     return _audio_verdict(streams), _video_verdict(streams)
 
 
+class _Probed(tuple):
+    """_probe_remote's answer — the plain (length, sound, picture) tuple
+    it always was — plus `unreadable`: ffprobe said for certain that the
+    object is no audio or video file at all (_no_media); POST /jobs
+    then refuses it with 400 unreadable_video before a job exists."""
+
+    unreadable: bool
+
+    def __new__(cls, values: tuple, unreadable: bool = False) -> "_Probed":
+        obj = super().__new__(cls, values)
+        obj.unreadable = unreadable
+        return obj
+
+
+# ffprobe's own line when opening the input fails with AVERROR_INVALIDDATA.
+_INVALID_DATA = ": Invalid data found when processing input"
+
+
+def _no_media(stderr: str | None) -> bool:
+    """Is a failed header probe over a presigned URL (-v error) proof that
+    the object is no audio or video file at all? Only when ffprobe's
+    whole answer is that one line: no container format matched the
+    object's first bytes. Those come in order from offset 0, and a
+    network fault there says so in a line of its own ("Server returned
+    …", "Stream ends prematurely …", "Connection timed out", "End of
+    file"). What a demuxer says is never taken for proof: "moov atom not
+    found" is also what a valid MP4 with its moov atom at the end gives
+    when the ranged GET for the moov fails (500, 403, a dropped
+    connection — measured with ffprobe against a server failing those
+    GETs). Such a file goes on to the analysis, which tells."""
+    lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip()]
+    return (len(lines) == 1 and not lines[0].startswith("[")
+            and lines[0].endswith(_INVALID_DATA))
+
+
 def _probe_audio(path: str) -> bool | None:
     """Does a local upload have a sound track? (_audio_verdict)"""
     return _probe_streams(path)[0]
@@ -4830,19 +5235,26 @@ def _probe_remote(url: str) -> tuple[float | None, bool | None, bool | None]:
     the end of an MP4 included), no packet scan — that would read the
     whole object. The length is None if the header doesn't say (streamed
     WebM), the verdicts as _audio_verdict / _video_verdict; all None if
-    nothing can be read within 20 s."""
+    nothing can be read within 20 s — and `.unreadable` (_Probed) when
+    ffprobe said twice in a row that no format matches the data
+    (_no_media): a one-off fault can't refuse a good video."""
     from src.ffmpeg_utils import get_ffprobe_path
-    nothing = (None, None, None)
-    try:
-        r = subprocess.run(
-            [get_ffprobe_path(), "-v", "error", "-rw_timeout", "15000000",
-             "-show_entries", f"format=duration:{_PROBE_ENTRIES}",
-             "-of", "json", url],
-            capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.TimeoutExpired):
-        return nothing
-    if r.returncode != 0:
-        return nothing
+    nothing = _Probed((None, None, None))
+    for attempt in (1, 2):
+        try:
+            r = subprocess.run(
+                [get_ffprobe_path(), "-v", "error", "-rw_timeout", "15000000",
+                 "-show_entries", f"format=duration:{_PROBE_ENTRIES}",
+                 "-of", "json", url],
+                capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            return nothing
+        if r.returncode == 0:
+            break
+        if not _no_media(r.stderr):
+            return nothing
+        if attempt == 2:
+            return _Probed((None, None, None), unreadable=True)
     try:
         data = json.loads(r.stdout or "{}")
     except ValueError:
@@ -4852,8 +5264,8 @@ def _probe_remote(url: str) -> tuple[float | None, bool | None, bool | None]:
     fmt = data.get("format") if isinstance(data.get("format"), dict) else {}
     dur = _to_float(str(fmt.get("duration") or 0))
     streams = data.get("streams")
-    return ((dur if dur > 0 else None), _audio_verdict(streams),
-            _video_verdict(streams))
+    return _Probed(((dur if dur > 0 else None), _audio_verdict(streams),
+                    _video_verdict(streams)))
 
 
 async def _probe_upload(key: str
@@ -5079,8 +5491,16 @@ async def jobs_status(request: Request, ids: str = "",
 
 
 @app.get("/jobs/{job_id}")
-def get_job(job_id: str, user: User | None = Depends(current_user)):
-    return _job_out(get_owned_job(job_id, user), user)
+def get_job(job_id: str, request: Request,
+            user: User | None = Depends(current_user)):
+    job = get_owned_job(job_id, user)
+    out = _job_out(job, user)
+    if auth.admin_request(request):
+        # Admin only: is it a cost test's own job? cost_test.py's
+        # --inspect / --delete refuse every other one (their ids would go
+        # into a public log) — also while accounts are off.
+        out["cost_test"] = bool((job.settings or {}).get("_cost_test"))
+    return out
 
 
 # ── Edit document (UT3) ──────────────────────────────────────────────
@@ -5913,11 +6333,9 @@ def admin_costs(x_admin_token: str = Header(default=""),
                 parts[k] = parts.get(k, 0.0) + v
     # The spend ledger (costs.tracking books every stage when it ends):
     # what the last 24 h cost, deleted jobs included — the daily cost
-    # guard's number. Provider and Railway costs, no storage estimate.
-    spent_24h = sum(
-        float((e.get("data") or {}).get("usd") or 0.0)
-        for e in store.events(day_ago, kinds=("spend",))
-        if not (exclude_tests and (e.get("data") or {}).get("test")))
+    # guard's number (and, without the tests, the daily spend cap's:
+    # _spend_24h). Provider and Railway costs, no storage estimate.
+    spent_24h = spend_since(day_ago, exclude_tests=exclude_tests)
     oldest = store.events(0, kinds=("spend",), limit=1)
     return {
         "note": "Estimates from backend/costs.py RATES — check provider prices.",
@@ -6084,7 +6502,10 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_MIN_FREE_GB": lambda: _MIN_FREE_BYTES / 1e9,
     "CLEO_MAX_UPLOAD_GB": _max_upload_gb,
     "CLEO_MAX_MINUTES": _max_minutes,
-    "CLEO_MAX_QUEUE": lambda: _env_int("CLEO_MAX_QUEUE", 20),
+    # With the task queue its own cap (taskq.max_queue: 200 with the
+    # Modal executor), not the WP1 default.
+    "CLEO_MAX_QUEUE": lambda: (taskq.max_queue() if taskq.enabled()
+                               else _env_int("CLEO_MAX_QUEUE", 20)),
     "CLEO_MAX_ANALYZE": lambda: _ANALYZE_SLOTS.limit(),
     "CLEO_MAX_RENDER": lambda: _RENDER_SLOTS.limit(),
     "CLEO_MAX_ACTIVE_PER_USER": lambda: _env_int("CLEO_MAX_ACTIVE_PER_USER", 2),
@@ -6094,6 +6515,31 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_UPLOAD_MODE": _upload_mode,
     "CLEO_TASK_QUEUE": lambda: taskq.enabled(),
 }
+# With the task queue (CLEO_TASK_QUEUE=1) these limit what runs at once
+# instead of the WP1 slots CLEO_MAX_ANALYZE / CLEO_MAX_RENDER.
+_QUEUE_LIMITS: dict[str, Callable[[], Any]] = {
+    "CLEO_MAX_RUNNING_INGEST": lambda: taskq.running_limit("ingest"),
+    "CLEO_MAX_RUNNING_RENDER": lambda: taskq.running_limit("render"),
+}
+# Whom a limit holds, where not every caller (ops-inspect prints it next
+# to the value): the per-user cap counts signed-in users only — with
+# accounts off nobody. A cap per address for anonymous visitors is left
+# out on purpose: mobile carriers put many people behind one address
+# (OPERATIONS.md).
+_LIMIT_SCOPE = {"CLEO_MAX_ACTIVE_PER_USER": "signed_in_only"}
+
+
+def limits_in_effect() -> dict[str, Any]:
+    """GET /admin/capacity "limits": the CLEO_* limits as they hold now
+    (the env value, else the default the code uses)."""
+    queue = taskq.enabled()
+    out = {k: f() for k, f in _CAPACITY_LIMITS.items()
+           if not (queue and k in ("CLEO_MAX_ANALYZE", "CLEO_MAX_RENDER"))}
+    if queue:
+        out.update({k: f() for k, f in _QUEUE_LIMITS.items()})
+    return out
+
+
 _REFUSAL_FIELDS = ("where", "code", "status", "size_gb", "seconds",
                    "free_gb", "reserved_gb", "need_gb", "n_upload",
                    "n_analyze", "n_render", "who")
@@ -6154,9 +6600,13 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         "fits_now": fits,
         "inflight": {**_INFLIGHT.counts(), "entries": _INFLIGHT.snapshot()},
         "init_rate": {"limit_per_hour": _init_limit(), **_INIT_RATE.stats()},
-        "limits": {k: f() for k, f in _CAPACITY_LIMITS.items()},
+        "limits": limits_in_effect(),
+        "limit_scope": dict(_LIMIT_SCOPE),
         "refusals": {"by_code": by_code, "recent": recent},
         "database": _database_report(now),
+        # The providers' API keys of this process: ok / missing /
+        # rejected / error / unchecked (backend/provider_keys.py).
+        "keys": provider_keys.states(),
     }
 
 
@@ -7712,7 +8162,9 @@ def _render_backlog() -> int:
 
 def _render_caps(job: Job, user: User | None) -> None:
     """The abuse guards of POST /render (never a paywall): 429
-    render_limit, 429 too_many_renders, 503 server_busy."""
+    render_limit, 429 too_many_renders, 503 server_busy, 503
+    beta_full_today (from twice the daily spend cap: below it a project
+    already analysed can still be finished)."""
     day = exports.max_renders_per_job_day()
     if day and len(exports.recent_renders(job.render_times)) >= day:
         raise ApiRefusal(429, "render_limit", limit=day)
@@ -7723,6 +8175,7 @@ def _render_caps(job: Job, user: User | None) -> None:
     queue_cap = exports.max_render_queue()
     if queue_cap and _render_backlog() >= queue_cap:
         raise _server_busy()
+    _check_spend_cap(export=True)
 
 
 def _render_start_fields(cur: Job, v2: bool = False) -> dict[str, Any]:
@@ -7916,6 +8369,10 @@ def _maybe_speculate(job_id: str) -> bool:
     """Start the speculative render of a job just analysed, if it is due
     one. True when started."""
     if not exports.speculative_enabled():
+        return False
+    if _spend_state(_spend_24h()) != "open":
+        # A render on a guess: none while the daily spend cap holds new
+        # uploads back (the export asked for still may, up to twice it).
         return False
     job = store.get(job_id)
     if (job is None or job.status != "awaiting_review" or not job.mezz_key
@@ -8133,7 +8590,8 @@ def post_render(job_id: str, payload: dict,
     waits in line (message "queued", queue_position).
 
     UX11: a finished project is exported again after POST /reopen. The
-    caps answer 429 render_limit / too_many_renders and 503 server_busy;
+    caps answer 429 render_limit / too_many_renders and 503 server_busy
+    / beta_full_today (twice the daily spend cap, _render_caps);
     the minutes were charged at upload, and after CLEO_FREE_RENDERS
     successful exports each one records its fair-use share (never
     blocking). A matching speculative render is taken at once: the job

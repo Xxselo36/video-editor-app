@@ -814,6 +814,22 @@ _analysis_error_code = errors.analysis_error_code
 _is_infra_failure = errors.is_infra_failure
 
 
+# What ffmpeg says of an input it can't read as media (its own words: a
+# killed or out-of-memory ffmpeg, a full disk say something else).
+_INVALID_INPUT = ("Invalid data found when processing input",
+                  "moov atom not found")
+
+
+def _never_readable(t: Any, job_code: str | None, msg: str) -> bool:
+    """An ffmpeg failure (unreadable_video) on an upload that POST /jobs's
+    probe couldn't read either (payload "unprobed") and that ffmpeg calls
+    invalid data: a file that is no video, not an infrastructure failure
+    to retry."""
+    return (job_code == "unreadable_video"
+            and bool((t.payload or {}).get("unprobed"))
+            and any(s in msg for s in _INVALID_INPUT))
+
+
 def _refund_content_failure(exc: BaseException, code: str | None) -> bool:
     """errors.refund_content_failure with CLEO_NO_SPEECH_REFUND_S."""
     return errors.refund_content_failure(
@@ -928,6 +944,13 @@ def _ingest_failure(ctx: Attempt, exc: BaseException,
         code, retryable = taskq.CONTENT_NO_SPEECH, False
     elif job_code == "no_audio":
         code, retryable = taskq.CONTENT_NO_AUDIO, False
+    elif _never_readable(t, job_code, msg):
+        # The file's fault, not ours: no retry (each one cost a container
+        # start and minutes of "processing" for the same answer). Nothing
+        # was transcribed: its minutes still go back (`infra` stays for
+        # the refund below; the analysis_failed event says content).
+        code, retryable = taskq.CONTENT, False
+        result["infra"] = False
     elif infra:
         code, retryable = taskq.INFRA, True
     else:

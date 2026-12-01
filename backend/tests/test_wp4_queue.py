@@ -89,7 +89,7 @@ def _settle(ld, timeout=15.0):
 
 
 def _upload_job(owner=None, seconds=None, settings=None, enqueue=True,
-                source_key=None):
+                source_key=None, payload=None):
     src = Path(M._WORK_ROOT) / "uploads"
     src.mkdir(parents=True, exist_ok=True)
     f = src / f"in-{time.time_ns()}.mp4"
@@ -102,7 +102,7 @@ def _upload_job(owner=None, seconds=None, settings=None, enqueue=True,
     if enqueue:
         tid, _ = ts().enqueue(
             job.id, "ingest", {"v": V, "job_id": job.id, "est_audio_s": 10,
-                               "size": 0},
+                               "size": 0, **(payload or {})},
             owner_id=owner, job_change=dict(status="processing",
                                             message="queued"))
     return store.get(job.id), tid
@@ -764,6 +764,52 @@ def test_function_timeout_is_not_retried(leader, analysis):
     assert store.get(job.id).status == "error"
 
 
+# What ffmpeg says of an upload that is no video (a PDF, a cut-off MP4).
+NOT_MEDIA = RuntimeError(
+    "ffmpeg orientation-normalize failed (hdr=False):\n"
+    "[in#0 @ 0x55aa] moov atom not found\n"
+    "[in#0 @ 0x55ab] Error opening input: Invalid data found when "
+    "processing input\nError opening input file /w/in.mp4.")
+
+
+def test_an_upload_no_probe_could_read_is_not_retried(leader, analysis,
+                                                      auth_on):
+    """POST /jobs's probe read nothing of it (payload "unprobed") and
+    ffmpeg calls it invalid data: the file's fault — failed at once as
+    unreadable_video, not retried twice over 3 minutes as ours. Nothing
+    was transcribed: the minutes go back."""
+    job, tid = _upload_job(owner="user_a", seconds=40,
+                           payload={"unprobed": True})
+    analysis["plan"] = [NOT_MEDIA, NOT_MEDIA, NOT_MEDIA]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.CONTENT, 1)
+    assert analysis["calls"] == 1
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error", "unreadable_video")
+    assert got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == ("unreadable_video",
+                                                         False)
+
+
+@pytest.mark.parametrize("payload,exc", [
+    # The probe read it (a video): ffmpeg failing now is ours.
+    ({}, NOT_MEDIA),
+    # Unprobed, but ffmpeg says something else (killed, out of memory).
+    ({"unprobed": True}, RuntimeError("ffmpeg orientation-normalize failed "
+                                      "(hdr=False):\nKilled")),
+])
+def test_other_ffmpeg_failures_are_still_retried(leader, analysis, payload,
+                                                 exc):
+    job, tid = _upload_job(payload=payload)
+    analysis["plan"] = [exc, exc, exc]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("dead", 3)
+    assert analysis["calls"] == 3
+
+
 def test_refused_upload_is_an_analysis_refused_event(leader, analysis,
                                                      monkeypatch):
     job, _tid = _upload_job(settings={"_measure_length": True})
@@ -967,6 +1013,58 @@ def test_llm_classification():
     err.status_code = 402
     assert llm.classify_error(err) == llm.SPEND_LIMIT
     assert llm.classify_error(ValueError("bad json")) == llm.OTHER
+    # The key: deleted / revoked (401), no access (403).
+    assert llm.classify_error(AuthenticationError()) == llm.AUTH
+    assert llm.classify_error(PermissionDeniedError()) == llm.AUTH
+    err = RuntimeError("forbidden")
+    err.status_code = 403
+    assert llm.classify_error(err) == llm.AUTH
+    err = RuntimeError("x")
+    err.body = {"type": "error", "error": {"type": "authentication_error"}}
+    assert llm.classify_error(err) == llm.AUTH
+
+
+class AuthenticationError(Exception):
+    """Same class name as anthropic.AuthenticationError (a deleted key)."""
+    status_code = 401
+    body = {"type": "error", "error": {"type": "authentication_error",
+                                       "message": "invalid x-api-key"}}
+
+
+class PermissionDeniedError(Exception):
+    status_code = 403
+
+
+def test_a_rejected_key_is_an_error_and_a_warning(leader, client,
+                                                  monkeypatch, caplog):
+    """A deleted or revoked ANTHROPIC_API_KEY (401): before, the export
+    came without post text and nothing said why. Now an ERROR line per
+    refused call (never the key) and processing_warnings on the job."""
+    import logging
+    caplog.set_level(logging.ERROR, logger="backend.llm")
+    calls = []
+
+    class Messages:
+        def create(self, **kw):
+            calls.append(kw)
+            raise AuthenticationError("invalid x-api-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-secret")
+    monkeypatch.setattr(llm, "_client", lambda: types.SimpleNamespace(
+        messages=Messages()))
+    monkeypatch.setattr(pipeline, "render_to_keys", _ok_render)
+    job = _review_job(subtitles=[{"text": "hello there", "start": 0.0,
+                                  "end": 4.0}])
+    r = client.post(f"/jobs/{job.id}/render",
+                    json={"subtitles": [{"text": "hello there"}]})
+    assert r.status_code == 200, r.text
+    _settle(leader)
+    got = store.get(job.id)
+    assert got.status == "done" and calls
+    assert "llm_skipped:caption" in got.processing_warnings
+    lines = [r.getMessage() for r in caplog.records]
+    assert any(line.startswith("[llm] ANTHROPIC KEY REJECTED in caption: "
+                               "AuthenticationError (401)") for line in lines)
+    assert not any("sk-ant-test-secret" in line for line in lines)
 
 
 def test_llm_without_observer_is_unchanged(spend_limited):

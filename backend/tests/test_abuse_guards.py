@@ -397,3 +397,326 @@ def test_the_cost_test_presigns_with_the_size(monkeypatch, tmp_path):
     assert p == "/uploads/presign"
     import json
     assert json.loads(body)["size"] == 16
+
+
+# ── POST /jobs with a form body: an upload start too ─────────────────
+
+
+def _form_upload(client, ip="203.0.113.7", headers=None):
+    return client.post("/jobs", headers={"X-Real-IP": ip, **(headers or {})},
+                       data={"settings": "{}"},
+                       files={"file": ("a.mp4", b"data", "video/mp4")})
+
+
+def test_a_form_upload_counts_as_an_upload_start(client, r2, monkeypatch):
+    """Before: only multipart inits and presigns counted — a script could
+    fill the analysis queue with form uploads (up to 100 MB each) from
+    one address. The same hourly count as theirs."""
+    monkeypatch.setenv("CLEO_UPLOAD_INITS_PER_HOUR", "2")
+    assert _form_upload(client).status_code == 200
+    assert _form_upload(client).status_code == 200
+    r = _form_upload(client)
+    assert (r.status_code, r.json()["code"]) == (429, "too_many_uploads")
+    assert r.headers["Retry-After"] == "600"
+    # one count with the other ways in, per visitor
+    assert _presign(client, ip="203.0.113.7").status_code == 429
+    assert _form_upload(client, ip="198.51.100.9").status_code == 200
+    # the open beta's default: 20 an hour (CLEO_UPLOAD_INITS_PER_HOUR)
+    monkeypatch.delenv("CLEO_UPLOAD_INITS_PER_HOUR")
+    assert M._init_limit() == 20
+
+
+def test_the_admin_token_is_no_visitor(client, r2, monkeypatch):
+    """The operator's tools (cost test, load test bursts) send the admin
+    token: never held to a visitor's upload starts — with accounts off
+    (the token signs nobody in) as with accounts on (the service user)."""
+    monkeypatch.setenv("CLEO_UPLOAD_INITS_PER_HOUR", "1")
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    admin = {"X-Admin-Token": "s3cret"}
+    for _ in range(3):
+        assert _form_upload(client, headers=admin).status_code == 200
+    assert M._check_init_rate(M.auth.SERVICE_USER, _req("203.0.113.7")) is None
+    # the visitor at the same address still has its one start
+    assert _form_upload(client).status_code == 200
+    assert _form_upload(client).status_code == 429
+    assert _form_upload(client, headers={"X-Admin-Token": "nope"}
+                        ).status_code == 429
+
+
+def test_a_form_upload_we_fail_is_no_upload_start(client, r2, monkeypatch):
+    """Storing the body fails (503 storage_unavailable): ours, the count
+    goes back. A refusal of the upload itself (400, 413) keeps it."""
+    monkeypatch.setenv("CLEO_UPLOAD_INITS_PER_HOUR", "1")
+    real = M.media.put_file
+
+    def broken(*a, **k):
+        raise RuntimeError("r2 down")
+    monkeypatch.setattr(M.media, "put_file", broken)
+    r = _form_upload(client)
+    assert (r.status_code, r.json()["code"]) == (503, "storage_unavailable")
+    monkeypatch.setattr(M.media, "put_file", real)
+    assert _form_upload(client).status_code == 200
+    assert _form_upload(client).status_code == 429
+
+
+def test_an_empty_file_is_refused_as_empty(client, r2, monkeypatch):
+    """0 bytes: 400 empty_file wherever it starts (it was 413
+    file_too_large, "larger than 10 GB") — and never an upload start."""
+    monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
+    monkeypatch.setenv("CLEO_UPLOAD_INITS_PER_HOUR", "1")
+    want = (400, {"detail": "empty_file", "code": "empty_file", "params": {}})
+    r = _presign(client, size=0)
+    assert (r.status_code, r.json()) == want
+    r = client.post("/uploads/multipart/init", json={
+        "filename": "a.mp4", "content_type": "video/mp4", "size": 0})
+    assert (r.status_code, r.json()) == want
+    r = client.post("/jobs", data={"settings": "{}"},
+                    files={"file": ("a.mp4", b"", "video/mp4")})
+    assert (r.status_code, r.json()) == want
+    # No size at all is no empty file: 400 size_required, as at presign
+    # (an init without one was 413 file_too_large too).
+    r = client.post("/uploads/multipart/init", json={
+        "filename": "a.mp4", "content_type": "video/mp4"})
+    assert (r.status_code, r.json()["code"]) == (400, "size_required")
+    assert store.list_all() == []
+    assert _presign(client).status_code == 200       # the hour's one start
+
+
+# ── the daily spend cap (launch audit 2026-11-30, #8) ────────────────
+
+
+def _spent(usd, test=False, ago=60.0):
+    """A booking of the spend ledger `ago` seconds ago, as costs.tracking
+    writes one when a stage ends."""
+    data = {"usd": usd, "stage": "analyze", **({"test": True} if test else {})}
+    store.record_event("spend", "0123456789ab", data, at=time.time() - ago)
+
+
+@pytest.fixture
+def every_read(monkeypatch):
+    """Each check reads the ledger again (in production: once a minute)."""
+    monkeypatch.setattr(M, "_SPEND_TTL_S", 0.0)
+
+
+def _beta_full(r):
+    return (r.status_code, r.json()["code"], r.headers.get("Retry-After"))
+
+
+FULL = (503, "beta_full_today", "3600")
+
+
+def test_new_uploads_stop_at_the_daily_spend_cap(client, r2, every_read,
+                                                 monkeypatch):
+    """From CLEO_SPEND_CAP_USD_PER_DAY of spend in the last 24 h (the sum
+    GET /admin/costs reports, the cost tests' own left out) every way an
+    upload starts answers 503 beta_full_today + Retry-After, before a
+    byte moves — multipart init, presign, POST /jobs with a key or a
+    form body."""
+    monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "5")
+    _spent(4.0)
+    _spent(30.0, test=True)             # the cost tests' own: left out
+    _spent(30.0, ago=86400 + 60)        # older than a day
+    assert _presign(client).status_code == 200
+    _spent(1.0)                         # 5.0: the cap
+    assert _beta_full(_presign(client)) == FULL
+    init = client.post("/uploads/multipart/init", json={
+        "filename": "a.mp4", "content_type": "video/mp4", "size": 1234})
+    assert _beta_full(init) == FULL
+    assert _beta_full(_form_upload(client)) == FULL
+    key = client.post("/jobs", data={"settings": "{}",
+                                     "storage_key": "uploads/" + "ab" * 16
+                                     + ".mp4"})
+    assert _beta_full(key) == FULL
+    assert store.list_all() == []
+    # recorded like every upload refusal (GET /admin/capacity, ops-inspect)
+    assert [e["data"]["code"] for e in store.events(
+        0, kinds=("upload_refused",))] == ["beta_full_today"] * 4
+    # a client from before the code reads the catalogue's sentence
+    assert M.errors.JOB_ERRORS["beta_full_today"] == (
+        "The beta is full for today. Please try again tomorrow.")
+
+
+def test_the_spend_cap_is_off_at_zero(client, r2, every_read, monkeypatch):
+    _spent(1000.0)
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "0")
+    assert _presign(client).status_code == 200
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "-1")
+    assert _presign(client).status_code == 200
+    # the default: 25 USD a day
+    monkeypatch.delenv("CLEO_SPEND_CAP_USD_PER_DAY")
+    assert M._spend_cap_usd() == 25
+    assert _beta_full(_presign(client)) == FULL
+
+
+def test_the_spend_is_read_once_a_minute(client, r2, monkeypatch):
+    """One read of the ledger per minute and process: a booking after it
+    counts from the next read on."""
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "5")
+    reads = []
+    real = M.spend_since
+
+    def counted(*a, **k):
+        reads.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(M, "spend_since", counted)
+    assert _presign(client).status_code == 200
+    _spent(6.0)
+    assert _presign(client).status_code == 200      # the minute's sum
+    assert len(reads) == 1
+    M._SPEND["at"] -= 61                              # a minute later
+    assert _beta_full(_presign(client)) == FULL
+    assert len(reads) == 2
+
+
+def test_a_ledger_that_cant_be_read_keeps_the_last_sum(every_read,
+                                                       monkeypatch):
+    """Never a refusal from a failed read: the last sum stays (none yet:
+    open), and GET /status says status_error."""
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "5")
+
+    def broken(*a, **k):
+        raise RuntimeError("database gone")
+    monkeypatch.setattr(store, "events", broken)
+    M._check_spend_cap()                              # never read: open
+    assert (M._SPEND["usd"], M._SPEND["error"]) == (None, True)
+    monkeypatch.undo()
+    monkeypatch.setattr(M, "_SPEND_TTL_S", 0.0)
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "5")
+    _spent(6.0)
+    with pytest.raises(M.ApiRefusal):
+        M._check_spend_cap()
+    monkeypatch.setattr(store, "events", broken)
+    with pytest.raises(M.ApiRefusal):                 # 6.0 stays
+        M._check_spend_cap()
+    assert (M._SPEND["usd"], M._SPEND["error"]) == (6.0, True)
+
+
+def test_each_flip_of_the_cap_is_one_error_line(every_read, monkeypatch,
+                                                caplog):
+    """One ERROR line (Sentry) when this process sees the cap's state
+    change — numbers only — and none while it holds."""
+    import logging
+    caplog.set_level(logging.ERROR, logger="backend.main")
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "5")
+
+    def lines():
+        return [r.getMessage() for r in caplog.records
+                if r.getMessage().startswith("[spend]")]
+    _spent(2.0)
+    M._check_spend_cap()
+    assert lines() == []
+    _spent(3.5)                                        # 5.5
+    with pytest.raises(M.ApiRefusal):
+        M._check_spend_cap()
+    M._check_spend_cap(export=True)                    # exports go on
+    with pytest.raises(M.ApiRefusal):
+        M._check_spend_cap()
+    assert lines() == [
+        "[spend] DAILY SPEND CAP REACHED — new uploads refused (503 "
+        "beta_full_today), exports go on up to twice the cap: 5.50 USD in "
+        "the last 24 h, cap 5 USD per day (CLEO_SPEND_CAP_USD_PER_DAY)"]
+    _spent(5.0)                                        # 10.5: twice
+    with pytest.raises(M.ApiRefusal):
+        M._check_spend_cap(export=True)
+    assert len(lines()) == 2 and lines()[1].startswith(
+        "[spend] TWICE THE DAILY SPEND CAP")
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "50")
+    M._check_spend_cap()
+    assert len(lines()) == 3 and lines()[2].startswith(
+        "[spend] spend under the daily cap again")
+    # no job id, no address: numbers and the variable's name
+    assert not any("0123456789ab" in line for line in lines())
+
+
+# ── the cost test's public log (launch audit 2026-11-30, #11) ────────
+
+
+def _cost_test():
+    path = (Path(__file__).resolve().parents[2] / ".github" / "scripts"
+            / "cost_test.py")
+    spec = importlib.util.spec_from_file_location("cost_test_ids", path)
+    ct = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ct)
+    return ct
+
+
+def test_the_cost_test_logs_a_short_hash_not_the_job_id():
+    """With accounts off a job id is all it takes to open a project, and
+    the Actions log is public."""
+    import hashlib
+    ct = _cost_test()
+    jid = "0123456789ab"
+    assert ct.short(jid) == "job#" + hashlib.sha256(
+        jid.encode()).hexdigest()[:8]
+    text = ct.redact(f"GET /jobs/{jid} → HTTP 404: not found; "
+                     "https://r2.example/x.mp4?X-Amz-Signature=abc")
+    assert jid not in text and ct.short(jid) in text and "abc" not in text
+    row = {"profile": "p", "preset": "tiktok", "min": 2.0, "info": "i",
+           "mb": 1.0, "job": jid, "status": "done", "up": 1, "an": 2, "re": 3}
+    assert jid not in ct.report([row], final=False)
+
+
+def test_inspect_and_delete_touch_cost_test_jobs_only(monkeypatch, capsys):
+    """--inspect / --delete: a job the API doesn't call a cost test's own
+    (GET /jobs/{id} `cost_test`, for the admin token) is refused — a real
+    user's id has no place in this log. The run's own uploads are
+    deleted without the check."""
+    ct = _cost_test()
+    mine, theirs = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+    deleted = []
+
+    def http(method, path, *a, **k):
+        jid = path.rsplit("/", 1)[1]
+        if method == "DELETE":
+            deleted.append(jid)
+            return {}
+        if path.startswith("/jobs/"):
+            return {"status": "error", "message": f"job {jid} failed",
+                    "cost_test": jid == mine}
+        return {"status": "ok"}
+    monkeypatch.setattr(ct, "http", http)
+    monkeypatch.setattr(ct, "ADMIN", "s3cret")
+    ct.inspect_jobs([mine, theirs])
+    ct.delete_jobs([mine, theirs])
+    out = capsys.readouterr().out
+    assert deleted == [mine]
+    assert mine not in out and theirs not in out
+    assert f"{ct.short(mine)}: " + "{" in out
+    assert f"{ct.short(theirs)}: refused — not a cost-test job" in out
+    # without the admin token nothing can be told apart: refused
+    monkeypatch.setattr(ct, "ADMIN", "")
+    ct.delete_jobs([mine])
+    assert deleted == [mine]
+    ct.delete_jobs([theirs], verify=False)
+    assert deleted == [mine, theirs]
+
+
+def test_the_workflow_ids_come_from_the_event_payload(monkeypatch, tmp_path,
+                                                      capsys):
+    """Not a step env value (GitHub prints those in the log header): the
+    event payload, each id masked before anything else is printed."""
+    import json
+    ct = _cost_test()
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": {
+        "inspect_jobs": " aaaaaaaaaaaa, bbbbbbbbbbbb ", "delete_jobs": ""}}))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert ct.job_ids("event:inspect_jobs") == ["aaaaaaaaaaaa",
+                                                "bbbbbbbbbbbb"]
+    assert capsys.readouterr().out == ("::add-mask::aaaaaaaaaaaa\n"
+                                       "::add-mask::bbbbbbbbbbbb\n")
+    assert ct.job_ids("event:delete_jobs") == []
+    monkeypatch.delenv("GITHUB_ACTIONS")
+    assert ct.job_ids("cccccccccccc") == ["cccccccccccc"]   # a local run
+    assert capsys.readouterr().out == ""
+    monkeypatch.delenv("GITHUB_EVENT_PATH")
+    with pytest.raises(SystemExit):
+        ct.job_ids("event:inspect_jobs")
+    wf = (Path(__file__).resolve().parents[2] / ".github" / "workflows"
+          / "cost-test.yml").read_text()
+    assert "${{ inputs.inspect_jobs" not in wf
+    assert "${{ inputs.delete_jobs" not in wf
+    assert "--inspect event:inspect_jobs" in wf
+    assert "--delete event:delete_jobs" in wf

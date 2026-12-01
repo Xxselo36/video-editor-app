@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import logging
 import os
 import re
 import sys
@@ -42,6 +43,9 @@ PREFIX = "backups/pg/"
 EVERY_S = 24 * 3600
 # A run that started this long ago without finishing is presumed dead.
 STALE_CLAIM_S = 3 * 3600
+# GET /status backup_stale: no dump for this long (a nightly run missed,
+# with room for the hourly tick and a slow run).
+STALE_AFTER_S = 36 * 3600
 STATE_KEY = "pg_backup"
 _LOCK_KEY = "cleo:pg-backup"
 _KEY_RE = re.compile(r"^backups/pg/(\d{4}-\d{2}-\d{2})\.sql\.gz$")
@@ -251,6 +255,23 @@ def report(now: float | None = None) -> dict[str, Any]:
     return out
 
 
+def stale(now: float | None = None) -> bool:
+    """GET /status backup_stale: with Postgres, no dump went to R2 in the
+    last STALE_AFTER_S — or never, or R2 isn't configured (no backups at
+    all). The time is the runs' own record (last_ok, written once the
+    dump is in R2): one database read, no R2 call. Never on SQLite (the
+    database is the file on the volume)."""
+    from backend import storage
+    if db.active() != "postgres":
+        return False
+    if not storage.r2_available():
+        return True
+    now = time.time() if now is None else now
+    with pg.database().connection() as conn:
+        last = _state(conn).get("last_ok")
+    return not last or now - float(last) > STALE_AFTER_S
+
+
 def backup_key(now: float) -> str:
     day = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%d")
     return f"{PREFIX}{day}.sql.gz"
@@ -297,7 +318,11 @@ def maybe_run(database: pg.Database | None = None, now: float | None = None,
         try:
             pruned = prune(now)
         except Exception as e:  # the backup itself is done
-            print(f"[backup] pruning old backups failed: {e}", flush=True)
+            # An ERROR (Sentry): dumps past their retention stay — the
+            # privacy policy names how long a deleted project is in them.
+            line = f"[backup] pruning old backups failed: {e}"
+            print(line, flush=True)
+            logging.getLogger("backend.pg_backup").error(line)
             pruned = []
     except BaseException as e:
         try:

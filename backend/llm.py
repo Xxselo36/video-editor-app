@@ -81,6 +81,11 @@ def _client():
 
 SPEND_LIMIT = "spend_limit"
 UNAVAILABLE = "unavailable"
+# The key is refused (401 authentication / 403 permission: deleted,
+# revoked, no access): every call fails alike until someone sets a
+# valid ANTHROPIC_API_KEY — an ERROR line and a processing warning, not
+# a silent skip.
+AUTH = "auth"
 OTHER = "other"
 
 
@@ -97,12 +102,15 @@ _UNAVAILABLE_ERRORS = frozenset({
     "RateLimitError", "OverloadedError", "ServiceUnavailableError",
     "InternalServerError", "APIConnectionError", "APITimeoutError",
     "DeadlineExceededError"})
+_AUTH_ERRORS = frozenset({"AuthenticationError", "PermissionDeniedError"})
 
 
 def classify_error(exc: BaseException) -> str:
     """SPEND_LIMIT (a 429 enforced_spend_limit_reached / "spend limit",
-    a billing_error / 402), UNAVAILABLE (rate limits, overload, 5xx,
-    connection problems, timeouts) or OTHER (keeps today's soft skip)."""
+    a billing_error / 402), AUTH (401 authentication_error / 403
+    permission_error: the key), UNAVAILABLE (rate limits, overload,
+    5xx, connection problems, timeouts) or OTHER (keeps today's soft
+    skip)."""
     status = getattr(exc, "status_code", None)
     body = getattr(exc, "body", None)
     etype = getattr(exc, "type", None)
@@ -115,6 +123,9 @@ def classify_error(exc: BaseException) -> str:
         return SPEND_LIMIT
     if etype == "billing_error" or status == 402:
         return SPEND_LIMIT
+    if (type(exc).__name__ in _AUTH_ERRORS or status in (401, 403)
+            or etype in ("authentication_error", "permission_error")):
+        return AUTH
     if type(exc).__name__ in _UNAVAILABLE_ERRORS:
         return UNAVAILABLE
     if isinstance(status, int) and (status >= 500 or status in (408, 409,
@@ -135,9 +146,11 @@ class Observer:
 
     def warnings(self) -> list[str]:
         """processing_warnings: llm_skipped:<step> for every step left
-        out (degraded mode, or Anthropic unavailable / at its limit)."""
+        out (degraded mode, or Anthropic unavailable / at its limit /
+        refusing the key)."""
         steps = list(self.skipped) + [
-            s for s, kind in self.failed if kind in (SPEND_LIMIT, UNAVAILABLE)]
+            s for s, kind in self.failed
+            if kind in (SPEND_LIMIT, UNAVAILABLE, AUTH)]
         return [f"llm_skipped:{s}" for s in dict.fromkeys(steps)]
 
     def merge(self, other: "Observer") -> None:
@@ -177,12 +190,20 @@ def _skip(step: str) -> bool:
 
 
 def _note_failure(step: str, exc: BaseException) -> None:
-    """A call of `step` failed: classified for the observer (if any)."""
+    """A call of `step` failed: classified for the observer (if any); a
+    refused key is an ERROR line in any case."""
     global _raw_logged
+    kind = classify_error(exc)
+    if kind == AUTH:
+        line = (f"[llm] ANTHROPIC KEY REJECTED in {step}: "
+                f"{type(exc).__name__} "
+                f"({getattr(exc, 'status_code', None) or 'no status'}) — "
+                "set a valid ANTHROPIC_API_KEY")
+        print(line, flush=True)
+        logging.getLogger("backend.llm").error(line)
     obs = _observer()
     if obs is None:
         return
-    kind = classify_error(exc)
     obs.failed.append((step, kind))
     costs.record_event(f"llm_failed:{step}")
     if kind != SPEND_LIMIT:
