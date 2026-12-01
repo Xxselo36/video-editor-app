@@ -849,6 +849,10 @@ def test_other_ffmpeg_failures_are_still_retried(leader, analysis, payload,
     (pipeline.UnusableMediaError("ffmpeg orientation-normalize: no video "
                                  "stream ffmpeg can decode"),
      "unreadable_video"),
+    # sound only in a codec ffmpeg doesn't know: never "no audio track"
+    (pipeline.UnusableMediaError("ffmpeg orientation-normalize: the only "
+                                 "sound is in an unknown codec"),
+     "unreadable_video"),
     # sound, no picture
     (pipeline.NoVideoError("ffmpeg orientation-normalize: no video stream, "
                            "only audio"), "no_video"),

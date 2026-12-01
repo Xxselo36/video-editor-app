@@ -229,6 +229,8 @@ PROTOCOL_CODES: frozenset[str] = frozenset({
     "thumbnail_not_ready", "timeline_too_long", "too_many_segments",
     "invalid_segments", "invalid_payload", "too_many_ids",
     "unknown_caption_preset", "busy", "invalid_title", "not_editable",
+    # POST /jobs/{id}/transcribe-span: the video's budget is used up
+    "span_limit",
     # POST /render {"source": "stored"} (the Vorschau's Fertigstellen):
     # only the editor can export this job's captions
     "needs_editor",
@@ -334,6 +336,15 @@ NO_SPEECH_TEXT = "No speech detected in the video."
 # (src/audio.py: "Video has no audio track") — an upload POST /jobs
 # couldn't probe (no_audio is normally refused there, before the charge).
 NO_AUDIO_TEXTS = ("no audio track", "no audio stream", "has no audio")
+# The `code` of an upload the normalize can't use
+# (pipeline.UnusableMediaError: no picture ffmpeg can decode, the only
+# sound in a codec ffprobe doesn't name; its NoVideoError; kept when
+# rebuilt from a Modal analysis): the file's, not ours — the
+# analysis_failed event says infra false on both paths
+# (backend/worker.py _never_readable, backend/main.py
+# _analysis_failed); the minutes go back all the same. A codec this
+# ffmpeg can't decode (no_decoder) stays ours.
+UNUSABLE_MEDIA = ("unreadable_video", "no_video")
 # The `code` of a failed fetch of the analysis' upload when the upload
 # isn't there at all (R2's NoSuchKey, a local file gone) — not a
 # transfer to retry: every attempt would fetch nothing again. The job

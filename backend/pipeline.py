@@ -536,7 +536,8 @@ class UnusableMediaError(RuntimeError):
 
       unreadable_video  no video stream ffmpeg can decode: none at all,
                         a codec ffmpeg doesn't know, a stream without a
-                        picture (the file's fault)
+                        picture; or the only sound in a codec
+                        ffprobe doesn't name (the file's fault)
       no_video          sound but no picture: an audio file (the file's)
 
     The message starts with "ffmpeg", as every normalize failure's
@@ -558,9 +559,10 @@ class NoVideoError(UnusableMediaError):
 
 class NoDecoderError(UnusableMediaError):
     """The only picture is in a codec ffmpeg knows but this build can't
-    decode (EVC, JPEG XS, …): the same on every attempt, but ours — a
-    build that lost a decoder must still show on /status. Failed at once
-    and refunded, counted as our failure (backend/worker.py)."""
+    decode (EVC, JPEG XS, …), or the only sound (Apple's positional
+    audio alone): the same on every attempt, but ours — a build that
+    lost a decoder must still show on /status. Failed at once and
+    refunded, counted as our failure (backend/worker.py)."""
 
     code = "no_decoder"
 
@@ -589,24 +591,21 @@ _MP3_MIN_RATE = 16000
 _MEZZ_AAC = ("-c:a", "aac", "-b:a", "320k")
 _PROXY_AAC = ("-c:a", "aac", "-b:a", "192k")
 # A "default" stream's bonus in ffmpeg's own choice (fftools
-# ffmpeg_mux_init.c map_auto_video / map_auto_audio).
+# ffmpeg_mux_init.c map_auto_video / map_auto_audio). Its largest term,
+# for a stream that had packets, is _has_packet.
 _DEFAULT_BONUS = 5_000_000
 
 
 @functools.lru_cache(maxsize=4)
-def _without_decoder(ffmpeg: str) -> frozenset[str]:
-    """Codec names the ffmpeg at `ffmpeg` knows but cannot decode (its
-    -codecs list without the D flag: EVC, JPEG XS, LCEVC, Apple's
-    positional audio, …); empty when it can't be asked."""
-    try:
-        out = subprocess.run([ffmpeg, "-hide_banner", "-codecs"],
-                             capture_output=True, text=True,
-                             timeout=30).stdout or ""
-    except (OSError, subprocess.SubprocessError):
-        return frozenset()
+def _codec_listing(ffmpeg: str) -> frozenset[str]:
+    """_without_decoder, kept for the process' life — a complete listing
+    only: one that failed raises (lru_cache keeps no call that raised),
+    and the next pick asks again."""
+    r = subprocess.run([ffmpeg, "-hide_banner", "-codecs"],
+                       capture_output=True, text=True, timeout=30)
     names: set[str] = set()
     listing = False
-    for line in out.splitlines():
+    for line in (r.stdout or "").splitlines():
         parts = line.split()
         if parts and set(parts[0]) == {"-"}:
             listing = True     # the flags legend ends here
@@ -615,7 +614,23 @@ def _without_decoder(ffmpeg: str) -> frozenset[str]:
         if (listing and len(parts) >= 2 and len(parts[0]) == 6
                 and parts[0][0] == "." and parts[0][2] in "VA"):
             names.add(parts[1])
+    if r.returncode != 0 or not listing:
+        raise RuntimeError(f"ffmpeg -codecs listed nothing (exit "
+                           f"{r.returncode})")
     return frozenset(names)
+
+
+def _without_decoder(ffmpeg: str) -> frozenset[str]:
+    """Codec names the ffmpeg at `ffmpeg` knows but cannot decode (its
+    -codecs list without the D flag: EVC, JPEG XS, LCEVC, Apple's
+    positional audio, …); empty when it can't be asked. That empty
+    answer isn't kept: kept, one listing that failed (out of processes,
+    a timeout) made every later upload in such a codec fail the
+    normalize — retried as ours until its attempts ran out."""
+    try:
+        return _codec_listing(ffmpeg)
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        return frozenset()
 
 
 class _Picked(NamedTuple):
@@ -679,8 +694,11 @@ def _first_frame(input_path: str, spec: str) -> tuple[bool, str | None]:
     if r.returncode < 0 or r.returncode == _FF_EXIT_SIGNAL:
         raise RuntimeError(f"ffmpeg first-frame check stopped "
                            f"(exit {r.returncode})")
-    if r.returncode == 0 and any(ln and not ln.startswith("#")
-                                 for ln in (r.stdout or "").splitlines()):
+    if any(ln and not ln.startswith("#")
+           for ln in (r.stdout or "").splitlines()):
+        # A picture, whatever the exit code: 69 is ffmpeg's verdict on
+        # the packets before it (more than 2/3 failed to decode — a
+        # stream that starts mid-GOP), and its errors name invalid data.
         return True, None
     err = r.stderr or ""
     if _FF_RESOURCE.search(err):
@@ -693,6 +711,26 @@ def _first_frame(input_path: str, spec: str) -> tuple[bool, str | None]:
         return False, None
     raise RuntimeError(f"ffmpeg first-frame check failed (exit "
                        f"{r.returncode})")
+
+
+def _has_packet(input_path: str, spec: str) -> bool:
+    """Does stream `spec` of `input_path` hold a packet? A track's header
+    names its codec, size and channels whether or not the track holds a
+    sample (a recorder that never wrote to it); ffmpeg's own choice
+    ranks the streams that had packets first. True when ffmpeg can't
+    tell (it failed, was stopped): the stream is taken as before, and
+    the normalize says what's wrong."""
+    cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-nostdin",
+           "-i", input_path, "-map", spec, "-c", "copy",
+           # a packet before the first keyframe counts too
+           "-copyinkf", "-frames", "1", "-f", "framecrc", "-"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           errors="replace", timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return r.returncode != 0 or any(
+        ln and not ln.startswith("#") for ln in (r.stdout or "").splitlines())
 
 
 # ── the streams as the normalize's ffmpeg numbers them ───────────────
@@ -813,22 +851,26 @@ def _pick_streams(input_path: str) -> _Picked:
     first, ties to the lower index) among those it can decode — never an
     attached picture (cover art), a timed thumbnail or a dependent
     stream (a tile of an image grid), nor a codec this ffmpeg knows to
-    have no decoder. One whose codec or size the (older) ffprobe can't
-    tell — Samsung's APV, "unknown" to ffprobe up to 7.1, or a stream
-    that never had a packet — is taken only once ffmpeg decoded a
-    picture of it; when ffprobe sees no video at all, ffmpeg's first
+    have no decoder, nor a track without a packet (_has_packet). One
+    whose codec or size the (older) ffprobe can't tell — Samsung's APV,
+    "unknown" to ffprobe up to 7.1, a TS that starts mid-GOP, or a
+    stream that never had a packet — is taken only once ffmpeg decoded
+    a picture of it; when ffprobe sees no video at all, ffmpeg's first
     one (0:V:0) is tried the same way.
 
     Audio: the one ffmpeg would pick (a "default" one first, then the
-    most channels) among those it can decode or the MP4 keeps as they
-    are — never one of neither kind (Apple's positional audio next to
-    the AAC of an iPhone recording).
+    most channels) among those with a packet that it can decode or the
+    MP4 keeps as they are — never one of neither kind (Apple's
+    positional audio next to the AAC of an iPhone recording). Sound
+    only of that kind fails here: the mezz would have none, and the
+    analysis would say the video has no audio track.
 
     Indexes are the normalize's ffmpeg's (_ffmpeg_index): a stream it
     doesn't list is never picked.
 
-    Raises UnusableMediaError (or a subclass) when no video decodes, and
-    RuntimeError when ffprobe can't read the file at all."""
+    Raises UnusableMediaError (or a subclass) when no video decodes or
+    the only sound doesn't, and RuntimeError when ffprobe can't read the
+    file at all."""
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error",
          "-show_entries",
@@ -846,6 +888,10 @@ def _pick_streams(input_path: str) -> _Picked:
     video: list[tuple[int, int, int, bool]] = []
     audio: list[tuple[int, int, int, dict]] = []
     undecodable: list[str] = []
+    # sound the normalize can't use: a codec this ffmpeg can't decode
+    # or one ffprobe doesn't name — its name (ffmpeg's, if ffprobe has
+    # none)
+    mute: list[str] = []
     # a picture stream exists, decodable or not (else: an audio file)
     pictures = False
     for st in json.loads(r.stdout or "{}").get("streams") or []:
@@ -872,19 +918,24 @@ def _pick_streams(input_path: str) -> _Picked:
             channels = int(st.get("channels") or 0)
             # no channels: a stream that never had a packet (ffmpeg's
             # own choice passes it over too)
-            if channels > 0 and ((known and name not in no_decoder)
-                                 or name in _MEZZ_AUDIO_COPY):
-                index = _ffmpeg_index(st, listed)
+            if channels <= 0:
+                continue
+            index = _ffmpeg_index(st, listed)
+            if (known and name not in no_decoder) or name in _MEZZ_AUDIO_COPY:
                 if index is not None:
                     audio.append((channels + bonus, -index, index, st))
+                continue
+            if not known and listed is not None and index is not None:
+                name = listed[index].codec      # ffmpeg's name for it
+            mute.append(name)
     spec = None
     candidates = [(f"0:{index}", sure) for _s, _i, index, sure
                   in sorted(video, key=lambda c: c[:2], reverse=True)]
     if not candidates and not undecodable:
         candidates = [("0:V:0", False)]
     for cand, sure in candidates:
-        decoded, missing = (True, None) if sure else _first_frame(
-            input_path, cand)
+        decoded, missing = ((_has_packet(input_path, cand), None) if sure
+                            else _first_frame(input_path, cand))
         if decoded:
             spec = cand
             break
@@ -902,13 +953,28 @@ def _pick_streams(input_path: str) -> _Picked:
         raise UnusableMediaError(
             "ffmpeg orientation-normalize: no video stream ffmpeg can "
             "decode")
-    if not audio:
-        return _Picked(spec, None, None, 0, 0)
-    _score, _i, index, a = max(audio, key=lambda c: c[:2])
-    return _Picked(video=spec, audio=index,
-                   audio_codec=str(a.get("codec_name") or "") or None,
-                   audio_rate=int(a.get("sample_rate") or 0),
-                   audio_channels=int(a.get("channels") or 0))
+    for _score, _i, index, a in sorted(audio, key=lambda c: c[:2],
+                                       reverse=True):
+        if _has_packet(input_path, f"0:{index}"):
+            return _Picked(video=spec, audio=index,
+                           audio_codec=str(a.get("codec_name") or "") or None,
+                           audio_rate=int(a.get("sample_rate") or 0),
+                           audio_channels=int(a.get("channels") or 0))
+    # No sound to map. Sound in a codec ffmpeg can't decode or doesn't
+    # know is the same on every attempt: failed here, not as "no audio
+    # track" after the transcription — ours when ffmpeg knows the codec
+    # (as for the picture). (No "no audio stream" in the message: that
+    # is errors.NO_AUDIO_TEXTS, job code no_audio.)
+    lost = [n for n in mute if n in no_decoder]
+    if lost:
+        raise NoDecoderError(
+            f"ffmpeg orientation-normalize: this ffmpeg has no decoder "
+            f"for the audio codec {lost[0]}")
+    if mute:
+        raise UnusableMediaError(
+            "ffmpeg orientation-normalize: the only sound is in an "
+            "unknown codec")
+    return _Picked(spec, None, None, 0, 0)
 
 
 def _streams_for(input_path: str) -> _Picked:

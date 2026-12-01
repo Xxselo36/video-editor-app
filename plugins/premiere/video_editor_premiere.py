@@ -2258,8 +2258,11 @@ def _multi_clip_burn(input_video, segments, subtitles, caption_preset,
     try:
         from moviepy.editor import VideoFileClip
     except Exception as e:
+        # the shape of backend/errors.failure_summary (classes, a
+        # length, k=v): what the public diagnose keeps
         print(f"[multi-clip] MoviePy import failed: {type(e).__name__} "
-              f"({getattr(e, 'name', None) or '-'})", flush=True)
+              f"({len(str(e))} chars) "
+              f"module={getattr(e, 'name', None) or '-'}", flush=True)
         return []
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -2465,11 +2468,12 @@ def _multi_clip_burn(input_video, segments, subtitles, caption_preset,
                       f"(bit-perfect, dur={seg_len:.3f}s)", flush=True)
             else:
                 print(f"[multi-clip] seg {i} mux failed (exit "
-                      f"{mr.returncode}): {ffmpeg_cause(mr.stderr)}",
+                      f"{mr.returncode}) ffmpeg: {ffmpeg_cause(mr.stderr)}",
                       flush=True)
         else:
             print(f"[multi-clip] seg {i} audio-extract failed (exit "
-                  f"{er.returncode}): {ffmpeg_cause(er.stderr)}", flush=True)
+                  f"{er.returncode}) ffmpeg: {ffmpeg_cause(er.stderr)}",
+                  flush=True)
 
         for _p in (audio_slice_path, muxed_path):
             try:
@@ -3080,7 +3084,7 @@ def _run_smartcam_preprocess(video_path, smartcam_format, resolution_label,
                 err = (cfr_res.stderr.decode(errors="ignore")
                        if cfr_res.stderr else "")
                 print(f"[SmartCam/plugin] CFR pre-convert failed (exit "
-                      f"{cfr_res.returncode}): {ffmpeg_cause(err)}",
+                      f"{cfr_res.returncode}) ffmpeg: {ffmpeg_cause(err)}",
                       flush=True)
         except Exception as e:
             print(f"[SmartCam/plugin] CFR pre-convert error: "
@@ -3178,7 +3182,8 @@ def _run_smartcam_preprocess(video_path, smartcam_format, resolution_label,
         if mux.returncode != 0 or not os.path.isfile(final_path):
             stderr = mux.stderr.decode(errors="ignore") if mux.stderr else ""
             print(f"[SmartCam/plugin] ffmpeg re-encode failed (exit "
-                  f"{mux.returncode}): {ffmpeg_cause(stderr)}", flush=True)
+                  f"{mux.returncode}) ffmpeg: {ffmpeg_cause(stderr)}",
+                  flush=True)
             # Try a fallback: just re-encode video without audio mux (no audio
             # input). Still produces a playable Premiere clip.
             alt_cmd = [

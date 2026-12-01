@@ -16,6 +16,11 @@ ffmpeg's automatic choice failed these before (the production failure:
       A-law, mu-law, ADPCM, WMA, Nellymoser, DVD / Blu-ray PCM, MP3 at
       8 kHz, TrueHD, Apple's positional audio next to an iPhone's AAC)
 
+and the normalize's own choice must not lose what ffmpeg's took: a
+stream ffprobe can't size that starts mid-GOP (a cut TS), the track
+with the frames or the sound next to one the header declares but that
+holds no sample.
+
 The inputs are tiny files made here with the ffmpeg the normalize runs
 (imageio-ffmpeg's, like test_pipeline_media.py), some patched byte by
 byte into what a camera or a broken upload delivers. A case whose
@@ -23,6 +28,7 @@ encoder this ffmpeg lacks is skipped.
 """
 from __future__ import annotations
 
+import errno
 import functools
 import json
 import struct
@@ -31,7 +37,7 @@ from pathlib import Path
 
 import pytest
 
-from backend import pipeline
+from backend import errors, pipeline
 
 FF = pipeline.get_ffmpeg_path()
 FP = pipeline.get_ffprobe_path()
@@ -144,6 +150,35 @@ def _without_tracks(src: Path, dst: Path) -> Path:
         data[i:i + 4] = b"free"
         i += 4
     dst.write_bytes(bytes(data))
+    return dst
+
+
+def _empty_track(src: Path, dst: Path, n: int) -> Path:
+    """`src` with its `n`-th track (from 1) holding no sample: the counts
+    of its sample tables zeroed, its sample description (codec, size,
+    channels) kept — what a recorder that never wrote to a track
+    leaves."""
+    d = bytearray(src.read_bytes())
+    moov, size = _child(d, 0, len(d), b"moov")
+    traks, i = [], moov + 8
+    while i + 8 <= moov + size:
+        box, kind = struct.unpack(">I4s", d[i:i + 8])
+        if kind == b"trak":
+            traks.append((i + 8, i + box))
+        i += box
+    span = traks[n - 1]
+    for kind in (b"mdia", b"minf", b"stbl"):
+        at, box = _child(d, *span, kind)
+        span = (at + 8, at + box)
+    i = span[0]
+    while i + 8 <= span[1]:
+        box, kind = struct.unpack(">I4s", d[i:i + 8])
+        if kind in (b"stts", b"ctts", b"stss", b"stsc", b"stco", b"co64"):
+            struct.pack_into(">I", d, i + 12, 0)          # entries
+        elif kind == b"stsz":
+            struct.pack_into(">II", d, i + 12, 0, 0)      # size, samples
+        i += box
+    dst.write_bytes(bytes(d))
     return dst
 
 
@@ -354,6 +389,31 @@ def test_positional_audio_next_to_aac_keeps_the_aac(tmp_path, proxy):
     assert "audio_silent" not in level["warnings"]
 
 
+@pytest.mark.parametrize("tag", [b"zzzz", b"apac"],
+                         ids=["unknown_codec", "positional_only"])
+def test_sound_only_in_a_codec_ffmpeg_cant_decode_is_unusable(tmp_path,
+                                                              tag):
+    """The only sound is in a codec ffmpeg doesn't know, or one it can't
+    decode (Apple's positional audio alone): a mezz without it made the
+    analysis say "This video has no audio track" — wrong, and nothing
+    to act on. It fails at once as a video ffmpeg can't read (export it
+    again); a codec this ffmpeg knows but can't decode is ours, as for
+    the picture (NoDecoderError)."""
+    base = _make(tmp_path / "base.mov", *H264, "-c:a", "pcm_s16le")
+    src = _retag(base, tmp_path / "in.mov", b"sowt", tag)
+    with pytest.raises(pipeline.UnusableMediaError) as e:
+        _normalize(src, tmp_path, True)
+    assert errors.analysis_error_code(e.value, str(e.value)) == (
+        "unreadable_video")
+    assert not (tmp_path / "ws" / "normalized.mp4").exists()
+    if tag == b"apac" and "apple_apac" in pipeline._without_decoder(FF):
+        assert type(e.value) is pipeline.NoDecoderError
+        assert "audio codec apple_apac" in str(e.value)
+    else:
+        assert type(e.value) is pipeline.UnusableMediaError
+        assert "the only sound" in str(e.value)
+
+
 # ── what the MP4 holds as it is: copied, the proxy plays it ─────────
 
 
@@ -420,6 +480,49 @@ def test_a_codec_older_ffprobes_dont_know_is_decoded_first(tmp_path, proxy):
     assert _streams(mezz) == [("video", "h264"), ("audio", "aac")]
 
 
+def _ts_cut_mid_gop(tmp: Path) -> Path:
+    """An H.264 TS that starts 1 s into a 10 s GOP (a recording cut
+    without re-encoding): no SPS within the 7 s ffprobe reads of a TS
+    (its size: 0x0), 270 packets that don't decode before the first
+    IDR, then 16 s that do."""
+    full = tmp / "full.ts"
+    subprocess.run([FF, "-v", "error", "-y",
+                    "-f", "lavfi", "-i", f"testsrc2=s={SIZE}:r=30:d=26",
+                    "-f", "lavfi", "-i", "sine=f=440:r=48000:d=26",
+                    *H264, "-g", "300", "-keyint_min", "300",
+                    "-sc_threshold", "0", "-bf", "0", "-c:a", "aac",
+                    "-f", "mpegts", str(full)], check=True)
+    r = subprocess.run([FP, "-v", "error", "-select_streams", "v",
+                        "-show_entries", "packet=pts_time,pos", "-of",
+                        "csv=p=0", str(full)], capture_output=True,
+                       text=True, check=True)
+    rows = [line.split(",")[:2] for line in r.stdout.split()]
+    start = float(rows[0][0])
+    at = next(int(pos) for t, pos in rows if float(t) >= start + 1.0)
+    cut = tmp / "in.ts"
+    cut.write_bytes(full.read_bytes()[at:])
+    return cut
+
+
+@pytest.mark.parametrize("proxy", [True, False], ids=["proxy", "plain"])
+def test_a_ts_cut_mid_gop_is_normalized(tmp_path, proxy):
+    """ffprobe can't size the stream, so a picture is decoded first —
+    and ffmpeg 9 exits 69 there (more than 2/3 of the packets before it
+    failed to decode) with the picture written: a picture all the same,
+    never "no video ffmpeg can decode". The whole file decodes (the
+    normalize's error rate stays under 2/3), as ffmpeg's own choice
+    did."""
+    src = _ts_cut_mid_gop(tmp_path)
+    r = subprocess.run([FP, "-v", "quiet", "-select_streams", "v",
+                        "-show_entries", "stream=width", "-of", "csv=p=0",
+                        str(src)], capture_output=True, text=True)
+    assert set(r.stdout.split()) == {"0"}       # not sized
+    assert pipeline._pick_streams(str(src)).video == "0:0"
+    mezz, prox = _normalize(src, tmp_path, proxy)
+    for out in filter(None, (mezz, prox)):
+        assert _streams(out) == [("video", "h264"), ("audio", "aac")]
+
+
 # ── (a) an image grid bigger than the video ──────────────────────────
 
 
@@ -480,6 +583,79 @@ def test_a_heic_photo_comes_out_as_a_picture(tmp_path, proxy):
     assert _streams(mezz) == [("video", "h264")]
     if prox:
         assert _streams(prox) == [("video", "h264")]
+
+
+# ── a track the header declares that holds no sample ────────────────
+# An MP4's sample description names the codec, the size, the channels,
+# whether or not the track holds a sample; ffmpeg's own choice ranks
+# the streams that had packets first, and so does the normalize's.
+
+
+@pytest.mark.parametrize("proxy", [True, False], ids=["proxy", "plain"])
+def test_an_empty_video_track_never_replaces_the_video(tmp_path, proxy):
+    """A bigger video track (the default one) without a sample next to
+    the one with the frames: ffmpeg's own choice took the frames; mapped
+    instead, the empty one failed the normalize ("Nothing was written
+    into output file") — retried as ours until its attempts ran out."""
+    base = tmp_path / "base.mp4"
+    subprocess.run([FF, "-v", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1",
+                    "-f", "lavfi", "-i", f"testsrc2=s={SIZE}:r=30:d=1",
+                    "-f", "lavfi", "-i", "sine=f=440:r=48000:d=1",
+                    "-map", "0:v", "-map", "1:v", "-map", "2:a", *H264,
+                    "-c:a", "aac", str(base)], check=True)
+    src = _empty_track(base, tmp_path / "in.mp4", 1)
+    assert pipeline._pick_streams(str(src)).video == "0:1"
+    mezz, prox = _normalize(src, tmp_path, proxy)
+    for out in filter(None, (mezz, prox)):
+        assert _streams(out) == [("video", "h264"), ("audio", "aac")]
+    r = subprocess.run([FP, "-v", "error", "-select_streams", "v:0",
+                        "-show_entries", "stream=width,height", "-of",
+                        "csv=p=0", str(mezz)], capture_output=True,
+                       text=True, check=True)
+    assert r.stdout.strip() == SIZE.replace("x", ",")
+
+
+def test_an_only_video_track_without_samples_is_unusable(tmp_path):
+    """No video track holds a sample: no picture — failed once, the
+    file's (unreadable_video), never a normalize failure retried as
+    ours."""
+    base = _make(tmp_path / "base.mp4", *H264, "-c:a", "aac")
+    src = _empty_track(base, tmp_path / "in.mp4", 1)
+    with pytest.raises(pipeline.UnusableMediaError) as e:
+        _normalize(src, tmp_path, False)
+    assert type(e.value) is pipeline.UnusableMediaError
+    assert e.value.code == "unreadable_video"
+    assert not (tmp_path / "ws" / "normalized.mp4").exists()
+
+
+@pytest.mark.parametrize("channels", [2, 6], ids=["stereo", "5.1"])
+@pytest.mark.parametrize("proxy", [True, False], ids=["proxy", "plain"])
+def test_an_empty_audio_track_never_replaces_the_sound(tmp_path, proxy,
+                                                       channels):
+    """An audio track without a sample ahead of the one with the sound
+    (the default one, as many channels or more): mapped, it gave a mezz
+    without sound — "This video has no audio track" for a video that
+    has one. The sound comes through, bit for bit, and the pre-check
+    measures it."""
+    base = tmp_path / "base.mp4"
+    subprocess.run([FF, "-v", "error", "-y",
+                    "-f", "lavfi", "-i", f"testsrc2=s={SIZE}:r=30:d=1",
+                    "-f", "lavfi", "-i", "sine=f=300:r=48000:d=1",
+                    "-f", "lavfi", "-i", "sine=f=880:r=48000:d=1",
+                    "-map", "0:v", "-map", "1:a", "-map", "2:a", *H264,
+                    "-c:a", "aac", "-ac:a:0", str(channels), "-ac:a:1", "2",
+                    str(base)], check=True)
+    src = _empty_track(base, tmp_path / "in.mp4", 2)
+    picked = pipeline._pick_streams(str(src))
+    assert (picked.audio, picked.audio_channels) == (2, 2)
+    mezz, prox = _normalize(src, tmp_path, proxy)
+    for out in filter(None, (mezz, prox)):
+        assert _streams(out) == [("video", "h264"), ("audio", "aac")]
+        assert _packets(out) == _packets(src, "0:2")
+    level = pipeline._precheck_audio(str(src), audio=picked.audio)
+    assert level["mean_db"] is not None
+    assert "audio_silent" not in level["warnings"]
 
 
 # ── (b) / (c) no picture ffmpeg can decode: the file's fault ─────────
@@ -559,6 +735,36 @@ def test_without_decoder_lists_known_codecs_only():
     assert pipeline._without_decoder("/nonexistent/ffmpeg") == frozenset()
 
 
+def test_a_failed_codec_listing_is_asked_again(tmp_path, monkeypatch):
+    """`ffmpeg -codecs` failing once (no process to spare: EAGAIN) says
+    nothing about this ffmpeg, so it isn't kept for the process' life:
+    kept, every later upload in a codec it can't decode (EVC) mapped
+    that stream and failed the normalize — retried as ours until its
+    attempts ran out — instead of failing once as NoDecoderError."""
+    if "evc" not in pipeline._without_decoder(FF):
+        pytest.skip("this ffmpeg decodes EVC")
+    base = _make(tmp_path / "base.mp4", *H264, "-c:a", "aac")
+    src = _retag(base, tmp_path / "in.mp4", b"avc1", b"evc1")
+    ff = tmp_path / "ffmpeg"            # a path never asked before
+    ff.symlink_to(FF)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: str(ff))
+    run, failed = subprocess.run, []
+
+    def eagain_once(cmd, *args, **kwargs):
+        if "-codecs" in cmd and not failed:
+            failed.append(cmd[0])
+            raise BlockingIOError(errno.EAGAIN,
+                                  "Resource temporarily unavailable")
+        return run(cmd, *args, **kwargs)
+    monkeypatch.setattr(pipeline.subprocess, "run", eagain_once)
+    assert pipeline._without_decoder(str(ff)) == frozenset()
+    assert failed == [str(ff)]
+    with pytest.raises(pipeline.NoDecoderError) as e:
+        _normalize(src, tmp_path, True)
+    assert e.value.code == "no_decoder"
+    assert "evc" in pipeline._without_decoder(str(ff))
+
+
 # ── the first-frame check: the file's answer, or ours ───────────────
 
 
@@ -579,6 +785,12 @@ EAGAIN = ("[vist#0:0/apv @ 0x55b9] [dec:apv @ 0x55ba] Error while opening "
           "decoder: Resource temporarily unavailable\nError opening output "
           "file -.\nError opening output files: Resource temporarily "
           "unavailable\n")
+# ffmpeg 9 on a stream that starts mid-GOP: every packet before the
+# first IDR fails to decode, then it exits 69 (more than 2/3 failed).
+ERROR_RATE = ("[vist#0:0/h264 @ 0x1] [dec:h264 @ 0x2] Decoding error: "
+              "Invalid data found when processing input\n" * 4
+              + "[vist#0:0/h264 @ 0x1] [dec:h264 @ 0x2] Decode error rate "
+                "0.8 exceeds maximum 0.666667\n")
 
 
 @pytest.mark.parametrize("rc,stderr", [
@@ -626,8 +838,14 @@ def test_a_first_frame_check_that_failed_on_our_side_raises(
           "processing input\n", "", (False, None)),
     (0, "", "#tb 0: 1/30\n", (False, None)),
     (0, "", "#tb 0: 1/30\n0, 0, 0, 1, 28800, 0x12345678\n", (True, None)),
+    # a picture after the packets that failed: decoded, whatever the
+    # exit code; no picture at all: the file's
+    (69, ERROR_RATE, "#tb 0: 1/30\n0, 4, 4, 1, 28800, 0x12345678\n",
+     (True, None)),
+    (69, ERROR_RATE, "#tb 0: 1/30\n", (False, None)),
 ], ids=["unknown_codec", "no_decoder", "nothing_to_map", "no_packets",
-        "cut_ts", "invalid_data", "no_frame", "decoded"])
+        "cut_ts", "invalid_data", "no_frame", "decoded",
+        "decoded_after_errors", "only_errors"])
 def test_a_first_frame_check_answers_for_the_file(tmp_path, monkeypatch, rc,
                                                   stderr, stdout, want):
     stub = _stub_ffmpeg(tmp_path, rc, stderr, stdout)

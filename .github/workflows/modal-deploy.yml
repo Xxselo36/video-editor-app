@@ -77,9 +77,11 @@ jobs:
         # on a log full of content. A failing `modal app logs` prints its
         # exit status only: its own message can quote what it was asked.
         run: |
-          # botocore: render_r2's healthy probe answer is botocore's 404
-          # (see ops-watch.yml).
-          pip install -q "modal>=1.0,<2" "botocore>=1.43,<1.44"
+          # botocore: what render_r2 answers but a missing mezz (a 403;
+          # a render_r2 deployed before fetch_render_source answers the
+          # 404 too) is botocore's (see ops-watch.yml). modal 1.4 is the
+          # first client whose `app logs` takes --since, -n and --source.
+          pip install -q "modal>=1.4,<2" "botocore>=1.43,<1.44"
           modal app list 2>&1 | head -20
           modal container list 2>&1 | head -20
           app_logs() {  # $1: app | system, $2: lines kept; then options

@@ -828,8 +828,9 @@ _INVALID_INPUT = ("Invalid data found when processing input",
 
 # The normalize found no picture it can use (pipeline.UnusableMediaError,
 # also rebuilt from a Modal analysis: executor_modal.rebuild_error keeps
-# the code): none ffmpeg can decode, or only sound.
-_UNUSABLE_MEDIA = ("unreadable_video", "no_video")
+# the code): none ffmpeg can decode, or only sound. The WP1 path's event
+# uses the same codes (errors.UNUSABLE_MEDIA).
+_UNUSABLE_MEDIA = errors.UNUSABLE_MEDIA
 
 
 def _never_readable(t: Any, job_code: str | None, msg: str,

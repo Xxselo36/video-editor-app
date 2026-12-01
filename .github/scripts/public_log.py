@@ -60,6 +60,8 @@ EXC = (r"(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?:[A-Z][A-Za-z0-9_]*)?"
        r"(?:Error|Exception|Exit|Interrupt|Timeout|NoSuchKey|NotFound|"
        r"Cancelled)")
 EXC_LINE = re.compile(rf"^({EXC})(?:: (.*))?$")
+# the exception line right after a traceback's frames: any class name
+EXC_ANY = re.compile(rf"^({CLASS})(?:: (.*))?$")
 # botocore's own message, and nothing before it
 BOTOCORE = re.compile(r"^An error occurred \([A-Za-z0-9.]+\) when calling "
                       r"the [A-Za-z]+ operation(?:: .*)?$")
@@ -179,6 +181,29 @@ def public_line(line: str) -> str | None:
     return None
 
 
+class AppFilter:
+    """public_line, plus the one thing it has to remember: a traceback's
+    frames. The first unindented line after them is the exception, so its
+    class prints whatever it is called (a caption layer's
+    subprocess.TimeoutExpired, StopIteration …) — its message never."""
+
+    def __init__(self) -> None:
+        self._frames = False
+
+    def __call__(self, raw: str) -> str | None:
+        line = ANSI.sub("", raw).rstrip()
+        if self._frames:
+            if FRAME.match(line) or line.startswith(" "):
+                return public_line(raw)    # frames print, source lines not
+            self._frames = False
+            m = EXC_ANY.match(line)
+            if m:
+                return mask(_exception(m))
+        if line == TRACEBACK:
+            self._frames = True
+        return public_line(raw)
+
+
 def system_line(line: str) -> str | None:
     """What the diagnose prints of one of Modal's runtime lines."""
     line = ANSI.sub("", line).rstrip()
@@ -189,8 +214,13 @@ def system_line(line: str) -> str | None:
     return None if out is None else mask(out)
 
 
+def keeper(kind: str):
+    """The filter of one log: `app` (AppFilter) or `system`."""
+    return AppFilter() if kind == "app" else system_line
+
+
 def filtered(kind: str, text: str) -> list[str]:
-    keep = public_line if kind == "app" else system_line
+    keep = keeper(kind)
     return [out for line in text.splitlines()
             if (out := keep(line)) is not None]
 
@@ -201,7 +231,7 @@ def main(argv: list[str]) -> int:
         return 2
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    keep = public_line if argv[1] == "app" else system_line
+    keep = keeper(argv[1])
     for line in sys.stdin:
         got = keep(line)
         if got is not None:

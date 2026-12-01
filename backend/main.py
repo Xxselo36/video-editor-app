@@ -2813,8 +2813,14 @@ def _analysis_failed(job_id: str, job_dir: Path, exc: Exception,
     _db_retry(job_id, "saving the failure", store.update, job_id,
               status="error", error=msg[:2000], **errors.job_error(code),
               refunded=refunded, input_path=None)
+    # Whose failure it was, as the queue's worker says it
+    # (worker._never_readable): an upload the normalize can't use is the
+    # file's, never counted by /status — refunded above all the same
+    # (`infra`).
+    ours = (bool(infra)
+            and getattr(exc, "code", None) not in errors.UNUSABLE_MEDIA)
     _record_event("analysis_failed", job_id, code=code or "unknown",
-                  infra=bool(infra), refunded=bool(refunded))
+                  infra=ours, refunded=bool(refunded))
     # Nothing of a failed analysis can be reused (the user uploads
     # again), so free the upload + partial files right away — a failed
     # 10 min job used to leave ~1.5 GB on the volume.
@@ -5690,7 +5696,10 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     state rules as the doc routes (in review only). Idempotent (module
     doc of backend/span_transcribe.py); at most span_tx.RATE_PER_MIN
     calls a minute (429 too_many_requests). Never charged: billing is
-    off for it (no minutes, no credits)."""
+    off for it (no minutes, no credits). Paid by us, so bounded: per
+    video at most its own length in Groq's billed seconds (409
+    span_limit), and none from twice the daily spend cap (503
+    beta_full_today, like an export)."""
     job = get_owned_job(job_id, user)
     refusal = _doc_state_refusal(job)
     if refusal is not None:
@@ -5717,6 +5726,14 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
             mine = (isinstance(done, list) and done[2] == span["base_rev"]
                     and done[3] == float(job.doc_rev or 0))
             return _span_answer(job.doc, span, float(job.doc_rev or 0), mine)
+        # What this call costs, against what the video may still use
+        # (job.costs is written by the server only).
+        cost = span_tx.billed_s(span, job.duration)
+        budget = span_tx.budget_s(job.duration)
+        used = float((job.costs or {}).get("span_audio_s") or 0.0)
+        if used + cost > budget:
+            raise ApiRefusal(409, "span_limit", limit_s=round(budget))
+        _check_spend_cap(export=True)
         key = job.proxy_key or job.mezz_key
         if not key:
             raise ApiRefusal(409, "media_expired")
@@ -5734,10 +5751,16 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         language = ((job.settings or {}).get("spoken_language")
                     or (job.doc or {}).get("language") or None)
         try:
-            # Groq, paid by us (the job's costs, the spend ledger)
-            with costs.tracking(job_id, "span"):
+            # Groq, paid by us (the job's costs, the spend ledger). The
+            # call counts against the video's budget even when it fails
+            # (merged into job.costs as the stage ends, whatever happens).
+            with costs.tracking(job_id, "span") as bucket:
+                bucket["span_audio_s"] = cost
                 raw, offset = span_tx.transcribe(source, span, language,
                                                  job.duration)
+                # what Groq billed, if more (a second language pass)
+                bucket["span_audio_s"] = max(
+                    cost, float(bucket.get("groq_audio_s") or 0.0))
         except span_tx.SpanError as e:
             raise ApiRefusal(e.status, e.code, **e.extra)
         outcome: dict[str, Any] = {}
