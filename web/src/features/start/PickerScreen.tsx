@@ -119,7 +119,7 @@ export function PickerScreen({ onPick }: { onPick: (id: PresetId) => void }) {
         {/* The terms of an upload, before the cards: each opens the file
             chooser at once. */}
         <TermsNotice
-          className="mt-5 max-w-md text-xs leading-relaxed text-[var(--text-muted)]"
+          className="mt-5 max-w-md text-xs leading-relaxed text-pretty text-[var(--text-muted)]"
           linkClassName="text-[var(--text-body)] underline underline-offset-2 hover:opacity-80"
         />
       </div>
