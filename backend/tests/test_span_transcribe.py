@@ -216,6 +216,74 @@ def test_rate_limited(client, groq, monkeypatch):
     assert (r.status_code, r.json()["detail"]) == (429, "too_many_requests")
 
 
+def test_budget_and_billed_seconds():
+    # a video may use its own length, at least BUDGET_MIN_S
+    assert S.budget_s(None) == S.budget_s(30.0) == S.BUDGET_MIN_S
+    assert S.budget_s(1800.0) == 1800.0
+    # a call is billed for its audio (the span and its context), at
+    # least Groq's minimum
+    assert S.billed_s({"start": 1.0, "end": 2.0}, 60.0) == S.GROQ_MIN_BILLED_S
+    assert S.billed_s({"start": 10.0, "end": 60.0}, 600.0) == pytest.approx(51.2)
+    assert S.billed_s({"start": 589.0, "end": 600.0}, 600.0) == pytest.approx(11.6)
+
+
+def test_a_video_may_use_its_own_length_at_most(client, groq, monkeypatch):
+    """A client looping over spans can't make Groq time grow: the calls
+    of one video add up in job.costs (no client writes there) and stop
+    at its budget (409 span_limit: the editor shows its quiet retry
+    chip). Answers it already has still come back."""
+    monkeypatch.setattr(S, "BUDGET_MIN_S", 15.0)
+    job = _review_job()                       # 6 s long: 15 s of budget
+    assert _span(client, job.id).status_code == 200          # billed 10 s
+    assert store.get(job.id).costs["span_audio_s"] == 10.0
+    r = _span(client, job.id, start=4.7, end=4.95, base=1727700000001,
+              rev=1727700000002)                             # 10 s more
+    assert (r.status_code, r.json()["detail"]) == (409, "span_limit")
+    assert r.json()["limit_s"] == 15
+    assert len(groq.calls) == 1
+    assert store.get(job.id).costs["span_audio_s"] == 10.0
+    # the first span again (its answer was lost): no Groq, no budget
+    assert _span(client, job.id).status_code == 200
+    assert len(groq.calls) == 1
+
+
+def test_what_groq_billed_counts_and_a_failed_call_too(client, groq,
+                                                       monkeypatch):
+    from backend import costs
+    fake = whisper_groq.transcribe_via_groq
+
+    def two_passes(path, initial_prompt=None, language=None):
+        costs.record_groq(12.0)                  # a second language pass
+        costs.record_groq(12.0)
+        return fake(path, initial_prompt=initial_prompt, language=language)
+    monkeypatch.setattr(whisper_groq, "transcribe_via_groq", two_passes)
+    job = _review_job()
+    assert _span(client, job.id).status_code == 200
+    assert store.get(job.id).costs["span_audio_s"] == 24.0
+
+    def boom(*a, **k):
+        raise whisper_groq.GroqTranscriptionError("down")
+    monkeypatch.setattr(whisper_groq, "transcribe_via_groq", boom)
+    r = _span(client, job.id, start=4.7, end=4.95, base=1727700000001,
+              rev=1727700000002)
+    assert r.status_code == 502
+    assert store.get(job.id).costs["span_audio_s"] == 34.0
+
+
+def test_none_from_twice_the_daily_spend_cap(client, groq, monkeypatch):
+    """Like an export: uploads held back (the cap) still lets a project
+    be finished; from twice the cap nothing paid starts."""
+    from backend import main as M
+    job = _review_job()
+    monkeypatch.setattr(M, "_spend_state", lambda usd: "uploads")
+    assert _span(client, job.id).status_code == 200
+    monkeypatch.setattr(M, "_spend_state", lambda usd: "all")
+    r = _span(client, job.id, start=4.7, end=4.95, base=1727700000001,
+              rev=1727700000002)
+    assert (r.status_code, r.json()["detail"]) == (503, "beta_full_today")
+    assert len(groq.calls) == 1
+
+
 def test_groq_off_and_failing(client, monkeypatch, groq):
     job = _review_job()
     monkeypatch.setattr(whisper_groq, "transcribe_via_groq", lambda *a, **k: None)
