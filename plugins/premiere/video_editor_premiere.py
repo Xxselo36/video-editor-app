@@ -1837,7 +1837,8 @@ def _render_segment_with_standalone_captions(
                     from src.pos_tagger import tag_phrase as _tag
                     pos_tagger = _tag
                 except Exception as _e:
-                    print(f"[caption] pos_tagger unavailable: {_e}", flush=True)
+                    print(f"[caption] pos_tagger unavailable: {type(_e).__name__}",
+                          flush=True)
 
             # Group into phrases. After splitting, fix any trailing
             # group that ends up with a single word — that looks bad
@@ -1874,7 +1875,8 @@ def _render_segment_with_standalone_captions(
                             global_offset=global_word_offset,
                         )
                     except Exception as _e:
-                        print(f"[caption] pos_tag error: {_e}", flush=True)
+                        print(f"[caption] pos_tag error: {type(_e).__name__}",
+                              flush=True)
                 global_word_offset += len(words)
 
                 if style == "highlight":
@@ -1889,7 +1891,8 @@ def _render_segment_with_standalone_captions(
                         if phrase_clip:
                             all_clips.append(phrase_clip.set_start(phrase_start_t + time_offset))
                     except Exception as e:
-                        print(f"[caption] highlight error: {e}", flush=True)
+                        print(f"[caption] highlight error: {type(e).__name__}",
+                              flush=True)
                     continue
 
                 if style == "elegant":
@@ -1909,7 +1912,8 @@ def _render_segment_with_standalone_captions(
                                 wc.set_start(sub.start + time_offset).set_duration(hold)
                             )
                     except Exception as e:
-                        print(f"[caption] elegant error: {e}", flush=True)
+                        print(f"[caption] elegant error: {type(e).__name__}",
+                              flush=True)
                     continue
 
                 # Clean: word-by-word accumulation
@@ -1927,7 +1931,8 @@ def _render_segment_with_standalone_captions(
                         if pc is not None:
                             all_clips.append(pc.set_start(sub.start + time_offset))
                     except Exception as e:
-                        print(f"[caption] clean error: {e}", flush=True)
+                        print(f"[caption] clean error: {type(e).__name__}",
+                              flush=True)
         else:
             # Modern / classic / punch / subtle / etc — word/phrase based
             # First step: if the caption preset wants 1 word per render
@@ -1990,7 +1995,8 @@ def _render_segment_with_standalone_captions(
                         if sc is not None:
                             all_clips.append(sc.set_start(sub.start + time_offset))
                 except Exception as e:
-                    print(f"[caption] modern error: {e}", flush=True)
+                    print(f"[caption] modern error: {type(e).__name__}",
+                          flush=True)
 
         if return_clips_only:
             # Caller (z.B. _multi_clip_burn concat-pattern) assembled
@@ -2030,8 +2036,11 @@ def _render_segment_with_standalone_captions(
         return os.path.isfile(output_path)
     except Exception as e:
         import traceback as _tb
-        print(f"[caption render] FAILED: {e}", flush=True)
-        _tb.print_exc()
+        # The class and the frames: the message can quote a caption's
+        # words or MoviePy's dump of the file (see _first_line).
+        print(f"[caption render] FAILED: {type(e).__name__}", flush=True)
+        print("".join(_tb.format_list(_tb.extract_tb(e.__traceback__))),
+              end="", flush=True)
         return False
 
 
@@ -2249,7 +2258,8 @@ def _multi_clip_burn(input_video, segments, subtitles, caption_preset,
     try:
         from moviepy.editor import VideoFileClip
     except Exception as e:
-        print(f"[multi-clip] MoviePy import failed: {e}", flush=True)
+        print(f"[multi-clip] MoviePy import failed: {type(e).__name__} "
+              f"({getattr(e, 'name', None) or '-'})", flush=True)
         return []
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -2486,7 +2496,8 @@ def _multi_clip_burn(input_video, segments, subtitles, caption_preset,
             try:
                 r = fut.result()
             except Exception as e:
-                print(f"[multi-clip] worker crashed: {e}", flush=True)
+                print(f"[multi-clip] worker crashed: {type(e).__name__}",
+                      flush=True)
                 continue
             if r is not None:
                 results[r[0]] = r
@@ -3000,7 +3011,8 @@ def _run_smartcam_preprocess(video_path, smartcam_format, resolution_label,
                     print(f"[SmartCam/plugin] no letterbox detected "
                           f"(src={_sw}x{_sh}, crop={cw}x{ch})", flush=True)
         except Exception as e:
-            print(f"[SmartCam/plugin] cropdetect error: {e}", flush=True)
+            print(f"[SmartCam/plugin] cropdetect error: {type(e).__name__}",
+                  flush=True)
 
         # VFR → CFR pre-convert: iPhone-Videos sind oft Variable Frame
         # Rate. OpenCV liest Frames ohne PTS und schreibt sie bei

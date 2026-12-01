@@ -277,8 +277,8 @@ class Channel:
     def _failed(self, what: str, e: BaseException) -> None:
         if not self._failed_logged:
             self._failed_logged = True
-            _log(f"[analyze] channel {what} failed ({type(e).__name__}: "
-                 f"{e}) — going on without it")
+            _log(f"[analyze] channel {what} failed ({type(e).__name__}) "
+                 "— going on without it")
 
     def fenced(self, force: bool = False) -> bool:
         """Has another attempt taken the job's keys? Checked at most

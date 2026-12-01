@@ -370,7 +370,10 @@ def _precheck_audio(input_path: str, max_seconds: float | None = None,
         *(["-t", f"{max_seconds:.3f}"] if max_seconds else []),
         "-f", "null", "-",
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    # errors="replace": ffmpeg's dump of the upload is its bytes as they
+    # are (an AVI's Latin-1 title) — not a reason to fail the analysis.
+    result = subprocess.run(cmd, capture_output=True, text=True,
+                            errors="replace")
 
     mean_db: float | None = None
     max_db: float | None = None
@@ -543,7 +546,12 @@ class UnusableMediaError(RuntimeError):
 
 
 class NoVideoError(UnusableMediaError):
-    """An audio file: sound, no picture (job code no_video)."""
+    """An audio file: sound, no picture (job code no_video) — one that
+    got past POST /jobs's probe (which refuses it with no_video, before
+    the charge). It fails here, before the transcription, refunded; the
+    normalize used to make an audio-only mezz of it, and the analysis
+    then failed without a code after the transcription (MoviePy: no
+    video_fps), not refunded."""
 
     code = "no_video"
 
@@ -626,30 +634,176 @@ class _Picked(NamedTuple):
 # name, "none" for one ffmpeg doesn't know at all.
 _NO_DECODER = re.compile(r"no decoder found for: ([\w-]+)|"
                          r"Decoder \(codec ([\w-]+)\) not found")
+# ffmpeg's words when it ran to its end and the stream gave no picture —
+# the file's doing, the same on every attempt: nothing to map (an audio
+# file, a moov without tracks), no packet that decodes (a TS cut after
+# its tables), data it can't read.
+_FF_NO_PICTURE = re.compile(
+    r"matches no streams|Nothing was written into output file|"
+    r"Invalid data found when processing input|"
+    r"could not find codec parameters|"
+    r"Error opening input files?: End of file")
+# ffmpeg's words when it lacked a resource (memory, a thread, file
+# handles, disk, I/O) or was told to stop — ours: the next attempt may
+# well decode the same stream.
+_FF_RESOURCE = re.compile(
+    r"Resource temporarily unavailable|Cannot allocate memory|"
+    r"Input/output error|No space left on device|Too many open files|"
+    r"received signal|Immediate exit requested")
+# ffmpeg's exit code after a signal it caught (SIGTERM, SIGINT): stopped,
+# not finished.
+_FF_EXIT_SIGNAL = 255
 
 
 def _first_frame(input_path: str, spec: str) -> tuple[bool, str | None]:
     """Does the ffmpeg the normalize runs decode a picture from stream
     `spec` of `input_path`? (decoded, the codec ffmpeg said it has no
-    decoder for — "none": a codec it doesn't know). Raises RuntimeError
-    when ffmpeg couldn't run to its own end (missing, killed, timed
-    out): ours, not the file's."""
+    decoder for — "none": a codec it doesn't know).
+
+    "No" only when ffmpeg ran to its end and said why the stream gives
+    no picture (no decoder, nothing to map, no packet that decodes, data
+    it can't read) or produced none. Any other failure — killed, timed
+    out, out of memory or threads (EAGAIN, ENOMEM), I/O, a signal, or a
+    cause it didn't name — raises RuntimeError: ours, not the file's
+    (_streams_for then maps ffmpeg's first streams, and a failing
+    normalize is retried as ours)."""
     cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-nostdin",
            *_threads(), "-i", input_path, "-map", spec, "-frames:v", "1",
            "-f", "framecrc", "-"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           errors="replace", timeout=120)
     except (OSError, subprocess.SubprocessError) as e:
         raise RuntimeError(f"ffmpeg first-frame check failed: "
                            f"{type(e).__name__}") from e
-    if r.returncode < 0:
-        raise RuntimeError(f"ffmpeg first-frame check killed "
-                           f"(signal {-r.returncode})")
+    if r.returncode < 0 or r.returncode == _FF_EXIT_SIGNAL:
+        raise RuntimeError(f"ffmpeg first-frame check stopped "
+                           f"(exit {r.returncode})")
     if r.returncode == 0 and any(ln and not ln.startswith("#")
                                  for ln in (r.stdout or "").splitlines()):
         return True, None
-    m = _NO_DECODER.search(r.stderr or "")
-    return False, (m.group(1) or m.group(2)) if m else None
+    err = r.stderr or ""
+    if _FF_RESOURCE.search(err):
+        raise RuntimeError(f"ffmpeg first-frame check failed (exit "
+                           f"{r.returncode}): out of a resource")
+    m = _NO_DECODER.search(err)
+    if m:
+        return False, m.group(1) or m.group(2)
+    if r.returncode == 0 or _FF_NO_PICTURE.search(err):
+        return False, None
+    raise RuntimeError(f"ffmpeg first-frame check failed (exit "
+                       f"{r.returncode})")
+
+
+# ── the streams as the normalize's ffmpeg numbers them ───────────────
+# _pick_streams asks the system ffprobe (5.1 … 7.1 in production), the
+# normalize runs imageio's ffmpeg (9): when the two number an input's
+# streams differently, "-map 0:N" takes another stream than the one
+# picked — without an error. Newer ffmpegs list HEIF image items (the
+# tiles of a grid) as streams of their own, numbered first when the
+# file's meta box comes before its moov (an animated AVIF, a HEIF
+# sequence); older ffprobes don't see them. Every pick is checked
+# against the encoding ffmpeg's own listing.
+
+# "  Stream #0:2[0x1](und): Video: h264 (High) (avc1 / …), …, 640x360 …"
+_FF_LISTED = re.compile(
+    r"^[ \t]*Stream #0:(\d+)(?:\[(0x[0-9a-fA-F]+)\])?(?:\([^)\n]*\))?: "
+    r"(Video|Audio|Subtitle|Data|Attachment): ([^\s,]+)([^\n]*)$", re.M)
+_FF_SIZE = re.compile(r", (\d+)x(\d+)\b")
+_FF_RATE = re.compile(r", (\d+) Hz\b")
+# a codec name that says nothing (ffprobe's or ffmpeg's)
+_UNNAMED = ("", "none", "unknown")
+
+
+class _Listed(NamedTuple):
+    """One stream of the encoding ffmpeg's listing."""
+    kind: str                       # "video", "audio", …
+    codec: str
+    id: int | None                  # the container's id (track, PID)
+    size: tuple[int, int] | None    # video
+    rate: int | None                # audio
+
+
+def _ffmpeg_numbering(input_path: str) -> dict[int, _Listed] | None:
+    """The streams the ffmpeg the normalize runs lists for `input_path`,
+    by its own index; None when it lists none (it couldn't be asked,
+    couldn't open the file) or an index twice — ffprobe's numbering
+    stands then. Its dump of the upload is read here, never logged."""
+    try:
+        # errors="replace": the dump is the upload's bytes as they are
+        # (an AVI's Latin-1 title)
+        r = subprocess.run([get_ffmpeg_path(), "-hide_banner", "-nostdin",
+                            "-i", input_path], capture_output=True,
+                           text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out: dict[int, _Listed] = {}
+    for m in _FF_LISTED.finditer(r.stderr or ""):
+        index = int(m.group(1))
+        if index in out:
+            return None
+        size = _FF_SIZE.search(m.group(5))
+        rate = _FF_RATE.search(m.group(5))
+        out[index] = _Listed(
+            kind=m.group(3).lower(), codec=m.group(4),
+            id=int(m.group(2), 16) if m.group(2) else None,
+            size=(int(size.group(1)), int(size.group(2))) if size else None,
+            rate=int(rate.group(1)) if rate else None)
+    return out or None
+
+
+def _probe_id(st: dict) -> int | None:
+    try:
+        return int(str(st.get("id")), 16)
+    except (TypeError, ValueError):
+        return None
+
+
+def _same_stream(st: dict, ff: _Listed, strict: bool = True) -> bool:
+    """Is ffprobe's stream `st` the stream ffmpeg listed as `ff`? Same
+    kind, and the same id where both have one; `strict`: also the same
+    codec, picture size and sample rate where both name them."""
+    if ff.kind != st.get("codec_type"):
+        return False
+    sid = _probe_id(st)
+    if sid is not None and ff.id is not None and sid != ff.id:
+        return False
+    if not strict:
+        return True
+    name = str(st.get("codec_name") or "")
+    if (name not in _UNNAMED and ff.codec not in _UNNAMED
+            and name != ff.codec):
+        return False
+    if ff.kind == "video" and ff.size:
+        w, h = int(st.get("width") or 0), int(st.get("height") or 0)
+        if w and h and (w, h) != ff.size:
+            return False
+    if ff.kind == "audio" and ff.rate:
+        rate = int(st.get("sample_rate") or 0)
+        if rate and rate != ff.rate:
+            return False
+    return True
+
+
+def _ffmpeg_index(st: dict, listed: dict[int, _Listed] | None) -> int | None:
+    """The index the normalize's ffmpeg has for ffprobe's stream `st`:
+    ffprobe's own when ffmpeg lists the same stream there (or listed
+    nothing), else the one stream ffmpeg lists that is it; a codec
+    renamed between the two (v410: rawvideo) still matches by kind and
+    id at the same index. None: ffmpeg lists no such stream, or several."""
+    index = int(st["index"])
+    if listed is None:
+        return index
+    here = listed.get(index)
+    if here is not None and _same_stream(st, here):
+        return index
+    same = [i for i, ff in listed.items() if _same_stream(st, ff)]
+    if len(same) == 1:
+        return same[0]
+    if here is not None and not same and _same_stream(st, here,
+                                                      strict=False):
+        return index
+    return None
 
 
 def _pick_streams(input_path: str) -> _Picked:
@@ -670,12 +824,15 @@ def _pick_streams(input_path: str) -> _Picked:
     are — never one of neither kind (Apple's positional audio next to
     the AAC of an iPhone recording).
 
+    Indexes are the normalize's ffmpeg's (_ffmpeg_index): a stream it
+    doesn't list is never picked.
+
     Raises UnusableMediaError (or a subclass) when no video decodes, and
     RuntimeError when ffprobe can't read the file at all."""
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error",
          "-show_entries",
-         "stream=index,codec_type,codec_name,width,height,channels,"
+         "stream=index,id,codec_type,codec_name,width,height,channels,"
          "sample_rate:stream_disposition",
          "-of", "json", input_path],
         capture_output=True, text=True, timeout=60,
@@ -683,25 +840,33 @@ def _pick_streams(input_path: str) -> _Picked:
     if r.returncode != 0:
         raise RuntimeError(f"ffprobe failed (exit {r.returncode})")
     no_decoder = _without_decoder(get_ffmpeg_path())
-    # (score, -index, stream, sure: ffprobe knows its codec and size)
-    video: list[tuple[int, int, dict, bool]] = []
-    audio: list[tuple[int, int, dict]] = []
+    listed = _ffmpeg_numbering(input_path)
+    # (score, -index, ffmpeg's index, sure: ffprobe knows its codec and
+    # size) / (score, -index, ffmpeg's index, stream)
+    video: list[tuple[int, int, int, bool]] = []
+    audio: list[tuple[int, int, int, dict]] = []
     undecodable: list[str] = []
+    # a picture stream exists, decodable or not (else: an audio file)
+    pictures = False
     for st in json.loads(r.stdout or "{}").get("streams") or []:
         disp = st.get("disposition") or {}
         name = str(st.get("codec_name") or "")
-        known = bool(name) and name not in ("none", "unknown")
+        known = name not in _UNNAMED
         bonus = _DEFAULT_BONUS if disp.get("default") else 0
         kind = st.get("codec_type")
         if kind == "video":
             if (disp.get("attached_pic") or disp.get("timed_thumbnails")
                     or disp.get("dependent")):
                 continue
+            pictures = True
             if name in no_decoder:
                 undecodable.append(name)
                 continue
+            index = _ffmpeg_index(st, listed)
+            if index is None:
+                continue
             pixels = int(st.get("width") or 0) * int(st.get("height") or 0)
-            video.append((pixels + bonus, -int(st["index"]), st,
+            video.append((pixels + bonus, -index, index,
                           known and pixels > 0))
         elif kind == "audio":
             channels = int(st.get("channels") or 0)
@@ -709,11 +874,11 @@ def _pick_streams(input_path: str) -> _Picked:
             # own choice passes it over too)
             if channels > 0 and ((known and name not in no_decoder)
                                  or name in _MEZZ_AUDIO_COPY):
-                audio.append((channels + bonus, -int(st["index"]), st))
+                index = _ffmpeg_index(st, listed)
+                if index is not None:
+                    audio.append((channels + bonus, -index, index, st))
     spec = None
-    # a picture stream exists, decodable or not (else: an audio file)
-    pictures = bool(video or undecodable)
-    candidates = [(f"0:{int(st['index'])}", sure) for _s, _i, st, sure
+    candidates = [(f"0:{index}", sure) for _s, _i, index, sure
                   in sorted(video, key=lambda c: c[:2], reverse=True)]
     if not candidates and not undecodable:
         candidates = [("0:V:0", False)]
@@ -739,8 +904,8 @@ def _pick_streams(input_path: str) -> _Picked:
             "decode")
     if not audio:
         return _Picked(spec, None, None, 0, 0)
-    a = max(audio)[2]
-    return _Picked(video=spec, audio=int(a["index"]),
+    _score, _i, index, a = max(audio, key=lambda c: c[:2])
+    return _Picked(video=spec, audio=index,
                    audio_codec=str(a.get("codec_name") or "") or None,
                    audio_rate=int(a.get("sample_rate") or 0),
                    audio_channels=int(a.get("channels") or 0))
@@ -896,7 +1061,11 @@ def _normalize_orientation(
         # as it is (AAC: unchanged, no re-encode, no quality loss).
         *main_audio,
         *cut,
-        "-map_chapters", "-1",
+        # Nothing of the upload's own: no chapters, no tags — its title,
+        # comment, GPS position, device — which every later reader of
+        # the mezz would carry on (MoviePy's errors quote ffmpeg's dump
+        # of it into job.error and Sentry).
+        "-map_chapters", "-1", "-map_metadata", "-1",
         "-movflags", "+faststart",
         output_path,
     ]
@@ -917,7 +1086,7 @@ def _normalize_orientation(
             *cfr,
             *proxy_audio,
             *cut,
-            "-map_chapters", "-1",
+            "-map_chapters", "-1", "-map_metadata", "-1",
             "-movflags", "+faststart",
             tmp_proxy,
         ]
@@ -931,8 +1100,8 @@ def _normalize_orientation(
             raise RuntimeError(
                 f"ffmpeg orientation-normalize failed (hdr={is_hdr}):\n{tail}"
             )
-        print(f"[normalize] normalize+proxy failed (exit "
-              f"{result.returncode}), retrying without proxy: "
+        print(f"[normalize] retrying without proxy: normalize+proxy "
+              f"failed (exit {result.returncode}) ffmpeg: "
               f"{ffmpeg_cause(result.stderr)}", flush=True)
 
     cmd = [*head, "-map", v_in, *a_map, "-vf", vf, *main_out]
@@ -1052,7 +1221,7 @@ def _make_proxy(source_path: str, proxy_path: str) -> bool:
         *_proxy_video_args(),
         *_CFR_OWN_RATE,
         *_audio_args(codec, rate, _PROXY_AUDIO_COPY, _PROXY_AAC, channels),
-        "-map_chapters", "-1",
+        "-map_chapters", "-1", "-map_metadata", "-1",
         "-movflags", "+faststart",
         tmp_proxy,
     ]
@@ -1062,8 +1231,9 @@ def _make_proxy(source_path: str, proxy_path: str) -> bool:
         return True
     Path(tmp_proxy).unlink(missing_ok=True)
     Path(proxy_path).unlink(missing_ok=True)
-    print(f"[proxy] encode failed (exit {result.returncode}), previews use "
-          f"the full file: {ffmpeg_cause(result.stderr)}", flush=True)
+    print(f"[proxy] previews use the full file: encode failed (exit "
+          f"{result.returncode}) ffmpeg: {ffmpeg_cause(result.stderr)}",
+          flush=True)
     return False
 
 
@@ -2046,8 +2216,8 @@ def centre_crop(src: str, dst: str, fmt: str) -> bool:
     if result.returncode == 0 and Path(dst).is_file():
         return True
     Path(dst).unlink(missing_ok=True)
-    print(f"[smartcam] centre crop failed (exit {result.returncode}): "
-          f"{ffmpeg_cause(result.stderr)}", flush=True)
+    print(f"[smartcam] centre crop failed (exit {result.returncode}) "
+          f"ffmpeg: {ffmpeg_cause(result.stderr)}", flush=True)
     return False
 
 
@@ -2238,8 +2408,8 @@ def analyze_only(
         try:
             on_normalized()
         except Exception as e:
-            print(f"[normalize] on_normalized callback failed: {e}",
-                  flush=True)
+            print(f"[normalize] on_normalized callback failed: "
+                  f"{errors.failure_summary(e)}", flush=True)
 
     # Optional SmartCam reframe — runs ONCE for the primary aspect the
     # user selected. Other multi-format outputs derive from the rendered
@@ -2272,8 +2442,8 @@ def analyze_only(
         except Exception as e:
             if not targeted:
                 raise
-            print(f"[smartcam] reframe failed: {type(e).__name__}: {e}",
-                  flush=True)
+            print(f"[smartcam] reframe failed: "
+                  f"{errors.failure_summary(e)}", flush=True)
             sc_out = None
         if cancel_check and cancel_check():
             # Stopped, not failed: no centre crop (a full re-encode).
@@ -2327,8 +2497,8 @@ def analyze_only(
             audio["loudness"], audio["peaks"] = audio_analysis.write_peaks(
                 normalized_path, peaks_path)
         except Exception as e:
-            print(f"[audio] measurement skipped: {type(e).__name__}: {e}",
-                  flush=True)
+            print(f"[audio] measurement skipped: "
+                  f"{errors.failure_summary(e)}", flush=True)
         print(f"[audio] loudness {audio['loudness']}, peaks "
               f"{'written' if audio['peaks'] else 'none'} "
               f"({time.time() - t0:.1f}s)", flush=True)
@@ -2416,7 +2586,7 @@ def analyze_only(
         # and each cut word why (informational: clips decide what plays)
         cut_kinds.mark_words((doc or {}).get("words"), cut_ranges)
     except Exception as e:
-        print(f"[cuts] kinds not labelled: {type(e).__name__}: {e}",
+        print(f"[cuts] kinds not labelled: {errors.failure_summary(e)}",
               flush=True)
     fonts: dict[str, Any] = {}
 
@@ -2511,7 +2681,7 @@ def _analysis_doc(result: Any, subtitles: list, cleaned: dict[int, str],
         return edit_doc.build_doc(words, getattr(result, "language", None),
                                   settings, segments=segments)
     except Exception as e:
-        print(f"[doc] not built: {type(e).__name__}: {e}", flush=True)
+        print(f"[doc] not built: {errors.failure_summary(e)}", flush=True)
         return None
 
 
@@ -3170,7 +3340,8 @@ def _cancel_modal_call(call) -> bool:
         call.cancel()
         return True
     except Exception as e:
-        print(f"[modal] cancelling the failed call failed: {e}", flush=True)
+        print(f"[modal] cancelling the failed call failed: "
+              f"{errors.failure_summary(e)}", flush=True)
         return False
 
 
@@ -3672,7 +3843,8 @@ def detect_hooks(
             language=language,
         )
     except Exception as e:
-        print(f"[hooks] detection failed (soft): {e}", flush=True)
+        print(f"[hooks] detection failed (soft): "
+              f"{errors.failure_summary(e)}", flush=True)
         return []
     out = []
     for h in hooks or []:

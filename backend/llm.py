@@ -66,7 +66,8 @@ def _client():
         return anthropic.Anthropic(api_key=key, timeout=_TIMEOUT_S,
                                    max_retries=_MAX_RETRIES)
     except Exception as e:
-        print(f"[llm] anthropic init failed: {e}", flush=True)
+        print(f"[llm] anthropic init failed: {type(e).__name__}",
+              flush=True)
         return None
 
 

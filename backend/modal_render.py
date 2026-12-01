@@ -196,7 +196,8 @@ def render_burn_concat(
     try:
         render_volume.reload()
     except Exception as e:  # never worse than before: check the file anyway
-        print(f"[modal] volume reload failed: {e}", flush=True)
+        print(f"[modal] volume reload failed: {type(e).__name__}",
+              flush=True)
     if not input_path.exists():
         raise FileNotFoundError(f"input not found at {input_path}")
     work_dir = Path(tempfile.mkdtemp(prefix="cleo_modal_"))

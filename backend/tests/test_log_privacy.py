@@ -113,3 +113,86 @@ def test_a_failed_normalize_carries_no_dump_of_the_upload(tmp_path,
     assert msg.startswith("ffmpeg orientation-normalize failed")
     assert "nosuchfilter" in msg
     assert TITLE not in msg and WHERE not in msg
+
+
+def _tags(path: Path) -> dict:
+    import json
+    r = subprocess.run([pipeline.get_ffprobe_path(), "-v", "error",
+                        "-show_entries", "format_tags:stream_tags", "-of",
+                        "json", str(path)], capture_output=True, text=True,
+                       check=True)
+    d = json.loads(r.stdout)
+    tags = dict(d.get("format", {}).get("tags") or {})
+    for st in d.get("streams") or []:
+        tags.update(st.get("tags") or {})
+    return tags
+
+
+@pytest.mark.parametrize("proxy", [True, False], ids=["proxy", "plain"])
+def test_the_mezz_and_its_proxies_carry_none_of_the_uploads_tags(tmp_path,
+                                                                 proxy):
+    """The upload's title, comment and position stay behind: every later
+    reader of the mezz (MoviePy's errors quote ffmpeg's dump of it into
+    job.error and Sentry) and every proxy sees none of them."""
+    src = _tagged_clip(tmp_path / "in.mp4")
+    mezz, prox = tmp_path / "n.mp4", tmp_path / "p.mp4"
+    made = pipeline._normalize_orientation(
+        str(src), str(mezz), proxy_path=str(prox) if proxy else None)
+    assert made is proxy
+    outs = [mezz] + ([prox] if proxy else [])
+    assert pipeline._make_proxy(str(mezz), str(tmp_path / "own.mp4"))
+    outs.append(tmp_path / "own.mp4")
+    for out in outs:
+        text = " ".join(f"{k}={v}" for k, v in _tags(out).items())
+        for secret in (TITLE, WHERE, "ruf mich", "title=", "comment=",
+                       "location="):
+            assert secret not in text, (out.name, secret)
+
+
+class _RowError(Exception):
+    """What psycopg raises for a write Postgres refused: the row in the
+    message, the code in `sqlstate`."""
+    sqlstate = "23502"
+
+
+def test_a_database_errors_line_names_its_sqlstate_never_the_row():
+    exc = _RowError('null value in column "n" violates not-null constraint'
+                    '\nDETAIL:  Failing row contains (job1, {"message": '
+                    f'"Transcribing speech: {SPOKEN}"}}, null).')
+    summary = errors.failure_summary(exc, code="x")
+    assert summary.startswith("_RowError (")
+    assert summary.endswith(" sqlstate=23502 code=x")
+    assert SPOKEN not in summary and "Failing row" not in summary
+
+
+def test_a_failed_progress_write_logs_no_progress_text(monkeypatch, capsys):
+    """The progress text is words of the transcript (src/audio.py's
+    "Transcribing speech: …"): a refused write's line holds none of it."""
+    from backend import jobs, worker
+
+    def refuse(job_id, statuses, **fields):
+        raise _RowError(f"Failing row contains ({fields.get('message')})")
+    monkeypatch.setattr(jobs.store, "patch_status", refuse)
+    worker.ProgressWriter("job1", interval=0)(
+        f"Transcribing speech: {SPOKEN}", 40.0)
+    out = capsys.readouterr().out
+    assert "progress write failed: _RowError (" in out
+    assert "sqlstate=23502" in out and "hallo" not in out
+
+
+def test_the_caption_burn_logs_no_caption_words():
+    """The server's v1 caption burn (plugins/premiere, run by the render
+    on Modal): its error lines name classes, never a message (it can
+    quote a caption's words or MoviePy's dump of the file), and its
+    traceback is frames only."""
+    import re
+    from conftest import REPO
+    src = (REPO / "plugins" / "premiere" / "video_editor_premiere.py"
+           ).read_text()
+    lines = [ln for ln in src.splitlines()
+             if re.search(r'print\(f"\[(caption|caption render|multi-clip|'
+                          r'SmartCam/plugin)\][^"]*\{_?e\}', ln)]
+    assert lines == []
+    burn = src[src.index("def _render_segment_with_standalone_captions"):]
+    burn = burn[:burn.index("\ndef ", 1)]
+    assert "print_exc" not in burn and "format_exc" not in burn

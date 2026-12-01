@@ -345,6 +345,18 @@ def test_groq_retries_honoring_retry_after(groq):
     assert groq.clients[0]["max_retries"] == 0
 
 
+def test_groq_attempt_lines_name_the_class_and_status_only(groq, capsys):
+    """A failed attempt's log line: the error's class and HTTP status —
+    never the provider's text (server logs hold no content)."""
+    groq.plan = [_rate_limit("7"), GROQ_OK]
+    whisper_groq._transcribe_single(groq.audio, None, None)
+    out = capsys.readouterr().out
+    [line] = [ln for ln in out.splitlines() if "transcription attempt" in ln]
+    assert line.startswith("[groq] transcription attempt 1/")
+    assert " failed: RateLimitError (" in line and line.endswith(" status=429")
+    assert "Rate limit reached" not in out
+
+
 def test_groq_fails_after_three_attempts(groq):
     groq.plan = [_rate_limit(None)] * 3
     with pytest.raises(whisper_groq.GroqTranscriptionError) as ei:

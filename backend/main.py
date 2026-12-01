@@ -933,8 +933,10 @@ class _ProgressWriter:
             try:
                 store.update_if(self.job_id, "processing", **fields)
             except Exception as e:
-                print(f"[job {self.job_id}] progress write failed: {e}",
-                      flush=True)
+                # (never the message: Postgres quotes the row it failed
+                # on — here the progress text, words of the transcript)
+                print(f"[job {self.job_id}] progress write failed: "
+                      f"{errors.failure_summary(e)}", flush=True)
 
     def close(self) -> None:
         with self._lock:
@@ -3685,8 +3687,15 @@ class _QueueOps:
             has_input = bool(job.input_path and Path(job.input_path).exists())
             try:
                 has_src = bool(src) and media.exists(src, store=where)
-            except Exception:
-                has_src = False
+            except Exception as e:
+                # Can't tell (an R2 5xx, the network): queued again — the
+                # analysis finds out (a missing upload fails it at once,
+                # refunded: errors.UPLOAD_MISSING); failing it here would
+                # drop an upload that may well be there.
+                print(f"[leader] job {job.id}: its upload couldn't be "
+                      f"checked ({type(e).__name__}) — queued again",
+                      flush=True)
+                has_src = True
             if has_input or has_src:
                 seconds = ((accounts.get_usage(job.id) or {}).get(
                     "seconds_billed") if auth.auth_enabled() else None)

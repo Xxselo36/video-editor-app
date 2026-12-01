@@ -26,6 +26,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Iterator
 
+from backend import errors
+
 
 # Spoken languages a web user can pick at upload (UX6; GET /config
 # spoken_languages, after "auto"): Whisper's languages with an ISO 639-1
@@ -242,7 +244,8 @@ def _extract_chunk(
     with tempfile.NamedTemporaryFile(suffix=".m4a", delete=False) as tmp:
         out = tmp.name
     cmd = [
-        "ffmpeg", "-y",
+        # -v error: a failure's stderr is ffmpeg's errors, not its dump
+        "ffmpeg", "-hide_banner", "-v", "error", "-y",
         "-i", audio_path,
         "-ss", f"{start:.3f}",
         "-t", f"{duration:.3f}",
@@ -254,13 +257,15 @@ def _extract_chunk(
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
         if r.returncode != 0:
-            print(f"[groq] chunk extract failed: {r.stderr[-200:]}",
-                  flush=True)
+            from src.ffmpeg_utils import ffmpeg_cause
+            print(f"[groq] chunk extract failed (exit {r.returncode}) "
+                  f"ffmpeg: {ffmpeg_cause(r.stderr)}", flush=True)
             os.remove(out)
             return None
         return out
     except Exception as e:
-        print(f"[groq] chunk extract exception: {e}", flush=True)
+        print(f"[groq] chunk extract exception: {type(e).__name__}",
+              flush=True)
         try:
             os.remove(out)
         except OSError:
@@ -441,8 +446,11 @@ def _transcribe_single(
                 )
             break
         except Exception as e:
+            # (the class and the status: the provider's text stays out)
             print(f"[groq] transcription attempt {attempt}/{max_attempts} "
-                  f"failed: {e}", flush=True)
+                  f"failed: "
+                  f"{errors.failure_summary(e, status=_status_code(e) or '-')}",
+                  flush=True)
             asked = _retry_after(e)
             if not _retryable(e) or attempt >= max_attempts:
                 err = GroqTranscriptionError(

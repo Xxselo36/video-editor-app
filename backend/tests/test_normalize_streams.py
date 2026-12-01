@@ -242,6 +242,38 @@ def _with_grid(src: Path, dst: Path, tmp: Path, side: int = 128) -> Path:
     return dst
 
 
+def _grid_first(src: Path, dst: Path, tmp: Path, side: int = 128) -> Path:
+    """`src` (an MP4 with its moov first) with an image grid bigger than
+    its video in a top-level meta box BEFORE the moov, the grid's data
+    right after it (an animated AVIF's / a HEIF sequence's layout): the
+    ffmpeg the normalize runs numbers the grid's tiles first, an older
+    ffprobe doesn't see them (its 0 is the video, ffmpeg's 0 a tile)."""
+    tiles = [_hevc_tile(tmp, i, side) for i in (1, 2)]
+    base = src.read_bytes()
+    boxes, i = {}, 0
+    while i + 8 <= len(base):
+        size, kind = struct.unpack(">I4s", base[i:i + 8])
+        boxes.setdefault(kind, (i, size))
+        i += size
+    (ftyp_at, ftyp_size), (moov_at, moov_size) = boxes[b"ftyp"], boxes[b"moov"]
+    assert ftyp_at == 0 and moov_at == ftyp_size, "moov must follow ftyp"
+    meta, _ = _grid_meta(tiles, side, 0)
+    meta, data = _grid_meta(tiles, side, ftyp_size + len(meta) + 8)
+    grid = meta + _box(b"mdat", data)
+    moov = bytearray(base[moov_at:moov_at + moov_size])
+    k = 0                       # the chunk offsets move by the grid's size
+    while (k := moov.find(b"stco", k)) >= 0:
+        n = struct.unpack(">I", moov[k + 8:k + 12])[0]
+        for e in range(n):
+            q = k + 12 + 4 * e
+            moov[q:q + 4] = struct.pack(
+                ">I", struct.unpack(">I", moov[q:q + 4])[0] + len(grid))
+        k += 4
+    dst.write_bytes(base[:ftyp_size] + grid + bytes(moov)
+                    + base[moov_at + moov_size:])
+    return dst
+
+
 def _heic_photo(dst: Path, tmp: Path, side: int = 128) -> Path:
     """A HEIC photo: the grid alone (no tracks)."""
     tiles = [_hevc_tile(tmp, i, side) for i in (1, 2)]
@@ -411,6 +443,30 @@ def test_an_image_grid_never_replaces_the_video(tmp_path, proxy):
 
 
 @pytest.mark.parametrize("proxy", [True, False], ids=["proxy", "plain"])
+def test_an_image_grid_numbered_first_never_replaces_the_video(tmp_path,
+                                                               proxy):
+    """The grid's tiles come first in the ffmpeg the normalize runs, an
+    older ffprobe doesn't list them: its "0:0" (the video) is a tile to
+    ffmpeg, its "0:1" (the AAC) another — mapped as they were, the mezz
+    held two one-frame tiles and no sound, without an error. The picks
+    are checked against ffmpeg's own listing (_ffmpeg_index)."""
+    _needs("libx265")
+    base = _make(tmp_path / "base.mp4", *H264, "-c:a", "aac",
+                 "-movflags", "+faststart")
+    src = _grid_first(base, tmp_path / "in.mp4", tmp_path)
+    mezz, prox = _normalize(src, tmp_path, proxy)
+    for out in filter(None, (mezz, prox)):
+        assert _streams(out) == [("video", "h264"), ("audio", "aac")]
+    r = subprocess.run([FP, "-v", "error", "-count_frames", "-select_streams",
+                        "v:0", "-show_entries",
+                        "stream=width,height,nb_read_frames", "-of",
+                        "csv=p=0", str(mezz)], capture_output=True,
+                       text=True, check=True)
+    assert r.stdout.strip() == SIZE.replace("x", ",") + ",30"
+    assert _packets(mezz) == _packets(base)        # the AAC, bit for bit
+
+
+@pytest.mark.parametrize("proxy", [True, False], ids=["proxy", "plain"])
 def test_a_heic_photo_comes_out_as_a_picture(tmp_path, proxy):
     """The grid alone (the production failure's other shape): ffmpeg's
     own choice took the grid's filtergraph and refused -vf on it. An
@@ -501,3 +557,208 @@ def test_without_decoder_lists_known_codecs_only():
     assert "h264" not in names and "aac" not in names
     assert "=" not in names and "" not in names
     assert pipeline._without_decoder("/nonexistent/ffmpeg") == frozenset()
+
+
+# ── the first-frame check: the file's answer, or ours ───────────────
+
+
+def _stub_ffmpeg(tmp: Path, rc: int, stderr: str = "",
+                 stdout: str = "") -> str:
+    """An "ffmpeg" that answers every call with `stderr`, `stdout` and
+    exit code `rc` (what ffmpeg 9 says in these cases)."""
+    (tmp / "err.txt").write_text(stderr)
+    (tmp / "out.txt").write_text(stdout)
+    stub = tmp / "ffmpeg"
+    stub.write_text(f"#!/bin/sh\ncat '{tmp / 'out.txt'}'\n"
+                    f"cat '{tmp / 'err.txt'}' >&2\nexit {rc}\n")
+    stub.chmod(0o755)
+    return str(stub)
+
+
+EAGAIN = ("[vist#0:0/apv @ 0x55b9] [dec:apv @ 0x55ba] Error while opening "
+          "decoder: Resource temporarily unavailable\nError opening output "
+          "file -.\nError opening output files: Resource temporarily "
+          "unavailable\n")
+
+
+@pytest.mark.parametrize("rc,stderr", [
+    (245, EAGAIN),
+    (1, "[vist#0:0/apv @ 0x1] Error allocating memory: Cannot allocate "
+        "memory\n"),
+    (251, "[in#0 @ 0x1] Error during demuxing: Input/output error\n"),
+    (255, ""),                       # stopped by a signal it caught
+    (-9, ""),                        # killed
+    (1, "[vost#0:0 @ 0x1] Something nobody expected\n"),
+], ids=["eagain", "enomem", "eio", "signal", "killed", "unnamed"])
+def test_a_first_frame_check_that_failed_on_our_side_raises(
+        tmp_path, monkeypatch, rc, stderr):
+    """Out of memory or threads, I/O, a signal, a cause ffmpeg didn't
+    name: no answer about the file — RuntimeError (ours: _streams_for
+    maps ffmpeg's first streams then, a failing normalize is retried),
+    never "this stream gives no picture"."""
+    if rc < 0:
+        stub = tmp_path / "ffmpeg"
+        stub.write_text(f"#!/bin/sh\nkill -{-rc} $$\n")
+        stub.chmod(0o755)
+        stub = str(stub)
+    else:
+        stub = _stub_ffmpeg(tmp_path, rc, stderr)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: stub)
+    with pytest.raises(RuntimeError) as e:
+        pipeline._first_frame(str(tmp_path / "in.mp4"), "0:0")
+    assert not isinstance(e.value, pipeline.UnusableMediaError)
+    assert str(e.value).startswith("ffmpeg first-frame check")
+
+
+@pytest.mark.parametrize("rc,stderr,stdout,want", [
+    (234, "[vist#0:0/none @ 0x1] Decoding requested, but no decoder found "
+          "for: none\nError opening output file -.\n", "", (False, "none")),
+    (1, "Decoder (codec evc) not found for input stream #0:0\n", "",
+     (False, "evc")),
+    (234, "Stream map '' matches no streams.\nTo ignore this, add a "
+          "trailing '?' to the map.\n", "", (False, None)),
+    (183, "[out#0/framecrc @ 0x1] Nothing was written into output file, "
+          "because at least one of its streams received no packets.\n", "",
+     (False, None)),
+    (187, "[in#0/mpegts @ 0x1] could not find codec parameters\nError "
+          "opening input files: End of file\n", "", (False, None)),
+    (183, "[in#0 @ 0x1] Error opening input: Invalid data found when "
+          "processing input\n", "", (False, None)),
+    (0, "", "#tb 0: 1/30\n", (False, None)),
+    (0, "", "#tb 0: 1/30\n0, 0, 0, 1, 28800, 0x12345678\n", (True, None)),
+], ids=["unknown_codec", "no_decoder", "nothing_to_map", "no_packets",
+        "cut_ts", "invalid_data", "no_frame", "decoded"])
+def test_a_first_frame_check_answers_for_the_file(tmp_path, monkeypatch, rc,
+                                                  stderr, stdout, want):
+    stub = _stub_ffmpeg(tmp_path, rc, stderr, stdout)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: stub)
+    assert pipeline._first_frame(str(tmp_path / "in.mp4"), "0:0") == want
+
+
+def test_a_resource_failure_never_makes_the_file_unusable(tmp_path,
+                                                          monkeypatch):
+    """A video whose codec the system ffprobe can't name (APV, here a
+    stand-in) is checked by decoding a frame; when that check runs out
+    of memory the file isn't failed as unreadable_video (once, as the
+    user's): ffmpeg's first streams are mapped and the normalize says
+    what's wrong, retried as ours."""
+    base = _make(tmp_path / "base.mp4", *H264, "-c:a", "aac")
+    src = _retag(base, tmp_path / "in.mp4", b"avc1", b"zzzz")
+    stub = _stub_ffmpeg(tmp_path, 245, EAGAIN)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: stub)
+    streams = pipeline._streams_for(str(src))
+    assert streams.probed is False and streams.video == "0:V:0"
+
+
+# ── ffmpeg's own numbering (_ffmpeg_index) ───────────────────────────
+
+
+def _listed(kind, codec, sid=None, size=None, rate=None):
+    return pipeline._Listed(kind, codec, sid, size, rate)
+
+
+def _probed(index, kind, codec, sid=None, w=None, h=None, rate=None):
+    st = {"index": index, "codec_type": kind, "codec_name": codec}
+    if sid is not None:
+        st["id"] = hex(sid)
+    if w:
+        st.update(width=w, height=h)
+    if rate:
+        st["sample_rate"] = str(rate)
+    return st
+
+
+def test_ffmpeg_index_follows_ffmpegs_numbering():
+    video = _probed(0, "video", "h264", 1, 640, 360)
+    audio = _probed(1, "audio", "aac", 2, rate=48000)
+    same = {0: _listed("video", "h264", 1, (640, 360)),
+            1: _listed("audio", "aac", 2, rate=48000)}
+    assert pipeline._ffmpeg_index(video, same) == 0
+    assert pipeline._ffmpeg_index(audio, same) == 1
+    # ffmpeg can't be asked: ffprobe's numbering
+    assert pipeline._ffmpeg_index(video, None) == 0
+    # a grid's tiles first (not listed: they belong to the grid)
+    tiles_first = {2: _listed("video", "h264", 1, (640, 360)),
+                   3: _listed("audio", "aac", 2, rate=48000)}
+    assert pipeline._ffmpeg_index(video, tiles_first) == 2
+    assert pipeline._ffmpeg_index(audio, tiles_first) == 3
+    # an image item listed first, with the track's id: told apart by
+    # codec and size
+    item_first = {0: _listed("video", "hevc", 1, (512, 512)),
+                  1: _listed("video", "h264", 1, (640, 360)),
+                  2: _listed("audio", "aac", 2, rate=48000)}
+    assert pipeline._ffmpeg_index(video, item_first) == 1
+    item_same_codec = {0: _listed("video", "h264", 1, (512, 512)),
+                       1: _listed("video", "h264", 1, (640, 360))}
+    assert pipeline._ffmpeg_index(video, item_same_codec) == 1
+    # a codec renamed between the two (ffprobe 6.1's v410 is ffmpeg 9's
+    # rawvideo): the same stream by kind and id
+    v410 = _probed(0, "video", "v410", 1, 320, 240)
+    assert pipeline._ffmpeg_index(
+        v410, {0: _listed("video", "rawvideo", 1, (320, 240))}) == 0
+    # no such stream, or two of them: none
+    assert pipeline._ffmpeg_index(
+        video, {0: _listed("audio", "aac", 2)}) is None
+    assert pipeline._ffmpeg_index(
+        _probed(1, "audio", "aac"),
+        {2: _listed("audio", "aac"), 3: _listed("audio", "aac")}) is None
+    # a codec neither names (ffprobe: unknown) by kind and id
+    apv = _probed(0, "video", "unknown", 1, 1280, 720)
+    assert pipeline._ffmpeg_index(
+        apv, {0: _listed("video", "apv", 1, (1280, 720))}) == 0
+
+
+LISTING = """\
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'in.mp4':
+  Metadata:
+    title           : Stream #0:9: Audio: aac, 8000 Hz
+  Duration: 00:00:03.00, start: 0.000000, bitrate: 2046 kb/s
+  Stream group #0:0[0x1]: Tile Grid: hevc (Main) (hvc1 / 0x31637668), \
+yuv420p(tv), 1024x512 [SAR 1:1 DAR 2:1] (default)
+  Stream group #0:1[0x4]: Track Reference:
+    Stream #0:2[0x1](und): Video: h264 (High) (avc1 / 0x31637661), \
+yuv420p(progressive), 640x360 [SAR 1:1 DAR 16:9], 30 fps (default)
+    Stream #0:4[0x4](eng): Data: none (tmcd / 0x64636D74), 0 kb/s
+  Stream #0:3[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, \
+mono, fltp, 69 kb/s (default)
+  Stream #0:5: Attachment: ttf
+At least one output file must be specified
+"""
+
+
+def test_ffmpeg_numbering_reads_ffmpegs_listing(tmp_path, monkeypatch):
+    """Indexes, ids, kinds, codecs, sizes, rates — nested in a group or
+    not; a metadata value never counts as a stream (it isn't at a
+    line's start)."""
+    stub = _stub_ffmpeg(tmp_path, 1, LISTING)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: stub)
+    got = pipeline._ffmpeg_numbering(str(tmp_path / "in.mp4"))
+    assert got == {
+        2: _listed("video", "h264", 1, (640, 360)),
+        4: _listed("data", "none", 4),
+        3: _listed("audio", "aac", 2, rate=48000),
+        5: _listed("attachment", "ttf"),
+    }
+    # nothing listed (ffmpeg can't open it, or ran out of memory): None
+    stub = _stub_ffmpeg(tmp_path, 245, EAGAIN)
+    assert pipeline._ffmpeg_numbering(str(tmp_path / "in.mp4")) is None
+    # an index twice: the listing can't be trusted
+    twice = "  Stream #0:0: Video: h264, 640x360\n" * 2
+    stub = _stub_ffmpeg(tmp_path, 1, twice)
+    assert pipeline._ffmpeg_numbering(str(tmp_path / "in.mp4")) is None
+
+
+def test_a_title_that_is_no_utf8_changes_nothing(tmp_path):
+    """ffmpeg's dump holds the upload's tags as they are — an AVI's
+    Latin-1 title: the stream choice and the audio pre-check read it
+    without failing (they read it as text)."""
+    base = _make(tmp_path / "base.avi", "-c:v", "mjpeg", "-c:a",
+                 "pcm_s16le", "-metadata", "title=XXXXTITLEXX")
+    data = bytearray(base.read_bytes())
+    at = data.find(b"XXXXTITLEXX")
+    data[at:at + 11] = "M\xfcller Caf\xe9".encode("latin-1")
+    src = tmp_path / "in.avi"
+    src.write_bytes(bytes(data))
+    streams = pipeline._streams_for(str(src))
+    assert streams.probed and (streams.video, streams.audio) == ("0:0", 1)
+    assert pipeline._precheck_audio(str(src), audio=1)["mean_db"] is not None

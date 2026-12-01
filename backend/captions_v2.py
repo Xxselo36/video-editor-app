@@ -70,7 +70,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from backend import doc as edit_doc
-from backend import timeline_map
+from backend import errors, timeline_map
 
 REPO = Path(__file__).resolve().parents[1]
 # backend/captions: package.json pins @napi-rs/canvas + harfbuzzjs, and
@@ -480,7 +480,7 @@ def prepare_render(store: Any, job_id: str, job: Any,
             _log_engine(job_id, job, "v2", f"pinned, setup failed: {type(e).__name__}")
             raise
         print(f"[captions] job {job_id}: v2 setup failed, rendering v1: "
-              f"{type(e).__name__}: {e}", flush=True)
+              f"{errors.failure_summary(e)}", flush=True)
         reason = f"setup_failed:{type(e).__name__}"
         spec = None
     if pinned is None:

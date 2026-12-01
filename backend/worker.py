@@ -228,8 +228,9 @@ def _db_retry(job_id: str, what: str, fn: Callable[..., Any], /,
             left = deadline - time.monotonic()
             if not db.is_transient(e) or left <= 0:
                 raise
-            _log(f"[job {job_id}] {what}: database unavailable ({e}) — "
-                 f"trying again for up to {left:.0f} s")
+            _log(f"[job {job_id}] {what}: database unavailable "
+                 f"({errors.failure_summary(e)}) — trying again for up to "
+                 f"{left:.0f} s")
             time.sleep(min(delay, left))
             delay = min(delay * 2, 15.0)
 
@@ -497,7 +498,10 @@ class ProgressWriter:
                 jobs.store.patch_status(self.job_id, ("processing",),
                                         **fields)
             except Exception as e:
-                _log(f"[job {self.job_id}] progress write failed: {e}")
+                # (never the message: Postgres quotes the row it failed
+                # on — here the progress text, words of the transcript)
+                _log(f"[job {self.job_id}] progress write failed: "
+                     f"{errors.failure_summary(e)}")
 
     def close(self) -> None:
         with self._lock:
@@ -546,8 +550,8 @@ class Attempt:
             now = time.monotonic()
             if now - self._db_down_logged > 60:
                 self._db_down_logged = now
-                _log(f"[worker] task {t.id}: heartbeat failed ({e}) — "
-                     "working on")
+                _log(f"[worker] task {t.id}: heartbeat failed "
+                     f"({errors.failure_summary(e)}) — working on")
             return True
         if not ok and not self.fenced.is_set():
             self.fenced.set()
@@ -589,7 +593,8 @@ class Attempt:
         except Exception as e:
             # The lease runs out; the reaper takes the task back.
             _log_error(f"[worker] task {t.id}: failure ({code}) could not "
-                       f"be reported: {e} — the reaper retries it")
+                       f"be reported: {errors.failure_summary(e)} — the "
+                       "reaper retries it")
             return {"failed": code, "reported": False}
         if not ok:
             return {"skipped": "fenced"}
@@ -615,8 +620,9 @@ class Attempt:
         try:
             return _db_retry(t.job_id, "committing", attempt)
         except Exception as e:
-            _log_error(f"[worker] task {t.id}: commit failed: {e} — the "
-                       "reaper retries it")
+            _log_error(f"[worker] task {t.id}: commit failed: "
+                       f"{errors.failure_summary(e)} — the reaper retries "
+                       "it")
             raise
 
 
@@ -854,7 +860,8 @@ def _processed_s(ws: Path) -> float | None:
             try:
                 return _get("probe_duration")(str(path))
             except Exception as e:
-                _log(f"[worker] duration probe failed: {e}")
+                _log(f"[worker] duration probe failed: "
+                     f"{errors.failure_summary(e)}")
                 return None
     return None
 
@@ -1261,7 +1268,7 @@ def _social_caption(subtitles: list, language: str | None, skip: bool
                 if isinstance(s, dict) and (s.get("text") or "").strip())
             social = llm.generate_social_caption(full, language=language)
         except Exception as e:
-            _log(f"[social] caption skipped: {e}")
+            _log(f"[social] caption skipped: {errors.failure_summary(e)}")
     return social, usage, obs
 
 
@@ -1270,7 +1277,7 @@ def _social_result(job_id: str, future: Any) -> tuple[dict, llm.Observer]:
         social, usage, obs = future.result(timeout=_SOCIAL_WAIT_S)
     except Exception as e:
         _log(f"[job {job_id}] social-caption skipped: "
-             f"{type(e).__name__}: {e}")
+             f"{errors.failure_summary(e)}")
         return dict(_NO_SOCIAL), llm.Observer()
     costs.merge(usage)
     return (social if isinstance(social, dict) else dict(_NO_SOCIAL)), obs
@@ -1474,7 +1481,8 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                                           spend_limit=True,
                                           reason=obs.detail)
                 except Exception as e:
-                    _log(f"[worker] anthropic breaker update failed: {e}")
+                    _log(f"[worker] anthropic breaker update failed: "
+                         f"{errors.failure_summary(e)}")
             warnings = obs.warnings()
             if warnings:
                 _log(f"[job {job_id}] render without {', '.join(warnings)}")

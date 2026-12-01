@@ -420,10 +420,11 @@ def refund_content_failure(exc: BaseException, code: str | None,
 
 def failure_summary(exc: BaseException, **fields: Any) -> str:
     """One log line's worth of `exc`: its class, the classes it came
-    from, the length of its message, `fields` as k=v (codes, numbers)
-    and last — a message that starts with "ffmpeg" — ffmpeg's own error
-    lines (src/ffmpeg_utils.ffmpeg_cause: no input dump, paths cut to
-    file names). Never the message."""
+    from, the length of its message, `fields` as k=v (codes, numbers) —
+    a database error's SQLSTATE too (Postgres' message quotes the row it
+    failed on) — and last — a message that starts with "ffmpeg" —
+    ffmpeg's own error lines (src/ffmpeg_utils.ffmpeg_cause: no input
+    dump, paths cut to file names). Never the message."""
     msg = str(exc)
     names, seen = [], set()
     cur: BaseException | None = exc
@@ -432,6 +433,9 @@ def failure_summary(exc: BaseException, **fields: Any) -> str:
         names.append(type(cur).__name__)
         cur = cur.__cause__ or (None if cur.__suppress_context__
                                 else cur.__context__)
+    state = getattr(exc, "sqlstate", None)
+    if isinstance(state, str) and re.fullmatch(r"[0-9A-Z]{5}", state):
+        fields = {"sqlstate": state, **fields}
     out = " <- ".join(names) + f" ({len(msg)} chars)"
     out += "".join(f" {k}={v}" for k, v in fields.items())
     if msg.lower().startswith("ffmpeg"):
