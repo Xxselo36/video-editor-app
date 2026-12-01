@@ -421,6 +421,9 @@ test.describe("editor v2: the ripple round", TAG, () => {
     const view = await box(strip(page));
     const zone = Math.min(96, Math.max(40, view.width * 0.12));
     const h = center(await box(clip.getByTestId("clip-trim-end")));
+    // where the finger holds the edge: its offset from the clip's right side
+    const c0 = await box(clip);
+    const grab = h.x - (c0.x + c0.width);
     const p = await press(page, h.x, h.y);
     await p.to(view.x + zone / 2, 10);
     await page.waitForTimeout(3000);
@@ -429,8 +432,10 @@ test.describe("editor v2: the ripple round", TAG, () => {
     // and the strip stopped with it: the edge still under the finger, the
     // strip still (its start + keep rounds up to 21.91 on the 0.01 s grid,
     // where the trim stops; the scroll went on there, the edge sliding away
-    // from the finger, until a small move by hand trimmed the clip away)
-    expect(Math.abs(center(await box(clip.getByTestId("clip-trim-end"))).x - (view.x + zone / 2))).toBeLessThan(6);
+    // from the finger, until a small move by hand trimmed the clip away).
+    // (The clip's side, not its handle: a clip this short draws a narrower one.)
+    const c1 = await box(clip);
+    expect(Math.abs(c1.x + c1.width - (view.x + zone / 2 - grab))).toBeLessThan(6);
     const sl = await strip(page).evaluate((el) => el.scrollLeft);
     await page.waitForTimeout(800);
     expect(Math.abs((await strip(page).evaluate((el) => el.scrollLeft)) - sl)).toBeLessThan(1);
