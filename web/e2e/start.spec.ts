@@ -462,9 +462,16 @@ test("New video names the terms before a pick: in the card, above a phone's tab 
   );
   await expect(terms).toBeInViewport();
   if (isMobile) {
-    const bar = (await page.getByTestId("tabbar").boundingBox())!;
-    const box = (await terms.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+    // Above the tab bar on this phone, and on a short one (a 4.7-inch
+    // iPhone in Safari shows about 375 × 550).
+    const clear = async () => {
+      const bar = (await page.getByTestId("tabbar").boundingBox())!;
+      const box = (await terms.boundingBox())!;
+      return bar.y - (box.y + box.height);
+    };
+    expect(await clear()).toBeGreaterThanOrEqual(0);
+    await page.setViewportSize({ width: 375, height: 548 });
+    await expect.poll(clear).toBeGreaterThanOrEqual(0);
   }
   // The card's button says it too (a screen reader hears it before the pick).
   await expect(page.locator("#start-choose")).toHaveAccessibleDescription(/Mit dem Hochladen akzeptierst du die AGB/);

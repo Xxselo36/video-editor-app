@@ -63,6 +63,12 @@ describe("pickedKind", () => {
     for (const ext of ["mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp", "3g2", "mts", "m2ts", "ts", "mpg", "mpeg", "wmv", "flv", "hevc", "qt"]) {
       expect(pickedKind({ type: "", name: `clip.${ext.toUpperCase()}` })).toBe("video");
     }
+    // Camera and broadcast formats the server reads (ffprobe), which
+    // browsers type oddly or not at all: never refused before the upload.
+    expect(pickedKind({ type: "application/mxf", name: "A001C003.MXF" })).toBe("video");
+    for (const name of ["VTS_01_1.VOB", "clip.dv", "MOV001.TOD", "MOV002.MOD", "VID_0001.insv", "GL010042.LRV", "x.f4v", "x.ogv", "x.asf", "x.m2t", "x.m2v", "x.divx"]) {
+      expect(pickedKind({ type: "", name })).toBe("video");
+    }
     // A PDF or a photo dropped on the card, a document: not a video.
     expect(pickedKind({ type: "application/pdf", name: "notes.pdf" })).toBe("other");
     expect(pickedKind({ type: "image/png", name: "frame.png" })).toBe("other");
