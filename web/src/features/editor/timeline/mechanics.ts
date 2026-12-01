@@ -368,7 +368,10 @@ export function frameEdge(t: number, fps: number | null | undefined): number {
 }
 
 /** The trimmed edge of clip `id` moved to its frameEdge (a bound or a
- *  snapped neighbour's edge stays exact). Same array without a frame rate. */
+ *  snapped neighbour's edge stays exact). When the nearest frame would
+ *  leave the clip shorter than `minLen`, the edge goes to the frame on the
+ *  other side, so the clip keeps at least `minLen` (a bound still wins).
+ *  Same array without a frame rate. */
 export function snapTrimToFrame(
   segs: EditorSeg[],
   id: string,
@@ -378,15 +381,20 @@ export function snapTrimToFrame(
   minLen = 0.1,
 ): EditorSeg[] {
   if (!(fps && fps > 0)) return segs;
+  const f = exactFps(fps);
   return segs.map((s) => {
     if (s.id !== id) return s;
     if (mode === "start") {
       if (s.start === bounds.prev) return s;
-      const v = Math.max(bounds.prev, Math.min(s.end - minLen, frameEdge(s.start, fps)));
+      let v = frameEdge(s.start, fps);
+      if (v > s.end - minLen + 1e-9) v = Math.max(0, Math.floor((s.end - minLen) * f + 1e-9) / f);
+      v = Math.max(bounds.prev, v);
       return v === s.start ? s : { ...s, start: v };
     }
     if (s.end === bounds.next) return s;
-    const v = Math.min(bounds.next, Math.max(s.start + minLen, frameEdge(s.end, fps)));
+    let v = frameEdge(s.end, fps);
+    if (v < s.start + minLen - 1e-9) v = Math.ceil((s.start + minLen) * f - 1e-9) / f;
+    v = Math.min(bounds.next, v);
     return v === s.end ? s : { ...s, end: v };
   });
 }

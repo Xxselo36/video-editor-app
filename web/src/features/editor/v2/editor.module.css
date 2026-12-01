@@ -1332,6 +1332,11 @@
   left: 4px;
   top: 2px;
 }
+/* during a trim the readout labels the edge in the head's place: the head
+ * would show as a sliver above it (or beside it, a frame off when zoomed in) */
+.playhead[data-trim] .playheadGrab {
+  visibility: hidden;
+}
 
 /* ── phone ───────────────────────────────────────────────────────── */
 /* The stage row is as tall as its preview, which PreviewStage sizes from

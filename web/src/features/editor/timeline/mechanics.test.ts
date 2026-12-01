@@ -392,6 +392,39 @@ describe("round 2: trims that remove, a zoom-scaled snap (state-3, drag-13)", ()
     expect(kept[0].end - kept[0].start).toBeCloseTo(MIN_CLIP_S);
   });
 
+  it("the frame snap never takes a kept clip under MIN_CLIP_S", () => {
+    // end trim: 0.155 s kept (no "Remove clip"); the nearest frame (3.6)
+    // would leave 0.145 s and the release would delete it
+    const a: EditorSeg[] = [
+      { id: "a", start: 0, end: 2 },
+      { id: "b", start: 3.455, end: 3.61 },
+      { id: "c", start: 7, end: 9 },
+    ];
+    const ab = trimBounds(a, "b", 10);
+    const endSnap = snapTrimToFrame(a, "b", "end", ab, 30, MIN_CLIP_S);
+    expect(endSnap[1].end).toBe(109 / 30);
+    expect(endSnap[1].end - endSnap[1].start).toBeGreaterThanOrEqual(MIN_CLIP_S);
+    expect(releasedTrim(endSnap, "b", "end").map((x) => x.id)).toEqual(["a", "b", "c"]);
+    // start trim: 0.154 s kept; the nearest frame (146 / 30) would leave 0.143 s
+    const s: EditorSeg[] = [
+      { id: "a", start: 0, end: 2 },
+      { id: "b", start: 4.856, end: 5.01 },
+      { id: "c", start: 7, end: 9 },
+    ];
+    const startSnap = snapTrimToFrame(s, "b", "start", trimBounds(s, "b", 10), 30, MIN_CLIP_S);
+    expect(startSnap[1].start).toBe(145 / 30);
+    expect(startSnap[1].end - startSnap[1].start).toBeGreaterThanOrEqual(MIN_CLIP_S);
+    expect(releasedTrim(startSnap, "b", "start").map((x) => x.id)).toEqual(["a", "b", "c"]);
+    // a bound before that frame wins: the edge stays at the bound, the clip still kept
+    const bound = { ...ab, next: 3.62 };
+    const atBound = snapTrimToFrame(a, "b", "end", bound, 30, MIN_CLIP_S);
+    expect(atBound[1].end).toBe(3.62);
+    expect(releasedTrim(atBound, "b", "end").map((x) => x.id)).toEqual(["a", "b", "c"]);
+    // a nearest frame that keeps MIN_CLIP_S is still the nearest frame
+    const roomy: EditorSeg[] = [a[0], { id: "b", start: 3.47, end: 3.63 }, a[2]];
+    expect(snapTrimToFrame(roomy, "b", "end", trimBounds(roomy, "b", 10), 30, MIN_CLIP_S)[1].end).toBe(109 / 30);
+  });
+
   it("a split never leaves a piece under MIN_CLIP_S (v2)", () => {
     expect(splittableIndex(three, 3.12, MIN_CLIP_S)).toBe(-1);
     expect(splittableIndex(three, 3.16, MIN_CLIP_S)).toBe(1);

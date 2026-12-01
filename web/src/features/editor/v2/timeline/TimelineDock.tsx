@@ -1139,11 +1139,15 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
    * edge between words, at a bound or on a neighbour's footage stays
    * exact), then on the frame both exports cut at (≤ half a frame), and
    * the clip gone when it is shorter than MIN_CLIP_S (state-3).
+   * What the trim showed is what it commits: a clip the drag left shorter
+   * than MIN_CLIP_S (the readout said "Remove clip") goes as it is; one it
+   * kept stays, since the frame snap never takes it under MIN_CLIP_S.
    */
   const releaseTrim = (d: { id: string; mode: "start" | "end"; last: EditorSeg[]; bounds: ReturnType<typeof trimBounds> }, pxs: number) => {
+    if (trimRemoves(d.last, d.id)) return releasedTrim(d.last, d.id, d.mode);
     let next = d.last;
     const cur = next.find((x) => x.id === d.id);
-    if (cur && !trimRemoves(next, d.id)) {
+    if (cur) {
       const edge = d.mode === "start" ? cur.start : cur.end;
       const atBound = d.mode === "start" ? edge === d.bounds.prev : edge === d.bounds.next;
       if (!atBound) {
@@ -1157,7 +1161,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
         }
       }
     }
-    next = snapTrimToFrame(next, d.id, d.mode, d.bounds, p.fps, 0);
+    next = snapTrimToFrame(next, d.id, d.mode, d.bounds, p.fps, MIN_CLIP_S);
     return releasedTrim(next, d.id, d.mode);
   };
   useEffect(
@@ -2065,7 +2069,13 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
             </div>
           )}
         </div>
-        <div ref={playheadRef} className={s.playhead} aria-hidden data-testid="ed-playhead">
+        <div
+          ref={playheadRef}
+          className={s.playhead}
+          aria-hidden
+          data-testid="ed-playhead"
+          data-trim={readout ? true : undefined}
+        >
           <div className={s.playheadLine} />
           <div className={s.playheadGrab} {...scrubHandlers}>
             <svg viewBox="0 0 12 14" width="12" height="14">
