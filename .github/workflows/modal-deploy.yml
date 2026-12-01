@@ -61,7 +61,11 @@ jobs:
 
       - name: Diagnose
         if: steps.creds.outputs.ok == 'true' && inputs.diagnose
-        # Public log: only the render app's state and error lines.
+        # Public log: only the render app's state and error lines — with
+        # every run of 12+ hex digits masked (<id>): the analyses log job
+        # ids ("job <id> attempt … failed"), and with accounts off a job
+        # id is all it takes to open a project. No start/finish lines
+        # (those name a job and say nothing wrong).
         run: |
           # botocore: render_r2's healthy probe answer is botocore's 404
           # (see ops-watch.yml).
@@ -69,7 +73,8 @@ jobs:
           modal app list 2>&1 | head -20
           modal container list 2>&1 | head -20
           timeout 40 modal app logs cleocuts-render 2>&1 \
-            | grep -iE "error|exception|traceback|timeout|killed|memory|oom|limit|fail|cancel|start|finish|stopp" \
+            | grep -iE "error|exception|traceback|timeout|killed|memory|oom|limit|fail|cancel|stopp" \
+            | sed -E 's/[0-9a-fA-F]{12,}/<id>/g' \
             | tail -60 || true
           # Can Modal run a call at all? Fails this run with an ::error::
           # that says what to do (spend limit, tokens, deploy, no answer).

@@ -72,7 +72,9 @@ _OPT_IN_ENV = ("CLEO_MEDIA_BACKEND", "CLEO_UPLOAD_MODE", "CLEO_MODAL_RENDER_FN",
                # UX11: the defaults unless a test sets them.
                "CLEO_SPECULATIVE_RENDER", "CLEO_FREE_RENDERS",
                "CLEO_RENDER_FAIRUSE_PCT", "CLEO_MAX_RENDERS_PER_USER",
-               "CLEO_MAX_RENDER_QUEUE", "CLEO_MAX_RENDERS_PER_JOB_DAY")
+               "CLEO_MAX_RENDER_QUEUE", "CLEO_MAX_RENDERS_PER_JOB_DAY",
+               # The daily spend cap and GET /status's spend alert.
+               "CLEO_SPEND_CAP_USD_PER_DAY", "CLEO_SPEND_ALERT_USD_PER_DAY")
 for _k in (*_OPT_IN_ENV, "CLEO_MEDIA_ROOT", "CLEO_BACKFILL",
            "R2_ENDPOINT_URL"):
     os.environ.pop(_k, None)
@@ -266,7 +268,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 # can't fill it in from a local .env.
 os.environ["SENTRY_DSN"] = ""
 import backend.main as M  # noqa: E402
-from backend import accounts, auth, billing, db  # noqa: E402
+from backend import accounts, auth, billing, db, provider_keys  # noqa: E402
 from backend.jobs import store  # noqa: E402
 
 # The real one (clean_state stubs it per test; a test that puts it back
@@ -365,6 +367,14 @@ def clean_state(monkeypatch):
     for limiter in (M._INIT_RATE, M._CLAIM_RATE, M._REFUSAL_EVENTS):
         with limiter._lock:
             limiter._events.clear()
+    # What this process read of the spend ledger (the daily spend cap)
+    # and GET /status's checks: each test reads its own.
+    M._SPEND.update(at=float("-inf"), usd=None, error=False, state="open")
+    M._STATUS.update(at=float("-inf"), alerts=None)
+    # The provider key checks never call out of a test (tests of them
+    # pass their own check).
+    provider_keys._reset_for_tests()
+    monkeypatch.setattr(provider_keys, "probe", lambda provider, key: "error")
     store.tasks._truncate_for_tests()
     if db.active() == "postgres":
         store._truncate_for_tests()

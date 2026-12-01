@@ -112,14 +112,25 @@ def _test_auth_requested() -> bool:
         "1", "true", "yes")
 
 
-def test_auth_refusal() -> str | None:
-    """Why test auth must not run in this environment, or None."""
+def production() -> str | None:
+    """Why this is the production deployment — CLEO_ENV=production, or
+    Railway's production environment (RAILWAY_ENVIRONMENT_NAME, which
+    Railway sets itself) — or None. Test auth is refused there, and the
+    API serves no /docs, /redoc or /openapi.json (backend/main.py)."""
     if os.environ.get("CLEO_ENV", "").strip().lower() in ("production",
                                                            "prod"):
         return "CLEO_ENV=production"
     for k in ("RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT"):
         if os.environ.get(k, "").strip().lower() == "production":
             return f"{k}=production"
+    return None
+
+
+def test_auth_refusal() -> str | None:
+    """Why test auth must not run in this environment, or None."""
+    why = production()
+    if why:
+        return why
     if os.environ.get("CLERK_SECRET_KEY", "").strip().startswith("sk_live_"):
         return "a live Clerk secret (CLERK_SECRET_KEY=sk_live_…)"
     return None
@@ -334,6 +345,13 @@ def _admin_user(request: Request) -> User | None:
             got.encode("latin-1", "replace"), expected.encode()):
         return SERVICE_USER
     return None
+
+
+def admin_request(request: Request) -> bool:
+    """The request carries the right X-Admin-Token — also while accounts
+    are off, where the token signs nobody in (current_user is None): the
+    cost test's job tag and its job check (backend/main.py)."""
+    return _admin_user(request) is not None
 
 
 async def _bearer_user(request: Request) -> User | None:

@@ -24,6 +24,14 @@ A bare number means "synthetic". Files over 90 MB go straight to R2
 like in the web app. Jobs are tagged _cost_test so /admin/costs can
 exclude them (?exclude_tests=true).
 
+The log is public and, with accounts off, a job id is all it takes to
+open a project: job ids are printed as a short hash (short), and
+--inspect / --delete IDS act only on cost-test jobs (the API tells the
+admin token whether a job is one) — never paste a real user's job id
+into the workflow. In the workflow the ids come from the run's event
+payload ("event:inspect_jobs" / "event:delete_jobs"), not a step env
+value that GitHub would print.
+
 EXPECT_EXECUTOR=local|modal (the workflow's ingest_executor input):
 before anything is built, GET /admin/queue must report that ingest
 executor (the server's CLEO_EXECUTOR_INGEST with CLEO_TASK_QUEUE=1) —
@@ -36,6 +44,7 @@ job file served once).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
@@ -127,9 +136,24 @@ SENTENCES = [
 ]
 
 
+def short(job_id: str) -> str:
+    """What the public log shows of a job id: the first 8 hex of its
+    sha256. With accounts off a job id is all it takes to open (watch,
+    download, delete) a project, so ids never go into the log; a short
+    hash still tells the runs' jobs apart (sha256 of an id you have
+    locally gives the same)."""
+    return "job#" + hashlib.sha256(str(job_id).encode()).hexdigest()[:8]
+
+
+# A job id (backend/jobs.py new_job_id: 12 hex) inside a text.
+_JOB_ID = re.compile(r"\b[0-9a-f]{12}\b")
+
+
 def redact(text: str) -> str:
-    """Strip query strings (presigned signatures) from any URL."""
-    return re.sub(r"(https?://[^\s?'\"]+)\?[^\s'\"]*", r"\1?…", str(text))
+    """Strip query strings (presigned signatures) from any URL, and put a
+    short hash in place of every job id (an API path, an error text)."""
+    text = re.sub(r"(https?://[^\s?'\"]+)\?[^\s'\"]*", r"\1?…", str(text))
+    return _JOB_ID.sub(lambda m: short(m.group()), text)
 
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -338,11 +362,12 @@ def wait(job_id: str, target: str, timeout: float) -> dict:
             seen, changed_at = state, now
         elif stall_s > 0 and now - changed_at >= stall_s:
             raise RuntimeError(
-                f"{job_id} stalled: no change for {now - changed_at:.0f}s "
+                f"{short(job_id)} stalled: no change for "
+                f"{now - changed_at:.0f}s "
                 f"(status {st}, progress {j.get('progress')}, "
                 f"message {j.get('message')!r})")
         time.sleep(POLL_S)
-    raise TimeoutError(f"{job_id} still {j.get('status')} after "
+    raise TimeoutError(f"{short(job_id)} still {j.get('status')} after "
                        f"{timeout:.0f}s: {j.get('message')}")
 
 
@@ -406,7 +431,8 @@ def report(rows: list[dict], final: bool) -> str:
              "Upload | Analyse | Render |",
              "|---|---|---|---|---|---|---|---|---|---|"]
     lines += [f"| {r['profile']} | {r['preset']} | {r['min']:g} min | "
-              f"{r['info']} | {r['mb']:.0f} | `{r['job']}` | {r['status']} | "
+              f"{r['info']} | {r['mb']:.0f} | "
+              f"`{short(r['job']) if r['job'] != '-' else '-'}` | {r['status']} | "
               f"{r['up']:.0f}s | {r['an']:.0f}s | {r['re']:.0f}s |"
               for r in rows]
     if final and ADMIN:
@@ -470,41 +496,88 @@ def check_executor() -> str | None:
     return got
 
 
-def delete_jobs(ids: list[str]) -> None:
-    """Free the server volume — test jobs are big (hundreds of MB each)."""
+def cost_test_job(jid: str) -> dict | None:
+    """The job if it is a cost test's own (settings._cost_test, which
+    GET /jobs/{id} tells the admin token as `cost_test`), else None: the
+    --inspect / --delete modes act on nothing else. A real user's job id
+    has no place in this public log (with accounts off the id is all it
+    takes to open the project) — OPERATIONS.md: ops-inspect instead."""
+    if not ADMIN:
+        print(f"   {short(jid)}: refused — without CLEO_ADMIN_TOKEN it "
+              "can't be told a cost-test job", flush=True)
+        return None
+    try:
+        j = http("GET", f"/jobs/{jid}")
+    except Exception as e:
+        print(f"   {short(jid)}: {redact(e)}", flush=True)
+        return None
+    if j.get("cost_test") is not True:
+        print(f"   {short(jid)}: refused — not a cost-test job (or an API "
+              "older than this check)", flush=True)
+        return None
+    return j
+
+
+def delete_jobs(ids: list[str], verify: bool = True) -> None:
+    """Free the server volume — test jobs are big (hundreds of MB each).
+    `verify`: only cost-test jobs (cost_test_job); a run's own jobs are
+    its uploads."""
     for jid in ids:
+        if verify and cost_test_job(jid) is None:
+            continue
         try:
             http("DELETE", f"/jobs/{jid}")
-            print(f"   deleted job {jid}", flush=True)
+            print(f"   deleted {short(jid)}", flush=True)
         except Exception as e:
-            print(f"   could not delete {jid}: {e}", flush=True)
+            print(f"   could not delete {short(jid)}: {redact(e)}",
+                  flush=True)
 
 
 def inspect_jobs(ids: list[str]) -> None:
-    """Print the server's view of stuck jobs (status fields only — no
-    media URLs or transcripts, the Actions log is public)."""
+    """Print the server's view of stuck cost-test jobs (status fields
+    only — no media URLs or transcripts, the Actions log is public)."""
     for path in ("/health", "/ready"):
         try:
             print(f"{path}: {json.dumps(http('GET', path))[:300]}", flush=True)
         except Exception as e:
             print(f"{path}: {redact(e)}", flush=True)
     keys = ("status", "message", "progress", "queue_position", "error",
-            "created_at", "updated_at", "has_output")
+            "error_code", "created_at", "updated_at", "has_output")
     for jid in ids:
-        try:
-            j = http("GET", f"/jobs/{jid}")
-            print(f"{jid}: " + json.dumps({k: j.get(k) for k in keys}),
+        j = cost_test_job(jid)
+        if j is not None:
+            print(f"{short(jid)}: "
+                  + redact(json.dumps({k: j.get(k) for k in keys})),
                   flush=True)
-        except Exception as e:
-            print(f"{jid}: {redact(e)}", flush=True)
+
+
+def job_ids(arg: str) -> list[str]:
+    """The ids of --inspect / --delete: comma-separated, or "event" —
+    the workflow's input of that name, read from the run's event payload
+    (GITHUB_EVENT_PATH) instead of a step env value, which GitHub prints
+    in the public log. In Actions each id is masked (::add-mask::) before
+    anything else is printed."""
+    if arg in ("event:inspect_jobs", "event:delete_jobs"):
+        try:
+            with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+                arg = str(((json.load(f).get("inputs") or {})
+                           .get(arg.split(":", 1)[1])) or "")
+        except (KeyError, OSError, ValueError) as e:
+            raise SystemExit(f"can't read the workflow inputs: "
+                             f"{type(e).__name__}")
+    ids = [x.strip() for x in arg.split(",") if x.strip()]
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for jid in ids:
+            print(f"::add-mask::{jid}", flush=True)
+    return ids
 
 
 def main() -> int:
     if len(sys.argv) > 2 and sys.argv[1] == "--delete":
-        delete_jobs([x.strip() for x in sys.argv[2].split(",") if x.strip()])
+        delete_jobs(job_ids(sys.argv[2]))
         return 0
     if len(sys.argv) > 2 and sys.argv[1] == "--inspect":
-        inspect_jobs([x.strip() for x in sys.argv[2].split(",") if x.strip()])
+        inspect_jobs(job_ids(sys.argv[2]))
         return 0
     runs = parse_runs(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else
                       "phone1080:2,phone1080:10,phone4k:3,iphone4khdr:3")
@@ -529,12 +602,12 @@ def main() -> int:
                 t0 = time.time()
                 row["job"] = upload(video, preset)
                 row["up"] = time.time() - t0
-                print(f"   job {row['job']} uploaded in {row['up']:.0f}s",
+                print(f"   {short(row['job'])} uploaded in {row['up']:.0f}s",
                       flush=True)
                 j = wait(row["job"], "awaiting_review", 3600)
                 row["an"] = time.time() - t0 - row["up"]
                 if j["status"] != "awaiting_review":
-                    row["status"] = f"analyze error: {j.get('message')}"
+                    row["status"] = redact(f"analyze error: {j.get('message')}")
                 else:
                     subs = http("GET", f"/jobs/{row['job']}/subtitles")
                     body = {"subtitles": build_phrases(subs["subtitles"]),
@@ -549,7 +622,7 @@ def main() -> int:
                     j = wait(row["job"], "done", 3600)
                     row["re"] = time.time() - t1
                     row["status"] = "done" if j["status"] == "done" else \
-                        f"render failed: {j.get('error') or j.get('message')}"
+                        redact(f"render failed: {j.get('error') or j.get('message')}")
                     if j.get("caption_engine"):
                         print(f"   caption engine: {j['caption_engine']}",
                               flush=True)
@@ -567,8 +640,10 @@ def main() -> int:
     print(report(rows, final=True))
     if os.environ.get("KEEP_JOBS", "").lower() not in ("1", "true", "yes"):
         # Costs are in the summary now; the files would otherwise sit on
-        # the production volume for the whole retention period.
-        delete_jobs([r["job"] for r in rows if r["job"] != "-"])
+        # the production volume for the whole retention period. (This
+        # run's own uploads: no check needed.)
+        delete_jobs([r["job"] for r in rows if r["job"] != "-"],
+                    verify=False)
     return 0 if all(r["status"] == "done" for r in rows) else 1
 
 

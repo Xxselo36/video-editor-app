@@ -689,7 +689,9 @@ löschen, `CLEO_DB_BACKEND` entfernen, deployen.
   `backups/pg/<YYYY-MM-DD>.sql.gz` in den R2-Bucket (alle Tabellen, eine
   konsistente Momentaufnahme) und löscht Dumps älter als 14 Tage. Log:
   `[backup] backups/pg/2026-09-28.sql.gz: 12.3 MB, rows {…}`; Fehler:
-  `[backup] Postgres backup FAILED: …` (nächste Stunde neuer Versuch).
+  `[backup] Postgres backup FAILED: …` (ERROR, mit `SENTRY_DSN` auch in
+  Sentry; nächste Stunde neuer Versuch). Kommt 36 h lang kein Dump nach
+  R2, meldet `GET /status` `backup_stale` (OPERATIONS.md).
   Der Dump enthält auch das Media-/Checkout-Secret → Bucket privat halten.
   Empfohlen: `R2_BACKUP_BUCKET` = ein eigener Bucket nur für die Dumps
   (gleicher Account, der Railway-Token braucht Zugriff) — dann kann der
@@ -760,6 +762,30 @@ Ist das Modal-Budget erschöpft (Spend Limit), schlagen Renders sofort mit
 `render_unavailable` fehl, der Job geht zurück in den Editor, der Nutzer
 kann später erneut rendern. Überwachung und Alarme: `OPERATIONS.md`.
 
+### 9.4 Tagesdeckel, `/status`, API-Doku
+
+| Variable (Railway) | Default | Wirkung |
+|---|---|---|
+| `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
+| `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high` (wie das Repo-Secret `COST_ALERT_USD_PER_DAY` des GitHub-Kosten-Checks). `0` = aus |
+| `CLEO_ENV` | leer | `production`: zählt als Produktion, auch wenn die Railway-Umgebung anders heißt (sonst: `RAILWAY_ENVIRONMENT_NAME=production`, setzt Railway selbst). Empfohlen, auf Railway setzen |
+
+- **`GET /status`** (öffentlich, für den externen Monitor):
+  `{"status":"ALL_OK","alerts":[]}` oder `{"status":"ALERT","alerts":[…]}`,
+  immer 200, `Cache-Control: no-store`, nur Codes. Einrichten und was
+  jeder Code heißt: OPERATIONS.md.
+- **API-Doku**: In Produktion antworten `/docs`, `/redoc` und
+  `/openapi.json` mit 404 (sie luden Skripte von einem CDN und Schriften
+  von Google in den Browser). Log beim Start: `[api] /docs, /redoc and
+  /openapi.json off (RAILWAY_ENVIRONMENT_NAME=production)`. Fehlt die
+  Zeile in Produktion, `CLEO_ENV=production` setzen. Lokal und in den
+  Tests bleiben sie an.
+- **Ohne `ANTHROPIC_API_KEY`** steht beim Start eine ERROR-Zeile im Log
+  (`[llm] ANTHROPIC_API_KEY is not set …`): Exporte kämen ohne Post-Text,
+  Hashtags und Bonus-Clips. Lehnt Anthropic den Key ab (401/403), ist das
+  ebenfalls ein ERROR (`[llm] ANTHROPIC KEY REJECTED …`), und der Job
+  bekommt eine `processing_warnings`-Notiz (`llm_skipped:caption` …).
+
 
 ## 10. Media storage (R2)
 
@@ -813,12 +839,14 @@ Proxies nicht erzeugen), `CLEO_MEDIA_ORPHAN_MAX` (200 Präfixe pro Lauf),
 `CLEO_PROXY_CACHE_GB` (5), `CLEO_PROBE_WORKERS` (4),
 `CLEO_MODAL_DEADLINE_S_PER_GB` (60, siehe 9.3), `CLEO_MEDIA_ROOT`
 (Ordner der lokalen Medien, Default `<CLEO_WORK_ROOT>/media`),
-`R2_ENDPOINT_URL` (nur Tests), `CLEO_UPLOAD_INITS_PER_HOUR` (60:
+`R2_ENDPOINT_URL` (nur Tests), `CLEO_UPLOAD_INITS_PER_HOUR` (20, bis
+2026-11-30: 60:
 so viele fortsetzbare Uploads darf ein Nutzer pro Stunde beginnen —
 bzw. eine Adresse, wenn Accounts aus sind — die des Besuchers:
 `X-Real-IP`, das Railways Edge setzt (nicht die Adresse der Verbindung, die
 ein wechselnder Railway-Proxy ist); ein einfacher presigned PUT
-(`/uploads/presign`) zählt mit;
+(`/uploads/presign`) und ein `POST /jobs` mit Datei (Formular-Upload)
+zählen mit;
 Fortsetzen und "Nochmal"
 eines gestoppten Uploads zählen nicht; darüber 429 `too_many_uploads`,
 die Web-App (v2) sagt "Zu viele Uploads in kurzer Zeit"; 0 = kein Limit),
@@ -1211,7 +1239,13 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   Analysen auf Railway selbst (ohne Modal) brauchen 3,5 × die Upload-Größe
   auf dem Volume: dort `CLEO_MAX_UPLOAD_GB` passend kleiner setzen. Audiodateien (`no_video`), Videos ohne
   Ton (`no_audio`) und Clips unter `CLEO_MIN_SECONDS` (`video_too_short`)
-  lehnt `POST /jobs` vor jeder Abbuchung ab.
+  lehnt `POST /jobs` vor jeder Abbuchung ab, ebenso eine Datei in R2, in
+  deren ersten Bytes der Header-Probe zweimal gar kein Format erkennt
+  (`unreadable_video`: ein PDF, ein Text; ein MP4, dessen `moov` am Ende
+  nicht gelesen werden konnte, gilt nie als solche). Leere Dateien
+  (0 Byte) bekommen 400 `empty_file` (vorher 413 `file_too_large`). Eine
+  Datei, die der Probe nicht lesen konnte und an der ffmpeg dann
+  scheitert, endet ohne neuen Versuch als `unreadable_video`.
 - `GET /admin/costs`: Speicher aus `media_bytes` der Jobs (R2-Preis für
   R2-Jobs), plus alte lokale Dateien.
 
@@ -1311,7 +1345,7 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_MAX_RUNNING_INGEST` | `CLEO_MAX_ANALYZE`, sonst 2; mit `CLEO_EXECUTOR_INGEST=modal`: **20** | gleichzeitige Analysen (wie bisher `CLEO_MAX_ANALYZE`; mit Modal brauchen sie hier weder Platte noch CPU) |
 | `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst 4 mit Modal / 2 ohne | gleichzeitige Renders (wie bisher `CLEO_MAX_RENDER`) |
 | `CLEO_MAX_QUEUE` | 20; mit `CLEO_EXECUTOR_INGEST=modal`: 200 | wartende Analysen, danach 503 `server_busy` (wie bisher) |
-| `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro Konto, danach 429 (wie bisher) |
+| `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro **angemeldetem** Konto, danach 429 (wie bisher); für anonyme Besucher gilt keins (bewusst, OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_TASK_MAX_ATTEMPTS` | 3 | gezählte Versuche (verlorene Lease, Infrastruktur-Fehler) |
 | `CLEO_TASK_RETRY_BACKOFF_S` | `30,120,600` | Wartezeit vor Versuch 2, 3, … |
 | `CLEO_TASK_LEASE_S` / `CLEO_TASK_HEARTBEAT_S` | 180 / 30 | ohne Heartbeat so lange → Reaper holt den Task zurück |
