@@ -426,6 +426,14 @@ test.describe("editor v2: the ripple round", TAG, () => {
     await page.waitForTimeout(3000);
     // at its limit the readout names the edge, not "Remove clip"
     await expect(page.getByTestId("ed-trim-readout")).not.toHaveAttribute("data-removing", "true");
+    // and the strip stopped with it: the edge still under the finger, the
+    // strip still (its start + keep rounds up to 21.91 on the 0.01 s grid,
+    // where the trim stops; the scroll went on there, the edge sliding away
+    // from the finger, until a small move by hand trimmed the clip away)
+    expect(Math.abs(center(await box(clip.getByTestId("clip-trim-end"))).x - (view.x + zone / 2))).toBeLessThan(6);
+    const sl = await strip(page).evaluate((el) => el.scrollLeft);
+    await page.waitForTimeout(800);
+    expect(Math.abs((await strip(page).evaluate((el) => el.scrollLeft)) - sl)).toBeLessThan(1);
     await p.up();
     await expect.poll(async () => (await stub.timeline(job.id))[4][1], SAVED).toBeLessThan(before[4][0] + 0.25);
     const after = await stub.timeline(job.id);

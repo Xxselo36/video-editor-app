@@ -328,6 +328,25 @@ export function trimToStep(
 }
 
 /**
+ * Where trimToStep stops clip `id`'s `mode` edge dragged as far as it goes
+ * towards the clip's other edge, `minLen` the shortest: on the 0.01 s grid
+ * when that rounds away from the clip, else exactly at the minimum, or
+ * back on the press-time edge within half a step. The v2 dock's edge
+ * auto-scroll stops there: measured against the minimum alone, the strip
+ * scrolled on without the edge. null for a clip not in the list.
+ */
+export function trimStop(
+  startSegs: EditorSeg[],
+  id: string,
+  mode: "start" | "end",
+  bounds: TrimBounds,
+  opts: TrimOpts = {},
+): number | null {
+  const s = trimToStep(startSegs, id, mode, mode === "end" ? -Infinity : Infinity, bounds, opts).find((x) => x.id === id);
+  return s ? (mode === "end" ? s.end : s.start) : null;
+}
+
+/**
  * The exact frame rate of a stored one (GET /jobs/{id} fps is rounded to
  * 4 decimals): 29.97 → 30000/1001, 23.976 → 24000/1001, 59.94 →
  * 60000/1001; 30.0002 → 30. Frame k starts at exactly k / exactFps — the

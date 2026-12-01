@@ -12,7 +12,7 @@
  */
 import { RotateCw, Upload } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PageTitle } from "@/components/PageTitle";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
@@ -67,6 +67,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
   const resume = useResumableUploads()?.find((r) => !r.completed) ?? null;
   const [discarding, setDiscarding] = useState(false);
   const [over, setOver] = useState(false);
+  const dragDepth = useRef(0);
   const { ios, preparing } = status;
 
   const discard = async (fp: string) => {
@@ -125,15 +126,26 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
         data-testid="upload-dropzone"
         data-over={over || undefined}
         data-resume={resume ? "" : undefined}
+        // over the card: counted from enter and leave (each element entered
+        // inside it is left again), not from leave's relatedTarget — Safari
+        // gave none, so crossing onto a link inside the card read as leaving
+        // it, and the example frames closed and opened again
+        onDragEnter={(e) => {
+          e.preventDefault();
+          dragDepth.current += 1;
+          setOver(true);
+        }}
         onDragOver={(e) => {
           e.preventDefault();
           setOver(true);
         }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+        onDragLeave={() => {
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setOver(false);
         }}
         onDrop={(e) => {
           e.preventDefault();
+          dragDepth.current = 0;
           setOver(false);
           drop(e.dataTransfer.files?.[0] ?? null);
         }}

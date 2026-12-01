@@ -596,6 +596,30 @@ test("New video's example frames: three stills, hidden from assistive tech; the 
   }
 });
 
+test("a file dragged across New video's card stays over it, also where Safari's leave has no relatedTarget @editor-v2", async ({ page }) => {
+  await openWithStorage(page, "/app/new");
+  const zone = page.getByTestId("upload-dropzone");
+  await expect(zone).toBeVisible();
+  // onto the card, then onto the button inside it: Safari sends the card's
+  // leave with no relatedTarget (WebKit bug 66547) — still over the card
+  await zone.evaluate((el) => {
+    const fire = (t: Element, type: string) =>
+      t.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+    const inner = el.querySelector("button")!;
+    fire(el, "dragenter");
+    fire(el, "dragover");
+    fire(inner, "dragenter");
+    fire(el, "dragleave");
+  });
+  await page.waitForTimeout(100);
+  await expect(zone).toHaveAttribute("data-over", "true");
+  // off the button and out of the card: not over it any more
+  await zone.evaluate((el) =>
+    el.querySelector("button")!.dispatchEvent(new DragEvent("dragleave", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })),
+  );
+  await expect(zone).not.toHaveAttribute("data-over");
+});
+
 test("not a video, or an empty file: refused on New video before a byte goes up, picked or dropped; a video of an odd type is taken @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const sent: string[] = [];

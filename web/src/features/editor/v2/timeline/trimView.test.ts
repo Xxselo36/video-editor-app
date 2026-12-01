@@ -78,5 +78,12 @@ describe("trim view (the ripple round)", () => {
     expect(splitScroll(120)).toEqual({ scroll: 120, offset: 0 });
     expect(splitScroll(0)).toEqual({ scroll: 0, offset: 0 });
     expect(splitScroll(-45)).toEqual({ scroll: 0, offset: 45 });
+    // a fraction goes to the offset, the scroll stays in whole px (WebKit
+    // cuts a written fraction off); drawn at the same place either way
+    const f = splitScroll(200.54);
+    expect(f.scroll).toBe(200);
+    expect(f.offset).toBeCloseTo(-0.54, 9);
+    expect(-f.scroll + f.offset).toBeCloseTo(-200.54, 9);
+    expect(Object.is(splitScroll(37).offset, -0)).toBe(false);
   });
 });

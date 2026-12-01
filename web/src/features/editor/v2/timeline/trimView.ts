@@ -64,9 +64,14 @@ export function pressScroll(mode: "start" | "end", eff: number, shiftPx: number)
   return mode === "start" ? eff - shiftPx : eff;
 }
 
-/** An effective scroll as the strip can show it: the scroll (never below
- *  0) and, below 0, the whole content offset to the right instead (a start
- *  trim near the strip's start; it closes up on release). */
+/** An effective scroll as the strip can show it: a scroll in whole px
+ *  (never below 0) and the rest as the content's offset — its fraction of
+ *  a px (WebKit keeps scrollLeft in whole px: a fraction written there was
+ *  cut off, and during a start trim what should stand still shook by up
+ *  to 1 px), and below 0 the whole offset to the right (a start trim near
+ *  the strip's start; it closes up on release). */
 export function splitScroll(eff: number): { scroll: number; offset: number } {
-  return eff >= 0 ? { scroll: eff, offset: 0 } : { scroll: 0, offset: -eff };
+  if (!(eff >= 0)) return { scroll: 0, offset: -eff };
+  const scroll = Math.floor(eff);
+  return { scroll, offset: scroll - eff || 0 };
 }

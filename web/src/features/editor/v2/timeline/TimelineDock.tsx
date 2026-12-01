@@ -98,6 +98,7 @@ import {
   trimRemoves,
   trimRipple,
   trimShift,
+  trimStop,
   trimToStep,
   TRIM_STEP_S,
   type EditorSeg,
@@ -937,20 +938,24 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       // the edge at its limit that way (a neighbour's footage, or the
       // shortest clip the release keeps after its frame snap: scrolled
       // shorter, the clip stays — only a drag by hand trims it away,
-      // state-3): no further
+      // state-3): no further. Shorter, the limit is where the trim itself
+      // stops (trimStop: the 0.01 s grid can round it away from the clip),
+      // else the strip scrolled on without the edge, which then sat apart
+      // from the finger (final review)
       const cur = d.last.find((x) => x.id === d.id);
       const shrink = d.mode === "end" ? dir < 0 : dir > 0;
       const fr = p.fps && p.fps > 0 ? exactFps(p.fps) : 0;
       const keep = MIN_CLIP_S + (fr ? 0.5 / fr : 0);
+      const stop = shrink ? trimStop(d.startSegs, d.id, d.mode, d.bounds, { snapS: snapRadiusS(k), minLen: keep }) : null;
       const atLimit =
         !!cur &&
         (d.mode === "end"
           ? dir > 0
             ? cur.end >= d.bounds.next - 1e-6
-            : cur.end <= cur.start + keep + 1e-6
+            : cur.end <= (stop ?? cur.start + keep) + 1e-6
           : dir < 0
             ? cur.start <= d.bounds.prev + 1e-6
-            : cur.start >= cur.end - keep - 1e-6);
+            : cur.start >= (stop ?? cur.end - keep) - 1e-6);
       if (d.mode === "end" && dir > 0 && !atLimit && !d.runway) {
         d.runway = true;
         writeExtent(d, k);
@@ -987,10 +992,10 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
         : d.mode === "end"
           ? dir > 0
             ? d.bounds.next - cur.end
-            : cur.end - cur.start - keep
+            : cur.end - (stop ?? cur.start + keep)
           : dir < 0
             ? cur.start - d.bounds.prev
-            : cur.end - keep - cur.start;
+            : (stop ?? cur.end - keep) - cur.start;
       if (Math.abs(pan) > room * k) {
         pan = dir * Math.max(0, room * k);
         d.panRest = 0;
@@ -1845,6 +1850,11 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       (x) => x * pps,
     );
   }, [trimming, pps, fps, clips, scrollX, viewW]);
+  // the trimmed clip's bounds as at the press (the readout's frame snap)
+  const trimBnds = useMemo(
+    () => (trimming ? trimBounds(trimming.startSegs, trimming.id, p.duration) : null),
+    [trimming, p.duration],
+  );
   // the trimmed clip got shorter than MIN_CLIP_S: it goes on release (state-3)
   const removing = !!trimming && trimRemoves(segs, trimming.id);
   const readout = (() => {
@@ -1859,8 +1869,13 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
     const inward = (room: number) => Math.min(1, Math.max(0, 1 - room / READOUT_LEAN_PX));
     const lean = -50 * (1 + inward(scrollX + viewW - x) - inward(x - scrollX));
     if (removing) return { x, lean, text: t("editor.trim.remove"), removing: true, edge: undefined };
-    // the edge's frame, which the export uses (the handle itself moves in 0.01 s) ...
-    const used = frameEdge(edge, fps);
+    // the edge's frame, which the release commits and the export uses (the
+    // handle itself moves in 0.01 s): releaseTrim's frame snap, a bound
+    // exact and a kept clip never under MIN_CLIP_S (one frame on, then) ...
+    const snapped = trimBnds
+      ? snapTrimToFrame(segs, trimming.id, trimming.mode, trimBnds, fps, MIN_CLIP_S).find((x) => x.id === trimming.id)
+      : undefined;
+    const used = snapped ? (trimming.mode === "start" ? snapped.start : snapped.end) : frameEdge(edge, fps);
     // ... read on the ruler's clock: the edited video's time where the strip
     // draws the edge. The source time read as another second (owner: "29,30 s"
     // above a ruler at 24,0). data-edge keeps the source second.

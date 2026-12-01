@@ -26,6 +26,7 @@ import {
   trimRemoves,
   trimRipple,
   trimShift,
+  trimStop,
   trimTo,
   zoomLimits,
   type EditorSeg,
@@ -423,6 +424,32 @@ describe("round 2: trims that remove, a zoom-scaled snap (state-3, drag-13)", ()
     // a nearest frame that keeps MIN_CLIP_S is still the nearest frame
     const roomy: EditorSeg[] = [a[0], { id: "b", start: 3.47, end: 3.63 }, a[2]];
     expect(snapTrimToFrame(roomy, "b", "end", trimBounds(roomy, "b", 10), 30, MIN_CLIP_S)[1].end).toBe(109 / 30);
+  });
+
+  it("trimStop: where the trim itself stops a shortening edge (the edge scroll's limit)", () => {
+    const keep = MIN_CLIP_S + 0.5 / 30;
+    const list = (b: { start: number; end: number }): EditorSeg[] => [
+      { id: "a", start: 0, end: 2 },
+      { id: "b", ...b },
+      { id: "c", start: 40, end: 50 },
+    ];
+    const stopOf = (segs: EditorSeg[], mode: "start" | "end") => trimStop(segs, "b", mode, trimBounds(segs, "b", 60), { minLen: keep });
+    // end: start + keep (21.9067) rounds up to 21.91 — the trim stops there,
+    // not at start + keep, so a scroll measured against that never ended
+    const up = list({ start: 21.74, end: 29.304 });
+    expect(stopOf(up, "end")).toBe(21.91);
+    const far = trimToStep(up, "b", "end", -1e6, trimBounds(up, "b", 60), { minLen: keep })[1];
+    expect(far.end).toBe(stopOf(up, "end"));
+    // rounding towards the clip would make it shorter: exactly start + keep
+    const down = list({ start: 21.748, end: 29.304 });
+    expect(stopOf(down, "end")).toBeCloseTo(21.748 + keep, 9);
+    // start: end - keep (4.8433) rounds down to 4.84, away from the clip
+    expect(stopOf(list({ start: 3, end: 5.01 }), "start")).toBe(4.84);
+    // end - keep (4.8383) would round up into the clip: exactly end - keep
+    expect(stopOf(list({ start: 3, end: 5.005 }), "start")).toBeCloseTo(5.005 - keep, 9);
+    // a press-time edge within half a step of it: the trim keeps that edge
+    expect(stopOf(list({ start: 21.74, end: 21.913 }), "end")).toBe(21.913);
+    expect(trimStop(up, "x", "end", trimBounds(up, "x", 60), { minLen: keep })).toBeNull();
   });
 
   it("a split never leaves a piece under MIN_CLIP_S (v2)", () => {
