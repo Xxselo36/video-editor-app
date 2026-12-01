@@ -4859,7 +4859,8 @@ async def _accept_upload(
                 raise _file_too_large()
             probed = await _probe_upload(storage_key)
             seconds, has_audio, has_video = probed
-            unreadable = bool(getattr(probed, "unreadable", False))
+            unreadable = (bool(getattr(probed, "unreadable", False))
+                          and _refuse_unreadable())
             # The header probe read nothing at all (the worker's own
             # failure then isn't retried as ours, worker._ingest_failure).
             unprobed = seconds is None and has_audio is None and has_video is None
@@ -5205,6 +5206,14 @@ class _Probed(tuple):
 
 # ffprobe's own line when opening the input fails with AVERROR_INVALIDDATA.
 _INVALID_DATA = ": Invalid data found when processing input"
+
+
+def _refuse_unreadable() -> bool:
+    """CLEO_REFUSE_UNREADABLE_UPLOADS (default on): POST /jobs refuses an
+    upload in R2 that the header probe proves is no audio or video file
+    (_no_media). Off ("0") only for the e2e stub, whose suites upload
+    random bytes as stand-ins for videos (its analysis never reads them)."""
+    return os.environ.get("CLEO_REFUSE_UNREADABLE_UPLOADS", "1").strip() != "0"
 
 
 def _no_media(stderr: str | None) -> bool:

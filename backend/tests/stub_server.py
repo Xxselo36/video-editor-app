@@ -213,6 +213,12 @@ def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
     # suites' uploads were refused (429 too_many_uploads) — no part went
     # up. The suites that show that refusal answer it themselves.
     os.environ.setdefault("CLEO_UPLOAD_INITS_PER_HOUR", "0")
+    # The suites upload random bytes as videos (resumes, part retries,
+    # fingerprints need sizes and contents of their own), and the stub's
+    # analysis never reads them: the header probe's certain "no media
+    # file" refusal (main.py _refuse_unreadable) would refuse them all.
+    # backend/tests cover that refusal.
+    os.environ.setdefault("CLEO_REFUSE_UNREADABLE_UPLOADS", "0")
     if args.auth:
         os.environ["CLEO_AUTH_TEST"] = "1"
     else:
