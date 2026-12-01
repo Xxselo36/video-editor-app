@@ -107,3 +107,33 @@ def test_probe_workflows_install_botocore():
     for wf in ("ops-watch.yml", "modal-deploy.yml"):
         text = (REPO / ".github" / "workflows" / wf).read_text()
         assert '"botocore>=1.43,<1.44"' in text, wf
+
+
+def test_the_diagnose_log_publishes_no_job_ids():
+    """The diagnose step's log is public, and with accounts off a job id
+    is all it takes to open a project (launch audit #11): the Modal log
+    lines it prints have every run of 12+ hex digits (job ids, upload
+    keys) and Clerk user ids masked, and no start/finish lines."""
+    import re
+    import subprocess
+    wf = (REPO / ".github" / "workflows" / "modal-deploy.yml").read_text()
+    m = re.search(r"modal app logs cleocuts-render 2>&1 \\\n(.*?)\| tail -60",
+                  wf, re.S)
+    assert m, "the diagnose step's log filter moved"
+    filters = " ".join(line.strip().rstrip("\\").strip()
+                       for line in m.group(1).splitlines())
+    sample = (
+        "[analyze] job 0123456789ab attempt 4f3e2d1c0b9a8f7e failed: boom\n"
+        "[analyze] job 0123456789ab starting\n"
+        "[render] job 0123456789ab finished in 12 s\n"
+        "FileNotFoundError: input not found at /vol/abcdef012345/in.mp4\n"
+        "Error: uploads/user_2abcDEF345ghiJKL678/"
+        "00112233445566778899aabbccddeeff.mp4\n")
+    out = subprocess.run(["bash", "-c", f"cat {filters}"], input=sample,
+                         capture_output=True, text=True, check=True).stdout
+    assert out.count("\n") == 3                     # the error lines
+    for secret in ("0123456789ab", "abcdef012345", "user_2abc",
+                   "00112233445566778899"):
+        assert secret not in out, secret
+    assert "job <id> attempt <id> failed" in out
+    assert "starting" not in out and "finished" not in out

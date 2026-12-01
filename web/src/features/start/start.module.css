@@ -230,6 +230,29 @@
   color: var(--danger);
   text-wrap: pretty;
 }
+/* The terms of an upload: small print at the card's foot, as quiet as the
+ * limits. Its link is the one part that takes a tap (the rest is the
+ * card's button); a taller hit area than the line, the lines unmoved. */
+.terms {
+  max-width: 30rem;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-wrap: balance;
+}
+.terms a {
+  padding-block: 6px;
+  color: var(--text-body);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text-body) 55%, transparent);
+  text-underline-offset: 3px;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s ease, opacity 0.12s ease;
+}
+.terms a:active {
+  opacity: 0.7;
+}
 .privacy {
   display: inline-flex;
   align-items: center;
@@ -260,8 +283,24 @@
   .privacy:hover {
     opacity: 0.8;
   }
+  .terms a:hover {
+    color: var(--text-strong);
+    text-decoration-color: currentColor;
+  }
   .resumeDiscard:hover:not(:disabled) {
     background: var(--surface-1);
+  }
+}
+
+/* Short phones (a 4.7-inch iPhone in Safari shows about 375 × 550): a
+ * smaller frame and closer spacing, so the terms at the card's foot are
+ * above the tab bar before a pick, as on taller phones. */
+@media (max-width: 959.98px) and (max-height: 600px) {
+  .face {
+    gap: 18px;
+  }
+  .ghost {
+    width: 72px;
   }
 }
 

@@ -12,9 +12,13 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   already_rendering: "app.notice.alreadyExporting",
   audio_silent: "app.audio.silent",
   auth_required: "app.errors.signInRequired",
+  // The open beta's daily capacity is used up (503): tomorrow, not never.
+  beta_full_today: "app.errors.betaFullToday",
   // 409s of POST /jobs/{id}/reopen (UX11): running, or a failed analysis
   busy: "app.errors.busy",
   doc_not_ready: "app.errors.docNotReady",
+  // An upload of 0 bytes (400; also refused when picked, StartScreen).
+  empty_file: "app.errors.emptyFile",
   file_too_large: "app.errors.fileTooLarge",
   media_expired: "app.errors.expired",
   media_unavailable: "app.errors.mediaUnavailable",

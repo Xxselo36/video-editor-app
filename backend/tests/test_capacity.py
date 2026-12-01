@@ -368,9 +368,10 @@ def test_resume_and_retry_dont_spend_inits(client, r2, auth_on, bearer,
                                            monkeypatch):
     """One init per new upload: a resume (/parts with the saved ticket),
     re-signing parts and a complete that is retried never count; an
-    init that fails at R2 is taken back. The default is 60 an hour."""
+    init that fails at R2 is taken back. The default is 20 an hour (the
+    open beta; 60 before)."""
     monkeypatch.setenv("CLEO_DISK_FACTOR", "0")
-    assert M._init_limit() == 60
+    assert M._init_limit() == 20
     h = bearer()
     r = _init(client, 40 * 1024 * 1024, headers=h)
     assert r.status_code == 200
@@ -433,9 +434,9 @@ def test_admin_capacity_report(client, r2, auth_on, bearer, monkeypatch):
     [entry] = body["inflight"]["entries"]
     assert entry["kind"] == "upload" and entry["has_thread"] is False
     assert body["limits"]["CLEO_DISK_FACTOR"] == 3.5
-    assert body["limits"]["CLEO_UPLOAD_INITS_PER_HOUR"] == 60
+    assert body["limits"]["CLEO_UPLOAD_INITS_PER_HOUR"] == 20
     assert body["limits"]["CLEO_MAX_UPLOAD_GB"] == 1
-    assert body["init_rate"]["limit_per_hour"] == 60
+    assert body["init_rate"]["limit_per_hour"] == 20
     fits = {f["size_gb"]: f["fits"] for f in body["fits_now"]}
     assert fits[0.5] and fits[4]          # 8.5 GB room, 4 GB needs 7.75
     assert body["refusals"]["by_code"]["24h"] == {"file_too_large": 3}
@@ -450,7 +451,7 @@ def test_admin_capacity_report(client, r2, auth_on, bearer, monkeypatch):
     assert recent[0]["who"] not in text
     assert "total 10 GB" in text and "file_too_large 3" in text
     assert "  4 GB: needs 7.75 GB -> fits" in text
-    assert "CLEO_UPLOAD_INITS_PER_HOUR = 60" in text
+    assert "CLEO_UPLOAD_INITS_PER_HOUR = 20" in text
     # where the analyses run: here (the default executor), so this disk
     # is what limits an upload
     from backend import taskq

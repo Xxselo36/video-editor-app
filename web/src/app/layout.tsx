@@ -6,6 +6,7 @@ import { ERROR_REPORTING_ENABLED } from "@/lib/errorReporting";
 import { ErrorReporting } from "@/components/ErrorReporting";
 import { ANALYTICS_ENABLED } from "@/lib/analytics";
 import { AnalyticsMount } from "@/components/AnalyticsMount";
+import { SharedClientCode } from "@/components/SharedClientCode";
 import { LANG_INIT_SCRIPT } from "@/i18n/langs";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 
@@ -52,6 +53,8 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: LANG_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
+        {/* One shared copy of the i18n runtime and next/link (see the file). */}
+        <SharedClientCode />
         {/* Accounts (Clerk) only when configured — otherwise no provider
             and no Clerk code at all, exactly like the anonymous beta. */}
         {AUTH_ENABLED ? <AuthProvider>{children}</AuthProvider> : children}

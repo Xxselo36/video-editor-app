@@ -48,6 +48,8 @@ JOB_ERRORS: dict[str, str] = {
                       "Please upload a shorter one.",
     "file_too_large": "The file is larger than {max_gb} GB. "
                       "Please export it smaller.",
+    # A file of 0 bytes (multipart init / presign, POST /jobs).
+    "empty_file": "This file is empty. Please choose a video file.",
     "audio_silent": "The audio is silent.",
     "unreadable_video": "The video could not be read. "
                         "Please export it again as MP4 and upload that.",
@@ -57,6 +59,10 @@ JOB_ERRORS: dict[str, str] = {
     "server_storage_full": "Our servers are busy. "
                            "Please try again in a few minutes.",
     "server_busy": "Our servers are busy. Please try again in a few minutes.",
+    # The daily spend cap (backend/main.py _check_spend_cap): new uploads
+    # refused, exports too from twice the cap (503 + Retry-After).
+    "beta_full_today": "The beta is full for today. "
+                       "Please try again tomorrow.",
     "processing_interrupted":
         "Processing was interrupted. Please upload the video again.",
     "processing_failed": "Processing failed. Please try again.",

@@ -307,7 +307,7 @@ def test_r2_stub_lets_a_whole_run_open_its_uploads(tmp_path):
     """The R2 suites' pages are all 127.0.0.1, one caller with auth off:
     a whole run (both projects, CI's retries) opens more multipart
     uploads than production lets one caller open in an hour
-    (CLEO_UPLOAD_INITS_PER_HOUR, 60). The stub has no such cap: the last
+    (CLEO_UPLOAD_INITS_PER_HOUR, 20). The stub has no such cap: the last
     suites' uploads were refused (429 too_many_uploads) on CI."""
     with _running_stub(tmp_path, "--r2") as api:
         assert api.json("GET", "/_test/info")["r2"] is True

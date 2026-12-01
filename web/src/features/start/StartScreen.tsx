@@ -10,8 +10,9 @@
  * This component owns the file inputs and the iOS pick logic:
  * - After the chooser closes, "Video wird vorbereitet…" until the file
  *   arrives (./usePreparing; iOS may download or convert it first) and
- *   while it is checked: the pick-time check (D9: an audio file, size,
- *   length, plan and minutes) refuses here, before any byte goes up.
+ *   while it is checked: the pick-time check (D9: not a video or an
+ *   empty file, an audio file, size, length, plan and minutes) refuses
+ *   here, before any byte goes up.
  * - On iOS the chooser offers the original formats (./videoPicker); when
  *   iOS gives up on a very large video (./pickWatch), a hint says why and
  *   "Pick anyway" opens the chooser without a format filter (iOS converts
@@ -51,6 +52,7 @@ import {
   type StartActions,
   type StartView,
 } from "./pendingStart";
+import { takeHandedOver } from "./handoff";
 import { DROP_ID, PickScreen, type PickStatus } from "./PickScreen";
 import { STALL_MS, usePickWatch } from "./pickWatch";
 import { probeVideo } from "./probe";
@@ -174,6 +176,19 @@ export function StartScreen() {
     setPickError(null);
     setTooBig(null);
     setRefusal(null);
+    // Not a video (a PDF or a photo dropped on the card, a document picked
+    // without the chooser's filter) or an empty file: refused here, before
+    // a byte goes up (the server would refuse it only after the upload, or
+    // fail it minutes into the analysis). An audio file is the pick-time
+    // check's, with its own words.
+    if (pickedKind(f) === "other") {
+      setRefusal(() => (tt: TFn) => tt("app.start.notVideo"));
+      return;
+    }
+    if (f.size === 0) {
+      setRefusal(() => (tt: TFn) => describeError({ code: "empty_file" }, tt, { v2: true }));
+      return;
+    }
     // This very file uploads in this page already (its card is in
     // Projects): no second upload.
     if (isUploading(f) && !isCancelling(f)) {
@@ -247,6 +262,9 @@ export function StartScreen() {
     const f = input.files?.[0] ?? null;
     // (The same video again must fire change again: after X, say.)
     input.value = "";
+    takeOriginalFile(f);
+  };
+  const takeOriginalFile = (f: File | null) => {
     if (f && !busy.current && originalTooBig(f.size, limits.max_upload_bytes, { ios, original: true })) {
       donePreparing();
       watch.arrived();
@@ -271,6 +289,19 @@ export function StartScreen() {
     }
     void take(f, "any");
   };
+
+  // A video picked with "Anderes Video wählen" on a refused Projects tile
+  // (./handoff): taken as if picked here, unless a start waits on this
+  // screen already (the tile leads here without a pick then). A tick
+  // after mounting: a remount in development's strict mode takes it once.
+  const takeHanded = useEffectEvent(() => {
+    const f = takeHandedOver();
+    if (f && !getPendingStart()) takeOriginalFile(f);
+  });
+  useEffect(() => {
+    const id = setTimeout(() => takeHanded(), 0);
+    return () => clearTimeout(id);
+  }, []);
 
   useEffect(() => {
     // A cancelled chooser: nothing is coming (iOS: maybe it gave up).

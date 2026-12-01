@@ -7,6 +7,7 @@ import {
   partLength,
   recordGone,
   uploadLimitHit,
+  wantsSinglePut,
 } from "@/lib/chunkedUpload";
 import { DEFAULT_LIMITS } from "@/lib/config";
 
@@ -59,6 +60,23 @@ describe("recordGone", () => {
 
   it("keeps it on retryable answers", () => {
     for (const s of [401, 409, 429, 500, 502, 503]) expect(recordGone(e(s))).toBe(false);
+  });
+});
+
+describe("wantsSinglePut", () => {
+  const e = (status: number, detail: unknown = "x") => new ApiError(status, detail);
+
+  it("falls back when there is no multipart API or no R2", () => {
+    for (const s of [404, 405]) expect(wantsSinglePut(e(s))).toBe(true);
+    expect(wantsSinglePut(e(409, "use_single_put"))).toBe(true);
+    expect(wantsSinglePut(e(503, "Direct upload not available on this deployment."))).toBe(true);
+  });
+
+  it("takes a capacity 503 as the answer, so no bytes go up", () => {
+    for (const code of ["server_busy", "beta_full_today", "server_storage_full"]) {
+      expect(wantsSinglePut(e(503, { code, message: "m" }))).toBe(false);
+    }
+    expect(wantsSinglePut(e(400, { code: "empty_file", message: "m" }))).toBe(false);
   });
 });
 

@@ -13,7 +13,7 @@
  * and its card show the rest.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useT } from "@/i18n";
+import { useT, type TFn } from "@/i18n";
 import { refreshMe } from "@/lib/account";
 import { apiFetch } from "@/lib/api";
 import { describeError, jobErrorText } from "@/lib/errors";
@@ -25,6 +25,8 @@ export type ExportPhase = "closed" | "confirm" | "saving" | "rendering" | "done"
 
 const POLL_MS = 1500;
 const RENDER_FAILURES = new Set(["render_failed", "render_unavailable", "render_timeout"]);
+/** A message in the UI language of the moment. */
+type Wording = (t: TFn) => string;
 
 export type ExportFlow = {
   phase: ExportPhase;
@@ -65,7 +67,9 @@ export function useExportFlow({
   const t = useT();
   const [phase, setPhase] = useState<ExportPhase>("closed");
   const [job, setJob] = useState<JobStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Why it didn't go (and below, why the edit didn't reopen): worded at
+  // render, so a language switch in the header rewords it.
+  const [error, setError] = useState<Wording | null>(null);
   const [failures, setFailures] = useState(0);
   const [instant, setInstant] = useState(false);
   // POST /render answered: from then on the job's state is the truth.
@@ -73,7 +77,7 @@ export function useExportFlow({
   // A hidden tab: "your video is ready" comes from the jobs store's poll.
   useWatchWhileHidden(phase === "rendering" && posted);
   const [reopening, setReopening] = useState(false);
-  const [reopenError, setReopenError] = useState<string | null>(null);
+  const [reopenError, setReopenError] = useState<Wording | null>(null);
   const actions = useRef<{ save: () => Promise<void>; reset: () => void } | null>(null);
   const started = useRef(false);
   const phaseRef = useRef(phase);
@@ -115,7 +119,7 @@ export function useExportFlow({
           // A render failure: the sheet's own words ("Export failed" +
           // "Your edits are saved"); the v1 catalogue text points to the
           // dashboard ("open the project"). Other causes as mapped.
-          setError(RENDER_FAILURES.has(j.error_code ?? "") ? null : jobErrorText(j, t));
+          setError(RENDER_FAILURES.has(j.error_code ?? "") ? null : () => (tt: TFn) => jobErrorText(j, tt));
           setFailures((n) => n + 1);
           setPhase("failed");
           actions.current?.reset();
@@ -129,7 +133,7 @@ export function useExportFlow({
       live = false;
       clearTimeout(timer);
     };
-  }, [phase, posted, load, t]);
+  }, [phase, posted, load]);
 
   const open = useCallback(
     (a: { save: () => Promise<void>; reset: () => void }) => {
@@ -166,11 +170,11 @@ export function useExportFlow({
       })
       .catch((e: unknown) => {
         // Not started (a cap, offline): nothing failed on the server.
-        setError(describeError(e, t));
+        setError(() => (tt: TFn) => describeError(e, tt));
         setPhase("failed");
         actions.current?.reset();
       });
-  }, [t]);
+  }, []);
 
   const confirm = useCallback(() => {
     const a = actions.current;
@@ -180,12 +184,12 @@ export function useExportFlow({
     void a.save().then(() => {
       // The session didn't get to onApply: the timeline wasn't stored.
       if (!started.current && phaseRef.current === "saving") {
-        setError(t("app.errors.saveEditsFailed"));
+        setError(() => (tt: TFn) => tt("app.errors.saveEditsFailed"));
         setPhase("failed");
         a.reset();
       }
     });
-  }, [t]);
+  }, []);
 
   const retry = useCallback(() => {
     setError(null);
@@ -213,14 +217,14 @@ export function useExportFlow({
         setPhase("closed");
         onReopened();
       })
-      .catch((e: unknown) => setReopenError(describeError(e, t)))
+      .catch((e: unknown) => setReopenError(() => (tt: TFn) => describeError(e, tt)))
       .finally(() => setReopening(false));
-  }, [jobId, onReopened, t]);
+  }, [jobId, onReopened]);
 
   return {
     phase,
     job,
-    error,
+    error: error?.(t) ?? null,
     failures,
     instant,
     busy: phase === "saving" || phase === "rendering",
@@ -231,6 +235,6 @@ export function useExportFlow({
     start,
     editAgain,
     reopening,
-    reopenError,
+    reopenError: reopenError?.(t) ?? null,
   };
 }

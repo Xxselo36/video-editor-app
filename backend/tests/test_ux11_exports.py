@@ -881,3 +881,47 @@ def test_a_speculative_render_cut_off_by_a_restart_is_settled(spec_on):
                  spec={"gen": 1, "status": "running", "at": time.time()})
     assert M._settle_stale_specs(0.0) == 1
     assert store.get(other.id).spec["status"] == "failed"
+
+
+# ── the daily spend cap (launch audit 2026-11-30, #8) ────────────────
+
+
+@pytest.fixture
+def spent(monkeypatch):
+    """Book `usd` in the spend ledger; every check reads it again (in
+    production once a minute); the cap at 5 USD a day."""
+    monkeypatch.setattr(M, "_SPEND_TTL_S", 0.0)
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "5")
+
+    def book(usd):
+        store.record_event("spend", "0123456789ab",
+                           {"usd": usd, "stage": "analyze"})
+    return book
+
+
+def test_exports_go_on_up_to_twice_the_daily_spend_cap(client, render, spent):
+    """New uploads stop at the cap; a project already analysed can still
+    be exported up to twice it — then 503 beta_full_today too, before
+    anything starts (the job stays in review)."""
+    spent(6.0)                                       # over the cap
+    job = _review_job()
+    _export(client, job.id)
+    spent(4.0)                                       # 10.0 + the render
+    other = _review_job()
+    r = client.post(f"/jobs/{other.id}/render", json=V2_BODY)
+    assert (r.status_code, r.json()["code"], r.headers["Retry-After"]) == (
+        503, "beta_full_today", "3600")
+    assert store.get(other.id).status == "awaiting_review"
+    assert len(render.calls) == 1
+
+
+def test_no_speculative_render_while_the_spend_cap_holds(render, spec_on,
+                                                         spent, monkeypatch):
+    """A render on a guess (CLEO_SPECULATIVE_RENDER) spends for maybe
+    nothing: none from the cap on."""
+    spent(5.0)
+    job = _review_job()
+    assert M._maybe_speculate(job.id) is False
+    assert store.get(job.id).spec is None and render.calls == []
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "0")     # cap off
+    assert M._maybe_speculate(job.id) and _spec_done(job.id)

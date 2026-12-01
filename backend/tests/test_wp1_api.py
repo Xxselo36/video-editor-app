@@ -143,11 +143,19 @@ def test_settings_resolution_values(value, kept):
     assert "smartcam_format" not in out and "voice_triggers" not in out
 
 
-def test_cost_test_flag_only_for_service_or_auth_off():
-    assert M._clean_settings({"_cost_test": True}, None) == {"_cost_test": True}
+def test_cost_test_flag_only_for_the_service():
+    """A tagged job's spend is left out of the daily spend cap and the
+    alerts: with accounts off only a request with the admin token may
+    tag one (before: any anonymous caller)."""
+    assert M._clean_settings({"_cost_test": True}, None) == {}
+    assert M._clean_settings({"_cost_test": True}, None,
+                             admin_token=True) == {"_cost_test": True}
     assert M._clean_settings({"_cost_test": True},
                              auth.SERVICE_USER) == {"_cost_test": True}
     assert M._clean_settings({"_cost_test": True}, auth.User("u")) == {}
+    # (a signed-in user's token is no admin token)
+    assert M._clean_settings({"_cost_test": True}, auth.User("u"),
+                             admin_token=True) == {}
 
 
 # ── caps (413) ───────────────────────────────────────────────────────

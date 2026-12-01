@@ -267,7 +267,7 @@ test.describe("the Vorschau", TAG, () => {
     await expect(page.getByTestId("preview-finish")).toHaveAttribute("data-state", "idle");
   });
 
-  test("a failed analysis: the reason, the refund, Try another video; delete through ⋯", async ({ page, stub }) => {
+  test("a failed analysis: the reason, the refund, Choose another video; delete through ⋯", async ({ page, stub }) => {
     const job = await stub.seed("err_unreadable");
     await openVorschau(page, job.id);
     await expect(vorschau(page)).toHaveAttribute("data-state", "failed");
@@ -277,6 +277,7 @@ test.describe("the Vorschau", TAG, () => {
     await expect(page.getByTestId("preview-refund")).toHaveText("The minutes were credited back.");
     await expect(page.getByTestId("preview-finish")).toHaveCount(0);
     await expect(page.getByTestId("preview-refine")).toHaveCount(0);
+    await expect(page.getByTestId("preview-another")).toHaveText("Choose another video");
     await page.getByTestId("preview-another").click();
     await expect(page).toHaveURL(`${WEB}/app/new`);
     await page.goBack();
@@ -1240,5 +1241,40 @@ test.describe("the Vorschau and changes the server doesn't have yet", TAG, () =>
     await open.click();
     await expect(page).toHaveURL(`${WEB}/app/edit/${job.id}`);
     await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
+  });
+});
+
+test.describe("the Vorschau while the server can't be reached", TAG, () => {
+  test("its shape, then after a few tries the note and Try again (the tries go on by themselves); Try again asks at once", async ({ page, stub }) => {
+    const job = await stub.seed("review");
+    // GET /jobs/{id} gets no answer (offline, the API blocked) while `down`.
+    let down = true;
+    let gets = 0;
+    await page.route(`${API}/jobs/${job.id}`, (r: Route) => {
+      if (r.request().method() !== "GET") return r.fallback();
+      gets++;
+      return down ? r.abort("internetdisconnected") : r.fallback();
+    });
+    await openWithStorage(page, `/app/p/${job.id}`, { ...TOUR_DONE, "cleocuts.lang": "de" });
+    const shape = page.getByTestId("project-loading");
+    await expect(shape).toBeVisible();
+    const note = page.getByTestId("project-offline");
+    await expect(note).toBeEmpty();
+    // About 6 s: the third try failed.
+    await expect(note).toHaveText("Der Server ist gerade nicht erreichbar. Wir versuchen es weiter.", { timeout: 20_000 });
+    expect(gets).toBeGreaterThanOrEqual(3);
+    await expect(shape).toBeVisible();
+    const retry = page.getByTestId("project-offline-retry");
+    await expect(retry).toHaveText("Erneut versuchen");
+    // In view, also on a phone (where the buttons will be).
+    await expect(note).toBeInViewport();
+    await expect(retry).toBeInViewport();
+    // Back: Try again asks at once (the next try of its own is 8 s away).
+    down = false;
+    const before = gets;
+    await retry.click();
+    await expect(vorschau(page)).toBeVisible({ timeout: 6000 });
+    expect(gets).toBeGreaterThan(before);
+    await expect(note).toHaveCount(0);
   });
 });

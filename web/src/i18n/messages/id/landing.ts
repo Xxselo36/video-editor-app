@@ -68,7 +68,7 @@ export const idLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.plans": "Paket bulanan, masing-masing dengan jumlah menit video tertentu. Semua detailnya ada di halaman harga.",
   "site.faq.price.link": "Lihat harga",
   "site.faq.delete.q": "Bisakah aku menghapus videoku?",
-  "site.faq.delete.a": "Bisa. Hapus proyek sebuah video kapan saja, bahkan saat Cleo masih mengerjakannya, dan video serta semua editannya dihapus dari server kami.",
+  "site.faq.delete.a": "Bisa. Hapus proyek sebuah video kapan saja, bahkan saat Cleo masih mengerjakannya: video dan editannya langsung dihapus dari server kami, dan data proyeknya hilang dari cadangan database kami (yang tidak berisi video) dalam 15\u00a0hari. Detailnya ada di kebijakan privasi.",
   "site.final.title": "Rekam video berikutnya bareng Cleo.",
   "site.final.beta": "Gratis selama beta terbuka.",
 };

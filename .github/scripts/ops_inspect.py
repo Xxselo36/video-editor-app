@@ -3,8 +3,9 @@
 Reads the live backend's /admin/capacity (X-Admin-Token) and prints the
 disk of CLEO_TMP_ROOT, what the jobs in flight reserve, what a
 10-minute upload of 0.5–4 GB needs and whether it fits now, the
-in-flight entries, the multipart-init rate, the CLEO_* limits in effect
-and the newest upload refusals (upload_refused events) — then a short
+in-flight entries, the upload-start rate, the CLEO_* limits in effect
+(with whom they hold), the states of the providers' API keys and the
+newest upload refusals (upload_refused events) — then a short
 diagnosis.
 
 Env: CLEO_ADMIN_TOKEN (required), CLEO_API (default
@@ -33,6 +34,16 @@ _EXC = re.compile(r"^[A-Z][A-Za-z0-9]{0,63}$")
 REFUSAL_COLUMNS = ("age_s", "where", "code", "status", "size_gb", "seconds",
                    "free_gb", "reserved_gb", "need_gb", "n_upload",
                    "n_analyze", "n_render")
+# Whom a limit holds, where not every caller (the report's limit_scope;
+# this for a backend from before it).
+LIMIT_SCOPE = {"CLEO_MAX_ACTIVE_PER_USER": "signed_in_only"}
+SCOPE_TEXT = {"signed_in_only": "signed-in only: no cap per anonymous "
+                                "visitor, OPERATIONS.md"}
+# What a provider key's state means (GET /status: anthropic_key, groq_key).
+KEY_TEXT = {"ok": "ok", "missing": "MISSING (env var not set)",
+            "rejected": "REJECTED by the provider (401/403)",
+            "error": "check failed (network / provider), not known",
+            "unchecked": "not checked yet"}
 
 
 def safe(value) -> str:
@@ -176,6 +187,9 @@ def diagnose(c: dict) -> list[str]:
     if codes.get("server_busy"):
         out.append(f"QUEUE: {codes['server_busy']} refusal(s) server_busy "
                    "(CLEO_MAX_QUEUE).")
+    if codes.get("beta_full_today"):
+        out.append(f"SPEND CAP: {codes['beta_full_today']} refusal(s) "
+                   "beta_full_today (CLEO_SPEND_CAP_USD_PER_DAY reached).")
     entries = (c.get("inflight") or {}).get("entries") or []
     stale = [e for e in entries
              if not e.get("has_thread") and (e.get("age_s") or 0) > 600]
@@ -218,15 +232,22 @@ def report(c: dict) -> list[str]:
                      f"{safe(e.get('need_gb'))} GB, worker thread "
                      f"{safe(e.get('has_thread'))}")
     rate = c.get("init_rate") or {}
-    lines.append("== multipart inits (last hour) ==")
+    # CLEO_UPLOAD_INITS_PER_HOUR counts every way an upload starts.
+    lines.append("== upload starts (last hour: multipart inits, presigned "
+                 "PUTs, form uploads) ==")
     lines.append(f"limit {safe(rate.get('limit_per_hour'))}/h per caller; "
-                 f"{safe(rate.get('events'))} init(s) by "
+                 f"{safe(rate.get('events'))} start(s) by "
                  f"{safe(rate.get('keys'))} caller(s), at most "
                  f"{safe(rate.get('max_per_key'))} by one")
     lines.append("== limits in effect ==")
+    scope = c.get("limit_scope") or LIMIT_SCOPE
     for k, v in sorted((c.get("limits") or {}).items()):
         if re.match(r"^CLEO_[A-Z0-9_]+$", str(k)):
-            lines.append(f"  {k} = {safe(v)}")
+            note = scope.get(k) if isinstance(scope, dict) else None
+            lines.append(f"  {k} = {safe(v)}"
+                         + (f" ({SCOPE_TEXT.get(note, safe(note))})"
+                            if note else ""))
+    lines.extend(keys(c.get("keys")))
     ref = c.get("refusals") or {}
     by_code = ref.get("by_code") or {}
     lines.append("== upload refusals ==")
@@ -264,6 +285,17 @@ def analyses(w) -> list[str]:
     lines.append(f"  analyses run on {where.get(w.get('ingest'), safe(w.get('ingest')))}; "
                  f"task queue {safe(w.get('queue'))}: {safe(w.get('running_ingest'))} "
                  f"at once, up to {safe(w.get('max_queue'))} waiting")
+    return lines
+
+
+def keys(k) -> list[str]:
+    """The providers' API keys of the API process (states only)."""
+    lines = ["== provider keys (Railway) =="]
+    if not isinstance(k, dict):
+        return lines + ["  not reported (a backend older than this check)"]
+    for provider, state in sorted(k.items()):
+        lines.append(f"  {safe(provider)}: "
+                     f"{KEY_TEXT.get(state, safe(state))}")
     return lines
 
 

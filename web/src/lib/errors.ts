@@ -28,19 +28,63 @@ export type CodedError = {
   refunded?: boolean | null;
 };
 
-// Upload refusals (POST /jobs, the upload API): a final answer, not a
-// hiccup to retry.
-export const REFUSAL_CODES = new Set([
+// Refusals of the video itself (the upload API, POST /jobs): the same
+// file gets the same answer every time, so its way on is another video
+// ("Anderes Video wählen"), never "Nochmal versuchen" (a whole upload
+// again for the same refusal).
+export const CONTENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "empty_file",
+  "file_too_large",
+  "no_audio",
+  "no_video",
+  "unreadable_video",
+  "video_too_long",
+  "video_too_short",
+]);
+
+// Capacity answers: not now, but the same video may go later ("Nochmal
+// versuchen" stays).
+export const CAPACITY_CODES: ReadonlySet<string> = new Set([
+  "beta_full_today",
   "server_busy",
   "server_storage_full",
   "too_many_active_jobs",
   "too_many_uploads",
-  "file_too_large",
-  "video_too_long",
-  "video_too_short",
-  "no_audio",
-  "no_video",
 ]);
+
+// Upload refusals (POST /jobs, the upload API): an answer, not a hiccup
+// for the upload to retry by itself (its code words the message).
+export const REFUSAL_CODES: ReadonlySet<string> = new Set([...CONTENT_REFUSAL_CODES, ...CAPACITY_CODES]);
+
+/** A refusal of the video itself: another video is the way on. */
+export function refusesVideo(code: string | null | undefined): boolean {
+  return CONTENT_REFUSAL_CODES.has(code ?? "");
+}
+
+// Failures whose message already says what to do: the video (another
+// one, a voice in it), later (capacity), the connection, a reload,
+// signing in or a plan. Any other failure is unexpected.
+const EXPLAINED_CODES: ReadonlySet<string> = new Set([
+  ...CONTENT_REFUSAL_CODES,
+  ...CAPACITY_CODES,
+  "no_speech",
+  "audio_silent",
+  "request_too_large",
+  "connection_lost",
+  "server_no_response",
+  "upload_interrupted",
+  "app_updated",
+  "auth_required",
+  "subscription_required",
+  "quota_exceeded",
+]);
+
+/** A failure the user can't fix from its message (a generic one, the
+ *  server's own trouble, a code this build doesn't know): the Projects
+ *  tile offers "Problem melden". */
+export function unexpectedFailure(code: string | null | undefined): boolean {
+  return !EXPLAINED_CODES.has(code ?? "");
+}
 
 const num = (v: unknown): number | null => (typeof v === "number" && isFinite(v) ? v : null);
 

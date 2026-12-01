@@ -6,8 +6,9 @@
  * D11), its own chunk, in every state of the project: processing, ready,
  * edited, finishing, done, failed. Its shape (frame, title, two buttons)
  * while it loads, also while the server can't be reached (useJobPoll
- * tries again); a project that is gone says so, with the way back to
- * Projects.
+ * tries again; after a few failed tries the shape says so, with "Erneut
+ * versuchen": ./Unreachable); a project that is gone says so, with the
+ * way back to Projects.
  *
  * v1, as before: ./LegacyProject, a chunk of its own (the job card, the
  * v1 Done view; useJobPoll sends a project in review to the editor).
@@ -25,6 +26,7 @@ import { useWatchWhileHidden } from "@/features/jobs/watchWhileHidden";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
 import { ErrorView } from "./ErrorView";
 import { PreviewSkeleton } from "./PreviewSkeleton";
+import { Unreachable } from "./Unreachable";
 import { useJobPoll, type JobPoll } from "./useJobPoll";
 
 // The Vorschau with its players and the caption engine: a chunk of its
@@ -51,7 +53,7 @@ export function ProjectPage({ jobId }: { jobId: string }) {
   return v2 ? <Vorschau {...poll} /> : <LegacyProject {...poll} />;
 }
 
-function Vorschau({ load, setJob, settled, previewFailed }: JobPoll) {
+function Vorschau({ load, setJob, settled, previewFailed, failures, refresh }: JobPoll) {
   const t = useT();
   const router = useRouter();
   if (load.state === "gone" || load.state === "failed") {
@@ -71,7 +73,9 @@ function Vorschau({ load, setJob, settled, previewFailed }: JobPoll) {
   return (
     <AppPage width="5xl">
       {load.state === "loading" ? (
-        <PreviewSkeleton />
+        <PreviewSkeleton>
+          <Unreachable failures={failures} onRetry={refresh} />
+        </PreviewSkeleton>
       ) : (
         <div data-testid="project" data-status={load.job.status}>
           <PreviewScreen job={load.job} setJob={setJob} settled={settled} previewFailed={previewFailed} />

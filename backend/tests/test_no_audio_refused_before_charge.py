@@ -227,3 +227,133 @@ def test_r2_upload_with_sound_or_unknown_is_accepted(
     r = _post_key(client, bearer())
     assert r.status_code == 200, r.text
     assert accounts.get_usage(r.json()["job_id"])["seconds_billed"] == 60
+
+
+# ── a file that is no video at all (launch audit 2026-11-30, #18) ────
+# What ffprobe 6.1 printed (-v error) over a presigned URL, measured
+# against a server that fails or cuts the ranged GETs (the seek to an
+# MP4's moov atom at the end) — "URL" stands for the presigned URL.
+_NO_FORMAT = "URL: Invalid data found when processing input"
+_MOOV_UNREAD = ("[mov,mp4,m4a,3gp,3g2,mj2 @ 0x56135fed9980] moov atom not "
+                "found\nURL: Invalid data found when processing input")
+
+
+@pytest.mark.parametrize("stderr,certain", [
+    # a PDF, a text, random bytes: no format matches the first bytes
+    (_NO_FORMAT, True),
+    (_NO_FORMAT + "\n", True),
+    # a valid MP4 whose moov at the end couldn't be fetched (a 500 / 403
+    # / dropped ranged GET) — and a cut-off MP4: the demuxer speaks
+    (_MOOV_UNREAD, False),
+    # the network at offset 0
+    ("URL: Server returned 5XX Server Error reply", False),
+    ("URL: Server returned 403 Forbidden (access denied)", False),
+    ("URL: End of file", False),
+    ("[http @ 0x55d1] Stream ends prematurely at 100, should be 650104\n"
+     "URL: Input/output error", False),
+    ("[http @ 0x55d1] Stream ends prematurely at 0, should be 650104\n"
+     + _NO_FORMAT, False),
+    ("", False),
+    (None, False),
+])
+def test_only_no_format_at_all_is_proof(stderr, certain):
+    assert M._no_media(stderr) is certain
+
+
+def _ffprobe_answers(monkeypatch, *answers):
+    """subprocess.run of the probe: (returncode, stdout, stderr) per call."""
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        rc, out, err = answers[min(len(calls), len(answers)) - 1]
+        return subprocess.CompletedProcess(cmd, rc, out, err)
+    monkeypatch.setattr(M.subprocess, "run", run)
+    return calls
+
+
+def test_the_remote_probe_says_unreadable_only_twice_in_a_row(monkeypatch):
+    calls = _ffprobe_answers(monkeypatch, (1, "", _NO_FORMAT))
+    probed = M._probe_remote("https://r2/x?sig")
+    assert tuple(probed) == (None, None, None) and probed.unreadable is True
+    assert len(calls) == 2
+    # a one-off: the second run reads it
+    ok = '{"format": {"duration": "6.0"}, "streams": [{"codec_type": "video"}, {"codec_type": "audio"}]}'
+    calls = _ffprobe_answers(monkeypatch, (1, "", _NO_FORMAT), (0, ok, ""))
+    probed = M._probe_remote("https://r2/x?sig")
+    assert tuple(probed) == (6.0, True, True) and probed.unreadable is False
+    # the moov at the end not fetched: unknown, never "unreadable"
+    calls = _ffprobe_answers(monkeypatch, (1, "", _MOOV_UNREAD))
+    probed = M._probe_remote("https://r2/x?sig")
+    assert tuple(probed) == (None, None, None) and probed.unreadable is False
+    assert len(calls) == 1
+
+
+@needs_ffmpeg
+def test_the_real_ffprobe_on_a_pdf_and_a_video(tmp_path):
+    """ffprobe itself: a PDF's bytes (no file name extension, as nothing
+    but the bytes may decide) are no media for certain; a clip reads."""
+    pdf = tmp_path / "upload"
+    pdf.write_bytes(b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n"
+                    b"trailer << >>\n%%EOF\n")
+    probed = M._probe_remote(str(pdf))
+    assert tuple(probed) == (None, None, None) and probed.unreadable is True
+    clip = _clip(tmp_path / "talk.mp4", audio=True)
+    probed = M._probe_remote(str(clip))
+    assert probed.unreadable is False and probed[1:] == (True, True)
+
+
+def test_r2_upload_that_is_no_video_is_refused_before_a_job(
+        client, r2_upload, clean_state, monkeypatch):
+    """400 unreadable_video at once, the upload deleted — not three
+    minutes of "processing" and two retries for the same answer."""
+    monkeypatch.setattr(M, "_probe_remote", lambda url: M._Probed(
+        (None, None, None), unreadable=True))
+    r = _post_key(client, {})
+    assert (r.status_code, r.json()) == (400, {
+        "detail": "unreadable_video", "code": "unreadable_video",
+        "params": {}})
+    assert store.list_all() == [] and clean_state == []
+    assert store.find_by_key(KEY) is None and storage.head(KEY) is None
+
+
+def test_unreadable_refusal_off_for_the_e2e_stub(
+        client, r2_upload, clean_state, monkeypatch):
+    """CLEO_REFUSE_UNREADABLE_UPLOADS=0 (the e2e stub: its suites upload
+    random bytes as videos) takes such an upload as before; on by default."""
+    monkeypatch.setattr(M, "_probe_remote", lambda url: M._Probed(
+        (None, None, None), unreadable=True))
+    monkeypatch.setenv("CLEO_REFUSE_UNREADABLE_UPLOADS", "0")
+    r = _post_key(client, {})
+    assert r.status_code == 200, r.text
+    monkeypatch.delenv("CLEO_REFUSE_UNREADABLE_UPLOADS")
+    assert M._refuse_unreadable() is True
+
+
+def test_r2_upload_the_probe_couldnt_read_goes_on_unprobed(
+        client, r2, r2_upload, monkeypatch):
+    """Nothing read, nothing certain (a network fault, a cut-off MP4):
+    accepted as before, marked "unprobed" for the worker — which then
+    doesn't retry an ffmpeg failure that calls it invalid data
+    (backend/worker.py _never_readable)."""
+    monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
+    r2_upload.update(seconds=None, has_audio=None, has_video=None)
+    r = _post_key(client, {})
+    assert r.status_code == 200, r.text
+    [task] = store.tasks.for_job(r.json()["job_id"])
+    assert task.payload["unprobed"] is True
+    # a probed upload carries no such mark
+    other = KEY.replace("00112233", "99887766")
+    r2.put_object(Bucket=storage.bucket(), Key=other, Body=b"v" * 10)
+    r2_upload.update(seconds=60.0, has_audio=True, has_video=True)
+    r = client.post("/jobs", data={"settings": "{}", "storage_key": other})
+    assert r.status_code == 200, r.text
+    [task] = store.tasks.for_job(r.json()["job_id"])
+    assert "unprobed" not in task.payload
+
+
+def test_empty_r2_upload_is_refused_as_empty(client, r2, clean_state):
+    r2.put_object(Bucket=storage.bucket(), Key=KEY, Body=b"")
+    r = _post_key(client, {})
+    assert (r.status_code, r.json()["code"]) == (400, "empty_file")
+    assert store.list_all() == [] and storage.head(KEY) is None

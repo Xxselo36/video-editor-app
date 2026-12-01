@@ -68,7 +68,7 @@ export const plLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.plans": "Plany miesięczne, każdy z określoną liczbą minut wideo. Wszystkie szczegóły znajdziesz na stronie z cennikiem.",
   "site.faq.price.link": "Zobacz cennik",
   "site.faq.delete.q": "Czy mogę usunąć swoje filmy?",
-  "site.faq.delete.a": "Tak. Projekt filmu możesz usunąć w każdej chwili, także gdy Cleo jeszcze nad nim pracuje. Film i wszystkie zmiany zostają wtedy usunięte z naszych serwerów.",
+  "site.faq.delete.a": "Tak. Projekt filmu możesz usunąć w każdej chwili, także gdy Cleo jeszcze nad nim pracuje. Film i zmiany znikają wtedy od razu z naszych serwerów, a dane projektu – w ciągu 15\u00a0dni z kopii zapasowych naszej bazy danych (nie ma w nich filmów). Szczegóły znajdziesz w polityce prywatności.",
   "site.final.title": "Nagraj kolejny film z Cleo.",
   "site.final.beta": "Bezpłatnie w czasie otwartej bety.",
 };

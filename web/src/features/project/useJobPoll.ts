@@ -32,6 +32,9 @@ export type JobPoll = {
   /** The preview of the stored timeline couldn't be built: asked once
    *  more, it failed again. */
   previewFailed: boolean;
+  /** GETs in a row without an answer to go by (offline, the server
+   *  down): from jobPoll's UNREACHABLE_AFTER the page says so. */
+  failures: number;
 };
 
 export function useJobPoll(jobId: string): JobPoll {
@@ -40,6 +43,8 @@ export function useJobPoll(jobId: string): JobPoll {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [settled, setSettled] = useState(0);
   const [previewFailed, setPreviewFailed] = useState(false);
+  // Counted per job: another project's page starts at none.
+  const [failed, setFailed] = useState({ jobId, n: 0 });
   // The running poll (null until it starts).
   const pollRef = useRef<JobPollControl | null>(null);
 
@@ -52,6 +57,7 @@ export function useJobPoll(jobId: string): JobPoll {
       previewFailed: setPreviewFailed,
       toEditor: () => router.replace(`/app/edit/${jobId}`),
       playing: videoPlays,
+      failures: (n) => setFailed({ jobId, n }),
     });
     pollRef.current = poll;
     const onVisible = () => {
@@ -71,5 +77,5 @@ export function useJobPoll(jobId: string): JobPoll {
   }, []);
   const refresh = useCallback(() => pollRef.current?.refresh(), []);
 
-  return { load, setJob, settled, refresh, previewFailed };
+  return { load, setJob, settled, refresh, previewFailed, failures: failed.jobId === jobId ? failed.n : 0 };
 }

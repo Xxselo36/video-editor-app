@@ -6,11 +6,12 @@
  * needed (waiting for the connection, resuming, the minutes this video
  * uses). Done: "Hochgeladen". X goes once POST /jobs is out, unless it
  * waits for the connection. Failed: "Upload gestoppt", why, "Nochmal
- * versuchen" (the screen's one primary action then: the go button rests).
+ * versuchen", or "Anderes Video wählen" when the server refused the video
+ * itself (the screen's one primary action then: the go button rests).
  * On phones a strip that sticks to the top, opaque with a line once it
  * does; on desktop under the preview.
  */
-import { RotateCw, X } from "lucide-react";
+import { RotateCw, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
@@ -19,7 +20,7 @@ import { useLocalJobs } from "@/features/jobs/jobsStore";
 import { useLiveUpload } from "@/features/upload/uploadState";
 import { useLang, useT } from "@/i18n";
 import { fmtMinutes, useMe } from "@/lib/account";
-import { describeError } from "@/lib/errors";
+import { describeError, refusesVideo } from "@/lib/errors";
 import { formatPct } from "@/lib/percent";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { useBarHeight } from "./barHeight";
@@ -37,20 +38,50 @@ function clock(seconds: number): string {
 const SLOT = "\u0000";
 
 /** The stopped upload's "Upload gestoppt" and reason (the resting go
- *  button is described by them) and its "Nochmal versuchen". */
+ *  button is described by them) and its way on ("Nochmal versuchen", or
+ *  "Anderes Video wählen"). */
 export const STOPPED_ID = "start-upload-stopped";
 export const REASON_ID = "start-upload-reason";
 export const RETRY_ID = "start-retry";
 
-/** Why the upload stopped: its record's code (the jobs store keeps it). */
-function FailureReason({ tempId }: { tempId: string }) {
+/** Why the upload stopped (its record's code: the jobs store keeps it),
+ *  and the way on. A refusal of the video itself (no sound track, too
+ *  long, unreadable …) is the same answer for the same file every time:
+ *  "Anderes Video wählen" gives this one up and opens the chooser.
+ *  Anything else (the connection, a full server) may go later: "Nochmal
+ *  versuchen". */
+function Failure({ tempId }: { tempId: string }) {
   const t = useT();
+  const { cancel, choose, retry } = useStartActions();
   const upload = useLocalJobs().find((j) => j.jobId === tempId)?.upload;
-  if (!upload?.errorCode) return null;
+  const code = upload?.errorCode ?? null;
+  const another = refusesVideo(code);
   return (
-    <p id={REASON_ID} className={s.reason}>
-      {describeError({ code: upload.errorCode, params: upload.errorParams }, t, { v2: true })}
-    </p>
+    <>
+      {code && (
+        <p id={REASON_ID} className={s.reason}>
+          {describeError({ code, params: upload?.errorParams }, t, { v2: true })}
+        </p>
+      )}
+      <Button
+        id={RETRY_ID}
+        size="sm"
+        className={cx("inline-flex min-h-11 items-center gap-1.5", s.retry)}
+        onClick={
+          another
+            ? () => {
+                // (Within the tap: a browser opens the chooser only then.)
+                cancel();
+                choose();
+              }
+            : retry
+        }
+        data-testid={another ? "start-another" : "start-retry"}
+      >
+        <Icon icon={another ? Upload : RotateCw} />
+        {t(another ? "app.errors.tryAnotherVideo" : "app.projects.retry")}
+      </Button>
+    </>
   );
 }
 
@@ -59,7 +90,7 @@ export function UploadStatus() {
   const lang = useLang();
   const desktop = useIsDesktop();
   const { start } = useStartView();
-  const { cancel, retry } = useStartActions();
+  const { cancel } = useStartActions();
   const live = useLiveUpload(start.tempId);
   const { me } = useMe();
   const sentinel = useRef<HTMLDivElement>(null);
@@ -120,17 +151,7 @@ export function UploadStatus() {
                 {x}
               </span>
             </div>
-            <FailureReason tempId={start.tempId} />
-            <Button
-              id={RETRY_ID}
-              size="sm"
-              className={cx("inline-flex min-h-11 items-center gap-1.5", s.retry)}
-              onClick={retry}
-              data-testid="start-retry"
-            >
-              <Icon icon={RotateCw} />
-              {t("app.projects.retry")}
-            </Button>
+            <Failure tempId={start.tempId} />
           </div>
         ) : (
           <>

@@ -1,10 +1,43 @@
 # CleoCuts Betrieb: Überwachung & Alarme
 
-Drei GitHub-Actions-Workflows überwachen die Produktion. Sie kosten
-praktisch nichts: kein bezahlter Dienst, und GitHub Actions ist für
-öffentliche Repos gratis. Wenn etwas kaputt ist, **schlägt der Workflow
-fehl und GitHub schickt dir eine E-Mail**. Das ist der ganze
-Alarm-Mechanismus.
+**Erste Linie: ein externer Monitor.** Ein Uptime-Dienst außerhalb von
+GitHub (UptimeRobot im Gratis-Tarif, alternativ Better Stack) ruft alle
+5 Minuten drei öffentliche URLs auf und schickt bei einem Fehler sofort
+eine E-Mail und eine Push-Nachricht aufs Handy:
+
+| Monitor | URL | Art | Alarm, wenn … |
+|---|---|---|---|
+| API bereit | `https://api.cleocuts.com/ready` | HTTP(s) | kein 2xx: Backend oder Datenbank weg (siehe „API not ready“) |
+| Website | `https://cleocuts.com/` | HTTP(s) | kein 2xx (siehe „Web app down“) |
+| API-Status | `https://api.cleocuts.com/status` | Keyword, `ALL_OK` muss vorkommen | `ALL_OK` fehlt: die Antwort ist `{"status":"ALERT","alerts":[…]}` mit Codes (was tun: **„/status-Codes“** unten), oder es kommt keine Antwort |
+
+`GET /status` braucht kein Login, antwortet immer mit 200 und nennt nur
+Codes, keine Zahlen, IDs oder Namen. Die Prüfungen dahinter laufen
+höchstens einmal pro Minute, die API-Keys höchstens einmal pro Stunde.
+
+Einrichten (einmalig, ca. 10 Min, UptimeRobot):
+
+1. uptimerobot.com → Konto anlegen → **Alert Contacts**: deine E-Mail;
+   die UptimeRobot-App aufs Handy (Push).
+2. **New Monitor → HTTP(s)**: `https://api.cleocuts.com/ready`,
+   Intervall 5 Min. Dasselbe für `https://cleocuts.com/`.
+3. **New Monitor → Keyword**: `https://api.cleocuts.com/status`,
+   Keyword `ALL_OK`, „Alert when keyword **not exists**“, Intervall 5 Min.
+4. Test: im Keyword-Monitor kurz `ALL_OK_TEST` eintragen → nach
+   spätestens 5 Min kommt der Alarm; wieder `ALL_OK` eintragen.
+
+An UptimeRobot gehen nur diese drei öffentlichen URLs, keine
+Nutzerdaten.
+
+**Zweite Linie: drei GitHub-Actions-Workflows.** Sie kosten praktisch
+nichts (GitHub Actions ist für öffentliche Repos gratis) und prüfen, was
+der externe Monitor nicht sieht (kann Modal noch rendern?). Wenn etwas
+kaputt ist, **schlägt der Workflow fehl und GitHub schickt dir eine
+E-Mail**. Aber GitHub startet geplante Runs nur nach Kräften:
+beobachtet wurden **2 bis 4 Läufe pro Tag** statt alle 10 Min bzw. 6 h,
+mit Lücken bis 12 h (Uptime) und 16 h (Ops watch); ausgelassene Termine
+holt GitHub nicht nach. Ein Ausfall fällt über GitHub also oft erst
+Stunden später auf. Darum ist der externe Monitor die erste Linie.
 
 Die Logs sind öffentlich (das Repo ist public). Die Checks schreiben
 deshalb nur Statuscodes, Latenzen und OK/Fehler ins Log, nie
@@ -14,10 +47,10 @@ eines Schritts im Klartext ins Log, maskiert werden nur Secrets.
 
 | Workflow | Wann | Prüft | Rot, wenn … |
 |---|---|---|---|
-| **Uptime** (`.github/workflows/uptime.yml`) | alle 10 Min | `GET https://api.cleocuts.com/ready` (Backend **und** Datenbank) und die Startseite `https://cleocuts.com/` | eine der beiden URLs zweimal im Abstand von 30 s keinen 2xx liefert (Timeout 20 s pro Versuch) |
-| **Ops watch** → Job *Modal can render* (`.github/workflows/ops-watch.yml`, `.github/scripts/modal_probe.py`) | alle 6 h (00:17, 06:17, 12:17, 18:17 UTC) | ob Modal einen Render-Aufruf überhaupt noch ausführt | Spend-Limit erreicht, Token ungültig, App nicht deployt, keine Antwort in 180 s |
-| **Ops watch** → Job *Spend in the last 24 h* (`.github/scripts/cost_guard.py`) | alle 6 h | Verarbeitungskosten der letzten 24 h laut `/admin/costs` | Summe > Repo-Secret `COST_ALERT_USD_PER_DAY` (Standard **10 USD**), oder der Check kann nicht laufen |
-| **Deploy Modal render**, *diagnose* angehakt (`.github/workflows/modal-deploy.yml`) | nur manuell | App-Status, Fehlerzeilen aus den Modal-Logs, dann derselbe Probe wie oben | Probe schlägt fehl |
+| **Uptime** (`.github/workflows/uptime.yml`) | geplant alle 10 Min, tatsächlich 2–4-mal am Tag | `GET https://api.cleocuts.com/ready` (Backend **und** Datenbank) und die Startseite `https://cleocuts.com/` | eine der beiden URLs zweimal im Abstand von 30 s keinen 2xx liefert (Timeout 20 s pro Versuch) |
+| **Ops watch** → Job *Modal can render* (`.github/workflows/ops-watch.yml`, `.github/scripts/modal_probe.py`) | geplant alle 6 h (00:17, 06:17, 12:17, 18:17 UTC), tatsächlich etwa 2-mal am Tag | ob Modal einen Render-Aufruf überhaupt noch ausführt | Spend-Limit erreicht, Token ungültig, App nicht deployt, keine Antwort in 180 s |
+| **Ops watch** → Job *Spend in the last 24 h* (`.github/scripts/cost_guard.py`) | wie *Modal can render* | Verarbeitungskosten der letzten 24 h laut `/admin/costs` | Summe > Repo-Secret `COST_ALERT_USD_PER_DAY` (Standard **10 USD**), oder der Check kann nicht laufen |
+| **Deploy Modal render**, *diagnose* angehakt (`.github/workflows/modal-deploy.yml`) | nur manuell | App-Status, Fehlerzeilen aus den Modal-Logs (Job-IDs darin als `<id>` maskiert), dann derselbe Probe wie oben | Probe schlägt fehl |
 
 Alle drei kannst du jederzeit von Hand starten: **Actions → Workflow
 wählen → Run workflow**.
@@ -125,13 +158,15 @@ Damit die Mails sicher **bei dir** landen:
 
 ### Gut zu wissen
 
-- Während eines Ausfalls kommt **alle 10 Min eine Mail** (jeder
-  fehlgeschlagene Uptime-Run). Bei einem bekannten, längeren Ausfall:
-  Workflow deaktivieren und danach wieder aktivieren (macht dich
-  nebenbei wieder zum Empfänger).
-- GitHub startet geplante Runs bei hoher Last **verspätet** (oft einige
-  Minuten, manchmal länger). „Alle 10 Min“ ist Best-Effort, kein
-  exakter SLA-Monitor.
+- Während eines Ausfalls kommt **bei jedem fehlgeschlagenen
+  Uptime-Run eine Mail**, in der Praxis also nur ein paar am Tag. Bei
+  einem bekannten, längeren Ausfall: Workflow deaktivieren und danach
+  wieder aktivieren (macht dich nebenbei wieder zum Empfänger).
+- GitHub führt geplante Runs **nur nach Kräften** aus: im November 2026
+  liefen von 144 geplanten Uptime-Runs pro Tag 2 bis 4, Ops watch lief
+  etwa 2-mal statt 4-mal am Tag (Lücken bis 12 h bzw. 16 h, nichts wird
+  nachgeholt). Die Workflows sind die zweite Linie, kein SLA-Monitor:
+  schnell melden muss der externe Monitor (oben).
 - In öffentlichen Repos **deaktiviert GitHub geplante Workflows nach
   60 Tagen ohne Aktivität im Repo** (vorher kommt eine Warn-Mail).
   Dann unter Actions wieder aktivieren.
@@ -139,7 +174,72 @@ Damit die Mails sicher **bei dir** landen:
   `CLEO_WEB_URL` (gelten für Uptime; `CLEO_API_URL` auch für den
   Kosten-Check).
 
-## Was tun bei welchem Alarm?
+## /status-Codes: was tun?
+
+Meldet der Keyword-Monitor einen Alarm, zeigt
+`curl -s https://api.cleocuts.com/status` die Codes (öffentlich, kein
+Token nötig). Mehrere Codes gleichzeitig sind möglich. Ein Code
+verschwindet von selbst, sobald die Ursache weg ist (spätestens eine
+Minute danach, die Keys eine Stunde danach oder sofort nach einem
+Redeploy).
+
+| Code | Bedeutung | Tun |
+|---|---|---|
+| `spend_high` | Die Verarbeitung der letzten 24 h hat mindestens `CLEO_SPEND_ALERT_USD_PER_DAY` gekostet (Railway-Variable, Standard **10 USD**; Kosten-Tests nicht mitgezählt) | wie „Spend above COST_ALERT_USD_PER_DAY“ unten: `/admin/costs` **lokal** ansehen. Erwartetes Wachstum: Variable anheben (dann neu deployen) |
+| `spend_cap` | Der Tagesdeckel ist erreicht (siehe **„Tagesdeckel für Ausgaben“** unten): neue Uploads bekommen 503 `beta_full_today` („Die Beta ist für heute voll“), ab dem doppelten Deckel auch neue Exporte. Was schon läuft, läuft zu Ende | `/admin/costs` lokal ansehen: Missbrauch (ein Absender, viele Uploads) oder echtes Wachstum? Der Deckel löst sich von selbst, sobald die Ausgaben der letzten 24 h darunter fallen. Ist er zu knapp: `CLEO_SPEND_CAP_USD_PER_DAY` auf Railway anheben und neu deployen (`0` schaltet ihn aus, nur im Notfall) |
+| `analyses_failing` | In den letzten 24 h sind mindestens 3 Analysen aus **unseren** Gründen gescheitert, und das sind mehr als 20 % der beendeten (nicht mitgezählt: Kosten-Tests und Dateien, die nichts taugen: `no_audio`, `no_video`, `no_speech`, `unreadable_video`, zu kurz/zu lang; scheitert ffmpeg aus **unseren** Gründen, heißt das auch `unreadable_video` und zählt mit) | **Ops inspect** starten: „analyses and renders“ zeigt die Fehlercodes. `analyze_unavailable` / `modal_failed` → Modal (siehe die Modal-Alarme unten, `modal app logs cleocuts-render` **lokal**), `transcription_unavailable` → Groq, `processing_interrupted` → Neustarts / `→ dead` im Railway-Log. Kam es nach einem Deploy: den letzten guten Stand wieder deployen |
+| `breaker_open` | Ein Provider-Breaker der Warteschlange ist offen: Groq lehnt ab, Anthropics Ausgabenlimit ist erreicht oder Modal nimmt nichts an. Analysen warten (Anthropic: danach ohne LLM-Schritte), Renders ohne Hooks/Post-Text | **Ops inspect** → „task queue now“ zeigt, welcher; dann die passende Zeile unter „Task-Warteschlange“ unten (Groq-Kontingent, Anthropic Console → Limits, Modal → „Modal spend limit reached“) |
+| `backup_stale` | Nur mit Postgres: seit 36 h kein nächtlicher Dump in R2 (oder noch nie, oder R2 fehlt) | Railway-Log nach `[backup] Postgres backup FAILED` durchsuchen (ERROR, nennt den Grund); in der Railway-Shell `python -m backend.pg_backup run`; R2-Zugang/Bucket prüfen (DEPLOY.md 8.4) |
+| `anthropic_key` | `ANTHROPIC_API_KEY` fehlt auf Railway oder Anthropic lehnt ihn ab (401/403): **jeder Export kommt ohne Post-Text und Hashtags**, keine Bonus-Clips | Anthropic Console → API Keys → neuen Key anlegen, auf Railway eintragen, neu deployen. Denselben Key im Modal-Secret `cleocuts-ai` erneuern (die Analyse auf Modal nutzt ihn für die Text-Bereinigung; dieser Check sieht das Secret nicht) |
+| `groq_key` | `GROQ_API_KEY` fehlt auf Railway oder Groq lehnt ihn ab: die Nachtranskription im Editor und Analysen auf Railway (Rückfall, wenn Modal fehlt) scheitern | Groq-Konsole → neuen Key, auf Railway und im Modal-Secret `cleocuts-ai` eintragen, neu deployen |
+| `status_error` | Eine Prüfung konnte nicht laufen (meist die Datenbank) | `/ready` ansehen (Monitor „API bereit“); Railway-Log nach `[status]` durchsuchen (nennt die Prüfung und die Fehlerklasse) |
+
+Die Key-Zustände zeigt auch **Ops inspect** („provider keys“: ok,
+MISSING, REJECTED, oder „check failed“, wenn die Prüfung selbst nicht
+durchkam — das löst keinen Alarm aus).
+
+## Tagesdeckel für Ausgaben
+
+Die offene Beta ist anonym. Damit niemand (auch kein Skript) über Nacht
+das Budget verbraucht, rechnet das Backend selbst mit: Jede bezahlte
+Stufe bucht bei ihrem Ende, was sie gekostet hat (dieselben Buchungen
+wie `spend_last_24h_usd` in `/admin/costs`, ohne Kosten-Tests).
+Erreichen die Ausgaben der letzten 24 h `CLEO_SPEND_CAP_USD_PER_DAY`
+(Railway-Variable, Standard **25 USD**, `0` = aus):
+
+- **neue Uploads** (multipart init, presign, `POST /jobs`) bekommen 503
+  `beta_full_today` mit `Retry-After: 3600`; die Web-App sagt dazu, dass
+  die Beta für heute voll ist.
+- **neue Exporte** erst ab dem **doppelten** Deckel: wer schon ein
+  analysiertes Projekt hat, kann es noch fertigstellen. Spekulative
+  Renders (nur mit `CLEO_SPECULATIVE_RENDER`) starten schon ab dem
+  einfachen Deckel nicht mehr.
+- **Laufende** Analysen und Renders werden nie abgebrochen.
+- Jeder API-Prozess liest die Summe höchstens einmal pro Minute. Kippt
+  der Zustand, steht genau eine ERROR-Zeile im Railway-Log
+  (`[spend] DAILY SPEND CAP REACHED …`, `TWICE THE DAILY SPEND CAP …`
+  bzw. `spend under the daily cap again …`, nur Zahlen), und `/status`
+  meldet `spend_cap`.
+- Auch Kosten-Tests werden dann abgewiesen (ihre eigenen Ausgaben zählen
+  nicht mit; als Kosten-Test markieren darf einen Job nur, wer das
+  Admin-Token mitschickt).
+
+Bewusst **kein** Limit pro Adresse für anonyme Besucher (gleichzeitig
+laufende Jobs pro IP): Mobilfunkanbieter legen viele Kunden hinter
+dieselbe öffentliche Adresse, ein solches Limit würde Fremde gemeinsam
+aussperren. Gegen eine einzelne Adresse, die die Warteschlange füllt,
+wirken stattdessen: `CLEO_UPLOAD_INITS_PER_HOUR` (Standard **20**
+Upload-Starts pro Stunde und Besucher; multipart init, presign und
+`POST /jobs` mit Datei zählen, Uploads mit dem Admin-Token nicht),
+die globale Warteschlange
+(`CLEO_MAX_QUEUE`) und dieser Tagesdeckel. `CLEO_MAX_ACTIVE_PER_USER`
+gilt nur für **angemeldete** Nutzer (Ops inspect schreibt „signed-in
+only“ dahinter); solange Accounts aus sind, für niemanden.
+
+Die harte Grenze bleiben die Ausgabenlimits bei Modal, Anthropic und
+Groq selbst: in den Konsolen gesetzt lassen.
+
+## Was tun bei welchem Workflow-Alarm?
 
 Den Titel des Alarms siehst du im fehlgeschlagenen Run ganz oben unter
 „Annotations“.
@@ -183,7 +283,9 @@ lokal `modal deploy backend/modal_render.py`.
 2. Modal Dashboard → Apps → `cleocuts-render`: hängende Aufrufe,
    abstürzende Container? Und Settings → Usage (Spend-Limit).
 3. **Actions → Deploy Modal render → Run workflow mit diagnose
-   angehakt**: Das zeigt App-Status und die letzten Fehlerzeilen.
+   angehakt**: Das zeigt App-Status und die letzten Fehlerzeilen (Job-IDs
+   darin als `<id>` maskiert; ungekürzt nur lokal:
+   `modal app logs cleocuts-render`).
 4. Ein einzelner Netzwerkfehler kann Zufall sein. Run wiederholen.
 
 ### Modal probe failed
@@ -253,7 +355,9 @@ sortiert. `owner_id` zeigt, ob ein einzelner Account (Missbrauch?
 Endlosschleife?) dahintersteckt, `usd` die Aufteilung (Modal, Groq,
 Claude, Speicher, Egress). Ist `spend_last_24h_usd` hoch, die `rows`
 aber nicht: Die teuren Projekte wurden schon gelöscht.
-- Missbrauch oder Fehler: Nutzer sperren bzw. Bug fixen. Die harte
+- Missbrauch oder Fehler: Nutzer sperren bzw. Bug fixen. Ab
+  `CLEO_SPEND_CAP_USD_PER_DAY` nimmt das Backend selbst keine neuen
+  Uploads mehr an („Tagesdeckel für Ausgaben“ oben); die harte
   Kostengrenze für Modal bleibt das Modal-Spend-Limit.
 - Erwartetes Wachstum: Limit anheben unter **Settings → Secrets and
   variables → Actions → Secrets → New repository secret** (bzw. das
@@ -290,8 +394,9 @@ mit dem Secret `CLEO_ADMIN_TOKEN`; das Log zeigt nur Zahlen und Codes).
 | Ausgabe | Bedeutung | Tun |
 |---|---|---|
 | `DISK: … server_storage_full`, `ROOM: … does not fit` | das Volume (`CLEO_TMP_ROOT`) ist für das Video zu klein | Railway-Volume vergrößern, oder `CLEO_TMP_ROOT` auf die Container-Platte legen (DEPLOY.md 10.6) |
-| `RATE: … too_many_uploads` | `CLEO_UPLOAD_INITS_PER_HOUR` erreicht | Limit anheben |
-| `QUEUE: … server_busy` | mehr als `CLEO_MAX_QUEUE` Analysen warten | `CLEO_MAX_ANALYZE` / Queue prüfen |
+| `RATE: … too_many_uploads` | `CLEO_UPLOAD_INITS_PER_HOUR` erreicht (Standard 20 Upload-Starts pro Stunde und Besucher: multipart init, presign und `POST /jobs` mit Datei) | gehäuft von wenigen Absendern: Missbrauch, nichts tun; sonst Limit anheben |
+| `QUEUE: … server_busy` | mehr als `CLEO_MAX_QUEUE` Analysen warten (mit Warteschlange: der Wert unter „limits in effect“, mit Modal standardmäßig 200) | `CLEO_MAX_RUNNING_INGEST` / Queue prüfen |
+| `SPEND CAP: … beta_full_today` | der Tagesdeckel `CLEO_SPEND_CAP_USD_PER_DAY` ist erreicht | siehe „Tagesdeckel für Ausgaben“ und `/status` `spend_cap` |
 | `LEAK?: …` | Upload-Plätze ohne Worker, älter als 10 min | verfallen nach `CLEO_UPLOAD_ENTRY_TTL_S` (2 h) von selbst |
 
 Eine Analyse, während der das Volume unter `CLEO_MIN_FREE_GB` fällt,
@@ -300,11 +405,13 @@ mit Rückerstattung — im Log `disk guard: … under the … GB floor`.
 
 ## Task-Warteschlange (WP4, nur mit `CLEO_TASK_QUEUE=1`)
 
-Die Warteschlange (DEPLOY.md Abschnitt 11) hat noch keinen eigenen
-GitHub-Check; beobachtet wird über das Railway-Log und
-`GET /admin/queue` (Header `X-Admin-Token`: Zähler pro Art, Alter des
-ältesten wartenden Tasks, Breaker, führender Prozess). Für den späteren
-Alarm-Ausbau (WP6) sind das die Signale:
+Die Warteschlange (DEPLOY.md Abschnitt 11) hat keinen eigenen
+GitHub-Check; offene Breaker und gehäuft scheiternde Analysen meldet
+`/status` (`breaker_open`, `analyses_failing`). Sonst beobachtet wird
+über das Railway-Log und `GET /admin/queue` (Header `X-Admin-Token`:
+Zähler pro Art, Alter des ältesten wartenden Tasks, Breaker, führender
+Prozess). Die ERROR-Zeilen gehen mit `SENTRY_DSN` auch an Sentry. Die
+Signale:
 
 | Log-Zeile / Wert | Bedeutung | Tun |
 |---|---|---|
@@ -313,11 +420,16 @@ Alarm-Ausbau (WP6) sind das die Signale:
 | `[leader] LEADERSHIP LOST` | die Leader-Verbindung zu Postgres ist weg | kommt sie nicht binnen einer Minute wieder (`leads`), Postgres prüfen |
 | `[leader] took over: N job(s) …` | beim Start liegengebliebene Jobs neu eingereiht oder abgeschlossen | nur nach Umschalten/Restore erwartet |
 | `[reaper] task … lease expired … → queued` | ein Worker ist verschwunden (Deploy, Absturz, Hänger); der Task läuft erneut | gelegentlich normal; häufig → Worker hängen |
-| `… → dead` (ERROR) | ein Task hat alle Versuche verbraucht: Analyse → Fehler + Erstattung, Render → zurück in den Editor | Job-ID ansehen (Kosten-Test-Workflow, `inspect_jobs`) |
+| `… → dead` (ERROR) | ein Task hat alle Versuche verbraucht: Analyse → Fehler + Erstattung, Render → zurück in den Editor | **Ops inspect** (Fehlercodes unter „analyses and renders“, Lage unter „task queue now“) — zusammengefasst, ohne IDs. **Nie die Job-ID eines echten Nutzers in einen öffentlichen Workflow kopieren** (Kosten-Test `inspect_jobs` / `delete_jobs`): mit ausgeschalteten Accounts öffnet die ID das Projekt, und das Log ist öffentlich (der Kosten-Test weist solche IDs ab). Einen einzelnen Job nur lokal mit dem Admin-Token ansehen |
 | `[finalizer] task … not settled yet` | Abschluss eines Tasks scheiterte (meist DB), wird alle 2 s wiederholt | wiederholt über Minuten → Datenbank prüfen |
 | `[groq] BREAKER OPEN until …` (ERROR) | Groq lehnt ab (Stundenkontingent / 429-Serie); Analysen warten, nach 30 min Fehler + Erstattung | Groq-Konsole: Kontingent/Tier; `CLEO_GROQ_ASH_BUDGET` senken |
 | `[groq] audio budget: … analyses wait` | das eigene Stundenbudget ist voll, Analysen warten | nur Stoßzeiten; dauerhaft → Tier erhöhen, dann Budget anheben |
 | `[llm] SPEND LIMIT hit in …` / `[llm] SPEND LIMIT REACHED — breaker open` (ERROR) | Anthropic-Ausgabenlimit erreicht; Analysen warten (danach ohne LLM-Schritte, `processing_warnings`), Renders ohne Hooks/Caption | Anthropic Console → Limits/Billing erhöhen; der Breaker prüft stündlich selbst |
+| `[llm] ANTHROPIC KEY REJECTED in …` (ERROR) | Anthropic lehnt den Key ab (401/403: gelöscht, widerrufen, keine Berechtigung); der Schritt fällt weg, am Job `processing_warnings` (`llm_skipped:caption` …): Exporte ohne Post-Text | wie `/status` `anthropic_key` |
+| `[llm] ANTHROPIC_API_KEY is not set` (ERROR, beim Start) | kein Anthropic-Key auf Railway: Exporte ohne Post-Text und Hashtags, keine Bonus-Clips | wie `/status` `anthropic_key` |
+| `[keys] … REJECTED by …` (ERROR) | die stündliche Key-Prüfung (Modell-Liste, kostet nichts): der Provider lehnt den Key ab | wie `/status` `anthropic_key` / `groq_key` |
+| `[spend] DAILY SPEND CAP REACHED` / `TWICE THE DAILY SPEND CAP` / `spend under the daily cap again` (ERROR) | der Tagesdeckel greift bzw. ist wieder offen (eine Zeile pro Prozess und Wechsel, nur Zahlen) | siehe „Tagesdeckel für Ausgaben“ |
+| `[backup] Postgres backup FAILED` / `[backup] pruning old backups failed` / `[retention] … failed` / `[media] orphan sweep failed` / `[events] pruning failed` (ERROR) | der nächtliche Dump bzw. das Aufräumen (abgelaufene Projekte, alte Dumps, Modal-Ordner, Medien gelöschter Projekte, alte Ereignisse) ist gescheitert; nächste Stunde (Medien: nächste Woche) neuer Versuch | einzeln: abwarten; bleibt es, meldet `/status` nach 36 h `backup_stale` (nur der Dump; das Aufräumen meldet nur diese Zeile) — Grund steht in der Zeile (R2-Zugang, Datenbank) |
 | `[worker] PROTOCOL MISMATCH` / `SCHEMA BEHIND` (ERROR) | Deploy-Versatz zwischen API und Worker; wird wiederholt | nur kurz nach Deploys erwartet |
 | `[queue] NOT STARTING` | `CLEO_EXECUTOR_RENDER=modal` (gibt es nicht), oder `CLEO_EXECUTOR_INGEST=modal` ohne `CLEO_MEDIA_BACKEND=r2` / `MODAL_TOKEN_ID` (der Grund steht in der Zeile) | Variable löschen bzw. die fehlende setzen (DEPLOY.md 11.5) |
 | `[modal] ANALYSIS ANALYZE_UNAVAILABLE — job …` (ERROR) | nur mit `CLEO_EXECUTOR_INGEST=modal`: Modal nimmt die Analyse nicht an — Grund „hasn't started the analysis … runs no container“ (Ausgabenlimit, Kontingent) oder ein Auth-Fehler; neuer Versuch, nach 3 Fehler + Erstattung. Steht dort „no sign of life …“, ist es die Zeile `ANALYZE_STALLED` / `ANALYZE_UNAVAILABLE` unten | Modal-Billing / Token prüfen; notfalls `CLEO_EXECUTOR_INGEST` löschen |
@@ -328,11 +440,43 @@ Alarm-Ausbau (WP6) sind das die Signale:
 | `[modal] analysis fc-… of job … stopped (…)` | ein verwaister Modal-Aufruf wurde abgebrochen (Lease abgelaufen, Task beendet, Job gelöscht, Start-Durchlauf) | — (gehäuft `lease expired` → Railway-Neustarts/Hänger) |
 | `[job …] analysed here, not on Modal` | ein Job von vor R2 (Upload als Datei auf Railway) wird lokal analysiert | — |
 
+## Meldungen rechtswidriger Inhalte (Art. 16–18 DSA)
+
+Meldungen kommen an die Kontakt-E-Mail (Impressum, Abschnitt „Rechtswidrige
+Inhalte melden“, Anker `/imprint#melden`). Ablauf:
+
+1. **Eingang bestätigen**, sofort, wenn der Absender eine E-Mail-Adresse
+   angegeben hat (Art. 16 Abs. 4 DSA).
+2. **Projekt finden.** Die ID ist der letzte Teil des Projekt-Links
+   (`cleocuts.com/app/p/<id>` oder `/app/edit/<id>`) oder der Teil nach
+   `/jobs/` in einem Download- oder Ansehen-Link
+   (`api.cleocuts.com/jobs/<id>/download`). Ansehen:
+   `curl -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" https://api.cleocuts.com/jobs/<id>`
+3. **Ein Mensch prüft**, nichts entscheidet automatisch. Ist der Inhalt
+   rechtswidrig oder verstößt er gegen die Nutzungsbedingungen: löschen mit
+   `curl -X DELETE -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" https://api.cleocuts.com/jobs/<id>`.
+   Das entfernt das Projekt mit allen Dateien sofort; die nächtlichen
+   Datenbank-Backups enthalten keine Videos und laufen in 15 Tagen aus.
+4. **Dem Absender antworten**: die Entscheidung und dass er ihr an dieselbe
+   Adresse widersprechen kann; einen Widerspruch erneut prüfen (Art. 16
+   Abs. 5 DSA). Eine Begründung an den Hochladenden (Art. 17 DSA) geht erst,
+   wenn es Konten mit E-Mail gibt.
+5. **Gefahr für Leib oder Leben?** (Art. 18 DSA) Den Verdacht sofort dem BKA
+   melden, der zentralen Stelle nach § 13 DDG, über dessen DSA-Meldeportal.
+   Betrifft es einen anderen EU-Staat: dessen Polizei; ist das unklar:
+   Europol.
+6. Ein Werkzeug, um einen anonymen Hochladenden zu sperren, gibt es noch
+   nicht (die AGB behalten es sich nur vor).
+7. **E-Mails löschen**, sobald der Fall erledigt ist (Datenschutz § 6), außer
+   eine Aufbewahrungspflicht gilt. Projekt-IDs, IP-Adressen oder E-Mails nie
+   öffentlich posten (nicht in Issues, nicht in Workflow-Logs).
+
 ## Was kosten die Checks?
 
 **GitHub Actions**: Für öffentliche Repos sind Standard-Runner
-kostenlos und unbegrenzt. Zur Einordnung: Uptime sind 144 Runs/Tag à
-unter 1 Min, Ops watch 4 Runs/Tag mit 2 Jobs à 1 bis 4 Min. **Falls das
+kostenlos und unbegrenzt. Zur Einordnung: Uptime sind geplant 144
+Runs/Tag à unter 1 Min (GitHub führt davon nur 2 bis 4 aus), Ops watch
+geplant 4 Runs/Tag mit 2 Jobs à 1 bis 4 Min. **Falls das
 Repo je privat wird**: Uptime allein wären ca. 4.300 abgerechnete
 Minuten/Monat, mehr als die 2.000 Freiminuten von GitHub Free. Dann den
 Cron auf `*/30` stellen oder Uptime deaktivieren.
@@ -353,6 +497,12 @@ und 8 GiB:
   Das zählt gegen das Modal-Spend-Limit. Jeder manuelle Diagnose-Run
   kostet dasselbe.
 
-**Kosten-Check und Uptime**: Nur ein paar HTTP-Requests (288 pro Tag
-gegen API und Vercel, 1 Admin-Request alle 6 h). Das ist
+**Kosten-Check und Uptime**: Nur ein paar HTTP-Requests (geplant 288
+pro Tag gegen API und Vercel, 1 Admin-Request alle 6 h). Das ist
 vernachlässigbar.
+
+**Externer Monitor**: UptimeRobot (Gratis-Tarif: bis 50 Monitore,
+5-Minuten-Intervall) kostet nichts. `/status` liest dafür höchstens
+einmal pro Minute die Buchungen und Ereignisse der letzten 24 h aus der
+Datenbank und fragt höchstens einmal pro Stunde die Modell-Liste von
+Anthropic und Groq ab (kostenlos, ohne Audio- oder Token-Verbrauch).

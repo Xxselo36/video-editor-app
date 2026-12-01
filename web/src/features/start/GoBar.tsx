@@ -5,10 +5,10 @@
  * stay open until POST /jobs reads them); with the bytes up the job
  * starts at once, "Wird gestartet…". While the upload is stopped nothing
  * would start from here: the button rests, plainly unavailable and
- * described by the alert (whose "Nochmal versuchen" is the way on, and
- * a tap on the button goes there; after "Los geht's" the job then starts
- * by itself). Under it, while the upload runs, the note to keep the page
- * open.
+ * described by the alert (whose "Nochmal versuchen" is the way on, or
+ * "Anderes Video wählen" for a refusal of the video itself; a tap on the
+ * button goes there; after "Los geht's" the job then starts by itself).
+ * Under it, while the upload runs, the note to keep the page open.
  */
 import { Check } from "lucide-react";
 import { useRef, useSyncExternalStore } from "react";
@@ -21,10 +21,11 @@ import { useStartActions, useStartView } from "./pendingStart";
 import { REASON_ID, RETRY_ID, STOPPED_ID } from "./UploadStatus";
 import s from "./start.module.css";
 
-/** The stopped upload's way on: "Nochmal versuchen", brought into view
- *  only when it isn't in view. (On a phone the strip it sits in may be
- *  stuck at the top, where the page's scroll padding lies: focus's own
- *  scrolling would move the page under the finger, not the button.) */
+/** The stopped upload's way on ("Nochmal versuchen" or "Anderes Video
+ *  wählen"), brought into view only when it isn't in view. (On a phone
+ *  the strip it sits in may be stuck at the top, where the page's scroll
+ *  padding lies: focus's own scrolling would move the page under the
+ *  finger, not the button.) */
 const toRetry = () => {
   const el = document.getElementById(RETRY_ID);
   if (!el) return;

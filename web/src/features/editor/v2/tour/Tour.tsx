@@ -13,11 +13,20 @@ import type { MessageKey } from "@/i18n/messages/en";
 import s from "../editor.module.css";
 
 type Place = "right" | "left" | "below" | "above";
-type Step = { target: string; title: MessageKey; text: MessageKey; desktop: Place; phone: Place; align?: "end" };
+/** `touchText`: the step's words off the desktop layout, where a tap
+ *  (not a click or a double-click) does it. */
+type Step = { target: string; title: MessageKey; text: MessageKey; touchText?: MessageKey; desktop: Place; phone: Place; align?: "end" };
 
 const STEPS: Step[] = [
   { target: "preview", title: "editor.tour.previewTitle", text: "editor.tour.previewText", desktop: "right", phone: "below" },
-  { target: "text", title: "editor.tour.textTitle", text: "editor.tour.textText", desktop: "left", phone: "above" },
+  {
+    target: "text",
+    title: "editor.tour.textTitle",
+    text: "editor.tour.textText",
+    touchText: "editor.tour.textTextTouch",
+    desktop: "left",
+    phone: "above",
+  },
   { target: "style", title: "editor.tour.styleTitle", text: "editor.tour.styleText", desktop: "below", phone: "above" },
   { target: "export", title: "editor.tour.exportTitle", text: "editor.tour.exportText", desktop: "below", phone: "below", align: "end" },
 ];
@@ -161,7 +170,7 @@ export function Tour({
           {t(cur.title)}
         </h2>
         <p id="ed-tour-text" className={s.coachText}>
-          {t(cur.text)}
+          {t(phone && cur.touchText ? cur.touchText : cur.text)}
         </p>
         <div className={s.coachFoot}>
           {last ? (
