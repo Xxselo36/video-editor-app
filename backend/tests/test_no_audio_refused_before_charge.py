@@ -317,6 +317,19 @@ def test_r2_upload_that_is_no_video_is_refused_before_a_job(
     assert store.find_by_key(KEY) is None and storage.head(KEY) is None
 
 
+def test_unreadable_refusal_off_for_the_e2e_stub(
+        client, r2_upload, clean_state, monkeypatch):
+    """CLEO_REFUSE_UNREADABLE_UPLOADS=0 (the e2e stub: its suites upload
+    random bytes as videos) takes such an upload as before; on by default."""
+    monkeypatch.setattr(M, "_probe_remote", lambda url: M._Probed(
+        (None, None, None), unreadable=True))
+    monkeypatch.setenv("CLEO_REFUSE_UNREADABLE_UPLOADS", "0")
+    r = _post_key(client, {})
+    assert r.status_code == 200, r.text
+    monkeypatch.delenv("CLEO_REFUSE_UNREADABLE_UPLOADS")
+    assert M._refuse_unreadable() is True
+
+
 def test_r2_upload_the_probe_couldnt_read_goes_on_unprobed(
         client, r2, r2_upload, monkeypatch):
     """Nothing read, nothing certain (a network fault, a cut-off MP4):
