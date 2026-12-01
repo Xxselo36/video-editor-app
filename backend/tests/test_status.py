@@ -115,10 +115,12 @@ def test_spend_alerts(client, keys_ok, monkeypatch):
     assert _status(client) == []                  # 5.5 under 10
 
 
-def _analysis(kind, code=None, test=False, ago=60.0):
+def _analysis(kind, code=None, test=False, ago=60.0, infra=None):
     data = {"test": test}
     if code:
         data["code"] = code
+    if infra is not None:
+        data["infra"] = infra
     store.record_event(kind, "0123456789ab", data, at=time.time() - ago)
 
 
@@ -140,6 +142,33 @@ def test_analyses_failing(client, keys_ok):
     assert _status(client) == []                  # 3 of 15: 20 %
     _analysis("analysis_failed")                  # no code ("unknown")
     assert _status(client) == ["analyses_failing"]    # 4 of 16
+
+
+def test_failures_the_worker_calls_ours_count_whatever_their_code(client,
+                                                                keys_ok):
+    """An ffmpeg that breaks on every upload fails each one as
+    unreadable_video — the code of a file that is no video — but the
+    worker's own verdict is `infra` (ours): those count, the files that
+    really are no video (infra False) don't."""
+    for _ in range(3):
+        _analysis("analysis_failed", "unreadable_video", infra=False)
+    assert _status(client) == []
+    for _ in range(3):
+        _analysis("analysis_failed", "unreadable_video", infra=True)
+    assert _status(client) == ["analyses_failing"]    # 3 of 3 ours
+
+
+def test_the_monitor_may_ask_with_head(client, keys_ok):
+    """An uptime monitor's HTTP(s) check asks with HEAD first (UptimeRobot:
+    GET only on its retry), which FastAPI's GET routes answer 405:
+    /ready and /status answer it as GET does — and stay one GET each in
+    the API schema."""
+    assert client.head("/ready").status_code == 200
+    r = client.head("/status")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+    paths = client.get("/openapi.json").json()["paths"]
+    assert set(paths["/ready"]) == {"get"} and set(paths["/status"]) == {"get"}
 
 
 def test_an_open_breaker_is_an_alert(client, keys_ok, monkeypatch):

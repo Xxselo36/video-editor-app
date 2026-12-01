@@ -473,6 +473,11 @@ def test_an_empty_file_is_refused_as_empty(client, r2, monkeypatch):
     r = client.post("/jobs", data={"settings": "{}"},
                     files={"file": ("a.mp4", b"", "video/mp4")})
     assert (r.status_code, r.json()) == want
+    # No size at all is no empty file: 400 size_required, as at presign
+    # (an init without one was 413 file_too_large too).
+    r = client.post("/uploads/multipart/init", json={
+        "filename": "a.mp4", "content_type": "video/mp4"})
+    assert (r.status_code, r.json()["code"]) == (400, "size_required")
     assert store.list_all() == []
     assert _presign(client).status_code == 200       # the hour's one start
 

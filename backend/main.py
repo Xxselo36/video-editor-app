@@ -2497,6 +2497,12 @@ async def ready():
     return {"status": "ready"}
 
 
+# The external monitor's HTTP(s) check (OPERATIONS.md) asks with HEAD
+# and only retries with GET, and FastAPI's GET routes answer HEAD 405:
+# /ready (and /status below) answer it like GET, without a body.
+app.add_api_route("/ready", ready, methods=["HEAD"], include_in_schema=False)
+
+
 # ── GET /status: what the external monitor watches ──────────────────
 # Public, no auth: an uptime service polls it (OPERATIONS.md: a keyword
 # monitor on "ALL_OK", every 5 min) and alerts when the word is gone.
@@ -2526,7 +2532,9 @@ _STATUS_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="status")
 def _analyses_failing(now: float) -> bool:
     """3 or more analyses of the last 24 h failed for a reason of ours
     (not the upload's: _CONTENT_FAILURES), more than 20 % of those that
-    ended — cost tests left out."""
+    ended — cost tests left out. A failure the worker itself calls ours
+    (`infra`) counts whatever its code: an ffmpeg that breaks on every
+    upload says unreadable_video too (errors.analysis_error_code)."""
     done = failed = 0
     for e in store.events(now - 86400,
                           kinds=("analysis_done", "analysis_failed")):
@@ -2535,7 +2543,7 @@ def _analyses_failing(now: float) -> bool:
             continue
         if e.get("kind") == "analysis_done":
             done += 1
-        elif data.get("code") not in _CONTENT_FAILURES:
+        elif data.get("infra") or data.get("code") not in _CONTENT_FAILURES:
             failed += 1
     return failed >= 3 and failed > 0.2 * (done + failed)
 
@@ -2634,6 +2642,10 @@ async def public_status():
             print(f"[status] no answer: {type(e).__name__}", flush=True)
             body = _status_body(["status_error"])
     return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+
+app.add_api_route("/status", public_status, methods=["HEAD"],
+                  include_in_schema=False)
 
 
 # Caption-style previews are pre-rendered as PIL images, used by the

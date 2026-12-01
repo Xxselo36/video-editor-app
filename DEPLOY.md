@@ -875,7 +875,8 @@ Außerhalb von Railway:
   von Hand: `CLEO_MODAL_R2=1 CLEO_MODAL_ANALYZE=1 modal deploy …`).
 - **GitHub → Settings → Secrets and variables → Actions → Variables:**
   `CLEO_MODAL_RENDER_FN` — immer denselben Wert wie auf Railway, damit
-  der Modal-Check (ops-watch, alle 6 h) die Funktion prüft, die wirklich
+  der Modal-Check (ops-watch, geplant alle 6 h, tatsächlich etwa 2-mal am
+  Tag: OPERATIONS.md) die Funktion prüft, die wirklich
   benutzt wird.
 
 `boto3`/`botocore` sind auf eine Minor-Version gepinnt
@@ -1245,8 +1246,10 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   (`unreadable_video`: ein PDF, ein Text; ein MP4, dessen `moov` am Ende
   nicht gelesen werden konnte, gilt nie als solche). Leere Dateien
   (0 Byte) bekommen 400 `empty_file` (vorher 413 `file_too_large`). Eine
-  Datei, die der Probe nicht lesen konnte und an der ffmpeg dann
-  scheitert, endet ohne neuen Versuch als `unreadable_video`.
+  Datei, die der Probe nicht lesen konnte und die ffmpeg dann ungültig
+  nennt („Invalid data found …“ / „moov atom not found“), endet ohne
+  neuen Versuch als `unreadable_video`; andere ffmpeg-Fehler bekommen
+  wie bisher neue Versuche.
 - `GET /admin/costs`: Speicher aus `media_bytes` der Jobs (R2-Preis für
   R2-Jobs), plus alte lokale Dateien.
 
