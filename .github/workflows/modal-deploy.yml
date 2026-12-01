@@ -61,23 +61,71 @@ jobs:
 
       - name: Diagnose
         if: steps.creds.outputs.ok == 'true' && inputs.diagnose
-        # Public log: only the render app's state and error lines — with
-        # every run of 12+ hex digits masked (<id>): the analyses log job
-        # ids ("job <id> attempt … failed"), and with accounts off a job
-        # id is all it takes to open a project. Clerk user ids (in upload
-        # keys, once accounts are on) as <user>. No start/finish lines
-        # (those name a job and say nothing wrong).
+        # Public log: the render app's state and the failure lines of its
+        # log — never content (a transcript, a caption, an upload's title
+        # or position, an e-mail). Deny by default; a log line prints only
+        # if it is
+        #  - a failure line of an operational tag ([analyze], [modal],
+        #    [render], …): the tag on the list and a failure term as a
+        #    whole word ("oom" is not "zoom"; "stopp" is a voice command,
+        #    not a failure). Content tags ([voice-triggers], [phonetic],
+        #    [mumble], …) and untagged lines never print;
+        #  - a Python traceback's frame, or an exception's class (its
+        #    message withheld, but for botocore's "An error occurred (…)
+        #    when calling the … operation"; also inside a tagged line);
+        #  - ffmpeg's own error lines ("[ctx @ 0x…] …", "Error opening
+        #    output file …", "Conversion failed!"): an ffmpeg failure's
+        #    cause. ffmpeg's dump of the input is indented: never.
+        # Modal's own runtime lines (--source system: an OOM kill, a
+        # timeout, a preemption — no output of ours) print when they hold
+        # a failure term. Every printed line is masked: every run of 12+
+        # hex digits (<id>: the analyses log job ids, and with accounts
+        # off a job id is all it takes to open a project), Clerk user ids
+        # (<user>), Modal call ids, e-mail addresses, GPS positions,
+        # quoted text with spaces; cut at 300 characters.
+        # backend/tests/test_wp3_modal_deploy.py runs both on a log full
+        # of content.
         run: |
           # botocore: render_r2's healthy probe answer is botocore's 404
           # (see ops-watch.yml).
           pip install -q "modal>=1.0" "botocore>=1.43,<1.44"
           modal app list 2>&1 | head -20
           modal container list 2>&1 | head -20
+          failure='\b(errors?|exception|traceback|timeout|timed out|killed|oom|out of memory|fail|failed|failure|cancell?ed|unavailable|refused|exhausted|interrupted|preempted|crash(ed)?|given up|gave up)\b'
+          masked() {
+            sed -E \
+                -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' \
+                -e 's/[+-][0-9]{2,6}(\.[0-9]+)?[+-][0-9]{3,7}(\.[0-9]+)?([+-][0-9.]+)?\//<location>/g' \
+                -e 's/[0-9a-fA-F]{12,}/<id>/g' \
+                -e 's/user_[A-Za-z0-9]{8,}/<user>/g' \
+                -e 's/\b(fc|ta|in|fu|ap|sb|im|vo|st|di|cs|co)-[0-9A-Za-z]{10,}\b/<modal-id>/g' \
+                -e "s/'([^' ]*)'/\\x01\\1\\x02/g" -e "s/'[^']*'/'<text>'/g" \
+                -e "s/\\x01([^\\x02]*)\\x02/'\\1'/g" \
+                -e 's/"([^" ]*)"/\x01\1\x02/g' -e 's/"[^"]*"/"<text>"/g' \
+                -e 's/\x01([^\x02]*)\x02/"\1"/g' \
+            | cut -c1-300
+          }
+          public_lines() {
+            grep -E \
+                -e '^\[(analyze|modal|render|normalize|proxy|smartcam|SmartCam/plugin|multi-clip|captions|fonts|poster|filmstrip|thumbnail|audio|groq|llm|storage|media|effects|hooks|preview|precheck)\] ' \
+                -e '^Traceback \(most recent call last\):$' \
+                -e '^  File "[^"]+", line [0-9]+, in [A-Za-z0-9_<>.]+$' \
+                -e '^([A-Za-z_][A-Za-z0-9_]*\.)*([A-Z][A-Za-z0-9_]*)?(Error|Exception|Exit|Interrupt|Timeout|NoSuchKey|NotFound|Cancelled)(: .*)?$' \
+                -e '^\[[A-Za-z0-9_,:#/.+-]{1,60} @ 0x[0-9a-fA-F]{4,16}\] ' \
+                -e '^(Error opening (input|output) files?|Conversion failed!)' \
+            | grep -E -i -e '^[^[]' -e '^\[[^] ]+ @ 0x' -e "$failure" \
+            | sed -E \
+                -e '/: An error occurred \([A-Za-z0-9]+\) when calling the [A-Za-z]+ operation/!s/^(([A-Za-z_][A-Za-z0-9_]*\.)*[A-Z][A-Za-z0-9_]*): .*/\1: <message withheld>/' \
+                -e 's/(: ([A-Za-z_][A-Za-z0-9_]*\.)*([A-Z][A-Za-z0-9_]*)?(Error|Exception|Exit|Interrupt|Timeout|NoSuchKey|NotFound|Cancelled)): .*/\1: <message withheld>/' \
+            | masked
+          }
+          system_lines() {
+            grep -E -i "$failure" | masked
+          }
           timeout 40 modal app logs cleocuts-render 2>&1 \
-            | grep -iE "error|exception|traceback|timeout|killed|memory|oom|limit|fail|cancel|stopp" \
-            | sed -E -e 's/[0-9a-fA-F]{12,}/<id>/g' \
-                     -e 's/user_[A-Za-z0-9]{8,}/<user>/g' \
-            | tail -60 || true
+            | public_lines | tail -60 || true
+          timeout 40 modal app logs cleocuts-render --source system 2>&1 \
+            | system_lines | tail -20 || true
           # Can Modal run a call at all? Fails this run with an ::error::
           # that says what to do (spend limit, tokens, deploy, no answer).
           # Probes the function the API uses (vars.CLEO_MODAL_RENDER_FN,
