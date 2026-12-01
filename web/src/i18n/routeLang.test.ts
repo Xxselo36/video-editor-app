@@ -1,8 +1,14 @@
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LanguageSwitcher, RouteLang, isLangLoaded, registerLang, useLang, useRouteLang, useT } from "@/i18n";
 import { de } from "@/i18n/messages/de";
+
+/** <RouteLang lang="de">{child}</RouteLang> without JSX: the child as
+ *  createElement's third argument, which TS doesn't count as the
+ *  required `children` prop. */
+const inGerman = (child: ReactNode) =>
+  createElement(RouteLang as (props: { lang: "de"; children?: ReactNode }) => ReactNode, { lang: "de" }, child);
 
 /** What a component renders on the server: its language and two strings. */
 function Probe() {
@@ -21,7 +27,7 @@ describe("a route that fixes its language (app/de)", () => {
     expect(isLangLoaded("de")).toBe(false);
     registerLang("de", de);
     expect(isLangLoaded("de")).toBe(true);
-    expect(server(createElement(RouteLang, { lang: "de" }, createElement(Probe)))).toBe(
+    expect(server(inGerman(createElement(Probe)))).toBe(
       "de|de|Seite nicht gefunden|Neues Video",
     );
     // Elsewhere the server still renders English: German being loaded
@@ -31,7 +37,7 @@ describe("a route that fixes its language (app/de)", () => {
 
   it("the switcher shows the route's language from the first byte", () => {
     registerLang("de", de);
-    const html = server(createElement(RouteLang, { lang: "de" }, createElement(LanguageSwitcher)));
+    const html = server(inGerman(createElement(LanguageSwitcher)));
     expect(html).toMatch(/<option value="de" lang="de" selected="">Deutsch<\/option>/);
     expect(html).toContain('<span class="sr-only">Sprache</span>');
     expect(server(createElement(LanguageSwitcher))).toMatch(/<option value="en" lang="en" selected="">English<\/option>/);

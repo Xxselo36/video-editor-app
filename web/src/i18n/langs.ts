@@ -52,11 +52,12 @@ export function landingPath(lang: Lang): string {
 /** The languages whose URL decides the page's language (de: /de). */
 const PATH_LANGS = (Object.keys(LANDING_PATHS) as Lang[]).filter((l) => landingPath(l) === `/${l}`);
 
-/** The language a path fixes: "de" on /de (and below it), null
- *  elsewhere (the stored choice, else the browser's language). */
+/** The language a path fixes: "de" on /de, null elsewhere (the stored
+ *  choice, else the browser's language) — below /de too: nothing lives
+ *  there, and its 404 is in the visitor's language like any other. */
 export function pathLang(pathname: string): Lang | null {
-  const first = pathname.split("/")[1];
-  return PATH_LANGS.find((l) => l === first) ?? null;
+  const path = pathname.replace(/\/+$/, "");
+  return PATH_LANGS.find((l) => path === `/${l}`) ?? null;
 }
 
 /**
@@ -109,6 +110,6 @@ export function detectLang(stored: string | null | undefined, preferred: readonl
  */
 export const LANG_INIT_SCRIPT = `(function(){try{var L=${JSON.stringify(
   Object.keys(LANGS),
-)},P=${JSON.stringify(PATH_LANGS)},f=location.pathname.split("/")[1],s=null,l=null,p,i,b,c;if(P.indexOf(f)>=0)l=f;else{try{s=localStorage.getItem(${JSON.stringify(
+)},P=${JSON.stringify(PATH_LANGS)},f=location.pathname.replace(/\\/+$/,"").slice(1),s=null,l=null,p,i,b,c;if(P.indexOf(f)>=0)l=f;else{try{s=localStorage.getItem(${JSON.stringify(
   LANG_STORAGE_KEY,
 )})}catch(e){}if(L.indexOf(s)<0){c=document.cookie.match(/(?:^|;\\s*)${LANG_COOKIE}=([^;]*)/);s=c?c[1]:null}if(L.indexOf(s)>=0)l=s;else{p=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||""];for(i=0;i<p.length&&!l;i++){b=String(p[i]||"").toLowerCase().split(/[-_]/)[0];if(L.indexOf(b)>=0)l=b}}}document.documentElement.lang=l||"en"}catch(e){}})();`;

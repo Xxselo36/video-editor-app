@@ -31,7 +31,7 @@ const release = gitSha();
 // it (the launch audit, 2026-11: the landing, an upload to R2, the
 // analysis, the editor with its media). No report endpoint: reports
 // would carry media URLs with ?t= tokens; violations show up in the
-// browser console (and fail the e2e suites, e2e/support/fixtures.ts).
+// browser console (e2e/landing-de.spec.ts fails on any on its pages).
 // Scripts keep 'unsafe-inline' for now: Next inlines its RSC/bootstrap
 // scripts, and nonces would force every page to render dynamically —
 // next: experimental.sri (hashes, pages stay static) or nonces.

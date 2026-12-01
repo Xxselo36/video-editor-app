@@ -6,11 +6,28 @@
  * leaves English picks and crawlers on /; the switcher moves between /
  * and /de and keeps the focus; every public page names its own canonical
  * URL and share card; tab titles follow the UI language; the
- * Content-Security-Policy is enforced (violations fail every suite:
- * support/fixtures.ts).
+ * Content-Security-Policy is enforced, and no page here breaks it.
  */
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { JOBS, job as jobEntry, openWithStorage } from "./support/app";
+import { expect, test as base } from "./support/fixtures";
+
+/** Every Content-Security-Policy violation a page logs (Chromium:
+ *  "Refused to … because it violates the following Content Security
+ *  Policy directive …"): none on the pages this suite opens. */
+const test = base.extend<{ csp: string[] }>({
+  csp: [
+    async ({ page }, use) => {
+      const seen: string[] = [];
+      page.on("console", (m) => {
+        if (/Content Security Policy/i.test(m.text())) seen.push(m.text());
+      });
+      await use(seen);
+      expect(seen, "Content-Security-Policy violations").toEqual([]);
+    },
+    { auto: true },
+  ],
+});
 
 const SITE = "https://cleocuts.com";
 const DE_TITLE = "CleoCuts: sprachgesteuerter Video-Editor für Kurzvideos";
@@ -113,6 +130,9 @@ test.describe("proxy: / → /de", () => {
     expect(await status(request, { "accept-language": "fr-FR,de;q=0.8" })).toEqual([200, null]);
     // Crawlers send no Accept-Language ("*" is no language either).
     expect(await status(request, { "accept-language": "*" })).toEqual([200, null]);
+    // The client router's own requests (a link to / inside the site)
+    // are left alone.
+    expect((await status(request, { "accept-language": "de-DE", rsc: "1" }))[0]).toBe(200);
   });
 });
 
@@ -137,25 +157,38 @@ test.describe("a German browser", () => {
   });
 
   test("tab titles follow the UI language, as the headings do @editor-v2", async ({ page, stub }) => {
+    const job = await stub.seed("review");
     await page.goto("/app/new");
     await expect(page).toHaveTitle("Neues Video · CleoCuts");
-    await page.goto("/app");
+    // Moving inside the app (client navigations; each route's metadata
+    // brings the server's English title): still the screen's heading.
+    const menu = (href: string) => page.locator(`nav a[href="${href}"]:visible`).first();
+    await menu("/app").click();
+    await expect(page).toHaveURL(/\/app$/);
+    await expect(page).toHaveTitle("Projekte · CleoCuts");
+    await menu("/app/settings").click();
+    await expect(page).toHaveTitle("Einstellungen · CleoCuts");
+    await menu("/app/new").click();
+    await expect(page).toHaveTitle("Neues Video · CleoCuts");
+    // A page load of /app (with a project, so it stays there).
+    await openWithStorage(page, "/app", { [JOBS]: [jobEntry(job.id, "test.mp4")] });
+    await expect(page.getByRole("heading", { level: 1, name: "Projekte" })).toBeAttached();
     await expect(page).toHaveTitle("Projekte · CleoCuts");
     await page.goto("/gibt-es-nicht");
     await expect(page).toHaveTitle("Seite nicht gefunden · CleoCuts");
     // The editor has no heading: the word "Editor" in the UI language.
-    const job = await stub.seed("review");
     await page.evaluate(() => localStorage.setItem("cleocuts.lang", "fr"));
     await page.goto(`/app/edit/${job.id}`);
     await expect(page).toHaveTitle("Éditeur · CleoCuts");
   });
 
-  test("a link to / from another page ends on /de too (the proxy on the client's request)", async ({ page }) => {
+  test("a link to / inside the site is a client navigation: / in German, in place", async ({ page }) => {
     await page.goto("/gibt-es-nicht");
     await page.waitForLoadState("networkidle");
     await page.getByRole("link", { name: "Zur Startseite" }).click();
-    await expect(page).toHaveURL(/\/de$/);
     await expect(h1(page)).toHaveText(/Du redest\./);
+    await expect(page).toHaveURL(/:\d+\/$/);
+    await expect(page).toHaveTitle(DE_TITLE);
   });
 
   test("picks English on /de: / in English, and it sticks; Deutsch goes back to /de — the focus stays on the switcher", async ({ page }) => {

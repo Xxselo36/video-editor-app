@@ -31,12 +31,19 @@ describe("proxy: / → /de for German visitors", () => {
     expect(target("https://cleocuts.com/", { "accept-language": "sv-SE" })).toBeNull();
   });
 
-  it("runs on / only: /de, the app, the legal pages and assets never see it", () => {
+  it("runs on page loads of / only: /de, the app, the legal pages and assets never see it", () => {
     const matches = (url: string) => unstable_doesMiddlewareMatch({ config, url });
     expect(matches("/")).toBe(true);
     expect(matches("/?utm_source=x")).toBe(true);
     for (const url of ["/de", "/app", "/app/new", "/imprint", "/privacy", "/sitemap.xml", "/_next/static/chunks/a.js", "/opengraph-image"]) {
       expect(matches(url), url).toBe(false);
     }
+  });
+
+  it("leaves the client router's requests for / alone (a link to / inside the site shows it in place)", () => {
+    const matches = (headers: Record<string, string>) => unstable_doesMiddlewareMatch({ config, url: "/?_rsc=abc", headers });
+    expect(matches({ rsc: "1" })).toBe(false);
+    expect(matches({ rsc: "1", "next-router-prefetch": "1" })).toBe(false);
+    expect(matches({ "accept-language": "de-DE" })).toBe(true);
   });
 });

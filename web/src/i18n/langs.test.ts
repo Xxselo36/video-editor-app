@@ -34,10 +34,10 @@ describe("the landing's URLs", () => {
     expect(landingPath("ja")).toBe("/");
   });
 
-  it("only /de (and below it) fixes the language", () => {
+  it("only /de fixes the language (below it is a 404 in the visitor's language)", () => {
     expect(pathLang("/de")).toBe("de");
     expect(pathLang("/de/")).toBe("de");
-    expect(pathLang("/de/anything")).toBe("de");
+    expect(pathLang("/de/anything")).toBeNull();
     expect(pathLang("/")).toBeNull();
     expect(pathLang("/app/new")).toBeNull();
     expect(pathLang("/demo")).toBeNull();
@@ -61,6 +61,11 @@ describe("LANG_INIT_SCRIPT (<html lang> before the first paint)", () => {
     expect(initLang("/de", { stored: "en", languages: ["en-US"] })).toBe("de");
     expect(initLang("/de", { cookie: "cleo_lang=fr", languages: ["fr"] })).toBe("de");
     expect(initLang("/de/", {})).toBe("de");
+  });
+
+  it("below /de (a 404) the visitor's language applies, as anywhere else", () => {
+    expect(initLang("/de/gibt-es-nicht", { stored: "en", languages: ["de-DE"] })).toBe("en");
+    expect(initLang("/de/x", { languages: ["fr-FR"] })).toBe("fr");
   });
 
   it("elsewhere: the stored pick, else the cookie, else the browser's language, else English", () => {

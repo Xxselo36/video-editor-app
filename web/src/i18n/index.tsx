@@ -139,10 +139,16 @@ function readLang(): Lang {
   return detectLang(isLang(stored) ? stored : cookieLang(), browserLanguages());
 }
 
+/** The language the page's URL fixes (/de), or null. (Unit tests stub a
+ *  `window` without a path.) */
+function urlLang(): Lang | null {
+  return pathLang(window.location?.pathname ?? "");
+}
+
 /** The page's language outside React: the one its URL fixes (/de), else
  *  the stored choice or the browser's (as LANG_INIT_SCRIPT has it). */
 function pageLang(): Lang {
-  return pathLang(window.location.pathname) ?? readLang();
+  return urlLang() ?? readLang();
 }
 
 function subscribe(cb: () => void): () => void {
@@ -186,10 +192,10 @@ export function setLang(lang: Lang): void {
 }
 
 // Start loading the visitor's language as soon as this module runs,
-// before any component asks for it — a microtask later, once the module
-// importing this one has run: a route that brings its language itself
-// (registerLang) has it registered by then, and nothing is fetched twice.
-if (typeof window !== "undefined") queueMicrotask(() => void loadLang(pageLang()));
+// before any component asks for it — not on a page whose URL fixes its
+// language (/de): that route brings its messages itself (registerLang),
+// whichever of its modules runs first.
+if (typeof window !== "undefined" && !urlLang()) void loadLang(readLang());
 
 /** The language the URL fixes for the route below (app/de: "de"), from
  *  the server render on; null elsewhere. */
@@ -207,8 +213,10 @@ const RouteLangContext = createContext<Lang | null>(null);
 export function RouteLang({ lang, children }: { lang: Lang; children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = lang;
+    // Leaving the route: the stored or browser language again (the next
+    // route's own RouteLang, if any, sets its language after this).
     return () => {
-      document.documentElement.lang = pageLang();
+      document.documentElement.lang = readLang();
     };
   }, [lang]);
   return <RouteLangContext value={lang}>{children}</RouteLangContext>;

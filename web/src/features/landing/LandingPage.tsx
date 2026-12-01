@@ -81,6 +81,10 @@ function useEntrances(mainRef: React.RefObject<HTMLElement | null>) {
 // switcher takes the focus back, so a keyboard or screen-reader user
 // stays on the control, as with a switch in place. The path it went to.
 let refocusOn: string | null = null;
+// The page a pick is on its way to, until it is up: a second pick before
+// then decides from there (the last pick wins — the router drops the
+// first move when a second one starts).
+let goingTo: string | null = null;
 
 /**
  * The switcher's pick on the landing: the choice is stored as everywhere
@@ -91,6 +95,7 @@ let refocusOn: string | null = null;
 function useLangPick(here: string, switcher: React.RefObject<HTMLSelectElement | null>) {
   const router = useRouter();
   useEffect(() => {
+    goingTo = null;
     if (refocusOn !== here) return;
     refocusOn = null;
     switcher.current?.focus({ preventScroll: true });
@@ -99,8 +104,10 @@ function useLangPick(here: string, switcher: React.RefObject<HTMLSelectElement |
     (lang: Lang) => {
       setLang(lang);
       const there = landingPath(lang);
-      if (there === here) return;
-      refocusOn = there;
+      if (there === (goingTo ?? here)) return;
+      // Back to this page while a move is on its way: it stays (no new
+      // header, the focus is still here).
+      goingTo = refocusOn = there === here ? null : there;
       router.replace(there, { scroll: false });
     },
     [here, router],

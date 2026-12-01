@@ -9,16 +9,52 @@
  * titles show in the tab switcher, the history, bookmarks and the share
  * sheet.
  */
-import { useEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { screenTitle } from "@/lib/title";
 
-/** document.title while mounted, again whenever `title` changes. The
- *  deepest screen's runs last, so its title wins over its route's. */
+/** The titles of the screens shown, in the order they came: the last
+ *  one is the tab's (an editor route's RouteTitle, then a screen inside
+ *  it). Mostly one. */
+const shown: { title: string }[] = [];
+let watcher: MutationObserver | null = null;
+
+function apply(): void {
+  const top = shown[shown.length - 1];
+  if (top?.title && document.title !== top.title) document.title = top.title;
+}
+
+/**
+ * document.title while mounted. The route's metadata <title> (English)
+ * can still be written after this screen sets its own: when it hydrates
+ * after the page, and on every client navigation. A watch on <head> puts
+ * the screen's title back each time, until the screen goes. Layout
+ * effects: a screen that is left is gone from `shown` within the same
+ * commit, before the watch sees the next route's <title>.
+ */
 export function useDocumentTitle(title: string): void {
-  useEffect(() => {
-    document.title = title;
+  const entry = useRef<{ title: string } | null>(null);
+  useLayoutEffect(() => {
+    const own = { title: "" };
+    entry.current = own;
+    shown.push(own);
+    if (!watcher) {
+      watcher = new MutationObserver(apply);
+      watcher.observe(document.head, { subtree: true, childList: true, characterData: true });
+    }
+    return () => {
+      shown.splice(shown.indexOf(own), 1);
+      if (shown.length) apply();
+      else {
+        watcher?.disconnect();
+        watcher = null;
+      }
+    };
+  }, []);
+  useLayoutEffect(() => {
+    entry.current!.title = title;
+    apply();
   }, [title]);
 }
 
