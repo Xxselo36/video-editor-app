@@ -124,6 +124,9 @@ def test_uploads_queue_up_and_positions_move(client, monkeypatch):
 def test_twenty_uploads_two_run_eighteen_wait(client, monkeypatch):
     """Defaults (2 slots, queue cap 20): 20 uploads → 2 analysing and 18
     in line with positions 1..18; 22 fit, the 23rd gets 503."""
+    # 23 form uploads of one caller: past the hourly upload starts (20,
+    # which count form uploads too) — the queue is what this is about.
+    monkeypatch.setenv("CLEO_UPLOAD_INITS_PER_HOUR", "0")
     monkeypatch.setattr(M, "_run_analyze", REAL_RUN_ANALYZE)
     monkeypatch.setattr(M, "_probe_duration", lambda p: 120.0)
     release = threading.Event()

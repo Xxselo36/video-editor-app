@@ -235,6 +235,48 @@ def test_backup_needs_postgres_and_r2(two_dbs, monkeypatch, r2):
     assert list(r2.objects)[0].startswith("backups/pg/")
 
 
+def test_status_says_backup_stale_after_36_hours(two_dbs, r2, monkeypatch):
+    """GET /status backup_stale (launch audit #26): with Postgres, no dump
+    went to R2 for 36 h — none yet, a run that keeps failing, or no R2 at
+    all. Read from the runs' own record (one query, no R2 call)."""
+    src, _ = two_dbs
+    import backend.storage as storage
+    monkeypatch.setattr(db, "active", lambda: "postgres")
+    monkeypatch.setattr(pg, "_database", src)
+    now = 1_790_000_000.0
+    assert pg_backup.stale(now) is True                 # never ran
+    assert pg_backup.maybe_run(src, now=now)
+    assert pg_backup.stale(now + 35 * 3600) is False
+    assert pg_backup.stale(now + 37 * 3600) is True     # nightly runs missed
+    r2.fail = True
+    with pytest.raises(OSError):
+        pg_backup.maybe_run(src, now=now + 37 * 3600)
+    assert pg_backup.stale(now + 37 * 3600) is True     # failing: still
+    r2.fail = False
+    assert pg_backup.maybe_run(src, now=now + 38 * 3600)
+    assert pg_backup.stale(now + 38 * 3600) is False
+    monkeypatch.setattr(storage, "r2_available", lambda: False)
+    assert pg_backup.stale(now + 38 * 3600) is True     # no backups at all
+    monkeypatch.setattr(db, "active", lambda: "sqlite")
+    assert pg_backup.stale(now) is False                # the file itself
+
+
+def test_a_failed_prune_is_an_error_line(two_dbs, r2, monkeypatch, caplog):
+    """Dumps past their retention would stay (the privacy policy names how
+    long a deleted project is in them): an ERROR line for Sentry, the
+    backup itself still counts."""
+    import logging
+    src, _ = two_dbs
+    caplog.set_level(logging.ERROR, logger="backend.pg_backup")
+
+    def broken(now):
+        raise OSError("listing denied")
+    monkeypatch.setattr(pg_backup, "prune", broken)
+    assert pg_backup.maybe_run(src, now=1_790_000_000.0)
+    assert [r.getMessage() for r in caplog.records] == [
+        "[backup] pruning old backups failed: listing denied"]
+
+
 def test_restored_database_is_not_the_media_owner(two_dbs, tmp_path):
     """The orphan sweep's owner binding (meta media_owner_fp) stays out
     of the dump: a restored database has the owner id but not the

@@ -1737,10 +1737,11 @@ def _backfill_tick() -> None:
 
 
 def _hourly() -> None:
-    # The retention sweeps and the backup fail as ERROR lines (Sentry):
-    # expired projects that stay, or no nightly dump, are nothing a
-    # print in the log would make anyone notice (GET /status also says
-    # backup_stale after 36 h).
+    # The retention sweeps (projects, Modal folders, orphaned media,
+    # events) and the backup fail as ERROR lines (Sentry): expired data
+    # that stays, or no nightly dump, are nothing a print in the log
+    # would make anyone notice (GET /status also says backup_stale after
+    # 36 h).
     try:
         n = purge_expired_jobs()
         if n:
@@ -1785,7 +1786,8 @@ def _hourly() -> None:
         if _orphan_sweep_due(time.time()):
             sweep_media_orphans()
     except Exception as e:
-        print(f"[media] orphan sweep failed: {e}", flush=True)
+        # A retention sweep too: media of deleted projects would stay.
+        _log_error(f"[media] orphan sweep failed: {e}")
     try:
         check_uploads_lifecycle()
     except Exception as e:
@@ -1797,7 +1799,8 @@ def _hourly() -> None:
     try:
         store.prune_events(time.time() - EVENTS_KEEP_DAYS * 86400)
     except Exception as e:
-        print(f"[events] pruning failed: {e}", flush=True)
+        # The events' retention (EVENTS_KEEP_DAYS): an ERROR as the others.
+        _log_error(f"[events] pruning failed: {e}")
 
 
 def _retention_loop() -> None:
@@ -2506,6 +2509,8 @@ STATUS_CODES = ("spend_high", "spend_cap", "analyses_failing",
                 "breaker_open", "backup_stale", "anthropic_key", "groq_key",
                 "status_error")
 _STATUS_TTL_S = 60.0
+# Longer than this (a hung database): status_error.
+_STATUS_TIMEOUT_S = 20.0
 # Failed analyses that are the upload's doing, not ours: the metrics'
 # USER_CAUSED_CODES plus the refusals of a file that can't be used.
 _CONTENT_FAILURES = frozenset({
@@ -2548,7 +2553,6 @@ def status_alerts(now: float | None = None) -> list[str]:
     """The codes GET /status answers with, checked now (STATUS_CODES
     order). A check that can't run adds status_error (its exception's
     class in the log), the others still count."""
-    from backend import pg_backup
     now = time.time() if now is None else now
     alerts: list[str] = []
 
@@ -2569,7 +2573,15 @@ def status_alerts(now: float | None = None) -> list[str]:
     check("spend_cap", lambda: _spend_state(usd) != "open")
     check("analyses_failing", lambda: _analyses_failing(now))
     check("breaker_open", lambda: _breaker_open(now))
-    check("backup_stale", lambda: pg_backup.stale(now))
+
+    def backup_stale() -> bool:
+        # Postgres only (pg_backup needs psycopg; SQLite is the file on
+        # the volume: no nightly dump to miss).
+        if db.active() != "postgres":
+            return False
+        from backend import pg_backup
+        return pg_backup.stale(now)
+    check("backup_stale", backup_stale)
     keys = provider_keys.states()
     for provider in provider_keys.PROVIDERS:
         check(f"{provider}_key",
@@ -2579,28 +2591,48 @@ def status_alerts(now: float | None = None) -> list[str]:
     return sorted(alerts, key=STATUS_CODES.index)
 
 
-def status_report() -> dict[str, Any]:
-    """GET /status's body, from checks at most _STATUS_TTL_S old."""
+def _status_body(alerts: list[str]) -> dict[str, Any]:
+    return {"status": "ALERT" if alerts else "ALL_OK", "alerts": alerts}
+
+
+def _status_cached() -> dict[str, Any] | None:
+    """GET /status's body from checks under _STATUS_TTL_S old, else None."""
     with _STATUS_LOCK:
         if (_STATUS["alerts"] is None
                 or time.monotonic() - _STATUS["at"] >= _STATUS_TTL_S):
-            _STATUS["alerts"] = status_alerts()
-            _STATUS["at"] = time.monotonic()
-        alerts = list(_STATUS["alerts"])
-    return {"status": "ALERT" if alerts else "ALL_OK", "alerts": alerts}
+            return None
+        return _status_body(list(_STATUS["alerts"]))
+
+
+def status_report() -> dict[str, Any]:
+    """GET /status's body, from checks at most _STATUS_TTL_S old. (The
+    checks run outside the lock: the event loop reads the cache under it,
+    _status_cached, and must never wait for the database.)"""
+    body = _status_cached()
+    if body is not None:
+        return body
+    alerts = status_alerts()
+    with _STATUS_LOCK:
+        _STATUS.update(alerts=alerts, at=time.monotonic())
+    return _status_body(list(alerts))
 
 
 @app.get("/status")
 async def public_status():
     """For an external uptime monitor (keyword "ALL_OK"): 200 always,
     never cached; see STATUS_CODES."""
-    loop = asyncio.get_running_loop()
-    try:
-        body = await asyncio.wait_for(
-            loop.run_in_executor(_STATUS_POOL, status_report), timeout=20.0)
-    except Exception as e:  # a hung database, a check that broke
-        print(f"[status] no answer: {type(e).__name__}", flush=True)
-        body = {"status": "ALERT", "alerts": ["status_error"]}
+    # Fresh checks answer on the loop: anyone may call this, and only a
+    # due refresh takes the status thread.
+    body = _status_cached()
+    if body is None:
+        loop = asyncio.get_running_loop()
+        try:
+            body = await asyncio.wait_for(
+                loop.run_in_executor(_STATUS_POOL, status_report),
+                timeout=_STATUS_TIMEOUT_S)
+        except Exception as e:  # a hung database, a check that broke
+            print(f"[status] no answer: {type(e).__name__}", flush=True)
+            body = _status_body(["status_error"])
     return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
 
@@ -4022,7 +4054,8 @@ def _storage_call(what: str, fn: Callable, *args: Any) -> Any:
 # uploads. An init or a PUT is an open upload in R2 (Class-A operations,
 # parts kept until the lifecycle rule aborts it, 8 days later) — POST
 # /jobs's admission doesn't see them; a form upload is a body of up to
-# 100 MB through Railway. Per user; per client address with auth off.
+# 100 MB through Railway. Per user; per client address with auth off;
+# never for the admin token (the operator's cost and load tests).
 # In-process (one uvicorn process). Default 20 (the open beta: one
 # address can't fill the analysis queue): a resume or a retry of a
 # stopped upload continues its saved ticket (no init), so only new
@@ -4088,6 +4121,11 @@ def _check_init_rate(user: User | None, request: Request) -> str | None:
     fails."""
     limit = _init_limit()
     if limit <= 0:
+        return None
+    if (user is not None and user.is_service) or auth.admin_request(request):
+        # The operator's own tools (X-Admin-Token: the cost test, the load
+        # test's bursts of form uploads) are no visitor; the daily spend
+        # cap still holds them.
         return None
     _INIT_RATE.limit = limit
     who = (f"u:{user.id}" if user is not None
@@ -5068,8 +5106,9 @@ async def _accept_upload(
             if own_key is not None:
                 _gc_later([own_key], store_="r2")
             status = (getattr(e, "status", None)
-                      or getattr(e, "status_code", None) or 500)
-            if counted is not None and int(status) >= 500:
+                      or getattr(e, "status_code", None))
+            if counted is not None and not (isinstance(status, int)
+                                            and status < 500):
                 # Ours (storage, a full queue, a bug), not the upload's:
                 # the caller's next try isn't one more upload start.
                 _INIT_RATE.refund(counted)
@@ -8318,6 +8357,10 @@ def _maybe_speculate(job_id: str) -> bool:
     """Start the speculative render of a job just analysed, if it is due
     one. True when started."""
     if not exports.speculative_enabled():
+        return False
+    if _spend_state(_spend_24h()) != "open":
+        # A render on a guess: none while the daily spend cap holds new
+        # uploads back (the export asked for still may, up to twice it).
         return False
     job = store.get(job_id)
     if (job is None or job.status != "awaiting_review" or not job.mezz_key

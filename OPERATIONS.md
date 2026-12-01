@@ -211,7 +211,9 @@ Erreichen die Ausgaben der letzten 24 h `CLEO_SPEND_CAP_USD_PER_DAY`
   `beta_full_today` mit `Retry-After: 3600`; die Web-App sagt dazu, dass
   die Beta für heute voll ist.
 - **neue Exporte** erst ab dem **doppelten** Deckel: wer schon ein
-  analysiertes Projekt hat, kann es noch fertigstellen.
+  analysiertes Projekt hat, kann es noch fertigstellen. Spekulative
+  Renders (nur mit `CLEO_SPECULATIVE_RENDER`) starten schon ab dem
+  einfachen Deckel nicht mehr.
 - **Laufende** Analysen und Renders werden nie abgebrochen.
 - Jeder API-Prozess liest die Summe höchstens einmal pro Minute. Kippt
   der Zustand, steht genau eine ERROR-Zeile im Railway-Log
@@ -228,7 +230,8 @@ dieselbe öffentliche Adresse, ein solches Limit würde Fremde gemeinsam
 aussperren. Gegen eine einzelne Adresse, die die Warteschlange füllt,
 wirken stattdessen: `CLEO_UPLOAD_INITS_PER_HOUR` (Standard **20**
 Upload-Starts pro Stunde und Besucher; multipart init, presign und
-`POST /jobs` mit Datei zählen), die globale Warteschlange
+`POST /jobs` mit Datei zählen, Uploads mit dem Admin-Token nicht),
+die globale Warteschlange
 (`CLEO_MAX_QUEUE`) und dieser Tagesdeckel. `CLEO_MAX_ACTIVE_PER_USER`
 gilt nur für **angemeldete** Nutzer (Ops inspect schreibt „signed-in
 only“ dahinter); solange Accounts aus sind, für niemanden.
@@ -426,7 +429,7 @@ Signale:
 | `[llm] ANTHROPIC_API_KEY is not set` (ERROR, beim Start) | kein Anthropic-Key auf Railway: Exporte ohne Post-Text und Hashtags, keine Bonus-Clips | wie `/status` `anthropic_key` |
 | `[keys] … REJECTED by …` (ERROR) | die stündliche Key-Prüfung (Modell-Liste, kostet nichts): der Provider lehnt den Key ab | wie `/status` `anthropic_key` / `groq_key` |
 | `[spend] DAILY SPEND CAP REACHED` / `TWICE THE DAILY SPEND CAP` / `spend under the daily cap again` (ERROR) | der Tagesdeckel greift bzw. ist wieder offen (eine Zeile pro Prozess und Wechsel, nur Zahlen) | siehe „Tagesdeckel für Ausgaben“ |
-| `[backup] Postgres backup FAILED` / `[backup] pruning old backups failed` / `[retention] … failed` (ERROR) | der nächtliche Dump bzw. das Aufräumen (abgelaufene Projekte, alte Dumps, Modal-Ordner) ist gescheitert; nächste Stunde neuer Versuch | einzeln: abwarten; bleibt es, meldet `/status` nach 36 h `backup_stale` — Grund steht in der Zeile (R2-Zugang, Datenbank) |
+| `[backup] Postgres backup FAILED` / `[backup] pruning old backups failed` / `[retention] … failed` / `[media] orphan sweep failed` / `[events] pruning failed` (ERROR) | der nächtliche Dump bzw. das Aufräumen (abgelaufene Projekte, alte Dumps, Modal-Ordner, Medien gelöschter Projekte, alte Ereignisse) ist gescheitert; nächste Stunde (Medien: nächste Woche) neuer Versuch | einzeln: abwarten; bleibt es, meldet `/status` nach 36 h `backup_stale` (nur der Dump; das Aufräumen meldet nur diese Zeile) — Grund steht in der Zeile (R2-Zugang, Datenbank) |
 | `[worker] PROTOCOL MISMATCH` / `SCHEMA BEHIND` (ERROR) | Deploy-Versatz zwischen API und Worker; wird wiederholt | nur kurz nach Deploys erwartet |
 | `[queue] NOT STARTING` | `CLEO_EXECUTOR_RENDER=modal` (gibt es nicht), oder `CLEO_EXECUTOR_INGEST=modal` ohne `CLEO_MEDIA_BACKEND=r2` / `MODAL_TOKEN_ID` (der Grund steht in der Zeile) | Variable löschen bzw. die fehlende setzen (DEPLOY.md 11.5) |
 | `[modal] ANALYSIS ANALYZE_UNAVAILABLE — job …` (ERROR) | nur mit `CLEO_EXECUTOR_INGEST=modal`: Modal nimmt die Analyse nicht an — Grund „hasn't started the analysis … runs no container“ (Ausgabenlimit, Kontingent) oder ein Auth-Fehler; neuer Versuch, nach 3 Fehler + Erstattung. Steht dort „no sign of life …“, ist es die Zeile `ANALYZE_STALLED` / `ANALYZE_UNAVAILABLE` unten | Modal-Billing / Token prüfen; notfalls `CLEO_EXECUTOR_INGEST` löschen |

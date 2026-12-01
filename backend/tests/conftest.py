@@ -274,6 +274,9 @@ from backend.jobs import store  # noqa: E402
 # The real one (clean_state stubs it per test; a test that puts it back
 # wants its analyses to run — with the task queue: to be dispatched).
 REAL_RUN_ANALYZE = M._run_analyze
+# The provider key check that calls out (clean_state stubs it; its own
+# tests call this with a fake urlopen).
+REAL_KEY_PROBE = provider_keys.probe
 
 # Real test-mode webhook captures (see fixtures/lemon_squeezy/NOTICE).
 FIXTURES = Path(__file__).parent / "fixtures" / "lemon_squeezy"

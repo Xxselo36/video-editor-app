@@ -3,7 +3,7 @@
 Reads the live backend's /admin/capacity (X-Admin-Token) and prints the
 disk of CLEO_TMP_ROOT, what the jobs in flight reserve, what a
 10-minute upload of 0.5–4 GB needs and whether it fits now, the
-in-flight entries, the multipart-init rate, the CLEO_* limits in effect
+in-flight entries, the upload-start rate, the CLEO_* limits in effect
 (with whom they hold), the states of the providers' API keys and the
 newest upload refusals (upload_refused events) — then a short
 diagnosis.
@@ -232,9 +232,11 @@ def report(c: dict) -> list[str]:
                      f"{safe(e.get('need_gb'))} GB, worker thread "
                      f"{safe(e.get('has_thread'))}")
     rate = c.get("init_rate") or {}
-    lines.append("== multipart inits (last hour) ==")
+    # CLEO_UPLOAD_INITS_PER_HOUR counts every way an upload starts.
+    lines.append("== upload starts (last hour: multipart inits, presigned "
+                 "PUTs, form uploads) ==")
     lines.append(f"limit {safe(rate.get('limit_per_hour'))}/h per caller; "
-                 f"{safe(rate.get('events'))} init(s) by "
+                 f"{safe(rate.get('events'))} start(s) by "
                  f"{safe(rate.get('keys'))} caller(s), at most "
                  f"{safe(rate.get('max_per_key'))} by one")
     lines.append("== limits in effect ==")

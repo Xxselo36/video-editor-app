@@ -848,7 +848,8 @@ ein wechselnder Railway-Proxy ist); ein einfacher presigned PUT
 (`/uploads/presign`) und ein `POST /jobs` mit Datei (Formular-Upload)
 zählen mit;
 Fortsetzen und "Nochmal"
-eines gestoppten Uploads zählen nicht; darüber 429 `too_many_uploads`,
+eines gestoppten Uploads zählen nicht, ebenso wenig Uploads mit dem
+Admin-Token (Kosten-Test, Last-Test); darüber 429 `too_many_uploads`,
 die Web-App (v2) sagt "Zu viele Uploads in kurzer Zeit"; 0 = kein Limit),
 `CLEO_DISK_MEZZ_MBPS` (40) / `CLEO_DISK_PREVIEW_MBPS` (10): die
 Platz-Reservierung einer Analyse mit bekannter Länge (Upload + Mezz bei
