@@ -25,16 +25,16 @@ const release = gitSha();
 // so the env-driven origins below must be set before the build — same
 // rule as every NEXT_PUBLIC_* variable.
 //
-// Two CSPs:
-//  - Content-Security-Policy (enforced): only directives that cannot
-//    break a flow — no framing, no plugins, no <base>, forms only to us.
-//  - Content-Security-Policy-Report-Only: the full allow-list of every
-//    origin the app really talks to. Violations only show up in the
-//    browser console (no report endpoint: reports would carry media URLs
-//    with ?t= tokens). Enforce it once production is clean.
-//    Scripts: 'unsafe-inline' because Next inlines its RSC/bootstrap
-//    scripts and nonces would force every page to render dynamically;
-//    switch to nonces (proxy.ts) or experimental.sri before enforcing.
+// Content-Security-Policy (enforced): the full allow-list of every origin
+// the app really talks to, plus no framing, no plugins, no <base> and
+// forms only to us. It ran report-only until production was clean under
+// it (the launch audit, 2026-11: the landing, an upload to R2, the
+// analysis, the editor with its media). No report endpoint: reports
+// would carry media URLs with ?t= tokens; violations show up in the
+// browser console (and fail the e2e suites, e2e/support/fixtures.ts).
+// Scripts keep 'unsafe-inline' for now: Next inlines its RSC/bootstrap
+// scripts, and nonces would force every page to render dynamically —
+// next: experimental.sri (hashes, pages stay static) or nonces.
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -82,8 +82,13 @@ const api = backendOrigin ? [backendOrigin] : ["http://*:8000", "https://*:8000"
 // straight to R2 (presigned, lib/chunkedUpload.ts) and media routes may
 // redirect to presigned R2 GETs. CSP_MEDIA_ORIGINS: extra origins, e.g.
 // a public R2 / CDN domain (comma- or space-separated).
+// A build against a backend on this machine (the e2e stub, development)
+// talks to its fake R2 too: moto on a free port, any local port then.
+// Production's backend is never local.
+const localBackend = Boolean(backendOrigin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(backendOrigin));
 const media = [
   "https://*.r2.cloudflarestorage.com",
+  ...(localBackend ? ["http://localhost:*", "http://127.0.0.1:*"] : []),
   ...(process.env.CSP_MEDIA_ORIGINS ?? "")
     .split(/[\s,]+/)
     // A bare host ("media.example.com") means https.
@@ -121,9 +126,7 @@ const analyticsScripts = analyticsProvider === "vercel" ? ["https://va.vercel-sc
 // of theirs runs on our pages, so no CSP entry is needed. An overlay
 // checkout (lemon.js) would need script-src/frame-src + payment=.
 
-const enforcedCsp = ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"];
-
-const reportOnlyCsp = [
+const csp = [
   "default-src 'self'",
   // 'wasm-unsafe-eval': HarfBuzz (WASM) shapes Hindi captions (lib/captions/shape-hb.ts).
   `script-src ${uniq(["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", isDev && "'unsafe-eval'", ...clerkScripts, ...analyticsScripts])}`,
@@ -135,7 +138,10 @@ const reportOnlyCsp = [
   `frame-src ${clerkFrames.length ? uniq(clerkFrames) : "'none'"}`,
   "worker-src 'self' blob:",
   "manifest-src 'self'",
-  ...enforcedCsp,
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
 ];
 
 const permissionsPolicy = [
@@ -166,8 +172,7 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: permissionsPolicy.join(", ") },
   // Clerk's OAuth popups need to keep window.opener.
   { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
-  { key: "Content-Security-Policy", value: enforcedCsp.join("; ") },
-  { key: "Content-Security-Policy-Report-Only", value: reportOnlyCsp.join("; ") },
+  { key: "Content-Security-Policy", value: csp.join("; ") },
 ];
 
 const publicAssetCache = { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" };

@@ -9,12 +9,15 @@
  * `edge` "none" when the screen draws the line under the bar itself.
  * The <h1> is for screen readers on phones (the bar shows the title) and
  * stands above the screen from 960 px. Without the shell (v1) the heading
- * is all there is.
+ * is all there is. `bar` is also the browser tab's title, in the UI
+ * language ("Neues Video · CleoCuts", components/DocumentTitle).
  */
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useDocumentTitle } from "@/components/DocumentTitle";
 import { useShell, useTopBarTitle } from "@/components/shell/useShell";
 import s from "@/components/shell/shell.module.css";
+import { screenTitle } from "@/lib/title";
 
 const PLAIN =
   "text-[26px] font-extrabold leading-[1.15] tracking-[-0.025em] text-balance text-[var(--text-strong)] outline-none min-[960px]:text-[40px] min-[960px]:leading-[1.1] min-[960px]:tracking-[-0.03em]";
@@ -34,6 +37,7 @@ export function PageTitle({
 }) {
   const shell = useShell();
   useTopBarTitle(bar, edge, shell !== null);
+  useDocumentTitle(screenTitle(bar));
   const slot = shell?.trailing ?? null;
   return (
     <>

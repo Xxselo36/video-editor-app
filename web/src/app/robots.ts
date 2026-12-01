@@ -1,14 +1,16 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/site";
 
-// The editor (/app) and the test pages are no content for search
-// engines; /app also says noindex itself (app/app/layout.tsx).
+// The test pages are no content for search engines. The editor (/app)
+// isn't either, but it stays crawlable: its pages say noindex themselves
+// (app/app/layout.tsx), and a crawler kept out would never read that —
+// it could still list the URLs the landing links to, without a snippet.
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/app", "/__test__"],
+      disallow: ["/__test__"],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
   };

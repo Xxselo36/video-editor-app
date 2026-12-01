@@ -1,6 +1,11 @@
 import type { SiteKey } from "../en";
 
 export const koSite: Partial<Record<SiteKey, string>> = {
+  /* ── Search and share: the landing's title and description ── */
+  "site.meta.title": "CleoCuts: 음성으로 조작하는 숏폼 동영상 편집기",
+  "site.meta.description":
+    "휴대폰으로 찍으면서 Cleo에게 말하세요. 실패한 촬영분 뒤에 “Cleo cut”이라고 말하면 CleoCuts가 실패한 촬영분, 멈춤, 군말을 지우고 자막이 들어간 9:16 동영상을 돌려줘요.",
+
   // ── site.* (Landing) ─────────────────────────────────────────────────
   "site.header.homeAria": "CleoCuts 홈",
   "site.header.openEditor": "편집기 열기",
