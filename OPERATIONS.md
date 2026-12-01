@@ -440,6 +440,37 @@ Signale:
 | `[modal] analysis fc-… of job … stopped (…)` | ein verwaister Modal-Aufruf wurde abgebrochen (Lease abgelaufen, Task beendet, Job gelöscht, Start-Durchlauf) | — (gehäuft `lease expired` → Railway-Neustarts/Hänger) |
 | `[job …] analysed here, not on Modal` | ein Job von vor R2 (Upload als Datei auf Railway) wird lokal analysiert | — |
 
+## Meldungen rechtswidriger Inhalte (Art. 16–18 DSA)
+
+Meldungen kommen an die Kontakt-E-Mail (Impressum, Abschnitt „Rechtswidrige
+Inhalte melden“, Anker `/imprint#melden`). Ablauf:
+
+1. **Eingang bestätigen**, sofort, wenn der Absender eine E-Mail-Adresse
+   angegeben hat (Art. 16 Abs. 4 DSA).
+2. **Projekt finden.** Die ID ist der letzte Teil des Projekt-Links
+   (`cleocuts.com/app/p/<id>` oder `/app/edit/<id>`) oder der Teil nach
+   `/jobs/` in einem Download- oder Ansehen-Link
+   (`api.cleocuts.com/jobs/<id>/download`). Ansehen:
+   `curl -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" https://api.cleocuts.com/jobs/<id>`
+3. **Ein Mensch prüft**, nichts entscheidet automatisch. Ist der Inhalt
+   rechtswidrig oder verstößt er gegen die Nutzungsbedingungen: löschen mit
+   `curl -X DELETE -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" https://api.cleocuts.com/jobs/<id>`.
+   Das entfernt das Projekt mit allen Dateien sofort; die nächtlichen
+   Datenbank-Backups enthalten keine Videos und laufen in 15 Tagen aus.
+4. **Dem Absender antworten**: die Entscheidung und dass er ihr an dieselbe
+   Adresse widersprechen kann; einen Widerspruch erneut prüfen (Art. 16
+   Abs. 5 DSA). Eine Begründung an den Hochladenden (Art. 17 DSA) geht erst,
+   wenn es Konten mit E-Mail gibt.
+5. **Gefahr für Leib oder Leben?** (Art. 18 DSA) Den Verdacht sofort dem BKA
+   melden, der zentralen Stelle nach § 13 DDG, über dessen DSA-Meldeportal.
+   Betrifft es einen anderen EU-Staat: dessen Polizei; ist das unklar:
+   Europol.
+6. Ein Werkzeug, um einen anonymen Hochladenden zu sperren, gibt es noch
+   nicht (die AGB behalten es sich nur vor).
+7. **E-Mails löschen**, sobald der Fall erledigt ist (Datenschutz § 6), außer
+   eine Aufbewahrungspflicht gilt. Projekt-IDs, IP-Adressen oder E-Mails nie
+   öffentlich posten (nicht in Issues, nicht in Workflow-Logs).
+
 ## Was kosten die Checks?
 
 **GitHub Actions**: Für öffentliche Repos sind Standard-Runner

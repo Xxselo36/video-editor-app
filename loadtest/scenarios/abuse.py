@@ -449,7 +449,10 @@ async def _queue_cap(args, s, rec, base, auth_on, admin, clip, uploads_ok,
         checks.append(Check(name, SKIP, "uploads cost money on a real target: "
                                         "add --i-understand-this-costs-money"))
         return
-    who = admin if auth_on else Identity()
+    # The admin token is exempt from the per-caller upload limit (20 an
+    # hour by default), also with accounts off; anonymous K uploads from
+    # one address would be refused 429 too_many_uploads past it.
+    who = admin or Identity()
     used.append(who)
     resps = await _concurrent_uploads(s, rec, base, who, clip, k,
                                       "POST /jobs (queue overflow)", "queue", run)
@@ -464,6 +467,9 @@ async def _queue_cap(args, s, rec, base, auth_on, admin, clip, uploads_ok,
     else:
         detail += " — no 503: raise --queue-cap-uploads above the target's " \
                   "CLEO_MAX_ANALYZE + CLEO_MAX_QUEUE"
+    if admin is None and any(r.status == 429 for r in resps):
+        detail += " — 429: set CLEO_ADMIN_TOKEN (exempt from the per-caller " \
+                  "upload limit)"
     checks.append(Check(name, PASS if passed else FAIL, detail))
 
 

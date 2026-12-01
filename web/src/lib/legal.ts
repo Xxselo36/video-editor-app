@@ -184,8 +184,8 @@ export const PROCESSORS: Processor[] = [
     name: "Modal",
     company: { de: "Modal Labs, Inc., USA", en: "Modal Labs, Inc., USA" },
     purpose: {
-      de: "Rechenleistung für die Analyse jedes Uploads – Aufbereitung des Videos, automatische Erkennung der Gesichtsposition für den 9:16-Ausschnitt (SmartCam), Lautstärkemessung, Aufruf von Spracherkennung und Text-KI, Vorschaubilder\u00a0– und für das Rendern des fertigen Videos",
-      en: "Compute for the analysis of every upload — preparing the video, automatic face detection for the 9:16 crop (SmartCam), loudness measurement, calls to speech recognition and the text AI, preview images\u00a0— and for rendering the finished video",
+      de: "Rechenleistung für die Analyse jedes Uploads – Aufbereitung des Videos, automatische Erkennung der Gesichtsposition für den Bildausschnitt (SmartCam), Lautstärkemessung, Aufruf von Spracherkennung und Text-KI, Vorschaubilder\u00a0– und für das Rendern des fertigen Videos",
+      en: "Compute for the analysis of every upload — preparing the video, automatic face detection for the crop (SmartCam), loudness measurement, calls to speech recognition and the text AI, preview images\u00a0— and for rendering the finished video",
     },
     data: {
       de: "Hochgeladenes Video (Bild und Ton), Transkript, Untertiteltext, Vorschaubilder",

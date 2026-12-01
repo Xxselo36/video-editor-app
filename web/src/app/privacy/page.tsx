@@ -75,9 +75,9 @@ const German = (
         erstellen und das fertige Video zu rendern.
       </li>
       <li>
-        <b>Der 9:16-Ausschnitt (SmartCam)</b>: Wählst du das Format 9:16 (die Voreinstellung) und ist dein Video
-        nicht im Hochformat 9:16 gefilmt, erkennt eine Software automatisch, wo im Bild Gesichter sind, und richtet
-        den Ausschnitt danach aus. Dabei wird niemand identifiziert, und es werden keine Gesichtsdaten gespeichert –
+        <b>Der Bildausschnitt (SmartCam)</b>: Muss dein Video für das gewählte Format zugeschnitten werden (etwa ein
+        Querformat-Video für 9:16, die Voreinstellung), erkennt eine Software automatisch, wo im Bild Gesichter sind,
+        und richtet den Ausschnitt danach aus. Dabei wird niemand identifiziert, und es werden keine Gesichtsdaten gespeichert –
         nur das zugeschnittene Video.
       </li>
       <li>
@@ -263,9 +263,9 @@ const English = (
         finished video.
       </li>
       <li>
-        <b>The 9:16 crop (SmartCam)</b>: if you choose the 9:16 format (the default) and your video wasn&apos;t
-        filmed in 9:16, software automatically detects where faces are in the picture and aligns the crop with
-        them. Nobody is identified and no face data is kept — only the cropped video.
+        <b>The crop (SmartCam)</b>: if your video has to be cropped to the format you choose (for example a
+        landscape video for 9:16, the default), software automatically detects where faces are in the picture and
+        aligns the crop with them. Nobody is identified and no face data is kept — only the cropped video.
       </li>
       <li>
         <b>Project data and edits</b>: the file name of your video, the name you give the project, the transcript,

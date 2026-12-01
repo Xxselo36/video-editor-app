@@ -67,7 +67,7 @@ test.describe("English", () => {
     const text = page.locator('article[data-legal-lang="en"]');
     const modal = text.getByRole("listitem").filter({ hasText: "Modal Labs" });
     await expect(modal).toContainText("analysis of every upload");
-    await expect(modal).toContainText("face detection for the 9:16 crop (SmartCam)");
+    await expect(modal).toContainText("face detection for the crop (SmartCam)");
     await expect(modal).toContainText("Transfer to the USA: EU Standard Contractual Clauses");
     await expect(text.getByRole("listitem").filter({ hasText: "Vercel Inc." })).toContainText(
       "Transfer to the USA: EU-US Data Privacy Framework",

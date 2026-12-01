@@ -6,7 +6,7 @@ import { AUTH_ENABLED, BILLING_COPY } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "Terms – Nutzungsbedingungen",
-  description: "Terms of service of CleoCuts (beta): your content and our rights to process it, prohibited content, plans, cancellation and refunds.",
+  description: "Terms of service of CleoCuts (beta): your content and our rights to process it, prohibited content and how to report illegal content.",
 };
 
 /*
@@ -57,8 +57,7 @@ const German = (
 
     <H>3. Mindestalter und Konto</H>
     <p>
-      Du musst mindestens 16 Jahre alt sein. Bist du jünger, darfst du CleoCuts nur mit Zustimmung deiner Eltern
-      oder anderer Erziehungsberechtigter nutzen.{" "}
+      Du musst mindestens 16 Jahre alt sein; mit dem Hochladen bestätigst du das.{" "}
       {AUTH_ENABLED
         ? "Wenn du ein Konto anlegst, halte deine Zugangsdaten geheim; du bist für die Nutzung unter deinem Konto verantwortlich. Ein Konto ist persönlich und darf nicht geteilt werden. Du kannst es jederzeit löschen."
         : "Ein Konto brauchst du nicht."}
@@ -225,8 +224,7 @@ const English = (
 
     <H>3. Minimum age and account</H>
     <p>
-      You must be at least 16 years old. If you are younger, you may use CleoCuts only with the consent of your
-      parents or other legal guardians.{" "}
+      You must be at least 16 years old; by uploading, you confirm that you are.{" "}
       {AUTH_ENABLED
         ? "If you create an account, keep your sign-in details confidential; you are responsible for activity under your account. An account is personal and may not be shared. You can delete it at any time."
         : "You don't need an account."}

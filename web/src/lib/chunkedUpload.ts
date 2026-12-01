@@ -36,6 +36,7 @@
  * falls back to the legacy upload through POST /jobs).
  */
 import { ApiError, apiError, apiFetch } from "@/lib/api";
+import { CAPACITY_CODES } from "@/lib/errors";
 import type { Limits } from "@/lib/config";
 import {
   discardResumable,
@@ -403,13 +404,14 @@ const SIGN_BATCH = 32;
 
 /** Fall back to the single PUT? (The backend has no multipart API, is
  *  switched to single PUTs, or has no R2 — the last one the caller then
- *  turns into the legacy upload.) */
-function wantsSinglePut(e: ApiError): boolean {
+ *  turns into the legacy upload.) A capacity 503 (server_busy,
+ *  beta_full_today, …) is an answer, not a missing API. */
+export function wantsSinglePut(e: ApiError): boolean {
   return (
     e.status === 404 ||
     e.status === 405 ||
     (e.status === 409 && e.code === "use_single_put") ||
-    (e.status === 503 && e.code !== "server_busy")
+    (e.status === 503 && !CAPACITY_CODES.has(e.code ?? ""))
   );
 }
 
@@ -682,7 +684,7 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
           size: file.size,
           ...(duration ? { duration } : {}),
         },
-        // Its 503 is an answer (server_busy, or no R2 here). Not
+        // Its 503 is an answer (capacity, or no R2 here). Not
         // idempotent (each makes an R2 upload): a long deadline, no kick.
         { busy: false, ms: 120_000, kick: false },
       );
