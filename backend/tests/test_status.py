@@ -20,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import backend.main as M
-from backend import pg_backup, pipeline, provider_keys, taskq
+from backend import accounts, pg_backup, pipeline, provider_keys, taskq
 from backend.jobs import store
 from conftest import REAL_KEY_PROBE
 
@@ -156,6 +156,45 @@ def test_failures_the_worker_calls_ours_count_whatever_their_code(client,
     for _ in range(3):
         _analysis("analysis_failed", "unreadable_video", infra=True)
     assert _status(client) == ["analyses_failing"]    # 3 of 3 ours
+
+
+@pytest.mark.parametrize("exc,code,ours", [
+    (pipeline.UnusableMediaError("ffmpeg orientation-normalize: no video "
+                                 "stream ffmpeg can decode"),
+     "unreadable_video", False),
+    (pipeline.NoVideoError("ffmpeg orientation-normalize: no video stream, "
+                           "only audio"), "no_video", False),
+    (pipeline.NoDecoderError("ffmpeg orientation-normalize: this ffmpeg has "
+                             "no decoder for the video codec evc"),
+     "unreadable_video", True),
+], ids=["unusable", "audio_file", "no_decoder"])
+def test_the_in_process_path_says_whose_failure_as_the_worker_does(
+        client, keys_ok, auth_on, monkeypatch, exc, code, ours):
+    """The WP1 path (CLEO_TASK_QUEUE off: the rollback) records what the
+    queue's worker records (_never_readable): an upload without a usable
+    picture is the file's — refunded all the same, but three of them
+    neither alert /status nor count as failed in /admin/metrics; a
+    codec this ffmpeg can't decode is ours."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+
+    def analyze(**kw):
+        raise exc
+    monkeypatch.setattr(M, "analyze_only", analyze)
+    src = Path(M._WORK_ROOT) / "uploads"
+    src.mkdir(parents=True, exist_ok=True)
+    for _ in range(3):
+        f = src / f"in-{time.time_ns()}.mp4"
+        f.write_bytes(b"x")
+        job = store.create(str(f), {}, owner_id="user_a")
+        accounts.charge(job.id, "user_a", 40.0, enforce=False)
+        M._run_analyze_inner(job.id)
+        assert store.get(job.id).refunded is True
+    got = [(e["data"]["code"], e["data"]["infra"], e["data"]["refunded"])
+           for e in store.events(0, kinds=["analysis_failed"])]
+    assert got == [(code, ours, True)] * 3
+    assert _status(client) == (["analyses_failing"] if ours else [])
+    m = client.get("/admin/metrics", headers=ADMIN).json()["analysis"]
+    assert (m["failed"], m["user_caused"]) == ((3, 0) if ours else (0, 3))
 
 
 def test_the_monitor_may_ask_with_head(client, keys_ok):

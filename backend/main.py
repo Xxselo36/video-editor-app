@@ -2813,8 +2813,14 @@ def _analysis_failed(job_id: str, job_dir: Path, exc: Exception,
     _db_retry(job_id, "saving the failure", store.update, job_id,
               status="error", error=msg[:2000], **errors.job_error(code),
               refunded=refunded, input_path=None)
+    # Whose failure it was, as the queue's worker says it
+    # (worker._never_readable): an upload the normalize can't use is the
+    # file's, never counted by /status — refunded above all the same
+    # (`infra`).
+    ours = (bool(infra)
+            and getattr(exc, "code", None) not in errors.UNUSABLE_MEDIA)
     _record_event("analysis_failed", job_id, code=code or "unknown",
-                  infra=bool(infra), refunded=bool(refunded))
+                  infra=ours, refunded=bool(refunded))
     # Nothing of a failed analysis can be reused (the user uploads
     # again), so free the upload + partial files right away — a failed
     # 10 min job used to leave ~1.5 GB on the volume.
