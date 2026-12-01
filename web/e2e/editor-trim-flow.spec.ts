@@ -138,7 +138,7 @@ test.describe("editor v2: the trim flow (owner report)", TAG, () => {
     for (const sec of [0.3, 0.6, 0.9, 1.2]) {
       const dx = Math.round(sec * pxPerS);
       await p.to(h0.x + dx, 6);
-      // (under 0.5 s still: no magnifier, whose 0.01 s grid is 10 px)
+      // (under 0.9 s still: no magnifier, whose 0.01 s grid is 10 px)
       const x = await settledX(clip, 5);
       const grid = (await strip.getAttribute("data-magnified")) ? 6 : 3;
       off.push(x - left0 - dx);

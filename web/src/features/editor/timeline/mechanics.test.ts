@@ -24,6 +24,8 @@ import {
   stripLayout,
   trimBounds,
   trimRemoves,
+  trimRipple,
+  trimShift,
   trimTo,
   zoomLimits,
   type EditorSeg,
@@ -251,36 +253,70 @@ describe("the trim flow round (owner: length changes must feel direct)", () => {
   ];
   const bounds = trimBounds(three, "b", 20);
 
-  it("a start handle stays under the finger; the other clips keep their place (state-2)", () => {
-    for (const finger of [-1, -0.5, 0.5, 1]) {
-      // the finger at strip seconds 4 + finger (clip b starts at strip 4)
-      const next = trimTo(three, "b", "start", 4 + finger, bounds);
-      const lay = stripLayout(next, { id: "b", start0: 6 });
-      const b = lay.find((x) => x.seg.id === "b")!;
-      expect(b.left).toBeCloseTo(4 + finger, 9);
-      // its right edge and clip c stay where they were
-      expect(b.left + b.width).toBeCloseTo(8, 9);
-      expect(lay.find((x) => x.seg.id === "c")!.left).toBeCloseTo(8, 9);
-      expect(lay.find((x) => x.seg.id === "a")!.left).toBe(0);
-    }
-    // without a start trim: end to end, as before
+  it("the ripple round: a trim is drawn as it will be committed — the clips after it move with the edge", () => {
+    // without a trim: end to end
     expect(stripLayout(three).map((x) => [x.left, x.width])).toEqual([
       [0, 4],
       [4, 4],
       [8, 4],
     ]);
-    // the end handle: the end edge is at the finger …
-    const end = trimTo(three, "b", "end", 7.5, bounds);
-    const lay = stripLayout(end);
-    const b = lay.find((x) => x.seg.id === "b")!;
-    expect(b.left + b.width).toBeCloseTo(7.5, 9);
-    // … and drawn as an end trim, clip c stays where it was (drag-12: one clip re-drawn per move)
-    const held = stripLayout(end, { id: "b", start0: 6, end0: 10, mode: "end" });
-    expect(held.map((x) => [x.seg.id, x.left, x.width])).toEqual([
-      ["a", 0, 4],
-      ["b", 4, 3.5],
-      ["c", 8, 4],
-    ]);
+    const rest = stripLayout(three);
+    /** Where the dock draws each clip: the press's layout, the clips after the trimmed one moved by the shift. */
+    const drawn = (next: EditorSeg[]) => {
+      const { shift, after } = trimRipple(three, next, "b");
+      return rest.map((c) => ({ id: c.seg.id, left: c.left + (after.has(c.seg.id) ? shift : 0) }));
+    };
+    // the end handle, shortened and extended: its edge at the finger, clip c right after it
+    for (const finger of [7.5, 6, 9, 10]) {
+      const next = trimTo(three, "b", "end", finger, bounds);
+      const b = stripLayout(next).find((x) => x.seg.id === "b")!;
+      expect(b.left + b.width).toBeCloseTo(finger, 9);
+      const at = drawn(next);
+      // c follows b's end: no overlap, no gap — what the release lays out
+      expect(at.find((x) => x.id === "c")!.left).toBeCloseTo(finger, 9);
+      expect(at.map((x) => x.left)).toEqual(stripLayout(next).map((x) => x.left));
+      expect(at.find((x) => x.id === "a")!.left).toBe(0);
+    }
+    // the start handle (the finger at press-time strip seconds 4 + f): b
+    // grows or shrinks at its start; drawn as committed, c moves by the change
+    // of b's length and the strip scrolls by as much (trimView.trimScroll),
+    // so on screen b's right edge and c stay and its left edge is at the finger
+    for (const f of [-1, -0.5, 0.5, 1]) {
+      const next = trimTo(three, "b", "start", 4 + f, bounds);
+      const shift = trimShift(three, next, "b");
+      expect(shift).toBeCloseTo(-f, 9);
+      const lay = stripLayout(next);
+      const b = lay.find((x) => x.seg.id === "b")!;
+      expect(b.left).toBe(4);
+      // on screen (strip seconds minus the scroll the shift adds): left edge at the finger, right edge where it was
+      expect(b.left - shift).toBeCloseTo(4 + f, 9);
+      expect(b.left + b.width - shift).toBeCloseTo(8, 9);
+      expect(lay.find((x) => x.seg.id === "c")!.left - shift).toBeCloseTo(8, 9);
+      expect(drawn(next).map((x) => x.left)).toEqual(lay.map((x) => x.left));
+    }
+  });
+
+  it("the ripple's clips: those after the trimmed one, for the first, last and only clip too", () => {
+    expect([...trimRipple(three, three, "a").after]).toEqual(["b", "c"]);
+    expect([...trimRipple(three, three, "b").after]).toEqual(["c"]);
+    expect([...trimRipple(three, three, "c").after]).toEqual([]);
+    expect(trimRipple(three, three, "b").shift).toBe(0);
+    const only: EditorSeg[] = [{ id: "x", start: 2, end: 5 }];
+    expect([...trimRipple(only, only, "x").after]).toEqual([]);
+    const longer = trimTo(only, "x", "end", 4, trimBounds(only, "x", 10));
+    expect(trimShift(only, longer, "x")).toBeCloseTo(1, 9);
+    // a disabled clip has no place in the strip: not moved, not counted
+    const withOff: EditorSeg[] = [three[0], { id: "off", start: 4.5, end: 5, disabled: true }, three[1], three[2]];
+    expect([...trimRipple(withOff, withOff, "a").after]).toEqual(["b", "c"]);
+    // the first clip's end extended: every other clip moves along, end to end
+    const first = trimTo(three, "a", "end", 5, trimBounds(three, "a", 20));
+    const { shift, after } = trimRipple(three, first, "a");
+    expect(shift).toBeCloseTo(1, 9);
+    expect(stripLayout(three).map((c) => c.left + (after.has(c.seg.id) ? shift : 0))).toEqual(stripLayout(first).map((c) => c.left));
+    // the last clip's start: nothing after it moves (its scroll does the rest)
+    const last = trimTo(three, "c", "start", 7, trimBounds(three, "c", 20));
+    expect(trimRipple(three, last, "c").after.size).toBe(0);
+    expect(trimShift(three, last, "c")).toBeCloseTo(1, 9);
   });
 
   it("a long edit opens showing its first minute; a short one at Fit (owner request)", () => {

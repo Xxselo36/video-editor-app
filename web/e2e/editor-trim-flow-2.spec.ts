@@ -485,8 +485,8 @@ test.describe("editor v2: the trim flow, round 2", TAG, () => {
     // starts, the press the same mouse press. A release settles unless the
     // trim was magnified (held MAGNIFY_MS: the zoom goes back instead):
     // round 5 trimmed clip 0's end to 25 px on the phone, into the strip's
-    // edge zone (EDGE_SCROLL_PX: the strip at Fit can't scroll, the moves
-    // there don't re-arm the magnifier), and the slow touch moves of a busy
+    // edge zone (trimView.edgeZonePx: the strip at Fit can't scroll, the
+    // moves there don't re-arm the magnifier), and the slow touch moves of a busy
     // run (60–120 ms each) let it fire before the release now and then —
     // no settle (1 in 10–20). Clip 1 is trimmed instead, its end handle
     // well inside the view at the release: every move re-arms the
@@ -513,7 +513,9 @@ test.describe("editor v2: the trim flow, round 2", TAG, () => {
     const h = center((await clip.getByTestId("clip-trim-end").boundingBox())!);
     const view = (await page.getByTestId("timeline-scroll").boundingBox())!;
     const toX = h.x - (w0 - 20);
-    expect(toX, "the release well inside the view (not the edge zone)").toBeGreaterThan(view.x + 48);
+    // (the edge zone: 12 % of the view, 40 to 96 px — trimView.edgeZonePx)
+    const zone = Math.min(96, Math.max(40, view.width * 0.12));
+    expect(toX, "the release well inside the view (not the edge zone)").toBeGreaterThan(view.x + zone + 8);
     const p = await press(page, h.x, h.y);
     await p.to(toX);
     await page.waitForTimeout(150);

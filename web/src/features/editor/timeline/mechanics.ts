@@ -123,37 +123,54 @@ export function releasedTrim(segs: EditorSeg[], id: string, mode: "start" | "end
 }
 
 /**
- * Where the strip draws each enabled clip (strip seconds): end to end. A
- * clip being trimmed (`trim`: its start and end when the drag began) is
- * drawn with its moving edge under the handle and every other clip where
- * it was — a start trim shifts its left edge, an end trim its right edge
- * (drag-12: a move re-draws that one clip, not every clip after it, 50–
- * 170 ms per move on the owner's 103 clips) — so the handle follows the
- * finger. The gap (or overlap) closes up on release (the dock settles it).
+ * Where the strip draws each enabled clip (strip seconds): end to end —
+ * during a trim too, as it will be committed (the ripple round, owner: the
+ * clips next to a dragged edge make room, none is drawn over another). The
+ * v2 dock draws a trim's clips from the layout at the press, every clip
+ * after the trimmed one moved by trimRipple's shift, which is this layout
+ * of the clips being dragged.
  */
-export function stripLayout(
-  segs: readonly EditorSeg[],
-  trim?: { id: string; start0: number; end0?: number; mode?: "start" | "end" } | null,
-): { seg: EditorSeg; i: number; left: number; width: number }[] {
+export function stripLayout(segs: readonly EditorSeg[]): { seg: EditorSeg; i: number; left: number; width: number }[] {
   const out: { seg: EditorSeg; i: number; left: number; width: number }[] = [];
   let acc = 0;
   segs.forEach((seg, i) => {
     if (seg.disabled) return;
     const d = seg.end - seg.start;
-    if (trim && seg.id === trim.id) {
-      if (trim.mode === "end" && trim.end0 !== undefined) {
-        out.push({ seg, i, left: acc, width: d });
-        acc += trim.end0 - seg.start;
-        return;
-      }
-      out.push({ seg, i, left: acc + (seg.start - trim.start0), width: d });
-      acc += seg.end - trim.start0;
-      return;
-    }
     out.push({ seg, i, left: acc, width: d });
     acc += d;
   });
   return out;
+}
+
+/**
+ * A trim's ripple: the clips after the trimmed one (`after`, ids of the
+ * enabled clips after `id` in `startSegs`) move by `shift` strip seconds,
+ * the change of the trimmed clip's length since the press. Drawn so, the
+ * strip is laid out end to end while the edge is dragged: no overlap, no
+ * gap, the moving edge under the handle (a start trim also scrolls the
+ * strip by the shift, so its right part stays on screen). The v2 dock moves
+ * the clips after it as one layer: a move costs one translate, not a
+ * render of every clip after it (drag-12: 50–170 ms per move on the
+ * owner's 103 clips).
+ */
+export function trimRipple(startSegs: readonly EditorSeg[], segs: readonly EditorSeg[], id: string): { shift: number; after: Set<string> } {
+  const after = new Set<string>();
+  let seen = false;
+  for (const s of startSegs) {
+    if (s.disabled) continue;
+    if (seen) after.add(s.id);
+    else if (s.id === id) seen = true;
+  }
+  return { shift: trimShift(startSegs, segs, id), after };
+}
+
+/** trimRipple's shift alone (strip seconds; a move needs only this). */
+export function trimShift(startSegs: readonly EditorSeg[], segs: readonly EditorSeg[], id: string): number {
+  const len = (list: readonly EditorSeg[]) => {
+    const s = list.find((x) => x.id === id && !x.disabled);
+    return s ? s.end - s.start : 0;
+  };
+  return len(segs) - len(startSegs);
 }
 
 /** Index of the clip a split at source time `at` would cut: inside a clip,
