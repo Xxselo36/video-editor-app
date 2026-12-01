@@ -46,15 +46,32 @@ describe("the landing's URLs", () => {
   });
 });
 
-/** <html lang> after LANG_INIT_SCRIPT ran on `path` with this browser state. */
-function initLang(path: string, opts: { stored?: string; cookie?: string; languages?: string[] } = {}): string {
-  const document = { documentElement: { lang: "" }, cookie: opts.cookie ?? "" };
+type BrowserState = { stored?: string; cookie?: string; languages?: string[]; cookiesBlocked?: boolean };
+
+/** LANG_INIT_SCRIPT run on `path` with this browser state: <html lang>
+ *  and the cookies it wrote. */
+function runInit(path: string, opts: BrowserState = {}): { lang: string; written: string[] } {
+  const written: string[] = [];
+  const document = {
+    documentElement: { lang: "" },
+    get cookie() {
+      if (opts.cookiesBlocked) throw new Error("SecurityError");
+      return opts.cookie ?? "";
+    },
+    set cookie(value: string) {
+      if (opts.cookiesBlocked) throw new Error("SecurityError");
+      written.push(value);
+    },
+  };
   const localStorage = { getItem: () => opts.stored ?? null };
   const navigator = { languages: opts.languages ?? [], language: (opts.languages ?? [])[0] ?? "" };
   const location = { pathname: path };
   new Function("document", "localStorage", "navigator", "location", LANG_INIT_SCRIPT)(document, localStorage, navigator, location);
-  return document.documentElement.lang;
+  return { lang: document.documentElement.lang, written };
 }
+
+/** <html lang> after LANG_INIT_SCRIPT ran on `path` with this browser state. */
+const initLang = (path: string, opts: BrowserState = {}) => runInit(path, opts).lang;
 
 describe("LANG_INIT_SCRIPT (<html lang> before the first paint)", () => {
   it("on /de the URL decides, whatever was picked or the browser says", () => {
@@ -74,5 +91,33 @@ describe("LANG_INIT_SCRIPT (<html lang> before the first paint)", () => {
     expect(initLang("/", { languages: ["sv", "de-AT"] })).toBe("de");
     expect(initLang("/imprint", {})).toBe("en");
     expect(initLang("/demo", { languages: ["it-IT"] })).toBe("it");
+  });
+});
+
+describe("LANG_INIT_SCRIPT renews a pick's cookie (proxy.ts sees only the cookie)", () => {
+  const cookie = (lang: string) => `cleo_lang=${lang}; path=/; max-age=31536000; samesite=lax`;
+
+  it("a pick in localStorage writes its cookie again on every page load, /de included", () => {
+    // A browser dropped the cookie (Safari keeps one set from script 7
+    // days): without it the proxy would send this English pick to /de.
+    expect(runInit("/", { stored: "en", languages: ["de-DE"] })).toEqual({ lang: "en", written: [cookie("en")] });
+    expect(runInit("/de", { stored: "en", languages: ["de-DE"] })).toEqual({ lang: "de", written: [cookie("en")] });
+    expect(runInit("/app/new", { stored: "fr", cookie: "cleo_lang=de" })).toEqual({ lang: "fr", written: [cookie("fr")] });
+  });
+
+  it("a pick only in the cookie (localStorage blocked) keeps it alive too", () => {
+    expect(runInit("/imprint", { cookie: "a=1; cleo_lang=ja" })).toEqual({ lang: "ja", written: [cookie("ja")] });
+  });
+
+  it("without a pick nothing is written: neither the browser's language nor the URL's is a pick", () => {
+    expect(runInit("/", { languages: ["de-DE"] })).toEqual({ lang: "de", written: [] });
+    expect(runInit("/de", { languages: ["en-US"] })).toEqual({ lang: "de", written: [] });
+    expect(runInit("/", { stored: "xx", cookie: "cleo_lang=yy", languages: ["it"] })).toEqual({ lang: "it", written: [] });
+  });
+
+  it("cookies blocked: <html lang> is set all the same", () => {
+    expect(runInit("/", { stored: "fr", cookiesBlocked: true })).toEqual({ lang: "fr", written: [] });
+    expect(runInit("/de", { cookiesBlocked: true, languages: ["en-US"] })).toEqual({ lang: "de", written: [] });
+    expect(runInit("/", { cookiesBlocked: true, languages: ["pl"] })).toEqual({ lang: "pl", written: [] });
   });
 });

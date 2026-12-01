@@ -25,7 +25,7 @@
  * Counts: lib/i18n/plural.ts.
  */
 import { createContext, use, useCallback, useEffect, useSyncExternalStore, type ReactNode, type Ref } from "react";
-import { LANGS, LANG_COOKIE, LANG_STORAGE_KEY, detectLang, isLang, pathLang, type Lang } from "./langs";
+import { LANGS, LANG_COOKIE, LANG_COOKIE_ATTRS, LANG_STORAGE_KEY, detectLang, isLang, pathLang, type Lang } from "./langs";
 import { en, type Dict, type MessageKey } from "./messages/en";
 
 export { LANGS, type Lang };
@@ -181,7 +181,8 @@ export function setLang(lang: Lang): void {
     /* ignore */
   }
   try {
-    document.cookie = `${LANG_COOKIE}=${lang}; path=/; max-age=31536000; samesite=lax`;
+    // (LANG_INIT_SCRIPT writes it again on every page load.)
+    document.cookie = `${LANG_COOKIE}=${lang}; ${LANG_COOKIE_ATTRS}`;
   } catch {
     /* ignore */
   }

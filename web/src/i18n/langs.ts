@@ -29,6 +29,9 @@ export const LANG_STORAGE_KEY = "cleocuts.lang";
  *  German visitors of / to /de) and as the fallback when localStorage is
  *  blocked. */
 export const LANG_COOKIE = "cleo_lang";
+/** The cookie's attributes (i18n setLang, LANG_INIT_SCRIPT): the whole
+ *  site, a year. */
+export const LANG_COOKIE_ATTRS = "path=/; max-age=31536000; samesite=lax";
 
 export function isLang(value: unknown): value is Lang {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(LANGS, value);
@@ -103,6 +106,13 @@ export function detectLang(stored: string | null | undefined, preferred: readonl
  * URL decides; elsewhere the same rules as detectLang (the stored choice:
  * localStorage, else the cookie; then the browser's), in plain ES5.
  *
+ * It also writes a stored pick's cookie again on every page load, /de
+ * included: proxy.ts (and the server's emails) see only the cookie, and
+ * a browser can drop a cookie set from script long before the stored
+ * pick (Safari: after 7 days) — the proxy would then send a visitor who
+ * picked English back to /de. Only a pick is written, never the
+ * browser's language or the one a URL fixes.
+ *
  * The root layout's own <html lang="en"> stays static: rendering it per
  * request (or per route, with one root layout each) would make every
  * route dynamic or turn every / ↔ /de move into a full page load. /de
@@ -110,6 +120,10 @@ export function detectLang(stored: string | null | undefined, preferred: readonl
  */
 export const LANG_INIT_SCRIPT = `(function(){try{var L=${JSON.stringify(
   Object.keys(LANGS),
-)},P=${JSON.stringify(PATH_LANGS)},f=location.pathname.replace(/\\/+$/,"").slice(1),s=null,l=null,p,i,b,c;if(P.indexOf(f)>=0)l=f;else{try{s=localStorage.getItem(${JSON.stringify(
+)},P=${JSON.stringify(PATH_LANGS)},f=location.pathname.replace(/\\/+$/,"").slice(1),s=null,l=null,p,i,b,c;try{s=localStorage.getItem(${JSON.stringify(
   LANG_STORAGE_KEY,
-)})}catch(e){}if(L.indexOf(s)<0){c=document.cookie.match(/(?:^|;\\s*)${LANG_COOKIE}=([^;]*)/);s=c?c[1]:null}if(L.indexOf(s)>=0)l=s;else{p=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||""];for(i=0;i<p.length&&!l;i++){b=String(p[i]||"").toLowerCase().split(/[-_]/)[0];if(L.indexOf(b)>=0)l=b}}}document.documentElement.lang=l||"en"}catch(e){}})();`;
+)})}catch(e){}if(L.indexOf(s)<0){try{c=document.cookie.match(/(?:^|;\\s*)${LANG_COOKIE}=([^;]*)/)}catch(e){c=null}s=c?c[1]:null}if(L.indexOf(s)>=0)try{document.cookie=${JSON.stringify(
+  `${LANG_COOKIE}=`,
+)}+s+${JSON.stringify(
+  `; ${LANG_COOKIE_ATTRS}`,
+)}}catch(e){}if(P.indexOf(f)>=0)l=f;else if(L.indexOf(s)>=0)l=s;else{p=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||""];for(i=0;i<p.length&&!l;i++){b=String(p[i]||"").toLowerCase().split(/[-_]/)[0];if(L.indexOf(b)>=0)l=b}}document.documentElement.lang=l||"en"}catch(e){}})();`;
