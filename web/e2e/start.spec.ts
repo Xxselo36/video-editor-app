@@ -484,6 +484,55 @@ test("New video names the terms before a pick: in the card, above a phone's tab 
   expect(chooser).toBe(false);
 });
 
+test("New video's example frames: three stills, hidden from assistive tech; the card keeps its size while they come and takes their tap @editor-v2", async ({ page }) => {
+  // The stills held back until the screen has settled.
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/landing/video/ring-*.webp", async (r) => {
+    await held;
+    await r.continue().catch(() => {});
+  });
+  await page.goto("/imprint");
+  await page.evaluate(() => localStorage.clear());
+  // (Not "load": that would wait for the held stills.)
+  await page.goto("/app/new", { waitUntil: "domcontentloaded" });
+  const card = page.getByTestId("upload-dropzone");
+  const frames = card.getByTestId("start-examples");
+  const stills = frames.locator("img");
+  await expect(stills).toHaveCount(3);
+  // The side frames swing out from behind the front one (none under
+  // reduced motion, below); measured once the screen has settled.
+  await expect(frames.locator('[data-slot="left"]')).not.toHaveCSS("animation-name", "none");
+  await page.waitForFunction(() =>
+    document.querySelector('[data-testid="start-screen"]')!.getAnimations({ subtree: true }).every((a) => a.playState === "finished"),
+  );
+  const shown = () =>
+    stills.evaluateAll((imgs) =>
+      (imgs as HTMLImageElement[]).filter((i) => i.complete && i.naturalWidth > 0 && getComputedStyle(i).opacity === "1").length,
+    );
+  expect(await shown()).toBe(0);
+  const before = [await card.boundingBox(), await frames.boundingBox()];
+  release();
+  await expect.poll(shown).toBe(3);
+  expect([await card.boundingBox(), await frames.boundingBox()]).toEqual(before);
+
+  // Decorative: no image to a screen reader, the card still one button.
+  await expect(frames).toHaveAttribute("aria-hidden", "true");
+  for (const still of await stills.all()) await expect(still).toHaveAttribute("alt", "");
+  await expect(card.getByRole("img")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Choose video", exact: true })).toHaveCount(1);
+
+  // A tap on the frames is the card's: the chooser opens.
+  await Promise.all([page.waitForEvent("filechooser", { timeout: 10_000 }), frames.click({ force: true })]);
+
+  // Reduced motion: they stand still from the start.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  for (const slot of ["left", "right", "front"]) {
+    await expect(frames.locator(`[data-slot="${slot}"]`)).toHaveCSS("animation-name", "none");
+  }
+});
+
 test("not a video, or an empty file: refused on New video before a byte goes up, picked or dropped; a video of an odd type is taken @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const sent: string[] = [];

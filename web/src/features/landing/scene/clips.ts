@@ -19,6 +19,8 @@
  *   last frame is hero.mp4's first pose, and its first 0.4 s fade in
  *   from it. A keyframe every second, so its jump cuts seek cheaply.
  * - ringCafe / ringOffice / ringRoom: the caption carousel's three videos.
+ *   Their posters at half size (ring-*-270.webp, 270×480) are the app's,
+ *   the example frames on "Neues Video" (features/start/ExampleFrames).
  * - tileCafe / tileOffice / tileRoom: the three bonus clips.
  * - smartcam: the 16:9 take the SmartCam section reframes (he sits left
  *   of centre, a whiteboard to his right).
