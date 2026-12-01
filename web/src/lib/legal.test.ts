@@ -1,5 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { mailto, NOTICE_MAIL, PROCESSORS, TRANSFER_BASIS } from "./legal";
+import type { LandingKey } from "@/i18n/messages/en";
+import { deLanding } from "@/i18n/messages/de/landing";
+import { enLanding } from "@/i18n/messages/en/landing";
+import { esLanding } from "@/i18n/messages/es/landing";
+import { frLanding } from "@/i18n/messages/fr/landing";
+import { hiLanding } from "@/i18n/messages/hi/landing";
+import { idLanding } from "@/i18n/messages/id/landing";
+import { itLanding } from "@/i18n/messages/it/landing";
+import { jaLanding } from "@/i18n/messages/ja/landing";
+import { koLanding } from "@/i18n/messages/ko/landing";
+import { nlLanding } from "@/i18n/messages/nl/landing";
+import { plLanding } from "@/i18n/messages/pl/landing";
+import { ptLanding } from "@/i18n/messages/pt/landing";
+import { ruLanding } from "@/i18n/messages/ru/landing";
+import { trLanding } from "@/i18n/messages/tr/landing";
+import { BACKUP_KEEP_DAYS, mailto, NOTICE_MAIL, PROCESSORS, TRANSFER_BASIS } from "./legal";
+
+const LANDINGS: Record<string, Partial<Record<LandingKey, string>>> = {
+  de: deLanding,
+  en: enLanding,
+  es: esLanding,
+  fr: frLanding,
+  hi: hiLanding,
+  id: idLanding,
+  it: itLanding,
+  ja: jaLanding,
+  ko: koLanding,
+  nl: nlLanding,
+  pl: plLanding,
+  pt: ptLanding,
+  ru: ruLanding,
+  tr: trLanding,
+};
 
 describe("PROCESSORS: the transfer basis per provider (Art. 13(1)(f) GDPR)", () => {
   it("names one for every provider, in both languages", () => {
@@ -12,8 +44,8 @@ describe("PROCESSORS: the transfer basis per provider (Art. 13(1)(f) GDPR)", () 
   });
 
   it("uses the clauses for the providers that are not on the DPF list", () => {
-    // dataprivacyframework.gov, queried 2026-11-30: Modal Labs, Groq and
-    // Anthropic not listed; the others active.
+    // dataprivacyframework.gov, queried 2026-11-30 and 2026-12-01: Modal
+    // Labs, Groq and Anthropic not listed; the others active.
     const scc = PROCESSORS.filter((p) => p.transfer === "scc").map((p) => p.name);
     expect(scc).toEqual(["Modal", "Groq", "Anthropic"]);
   });
@@ -46,5 +78,19 @@ describe("NOTICE_MAIL: the Art. 16 DSA notice template", () => {
     }
     // The same template in both languages.
     expect(NOTICE_MAIL.de.body.length).toBe(NOTICE_MAIL.en.body.length);
+  });
+});
+
+describe("BACKUP_KEEP_DAYS in the landing FAQ (launch audit: deleting a project)", () => {
+  it("is the number of days every language's answer gives for the backups", () => {
+    // The FAQ can't read the constant, so it states the number itself; a
+    // new backup period has to change all 14 answers (and the privacy
+    // policy follows the constant). The number stays with its unit: no
+    // plain space after it ("15\u00a0Tagen", "15日"), so a line never ends on it.
+    expect(Object.keys(LANDINGS)).toHaveLength(14);
+    for (const [lang, landing] of Object.entries(LANDINGS)) {
+      const answer = landing["site.faq.delete.a"] ?? "";
+      expect(answer, lang).toMatch(new RegExp(`(^|\\D)${BACKUP_KEEP_DAYS}(?![ \\d])`));
+    }
   });
 });

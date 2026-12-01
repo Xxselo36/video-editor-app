@@ -107,11 +107,15 @@ const German = (
       können wir das Projekt löschen und weitere Uploads sperren.
     </p>
     <p className="mt-2">
-      Bist du mit unserer Entscheidung nicht einverstanden – ob du gemeldet hast oder betroffen bist –, schreib uns
-      an <Mail address={OPERATOR.email} />; wir prüfen sie dann erneut. Der Weg zu den Gerichten bleibt dir offen.{" "}
+      {/* No-break spaces: the closing dash stays with its word and the
+          article with its number and law, so a phone line never starts
+          with "–," or "DSA)." */}
+      Bist du mit unserer Entscheidung nicht einverstanden – ob du gemeldet hast oder betroffen bist&nbsp;–, schreib
+      uns an <Mail address={OPERATOR.email} />; wir prüfen sie dann erneut. Der Weg zu den Gerichten bleibt dir
+      offen.{" "}
       {AUTH_ENABLED
-        ? "Löschen oder sperren wir deine Inhalte, nennen wir dir die Gründe per E-Mail (Art. 17 DSA)."
-        : "Solange CleoCuts ohne Konto genutzt wird, kennen wir keine Kontaktdaten der Uploader; sobald es Konten mit E-Mail-Adresse gibt, nennen wir den Betroffenen bei jeder solchen Entscheidung die Gründe per E-Mail (Art. 17 DSA)."}
+        ? "Löschen oder sperren wir deine Inhalte, nennen wir dir die Gründe per E-Mail (Art.\u00a017\u00a0DSA)."
+        : "Solange CleoCuts ohne Konto genutzt wird, kennen wir keine Kontaktdaten der Uploader; sobald es Konten mit E-Mail-Adresse gibt, nennen wir den Betroffenen bei jeder solchen Entscheidung die Gründe per E-Mail (Art.\u00a017\u00a0DSA)."}
     </p>
 
     <H>7. Speicherung</H>
@@ -146,7 +150,7 @@ const German = (
           Du kannst dein Abo jederzeit im Kundenportal von Lemon Squeezy (erreichbar über dein Konto) kündigen.
           Die Kündigung wird zum Ende des bezahlten Abrechnungszeitraums wirksam; bis dahin kannst du CleoCuts
           weiter nutzen. Die Nutzung ohne Abo kannst du jederzeit beenden und deine Projekte löschen. Wir können
-          die Nutzung mit einer Frist von 30 Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6
+          die Nutzung mit einer Frist von 30&nbsp;Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6
           auch fristlos.
         </p>
 
@@ -171,7 +175,7 @@ const German = (
         <H>9. Ende der Nutzung</H>
         <p>
           Du kannst die Nutzung jederzeit beenden und deine Projekte löschen. Wir können die Nutzung mit einer
-          Frist von 30 Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6 auch fristlos.
+          Frist von 30&nbsp;Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6 auch fristlos.
         </p>
       </>
     )}
@@ -269,11 +273,11 @@ const English = (
       block further uploads.
     </p>
     <p className="mt-2">
-      If you disagree with our decision — whether you sent the notice or are affected by it — write to{" "}
+      If you disagree with our decision — whether you sent the notice or are affected by it&nbsp;— write to{" "}
       <Mail address={OPERATOR.email} />; we will then review it again. You can also go to court.{" "}
       {AUTH_ENABLED
-        ? "If we delete or block your content, we send you the reasons by e-mail (Art. 17 DSA)."
-        : "As long as CleoCuts is used without an account, we know no contact details of uploaders; once there are accounts with an e-mail address, we will send those affected the reasons for every such decision by e-mail (Art. 17 DSA)."}
+        ? "If we delete or block your content, we send you the reasons by e-mail (Art.\u00a017\u00a0DSA)."
+        : "As long as CleoCuts is used without an account, we know no contact details of uploaders; once there are accounts with an e-mail address, we will send those affected the reasons for every such decision by e-mail (Art.\u00a017\u00a0DSA)."}
     </p>
 
     <H>7. Storage</H>
@@ -310,7 +314,7 @@ const English = (
           You can cancel your subscription at any time in the Lemon Squeezy customer portal (reachable from your
           account). The cancellation takes effect at the end of the paid billing period; until then you can keep
           using CleoCuts. Without a subscription you can stop using the service and delete your projects at any
-          time. We may end your use with 30 days&apos; notice, or without notice for serious violations of
+          time. We may end your use with 30&nbsp;days&apos; notice, or without notice for serious violations of
           sections 5 or 6.
         </p>
 
@@ -334,7 +338,7 @@ const English = (
 
         <H>9. Ending use</H>
         <p>
-          You can stop using CleoCuts and delete your projects at any time. We may end your use with 30 days&apos;
+          You can stop using CleoCuts and delete your projects at any time. We may end your use with 30&nbsp;days&apos;
           notice, or without notice for serious violations of sections 5 or 6.
         </p>
       </>

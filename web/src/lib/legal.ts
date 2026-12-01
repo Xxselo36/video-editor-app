@@ -105,9 +105,10 @@ export type ProcessorWhen = "always" | "accounts" | "errorReports" | "analytics"
  *        (adequacy decision, Art. 45 GDPR);
  *   scc  it is not: the EU Standard Contractual Clauses (Art. 46(2)(c)
  *        GDPR) of its data processing agreement.
- * From the DPF list (dataprivacyframework.gov), queried 2026-11-30:
- * Vercel Inc., Railway Corporation, Cloudflare, Inc., Clerk and Sentry.io
- * active; Modal Labs, Groq and Anthropic not listed.
+ * From the DPF list (dataprivacyframework.gov), queried 2026-11-30 and
+ * again 2026-12-01 (Clerk and Sentry.io first then): Vercel Inc., Railway
+ * Corporation, Cloudflare, Inc., Clerk and Sentry.io active; Modal Labs,
+ * Groq and Anthropic not listed.
  */
 export type TransferBasis = "dpf" | "scc";
 
@@ -178,12 +179,13 @@ export const PROCESSORS: Processor[] = [
     // Every upload is analysed there (CLEO_EXECUTOR_INGEST=modal,
     // backend/modal_analyze.py: pipeline.analyze_only — normalize,
     // SmartCam, loudness, the Groq and Claude calls, poster, filmstrip),
-    // and every export is rendered there.
+    // and every export is rendered there. The purpose's closing dash keeps
+    // to the word before it (a no-break space): no phone line starts with it.
     name: "Modal",
     company: { de: "Modal Labs, Inc., USA", en: "Modal Labs, Inc., USA" },
     purpose: {
-      de: "Rechenleistung für die Analyse jedes Uploads – Aufbereitung des Videos, automatische Erkennung der Gesichtsposition für den 9:16-Ausschnitt (SmartCam), Lautstärkemessung, Aufruf von Spracherkennung und Text-KI, Vorschaubilder – und für das Rendern des fertigen Videos",
-      en: "Compute for the analysis of every upload — preparing the video, automatic face detection for the 9:16 crop (SmartCam), loudness measurement, calls to speech recognition and the text AI, preview images — and for rendering the finished video",
+      de: "Rechenleistung für die Analyse jedes Uploads – Aufbereitung des Videos, automatische Erkennung der Gesichtsposition für den 9:16-Ausschnitt (SmartCam), Lautstärkemessung, Aufruf von Spracherkennung und Text-KI, Vorschaubilder\u00a0– und für das Rendern des fertigen Videos",
+      en: "Compute for the analysis of every upload — preparing the video, automatic face detection for the 9:16 crop (SmartCam), loudness measurement, calls to speech recognition and the text AI, preview images\u00a0— and for rendering the finished video",
     },
     data: {
       de: "Hochgeladenes Video (Bild und Ton), Transkript, Untertiteltext, Vorschaubilder",

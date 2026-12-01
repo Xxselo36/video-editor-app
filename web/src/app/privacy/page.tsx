@@ -197,7 +197,7 @@ const German = (
     <H>6. Kontakt per E-Mail</H>
     <p>
       Schreibst du uns eine E-Mail – etwa mit einer Frage, einer Anfrage zu deinen Daten oder einer Meldung
-      rechtswidriger Inhalte –, verarbeiten wir deine E-Mail-Adresse, deine Nachricht und was du uns darin
+      rechtswidriger Inhalte&nbsp;–, verarbeiten wir deine E-Mail-Adresse, deine Nachricht und was du uns darin
       mitteilst, um dein Anliegen zu bearbeiten und dir zu antworten. Rechtsgrundlage ist die Erfüllung unseres
       Vertrags mit dir oder dessen Anbahnung (Art. 6 Abs. 1 lit. b DSGVO), sonst unser berechtigtes Interesse,
       Anfragen zu beantworten (Art. 6 Abs. 1 lit. f DSGVO); bei Meldungen nach dem Digital Services Act unsere
@@ -382,8 +382,8 @@ const English = (
 
     <H>6. Contact by e-mail</H>
     <p>
-      If you e-mail us — with a question, a request about your data or a notice of illegal content, for example
-      — we process your e-mail address, your message and what you tell us in it, to deal with your request and
+      If you e-mail us — with a question, a request about your data or a notice of illegal content, for example&nbsp;—
+      we process your e-mail address, your message and what you tell us in it, to deal with your request and
       answer you. The legal basis is the performance of our contract with you or steps before entering into it
       (Art. 6(1)(b) GDPR), otherwise our legitimate interest in answering enquiries (Art. 6(1)(f) GDPR); for
       notices under the Digital Services Act, our obligation to process them (Art. 6(1)(c) GDPR in conjunction
