@@ -227,6 +227,11 @@ RuntimeError: caption for zoom meeting with Anna failed: An error occurred (Acce
 [normalize] retrying without proxy: normalize+proxy failed (exit 234) ffmpeg: [vist#0:0/none] Decoding requested, but no decoder found for: none | Error opening output file /tmp/cleo_analyze_x/ws/normalized.mp4.
 [groq] transcription attempt 2/3 failed: APIStatusError (96 chars) status=503
 [proxy] previews use the full file: encode failed (exit 1) ffmpeg: [AVFilterGraph] Error parsing a filter description around: :text=Zoom mit Anna
+[llm] cleanup call failed: OverloadedError (79 chars) status=529 kind=unavailable
+[groq] chunk extract exception: TimeoutExpired (61 chars)
+[SmartCam/plugin] ffmpeg re-encode failed (exit 234) ffmpeg: [fc#0] Stream specifier ':a' in filtergraph description [0:v]setpts=PTS-STARTPTS[v] matches no streams. | Error binding filtergraph inputs/outputs: Invalid argument
+[SmartCam/plugin] CFR pre-convert failed (exit 234) ffmpeg: [out#0/mp4] Nothing was written into output file, because at least one of its streams received no packets. | Conversion failed!
+[multi-clip] MoviePy import failed: ModuleNotFoundError (25 chars) module=moviepy
 Error opening input file /tmp/cleo_analyze_abc/user_2abcDEF345ghiJKL678/source.mov.
 [Parsed_drawtext_0 @ 0x55d00e82a501] Stray % near 'Scheidung'
   File "/tmp/x/Zoom mit Anna.py", line 3, in <module>
@@ -305,6 +310,19 @@ def test_the_diagnose_log_publishes_no_content_and_keeps_the_cause():
             "[proxy] previews use the full file: encode failed (exit 1) "
             "ffmpeg: [AVFilterGraph] Error parsing a filter description "
             "around: <withheld>",
+            "[llm] cleanup call failed: OverloadedError (79 chars) "
+            "status=529 kind=unavailable",
+            "[groq] chunk extract exception: TimeoutExpired (61 chars)",
+            "[SmartCam/plugin] ffmpeg re-encode failed (exit 234) ffmpeg: "
+            "[fc#0] Stream specifier ':a' in filtergraph description "
+            "[0:v]setpts=PTS-STARTPTS[v] matches no streams. | Error binding "
+            "filtergraph inputs/outputs: Invalid argument",
+            "[SmartCam/plugin] CFR pre-convert failed (exit 234) ffmpeg: "
+            "[out#0/mp4] Nothing was written into output file, because at "
+            "least one of its streams received no packets. | Conversion "
+            "failed!",
+            "[multi-clip] MoviePy import failed: ModuleNotFoundError (25 "
+            "chars) module=moviepy",
             # ffmpeg: paths cut to file names (ours are fixed: source.*,
             # normalized.mp4, mezz.mp4, …), quoted filter text withheld
             "Error opening input file source.mov.",

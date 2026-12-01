@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from backend import costs
+from backend import costs, errors
 
 # Auto-load repo-root .env so direct imports of this module (not just
 # via FastAPI) pick up ANTHROPIC_API_KEY.
@@ -192,9 +192,12 @@ def _skip(step: str) -> bool:
 
 def _failure(exc: BaseException) -> str:
     """A failed call, for the log: its class, the HTTP status and the
-    kind (classify_error) — never the message (a provider's answer)."""
-    return (f"{type(exc).__name__} status="
-            f"{getattr(exc, 'status_code', None)} kind={classify_error(exc)}")
+    kind (classify_error) — never the message (a provider's answer).
+    errors.failure_summary's shape: the one the public diagnose keeps
+    (.github/scripts/public_log.py)."""
+    return errors.failure_summary(
+        exc, status=getattr(exc, "status_code", None) or "-",
+        kind=classify_error(exc))
 
 
 def _note_failure(step: str, exc: BaseException) -> None:

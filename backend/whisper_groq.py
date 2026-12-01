@@ -264,8 +264,8 @@ def _extract_chunk(
             return None
         return out
     except Exception as e:
-        print(f"[groq] chunk extract exception: {type(e).__name__}",
-              flush=True)
+        print(f"[groq] chunk extract exception: "
+              f"{errors.failure_summary(e)}", flush=True)
         try:
             os.remove(out)
         except OSError:

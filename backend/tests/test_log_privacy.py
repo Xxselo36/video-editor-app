@@ -196,3 +196,117 @@ def test_the_caption_burn_logs_no_caption_words():
     burn = src[src.index("def _render_segment_with_standalone_captions"):]
     burn = burn[:burn.index("\ndef ", 1)]
     assert "print_exc" not in burn and "format_exc" not in burn
+
+
+# ── the public diagnose keeps the cause of what the code logs ───────
+
+
+def _public(log: str) -> list[str]:
+    """What the diagnose step's filter (.github/scripts/public_log.py,
+    run by the workflow: test_wp3_modal_deploy.py) prints of the app's
+    log `log`."""
+    import importlib.util
+    from conftest import REPO
+    spec = importlib.util.spec_from_file_location(
+        "public_log_lp", REPO / ".github" / "scripts" / "public_log.py")
+    pl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pl)
+    return pl.filtered("app", log)
+
+
+def test_a_failed_llm_call_keeps_its_cause_in_the_diagnose(monkeypatch,
+                                                           capsys):
+    """Anthropic overloaded (529), the most frequent failure of the LLM
+    steps: the line names the class, the status and the kind in
+    failure_summary's shape — what the public diagnose keeps (it
+    withheld "OverloadedError status=529 …") — never the answer."""
+    import anthropic
+    import httpx
+    from backend import llm
+    exc = anthropic.OverloadedError(
+        f"Error code: 529 - {SPOKEN}",
+        response=httpx.Response(529, request=httpx.Request(
+            "POST", "https://api.anthropic.com/v1/messages")),
+        body={"type": "error", "error": {"type": "overloaded_error",
+                                         "message": SPOKEN}})
+
+    class Messages:
+        def create(self, **kwargs):
+            raise exc
+
+    class Client:
+        messages = Messages()
+    monkeypatch.setattr(llm, "_client", lambda: Client())
+    assert llm.cleanup_transcript([{"id": 0, "text": SPOKEN}]) == {}
+    words = {"segments": [{"words": [{"word": "cleo"}, {"word": "stopp"}]}]}
+    assert llm.correct_voice_commands(words) is words
+    out = capsys.readouterr().out
+    public = _public(out)
+    for step in ("cleanup", "command-fix"):
+        line = (f"[llm] {step} call failed: OverloadedError "
+                f"({len(str(exc))} chars) status=529 kind=unavailable")
+        assert line in out.splitlines() and line in public, (step, public)
+    assert "hallo" not in out
+
+
+def test_a_chunk_cut_that_timed_out_keeps_its_cause_in_the_diagnose(
+        tmp_path, monkeypatch, capsys):
+    """The only line that says why Groq's chunking gave up ("could not
+    cut chunk"): the class in failure_summary's shape, kept by the
+    public diagnose."""
+    from backend import whisper_groq
+
+    def timed_out(cmd, *args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 120)
+    monkeypatch.setattr(subprocess, "run", timed_out)
+    assert whisper_groq._extract_chunk(str(tmp_path / "a.m4a"), 0.0,
+                                       30.0) is None
+    out = capsys.readouterr().out
+    [line] = [ln for ln in out.splitlines() if ln.startswith("[groq]")]
+    assert line.startswith("[groq] chunk extract exception: "
+                           "TimeoutExpired (")
+    assert _public(out) == [line]
+
+
+def test_a_burn_without_moviepy_keeps_its_cause_in_the_diagnose(
+        tmp_path, monkeypatch, capsys):
+    """The render's caption burn can't import MoviePy: the line names
+    the class, the length of its message and the module, in
+    failure_summary's shape — kept by the public diagnose (it withheld
+    "ModuleNotFoundError (moviepy)")."""
+    import sys
+    from plugins.premiere.video_editor_premiere import _multi_clip_burn
+    monkeypatch.setitem(sys.modules, "moviepy.editor", None)
+    assert _multi_clip_burn(str(tmp_path / "in.mp4"), [(0.0, 1.0)], [],
+                            "classic", str(tmp_path)) == []
+    out = capsys.readouterr().out
+    [line] = [ln for ln in out.splitlines() if "MoviePy" in ln]
+    assert line.startswith("[multi-clip] MoviePy import failed: "
+                           "ModuleNotFoundError (")
+    assert line.endswith(" chars) module=moviepy.editor")
+    assert _public(out) == [line]
+
+
+def test_every_ffmpeg_cause_in_a_log_line_follows_ffmpeg_colon():
+    """The public diagnose keeps ffmpeg's own words only after
+    " ffmpeg: " (public_log.py SAFE_REST): a cause written any other way
+    ("failed (exit 1): {cause}") is withheld there — the cause the
+    diagnose exists for."""
+    import re
+    from conftest import REPO
+    bad = []
+    for root in ("backend", "src", "plugins"):
+        for path in sorted((REPO / root).rglob("*.py")):
+            if "tests" in path.relative_to(REPO).parts:
+                continue
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for n, line in enumerate(lines):
+                for m in re.finditer(r"\{ffmpeg_cause\(", line):
+                    before = line[:m.start()]
+                    if re.fullmatch(r"\s*f[\"']", before) and n:
+                        # a fragment of its own: the one before ends
+                        # the text
+                        before = lines[n - 1].rstrip()[:-1]
+                    if not before.endswith("ffmpeg: "):
+                        bad.append(f"{path.relative_to(REPO)}:{n + 1}")
+    assert bad == []
