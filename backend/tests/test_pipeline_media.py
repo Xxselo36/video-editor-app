@@ -552,8 +552,8 @@ def test_normalize_writes_proxy(tmp_path, size, proxy_size):
 def test_proxy_failure_never_fails_normalize(tmp_path, monkeypatch):
     src = _make_clip(tmp_path / "in.mp4", "320x240", 2)
     norm, proxy = tmp_path / "normalized.mp4", tmp_path / pipeline.PROXY_NAME
-    # A bogus stream map makes the combined call fail → plain normalize.
-    monkeypatch.setattr(pipeline, "_default_streams", lambda p: (7, None))
+    # A broken proxy filter makes the combined call fail → plain normalize.
+    monkeypatch.setattr(pipeline, "_PROXY_SCALE", "scale=w=bogus(")
     assert pipeline._normalize_orientation(
         str(src), str(norm), proxy_path=str(proxy)) is False
     assert norm.is_file() and not proxy.exists()
@@ -784,7 +784,8 @@ def test_ffmpeg_thread_cap(tmp_path, monkeypatch, env, expect):
         monkeypatch.setenv("CLEO_FFMPEG_THREADS", env)
     cmds = _record_runs(monkeypatch)
     monkeypatch.setattr(pipeline, "_probe_hdr", lambda p: False)
-    monkeypatch.setattr(pipeline, "_default_streams", lambda p: (0, 1))
+    monkeypatch.setattr(pipeline, "_pick_streams",
+                        lambda p: pipeline._Picked("0:0", 1, "aac", 48000, 2))
     monkeypatch.setattr(pipeline, "_video_size", lambda p: (1, 1))
     monkeypatch.setattr(pipeline, "_has_audio", lambda p: True)
     import plugins.premiere.video_editor_premiere as vep

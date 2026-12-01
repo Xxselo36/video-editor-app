@@ -307,14 +307,16 @@ def plan_scene_cuts(
             words, already_detected=primary_events,
         )
         for (cmd_type, ph_s, ph_e, raw) in candidates:
-            print(f"[phonetic] added {cmd_type} @ {ph_s:.2f}s — raw="
-                  f"{raw!r}", flush=True)
+            # (its length, never the misheard words: logs hold no
+            # transcript)
+            print(f"[phonetic] added {cmd_type} @ {ph_s:.2f}s "
+                  f"({len(str(raw).split())} words)", flush=True)
             events.append([cmd_type, ph_s, ph_e, True,
                            gate.index_at(words, ph_s) + 2, True])
         # Re-sort chronologically since phonetic events are appended.
         events.sort(key=lambda e: e[1])
     except Exception as _phe:
-        print(f"[phonetic] skipped: {_phe}", flush=True)
+        print(f"[phonetic] skipped: {type(_phe).__name__}", flush=True)
 
     # Dedupe consecutive same-type events within 1s — Whisper
     # sometimes hallucinates a command 2-3 times as a hedge when
@@ -347,8 +349,8 @@ def plan_scene_cuts(
         try:
             resumes = stop_go_resumes(whisper_words)
         except Exception as _vte:
-            print(f"[scene-triggers] stop/go anchors skipped: {_vte}",
-                  flush=True)
+            print(f"[scene-triggers] stop/go anchors skipped: "
+                  f"{type(_vte).__name__}", flush=True)
             resumes = []
     cut_ranges, suggestions = plan_commands(
         commands, clip_duration=clip_duration,

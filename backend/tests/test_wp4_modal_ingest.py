@@ -1287,15 +1287,45 @@ def test_groq_failure_on_modal_waits_like_a_local_one(leader, analysis,
     assert store.get(job.id).status == "processing"
 
 
-def test_upload_missing_in_r2_is_infra_retried(leader, analysis, modal_on,
-                                               r2, monkeypatch):
-    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "2")
-    job, tid = _r2_upload_job(r2)
+def test_upload_missing_in_r2_fails_at_once(leader, analysis, modal_on,
+                                            r2, auth_on, monkeypatch):
+    """NoSuchKey on the upload in the container: gone, not a hiccup —
+    one attempt (not one container start and full download per retry),
+    refunded, 'Please upload the video again'."""
+    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "3")
+    job, tid = _r2_upload_job(r2, owner="user_a", seconds=40)
     r2.delete_object(Bucket=storage.bucket(), Key=job.source_key)
     _settle(leader)
     t = ts().get(tid)
-    assert (t.state, t.attempts) == ("dead", 2)
-    assert analysis["calls"] == 0
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.INFRA, 1)
+    assert len(modal_on.spawns) == 1 and analysis["calls"] == 0
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error", "processing_interrupted")
+    assert got.error == "upload_missing" and got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == (
+        "processing_interrupted", True)
+
+
+def test_unusable_media_on_modal_fails_at_once(leader, analysis, modal_on,
+                                               r2, auth_on):
+    """The normalize in the container found no picture ffmpeg can decode:
+    rebuilt with its code, settled like the local path — one attempt,
+    content, unreadable_video, refunded."""
+    job, tid = _r2_upload_job(r2, owner="user_a", seconds=40)
+    exc = pipeline.UnusableMediaError(
+        "ffmpeg orientation-normalize: no video stream ffmpeg can decode")
+    analysis["plan"] = [exc, exc, exc]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.CONTENT, 1)
+    assert len(modal_on.spawns) == 1
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error", "unreadable_video")
+    assert got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == ("unreadable_video",
+                                                         False)
 
 
 def test_spend_limit_on_modal_holds(leader, analysis, modal_on, r2):
@@ -1406,6 +1436,16 @@ def test_rebuilt_errors_classify_like_local_ones():
         {"type": "RuntimeError", "message": "ffmpeg normalize failed"})
     assert errors.analysis_error_code(e, str(e)) == "unreadable_video"
     assert not errors.is_infra_failure(e, "x")
+    # the code rides along on every class (a transfer's OSError too)
+    e = executor_modal.rebuild_error(
+        {"type": "TransferError", "message": "fetching the upload failed: "
+         "NoSuchKey", "oserror": True, "code": errors.UPLOAD_MISSING})
+    assert isinstance(e, OSError) and e.code == errors.UPLOAD_MISSING
+    assert errors.analysis_error_code(e, str(e)) == "processing_interrupted"
+    e = executor_modal.rebuild_error(
+        {"type": "NoVideoError", "message": "ffmpeg orientation-normalize: "
+         "no video stream, only audio", "code": "no_video"})
+    assert errors.analysis_error_code(e, str(e)) == "no_video"
     e = executor_modal.rebuild_error({"type": "Fenced", "message": "x",
                                       "interrupted": True, "fenced": True})
     assert isinstance(e, InterruptedError)

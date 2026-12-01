@@ -334,13 +334,25 @@ NO_SPEECH_TEXT = "No speech detected in the video."
 # (src/audio.py: "Video has no audio track") — an upload POST /jobs
 # couldn't probe (no_audio is normally refused there, before the charge).
 NO_AUDIO_TEXTS = ("no audio track", "no audio stream", "has no audio")
+# The `code` of a failed fetch of the analysis' upload when the upload
+# isn't there at all (R2's NoSuchKey, a local file gone) — not a
+# transfer to retry: every attempt would fetch nothing again. The job
+# fails at once as processing_interrupted ("Please upload the video
+# again"), refunded (backend/worker.py _ingest_failure).
+UPLOAD_MISSING = "upload_missing"
 
 
 def analysis_error_code(exc: BaseException, msg: str) -> str | None:
     """job.error_code of a failed analysis, or None when there is no
     specific one (the client shows a generic message)."""
-    if getattr(exc, "code", None) == "no_speech" or msg.strip() == NO_SPEECH_TEXT:
+    code = getattr(exc, "code", None)
+    if code == "no_speech" or msg.strip() == NO_SPEECH_TEXT:
         return "no_speech"
+    if code == "no_video":
+        # sound, no picture (pipeline.NoVideoError): an audio file
+        return "no_video"
+    if code == UPLOAD_MISSING:
+        return "processing_interrupted"
     low = msg.lower()
     if any(t in low for t in NO_AUDIO_TEXTS):
         return "no_audio"
@@ -393,6 +405,73 @@ def refund_content_failure(exc: BaseException, code: str | None,
         return False
     speech = getattr(exc, "speech_seconds", 0.0) or 0.0
     return float(speech) < no_speech_refund_s
+
+
+# ── failures in the logs ─────────────────────────────────────────────
+# Server logs hold no content (the privacy policy): an exception's
+# message can carry what the upload or the transcript holds — ffmpeg's
+# dump of the upload (title, comment, GPS position, the device model),
+# MoviePy's copy of it, caption characters, a provider's answer. A log
+# line names the failure by its class, its message's length and, for an
+# ffmpeg failure, ffmpeg's own error lines; the message itself stays in
+# job.error and the task's last_error (admins) and goes to Sentry
+# (backend/observability.py scrubs it).
+
+
+def failure_summary(exc: BaseException, **fields: Any) -> str:
+    """One log line's worth of `exc`: its class, the classes it came
+    from, the length of its message, `fields` as k=v (codes, numbers) —
+    a database error's SQLSTATE too (Postgres' message quotes the row it
+    failed on) — and last — a message that starts with "ffmpeg" —
+    ffmpeg's own error lines (src/ffmpeg_utils.ffmpeg_cause: no input
+    dump, paths cut to file names). Never the message."""
+    msg = str(exc)
+    names, seen = [], set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen and len(names) < 4:
+        seen.add(id(cur))
+        names.append(type(cur).__name__)
+        cur = cur.__cause__ or (None if cur.__suppress_context__
+                                else cur.__context__)
+    state = getattr(exc, "sqlstate", None)
+    if isinstance(state, str) and re.fullmatch(r"[0-9A-Z]{5}", state):
+        fields = {"sqlstate": state, **fields}
+    out = " <- ".join(names) + f" ({len(msg)} chars)"
+    out += "".join(f" {k}={v}" for k, v in fields.items())
+    if msg.lower().startswith("ffmpeg"):
+        from src.ffmpeg_utils import ffmpeg_cause
+        out += f" ffmpeg: {ffmpeg_cause(msg)}"
+    return out
+
+
+def failure_frames(exc: BaseException) -> str:
+    """The traceback of `exc` and of the exceptions it came from, as
+    Python prints it — every exception by its class only, never its
+    message."""
+    import traceback
+    chain: list[BaseException] = []
+    cur: BaseException | None = exc
+    while (cur is not None and all(cur is not c for c in chain)
+           and len(chain) < 4):
+        chain.append(cur)
+        cur = cur.__cause__ or (None if cur.__suppress_context__
+                                else cur.__context__)
+    parts = []
+    for i, e in enumerate(reversed(chain)):
+        if i:
+            parts.append("\nThe above exception was the direct cause of "
+                         "the following exception:\n\n"
+                         if e.__cause__ is not None else
+                         "\nDuring handling of the above exception, "
+                         "another exception occurred:\n\n")
+        kind = type(e)
+        name = (kind.__qualname__ if kind.__module__ == "builtins"
+                else f"{kind.__module__}.{kind.__qualname__}")
+        parts.append("Traceback (most recent call last):\n"
+                     + "".join(traceback.format_list(
+                         traceback.extract_tb(e.__traceback__)))
+                     + f"{name}\n")
+    return "".join(parts)
 
 
 def job_error(code: str | None, **params: Any) -> dict[str, Any]:

@@ -56,7 +56,6 @@ import shutil
 import tempfile
 import threading
 import time
-import traceback
 from pathlib import Path
 from typing import Any, Callable
 
@@ -278,8 +277,8 @@ class Channel:
     def _failed(self, what: str, e: BaseException) -> None:
         if not self._failed_logged:
             self._failed_logged = True
-            _log(f"[analyze] channel {what} failed ({type(e).__name__}: "
-                 f"{e}) — going on without it")
+            _log(f"[analyze] channel {what} failed ({type(e).__name__}) "
+                 "— going on without it")
 
     def fenced(self, force: bool = False) -> bool:
         """Has another attempt taken the job's keys? Checked at most
@@ -432,7 +431,9 @@ def _min_cap(*settings: Any) -> float | None:
 
 def describe_error(exc: BaseException, work: Path | None) -> dict[str, Any]:
     """What the API needs to rebuild `exc` (executor_modal.rebuild_error)
-    and to settle the task like the local path does."""
+    and to settle the task like the local path does. `traceback`: the
+    frames only (the worker logs it), the message travels on its own."""
+    from backend import errors
     out: dict[str, Any] = {
         "type": type(exc).__name__,
         "message": str(exc)[:4000],
@@ -441,8 +442,7 @@ def describe_error(exc: BaseException, work: Path | None) -> dict[str, Any]:
         "interrupted": isinstance(exc, InterruptedError),
         "fenced": isinstance(exc, Fenced),
         "refused": isinstance(exc, Refused),
-        "traceback": "".join(traceback.format_exception(
-            type(exc), exc, exc.__traceback__))[-4000:],
+        "traceback": errors.failure_frames(exc)[-4000:],
     }
     code = getattr(exc, "code", None)
     if isinstance(code, str):
@@ -515,9 +515,13 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
                 try:
                     media.get_file(source_key, src, store="r2")
                 except Exception as e:
-                    raise TransferError(
+                    err = TransferError(
                         f"fetching the upload failed: {type(e).__name__}: "
-                        f"{e}") from e
+                        f"{e}")
+                    if media.is_missing(e):
+                        # gone, not a hiccup: no attempt would find it
+                        err.code = errors.UPLOAD_MISSING
+                    raise err from e
                 timings["get"] = round(time.monotonic() - t, 3)
                 if ch.fenced(force=True):
                     raise Fenced("Cancelled")
@@ -566,8 +570,12 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
                                                          progress)
                 timings["put"] = round(time.monotonic() - t, 3)
         except Exception as e:
-            _log(f"[analyze] job {job_id} attempt {token} failed: "
-                 f"{type(e).__name__}: {e}")
+            # (never the message: it can hold what the upload carries —
+            # the API stores it in job.error)
+            _log(f"[analyze] job {job_id} attempt {token} failed after "
+                 f"{time.monotonic() - started:.0f}s: "
+                 + errors.failure_summary(
+                     e, code=errors.analysis_error_code(e, str(e)) or "-"))
             return {"error": describe_error(e, work), "usage": usage,
                     "obs": _obs_state(obs),
                     "timings": {**timings, "total": round(

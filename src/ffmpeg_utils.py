@@ -288,6 +288,37 @@ def to_bt709_tv(colors: dict | None, untagged: str | None = None) -> str:
             f"{BT709_TV_TAGS}")
 
 
+# ── ffmpeg's error, fit for a log line ───────────────────────────────
+# ffmpeg writes its own messages at column 0 ("[vist#0:0/none @ 0x55d0…]
+# Decoding requested, but no decoder found for: none", "Error opening
+# output file /tmp/…/normalized.mp4.", "Conversion failed!"). Its input
+# dump is indented and holds what the upload carries (title, comment,
+# GPS position, the device model); the banner, the stream listing and
+# the progress lines say nothing of a cause either.
+_FF_NOT_CAUSE = re.compile(
+    r"^(ffmpeg version |Input #|Output #|Stream mapping:|Press \[q\]|"
+    r"frame=|size=|video:)")
+_FF_ADDR = re.compile(r" @ (?:0x)?[0-9a-fA-F]{4,16}\]")
+_FF_PATH = re.compile(
+    r"(?:[A-Za-z]:)?(?:[\\/][^\s\\/'\"]+)+[\\/]([^\s\\/'\"]+)")
+
+
+def ffmpeg_cause(stderr, lines: int = 3, width: int = 200) -> str:
+    """The cause of an ffmpeg failure, fit for a log line: the last
+    `lines` of ffmpeg's own messages in `stderr` (column 0 — not the
+    banner, the indented input dump, the stream listing or the
+    progress) joined with " | ", every path cut to its file name,
+    ffmpeg's object addresses dropped and each line cut at `width`; "-"
+    when there is none. Never what the input dump says of the upload."""
+    out: list[str] = []
+    for raw in re.split(r"[\r\n]+", stderr or ""):
+        line = raw.rstrip()
+        if not line or line[0].isspace() or _FF_NOT_CAUSE.match(line):
+            continue
+        out.append(_FF_PATH.sub(r"\1", _FF_ADDR.sub("]", line))[:width])
+    return " | ".join(out[-lines:]) or "-"
+
+
 def ensure_ffmpeg_in_path():
     """Fuegt das ffmpeg-Verzeichnis zum PATH hinzu, damit auch
     Drittbibliotheken (z.B. whisper) ffmpeg finden koennen."""

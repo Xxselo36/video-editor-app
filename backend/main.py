@@ -69,11 +69,11 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
-import traceback
 import uuid
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -933,8 +933,10 @@ class _ProgressWriter:
             try:
                 store.update_if(self.job_id, "processing", **fields)
             except Exception as e:
-                print(f"[job {self.job_id}] progress write failed: {e}",
-                      flush=True)
+                # (never the message: Postgres quotes the row it failed
+                # on — here the progress text, words of the transcript)
+                print(f"[job {self.job_id}] progress write failed: "
+                      f"{errors.failure_summary(e)}", flush=True)
 
     def close(self) -> None:
         with self._lock:
@@ -2779,8 +2781,10 @@ def _analysis_failed(job_id: str, job_dir: Path, exc: Exception,
         if media_entries:
             _gc_later(media_entries)
         return
-    tb = traceback.format_exc()
-    print(f"[job {job_id}] ANALYZE FAILED: {exc}\n{tb}", flush=True)
+    # The class and ffmpeg's own words, never the message (it can hold
+    # what the upload carries): `error` keeps it (admins), Sentry too.
+    print(f"[job {job_id}] ANALYZE FAILED: {errors.failure_summary(exc)}\n"
+          f"{errors.failure_frames(exc)}", flush=True)
     observability.capture(exc, job_id=job_id, phase="analyze")
     msg = str(exc)
     if "No space left on device" in msg:
@@ -2802,8 +2806,8 @@ def _analysis_failed(job_id: str, job_dir: Path, exc: Exception,
         # failure for good. accounts.refund is idempotent.
         if _db_retry(job_id, "refunding", accounts.refund, job_id,
                      code or msg):
-            print(f"[job {job_id}] minutes refunded ({(code or msg)[:60]})",
-                  flush=True)
+            print(f"[job {job_id}] minutes refunded "
+                  f"(code={code or 'uncoded'})", flush=True)
             refunded = True
     # The raw text only in `error` (admins; Sentry has it above).
     _db_retry(job_id, "saving the failure", store.update, job_id,
@@ -2941,10 +2945,11 @@ def _render_failed(job_id: str, exc: Exception, gen: int | None = None,
         print(f"[job {job_id}] render stopped: the job was deleted",
               flush=True)
         return
-    tb = traceback.format_exc()
-    print(f"[job {job_id}] RENDER FAILED: {exc}\n{tb}", flush=True)
-    observability.capture(exc, job_id=job_id, phase="render")
     code = _render_error_code(exc)
+    print(f"[job {job_id}] RENDER FAILED: "
+          f"{errors.failure_summary(exc, code=code)}\n"
+          f"{errors.failure_frames(exc)}", flush=True)
+    observability.capture(exc, job_id=job_id, phase="render")
     # message "render_failed": what clients before UX5 look for.
     _db_retry(job_id, "saving the failure", store.update, job_id,
               status="awaiting_review", progress=100.0,
@@ -3099,9 +3104,13 @@ def _run_analyze_inner(job_id: str) -> None:
                 try:
                     media.get_file(source_key, local_copy, store=where)
                 except Exception as e:
-                    raise MediaTransferError(
+                    err = MediaTransferError(
                         f"fetching the upload failed: "
-                        f"{type(e).__name__}: {e}") from e
+                        f"{type(e).__name__}: {e}")
+                    if media.is_missing(e):
+                        # processing_interrupted: upload it again
+                        err.code = errors.UPLOAD_MISSING
+                    raise err from e
                 input_path = str(local_copy)
             guard.check()
             # (Before the length gate, which may charge the minutes.)
@@ -3678,8 +3687,15 @@ class _QueueOps:
             has_input = bool(job.input_path and Path(job.input_path).exists())
             try:
                 has_src = bool(src) and media.exists(src, store=where)
-            except Exception:
-                has_src = False
+            except Exception as e:
+                # Can't tell (an R2 5xx, the network): queued again — the
+                # analysis finds out (a missing upload fails it at once,
+                # refunded: errors.UPLOAD_MISSING); failing it here would
+                # drop an upload that may well be there.
+                print(f"[leader] job {job.id}: its upload couldn't be "
+                      f"checked ({type(e).__name__}) — queued again",
+                      flush=True)
+                has_src = True
             if has_input or has_src:
                 seconds = ((accounts.get_usage(job.id) or {}).get(
                     "seconds_billed") if auth.auth_enabled() else None)
@@ -3806,8 +3822,9 @@ class _QueueOps:
             msg = "Processing was interrupted. Please upload the video again."
             err = f"{t.error_code or 'failed'}: {t.last_error or ''}"
             job_code, refund, infra = None, True, True
-            print(f"[job {job.id}] analysis given up: {err[:300]}",
-                  flush=True)
+            print(f"[job {job.id}] analysis given up: "
+                  f"{t.error_code or 'failed'} (last error "
+                  f"{len(t.last_error or '')} chars)", flush=True)
             # The raw text reaches only admins (job.error): Sentry too.
             observability.capture(RuntimeError(f"analysis given up: {err[:500]}"),
                                   job_id=job.id, phase="analyze")
@@ -3823,7 +3840,7 @@ class _QueueOps:
         if refund and auth.auth_enabled():
             if accounts.refund(job.id, job_code or msg):
                 print(f"[job {job.id}] minutes refunded "
-                      f"({(job_code or msg)[:60]})", flush=True)
+                      f"(code={job_code or 'uncoded'})", flush=True)
             refunded = _ledger_refunded(job.id)
         # The client sees the code and its catalogue text; the raw text
         # stays in `error` (admins).
@@ -4471,6 +4488,7 @@ _TELEMETRY = upl.RateLimit(30, 60.0)
 # page is ignored.
 _TELEMETRY_FIELDS = ("event", "part", "attempt", "elapsed_ms", "loaded",
                      "redo", "status", "kind")
+_TELEMETRY_VALUE = re.compile(r"[\w.:-]{1,40}", re.ASCII)
 
 
 @app.post("/uploads/telemetry", status_code=204)
@@ -4498,8 +4516,10 @@ async def upload_telemetry(request: Request,
         v = body.get(k)
         if isinstance(v, bool) or not isinstance(v, (str, int, float)):
             continue
-        text = str(v).replace("\n", " ").replace("\r", " ")[:200]
-        fields.append(f"{k}={text}")
+        # a code or a number (what the web client sends), else "?": the
+        # line holds nothing else whatever a client sends
+        text = str(v)
+        fields.append(f"{k}={text if _TELEMETRY_VALUE.fullmatch(text) else '?'}")
     ua = request.headers.get("user-agent", "")
     ua = ua.replace("\n", " ").replace("\r", " ")[:200]
     if ua:
@@ -6186,7 +6206,10 @@ def billing_checkout(payload: dict, user: User = Depends(require_user)):
         raise HTTPException(409, {"code": "already_subscribed",
                                   "portal_url": e.portal_url})
     except (billing.LemonSqueezyError, KeyError, TypeError) as e:
-        print(f"[billing] checkout failed: {e}", flush=True)
+        # (never the message: Lemon Squeezy's answer about a checkout
+        # that carried the customer's e-mail)
+        print(f"[billing] checkout failed: {type(e).__name__} "
+              f"status={getattr(e, 'status', None)}", flush=True)
         raise HTTPException(502, "checkout_failed")
     return {"url": url}
 
@@ -6220,8 +6243,9 @@ async def billing_webhook(request: Request):
     try:
         result = await run_in_threadpool(billing.process_event, payload)
     except Exception as e:
-        print(f"[billing] webhook {event} FAILED: {e}\n"
-              f"{traceback.format_exc()}", flush=True)
+        print(f"[billing] webhook {event} FAILED: "
+              f"{errors.failure_summary(e)}\n{errors.failure_frames(e)}",
+              flush=True)
         observability.capture(e, phase="billing_webhook")
         raise HTTPException(500, "webhook processing failed")
     print(f"[billing] webhook {event}: {result}", flush=True)
@@ -6367,6 +6391,10 @@ def admin_costs(x_admin_token: str = Header(default=""),
 # success rate (they still show under by_code).
 USER_CAUSED_CODES = frozenset({"no_speech", "no_audio", "no_video",
                                "video_too_short"})
+# ...and unreadable_video when the worker said so (infra false: no
+# picture ffmpeg can decode, pipeline.UnusableMediaError); with infra
+# true it can be our ffmpeg failing every upload — counted, as /status
+# does (_analyses_failing).
 # Launch gates over the window (UX18): analysis ≥ 97 %, render ≥ 98 %,
 # p50 of render wall time / video length ≤ 1.
 METRIC_GATES = {"analysis_success": 0.97, "render_success": 0.98,
@@ -6405,7 +6433,9 @@ def metrics_summary(events: list[dict[str, Any]], *, days: float,
 
     a_ok = len(by_kind["analysis_done"])
     a_failed = by_kind["analysis_failed"]
-    a_user = [d for d in a_failed if d.get("code") in USER_CAUSED_CODES]
+    a_user = [d for d in a_failed if d.get("code") in USER_CAUSED_CODES
+              or (d.get("code") == "unreadable_video"
+                  and d.get("infra") is False)]
     a_counted = len(a_failed) - len(a_user)
     r_ok = by_kind["render_done"]
     r_failed = by_kind["render_failed"]
@@ -8488,7 +8518,8 @@ def _run_spec(job_id: str, gen: int, units: list[dict]) -> None:
                       wall_s=_since(started))
     except Exception as e:
         print(f"[job {job_id}] speculative render r{gen} failed: "
-              f"{type(e).__name__}: {e}", flush=True)
+              f"{errors.failure_summary(e, code=_render_error_code(e))}",
+              flush=True)
         if where:
             _gc_later([out_prefix], _render_gc_delay_s(), store_=where)
         if _deleted_meanwhile(job_id):

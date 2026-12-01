@@ -259,3 +259,19 @@ def test_a_long_cut_without_start_is_offered_not_cut(tmp_path, monkeypatch):
     # "Cleo cut" doesn't, the setup before the first keep does
     assert all(kept(s, e) <= 0.015 for _t, s, e in truth if 16.4 < s < 17.3), segs
     assert all((e - s) - kept(s, e) <= 0.012 for _t, s, e in truth if s < 3.0), segs
+
+
+def test_the_analysis_log_holds_no_transcript(tmp_path, monkeypatch, capsys):
+    """Server logs hold no content (privacy policy): the analysis says
+    how many words it heard and what it cut where — never a word of what
+    was said. The voice-trigger pass used to print the whole transcript
+    ("[voice-triggers] <every word>") and each pair's command phrases;
+    the stop at 'Cleo stop.' ... 'Cleo, go,' is a pair here."""
+    _analysis(tmp_path, monkeypatch, REC2_WHISPER, REC2_TRUTH, "fast", "de")
+    out = capsys.readouterr().out
+    assert f"[voice-triggers] heard {len(REC2_TRUTH)} words, 1 pair(s)" in out
+    assert "[voice-triggers] pair " in out
+    for word in ("Anfang", "Heute", "zeige", "Ticks", "Sofort", "danach",
+                 "zweite", "Fisch", "gesund", "nochmal", "richtig",
+                 "Falsch", "falsch", "tschüss", "Cleo", "cleo"):
+        assert word not in out, word

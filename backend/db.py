@@ -46,7 +46,6 @@ import os
 import sys
 import threading
 import time
-import traceback
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
@@ -263,8 +262,12 @@ def _start_postgres(retried: bool = False) -> str:
             return _start_postgres(retried=True)
         if wrote_pending:  # our commit really failed
             _remove_marker(marker)
-        print(f"[db] MIGRATION FAILED — staying on SQLite: {e}\n"
-              f"{traceback.format_exc()}"
+        # The first line (a CutoverError names the row) and the frames:
+        # the chained database error's DETAIL / CONTEXT quote row data.
+        from backend import errors
+        first = (str(e).strip().splitlines() or [""])[0]
+        print(f"[db] MIGRATION FAILED — staying on SQLite: {first}\n"
+              f"{errors.failure_frames(e)}"
               f"[db] running on SQLite ({path}) for this process; the next "
               "boot tries the migration again.", flush=True)
         _fallback = {"since": time.time(), "marker": marker, "url": url}

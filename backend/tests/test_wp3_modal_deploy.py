@@ -103,37 +103,257 @@ def test_probe_names_a_missing_module_instead_of_a_modal_outage():
     assert "pip install botocore" in fix
 
 
+def test_probe_annotations_mask_ids(monkeypatch):
+    """The probe's ::error:: line is public: Modal's text, with its ids,
+    job ids, user ids and e-mail addresses masked (as the diagnose masks
+    the log), never a token."""
+    probe = _probe_module()
+    monkeypatch.setenv("MODAL_TOKEN_SECRET", "as-secret-token-value")
+
+    class ExecutionError(Exception):
+        pass
+    exc = ExecutionError(
+        "Function call fc-01JABCDEFGHJKMNPQRSTVWXYZ0 of app "
+        "ap-01JABCDEFGHJKMNPQRSTVW for job 0123456789ab (user_2abcDEF345"
+        "ghiJKL678, max@example.com) failed: as-secret-token-value")
+    healthy, title, fix = probe.classify(exc, 5)
+    assert healthy is False and title == "Modal probe failed"
+    for text in ("fc-01J", "ap-01J", "0123456789ab", "user_2abc",
+                 "max@example.com", "as-secret"):
+        assert text not in fix, text
+    assert ("Function call <modal-id> of app <modal-id> for job <id> "
+            "(<user>, <email>) failed: ***") in fix
+
+
 def test_probe_workflows_install_botocore():
     for wf in ("ops-watch.yml", "modal-deploy.yml"):
         text = (REPO / ".github" / "workflows" / wf).read_text()
         assert '"botocore>=1.43,<1.44"' in text, wf
 
 
-def test_the_diagnose_log_publishes_no_job_ids():
-    """The diagnose step's log is public, and with accounts off a job id
-    is all it takes to open a project (launch audit #11): the Modal log
-    lines it prints have every run of 12+ hex digits (job ids, upload
-    keys) and Clerk user ids masked, and no start/finish lines."""
-    import re
+PUBLIC_LOG = REPO / ".github" / "scripts" / "public_log.py"
+
+
+def _diagnose(kind: str, log: str) -> str:
+    """The diagnose step's filter (.github/scripts/public_log.py) run on
+    `log` the way the workflow runs it: `app` for the app's log, `system`
+    for Modal's runtime lines."""
     import subprocess
     wf = (REPO / ".github" / "workflows" / "modal-deploy.yml").read_text()
-    m = re.search(r"modal app logs cleocuts-render 2>&1 \\\n(.*?)\| tail -60",
-                  wf, re.S)
-    assert m, "the diagnose step's log filter moved"
-    filters = " ".join(line.strip().rstrip("\\").strip()
-                       for line in m.group(1).splitlines())
-    sample = (
-        "[analyze] job 0123456789ab attempt 4f3e2d1c0b9a8f7e failed: boom\n"
-        "[analyze] job 0123456789ab starting\n"
-        "[render] job 0123456789ab finished in 12 s\n"
-        "FileNotFoundError: input not found at /vol/abcdef012345/in.mp4\n"
-        "Error: uploads/user_2abcDEF345ghiJKL678/"
-        "00112233445566778899aabbccddeeff.mp4\n")
-    out = subprocess.run(["bash", "-c", f"cat {filters}"], input=sample,
-                         capture_output=True, text=True, check=True).stdout
-    assert out.count("\n") == 3                     # the error lines
-    for secret in ("0123456789ab", "abcdef012345", "user_2abc",
-                   "00112233445566778899"):
-        assert secret not in out, secret
-    assert "job <id> attempt <id> failed" in out
-    assert "starting" not in out and "finished" not in out
+    assert 'python .github/scripts/public_log.py "$kind"' in wf
+    return subprocess.run([sys.executable, str(PUBLIC_LOG), kind],
+                          input=log.encode(), capture_output=True,
+                          check=True).stdout.decode()
+
+
+def test_the_diagnose_reads_the_last_day_through_the_filter():
+    """`modal app logs` without --since returns Modal's last 100 entries
+    only; both logs go through the filter; a failing CLI shows its exit
+    status, never its message; the Modal client is pinned as in
+    ops-watch.yml."""
+    wf = (REPO / ".github" / "workflows" / "modal-deploy.yml").read_text()
+    diag = wf[wf.index("- name: Diagnose"):wf.index("- name: Deploy")]
+    assert "modal app logs cleocuts-render --since 24h" in diag
+    assert "-n 5000" in diag
+    assert "app_logs app " in diag and "app_logs system " in diag
+    assert "--source system" in diag
+    assert "exited $rc" in diag and "::warning" in diag
+    # no raw log line reaches the output but through the filter
+    assert "| public_lines" not in diag and "grep" not in diag
+    assert '"modal>=1.0,<2"' in diag
+    deploy = wf[wf.index("- name: Deploy"):]
+    assert 'pip install "modal>=1.0,<2"' in deploy
+
+
+# What `modal app logs` held before the analysis stopped logging content
+# (and what a library or an old line could still print): a transcript
+# with "zoom", "stopp" and "error" in it, the voice-trigger pairs, the
+# cleanup passes' words, ffmpeg's dump of an upload (title, position),
+# exceptions that carry a transcript, an e-mail, caption characters —
+# next to the lines that say what failed. Tagged lines print up to their
+# failure term only: free text after it ("failed: {e}", "(Class: msg)",
+# a raw stderr tail), quotes broken by an apostrophe and botocore's
+# phrase after content are withheld too.
+DIAGNOSE_LOG = """\
+[silence] threshold=0.025→0.0213 min_gap=0.6s → 14 speech regions
+[filler] 3 filler word(s) detected: ['äh', 'ähm', 'äh']
+[mumble] cut 1.00-2.00s (avg conf 0.31): 'my memory of the error room'
+[cmd-fix] applied 1 correction(s): [{'from': 'clear stopp', 'to': 'cleo stopp'}]
+[phonetic] added stop @ 12.30s — raw='Kleo stoppt.'
+[voice-triggers] heard (23 words):
+[voice-triggers] hallo zusammen heute zoom meeting mit dem anwalt cleo stopp das war ein error cleo weiter
+  pair: 'cleo stopp' @ 12.30s → 'cleo weiter' @ 15.20s (range=2.90s)
+[hallucination] cut 40.00-44.00s (12× 'Untertitel der Amara.org-Community') — a loop
+Transcribing speech: hallo zoom meeting failed in my memory
+[analyze] job 0123456789ab attempt 138:3 failed after 41s: RuntimeError (812 chars) code=unreadable_video ffmpeg: [vist#0:0/none] Decoding requested, but no decoder found for: none | Error opening output file normalized.mp4. | Error opening output files: Invalid argument
+[analyze] job 0123456789ab attempt 77:1 failed: OSError: MoviePy error: failed to read the duration of file /tmp/cleo_analyze_x/ws/normalized.mp4.
+Here are the file infos returned by ffmpeg:
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/tmp/cleo_analyze_x/ws/normalized.mp4':
+  Metadata:
+    title           : My epic fail compilation in the zoom room
+    location        : +52.5163+013.3777/
+[analyze] job 0123456789ab attempt 1:1 failed: ValueError: cleo stopp cleo weiter hallo zusammen
+[smartcam] reframe failed: RuntimeError: tracker lost the face of max@example.com
+[analyze] job 0123456789ab starting
+[analyze] job 0123456789ab attempt 1:1 done: {'get': 1.2}
+[render] job 0123456789ab finished in 12 s
+[vost#0:0/libx264 @ 0x5642c23ce640] Invalid framerate value: None
+Error opening output file /tmp/cleo_analyze_k2j4x9qa/ws/normalized.mp4.
+Error opening output files: Invalid argument
+Traceback (most recent call last):
+  File "/pkg/modal/_runtime/container_io_manager.py", line 987, in handle_input_exception
+    raise self._exception
+  File "/root/backend/modal_render.py", line 350, in render_r2
+    storage.get_file(mezz_key, str(mezz))
+botocore.errorfactory.NoSuchKey: An error occurred (NoSuchKey) when calling the GetObject operation: The specified key does not exist.
+ValueError: hallo zusammen das ist mein geheimes zoom meeting mit max@example.com in +52.5163+013.3777/
+backend.captions_v2.CaptionFontError: caption layer plan failed (exit 4): uncovered characters: 你 好 世 界
+KeyError: 'hallo'
+[Parsed_drawtext_0 @ 0x55d00e82a500] Could not find text 'hallo zusammen wie geht es'
+[groq] transcription attempt 1/3 failed: Error code: 429 - {'error': {'message': 'Rate limit reached, please try again in 1m40s.'}}
+Error: uploads/user_2abcDEF345ghiJKL678/00112233445566778899aabbccddeeff.mp4
+FileNotFoundError: input not found at /vol/abcdef012345/in.mp4
+[modal] render_r2 failed for job 0123456789ab: fc-01JABCDEFGHJKMNPQRSTVWXYZ0 of user_2abcDEF345ghiJKL678
+[normalize] on_normalized callback failed: could not store Zoom meeting with Anna Schmidt about the divorce
+[hooks] detection failed (soft): could not parse answer: Anna explains the divorce at 12s
+[groq] chunk extract failed: ssionen Zoom mit Anna Schmidt
+[multi-clip] worker crashed: no glyph for Scheidungsanwalt Anna
+[analyze] channel progress write failed (ValueError: Transcribing speech: zoom meeting mit Anna) — going on without it
+[captions] render failed: no glyph for 'Scheidungsanwalt'
+[render] failed: can't burn the caption 'Zoom mit Anna' for job 0123456789abcdef
+[llm] cleanup failed: Anna said "the divorce is final" in the zoom call
+[llm] ANTHROPIC KEY REJECTED in cleanup: AuthenticationError (401) — set a valid key
+RuntimeError: caption for zoom meeting with Anna failed: An error occurred (AccessDenied) when calling the PutObject operation: Access Denied
+[normalize] retrying without proxy: normalize+proxy failed (exit 234) ffmpeg: [vist#0:0/none] Decoding requested, but no decoder found for: none | Error opening output file /tmp/cleo_analyze_x/ws/normalized.mp4.
+[groq] transcription attempt 2/3 failed: APIStatusError (96 chars) status=503
+[proxy] previews use the full file: encode failed (exit 1) ffmpeg: [AVFilterGraph] Error parsing a filter description around: :text=Zoom mit Anna
+Error opening input file /tmp/cleo_analyze_abc/user_2abcDEF345ghiJKL678/source.mov.
+[Parsed_drawtext_0 @ 0x55d00e82a501] Stray % near 'Scheidung'
+  File "/tmp/x/Zoom mit Anna.py", line 3, in <module>
+"""
+CONTENT = ("hallo", "zusammen", "zoom", "stopp", "meeting", "anwalt",
+           "weiter", "geheimes", "max@example.com", "+52.5163", "013.3777",
+           "epic", "Amara", "Untertitel", "Kleo", "äh", "你", "memory",
+           "Rate limit reached", "Anna", "Schmidt", "divorce", "Scheidung",
+           "glyph", "ssionen", "Transcribing", "/tmp/cleo")
+IDS = ("0123456789ab", "abcdef012345", "5642c23ce640", "user_2abc",
+       "00112233445566778899", "fc-01JABCDEF")
+
+
+def test_the_diagnose_log_publishes_no_content_and_keeps_the_cause():
+    """The diagnose step's log is public (launch audit #11; the privacy
+    policy: logs hold no content). Deny by default: only the failure
+    lines of operational tags (whole words: "zoom" is no "oom", the
+    voice command "stopp" no failure) up to their failure term, then
+    classes, codes, numbers and ffmpeg's own words; tracebacks;
+    exception classes; ffmpeg's own error lines — the cause the old grep
+    dropped — every one masked (ids: with accounts off a job id opens a
+    project)."""
+    out = _diagnose("app", DIAGNOSE_LOG)
+    for text in CONTENT + IDS:
+        assert text.lower() not in out.lower(), text
+    lines = out.splitlines()
+    assert lines[0] == (
+        "[analyze] job <id> attempt 138:3 failed after 41s: RuntimeError "
+        "(812 chars) code=unreadable_video ffmpeg: [vist#0:0/none] Decoding "
+        "requested, but no decoder found for: none | Error opening output "
+        "file normalized.mp4. | Error opening output files: Invalid argument")
+    for line in (
+            "[vost#0:0/libx264 @ 0x<id>] Invalid framerate value: None",
+            "Error opening output file normalized.mp4.",
+            "Error opening output files: Invalid argument",
+            "Traceback (most recent call last):",
+            '  File "/root/backend/modal_render.py", line 350, in render_r2',
+            "botocore.errorfactory.NoSuchKey: An error occurred (NoSuchKey) "
+            "when calling the GetObject operation: The specified key does "
+            "not exist.",
+            "ValueError: <message withheld>",
+            "backend.captions_v2.CaptionFontError: <message withheld>",
+            "KeyError: <message withheld>",
+            "FileNotFoundError: <message withheld>",
+            "Error: <message withheld>",
+            "[Parsed_drawtext_0 @ 0x<id>] Could not find text '<text>'",
+            # botocore's phrase after content: the message is withheld
+            "RuntimeError: <message withheld>",
+            # an exception's message inside a tagged line (lines of the
+            # analysis from before it logged codes only)
+            "[analyze] job <id> attempt 1:1 failed: ValueError: <message "
+            "withheld>",
+            "[analyze] job <id> attempt 77:1 failed: OSError: <message "
+            "withheld>",
+            "[smartcam] reframe failed: RuntimeError: <message withheld>",
+            "[analyze] channel progress write failed (ValueError: <message "
+            "withheld>)",
+            # free text after the failure term
+            "[modal] render_r2 failed: <withheld>",
+            "[normalize] on_normalized callback failed: <withheld>",
+            "[hooks] detection failed (soft): <withheld>",
+            "[groq] chunk extract failed: <withheld>",
+            "[groq] transcription attempt 1/3 failed: <withheld>",
+            "[multi-clip] worker crashed: <withheld>",
+            "[captions] render failed: <withheld>",
+            "[render] failed: <withheld>",
+            "[llm] cleanup failed: <withheld>",
+            "[llm] ANTHROPIC KEY REJECTED: <withheld>",
+            # what the code logs now: classes, codes, ffmpeg's own words
+            "[normalize] retrying without proxy: normalize+proxy failed "
+            "(exit 234) ffmpeg: [vist#0:0/none] Decoding requested, but no "
+            "decoder found for: none | Error opening output file "
+            "normalized.mp4.",
+            "[groq] transcription attempt 2/3 failed: APIStatusError (96 "
+            "chars) status=503",
+            "[proxy] previews use the full file: encode failed (exit 1) "
+            "ffmpeg: [AVFilterGraph] Error parsing a filter description "
+            "around: <withheld>",
+            # ffmpeg: paths cut to file names (ours are fixed: source.*,
+            # normalized.mp4, mezz.mp4, …), quoted filter text withheld
+            "Error opening input file source.mov.",
+            "[Parsed_drawtext_0 @ 0x<id>] Stray % near <withheld>",
+            '  File "<text>", line 3, in <module>'):
+        assert line in lines, line
+    # no start / finish lines, no line of a content tag, no dump
+    for text in ("starting", "finished", " done:", "[voice-triggers]",
+                 "[phonetic]", "[mumble]", "[filler]", "[cmd-fix]",
+                 "Metadata", "Input #0", "Transcribing", "pair:",
+                 "raise self._exception"):
+        assert text not in out, text
+    assert all(len(line) <= 300 for line in lines)
+
+
+def test_the_diagnose_shows_modals_own_failures_without_messages():
+    out = _diagnose("system", (
+        "Container started for fc-01JABCDEFGHJKMNPQRSTVWXYZ0\n"
+        "Runner terminated: out of memory (OOM), container "
+        "ta-01JABCDEFGHJKMNPQRSTVWXYZ1 killed\n"
+        "Function call timed out after 3600s (job 0123456789ab)\n"
+        "Function call failed with exception: RuntimeError: caption for "
+        "zoom meeting with Anna Schmidt about the divorce\n"
+        "Input in-01JABCDEFGHJKMNPQ failed: ValueError(Zoom mit Anna)\n"
+        "RuntimeError: caption for zoom meeting with Anna\n"
+        "Zoom call notes: room 4\n"))
+    assert out.splitlines() == [
+        "Runner terminated: out of memory: <withheld>",
+        "Function call timed out after 3600s: <withheld>",
+        "Function call failed: <withheld>",
+        "Input <modal-id> failed: ValueError(<message withheld>)",
+        "RuntimeError: <message withheld>"]
+
+
+def test_the_filter_masks_what_it_prints():
+    """Ids, e-mail addresses, positions and quoted text with spaces —
+    not the apostrophe of a word ("can't") — in every printed line."""
+    spec = importlib.util.spec_from_file_location("public_log_t", PUBLIC_LOG)
+    pl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pl)
+    assert pl.mask("job 0123456789abcdef of user_2abcDEF345ghiJKL678 "
+                   "(max@example.com) at +52.5163+013.3777/ in "
+                   "fc-01JABCDEFGHJKMNPQRSTVWXYZ0") == (
+        "job <id> of <user> (<email>) at <location> in <modal-id>")
+    assert pl.mask("can't open 'Zoom mit Anna' or \"two words\"") == (
+        "can't open '<text>' or \"<text>\"")
+    assert pl.mask("Stream map '' and option 'map'") == (
+        "Stream map '' and option 'map'")
+    assert len(pl.mask("x" * 1000)) == 300
+    assert pl.public_line("\x1b[31m[render] failed: hallo\x1b[0m") == (
+        "[render] failed: <withheld>")
+    assert pl.main(["public_log.py"]) == 2

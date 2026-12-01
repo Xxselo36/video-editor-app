@@ -234,8 +234,14 @@ def put_file(path: str | Path, key: str, *, content_type: str,
     return size
 
 
+class MediaObjectMissing(FileNotFoundError):
+    """get_file of a key the local store doesn't hold (R2 says so with a
+    404 / NoSuchKey: storage.is_not_found)."""
+
+
 def get_file(key: str, path: str | Path, *, store: str | None = None) -> None:
-    """Fetch `key` into a local file. Raises (FileNotFoundError locally)."""
+    """Fetch `key` into a local file. Raises (MediaObjectMissing when the
+    local store doesn't hold it)."""
     check_key(key)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     if _where(key, store) == "r2":
@@ -243,8 +249,23 @@ def get_file(key: str, path: str | Path, *, store: str | None = None) -> None:
         return
     src = local_path(key)
     if not src.is_file():
-        raise FileNotFoundError(f"media object {key} not found")
-    _link_or_copy(src, Path(path))
+        raise MediaObjectMissing(f"media object {key} not found")
+    try:
+        _link_or_copy(src, Path(path))
+    except FileNotFoundError:
+        if src.is_file():
+            raise           # the destination's side (a folder removed)
+        raise MediaObjectMissing(
+            f"media object {key} not found") from None
+
+
+def is_missing(exc: BaseException) -> bool:
+    """Did get_file fail because the object isn't there — R2's 404 /
+    NoSuchKey, the local store's MediaObjectMissing — not a transfer that
+    may work again? Any other FileNotFoundError is the workspace's side
+    (the temp file a download writes, a folder removed underneath): ours,
+    retried."""
+    return isinstance(exc, MediaObjectMissing) or storage.is_not_found(exc)
 
 
 def size(key: str, *, store: str | None = None) -> int | None:

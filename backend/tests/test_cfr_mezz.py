@@ -66,7 +66,8 @@ def test_default_normalize_is_unchanged(tmp_path, monkeypatch):
     real = subprocess.run
 
     def spy(cmd, *a, **kw):
-        if cmd and cmd[0] == FF:
+        # the encodes (not the stream choice's codec list or frame check)
+        if cmd and cmd[0] == FF and "libx264" in cmd:
             calls.append(list(cmd))
         return real(cmd, *a, **kw)
     monkeypatch.setattr(pipeline.subprocess, "run", spy)

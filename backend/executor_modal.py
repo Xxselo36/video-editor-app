@@ -313,8 +313,11 @@ def rebuild_error(err: dict[str, Any]) -> BaseException:
         exc = OSError(msg)
     else:
         exc = RemoteAnalysisError(msg)
-        if isinstance(err.get("code"), str):
-            exc.code = err["code"]
+    if isinstance(err.get("code"), str):
+        # what the worker settles by: no_speech, the normalize's
+        # unreadable_video / no_video / no_decoder, a transfer's
+        # upload_missing (errors.UPLOAD_MISSING) — on every class
+        exc.code = err["code"]
     if err.get("processed_s") is not None:
         exc._cleo_processed_s = float(err["processed_s"])
     exc._cleo_remote_tb = str(err.get("traceback") or "")

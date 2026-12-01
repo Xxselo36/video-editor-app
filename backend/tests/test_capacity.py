@@ -729,7 +729,7 @@ def test_the_mezz_proxy_and_precheck_stop_at_the_cap(tmp_path, monkeypatch):
     from backend import pipeline
     seen = {}
 
-    def precheck(path, max_seconds=None):
+    def precheck(path, max_seconds=None, **kw):
         seen["precheck"] = max_seconds
         return {}
 
@@ -737,7 +737,7 @@ def test_the_mezz_proxy_and_precheck_stop_at_the_cap(tmp_path, monkeypatch):
         pass
 
     def normalize(src, dst, max_side=1920, max_seconds=None, proxy_path=None,
-                  cfr_rate=None):
+                  cfr_rate=None, **kw):
         seen["normalize"] = max_seconds
         raise Stop
     monkeypatch.setattr(pipeline, "_precheck_audio", precheck)

@@ -61,23 +61,42 @@ jobs:
 
       - name: Diagnose
         if: steps.creds.outputs.ok == 'true' && inputs.diagnose
-        # Public log: only the render app's state and error lines — with
-        # every run of 12+ hex digits masked (<id>): the analyses log job
-        # ids ("job <id> attempt … failed"), and with accounts off a job
-        # id is all it takes to open a project. Clerk user ids (in upload
-        # keys, once accounts are on) as <user>. No start/finish lines
-        # (those name a job and say nothing wrong).
+        # Public log: the render app's state and the failure lines of its
+        # last 24 h — never content (a transcript, a caption, an upload's
+        # title or position, a file name, an e-mail, a job id). The
+        # filter, .github/scripts/public_log.py, denies by default: only
+        # failure lines of operational tags ([analyze], [modal], [render],
+        # …), up to their first failure term and after it nothing but
+        # classes, codes, numbers and ffmpeg's own words; traceback
+        # frames; exception classes (messages withheld, but for
+        # botocore's own); ffmpeg's error lines. Modal's runtime lines
+        # (--source system: an OOM kill, a timeout, a preemption) the
+        # same way. Every printed line is masked (ids, user ids, Modal
+        # ids, e-mail addresses, GPS positions, quoted text) and cut at
+        # 300 characters. backend/tests/test_wp3_modal_deploy.py runs it
+        # on a log full of content. A failing `modal app logs` prints its
+        # exit status only: its own message can quote what it was asked.
         run: |
           # botocore: render_r2's healthy probe answer is botocore's 404
           # (see ops-watch.yml).
-          pip install -q "modal>=1.0" "botocore>=1.43,<1.44"
+          pip install -q "modal>=1.0,<2" "botocore>=1.43,<1.44"
           modal app list 2>&1 | head -20
           modal container list 2>&1 | head -20
-          timeout 40 modal app logs cleocuts-render 2>&1 \
-            | grep -iE "error|exception|traceback|timeout|killed|memory|oom|limit|fail|cancel|stopp" \
-            | sed -E -e 's/[0-9a-fA-F]{12,}/<id>/g' \
-                     -e 's/user_[A-Za-z0-9]{8,}/<user>/g' \
-            | tail -60 || true
+          app_logs() {  # $1: app | system, $2: lines kept; then options
+            local kind=$1 keep=$2 rc=0 raw="$RUNNER_TEMP/modal-$1.log"
+            shift 2
+            # Without --since Modal returns only its last 100 entries.
+            timeout 120 modal app logs cleocuts-render --since 24h \
+              -n 5000 "$@" > "$raw" 2>&1 || rc=$?
+            python .github/scripts/public_log.py "$kind" < "$raw" \
+              | tail -n "$keep"
+            rm -f "$raw"
+            if [ "$rc" != 0 ]; then
+              echo "::warning title=modal app logs failed::modal app logs ($kind) exited $rc (124: no answer within 120 s). Its own message is not printed here: run it locally."
+            fi
+          }
+          app_logs app 80
+          app_logs system 20 --source system
           # Can Modal run a call at all? Fails this run with an ::error::
           # that says what to do (spend limit, tokens, deploy, no answer).
           # Probes the function the API uses (vars.CLEO_MODAL_RENDER_FN,
@@ -95,7 +114,7 @@ jobs:
         # deploy render_burn_concat alone and say so. The backend falls
         # back to render_burn_concat while render_r2 is missing.
         run: |
-          pip install "modal>=1.0"
+          pip install "modal>=1.0,<2"
           # A failed listing is not "no secret": deploying without
           # render_r2 would take it down while the API may use it.
           if ! secrets=$(modal secret list --json); then

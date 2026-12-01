@@ -14,6 +14,7 @@
  */
 import { readFileSync, writeSync } from "node:fs";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
+import { scriptOfCodepoint } from "../scripts";
 import { missingGlyphs, prepare, renderFrames, type LayerDeps, type LayerInput } from "./layer";
 
 const deps = { createCanvas, GlobalFonts } as unknown as LayerDeps;
@@ -55,7 +56,14 @@ async function main(): Promise<number> {
   // tofu. Never report success then.
   const missing = missingGlyphs(prep.plan.fonts);
   if (missing) {
-    process.stderr.write(`uncovered characters: ${missing}\n`);
+    // How many and of which scripts, never the characters: they are the
+    // user's captions, and this line reaches the render's logs.
+    const fonts = prep.plan.fonts!;
+    const scripts = [...new Set(fonts.uncovered.map((c) => scriptOfCodepoint(c.codePointAt(0)!) ?? "other"))].sort();
+    process.stderr.write(
+      `uncovered characters: ${fonts.uncovered.length} (scripts: ${scripts.join(",") || "-"}); ` +
+        `fonts not loaded: ${fonts.deferred.join(",") || "-"}\n`,
+    );
     return 4;
   }
   if (mode === "plan") {

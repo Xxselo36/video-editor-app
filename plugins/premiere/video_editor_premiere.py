@@ -38,6 +38,7 @@ from src.ffmpeg_utils import (
     BT709_TV_ARGS,
     OWN_UNTAGGED,
     TO_BT709_TV,
+    ffmpeg_cause,
     outside_encode,
     source_colors,
     to_bt709_tv,
@@ -47,6 +48,16 @@ from src.ffmpeg_utils import (
 # and the plugin's segments), x264 crf 17, no B-frames.
 _MOVIEPY_PARAMS = ["-vf", TO_BT709_TV, *BT709_TV_ARGS,
                    "-crf", "17", "-bf", "0", "-avoid_negative_ts", "make_zero"]
+
+
+def _first_line(exc: BaseException) -> str:
+    """`exc` for a log line: its class and the first line of its message.
+    MoviePy's IOError goes on with ffmpeg's whole dump of the file (its
+    title, GPS position, …); the burn and SmartCam run on the server too,
+    whose logs hold no content."""
+    head = (str(exc).splitlines() or [""])[0][:200]
+    return f"{type(exc).__name__}: {head}" if head else type(exc).__name__
+
 
 # Caption preset configurations — override style subtitle settings
 CAPTION_PRESETS = {
@@ -1826,7 +1837,8 @@ def _render_segment_with_standalone_captions(
                     from src.pos_tagger import tag_phrase as _tag
                     pos_tagger = _tag
                 except Exception as _e:
-                    print(f"[caption] pos_tagger unavailable: {_e}", flush=True)
+                    print(f"[caption] pos_tagger unavailable: {type(_e).__name__}",
+                          flush=True)
 
             # Group into phrases. After splitting, fix any trailing
             # group that ends up with a single word — that looks bad
@@ -1863,7 +1875,8 @@ def _render_segment_with_standalone_captions(
                             global_offset=global_word_offset,
                         )
                     except Exception as _e:
-                        print(f"[caption] pos_tag error: {_e}", flush=True)
+                        print(f"[caption] pos_tag error: {type(_e).__name__}",
+                              flush=True)
                 global_word_offset += len(words)
 
                 if style == "highlight":
@@ -1878,7 +1891,8 @@ def _render_segment_with_standalone_captions(
                         if phrase_clip:
                             all_clips.append(phrase_clip.set_start(phrase_start_t + time_offset))
                     except Exception as e:
-                        print(f"[caption] highlight error: {e}", flush=True)
+                        print(f"[caption] highlight error: {type(e).__name__}",
+                              flush=True)
                     continue
 
                 if style == "elegant":
@@ -1898,7 +1912,8 @@ def _render_segment_with_standalone_captions(
                                 wc.set_start(sub.start + time_offset).set_duration(hold)
                             )
                     except Exception as e:
-                        print(f"[caption] elegant error: {e}", flush=True)
+                        print(f"[caption] elegant error: {type(e).__name__}",
+                              flush=True)
                     continue
 
                 # Clean: word-by-word accumulation
@@ -1916,7 +1931,8 @@ def _render_segment_with_standalone_captions(
                         if pc is not None:
                             all_clips.append(pc.set_start(sub.start + time_offset))
                     except Exception as e:
-                        print(f"[caption] clean error: {e}", flush=True)
+                        print(f"[caption] clean error: {type(e).__name__}",
+                              flush=True)
         else:
             # Modern / classic / punch / subtle / etc — word/phrase based
             # First step: if the caption preset wants 1 word per render
@@ -1979,7 +1995,8 @@ def _render_segment_with_standalone_captions(
                         if sc is not None:
                             all_clips.append(sc.set_start(sub.start + time_offset))
                 except Exception as e:
-                    print(f"[caption] modern error: {e}", flush=True)
+                    print(f"[caption] modern error: {type(e).__name__}",
+                          flush=True)
 
         if return_clips_only:
             # Caller (z.B. _multi_clip_burn concat-pattern) assembled
@@ -2019,8 +2036,11 @@ def _render_segment_with_standalone_captions(
         return os.path.isfile(output_path)
     except Exception as e:
         import traceback as _tb
-        print(f"[caption render] FAILED: {e}", flush=True)
-        _tb.print_exc()
+        # The class and the frames: the message can quote a caption's
+        # words or MoviePy's dump of the file (see _first_line).
+        print(f"[caption render] FAILED: {type(e).__name__}", flush=True)
+        print("".join(_tb.format_list(_tb.extract_tb(e.__traceback__))),
+              end="", flush=True)
         return False
 
 
@@ -2238,7 +2258,8 @@ def _multi_clip_burn(input_video, segments, subtitles, caption_preset,
     try:
         from moviepy.editor import VideoFileClip
     except Exception as e:
-        print(f"[multi-clip] MoviePy import failed: {e}", flush=True)
+        print(f"[multi-clip] MoviePy import failed: {type(e).__name__} "
+              f"({getattr(e, 'name', None) or '-'})", flush=True)
         return []
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -2354,8 +2375,11 @@ def _multi_clip_burn(input_video, segments, subtitles, caption_preset,
                 _s_end_padded = min(s_end + 0.05, _src_dur) if _src_dur else s_end
                 sub_clip = full_clip.subclip(s_start, _s_end_padded)
         except Exception as e:
-            print(f"[multi-clip] seg {i} open/subclip failed: {e}",
-                  flush=True)
+            # The first line only: MoviePy's error goes on with ffmpeg's
+            # whole dump of the file (its title, GPS position, …), and
+            # this runs on the server too (v1 caption renders).
+            print(f"[multi-clip] seg {i} open/subclip failed: "
+                  f"{_first_line(e)}", flush=True)
             try: full_clip.close()
             except Exception: pass
             return None
@@ -2440,13 +2464,12 @@ def _multi_clip_burn(input_video, segments, subtitles, caption_preset,
                 print(f"[multi-clip] seg {i} audio replaced from source "
                       f"(bit-perfect, dur={seg_len:.3f}s)", flush=True)
             else:
-                tail = (mr.stderr or "")[-300:]
-                print(f"[multi-clip] seg {i} mux failed: {tail}",
+                print(f"[multi-clip] seg {i} mux failed (exit "
+                      f"{mr.returncode}): {ffmpeg_cause(mr.stderr)}",
                       flush=True)
         else:
-            tail = (er.stderr or "")[-300:]
-            print(f"[multi-clip] seg {i} audio-extract failed: {tail}",
-                  flush=True)
+            print(f"[multi-clip] seg {i} audio-extract failed (exit "
+                  f"{er.returncode}): {ffmpeg_cause(er.stderr)}", flush=True)
 
         for _p in (audio_slice_path, muxed_path):
             try:
@@ -2473,7 +2496,8 @@ def _multi_clip_burn(input_video, segments, subtitles, caption_preset,
             try:
                 r = fut.result()
             except Exception as e:
-                print(f"[multi-clip] worker crashed: {e}", flush=True)
+                print(f"[multi-clip] worker crashed: {type(e).__name__}",
+                      flush=True)
                 continue
             if r is not None:
                 results[r[0]] = r
@@ -2987,7 +3011,8 @@ def _run_smartcam_preprocess(video_path, smartcam_format, resolution_label,
                     print(f"[SmartCam/plugin] no letterbox detected "
                           f"(src={_sw}x{_sh}, crop={cw}x{ch})", flush=True)
         except Exception as e:
-            print(f"[SmartCam/plugin] cropdetect error: {e}", flush=True)
+            print(f"[SmartCam/plugin] cropdetect error: {type(e).__name__}",
+                  flush=True)
 
         # VFR → CFR pre-convert: iPhone-Videos sind oft Variable Frame
         # Rate. OpenCV liest Frames ohne PTS und schreibt sie bei
@@ -3053,12 +3078,13 @@ def _run_smartcam_preprocess(video_path, smartcam_format, resolution_label,
                       flush=True)
             else:
                 err = (cfr_res.stderr.decode(errors="ignore")
-                       if cfr_res.stderr else "")[-200:]
-                print(f"[SmartCam/plugin] CFR pre-convert failed: {err}",
+                       if cfr_res.stderr else "")
+                print(f"[SmartCam/plugin] CFR pre-convert failed (exit "
+                      f"{cfr_res.returncode}): {ffmpeg_cause(err)}",
                       flush=True)
         except Exception as e:
-            print(f"[SmartCam/plugin] CFR pre-convert error: {e}",
-                  flush=True)
+            print(f"[SmartCam/plugin] CFR pre-convert error: "
+                  f"{_first_line(e)}", flush=True)
 
         if threads:
             try:
@@ -3151,8 +3177,8 @@ def _run_smartcam_preprocess(video_path, smartcam_format, resolution_label,
             mux = subprocess.run(mux_sw, capture_output=True)
         if mux.returncode != 0 or not os.path.isfile(final_path):
             stderr = mux.stderr.decode(errors="ignore") if mux.stderr else ""
-            print(f"[SmartCam/plugin] ffmpeg re-encode failed:\n{stderr[:500]}",
-                  flush=True)
+            print(f"[SmartCam/plugin] ffmpeg re-encode failed (exit "
+                  f"{mux.returncode}): {ffmpeg_cause(stderr)}", flush=True)
             # Try a fallback: just re-encode video without audio mux (no audio
             # input). Still produces a playable Premiere clip.
             alt_cmd = [
@@ -3172,8 +3198,10 @@ def _run_smartcam_preprocess(video_path, smartcam_format, resolution_label,
         return final_path
     except Exception as e:
         import traceback as _tb
-        print(f"[SmartCam/plugin] EXCEPTION: {e}", flush=True)
-        _tb.print_exc()
+        print(f"[SmartCam/plugin] EXCEPTION: {_first_line(e)}", flush=True)
+        # the frames, not the message again (see _first_line)
+        print("".join(_tb.format_list(_tb.extract_tb(e.__traceback__))),
+              end="", flush=True)
         return None
     finally:
         # decroped.mp4 / input_cfr.mp4 / video.mp4 are only inputs of

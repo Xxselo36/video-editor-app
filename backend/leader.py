@@ -37,12 +37,11 @@ import os
 import socket
 import threading
 import time
-import traceback
 import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
-from backend import db, jobs, taskq
+from backend import db, errors, jobs, taskq
 
 DISPATCH_PERIOD_S = 1.0
 REAPER_PERIOD_S = 15.0
@@ -217,8 +216,8 @@ class LocalExecutor:
             self._run_fn(task, stop)
         except Exception as e:
             _log(f"[worker] task {task.id} ({task.kind} of job "
-                 f"{task.job_id}) crashed: {type(e).__name__}: {e}\n"
-                 f"{traceback.format_exc()}")
+                 f"{task.job_id}) crashed: {errors.failure_summary(e)}\n"
+                 f"{errors.failure_frames(e)}")
         finally:
             with self._lock:
                 self._running.pop(task.id, None)
@@ -346,8 +345,8 @@ class Leader:
             return fn()
         except Exception as e:
             if self._once_per(what, 60.0):
-                _log(f"[leader] {what} failed: {type(e).__name__}: {e}\n"
-                     f"{traceback.format_exc()}")
+                _log(f"[leader] {what} failed: {errors.failure_summary(e)}"
+                     f"\n{errors.failure_frames(e)}")
             return None
 
     # ── election ─────────────────────────────────────────────────────
@@ -693,7 +692,8 @@ class Leader:
                 if self._once_per(f"finalize:{t.id}", 60.0):
                     _log(f"[finalizer] task {t.id} ({t.kind} of job "
                          f"{t.job_id}) not settled yet: "
-                         f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
+                         f"{errors.failure_summary(e)}\n"
+                         f"{errors.failure_frames(e)}")
         return n
 
     def _finalize(self, ts: Any, t: taskq.Task) -> bool:
@@ -709,8 +709,8 @@ class Leader:
                              free=(t.result or {}).get("free_retry") is True)
             if new is not None:
                 _log(f"[finalizer] task {t.id} ({t.kind} of job {t.job_id}) "
-                     f"failed ({t.error_code}: {(t.last_error or '')[:200]})"
-                     f" → {new}"
+                     f"failed ({t.error_code}, last error "
+                     f"{len(t.last_error or '')} chars) → {new}"
                      + (f", attempt {t.attempts + 1} in "
                         f"{taskq.retry_backoff_s(t.attempts):.0f} s"
                         if new == "queued" else ""))
@@ -749,8 +749,8 @@ class Leader:
                          provider_wait=True)
         if new is not None:
             _log(f"[{provider}] task {t.id} (job {t.job_id}) waits "
-                 f"{wait:.0f} s for {provider} "
-                 f"({(t.last_error or '')[:160]})")
+                 f"{wait:.0f} s for {provider} ({t.error_code}, retry "
+                 f"after {retry_after:.0f} s)")
         return new is not None
 
     # ── maintenance ──────────────────────────────────────────────────

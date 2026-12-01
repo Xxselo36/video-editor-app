@@ -66,7 +66,8 @@ def _client():
         return anthropic.Anthropic(api_key=key, timeout=_TIMEOUT_S,
                                    max_retries=_MAX_RETRIES)
     except Exception as e:
-        print(f"[llm] anthropic init failed: {e}", flush=True)
+        print(f"[llm] anthropic init failed: {type(e).__name__}",
+              flush=True)
         return None
 
 
@@ -187,6 +188,13 @@ def _skip(step: str) -> bool:
     obs.skipped.append(step)
     print(f"[llm] {step} skipped (LLM degraded mode)", flush=True)
     return True
+
+
+def _failure(exc: BaseException) -> str:
+    """A failed call, for the log: its class, the HTTP status and the
+    kind (classify_error) — never the message (a provider's answer)."""
+    return (f"{type(exc).__name__} status="
+            f"{getattr(exc, 'status_code', None)} kind={classify_error(exc)}")
 
 
 def _note_failure(step: str, exc: BaseException) -> None:
@@ -356,7 +364,7 @@ Empty corrections list is a valid answer.
             if getattr(b, "type", None) == "text"
         )
     except Exception as e:
-        print(f"[llm] command-fix call failed: {e}", flush=True)
+        print(f"[llm] command-fix call failed: {_failure(e)}", flush=True)
         _note_failure("command_fix", e)
         return transcription
 
@@ -416,8 +424,9 @@ Empty corrections list is a valid answer.
         })
 
     if applied:
-        print(f"[cmd-fix] applied {len(applied)} correction(s): {applied}",
-              flush=True)
+        # where, never what: the corrections quote the transcript
+        print(f"[cmd-fix] applied {len(applied)} correction(s) at token "
+              f"ranges {[c['range'] for c in applied]}", flush=True)
 
     transcription["_command_corrections"] = applied
     return transcription
@@ -518,7 +527,7 @@ def _cleanup_chunk(client, system: str, chunk: list[dict]) -> dict[int, str]:
             if getattr(b, "type", None) == "text"
         )
     except Exception as e:
-        print(f"[llm] cleanup call failed: {e}", flush=True)
+        print(f"[llm] cleanup call failed: {_failure(e)}", flush=True)
         _note_failure("cleanup", e)
         return {}
     if getattr(resp, "stop_reason", None) == "max_tokens":
@@ -633,7 +642,7 @@ within {int(min_seconds)}-{int(max_seconds)} seconds total per clip.
             if getattr(b, "type", None) == "text"
         )
     except Exception as e:
-        print(f"[llm] hook-detection call failed: {e}", flush=True)
+        print(f"[llm] hook-detection call failed: {_failure(e)}", flush=True)
         _note_failure("hooks", e)
         return []
 
@@ -702,7 +711,7 @@ Respond with ONLY a JSON object:
             if getattr(b, "type", None) == "text"
         )
     except Exception as e:
-        print(f"[llm] social-caption call failed: {e}", flush=True)
+        print(f"[llm] social-caption call failed: {_failure(e)}", flush=True)
         _note_failure("caption", e)
         return {"caption": "", "hashtags": []}
 

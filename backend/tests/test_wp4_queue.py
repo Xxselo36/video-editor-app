@@ -662,6 +662,39 @@ def test_takeover_requeues_settles_and_leaves_queued_jobs(r2, auth_on):
     assert len(ts().for_job(resumable.id)) == 1
 
 
+def test_takeover_requeues_a_job_whose_upload_cant_be_checked(
+        r2, auth_on, monkeypatch, capsys):
+    """R2 answers the takeover's check with a 5xx (or not at all): the
+    job is queued again — its analysis finds out — not failed, refunded
+    and its upload dropped (an upload that may well be there)."""
+    from botocore.exceptions import ClientError
+    from backend import media
+    key = "uploads/89abcdef0123456789abcdef01234567.mp4"
+    r2.put_object(Bucket="cleo-test-media", Key=key, Body=b"v")
+    job, _ = _upload_job(enqueue=False, source_key=key, owner="user_a",
+                         seconds=30)
+    Path(job.input_path).unlink()
+    store.update(job.id, status="processing", message="Transcribing…")
+    real_exists = media.exists
+
+    def unreachable(k, *, store=None):
+        if k == key:
+            raise ClientError({"Error": {"Code": "InternalError",
+                                         "Message": "x"},
+                               "ResponseMetadata": {"HTTPStatusCode": 500}},
+                              "HeadObject")
+        return real_exists(k, store=store)
+    monkeypatch.setattr(media, "exists", unreachable)
+    M._QueueOps(periodic=False).on_leadership()
+    got = store.get(job.id)
+    assert got.status == "processing" and got.error is None
+    assert ts().active_task(job.id, "ingest") is not None
+    assert not accounts.get_usage(job.id)["refunded"]
+    assert r2.get_object(Bucket="cleo-test-media", Key=key)["Body"].read() == b"v"
+    assert "couldn't be checked (ClientError) — queued again" in (
+        capsys.readouterr().out)
+
+
 def test_boot_in_queue_mode_does_not_fail_queued_jobs(monkeypatch):
     from fastapi.testclient import TestClient
     job, tid = _upload_job()
@@ -810,6 +843,168 @@ def test_other_ffmpeg_failures_are_still_retried(leader, analysis, payload,
     assert analysis["calls"] == 3
 
 
+@pytest.mark.parametrize("exc,job_code", [
+    # a video stream of a codec ffmpeg doesn't know, no tracks at all, a
+    # TS cut after its tables (backend/tests/test_normalize_streams.py)
+    (pipeline.UnusableMediaError("ffmpeg orientation-normalize: no video "
+                                 "stream ffmpeg can decode"),
+     "unreadable_video"),
+    # sound, no picture
+    (pipeline.NoVideoError("ffmpeg orientation-normalize: no video stream, "
+                           "only audio"), "no_video"),
+])
+def test_an_upload_without_a_usable_picture_fails_at_once(
+        leader, analysis, auth_on, exc, job_code):
+    """The normalize found no picture ffmpeg can decode (the overnight
+    'Error opening output file' failures, retried until their attempts
+    ran out): the file's fault — one attempt, content, the honest code;
+    nothing was transcribed, so the minutes go back."""
+    job, tid = _upload_job(owner="user_a", seconds=40)
+    analysis["plan"] = [exc, exc, exc]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.CONTENT, 1)
+    assert analysis["calls"] == 1
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error", job_code)
+    assert got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == (job_code, False)
+
+
+def test_a_codec_this_ffmpeg_cant_decode_is_ours_but_not_retried(
+        leader, analysis, auth_on):
+    """A codec ffmpeg knows but this build has no decoder for: every
+    attempt would fail the same way (no retry), but a build that lost a
+    decoder is our failure — refunded, and the event says infra
+    (/status counts it)."""
+    exc = pipeline.NoDecoderError("ffmpeg orientation-normalize: this "
+                                  "ffmpeg has no decoder for the video "
+                                  "codec evc")
+    job, tid = _upload_job(owner="user_a", seconds=40)
+    analysis["plan"] = [exc, exc, exc]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.INFRA, 1)
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error", "unreadable_video")
+    assert got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == ("unreadable_video",
+                                                         True)
+
+
+def test_a_missing_upload_fails_at_once(leader, analysis, auth_on):
+    """The upload object is gone (expired, deleted under a live job):
+    every attempt would fetch nothing again — failed once, refunded,
+    'Please upload the video again', never analysed."""
+    key = f"uploads/{'ab' * 16}.mp4"
+    job, tid = _upload_job(owner="user_a", seconds=40, source_key=key)
+    Path(job.input_path).unlink()
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts) == ("failed", taskq.INFRA, 1)
+    assert analysis["calls"] == 0
+    got = store.get(job.id)
+    assert (got.status, got.error_code) == ("error",
+                                            "processing_interrupted")
+    assert got.error == "upload_missing" and got.refunded is True
+    [ev] = _events("analysis_failed")
+    assert (ev["data"]["code"], ev["data"]["infra"]) == (
+        "processing_interrupted", True)
+
+
+def test_a_workspace_file_error_on_the_fetch_is_retried(leader, analysis,
+                                                      auth_on, monkeypatch):
+    """A FileNotFoundError that isn't about the object (the temp file a
+    download writes, a workspace folder removed underneath) is ours: the
+    attempt is retried and the analysis goes on — never "the upload is
+    gone" (media.is_missing: R2's 404 / NoSuchKey, the local store's
+    MediaObjectMissing only)."""
+    from backend import media
+    key = f"uploads/{'cd' * 16}.mp4"
+    job, tid = _upload_job(owner="user_a", seconds=40, source_key=key)
+    Path(job.input_path).unlink()           # the analysis fetches the key
+    calls = []
+
+    def get_file(k, path, *, store=None):
+        calls.append(k)
+        if len(calls) == 1:
+            raise FileNotFoundError(2, "No such file or directory",
+                                    f"{path}.1f2e3d")
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_bytes(b"x")
+    monkeypatch.setattr(media, "get_file", get_file)
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts, len(calls)) == ("succeeded", 2, 2)
+    got = store.get(job.id)
+    assert got.status == "awaiting_review" and not got.refunded
+
+
+def test_media_get_file_tells_a_missing_object_from_its_own_side(
+        tmp_path, monkeypatch):
+    from botocore.exceptions import ClientError
+    from backend import media
+    monkeypatch.setenv("CLEO_MEDIA_ROOT", str(tmp_path / "media"))
+    key = "jobs/0123456789ab/mezz.mp4"
+    with pytest.raises(media.MediaObjectMissing) as gone:
+        media.get_file(key, tmp_path / "ws" / "a.mp4", store="local")
+    assert isinstance(gone.value, FileNotFoundError)
+    assert media.is_missing(gone.value)
+    stored = media.local_path(key)
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"v")
+    media.get_file(key, tmp_path / "ws" / "b.mp4", store="local")
+    assert (tmp_path / "ws" / "b.mp4").read_bytes() == b"v"
+
+    def lost_destination(src, dest):
+        raise FileNotFoundError(2, "No such file or directory", str(dest))
+    monkeypatch.setattr(media, "_link_or_copy", lost_destination)
+    with pytest.raises(FileNotFoundError) as ours:
+        media.get_file(key, tmp_path / "ws" / "c.mp4", store="local")
+    assert not media.is_missing(ours.value)
+
+    def deleted_meanwhile(src, dest):
+        Path(src).unlink()
+        raise FileNotFoundError(2, "No such file or directory", str(src))
+    monkeypatch.setattr(media, "_link_or_copy", deleted_meanwhile)
+    with pytest.raises(media.MediaObjectMissing):
+        media.get_file(key, tmp_path / "ws" / "d.mp4", store="local")
+
+    def client_error(code, status):
+        return ClientError({"Error": {"Code": code, "Message": "x"},
+                            "ResponseMetadata": {"HTTPStatusCode": status}},
+                           "GetObject")
+    assert media.is_missing(client_error("NoSuchKey", 404))
+    assert media.is_missing(client_error("404", 404))
+    assert not media.is_missing(client_error("SlowDown", 503))
+    assert not media.is_missing(OSError(28, "No space left on device"))
+
+
+def test_failure_log_lines_hold_no_message(leader, analysis, capsys):
+    """The worker's ANALYZE FAILED line and the finalizer's names the
+    class, the codes and ffmpeg's own words — never the message, which
+    can carry what the upload holds (here: a title and a position in
+    ffmpeg's dump); job.error keeps it for admins."""
+    dump = ("ffmpeg orientation-normalize failed (hdr=False):\n"
+            "  Metadata:\n    title           : Mein geheimes Treffen\n"
+            "    location        : +52.5163+013.3777/\n"
+            "[vist#0:0/none @ 0x55d0] Decoding requested, but no decoder "
+            "found for: none\n"
+            "Error opening output file /tmp/x/ws/normalized.mp4.\n")
+    job, _tid = _upload_job()
+    analysis["plan"] = [RuntimeError(dump)] * 3
+    _settle(leader)
+    out = capsys.readouterr().out
+    assert "ANALYZE FAILED" in out
+    assert "Decoding requested, but no decoder found for: none" in out
+    assert "normalized.mp4" in out and "/tmp/x" not in out
+    for secret in ("geheimes", "+52.5163", "Metadata"):
+        assert secret not in out, secret
+    assert "geheimes" in store.get(job.id).error   # admins still see it
+
+
 def test_refused_upload_is_an_analysis_refused_event(leader, analysis,
                                                      monkeypatch):
     job, _tid = _upload_job(settings={"_measure_length": True})
@@ -828,6 +1023,8 @@ def test_refused_upload_is_an_analysis_refused_event(leader, analysis,
     (pipeline.RenderUnavailableError("spend limit",
                                      code="render_unavailable"),
      "render_unavailable"),
+    # render_r2 found no mezz (pipeline.fetch_render_source): final.
+    (FileNotFoundError(2, pipeline.RENDER_SOURCE_MISSING), "render_failed"),
 ])
 def test_render_failure_codes(leader, client, monkeypatch, exc, code):
     def render(**kw):

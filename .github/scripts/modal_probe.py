@@ -4,9 +4,10 @@ Spawns the render function the API uses (--function, default
 $CLEO_MODAL_RENDER_FN, else render_burn_concat) for a job that has no
 input. When Modal schedules the call, a container starts and the
 function fails right away because the input isn't there
-(render_burn_concat: FileNotFoundError on the volume; render_r2: a 404
-for the mezz object from R2 — which also proves the cleocuts-r2 secret
-reaches the bucket): that is the healthy answer. Anything else (workspace spend limit reached,
+(render_burn_concat: FileNotFoundError on the volume; render_r2: R2's
+404 for the mezz object, raised as a builtin FileNotFoundError "render
+source missing" — which also proves the cleocuts-r2 secret reaches the
+bucket): that is the healthy answer. Anything else (workspace spend limit reached,
 bad tokens, app not deployed, no answer in time) prints a ::error::
 annotation saying what to do and exits 1.
 
@@ -18,13 +19,14 @@ Cost: the call occupies one 8-core / 8 GiB container (the function's
 reservation) for a few seconds, plus Modal's idle window before the
 container scales down — see OPERATIONS.md for the numbers.
 
-Logs are public: prints the outcome and Modal's (truncated) error text,
-never tokens or ids.
+Logs are public: prints the outcome and Modal's (truncated) error text
+with ids and e-mail addresses masked (_redact) — never tokens or ids.
 """
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import socket
 import sys
 import threading
@@ -66,12 +68,27 @@ def _escape_prop(s: str) -> str:
     return _escape_data(s).replace(":", "%3A").replace(",", "%2C")
 
 
+# Masked in Modal's text as the diagnose masks its log
+# (.github/scripts/public_log.py): e-mail addresses, Clerk user ids,
+# Modal object ids, every run of 12+ hex digits (job ids).
+_MASKS = (
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "<email>"),
+    (re.compile(r"user_[A-Za-z0-9]{8,}"), "<user>"),
+    (re.compile(r"\b(?:fc|ta|in|fu|ap|sb|im|vo|st|di|cs|co)-"
+                r"[0-9A-Za-z]{10,}\b"), "<modal-id>"),
+    (re.compile(r"[0-9a-fA-F]{12,}"), "<id>"),
+)
+
+
 def _redact(text: str) -> str:
-    """Modal's error text, one line, cut, without our token values."""
+    """Modal's error text, one line, cut, without our token values and
+    without ids (_MASKS): the log is public."""
     for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"):
         value = os.environ.get(name, "")
         if len(value) >= 6:
             text = text.replace(value, "***")
+    for pattern, mask in _MASKS:
+        text = pattern.sub(mask, text)
     text = " ".join(text.split())
     return text[:200] + ("…" if len(text) > 200 else "")
 
@@ -119,8 +136,10 @@ def classify(exc: BaseException, timeout: float,
                     or "nosuchkey" in low):
         return True, "Modal OK", "the container started and answered"
     # The container answered, but with an exception whose module isn't
-    # installed here, so its type can't be told (render_r2's 404 is a
-    # botocore ClientError). Not a Modal outage: say what's missing.
+    # installed here, so its type can't be told (a render_r2 deployed
+    # before pipeline.fetch_render_source answers the 404 with botocore's
+    # ClientError, and any R2 error but a 404 still is one). Not a Modal
+    # outage: say what's missing.
     if spawned and "could not deserialize remote exception" in low:
         missing = "botocore" if "botocore" in low else "a module"
         return False, "Probe can't read Modal's answer", (
