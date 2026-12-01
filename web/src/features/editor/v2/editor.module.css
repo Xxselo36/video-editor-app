@@ -1111,6 +1111,17 @@
   user-select: none;
   -webkit-user-select: none;
 }
+/* where an extended edit ends during a trim (TimelineDock writeExtent): the
+   strip scrolls that far before the release lays it out */
+.stripExtent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  visibility: hidden;
+  pointer-events: none;
+}
 .ruler {
   position: absolute;
   left: 0;
@@ -1321,6 +1332,11 @@
   left: 4px;
   top: 2px;
 }
+/* during a trim the readout labels the edge in the head's place: the head
+ * would show as a sliver above it (or beside it, a frame off when zoomed in) */
+.playhead[data-trim] .playheadGrab {
+  visibility: hidden;
+}
 
 /* ── phone ───────────────────────────────────────────────────────── */
 /* The stage row is as tall as its preview, which PreviewStage sizes from
@@ -1372,6 +1388,9 @@
 }
 .phone .playhead {
   height: 106px;
+}
+.phone .trimReadout {
+  top: 2px;
 }
 .phoneCtx {
   display: flex;
@@ -2056,6 +2075,21 @@
   color: var(--ed-text-3);
   white-space: normal;
 }
+/* a trim's ripple (TimelineDock): the clips after the trimmed one, and the
+   seams after them, in a layer each that moves by the change of its length
+   — one compositor move per frame, however many clips. Promoted only while
+   a trim moves it: at rest a second strip-wide layer only costs memory */
+.rippleTail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.rippleTail[data-moving] {
+  will-change: transform;
+}
+.rippleTail > * {
+  pointer-events: auto;
+}
 .seamMoved {
   position: absolute;
   top: 6px;
@@ -2109,9 +2143,10 @@
   }
 }
 /* precise trims: the readout and the frame grid */
+/* 22px above the clips' row (26px down; 24px on the phone) */
 .trimReadout {
   position: absolute;
-  top: -22px;
+  top: 4px;
   transform: translateX(-50%);
   z-index: 6;
   padding: 0 6px;

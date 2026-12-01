@@ -123,37 +123,54 @@ export function releasedTrim(segs: EditorSeg[], id: string, mode: "start" | "end
 }
 
 /**
- * Where the strip draws each enabled clip (strip seconds): end to end. A
- * clip being trimmed (`trim`: its start and end when the drag began) is
- * drawn with its moving edge under the handle and every other clip where
- * it was — a start trim shifts its left edge, an end trim its right edge
- * (drag-12: a move re-draws that one clip, not every clip after it, 50–
- * 170 ms per move on the owner's 103 clips) — so the handle follows the
- * finger. The gap (or overlap) closes up on release (the dock settles it).
+ * Where the strip draws each enabled clip (strip seconds): end to end —
+ * during a trim too, as it will be committed (the ripple round, owner: the
+ * clips next to a dragged edge make room, none is drawn over another). The
+ * v2 dock draws a trim's clips from the layout at the press, every clip
+ * after the trimmed one moved by trimRipple's shift, which is this layout
+ * of the clips being dragged.
  */
-export function stripLayout(
-  segs: readonly EditorSeg[],
-  trim?: { id: string; start0: number; end0?: number; mode?: "start" | "end" } | null,
-): { seg: EditorSeg; i: number; left: number; width: number }[] {
+export function stripLayout(segs: readonly EditorSeg[]): { seg: EditorSeg; i: number; left: number; width: number }[] {
   const out: { seg: EditorSeg; i: number; left: number; width: number }[] = [];
   let acc = 0;
   segs.forEach((seg, i) => {
     if (seg.disabled) return;
     const d = seg.end - seg.start;
-    if (trim && seg.id === trim.id) {
-      if (trim.mode === "end" && trim.end0 !== undefined) {
-        out.push({ seg, i, left: acc, width: d });
-        acc += trim.end0 - seg.start;
-        return;
-      }
-      out.push({ seg, i, left: acc + (seg.start - trim.start0), width: d });
-      acc += seg.end - trim.start0;
-      return;
-    }
     out.push({ seg, i, left: acc, width: d });
     acc += d;
   });
   return out;
+}
+
+/**
+ * A trim's ripple: the clips after the trimmed one (`after`, ids of the
+ * enabled clips after `id` in `startSegs`) move by `shift` strip seconds,
+ * the change of the trimmed clip's length since the press. Drawn so, the
+ * strip is laid out end to end while the edge is dragged: no overlap, no
+ * gap, the moving edge under the handle (a start trim also scrolls the
+ * strip by the shift, so its right part stays on screen). The v2 dock moves
+ * the clips after it as one layer: a move costs one translate, not a
+ * render of every clip after it (drag-12: 50–170 ms per move on the
+ * owner's 103 clips).
+ */
+export function trimRipple(startSegs: readonly EditorSeg[], segs: readonly EditorSeg[], id: string): { shift: number; after: Set<string> } {
+  const after = new Set<string>();
+  let seen = false;
+  for (const s of startSegs) {
+    if (s.disabled) continue;
+    if (seen) after.add(s.id);
+    else if (s.id === id) seen = true;
+  }
+  return { shift: trimShift(startSegs, segs, id), after };
+}
+
+/** trimRipple's shift alone (strip seconds; a move needs only this). */
+export function trimShift(startSegs: readonly EditorSeg[], segs: readonly EditorSeg[], id: string): number {
+  const len = (list: readonly EditorSeg[]) => {
+    const s = list.find((x) => x.id === id && !x.disabled);
+    return s ? s.end - s.start : 0;
+  };
+  return len(segs) - len(startSegs);
 }
 
 /** Index of the clip a split at source time `at` would cut: inside a clip,
@@ -280,9 +297,11 @@ export const roundToStep = (t: number) => Math.round(t / TRIM_STEP_S) / Math.rou
 /**
  * trimTo with the moved edge on the TRIM_STEP_S grid (the handle while
  * dragging). An edge snapped onto a neighbour's footage (or held at a
- * bound) stays exactly there. On release snapTrimToFrame puts the edge
- * on the frame both exports cut at; the frame grid the dock draws while
- * zoomed in shows where those are.
+ * bound) stays exactly there, and so does one back on the step it started
+ * on: an edge off the grid (most cuts are) is the same edge again, so a
+ * drag that ends where it started changes nothing (no undo step, no save).
+ * On release snapTrimToFrame puts the edge on the frame both exports cut
+ * at; the frame grid the dock draws while zoomed in shows where those are.
  */
 export function trimToStep(
   startSegs: EditorSeg[],
@@ -293,17 +312,38 @@ export function trimToStep(
   opts: TrimOpts = {},
 ): EditorSeg[] {
   const minLen = opts.minLen ?? 0.1;
+  const s0 = startSegs.find((x) => x.id === id);
+  const home = (v: number, was: number | undefined) => (was !== undefined && Math.abs(v - was) < TRIM_STEP_S / 2 ? was : v);
   return trimTo(startSegs, id, mode, seconds, bounds, opts).map((s) => {
     if (s.id !== id) return s;
     if (mode === "start") {
       if (s.start === bounds.prev) return s;
-      const v = Math.max(bounds.prev, Math.min(s.end - minLen, roundToStep(s.start)));
+      const v = home(Math.max(bounds.prev, Math.min(s.end - minLen, roundToStep(s.start))), s0?.start);
       return v === s.start ? s : { ...s, start: v };
     }
     if (s.end === bounds.next) return s;
-    const v = Math.min(bounds.next, Math.max(s.start + minLen, roundToStep(s.end)));
+    const v = home(Math.min(bounds.next, Math.max(s.start + minLen, roundToStep(s.end))), s0?.end);
     return v === s.end ? s : { ...s, end: v };
   });
+}
+
+/**
+ * Where trimToStep stops clip `id`'s `mode` edge dragged as far as it goes
+ * towards the clip's other edge, `minLen` the shortest: on the 0.01 s grid
+ * when that rounds away from the clip, else exactly at the minimum, or
+ * back on the press-time edge within half a step. The v2 dock's edge
+ * auto-scroll stops there: measured against the minimum alone, the strip
+ * scrolled on without the edge. null for a clip not in the list.
+ */
+export function trimStop(
+  startSegs: EditorSeg[],
+  id: string,
+  mode: "start" | "end",
+  bounds: TrimBounds,
+  opts: TrimOpts = {},
+): number | null {
+  const s = trimToStep(startSegs, id, mode, mode === "end" ? -Infinity : Infinity, bounds, opts).find((x) => x.id === id);
+  return s ? (mode === "end" ? s.end : s.start) : null;
 }
 
 /**
@@ -347,7 +387,10 @@ export function frameEdge(t: number, fps: number | null | undefined): number {
 }
 
 /** The trimmed edge of clip `id` moved to its frameEdge (a bound or a
- *  snapped neighbour's edge stays exact). Same array without a frame rate. */
+ *  snapped neighbour's edge stays exact). When the nearest frame would
+ *  leave the clip shorter than `minLen`, the edge goes to the frame on the
+ *  other side, so the clip keeps at least `minLen` (a bound still wins).
+ *  Same array without a frame rate. */
 export function snapTrimToFrame(
   segs: EditorSeg[],
   id: string,
@@ -357,15 +400,20 @@ export function snapTrimToFrame(
   minLen = 0.1,
 ): EditorSeg[] {
   if (!(fps && fps > 0)) return segs;
+  const f = exactFps(fps);
   return segs.map((s) => {
     if (s.id !== id) return s;
     if (mode === "start") {
       if (s.start === bounds.prev) return s;
-      const v = Math.max(bounds.prev, Math.min(s.end - minLen, frameEdge(s.start, fps)));
+      let v = frameEdge(s.start, fps);
+      if (v > s.end - minLen + 1e-9) v = Math.max(0, Math.floor((s.end - minLen) * f + 1e-9) / f);
+      v = Math.max(bounds.prev, v);
       return v === s.start ? s : { ...s, start: v };
     }
     if (s.end === bounds.next) return s;
-    const v = Math.min(bounds.next, Math.max(s.start + minLen, frameEdge(s.end, fps)));
+    let v = frameEdge(s.end, fps);
+    if (v < s.start + minLen - 1e-9) v = Math.ceil((s.start + minLen) * f - 1e-9) / f;
+    v = Math.min(bounds.next, v);
     return v === s.end ? s : { ...s, end: v };
   });
 }

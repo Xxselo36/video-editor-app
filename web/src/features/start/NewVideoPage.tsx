@@ -17,9 +17,11 @@
  */
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
+import { preload } from "react-dom";
 import { AppPage } from "@/components/AppPage";
 import { useStartKey } from "@/components/shell/startKey";
 import { EDITOR_V2, readChoice } from "@/features/editor/v2/flag";
+import { FRONT_SIZES, FRONT_STILL, still, stillSrcSet } from "./exampleStills";
 
 const LegacyNewVideoPage = dynamic(() => import("./LegacyNewVideoPage").then((m) => m.LegacyNewVideoPage), {
   loading: () => <AppPage width="2xl">{null}</AppPage>,
@@ -46,6 +48,11 @@ export function NewVideoPage() {
     setV2(readChoice());
   }, []);
   if (!v2) return <LegacyNewVideoPage />;
+  // "Neues Video"'s largest element is its front example still: fetched
+  // with the page (a preload in its head), not only once the screen's
+  // chunk has rendered (on a throttled phone that made the page's largest
+  // paint 0.2–0.3 s later, measured).
+  preload(still(FRONT_STILL), { as: "image", imageSrcSet: stillSrcSet(FRONT_STILL), imageSizes: FRONT_SIZES, fetchPriority: "high" });
   return (
     <AppPage width="6xl">
       <StartScreen key={startKey} />

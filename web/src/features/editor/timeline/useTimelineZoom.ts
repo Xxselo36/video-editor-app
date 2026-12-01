@@ -19,6 +19,9 @@
  * length changes (F7: a trim at Fit fills the dock again — zoomTo(fitPps)
  * would pin the px/s of the moment). `hold(pps)` keeps a zoom as it is
  * even where the strip no longer fills the view.
+ * `scrollTo` (v2 dock, the ripple round) takes an anchored zoom's scroll
+ * instead of the hook writing it: during a trim the dock draws the strip
+ * at a scroll that may be below 0 (its content offset instead).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { zoomLimits } from "./mechanics";
@@ -64,6 +67,9 @@ export function useTimelineZoom(
   maxBoost?: number,
   /** Open showing this many seconds (v2 dock: the first minute), see openingPps. */
   initialSpanS?: number,
+  /** Writes an anchored zoom's scroll (px, not clamped; `pps` the new zoom)
+   *  instead of the hook (v2 dock). */
+  scrollTo?: (x: number, pps: number) => void,
 ): TimelineZoom {
   // Zoom as pixels per second. 0 = "Fit" (effPps below never goes under
   // the fit zoom): the timeline opens showing the whole edit — or, with
@@ -138,12 +144,18 @@ export function useTimelineZoom(
   useLayoutEffect(() => {
     zoomToRef.current = zoomTo;
   });
+  const scrollToRef = useRef(scrollTo);
+  useLayoutEffect(() => {
+    scrollToRef.current = scrollTo;
+  });
   useLayoutEffect(() => {
     const sc = scrollRef.current;
     const a = pendingAnchorRef.current;
     if (!sc || !a) return;
     pendingAnchorRef.current = null;
-    sc.scrollLeft = Math.max(0, (a.t / totalDur) * contentW - a.x);
+    const x = (a.t / totalDur) * contentW - a.x;
+    if (scrollToRef.current) scrollToRef.current(x, contentW / totalDur);
+    else sc.scrollLeft = Math.max(0, x);
   }, [contentW, totalDur, scrollRef, anchorTick]);
 
   // Mouse wheel scrolls the strip sideways (Ctrl/⌘ + wheel or a

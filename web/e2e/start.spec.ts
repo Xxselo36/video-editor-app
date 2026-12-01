@@ -57,6 +57,43 @@ async function holdUpload(page: Page): Promise<() => void> {
 
 const screen = (page: Page) => page.getByTestId("start-screen");
 
+/** An interrupted upload's resume record (lib/uploadResume), as a reload
+ *  leaves it: offered on New video after the next load. */
+async function seedResume(page: Page, name: string, source: "picker" | "any" = "picker") {
+  await page.evaluate(
+    ({ name, source }) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("cleocuts-uploads", 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains("uploads")) req.result.createObjectStore("uploads", { keyPath: "fp" });
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const tx = req.result.transaction("uploads", "readwrite");
+          const now = Date.now();
+          tx.objectStore("uploads").put({
+            v: 2,
+            fp: "m1:60000000:ab12",
+            name,
+            size: 60_000_000,
+            ticket: "t",
+            storage_key: "uploads/x.mov",
+            part_size: 16 * 1024 * 1024,
+            parts_total: 4,
+            done: [1, 2],
+            created_at: now - 600_000,
+            updated_at: now - 600_000,
+            expires_at: now + 86_400_000,
+            source,
+          });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { name, source },
+  );
+}
+
 test("the defaults are preselected; Let’s go creates the job with them @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const posts = await watchJobPosts(page);
@@ -482,6 +519,105 @@ test("New video names the terms before a pick: in the card, above a phone's tab 
   await terms.getByRole("link", { name: "AGB" }).click();
   await expect(page).toHaveURL(`${WEB}/terms`);
   expect(chooser).toBe(false);
+});
+
+test("with an interrupted upload offered too, New video's terms stay above a phone's tab bar @editor-v2", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a phone's tab bar");
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  await seedResume(page, "Interview_Folge_12_final.MOV");
+  await page.waitForLoadState("networkidle");
+  await page.reload();
+  await expect(page.getByTestId("start-resume")).toContainText("Interview_Folge_12_final.MOV");
+  const terms = page.getByTestId("upload-dropzone").getByTestId("upload-terms");
+  const clear = async () => {
+    const bar = (await page.getByTestId("tabbar").boundingBox())!;
+    const box = (await terms.boundingBox())!;
+    return bar.y - (box.y + box.height);
+  };
+  // phones tall enough for the larger frames of a card with nothing else on it
+  for (const [width, height] of [
+    [360, 800],
+    [393, 786],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(clear, { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test("New video's example frames: three stills, hidden from assistive tech; the card keeps its size while they come and takes their tap @editor-v2", async ({ page }) => {
+  // The front still comes with the page: preloaded in its head.
+  const html = await (await page.request.get("/app/new")).text();
+  expect(html).toMatch(/<link rel="preload"[^>]*ring-cafe-270\.webp 270w/);
+  // The stills held back until the screen has settled.
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/landing/video/ring-*.webp", async (r) => {
+    await held;
+    await r.continue().catch(() => {});
+  });
+  await page.goto("/imprint");
+  await page.evaluate(() => localStorage.clear());
+  // (Not "load": that would wait for the held stills.)
+  await page.goto("/app/new", { waitUntil: "domcontentloaded" });
+  const card = page.getByTestId("upload-dropzone");
+  const frames = card.getByTestId("start-examples");
+  const stills = frames.locator("img");
+  await expect(stills).toHaveCount(3);
+  // The side frames swing out from behind the front one (none under
+  // reduced motion, below); measured once the screen has settled.
+  await expect(frames.locator('[data-slot="left"]')).not.toHaveCSS("animation-name", "none");
+  await page.waitForFunction(() =>
+    document.querySelector('[data-testid="start-screen"]')!.getAnimations({ subtree: true }).every((a) => a.playState === "finished"),
+  );
+  const shown = () =>
+    stills.evaluateAll((imgs) =>
+      (imgs as HTMLImageElement[]).filter((i) => i.complete && i.naturalWidth > 0 && getComputedStyle(i).opacity === "1").length,
+    );
+  expect(await shown()).toBe(0);
+  const before = [await card.boundingBox(), await frames.boundingBox()];
+  release();
+  await expect.poll(shown).toBe(3);
+  expect([await card.boundingBox(), await frames.boundingBox()]).toEqual(before);
+
+  // Decorative: no image to a screen reader, the card still one button.
+  await expect(frames).toHaveAttribute("aria-hidden", "true");
+  for (const still of await stills.all()) await expect(still).toHaveAttribute("alt", "");
+  await expect(card.getByRole("img")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Choose video", exact: true })).toHaveCount(1);
+
+  // A tap on the frames is the card's: the chooser opens.
+  await Promise.all([page.waitForEvent("filechooser", { timeout: 10_000 }), frames.click({ force: true })]);
+
+  // Reduced motion: they stand still from the start.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  for (const slot of ["left", "right", "front"]) {
+    await expect(frames.locator(`[data-slot="${slot}"]`)).toHaveCSS("animation-name", "none");
+  }
+});
+
+test("a file dragged across New video's card stays over it, also where Safari's leave has no relatedTarget @editor-v2", async ({ page }) => {
+  await openWithStorage(page, "/app/new");
+  const zone = page.getByTestId("upload-dropzone");
+  await expect(zone).toBeVisible();
+  // onto the card, then onto the button inside it: Safari sends the card's
+  // leave with no relatedTarget (WebKit bug 66547) — still over the card
+  await zone.evaluate((el) => {
+    const fire = (t: Element, type: string) =>
+      t.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+    const inner = el.querySelector("button")!;
+    fire(el, "dragenter");
+    fire(el, "dragover");
+    fire(inner, "dragenter");
+    fire(el, "dragleave");
+  });
+  await page.waitForTimeout(100);
+  await expect(zone).toHaveAttribute("data-over", "true");
+  // off the button and out of the card: not over it any more
+  await zone.evaluate((el) =>
+    el.querySelector("button")!.dispatchEvent(new DragEvent("dragleave", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })),
+  );
+  await expect(zone).not.toHaveAttribute("data-over");
 });
 
 test("not a video, or an empty file: refused on New video before a byte goes up, picked or dropped; a video of an odd type is taken @editor-v2", async ({ page, stub }) => {
@@ -1191,38 +1327,8 @@ test.describe("on an iPhone", () => {
 
   test("an interrupted upload picked with Pick anyway resumes with that chooser after a reload @editor-v2", async ({ page }) => {
     await openWithStorage(page, "/app/new");
-    // Its resume record (lib/uploadResume), as the reload left it.
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          const req = indexedDB.open("cleocuts-uploads", 1);
-          req.onupgradeneeded = () => {
-            if (!req.result.objectStoreNames.contains("uploads")) req.result.createObjectStore("uploads", { keyPath: "fp" });
-          };
-          req.onerror = () => reject(req.error);
-          req.onsuccess = () => {
-            const tx = req.result.transaction("uploads", "readwrite");
-            const now = Date.now();
-            tx.objectStore("uploads").put({
-              v: 2,
-              fp: "m1:60000000:ab12",
-              name: "IMG_0046.MOV",
-              size: 60_000_000,
-              ticket: "t",
-              storage_key: "uploads/x.mov",
-              part_size: 16 * 1024 * 1024,
-              parts_total: 4,
-              done: [1, 2],
-              created_at: now - 600_000,
-              updated_at: now - 600_000,
-              expires_at: now + 86_400_000,
-              source: "any",
-            });
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-          };
-        }),
-    );
+    // Its resume record, as the reload left it.
+    await seedResume(page, "IMG_0046.MOV", "any");
     // The page's own loads done first: Playwright's Linux WebKit sometimes
     // fails a reload that cuts off a burst of them ("WebKit encountered an
     // internal error"), and logs each fetch it cuts off as a page error.

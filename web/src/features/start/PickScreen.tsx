@@ -1,7 +1,8 @@
 "use client";
 /**
  * "Neues Video" (mockup 1-video): one big card that is the chooser's
- * button (on desktop also a drop zone), the limits on it, and under it
+ * button (on desktop also a drop zone), example frames like the
+ * landing's (./ExampleFrames) and the limits on it, and under it
  * what the pick needs to say: "Video wird vorbereitet…" with the iPhone
  * hint, why iOS's video didn't come, why the video can't go up (the
  * pick-time check), the minutes left, last the terms that apply to an
@@ -11,7 +12,7 @@
  */
 import { RotateCw, Upload } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PageTitle } from "@/components/PageTitle";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
@@ -22,6 +23,7 @@ import { fmtMinutes } from "@/lib/account";
 import type { Limits } from "@/lib/config";
 import { formatPct } from "@/lib/percent";
 import { discardResumable } from "@/lib/uploadResume";
+import { ExampleFrames } from "./ExampleFrames";
 import { useStartActions } from "./pendingStart";
 import { PickMissedHint } from "./PickMissedHint";
 import { TermsNotice } from "./TermsNotice";
@@ -65,6 +67,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
   const resume = useResumableUploads()?.find((r) => !r.completed) ?? null;
   const [discarding, setDiscarding] = useState(false);
   const [over, setOver] = useState(false);
+  const dragDepth = useRef(0);
   const { ios, preparing } = status;
 
   const discard = async (fp: string) => {
@@ -123,15 +126,26 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
         data-testid="upload-dropzone"
         data-over={over || undefined}
         data-resume={resume ? "" : undefined}
+        // over the card: counted from enter and leave (each element entered
+        // inside it is left again), not from leave's relatedTarget — Safari
+        // gave none, so crossing onto a link inside the card read as leaving
+        // it, and the example frames closed and opened again
+        onDragEnter={(e) => {
+          e.preventDefault();
+          dragDepth.current += 1;
+          setOver(true);
+        }}
         onDragOver={(e) => {
           e.preventDefault();
           setOver(true);
         }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+        onDragLeave={() => {
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setOver(false);
         }}
         onDrop={(e) => {
           e.preventDefault();
+          dragDepth.current = 0;
           setOver(false);
           drop(e.dataTransfer.files?.[0] ?? null);
         }}
@@ -145,9 +159,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
           onClick={choose}
         />
         <div className={s.face} aria-hidden>
-          <span className={s.ghost}>
-            <Icon icon={Upload} size={30} />
-          </span>
+          <ExampleFrames />
           <span className={cx(buttonClass(pill, "lg"), s.pill)} data-variant={pill}>
             {t("app.start.choose")}
           </span>
