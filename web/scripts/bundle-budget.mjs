@@ -33,6 +33,9 @@ export const BUDGETS = {
   "/app/preview": 200,
   "/app/settings": 200,
   "/app/edit/[jobId]": 250,
+  // The landing in German: the German messages are part of its first load
+  // (server-rendered German, no switch after hydration).
+  "/de": 220,
 };
 
 /** The entry chunks listed in a page_client-reference-manifest.js. */

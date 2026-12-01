@@ -27,6 +27,9 @@ export const SITE_TAGLINE = "You talk. Cleo cuts.";
  *  shows, for its alt text. */
 export const SHARE_IMAGE_ALT =
   "CleoCuts: cut pauses, add captions, post in minutes — a talking video turned into a captioned 9:16 short.";
+/** The same for /de's German share image (app/de/opengraph-image.tsx). */
+export const SHARE_IMAGE_ALT_DE =
+  "CleoCuts: Pausen raus, Untertitel drauf, in Minuten posten – aus einem Sprechvideo wird ein 9:16-Short mit Untertiteln.";
 
 /** The root layout's title template: a page's own title "Privacy" shows
  *  as "Privacy · CleoCuts" — the same pattern the client applies to the

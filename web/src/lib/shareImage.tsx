@@ -1,21 +1,44 @@
 /**
  * The link-preview image (Open Graph + Twitter), 1200×630, rendered at
  * build time by app/opengraph-image.tsx and app/twitter-image.tsx
- * (next/og). Headline and caption in Bangers — the font of the Clipper
- * caption style — the rest in Geist (next/og's own font). Only what the
- * product does today.
+ * (next/og), and in German by app/de/'s two. Headline and caption in
+ * Bangers — the font of the Clipper caption style — the rest in Geist
+ * (next/og's own font). Only what the product does today.
+ *
+ * Only / (English) and /de (German) have a share image, so its few lines
+ * live here rather than in the 14 languages' messages; the German
+ * headline is the German landing's own.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { deLanding } from "@/i18n/messages/de/landing";
 import { SITE_NAME, SITE_TAGLINE } from "@/lib/site";
 
 export const SHARE_IMAGE_SIZE = { width: 1200, height: 630 };
 
-// The headline is the brand's tagline (site.ts), so the two can't drift
-// apart: one sentence per line, the last in violet ("YOU TALK." /
-// "CLEO CUTS.").
-export const SHARE_HEADLINE = SITE_TAGLINE.toUpperCase().split(/(?<=\.)\s+/);
+export type ShareLang = "en" | "de";
+
+const SHARE_TEXT: Readonly<Record<ShareLang, { tagline: string; sub: string; caption: readonly [string, string] }>> = {
+  en: {
+    tagline: SITE_TAGLINE,
+    sub: "Film on your phone and talk to Cleo. Get a cut, captioned 9:16 video back.",
+    caption: ["3 TIPS FOR", "HOOKS"],
+  },
+  de: {
+    tagline: deLanding["site.hero.title"] ?? SITE_TAGLINE,
+    sub: "Filme mit dem Handy und sprich mit Cleo. Zurück kommt ein geschnittenes 9:16-Video mit Untertiteln.",
+    caption: ["3 TIPPS FÜR", "HOOKS"],
+  },
+};
+
+// The headline is the brand's tagline (site.ts; in German the landing's
+// hero), so the two can't drift apart: one sentence per line, the last in
+// violet ("YOU TALK." / "CLEO CUTS.").
+export function shareHeadline(lang: ShareLang): string[] {
+  return SHARE_TEXT[lang].tagline.toUpperCase().split(/(?<=\.)\s+/);
+}
+export const SHARE_HEADLINE = shareHeadline("en");
 
 async function font(...candidates: string[]): Promise<ArrayBuffer | null> {
   for (const path of candidates) {
@@ -54,7 +77,9 @@ const MARK = (
   </svg>
 );
 
-export async function renderShareImage(): Promise<ImageResponse> {
+export async function renderShareImage(lang: ShareLang = "en"): Promise<ImageResponse> {
+  const text = SHARE_TEXT[lang];
+  const headline = shareHeadline(lang);
   const cwd = process.cwd();
   const [geist, bangers] = await Promise.all([
     font(join(cwd, "node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf")),
@@ -89,14 +114,14 @@ export async function renderShareImage(): Promise<ImageResponse> {
             <div style={{ marginLeft: 16, fontSize: 44, letterSpacing: -1 }}>{SITE_NAME}</div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", fontFamily: display, fontSize: 92, lineHeight: 1.02 }}>
-            {SHARE_HEADLINE.map((line, i) => (
-              <div key={line} style={i === SHARE_HEADLINE.length - 1 ? { color: "#a78bfa" } : undefined}>
+            {headline.map((line, i) => (
+              <div key={line} style={i === headline.length - 1 ? { color: "#a78bfa" } : undefined}>
                 {line}
               </div>
             ))}
           </div>
           <div style={{ display: "flex", fontSize: 30, color: "#c4c0d0", maxWidth: 660, lineHeight: 1.35 }}>
-            Film on your phone and talk to Cleo. Get a cut, captioned 9:16 video back.
+            {text.sub}
           </div>
         </div>
         {/* A 9:16 phone frame with a caption, the way the videos come out. */}
@@ -126,7 +151,7 @@ export async function renderShareImage(): Promise<ImageResponse> {
               textShadow: outline,
             }}
           >
-            3 TIPS FOR
+            {text.caption[0]}
           </div>
           <div
             style={{
@@ -140,7 +165,7 @@ export async function renderShareImage(): Promise<ImageResponse> {
               letterSpacing: 1,
             }}
           >
-            HOOKS
+            {text.caption[1]}
           </div>
         </div>
       </div>

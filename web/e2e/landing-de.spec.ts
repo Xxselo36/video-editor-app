@@ -57,6 +57,9 @@ const meta = (html: string, name: string) => tags(html, "meta").find((m) => m.na
  *  image again (lib/seo.ts). */
 const OG_IMAGE = new RegExp(`^${SITE}/opengraph-image\\?[\\w-]+$`);
 const X_IMAGE = new RegExp(`^${SITE}/twitter-image\\?[\\w-]+$`);
+/** /de's own, in German (app/de/opengraph-image.tsx, twitter-image.tsx). */
+const OG_IMAGE_DE = new RegExp(`^${SITE}/de/opengraph-image\\?[\\w-]+$`);
+const X_IMAGE_DE = new RegExp(`^${SITE}/de/twitter-image\\?[\\w-]+$`);
 
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 }).first();
 const switcher = (page: Page) => page.getByTestId("language-switcher").first();
@@ -71,8 +74,9 @@ test.describe("server HTML", () => {
     expect(og(html, "og:locale:alternate")).toBe("en_US");
     expect(og(html, "og:url")).toBe(`${SITE}/de`);
     expect(og(html, "og:title")).toBe(DE_TITLE);
-    expect(og(html, "og:image")).toMatch(OG_IMAGE);
-    expect(meta(html, "twitter:image")).toMatch(X_IMAGE);
+    expect(og(html, "og:image")).toMatch(OG_IMAGE_DE);
+    expect(og(html, "og:image:alt")).toMatch(/^CleoCuts: Pausen raus/);
+    expect(meta(html, "twitter:image")).toMatch(X_IMAGE_DE);
     expect(canonical(html)).toBe(`${SITE}/de`);
     expect(hreflang(html)).toEqual({ en: `${SITE}`, de: `${SITE}/de`, "x-default": `${SITE}` });
     // The content says German itself (<html lang> is the static "en").
@@ -93,6 +97,7 @@ test.describe("server HTML", () => {
     // The same share image as the pages without a card of their own.
     const app = await serverHtml(request, "/app");
     expect(og(app, "og:image")).toMatch(OG_IMAGE);
+    expect(meta(app, "twitter:image")).toMatch(X_IMAGE);
     expect(og(html, "og:image")).toBe(og(app, "og:image"));
     expect(meta(html, "twitter:image")).toBe(meta(app, "twitter:image"));
 
