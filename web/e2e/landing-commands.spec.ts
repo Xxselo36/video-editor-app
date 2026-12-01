@@ -281,8 +281,10 @@ test.describe("landing: the command rows play with the scroll", () => {
         if (!list.hasAttribute("data-motion")) w.detached!++;
       }).observe(list, { attributeFilter: ["data-motion"] });
     });
-    await page.getByTestId("language-switcher").first().selectOption("de");
-    await expect(page.locator('html[data-i18n~="de"]')).toHaveCount(1);
+    // French switches in place on / (German has a page of its own, /de:
+    // picking it moves there, e2e/landing-de.spec.ts).
+    await page.getByTestId("language-switcher").first().selectOption("fr");
+    await expect(page.locator('html[data-i18n~="fr"]')).toHaveCount(1);
     expect(problems(await scrollTo(page, y))).toEqual([]);
     const after = await page.evaluate(() => {
       const list = document.querySelector('[data-testid="command-rows"]')!;

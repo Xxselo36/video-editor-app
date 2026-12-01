@@ -1,6 +1,11 @@
 import type { SiteKey } from "../en";
 
 export const hiSite: Partial<Record<SiteKey, string>> = {
+  /* ── Search and share: the landing's title and description ── */
+  "site.meta.title": "CleoCuts: छोटे वीडियो के लिए आवाज़ से चलने वाला वीडियो एडिटर",
+  "site.meta.description":
+    "फ़ोन पर रिकॉर्ड करें और Cleo से बात करें: ख़राब टेक के बाद “Cleo cut” बोलें। CleoCuts ख़राब टेक, ठहराव और फ़िलर शब्द हटाता है और कैप्शन वाला 9:16 वीडियो लौटाता है।",
+
   // ── site.* (Landing) ─────────────────────────────────────────────────
   "site.header.homeAria": "CleoCuts होम",
   "site.header.openEditor": "एडिटर खोलें",
