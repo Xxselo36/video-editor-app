@@ -3,9 +3,10 @@
  * #25): /de is German in its server HTML — title, description, og:locale,
  * hreflang, the hero — and stays German through the hydration whatever
  * the browser's language; proxy.ts sends German visitors of / there and
- * leaves English picks and crawlers on /; the switcher moves between /
- * and /de and keeps the focus; every public page names its own canonical
- * URL and share card; tab titles follow the UI language; the
+ * leaves English picks (also once their cookie is gone) and crawlers on
+ * /; the switcher moves between / and /de and keeps the focus; every
+ * public page names its own canonical URL and share card (with the
+ * root's hashed share image); tab titles follow the UI language; the
  * Content-Security-Policy is enforced, and no page here breaks it.
  */
 import type { APIRequestContext, Page } from "@playwright/test";
@@ -50,6 +51,12 @@ const canonical = (html: string) => tags(html, "link").find((l) => l.rel === "ca
 const hreflang = (html: string) =>
   Object.fromEntries(tags(html, "link").filter((l) => l.rel === "alternate" && l.hreflang).map((l) => [l.hreflang, l.href]));
 const og = (html: string, property: string) => tags(html, "meta").find((m) => m.property === property)?.content;
+const meta = (html: string, name: string) => tags(html, "meta").find((m) => m.name === name)?.content;
+/** The root's share images (app/opengraph-image.tsx, twitter-image.tsx)
+ *  with the build's hash in the URL: a link preview fetches a changed
+ *  image again (lib/seo.ts). */
+const OG_IMAGE = new RegExp(`^${SITE}/opengraph-image\\?[\\w-]+$`);
+const X_IMAGE = new RegExp(`^${SITE}/twitter-image\\?[\\w-]+$`);
 
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 }).first();
 const switcher = (page: Page) => page.getByTestId("language-switcher").first();
@@ -64,7 +71,8 @@ test.describe("server HTML", () => {
     expect(og(html, "og:locale:alternate")).toBe("en_US");
     expect(og(html, "og:url")).toBe(`${SITE}/de`);
     expect(og(html, "og:title")).toBe(DE_TITLE);
-    expect(og(html, "og:image")).toBe(`${SITE}/opengraph-image`);
+    expect(og(html, "og:image")).toMatch(OG_IMAGE);
+    expect(meta(html, "twitter:image")).toMatch(X_IMAGE);
     expect(canonical(html)).toBe(`${SITE}/de`);
     expect(hreflang(html)).toEqual({ en: `${SITE}`, de: `${SITE}/de`, "x-default": `${SITE}` });
     // The content says German itself (<html lang> is the static "en").
@@ -82,6 +90,11 @@ test.describe("server HTML", () => {
     expect(canonical(html)).toBe(`${SITE}`);
     expect(hreflang(html)).toEqual({ en: `${SITE}`, de: `${SITE}/de`, "x-default": `${SITE}` });
     expect(html).toContain("You talk.");
+    // The same share image as the pages without a card of their own.
+    const app = await serverHtml(request, "/app");
+    expect(og(app, "og:image")).toMatch(OG_IMAGE);
+    expect(og(html, "og:image")).toBe(og(app, "og:image"));
+    expect(meta(html, "twitter:image")).toBe(meta(app, "twitter:image"));
 
     for (const [path, title] of [
       ["/imprint", "Imprint – Impressum"],
@@ -93,7 +106,8 @@ test.describe("server HTML", () => {
       expect(og(page, "og:url"), path).toBe(`${SITE}${path}`);
       expect(og(page, "og:title"), path).toBe(`${title} · CleoCuts`);
       expect(og(page, "og:description"), path).not.toBe(og(html, "og:description"));
-      expect(og(page, "og:image"), path).toBe(`${SITE}/opengraph-image`);
+      expect(og(page, "og:image"), path).toBe(og(app, "og:image"));
+      expect(meta(page, "twitter:image"), path).toBe(meta(app, "twitter:image"));
     }
   });
 
@@ -215,6 +229,23 @@ test.describe("a German browser", () => {
     await expect(h1(page)).toHaveText(/Du redest\./);
     await expect(switcher(page)).toBeFocused();
     expect(await cookieLang(page)).toBe("de");
+  });
+});
+
+test.describe("a German browser whose cookie is gone", () => {
+  test.use({ locale: "de-DE" });
+
+  test("its English pick still keeps it on /: every page load writes the pick's cookie again", async ({ page, context }) => {
+    // The proxy sees only the cookie, and a browser can drop one set from
+    // script long before the stored pick (Safari: after 7 days).
+    await page.goto("/imprint");
+    await page.evaluate(() => localStorage.setItem("cleocuts.lang", "en"));
+    await context.clearCookies();
+    await page.reload();
+    expect(await cookieLang(page)).toBe("en");
+    await page.goto("/");
+    await expect(page).toHaveURL(/:\d+\/$/);
+    await expect(h1(page)).toHaveText(/You talk\./);
   });
 });
 

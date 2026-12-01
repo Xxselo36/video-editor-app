@@ -5,14 +5,16 @@
  * root layout, a shared /privacy link would preview as the homepage.
  *
  * Next merges metadata shallowly: a page that sets `openGraph` drops the
- * share image the root layout's opengraph-image.tsx adds, so every page
- * names that image itself. Server-side only (page and layout metadata).
+ * share image the root layout's opengraph-image.tsx adds. So each page
+ * exports these as generateMetadata, which takes that image over from
+ * the root as Next resolved it: its URL carries the build's hash
+ * (/opengraph-image?…), so link previews fetch a changed image again
+ * instead of keeping the old one under the same URL. Still static (no
+ * request data). Server-side only.
  */
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import { LANDING_PATHS } from "@/i18n/langs";
-import { SHARE_IMAGE_ALT, SITE_NAME, screenTitle } from "@/lib/site";
-
-const IMAGE = { width: 1200, height: 630, type: "image/png", alt: SHARE_IMAGE_ALT };
+import { SITE_NAME, screenTitle } from "@/lib/site";
 
 /** og:locale per language that has pages of its own. */
 const OG_LOCALE = { en: "en_US", de: "de_DE" } as const;
@@ -20,6 +22,9 @@ const OG_LOCALE = { en: "en_US", de: "de_DE" } as const;
 /** The landing's hreflang alternates, the same on each of its pages: one
  *  URL per language that has one, and / for everyone else. */
 export const LANDING_LANGUAGES = { ...LANDING_PATHS, "x-default": LANDING_PATHS.en };
+
+/** A page's generateMetadata (it reads no params). */
+export type GenerateMetadata = (props: unknown, parent: ResolvingMetadata) => Promise<Metadata>;
 
 export function pageMetadata({
   path,
@@ -38,35 +43,40 @@ export function pageMetadata({
   lang?: keyof typeof OG_LOCALE;
   /** hreflang alternates (the landing's languages). */
   languages?: Record<string, string>;
-}): Metadata {
+}): GenerateMetadata {
   const shareTitle = typeof title === "string" ? screenTitle(title) : title.absolute;
-  return {
-    title,
-    description,
-    alternates: { canonical: path, ...(languages && { languages }) },
-    openGraph: {
-      type: "website",
-      siteName: SITE_NAME,
-      url: path,
-      title: shareTitle,
+  return async (_props, parent) => {
+    // The root's share image (app/opengraph-image.tsx, twitter-image.tsx)
+    // with its size, type and alt text, as the parent segment has it.
+    const { openGraph, twitter } = await parent;
+    return {
+      title,
       description,
-      locale: OG_LOCALE[lang],
-      ...(languages && {
-        alternateLocale: Object.values(OG_LOCALE).filter((l) => l !== OG_LOCALE[lang]),
-      }),
-      images: [{ url: "/opengraph-image", ...IMAGE }],
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: shareTitle,
-      description,
-      images: [{ url: "/twitter-image", ...IMAGE }],
-    },
+      alternates: { canonical: path, ...(languages && { languages }) },
+      openGraph: {
+        type: "website",
+        siteName: SITE_NAME,
+        url: path,
+        title: shareTitle,
+        description,
+        locale: OG_LOCALE[lang],
+        ...(languages && {
+          alternateLocale: Object.values(OG_LOCALE).filter((l) => l !== OG_LOCALE[lang]),
+        }),
+        images: openGraph?.images,
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: shareTitle,
+        description,
+        images: twitter?.images,
+      },
+    };
   };
 }
 
 /** The landing in `lang`: / (English) or /de, with both as alternates. */
-export function landingMetadata(lang: keyof typeof OG_LOCALE, title: string, description: string): Metadata {
+export function landingMetadata(lang: keyof typeof OG_LOCALE, title: string, description: string): GenerateMetadata {
   return pageMetadata({
     path: LANDING_PATHS[lang],
     title: { absolute: title },

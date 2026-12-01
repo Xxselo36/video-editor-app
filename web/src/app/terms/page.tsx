@@ -4,7 +4,7 @@ import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage
 import { BETA_RETENTION_DAYS, OPERATOR, RETENTION_DAYS } from "@/lib/legal";
 import { BILLING_COPY } from "@/lib/auth";
 
-export const metadata = pageMetadata({
+export const generateMetadata = pageMetadata({
   path: "/terms",
   title: "Terms – Nutzungsbedingungen",
   description: "Terms of service of CleoCuts (beta): your content and our rights to process it, prohibited content, plans, cancellation and refunds.",

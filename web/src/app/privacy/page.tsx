@@ -14,7 +14,7 @@ import { AUTH_ENABLED, BILLING_COPY } from "@/lib/auth";
 import { ERROR_REPORTING_ENABLED } from "@/lib/errorReporting";
 import { ANALYTICS_ENABLED } from "@/lib/analytics";
 
-export const metadata = pageMetadata({
+export const generateMetadata = pageMetadata({
   path: "/privacy",
   title: "Privacy policy – Datenschutz",
   description: "How CleoCuts processes your videos and data: purposes, service providers, storage periods and your rights.",

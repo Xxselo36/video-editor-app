@@ -2,7 +2,7 @@ import { pageMetadata } from "@/lib/seo";
 import { H, LegalPage, LegalTitle, Mail } from "@/components/legal/LegalPage";
 import { OPERATOR } from "@/lib/legal";
 
-export const metadata = pageMetadata({
+export const generateMetadata = pageMetadata({
   path: "/imprint",
   title: "Imprint – Impressum",
   description: "Legal notice (Impressum) of CleoCuts: operator, address and contact.",
