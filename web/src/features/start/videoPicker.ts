@@ -50,9 +50,12 @@ export function useVideoAccept(): string {
   return useSyncExternalStore(subscribeNever, () => videoAccept(nav()), () => VIDEO_ACCEPT);
 }
 
-/** The extensions of the video files an upload takes (also how the
- *  Vorschau tells a file name's extension from a title's dots). */
-export const VIDEO_EXT = /\.(mov|qt|mp4|m4v|hevc|h265|265|3gp|3g2|webm|mkv|avi|mts|m2ts|mpg|mpeg)$/i;
+/** The extensions of the video files an upload takes (backend/uploads.py
+ *  VIDEO_EXTS and more; also how the Vorschau tells a file name's
+ *  extension from a title's dots). A pick or drop of a file the browser
+ *  doesn't type as a video goes by these (pickedKind): one missing here
+ *  would refuse a real video. */
+export const VIDEO_EXT = /\.(mov|qt|mp4|m4v|hevc|h265|265|3gp|3g2|webm|mkv|avi|mts|m2ts|ts|mpg|mpeg|wmv|flv)$/i;
 
 /** What a picked or dropped file is: a video (as the upload takes it),
  *  an audio file (uploadJob refuses it as no_video), or anything else (a

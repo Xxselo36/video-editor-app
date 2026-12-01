@@ -59,6 +59,10 @@ describe("pickedKind", () => {
     expect(pickedKind({ type: "application/mp4", name: "clip.mp4" })).toBe("video");
     expect(pickedKind({ type: "model/vnd.mts", name: "00001.MTS" })).toBe("video");
     expect(pickedKind({ type: "text/plain", name: "export.mov" })).toBe("video");
+    // Every extension the upload API takes (backend/uploads.py VIDEO_EXTS).
+    for (const ext of ["mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp", "3g2", "mts", "m2ts", "ts", "mpg", "mpeg", "wmv", "flv", "hevc", "qt"]) {
+      expect(pickedKind({ type: "", name: `clip.${ext.toUpperCase()}` })).toBe("video");
+    }
     // A PDF or a photo dropped on the card, a document: not a video.
     expect(pickedKind({ type: "application/pdf", name: "notes.pdf" })).toBe("other");
     expect(pickedKind({ type: "image/png", name: "frame.png" })).toBe("other");

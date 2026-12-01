@@ -163,8 +163,8 @@ export async function postJobsWithRetry(
       pause(false);
       netFails = 0;
       onlineMs = lastFail = 0;
-      // 503 server_busy / 507 are refusals (and 503
-      // storage_unavailable a short outage: retried).
+      // 503 server_busy / beta_full_today and 507 are refusals (and
+      // 503 storage_unavailable a short outage: retried).
       if (res.status >= 500 && !REFUSAL_CODES.has(apiErrorFromText(res.status, res.responseText).code ?? "")) {
         failure = new Error(`Upload failed: ${res.responseText}`);
       }
