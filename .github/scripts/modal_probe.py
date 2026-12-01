@@ -4,9 +4,10 @@ Spawns the render function the API uses (--function, default
 $CLEO_MODAL_RENDER_FN, else render_burn_concat) for a job that has no
 input. When Modal schedules the call, a container starts and the
 function fails right away because the input isn't there
-(render_burn_concat: FileNotFoundError on the volume; render_r2: a 404
-for the mezz object from R2 — which also proves the cleocuts-r2 secret
-reaches the bucket): that is the healthy answer. Anything else (workspace spend limit reached,
+(render_burn_concat: FileNotFoundError on the volume; render_r2: R2's
+404 for the mezz object, raised as a builtin FileNotFoundError "render
+source missing" — which also proves the cleocuts-r2 secret reaches the
+bucket): that is the healthy answer. Anything else (workspace spend limit reached,
 bad tokens, app not deployed, no answer in time) prints a ::error::
 annotation saying what to do and exits 1.
 
@@ -135,8 +136,10 @@ def classify(exc: BaseException, timeout: float,
                     or "nosuchkey" in low):
         return True, "Modal OK", "the container started and answered"
     # The container answered, but with an exception whose module isn't
-    # installed here, so its type can't be told (render_r2's 404 is a
-    # botocore ClientError). Not a Modal outage: say what's missing.
+    # installed here, so its type can't be told (a render_r2 deployed
+    # before pipeline.fetch_render_source answers the 404 with botocore's
+    # ClientError, and any R2 error but a 404 still is one). Not a Modal
+    # outage: say what's missing.
     if spawned and "could not deserialize remote exception" in low:
         missing = "botocore" if "botocore" in low else "a module"
         return False, "Probe can't read Modal's answer", (

@@ -1023,6 +1023,8 @@ def test_refused_upload_is_an_analysis_refused_event(leader, analysis,
     (pipeline.RenderUnavailableError("spend limit",
                                      code="render_unavailable"),
      "render_unavailable"),
+    # render_r2 found no mezz (pipeline.fetch_render_source): final.
+    (FileNotFoundError(2, pipeline.RENDER_SOURCE_MISSING), "render_failed"),
 ])
 def test_render_failure_codes(leader, client, monkeypatch, exc, code):
     def render(**kw):

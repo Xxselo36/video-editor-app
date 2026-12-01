@@ -5,8 +5,10 @@ of legacy local jobs. R2 is moto, in-process."""
 from __future__ import annotations
 
 import ast
+import errno
 import logging
 import os
+import pickle
 import sys
 import threading
 import time
@@ -265,6 +267,97 @@ def test_failed_render_queues_its_prefix_after_modals_timeout(client,
     assert got.output_keys == {}
 
 
+def _source_missing() -> FileNotFoundError:
+    """What render_r2 raises when R2 no longer holds the mezz."""
+    return FileNotFoundError(errno.ENOENT, pipeline.RENDER_SOURCE_MISSING)
+
+
+def test_render_r2_missing_mezz_ends_the_render_at_once(client, modal_r2,
+                                                         capsys):
+    """The project was deleted while its render started (DELETE removes
+    jobs/{id}/ at once): render_r2 finds no mezz. Another spawn would
+    read the same missing key, and Modal did nothing wrong — no retry,
+    no 'render unavailable' alert."""
+    modal_r2.plan[:] = [_source_missing(), "ok"]
+    job = _review_job()
+    assert client.post(f"/jobs/{job.id}/render",
+                       json={"subtitles": SUBS}).status_code == 200
+    assert _settled(job.id, "awaiting_review")
+    got = store.get(job.id)
+    assert (got.message, got.error_code) == ("render_failed", "render_failed")
+    assert len(modal_r2.spawns) == 1
+    assert modal_r2.plan == ["ok"]          # no second spawn
+    out = capsys.readouterr().out
+    assert "the mezz is gone" in out and "not retried" in out
+    assert "RENDER UNAVAILABLE" not in out
+
+
+def _r2_render(cancel_check):
+    return pipeline._try_modal_render_r2(
+        job_id="0123456789ab", gen=1, mezz_key="jobs/0123456789ab/mezz.mp4",
+        out_prefix="jobs/0123456789ab/r1/", segments=[(0.0, 1.0)],
+        effects=[{}], subtitles=[], caption_preset="clean",
+        cut_style="balanced", language="en", output_formats=[], hooks=[],
+        _stage=lambda msg, pct: None, cancel_check=cancel_check)
+
+
+def test_render_r2_is_not_spawned_once_cancelled(modal_r2):
+    """Deleted during the hook detection: no container starts."""
+    with pytest.raises(InterruptedError):
+        _r2_render(lambda: True)
+    assert modal_r2.spawns == []
+
+
+def test_render_r2_retry_is_not_spawned_once_cancelled(modal_r2):
+    """Deleted during the backoff after a failed attempt: the retry's
+    container doesn't start (the wait itself checks too, but a short
+    backoff can end before the next check)."""
+    modal_r2.plan[:] = [RuntimeError("container crashed"), "ok"]
+    calls = []
+
+    def cancelled():
+        # 1st: before the first spawn, 2nd: its wait, 3rd: before the
+        # retry's spawn.
+        calls.append(1)
+        return len(calls) >= 3
+    with pytest.raises(InterruptedError):
+        _r2_render(cancelled)
+    assert len(modal_r2.spawns) == 1 and modal_r2.plan == ["ok"]
+
+
+def test_fetch_render_source_turns_only_a_404_into_the_builtin_error(
+        r2, tmp_path):
+    from botocore.exceptions import ClientError
+    key = "jobs/0123456789ab/mezz.mp4"
+    dest = str(tmp_path / "mezz.mp4")
+    with pytest.raises(FileNotFoundError) as ei:
+        pipeline.fetch_render_source(storage.get_file, key, dest)
+    e = ei.value
+    assert type(e) is FileNotFoundError and e.errno == errno.ENOENT
+    assert pipeline._render_source_missing(e)
+    assert e.__suppress_context__          # no botocore text in Modal's log
+    # Modal pickles the container's exception back to the API.
+    assert pipeline._render_source_missing(pickle.loads(pickle.dumps(e)))
+    # An object R2 holds is fetched as before.
+    r2.put_object(Bucket=storage.bucket(), Key=key, Body=b"mezz")
+    pipeline.fetch_render_source(storage.get_file, key, dest)
+    assert Path(dest).read_bytes() == b"mezz"
+    # Anything else stays what it is: a 403 (the secret can't read the
+    # bucket — what the Modal probe must still report), a crash.
+    denied = ClientError({"Error": {"Code": "AccessDenied", "Message": "no"},
+                          "ResponseMetadata": {"HTTPStatusCode": 403}},
+                         "GetObject")
+    for exc in (denied, RuntimeError("boom")):
+        def get(k, p, exc=exc):
+            raise exc
+        with pytest.raises(type(exc)) as ei:
+            pipeline.fetch_render_source(get, key, dest)
+        assert ei.value is exc
+    # A FileNotFoundError from the container's own side isn't the marker.
+    assert not pipeline._render_source_missing(
+        FileNotFoundError(errno.ENOENT, "No such file or directory"))
+
+
 @pytest.mark.parametrize("media_mode", ["r2", "local"])
 def test_local_fallback_uploads_to_the_same_keys(client, r2, llm, monkeypatch,
                                                  media_mode):
@@ -425,6 +518,11 @@ def test_modal_function_definition():
     deco = ast.unparse(fns["render_r2"].decorator_list[0])
     assert "timeout=3600" in deco and "Secret.from_name('cleocuts-r2')" in deco
     assert "cpu=8.0" in deco and "memory=8192" in deco
+    # The mezz comes through fetch_render_source: a deleted project's
+    # render ends with a builtin FileNotFoundError, not botocore's class.
+    body = ast.unparse(fns["render_r2"])
+    assert "fetch_render_source(storage.get_file, mezz_key" in body
+    assert "storage.get_file(mezz_key" not in body
     args = [a.arg for a in fns["render_r2"].args.args]
     assert args == ["job_id", "gen", "mezz_key", "out_prefix", "segments",
                     "subtitles", "caption_preset", "cut_style", "language",

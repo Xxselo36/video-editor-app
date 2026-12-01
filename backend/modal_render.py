@@ -333,7 +333,8 @@ if WITH_R2:
             raise ValueError(f"out_prefix {out_prefix!r} doesn't belong to "
                              f"job {job_id} r{gen}")
         from backend import storage
-        from backend.pipeline import render_to_dir, store_render_files
+        from backend.pipeline import (fetch_render_source, render_to_dir,
+                                      store_render_files)
         if bucket is not None and bucket != storage.bucket():
             # The secret points at another bucket than the API's: the
             # mezz isn't there, and outputs would land where nobody
@@ -347,7 +348,10 @@ if WITH_R2:
         try:
             t = time.monotonic()
             mezz = work / "mezz.mp4"
-            storage.get_file(mezz_key, str(mezz))
+            # A mezz R2 no longer holds (the project was deleted
+            # meanwhile): a builtin FileNotFoundError, which the API
+            # doesn't retry.
+            fetch_render_source(storage.get_file, mezz_key, str(mezz))
             timings["get"] = round(time.monotonic() - t, 3)
             files = render_to_dir(
                 str(mezz), str(work / "out"),

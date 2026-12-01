@@ -3470,6 +3470,9 @@ def _try_modal_render(
                     "render.encode",
                     f"Rendering {len(segments)} clip(s) on Modal…",
                     n=len(segments)), 10)
+                if cancel_check and cancel_check():
+                    # Cancelled meanwhile (a backoff): no container for it.
+                    raise InterruptedError("Cancelled")
                 # Modal 1.x renamed lookup → from_name
                 fn = modal.Function.from_name(
                     "cleocuts-render", "render_burn_concat")
@@ -4113,6 +4116,36 @@ class _RenderR2Missing(Exception):
     ran): render on the volume path instead."""
 
 
+# render_r2's error when R2 no longer holds the job's mezz: the project
+# was deleted while its render (an export, or the speculative one) was
+# starting — DELETE /jobs removes jobs/{id}/ at once.
+RENDER_SOURCE_MISSING = "render source missing"
+
+
+def fetch_render_source(get_file: Callable[[str, str], Any], key: str,
+                        path: str) -> None:
+    """render_r2's fetch of the mezz. A key R2 doesn't hold raises a
+    builtin FileNotFoundError(ENOENT, RENDER_SOURCE_MISSING): it comes
+    back to the API as itself (botocore's NoSuchKey is a generated
+    class) and ends the render without a retry (_try_modal_render_r2).
+    Any other failure is raised as it is."""
+    import errno
+    from backend import storage
+    try:
+        get_file(key, path)
+    except Exception as e:
+        if storage.is_not_found(e):
+            raise FileNotFoundError(errno.ENOENT,
+                                    RENDER_SOURCE_MISSING) from None
+        raise
+
+
+def _render_source_missing(exc: BaseException) -> bool:
+    """render_r2 found no mezz (fetch_render_source)."""
+    return (isinstance(exc, FileNotFoundError)
+            and getattr(exc, "strerror", None) == RENDER_SOURCE_MISSING)
+
+
 def output_key(out_prefix: str, fmt: str) -> str:
     """jobs/{id}/r{g}/primary.mp4, …/16x9.mp4, …/hook_1.mp4."""
     if fmt == "primary":
@@ -4495,6 +4528,10 @@ def _try_modal_render_r2(
             _stage(errors.stage_message(
                 "render.encode", f"Rendering {len(segments)} clip(s) on Modal…",
                 n=len(segments)), 10)
+            if cancel_check and cancel_check():
+                # Deleted (or shutting down) meanwhile — during the hook
+                # detection or a backoff: no container for it.
+                raise InterruptedError("Cancelled")
             fn = modal.Function.from_name("cleocuts-render", "render_r2")
             t0 = time.monotonic()
             call = None
@@ -4543,6 +4580,14 @@ def _try_modal_render_r2(
             if type(e).__name__ == "NotFoundError" and attempt == 1:
                 # Not deployed (no cleocuts-r2 secret yet): nothing ran.
                 raise _RenderR2Missing(f"{type(e).__name__}: {e}") from e
+            if _render_source_missing(e):
+                # R2 no longer holds the mezz: the project was deleted
+                # meanwhile. Another spawn would read the same missing
+                # key, and Modal did nothing wrong: no retry, no alert.
+                print(f"[modal] render_r2 for job {job_id} r{gen}: the "
+                      "mezz is gone (project deleted?) — not retried",
+                      flush=True)
+                raise
             last_exc = e
             costs.record_event("modal_failed")
             print(f"[modal] render attempt {attempt}/{attempts} failed: "
