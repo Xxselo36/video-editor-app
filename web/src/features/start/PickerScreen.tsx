@@ -15,6 +15,7 @@ import { readLocalJobs } from "@/features/jobs/localJobs";
 import { VoiceTeaser } from "@/features/voice-test/VoiceTeaser";
 import { VoiceTestDialog } from "@/features/voice-test/VoiceTestDialog";
 import { getPresetChips, PRESET_ACCENTS, PRESET_ICONS, PRESETS, type PresetId } from "./presets.legacy";
+import { TermsNotice } from "./TermsNotice";
 import { useBillingHint } from "./useBillingHint";
 
 export function PickerScreen({ onPick }: { onPick: (id: PresetId) => void }) {
@@ -115,6 +116,12 @@ export function PickerScreen({ onPick }: { onPick: (id: PresetId) => void }) {
         {/* Voice-commands teaser — link to the onboarding modal so
             users can always re-open the cheat sheet. */}
         <VoiceTeaser onClick={() => setShowVoiceOnboarding(true)} className="mt-5" />
+        {/* The terms of an upload, before the cards: each opens the file
+            chooser at once. */}
+        <TermsNotice
+          className="mt-5 max-w-md text-xs leading-relaxed text-[var(--text-muted)]"
+          linkClassName="text-[var(--text-body)] underline underline-offset-2 hover:opacity-80"
+        />
       </div>
 
       {/* Preset grid — big cards with per-preset accent glow + config chips */}

@@ -454,6 +454,134 @@ test("a refusal on New video follows a switch of the language @editor-v2", async
   await other.close();
 });
 
+test("New video names the terms before a pick: in the card, above a phone's tab bar, its link to /terms @editor-v2", async ({ page, isMobile }) => {
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  const terms = page.getByTestId("upload-dropzone").getByTestId("upload-terms");
+  await expect(terms).toHaveText(
+    "Mit dem Hochladen akzeptierst du die AGB und bestätigst, dass du mindestens 16 bist und die Rechte an deinem Video hast.",
+  );
+  await expect(terms).toBeInViewport();
+  if (isMobile) {
+    const bar = (await page.getByTestId("tabbar").boundingBox())!;
+    const box = (await terms.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+  }
+  // The card's button says it too (a screen reader hears it before the pick).
+  await expect(page.locator("#start-choose")).toHaveAccessibleDescription(/Mit dem Hochladen akzeptierst du die AGB/);
+  // The privacy link stays; the terms link opens the terms, not the chooser.
+  await expect(page.getByTestId("upload-privacy")).toHaveText("So gehen wir mit deinen Videos um");
+  let chooser = false;
+  page.on("filechooser", () => (chooser = true));
+  await terms.getByRole("link", { name: "AGB" }).click();
+  await expect(page).toHaveURL(`${WEB}/terms`);
+  expect(chooser).toBe(false);
+});
+
+test("not a video, or an empty file: refused on New video before a byte goes up, picked or dropped; a video of an odd type is taken @editor-v2", async ({ page, stub }) => {
+  await openWithStorage(page, "/app/new");
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET" && (r.url().includes("/uploads/") || r.url() === `${API}/jobs`)) sent.push(r.url());
+  });
+  const error = page.getByTestId("start-pick-error");
+  await chooseFile(page, { name: "notizen.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") });
+  await expect(error).toHaveText("That's not a video. Pick a video file.");
+  await chooseFile(page, { name: "leer.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(0) });
+  await expect(error).toHaveText("This file is empty. Please choose a video file.");
+  // Dropped on the card: the same check.
+  await page.getByTestId("upload-dropzone").evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["not a video"], "foto.png", { type: "image/png" }));
+    el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  });
+  await expect(error).toHaveText("That's not a video. Pick a video file.");
+  await expect(screen(page)).toHaveAttribute("data-screen", "pick");
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
+  expect(await storedJobs(page)).toEqual([]);
+  // A video the browser types oddly goes by its extension.
+  await chooseFile(page, { name: "kamera.mp4", mimeType: "application/octet-stream", buffer: await stub.media("grid.mp4") });
+  await expect(screen(page)).toHaveAttribute("data-screen", "style");
+  await expect(page.getByTestId("start-upload")).toContainText("kamera.mp4");
+  await page.getByTestId("start-cancel").click();
+  await expect(screen(page)).toHaveAttribute("data-screen", "pick");
+});
+
+test("the server refuses the video itself (no sound track): Choose another video on the strip gives it up and opens the chooser @editor-v2", async ({ page, stub }) => {
+  await openWithStorage(page, "/app/new");
+  await chooseFile(page, { name: "stumm.mp4", mimeType: "video/mp4", buffer: await stub.media("silent.mp4") });
+  await startGo(page);
+  const failed = page.getByTestId("start-upload-failed");
+  await expect(failed).toContainText("This video has no sound track", { timeout: 30_000 });
+  // The same file would get the same answer: no Try again.
+  await expect(failed.getByTestId("start-retry")).toHaveCount(0);
+  const another = failed.getByTestId("start-another");
+  await expect(another).toHaveText("Choose another video");
+  // The resting go button leads there.
+  await page.getByTestId("start-go").click({ force: true });
+  await expect(another).toBeFocused();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), another.click()]);
+  // Given up: New video behind the chooser, nothing of it left.
+  await expect(screen(page)).toHaveAttribute("data-screen", "pick");
+  await expect.poll(async () => (await storedJobs(page)).map((j) => j.filename)).toEqual([]);
+  await chooser.setFiles({ name: "mit-ton.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
+  await expect(screen(page)).toHaveAttribute("data-screen", "style");
+  await expect(page.getByTestId("start-upload")).toContainText("mit-ton.mp4");
+});
+
+test("a video the server refused, on Projects: Choose another video and Remove, no Try again; the pick goes on on New video @editor-v2", async ({ page, stub }) => {
+  await openWithStorage(page, "/app/new");
+  await chooseFile(page, { name: "stumm.mp4", mimeType: "video/mp4", buffer: await stub.media("silent.mp4") });
+  await startGo(page);
+  await expect(page.getByTestId("start-upload-failed")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  const tile = jobCard(page, "stumm.mp4");
+  await expect(tile).toHaveAttribute("data-state", "upload_failed");
+  await expect(tile.getByTestId("job-card-status")).toContainText("This video has no sound track");
+  await expect(tile.getByTestId("job-card-retry")).toHaveCount(0);
+  await expect(tile.getByTestId("job-card-another")).toHaveText("Choose another video");
+  await expect(tile.getByTestId("job-card-remove")).toBeVisible();
+  // Its reason says what to do: no code, no report link.
+  await expect(tile.getByTestId("job-card-report")).toHaveCount(0);
+  await expect(tile).not.toContainText("no_audio");
+  // The chooser opens right there; the video picked starts on New video
+  // (its captions are chosen for it) and the refused one goes.
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), tile.getByTestId("job-card-another").click()]);
+  await chooser.setFiles({ name: "mit-ton.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
+  await expect(page).toHaveURL(`${WEB}/app/new`);
+  await expect(screen(page)).toHaveAttribute("data-screen", "style");
+  await expect(page.getByTestId("start-upload")).toContainText("mit-ton.mp4");
+  await expect.poll(async () => (await storedJobs(page)).map((j) => j.filename)).toEqual(["mit-ton.mp4"]);
+});
+
+test("a full beta day (503 beta_full_today): said so, and Try again stays, on the strip and on Projects @editor-v2", async ({ page, stub }) => {
+  await openWithStorage(page, "/app/new");
+  const posts: string[] = [];
+  await page.route(`${API}/jobs`, (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    posts.push(r.request().url());
+    return r.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "beta_full_today", code: "beta_full_today", params: {} }),
+    });
+  });
+  await chooseFile(page, { name: "morgen.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
+  await startGo(page);
+  const failed = page.getByTestId("start-upload-failed");
+  const text = "The beta is full for today. Please try again tomorrow.";
+  await expect(failed).toContainText(text, { timeout: 30_000 });
+  // An answer, not a hiccup: asked once, not again and again.
+  expect(posts).toHaveLength(1);
+  await expect(failed.getByTestId("start-retry")).toBeVisible();
+  await expect(failed.getByTestId("start-another")).toHaveCount(0);
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  const tile = jobCard(page, "morgen.mp4");
+  await expect(tile.getByTestId("job-card-status")).toHaveText(text);
+  await expect(tile.getByTestId("job-card-retry")).toBeVisible();
+  await expect(tile.getByTestId("job-card-report")).toHaveCount(0);
+});
+
 test("a failed upload stays on Choose captions with its reason; Try again starts it @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const posts = await watchJobPosts(page);
@@ -1217,6 +1345,9 @@ test("without the v2 editor, /app/new keeps the v1 flow (workflow picker)", asyn
   test.skip(EDITOR_V2, "the v2 build shows the start screen to everyone");
   await openWithStorage(page, "/app/new");
   await expect(page.getByTestId("picker")).toBeVisible();
+  // The terms of an upload above the cards (each opens the chooser).
+  await expect(page.getByTestId("picker").getByTestId("upload-terms")).toContainText("By uploading, you accept the Terms");
+  await expect(page.getByTestId("upload-terms-link")).toHaveAttribute("href", "/terms");
   await page.waitForTimeout(500);
   await expect(page.getByTestId("start-screen")).toHaveCount(0);
   // A browser that opted into the v2 editor gets the start screen.

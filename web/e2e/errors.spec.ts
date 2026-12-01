@@ -141,3 +141,26 @@ test("an audio file and a too-short clip are refused with their own message", as
   await expect(short).toContainText("shorter than 3 seconds", { timeout: 30_000 });
   await expect(short).toContainText("Nothing was charged");
 });
+
+// Launch audit #19: the editor's load answers before the viewer's
+// language has loaded; its message is worded when it shows, and again
+// after a switch (it was stored in English and stayed so).
+test("the editor's error screen speaks the viewer's language, also after a switch", { tag: "@editor-v2" }, async ({ page }) => {
+  await openWithStorage(page, "/app/edit/000000000000", { "cleocuts.lang": "de" });
+  const screen = page.getByTestId("error-screen");
+  const message = page.getByTestId("error-message");
+  await expect(message).toHaveText(
+    "Dieses Projekt existiert auf dem Server nicht mehr (abgelaufen oder Server-Update). Lade das Video bitte erneut hoch.",
+    { timeout: 30_000 },
+  );
+  await expect(screen).toContainText("Etwas ist schiefgelaufen");
+  // English picked in Settings, in another tab: the whole screen follows.
+  const other = await page.context().newPage();
+  await other.goto("/app/settings");
+  await other.getByTestId("language-switcher").selectOption("en");
+  await expect(message).toHaveText(
+    "This project no longer exists on the server (expired or server update). Please upload the video again.",
+  );
+  await expect(screen).toContainText("Something went wrong");
+  await other.close();
+});

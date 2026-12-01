@@ -22,7 +22,7 @@ import {
   waitRetry,
 } from "@/lib/chunkedUpload";
 import { getConfig } from "@/lib/config";
-import { REFUSAL_CODES, tEn } from "@/lib/errors";
+import { CAPACITY_CODES, REFUSAL_CODES, tEn } from "@/lib/errors";
 import { requestNotificationPermission } from "@/lib/notify";
 import { fingerprint, heldElsewhere, markUploadActive } from "@/lib/uploadResume";
 import type { JobStatus } from "@/features/jobs/types";
@@ -432,7 +432,7 @@ export async function uploadJob(
     //     resumes, and the backend refuses (402 / 413 / 429 / 503)
     //     before any bytes are sent.
     //   - the legacy multipart POST /jobs through Railway, only when
-    //     the backend has no R2 (503 that isn't server_busy) and the
+    //     the backend has no R2 (503 that isn't a capacity answer) and the
     //     file fits its body limit (Railway's edge caps ~100 MB).
     const R2_THRESHOLD = 90 * 1024 * 1024; // 90MB
     let res: XMLHttpRequest | null = null;
@@ -515,9 +515,10 @@ export async function uploadJob(
       legacyApi = Boolean(up.legacyApi);
     } catch (e) {
       if (signal?.aborted) throw e;
-      // 503 without R2 here → legacy upload; 503 server_busy is a
-      // full queue and means "later", not "another way".
-      const noR2 = e instanceof ApiError && e.status === 503 && e.code !== "server_busy";
+      // 503 without R2 here → legacy upload; a 503 capacity answer
+      // (server_busy: a full queue, beta_full_today: the day's capacity
+      // used up) means "later", not "another way".
+      const noR2 = e instanceof ApiError && e.status === 503 && !CAPACITY_CODES.has(e.code ?? "");
       if (!(noR2 && targetFile.size <= R2_THRESHOLD)) throw e;
     }
 

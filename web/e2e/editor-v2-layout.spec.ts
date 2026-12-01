@@ -317,16 +317,32 @@ test.describe("editor v2 behaviour", TAG, () => {
     const tour = page.getByTestId("ed-tour");
     await expect(tour).toBeVisible();
     await expect(tour).toContainText("1/4");
+    // Off the desktop layout a tap does it, and a word's actions sit in
+    // the row at the bottom: the Text step and the hint say so.
+    const layout = await page.getByTestId("editor-v2").getAttribute("data-layout");
+    const touch = layout !== "desktop";
     for (const n of [2, 3, 4]) {
       await page.getByTestId("ed-tour-next").click();
       await expect(tour).toContainText(`${n}/4`);
+      if (n === 2) {
+        await expect(tour).toContainText(
+          touch
+            ? "Tap a time to jump there. To fix a caption, tap a word, then Edit. The timeline shows every cut."
+            : "Click a time to jump there, type to fix a caption.",
+        );
+      }
     }
     await page.getByTestId("ed-tour-next").click();
     await expect(tour).toBeHidden();
-    if ((await page.getByTestId("editor-v2").getAttribute("data-layout")) === "phone") {
+    if (layout === "phone") {
       await page.getByTestId("ed-tab-text").click();
     }
     await expect(page.getByTestId("ed-hint")).toBeVisible();
+    await expect(page.getByTestId("ed-hint")).toHaveText(
+      touch
+        ? "Tap a word to jump there · Edit or Cut it at the bottom · struck-through parts were cut – tap to bring them back"
+        : "Click a word to jump there · double-click to fix it · struck-through parts were cut – click to bring them back",
+    );
     await page.reload();
     await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
     await expect(page.getByTestId("ed-tour")).toBeHidden();

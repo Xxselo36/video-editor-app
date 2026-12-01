@@ -810,7 +810,9 @@ export function TranscriptEditor(p: TranscriptEditorProps) {
           {p.hint && (
             <div className={s.hint} data-testid="ed-hint">
               <Lightbulb size={14} strokeWidth={1.75} className={s.hintIcon} aria-hidden />
-              <span style={{ flex: 1 }}>{t("editor.hint.words")}</span>
+              {/* Not the desktop layout (a phone, upright or sideways): taps,
+                  and the word's actions sit in the row at the bottom. */}
+              <span style={{ flex: 1 }}>{t(phone ? "editor.hint.wordsTouch" : "editor.hint.words")}</span>
               <button
                 type="button"
                 className={`${s.gb} ${s.sm}`}

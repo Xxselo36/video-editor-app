@@ -104,7 +104,7 @@ test("the project view switches by status", async ({ page, stub }) => {
   await expect(project).toHaveAttribute("data-status", "error");
   await expect(page.getByTestId("error-message")).toContainText("couldn't find any speech");
   await expect(page.getByTestId("error-message")).toContainText("credited");
-  await page.getByRole("button", { name: "Try another video" }).click();
+  await page.getByRole("button", { name: "Choose another video" }).click();
   await expect(page).toHaveURL(`${WEB}/app/new`);
 
   await page.goto(`/app/p/${running.id}`);

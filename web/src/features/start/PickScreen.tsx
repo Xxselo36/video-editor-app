@@ -4,7 +4,8 @@
  * button (on desktop also a drop zone), the limits on it, and under it
  * what the pick needs to say: "Video wird vorbereitet…" with the iPhone
  * hint, why iOS's video didn't come, why the video can't go up (the
- * pick-time check), the minutes left. An interrupted upload of this
+ * pick-time check), the minutes left, last the terms that apply to an
+ * upload (./TermsNotice). An interrupted upload of this
  * browser is offered above the card; it goes on through "Untertitel
  * wählen" like a new pick.
  */
@@ -23,12 +24,15 @@ import { formatPct } from "@/lib/percent";
 import { discardResumable } from "@/lib/uploadResume";
 import { useStartActions } from "./pendingStart";
 import { PickMissedHint } from "./PickMissedHint";
+import { TermsNotice } from "./TermsNotice";
 import { useBillingHint } from "./useBillingHint";
 import { resumeWithAny } from "./videoPicker";
 import s from "./start.module.css";
 
 /** The card's button: focus comes back here after X. */
 export const DROP_ID = "start-choose";
+/** The terms line, which describes the card's button with the limits. */
+const TERMS_ID = "start-terms";
 
 /** What the pick has to say (StartScreen owns the inputs and the checks). */
 export type PickStatus = {
@@ -137,7 +141,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
           id={DROP_ID}
           className={s.dropButton}
           aria-label={t("app.start.choose")}
-          aria-describedby="start-limits"
+          aria-describedby={`start-limits ${TERMS_ID}`}
           onClick={choose}
         />
         <div className={s.face} aria-hidden>
@@ -210,6 +214,10 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
               {status.refusal}
             </p>
           )}
+          {/* The terms, named before a file is picked or dropped (inside
+              the card: on a phone the page under it is behind the tab
+              bar). Its link takes the tap; the rest is the card's. */}
+          <TermsNotice id={TERMS_ID} className={s.terms} />
         </div>
       </div>
 

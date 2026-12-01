@@ -19,10 +19,14 @@
  * until "Let's go". Another tab of the browser shows it waiting too (its
  * record says so), without the way back: that start is the other tab's,
  * also once it failed there (its reason, no "Try again" or "Remove").
+ *
+ * A failed row says why. The server refused the video itself (no sound
+ * track, too long …): "Choose another video" instead of "Try again".
+ * A failure its message doesn't help with: "Report a problem" (e-mail).
  */
 import Link from "next/link";
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
-import { ArrowRight, ChevronRight, RotateCw, Trash2, X } from "lucide-react";
+import { ArrowRight, ChevronRight, RotateCw, Trash2, Upload, X } from "lucide-react";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useLang, useT } from "@/i18n";
@@ -30,16 +34,18 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes } from "@/lib/account";
 import { useMediaUrl } from "@/lib/api";
 import { getConfig } from "@/lib/config";
-import { describeError } from "@/lib/errors";
+import { describeError, refusesVideo, unexpectedFailure } from "@/lib/errors";
+import { OPERATOR } from "@/lib/legal";
 import { plural } from "@/lib/i18n/plural";
 import { formatPct } from "@/lib/percent";
 import { PRESETS, type PresetId } from "@/features/start/presets.legacy";
+import { handOver } from "@/features/start/handoff";
 import { PickMissedHint } from "@/features/start/PickMissedHint";
 import { usePickWatch } from "@/features/start/pickWatch";
 import { usePreparing } from "@/features/start/usePreparing";
 import { originalTooBig, overLimitGb, pickedKind, resumeWithAny, useIsIOS, useVideoAccept } from "@/features/start/videoPicker";
 import { canRetryInPlace, cancelUpload, retryUpload, retryUploadWith, runsElsewhere } from "@/features/upload/uploadControls";
-import { useAwaitingGo, useLiveUpload, useLocalThumb, useUploadsRunning } from "@/features/upload/uploadState";
+import { useAwaitingGo, useAwaitingGoIds, useLiveUpload, useLocalThumb, useUploadsRunning } from "@/features/upload/uploadState";
 import { matchResumable, stoppedTileShowsError, useResumableUploads } from "@/features/upload/useResumable";
 import { discardResumable, findRecord } from "@/lib/uploadResume";
 import type { UploadSettings } from "@/features/upload/uploadJob";
@@ -243,6 +249,10 @@ export function ProjectRow({
   const [arrives] = useState(() => isArriving(p.id));
   useEffect(() => forgetArriving(p.id), [p.id]);
   const fileRef = useRef<HTMLInputElement>(null);
+  // "Anderes Video wählen": its own chooser (see `refused`).
+  const anotherRef = useRef<HTMLInputElement>(null);
+  // Another video of this page waits for "Let's go" on Neues Video.
+  const otherStartWaits = [...useAwaitingGoIds()].some((id) => id !== project.id);
   // Delete, asked first (DeleteDialog): a row Cleo works on can't be
   // opened, so its Vorschau's ⋯ is out of reach from here.
   const [deleting, setDeleting] = useState(false);
@@ -379,10 +389,17 @@ export function ProjectRow({
         ? "warn"
         : undefined;
 
-  // A stopped upload's / failed job's code (snake_case only — never a
-  // stored sentence), in small print under its reason.
-  const showsCode =
-    (p.state === "upload_failed" || p.state === "failed") && typeof p.errorCode === "string" && /^[a-z][a-z0-9_]*$/.test(p.errorCode);
+  // A failure its message doesn't help with (a generic one, the server's
+  // own trouble): "Problem melden", an e-mail to us with the failure's
+  // code in the subject (what we look for; a code only, never a stored
+  // sentence, never the job's id). A refusal of the video, a full server
+  // or the connection say what to do themselves: no link.
+  const failed = p.state === "upload_failed" || p.state === "failed";
+  const code = typeof p.errorCode === "string" && /^[a-z][a-z0-9_]*$/.test(p.errorCode) ? p.errorCode : "unknown";
+  const report =
+    failed && unexpectedFailure(p.errorCode)
+      ? `mailto:${OPERATOR.email}?subject=${encodeURIComponent(t("app.projects.reportSubject", { code }))}`
+      : null;
 
   // Picked with "Pick anyway" (iOS converted it): "Continue upload" opens
   // that chooser again (the other one hands over the original).
@@ -484,6 +501,27 @@ export function ProjectRow({
   const canCancel = uploading && !elsewhere && (!starting || Boolean(liveUpload?.paused));
   const canRetry = p.state === "upload_failed" && !awaitingGo && !elsewhere;
   const canRemove = (p.state === "upload_failed" && !elsewhere) || p.state === "expired";
+  // The server refused the video itself (no sound track, too long,
+  // unreadable …): the same file would get the same answer, so the way on
+  // is another video ("Anderes Video wählen"), not "Nochmal versuchen" (the
+  // whole upload again for nothing).
+  const refused = canRetry && refusesVideo(p.errorCode);
+  // The chooser opens here, within the tap (a browser allows it only
+  // then); the picked video starts on Neues Video, where its captions are
+  // chosen for it (../start/handoff), and this upload goes. Another start
+  // waiting there for "Let's go" comes first: one start at a time.
+  const chooseAnother = () => {
+    if (otherStartWaits) onOpen("/app/new");
+    else anotherRef.current?.click();
+  };
+  const onAnother = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    giveUp();
+    handOver(file);
+    onOpen("/app/new");
+  };
 
   const actions = awaitingGo || canCancel || canRetry || busy || canRemove;
   return (
@@ -538,11 +576,10 @@ export function ProjectRow({
             {note}
           </p>
         )}
-        {note && showsCode && (
-          // The code under the reason: what support asks for.
-          <p data-testid="job-card-code" className={s.code}>
-            {t("app.projects.errorCode", { code: p.errorCode! })}
-          </p>
+        {note && report && (
+          <a href={report} data-testid="job-card-report" className={cx(s.report, s.above)}>
+            {t("app.projects.report")}
+          </a>
         )}
         {resumable && (
           <p data-testid="job-card-resume" className={s.note}>
@@ -617,7 +654,24 @@ export function ProjectRow({
                 {t("app.projects.cancel")}
               </button>
             )}
-            {canRetry && (
+            {refused && (
+              <>
+                <button type="button" data-testid="job-card-another" onClick={chooseAnother} className={s.action} data-tone="tint">
+                  <Icon icon={Upload} />
+                  {t("app.errors.tryAnotherVideo")}
+                </button>
+                <input
+                  ref={anotherRef}
+                  type="file"
+                  accept={accept}
+                  className="hidden"
+                  aria-label={t("app.errors.tryAnotherVideo")}
+                  data-testid="job-card-another-input"
+                  onChange={onAnother}
+                />
+              </>
+            )}
+            {canRetry && !refused && (
               <>
                 <button
                   type="button"

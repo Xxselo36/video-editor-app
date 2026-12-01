@@ -55,6 +55,16 @@ describe("pickedKind", () => {
     expect(pickedKind({ type: "application/octet-stream", name: "clip.mkv" })).toBe("video");
   });
 
+  it("never refuses a video for an odd type: its extension decides (launch audit #18)", () => {
+    expect(pickedKind({ type: "application/mp4", name: "clip.mp4" })).toBe("video");
+    expect(pickedKind({ type: "model/vnd.mts", name: "00001.MTS" })).toBe("video");
+    expect(pickedKind({ type: "text/plain", name: "export.mov" })).toBe("video");
+    // A PDF or a photo dropped on the card, a document: not a video.
+    expect(pickedKind({ type: "application/pdf", name: "notes.pdf" })).toBe("other");
+    expect(pickedKind({ type: "image/png", name: "frame.png" })).toBe("other");
+    expect(pickedKind({ type: "application/zip", name: "videos.zip" })).toBe("other");
+  });
+
   it("refuses photos and other files; says audio apart (the app's no_video message)", () => {
     expect(pickedKind({ type: "image/heic", name: "IMG_0043.HEIC" })).toBe("other");
     expect(pickedKind({ type: "image/jpeg", name: "IMG_0044.JPG" })).toBe("other");

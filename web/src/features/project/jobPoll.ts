@@ -32,7 +32,9 @@
  * it is dropped. One GET at a time: one asked for while another is out
  * goes when it is back. A request the server doesn't answer within
  * REQUEST_MS (a stalled connection: fetch has no limit of its own) is
- * given up and asked again later, so it never holds the poll.
+ * given up and asked again later, so it never holds the poll. Such
+ * failures in a row are counted (`failures`): the Vorschau says the
+ * server can't be reached after UNREACHABLE_AFTER and keeps trying.
  *
  * At rest (nothing runs, no save is out, no preview to follow) the v2
  * Vorschau still learns what another device did (an export started or
@@ -70,6 +72,10 @@ export const BUILD_MAX_MS = 15 * 60_000;
 export const REQUEST_MS = 20_000;
 /** At rest: how often the page looks whether the job changed elsewhere (its status row). */
 export const REST_MS = 45_000;
+/** GETs in a row without an answer to go by (offline, none in time, a
+ *  5xx / 429) after which the page says the server can't be reached:
+ *  about 6 s offline (tries at 0, 2 and 6 s), longer when they hang. */
+export const UNREACHABLE_AFTER = 3;
 // Saves still out after that are waited for this long at a time.
 const SAVES_WATCH_MS = 60_000;
 
@@ -135,6 +141,9 @@ export type PollEvents = {
   toEditor(): void;
   /** A video of the page plays: the look at rest waits (nothing may change under it). */
   playing?(): boolean;
+  /** GETs in a row without an answer to go by (see UNREACHABLE_AFTER);
+   *  0 again with the next answer. */
+  failures?(n: number): void;
 };
 
 export type JobPollControl = {
@@ -190,6 +199,11 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
   let restTag: string | null = null;
 
   const hidden = () => typeof document !== "undefined" && document.hidden;
+  const setFailures = (n: number) => {
+    if (n === failures) return;
+    failures = n;
+    on.failures?.(n);
+  };
   const setFailed = (failed: boolean) => {
     if (failed === failedNow) return;
     failedNow = failed;
@@ -382,22 +396,24 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
       const r = await apiFetch(`/jobs/${jobId}`, { signal: limit.signal });
       if (stopped || asked !== shown) return null;
       if (r.status === 404) {
+        setFailures(0);
         halted = true;
         on.load({ state: "gone" });
         return false;
       }
       if (r.status === 401 || r.status === 403) {
         // Sign-in opens (apiFetch); nothing to poll meanwhile.
+        setFailures(0);
         halted = true;
         if (!hadJob) on.load({ state: "failed", status: r.status });
         return false;
       }
       if (!r.ok) {
         // A hiccup (5xx, 429): keep what is shown, try again later.
-        failures++;
+        setFailures(failures + 1);
         return true;
       }
-      failures = 0;
+      setFailures(0);
       const job: JobStatus = await r.json();
       clearTimeout(timer);
       if (stopped || asked !== shown) return null;
@@ -411,7 +427,7 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
     } catch {
       // offline, or no answer in time: try again
       if (stopped || asked !== shown) return null;
-      failures++;
+      setFailures(failures + 1);
       return true;
     } finally {
       clearTimeout(timer);
@@ -478,7 +494,7 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
       shown++;
       epoch++;
       clearTimeout(timer);
-      failures = 0;
+      setFailures(0);
       void settle(job, shown, false).then((again) => {
         if (again !== null && started) next(again);
       });

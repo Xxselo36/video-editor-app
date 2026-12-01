@@ -1,7 +1,7 @@
 /**
  * Languages (scratchpad bt/p3lang.mjs): the switcher changes the UI and
  * <html lang>, the choice carries over into /app, and no language makes
- * the landing, the dashboard or the editor overflow on a phone.
+ * the landing, the dashboard, New video or the editor overflow on a phone.
  * (UX3 adds: the browser language on the first load; UX16 the
  * pseudo-locale overflow pass.)
  */
@@ -30,13 +30,15 @@ test("the language switcher changes the page and <html lang>; the choice persist
   expect(await page.evaluate(() => document.cookie)).toContain("cleo_lang=de");
 });
 
-test("no language overflows the landing, the dashboard or the editor on a phone", async ({ page, stub }, info) => {
+test("no language overflows the landing, the dashboard, New video or the editor on a phone", async ({ page, stub }, info) => {
   test.skip(!info.project.use.isMobile, "phone layouts only");
   const job = await stub.seed("review");
   await openWithStorage(page, "/", { [ACTIVE_JOBS]: [card(job.id, "reviewing", "test.mp4")] });
   const pages = [
     ["landing", "/"],
     ["dashboard", "/app"],
+    // (with the terms of an upload, a long sentence in some languages)
+    ["new video", "/app/new"],
     ["editor", `/app/edit/${job.id}`],
   ] as const;
   const overflows: string[] = [];
