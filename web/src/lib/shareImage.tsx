@@ -8,9 +8,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { SITE_NAME } from "@/lib/site";
+import { SITE_NAME, SITE_TAGLINE } from "@/lib/site";
 
 export const SHARE_IMAGE_SIZE = { width: 1200, height: 630 };
+
+// The headline is the brand's tagline (site.ts), so the two can't drift
+// apart: one sentence per line, the last in violet ("YOU TALK." /
+// "CLEO CUTS.").
+const HEADLINE = SITE_TAGLINE.toUpperCase().split(/(?<=\.)\s+/);
 
 async function font(...candidates: string[]): Promise<ArrayBuffer | null> {
   for (const path of candidates) {
@@ -84,8 +89,11 @@ export async function renderShareImage(): Promise<ImageResponse> {
             <div style={{ marginLeft: 16, fontSize: 44, letterSpacing: -1 }}>{SITE_NAME}</div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", fontFamily: display, fontSize: 92, lineHeight: 1.02 }}>
-            <div>YOU TALK.</div>
-            <div style={{ color: "#a78bfa" }}>CLEO EDITS.</div>
+            {HEADLINE.map((line, i) => (
+              <div key={line} style={i === HEADLINE.length - 1 ? { color: "#a78bfa" } : undefined}>
+                {line}
+              </div>
+            ))}
           </div>
           <div style={{ display: "flex", fontSize: 30, color: "#c4c0d0", maxWidth: 660, lineHeight: 1.35 }}>
             Film on your phone and talk to Cleo. Get a cut, captioned 9:16 video back.

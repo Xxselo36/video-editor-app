@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
 import { BETA_RETENTION_DAYS, OPERATOR, RETENTION_DAYS } from "@/lib/legal";
-import { BILLING_COPY } from "@/lib/auth";
+import { AUTH_ENABLED, BILLING_COPY } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "Terms – Nutzungsbedingungen",
@@ -18,7 +18,12 @@ export const metadata: Metadata = {
  * one here.
  */
 
+// Build-time switches, as on the privacy page: the terms describe only
+// what is switched on — accounts (§ 3, the reasons in § 6) and paid plans
+// (§§ 8–10). Without paid plans there is no withdrawal section, so the
+// sections after § 9 move up one.
 const PLANS_LIVE = BILLING_COPY;
+const AFTER_PLANS = PLANS_LIVE ? 11 : 10;
 
 const retention = (lang: "de" | "en") =>
   PLANS_LIVE
@@ -37,7 +42,8 @@ const German = (
     <p>
       Diese Bedingungen gelten für die Nutzung von CleoCuts (cleocuts.com), betrieben von {OPERATOR.name} (Angaben
       im <Link href="/imprint" className="underline underline-offset-2">Impressum</Link>). Abweichende Bedingungen
-      von Nutzern gelten nicht. CleoCuts befindet sich in einer offenen Beta.
+      von Nutzern gelten nicht. CleoCuts befindet sich in einer offenen Beta. Der Vertrag über die Nutzung kommt
+      zustande, wenn du ein Video hochlädst; der Upload-Bildschirm weist dabei auf diese Bedingungen hin.
     </p>
 
     <H>2. Der Dienst</H>
@@ -52,9 +58,10 @@ const German = (
     <H>3. Mindestalter und Konto</H>
     <p>
       Du musst mindestens 16 Jahre alt sein. Bist du jünger, darfst du CleoCuts nur mit Zustimmung deiner Eltern
-      oder anderer Erziehungsberechtigter nutzen. Wenn du ein Konto anlegst, halte deine Zugangsdaten geheim; du
-      bist für die Nutzung unter deinem Konto verantwortlich. Ein Konto ist persönlich und darf nicht geteilt
-      werden. Du kannst es jederzeit löschen.
+      oder anderer Erziehungsberechtigter nutzen.{" "}
+      {AUTH_ENABLED
+        ? "Wenn du ein Konto anlegst, halte deine Zugangsdaten geheim; du bist für die Nutzung unter deinem Konto verantwortlich. Ein Konto ist persönlich und darf nicht geteilt werden. Du kannst es jederzeit löschen."
+        : "Ein Konto brauchst du nicht."}
     </p>
 
     <H>4. Deine Inhalte und unser Recht, sie zu verarbeiten</H>
@@ -88,8 +95,21 @@ const German = (
     </Ul>
     <p className="mt-2">
       Ebenso verboten ist es, den Dienst zu stören oder zu überlasten, Limits zu umgehen, Schadsoftware
-      hochzuladen oder den Dienst ohne unsere Erlaubnis automatisiert zu nutzen. Bei Verstößen dürfen wir Inhalte
-      löschen und den Zugang sperren.
+      hochzuladen oder den Dienst ohne unsere Erlaubnis automatisiert zu nutzen.
+    </p>
+    <p className="mt-2">
+      Wir durchsuchen hochgeladene Inhalte nicht automatisch nach Verstößen. Rechtswidrige Inhalte kann uns jeder
+      per E-Mail melden (siehe{" "}
+      <Link href="/imprint#melden" className="underline underline-offset-2">
+        Impressum, „Rechtswidrige Inhalte melden“
+      </Link>
+      ); jede Meldung prüft ein Mensch. Verstößt ein Inhalt gegen geltendes Recht oder gegen diese Bedingungen,
+      können wir das Projekt löschen und weitere Uploads sperren. Bist du mit unserer Entscheidung nicht
+      einverstanden – ob du gemeldet hast oder betroffen bist –, schreib uns an <Mail address={OPERATOR.email} />;
+      wir prüfen sie dann erneut. Der Weg zu den Gerichten bleibt dir offen.{" "}
+      {AUTH_ENABLED
+        ? "Löschen oder sperren wir deine Inhalte, nennen wir dir die Gründe per E-Mail (Art. 17 DSA)."
+        : "Solange CleoCuts ohne Konto genutzt wird, kennen wir keine Kontaktdaten der Uploader; sobald es Konten mit E-Mail-Adresse gibt, nennen wir den Betroffenen bei jeder solchen Entscheidung die Gründe per E-Mail (Art. 17 DSA)."}
     </p>
 
     <H>7. Speicherung</H>
@@ -98,50 +118,63 @@ const German = (
       rechtzeitig herunter — gelöschte Projekte können nicht wiederhergestellt werden.
     </p>
 
-    <H>8. Tarife und Zahlung</H>
-    {!PLANS_LIVE && (
-      <p className="mb-2">
-        Während der offenen Beta ist CleoCuts kostenlos. Bevor du einen bezahlten Tarif kaufen kannst, siehst du
-        Preis und Leistung auf der Preisseite; für bezahlte Tarife gilt dann:
-      </p>
+    {PLANS_LIVE ? (
+      <>
+        <H>8. Tarife und Zahlung</H>
+        <Ul>
+          <li>
+            Bezahlte Tarife sind Monatsabos, die <b>Lemon Squeezy</b> als „Merchant of Record“ verkauft: Lemon
+            Squeezy ist der Verkäufer, bucht den Betrag ab, führt die Steuern ab und stellt die Rechnungen aus. Für
+            den Kauf gelten zusätzlich die Käuferbedingungen von Lemon Squeezy.
+          </li>
+          <li>
+            Jeder Tarif enthält Videominuten pro Abrechnungsmonat, gezählt nach der Länge der hochgeladenen Videos.
+            Nicht genutzte Minuten verfallen am Ende des Monats. Ein Video, das länger ist als deine restlichen
+            Minuten, kann erst im nächsten Zeitraum oder nach einem Upgrade hochgeladen werden.
+          </li>
+          <li>
+            Scheitert die Verarbeitung aus einem technischen Grund auf unserer Seite, oder enthält ein Video keine
+            oder kaum Sprache (weniger als 10 Sekunden), werden die Minuten automatisch gutgeschrieben.
+          </li>
+          <li>Preise enthalten die gesetzliche Umsatzsteuer, soweit sie anfällt.</li>
+        </Ul>
+
+        <H>9. Kündigung</H>
+        <p>
+          Du kannst dein Abo jederzeit im Kundenportal von Lemon Squeezy (erreichbar über dein Konto) kündigen.
+          Die Kündigung wird zum Ende des bezahlten Abrechnungszeitraums wirksam; bis dahin kannst du CleoCuts
+          weiter nutzen. Die Nutzung ohne Abo kannst du jederzeit beenden und deine Projekte löschen. Wir können
+          die Nutzung mit einer Frist von 30 Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6
+          auch fristlos.
+        </p>
+
+        <H>10. Widerrufsrecht und Erstattungen</H>
+        <p>
+          Eine freiwillige Geld-zurück-Garantie bieten wir nicht an. Als Verbraucher hast du gegebenenfalls ein
+          gesetzliches Widerrufsrecht. Da Lemon Squeezy der Verkäufer ist, informiert dich Lemon Squeezy beim Kauf
+          über dieses Recht und wickelt einen Widerruf ab; maßgeblich sind die dort bereitgestellten Informationen
+          und die Käuferbedingungen von Lemon Squeezy. Bei digitalen Leistungen kann das Widerrufsrecht vorzeitig
+          erlöschen, wenn du ausdrücklich zustimmst, dass die Leistung vor Ablauf der Widerrufsfrist beginnt, und
+          bestätigst, dass du dein Widerrufsrecht damit verlierst (§ 356 Abs. 4 und 5 BGB).
+        </p>
+      </>
+    ) : (
+      <>
+        <H>8. Kosten</H>
+        <p>
+          Während der offenen Beta ist CleoCuts kostenlos. Bezahlte Tarife gibt es noch nicht; bevor du einen
+          kaufen kannst, veröffentlichen wir dafür eigene Bedingungen.
+        </p>
+
+        <H>9. Ende der Nutzung</H>
+        <p>
+          Du kannst die Nutzung jederzeit beenden und deine Projekte löschen. Wir können die Nutzung mit einer
+          Frist von 30 Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6 auch fristlos.
+        </p>
+      </>
     )}
-    <Ul>
-      <li>
-        Bezahlte Tarife sind Monatsabos, die <b>Lemon Squeezy</b> als „Merchant of Record“ verkauft: Lemon Squeezy
-        ist der Verkäufer, bucht den Betrag ab, führt die Steuern ab und stellt die Rechnungen aus. Für den Kauf
-        gelten zusätzlich die Käuferbedingungen von Lemon Squeezy.
-      </li>
-      <li>
-        Jeder Tarif enthält Videominuten pro Abrechnungsmonat, gezählt nach der Länge der hochgeladenen Videos.
-        Nicht genutzte Minuten verfallen am Ende des Monats. Ein Video, das länger ist als deine restlichen Minuten,
-        kann erst im nächsten Zeitraum oder nach einem Upgrade hochgeladen werden.
-      </li>
-      <li>
-        Scheitert die Verarbeitung aus einem technischen Grund auf unserer Seite, oder enthält ein Video keine oder
-        kaum Sprache (weniger als 10 Sekunden), werden die Minuten automatisch gutgeschrieben.
-      </li>
-      <li>Preise enthalten die gesetzliche Umsatzsteuer, soweit sie anfällt.</li>
-    </Ul>
 
-    <H>9. Kündigung</H>
-    <p>
-      Du kannst dein Abo jederzeit im Kundenportal von Lemon Squeezy (erreichbar über dein Konto) kündigen. Die
-      Kündigung wird zum Ende des bezahlten Abrechnungszeitraums wirksam; bis dahin kannst du CleoCuts weiter
-      nutzen. Die Nutzung ohne Abo kannst du jederzeit beenden und deine Projekte löschen. Wir können die Nutzung
-      mit einer Frist von 30 Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6 auch fristlos.
-    </p>
-
-    <H>10. Widerrufsrecht und Erstattungen</H>
-    <p>
-      Eine freiwillige Geld-zurück-Garantie bieten wir nicht an. Als Verbraucher hast du gegebenenfalls ein
-      gesetzliches Widerrufsrecht. Da Lemon Squeezy der Verkäufer ist, informiert dich Lemon Squeezy beim Kauf
-      über dieses Recht und wickelt einen Widerruf ab; maßgeblich sind die dort bereitgestellten Informationen und
-      die Käuferbedingungen von Lemon Squeezy. Bei digitalen Leistungen kann das Widerrufsrecht vorzeitig
-      erlöschen, wenn du ausdrücklich zustimmst, dass die Leistung vor Ablauf der Widerrufsfrist beginnt, und
-      bestätigst, dass du dein Widerrufsrecht damit verlierst (§ 356 Abs. 4 und 5 BGB).
-    </p>
-
-    <H>11. Haftung</H>
+    <H>{AFTER_PLANS}. Haftung</H>
     <p>
       Wir haften unbeschränkt für Vorsatz und grobe Fahrlässigkeit sowie für Schäden aus der Verletzung von
       Leben, Körper oder Gesundheit. Bei leichter Fahrlässigkeit haften wir nur für die Verletzung wesentlicher
@@ -149,13 +182,14 @@ const German = (
       Produkthaftungsgesetz bleibt unberührt.
     </p>
 
-    <H>12. Änderungen</H>
+    <H>{AFTER_PLANS + 1}. Änderungen</H>
     <p>
-      Wir können diese Bedingungen mit angemessener Ankündigung ändern (etwa per E-Mail). Bist du nicht
-      einverstanden, kannst du vor Wirksamwerden der Änderung kündigen.
+      {PLANS_LIVE
+        ? "Wir können diese Bedingungen mit angemessener Ankündigung ändern (etwa per E-Mail). Bist du nicht einverstanden, kannst du vor Wirksamwerden der Änderung kündigen."
+        : "Ändern wir diese Bedingungen, kündigen wir das auf der Website an. Die neue Fassung gilt für Uploads nach der Änderung."}
     </p>
 
-    <H>13. Schlussbestimmungen</H>
+    <H>{AFTER_PLANS + 2}. Schlussbestimmungen</H>
     <p>
       Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts; zwingende Verbraucherschutzvorschriften des
       Staates, in dem du lebst, bleiben unberührt. Kontakt: <Mail address={OPERATOR.email} />
@@ -171,7 +205,8 @@ const English = (
     <p>
       These terms apply to the use of CleoCuts (cleocuts.com), operated by {OPERATOR.name} (details in the{" "}
       <Link href="/imprint" className="underline underline-offset-2">imprint</Link>). Different terms of users do
-      not apply. CleoCuts is in an open beta.
+      not apply. CleoCuts is in an open beta. The contract for using CleoCuts is concluded when you upload a
+      video; the upload screen points you to these terms when you do.
     </p>
 
     <H>2. The service</H>
@@ -185,9 +220,10 @@ const English = (
     <H>3. Minimum age and account</H>
     <p>
       You must be at least 16 years old. If you are younger, you may use CleoCuts only with the consent of your
-      parents or other legal guardians. If you create an account, keep your sign-in details confidential; you are
-      responsible for activity under your account. An account is personal and may not be shared. You can delete
-      it at any time.
+      parents or other legal guardians.{" "}
+      {AUTH_ENABLED
+        ? "If you create an account, keep your sign-in details confidential; you are responsible for activity under your account. An account is personal and may not be shared. You can delete it at any time."
+        : "You don't need an account."}
     </p>
 
     <H>4. Your content and our right to process it</H>
@@ -219,8 +255,20 @@ const English = (
     </Ul>
     <p className="mt-2">
       It is also prohibited to disrupt or overload the service, circumvent limits, upload malware or use the
-      service in an automated way without our permission. In case of violations we may delete content and block
-      access.
+      service in an automated way without our permission.
+    </p>
+    <p className="mt-2">
+      We do not scan uploaded content automatically for violations. Anyone can notify us of illegal content by
+      e-mail (see the{" "}
+      <Link href="/imprint#report" className="underline underline-offset-2">
+        imprint, “Report illegal content”
+      </Link>
+      ); a person reviews every notice. If content breaks the law or these terms, we may delete the project and
+      block further uploads. If you disagree with our decision — whether you sent the notice or are affected by
+      it — write to <Mail address={OPERATOR.email} />; we will then review it again. You can also go to court.{" "}
+      {AUTH_ENABLED
+        ? "If we delete or block your content, we send you the reasons by e-mail (Art. 17 DSA)."
+        : "As long as CleoCuts is used without an account, we know no contact details of uploaders; once there are accounts with an e-mail address, we will send those affected the reasons for every such decision by e-mail (Art. 17 DSA)."}
     </p>
 
     <H>7. Storage</H>
@@ -229,65 +277,79 @@ const English = (
       time — deleted projects cannot be restored.
     </p>
 
-    <H>8. Plans and payment</H>
-    {!PLANS_LIVE && (
-      <p className="mb-2">
-        CleoCuts is free during the open beta. Before you can buy a paid plan, you see its price and what it
-        includes on the pricing page; paid plans are then subject to the following:
-      </p>
+    {PLANS_LIVE ? (
+      <>
+        <H>8. Plans and payment</H>
+        <Ul>
+          <li>
+            {/* Explicit space: the compiler drops it before a multi-line text
+                with an entity in it ("Lemon Squeezyas"). */}
+            Paid plans are monthly subscriptions sold by <b>Lemon Squeezy</b>{" "}
+            as Merchant of Record: Lemon Squeezy is the seller, charges you, handles taxes and issues your
+            invoices. Lemon Squeezy&apos;s buyer terms also apply to the purchase.
+          </li>
+          <li>
+            Each plan includes minutes of video per billing month, counted by the length of the videos you upload.
+            Unused minutes expire at the end of the month. A video longer than your remaining minutes can only be
+            uploaded in the next period or after an upgrade.
+          </li>
+          <li>
+            If processing fails for a technical reason on our side, or a video contains no or hardly any speech
+            (less than 10 seconds), the minutes are credited back automatically.
+          </li>
+          <li>Prices include statutory VAT where applicable.</li>
+        </Ul>
+
+        <H>9. Cancellation</H>
+        <p>
+          You can cancel your subscription at any time in the Lemon Squeezy customer portal (reachable from your
+          account). The cancellation takes effect at the end of the paid billing period; until then you can keep
+          using CleoCuts. Without a subscription you can stop using the service and delete your projects at any
+          time. We may end your use with 30 days&apos; notice, or without notice for serious violations of
+          sections 5 or 6.
+        </p>
+
+        <H>10. Right of withdrawal and refunds</H>
+        <p>
+          We do not offer a voluntary money-back guarantee. As a consumer you may have a statutory right of
+          withdrawal. Because Lemon Squeezy is the seller, Lemon Squeezy informs you about this right at checkout
+          and handles a withdrawal; the information provided there and Lemon Squeezy&apos;s buyer terms apply. For
+          digital services the right of withdrawal can expire early if you expressly agree that the service starts
+          before the withdrawal period ends and acknowledge that you thereby lose your right of withdrawal
+          (§ 356(4) and (5) of the German Civil Code).
+        </p>
+      </>
+    ) : (
+      <>
+        <H>8. Price</H>
+        <p>
+          CleoCuts is free during the open beta. There are no paid plans yet; before you can buy one, we will
+          publish separate terms for it.
+        </p>
+
+        <H>9. Ending use</H>
+        <p>
+          You can stop using CleoCuts and delete your projects at any time. We may end your use with 30 days&apos;
+          notice, or without notice for serious violations of sections 5 or 6.
+        </p>
+      </>
     )}
-    <Ul>
-      <li>
-        {/* Explicit space: the compiler drops it before a multi-line text
-            with an entity in it ("Lemon Squeezyas"). */}
-        Paid plans are monthly subscriptions sold by <b>Lemon Squeezy</b>{" "}
-        as Merchant of Record: Lemon Squeezy is the seller, charges you, handles taxes and issues your invoices.
-        Lemon Squeezy&apos;s buyer terms also apply to the purchase.
-      </li>
-      <li>
-        Each plan includes minutes of video per billing month, counted by the length of the videos you upload.
-        Unused minutes expire at the end of the month. A video longer than your remaining minutes can only be
-        uploaded in the next period or after an upgrade.
-      </li>
-      <li>
-        If processing fails for a technical reason on our side, or a video contains no or hardly any speech (less
-        than 10 seconds), the minutes are credited back automatically.
-      </li>
-      <li>Prices include statutory VAT where applicable.</li>
-    </Ul>
 
-    <H>9. Cancellation</H>
-    <p>
-      You can cancel your subscription at any time in the Lemon Squeezy customer portal (reachable from your
-      account). The cancellation takes effect at the end of the paid billing period; until then you can keep using
-      CleoCuts. Without a subscription you can stop using the service and delete your projects at any time. We may
-      end your use with 30 days&apos; notice, or without notice for serious violations of sections 5 or 6.
-    </p>
-
-    <H>10. Right of withdrawal and refunds</H>
-    <p>
-      We do not offer a voluntary money-back guarantee. As a consumer you may have a statutory right of
-      withdrawal. Because Lemon Squeezy is the seller, Lemon Squeezy informs you about this right at checkout and
-      handles a withdrawal; the information provided there and Lemon Squeezy&apos;s buyer terms apply. For digital
-      services the right of withdrawal can expire early if you expressly agree that the service starts before the
-      withdrawal period ends and acknowledge that you thereby lose your right of withdrawal (§ 356(4) and (5) of
-      the German Civil Code).
-    </p>
-
-    <H>11. Liability</H>
+    <H>{AFTER_PLANS}. Liability</H>
     <p>
       We are liable without limitation for intent and gross negligence and for injury to life, body or health.
       For slight negligence we are only liable for breach of essential contractual obligations, limited to the
       typical, foreseeable damage. Liability under the Product Liability Act remains unaffected.
     </p>
 
-    <H>12. Changes</H>
+    <H>{AFTER_PLANS + 1}. Changes</H>
     <p>
-      We may change these terms with reasonable notice (for example by e-mail). If you do not agree, you can
-      cancel before the change takes effect.
+      {PLANS_LIVE
+        ? "We may change these terms with reasonable notice (for example by e-mail). If you do not agree, you can cancel before the change takes effect."
+        : "If we change these terms, we announce it on the website. The new version applies to uploads after the change."}
     </p>
 
-    <H>13. Final provisions</H>
+    <H>{AFTER_PLANS + 2}. Final provisions</H>
     <p>
       German law applies, excluding the UN Convention on Contracts for the International Sale of Goods; mandatory
       consumer protection rules of the country where you live remain unaffected. Contact:{" "}

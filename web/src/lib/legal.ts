@@ -2,17 +2,18 @@
  * Everything the imprint, the privacy policy and the terms need to know
  * about the operator — THE one place to fill in.
  *
- * TODO(owner) before the paid launch:
+ * TODO(owner) before the public launch:
  *   1. OPERATOR: replace every value in [square brackets] (postal
  *      address; for a company also the representative and the register
  *      entry) and switch `email` to the support mailbox (e.g.
- *      support@cleocuts.com — not a personal address). A second fast
- *      contact route (phone or contact form) is recommended.
+ *      support@cleocuts.com — not a personal address; then add its mail
+ *      provider to PROCESSORS). A second fast contact route (phone or
+ *      contact form) is needed too (§ 5 DDG).
  *   2. PROCESSORS: confirm each provider's data processing agreement
- *      (DPA / AVV) and whether it is certified under the EU-US Data
- *      Privacy Framework (the text names both bases).
- *   3. After the lawyer's review: set LEGAL_DRAFT.privacy / .terms to
- *      false (removes the "Entwurf" banner).
+ *      (DPA / AVV) and file a dated copy; re-check each `transfer` on the
+ *      DPF list (dataprivacyframework.gov) whenever a provider changes.
+ * TODO(owner/lawyer): after the lawyer's review, set LEGAL_DRAFT.privacy /
+ *   .terms to false (removes the "Entwurf" banner).
  * Every change to what a legal text says also sets its LEGAL_UPDATED
  * date (the page's "Stand").
  * A value still in [brackets] is shown as it is, so nothing missing
@@ -51,9 +52,9 @@ export const LEGAL_DRAFT: Readonly<Record<LegalDoc, boolean>> = { imprint: false
 /** "Stand" / "Last updated" of each legal text: the day what it says last
  *  changed. */
 export const LEGAL_UPDATED: Readonly<Record<LegalDoc, { de: string; en: string }>> = {
-  imprint: { de: "30. September 2026", en: "30 September 2026" },
-  privacy: { de: "20. November 2026", en: "20 November 2026" },
-  terms: { de: "30. September 2026", en: "30 September 2026" },
+  imprint: { de: "30. November 2026", en: "30 November 2026" },
+  privacy: { de: "30. November 2026", en: "30 November 2026" },
+  terms: { de: "30. November 2026", en: "30 November 2026" },
 };
 
 export const COPYRIGHT = "© 2026 CleoCuts";
@@ -77,10 +78,49 @@ export const EVENTS_KEEP_DAYS = 90;
  */
 export const BACKUP_KEEP_DAYS = 15;
 
+/**
+ * Days at most until the hosting providers delete their server logs —
+ * the longest of them, as they document it (checked 2026-11-30):
+ *   Railway: every log (runtime, HTTP, deploy, build) is stored 90 days
+ *     on every plan, then deleted; the dashboard shows 7 (Hobby) or 30
+ *     (Pro) of them (Railway staff on station.railway.com, Oct/Nov 2026;
+ *     docs.railway.com/observability/logs).
+ *   Vercel: runtime logs 1 hour (Hobby), 1 day (Pro), 30 days with
+ *     Observability Plus (vercel.com/docs/logs/runtime).
+ *   Modal: app and container logs 1 day (Starter), 30 days (Team)
+ *     (modal.com/docs/guide/security).
+ */
+export const SERVER_LOG_KEEP_DAYS = 90;
+
 export type Localized = { de: string; en: string };
 
 /** When a provider is used: always, or only with a feature switched on. */
 export type ProcessorWhen = "always" | "accounts" | "errorReports" | "analytics";
+
+/**
+ * What a transfer to the USA rests on (Art. 13(1)(f) GDPR), per provider:
+ *   dpf  the provider is certified under the EU-US Data Privacy Framework
+ *        (adequacy decision, Art. 45 GDPR);
+ *   scc  it is not: the EU Standard Contractual Clauses (Art. 46(2)(c)
+ *        GDPR) of its data processing agreement.
+ * From the DPF list (dataprivacyframework.gov), queried 2026-11-30:
+ * Vercel Inc., Railway Corporation, Cloudflare, Inc., Clerk and Sentry.io
+ * active; Modal Labs, Groq and Anthropic not listed.
+ */
+export type TransferBasis = "dpf" | "scc";
+
+/** How the privacy policy names each basis next to a provider (the
+ *  article kept on one line: it repeats in every entry). */
+export const TRANSFER_BASIS: Readonly<Record<TransferBasis, Localized>> = {
+  dpf: {
+    de: "EU-US Data Privacy Framework (Art.\u00a045\u00a0DSGVO)",
+    en: "EU-US Data Privacy Framework (Art.\u00a045\u00a0GDPR)",
+  },
+  scc: {
+    de: "EU-Standardvertragsklauseln (Art.\u00a046\u00a0Abs.\u00a02\u00a0lit.\u00a0c\u00a0DSGVO)",
+    en: "EU Standard Contractual Clauses (Art.\u00a046(2)(c)\u00a0GDPR)",
+  },
+};
 
 export type Processor = {
   name: string;
@@ -88,6 +128,7 @@ export type Processor = {
   purpose: Localized;
   data: Localized;
   when: ProcessorWhen;
+  transfer: TransferBasis;
 };
 
 /** Service providers that process data on our behalf (Art. 28 GDPR). */
@@ -101,6 +142,7 @@ export const PROCESSORS: Processor[] = [
       en: "Page requests with IP address, browser and device data, time",
     },
     when: "always",
+    transfer: "dpf",
   },
   {
     name: "Railway",
@@ -114,6 +156,7 @@ export const PROCESSORS: Processor[] = [
       en: "Videos while they are processed, transcripts, project and account data, server logs",
     },
     when: "always",
+    transfer: "dpf",
   },
   {
     name: "Cloudflare R2",
@@ -127,13 +170,25 @@ export const PROCESSORS: Processor[] = [
       en: "Uploaded videos, previews, finished videos; nightly backups of the database (project and account data, no videos)",
     },
     when: "always",
+    transfer: "dpf",
   },
   {
+    // Every upload is analysed there (CLEO_EXECUTOR_INGEST=modal,
+    // backend/modal_analyze.py: pipeline.analyze_only — normalize,
+    // SmartCam, loudness, the Groq and Claude calls, poster, filmstrip),
+    // and every export is rendered there.
     name: "Modal",
     company: { de: "Modal Labs, Inc., USA", en: "Modal Labs, Inc., USA" },
-    purpose: { de: "Rendern des fertigen Videos (Rechenleistung)", en: "Rendering the finished video (compute)" },
-    data: { de: "Video und Untertiteltext", en: "Video and caption text" },
+    purpose: {
+      de: "Rechenleistung für die Analyse jedes Uploads – Aufbereitung des Videos, automatische Erkennung der Gesichtsposition für den 9:16-Ausschnitt (SmartCam), Lautstärkemessung, Aufruf von Spracherkennung und Text-KI, Vorschaubilder – und für das Rendern des fertigen Videos",
+      en: "Compute for the analysis of every upload — preparing the video, automatic face detection for the 9:16 crop (SmartCam), loudness measurement, calls to speech recognition and the text AI, preview images — and for rendering the finished video",
+    },
+    data: {
+      de: "Hochgeladenes Video (Bild und Ton), Transkript, Untertiteltext, Vorschaubilder",
+      en: "The uploaded video (picture and sound), transcript, caption text, preview images",
+    },
     when: "always",
+    transfer: "scc",
   },
   {
     name: "Groq",
@@ -141,6 +196,7 @@ export const PROCESSORS: Processor[] = [
     purpose: { de: "Spracherkennung (Transkript)", en: "Speech recognition (transcript)" },
     data: { de: "Tonspur des Videos", en: "The video's audio track" },
     when: "always",
+    transfer: "scc",
   },
   {
     name: "Anthropic",
@@ -151,6 +207,7 @@ export const PROCESSORS: Processor[] = [
     },
     data: { de: "Nur der Transkripttext (kein Bild, kein Ton)", en: "Only the transcript text (no picture, no sound)" },
     when: "always",
+    transfer: "scc",
   },
   {
     name: "Clerk",
@@ -161,6 +218,7 @@ export const PROCESSORS: Processor[] = [
       en: "E-mail address, sign-in method, session data",
     },
     when: "accounts",
+    transfer: "dpf",
   },
   {
     name: "Sentry",
@@ -171,6 +229,7 @@ export const PROCESSORS: Processor[] = [
       en: "Technical error data without video content and without account data",
     },
     when: "errorReports",
+    transfer: "dpf",
   },
   {
     name: "Vercel Web Analytics",
@@ -181,11 +240,53 @@ export const PROCESSORS: Processor[] = [
       en: "Page views and single actions, without cookies and without a stored identifier",
     },
     when: "analytics",
+    transfer: "dpf",
   },
 ];
 
-/** The transfer basis for the providers in the USA. */
-export const TRANSFER_BASIS: Localized = {
-  de: "Übermittlungen in die USA stützen sich auf das EU-US Data Privacy Framework (Angemessenheitsbeschluss, Art. 45 DSGVO), soweit der Anbieter danach zertifiziert ist, im Übrigen auf die EU-Standardvertragsklauseln (Art. 46 Abs. 2 lit. c DSGVO).",
-  en: "Transfers to the USA are based on the EU-US Data Privacy Framework (adequacy decision, Art. 45 GDPR) where the provider is certified under it, otherwise on the EU Standard Contractual Clauses (Art. 46(2)(c) GDPR).",
+/** A mailto: URL; subject and body percent-encoded, the body's lines
+ *  joined by CRLF (RFC 6068). */
+export function mailto(address: string, mail?: { subject: string; body: string[] }): string {
+  if (!mail) return `mailto:${address}`;
+  const q = (s: string) => encodeURIComponent(s);
+  return `mailto:${address}?subject=${q(mail.subject)}&body=${q(mail.body.join("\r\n"))}`;
+}
+
+/**
+ * The notice of illegal content (Art. 16 DSA) the imprint offers as a
+ * prefilled e-mail, with what Art. 16(2) asks for: where the content is,
+ * why it is illegal, the notifier's name and e-mail (optional for child
+ * sexual abuse material, Art. 16(2)(c)), a good-faith statement.
+ */
+export const NOTICE_MAIL: Readonly<Record<"de" | "en", { subject: string; body: string[] }>> = {
+  de: {
+    subject: "Meldung rechtswidriger Inhalte (Art. 16 DSA)",
+    body: [
+      "Link zum Projekt oder Video:",
+      "",
+      "",
+      "Warum ist der Inhalt rechtswidrig?",
+      "",
+      "",
+      "Name und E-Mail-Adresse (bei Darstellungen sexuellen Missbrauchs von Kindern freiwillig):",
+      "",
+      "",
+      "Ich erkläre in gutem Glauben, dass die Angaben in dieser Meldung richtig und vollständig sind.",
+    ],
+  },
+  en: {
+    subject: "Notice of illegal content (Art. 16 DSA)",
+    body: [
+      "Link to the project or video:",
+      "",
+      "",
+      "Why is the content illegal?",
+      "",
+      "",
+      "Name and e-mail address (optional for child sexual abuse material):",
+      "",
+      "",
+      "I declare in good faith that the information in this notice is accurate and complete.",
+    ],
+  },
 };

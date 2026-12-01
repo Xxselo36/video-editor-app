@@ -68,7 +68,7 @@ export const trLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.plans": "Her birinde belirli sayıda video dakikası olan aylık planlar. Tüm ayrıntılar fiyatlandırma sayfasında.",
   "site.faq.price.link": "Fiyatları gör",
   "site.faq.delete.q": "Videolarımı silebilir miyim?",
-  "site.faq.delete.a": "Evet. Bir videonun projesini istediğin zaman sil, Cleo hâlâ üzerinde çalışırken bile; video ve tüm düzenlemeler sunucularımızdan kaldırılır.",
+  "site.faq.delete.a": "Evet. Bir videonun projesini istediğin zaman sil, Cleo hâlâ üzerinde çalışırken bile: video ve düzenlemeler sunucularımızdan hemen silinir, projenin verileri de 15\u00a0gün içinde veritabanı yedeklerimizden kaldırılır (bu yedeklerde video yok). Ayrıntılar gizlilik politikasında.",
   "site.final.title": "Sonraki videonu Cleo'yla çek.",
   "site.final.beta": "Açık beta boyunca ücretsiz.",
 };

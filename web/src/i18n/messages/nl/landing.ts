@@ -68,7 +68,7 @@ export const nlLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.plans": "Maandabonnementen, elk met een vast aantal videominuten. Alle details staan op de prijzenpagina.",
   "site.faq.price.link": "Prijzen bekijken",
   "site.faq.delete.q": "Kan ik mijn video's verwijderen?",
-  "site.faq.delete.a": "Ja. Verwijder het project wanneer je wilt, ook terwijl Cleo er nog mee bezig is, en de video en alle bewerkingen worden van onze servers verwijderd.",
+  "site.faq.delete.a": "Ja. Verwijder het project wanneer je wilt, ook terwijl Cleo er nog mee bezig is: de video en je bewerkingen worden meteen van onze servers verwijderd, en de projectgegevens verdwijnen binnen 15\u00a0dagen uit de back-ups van onze database (daar staan geen video's in). De details staan in het privacybeleid.",
   "site.final.title": "Film je volgende video met Cleo.",
   "site.final.beta": "Gratis tijdens de open beta.",
 };
