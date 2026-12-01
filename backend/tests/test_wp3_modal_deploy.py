@@ -85,9 +85,11 @@ def test_render_r2_is_only_in_a_deploy_with_the_secret():
 
 
 def test_probe_names_a_missing_module_instead_of_a_modal_outage():
-    """render_r2 answers the probe with botocore's 404; a runner without
-    botocore gets Modal's deserialization error. That must not read as
-    "Modal probe failed" (crashing container), and never as healthy."""
+    """A render_r2 deployed before fetch_render_source answers the probe
+    with botocore's 404 (and any R2 error but a 404 still is botocore's);
+    a runner without botocore gets Modal's deserialization error. That
+    must not read as "Modal probe failed" (crashing container), and never
+    as healthy."""
     probe = _probe_module()
 
     class ExecutionError(Exception):
@@ -160,7 +162,8 @@ def test_the_diagnose_reads_the_last_day_through_the_filter():
     assert "exited $rc" in diag and "::warning" in diag
     # no raw log line reaches the output but through the filter
     assert "| public_lines" not in diag and "grep" not in diag
-    assert '"modal>=1.0,<2"' in diag
+    # the first client whose `app logs` takes --since, -n and --source
+    assert '"modal>=1.4,<2"' in diag
     deploy = wf[wf.index("- name: Deploy"):]
     assert 'pip install "modal>=1.0,<2"' in deploy
 
@@ -355,6 +358,33 @@ def test_the_diagnose_shows_modals_own_failures_without_messages():
         "Function call failed: <withheld>",
         "Input <modal-id> failed: ValueError(<message withheld>)",
         "RuntimeError: <message withheld>"]
+
+
+def test_a_traceback_shows_its_exception_whatever_the_class_is_called():
+    """The line after a traceback's frames is its exception: its class
+    prints whatever the name ends in (a caption layer's TimeoutExpired, a
+    bare StopIteration), its message never; the next line is an ordinary
+    line again."""
+    out = _diagnose("app", (
+        "Traceback (most recent call last):\n"
+        '  File "/root/modal_render.py", line 354, in render_r2\n'
+        "    files = render_to_dir(\n"
+        '  File "/app/backend/captions_v2.py", line 864, in layer_plan\n'
+        "subprocess.TimeoutExpired: Command '['node', 'layer.js', "
+        "'Zoom mit Anna']' timed out after 120 seconds\n"
+        "Hallo Anna, das bleibt privat\n"
+        "Traceback (most recent call last):\n"
+        '  File "/app/backend/pipeline.py", line 10, in nxt\n'
+        "StopIteration\n"
+        "Anna\n"))
+    assert out.splitlines() == [
+        "Traceback (most recent call last):",
+        '  File "/root/modal_render.py", line 354, in render_r2',
+        '  File "/app/backend/captions_v2.py", line 864, in layer_plan',
+        "subprocess.TimeoutExpired: <message withheld>",
+        "Traceback (most recent call last):",
+        '  File "/app/backend/pipeline.py", line 10, in nxt',
+        "StopIteration"]
 
 
 def test_the_filter_masks_what_it_prints():
