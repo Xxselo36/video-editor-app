@@ -238,12 +238,14 @@ def detect_voice_triggers(
             mi = gate.index_at(words, ps)
             if any(mk[1] <= mi < mk[2] for mk in marks):
                 continue  # inside a phrase the keyword scan found
-            log(f"[phonetic] added {cmd} @ {ps:.2f}s — raw={raw!r}",
-                flush=True)
+            # (its length, never the misheard words: logs hold no
+            # transcript)
+            log(f"[phonetic] added {cmd} @ {ps:.2f}s "
+                f"({len(str(raw).split())} words)", flush=True)
             marks.append((cmd, mi, mi + 2, ps, pe, raw, False, True))
         marks.sort(key=lambda mk: mk[3])
     except Exception as _phe:
-        log(f"[phonetic] stop/go skipped: {_phe}", flush=True)
+        log(f"[phonetic] stop/go skipped: {type(_phe).__name__}", flush=True)
 
     def phrase_cut(mk) -> tuple[float, float]:
         _k, mi, mn, ps, pe, *_r = mk
@@ -261,8 +263,9 @@ def detect_voice_triggers(
             continue
         if kind == "go":
             s, e = phrase_cut(mk)
-            log(f"[voice-triggers] '{mk[5]}' at {mk[3]:.2f}s has no "
-                f"stop before it — cutting the phrase only", flush=True)
+            log(f"[voice-triggers] a go at {mk[3]:.2f}s (phonetic: "
+                f"{mk[7]}) has no stop before it — cutting the phrase "
+                f"only", flush=True)
             pairs.append(VoiceTriggerPair(cut_start=s, continue_end=e,
                                           cut_word=mk[5], continue_word=None,
                                           kind="go"))
@@ -275,7 +278,7 @@ def detect_voice_triggers(
             if nx[3] - mk[4] > PAIR_MAX_S or nx[0] == "scene":
                 break
             if nx[0] == "stop":
-                log(f"[voice-triggers] second '{nx[5]}' at {nx[3]:.2f}s "
+                log(f"[voice-triggers] a second stop at {nx[3]:.2f}s "
                     f"inside the stop at {mk[3]:.2f}s (nested)", flush=True)
             elif nx[3] - mk[4] <= LONG_PAIR_S or nx[6]:
                 closing = j
@@ -283,9 +286,9 @@ def detect_voice_triggers(
             j += 1
         if closing is None:
             s, e = phrase_cut(mk)
-            log(f"[voice-triggers] cut-marker '{mk[5]}' at {mk[3]:.2f}s "
-                f"has no matching continue — cutting the phrase only",
-                flush=True)
+            log(f"[voice-triggers] a stop at {mk[3]:.2f}s (phonetic: "
+                f"{mk[7]}) has no matching continue — cutting the phrase "
+                f"only", flush=True)
             pairs.append(VoiceTriggerPair(cut_start=s, continue_end=e,
                                           cut_word=mk[5], continue_word=None,
                                           kind="stop"))
@@ -396,10 +399,11 @@ def extend_pairs_for_pre_restart(
                     for w in pre[-6:]]
         post_first = [_normalize(w.get("word", "") or "").strip()
                       for w in post[:6]]
+        # (counts, never the words: logs hold no transcript)
         print(f"[voice-triggers] pre-restart check @cut_start="
               f"{p.cut_start:.2f}s → continue_end={p.continue_end:.2f}s | "
-              f"pre={pre_last} post={post_first} "
-              f"post_content={sorted(post_content)}",
+              f"pre={len(pre_last)} post={len(post_first)} "
+              f"post_content={len(post_content)}",
               flush=True)
 
         if not post_content:

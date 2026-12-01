@@ -189,7 +189,8 @@ def analyze_video(
                 _sr_e, _data_e = analyzer.get_audio_data()
                 env = frame_db(_sr_e, _data_e)
             except Exception as _e:
-                print(f"[snap] no audio envelope: {_e}", flush=True)
+                print(f"[snap] no audio envelope: {type(_e).__name__}",
+                      flush=True)
             _env_box.append(env)
         return _env_box[0]
 
@@ -210,7 +211,7 @@ def analyze_video(
                 ranges, _whisper_words(), _audio_env(),
                 window or edge_snap.WINDOW_FILLER_S, duration=dur)
         except Exception as _e:
-            print(f"[snap] skipped: {_e}", flush=True)
+            print(f"[snap] skipped: {type(_e).__name__}", flush=True)
             out = [(float(a), float(b)) for a, b in ranges]
         return out if keep_empty else [(a, b) for a, b in out if b > a]
 
@@ -220,8 +221,11 @@ def analyze_video(
             hallucinations = find_hallucination_cuts(analyzer._transcription)
             if hallucinations:
                 for (s, e, tok, n) in hallucinations:
+                    # (the token's length, never the token: logs hold no
+                    # transcript)
                     print(f"[hallucination] cut {s:.2f}-{e:.2f}s "
-                          f"({n}× {tok!r}) — Whisper loop", flush=True)
+                          f"({n}× a {len(str(tok))}-char token) — a "
+                          f"transcription loop", flush=True)
                     _hallucination_cuts_to_apply.append((s, e))
                 # Strip the looped tokens from the transcription so
                 # downstream text-based detectors don't see them.
@@ -235,7 +239,7 @@ def analyze_video(
                         )
                     ]
         except Exception as _e:
-            print(f"[hallucination] skipped: {_e}", flush=True)
+            print(f"[hallucination] skipped: {type(_e).__name__}", flush=True)
         # Prompt leak: Whisper occasionally copies a prompt example
         # sentence ('Ähm, also, äh, ich hab da, …') into near-silent
         # audio. Cut and strip it the same way as a loop.
@@ -249,7 +253,8 @@ def analyze_video(
             ) if _disfluent_prompt_enabled() else []
             if _leaks:
                 for (s, e, t) in _leaks:
-                    print(f"[prompt-leak] cut {s:.2f}-{e:.2f}s: {t!r}", flush=True)
+                    print(f"[prompt-leak] cut {s:.2f}-{e:.2f}s "
+                          f"({len(str(t).split())} words)", flush=True)
                     _hallucination_cuts_to_apply.append((s, e))
                 for seg in analyzer._transcription.get("segments") or []:
                     seg["words"] = [
@@ -260,7 +265,7 @@ def analyze_video(
                         )
                     ]
         except Exception as _e:
-            print(f"[prompt-leak] skipped: {_e}", flush=True)
+            print(f"[prompt-leak] skipped: {type(_e).__name__}", flush=True)
 
     # Voice-command correction: LLM scans the raw transcript for spots
     # where Whisper mangled a Cleo command in mixed-language audio and
@@ -275,7 +280,7 @@ def analyze_video(
                 analyzer._transcription, language=_detected_lang_early,
             )
         except Exception as _e:
-            print(f"[cmd-fix] skipped: {_e}", flush=True)
+            print(f"[cmd-fix] skipped: {type(_e).__name__}", flush=True)
 
     # Step 2: Detect silence / speech segments
     current_step += 1
@@ -366,8 +371,10 @@ def analyze_video(
             raise InterruptedError("Cancelled")
 
         fillers = analyzer.get_filler_words(sensitivity=filler_sensitivity)
-        print(f"[filler] {len(fillers)} filler word(s) detected: "
-              f"{[f.word for f in fillers[:20]]}", flush=True)
+        # (counts, never the words: logs hold no transcript)
+        print(f"[filler] {len(fillers)} filler word(s) detected "
+              f"({sum(1 for f in fillers if ' ' in str(f.word).strip())} "
+              f"multi-word)", flush=True)
         filler_data = [
             {"start": round(f.start, 3), "end": round(f.end, 3), "word": f.word}
             for f in fillers
@@ -527,7 +534,7 @@ def analyze_video(
                       f"time {_tb:.1f}s→{_ta:.1f}s (removed {_tb - _ta:.1f}s)",
                       flush=True)
         except Exception as _e:
-            print(f"[audio-filler] skipped: {_e}", flush=True)
+            print(f"[audio-filler] skipped: {type(_e).__name__}", flush=True)
 
     # Sustained-vowel detection — the 'äääh' Whisper neither transcribed
     # nor left a gap for: it stretched a neighbouring word over it, so
@@ -558,7 +565,8 @@ def analyze_video(
                 _ta = sum(e - s for s, e in segments)
                 print(f"[sustained-vowel] removed {_tb - _ta:.2f}s", flush=True)
         except Exception as _e:
-            print(f"[sustained-vowel] skipped: {_e}", flush=True)
+            print(f"[sustained-vowel] skipped: {type(_e).__name__}",
+                  flush=True)
 
     # Stutter cleanup — repeated N-gram sequences ("es ist ein, es ist
     # ein sehr schönes Thema") that filler removal doesn't catch
@@ -604,7 +612,8 @@ def analyze_video(
             total_after = sum(e - s for s, e in segments)
             for (s, e, c, t) in mumble_data:
                 print(f"[mumble] cut {s:.2f}-{e:.2f}s "
-                      f"(avg conf {c:.2f}): {t!r}", flush=True)
+                      f"(avg conf {c:.2f}, {len(str(t).split())} words)",
+                      flush=True)
             print(f"[mumble] segments {segments_before}→{len(segments)}, "
                   f"time {total_before:.1f}s→{total_after:.1f}s "
                   f"(removed {total_before - total_after:.1f}s)",
@@ -720,7 +729,7 @@ def analyze_video(
                       f"(removed {total_before - total_after:.1f}s)",
                       flush=True)
         except Exception as e:
-            print(f"[scene-triggers] error: {e}", flush=True)
+            print(f"[scene-triggers] error: {type(e).__name__}", flush=True)
 
     # Voice triggers — user said "cut" / "weiter" during the take,
     # remove those ranges from the speech segments. Runs LAST so the
@@ -765,26 +774,24 @@ def analyze_video(
                 detected_trigger_pairs = [
                     _dc.replace(p, cut_start=a, continue_end=b) if b > a else p
                     for p, (a, b) in zip(detected_trigger_pairs, _edges)]
-            # Dump whisper words so we can see exactly what was heard
-            print(f"[voice-triggers] whisper heard "
-                  f"({len(ww)} words):", flush=True)
-            print("[voice-triggers] " + " ".join(
-                w.get("word", "").strip() for w in ww
-            ), flush=True)
-            print(f"[voice-triggers] {len(detected_trigger_pairs)} "
-                  f"pair(s) detected:", flush=True)
+            # What was found, never what was said: server logs hold no
+            # transcript (the words heard, the command phrases).
+            print(f"[voice-triggers] heard {len(ww)} words, "
+                  f"{len(detected_trigger_pairs)} pair(s) detected "
+                  f"(custom keywords: "
+                  f"{bool(cut_keywords or continue_keywords)})", flush=True)
             for p in detected_trigger_pairs:
-                print(f"  {p.kind}: '{p.cut_word}' @ {p.cut_start:.2f}s → "
-                      f"'{p.continue_word}' @ {p.continue_end:.2f}s "
-                      f"(range={p.continue_end - p.cut_start:.2f}s)",
-                      flush=True)
+                print(f"[voice-triggers] {p.kind} {p.cut_start:.2f}s → "
+                      f"{p.continue_end:.2f}s "
+                      f"(range={p.continue_end - p.cut_start:.2f}s, "
+                      f"guessed go: {p.guessed_go})", flush=True)
             if detected_trigger_pairs:
                 print(f"[voice-triggers] segments BEFORE apply: "
                       f"{len(segments)} kept, "
                       f"total={sum(e - s for s, e in segments):.2f}s",
                       flush=True)
                 for i, (s, e) in enumerate(segments[:20]):
-                    print(f"  seg{i}: {s:.2f}→{e:.2f}s "
+                    print(f"[voice-triggers] seg{i}: {s:.2f}→{e:.2f}s "
                           f"({e - s:.2f}s)", flush=True)
                 segments = apply_voice_triggers_to_segments(
                     segments, detected_trigger_pairs,
@@ -797,7 +804,7 @@ def analyze_video(
                       f"total={sum(e - s for s, e in segments):.2f}s",
                       flush=True)
                 for i, (s, e) in enumerate(segments[:20]):
-                    print(f"  seg{i}: {s:.2f}→{e:.2f}s "
+                    print(f"[voice-triggers] seg{i}: {s:.2f}→{e:.2f}s "
                           f"({e - s:.2f}s)", flush=True)
                 # Also drop subtitles inside cut ranges so they don't
                 # come back via the editor.
@@ -805,7 +812,7 @@ def analyze_video(
                     subtitles, detected_trigger_pairs,
                 )
         except Exception as e:
-            print(f"[voice-triggers] error: {e}", flush=True)
+            print(f"[voice-triggers] error: {type(e).__name__}", flush=True)
 
     # Final consolidation — after ALL cut passes (silence, filler,
     # stutter, smart_cut, voice_triggers), any segment shorter than

@@ -864,10 +864,14 @@ def layer_plan(layer_in: dict[str, Any], timeout: float = 120) -> dict[str, Any]
     r = subprocess.run(_node_cmd("plan"), input=json.dumps(layer_in).encode(),
                        capture_output=True, timeout=timeout)
     if r.returncode != 0:
-        # 3: a font file failed to load; 4: characters no font covers.
+        # 3: a font file failed to load; 4: characters no font covers
+        # (counted, never named: render-layer.ts). The first line only —
+        # what the layer says of itself, not a stack of the captions.
         cls = CaptionFontError if r.returncode in (3, 4) else CaptionLayerError
+        first = (r.stderr.decode(errors="replace").strip().splitlines()
+                 or [""])[0][:300]
         raise cls(f"caption layer plan failed (exit {r.returncode}): "
-                  f"{r.stderr.decode(errors='replace')[-600:]}")
+                  f"{first}")
     return json.loads(r.stdout.decode())
 
 

@@ -365,9 +365,12 @@ class AudioAnalyzer:
         self._sample_rate = None
         self._filler_words = None
 
-    def _report(self, message, step=None, total_steps=None, progress=None):
-        """Gibt Status aus und ruft optional den Callback auf."""
-        print(message)
+    def _report(self, message, step=None, total_steps=None, progress=None,
+                log=None):
+        """Gibt Status aus und ruft optional den Callback auf. `log`: what
+        the log gets instead of `message` (one that carries transcript
+        text: the callback's word ticker shows it, a log must not)."""
+        print(message if log is None else log)
         if self.progress_callback:
             self.progress_callback(message, step, total_steps, progress)
 
@@ -661,6 +664,7 @@ class AudioAnalyzer:
                         self._report(
                             f"Transcribing speech: {latest}",
                             step=1, total_steps=6, progress=prog,
+                            log=f"Transcribing speech... {prog:.0%}",
                         )
 
         result = {

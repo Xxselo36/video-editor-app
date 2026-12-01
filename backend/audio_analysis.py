@@ -129,8 +129,11 @@ def analyze_audio(path: str, *, loudness: bool = True, peaks: bool = True,
         err.seek(0)
         stderr = err.read().decode("utf-8", "replace")
     if proc.returncode != 0:
+        # -v info (loudnorm's report) also dumps the mezz's metadata:
+        # only ffmpeg's own error lines go to the log
+        from src.ffmpeg_utils import ffmpeg_cause
         print(f"[audio] measurement failed (rc={proc.returncode}): "
-              f"{stderr[-400:]}", flush=True)
+              f"{ffmpeg_cause(stderr)}", flush=True)
         return None, None
     loud = parse_loudnorm(stderr) if loudness else None
     blob = None
