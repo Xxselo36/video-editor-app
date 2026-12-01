@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
-import { NOTICE_MAIL, OPERATOR } from "@/lib/legal";
+import { H, LegalPage, LegalTitle, Mail } from "@/components/legal/LegalPage";
+import { OPERATOR } from "@/lib/legal";
+import { DsaSections } from "@/components/legal/DsaSections";
 
 export const metadata: Metadata = {
   title: "Imprint – Impressum",
@@ -44,10 +44,6 @@ function Contact({ lang }: { lang: "de" | "en" }) {
   );
 }
 
-// CleoCuts stores what users upload: a hosting service under the Digital
-// Services Act. Its contact point (Art. 11, 12) is the contact e-mail;
-// notices of illegal content (Art. 16) go there too, and the terms (§ 6)
-// say how they are handled.
 const German = (
   <>
     <LegalTitle lang="de" title="Impressum" subtitle="Angaben gemäß § 5 DDG" doc="imprint" />
@@ -67,39 +63,7 @@ const German = (
         <p>USt-IdNr. gemäß § 27a Umsatzsteuergesetz: {OPERATOR.vatId}</p>
       </>
     )}
-    <H>Zentrale Kontaktstelle für Behörden und Nutzer nach Art. 11, 12 DSA</H>
-    <p>
-      E-Mail: <Mail address={OPERATOR.email} />
-      <br />
-      Sprachen: Deutsch, Englisch
-    </p>
-    <H id="melden" anchor="melden">
-      Rechtswidrige Inhalte melden (Art. 16 DSA)
-    </H>
-    <p className="mb-2">
-      Hältst du einen Inhalt auf CleoCuts für rechtswidrig, melde ihn uns per E-Mail an{" "}
-      <Mail address={OPERATOR.email} /> – am einfachsten mit unserer{" "}
-      <Mail address={OPERATOR.email} mail={NOTICE_MAIL.de}>
-        Vorlage für die Meldung
-      </Mail>
-      . Gib darin bitte an:
-    </p>
-    <Ul>
-      <li>den Link zum Projekt oder zum Video,</li>
-      <li>warum der Inhalt rechtswidrig ist,</li>
-      <li>
-        deinen Namen und deine E-Mail-Adresse (bei Darstellungen sexuellen Missbrauchs von Kindern freiwillig),
-      </li>
-      <li>die Erklärung, dass du in gutem Glauben handelst und deine Angaben richtig und vollständig sind.</li>
-    </Ul>
-    <p className="mt-2">
-      Wir bestätigen dir den Eingang deiner Meldung und teilen dir unsere Entscheidung mit. Wie wir Meldungen
-      prüfen, steht in Abschnitt 6 der{" "}
-      <Link href="/terms" className="underline underline-offset-2">
-        Nutzungsbedingungen
-      </Link>
-      .
-    </p>
+    <DsaSections lang="de" />
     <H>Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</H>
     <p>{OPERATOR.name}, Anschrift wie oben.</p>
     <H>Verbraucherstreitbeilegung</H>
@@ -134,37 +98,7 @@ const English = (
         <p>VAT identification number under § 27a of the German VAT Act: {OPERATOR.vatId}</p>
       </>
     )}
-    <H>Single point of contact for authorities and users under Art. 11, 12 DSA</H>
-    <p>
-      E-mail: <Mail address={OPERATOR.email} />
-      <br />
-      Languages: German, English
-    </p>
-    <H id="report" anchor="melden">
-      Report illegal content (Art. 16 DSA)
-    </H>
-    <p className="mb-2">
-      If you think content on CleoCuts is illegal, report it to us by e-mail at <Mail address={OPERATOR.email} />{" "}
-      — easiest with our{" "}
-      <Mail address={OPERATOR.email} mail={NOTICE_MAIL.en}>
-        notice template
-      </Mail>
-      . Please include:
-    </p>
-    <Ul>
-      <li>the link to the project or the video;</li>
-      <li>why the content is illegal;</li>
-      <li>your name and e-mail address (optional for child sexual abuse material);</li>
-      <li>a statement that you act in good faith and that your information is accurate and complete.</li>
-    </Ul>
-    <p className="mt-2">
-      We confirm that we received your notice and tell you our decision. How we review notices is set out in
-      section 6 of the{" "}
-      <Link href="/terms" className="underline underline-offset-2">
-        terms of service
-      </Link>
-      .
-    </p>
+    <DsaSections lang="en" />
     <H>Responsible for the content under § 18(2) MStV</H>
     <p>{OPERATOR.name}, address as above.</p>
     <H>Consumer dispute resolution</H>

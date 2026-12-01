@@ -104,9 +104,11 @@ const German = (
         Impressum, „Rechtswidrige Inhalte melden“
       </Link>
       ); jede Meldung prüft ein Mensch. Verstößt ein Inhalt gegen geltendes Recht oder gegen diese Bedingungen,
-      können wir das Projekt löschen und weitere Uploads sperren. Bist du mit unserer Entscheidung nicht
-      einverstanden – ob du gemeldet hast oder betroffen bist –, schreib uns an <Mail address={OPERATOR.email} />;
-      wir prüfen sie dann erneut. Der Weg zu den Gerichten bleibt dir offen.{" "}
+      können wir das Projekt löschen und weitere Uploads sperren.
+    </p>
+    <p className="mt-2">
+      Bist du mit unserer Entscheidung nicht einverstanden – ob du gemeldet hast oder betroffen bist –, schreib uns
+      an <Mail address={OPERATOR.email} />; wir prüfen sie dann erneut. Der Weg zu den Gerichten bleibt dir offen.{" "}
       {AUTH_ENABLED
         ? "Löschen oder sperren wir deine Inhalte, nennen wir dir die Gründe per E-Mail (Art. 17 DSA)."
         : "Solange CleoCuts ohne Konto genutzt wird, kennen wir keine Kontaktdaten der Uploader; sobald es Konten mit E-Mail-Adresse gibt, nennen wir den Betroffenen bei jeder solchen Entscheidung die Gründe per E-Mail (Art. 17 DSA)."}
@@ -264,8 +266,11 @@ const English = (
         imprint, “Report illegal content”
       </Link>
       ); a person reviews every notice. If content breaks the law or these terms, we may delete the project and
-      block further uploads. If you disagree with our decision — whether you sent the notice or are affected by
-      it — write to <Mail address={OPERATOR.email} />; we will then review it again. You can also go to court.{" "}
+      block further uploads.
+    </p>
+    <p className="mt-2">
+      If you disagree with our decision — whether you sent the notice or are affected by it — write to{" "}
+      <Mail address={OPERATOR.email} />; we will then review it again. You can also go to court.{" "}
       {AUTH_ENABLED
         ? "If we delete or block your content, we send you the reasons by e-mail (Art. 17 DSA)."
         : "As long as CleoCuts is used without an account, we know no contact details of uploaders; once there are accounts with an e-mail address, we will send those affected the reasons for every such decision by e-mail (Art. 17 DSA)."}

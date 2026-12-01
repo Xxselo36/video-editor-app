@@ -12,6 +12,8 @@
  *   2. PROCESSORS: confirm each provider's data processing agreement
  *      (DPA / AVV) and file a dated copy; re-check each `transfer` on the
  *      DPF list (dataprivacyframework.gov) whenever a provider changes.
+ *      Vercel's DPA covers Pro and Enterprise teams only, and DEPLOY.md
+ *      runs the website on the free Hobby tier.
  * TODO(owner/lawyer): after the lawyer's review, set LEGAL_DRAFT.privacy /
  *   .terms to false (removes the "Entwurf" banner).
  * Every change to what a legal text says also sets its LEGAL_UPDATED

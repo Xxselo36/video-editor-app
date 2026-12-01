@@ -15,7 +15,7 @@ export const SHARE_IMAGE_SIZE = { width: 1200, height: 630 };
 // The headline is the brand's tagline (site.ts), so the two can't drift
 // apart: one sentence per line, the last in violet ("YOU TALK." /
 // "CLEO CUTS.").
-const HEADLINE = SITE_TAGLINE.toUpperCase().split(/(?<=\.)\s+/);
+export const SHARE_HEADLINE = SITE_TAGLINE.toUpperCase().split(/(?<=\.)\s+/);
 
 async function font(...candidates: string[]): Promise<ArrayBuffer | null> {
   for (const path of candidates) {
@@ -89,8 +89,8 @@ export async function renderShareImage(): Promise<ImageResponse> {
             <div style={{ marginLeft: 16, fontSize: 44, letterSpacing: -1 }}>{SITE_NAME}</div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", fontFamily: display, fontSize: 92, lineHeight: 1.02 }}>
-            {HEADLINE.map((line, i) => (
-              <div key={line} style={i === HEADLINE.length - 1 ? { color: "#a78bfa" } : undefined}>
+            {SHARE_HEADLINE.map((line, i) => (
+              <div key={line} style={i === SHARE_HEADLINE.length - 1 ? { color: "#a78bfa" } : undefined}>
                 {line}
               </div>
             ))}
