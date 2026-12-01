@@ -78,7 +78,7 @@ export const enLanding = {
   "site.faq.price.plans": "Monthly plans, each with a set number of video minutes. All details are on the pricing page.",
   "site.faq.price.link": "See pricing",
   "site.faq.delete.q": "Can I delete my videos?",
-  "site.faq.delete.a": "Yes. Delete a video's project at any time, even while Cleo is still working on it, and the video and all its edits are removed from our servers.",
+  "site.faq.delete.a": "Yes. Delete a video's project at any time, even while Cleo is still working on it: the video and its edits are deleted from our servers right away, and the project's data leaves our database backups (which hold no videos) within 15\u00a0days. Details are in the privacy policy.",
   "site.final.title": "Film your next video with Cleo.",
   "site.final.beta": "Free during the open beta.",
 };

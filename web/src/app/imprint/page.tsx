@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { H, LegalPage, LegalTitle, Mail } from "@/components/legal/LegalPage";
 import { OPERATOR } from "@/lib/legal";
+import { DsaSections } from "@/components/legal/DsaSections";
 
 export const metadata: Metadata = {
   title: "Imprint – Impressum",
@@ -62,6 +63,7 @@ const German = (
         <p>USt-IdNr. gemäß § 27a Umsatzsteuergesetz: {OPERATOR.vatId}</p>
       </>
     )}
+    <DsaSections lang="de" />
     <H>Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</H>
     <p>{OPERATOR.name}, Anschrift wie oben.</p>
     <H>Verbraucherstreitbeilegung</H>
@@ -96,6 +98,7 @@ const English = (
         <p>VAT identification number under § 27a of the German VAT Act: {OPERATOR.vatId}</p>
       </>
     )}
+    <DsaSections lang="en" />
     <H>Responsible for the content under § 18(2) MStV</H>
     <p>{OPERATOR.name}, address as above.</p>
     <H>Consumer dispute resolution</H>

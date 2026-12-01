@@ -7,6 +7,7 @@ import {
   OPERATOR,
   PROCESSORS,
   RETENTION_DAYS,
+  SERVER_LOG_KEEP_DAYS,
   TRANSFER_BASIS,
   type ProcessorWhen,
 } from "@/lib/legal";
@@ -47,7 +48,8 @@ function Processors({ lang }: { lang: "de" | "en" }) {
     <Ul>
       {processors.map((p) => (
         <li key={p.name}>
-          <b>{p.name}</b> ({p.company[lang]}): {p.purpose[lang]}. {lang === "de" ? "Daten" : "Data"}: {p.data[lang]}.
+          <b>{p.name}</b> ({p.company[lang]}): {p.purpose[lang]}. {lang === "de" ? "Daten" : "Data"}: {p.data[lang]}.{" "}
+          {lang === "de" ? "Übermittlung in die USA" : "Transfer to the USA"}: {TRANSFER_BASIS[p.transfer][lang]}.
         </li>
       ))}
     </Ul>
@@ -71,6 +73,12 @@ const German = (
       <li>
         <b>Deine hochgeladenen Videos</b> (Bild und Ton), um sie zu schneiden, ein Transkript und Untertitel zu
         erstellen und das fertige Video zu rendern.
+      </li>
+      <li>
+        <b>Der 9:16-Ausschnitt (SmartCam)</b>: Wählst du das Format 9:16 (die Voreinstellung) und ist dein Video
+        nicht im Hochformat 9:16 gefilmt, erkennt eine Software automatisch, wo im Bild Gesichter sind, und richtet
+        den Ausschnitt danach aus. Dabei wird niemand identifiziert, und es werden keine Gesichtsdaten gespeichert –
+        nur das zugeschnittene Video.
       </li>
       <li>
         <b>Projektdaten und Bearbeitungen</b>: der Dateiname deines Videos, der Name, den du deinem Projekt gibst, das
@@ -144,7 +152,13 @@ const German = (
       nach unseren Weisungen (Art. 28 DSGVO).
     </p>
     <Processors lang="de" />
-    <p className="mt-2">{TRANSFER_BASIS.de}</p>
+    <p className="mt-2">
+      Bei jedem Anbieter steht, worauf sich die Übermittlung in die USA stützt: auf das EU-US Data Privacy
+      Framework, nach dem der Anbieter zertifiziert ist (Angemessenheitsbeschluss der EU-Kommission, Art. 45
+      DSGVO), oder auf die EU-Standardvertragsklauseln (Art. 46 Abs. 2 lit. c DSGVO, Durchführungsbeschluss (EU)
+      2021/914 der Kommission) als Teil des Auftragsverarbeitungsvertrags mit dem Anbieter. Eine Kopie der
+      Standardvertragsklauseln erhältst du auf Anfrage an <Mail address={OPERATOR.email} />.
+    </p>
     {AUTH_ENABLED && (
       <p className="mt-2">
         <b>Zahlungen.</b> Bezahlte Tarife verkauft Lemon Squeezy (Lemon Squeezy LLC, USA) als „Merchant of
@@ -165,10 +179,10 @@ const German = (
         ? "Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. Kontodaten bleiben gespeichert, bis du dein Konto löschst; Abo- und Nutzungsdaten, solange sie für die Abrechnung und die gesetzlichen Aufbewahrungsfristen nötig sind."
         : "Welche Projekte deine sind, merkt sich nur dein Browser (lokaler Speicher); löschst du die Websitedaten, ist diese Liste weg – die Projekte selbst bleiben auf unserem Server, bis sie wie oben beschrieben gelöscht werden."}{" "}
       Die Verarbeitungsstatistik und deine Antworten auf die Frage nach dem Export werden nach {EVENTS_KEEP_DAYS}{" "}
-      Tagen gelöscht, auch wenn du das Projekt vorher löschst; Server-Logs nach der Aufbewahrungsfrist des
-      jeweiligen Hosting-Anbieters. Unsere Datenbank sichern wir jede Nacht. Was wir aus ihr löschen, steht noch bis
-      zu {BACKUP_KEEP_DAYS} Tage in diesen Sicherungskopien und wird dann auch dort gelöscht; Videos sind darin nicht
-      enthalten.
+      Tagen gelöscht, auch wenn du das Projekt vorher löschst; Server-Logs löschen unsere Hosting-Anbieter
+      automatisch, spätestens nach {SERVER_LOG_KEEP_DAYS} Tagen. Unsere Datenbank sichern wir jede Nacht. Was
+      wir aus ihr löschen, steht noch bis zu {BACKUP_KEEP_DAYS} Tage in diesen Sicherungskopien und wird dann
+      auch dort gelöscht; Videos sind darin nicht enthalten.
     </p>
 
     <H>5. Stimmtest</H>
@@ -180,7 +194,19 @@ const German = (
       speichert nichts davon. Du musst den Stimmtest nicht nutzen, um CleoCuts zu verwenden.
     </p>
 
-    <H>6. Cookies und lokaler Speicher</H>
+    <H>6. Kontakt per E-Mail</H>
+    <p>
+      Schreibst du uns eine E-Mail – etwa mit einer Frage, einer Anfrage zu deinen Daten oder einer Meldung
+      rechtswidriger Inhalte&nbsp;–, verarbeiten wir deine E-Mail-Adresse, deine Nachricht und was du uns darin
+      mitteilst, um dein Anliegen zu bearbeiten und dir zu antworten. Rechtsgrundlage ist die Erfüllung unseres
+      Vertrags mit dir oder dessen Anbahnung (Art. 6 Abs. 1 lit. b DSGVO), sonst unser berechtigtes Interesse,
+      Anfragen zu beantworten (Art. 6 Abs. 1 lit. f DSGVO); bei Meldungen nach dem Digital Services Act unsere
+      Pflicht, sie zu bearbeiten (Art. 6 Abs. 1 lit. c DSGVO in Verbindung mit Art. 16 DSA). Ist dein Anliegen
+      erledigt, löschen wir die Nachricht, es sei denn, eine gesetzliche Aufbewahrungspflicht verlangt, sie
+      aufzuheben.
+    </p>
+
+    <H>7. Cookies und lokaler Speicher</H>
     <p>
       Wir verwenden keine Werbe- oder Tracking-Cookies. Auf deinem Gerät hält der lokale Speicher deines Browsers
       deine Projektliste, deine Spracheinstellung (auch im Cookie <code>cleo_lang</code>), deine zuletzt gewählten
@@ -199,14 +225,14 @@ const German = (
       </p>
     )}
 
-    <H>7. Keine automatisierten Entscheidungen</H>
+    <H>8. Keine automatisierten Entscheidungen</H>
     <p>
-      Die KI-Schritte (Transkript, Schnitte, Untertitel) bereiten dein Video vor; du prüfst und änderst das
-      Ergebnis im Editor. Eine automatisierte Entscheidung mit rechtlicher Wirkung für dich (Art. 22 DSGVO)
-      findet nicht statt.
+      Die KI-Schritte (Transkript, Schnitte, Untertitel, der 9:16-Ausschnitt) bereiten dein Video vor; du prüfst
+      und änderst das Ergebnis im Editor. Eine automatisierte Entscheidung mit rechtlicher Wirkung für dich
+      (Art. 22 DSGVO) findet nicht statt.
     </p>
 
-    <H>8. Deine Rechte</H>
+    <H>9. Deine Rechte</H>
     <p>
       Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung
       der Verarbeitung (Art. 18) und Datenübertragbarkeit (Art. 20). Einer Verarbeitung auf Grundlage unseres
@@ -215,7 +241,7 @@ const German = (
       Kontakt: <Mail address={OPERATOR.email} />
     </p>
 
-    <H>9. Änderungen</H>
+    <H>10. Änderungen</H>
     <p>
       Wir passen diese Erklärung an, wenn sich der Dienst oder die Rechtslage ändert. Es gilt die jeweils hier
       veröffentlichte Fassung.
@@ -235,6 +261,11 @@ const English = (
       <li>
         <b>Videos you upload</b> (image and audio), to cut them, create a transcript and captions, and render the
         finished video.
+      </li>
+      <li>
+        <b>The 9:16 crop (SmartCam)</b>: if you choose the 9:16 format (the default) and your video wasn&apos;t
+        filmed in 9:16, software automatically detects where faces are in the picture and aligns the crop with
+        them. Nobody is identified and no face data is kept — only the cropped video.
       </li>
       <li>
         <b>Project data and edits</b>: the file name of your video, the name you give the project, the transcript,
@@ -308,7 +339,13 @@ const English = (
       instructions (Art. 28 GDPR).
     </p>
     <Processors lang="en" />
-    <p className="mt-2">{TRANSFER_BASIS.en}</p>
+    <p className="mt-2">
+      Each provider shows what the transfer to the USA is based on: the EU-US Data Privacy Framework, under
+      which the provider is certified (adequacy decision of the European Commission, Art. 45 GDPR), or the EU
+      Standard Contractual Clauses (Art. 46(2)(c) GDPR, Commission Implementing Decision (EU) 2021/914) as part
+      of the data processing agreement with the provider. You can get a copy of the Standard Contractual Clauses
+      on request at <Mail address={OPERATOR.email} />.
+    </p>
     {AUTH_ENABLED && (
       <p className="mt-2">
         <b>Payments.</b> Paid plans are sold by Lemon Squeezy (Lemon Squeezy LLC, USA) as Merchant of Record:
@@ -328,9 +365,10 @@ const English = (
         ? "Your list of projects is stored with your account and removed together with each project. Account data is kept until you delete your account; records of subscriptions and usage are kept as long as needed for billing and the statutory retention periods."
         : "Which projects are yours is kept only in your browser (local storage); clearing the site data removes that list, but the projects themselves stay on our server until they are deleted as described above."}{" "}
       The processing statistics and your answers to the question after an export are deleted after{" "}
-      {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project before; server logs after the hosting
-      provider&apos;s log retention period. We back up our database every night. Whatever we delete from it stays
-      in these backups for up to {BACKUP_KEEP_DAYS} days and is then deleted there too; they contain no videos.
+      {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project before; our hosting providers delete server
+      logs automatically, after {SERVER_LOG_KEEP_DAYS} days at the latest. We back up our database every night.
+      Whatever we delete from it stays in these backups for up to {BACKUP_KEEP_DAYS} days and is then deleted
+      there too; they contain no videos.
     </p>
 
     <H>5. Voice test</H>
@@ -342,7 +380,18 @@ const English = (
       don&apos;t need the voice test to use CleoCuts.
     </p>
 
-    <H>6. Cookies and local storage</H>
+    <H>6. Contact by e-mail</H>
+    <p>
+      If you e-mail us — with a question, a request about your data or a notice of illegal content, for example&nbsp;—
+      we process your e-mail address, your message and what you tell us in it, to deal with your request and
+      answer you. The legal basis is the performance of our contract with you or steps before entering into it
+      (Art. 6(1)(b) GDPR), otherwise our legitimate interest in answering enquiries (Art. 6(1)(f) GDPR); for
+      notices under the Digital Services Act, our obligation to process them (Art. 6(1)(c) GDPR in conjunction
+      with Art. 16 DSA). Once your request is settled, we delete the message, unless a statutory retention
+      obligation requires us to keep it.
+    </p>
+
+    <H>7. Cookies and local storage</H>
     <p>
       We use no advertising or tracking cookies. On your device, your browser&apos;s local storage keeps your list
       of projects, your language setting (also in the <code>cleo_lang</code>{" "}cookie), your last-used upload
@@ -360,13 +409,13 @@ const English = (
       </p>
     )}
 
-    <H>7. No automated decisions</H>
+    <H>8. No automated decisions</H>
     <p>
-      The AI steps (transcript, cuts, captions) prepare your video; you review and change the result in the
-      editor. No automated decision with legal effect on you (Art. 22 GDPR) is made.
+      The AI steps (transcript, cuts, captions, the 9:16 crop) prepare your video; you review and change the
+      result in the editor. No automated decision with legal effect on you (Art. 22 GDPR) is made.
     </p>
 
-    <H>8. Your rights</H>
+    <H>9. Your rights</H>
     <p>
       You have the right to access (Art. 15 GDPR), rectification (Art. 16), erasure (Art. 17), restriction of
       processing (Art. 18) and data portability (Art. 20). You can object at any time to processing based on our
@@ -374,7 +423,7 @@ const English = (
       (Art. 77), in particular in the member state where you live. Contact: <Mail address={OPERATOR.email} />
     </p>
 
-    <H>9. Changes</H>
+    <H>10. Changes</H>
     <p>
       We update this policy when the service or the law changes. The version published here applies.
     </p>

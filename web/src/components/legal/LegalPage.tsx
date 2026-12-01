@@ -9,7 +9,8 @@ import Link from "next/link";
 import { LogoWord } from "@/components/Logo";
 import { LanguageSwitcher } from "@/i18n";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { LEGAL_DRAFT, LEGAL_UPDATED, type LegalDoc } from "@/lib/legal";
+import { LEGAL_DRAFT, LEGAL_UPDATED, mailto, type LegalDoc } from "@/lib/legal";
+import { LegalAnchors } from "./LegalAnchors";
 import { LegalLangNote } from "./LegalLangNote";
 
 export function LegalPage({ de, en }: { de: React.ReactNode; en: React.ReactNode }) {
@@ -25,6 +26,7 @@ export function LegalPage({ de, en }: { de: React.ReactNode; en: React.ReactNode
         <LanguageSwitcher />
       </header>
       <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10 text-sm leading-relaxed">
+        <LegalAnchors />
         <LegalLangNote />
         <article lang="de" data-legal-lang="de">
           {de}
@@ -78,9 +80,16 @@ export function LegalTitle({
   );
 }
 
-export function H({ children }: { children: React.ReactNode }) {
+/** A section heading. A section other pages link to gets an `id` in each
+ *  language and the same `anchor` in both (see LegalAnchors). */
+export function H({ children, id, anchor }: { children: React.ReactNode; id?: string; anchor?: string }) {
   return (
-    <h2 className="mb-2 mt-8 font-semibold" style={{ color: "var(--text-strong)" }}>
+    <h2
+      id={id}
+      data-anchor={anchor}
+      className="mb-2 mt-8 scroll-mt-6 font-semibold"
+      style={{ color: "var(--text-strong)" }}
+    >
       {children}
     </h2>
   );
@@ -90,10 +99,20 @@ export function Ul({ children }: { children: React.ReactNode }) {
   return <ul className="list-disc space-y-1 pl-5">{children}</ul>;
 }
 
-export function Mail({ address }: { address: string }) {
+/** A mailto link: the address as its text, or `children` with a
+ *  prefilled `mail` (subject and body). */
+export function Mail({
+  address,
+  mail,
+  children,
+}: {
+  address: string;
+  mail?: { subject: string; body: string[] };
+  children?: React.ReactNode;
+}) {
   return address.includes("@") && !address.startsWith("[") ? (
-    <a href={`mailto:${address}`} className="underline underline-offset-2">
-      {address}
+    <a href={mailto(address, mail)} className="underline underline-offset-2">
+      {children ?? address}
     </a>
   ) : (
     <>{address}</>

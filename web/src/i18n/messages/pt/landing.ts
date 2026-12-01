@@ -68,7 +68,7 @@ export const ptLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.plans": "Planos mensais, cada um com uma quantidade fixa de minutos de vídeo. Todos os detalhes estão na página de preços.",
   "site.faq.price.link": "Ver preços",
   "site.faq.delete.q": "Posso excluir meus vídeos?",
-  "site.faq.delete.a": "Sim. Exclua o projeto quando quiser, mesmo enquanto a Cleo ainda está trabalhando nele, e o vídeo e todas as edições são removidos dos nossos servidores.",
+  "site.faq.delete.a": "Sim. Exclua o projeto quando quiser, mesmo enquanto a Cleo ainda está trabalhando nele: o vídeo e as edições são apagados dos nossos servidores na hora, e os dados do projeto saem dos backups do nosso banco de dados (que não guardam vídeos) em até 15\u00a0dias. Os detalhes estão na política de privacidade.",
   "site.final.title": "Grave seu próximo vídeo com a Cleo.",
   "site.final.beta": "Gratuito durante o beta aberto.",
 };
