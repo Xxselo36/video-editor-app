@@ -58,6 +58,7 @@ import {
   memo,
   startTransition,
   useCallback,
+  useDeferredValue,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -196,6 +197,9 @@ const MAGNIFY_PPS = 1000;
 const MAGNIFY_SETTLE_FRAMES = 30;
 /** The frame grid shows from this many px per frame. */
 const FRAME_GRID_PX = 4;
+/** The trim readout leans inward within this far of the view's ends (px):
+ *  half its widest text ("Clip verwijderen", about 118 px) and some. */
+const READOUT_LEAN_PX = 64;
 /** A released trim edge inside a word goes to the gap next to it within this far on screen (drag-9/13), at most WORD_SNAP_MAX_S. */
 const WORD_SNAP_PX = 12;
 const WORD_SNAP_MAX_S = 0.25;
@@ -464,13 +468,6 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
     /** An end trim scrolled toward the strip's end: it may scroll a zone past it (writeExtent). */
     runway: boolean;
   } | null>(null);
-  /** The clip the ripple's layers split after (the clip trimmed last):
-   *  they stay split after its trim while it is selected, so the release
-   *  and the next trim of the same clip remake no clip (moved to another
-   *  parent, React makes it anew: +25 ms of the release at 4x CPU on 103
-   *  clips, measured). Another selection or a reorder puts everything back
-   *  in one layer. */
-  const [tailFrom, setTailFrom] = useState<string | null>(null);
   const [trimming, setTrimming] = useState<{
     id: string;
     mode: "start" | "end";
@@ -844,7 +841,6 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
     setDragSegs(startSegs);
     const s0 = startSegs.find((x) => x.id === id);
     setTrimming({ id, mode, start0: s0?.start ?? 0, end0: s0?.end ?? 0, startSegs, touch: e.pointerType === "touch" });
-    setTailFrom(id);
   };
   /**
    * The trim at pointer x, the strip scrolled `pan` px further (the edge
@@ -852,19 +848,33 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
    * where it is now (trimView.pressScroll; the magnifier changes the zoom
    * mid-drag, the edge keeps its distance to the finger). The neighbour
    * snap is a few px on screen (drag-13); the clip may shrink to nothing
-   * (it goes on release, state-3). Drawn in this frame (flushSync): the
+   * (it goes on release, state-3), at most to `minLen` (the edge scroll).
+   * The edge doesn't leave the view: a finger past its ends (the last
+   * clip's end grown through the edge zone) keeps the edge, its readout
+   * and the release in sight at the view's end (an edge pressed outside
+   * it stays where it was: no jump). Drawn in this frame (flushSync): the
    * trimmed clip, the clips after it (the ripple effect) and a start
    * trim's scroll together. The video shows the edge (drag-9).
    */
-  const trimAt = (d: NonNullable<typeof dragRef.current>, clientX: number, pan = 0) => {
+  const trimAt = (d: NonNullable<typeof dragRef.current>, clientX: number, pan = 0, minLen = 0) => {
     const k = layout.current.contentW / d.total;
     const press = pressScroll(d.mode, d.eff, shiftOf(d) * k) + pan;
-    const seconds = (clientX - d.grabPx - d.origin + press) / k;
-    const next = trimToStep(d.startSegs, d.id, d.mode, seconds, d.bounds, { snapS: snapRadiusS(k), minLen: 0 });
+    // the view's ends (or where the edge was pressed, outside them)
+    const edge0 = d.x0 - d.grabPx;
+    const lo = Math.min(d.view.left, edge0);
+    const hi = Math.max(d.view.right, edge0);
+    const seconds = (Math.min(hi, Math.max(lo, clientX - d.grabPx)) - d.origin + press) / k;
+    const next = trimToStep(d.startSegs, d.id, d.mode, seconds, d.bounds, { snapS: snapRadiusS(k), minLen });
     const was = d.last.find((x) => x.id === d.id);
     d.last = next;
     // (the scroll is written with the render's DOM, the ripple effect)
     d.eff = trimScroll(d.mode, press, shiftOf(d) * k);
+    // a snap onto a bound there (a few px on, drag-13) doesn't take the
+    // edge out of the view either: the strip scrolls those px instead
+    const sec = drawnEdgeSec(d);
+    const ex = sec === null ? lo : d.origin - d.eff + sec * k;
+    if (ex > hi) d.eff += ex - hi;
+    else if (ex < lo) d.eff -= lo - ex;
     flushSync(() => {
       setDragSegs(next);
       setScrollX(d.eff);
@@ -924,17 +934,23 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       }
       const { dir, depth } = edgeDepth(d.clientX, d.view, d.x0);
       const k = layout.current.contentW / d.total;
-      // the edge at its limit that way (a neighbour's footage, the 0.1 s minimum): no further
+      // the edge at its limit that way (a neighbour's footage, or the
+      // shortest clip the release keeps after its frame snap: scrolled
+      // shorter, the clip stays — only a drag by hand trims it away,
+      // state-3): no further
       const cur = d.last.find((x) => x.id === d.id);
+      const shrink = d.mode === "end" ? dir < 0 : dir > 0;
+      const fr = p.fps && p.fps > 0 ? exactFps(p.fps) : 0;
+      const keep = MIN_CLIP_S + (fr ? 0.5 / fr : 0);
       const atLimit =
         !!cur &&
         (d.mode === "end"
           ? dir > 0
             ? cur.end >= d.bounds.next - 1e-6
-            : cur.end <= cur.start + 0.1 + 1e-6
+            : cur.end <= cur.start + keep + 1e-6
           : dir < 0
             ? cur.start <= d.bounds.prev + 1e-6
-            : cur.start >= cur.end - 0.1 - 1e-6);
+            : cur.start >= cur.end - keep - 1e-6);
       if (d.mode === "end" && dir > 0 && !atLimit && !d.runway) {
         d.runway = true;
         writeExtent(d, k);
@@ -971,16 +987,17 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
         : d.mode === "end"
           ? dir > 0
             ? d.bounds.next - cur.end
-            : cur.end - cur.start - 0.1
+            : cur.end - cur.start - keep
           : dir < 0
             ? cur.start - d.bounds.prev
-            : cur.end - 0.1 - cur.start;
+            : cur.end - keep - cur.start;
       if (Math.abs(pan) > room * k) {
         pan = dir * Math.max(0, room * k);
         d.panRest = 0;
       }
       if (d.mode === "end") pan = Math.max(-d.eff, Math.min(max - d.eff, pan));
-      if (pan) trimAt(d, d.clientX, pan);
+      // (shorter: never below that, whatever the 0.01 s grid rounds to)
+      if (pan) trimAt(d, d.clientX, pan, shrink ? keep : 0);
       edgeScroll.current = requestAnimationFrame(step);
     };
     edgeScroll.current = requestAnimationFrame(step);
@@ -995,15 +1012,19 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
     }
     d.clientX = e.clientX;
     trimAt(d, e.clientX);
+    // a move re-arms the magnifier, in an edge zone too: moving, it never
+    // zooms in (owner: not during a rough cut), also where the strip can't
+    // scroll on (the clip's limit, the strip's start); while it scrolls,
+    // the edge scroll holds the magnifier off (runEdgeScroll)
+    if (Math.abs(e.clientX - d.holdX) > 3) {
+      d.holdX = e.clientX;
+      armMagnify(d);
+    }
     if (edgeDepth(d.clientX, d.view, d.x0).dir !== 0) {
       if (!edgeScroll.current) runEdgeScroll();
     } else {
       d.zoneAt = 0;
       d.panRest = 0;
-      if (Math.abs(e.clientX - d.holdX) > 3) {
-        d.holdX = e.clientX;
-        armMagnify(d);
-      }
     }
   };
   const endTrim = (e: { type: string; clientX: number; clientY: number; timeStamp: number }) => {
@@ -1241,8 +1262,6 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       if (touch) navigator.vibrate?.(10);
       const from = liveSegs();
       putReorder({ id: seg.id, startSegs: from, grab: x0 - box.left, left: box.left - rect.left, order: from });
-      // its clips cross the ripple's split as they make room: one layer
-      setTailFrom(null);
     }, HOLD_MS);
     holdRef.current = { pointerId, timer };
   };
@@ -1695,6 +1714,30 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
   // (drag-12-rest: one element per move, not 200), the clips after it in
   // the ripple's layers (moved by the ripple effect above)
   const rest = useMemo(() => (trimming ? layOut(trimming.startSegs) : null), [trimming]);
+  // Between trims the ripple's layers split after the selected clip, made
+  // in the background (deferred): a trim starts on the selected clip, so
+  // its press finds the clips after it in their layer and moves none to
+  // another parent (moved, React makes each anew: the press of a clip's
+  // first trim was a 140 ms task at CPU x4 on 103 clips, measured, and
+  // selecting another clip as much again). A reorder keeps the order it
+  // started from meanwhile: a clip that crosses the split stays in its
+  // layer (both draw alike at rest), none is made anew under the finger.
+  const splitSrc = reorder ? reorder.startSegs : shown;
+  const splitOrder = useMemo(
+    () =>
+      splitSrc
+        .filter((x) => !x.disabled)
+        .map((x) => x.id)
+        .join("\n"),
+    [splitSrc],
+  );
+  const splitSel = useDeferredValue(p.selected);
+  const splitIds = useDeferredValue(splitOrder);
+  const splitTail = useMemo(() => {
+    const ids = splitIds.split("\n");
+    const k = splitSel ? ids.indexOf(splitSel) : -1;
+    return k >= 0 && k < ids.length - 1 ? new Set(ids.slice(k + 1)) : null;
+  }, [splitSel, splitIds]);
   // drawn width of every clip (px): how far a seam's hit area may reach into it
   const clipPx = useMemo(() => new Map(clips.map((c) => [c.seg.id, c.width * pps - c.padL - c.padR])), [clips, pps]);
   useLayoutEffect(() => {
@@ -1807,14 +1850,18 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
     const edge = trimming.mode === "start" ? c.seg.start : c.seg.end;
     const at = trimming.mode === "start" ? c.left : c.left + c.width;
     const x = at * pps;
-    if (removing) return { x, text: t("editor.trim.remove"), removing: true, edge: undefined };
+    // centred on the edge; near an end of the view it leans inward, whole
+    // on screen up to the edge at the view's end (trimAt keeps it there)
+    const inward = (room: number) => Math.min(1, Math.max(0, 1 - room / READOUT_LEAN_PX));
+    const lean = -50 * (1 + inward(scrollX + viewW - x) - inward(x - scrollX));
+    if (removing) return { x, lean, text: t("editor.trim.remove"), removing: true, edge: undefined };
     // the edge's frame, which the export uses (the handle itself moves in 0.01 s) ...
     const used = frameEdge(edge, fps);
     // ... read on the ruler's clock: the edited video's time where the strip
     // draws the edge. The source time read as another second (owner: "29,30 s"
     // above a ruler at 24,0). data-edge keeps the source second.
     const shown = Math.max(0, at + (used - edge));
-    return { x, text: `${shown.toFixed(2).replace(".", dec)} s`, removing: false, edge: used };
+    return { x, lean, text: `${shown.toFixed(2).replace(".", dec)} s`, removing: false, edge: used };
   })();
   const magnified = boost !== undefined;
 
@@ -1895,30 +1942,30 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
   const seamEl = (v: SeamView, kind: PieceKind | null) => seamElement(v, kind, ctx);
   // during a trim: the clips up to the trimmed one (it drawn live) and the
   // seams before it, then the ripple's layers — the clips after it, the
-  // seams after them (all seams still over all clips). Split so after the
-  // trim too (tailFrom), the clips as laid out now.
+  // seams after them (all seams still over all clips). Between trims split
+  // the same way after the selected clip (splitTail), the clips as laid
+  // out now.
   let headClips: React.ReactNode[] | null = null;
   let tailClips: React.ReactNode[] | null = null;
   let headSeams: React.ReactNode[] | null = null;
   let tailSeams: React.ReactNode[] | null = null;
-  // (only while that clip is selected: a trim starts on the selected clip,
-  // which so is never in the moving layer — made anew there, its handle
-  // would lose the pointer it captured)
-  const splitAfter =
-    !trimming && !reorder && tailFrom && tailFrom === p.selected && clips.some((c) => c.seg.id === tailFrom) ? tailFrom : null;
-  if (splitAfter) {
+  if (!trimming && splitTail) {
     headClips = [];
     tailClips = [];
-    let after = false;
     const inTail = new Set<string>();
     for (const c of clips) {
-      (after ? tailClips : headClips).push(clipEl(c));
-      if (after) inTail.add(c.seg.id);
-      if (c.seg.id === splitAfter) after = true;
+      // the selected clip never in the moving layer, the split not made
+      // yet for it either: a trim of it would make it anew there, and its
+      // handle would lose the pointer it captured
+      const tail = splitTail.has(c.seg.id) && c.seg.id !== p.selected;
+      (tail ? tailClips : headClips).push(clipEl(c));
+      if (tail) inTail.add(c.seg.id);
     }
-    headSeams = [];
-    tailSeams = [];
-    for (const v of seamViews) (inTail.has(v.prev) ? tailSeams : headSeams).push(seamEl(v, seamKinds[v.k]));
+    if (!reorder) {
+      headSeams = [];
+      tailSeams = [];
+      for (const v of seamViews) (inTail.has(v.prev) ? tailSeams : headSeams).push(seamEl(v, seamKinds[v.k]));
+    }
   } else if (rest && restClipEls && trimming && rippleAfter) {
     headClips = [];
     tailClips = [];
@@ -2036,7 +2083,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
         {readout && (
           <span
             className={`${s.mono} ${s.trimReadout}`}
-            style={{ left: readout.x }}
+            style={{ left: readout.x, transform: `translateX(${readout.lean}%)` }}
             data-removing={readout.removing || undefined}
             data-edge={readout.edge}
             data-testid="ed-trim-readout"

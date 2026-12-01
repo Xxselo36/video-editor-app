@@ -485,8 +485,8 @@ test.describe("editor v2: the trim flow, round 2", TAG, () => {
     // starts, the press the same mouse press. A release settles unless the
     // trim was magnified (held MAGNIFY_MS: the zoom goes back instead):
     // round 5 trimmed clip 0's end to 25 px on the phone, into the strip's
-    // edge zone (trimView.edgeZonePx: the strip at Fit can't scroll, the
-    // moves there don't re-arm the magnifier), and the slow touch moves of a busy
+    // edge zone (trimView.edgeZonePx: the strip at Fit can't scroll; the
+    // moves there didn't re-arm the magnifier then), and the slow touch moves of a busy
     // run (60–120 ms each) let it fire before the release now and then —
     // no settle (1 in 10–20). Clip 1 is trimmed instead, its end handle
     // well inside the view at the release: every move re-arms the

@@ -151,6 +151,27 @@ describe("UX10: 0.1 s ruler marks, precise trims, the frame grid, reordering", (
     expect(trimToStep(clips, "b", "end", 50, trimBounds(clips, "b", 7.234))[1].end).toBe(7.234);
   });
 
+  it("a drag back onto the step an off-grid edge started on gives that edge back: nothing to commit", () => {
+    // (cuts sit off the 0.01 s grid: b's start at 17.063 s, a's end at 13.656 s)
+    const clips: EditorSeg[] = [
+      { id: "a", start: 7.322, end: 13.656 },
+      { id: "b", start: 17.063, end: 20.84 },
+    ];
+    const bounds = trimBounds(clips, "b", 30);
+    // b's start sits at 6.334 s of the strip: back there (a hair off, or
+    // within half a step) it is the same edge, not the grid's 17.06
+    for (const at of [6.334 + 1e-9, 6.331, 6.336]) {
+      expect(trimToStep(clips, "b", "start", at, bounds, { minLen: 0 })[1].start).toBe(17.063);
+    }
+    // a step away it moves on the grid as before
+    expect(trimToStep(clips, "b", "start", 6.344, bounds, { minLen: 0 })[1].start).toBe(17.07);
+    expect(trimToStep(clips, "b", "start", 6.324, bounds, { minLen: 0 })[1].start).toBe(17.05);
+    // the same for an end
+    const aBounds = trimBounds(clips, "a", 30);
+    expect(trimToStep(clips, "a", "end", 6.334 - 1e-9, aBounds, { minLen: 0 })[0].end).toBe(13.656);
+    expect(trimToStep(clips, "a", "end", 6.354, aBounds, { minLen: 0 })[0].end).toBe(13.68);
+  });
+
   it("puts a released edge exactly on frame k / fps, the one both exports cut at (review 13)", () => {
     for (const stored of [24, 25, 29.97, 30, 59.94, 60]) {
       const fps = exactFps(stored);

@@ -297,9 +297,11 @@ export const roundToStep = (t: number) => Math.round(t / TRIM_STEP_S) / Math.rou
 /**
  * trimTo with the moved edge on the TRIM_STEP_S grid (the handle while
  * dragging). An edge snapped onto a neighbour's footage (or held at a
- * bound) stays exactly there. On release snapTrimToFrame puts the edge
- * on the frame both exports cut at; the frame grid the dock draws while
- * zoomed in shows where those are.
+ * bound) stays exactly there, and so does one back on the step it started
+ * on: an edge off the grid (most cuts are) is the same edge again, so a
+ * drag that ends where it started changes nothing (no undo step, no save).
+ * On release snapTrimToFrame puts the edge on the frame both exports cut
+ * at; the frame grid the dock draws while zoomed in shows where those are.
  */
 export function trimToStep(
   startSegs: EditorSeg[],
@@ -310,15 +312,17 @@ export function trimToStep(
   opts: TrimOpts = {},
 ): EditorSeg[] {
   const minLen = opts.minLen ?? 0.1;
+  const s0 = startSegs.find((x) => x.id === id);
+  const home = (v: number, was: number | undefined) => (was !== undefined && Math.abs(v - was) < TRIM_STEP_S / 2 ? was : v);
   return trimTo(startSegs, id, mode, seconds, bounds, opts).map((s) => {
     if (s.id !== id) return s;
     if (mode === "start") {
       if (s.start === bounds.prev) return s;
-      const v = Math.max(bounds.prev, Math.min(s.end - minLen, roundToStep(s.start)));
+      const v = home(Math.max(bounds.prev, Math.min(s.end - minLen, roundToStep(s.start))), s0?.start);
       return v === s.start ? s : { ...s, start: v };
     }
     if (s.end === bounds.next) return s;
-    const v = Math.min(bounds.next, Math.max(s.start + minLen, roundToStep(s.end)));
+    const v = home(Math.min(bounds.next, Math.max(s.start + minLen, roundToStep(s.end))), s0?.end);
     return v === s.end ? s : { ...s, end: v };
   });
 }

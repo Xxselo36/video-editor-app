@@ -57,6 +57,43 @@ async function holdUpload(page: Page): Promise<() => void> {
 
 const screen = (page: Page) => page.getByTestId("start-screen");
 
+/** An interrupted upload's resume record (lib/uploadResume), as a reload
+ *  leaves it: offered on New video after the next load. */
+async function seedResume(page: Page, name: string, source: "picker" | "any" = "picker") {
+  await page.evaluate(
+    ({ name, source }) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("cleocuts-uploads", 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains("uploads")) req.result.createObjectStore("uploads", { keyPath: "fp" });
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const tx = req.result.transaction("uploads", "readwrite");
+          const now = Date.now();
+          tx.objectStore("uploads").put({
+            v: 2,
+            fp: "m1:60000000:ab12",
+            name,
+            size: 60_000_000,
+            ticket: "t",
+            storage_key: "uploads/x.mov",
+            part_size: 16 * 1024 * 1024,
+            parts_total: 4,
+            done: [1, 2],
+            created_at: now - 600_000,
+            updated_at: now - 600_000,
+            expires_at: now + 86_400_000,
+            source,
+          });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { name, source },
+  );
+}
+
 test("the defaults are preselected; Let’s go creates the job with them @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const posts = await watchJobPosts(page);
@@ -484,7 +521,33 @@ test("New video names the terms before a pick: in the card, above a phone's tab 
   expect(chooser).toBe(false);
 });
 
+test("with an interrupted upload offered too, New video's terms stay above a phone's tab bar @editor-v2", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a phone's tab bar");
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  await seedResume(page, "Interview_Folge_12_final.MOV");
+  await page.waitForLoadState("networkidle");
+  await page.reload();
+  await expect(page.getByTestId("start-resume")).toContainText("Interview_Folge_12_final.MOV");
+  const terms = page.getByTestId("upload-dropzone").getByTestId("upload-terms");
+  const clear = async () => {
+    const bar = (await page.getByTestId("tabbar").boundingBox())!;
+    const box = (await terms.boundingBox())!;
+    return bar.y - (box.y + box.height);
+  };
+  // phones tall enough for the larger frames of a card with nothing else on it
+  for (const [width, height] of [
+    [360, 800],
+    [393, 786],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(clear, { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+  }
+});
+
 test("New video's example frames: three stills, hidden from assistive tech; the card keeps its size while they come and takes their tap @editor-v2", async ({ page }) => {
+  // The front still comes with the page: preloaded in its head.
+  const html = await (await page.request.get("/app/new")).text();
+  expect(html).toMatch(/<link rel="preload"[^>]*ring-cafe-270\.webp 270w/);
   // The stills held back until the screen has settled.
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
@@ -1240,38 +1303,8 @@ test.describe("on an iPhone", () => {
 
   test("an interrupted upload picked with Pick anyway resumes with that chooser after a reload @editor-v2", async ({ page }) => {
     await openWithStorage(page, "/app/new");
-    // Its resume record (lib/uploadResume), as the reload left it.
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          const req = indexedDB.open("cleocuts-uploads", 1);
-          req.onupgradeneeded = () => {
-            if (!req.result.objectStoreNames.contains("uploads")) req.result.createObjectStore("uploads", { keyPath: "fp" });
-          };
-          req.onerror = () => reject(req.error);
-          req.onsuccess = () => {
-            const tx = req.result.transaction("uploads", "readwrite");
-            const now = Date.now();
-            tx.objectStore("uploads").put({
-              v: 2,
-              fp: "m1:60000000:ab12",
-              name: "IMG_0046.MOV",
-              size: 60_000_000,
-              ticket: "t",
-              storage_key: "uploads/x.mov",
-              part_size: 16 * 1024 * 1024,
-              parts_total: 4,
-              done: [1, 2],
-              created_at: now - 600_000,
-              updated_at: now - 600_000,
-              expires_at: now + 86_400_000,
-              source: "any",
-            });
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-          };
-        }),
-    );
+    // Its resume record, as the reload left it.
+    await seedResume(page, "IMG_0046.MOV", "any");
     // The page's own loads done first: Playwright's Linux WebKit sometimes
     // fails a reload that cuts off a burst of them ("WebKit encountered an
     // internal error"), and logs each fetch it cuts off as a page error.

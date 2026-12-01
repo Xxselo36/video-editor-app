@@ -234,20 +234,6 @@
     transform: translateX(0) translateZ(var(--side-z)) rotateY(0deg);
   }
 }
-/* A file held over the card: the stack opens, the side frames come
- * forward out of their veil (the front one waits for it). */
-.drop[data-over] .example[data-slot="front"] {
-  translate: 0 -4px;
-}
-.drop[data-over] .example[data-slot="left"] {
-  translate: calc(var(--w) * -0.1) 0;
-}
-.drop[data-over] .example[data-slot="right"] {
-  translate: calc(var(--w) * 0.1) 0;
-}
-.drop[data-over] .example::after {
-  opacity: 0.25;
-}
 .pill {
   display: inline-flex;
   align-items: center;
@@ -368,7 +354,7 @@
   .drop:hover {
     border-color: var(--border-hover);
   }
-  /* The stack opens a little; a held file opens it further (above). */
+  /* The stack opens a little; a held file opens it further (below). */
   .drop:hover .example[data-slot="front"] {
     translate: 0 -3px;
   }
@@ -397,6 +383,22 @@
     background: var(--surface-1);
   }
 }
+/* A file held over the card: the stack opens further than on hover, the
+ * side frames come forward out of their veil (the front one waits for
+ * it). After the hover rules: a pointer resting on the card before the
+ * drag came in keeps :hover meanwhile. */
+.drop[data-over] .example[data-slot="front"] {
+  translate: 0 -4px;
+}
+.drop[data-over] .example[data-slot="left"] {
+  translate: calc(var(--w) * -0.1) 0;
+}
+.drop[data-over] .example[data-slot="right"] {
+  translate: calc(var(--w) * 0.1) 0;
+}
+.drop[data-over] .example::after {
+  opacity: 0.25;
+}
 
 /* Short phones (a 4.7-inch iPhone in Safari shows about 375 × 550):
  * smaller frames and closer spacing, so the terms at the card's foot are
@@ -411,10 +413,16 @@
   }
 }
 /* Tall phones and tablets (a Pixel 7 shows 412 × 839): the card is far
- * taller than what is on it, the frames can be too. */
+ * taller than what is on it, the frames can be too — not with an
+ * interrupted upload offered above it: the card then grows with what is
+ * on it, and the frames keep the old frame's size so the terms at its
+ * foot stay above the tab bar where they did. */
 @media (max-width: 959.98px) and (min-height: 780px) {
   .examples {
     --w: 128px;
+  }
+  .drop[data-resume] .examples {
+    --w: 104px;
   }
 }
 

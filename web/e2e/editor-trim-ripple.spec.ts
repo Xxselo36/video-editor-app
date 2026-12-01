@@ -9,11 +9,16 @@
  *     before it (the previous clip's right edge follows), its right edge and
  *     the clips after it stay; nothing overlaps; the release draws what was
  *     drawn just before it;
- *   - holding a handle still zooms in after 0.9 s: not at 0.6 s;
+ *   - holding a handle still zooms in after 0.9 s: not at 0.6 s, and never
+ *     while the pointer moves, in an edge zone too;
  *   - in the view's edge zone the strip keeps scrolling and the trim with
  *     it — magnified too, past one view width in one gesture — and the
- *     magnifier waits meanwhile; the last clip grows past the strip's end,
- *     the first clip's start back past the strip's start.
+ *     magnifier waits meanwhile; the last clip grows past the strip's end
+ *     (its edge and readout in sight at the view's end), the first clip's
+ *     start back past the strip's start; shortened there, a clip stops at
+ *     the shortest that stays;
+ *   - a trim's press makes no clip anew (the clips after it are in their
+ *     layer already).
  * Desktop and pixel7 (touch via CDP touch events); a v2 build (E2E_EDITOR_V2=1).
  */
 import type { Locator, Page } from "@playwright/test";
@@ -302,6 +307,7 @@ test.describe("editor v2: the ripple round", TAG, () => {
     const clip = await select(page, last, "end");
     const view = await box(strip(page));
     const max0 = await strip(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+    const viewRight = await strip(page).evaluate((el) => el.getBoundingClientRect().left + el.clientWidth);
     const h = center(await box(clip.getByTestId("clip-trim-end")));
     const p = await press(page, h.x, h.y);
     // (its end is at the strip's end, by the view's edge: on, past it)
@@ -312,8 +318,119 @@ test.describe("editor v2: the ripple round", TAG, () => {
     expect(await strip(page).evaluate((el) => el.scrollLeft)).toBeGreaterThan(max0 + 20);
     expect(await readoutEdge(page)).toBeGreaterThan(atZone + 0.3);
     await expect(strip(page)).not.toHaveAttribute("data-magnified", "true");
+    // the finger past the view's end: the edge stays in sight at the view's
+    // end, its readout whole beside it
+    const c = await box(clip);
+    expect(c.x + c.width, "the edge").toBeLessThanOrEqual(viewRight + 0.5);
+    expect(c.x + c.width, "the edge").toBeGreaterThan(viewRight - 4);
+    const ro = await box(page.getByTestId("ed-trim-readout"));
+    expect(ro.x + ro.width, "the readout").toBeLessThanOrEqual(viewRight + 0.5);
     await p.up();
     await expect.poll(async () => (await stub.timeline(job.id))[last][1], SAVED).toBeGreaterThan(atZone + 0.25);
+    // let go there, the clip's new end is on screen
+    const after = await box(clip);
+    expect(after.x + after.width).toBeLessThanOrEqual(viewRight + 0.5);
+  });
+
+  test("moving in an edge zone never zooms in, also where the strip can't scroll on; held still there it does", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await open(page, job.id, { "cleocuts.test.openSpanS": "10" });
+    const pps = await ppsOf(page, stub, job.id);
+    const view = await box(strip(page));
+    // (the edge zone: 12 % of the view, 40 to 96 px — trimView.edgeZonePx)
+    const zone = Math.min(96, Math.max(40, view.width * 0.12));
+    // whether the magnifier came
+    await page.evaluate(() => {
+      const w = window as unknown as { __mag: boolean };
+      w.__mag = false;
+      const sc = document.querySelector("[data-testid=timeline-scroll]")!;
+      new MutationObserver(() => {
+        if (sc.getAttribute("data-magnified")) w.__mag = true;
+      }).observe(sc, { attributes: true, attributeFilter: ["data-magnified"] });
+    });
+    const magnified = () => page.evaluate(() => (window as unknown as { __mag: boolean }).__mag);
+    // a rough cut: 12 px back and forth every 80 ms for 2.4 s, never still for long
+    const jiggle = async (p: Awaited<ReturnType<typeof press>>, x: number) => {
+      for (let i = 0; i < 30; i++) {
+        await p.to(x + (i % 2 ? 12 : -12), 1);
+        await page.waitForTimeout(80);
+      }
+    };
+    // clip 1's end at its limit (clip 2's footage, 1.5 s on), then on into the right zone
+    const clip = await select(page, 1, "end");
+    const h = center(await box(clip.getByTestId("clip-trim-end")));
+    const p = await press(page, h.x, h.y);
+    await p.to(h.x + Math.round(1.8 * pps), 8);
+    const right = view.x + view.width - zone / 2;
+    await p.to(right, 4);
+    await jiggle(p, right);
+    expect(await magnified(), "at its limit in the right zone").toBe(false);
+    // held still there, it zooms in as anywhere
+    await expect(strip(page)).toHaveAttribute("data-magnified", "true", { timeout: 3_000 });
+    await p.up();
+    await expect(strip(page)).not.toHaveAttribute("data-magnified", "true", { timeout: 3_000 });
+
+    // clip 0's end shortened into the left zone, the strip at its start: nothing to scroll that way
+    const first = clipsOf(page).nth(0);
+    await strip(page).evaluate((el) => (el.scrollLeft = 0));
+    await page.waitForTimeout(300);
+    const fb = await box(first);
+    await page.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2);
+    await expect(first).toHaveAttribute("data-selected", "true");
+    await page.evaluate(() => ((window as unknown as { __mag: boolean }).__mag = false));
+    const h0 = center(await box(first.getByTestId("clip-trim-end")));
+    const left = view.x + zone / 2;
+    const p0 = await press(page, h0.x, h0.y);
+    await p0.to(left, 10);
+    await jiggle(p0, left);
+    expect(await magnified(), "shortened into the left zone at the strip's start").toBe(false);
+    await p0.up();
+  });
+
+  test("a trim's press makes no clip anew: the clips after the selected one wait in their layer", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await open(page, job.id, { "cleocuts.test.openSpanS": "10" });
+    const clip = await select(page, 1, "end");
+    // (the layers split after the selected clip in the background)
+    await page.waitForTimeout(400);
+    // a clip and the last seam after it, as drawn now
+    const tagged = await page.getByTestId("ed-timeline").evaluate((tl) => {
+      const w = window as unknown as { __nodes: (Element | null)[] };
+      w.__nodes = [tl.querySelector("[data-testid=clip-3]"), [...tl.querySelectorAll("[data-testid=ed-seam]")].pop() ?? null];
+      return w.__nodes.every(Boolean);
+    });
+    expect(tagged).toBe(true);
+    const kept = () => page.evaluate(() => (window as unknown as { __nodes: Element[] }).__nodes.map((n) => n.isConnected));
+    const h = center(await box(clip.getByTestId("clip-trim-end")));
+    const p = await press(page, h.x, h.y);
+    expect(await kept(), "at the press").toEqual([true, true]);
+    await p.to(h.x + 30, 6);
+    await page.waitForTimeout(100);
+    expect(await kept(), "while it moves").toEqual([true, true]);
+    await p.up();
+    await page.waitForTimeout(600);
+    expect(await kept(), "after the release").toEqual([true, true]);
+  });
+
+  test("the edge zone shortens a clip to the shortest that stays, never away", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await open(page, job.id, { "cleocuts.test.openSpanS": "10" });
+    const before = await stub.timeline(job.id);
+    // clip 4 (21.74–29.304) shortened through the left zone, held there long past its limit
+    const clip = await select(page, 4, "end");
+    const view = await box(strip(page));
+    const zone = Math.min(96, Math.max(40, view.width * 0.12));
+    const h = center(await box(clip.getByTestId("clip-trim-end")));
+    const p = await press(page, h.x, h.y);
+    await p.to(view.x + zone / 2, 10);
+    await page.waitForTimeout(3000);
+    // at its limit the readout names the edge, not "Remove clip"
+    await expect(page.getByTestId("ed-trim-readout")).not.toHaveAttribute("data-removing", "true");
+    await p.up();
+    await expect.poll(async () => (await stub.timeline(job.id))[4][1], SAVED).toBeLessThan(before[4][0] + 0.25);
+    const after = await stub.timeline(job.id);
+    expect(after).toHaveLength(before.length);
+    expect(after[4][1] - after[4][0]).toBeGreaterThanOrEqual(0.15 - 1e-6);
   });
 
   test("a start trim brings back footage before the first clip through the edge zone", async ({ page, stub }) => {
@@ -340,10 +457,12 @@ test.describe("editor v2: the ripple round", TAG, () => {
       return { edge: Number(el.querySelector("[data-testid=ed-trim-readout]")!.getAttribute("data-edge")), left: c0.left, right: c0.right, next: c1.left };
     });
     expect(now.edge, "footage before the clip came back").toBeLessThan(2.4);
-    // its left edge with the pointer (or snapped onto the recording's start,
-    // a few px on), the clip as long as what it has now, grown to the right
-    // on screen, and the clip after it moved along
-    expect(Math.abs(now.left - (b0.x - 12))).toBeLessThanOrEqual(10);
+    // its left edge in sight at the view's start, where the clip started
+    // (the pointer is past it: the edge stays in the view; or snapped onto
+    // the recording's start, a few px on), the clip as long as what it has
+    // now, grown to the right on screen, and the clip after it moved along
+    expect(now.left - b0.x, "its left edge").toBeGreaterThanOrEqual(-1);
+    expect(now.left - b0.x, "its left edge").toBeLessThanOrEqual(10);
     // (3 px of the clip's end are its half of the cut's gap; the readout
     // names the edge's frame, up to half a frame off the 0.01 s grid)
     expect(Math.abs(now.right - now.left - ((5.23 - now.edge) * pps - 3))).toBeLessThanOrEqual(pps / 60 + 1.5);
