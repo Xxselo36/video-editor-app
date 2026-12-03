@@ -93,6 +93,8 @@ export const idSite: Partial<Record<SiteKey, string>> = {
   "common.footer.legalAria": "Informasi hukum",
   "legal.onlyDeEn":
     "Halaman ini hanya tersedia dalam bahasa Jerman dan Inggris. Kamu sedang membaca versi bahasa Inggris.",
+  "legal.termsKeyPoints":
+    "Penting: dengan mengunggah, kamu menyatakan bahwa kamu berusia minimal 16 tahun serta memiliki hak atas videomu (bagian 3 dan 5).",
   "common.backHome": "Kembali ke beranda",
   "common.notFound.title": "Halaman tidak ditemukan",
   "common.notFound.body": "Halaman ini tidak ada atau sudah dipindahkan.",

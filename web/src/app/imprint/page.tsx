@@ -111,5 +111,5 @@ const English = (
 );
 
 export default function ImprintPage() {
-  return <LegalPage de={German} en={English} />;
+  return <LegalPage doc="imprint" de={German} en={English} />;
 }

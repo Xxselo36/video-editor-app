@@ -98,6 +98,8 @@ export const frSite: Partial<Record<SiteKey, string>> = {
   "common.footer.legalAria": "Informations légales",
   "legal.onlyDeEn":
     "Cette page n'est disponible qu'en allemand et en anglais. Tu lis la version anglaise.",
+  "legal.termsKeyPoints":
+    "Important\u00a0: en important une vidéo, tu confirmes avoir au moins 16 ans et détenir les droits sur ta vidéo (sections 3 et 5).",
   "common.backHome": "Retour à l'accueil",
   "common.notFound.title": "Page introuvable",
   "common.notFound.body": "Cette page n'existe pas ou a été déplacée.",

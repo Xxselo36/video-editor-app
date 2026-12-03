@@ -90,6 +90,8 @@ export const koSite: Partial<Record<SiteKey, string>> = {
   "common.language": "언어",
   "common.footer.legalAria": "법적 고지",
   "legal.onlyDeEn": "이 페이지는 독일어와 영어로만 제공돼요. 지금은 영어 버전을 보고 있어요.",
+  "legal.termsKeyPoints":
+    "중요: 업로드하면 만 16세 이상이며 동영상에 대한 권리가 있음을 확인하는 것으로 간주돼요(제3조, 제5조).",
   "common.backHome": "홈으로 돌아가기",
   "common.notFound.title": "페이지를 찾을 수 없어요",
   "common.notFound.body": "이 페이지는 없거나 다른 곳으로 옮겨졌어요.",

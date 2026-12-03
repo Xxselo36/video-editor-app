@@ -165,8 +165,9 @@ jobs:
             mode: r2
             projects: --project=desktop --project=pixel7
             editor_v2: '1'
-          # Safari's engine (WebKit) as an iPhone: e2e/safari.spec.ts
-          # (@safari). Chromium alone let a WebKit-only bug through (the
+          # Safari's engine (WebKit) as an iPhone: the @safari tests
+          # (e2e/safari.spec.ts; New video's card in e2e/start.spec.ts).
+          # Chromium alone let a WebKit-only bug through (the
           # Vorschau's frame 0 px wide on the owner's iPhone, 2026-11).
           - name: safari-iphone
             mode: anon

@@ -13,7 +13,7 @@ import { LEGAL_DRAFT, LEGAL_UPDATED, mailto, type LegalDoc } from "@/lib/legal";
 import { LegalAnchors } from "./LegalAnchors";
 import { LegalLangNote } from "./LegalLangNote";
 
-export function LegalPage({ de, en }: { de: React.ReactNode; en: React.ReactNode }) {
+export function LegalPage({ doc, de, en }: { doc: LegalDoc; de: React.ReactNode; en: React.ReactNode }) {
   return (
     <div className="relative z-10 flex min-h-screen flex-col" style={{ color: "var(--text-body)" }}>
       <header
@@ -27,7 +27,7 @@ export function LegalPage({ de, en }: { de: React.ReactNode; en: React.ReactNode
       </header>
       <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10 text-sm leading-relaxed">
         <LegalAnchors />
-        <LegalLangNote />
+        <LegalLangNote doc={doc} />
         <article lang="de" data-legal-lang="de">
           {de}
         </article>

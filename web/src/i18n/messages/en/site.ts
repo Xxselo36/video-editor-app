@@ -106,6 +106,11 @@ export const enSite = {
   "common.footer.legalAria": "Legal",
   "legal.onlyDeEn":
     "This page is available in German and English only. You are reading the English version.",
+  // Under that note on /terms only (components/legal/LegalLangNote): the terms' key
+  // points in the reader's language, as the upload screen used to say them (its line
+  // now names the terms alone); "sections" are the terms' numbered headings
+  "legal.termsKeyPoints":
+    "Important: by uploading, you confirm that you're at least 16 and have the rights to your video (sections 3 and 5).",
   "common.backHome": "Back to home",
   "common.notFound.title": "Page not found",
   "common.notFound.body": "This page doesn't exist or has moved.",

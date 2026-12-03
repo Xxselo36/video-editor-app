@@ -91,6 +91,8 @@ export const hiSite: Partial<Record<SiteKey, string>> = {
   "common.footer.legalAria": "कानूनी जानकारी",
   "legal.onlyDeEn":
     "यह पेज सिर्फ़ जर्मन और अंग्रेज़ी में उपलब्ध है। आप अंग्रेज़ी संस्करण पढ़ रहे हैं।",
+  "legal.termsKeyPoints":
+    "ज़रूरी: अपलोड करके आप पुष्टि करते हैं कि आपकी उम्र कम से कम 16 साल है और आपके पास अपने वीडियो के अधिकार हैं (खंड 3 और 5)।",
   "common.backHome": "होम पर वापस जाएं",
   "common.notFound.title": "पेज नहीं मिला",
   "common.notFound.body": "यह पेज मौजूद नहीं है या कहीं और चला गया है।",

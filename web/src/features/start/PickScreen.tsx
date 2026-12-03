@@ -1,12 +1,19 @@
 "use client";
 /**
  * "Neues Video" (mockup 1-video): one big card that is the chooser's
- * button (on desktop also a drop zone), example frames like the
- * landing's (./ExampleFrames) and the limits on it, and under it
- * what the pick needs to say: "Video wird vorbereitet…" with the iPhone
- * hint, why iOS's video didn't come, why the video can't go up (the
- * pick-time check), the minutes left, last the terms that apply to an
- * upload (./TermsNotice). An interrupted upload of this
+ * button (on desktop also a drop zone), and on it only what a pick
+ * needs: example frames like the landing's (./ExampleFrames; on a phone
+ * only as large as the card's room allows), "Video wählen" with one
+ * quiet caption under it (the length limit; on desktop "oder hier
+ * ablegen" before it, on iOS "Andere Formate" after it: the chooser
+ * without a format filter), then what the pick has to say ("Video wird
+ * vorbereitet…" with the iPhone hint, why iOS's video didn't come, why
+ * the video can't go up: the pick-time check, which names the limit it
+ * hit; the minutes left), and at the card's foot one small line: the
+ * terms that apply to an upload (./TermsNotice) and the privacy notice
+ * ("Mit dem Hochladen akzeptierst du die AGB. Datenschutz"). Formats and
+ * the size cap are not listed: the chooser offers videos, and a file
+ * over a limit is refused with that limit. An interrupted upload of this
  * browser is offered above the card; it goes on through "Untertitel
  * wählen" like a new pick.
  */
@@ -33,8 +40,19 @@ import s from "./start.module.css";
 
 /** The card's button: focus comes back here after X. */
 export const DROP_ID = "start-choose";
-/** The terms line, which describes the card's button with the limits. */
+/** The caption's length limit and the terms sentence: they describe the
+ *  card's button (a screen reader hears them before the pick). */
+const LIMIT_ID = "start-limits";
 const TERMS_ID = "start-terms";
+
+/** The "·" between the parts of a line (not read out). */
+function Dot() {
+  return (
+    <span aria-hidden className={s.dot}>
+      ·
+    </span>
+  );
+}
 
 /** What the pick has to say (StartScreen owns the inputs and the checks). */
 export type PickStatus = {
@@ -79,13 +97,28 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
     }
   };
 
-  const gb = fmtMinutes(limits.max_upload_bytes / 1e9, lang);
-  const limitsLine =
-    limits.max_seconds !== null
-      ? t("app.start.limits", { minutes: fmtMinutes(limits.max_seconds / 60, lang), gb })
-      : t("app.start.limitsNoLength", { gb });
+  // "bis 30 Min." (none without a length limit).
+  const limit =
+    limits.max_seconds !== null ? t("app.start.maxLength", { minutes: fmtMinutes(limits.max_seconds / 60, lang) }) : null;
+  // iOS: MOV / MP4 / HEVC only in the card's chooser (./videoPicker);
+  // "Andere Formate" opens the one without a filter.
+  const otherFormats = ios && !preparing;
+  const hint = otherFormats && Boolean(status.missed || status.pickError || status.tooBig);
   // One filled button per view: with the resume card's, the card's is tint.
   const pill = resume ? "tint" : "primary";
+  // The terms, named before a file is picked or dropped, and the privacy
+  // notice: one small line inside the card (on a phone the page under it
+  // is behind the tab bar). The sentence ends before the privacy link, so
+  // the link is never part of what it accepts. Its links take the tap;
+  // the rest is the card's.
+  const legal = (
+    <TermsNotice id={TERMS_ID} className={s.terms}>
+      {" "}
+      <Link href="/privacy" className={s.privacy} data-testid="upload-privacy">
+        {t("app.upload.privacy")}
+      </Link>
+    </TermsNotice>
+  );
 
   return (
     <div className={cx("phase-fade", s.pick)}>
@@ -125,7 +158,6 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
         className={s.drop}
         data-testid="upload-dropzone"
         data-over={over || undefined}
-        data-resume={resume ? "" : undefined}
         // over the card: counted from enter and leave (each element entered
         // inside it is left again), not from leave's relatedTarget — Safari
         // gave none, so crossing onto a link inside the card read as leaving
@@ -155,19 +187,43 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
           id={DROP_ID}
           className={s.dropButton}
           aria-label={t("app.start.choose")}
-          aria-describedby={`start-limits ${TERMS_ID}`}
+          aria-describedby={limit ? `${LIMIT_ID} ${TERMS_ID}` : TERMS_ID}
           onClick={choose}
         />
-        <div className={s.face} aria-hidden>
+        {/* The frames' room: on a phone what the card has left, so what
+            the card says and the legal line stay above the tab bar. */}
+        <div className={s.stills}>
           <ExampleFrames />
+        </div>
+        <div className={s.face} aria-hidden>
           <span className={cx(buttonClass(pill, "lg"), s.pill)} data-variant={pill}>
             {t("app.start.choose")}
           </span>
-          <span className={s.or}>{t("app.start.drop")}</span>
-          <span id="start-limits" className={s.limits} data-testid="start-limits">
-            {limitsLine}
-          </span>
         </div>
+        {/* The one quiet caption: its text is the card's (it describes
+            the card's button), "Andere Formate" takes its own tap. */}
+        <div className={s.caption} data-testid="start-caption">
+          <span className={s.or} aria-hidden>
+            {t("app.start.drop")}
+            {(limit || otherFormats) && <Dot />}
+          </span>
+          {limit && (
+            <span id={LIMIT_ID} aria-hidden data-testid="start-limits">
+              {limit}
+            </span>
+          )}
+          {limit && otherFormats && <Dot />}
+          {otherFormats && (
+            <button type="button" onClick={() => chooseAny(false)} data-testid="start-other-formats" className={s.link}>
+              {t("app.start.otherFormats")}
+            </button>
+          )}
+        </div>
+        {/* iOS's large hint is a panel of its own with a pick of its own
+            ("Trotzdem wählen"): the legal line comes before it, so it is
+            in view with that pick also where the hint reaches under a
+            short phone's tab bar. */}
+        {hint && legal}
         <div className={s.extras}>
           {billing && (
             <Link href={billing.href} data-testid="start-minutes" className={s.minutes}>
@@ -203,22 +259,14 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
               )}
             </>
           ) : (
-            ios && (
-              <>
-                {/* MOV / MP4 / HEVC only in the card's chooser (./videoPicker). */}
-                <button type="button" onClick={() => chooseAny(false)} data-testid="start-other-formats" className={s.quiet}>
-                  {t("app.start.otherFormats")}
-                </button>
-                {(status.missed || status.pickError || status.tooBig) && (
-                  <PickMissedHint
-                    variant="screen"
-                    className="w-full"
-                    onPickAnyway={() => chooseAny(true)}
-                    error={status.pickError}
-                    tooBig={status.tooBig}
-                  />
-                )}
-              </>
+            hint && (
+              <PickMissedHint
+                variant="screen"
+                className="w-full"
+                onPickAnyway={() => chooseAny(true)}
+                error={status.pickError}
+                tooBig={status.tooBig}
+              />
             )
           )}
           {status.refusal && (
@@ -226,16 +274,10 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
               {status.refusal}
             </p>
           )}
-          {/* The terms, named before a file is picked or dropped (inside
-              the card: on a phone the page under it is behind the tab
-              bar). Its link takes the tap; the rest is the card's. */}
-          <TermsNotice id={TERMS_ID} className={s.terms} />
         </div>
+        {/* Else at the card's foot. */}
+        {!hint && legal}
       </div>
-
-      <Link href="/privacy" data-testid="upload-privacy" className={s.privacy}>
-        {t("app.upload.privacyLink")}
-      </Link>
     </div>
   );
 }
