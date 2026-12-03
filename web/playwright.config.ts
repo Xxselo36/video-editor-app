@@ -109,9 +109,10 @@ const config: PlaywrightTestConfig = {
     },
     {
       // Safari's engine as an iPhone, on every PR (the safari-iphone
-      // entry): e2e/safari.spec.ts (@safari). The owner works on an
-      // iPhone, and Chromium alone let a WebKit-only bug through (the
-      // Vorschau's frame 0 px wide there, 2026-11).
+      // entry): the @safari tests (e2e/safari.spec.ts; New video's card
+      // in e2e/start.spec.ts). The owner works on an iPhone, and
+      // Chromium alone let a WebKit-only bug through (the Vorschau's
+      // frame 0 px wide there, 2026-11).
       name: "iphone",
       grep: /@safari\b/,
       use: { ...devices["iPhone 15"] },

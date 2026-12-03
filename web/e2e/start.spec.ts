@@ -790,6 +790,62 @@ test("New video's legal line stays above a phone's tab bar while the card says s
   }
 });
 
+// Safari's engine as an iPhone (CI's safari-iphone entry runs the @safari
+// tests in WebKit as an iPhone 15; the pixel7 entry runs this in
+// Chromium). On a phone the stills take only the room the card has left:
+// a size container (container queries, cqh) and a registered custom
+// property (@property) do it, and Chromium alone doesn't vouch for them in
+// Safari (a WebKit-only layout bug went through before: the Vorschau's
+// frame 0 px wide, 2026-11). The owner works on an iPhone.
+test("New video in Safari on an iPhone: the stills show at their size, the legal line and the card's foot stay above the tab bar, also with an upload offered @editor-v2 @safari", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "a phone's tab bar");
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  const card = page.getByTestId("upload-dropzone");
+  await expect(card.getByTestId("upload-terms")).toBeVisible();
+  const front = page.getByTestId("start-examples").locator('[data-slot="front"]');
+  /** The front still's width (0: stepped aside, as on a short phone with a message). */
+  const frameWidth = async () => {
+    if (!(await front.isVisible())) return 0;
+    return Math.round((await front.boundingBox())?.width ?? 0);
+  };
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  // This phone: the stills at a real size (120 px and more), 9:16, over
+  // the button; the legal line and the card's foot above the tab bar.
+  await expect.poll(frameWidth, { message: "the front still's width" }).toBeGreaterThanOrEqual(100);
+  const idle = await frameWidth();
+  const still = (await front.boundingBox())!;
+  expect(Math.abs(still.width / still.height - 9 / 16), `still ${still.width} × ${still.height}`).toBeLessThan(0.02);
+  const pill = (await card.locator("span[data-variant]").boundingBox())!;
+  expect(still.y + still.height, "the stills end above the button").toBeLessThanOrEqual(pill.y);
+  expect(await legalClear(page)).toBeGreaterThanOrEqual(0);
+  expect(await cardClear(page)).toBeGreaterThanOrEqual(0);
+  expect(await sideways()).toBeLessThanOrEqual(1);
+  // A 4.7-inch iPhone in Safari (about 375 × 550): smaller stills, the
+  // legal line and the card's foot still above the bar.
+  await page.setViewportSize({ width: 375, height: 548 });
+  await expect.poll(() => legalClear(page), { message: "legal line, 375 × 548" }).toBeGreaterThanOrEqual(0);
+  await expect.poll(() => cardClear(page), { message: "card, 375 × 548" }).toBeGreaterThanOrEqual(0);
+  const short = await frameWidth();
+  expect(short === 0 || short >= 50, `front still ${short} px on 375 × 548`).toBe(true);
+  expect(await sideways()).toBeLessThanOrEqual(1);
+  // An interrupted upload offered above the card: the stills make room
+  // (smaller, or aside), never the legal line or the card's foot.
+  await seedResume(page, "Interview_Folge_12_final.MOV");
+  await page.waitForLoadState("networkidle");
+  await page.reload();
+  await expect(page.getByTestId("start-resume")).toContainText("Interview_Folge_12_final.MOV");
+  for (const [width, height] of [
+    [393, 659],
+    [375, 548],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => legalClear(page), { message: `resume, legal line, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+    await expect.poll(() => cardClear(page), { message: `resume, card, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+    expect(await frameWidth(), `resume, front still, ${width} × ${height}`).toBeLessThanOrEqual(idle);
+    expect(await sideways()).toBeLessThanOrEqual(1);
+  }
+});
+
 test("New video's example frames: three stills, hidden from assistive tech; the card keeps its size while they come and takes their tap @editor-v2", async ({ page }) => {
   // The front still comes with the page: preloaded in its head.
   const html = await (await page.request.get("/app/new")).text();
