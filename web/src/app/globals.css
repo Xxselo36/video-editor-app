@@ -181,8 +181,8 @@ html[data-uploading] {
 /* The app shell (components/shell) on a page: what the screens keep
  * clear of its bars. Phones: the sticky top bar (--app-topbar), the fixed
  * tab bar (--app-tabbar) and both plus what Neues Video puts around its
- * card (--app-chrome: main's top, the privacy link under the card and a
- * little air, so the link is clear of the tab bar);
+ * card (--app-chrome: main's top and a little air above the tab bar, so
+ * the legal line at the card's foot is clear of it);
  * the legal footer stays reachable above the tab bar. From 960 px: the
  * sidebar's width (--app-side), which the footer leaves free too. Screens
  * write fallbacks for a page without the shell. On <html>: its scroll
@@ -191,7 +191,7 @@ html[data-uploading] {
   html:has([data-app-shell]) {
     --app-topbar: calc(var(--topbar) + env(safe-area-inset-top, 0px));
     --app-tabbar: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px));
-    --app-chrome: calc(var(--app-topbar) + var(--app-tabbar) + 82px);
+    --app-chrome: calc(var(--app-topbar) + var(--app-tabbar) + 30px);
   }
   /* What in the screen gets the focus or is scrolled to stays clear of
    * both bars. A margin of the screen's content, not the page's scroll

@@ -33,7 +33,7 @@ const StartScreen = dynamic(() => import("./StartScreen").then((m) => m.StartScr
   loading: () => (
     <div className="flex max-w-[820px] flex-col gap-4 min-[960px]:gap-7" data-testid="start-loading">
       <div className="h-8 w-44 rounded-lg bg-[var(--surface-1)] motion-safe:animate-pulse min-[960px]:h-11" />
-      <div className="min-h-[max(380px,calc(100svh-var(--app-chrome,190px)))] rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] motion-safe:animate-pulse min-[960px]:min-h-[440px]" />
+      <div className="min-h-[max(380px,calc(100svh-var(--app-chrome,150px)))] rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] motion-safe:animate-pulse min-[960px]:min-h-[480px]" />
     </div>
   ),
 });

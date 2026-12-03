@@ -80,25 +80,32 @@
 }
 
 /* Phones: one big card, the whole of it the chooser's button (nothing to
- * drop on a phone). Desktop: the dashed drop zone. */
+ * drop on a phone), down to just above the tab bar. Desktop: the dashed
+ * drop zone. On it: the example frames and the button with one quiet
+ * caption, centred in the room above the legal line at its foot (the two
+ * auto margins share what is left), what the pick has to say between
+ * them. On a phone the screen fills the view down to just above the tab
+ * bar (.pick, below) and the card takes what an interrupted upload
+ * offered above it leaves. --still is the front frame's width
+ * (./ExampleFrames), larger on taller screens (./exampleStills
+ * FRONT_SIZES follows it); with an upload offered above the card or
+ * something said on it the frames step back to --still-compact, so the
+ * legal line stays above the tab bar. */
 .drop {
+  --still: 120px;
+  --still-compact: 72px;
   position: relative;
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 16px;
   width: 100%;
-  min-height: max(380px, calc(100svh - var(--app-chrome, 190px)));
-  padding: 28px 20px;
+  padding: 24px 8px 16px;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface-1);
   text-align: center;
   transition: border-color 0.2s ease, background-color 0.2s ease;
-}
-.drop[data-resume] {
-  min-height: 320px;
 }
 .drop::before {
   content: "";
@@ -106,7 +113,7 @@
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: radial-gradient(64% 38% at 50% 42%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 72%);
+  background: radial-gradient(64% 38% at 50% 40%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 72%);
 }
 .drop[data-over] {
   border-color: var(--brand);
@@ -132,17 +139,25 @@
   flex-direction: column;
   align-items: center;
   gap: 22px;
+  margin-top: auto;
   pointer-events: none;
 }
+/* The frames' width moves to its new size (--still-w is registered, so
+ * it can): a message making room, an upload offered. */
+@property --still-w {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 120px;
+}
 /* The example frames (./ExampleFrames): the landing's caption ring at
- * rest, as stills. --w is the front frame's width: on phones the size of
- * the empty frame they replace, so the card keeps its height (the terms
- * stay above the tab bar). The side frames stand at the ring's rest pose
- * (radius --ring × W, 120° round, turned 30° outward, seen from slightly
- * above) under a half veil, so the front one reads first. Flat layers in
- * DOM order (no preserve-3d): nothing to depth-sort. */
+ * rest, as stills. --w is the front frame's width. The side frames stand
+ * at the ring's rest pose (radius --ring × W, 120° round, turned 30°
+ * outward, seen from slightly above) under a half veil, so the front one
+ * reads first. Flat layers in DOM order (no preserve-3d): nothing to
+ * depth-sort. */
 .examples {
-  --w: 104px;
+  --still-w: var(--still);
+  --w: var(--still-w);
   --h: calc(var(--w) * 16 / 9);
   --r: 12px;
   --ring: 0.75;
@@ -154,6 +169,9 @@
   height: var(--h);
   perspective: calc(var(--w) * 4);
   perspective-origin: 50% 30%;
+}
+.drop:is([data-resume], [data-message]) .examples {
+  --still-w: var(--still-compact);
 }
 .example {
   position: absolute;
@@ -202,8 +220,7 @@
 }
 /* The floor: the ring's plate seen from slightly above, a hairline rim
  * round the frames' feet and a soft violet pool under the front one.
- * Its front edge reaches only into the gap above the button (the stack
- * keeps the old frame's height). */
+ * Its front edge reaches only into the gap above the button. */
 .floor {
   position: absolute;
   top: calc(var(--w) * 1.3);
@@ -220,6 +237,9 @@
 /* The entrance: the side frames swing out from behind the front one,
  * left, then right, as the screen's own fade settles. */
 @media (prefers-reduced-motion: no-preference) {
+  .examples {
+    transition: --still-w 0.28s var(--ease-out);
+  }
   .example[data-slot="left"],
   .example[data-slot="right"] {
     animation: example-fan 0.42s var(--ease-out) 0.16s backwards;
@@ -243,18 +263,56 @@
 .drop:has(> .dropButton:active) .pill {
   transform: scale(0.97);
 }
-.or {
-  display: none;
-  margin-top: -10px;
-  font-size: 14px;
-  color: var(--text-muted);
-}
-.limits {
-  margin-top: -10px;
-  font-size: 12.5px;
+/* The one quiet caption under the button: the length limit ("bis 30
+ * Min."), on desktop "oder hier ablegen" before it, on iOS "Andere
+ * Formate" after it. Its text is the card's; only the button takes a
+ * tap. */
+.caption {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  margin-top: 12px;
+  font-size: 13px;
   line-height: 1.4;
   color: var(--text-muted);
   text-wrap: balance;
+  pointer-events: none;
+}
+.or {
+  display: none;
+}
+.dot {
+  margin-inline: 0.45em;
+}
+/* The card's quiet links: "Andere Formate" and the legal line's two.
+ * Underlined in the card's text colours, not violet (one violet thing on
+ * the card: its button); each takes a tap a little beyond its word (at
+ * least 24 px each way), the lines unmoved. */
+.link,
+.terms a {
+  position: relative;
+  border-radius: 4px;
+  color: var(--text-body);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease, opacity 0.12s ease;
+}
+.link::after,
+.terms a::after {
+  content: "";
+  position: absolute;
+  inset: -8px -5px;
+}
+.link::after {
+  inset: -10px -6px;
+}
+.link:active,
+.terms a:active {
+  opacity: 0.7;
 }
 /* Above the card's button: only its links and buttons take taps. */
 .extras {
@@ -266,6 +324,8 @@
   gap: 4px;
   width: 100%;
   max-width: 34rem;
+  margin-top: 16px;
+  padding-inline: 8px;
   pointer-events: none;
 }
 .extras:empty {
@@ -315,39 +375,32 @@
   color: var(--danger);
   text-wrap: pretty;
 }
-/* The terms of an upload: small print at the card's foot, as quiet as the
- * limits. Its link is the one part that takes a tap (the rest is the
- * card's button); a taller hit area than the line, the lines unmoved. */
+/* The legal line at the card's foot: the terms of an upload
+ * (./TermsNotice) and the privacy notice, small and quiet. Its size
+ * follows the card between 11 and 12 px (100cqi: the screen's width, the
+ * card's on a phone; 18 px its border and padding), so the German line,
+ * about 27.3 em, stays on one line from a 360 px phone up, with a little
+ * room for a device font's own widths; a longer language wraps to two
+ * balanced lines (12 px where container units are unknown). */
 .terms {
-  max-width: 30rem;
-  margin-top: 8px;
-  font-size: 12.5px;
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  margin-top: auto;
+  padding-top: 20px;
+  font-size: 12px;
   line-height: 1.45;
   color: var(--text-muted);
   text-wrap: balance;
+  pointer-events: none;
 }
-.terms a {
-  padding-block: 6px;
-  color: var(--text-body);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--text-body) 55%, transparent);
-  text-underline-offset: 3px;
-  -webkit-tap-highlight-color: transparent;
-  transition: color 0.15s ease, opacity 0.12s ease;
+@supports (width: 1cqi) {
+  .terms {
+    font-size: clamp(11px, calc((100cqi - 18px) * 0.0355), 12px);
+  }
 }
-.terms a:active {
-  opacity: 0.7;
-}
-.privacy {
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
-  min-height: 44px;
-  padding: 0 8px;
-  font-size: 12.5px;
-  color: var(--text-muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.terms .dot {
+  margin-inline: 0.4em;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -371,10 +424,10 @@
     background: color-mix(in srgb, var(--brand) 19%, transparent);
   }
   .quiet:hover,
-  .minutes:hover,
-  .privacy:hover {
+  .minutes:hover {
     opacity: 0.8;
   }
+  .link:hover,
   .terms a:hover {
     color: var(--text-strong);
     text-decoration-color: currentColor;
@@ -400,29 +453,51 @@
   opacity: 0.25;
 }
 
+@media (max-width: 959.98px) {
+  .pick {
+    min-height: max(380px, calc(100svh - var(--app-chrome, 150px)));
+  }
+  /* A phone has nothing to drop: no length limit, no caption (on iOS
+   * "Andere Formate" stays). */
+  .caption:has(> .or:only-child) {
+    display: none;
+  }
+}
 /* Short phones (a 4.7-inch iPhone in Safari shows about 375 × 550):
- * smaller frames and closer spacing, so the terms at the card's foot are
- * above the tab bar before a pick, as on taller phones. */
+ * smaller frames and closer spacing. */
 @media (max-width: 959.98px) and (max-height: 600px) {
+  .drop {
+    --still: 88px;
+    --still-compact: 64px;
+  }
   .face {
     gap: 18px;
   }
   .examples {
-    --w: 72px;
-    --r: 8px;
+    --r: 10px;
   }
 }
-/* Tall phones and tablets (a Pixel 7 shows 412 × 839): the card is far
- * taller than what is on it, the frames can be too — not with an
- * interrupted upload offered above it: the card then grows with what is
- * on it, and the frames keep the old frame's size so the terms at its
- * foot stay above the tab bar where they did. */
+/* Tall phones and tablets (a Pixel 7 shows 412 × 839): the card has room
+ * for larger frames, as wide as it lets the floor be (2.1 × W, 40 px
+ * clear of its sides: 137 px on a 360 px phone; 128 px where container
+ * units are unknown). */
 @media (max-width: 959.98px) and (min-height: 780px) {
-  .examples {
-    --w: 128px;
+  .drop {
+    --still: 128px;
+    --still-compact: 128px;
   }
-  .drop[data-resume] .examples {
-    --w: 104px;
+  @supports (width: 1cqi) {
+    .drop {
+      --still: min(160px, calc((100cqi - 40px) / 2.1));
+    }
+  }
+}
+/* Below that, iOS's large hint (the video didn't come, or it is over the
+ * cap) takes the frames' place: it says what to do now, and the legal
+ * line stays above the tab bar. */
+@media (max-width: 959.98px) and (max-height: 779.98px) {
+  .drop[data-message="hint"] .examples {
+    display: none;
   }
 }
 
@@ -432,23 +507,19 @@
     max-width: 820px;
   }
   .drop {
-    min-height: 440px;
-    padding: 32px 20px 40px;
+    --still: 140px;
+    --still-compact: 140px;
+    flex: none;
+    min-height: 480px;
+    padding: 36px 24px 20px;
     border: 1.5px dashed color-mix(in srgb, var(--border-strong) 85%, transparent);
     background: color-mix(in srgb, var(--surface-1) 60%, transparent);
   }
   .or {
-    display: block;
-  }
-  .limits {
-    margin-top: 4px;
-  }
-  .privacy {
-    margin-top: -16px;
+    display: inline;
   }
   /* The ring's tablet and desktop proportions on the landing. */
   .examples {
-    --w: 120px;
     --ring: 0.9;
     perspective: calc(var(--w) * 5.6);
   }

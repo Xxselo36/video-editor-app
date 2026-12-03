@@ -201,8 +201,9 @@ export const enApp = {
   "app.start.title": "New video",
   "app.start.drop": "or drop it here",
   "app.start.choose": "Choose video",
-  "app.start.limits": "MP4\u00a0· MOV\u00a0· WebM\u00a0· up to {minutes} min and {gb} GB",
-  "app.start.limitsNoLength": "MP4\u00a0· MOV\u00a0· WebM\u00a0· up to {gb} GB",
+  // The length limit, the one caption under "Choose video" (features/start/PickScreen;
+  // formats and the size cap aren't listed: a file over a limit is refused with it)
+  "app.start.maxLength": "up to {minutes}\u00a0min",
   "app.start.preparing": "Preparing video…",
   "app.start.iosHint": "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
   "app.start.preparingSlow": "Still preparing the video. Please wait and keep this page open.",
@@ -219,7 +220,7 @@ export const enApp = {
   // No word from iOS for a long while (features/start/pickWatch STALL_MS), then "Pick anyway"
   "app.start.stillNothing": "Still nothing?",
   // iOS: the chooser without a format filter (3GP, AVI, WebM, MKV …)
-  "app.start.otherFormats": "Other video formats",
+  "app.start.otherFormats": "Other formats",
   "app.start.format": "Format",
   "app.start.formatPortrait": "Vertical",
   "app.start.formatLandscape": "Horizontal",
@@ -277,8 +278,13 @@ export const enApp = {
   "app.upload.tapToChoose": "Tap to choose",
   "app.upload.orDrag": "or drag one in",
   "app.upload.privacyLink": "How we handle your videos",
-  "app.upload.terms": "By uploading, you accept the {terms} and confirm that you're at least 16 and have the rights to your video.",
+  // The legal line at the foot of New video's card (features/start/TermsNotice): {terms} is
+  // the link to the terms, which hold the minimum age and the rights to the video;
+  // nothing here accepts the privacy notice (its link only follows the sentence)
+  "app.upload.terms": "By uploading, you accept the {terms}",
   "app.upload.termsLink": "Terms",
+  // The legal line's second link, to /privacy (features/start/PickScreen)
+  "app.upload.privacy": "Privacy",
   "app.upload.resuming":
     "Resuming the upload where it stopped. Keep this page open.",
   "app.upload.paused": "Waiting for connection… The upload continues automatically.",

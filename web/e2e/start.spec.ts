@@ -97,9 +97,11 @@ async function seedResume(page: Page, name: string, source: "picker" | "any" = "
 test("the defaults are preselected; Let’s go creates the job with them @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const posts = await watchJobPosts(page);
-  // (The stub uploads with single PUTs: 5 GB, the most one PUT to R2 takes.)
-  await expect(page.getByTestId("start-limits")).toHaveText("MP4 · MOV · WebM · up to 30 min and 5 GB");
-  await expect(page.getByTestId("upload-privacy")).toHaveText("How we handle your videos");
+  // The card's one caption names the length limit (Dec 2026: no formats
+  // and no size cap any more; a file over the cap is refused with it,
+  // below), its legal line the terms and the privacy notice.
+  await expect(page.getByTestId("start-limits")).toHaveText("up to 30 min");
+  await expect(page.getByTestId("upload-privacy")).toHaveText("Privacy");
 
   await chooseFile(page, { name: "eins.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
   await expect(screen(page)).toHaveAttribute("data-screen", "style");
@@ -477,6 +479,30 @@ test("a video over the limits is refused on New video: nothing uploads, nothing 
   expect(await storedJobs(page)).toEqual([]);
 });
 
+test("a file over the size cap is refused on New video with the cap, which the card no longer lists @editor-v2", async ({ page }) => {
+  // A 10 MB cap (GET /config), and a length limit the caption shows: the
+  // page has this config before the pick.
+  await page.route(`${API}/config`, async (route) => {
+    const r = await route.fetch();
+    const body = (await r.json()) as { limits: { max_upload_bytes: number; max_seconds: number | null } };
+    body.limits.max_upload_bytes = 10_000_000;
+    body.limits.max_seconds = 60;
+    await route.fulfill({ response: r, json: body });
+  });
+  await openWithStorage(page, "/app/new");
+  await expect(page.getByTestId("start-limits")).toHaveText("up to 1 min");
+  await expect(page.getByTestId("upload-dropzone")).not.toContainText("GB");
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().startsWith(`${API}/uploads/`) || (r.method() === "POST" && r.url() === `${API}/jobs`)) sent.push(r.url());
+  });
+  await chooseFile(page, { name: "gross.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(10_500_000) });
+  const error = page.getByTestId("start-pick-error");
+  await expect(error).toHaveText("This file is larger than 0.01 GB. Please trim the video or export it smaller.");
+  await expect(screen(page)).toHaveAttribute("data-screen", "pick");
+  expect(sent).toEqual([]);
+});
+
 test("a refusal on New video follows a switch of the language @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
   await chooseFile(page, { name: "lang.webm", mimeType: "video/webm", buffer: await stub.media("long.webm") });
@@ -491,34 +517,177 @@ test("a refusal on New video follows a switch of the language @editor-v2", async
   await other.close();
 });
 
-test("New video names the terms before a pick: in the card, above a phone's tab bar, its link to /terms @editor-v2", async ({ page, isMobile }) => {
+/** How far New video's legal line ends above the tab bar (≥ 0: in view). */
+async function legalClear(page: Page) {
+  const bar = (await page.getByTestId("tabbar").boundingBox())!;
+  const box = (await page.getByTestId("upload-dropzone").getByTestId("upload-terms").boundingBox())!;
+  return bar.y - (box.y + box.height);
+}
+
+/** New video in `lang` (its messages loaded). */
+async function inLanguage(page: Page, lang: string) {
+  await page.evaluate((l) => localStorage.setItem("cleocuts.lang", l), lang);
+  await page.reload();
+  if (lang !== "en") await expect(page.locator(`html[data-i18n~="${lang}"]`)).toHaveCount(1);
+  await expect(page.locator("html")).toHaveAttribute("lang", lang);
+  await expect(page.getByTestId("upload-dropzone").getByTestId("upload-terms")).toBeVisible();
+}
+
+// Dec 2026 (the owner: too much text on the card): the terms are one
+// small line at the card's foot, "Mit dem Hochladen akzeptierst du die
+// AGB · Datenschutz". It used to say more ("…und bestätigst, dass du
+// mindestens 16 bist und die Rechte an deinem Video hast"); the age and
+// the rights are in the terms themselves (§ 3, § 5), which the line names
+// before a pick (§ 305 Abs. 2 BGB). The privacy notice moved from a link
+// under the card into the line, as a link of its own: never part of what
+// the sentence accepts.
+test("New video names the terms before a pick: one line at the card's foot, above a phone's tab bar, its links to /terms and /privacy @editor-v2", async ({ page, isMobile }) => {
   await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
-  const terms = page.getByTestId("upload-dropzone").getByTestId("upload-terms");
-  await expect(terms).toHaveText(
-    "Mit dem Hochladen akzeptierst du die AGB und bestätigst, dass du mindestens 16 bist und die Rechte an deinem Video hast.",
-  );
+  const card = page.getByTestId("upload-dropzone");
+  const terms = card.getByTestId("upload-terms");
+  await expect(terms.locator("#start-terms")).toHaveText("Mit dem Hochladen akzeptierst du die AGB");
+  await expect(terms.getByRole("link")).toHaveText(["AGB", "Datenschutz"]);
+  await expect(terms.getByRole("link", { name: "AGB" })).toHaveAttribute("href", "/terms");
+  await expect(terms.getByRole("link", { name: "Datenschutz" })).toHaveAttribute("href", "/privacy");
   await expect(terms).toBeInViewport();
   if (isMobile) {
     // Above the tab bar on this phone, and on a short one (a 4.7-inch
     // iPhone in Safari shows about 375 × 550).
-    const clear = async () => {
-      const bar = (await page.getByTestId("tabbar").boundingBox())!;
-      const box = (await terms.boundingBox())!;
-      return bar.y - (box.y + box.height);
-    };
-    expect(await clear()).toBeGreaterThanOrEqual(0);
+    expect(await legalClear(page)).toBeGreaterThanOrEqual(0);
     await page.setViewportSize({ width: 375, height: 548 });
-    await expect.poll(clear).toBeGreaterThanOrEqual(0);
+    await expect.poll(() => legalClear(page)).toBeGreaterThanOrEqual(0);
   }
-  // The card's button says it too (a screen reader hears it before the pick).
-  await expect(page.locator("#start-choose")).toHaveAccessibleDescription(/Mit dem Hochladen akzeptierst du die AGB/);
-  // The privacy link stays; the terms link opens the terms, not the chooser.
-  await expect(page.getByTestId("upload-privacy")).toHaveText("So gehen wir mit deinen Videos um");
+  // The card's button says the length limit and the terms (a screen
+  // reader hears them before the pick), not the privacy link's word.
+  await expect(page.locator("#start-choose")).toHaveAccessibleDescription(/^bis 30\sMin\. Mit dem Hochladen akzeptierst du die AGB$/);
+  // The privacy link under the card is gone: the screen's one privacy
+  // link is the line's.
+  await expect(page.getByTestId("start-screen").locator('a[href="/privacy"]')).toHaveCount(1);
+  await expect(card.getByTestId("upload-privacy")).toHaveText("Datenschutz");
+  // Each link opens its page, not the chooser.
   let chooser = false;
   page.on("filechooser", () => (chooser = true));
   await terms.getByRole("link", { name: "AGB" }).click();
   await expect(page).toHaveURL(`${WEB}/terms`);
+  await page.goBack();
+  await card.getByTestId("upload-privacy").click();
+  await expect(page).toHaveURL(`${WEB}/privacy`);
   expect(chooser).toBe(false);
+});
+
+test("New video's legal line: one line on a 360 px phone in German and English, inside the card in every language on a 390 px phone @editor-v2", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "phone widths");
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  const terms = page.getByTestId("upload-dropzone").getByTestId("upload-terms");
+  /** The line's lines, and whether its text stays inside the card (within
+   *  its border), set in `font` ("": the page's own). */
+  const fit = (font: string) =>
+    terms.evaluate((el, font) => {
+      const p = el as HTMLElement;
+      p.style.fontFamily = font;
+      const cs = getComputedStyle(p);
+      const box = p.getBoundingClientRect();
+      const card = p.closest('[data-testid="upload-dropzone"]')!.getBoundingClientRect();
+      const lines = Math.round((box.height - parseFloat(cs.paddingTop)) / parseFloat(cs.lineHeight));
+      const text = document.createRange();
+      text.selectNodeContents(p);
+      const inside = [...text.getClientRects()].every((r) => r.left >= card.left + 1 && r.right <= card.right - 1);
+      p.style.fontFamily = "";
+      return { lines, inside };
+    }, font);
+  // A phone sets it in SF Pro (iPhone) or Roboto (Android): measured in
+  // Inter, which has SF Pro's widths, or where a machine lacks it in
+  // Liberation Sans, Arial's (Roboto's are close). DejaVu Sans, what a
+  // Linux machine without them falls back to (CI), is a wider face no
+  // phone has: there a line may take two lines (below), never overflow.
+  const PHONE_FONT = 'Inter, "Liberation Sans", Arial, sans-serif';
+  const WIDE_FONT = '"DejaVu Sans", Verdana, sans-serif';
+  await page.setViewportSize({ width: 360, height: 780 });
+  for (const lang of ["de", "en"]) {
+    await inLanguage(page, lang);
+    expect(await fit(PHONE_FONT), lang).toEqual({ lines: 1, inside: true });
+    expect((await fit("")).inside, lang).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const lang of LANGS) {
+    await inLanguage(page, lang);
+    for (const font of [PHONE_FONT, "", WIDE_FONT]) {
+      const { lines, inside } = await fit(font);
+      expect(inside, `${lang}, ${font || "page font"}`).toBe(true);
+      expect(lines, `${lang}, ${font || "page font"}`).toBeLessThanOrEqual(2);
+    }
+    expect(await horizontalOverflow(page), lang).toBeLessThanOrEqual(1);
+    expect(await legalClear(page), lang).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test("New video's quiet links take a tap a little beyond their words (24 px or more) and show the focus ring @editor-v2", async ({ page }) => {
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  const terms = page.getByTestId("upload-dropzone").getByTestId("upload-terms");
+  for (const name of ["AGB", "Datenschutz"]) {
+    const link = terms.getByRole("link", { name });
+    // How far a tap still reaches the link, from its word's middle
+    // outwards (WCAG 2.5.8: 24 × 24 px).
+    const area = await link.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const is = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("a") === el;
+      const cx = b.left + b.width / 2;
+      const cy = b.top + b.height / 2;
+      let top = cy;
+      let bottom = cy;
+      let left = cx;
+      let right = cx;
+      while (is(cx, top - 1)) top--;
+      while (is(cx, bottom + 1)) bottom++;
+      while (is(left - 1, cy)) left--;
+      while (is(right + 1, cy)) right++;
+      return { height: bottom - top, width: right - left, word: b.height };
+    });
+    expect(area.height, name).toBeGreaterThanOrEqual(24);
+    expect(area.width, name).toBeGreaterThanOrEqual(24);
+    expect(area.height, name).toBeGreaterThan(area.word);
+  }
+  // Keyboard: from the card's button to the terms, then the privacy
+  // link, each with the ring.
+  await page.locator("#start-choose").focus();
+  for (const name of ["AGB", "Datenschutz"]) {
+    await page.keyboard.press("Tab");
+    const link = terms.getByRole("link", { name });
+    await expect(link).toBeFocused();
+    expect(await link.evaluate((el) => [el.matches(":focus-visible"), getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth])).toEqual([
+      true,
+      "solid",
+      "2px",
+    ]);
+  }
+});
+
+test("New video's one caption: the length limit (none without one), on desktop after or drop it here @editor-v2", async ({ page, isMobile }) => {
+  await openWithStorage(page, "/app/new");
+  const caption = page.getByTestId("start-caption");
+  // What it shows ("·" between its parts; its spaces plain).
+  const shown = () =>
+    caption.evaluate((el) =>
+      (el as HTMLElement).innerText
+        .replace(/\s+/g, " ")
+        .replace(/\s*·\s*/g, " · ")
+        .trim(),
+    );
+  await expect(page.getByTestId("start-limits")).toHaveText("up to 30 min");
+  expect(await shown()).toBe(isMobile ? "up to 30 min" : "or drop it here · up to 30 min");
+  // No length limit: no caption on a phone, "or drop it here" on desktop;
+  // the card's button is still described by the terms.
+  await page.route(`${API}/config`, async (route) => {
+    const r = await route.fetch();
+    const body = (await r.json()) as { limits: { max_seconds: number | null } };
+    body.limits.max_seconds = null;
+    await route.fulfill({ response: r, json: body });
+  });
+  await page.reload();
+  await expect(page.getByTestId("start-limits")).toHaveCount(0);
+  if (isMobile) await expect(caption).toBeHidden();
+  else expect(await shown()).toBe("or drop it here");
+  await expect(page.locator("#start-choose")).toHaveAccessibleDescription("By uploading, you accept the Terms");
 });
 
 test("with an interrupted upload offered too, New video's terms stay above a phone's tab bar @editor-v2", async ({ page, isMobile }) => {
@@ -528,19 +697,47 @@ test("with an interrupted upload offered too, New video's terms stay above a pho
   await page.waitForLoadState("networkidle");
   await page.reload();
   await expect(page.getByTestId("start-resume")).toContainText("Interview_Folge_12_final.MOV");
-  const terms = page.getByTestId("upload-dropzone").getByTestId("upload-terms");
-  const clear = async () => {
-    const bar = (await page.getByTestId("tabbar").boundingBox())!;
-    const box = (await terms.boundingBox())!;
-    return bar.y - (box.y + box.height);
-  };
-  // phones tall enough for the larger frames of a card with nothing else on it
+  // this phone, and tall ones narrower than it (the frames step back
+  // while an upload is offered)
   for (const [width, height] of [
+    [412, 839],
     [360, 800],
     [393, 786],
   ]) {
     await page.setViewportSize({ width, height });
-    await expect.poll(clear, { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+    await expect.poll(() => legalClear(page), { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test("New video's legal line stays above a phone's tab bar while the card says something: preparing, a refusal @editor-v2", async ({ page, isMobile, stub }) => {
+  test.skip(!isMobile, "a phone's tab bar");
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  // "Video wird vorbereitet…": the chooser closed, no file yet.
+  await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("start-preparing")).toBeVisible();
+  await expect(page.getByTestId("start-preparing-slow")).toBeVisible();
+  for (const [width, height] of [
+    [412, 839],
+    [390, 664],
+    [375, 548],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => legalClear(page), { message: `preparing, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+  }
+  await page.getByTestId("upload-input").dispatchEvent("cancel");
+  await expect(page.getByTestId("start-preparing")).toHaveCount(0);
+  // Refused at the pick (31 minutes: over the limit, which it names).
+  await page.setViewportSize({ width: 412, height: 839 });
+  await chooseFile(page, { name: "lang.webm", mimeType: "video/webm", buffer: await stub.media("long.webm") });
+  await expect(page.getByTestId("start-pick-error")).toContainText("30 Minuten");
+  for (const [width, height] of [
+    [412, 839],
+    [390, 664],
+    [375, 548],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => legalClear(page), { message: `refusal, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
   }
 });
 
@@ -1161,7 +1358,7 @@ const IPHONE_UA =
 
 test.describe("on an iPhone", () => {
   test.use({ userAgent: IPHONE_UA });
-  test("while a video is prepared, the page says iOS prepares long videos first @editor-v2", async ({ page }) => {
+  test("while a video is prepared, the page says iOS prepares long videos first @editor-v2", async ({ page, isMobile }) => {
     await openWithStorage(page, "/app/new");
     await expect(page.getByTestId("start-limits")).toBeVisible();
     // Not at rest: only with "Preparing video…".
@@ -1172,11 +1369,22 @@ test.describe("on an iPhone", () => {
     await expect(page.getByTestId("start-ios-hint")).toHaveText(
       "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
     );
+    // The legal line stays above the tab bar meanwhile: on this phone and
+    // in an iPhone 13's Safari (the frames step back for the hint).
+    if (isMobile) {
+      for (const [width, height] of [
+        [412, 839],
+        [390, 664],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(() => legalClear(page), { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+      }
+    }
   });
 
   // (Playwright's chooser ignores `accept`: what iOS does with it only
   // the owner's iPhone shows. Here: the attributes and the hint.)
-  test("iOS gives up on a huge video: the hint, and Pick anyway without a format filter @editor-v2", async ({ page, stub }) => {
+  test("iOS gives up on a huge video: the hint, and Pick anyway without a format filter @editor-v2", async ({ page, stub, isMobile }) => {
     await page.clock.install();
     await openWithStorage(page, "/app/new");
     await expect(page.getByTestId("upload-input")).toHaveAttribute(
@@ -1197,6 +1405,19 @@ test.describe("on an iPhone", () => {
     const hint = page.getByTestId("pick-missed");
     await expect(hint).toContainText("Your video didn't arrive.");
     await expect(hint).toContainText("4K at 60 fps");
+    // Before "Pick anyway" the legal line is above the tab bar too: on
+    // this phone, and in an iPhone 13's Safari, where the hint takes the
+    // frames' place.
+    if (isMobile) {
+      for (const [width, height] of [
+        [390, 664],
+        [412, 839],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(() => legalClear(page), { message: `${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+      }
+      await expect(page.getByTestId("start-examples")).toBeVisible();
+    }
     // "Pick anyway": the chooser without accept (it lists photos too).
     expect(await page.getByTestId("upload-input-any").getAttribute("accept")).toBeNull();
     let [chooser] = await Promise.all([page.waitForEvent("filechooser"), hint.getByTestId("pick-anyway").click()]);
@@ -1289,15 +1510,18 @@ test.describe("on an iPhone", () => {
   });
 
   test("an original over the upload cap isn't uploaded: Pick anyway sends the converted copy @editor-v2", async ({ page, stub }) => {
-    // A cap the stub's clip is over (GET /config).
+    // A cap the stub's clip is over (GET /config), and a length limit
+    // the caption shows: the page has this config before the pick (the
+    // caption names no size since Dec 2026).
     await page.route(`${API}/config`, async (route) => {
       const r = await route.fetch();
-      const body = (await r.json()) as { limits: { max_upload_bytes: number } };
+      const body = (await r.json()) as { limits: { max_upload_bytes: number; max_seconds: number | null } };
       body.limits.max_upload_bytes = 1000;
+      body.limits.max_seconds = 120;
       await route.fulfill({ response: r, json: body });
     });
     await openWithStorage(page, "/app/new");
-    await expect(page.getByTestId("start-limits")).toContainText("0 GB");
+    await expect(page.getByTestId("start-limits")).toHaveText("up to 2 min");
     const posts = await watchJobPosts(page);
     let inits = 0;
     page.on("request", (r) => {
@@ -1318,8 +1542,25 @@ test.describe("on an iPhone", () => {
     expect(await any.element().getAttribute("data-testid")).toBe("upload-input-any");
   });
 
-  test("Other video formats opens the chooser without a format filter @editor-v2", async ({ page }) => {
+  test("Other formats, beside the length limit in the caption, opens the chooser without a format filter @editor-v2", async ({ page }) => {
     await openWithStorage(page, "/app/new");
+    const other = page.getByTestId("start-caption").getByRole("button", { name: "Other formats" });
+    await expect(other).toHaveAttribute("data-testid", "start-other-formats");
+    // On the limit's line (one quiet caption), with a tap area of 24 px
+    // or more round its word.
+    const [limit, word] = [(await page.getByTestId("start-limits").boundingBox())!, (await other.boundingBox())!];
+    expect(Math.abs(limit.y + limit.height / 2 - (word.y + word.height / 2))).toBeLessThanOrEqual(2);
+    expect(
+      await other.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        const cx = b.left + b.width / 2;
+        let top = b.top + b.height / 2;
+        let bottom = top;
+        while (document.elementFromPoint(cx, top - 1)?.closest("button") === el) top--;
+        while (document.elementFromPoint(cx, bottom + 1)?.closest("button") === el) bottom++;
+        return bottom - top;
+      }),
+    ).toBeGreaterThanOrEqual(24);
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("start-other-formats").click()]);
     expect(await chooser.element().getAttribute("data-testid")).toBe("upload-input-any");
     expect(await page.getByTestId("upload-input-any").getAttribute("accept")).toBeNull();
@@ -1458,8 +1699,10 @@ test("without the v2 editor, /app/new keeps the v1 flow (workflow picker)", asyn
   test.skip(EDITOR_V2, "the v2 build shows the start screen to everyone");
   await openWithStorage(page, "/app/new");
   await expect(page.getByTestId("picker")).toBeVisible();
-  // The terms of an upload above the cards (each opens the chooser).
-  await expect(page.getByTestId("picker").getByTestId("upload-terms")).toContainText("By uploading, you accept the Terms");
+  // The terms of an upload above the cards (each opens the chooser): the
+  // short sentence of the v2 card's legal line too (the age and the
+  // rights are in the terms), its own privacy link at the page's foot.
+  await expect(page.getByTestId("picker").getByTestId("upload-terms")).toHaveText("By uploading, you accept the Terms");
   await expect(page.getByTestId("upload-terms-link")).toHaveAttribute("href", "/terms");
   await page.waitForTimeout(500);
   await expect(page.getByTestId("start-screen")).toHaveCount(0);

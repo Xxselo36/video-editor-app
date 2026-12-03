@@ -1,9 +1,11 @@
-// The limits line under "Video wählen" (MP4 · MOV · WebM · …): a line
-// break never comes before a "·", so a wrapped line never starts with one
-// (Hindi at 320 px did). Every language keeps each "·" with the word
-// before it (a no-break space). And the refusals of a video over or under
-// the limits keep a number with its unit ("3 Sekunden", "30 minutes",
-// "5 GB"): a 320 px phone broke "…kürzer als 3" / "Sekunden…".
+// What Neues Video says about the limits, and the legal line at its card's
+// foot. The card used to carry a limits line ("MP4 · MOV · WebM · bis 30
+// Min. und 5 GB") and a three-line terms sentence; the owner found it too
+// much text (Dec 2026). Now one caption names the length limit ("bis 30
+// Min."), the refusals name whichever limit a video breaks (the size cap
+// included: the caption no longer says it), and the legal line is short:
+// the terms (they hold the minimum age and the rights to the video) and a
+// separate privacy link.
 import { describe, expect, it } from "vitest";
 import { deApp } from "@/i18n/messages/de/app";
 import { enApp } from "@/i18n/messages/en/app";
@@ -37,16 +39,46 @@ const APPS: Record<string, Partial<Record<keyof typeof enApp, string>>> = {
   tr: trApp,
 };
 
-describe("the limits line", () => {
+describe("the caption under the button", () => {
   for (const [lang, app] of Object.entries(APPS)) {
-    it(`${lang}: no line break before a "·"`, () => {
-      for (const key of ["app.start.limits", "app.start.limitsNoLength"] as const) {
-        const v = app[key];
-        expect(v, key).toBeTruthy();
-        expect(v!.includes("·"), key).toBe(true);
-        // Only a no-break space (or nothing) before each "·".
-        expect(v!.match(/[^\S ]·/g), `${key}: ${v}`).toBeNull();
-      }
+    it(`${lang}: the length limit only, its number kept with its unit`, () => {
+      const v = app["app.start.maxLength"];
+      expect(v).toBeTruthy();
+      expect(v).toContain("{minutes}");
+      // No formats and no size cap any more (a refusal names the size).
+      expect(v).not.toMatch(/MP4|MOV|WebM|GB|Go|ГБ/);
+      // "30" never ends a line with "Min." on the next: a no-break space
+      // or none (Japanese and Korean write the unit on).
+      expect(v!.match(/\{minutes\} /g), v).toBeNull();
+      // A caption, not a sentence.
+      expect(v!.replace("{minutes}", "30").length, v).toBeLessThanOrEqual(16);
+    });
+  }
+});
+
+describe("the legal line", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: one short clause with the terms link, the privacy link a word of its own`, () => {
+      const terms = app["app.upload.terms"]!;
+      const privacy = app["app.upload.privacy"]!;
+      // The link once, wherever the language puts it.
+      expect(terms.split("{terms}")).toHaveLength(2);
+      // Short: no age, no rights (both are in the terms), no full stop.
+      expect(terms, terms).not.toMatch(/16|[.。।]$/);
+      expect(terms.replace("{terms}", app["app.upload.termsLink"]!).length, terms).toBeLessThanOrEqual(46);
+      // The privacy notice is linked, never accepted: not in the sentence.
+      expect(privacy.length, privacy).toBeLessThanOrEqual(18);
+      expect(terms.toLowerCase()).not.toContain(privacy.toLowerCase());
+    });
+  }
+});
+
+describe("a refusal names the limit it hit", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: too long, too large and (iOS) an original over the cap`, () => {
+      expect(app["app.errors.videoTooLong"]).toContain("{max}");
+      expect(app["app.errors.fileTooLarge"]).toContain("{max}");
+      expect(app["app.start.pickTooBig"]).toContain("{max}");
     });
   }
 });
@@ -59,9 +91,9 @@ describe("a limit's number and its unit", () => {
         const v = app[key];
         expect(v, key).toMatch(/\{(min|max)\}/);
         // A no-break space, or none (Korean writes the unit on).
-        expect(v!.match(/\{(min|max)\}\u0020/g), `${key}: ${v}`).toBeNull();
+        expect(v!.match(/\{(min|max)\} /g), `${key}: ${v}`).toBeNull();
         // Japanese sets no space around a number in its sentence.
-        if (lang === "ja") expect(v!.match(/\u0020\{(min|max)\}/g), `${key}: ${v}`).toBeNull();
+        if (lang === "ja") expect(v!.match(/ \{(min|max)\}/g), `${key}: ${v}`).toBeNull();
       }
     });
   }
