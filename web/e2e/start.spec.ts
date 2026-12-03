@@ -751,6 +751,22 @@ test("with an interrupted upload offered too, New video's terms and the card's f
     await expect.poll(() => legalClear(page), { message: `legal line, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
     await expect.poll(() => cardClear(page), { message: `card, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
   }
+  // Also in a face wider than any phone's: DejaVu Sans, what CI's WebKit
+  // draws with (the offer's text and the legal line take a line more).
+  // There the card's foot was 13 px under the bar on 375 × 548 until a
+  // short phone set the offer and the card's button closer.
+  const wide = await page.addStyleTag({ content: '*, *::before, *::after { font-family: "DejaVu Sans", Verdana, sans-serif !important; }' });
+  for (const [width, height] of [
+    [390, 664],
+    [393, 659],
+    [360, 780],
+    [375, 548],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => legalClear(page), { message: `wide face, legal line, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+    await expect.poll(() => cardClear(page), { message: `wide face, card, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
+  }
+  await wide.evaluate((el) => (el as Element).remove());
   // Their size never animates (it did, 280 ms, also as the offered upload
   // came in after the first paint, while the card moved down).
   expect(await page.getByTestId("start-examples").evaluate((el) => getComputedStyle(el).transitionProperty)).not.toMatch(/still/);

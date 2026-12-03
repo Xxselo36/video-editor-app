@@ -516,11 +516,26 @@
   }
 }
 /* Short phones (a 4.7-inch iPhone in Safari shows about 375 × 550):
- * smaller frames and closer spacing. */
+ * smaller frames and closer spacing. With an interrupted upload offered
+ * above the card the frames step aside, and the offer and the card's
+ * button sit closer: so the card's foot stays above the tab bar also
+ * where the text runs wider than in the phone's own font (a longer
+ * language, a long file name, Safari's larger text; CI's WebKit draws
+ * DejaVu Sans, which put it 13 px under the bar). */
 @media (max-width: 959.98px) and (max-height: 600px) {
+  .pick {
+    gap: 12px;
+  }
+  .resume {
+    padding: 12px;
+  }
+  .resumeActions {
+    margin-top: 8px;
+  }
   .drop {
     --still: 88px;
     --still-gap: 18px;
+    padding-top: 16px;
   }
   .examples {
     --r: 10px;
