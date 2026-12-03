@@ -262,7 +262,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "Tik om te kiezen",
   "app.upload.orDrag": "of sleep er een naartoe",
   "app.upload.privacyLink": "Zo gaan we met je video's om",
-  "app.upload.terms": "Door te uploaden accepteer je de {terms}",
+  "app.upload.terms": "Door te uploaden accepteer je de {terms}.",
   "app.upload.termsLink": "Voorwaarden",
   "app.upload.privacy": "Privacy",
   "app.upload.resuming":

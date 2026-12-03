@@ -262,7 +262,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "चुनने के लिए टैप करें",
   "app.upload.orDrag": "या एक को यहां खींचकर लाएं",
   "app.upload.privacyLink": "हम आपके वीडियो कैसे संभालते हैं",
-  "app.upload.terms": "अपलोड करके आप {terms} स्वीकार करते हैं",
+  "app.upload.terms": "अपलोड करके आप {terms} स्वीकार करते हैं।",
   "app.upload.termsLink": "शर्तें",
   "app.upload.privacy": "प्राइवेसी",
   "app.upload.resuming":

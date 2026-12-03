@@ -432,5 +432,5 @@ const English = (
 );
 
 export default function PrivacyPage() {
-  return <LegalPage de={German} en={English} />;
+  return <LegalPage doc="privacy" de={German} en={English} />;
 }

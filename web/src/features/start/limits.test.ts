@@ -5,7 +5,9 @@
 // Min."), the refusals name whichever limit a video breaks (the size cap
 // included: the caption no longer says it), and the legal line is short:
 // the terms (they hold the minimum age and the rights to the video) and a
-// separate privacy link.
+// separate privacy link. The terms are in German and English only: /terms
+// gives every other language their key points (the age, the rights) in
+// that language.
 import { describe, expect, it } from "vitest";
 import { deApp } from "@/i18n/messages/de/app";
 import { enApp } from "@/i18n/messages/en/app";
@@ -21,6 +23,20 @@ import { plApp } from "@/i18n/messages/pl/app";
 import { ptApp } from "@/i18n/messages/pt/app";
 import { ruApp } from "@/i18n/messages/ru/app";
 import { trApp } from "@/i18n/messages/tr/app";
+import { deSite } from "@/i18n/messages/de/site";
+import { enSite } from "@/i18n/messages/en/site";
+import { esSite } from "@/i18n/messages/es/site";
+import { frSite } from "@/i18n/messages/fr/site";
+import { hiSite } from "@/i18n/messages/hi/site";
+import { idSite } from "@/i18n/messages/id/site";
+import { itSite } from "@/i18n/messages/it/site";
+import { jaSite } from "@/i18n/messages/ja/site";
+import { koSite } from "@/i18n/messages/ko/site";
+import { nlSite } from "@/i18n/messages/nl/site";
+import { plSite } from "@/i18n/messages/pl/site";
+import { ptSite } from "@/i18n/messages/pt/site";
+import { ruSite } from "@/i18n/messages/ru/site";
+import { trSite } from "@/i18n/messages/tr/site";
 
 const APPS: Record<string, Partial<Record<keyof typeof enApp, string>>> = {
   de: deApp,
@@ -37,6 +53,23 @@ const APPS: Record<string, Partial<Record<keyof typeof enApp, string>>> = {
   pt: ptApp,
   ru: ruApp,
   tr: trApp,
+};
+
+const SITES: Record<string, Partial<Record<keyof typeof enSite, string>>> = {
+  de: deSite,
+  en: enSite,
+  es: esSite,
+  fr: frSite,
+  hi: hiSite,
+  id: idSite,
+  it: itSite,
+  ja: jaSite,
+  ko: koSite,
+  nl: nlSite,
+  pl: plSite,
+  pt: ptSite,
+  ru: ruSite,
+  tr: trSite,
 };
 
 describe("the caption under the button", () => {
@@ -58,17 +91,45 @@ describe("the caption under the button", () => {
 
 describe("the legal line", () => {
   for (const [lang, app] of Object.entries(APPS)) {
-    it(`${lang}: one short clause with the terms link, the privacy link a word of its own`, () => {
+    it(`${lang}: one short sentence with the terms link, the privacy link a word of its own after it`, () => {
       const terms = app["app.upload.terms"]!;
       const privacy = app["app.upload.privacy"]!;
       // The link once, wherever the language puts it.
       expect(terms.split("{terms}")).toHaveLength(2);
-      // Short: no age, no rights (both are in the terms), no full stop.
-      expect(terms, terms).not.toMatch(/16|[.。।]$/);
-      expect(terms.replace("{terms}", app["app.upload.termsLink"]!).length, terms).toBeLessThanOrEqual(46);
-      // The privacy notice is linked, never accepted: not in the sentence.
+      // Short: no age, no rights (both are in the terms).
+      expect(terms, terms).not.toMatch(/16/);
+      expect(terms.replace("{terms}", app["app.upload.termsLink"]!).length, terms).toBeLessThanOrEqual(47);
+      // A whole sentence, full stop included (Dec 2026 review: without it
+      // "…akzeptierst du die AGB · Datenschutz" read like a list of what
+      // is accepted; the v1 screens show it alone): the privacy link
+      // follows after the full stop, never accepted.
+      expect(terms, terms).toMatch(lang === "ja" ? /。$/ : lang === "hi" ? /।$/ : /[^.]\.$/);
       expect(privacy.length, privacy).toBeLessThanOrEqual(18);
       expect(terms.toLowerCase()).not.toContain(privacy.toLowerCase());
+    });
+
+    it(`${lang}: its links say what the footer says (one word for each page)`, () => {
+      const site = SITES[lang];
+      const same = (a: string, b: string) => a.toLowerCase().startsWith(b.toLowerCase()) || b.toLowerCase().startsWith(a.toLowerCase());
+      // The footer's word, or its first word ("Conditions" for
+      // "Conditions d'utilisation"), or Turkish's accusative of it.
+      expect(same(site["site.footer.terms"]!, app["app.upload.termsLink"]!), `${app["app.upload.termsLink"]} / ${site["site.footer.terms"]}`).toBe(true);
+      expect(app["app.upload.privacy"]).toBe(site["site.footer.privacy"]);
+    });
+  }
+});
+
+describe("the terms' key points where the terms aren't in the reader's language", () => {
+  for (const [lang, site] of Object.entries(SITES)) {
+    it(`${lang}: the age and the rights to the video, with the terms' sections`, () => {
+      const v = site["legal.termsKeyPoints"]!;
+      expect(v).toBeTruthy();
+      // What the upload screen's line used to say itself: at least 16,
+      // the rights to the video (§ 3 and § 5 of the terms).
+      expect(v).toMatch(/\b16/);
+      expect(v).toMatch(/3/);
+      expect(v).toMatch(/5/);
+      expect(v).not.toMatch(/[{}]/);
     });
   }
 });

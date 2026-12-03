@@ -262,7 +262,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "Tippen, um auszuwählen",
   "app.upload.orDrag": "oder eins hineinziehen",
   "app.upload.privacyLink": "So gehen wir mit deinen Videos um",
-  "app.upload.terms": "Mit dem Hochladen akzeptierst du die {terms}",
+  "app.upload.terms": "Mit dem Hochladen akzeptierst du die {terms}.",
   "app.upload.termsLink": "AGB",
   "app.upload.privacy": "Datenschutz",
   "app.upload.resuming":

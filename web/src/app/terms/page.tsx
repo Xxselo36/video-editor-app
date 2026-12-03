@@ -368,5 +368,5 @@ const English = (
 
 // Always available — the beta takes uploads without accounts too.
 export default function TermsPage() {
-  return <LegalPage de={German} en={English} />;
+  return <LegalPage doc="terms" de={German} en={English} />;
 }

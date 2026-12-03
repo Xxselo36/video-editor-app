@@ -93,6 +93,8 @@ export const ruSite: Partial<Record<SiteKey, string>> = {
   "common.footer.legalAria": "Правовая информация",
   "legal.onlyDeEn":
     "Эта страница доступна только на немецком и английском. Ты читаешь английскую версию.",
+  "legal.termsKeyPoints":
+    "Важно: загружая видео, ты подтверждаешь, что тебе не меньше 16 лет и у тебя есть права на своё видео (разделы 3 и 5).",
   "common.backHome": "На главную",
   "common.notFound.title": "Страница не найдена",
   "common.notFound.body": "Такой страницы нет, или она переехала.",

@@ -259,7 +259,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "탭해서 선택",
   "app.upload.orDrag": "또는 파일을 끌어다 놓기",
   "app.upload.privacyLink": "영상 처리 방식 안내",
-  "app.upload.terms": "업로드하면 {terms}에 동의하게 돼요",
+  "app.upload.terms": "업로드하면 {terms}에 동의하게 돼요.",
   "app.upload.termsLink": "이용약관",
   "app.upload.privacy": "개인정보 보호",
   "app.upload.resuming":

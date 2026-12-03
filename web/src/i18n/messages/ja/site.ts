@@ -90,6 +90,8 @@ export const jaSite: Partial<Record<SiteKey, string>> = {
   "common.language": "言語",
   "common.footer.legalAria": "法的情報",
   "legal.onlyDeEn": "このページはドイツ語と英語でのみ提供しています。英語版を表示しています。",
+  "legal.termsKeyPoints":
+    "重要：アップロードすると、16歳以上で動画の権利を持っていることを確認したことになります（第3条・第5条）。",
   "common.backHome": "ホームに戻る",
   "common.notFound.title": "ページが見つかりません",
   "common.notFound.body": "このページは存在しないか、移動した可能性があります。",

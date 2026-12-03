@@ -262,7 +262,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "Ketuk untuk memilih",
   "app.upload.orDrag": "atau seret satu ke sini",
   "app.upload.privacyLink": "Cara kami menangani videomu",
-  "app.upload.terms": "Dengan mengunggah, kamu menyetujui {terms}",
+  "app.upload.terms": "Dengan mengunggah, kamu menyetujui {terms}.",
   "app.upload.termsLink": "Ketentuan",
   "app.upload.privacy": "Privasi",
   "app.upload.resuming":

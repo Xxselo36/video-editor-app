@@ -92,6 +92,8 @@ export const plSite: Partial<Record<SiteKey, string>> = {
   "common.footer.legalAria": "Informacje prawne",
   "legal.onlyDeEn":
     "Ta strona jest dostępna tylko po niemiecku i angielsku. Czytasz wersję angielską.",
+  "legal.termsKeyPoints":
+    "Ważne: przesyłając film, potwierdzasz, że masz co najmniej 16 lat i prawa do swojego filmu (punkty 3 i 5).",
   "common.backHome": "Wróć na stronę główną",
   "common.notFound.title": "Nie znaleziono strony",
   "common.notFound.body": "Ta strona nie istnieje albo została przeniesiona.",

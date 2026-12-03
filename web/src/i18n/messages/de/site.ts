@@ -93,6 +93,8 @@ export const deSite: Partial<Record<SiteKey, string>> = {
   "common.footer.legalAria": "Rechtliches",
   "legal.onlyDeEn":
     "Diese Seite gibt es nur auf Deutsch und Englisch. Du liest die englische Fassung.",
+  "legal.termsKeyPoints":
+    "Wichtig: Mit dem Hochladen bestätigst du, dass du mindestens 16 bist und die Rechte an deinem Video hast (Abschnitte 3 und 5).",
   "common.backHome": "Zur Startseite",
   "common.notFound.title": "Seite nicht gefunden",
   "common.notFound.body": "Diese Seite gibt es nicht oder sie ist umgezogen.",

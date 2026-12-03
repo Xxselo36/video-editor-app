@@ -261,7 +261,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "Нажми, чтобы выбрать",
   "app.upload.orDrag": "или перетащи файл",
   "app.upload.privacyLink": "Как мы обращаемся с твоими видео",
-  "app.upload.terms": "Загружая видео, ты принимаешь {terms}",
+  "app.upload.terms": "Загружая видео, ты принимаешь {terms}.",
   "app.upload.termsLink": "Условия",
   "app.upload.privacy": "Конфиденциальность",
   "app.upload.resuming":

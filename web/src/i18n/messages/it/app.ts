@@ -262,7 +262,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "Tocca per scegliere",
   "app.upload.orDrag": "oppure trascinane uno qui",
   "app.upload.privacyLink": "Come trattiamo i tuoi video",
-  "app.upload.terms": "Caricando un video accetti i {terms}",
+  "app.upload.terms": "Caricando un video accetti i {terms}.",
   "app.upload.termsLink": "Termini",
   "app.upload.privacy": "Privacy",
   "app.upload.resuming":

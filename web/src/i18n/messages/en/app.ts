@@ -278,10 +278,12 @@ export const enApp = {
   "app.upload.tapToChoose": "Tap to choose",
   "app.upload.orDrag": "or drag one in",
   "app.upload.privacyLink": "How we handle your videos",
-  // The legal line at the foot of New video's card (features/start/TermsNotice): {terms} is
-  // the link to the terms, which hold the minimum age and the rights to the video;
-  // nothing here accepts the privacy notice (its link only follows the sentence)
-  "app.upload.terms": "By uploading, you accept the {terms}",
+  // The terms where an upload starts (features/start/TermsNotice): {terms} is the link to
+  // the terms, which hold the minimum age and the rights to the video. A whole sentence,
+  // full stop included: the v1 picker and file screen show it alone; at the foot of New
+  // video's card the privacy link follows it after the full stop (nothing here accepts
+  // the privacy notice)
+  "app.upload.terms": "By uploading, you accept the {terms}.",
   "app.upload.termsLink": "Terms",
   // The legal line's second link, to /privacy (features/start/PickScreen)
   "app.upload.privacy": "Privacy",

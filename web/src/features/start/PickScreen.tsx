@@ -2,18 +2,20 @@
 /**
  * "Neues Video" (mockup 1-video): one big card that is the chooser's
  * button (on desktop also a drop zone), and on it only what a pick
- * needs: example frames like the landing's (./ExampleFrames), "Video
- * wählen" with one quiet caption under it (the length limit; on desktop
- * "oder hier ablegen" before it, on iOS "Andere Formate" after it: the
- * chooser without a format filter), then what the pick has to say
- * ("Video wird vorbereitet…" with the iPhone hint, why iOS's video
- * didn't come, why the video can't go up: the pick-time check, which
- * names the limit it hit; the minutes left), and at the card's foot one
- * small line: the terms that apply to an upload (./TermsNotice) and the
- * privacy notice. Formats and the size cap are not listed: the chooser
- * offers videos, and a file over a limit is refused with that limit. An
- * interrupted upload of this browser is offered above the card; it goes
- * on through "Untertitel wählen" like a new pick.
+ * needs: example frames like the landing's (./ExampleFrames; on a phone
+ * only as large as the card's room allows), "Video wählen" with one
+ * quiet caption under it (the length limit; on desktop "oder hier
+ * ablegen" before it, on iOS "Andere Formate" after it: the chooser
+ * without a format filter), then what the pick has to say ("Video wird
+ * vorbereitet…" with the iPhone hint, why iOS's video didn't come, why
+ * the video can't go up: the pick-time check, which names the limit it
+ * hit; the minutes left), and at the card's foot one small line: the
+ * terms that apply to an upload (./TermsNotice) and the privacy notice
+ * ("Mit dem Hochladen akzeptierst du die AGB. Datenschutz"). Formats and
+ * the size cap are not listed: the chooser offers videos, and a file
+ * over a limit is refused with that limit. An interrupted upload of this
+ * browser is offered above the card; it goes on through "Untertitel
+ * wählen" like a new pick.
  */
 import { RotateCw, Upload } from "lucide-react";
 import Link from "next/link";
@@ -102,12 +104,21 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
   // "Andere Formate" opens the one without a filter.
   const otherFormats = ios && !preparing;
   const hint = otherFormats && Boolean(status.missed || status.pickError || status.tooBig);
-  // Something said under the caption: on a phone the example frames step
-  // back for it (iOS's large hint takes their place on smaller ones), so
-  // the legal line stays above the tab bar (start.module.css).
-  const message = hint ? "hint" : preparing || status.refusal ? "note" : undefined;
   // One filled button per view: with the resume card's, the card's is tint.
   const pill = resume ? "tint" : "primary";
+  // The terms, named before a file is picked or dropped, and the privacy
+  // notice: one small line inside the card (on a phone the page under it
+  // is behind the tab bar). The sentence ends before the privacy link, so
+  // the link is never part of what it accepts. Its links take the tap;
+  // the rest is the card's.
+  const legal = (
+    <TermsNotice id={TERMS_ID} className={s.terms}>
+      {" "}
+      <Link href="/privacy" className={s.privacy} data-testid="upload-privacy">
+        {t("app.upload.privacy")}
+      </Link>
+    </TermsNotice>
+  );
 
   return (
     <div className={cx("phase-fade", s.pick)}>
@@ -147,8 +158,6 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
         className={s.drop}
         data-testid="upload-dropzone"
         data-over={over || undefined}
-        data-resume={resume ? "" : undefined}
-        data-message={message}
         // over the card: counted from enter and leave (each element entered
         // inside it is left again), not from leave's relatedTarget — Safari
         // gave none, so crossing onto a link inside the card read as leaving
@@ -181,8 +190,12 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
           aria-describedby={limit ? `${LIMIT_ID} ${TERMS_ID}` : TERMS_ID}
           onClick={choose}
         />
-        <div className={s.face} aria-hidden>
+        {/* The frames' room: on a phone what the card has left, so what
+            the card says and the legal line stay above the tab bar. */}
+        <div className={s.stills}>
           <ExampleFrames />
+        </div>
+        <div className={s.face} aria-hidden>
           <span className={cx(buttonClass(pill, "lg"), s.pill)} data-variant={pill}>
             {t("app.start.choose")}
           </span>
@@ -206,6 +219,11 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
             </button>
           )}
         </div>
+        {/* iOS's large hint is a panel of its own with a pick of its own
+            ("Trotzdem wählen"): the legal line comes before it, so it is
+            in view with that pick also where the hint reaches under a
+            short phone's tab bar. */}
+        {hint && legal}
         <div className={s.extras}>
           {billing && (
             <Link href={billing.href} data-testid="start-minutes" className={s.minutes}>
@@ -257,16 +275,8 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
             </p>
           )}
         </div>
-        {/* The terms, named before a file is picked or dropped, and the
-            privacy notice: one small line at the card's foot (inside
-            it: on a phone the page under it is behind the tab bar).
-            Its links take the tap; the rest is the card's. */}
-        <TermsNotice id={TERMS_ID} className={s.terms}>
-          <Dot />
-          <Link href="/privacy" data-testid="upload-privacy">
-            {t("app.upload.privacy")}
-          </Link>
-        </TermsNotice>
+        {/* Else at the card's foot. */}
+        {!hint && legal}
       </div>
     </div>
   );

@@ -264,7 +264,7 @@ describe("PickWatch (iOS gave up on the video)", () => {
     expect(w.missed).toBe(false);
   });
 
-  it("the unfiltered picker on its own (Other video formats): a quick cancel says nothing", () => {
+  it("the unfiltered picker on its own (Other formats): a quick cancel says nothing", () => {
     const { w, advance } = watchWith();
     w.opened({ any: true });
     advance(1500);

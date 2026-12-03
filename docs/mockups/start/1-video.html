@@ -450,6 +450,12 @@ a.prow[href]:active{transform:scale(.99)}
     defaults 30 Min. and 10 GB). Reuse app.start.limits; add the period after "Min" there.
   - Not drawn, still needed: on iPhone and iPad long videos are prepared before the upload
     starts ("Video wird vorbereitet…", app.start.iosHint); it can take a minute or more.
+  - Dec 2026 (owner: less text on the card), replacing the limits line drawn here: under the
+    button one quiet caption, the length limit only (app.start.maxLength, "bis 30 Min."; on
+    desktop after "oder hier ablegen", on iOS before "Andere Formate"); formats and the size
+    cap are not listed (a file over a limit is refused with it). At the card's foot one small
+    legal line: "Mit dem Hochladen akzeptierst du die AGB. Datenschutz" (features/start/
+    TermsNotice + the privacy link). app.start.limits is gone.
 -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>

@@ -260,7 +260,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "タップして選択",
   "app.upload.orDrag": "またはドラッグして追加",
   "app.upload.privacyLink": "動画の取り扱いについて",
-  "app.upload.terms": "アップロードすると{terms}に同意したことになります",
+  "app.upload.terms": "アップロードすると{terms}に同意したことになります。",
   "app.upload.termsLink": "利用規約",
   "app.upload.privacy": "プライバシー",
   "app.upload.resuming":

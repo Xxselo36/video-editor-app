@@ -54,6 +54,8 @@ test.describe("English", () => {
     for (const gone of ["Lemon Squeezy", "customer portal", "withdrawal", "by e-mail)"]) {
       await expect(text).not.toContainText(gone);
     }
+    // In English it is the text itself: no language note.
+    await expect(page.getByTestId("legal-lang-note")).toHaveCount(0);
     // 12 sections: no withdrawal section without paid plans.
     await expect(text.getByRole("heading", { level: 2 })).toHaveCount(12);
     await expect(text.getByRole("heading", { level: 2 }).last()).toHaveText("12. Final provisions");
@@ -108,6 +110,7 @@ test.describe("German", () => {
     for (const gone of ["Lemon Squeezy", "Kundenportal", "Widerruf", "per E-Mail)"]) {
       await expect(text).not.toContainText(gone);
     }
+    await expect(page.getByTestId("legal-lang-note")).toHaveCount(0);
     await expect(text.getByRole("heading", { level: 2 }).last()).toHaveText("12. Schlussbestimmungen");
     await text.getByRole("link", { name: "Impressum, „Rechtswidrige Inhalte melden“" }).click();
     await expect(page).toHaveURL(`${WEB}/imprint#melden`);
@@ -126,5 +129,31 @@ test.describe("German", () => {
     await expect(text).toContainText("Dabei wird niemand identifiziert");
     await expect(text).toContainText("spätestens nach 90 Tagen");
     await expect(text.getByRole("heading", { name: "6. Kontakt per E-Mail" })).toBeVisible();
+  });
+});
+
+// The terms exist in German and English. The upload screen names only
+// them ("By uploading, you accept the Terms."; Dec 2026: the minimum age
+// and the rights to the video went from its line into the terms alone):
+// a reader in another UI language gets those two points in their own
+// language where its link lands, above the English text.
+test.describe("another UI language", () => {
+  test("terms: the note says German and English only and gives the key points in the reader's language; other pages only the note", async ({ page }) => {
+    await page.goto("/imprint");
+    await page.evaluate(() => localStorage.setItem("cleocuts.lang", "tr"));
+    await page.goto("/terms");
+    const note = page.getByTestId("legal-lang-note");
+    await expect(note).toHaveAttribute("role", "note");
+    await expect(note).toContainText("Bu sayfa yalnızca Almanca ve İngilizce olarak mevcut.");
+    await expect(note.getByTestId("legal-key-points")).toHaveText(
+      "Önemli: Yükleyerek en az 16 yaşında olduğunu ve videonun haklarına sahip olduğunu onaylarsın (3. ve 5. maddeler).",
+    );
+    // What it sums up, in the English text under it (§ 3 and § 5).
+    const text = page.locator('article[data-legal-lang="en"]');
+    await expect(text).toContainText("You must be at least 16 years old; by uploading, you confirm that you are.");
+    await expect(text).toContainText("You only upload content you have the necessary rights to.");
+    await page.goto("/privacy");
+    await expect(page.getByTestId("legal-lang-note")).toContainText("Bu sayfa yalnızca");
+    await expect(page.getByTestId("legal-key-points")).toHaveCount(0);
   });
 });

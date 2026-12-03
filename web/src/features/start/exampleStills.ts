@@ -13,7 +13,7 @@ export const stillSrcSet = (file: string) => `${DIR}/${file}-270.webp 270w, ${DI
 
 /** The still in front. */
 export const FRONT_STILL = "ring-cafe";
-/** The front frame's width (start.module.css .drop --still; the smaller
- *  --still-compact, with an upload offered or a message on the card,
- *  picks the same source). */
+/** The front frame's width (start.module.css .drop --still: its largest;
+ *  on a phone with less room on the card it is smaller, and the same
+ *  source serves). */
 export const FRONT_SIZES = "(min-width: 960px) 140px, (min-height: 780px) 160px, (max-height: 600px) 88px, 120px";

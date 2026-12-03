@@ -18,8 +18,8 @@
  * picker: this goes by the platform (./ios), not the browser.
  *
  * C lists only MOV / MP4 / HEVC: a video in another format (3GP, AVI,
- * WebM, MKV from the Files app) is picked with B ("Other video formats"
- * under the start screen's dropzone). An original over the upload cap
+ * WebM, MKV from the Files app) is picked with B ("Other formats" in the
+ * caption under the start screen's button). An original over the upload cap
  * isn't uploaded: B's converted copy is a fraction of it
  * (originalTooBig). An upload that came from B resumes with B
  * (resumeWithAny): C hands over the original, other bytes.

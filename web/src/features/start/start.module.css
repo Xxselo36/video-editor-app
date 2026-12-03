@@ -1,5 +1,6 @@
 /* The start screens, "Neues Video" and "Untertitel wählen" (approved
- * mockups docs/mockups/start/1-video, 2-untertitel, 2b-optionen). Ported
+ * mockups docs/mockups/start/1-video, 2-untertitel, 2b-optionen; Neues
+ * Video's text since Dec 2026: the mockup's builder notes). Ported
  * from the mockup stylesheet with the app's tokens. Phones and desktop
  * switch at 960 px; widths inside follow container queries (the root is
  * the "screen" container), so the app shell's sidebar changes nothing
@@ -86,14 +87,22 @@
  * auto margins share what is left), what the pick has to say between
  * them. On a phone the screen fills the view down to just above the tab
  * bar (.pick, below) and the card takes what an interrupted upload
- * offered above it leaves. --still is the front frame's width
+ * offered above it leaves. --still is the front frame's width at most
  * (./ExampleFrames), larger on taller screens (./exampleStills
- * FRONT_SIZES follows it); with an upload offered above the card or
- * something said on it the frames step back to --still-compact, so the
- * legal line stays above the tab bar. */
+ * FRONT_SIZES follows it), --still-gap the air between the frames and
+ * the button. On a phone the frames get only the room the card has left
+ * (.stills, below): whatever the card says, with an upload offered too,
+ * the legal line and the card's foot stay above the tab bar. */
+/* Worked out where it is set (on tall phones a share of the screen's
+ * width) and handed down as a length. */
+@property --still {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 120px;
+}
 .drop {
   --still: 120px;
-  --still-compact: 72px;
+  --still-gap: 22px;
   position: relative;
   display: flex;
   flex: 1 0 auto;
@@ -133,21 +142,22 @@
 .dropButton:focus-visible {
   outline: none;
 }
-.face {
+/* The frames' room above the button (as tall as they are, the air under
+ * them included; on a phone at most what the card has left, below) and
+ * the button's face. Both decorative: the card's button takes the tap. */
+.stills {
   position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 22px;
+  flex: none;
+  align-self: stretch;
+  align-items: flex-end;
+  justify-content: center;
   margin-top: auto;
   pointer-events: none;
 }
-/* The frames' width moves to its new size (--still-w is registered, so
- * it can): a message making room, an upload offered. */
-@property --still-w {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 120px;
+.face {
+  position: relative;
+  pointer-events: none;
 }
 /* The example frames (./ExampleFrames): the landing's caption ring at
  * rest, as stills. --w is the front frame's width. The side frames stand
@@ -156,8 +166,7 @@
  * reads first. Flat layers in DOM order (no preserve-3d): nothing to
  * depth-sort. */
 .examples {
-  --still-w: var(--still);
-  --w: var(--still-w);
+  --w: var(--still);
   --h: calc(var(--w) * 16 / 9);
   --r: 12px;
   --ring: 0.75;
@@ -167,11 +176,9 @@
   flex: none;
   width: calc(var(--w) * 2);
   height: var(--h);
+  margin-bottom: var(--still-gap);
   perspective: calc(var(--w) * 4);
   perspective-origin: 50% 30%;
-}
-.drop:is([data-resume], [data-message]) .examples {
-  --still-w: var(--still-compact);
 }
 .example {
   position: absolute;
@@ -237,9 +244,6 @@
 /* The entrance: the side frames swing out from behind the front one,
  * left, then right, as the screen's own fade settles. */
 @media (prefers-reduced-motion: no-preference) {
-  .examples {
-    transition: --still-w 0.28s var(--ease-out);
-  }
   .example[data-slot="left"],
   .example[data-slot="right"] {
     animation: example-fan 0.42s var(--ease-out) 0.16s backwards;
@@ -271,7 +275,7 @@
   position: relative;
   z-index: 1;
   max-width: 100%;
-  margin-top: 12px;
+  margin-top: 16px;
   font-size: 13px;
   line-height: 1.4;
   color: var(--text-muted);
@@ -286,8 +290,11 @@
 }
 /* The card's quiet links: "Andere Formate" and the legal line's two.
  * Underlined in the card's text colours, not violet (one violet thing on
- * the card: its button); each takes a tap a little beyond its word (at
- * least 24 px each way), the lines unmoved. */
+ * the card: its button); each takes a tap a little beyond its word (24
+ * px or more each way), the lines unmoved, and 8 px or more clear of any
+ * other tap: a miss lands on the card (its chooser), never on another
+ * link, and "Andere Formate" (iOS's converting chooser) starts 8 px or
+ * more under the button. */
 .link,
 .terms a {
   position: relative;
@@ -305,10 +312,17 @@
 .terms a::after {
   content: "";
   position: absolute;
-  inset: -8px -5px;
 }
+/* "Andere Formate": 28 px tall, starting 11 px under the button (its word
+ * 15 px under it, less 4) and ending 6 px under the caption. */
 .link::after {
-  inset: -10px -6px;
+  inset: -4px -6px -6px;
+}
+/* The legal line's links: 33–34 px tall (the line's 24 px of air above
+ * it), hardly wider than the word, so the two stay 8 px or more apart
+ * (.privacy). */
+.terms a::after {
+  inset: -10px -2px;
 }
 .link:active,
 .terms a:active {
@@ -375,19 +389,22 @@
   color: var(--danger);
   text-wrap: pretty;
 }
-/* The legal line at the card's foot: the terms of an upload
- * (./TermsNotice) and the privacy notice, small and quiet. Its size
+/* The legal line at the card's foot (iOS's large hint: right under the
+ * caption, PickScreen): the terms of an upload (./TermsNotice, a whole
+ * sentence) and after it the privacy notice, small and quiet. Its size
  * follows the card between 11 and 12 px (100cqi: the screen's width, the
  * card's on a phone; 18 px its border and padding), so the German line,
- * about 27.3 em, stays on one line from a 360 px phone up, with a little
+ * about 26.8 em, stays on one line from a 360 px phone up, with a little
  * room for a device font's own widths; a longer language wraps to two
- * balanced lines (12 px where container units are unknown). */
+ * balanced lines (12 px where container units are unknown). 11 px on a
+ * phone narrower than 375 px is the price of that one line (owner's
+ * plan: one small line), chosen over 12 px on two. */
 .terms {
   position: relative;
   z-index: 1;
   max-width: 100%;
   margin-top: auto;
-  padding-top: 20px;
+  padding-top: 24px;
   font-size: 12px;
   line-height: 1.45;
   color: var(--text-muted);
@@ -399,8 +416,19 @@
     font-size: clamp(11px, calc((100cqi - 18px) * 0.0355), 12px);
   }
 }
-.terms .dot {
-  margin-inline: 0.4em;
+/* After the sentence's full stop and a space: the gap of a separate
+ * link, not of a list ("AGB. Datenschutz"). */
+.privacy {
+  margin-inline-start: 0.65em;
+}
+/* Where it wraps: Japanese at a phrase, not inside a word ("同意し /
+ * たこと"); Korean between words (as the landing's copy). */
+.terms:lang(ja) {
+  word-break: auto-phrase;
+}
+.terms:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -462,16 +490,37 @@
   .caption:has(> .or:only-child) {
     display: none;
   }
+  /* The frames' room takes what the card has left once everything else
+   * is in (the card's height comes from the screen and an upload offered
+   * above it, never from the frames: .stills counts for nothing in it),
+   * up to the frames' own height; the frames fit it (100cqh) and, with
+   * less room than a 50 px frame needs, step aside. So a message (Video
+   * wird vorbereitet…, a refusal, "Immer noch nichts?") or an upload
+   * offered makes them smaller instead of pushing the legal line under
+   * the tab bar. Where container queries are unknown: their full size. */
+  @supports (container-type: size) {
+    .stills {
+      flex: 1 1 0px;
+      min-height: 0;
+      max-height: calc(var(--still) * 16 / 9 + var(--still-gap));
+      container: stills / size;
+    }
+    .examples {
+      --w: min(var(--still), calc((100cqh - var(--still-gap)) * 9 / 16));
+    }
+    @container stills (max-height: 110px) {
+      .examples {
+        display: none;
+      }
+    }
+  }
 }
 /* Short phones (a 4.7-inch iPhone in Safari shows about 375 × 550):
  * smaller frames and closer spacing. */
 @media (max-width: 959.98px) and (max-height: 600px) {
   .drop {
     --still: 88px;
-    --still-compact: 64px;
-  }
-  .face {
-    gap: 18px;
+    --still-gap: 18px;
   }
   .examples {
     --r: 10px;
@@ -484,20 +533,11 @@
 @media (max-width: 959.98px) and (min-height: 780px) {
   .drop {
     --still: 128px;
-    --still-compact: 128px;
   }
   @supports (width: 1cqi) {
     .drop {
       --still: min(160px, calc((100cqi - 40px) / 2.1));
     }
-  }
-}
-/* Below that, iOS's large hint (the video didn't come, or it is over the
- * cap) takes the frames' place: it says what to do now, and the legal
- * line stays above the tab bar. */
-@media (max-width: 959.98px) and (max-height: 779.98px) {
-  .drop[data-message="hint"] .examples {
-    display: none;
   }
 }
 
@@ -508,7 +548,6 @@
   }
   .drop {
     --still: 140px;
-    --still-compact: 140px;
     flex: none;
     min-height: 480px;
     padding: 36px 24px 20px;

@@ -92,6 +92,8 @@ export const nlSite: Partial<Record<SiteKey, string>> = {
   "common.footer.legalAria": "Juridisch",
   "legal.onlyDeEn":
     "Deze pagina is alleen beschikbaar in het Duits en het Engels. Je leest de Engelse versie.",
+  "legal.termsKeyPoints":
+    "Belangrijk: door te uploaden bevestig je dat je minstens 16 bent en de rechten op je video hebt (artikelen 3 en 5).",
   "common.backHome": "Terug naar de startpagina",
   "common.notFound.title": "Pagina niet gevonden",
   "common.notFound.body": "Deze pagina bestaat niet of is verplaatst.",

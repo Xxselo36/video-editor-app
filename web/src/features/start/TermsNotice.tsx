@@ -2,12 +2,15 @@
 /**
  * The terms where an upload starts (§ 305 Abs. 2 BGB: named expressly
  * when the contract is made, before a file is picked): "Mit dem
- * Hochladen akzeptierst du die AGB", "AGB" a link to /terms (the terms
- * exist in German and English; every language links there). The age
- * (16+) and the rights to the video are in the terms themselves (§ 3 and
- * § 5), so the line names only them. What follows it on a screen comes
- * as `children` (Neues Video: "· Datenschutz"). On Neues Video at the
- * card's foot, on the v1 flow's picker and file screen.
+ * Hochladen akzeptierst du die AGB.", "AGB" a link to /terms (the terms
+ * exist in German and English; every language links there, and /terms
+ * gives the other languages its key points in theirs). The age (16+) and
+ * the rights to the video are in the terms themselves (§ 3 and § 5), so
+ * the sentence names only them. It is a whole sentence, full stop
+ * included: the v1 flow's picker and file screen show it alone, and on
+ * Neues Video (at the card's foot) what follows it comes as `children`
+ * (" Datenschutz", the privacy link), after the full stop, so the
+ * sentence never accepts it.
  */
 import Link from "next/link";
 import type { ReactNode } from "react";

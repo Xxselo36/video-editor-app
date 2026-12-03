@@ -262,7 +262,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "Dotknij, aby wybrać",
   "app.upload.orDrag": "albo przeciągnij plik tutaj",
   "app.upload.privacyLink": "Jak postępujemy z twoimi filmami",
-  "app.upload.terms": "Przesyłając film, akceptujesz {terms}",
+  "app.upload.terms": "Przesyłając film, akceptujesz {terms}.",
   "app.upload.termsLink": "Regulamin",
   "app.upload.privacy": "Prywatność",
   "app.upload.resuming":

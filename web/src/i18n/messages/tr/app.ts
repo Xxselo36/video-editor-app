@@ -263,7 +263,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.upload.tapToChoose": "Seçmek için dokun",
   "app.upload.orDrag": "veya birini sürükle",
   "app.upload.privacyLink": "Videolarını nasıl işliyoruz",
-  "app.upload.terms": "Yükleyerek {terms} kabul edersin",
+  "app.upload.terms": "Yükleyerek {terms} kabul edersin.",
   "app.upload.termsLink": "Koşulları",
   "app.upload.privacy": "Gizlilik",
   "app.upload.resuming":

@@ -92,6 +92,8 @@ export const trSite: Partial<Record<SiteKey, string>> = {
   "common.footer.legalAria": "Yasal bilgiler",
   "legal.onlyDeEn":
     "Bu sayfa yalnızca Almanca ve İngilizce olarak mevcut. İngilizce sürümünü okuyorsun.",
+  "legal.termsKeyPoints":
+    "Önemli: Yükleyerek en az 16 yaşında olduğunu ve videonun haklarına sahip olduğunu onaylarsın (3. ve 5. maddeler).",
   "common.backHome": "Ana sayfaya dön",
   "common.notFound.title": "Sayfa bulunamadı",
   "common.notFound.body": "Bu sayfa yok ya da taşındı.",
