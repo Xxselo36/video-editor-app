@@ -4047,10 +4047,15 @@ def _uid(user: User | None) -> str:
     return user.id if user is not None else ""
 
 
-def _read_ticket(payload: dict, user: User | None) -> dict:
+def _read_ticket(payload: dict, user: User | None,
+                 any_age: bool = False) -> dict:
+    """The claims of the caller's ticket (403 bad_ticket: not ours, not
+    theirs, not under their upload prefix; 410 upload_expired). `any_age`:
+    an expired one too (a read-only question about the caller's own
+    upload: the signature and the user binding still prove it is)."""
     try:
         claims = upl.read_ticket(_ticket_secret(), payload.get("ticket"),
-                                 _uid(user))
+                                 _uid(user), now=0 if any_age else None)
     except upl.TicketError as e:
         raise ApiRefusal(e.status, e.code)
     if not str(claims["k"]).startswith(auth.upload_prefix(user)):
@@ -4470,10 +4475,17 @@ async def multipart_job(payload: dict,
     nowhere on the device (an anonymous project's id is its only key).
     The ticket proves the bytes are the caller's (signed, bound to the
     user, its key under the user's upload prefix, as POST /jobs checks),
-    so the answer names only a job made from them. Read-only: the delete
-    is DELETE /jobs/{id}."""
-    t = await run_in_threadpool(_read_ticket, payload, user)
-    job = await run_in_threadpool(store.find_by_key, t["k"])
+    so the answer names only a job made from them; an expired ticket too
+    (a device whose clock is behind still sends one it thinks valid).
+    A POST /jobs accepting this upload right now is waited for, as the
+    abort does (the key's turn, _CREATING_KEYS; another process's claim:
+    _settled): the answer then names the job it made, or none if it was
+    refused. Read-only: the delete is DELETE /jobs/{id}."""
+    t = await run_in_threadpool(_read_ticket, payload, user, True)
+    key = t["k"]
+    while (busy := _CREATING_KEYS.get(key)) is not None:
+        await busy.wait()
+    job = await _settled(await run_in_threadpool(store.find_by_key, key))
     if job is None or (job.owner_id or "") != _uid(user):
         raise ApiRefusal(404, "not_found")
     return {"id": job.id}

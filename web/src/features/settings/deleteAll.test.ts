@@ -31,10 +31,16 @@ vi.mock("@/features/jobs/jobsStore", () => ({
 const uploads = {
   live: new Map<string, { starting?: boolean; paused?: boolean }>(),
   elsewhere: new Set<string>(),
-  retry: new Set<string>(),
+  /** Failed here and held for "Try again": the File this page keeps. */
+  retry: new Map<string, { file: { name: string; size: number } }>(),
   cancelled: [] as string[],
 };
-vi.mock("@/features/upload/uploadState", () => ({ getLiveUpload: (id: string) => uploads.live.get(id) ?? null }));
+vi.mock("@/features/upload/uploadState", () => ({
+  getLiveUpload: (id: string) => uploads.live.get(id) ?? null,
+  get retries() {
+    return uploads.retry;
+  },
+}));
 vi.mock("@/features/upload/uploadControls", () => ({
   runsElsewhere: async (id: string) => uploads.elsewhere.has(id),
   canRetryInPlace: (id: string) => uploads.retry.has(id),
@@ -49,6 +55,8 @@ const resumable = {
   list: [] as { fp: string; name: string; size: number; completed?: boolean; job?: string }[],
   answers: true,
   given: [] as string[],
+  /** Given up with the caller's own hold (`held`: "Try again"). */
+  held: [] as string[],
   asked: [] as string[],
 };
 vi.mock("@/lib/uploadResume", () => ({
@@ -60,13 +68,17 @@ vi.mock("@/lib/uploadResume", () => ({
     if (!resumable.answers) return "unknown";
     return r.job ? { id: r.job } : "none";
   },
-  giveUpResumable: async (fp: string) => {
+  giveUpResumable: async (fp: string, signal?: AbortSignal, opts: { held?: boolean } = {}) => {
     if (!resumable.list.some((r) => r.fp === fp)) return "ok";
-    if (!resumable.answers) return "failed";
+    if (!resumable.answers || signal?.aborted) return "failed";
     resumable.given.push(fp);
+    if (opts.held) resumable.held.push(fp);
     resumable.list = resumable.list.filter((r) => r.fp !== fp);
     return "ok";
   },
+  // The record of a File this page holds: by its bytes (here: name, size).
+  findRecord: async (file: { name: string; size: number }) =>
+    resumable.list.find((r) => r.name === file.name && r.size === file.size) ?? null,
   subscribeResumable: () => () => {},
 }));
 
@@ -85,11 +97,12 @@ beforeEach(() => {
   store.failing = new Set();
   uploads.live = new Map();
   uploads.elsewhere = new Set();
-  uploads.retry = new Set();
+  uploads.retry = new Map();
   uploads.cancelled = [];
   resumable.list = [];
   resumable.answers = true;
   resumable.given = [];
+  resumable.held = [];
   resumable.asked = [];
 });
 afterEach(() => {
@@ -107,6 +120,9 @@ function fake(opts: {
   hang?: string[];
   hangList?: boolean;
   hangForget?: boolean;
+  hangStop?: string[];
+  /** What the sweep leaves (forget's report). */
+  sweepLeft?: number;
 }) {
   const log: string[] = [];
   const forgot: { ids: string[]; left: LeftUpload[]; sweep: boolean }[] = [];
@@ -123,6 +139,7 @@ function fake(opts: {
     },
     stopUpload: async (id) => {
       log.push(`stop:${id}`);
+      if (opts.hangStop?.includes(id)) await new Promise<never>(() => {});
       return opts.stop?.[id] ?? gone;
     },
     deleteProject: async (id, signal) => {
@@ -137,8 +154,9 @@ function fake(opts: {
         inFlight--;
       }
     },
-    forget: async (ids, { left, sweep }) => {
+    forget: async (ids, { left, sweep, report }) => {
       forgot.push({ ids, left, sweep });
+      if (opts.sweepLeft) report.left = opts.sweepLeft;
       if (opts.hangForget) await new Promise<never>(() => {});
     },
   };
@@ -226,6 +244,24 @@ describe("the run", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(await run).toEqual({ kind: "done", total: 3, failed: 1, elsewhere: false });
     expect(f.forgot).toEqual([{ ids: ["a", "b"], left: [], sweep: false }]);
+  });
+
+  it("past the deadline nothing more starts: the uploads and projects it didn't reach count as not deleted and are left as they are", async () => {
+    vi.useFakeTimers();
+    const { deleteAllProjects } = await import("./deleteAll");
+    const f = fake({ ids: ["upl-slow", "upl-next", "a"], hangStop: ["upl-slow"] });
+    const run = deleteAllProjects([], { deps: f.deps, deadlineMs: 20_000 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await run).toEqual({ kind: "done", total: 3, failed: 3, elsewhere: false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(f.log).toEqual(["list:", "stop:upl-slow"]);
+    expect(f.forgot).toEqual([{ ids: [], left: [], sweep: false }]);
+  });
+
+  it("what the sweep of the other records couldn't settle is in the result: not \"all deleted\"", async () => {
+    const { deleteAllProjects } = await import("./deleteAll");
+    const f = fake({ ids: ["a", "b"], sweepLeft: 1 });
+    expect(await deleteAllProjects([], { deps: f.deps, sweep: true })).toEqual({ kind: "done", total: 3, failed: 1, elsewhere: false });
   });
 
   it("one deadline for the whole run: an account list that hangs ends it (nothing deleted); records still open don't hold the dialog", async () => {
@@ -396,15 +432,74 @@ describe("the real run (this browser's uploads and list)", () => {
     expect(resumable.list.map((x) => x.fp)).toEqual(["m1:71:lost2"]);
   });
 
-  it("an upload this page failed and still holds (Try again) is cancelled by cancelUpload, which aborts its parts itself; no record is matched for it", async () => {
+  it("an upload this page failed and still holds (Try again): its record found by the File, given up once the server answered (its own hold aside), then cancelled; offline it stays", async () => {
     store.locals = [{ jobId: "upl-failed", filename: "f.mov", fileSize: 7 }];
-    uploads.retry.add("upl-failed");
+    uploads.retry.set("upl-failed", { file: { name: "f.mov", size: 7 } });
     resumable.list = [{ fp: "m1:7:f", name: "f.mov", size: 7 }];
     const { deleteAllProjects } = await import("./deleteAll");
     expect(await deleteAllProjects([], { sweep: false })).toEqual({ kind: "done", total: 1, failed: 0, elsewhere: false });
-    expect(uploads.cancelled).toEqual(["upl-failed"]);
-    expect(resumable.given).toEqual([]);
+    // Not all its bytes stored: no POST /jobs went out, nothing to ask.
     expect(resumable.asked).toEqual([]);
+    expect(resumable.held).toEqual(["m1:7:f"]);
+    expect(uploads.cancelled).toEqual(["upl-failed"]);
     expect(store.forgotten).toEqual([["upl-failed"]]);
+    // Offline: its abort gets no answer. It stays (held, its record and
+    // tile) and counts as not deleted.
+    store.locals = [{ jobId: "upl-failed2", filename: "g.mov", fileSize: 8 }];
+    uploads.retry = new Map([["upl-failed2", { file: { name: "g.mov", size: 8 } }]]);
+    uploads.cancelled = [];
+    resumable.list = [{ fp: "m1:8:g", name: "g.mov", size: 8 }];
+    resumable.answers = false;
+    expect(await deleteAllProjects([], { sweep: false })).toEqual({ kind: "done", total: 1, failed: 1, elsewhere: false });
+    expect(uploads.cancelled).toEqual([]);
+    expect(resumable.list.map((x) => x.fp)).toEqual(["m1:8:g"]);
+  });
+
+  it("an upload held for Try again whose bytes were all stored and whose POST /jobs answer was lost: the job it made is deleted, then the upload goes; no answer, and it stays", async () => {
+    store.locals = [{ jobId: "upl-held", filename: "h.mov", fileSize: 9 }];
+    uploads.retry.set("upl-held", { file: { name: "h.mov", size: 9 } });
+    resumable.list = [{ fp: "m1:9:h", name: "h.mov", size: 9, completed: true, job: "job-held" }];
+    const { deleteAllProjects } = await import("./deleteAll");
+    expect(await deleteAllProjects([], { sweep: false })).toEqual({ kind: "done", total: 1, failed: 0, elsewhere: false });
+    expect(resumable.asked).toEqual(["m1:9:h"]);
+    expect(store.deleted).toEqual(["job-held"]);
+    expect(uploads.cancelled).toEqual(["upl-held"]);
+    expect(store.forgotten).toEqual([["job-held", "upl-held"]]);
+    expect(resumable.list).toEqual([]);
+    // No answer to that question: nothing decided, the upload stays held.
+    store.locals = [{ jobId: "upl-held2", filename: "i.mov", fileSize: 10 }];
+    uploads.retry = new Map([["upl-held2", { file: { name: "i.mov", size: 10 } }]]);
+    uploads.cancelled = [];
+    resumable.list = [{ fp: "m1:10:i", name: "i.mov", size: 10, completed: true, job: "job-held2" }];
+    resumable.answers = false;
+    expect(await deleteAllProjects([], { sweep: false })).toEqual({ kind: "done", total: 1, failed: 1, elsewhere: false });
+    expect(store.deleted).toEqual(["job-held"]);
+    expect(uploads.cancelled).toEqual([]);
+  });
+
+  it("the sweep's leftovers are counted: a job it found but couldn't delete, a question or an abort without answer; the next run settles them", async () => {
+    store.locals = [{ jobId: "job-a", filename: "a.mp4" }];
+    resumable.list = [
+      { fp: "m1:5:lost", name: "lost.mov", size: 5, completed: true, job: "job-lost" },
+      { fp: "m1:6:orphan", name: "orphan.mov", size: 6 },
+    ];
+    store.failing.add("job-lost");
+    const { deleteAllProjects } = await import("./deleteAll");
+    expect(await deleteAllProjects([])).toEqual({ kind: "done", total: 2, failed: 1, elsewhere: false });
+    expect(store.deleted).toEqual(["job-a", "job-lost"]);
+    // The orphan is given up; the record whose job stayed is kept.
+    expect(resumable.list.map((x) => x.fp)).toEqual(["m1:5:lost"]);
+    // Next run: the job goes now, then the record; all deleted.
+    store.failing.clear();
+    expect(await deleteAllProjects([])).toEqual({ kind: "done", total: 1, failed: 0, elsewhere: false });
+    expect(resumable.list).toEqual([]);
+    // No answers at all: both records stay, both counted.
+    resumable.list = [
+      { fp: "m1:5:lost", name: "lost.mov", size: 5, completed: true, job: "job-lost" },
+      { fp: "m1:6:orphan", name: "orphan.mov", size: 6 },
+    ];
+    resumable.answers = false;
+    expect(await deleteAllProjects([])).toEqual({ kind: "done", total: 3, failed: 2, elsewhere: false });
+    expect(resumable.list).toHaveLength(2);
   });
 });

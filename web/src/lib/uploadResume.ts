@@ -750,14 +750,16 @@ export type UploadJob = { id: string } | "none" | "unknown";
  *  (`completed`): its POST /jobs may have made one whose answer was lost,
  *  and its id is nowhere else here (an anonymous project's id is its only
  *  key). The server names it from the upload's ticket. "none": not
- *  completed, no job holds it, or a backend from before that question
- *  (404 too). */
+ *  completed, no job holds it, a backend from before that question (404
+ *  too), or a ticket the server will never take (403 without accounts:
+ *  every ticket here is this visitor's, so it is a broken one — its
+ *  record is given up as giveUpResumable does). */
 export async function findUploadJob(fp: string, signal?: AbortSignal): Promise<UploadJob> {
   const rec = await backend.get(fp);
   if (!rec?.completed) return "none";
   const r = await askWithTicket("/uploads/multipart/job", rec.ticket, signal);
   if (!r) return "unknown";
-  if (r.status === 404 || r.status === 410) return "none";
+  if (r.status === 404 || r.status === 410 || (r.status === 403 && !AUTH_ENABLED)) return "none";
   if (!r.ok) return "unknown";
   try {
     const id = ((await r.json()) as { id?: unknown } | null)?.id;
@@ -774,11 +776,17 @@ export async function findUploadJob(fp: string, signal?: AbortSignal): Promise<U
  *  with accounts it may be another user's of this browser: kept). No
  *  answer (offline, the run's deadline): kept, so the next try can still
  *  abort it, rather than leaving its parts to the bucket's lifecycle
- *  rule. Never one that runs here or in another tab ("running"). */
-export async function giveUpResumable(fp: string, signal?: AbortSignal): Promise<"ok" | "running" | "failed"> {
+ *  rule. Never one that runs here or in another tab ("running").
+ *  `held`: the caller's own failed upload holds it ("Try again" keeps a
+ *  start's record until it is given up): that hold isn't running. */
+export async function giveUpResumable(
+  fp: string,
+  signal?: AbortSignal,
+  { held = false }: { held?: boolean } = {},
+): Promise<"ok" | "running" | "failed"> {
   const rec = await backend.get(fp);
   if (!rec) return "ok";
-  if (active.has(fp) || (await activeElsewhere([rec], Date.now())).has(fp)) return "running";
+  if ((active.get(fp) ?? 0) > (held ? 1 : 0) || (await activeElsewhere([rec], Date.now())).has(fp)) return "running";
   const r = await askWithTicket("/uploads/multipart/abort", rec.ticket, signal);
   const final = r !== null && (r.ok || r.status === 404 || r.status === 410 || (r.status === 403 && !AUTH_ENABLED));
   if (!final) return "failed";

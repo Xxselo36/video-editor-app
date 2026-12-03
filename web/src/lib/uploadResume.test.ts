@@ -955,6 +955,11 @@ describe("Delete all my projects: an upload's job and giving it up for good", ()
     // No job holds it (or a backend from before the question): none.
     answer = () => json({ detail: "not_found" }, 404);
     expect(await findUploadJob("done")).toBe("none");
+    // A ticket the server will never take (without accounts every ticket
+    // here is this visitor's: a broken one, e.g. after a key change):
+    // none, so the record is given up rather than failing every run.
+    answer = () => json({ detail: "bad_ticket" }, 403);
+    expect(await findUploadJob("done")).toBe("none");
     // A refusal or a failure decides nothing.
     answer = () => json({ detail: "server_error" }, 500);
     expect(await findUploadJob("done")).toBe("unknown");
@@ -991,6 +996,19 @@ describe("Delete all my projects: an upload's job and giving it up for good", ()
     expect(await giveUpResumable("live")).toBe("running");
     markUploadActive("live", false);
     expect(calls).toEqual([]);
+    // A failed start this page holds for "Try again" (its hold, `held`):
+    // given up all the same; a second upload of those bytes here isn't.
+    store.set("held", record("held", { ticket: "tk-held" }));
+    markUploadActive("held", true);
+    markUploadActive("held", true);
+    expect(await giveUpResumable("held", undefined, { held: true })).toBe("running");
+    markUploadActive("held", false);
+    answer = () => new Response(null, { status: 204 });
+    expect(await giveUpResumable("held", undefined, { held: true })).toBe("ok");
+    expect(store.has("held")).toBe(false);
+    markUploadActive("held", false);
+    expect(calls.map((c) => c.body)).toEqual([{ ticket: "tk-held" }]);
+    calls.length = 0;
     store.set("slow", record("slow"));
     answer = () => new Promise<Response>(() => {});
     const stop = new AbortController();

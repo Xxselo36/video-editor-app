@@ -568,6 +568,67 @@ def test_upload_job_needs_the_callers_ticket(client, r2, auth_on, bearer):
     assert (r.status_code, r.json()["detail"]) == (404, "not_found")
 
 
+def test_upload_job_waits_for_a_post_jobs_accepting_the_upload(
+        client, r2, monkeypatch):
+    """POST /jobs is probing the upload (no row yet) when the lookup
+    comes: the lookup waits for it, as the abort does, then names the job
+    it made, or none when it refused the upload."""
+    for accepted in (True, False):
+        t, key = _completed(client, r2)
+        probing, release = asyncio.Event(), asyncio.Event()
+
+        async def probe(storage_key):
+            probing.set()
+            await release.wait()
+            # (length, sound, picture): without sound it is refused.
+            return 60.0, accepted, True
+        monkeypatch.setattr(M, "_probe_upload", probe)
+
+        async def main():
+            transport = httpx.ASGITransport(app=M.app)
+            async with httpx.AsyncClient(transport=transport,
+                                         base_url="http://t") as c:
+                post = asyncio.create_task(c.post("/jobs", data={
+                    "settings": "{}", "storage_key": key}))
+                await probing.wait()
+                look = asyncio.create_task(c.post(
+                    "/uploads/multipart/job", json={"ticket": t}))
+                await asyncio.sleep(0.3)
+                assert not look.done()
+                release.set()
+                return await post, await look
+        created, looked = asyncio.run(main())
+        if accepted:
+            assert created.status_code == 200
+            assert (looked.status_code, looked.json()) == (
+                200, {"id": created.json()["job_id"]})
+        else:
+            assert created.status_code >= 400
+            assert (looked.status_code, looked.json()["detail"]) == (
+                404, "not_found")
+            assert store.find_by_key(key) is None
+
+
+def test_upload_job_answers_for_an_expired_ticket(client, r2):
+    """An expired ticket (a device whose clock is behind still sends it)
+    still names the job: the lookup only reads, and the signature and
+    user binding prove the upload is the caller's. The abort keeps its
+    expiry (410)."""
+    t, key = _completed(client, r2)
+    job = store.create(None, {}, idempotency_key=key)
+    claims = upl.read_ticket(M._ticket_secret(), t, "", now=0)
+    expired = upl.make_ticket(M._ticket_secret(),
+                              dict(claims, exp=int(time.time()) - 1))
+    r = client.post("/uploads/multipart/job", json={"ticket": expired})
+    assert (r.status_code, r.json()) == (200, {"id": job.id})
+    r = client.post("/uploads/multipart/abort", json={"ticket": expired})
+    assert (r.status_code, r.json()["detail"]) == (410, "upload_expired")
+    # Forged: still refused.
+    forged = upl.make_ticket("not-the-key", dict(claims, exp=int(time.time()) - 1))
+    r = client.post("/uploads/multipart/job", json={"ticket": forged})
+    assert (r.status_code, r.json()["detail"]) == (403, "bad_ticket")
+
+
 # ── refusals (presign's order) and the kill switch ───────────────────
 
 
