@@ -43,6 +43,8 @@ function Shell({ children }: { children: ReactNode }) {
     noteNavigation();
   }, [pathname]);
 
+  useFocusClearOfBars();
+
   const value = useMemo(() => ({ trailing }), [trailing]);
   return (
     <ShellContext.Provider value={value}>
@@ -59,6 +61,50 @@ function Shell({ children }: { children: ReactNode }) {
       </div>
     </ShellContext.Provider>
   );
+}
+
+/** Matches :focus-visible (a browser without it: as if it did). */
+function focusVisible(el: Element): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Phones: what the keyboard focuses in the screen comes out from under
+ * the bars (WCAG 2.4.11). app/globals.css gives the screen's elements a
+ * scroll margin of the bars' heights, and the browser's own focus scroll
+ * uses it for an element out of view. One already in the viewport counts
+ * as visible to some engines even where the fixed tab bar or the sticky
+ * top bar covers it (CI's Chromium 141 on Einstellungen' "„Cleo cut“
+ * ausprobieren"): such a one is brought out here, by the same margins.
+ * One out of view stays the browser's (it centres it). Not the bars' own
+ * buttons (outside #main: they never move the page), not a mouse's or a
+ * finger's focus, not "Untertitel wählen" (its own scroll padding).
+ */
+function useFocusClearOfBars() {
+  useEffect(() => {
+    const narrow = window.matchMedia("(max-width: 959.98px)");
+    const onFocus = (e: FocusEvent) => {
+      const el = e.target;
+      if (!narrow.matches || !(el instanceof Element)) return;
+      const main = document.getElementById("main");
+      if (!main || el === main || !main.contains(el) || !focusVisible(el)) return;
+      if (document.querySelector('[data-screen="style"]')) return;
+      const r = el.getBoundingClientRect();
+      const height = window.innerHeight;
+      if (r.bottom <= 0 || r.top >= height) return;
+      const css = getComputedStyle(el);
+      const above = parseFloat(css.scrollMarginTop) || 0;
+      const below = parseFloat(css.scrollMarginBottom) || 0;
+      if (r.top - above >= 0 && r.bottom + below <= height) return;
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, []);
 }
 
 /** The skip link: the focus to the screen, with no history entry (Next

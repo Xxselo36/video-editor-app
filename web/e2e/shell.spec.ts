@@ -252,6 +252,50 @@ test("phones: the keyboard's focus lands clear of both bars; the bars' own butto
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
+test("phones: a row in view but under the tab bar comes out when the keyboard focuses it (WCAG 2.4.11)", { tag: ["@editor-v2", "@safari"] }, async ({ page }, info) => {
+  test.skip(!info.project.use.isMobile, "phones");
+  // CI's Chromium 141 left Einstellungen' "Try “Cleo cut”" there: a row in
+  // the viewport counted as visible, the tab bar over it or not. The shell
+  // brings it out (components/shell/AppShell, useFocusClearOfBars).
+  await page.setViewportSize({ width: 390, height: 600 });
+  await openWithStorage(page, "/app/settings");
+  await expect(page.getByTestId("settings")).toBeVisible();
+  const row = page.getByTestId("settings-voice");
+  const foot = await row.evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
+  // The viewport ends 20 px under the row: the row in view, its foot
+  // under the tab bar.
+  const height = Math.ceil(foot) + 20;
+  await page.setViewportSize({ width: 390, height });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const where = async () => {
+    const r = (await row.boundingBox())!;
+    const bar = (await page.getByTestId("tabbar").boundingBox())!;
+    const top = (await page.getByTestId("topbar").boundingBox())!;
+    return { top: r.y, foot: r.y + r.height, tabbar: bar.y, topbar: top.y + top.height };
+  };
+  const before = await where();
+  expect(before.foot).toBeGreaterThan(before.tabbar);
+  expect(before.foot).toBeLessThanOrEqual(height);
+
+  // By Tab, as a keyboard user gets there.
+  for (let i = 0; i < 12 && !(await row.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(row).toBeFocused();
+  let at = await where();
+  expect(at.foot, "Tab: the row's foot above the tab bar").toBeLessThanOrEqual(at.tabbar + 1);
+  expect(at.top, "Tab: the row under the top bar").toBeGreaterThanOrEqual(at.topbar - 1);
+
+  // Focused again without the browser's own scroll (preventScroll), as an
+  // engine that counts it visible leaves it: the shell alone brings it out.
+  await page.keyboard.press("Shift+Tab");
+  await expect(row).not.toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await row.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+  await expect(row).toBeFocused();
+  at = await where();
+  expect(at.foot, "focus(): the row's foot above the tab bar").toBeLessThanOrEqual(at.tabbar + 1);
+  expect(at.top, "focus(): the row under the top bar").toBeGreaterThanOrEqual(at.topbar - 1);
+});
+
 test("short landscape phones: only the tab bar stays", { tag: "@editor-v2" }, async ({ page }, info) => {
   test.skip(!info.project.use.isMobile, "phones");
   for (const size of [
