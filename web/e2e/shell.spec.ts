@@ -44,6 +44,17 @@ test("four places, the current one marked; the legal footer above the tab bar", 
   await place(page, mobile, "/app/preview").click();
   await expect(page.getByTestId("preview-empty")).toBeVisible();
   await expect(place(page, mobile, "/app/preview")).toHaveAttribute("aria-current", "page");
+  // The imprint link stays reachable: above the tab bar at the page's end.
+  // (Checked here: Settings shows the legal links in its own Legal group
+  // and no footer under it since Dec 2026, e2e/settings.spec.ts.)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const imprint = page.locator("[data-site-footer]").getByRole("link", { name: "Imprint" });
+  await expect(imprint).toBeInViewport();
+  if (mobile) {
+    const bar = await page.getByTestId("tabbar").boundingBox();
+    const link = await imprint.boundingBox();
+    expect(link!.y + link!.height).toBeLessThanOrEqual(bar!.y);
+  }
   await place(page, mobile, "/app/settings").click();
   await expect(page.getByTestId("settings")).toBeVisible();
   await expect(place(page, mobile, "/app/settings")).toHaveAttribute("aria-current", "page");
@@ -56,13 +67,15 @@ test("four places, the current one marked; the legal footer above the tab bar", 
     .poll(() => page.evaluate(() => [...document.querySelectorAll('meta[name="viewport"]')].map((m) => (m as HTMLMetaElement).content)))
     .toEqual([expect.stringContaining("viewport-fit=cover")]);
 
-  // The imprint link stays reachable: above the tab bar at the page's end.
+  // Settings' own imprint link: above the tab bar at the page's end, the
+  // legal footer not under it.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const imprint = page.locator("[data-site-footer]").getByRole("link", { name: "Imprint" });
-  await expect(imprint).toBeInViewport();
+  const own = page.getByTestId("settings-legal").getByRole("link", { name: "Imprint" });
+  await expect(own).toBeInViewport();
+  await expect(page.locator("[data-site-footer]")).toBeHidden();
   if (mobile) {
     const bar = await page.getByTestId("tabbar").boundingBox();
-    const link = await imprint.boundingBox();
+    const link = await own.boundingBox();
     expect(link!.y + link!.height).toBeLessThanOrEqual(bar!.y);
   }
   // The skip link is the first thing Tab reaches on a screen just opened

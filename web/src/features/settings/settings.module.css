@@ -1,12 +1,17 @@
 /* Einstellungen (PR3, plan D16): groups of rows in cards, as the app's
    other lists (the shell of docs/mockups/settings/S1-S3). Rows 56 px, an
-   icon tile, a label, a line under it, a chevron where they lead on. */
+   icon tile, a label, a line under it, a chevron where they lead on.
+   Rows that only inform (the voice commands, your data) have no chevron
+   and no pressed look. */
 
 .page {
   display: flex;
   flex-direction: column;
   gap: 28px;
   max-width: 640px;
+  /* No legal footer under this screen (its Rechtliches group has the
+     links): its end keeps clear of the phone's tab bar by itself. */
+  padding-bottom: var(--app-tabbar, 0px);
 }
 .page > h1 {
   margin-bottom: -8px;
@@ -23,6 +28,8 @@
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-muted);
+  /* Takes the focus only from the page (a row of it gone): no ring. */
+  outline: none;
 }
 
 .card {
@@ -54,7 +61,7 @@ a.row {
   -webkit-user-select: none;
   transition: background-color 0.15s ease;
 }
-button.row:active,
+button.row:not(:disabled):active,
 a.row:active {
   background: var(--surface-2);
 }
@@ -82,6 +89,36 @@ a.row:active {
   background: color-mix(in srgb, var(--cmd-cut) 14%, transparent);
   color: var(--cmd-cut);
 }
+/* Each voice command in its fixed colour (cleocuts-brand). */
+.tile[data-cmd="start"] {
+  background: color-mix(in srgb, var(--cmd-start) 14%, transparent);
+  color: var(--cmd-start);
+}
+.tile[data-cmd="cut"] {
+  background: color-mix(in srgb, var(--cmd-cut) 14%, transparent);
+  color: var(--cmd-cut);
+}
+.tile[data-cmd="keep"] {
+  background: color-mix(in srgb, var(--cmd-keep) 14%, transparent);
+  color: var(--cmd-keep);
+}
+.tile[data-cmd="finish"] {
+  background: color-mix(in srgb, var(--cmd-finish) 14%, transparent);
+  color: var(--cmd-finish);
+}
+.tile[data-cmd="stopgo"] {
+  background: color-mix(in srgb, var(--cmd-stopgo) 14%, transparent);
+  color: var(--cmd-stopgo);
+}
+/* Deleting: the danger red, never violet. */
+.tile[data-tone="danger"] {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+.tile[data-tone="done"] {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+}
 .tile svg {
   width: 18px;
   height: 18px;
@@ -100,6 +137,7 @@ a.row:active {
   line-height: 1.35;
   color: var(--text-strong);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .sub {
   font-size: 12.5px;
@@ -107,9 +145,51 @@ a.row:active {
   color: var(--text-muted);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
 }
 .cmd {
   color: var(--cmd-cut);
+}
+
+/* Sprachbefehle: one row per command (information, not buttons). */
+.cmdList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cmdList > * + * {
+  border-top: 1px solid var(--border);
+}
+.cmdName[data-cmd="start"] {
+  color: var(--cmd-start);
+}
+.cmdName[data-cmd="cut"] {
+  color: var(--cmd-cut);
+}
+.cmdName[data-cmd="keep"] {
+  color: var(--cmd-keep);
+}
+.cmdName[data-cmd="finish"] {
+  color: var(--cmd-finish);
+}
+.cmdName[data-cmd="stopgo"] {
+  color: var(--cmd-stopgo);
+}
+/* A command and its quotes stay on one line. */
+.cmdWord {
+  white-space: nowrap;
+}
+
+/* "Alle meine Projekte löschen": red; without projects, quiet. */
+button.row[data-tone="danger"] .name {
+  color: var(--danger);
+}
+button.row:disabled {
+  cursor: default;
+}
+button.row:disabled .tile,
+button.row:disabled .name {
+  opacity: 0.5;
 }
 .chev {
   flex: none;
@@ -151,6 +231,78 @@ a.row:active {
   appearance: none;
 }
 
+/* App aufs Handy: the lead, then the steps or the action, their text
+   in the label's column, step numbers in the tile's. */
+.install {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 14px;
+  align-items: center;
+  padding: 10px 16px 16px;
+}
+.steps {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps > li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: start;
+}
+.stepNo {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.stepText,
+.installText {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-body);
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+.stepText {
+  padding-top: 1px;
+}
+.installText {
+  grid-column: 2;
+  margin: 0;
+}
+/* Safari's symbol where its word names it: the spaces of the sentence
+   around it, no more (a full stop right after it stays close). */
+.inlineIcon {
+  color: var(--text-strong);
+}
+.installNote {
+  grid-column: 2;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+.installAction {
+  grid-column: 2;
+}
+.doneIcon {
+  color: var(--success);
+}
+
 .note {
   margin: 0;
   font-size: 12.5px;
@@ -167,7 +319,7 @@ a.row:active {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  button.row:hover,
+  button.row:not(:disabled):hover,
   a.row:hover,
   .row:has(select):hover {
     background: var(--surface-2);

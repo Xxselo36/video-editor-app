@@ -1,8 +1,10 @@
 /**
  * Einstellungen with accounts (PR3 plan D16): the account's email, plan
  * and minutes, "Account & plan" to /app/account, which counts as
- * Einstellungen in the menu. The auth run's build is v1 by default:
- * ?editor=v2 switches this browser to v2 (and its shell).
+ * Einstellungen in the menu; Your data says the projects are kept in the
+ * account, and "Delete all my projects" deletes the account's. The auth
+ * run's build is v1 by default: ?editor=v2 switches this browser to v2
+ * (and its shell).
  */
 import { expect, signedIn, test } from "./support/fixtures";
 import { API, WEB } from "./support/env";
@@ -47,5 +49,27 @@ test.describe("accounts on (test auth)", { tag: "@auth" }, () => {
       "page",
     );
     await expect(page.getByRole("heading", { level: 1, name: "Account" })).toHaveCount(1);
+  });
+
+  test("Your data: kept in the account; Delete all my projects deletes the account's projects", async ({ page, stub }) => {
+    const user = await signedIn(page);
+    const own = [
+      await stub.seed("done", { owner: user.id, filename: "Eins.mp4" }),
+      await stub.seed("done", { owner: user.id, filename: "Zwei.mp4" }),
+    ];
+    await page.goto("/app/settings?editor=v2");
+    await expect(page.getByTestId("settings")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("settings-data-where")).toContainText("In your account");
+    // Counted once the account's list is here (every device's projects).
+    const row = page.getByTestId("settings-delete-all");
+    await expect(row).toBeEnabled({ timeout: 30_000 });
+    await row.click();
+    await expect(page.getByTestId("delete-all-body")).toHaveText(
+      "2 projects and their videos will be deleted, here and on our servers. This can't be undone.",
+    );
+    await page.getByTestId("delete-all-confirm").click();
+    await expect(page.getByTestId("dialog-delete-all")).toHaveCount(0);
+    await expect(page.getByTestId("settings-delete-all-note")).toHaveText("All projects deleted.");
+    for (const job of own) expect(await stub.job(job.id), job.id).toBeNull();
   });
 });

@@ -10,12 +10,28 @@ import { useCallback, useState } from "react";
 
 export const TOUR_KEY = "cleocuts.editor.tourDone.v1";
 
-function isFirstOpen(): boolean {
+/** The next editor open shows the tour (and the hint after it). */
+export function isFirstOpen(): boolean {
   try {
     return localStorage.getItem(TOUR_KEY) === null;
   } catch {
     return false;
   }
+}
+
+/**
+ * Einstellungen, "Einführung wiederholen": the tour shows again the next
+ * time a project opens in the editor — the flag is the only thing it
+ * reads (the hint after it is state of that open). False where storage is
+ * blocked: the editor shows no tour there at all.
+ */
+export function resetTour(): boolean {
+  try {
+    localStorage.removeItem(TOUR_KEY);
+  } catch {
+    return false;
+  }
+  return isFirstOpen();
 }
 
 export function useFirstRun() {

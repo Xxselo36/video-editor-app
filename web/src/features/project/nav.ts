@@ -7,7 +7,8 @@
  * the editor it was meant for. Without storage (blocked) nothing is
  * marked: back pushes the Vorschau.
  */
-const KEY = "cleocuts.refine.v1";
+export const REFINE_KEY = "cleocuts.refine.v1";
+const KEY = REFINE_KEY;
 
 /** The editor is opened from this job's Vorschau (Feinschliff). */
 export function markRefine(jobId: string): void {

@@ -4,6 +4,7 @@ import { AppGate } from "@/components/auth/AppGate";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { UploadPaywall } from "@/features/upload/UploadPaywall";
 import { AppFlags } from "@/components/AppFlags";
+import { InstallPromptCapture } from "@/components/InstallPromptCapture";
 
 // The editor, library and account are private tools: never in search
 // results. robots.ts lets crawlers in so that they read this noindex.
@@ -20,7 +21,9 @@ export const metadata: Metadata = {
 // /app/account. With accounts off the gate adds
 // nothing: the editor stays open to everyone, exactly as in the beta.
 // The legal footer sits below every app screen (and below the sign-in
-// gate), so imprint and privacy are always one click away.
+// gate), so imprint and privacy are always one click away. Einstellungen
+// hides it while its "Rechtliches" group shows the same links
+// (app/globals.css, data-legal-links).
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
@@ -29,6 +32,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <AppFlags />
       {/* An upload refused for billing (402) asks for a plan on any route. */}
       <UploadPaywall />
+      {/* The browser's install prompt, kept for Einstellungen' "App installieren". */}
+      <InstallPromptCapture />
       <SiteFooter />
     </>
   );

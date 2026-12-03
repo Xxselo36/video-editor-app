@@ -206,6 +206,14 @@ html[data-uploading] {
     padding-bottom: calc(20px + var(--tabbar) + env(safe-area-inset-bottom, 0px));
   }
 }
+/* Einstellungen shows the imprint, privacy and terms links in its
+ * "Rechtliches" group (features/settings): no second set of them in the
+ * legal footer under it. Only while that group is on the page: the sign-in
+ * gate on the same URL keeps the footer (§ 5 DDG). */
+html:has([data-legal-links]) [data-site-footer] {
+  display: none;
+}
+
 /* Short landscape phones: the top bar scrolls with the page. */
 @media (max-width: 959.98px) and (max-height: 500px) {
   html:has([data-app-shell]) {
