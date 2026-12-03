@@ -72,4 +72,32 @@ test.describe("accounts on (test auth)", { tag: "@auth" }, () => {
     await expect(page.getByTestId("settings-delete-all-note")).toHaveText("All projects deleted.");
     for (const job of own) expect(await stub.job(job.id), job.id).toBeNull();
   });
+
+  test("Your data: the account's list doesn't load — the row says so and asks again; nothing is offered to delete meanwhile", async ({ page, stub }) => {
+    const user = await signedIn(page);
+    await stub.seed("done", { owner: user.id, filename: "Eins.mp4" });
+    // The account's list (GET /jobs) fails until the network is back.
+    let down = true;
+    await page.route(
+      (url) => url.pathname === "/jobs",
+      (route) => (down ? route.fulfill({ status: 503, contentType: "application/json", body: "{}" }) : route.fallback()),
+    );
+    await page.goto("/app/settings?editor=v2");
+    await expect(page.getByTestId("settings")).toBeVisible({ timeout: 30_000 });
+    const row = page.getByTestId("settings-delete-all");
+    // (Review SR-1: disabled with no reason and no way to ask again.)
+    await expect(page.getByTestId("settings-delete-all-note")).toHaveText(
+      "Couldn't load your projects. Check your connection and try again.",
+      { timeout: 30_000 },
+    );
+    await expect(row).toBeDisabled();
+    down = false;
+    await page.getByTestId("settings-delete-all-retry").click();
+    await expect(row).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByTestId("settings-delete-all-retry")).toHaveCount(0);
+    await row.click();
+    await expect(page.getByTestId("delete-all-body")).toHaveText(
+      "1 project and its videos will be deleted, here and on our servers. This can't be undone.",
+    );
+  });
 });

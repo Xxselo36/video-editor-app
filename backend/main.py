@@ -4460,6 +4460,25 @@ async def multipart_abort(payload: dict,
     return Response(status_code=204)
 
 
+@app.post("/uploads/multipart/job")
+async def multipart_job(payload: dict,
+                        user: User | None = Depends(current_user)):
+    """{ticket} → {"id"}: the job POST /jobs made from this upload, or
+    404 not_found (no job holds its key, or not the caller's). For "Delete
+    all my projects" (web features/settings/deleteAll): a completed upload
+    whose POST /jobs answer was lost may have made a job whose id is
+    nowhere on the device (an anonymous project's id is its only key).
+    The ticket proves the bytes are the caller's (signed, bound to the
+    user, its key under the user's upload prefix, as POST /jobs checks),
+    so the answer names only a job made from them. Read-only: the delete
+    is DELETE /jobs/{id}."""
+    t = await run_in_threadpool(_read_ticket, payload, user)
+    job = await run_in_threadpool(store.find_by_key, t["k"])
+    if job is None or (job.owner_id or "") != _uid(user):
+        raise ApiRefusal(404, "not_found")
+    return {"id": job.id}
+
+
 def _abort_multipart(t: dict) -> None:
     """AbortMultipartUpload. An upload that isn't open any more is fine:
     S3 answers NoSuchUpload; R2 answers success for a completed one (seen

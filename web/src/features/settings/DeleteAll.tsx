@@ -13,8 +13,8 @@
  * title (the row is disabled now). Some left: the dialog stays and says
  * how many of how many, with the button to try again.
  */
-import { useEffect, useId, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { RotateCw, Trash2 } from "lucide-react";
 import { Button, PRESS, buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Dialog } from "@/components/ui/Dialog";
@@ -22,8 +22,9 @@ import { Icon } from "@/components/ui/Icon";
 import { useLang, useT } from "@/i18n";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { plural } from "@/lib/i18n/plural";
-import { useProjects } from "@/features/jobs/jobsStore";
+import { refreshProjects, useLocalJobs, useProjects } from "@/features/jobs/jobsStore";
 import type { DeleteAllProgress, DeleteAllResult } from "./deleteAll";
+import { deleteAllIds, deleteAllRowState } from "./deleteAllState";
 import { DATA_TITLE_ID } from "./DeleteAllShell";
 import { Label } from "./parts";
 import s from "./settings.module.css";
@@ -34,14 +35,17 @@ const ACTION = cx(PRESS, "pointer-coarse:min-h-11 touch-manipulation select-none
 
 export function DeleteAllRow() {
   const t = useT();
-  const { serverLoaded, projects } = useProjects();
-  // With an account the count is known once the account's list is here.
-  const known = !AUTH_ENABLED || serverLoaded;
-  const count = projects.length;
+  const { ready, serverLoaded, projects } = useProjects();
+  // This browser's list, read at once: the projects' snapshot fills in
+  // only after their first status check (which may be slow, or hang).
+  const local = useLocalJobs();
+  const ids = useMemo(() => deleteAllIds(projects.map((p) => p.id), local.map((j) => j.jobId)), [projects, local]);
+  const count = ids.length;
+  const state = deleteAllRowState({ accounts: AUTH_ENABLED, ready, serverLoaded, count });
   const [open, setOpen] = useState(false);
   // All deleted here: the row says so until projects come again.
   const [cleared, setCleared] = useState(false);
-  const empty = known && count === 0;
+  const empty = state === "none";
 
   const close = (deleted: boolean) => {
     setOpen(false);
@@ -63,7 +67,7 @@ export function DeleteAllRow() {
         type="button"
         className={s.row}
         data-tone="danger"
-        disabled={!known || empty}
+        disabled={state !== "ready"}
         onClick={() => setOpen(true)}
         data-testid="settings-delete-all"
       >
@@ -72,14 +76,30 @@ export function DeleteAllRow() {
         </span>
         <Label
           name={t("app.settings.deleteAll")}
-          sub={empty ? t(cleared ? "app.settings.deleteAll.done" : "app.settings.deleteAll.none") : undefined}
+          sub={
+            empty
+              ? t(cleared ? "app.settings.deleteAll.done" : "app.settings.deleteAll.none")
+              : state === "listFailed"
+                ? t("app.projects.loadFailed")
+                : undefined
+          }
           subTestId="settings-delete-all-note"
         />
       </button>
+      {state === "listFailed" && (
+        // The account's list didn't load: nothing to count, and nothing
+        // would be deleted. Ask again (the store doesn't by itself).
+        <button type="button" className={s.row} onClick={() => refreshProjects()} data-testid="settings-delete-all-retry">
+          <span className={s.tile} aria-hidden="true">
+            <Icon icon={RotateCw} />
+          </span>
+          <Label name={t("app.projects.retry")} />
+        </button>
+      )}
       <p role="status" className="sr-only" data-testid="settings-delete-all-announce">
         {cleared && empty ? t("app.settings.deleteAll.done") : ""}
       </p>
-      {open && <DeleteAllDialog ids={projects.map((p) => p.id)} count={count} onClose={close} />}
+      {open && <DeleteAllDialog ids={ids} count={count} onClose={close} />}
     </>
   );
 }
@@ -141,7 +161,7 @@ function DeleteAllDialog({ ids, count, onClose }: { ids: string[]; count: number
       labelledBy={titleId}
       testId="dialog-delete-all"
       initialFocus={cancelRef}
-      panelClassName="w-full max-w-sm rounded-2xl p-5"
+      panelClassName={cx("w-full max-w-sm rounded-2xl p-5", s.dialog)}
       panelStyle={{ background: "var(--surface-1)", border: "1px solid var(--border-hover)" }}
     >
       <div className="flex flex-col gap-3">
@@ -149,7 +169,17 @@ function DeleteAllDialog({ ids, count, onClose }: { ids: string[]; count: number
           {t("app.settings.deleteAll.title")}
         </h2>
         <p className="text-sm" style={{ color: "var(--text-body)" }} data-testid="delete-all-body">
-          {t(plural(lang, count, { one: "app.settings.deleteAll.bodyOne", other: "app.settings.deleteAll.bodyOther" }), { count })}
+          {/* Without an account: this browser's projects (others' stay). */}
+          {t(
+            plural(
+              lang,
+              count,
+              AUTH_ENABLED
+                ? { one: "app.settings.deleteAll.bodyOne", other: "app.settings.deleteAll.bodyOther" }
+                : { one: "app.settings.deleteAll.bodyBrowserOne", other: "app.settings.deleteAll.bodyBrowserOther" },
+            ),
+            { count },
+          )}
         </p>
         {running && (
           <p
@@ -179,13 +209,13 @@ function DeleteAllDialog({ ids, count, onClose }: { ids: string[]; count: number
           >
             {t("app.projects.cancel")}
           </button>
-          {/* Dark text on the red: white on --danger is 3.0:1, --surface-0 6.5:1 (AA). */}
           <Button
+            variant="danger"
             size="sm"
             disabled={running}
             onClick={() => void confirm()}
             data-testid="delete-all-confirm"
-            className={cx(ACTION, "!bg-[var(--danger)] !text-[var(--surface-0)]")}
+            className={ACTION}
           >
             {t("app.settings.deleteAll.confirm")}
           </Button>

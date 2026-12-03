@@ -22,7 +22,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   ArrowUpRight,
   CalendarClock,
@@ -51,7 +51,7 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes, planName, useAuthState, useBillingConfig, useMe } from "@/lib/account";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { BETA_RETENTION_DAYS, OPERATOR, mailto } from "@/lib/legal";
-import { resetTour } from "@/features/editor/v2/tour/firstRun";
+import { isFirstOpen, resetTour } from "@/features/editor/v2/tour/firstRun";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
 import { DATA_TITLE_ID, DeleteAllRowShell } from "./DeleteAllShell";
 import { InstallGroup } from "./InstallGroup";
@@ -71,9 +71,10 @@ const DeleteAllRow = dynamic(() => import("./DeleteAll").then((m) => m.DeleteAll
   loading: () => <DeleteAllRowShell />,
 });
 
-// The voice command in a label, with its quotes: in its own colour, and
-// kept from a page translator (it is said in English).
-const COMMAND = /[„“"«「]?Cleo cut[“”"»」]?/;
+// The voice command in a label, with its quotes (French: a no-break space
+// inside them): in its own colour, and kept from a page translator (it is
+// said in English).
+const COMMAND = /(?:[„“"«「][\u00a0\u202f]?)?Cleo cut(?:[\u00a0\u202f]?[“”"»」])?/;
 
 function withCommand(text: string): ReactNode {
   const m = COMMAND.exec(text);
@@ -137,7 +138,8 @@ function CommandRows({ onTry }: { onTry: () => void }) {
   const t = useT();
   return (
     <>
-      <ul className={s.cmdList} data-testid="settings-commands">
+      {/* role="list": Safari drops the semantics of a list without bullets. */}
+      <ul className={s.cmdList} role="list" data-testid="settings-commands">
         {COMMANDS.map(({ cmds, tone, icon, says }) => (
           <li key={tone} className={s.row} data-cmd={tone} data-testid={`settings-cmd-${tone}`}>
             <span className={s.tile} data-cmd={tone} aria-hidden="true">
@@ -170,23 +172,29 @@ function CommandRows({ onTry }: { onTry: () => void }) {
   );
 }
 
+const noSubscription = () => () => {};
+
 /** "Einführung wiederholen": the editor's tour shows again the next time
- *  a project opens there (it can't start from here: it needs a project). */
+ *  a project opens there (it can't start from here: it needs a project).
+ *  Armed earlier (the flag is gone: a reload, back here later), the row
+ *  says so too, without announcing it again. */
 function TourRow() {
   const t = useT();
-  const [state, setState] = useState<"idle" | "armed" | "blocked">("idle");
+  const [tapped, setTapped] = useState<"armed" | "blocked" | null>(null);
+  const waiting = useSyncExternalStore(noSubscription, isFirstOpen, () => false);
+  const state = tapped ?? (waiting ? "armed" : "idle");
   const sub =
     state === "armed" ? t("app.settings.tourArmed") : state === "blocked" ? t("app.settings.tourBlocked") : t("app.settings.tourSub");
   return (
     <>
-      <button type="button" className={s.row} onClick={() => setState(resetTour() ? "armed" : "blocked")} data-testid="settings-tour">
+      <button type="button" className={s.row} onClick={() => setTapped(resetTour() ? "armed" : "blocked")} data-testid="settings-tour">
         <span className={s.tile} data-tone={state === "armed" ? "done" : undefined} aria-hidden="true">
           <Icon icon={state === "armed" ? Check : Signpost} />
         </span>
         <Label name={t("app.settings.tour")} sub={sub} subTestId="settings-tour-note" />
       </button>
       <p role="status" className="sr-only">
-        {state === "idle" ? "" : sub}
+        {tapped ? sub : ""}
       </p>
     </>
   );

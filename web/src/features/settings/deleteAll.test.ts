@@ -1,11 +1,13 @@
 // "Alle meine Projekte löschen" (./deleteAll): uploads first, then the
 // projects a few at a time; partial failures counted, only what is gone
-// forgotten; one run at a time; a hanging DELETE given up at the deadline;
-// and the real wiring: which upload is cancelled, which can't be, what
-// this browser forgets (and what it keeps: settings).
+// forgotten; one run at a time; one deadline for the whole run (the
+// account's list, a hanging DELETE, the records); a job an upload made
+// whose answer was lost is deleted too; and the real wiring: which upload
+// is cancelled, which can't be, which records go (only once the server
+// answered), what this browser forgets (and what it keeps: settings).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "@/features/jobs/test-storage";
-import type { DeleteAllDeps, StopUpload } from "./deleteAll";
+import type { DeleteAllDeps, LeftUpload, StopUpload } from "./deleteAll";
 
 // The modules the real run talks to (the last describe uses them).
 const store = {
@@ -36,15 +38,34 @@ vi.mock("@/features/upload/uploadState", () => ({ getLiveUpload: (id: string) =>
 vi.mock("@/features/upload/uploadControls", () => ({
   runsElsewhere: async (id: string) => uploads.elsewhere.has(id),
   canRetryInPlace: (id: string) => uploads.retry.has(id),
-  cancelUpload: async (id: string) => void uploads.cancelled.push(id),
+  cancelUpload: async (id: string) => {
+    uploads.cancelled.push(id);
+    return true;
+  },
 }));
-const resumable = { list: [] as { fp: string; name: string; size: number }[], discarded: [] as string[] };
+/** This browser's interrupted uploads, and what the server answers about
+ *  them: the job one made (`job`), whether an abort gets an answer. */
+const resumable = {
+  list: [] as { fp: string; name: string; size: number; completed?: boolean; job?: string }[],
+  answers: true,
+  given: [] as string[],
+  asked: [] as string[],
+};
 vi.mock("@/lib/uploadResume", () => ({
   listResumable: async () => resumable.list.map((r) => ({ ...r, pct: 40, updatedAt: 1, expiresAt: 2 })),
-  discardResumable: async (fp: string) => {
-    resumable.discarded.push(fp);
+  findUploadJob: async (fp: string) => {
+    const r = resumable.list.find((x) => x.fp === fp);
+    if (!r?.completed) return "none";
+    resumable.asked.push(fp);
+    if (!resumable.answers) return "unknown";
+    return r.job ? { id: r.job } : "none";
+  },
+  giveUpResumable: async (fp: string) => {
+    if (!resumable.list.some((r) => r.fp === fp)) return "ok";
+    if (!resumable.answers) return "failed";
+    resumable.given.push(fp);
     resumable.list = resumable.list.filter((r) => r.fp !== fp);
-    return true;
+    return "ok";
   },
   subscribeResumable: () => () => {},
 }));
@@ -67,12 +88,16 @@ beforeEach(() => {
   uploads.retry = new Set();
   uploads.cancelled = [];
   resumable.list = [];
-  resumable.discarded = [];
+  resumable.answers = true;
+  resumable.given = [];
+  resumable.asked = [];
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+const gone: StopUpload = { kind: "gone" };
 
 /** Fake deps that log what happens, in order. */
 function fake(opts: {
@@ -80,35 +105,42 @@ function fake(opts: {
   stop?: Record<string, StopUpload>;
   failing?: string[];
   hang?: string[];
+  hangList?: boolean;
+  hangForget?: boolean;
 }) {
   const log: string[] = [];
-  const forgot: string[][] = [];
+  const forgot: { ids: string[]; left: LeftUpload[]; sweep: boolean }[] = [];
   let inFlight = 0;
   let maxInFlight = 0;
+  const waitForAbort = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
   const deps: DeleteAllDeps = {
-    listIds: async (shown) => {
+    listIds: async (shown, signal) => {
       log.push(`list:${shown.join(",")}`);
+      if (opts.hangList) await new Promise<never>(() => {});
+      expect(signal).toBeInstanceOf(AbortSignal);
       return opts.ids;
     },
     stopUpload: async (id) => {
       log.push(`stop:${id}`);
-      return opts.stop?.[id] ?? "ok";
+      return opts.stop?.[id] ?? gone;
     },
     deleteProject: async (id, signal) => {
       log.push(`delete:${id}`);
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
       try {
-        if (opts.hang?.includes(id)) {
-          await new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
-        }
+        if (opts.hang?.includes(id)) await waitForAbort(signal);
         await Promise.resolve();
         return opts.failing?.includes(id) ? "failed" : "ok";
       } finally {
         inFlight--;
       }
     },
-    forget: async (ids) => void forgot.push(ids),
+    forget: async (ids, { left, sweep }) => {
+      forgot.push({ ids, left, sweep });
+      if (opts.hangForget) await new Promise<never>(() => {});
+    },
   };
   return { deps, log, forgot, maxInFlight: () => maxInFlight };
 }
@@ -121,26 +153,45 @@ describe("the run", () => {
     const r = await deleteAllProjects(["job-a"], { deps: f.deps, onProgress: (p) => progress.push(`${p.done}/${p.total}`) });
     expect(r).toEqual({ kind: "done", total: 4, failed: 0, elsewhere: false });
     expect(f.log).toEqual(["list:job-a", "stop:upl-1", "stop:upl-2", "delete:job-a", "delete:job-b"]);
-    expect(f.forgot).toEqual([["upl-1", "upl-2", "job-a", "job-b"]]);
+    expect(f.forgot).toEqual([{ ids: ["upl-1", "upl-2", "job-a", "job-b"], left: [], sweep: true }]);
     expect(progress.at(-1)).toBe("4/4");
   });
 
-  it("partial failure: counted, and only what is gone is forgotten", async () => {
+  it("partial failure: counted, only what is gone is forgotten, and the other records stay (no sweep)", async () => {
     const { deleteAllProjects } = await import("./deleteAll");
     const f = fake({ ids: ["a", "b", "c", "d"], failing: ["b", "d"] });
     const r = await deleteAllProjects([], { deps: f.deps });
     expect(r).toEqual({ kind: "done", total: 4, failed: 2, elsewhere: false });
-    expect(f.forgot).toEqual([["a", "c"]]);
+    expect(f.forgot).toEqual([{ ids: ["a", "c"], left: [], sweep: false }]);
   });
 
-  it("an upload it can't stop counts as not deleted: in another tab (said), or its job being made", async () => {
+  it("an upload it can't stop counts as not deleted: in another tab (said), its job being made, no answer from the server", async () => {
     const { deleteAllProjects } = await import("./deleteAll");
-    const f = fake({ ids: ["upl-here", "upl-tab", "upl-post", "job"], stop: { "upl-tab": "elsewhere", "upl-post": "starting" } });
+    const f = fake({
+      ids: ["upl-here", "upl-tab", "upl-post", "upl-mute", "job"],
+      stop: { "upl-tab": { kind: "elsewhere" }, "upl-post": { kind: "starting" }, "upl-mute": { kind: "failed" } },
+    });
     const r = await deleteAllProjects([], { deps: f.deps });
-    expect(r).toEqual({ kind: "done", total: 4, failed: 2, elsewhere: true });
-    expect(f.forgot).toEqual([["upl-here", "job"]]);
+    expect(r).toEqual({ kind: "done", total: 5, failed: 3, elsewhere: true });
+    expect(f.forgot).toEqual([{ ids: ["upl-here", "job"], left: [], sweep: false }]);
     // The uploads were all asked before any project went.
-    expect(f.log.indexOf("stop:upl-post")).toBeLessThan(f.log.indexOf("delete:job"));
+    expect(f.log.indexOf("stop:upl-mute")).toBeLessThan(f.log.indexOf("delete:job"));
+  });
+
+  it("an upload whose POST /jobs made a job (its answer lost): that job goes too, the upload with it", async () => {
+    const { deleteAllProjects } = await import("./deleteAll");
+    const f = fake({ ids: ["upl-lost", "job-a"], stop: { "upl-lost": { kind: "job", id: "job-x", fp: "m1:9:lost" } } });
+    const progress: string[] = [];
+    const r = await deleteAllProjects([], { deps: f.deps, onProgress: (p) => progress.push(`${p.done}/${p.total}`) });
+    expect(r).toEqual({ kind: "done", total: 2, failed: 0, elsewhere: false });
+    expect(f.log.filter((l) => l.startsWith("delete:")).sort()).toEqual(["delete:job-a", "delete:job-x"]);
+    expect(f.forgot[0].ids.sort()).toEqual(["job-a", "job-x", "upl-lost"]);
+    expect(f.forgot[0].left).toEqual([{ id: "upl-lost", fp: "m1:9:lost" }]);
+    expect(progress.at(-1)).toBe("2/2");
+    // Its DELETE refused: the upload stays as well (its record, its tile).
+    const g = fake({ ids: ["upl-lost"], stop: { "upl-lost": { kind: "job", id: "job-x", fp: "m1:9:lost" } }, failing: ["job-x"] });
+    expect(await deleteAllProjects([], { deps: g.deps })).toEqual({ kind: "done", total: 1, failed: 1, elsewhere: false });
+    expect(g.forgot).toEqual([{ ids: [], left: [], sweep: false }]);
   });
 
   it("the account's list didn't load: nothing is deleted", async () => {
@@ -174,7 +225,29 @@ describe("the run", () => {
     const run = deleteAllProjects([], { deps: f.deps, deadlineMs: 30_000 });
     await vi.advanceTimersByTimeAsync(30_000);
     expect(await run).toEqual({ kind: "done", total: 3, failed: 1, elsewhere: false });
-    expect(f.forgot).toEqual([["a", "b"]]);
+    expect(f.forgot).toEqual([{ ids: ["a", "b"], left: [], sweep: false }]);
+  });
+
+  it("one deadline for the whole run: an account list that hangs ends it (nothing deleted); records still open don't hold the dialog", async () => {
+    vi.useFakeTimers();
+    const { deleteAllProjects } = await import("./deleteAll");
+    const f = fake({ ids: ["a"], hangList: true });
+    const run = deleteAllProjects([], { deps: f.deps, deadlineMs: 20_000 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await run).toEqual({ kind: "listFailed" });
+    expect(f.log.filter((l) => l.startsWith("delete:"))).toEqual([]);
+    // The traces and records past the deadline: the result doesn't wait.
+    const g = fake({ ids: ["a"], hangForget: true });
+    const run2 = deleteAllProjects([], { deps: g.deps, deadlineMs: 20_000 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await run2).toEqual({ kind: "done", total: 1, failed: 0, elsewhere: false });
+  });
+
+  it("the other records of the browser go only without accounts (sweep: false with them)", async () => {
+    const { deleteAllProjects } = await import("./deleteAll");
+    const f = fake({ ids: ["a"] });
+    await deleteAllProjects([], { deps: f.deps, sweep: false });
+    expect(f.forgot).toEqual([{ ids: ["a"], left: [], sweep: false }]);
   });
 
   it("one run at a time: a second tap while it runs gets the same run", async () => {
@@ -240,10 +313,11 @@ describe("what this browser forgets", () => {
 });
 
 describe("the real run (this browser's uploads and list)", () => {
-  it("cancels what runs here, gives up what stopped, leaves what it can't stop; deletes the rest", async () => {
+  it("cancels what runs here, gives up what stopped, leaves what it can't stop (its POST /jobs out or waiting to go out again); deletes the rest", async () => {
     store.locals = [
       { jobId: "upl-live", filename: "live.mov", fileSize: 10 },
       { jobId: "upl-post", filename: "post.mov", fileSize: 11 },
+      { jobId: "upl-wait", filename: "wait.mov", fileSize: 13 },
       { jobId: "upl-tab", filename: "tab.mov", fileSize: 12 },
       { jobId: "upl-stopped", filename: "stopped.mov", fileSize: 60 },
       { jobId: "job-a", filename: "a.mp4" },
@@ -251,6 +325,8 @@ describe("the real run (this browser's uploads and list)", () => {
     ];
     uploads.live.set("upl-live", {});
     uploads.live.set("upl-post", { starting: true });
+    // POST /jobs waits for the connection: a try may still make the job.
+    uploads.live.set("upl-wait", { starting: true, paused: true });
     uploads.elsewhere.add("upl-tab");
     store.failing.add("job-b");
     // The stopped upload's interrupted multipart upload, and one of a
@@ -265,28 +341,70 @@ describe("the real run (this browser's uploads and list)", () => {
     const { deleteAllProjects } = await import("./deleteAll");
     const r = await deleteAllProjects(["job-a"]);
 
-    expect(r).toEqual({ kind: "done", total: 6, failed: 3, elsewhere: true });
-    // Running here and stopped: cancelled and off the list; the one whose
-    // POST /jobs is out and the one in another tab: left alone.
+    expect(r).toEqual({ kind: "done", total: 7, failed: 4, elsewhere: true });
+    // Running here and stopped: cancelled and off the list; the ones whose
+    // POST /jobs is out or waits, and the one in another tab: left alone.
     expect(uploads.cancelled).toEqual(["upl-live", "upl-stopped"]);
     expect(store.removed).toEqual(["upl-live", "upl-stopped"]);
     // Every project on the server, with the run's signal; job-b refused.
     expect(store.deleted).toEqual(["job-a", "job-b"]);
     expect(store.forgotten).toEqual([["upl-live", "upl-stopped", "job-a"]]);
-    // The stopped upload's parts, and every interrupted upload no tab runs.
-    expect(resumable.discarded).toEqual(["m1:60:stopped", "m1:99:orphan"]);
+    // The stopped upload's parts, answered; not the orphan: a project
+    // failed, so the browser's other records stay for the next run.
+    expect(resumable.given).toEqual(["m1:60:stopped"]);
+    expect(resumable.list.map((x) => x.fp)).toEqual(["m1:99:orphan"]);
     expect(session.getItem("cleocuts.exporting.job-a")).toBeNull();
     expect(local.getItem("cleocuts.lang")).toBe("de");
   });
 
-  it("an upload this page failed and still holds (Try again) is cancelled without touching another's record", async () => {
+  it("all gone: every other interrupted upload no tab runs goes too, each once the server answered", async () => {
+    store.locals = [{ jobId: "job-a", filename: "a.mp4" }];
+    resumable.list = [{ fp: "m1:99:orphan", name: "orphan.mov", size: 99 }];
+    const { deleteAllProjects } = await import("./deleteAll");
+    expect(await deleteAllProjects([])).toEqual({ kind: "done", total: 1, failed: 0, elsewhere: false });
+    expect(resumable.given).toEqual(["m1:99:orphan"]);
+    expect(resumable.list).toEqual([]);
+  });
+
+  it("offline: a stopped upload whose abort gets no answer stays (record and tile), counted as not deleted", async () => {
+    store.locals = [{ jobId: "upl-stopped", filename: "stopped.mov", fileSize: 60 }];
+    resumable.list = [{ fp: "m1:60:stopped", name: "stopped.mov", size: 60 }];
+    resumable.answers = false;
+    const { deleteAllProjects } = await import("./deleteAll");
+    expect(await deleteAllProjects([])).toEqual({ kind: "done", total: 1, failed: 1, elsewhere: false });
+    expect(uploads.cancelled).toEqual([]);
+    expect(store.removed).toEqual([]);
+    expect(resumable.list.map((x) => x.fp)).toEqual(["m1:60:stopped"]);
+  });
+
+  it("a stopped upload whose bytes were all stored and whose POST /jobs answer was lost: the job it made is deleted, then the upload goes", async () => {
+    store.locals = [{ jobId: "upl-lost", filename: "lost.mov", fileSize: 70 }];
+    resumable.list = [{ fp: "m1:70:lost", name: "lost.mov", size: 70, completed: true, job: "job-made" }];
+    const { deleteAllProjects } = await import("./deleteAll");
+    expect(await deleteAllProjects([])).toEqual({ kind: "done", total: 1, failed: 0, elsewhere: false });
+    expect(resumable.asked).toEqual(["m1:70:lost"]);
+    expect(store.deleted).toEqual(["job-made"]);
+    expect(uploads.cancelled).toEqual(["upl-lost"]);
+    expect(store.forgotten).toEqual([["job-made", "upl-lost"]]);
+    expect(resumable.list).toEqual([]);
+    // No answer to that question: nothing decided, the upload stays.
+    store.locals = [{ jobId: "upl-lost2", filename: "lost2.mov", fileSize: 71 }];
+    resumable.list = [{ fp: "m1:71:lost2", name: "lost2.mov", size: 71, completed: true, job: "job-made2" }];
+    resumable.answers = false;
+    expect(await deleteAllProjects([])).toEqual({ kind: "done", total: 1, failed: 1, elsewhere: false });
+    expect(store.deleted).toEqual(["job-made"]);
+    expect(resumable.list.map((x) => x.fp)).toEqual(["m1:71:lost2"]);
+  });
+
+  it("an upload this page failed and still holds (Try again) is cancelled by cancelUpload, which aborts its parts itself; no record is matched for it", async () => {
     store.locals = [{ jobId: "upl-failed", filename: "f.mov", fileSize: 7 }];
     uploads.retry.add("upl-failed");
     resumable.list = [{ fp: "m1:7:f", name: "f.mov", size: 7 }];
     const { deleteAllProjects } = await import("./deleteAll");
-    expect(await deleteAllProjects([])).toEqual({ kind: "done", total: 1, failed: 0, elsewhere: false });
+    expect(await deleteAllProjects([], { sweep: false })).toEqual({ kind: "done", total: 1, failed: 0, elsewhere: false });
     expect(uploads.cancelled).toEqual(["upl-failed"]);
-    // (cancelUpload aborts its multipart upload itself: the File is here.)
+    expect(resumable.given).toEqual([]);
+    expect(resumable.asked).toEqual([]);
     expect(store.forgotten).toEqual([["upl-failed"]]);
   });
 });

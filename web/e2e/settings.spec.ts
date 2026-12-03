@@ -155,12 +155,14 @@ test("the voice commands at a glance: five rows, each in its colour, “Cleo sto
   await openWithStorage(page, "/app/settings");
   const rows = page.getByTestId("settings-commands").getByRole("listitem");
   await expect(rows).toHaveCount(5);
+  // A list to VoiceOver too (Safari drops it with the bullets).
+  await expect(page.getByTestId("settings-commands")).toHaveAttribute("role", "list");
   const expected: [string, string[], string[]][] = [
     ["start", ["Cleo start"], ["Begin your take"]],
     ["cut", ["Cleo cut"], ["Redo, discard current take"]],
     ["keep", ["Cleo keep"], ["Confirm take, next scene"]],
     ["finish", ["Cleo finish"], ["End video, cut everything after"]],
-    ["stopgo", ["Cleo stop", "Cleo go"], ["Skip one bad sentence (pair with “go”)", "Resume after “stop”"]],
+    ["stopgo", ["Cleo stop", "Cleo go"], ["Skip one bad sentence (pair with “Cleo go”)", "Resume after “Cleo stop”"]],
   ];
   const colours = new Set<string>();
   for (const [i, [tone, said, does]] of expected.entries()) {
@@ -186,7 +188,7 @@ test("the voice commands at a glance: five rows, each in its colour, “Cleo sto
   await expect(rows.nth(0)).toContainText("„Cleo start“");
   await expect(rows.nth(0)).toContainText("Deinen Take beginnen");
   await expect(rows.nth(4)).toContainText("„Cleo stop“ / „Cleo go“");
-  await expect(rows.nth(4)).toContainText("Einen schlechten Satz überspringen (zusammen mit „go“) · Weiter nach „stop“");
+  await expect(rows.nth(4)).toContainText("Einen schlechten Satz überspringen (zusammen mit „Cleo go“) · Weiter nach „Cleo stop“");
   await expect(page.getByTestId("settings-voice")).toHaveText("„Cleo cut“ ausprobieren");
 });
 
@@ -204,6 +206,10 @@ test("Help: “Show the editor tour again” starts the tour the next time a pro
   await expect(page).toHaveURL(`${WEB}/app/settings`);
   expect(await readStorage(page, TOUR_KEY)).toBeNull();
   expect(await page.evaluate((k) => localStorage.getItem(k), LANG_KEY)).toBe("en");
+  // Back here later (a reload): the row still says so, without announcing it again.
+  await page.reload();
+  await expect(note).toHaveText("It starts the next time you open a project in the editor.");
+  await expect(page.getByRole("status").filter({ hasText: "It starts the next time you open a project" })).toHaveCount(0);
   // The next project opened in the editor: the tour, from its first step.
   await page.goto(`/app?job=${review.id}`);
   await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
@@ -234,6 +240,8 @@ test("Your data: where the projects are remembered, when they go by themselves; 
   const where = page.getByTestId("settings-data-where");
   await expect(where).toContainText("Only in this browser");
   await expect(where).toContainText("Only this browser remembers your projects.");
+  // Safari's own clearing too (WebKit's 7-day cap on site storage; review C4).
+  await expect(where).toContainText("Safari can also clear it after a week without a visit.");
   const retention = page.getByTestId("settings-data-retention");
   await expect(retention).toContainText(`Deleted after ${BETA_RETENTION_DAYS} days`);
   await expect(retention).toContainText(
@@ -247,6 +255,7 @@ test("Your data: where the projects are remembered, when they go by themselves; 
 
   await page.getByTestId("language-switcher").selectOption("de");
   await expect(where).toContainText("Nur in diesem Browser");
+  await expect(where).toContainText("Safari kann sie auch nach einer Woche ohne Besuch löschen.");
   await expect(retention).toContainText(`Nach ${BETA_RETENTION_DAYS} Tagen gelöscht`);
   await settled(page, "Keine Projekte zum Löschen.");
   await expect(row).toContainText("Alle meine Projekte löschen");
@@ -280,7 +289,7 @@ test("Delete all my projects: the count; Cancel and Escape keep everything; a pa
   await row.click();
   await expect(dialog.getByRole("heading")).toHaveText("Delete all projects?");
   await expect(page.getByTestId("delete-all-body")).toHaveText(
-    "3 projects and their videos will be deleted, here and on our servers. This can't be undone.",
+    "3 projects in this browser and their videos will be deleted, here and on our servers. Projects in other browsers stay. This can't be undone.",
   );
   await expect(cancel).toBeFocused();
   await expect(confirm).toHaveText("Delete all");
@@ -309,7 +318,7 @@ test("Delete all my projects: the count; Cancel and Escape keep everything; a pa
   expect(await stub.job(ids[1])).not.toBeNull();
   // The dialog stays; what is left is what the next try deletes.
   await expect(page.getByTestId("delete-all-body")).toHaveText(
-    "1 project and its videos will be deleted, here and on our servers. This can't be undone.",
+    "1 project in this browser and its videos will be deleted, here and on our servers. Projects in other browsers stay. This can't be undone.",
   );
 
   // Again, and the server answers: all gone.
@@ -355,7 +364,7 @@ test("Delete all my projects: a video waiting for “Let's go” is cancelled, a
   await expect(row).toBeEnabled();
   await row.click();
   await expect(page.getByTestId("delete-all-body")).toHaveText(
-    "1 Projekt und seine Videos werden gelöscht, hier und auf unseren Servern. Das lässt sich nicht rückgängig machen.",
+    "1 Projekt in diesem Browser und seine Videos werden gelöscht, hier und auf unseren Servern. Projekte in anderen Browsern bleiben. Das lässt sich nicht rückgängig machen.",
   );
   await page.getByTestId("delete-all-confirm").click();
   await expect(page.getByTestId("dialog-delete-all")).toHaveCount(0);
@@ -418,7 +427,7 @@ test("App on your phone: not on a computer, not in the installed app", TAG, asyn
   await expect(page.getByTestId("settings-install")).toHaveCount(0);
 });
 
-test("App on your phone, Android: the browser menu's way; the browser's prompt, kept from the start, as a button; installed", TAG, async ({ page }, info) => {
+test("App on your phone, Android: the browser's prompt, kept by the /app layout before Einstellungen ever loaded, as a button; the browser menu's way; installed", TAG, async ({ page }, info) => {
   test.skip(!info.project.use.isMobile, "phones");
   // Only this test's prompts reach the page (the browser's own would come
   // whenever it decides).
@@ -447,26 +456,22 @@ test("App on your phone, Android: the browser menu's way; the browser's prompt, 
     }, outcome);
   const prompted = () => page.evaluate(() => (window as unknown as { prompted?: number }).prompted ?? 0);
 
-  await openWithStorage(page, "/app/settings");
+  // A fresh page of the app that isn't Einstellungen: the prompt comes
+  // before Einstellungen' code was ever loaded — only the /app layout's
+  // listener can keep it (review SR-5).
+  await openWithStorage(page, "/app/new");
+  await expect(page.getByTestId("start-screen")).toBeVisible();
+  await handOver("dismissed");
+  await place(page, true, "/app/settings").click();
   const group = page.getByTestId("settings-install");
   await expect(group.getByRole("heading", { level: 2 })).toHaveText("App on your phone");
   await expect(group).toContainText("Put CleoCuts on your phone as an app.");
-  // No prompt from the browser: the way through its menu (⋮ drawn in).
-  const menu = page.getByTestId("settings-install-menu");
-  await expect(menu).toHaveText("Open the browser menu and tap “Install app” or “Add to Home screen”.");
-  await expect(menu.locator("svg")).toHaveCount(1);
   const button = page.getByTestId("settings-install-button");
-  await expect(button).toHaveCount(0);
-
-  // The prompt comes while Projects is open: the /app layout keeps it.
-  await place(page, true, "/app").click();
-  await expect(page.getByTestId("projects-empty")).toBeVisible();
-  await handOver("dismissed");
-  await place(page, true, "/app/settings").click();
+  const menu = page.getByTestId("settings-install-menu");
   await expect(button).toHaveText("Install app");
   await expect(menu).toHaveCount(0);
-  // A prompt is used once: turned down, the menu's way again; the button
-  // gone, the focus on the group's title (not lost to the page).
+  // A prompt is used once: turned down, the menu's way; the button gone,
+  // the focus on the group's title (not lost to the page).
   await button.click();
   await expect(menu).toBeVisible();
   await expect(button).toHaveCount(0);
@@ -478,12 +483,139 @@ test("App on your phone, Android: the browser menu's way; the browser's prompt, 
   await expect(page.getByTestId("settings-install-done")).toHaveText("Installed: CleoCuts is on your home screen now.");
   await expect(button).toHaveCount(0);
   expect(await prompted()).toBe(2);
-  // Installed from the browser's own menu: the same.
+
+  // No prompt from the browser: the way through its menu (⋮ drawn in), in
+  // Chrome's words of today and of before (support.google.com/chrome
+  // answer 9658361; review C1).
   await page.reload();
-  await expect(menu).toBeVisible();
+  await expect(menu).toHaveText("Open the browser menu and tap “Install and create shortcut” (older versions: “Add to Home screen”), then “Install”.");
+  await expect(menu.locator("svg")).toHaveCount(1);
+  await page.getByTestId("language-switcher").selectOption("de");
+  await expect(menu).toHaveText(
+    "Öffne das Browser-Menü und tippe auf „Installieren und Verknüpfung erstellen“ (ältere Versionen: „Zum Startbildschirm hinzufügen“), dann auf „Installieren“.",
+  );
+  // Installed from the browser's own menu: the same as accepted.
   await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
   await expect(page.getByTestId("settings-install-done")).toBeVisible();
   await expect(menu).toHaveCount(0);
+});
+
+test("App on your phone, in an app's own browser (Instagram, an Android WebView): open the page in Safari or Chrome first, no steps that can't work there", TAG, async ({ browser }) => {
+  const cases = [
+    {
+      ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 356.0.0.24.89 (iPhone15,4; iOS 18_5; de_DE; de; scale=3.00; 1179x2556)",
+      text: "Open this page in Safari first: the browser inside this app can't do this.",
+    },
+    {
+      ua: "Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36",
+      text: "Open this page in Chrome first: the browser inside this app can't do this.",
+    },
+  ];
+  for (const { ua, text } of cases) {
+    const ctx = await browser.newContext({ baseURL: WEB, userAgent: ua, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await openWithStorage(page, "/app/settings");
+    await settled(page);
+    await expect(page.getByTestId("settings-install-inapp")).toHaveText(text);
+    await expect(page.getByTestId("settings-install-ios")).toHaveCount(0);
+    await expect(page.getByTestId("settings-install-menu")).toHaveCount(0);
+    await ctx.close();
+  }
+});
+
+test("App on your phone, iPad: Share, then More (Apple's iPad guide), then the same steps", TAG, async ({ browser }) => {
+  const ctx = await browser.newContext({
+    baseURL: WEB,
+    userAgent: "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+    viewport: { width: 820, height: 1180 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await ctx.newPage();
+  await openWithStorage(page, "/app/settings", { [LANG_KEY]: "de" });
+  const steps = page.getByTestId("settings-install-ios");
+  await expect(steps).toHaveAttribute("data-device", "ipad");
+  await expect(steps.getByRole("listitem").nth(0)).toHaveText("1Tippe auf „Teilen“ und dann auf „Mehr“.");
+  await expect(steps.getByRole("listitem").nth(1)).toContainText("„Zu Home-Bildschirm hinzufügen“");
+  await expect(steps.getByRole("listitem")).toHaveCount(3);
+  await ctx.close();
+});
+
+test("Your data: with this browser's projects, Delete all is ready at once, before their first status check answers", TAG, async ({ page, stub }) => {
+  const seeded = [await stub.seed("done", { filename: "Eins.mp4" }), await stub.seed("done", { filename: "Zwei.mp4" })];
+  // The projects' first status check doesn't answer (a slow connection):
+  // the row said "No projects to delete." meanwhile (review SR-1).
+  await page.route("**/jobs/status**", () => {});
+  await openWithStorage(page, "/app/settings", { [JOBS]: seeded.map((s, i) => job(s.id, s.filename, (i + 1) * 60_000)), [LANG_KEY]: "en" });
+  const row = page.getByTestId("settings-delete-all");
+  await expect(row).toBeEnabled();
+  await expect(page.getByTestId("settings-delete-all-note")).toHaveCount(0);
+  await expect(page.getByText("No projects to delete.")).toHaveCount(0);
+  await row.click();
+  await expect(page.getByTestId("delete-all-body")).toHaveText(
+    "2 projects in this browser and their videos will be deleted, here and on our servers. Projects in other browsers stay. This can't be undone.",
+  );
+});
+
+test("Delete all, by keyboard: the dialog's buttons wear the app's focus ring and answer the mouse; the title that takes the focus afterwards keeps its ring to its words", TAG, async ({ page, stub }, info) => {
+  test.skip(Boolean(info.project.use.isMobile), "keyboard and mouse");
+  const seeded = await stub.seed("done", { filename: "Eins.mp4" });
+  await openWithStorage(page, "/app/settings", { [JOBS]: [job(seeded.id, seeded.filename)], [LANG_KEY]: "de" });
+  const row = page.getByTestId("settings-delete-all");
+  await expect(row).toBeEnabled();
+  await row.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByTestId("dialog-delete-all");
+  const cancel = dialog.getByRole("button", { name: "Abbrechen" });
+  const confirm = page.getByTestId("delete-all-confirm");
+  await expect(cancel).toBeFocused();
+  const ring = (el: typeof cancel) =>
+    el.evaluate((b) => {
+      const cs = getComputedStyle(b);
+      return `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} ${cs.outlineOffset}`;
+    });
+  const brandHover = await colourOf(page, "var(--brand-hover)");
+  // The app's ring (2px brand-hover at 3px), not the browser's: the dialog
+  // is outside the shell that draws it (review UI-5).
+  expect(await ring(cancel)).toBe(`solid 2px ${brandHover} 3px`);
+  await page.keyboard.press("Tab");
+  await expect(confirm).toBeFocused();
+  expect(await ring(confirm)).toBe(`solid 2px ${brandHover} 3px`);
+  // Under the mouse, both answer (the red one stays red: --danger).
+  const bg = (el: typeof cancel) => el.evaluate((b) => getComputedStyle(b).backgroundColor);
+  const danger = await colourOf(page, "var(--danger)");
+  expect(await bg(confirm)).toBe(danger);
+  const restCancel = await bg(cancel);
+  await cancel.hover();
+  await expect.poll(() => bg(cancel)).not.toBe(restCancel);
+  await confirm.hover();
+  await expect.poll(() => bg(confirm)).not.toBe(danger);
+  // Deleted: the row is gone from the tab order, the title has the focus;
+  // its ring hugs its words, not the page's width (review UI-2).
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  const title = page.getByRole("heading", { level: 2, name: "Deine Daten" });
+  await expect(title).toBeFocused();
+  const box = (await title.boundingBox())!;
+  const card = (await page.getByTestId("settings-data-where").boundingBox())!;
+  expect(box.width).toBeLessThan(card.width / 3);
+});
+
+test("Korean keeps its words whole and Japanese breaks at a phrase, on the page and in the delete dialog", TAG, async ({ page, stub }) => {
+  const seeded = await stub.seed("done", { filename: "Eins.mp4" });
+  await openWithStorage(page, "/app/settings", { [JOBS]: [job(seeded.id, seeded.filename)], [LANG_KEY]: "ko" });
+  const sub = page.getByTestId("settings-data-where").locator("[class*=sub]");
+  const wb = (el: typeof sub) => el.evaluate((e) => getComputedStyle(e).wordBreak);
+  await expect.poll(() => wb(sub)).toBe("keep-all");
+  await page.getByTestId("settings-delete-all").click();
+  const body = page.getByTestId("delete-all-body");
+  expect(await wb(body)).toBe("keep-all");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("language-switcher").selectOption("ja");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  await expect.poll(() => wb(sub)).toBe("auto-phrase");
+  await page.getByTestId("settings-delete-all").click();
+  expect(await wb(body)).toBe("auto-phrase");
 });
 
 // Safari's steps need an iPhone: the phone projects as an iPhone 15
@@ -505,7 +637,10 @@ test.describe("on an iPhone", () => {
     await expect(steps.nth(0)).toContainText("Tippe auf „Teilen“");
     await expect(steps.nth(0)).toContainText("tippe zuerst auf die drei Punkte");
     await expect(steps.nth(1)).toContainText("Scrolle nach unten und tippe auf „Zu Home-Bildschirm hinzufügen“");
-    await expect(steps.nth(2)).toContainText("Tippe auf „Hinzufügen“. Siehst du „Als Web-App öffnen“, lass es eingeschaltet.");
+    await expect(steps.nth(1)).toContainText("Nicht dabei? Tippe ganz unten auf „Aktionen bearbeiten“ und füge es hinzu.");
+    // Apple's order: the switch first, it is gone once "Hinzufügen" is tapped.
+    await expect(steps.nth(2)).toHaveText("3Siehst du „Als Web-App öffnen“, lass es eingeschaltet. Dann tippe auf „Hinzufügen“.");
+    await expect(page.getByTestId("settings-install-ios")).toHaveAttribute("role", "list");
     // Safari's symbols where its words name them: Share and the three dots, Add.
     await expect(steps.nth(0).locator("svg")).toHaveCount(2);
     await expect(steps.nth(1).locator("svg")).toHaveCount(1);
@@ -516,7 +651,35 @@ test.describe("on an iPhone", () => {
     await page.getByTestId("language-switcher").selectOption("en");
     await expect(steps.nth(0)).toContainText("Tap “Share”");
     await expect(steps.nth(1)).toContainText("Scroll down and tap “Add to Home Screen”");
-    await expect(steps.nth(2)).toContainText("Tap “Add”. If you see “Open as Web App”, leave it on.");
+    await expect(steps.nth(2)).toHaveText("3If you see “Open as Web App”, leave it on. Then tap “Add”.");
+
+    // Safari's symbols stay on the line of their word, at every phone width
+    // and in every script: never alone with a full stop, never at a line's
+    // start away from the word (review UI-1).
+    const iconsOffTheirLine = () =>
+      page.evaluate(() => {
+        const bad: string[] = [];
+        for (const svg of document.querySelectorAll<SVGElement>("[data-testid=settings-install-ios] svg")) {
+          const run = svg.closest<HTMLElement>("[class*=iconRun]");
+          if (!run) {
+            bad.push("no run");
+            continue;
+          }
+          if (run.getClientRects().length !== 1) bad.push(`split: ${run.textContent}`);
+          if (svg.getBoundingClientRect().left <= run.getBoundingClientRect().left + 1) bad.push(`alone: ${run.textContent}`);
+        }
+        return bad;
+      });
+    for (const lang of ["de", "en", "fr", "ja", "ko", "tr", "hi", "pl"]) {
+      await page.getByTestId("language-switcher").selectOption(lang);
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      for (const width of [320, 360, 375, 390, 414, 430]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect(await iconsOffTheirLine(), `${lang} ${width}`).toEqual([]);
+      }
+    }
+    await page.getByTestId("language-switcher").selectOption("en");
+    await page.setViewportSize(viewport);
 
     // The legal group instead of the footer; the page's end above the tab bar.
     await expect(page.locator("[data-site-footer]")).toBeHidden();

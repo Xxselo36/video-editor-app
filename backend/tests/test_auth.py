@@ -372,7 +372,8 @@ def test_multipart_routes_need_auth_and_a_ticket(client, auth_on, bearer,
     monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
     paths = ("/uploads/multipart/init", "/uploads/multipart/sign",
              "/uploads/multipart/parts", "/uploads/multipart/complete",
-             "/uploads/multipart/abort", "/uploads/telemetry")
+             "/uploads/multipart/abort", "/uploads/multipart/job",
+             "/uploads/telemetry")
     for path in paths:
         assert client.post(path, json={"event": "x"}).status_code == 401
     # No R2 on this deployment: init says so (not "server_busy", so the

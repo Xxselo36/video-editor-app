@@ -14,22 +14,31 @@
  * Order: the uploads first, so none of them makes a job afterwards that
  * would be left behind. One this page runs is cancelled (its request
  * stops, its multipart upload is aborted, its record goes; one waiting for
- * "Los geht's" too); a stopped one is given up (its interrupted multipart
- * upload aborted on the server, as the tile's Remove). An upload this page
- * can't stop counts as not deleted: it runs in another tab, or its POST
- * /jobs is out (the job is being made; it can be deleted in a moment).
- * Then the projects, a few at a time: a 404 is fine (gone already); any
- * other answer, or none before the run's deadline, counts as not deleted
- * and the project stays on the list. Last, what this browser still keeps
- * about the deleted ones (forgetStoredTraces) and every interrupted upload
- * no tab runs. Settings stay: the language, "Zuletzt benutzt", the default
- * caption style, the editor tour's flag.
+ * "Los geht's" too). A stopped one is given up: its interrupted multipart
+ * upload aborted on the server, and only once the server answered is its
+ * record forgotten. One whose bytes were all stored may have made its job
+ * although POST /jobs' answer was lost (lib/uploadResume findUploadJob):
+ * that job is deleted with the projects. An upload this page can't stop
+ * counts as not deleted: it runs in another tab, its POST /jobs is out (or
+ * waits for the connection to go out again: the job may come), or the
+ * server didn't answer. Then the projects, a few at a time: a 404 is fine
+ * (gone already); any other answer, or none before the run's deadline,
+ * counts as not deleted and the project stays on the list. Last, what this
+ * browser still keeps about the deleted ones (forgetStoredTraces) and —
+ * without accounts, when nothing failed — every other interrupted upload
+ * no tab runs (the start screen would offer to continue it), each
+ * forgotten once its abort was answered. Settings stay: the language,
+ * "Zuletzt benutzt", the default caption style, the editor tour's flag.
+ *
+ * One deadline covers the whole run (the account's list, the uploads, the
+ * projects, the records): the dialog, which waits for it, never hangs on a
+ * bad connection.
  */
 import { apiFetch } from "@/lib/api";
 import { AUTH_ENABLED, getAuthState, storageScope } from "@/lib/auth";
 import { ACTIVE_JOBS_KEY } from "@/lib/activeJobs";
 import { LIBRARY_KEY } from "@/lib/library";
-import { discardResumable, listResumable } from "@/lib/uploadResume";
+import { findUploadJob, giveUpResumable, listResumable } from "@/lib/uploadResume";
 import { CLAIMED_KEY } from "@/features/jobs/claim";
 import { exportHintKey } from "@/features/jobs/localJobs";
 import { isUploadId } from "@/features/jobs/projects";
@@ -38,21 +47,37 @@ import { LAST_PREVIEW_KEY, parseLastPreview } from "@/features/project/pickPrevi
 import { PENDING_KEY } from "@/features/start/captionDefault";
 import { matchResumable } from "@/features/upload/useResumable";
 
-/** How an upload of this browser ended: gone, or why it couldn't be stopped. */
-export type StopUpload = "ok" | "elsewhere" | "starting";
+/** How stopping an upload of this browser went. */
+export type StopUpload =
+  /** Stopped and forgotten here, its parts given up on the server. */
+  | { kind: "gone" }
+  /** Its POST /jobs made job `id` (the answer was lost): that job is
+   *  deleted with the projects; then the upload goes, and its record `fp`. */
+  | { kind: "job"; id: string; fp: string }
+  /** It runs in another tab. */
+  | { kind: "elsewhere" }
+  /** Its POST /jobs is out: the job is being made. */
+  | { kind: "starting" }
+  /** The server didn't answer (its parts, its job): it stays for now. */
+  | { kind: "failed" };
+
+/** An upload whose job was deleted: what is left of it here. */
+export type LeftUpload = { id: string; fp: string };
 
 /** What a run works on and with (the real modules, unless a test passes its own). */
 export type DeleteAllDeps = {
   /** Every project id of this visitor (uploads' temporary ids too) with
    *  the ones the screen showed; null: the account's list couldn't be
    *  loaded. */
-  listIds(shown: readonly string[]): Promise<string[] | null>;
-  /** Stop an upload of this browser and forget its record. */
-  stopUpload(id: string): Promise<StopUpload>;
+  listIds(shown: readonly string[], signal: AbortSignal): Promise<string[] | null>;
+  /** Stop an upload of this browser. */
+  stopUpload(id: string, signal: AbortSignal): Promise<StopUpload>;
   /** DELETE /jobs/{id} and forget it here (jobsStore deleteProject). */
   deleteProject(id: string, signal: AbortSignal): Promise<"ok" | "failed">;
-  /** Forget what this browser keeps about these (deleted) projects. */
-  forget(ids: string[]): Promise<void>;
+  /** Forget what this browser keeps about these (deleted) projects, the
+   *  uploads `left` whose job was deleted, and — `sweep` — every other
+   *  interrupted upload no tab runs. */
+  forget(ids: string[], opts: { left: LeftUpload[]; sweep: boolean; signal: AbortSignal }): Promise<void>;
 };
 
 export type DeleteAllResult =
@@ -69,8 +94,11 @@ export type DeleteAllOptions = {
   onProgress?: (p: DeleteAllProgress) => void;
   /** Projects deleted at the same time. */
   concurrency?: number;
-  /** A DELETE still open this long after the projects' turn began is given up. */
+  /** The whole run gives up what is still open this long after it began. */
   deadlineMs?: number;
+  /** The other interrupted uploads of this browser go too (default:
+   *  without accounts, where every one of them is this visitor's). */
+  sweep?: boolean;
 };
 
 let running: Promise<DeleteAllResult> | null = null;
@@ -85,65 +113,77 @@ export function deleteAllProjects(shown: readonly string[], opts: DeleteAllOptio
   return running;
 }
 
+/** `p`, or `fallback` once `signal` aborts (whatever `p` still waits for). */
+function until<T>(p: Promise<T>, signal: AbortSignal, fallback: T): Promise<T> {
+  if (signal.aborted) return Promise.resolve(fallback);
+  return new Promise<T>((resolve) => {
+    const stop = () => resolve(fallback);
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(resolve, () => resolve(fallback)).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
 async function run(
   shown: readonly string[],
-  { deps = realDeps(), onProgress, concurrency = 4, deadlineMs = 60_000 }: DeleteAllOptions,
+  { deps = realDeps(), onProgress, concurrency = 4, deadlineMs = 60_000, sweep = !AUTH_ENABLED }: DeleteAllOptions,
 ): Promise<DeleteAllResult> {
-  const listed = await deps.listIds(shown);
-  if (listed === null) return { kind: "listFailed" };
-  const ids = [...new Set(listed)];
-  const uploads = ids.filter(isUploadId);
-  const jobs = ids.filter((id) => !isUploadId(id));
-  const total = ids.length;
-  const gone: string[] = [];
-  let failed = 0;
-  let elsewhere = false;
-  const step = () => onProgress?.({ done: gone.length + failed, total });
-
-  for (const id of uploads) {
-    let r: StopUpload;
-    try {
-      r = await deps.stopUpload(id);
-    } catch {
-      r = "starting";
-    }
-    if (r === "ok") gone.push(id);
-    else {
-      failed++;
-      if (r === "elsewhere") elsewhere = true;
-    }
-    step();
-  }
-
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), deadlineMs);
+  const signal = stop.signal;
   try {
+    const listed = await until(deps.listIds(shown, signal), signal, null);
+    if (listed === null) return { kind: "listFailed" };
+    const ids = [...new Set(listed)];
+    const total = ids.length;
+    const jobs = ids.filter((id) => !isUploadId(id));
+    const isListed = new Set(jobs);
+    // job id → the uploads it came from (their answer lost): decided with it.
+    const madeBy = new Map<string, LeftUpload[]>();
+    const gone: string[] = [];
+    const left: LeftUpload[] = [];
+    let decided = 0;
+    let failed = 0;
+    let elsewhere = false;
+    const step = () => onProgress?.({ done: decided, total });
+
+    for (const id of ids.filter(isUploadId)) {
+      const r = await until(deps.stopUpload(id, signal), signal, { kind: "failed" } as StopUpload);
+      if (r.kind === "job") {
+        madeBy.set(r.id, [...(madeBy.get(r.id) ?? []), { id, fp: r.fp }]);
+        if (!jobs.includes(r.id)) jobs.push(r.id);
+        continue;
+      }
+      decided++;
+      if (r.kind === "gone") gone.push(id);
+      else {
+        failed++;
+        if (r.kind === "elsewhere") elsewhere = true;
+      }
+      step();
+    }
+
     let next = 0;
     const worker = async () => {
       while (next < jobs.length) {
         const id = jobs[next++];
-        let r: "ok" | "failed";
-        try {
-          r = await deps.deleteProject(id, stop.signal);
-        } catch {
-          r = "failed";
-        }
-        if (r === "ok") gone.push(id);
-        else failed++;
+        const r = await until(deps.deleteProject(id, signal), signal, "failed" as const);
+        const uploads = madeBy.get(id) ?? [];
+        const items = (isListed.has(id) ? 1 : 0) + uploads.length;
+        decided += items;
+        if (r === "ok") {
+          gone.push(id, ...uploads.map((u) => u.id));
+          left.push(...uploads);
+        } else failed += items;
         step();
       }
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker));
+
+    await until(deps.forget(gone, { left, sweep: sweep && failed === 0, signal }), signal, undefined);
+    return { kind: "done", total, failed, elsewhere };
   } finally {
     clearTimeout(timer);
   }
-
-  try {
-    await deps.forget(gone);
-  } catch {
-    /* the projects are gone; a trace left is removed with the next run */
-  }
-  return { kind: "done", total, failed, elsewhere };
 }
 
 // ── this browser's traces ────────────────────────────────────────────
@@ -214,12 +254,12 @@ const loadStore = () =>
     throw e;
   }));
 
-async function listIds(shown: readonly string[]): Promise<string[] | null> {
+async function listIds(shown: readonly string[], signal: AbortSignal): Promise<string[] | null> {
   const store = await loadStore();
   const ids = new Set<string>([...shown, ...store.getLocalJobs().map((j) => j.jobId)]);
   if (AUTH_ENABLED && getAuthState().signedIn) {
     try {
-      const r = await apiFetch("/jobs?fields=summary", { cache: "no-store" });
+      const r = await apiFetch("/jobs?fields=summary", { cache: "no-store", signal });
       if (!r.ok) return null;
       const rows = (await r.json()) as unknown;
       if (!Array.isArray(rows)) return null;
@@ -234,35 +274,50 @@ async function listIds(shown: readonly string[]): Promise<string[] | null> {
   return [...ids];
 }
 
-async function stopUpload(id: string): Promise<StopUpload> {
+async function stopUpload(id: string, signal: AbortSignal): Promise<StopUpload> {
   const [store, controls, { getLiveUpload }] = await Promise.all([
     loadStore(),
     import("@/features/upload/uploadControls"),
     import("@/features/upload/uploadState"),
   ]);
-  const live = getLiveUpload(id);
-  // Its POST /jobs is out: the job is being made and can't be stopped
-  // (the tile offers no Cancel then either).
-  if (live?.starting && !live.paused) return "starting";
-  if (await controls.runsElsewhere(id)) return "elsewhere";
-  // Stopped (no page runs it): its interrupted multipart upload goes on
-  // the server too, as the tile's Remove does.
-  if (!live && !controls.canRetryInPlace(id)) {
+  // Its POST /jobs is out, or waits for the connection to go out again:
+  // the job may exist or still come (the tile offers no Cancel for the
+  // first). The next run finds it on the list.
+  if (getLiveUpload(id)?.starting) return { kind: "starting" };
+  if (await controls.runsElsewhere(id)) return { kind: "elsewhere" };
+  // Stopped (no page runs it, its File not here): its interrupted
+  // multipart upload, as the tile's Remove finds it.
+  if (!getLiveUpload(id) && !controls.canRetryInPlace(id)) {
     const rec = store.getLocalJob(id);
     const match = matchResumable(await listResumable().catch(() => []), rec?.fileSize, rec?.filename ?? "");
-    if (match) await discardResumable(match.fp);
+    if (match) {
+      const job = await findUploadJob(match.fp, signal);
+      if (job === "unknown") return { kind: "failed" };
+      if (job !== "none") return { kind: "job", id: job.id, fp: match.fp };
+      const given = await giveUpResumable(match.fp, signal);
+      if (given !== "ok") return { kind: given === "running" ? "elsewhere" : "failed" };
+    }
   }
   // Running here (also one waiting for "Los geht's": its start lets go of
   // it, pendingStart restoreStart) or failed here: cancelled, its record
   // gone; that removal runs on the upload records' own queue, so the
   // record goes here at once too.
-  await controls.cancelUpload(id);
+  if (!(await controls.cancelUpload(id))) return { kind: (await controls.runsElsewhere(id)) ? "elsewhere" : "starting" };
   store.removeJob(id);
-  return "ok";
+  return { kind: "gone" };
 }
 
-async function forget(ids: string[]): Promise<void> {
+async function forget(ids: string[], { left, sweep, signal }: { left: LeftUpload[]; sweep: boolean; signal: AbortSignal }): Promise<void> {
   const store = await loadStore();
+  // Uploads whose job is gone: their tile, then their parts (kept on no
+  // answer: offered again, and given up by a later run).
+  if (left.length) {
+    const controls = await import("@/features/upload/uploadControls");
+    for (const u of left) {
+      await controls.cancelUpload(u.id).catch(() => false);
+      await giveUpResumable(u.fp, signal).catch(() => "failed");
+    }
+  }
   if (ids.length) store.forgetJobs(ids);
   let local: StorageLike | null = null;
   let session: StorageLike | null = null;
@@ -273,10 +328,18 @@ async function forget(ids: string[]): Promise<void> {
     /* storage blocked: nothing kept there */
   }
   if (local && session) forgetStoredTraces(ids, { local, session, scope: storageScope(), userId: getAuthState().userId ?? null });
-  // Every interrupted upload no tab runs (the start screen would offer to
-  // continue it): its record goes, its parts on the server too.
+  if (!sweep) return;
+  // Every other interrupted upload no tab runs (the start screen would
+  // offer to continue it). One whose bytes were all stored may have made a
+  // job (its answer lost): that goes first; no answer, and it stays.
   try {
-    for (const r of await listResumable()) await discardResumable(r.fp);
+    for (const r of await listResumable()) {
+      if (signal.aborted) return;
+      const job = await findUploadJob(r.fp, signal);
+      if (job === "unknown") continue;
+      if (job !== "none" && (await store.deleteProject(job.id, { signal })) !== "ok") continue;
+      await giveUpResumable(r.fp, signal);
+    }
   } catch {
     /* no IndexedDB here */
   }

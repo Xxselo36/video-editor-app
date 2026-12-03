@@ -30,7 +30,8 @@ describe("an upload running in another tab", () => {
     locksHeld("upl-a");
     const c = await import("./uploadControls");
     expect(await c.runsElsewhere("upl-a")).toBe(true);
-    await c.cancelUpload("upl-a");
+    // Not cancelled, and it says so ("Delete all my projects" counts it).
+    expect(await c.cancelUpload("upl-a")).toBe(false);
     expect(removed).toEqual([]);
     expect(await c.retryUploadWith("upl-a", new File([], "a.mp4"), settings, null)).toBe(false);
     expect(started).toEqual([]);
@@ -40,7 +41,7 @@ describe("an upload running in another tab", () => {
     locksHeld("upl-other");
     const c = await import("./uploadControls");
     expect(await c.runsElsewhere("upl-b")).toBe(false);
-    await c.cancelUpload("upl-b");
+    expect(await c.cancelUpload("upl-b")).toBe(true);
     expect(removed).toEqual(["upl-b"]);
     expect(await c.retryUploadWith("upl-b", new File([], "b.mp4"), settings, null)).toBe(true);
     expect(started).toEqual(["b.mp4"]);

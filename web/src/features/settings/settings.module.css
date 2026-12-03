@@ -16,6 +16,19 @@
 .page > h1 {
   margin-bottom: -8px;
 }
+/* Korean keeps its words whole and Japanese breaks at a phrase (DESIGN.md
+ * language rule, as the landing and Neues Video); also in the delete
+ * dialog, which is portaled out of the page. Safari ignores auto-phrase
+ * and breaks as before. */
+.page:lang(ko),
+.dialog:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.page:lang(ja) :is(h2, p, span, li),
+.dialog:lang(ja) :is(h2, p) {
+  word-break: auto-phrase;
+}
 
 .group {
   display: flex;
@@ -28,8 +41,11 @@
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-muted);
-  /* Takes the focus only from the page (a row of it gone): no ring. */
-  outline: none;
+  /* Takes the focus from the page when a row of it is gone (./DeleteAll,
+     ./InstallGroup): after a key press the shell's ring then hugs the
+     title's words, not the whole width as an empty field would. */
+  width: fit-content;
+  border-radius: 4px;
 }
 
 .card {
@@ -284,9 +300,14 @@ button.row:disabled .name {
   margin: 0;
 }
 /* Safari's symbol where its word names it: the spaces of the sentence
-   around it, no more (a full stop right after it stays close). */
+   around it, no more (a full stop right after it stays close). Its run —
+   the word before it and the punctuation after it — never breaks
+   (InstallGroup withIcons). */
 .inlineIcon {
   color: var(--text-strong);
+}
+.iconRun {
+  white-space: nowrap;
 }
 .installNote {
   grid-column: 2;
