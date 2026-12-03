@@ -12,7 +12,7 @@ export function TabBar() {
   const t = useT();
   const items = useNavItems();
   return (
-    <nav className={s.tabbar} aria-label={t("app.nav.label")} data-testid="tabbar">
+    <nav className={s.tabbar} aria-label={t("app.nav.label")} data-testid="tabbar" data-shell-bar="tab">
       {items.map((item) => (
         <Link
           key={item.key}

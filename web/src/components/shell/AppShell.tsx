@@ -63,47 +63,60 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Matches :focus-visible (a browser without it: as if it did). */
-function focusVisible(el: Element): boolean {
-  try {
-    return el.matches(":focus-visible");
-  } catch {
-    return true;
-  }
-}
-
 /**
  * Phones: what the keyboard focuses in the screen comes out from under
- * the bars (WCAG 2.4.11). app/globals.css gives the screen's elements a
- * scroll margin of the bars' heights, and the browser's own focus scroll
- * uses it for an element out of view. One already in the viewport counts
- * as visible to some engines even where the fixed tab bar or the sticky
- * top bar covers it (CI's Chromium 141 on Einstellungen' "„Cleo cut“
- * ausprobieren"): such a one is brought out here, by the same margins.
- * One out of view stays the browser's (it centres it). Not the bars' own
- * buttons (outside #main: they never move the page), not a mouse's or a
- * finger's focus, not "Untertitel wählen" (its own scroll padding).
+ * the bars (WCAG 2.4.11), with 8 px of air. The browser's own focus scroll
+ * leaves an element alone once it is in the viewport, the fixed tab bar or
+ * the sticky top bar over it or not (CI's Chromium 141 on Einstellungen'
+ * "„Cleo cut“ ausprobieren"; its scrollIntoView "nearest" too, scroll
+ * margins or not): such a one is scrolled out here, by the bars' own
+ * edges. One out of view stays the browser's (it centres it). Not the
+ * bars' own buttons (outside #main: they never move the page), not the
+ * focus of a mouse or a finger, not "Untertitel wählen" (its own scroll
+ * padding).
  */
 function useFocusClearOfBars() {
   useEffect(() => {
     const narrow = window.matchMedia("(max-width: 959.98px)");
+    const AIR = 8;
+    // The last input was a pointer: its focus stays where it is.
+    let pointer = false;
+    const onPointer = () => {
+      pointer = true;
+    };
+    const onKey = () => {
+      pointer = false;
+    };
     const onFocus = (e: FocusEvent) => {
       const el = e.target;
-      if (!narrow.matches || !(el instanceof Element)) return;
+      if (pointer || !narrow.matches || !(el instanceof Element)) return;
       const main = document.getElementById("main");
-      if (!main || el === main || !main.contains(el) || !focusVisible(el)) return;
+      if (!main || el === main || !main.contains(el)) return;
       if (document.querySelector('[data-screen="style"]')) return;
       const r = el.getBoundingClientRect();
       const height = window.innerHeight;
       if (r.bottom <= 0 || r.top >= height) return;
-      const css = getComputedStyle(el);
-      const above = parseFloat(css.scrollMarginTop) || 0;
-      const below = parseFloat(css.scrollMarginBottom) || 0;
-      if (r.top - above >= 0 && r.bottom + below <= height) return;
-      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      // A bar not drawn (display: none) covers nothing.
+      const bar = (name: string) => {
+        const b = document.querySelector(`[data-shell-bar=${name}]`)?.getBoundingClientRect();
+        return b && b.height > 0 ? b : null;
+      };
+      const top = Math.max(0, bar("top")?.bottom ?? 0) + AIR;
+      const bottom = Math.min(height, bar("tab")?.top ?? height) - AIR;
+      // Under the tab bar: up by what it covers; under the top bar (or
+      // taller than the room between them): its top below the top bar.
+      let dy = r.bottom > bottom ? r.bottom - bottom : 0;
+      if (r.top - dy < top) dy = r.top - top;
+      if (dy) window.scrollBy({ top: dy, behavior: "instant" });
     };
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("keydown", onKey, true);
     document.addEventListener("focusin", onFocus);
-    return () => document.removeEventListener("focusin", onFocus);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("focusin", onFocus);
+    };
   }, []);
 }
 
@@ -149,6 +162,7 @@ function TopBar({ pathname, slot }: { pathname: string; slot: (el: HTMLElement |
       <div
         className={s.topbar}
         data-testid="topbar"
+        data-shell-bar="top"
         data-scrolled={scrolled || undefined}
         data-edge={asked?.edge ?? "line"}
       >
