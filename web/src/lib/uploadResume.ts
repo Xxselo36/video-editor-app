@@ -56,6 +56,7 @@
  * after they were written, the ticket lifetime of then.
  */
 
+import { AUTH_ENABLED } from "./auth";
 import { moovFingerprintInput } from "./mp4Moov";
 
 /** v1: keyed by the old fingerprint (with the name); v2: by content. */
@@ -711,4 +712,84 @@ export async function discardResumable(fp: string): Promise<boolean> {
     clearTimeout(timer);
   }
   return true;
+}
+
+/** POST {ticket} to an upload endpoint: its answer, or null when there is
+ *  none within ABORT_TIMEOUT_MS or before `signal` aborts (the wait for an
+ *  auth token included). */
+async function askWithTicket(path: string, ticket: string, signal?: AbortSignal): Promise<Response | null> {
+  if (signal?.aborted) return null;
+  const ctl = new AbortController();
+  const stop = () => ctl.abort();
+  signal?.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, ABORT_TIMEOUT_MS);
+  try {
+    const { apiFetch } = await import("@/lib/api");
+    const answer = apiFetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket }),
+      signal: ctl.signal,
+    }).catch(() => null);
+    const given = new Promise<null>((resolve) => ctl.signal.addEventListener("abort", () => resolve(null), { once: true }));
+    return await Promise.race([answer, given]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/** The job POST /jobs made from an upload: its id, "none", or "unknown"
+ *  (no answer: nothing can be decided). */
+export type UploadJob = { id: string } | "none" | "unknown";
+
+/** "Delete all my projects" (features/settings/deleteAll): the job made
+ *  from the interrupted upload `fp` whose bytes are all stored
+ *  (`completed`): its POST /jobs may have made one whose answer was lost,
+ *  and its id is nowhere else here (an anonymous project's id is its only
+ *  key). The server names it from the upload's ticket. "none": not
+ *  completed, no job holds it, a backend from before that question (404
+ *  too), or a ticket the server will never take (403 without accounts:
+ *  every ticket here is this visitor's, so it is a broken one — its
+ *  record is given up as giveUpResumable does). */
+export async function findUploadJob(fp: string, signal?: AbortSignal): Promise<UploadJob> {
+  const rec = await backend.get(fp);
+  if (!rec?.completed) return "none";
+  const r = await askWithTicket("/uploads/multipart/job", rec.ticket, signal);
+  if (!r) return "unknown";
+  if (r.status === 404 || r.status === 410 || (r.status === 403 && !AUTH_ENABLED)) return "none";
+  if (!r.ok) return "unknown";
+  try {
+    const id = ((await r.json()) as { id?: unknown } | null)?.id;
+    return typeof id === "string" && id ? { id } : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** "Delete all my projects": give an interrupted upload up for good, and
+ *  forget it here only once the server answered its abort — done, gone
+ *  already (404, 410), or a ticket it will never take (403: without
+ *  accounts every ticket here is this visitor's, so it is a broken one;
+ *  with accounts it may be another user's of this browser: kept). No
+ *  answer (offline, the run's deadline): kept, so the next try can still
+ *  abort it, rather than leaving its parts to the bucket's lifecycle
+ *  rule. Never one that runs here or in another tab ("running").
+ *  `held`: the caller's own failed upload holds it ("Try again" keeps a
+ *  start's record until it is given up): that hold isn't running. */
+export async function giveUpResumable(
+  fp: string,
+  signal?: AbortSignal,
+  { held = false }: { held?: boolean } = {},
+): Promise<"ok" | "running" | "failed"> {
+  const rec = await backend.get(fp);
+  if (!rec) return "ok";
+  if ((active.get(fp) ?? 0) > (held ? 1 : 0) || (await activeElsewhere([rec], Date.now())).has(fp)) return "running";
+  const r = await askWithTicket("/uploads/multipart/abort", rec.ticket, signal);
+  const final = r !== null && (r.ok || r.status === 404 || r.status === 410 || (r.status === 403 && !AUTH_ENABLED));
+  if (!final) return "failed";
+  await dropRecord(fp);
+  return "ok";
 }

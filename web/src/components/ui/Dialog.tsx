@@ -124,6 +124,9 @@ export function Dialog({
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
       data-testid={testId}
+      // Outside the shell and the landing, which draw the app's focus
+      // ring: app/globals.css draws it for its buttons and links here.
+      data-ui-dialog=""
       onClick={() => onCloseRef.current()}
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: backdrop, backdropFilter: "blur(6px)" }}

@@ -4,8 +4,14 @@ import { cx } from "./cx";
 const VARIANT = {
   /** Brand-filled: the screen's main action. */
   primary: "bg-[var(--brand-solid)] text-white hover:bg-[var(--brand-solid-hover)]",
-  /** Brand tint: a secondary action. */
-  tint: "bg-[var(--brand-tint)] text-[var(--brand-strong)]",
+  /** Brand tint: a secondary action; a little more violet under a mouse,
+   *  not where it can't be used now (disabled or aria-disabled: tint is
+   *  also the look of "not yet", the go bar's "after the upload"). */
+  tint: "bg-[var(--brand-tint)] text-[var(--brand-strong)] not-disabled:not-aria-disabled:hover:bg-[color-mix(in_srgb,var(--brand)_20%,transparent)]",
+  /** Deleting for good (a dialog's confirm): the danger red, never violet,
+   *  with dark text (white on --danger is 3.0:1, --surface-0 6.5:1, AA);
+   *  a little lighter under a mouse, not while it is disabled. */
+  danger: "bg-[var(--danger)] text-[var(--surface-0)] not-disabled:not-aria-disabled:hover:bg-[color-mix(in_srgb,var(--danger)_86%,var(--text-strong))]",
 } as const;
 
 const SIZE = {

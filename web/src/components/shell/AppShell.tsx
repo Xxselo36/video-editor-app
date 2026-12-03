@@ -43,6 +43,8 @@ function Shell({ children }: { children: ReactNode }) {
     noteNavigation();
   }, [pathname]);
 
+  useFocusClearOfBars();
+
   const value = useMemo(() => ({ trailing }), [trailing]);
   return (
     <ShellContext.Provider value={value}>
@@ -59,6 +61,63 @@ function Shell({ children }: { children: ReactNode }) {
       </div>
     </ShellContext.Provider>
   );
+}
+
+/**
+ * Phones: what the keyboard focuses in the screen comes out from under
+ * the bars (WCAG 2.4.11), with 8 px of air. The browser's own focus scroll
+ * leaves an element alone once it is in the viewport, the fixed tab bar or
+ * the sticky top bar over it or not (CI's Chromium 141 on Einstellungen'
+ * "„Cleo cut“ ausprobieren"; its scrollIntoView "nearest" too, scroll
+ * margins or not): such a one is scrolled out here, by the bars' own
+ * edges. One out of view stays the browser's (it centres it). Not the
+ * bars' own buttons (outside #main: they never move the page), not the
+ * focus of a mouse or a finger, not "Untertitel wählen" (its own scroll
+ * padding).
+ */
+function useFocusClearOfBars() {
+  useEffect(() => {
+    const narrow = window.matchMedia("(max-width: 959.98px)");
+    const AIR = 8;
+    // The last input was a pointer: its focus stays where it is.
+    let pointer = false;
+    const onPointer = () => {
+      pointer = true;
+    };
+    const onKey = () => {
+      pointer = false;
+    };
+    const onFocus = (e: FocusEvent) => {
+      const el = e.target;
+      if (pointer || !narrow.matches || !(el instanceof Element)) return;
+      const main = document.getElementById("main");
+      if (!main || el === main || !main.contains(el)) return;
+      if (document.querySelector('[data-screen="style"]')) return;
+      const r = el.getBoundingClientRect();
+      const height = window.innerHeight;
+      if (r.bottom <= 0 || r.top >= height) return;
+      // A bar not drawn (display: none) covers nothing.
+      const bar = (name: string) => {
+        const b = document.querySelector(`[data-shell-bar=${name}]`)?.getBoundingClientRect();
+        return b && b.height > 0 ? b : null;
+      };
+      const top = Math.max(0, bar("top")?.bottom ?? 0) + AIR;
+      const bottom = Math.min(height, bar("tab")?.top ?? height) - AIR;
+      // Under the tab bar: up by what it covers; under the top bar (or
+      // taller than the room between them): its top below the top bar.
+      let dy = r.bottom > bottom ? r.bottom - bottom : 0;
+      if (r.top - dy < top) dy = r.top - top;
+      if (dy) window.scrollBy({ top: dy, behavior: "instant" });
+    };
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("focusin", onFocus);
+    };
+  }, []);
 }
 
 /** The skip link: the focus to the screen, with no history entry (Next
@@ -103,6 +162,7 @@ function TopBar({ pathname, slot }: { pathname: string; slot: (el: HTMLElement |
       <div
         className={s.topbar}
         data-testid="topbar"
+        data-shell-bar="top"
         data-scrolled={scrolled || undefined}
         data-edge={asked?.edge ?? "line"}
       >

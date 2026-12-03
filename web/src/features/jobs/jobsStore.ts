@@ -435,11 +435,13 @@ export async function renameProject(id: string, name: string): Promise<boolean> 
 }
 
 /** Delete a project on the server (video, edits, exports) and here, in
- *  any state: while Cleo still works on it, the server stops that. */
-export async function deleteProject(id: string): Promise<"ok" | "failed"> {
+ *  any state: while Cleo still works on it, the server stops that.
+ *  `signal`: a request given up (aborted) counts as failed, the project
+ *  stays here. */
+export async function deleteProject(id: string, { signal }: { signal?: AbortSignal } = {}): Promise<"ok" | "failed"> {
   if (!isUploadId(id)) {
     try {
-      const r = await apiFetch(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const r = await apiFetch(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE", signal });
       // 404: gone already — fine.
       if (!r.ok && r.status !== 404) return "failed";
     } catch {

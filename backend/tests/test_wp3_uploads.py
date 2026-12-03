@@ -525,6 +525,110 @@ def test_abort_after_complete_keeps_an_object_a_job_holds(client, r2,
     assert storage.head(key) == 100
 
 
+def test_upload_job_names_the_job_its_post_made(client, r2):
+    """POST /uploads/multipart/job {ticket}: the job POST /jobs made from
+    the upload (its answer may have been lost: "Delete all my projects"
+    finds it here), else 404 not_found; read-only."""
+    t, key = _completed(client, r2)
+    r = client.post("/uploads/multipart/job", json={"ticket": t})
+    assert (r.status_code, r.json()["detail"]) == (404, "not_found")
+    job = store.create(None, {}, idempotency_key=key)
+    r = client.post("/uploads/multipart/job", json={"ticket": t})
+    assert (r.status_code, r.json()) == (200, {"id": job.id})
+    assert store.get(job.id) is not None and storage.head(key) == 100
+    # Deleted (DELETE /jobs/{id}): none any more.
+    assert client.delete(f"/jobs/{job.id}").status_code == 200
+    r = client.post("/uploads/multipart/job", json={"ticket": t})
+    assert r.status_code == 404
+
+
+def test_upload_job_needs_the_callers_ticket(client, r2, auth_on, bearer):
+    """A forged or foreign ticket names nothing: the ticket's signature
+    and user binding are checked first (403 bad_ticket, as for the
+    abort), and a job of another owner at the key is not the caller's
+    (404)."""
+    a, b = bearer("user_a"), bearer("user_b")
+    r = client.post("/uploads/multipart/job", json={"ticket": "x.y"}, headers=a)
+    assert (r.status_code, r.json()["detail"]) == (403, "bad_ticket")
+    body = _init(client, 100, headers=a).json()
+    t, key = body["ticket"], body["storage_key"]
+    _put(r2, t, 1, 100)
+    assert client.post("/uploads/multipart/complete", json={"ticket": t},
+                       headers=a).status_code == 200
+    job = store.create(None, {}, idempotency_key=key, owner_id="user_a")
+    r = client.post("/uploads/multipart/job", json={"ticket": t}, headers=a)
+    assert (r.status_code, r.json()) == (200, {"id": job.id})
+    # Another user with user_a's ticket: refused.
+    r = client.post("/uploads/multipart/job", json={"ticket": t}, headers=b)
+    assert (r.status_code, r.json()["detail"]) == (403, "bad_ticket")
+    # A job at the key that isn't the caller's: none for them.
+    store.delete(job.id)
+    store.create(None, {}, idempotency_key=key, owner_id="user_b")
+    r = client.post("/uploads/multipart/job", json={"ticket": t}, headers=a)
+    assert (r.status_code, r.json()["detail"]) == (404, "not_found")
+
+
+def test_upload_job_waits_for_a_post_jobs_accepting_the_upload(
+        client, r2, monkeypatch):
+    """POST /jobs is probing the upload (no row yet) when the lookup
+    comes: the lookup waits for it, as the abort does, then names the job
+    it made, or none when it refused the upload."""
+    for accepted in (True, False):
+        t, key = _completed(client, r2)
+        probing, release = asyncio.Event(), asyncio.Event()
+
+        async def probe(storage_key):
+            probing.set()
+            await release.wait()
+            # (length, sound, picture): without sound it is refused.
+            return 60.0, accepted, True
+        monkeypatch.setattr(M, "_probe_upload", probe)
+
+        async def main():
+            transport = httpx.ASGITransport(app=M.app)
+            async with httpx.AsyncClient(transport=transport,
+                                         base_url="http://t") as c:
+                post = asyncio.create_task(c.post("/jobs", data={
+                    "settings": "{}", "storage_key": key}))
+                await probing.wait()
+                look = asyncio.create_task(c.post(
+                    "/uploads/multipart/job", json={"ticket": t}))
+                await asyncio.sleep(0.3)
+                assert not look.done()
+                release.set()
+                return await post, await look
+        created, looked = asyncio.run(main())
+        if accepted:
+            assert created.status_code == 200
+            assert (looked.status_code, looked.json()) == (
+                200, {"id": created.json()["job_id"]})
+        else:
+            assert created.status_code >= 400
+            assert (looked.status_code, looked.json()["detail"]) == (
+                404, "not_found")
+            assert store.find_by_key(key) is None
+
+
+def test_upload_job_answers_for_an_expired_ticket(client, r2):
+    """An expired ticket (a device whose clock is behind still sends it)
+    still names the job: the lookup only reads, and the signature and
+    user binding prove the upload is the caller's. The abort keeps its
+    expiry (410)."""
+    t, key = _completed(client, r2)
+    job = store.create(None, {}, idempotency_key=key)
+    claims = upl.read_ticket(M._ticket_secret(), t, "", now=0)
+    expired = upl.make_ticket(M._ticket_secret(),
+                              dict(claims, exp=int(time.time()) - 1))
+    r = client.post("/uploads/multipart/job", json={"ticket": expired})
+    assert (r.status_code, r.json()) == (200, {"id": job.id})
+    r = client.post("/uploads/multipart/abort", json={"ticket": expired})
+    assert (r.status_code, r.json()["detail"]) == (410, "upload_expired")
+    # Forged: still refused.
+    forged = upl.make_ticket("not-the-key", dict(claims, exp=int(time.time()) - 1))
+    r = client.post("/uploads/multipart/job", json={"ticket": forged})
+    assert (r.status_code, r.json()["detail"]) == (403, "bad_ticket")
+
+
 # ── refusals (presign's order) and the kill switch ───────────────────
 
 

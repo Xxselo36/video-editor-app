@@ -27,8 +27,10 @@ import {
   discardResumable,
   EXPIRY_MARGIN_MS,
   findRecord,
+  findUploadJob,
   findRecordMatch,
   fingerprint,
+  giveUpResumable,
   heldElsewhere,
   legacyFingerprint,
   LEGACY_TTL_MS,
@@ -936,5 +938,84 @@ describe("a re-pick exported again by iOS", () => {
     store.clear();
     store.set(c2, record(c2, { size: bytes.length }));
     expect(await findRecord(fileOf(video(8), "a.mov", 1))).toBeNull();
+  });
+});
+
+describe("Delete all my projects: an upload's job and giving it up for good", () => {
+  it("findUploadJob: the job POST /jobs made from a completed upload (its answer lost), named by the ticket; none, or unknown without an answer", async () => {
+    store.set("done", record("done", { completed: true, ticket: "tk-done" }));
+    store.set("parts", record("parts", { ticket: "tk-parts" }));
+    answer = (path, body) => (body.ticket === "tk-done" ? json({ id: "job-7" }) : json({ detail: "not_found" }, 404));
+    expect(await findUploadJob("done")).toEqual({ id: "job-7" });
+    expect(calls).toEqual([{ path: "/uploads/multipart/job", body: { ticket: "tk-done" } }]);
+    // Not completed: no POST /jobs went out, nothing asked.
+    expect(await findUploadJob("parts")).toBe("none");
+    expect(await findUploadJob("gone")).toBe("none");
+    expect(calls).toHaveLength(1);
+    // No job holds it (or a backend from before the question): none.
+    answer = () => json({ detail: "not_found" }, 404);
+    expect(await findUploadJob("done")).toBe("none");
+    // A ticket the server will never take (without accounts every ticket
+    // here is this visitor's: a broken one, e.g. after a key change):
+    // none, so the record is given up rather than failing every run.
+    answer = () => json({ detail: "bad_ticket" }, 403);
+    expect(await findUploadJob("done")).toBe("none");
+    // A refusal or a failure decides nothing.
+    answer = () => json({ detail: "server_error" }, 500);
+    expect(await findUploadJob("done")).toBe("unknown");
+    answer = () => Promise.reject(new TypeError("offline"));
+    expect(await findUploadJob("done")).toBe("unknown");
+  });
+
+  it("giveUpResumable: the record goes only once the server answered the abort; without an answer it stays for the next try", async () => {
+    store.set("a", record("a", { ticket: "tk-a" }));
+    answer = () => Promise.reject(new TypeError("offline"));
+    expect(await giveUpResumable("a")).toBe("failed");
+    expect(store.has("a")).toBe(true);
+    answer = () => json({ detail: "storage_error" }, 502);
+    expect(await giveUpResumable("a")).toBe("failed");
+    expect(store.has("a")).toBe(true);
+    answer = () => new Response(null, { status: 204 });
+    expect(await giveUpResumable("a")).toBe("ok");
+    expect(store.has("a")).toBe(false);
+    expect(calls.map((c) => c.path)).toEqual(Array(3).fill("/uploads/multipart/abort"));
+    // Gone on the server already (expired, aborted): forgotten too; a
+    // ticket the server will never take (without accounts: broken) as well.
+    for (const status of [404, 410, 403]) {
+      store.set("b", record("b"));
+      answer = () => json({ detail: "x" }, status);
+      expect(await giveUpResumable("b"), String(status)).toBe("ok");
+      expect(store.has("b")).toBe(false);
+    }
+    expect(await giveUpResumable("none-here")).toBe("ok");
+  });
+
+  it("giveUpResumable: never one running in this page; the run's deadline ends the wait for an answer", async () => {
+    store.set("live", record("live"));
+    markUploadActive("live", true);
+    expect(await giveUpResumable("live")).toBe("running");
+    markUploadActive("live", false);
+    expect(calls).toEqual([]);
+    // A failed start this page holds for "Try again" (its hold, `held`):
+    // given up all the same; a second upload of those bytes here isn't.
+    store.set("held", record("held", { ticket: "tk-held" }));
+    markUploadActive("held", true);
+    markUploadActive("held", true);
+    expect(await giveUpResumable("held", undefined, { held: true })).toBe("running");
+    markUploadActive("held", false);
+    answer = () => new Response(null, { status: 204 });
+    expect(await giveUpResumable("held", undefined, { held: true })).toBe("ok");
+    expect(store.has("held")).toBe(false);
+    markUploadActive("held", false);
+    expect(calls.map((c) => c.body)).toEqual([{ ticket: "tk-held" }]);
+    calls.length = 0;
+    store.set("slow", record("slow"));
+    answer = () => new Promise<Response>(() => {});
+    const stop = new AbortController();
+    const giving = giveUpResumable("slow", stop.signal);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    stop.abort();
+    await expect(giving).resolves.toBe("failed");
+    expect(store.has("slow")).toBe(true);
   });
 });

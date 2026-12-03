@@ -122,14 +122,7 @@ export function DeleteDialog({ p, onClose, onDeleted }: { p: Project; onClose: (
           <Button variant="tint" size="sm" className={ACTION} onClick={onClose}>
             {t("app.projects.cancel")}
           </Button>
-          {/* Dark text on the red: white on --danger is 3.0:1, --surface-0 6.5:1 (AA). */}
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() => void remove()}
-            data-testid="delete-confirm"
-            className={cx(ACTION, "!bg-[var(--danger)] !text-[var(--surface-0)]")}
-          >
+          <Button variant="danger" size="sm" disabled={busy} onClick={() => void remove()} data-testid="delete-confirm" className={ACTION}>
             {t("app.projects.delete")}
           </Button>
         </div>

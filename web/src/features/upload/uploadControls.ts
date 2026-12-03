@@ -30,16 +30,18 @@ export function canRetryInPlace(id: string): boolean {
  * the server (abortResumable) and its record goes. A failed upload is
  * just removed (its resume record too: the user gave it up). Also one
  * waiting for "Let's go": no job, and the server deletes the stored file.
+ * False when it wasn't cancelled: its POST /jobs is out, or it runs in
+ * another tab.
  */
-export async function cancelUpload(id: string): Promise<void> {
+export async function cancelUpload(id: string): Promise<boolean> {
   // POST /jobs went out: the job may exist and can't be stopped — the
   // record stays (the tile no longer offers Cancel) — unless it waits
   // for the connection: then Cancel stops the waiting.
   const cur = live.get(id);
-  if (cur?.starting && !cur.paused) return;
+  if (cur?.starting && !cur.paused) return false;
   const ctl = controllers.get(id);
   const retry = retries.get(id);
-  if (!ctl && !retry && (await runsElsewhere(id))) return;
+  if (!ctl && !retry && (await runsElsewhere(id))) return false;
   retries.delete(id);
   retry?.release?.();
   setThumb(id, null);
@@ -49,7 +51,7 @@ export async function cancelUpload(id: string): Promise<void> {
     // uploadJob sees the abort, aborts the multipart upload and forgets
     // the record itself.
     ctl.abort();
-    return;
+    return true;
   }
   if (retry) {
     try {
@@ -59,6 +61,7 @@ export async function cancelUpload(id: string): Promise<void> {
       /* the bucket's lifecycle rule aborts it anyway */
     }
   }
+  return true;
 }
 
 /** "Try again" with the File this page still has: a new upload of the
