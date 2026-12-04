@@ -253,7 +253,6 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "İptal ettiğin yükleme hâlâ kaldırılıyor. Videoyu birazdan yeniden seç.",
   "app.start.pickTooBig": "Bu video {size} GB, {max} GB sınırının üzerinde. Yine de seçersen daha küçük, dönüştürülmüş bir kopyası yüklenir.",
   "app.start.stillNothing": "Hâlâ bir şey yok mu?",
-  "app.start.otherFormats": "Diğer biçimler",
   "app.start.format": "Format",
   "app.start.formatPortrait": "Dikey",
   "app.start.formatLandscape": "Yatay",

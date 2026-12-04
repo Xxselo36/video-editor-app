@@ -17,19 +17,42 @@
  * other platform keeps "video/*". All browsers on iOS share Safari's
  * picker: this goes by the platform (./ios), not the browser.
  *
- * C lists only MOV / MP4 / HEVC: a video in another format (3GP, AVI,
- * WebM, MKV from the Files app) is picked with B ("Other formats" in the
- * caption under the start screen's button). An original over the upload cap
- * isn't uploaded: B's converted copy is a fraction of it
- * (originalTooBig). An upload that came from B resumes with B
+ * C lists the original formats (MOV / MP4 / HEVC) first and, by their
+ * extensions, every other format the upload takes (VIDEO_EXTS: 3GP, AVI,
+ * WebM, MKV … from the Files app), so "Dateien" offers those too; the
+ * start screen has no "Other formats" link of its own any more (the
+ * owner, 2026-12: the chooser already offers the Files app). An original
+ * over the upload cap isn't uploaded: B's converted copy is a fraction
+ * of it (originalTooBig). An upload that came from B resumes with B
  * (resumeWithAny): C hands over the original, other bytes.
  */
 import { useSyncExternalStore } from "react";
 import { isIOS, type NavigatorLike } from "./ios";
 
 export const VIDEO_ACCEPT = "video/*";
-/** The original formats an iPhone records (MOV / MP4 / HEVC). */
-export const IOS_VIDEO_ACCEPT = "video/quicktime,video/mp4,video/hevc,.mov,.mp4,.m4v,.hevc";
+
+/** The extensions of the video files an upload takes (backend/uploads.py
+ *  VIDEO_EXTS and more; also how the Vorschau tells a file name's
+ *  extension from a title's dots). A pick or drop of a file the browser
+ *  doesn't type as a video goes by these (pickedKind): one missing here
+ *  would refuse a real video. The server takes any file ffprobe reads,
+ *  so camera and broadcast formats browsers type oddly or not at all are
+ *  here too (MXF is application/mxf; VOB, DV, TOD, INSV …). */
+export const VIDEO_EXTS = [
+  "mov", "qt", "mp4", "m4v", "hevc", "h265", "265", "3gp", "3g2", "webm", "mkv", "avi", "mts", "m2ts", "m2t", "ts", "tod",
+  "mod", "mpg", "mpeg", "m2v", "vob", "wmv", "asf", "flv", "f4v", "ogv", "dv", "mxf", "divx", "insv", "lrv",
+] as const;
+export const VIDEO_EXT = new RegExp(`\\.(${VIDEO_EXTS.join("|")})$`, "i");
+
+/** The original formats an iPhone records (MOV / MP4 / HEVC), the owner's
+ *  test C; then every other video extension the upload takes, so the
+ *  Files app offers those files too (the photo library's videos are
+ *  MOV / HEVC: listed first, as in C). */
+const IOS_ORIGINALS = ["video/quicktime", "video/mp4", "video/hevc", ".mov", ".mp4", ".m4v", ".hevc"];
+export const IOS_VIDEO_ACCEPT = [
+  ...IOS_ORIGINALS,
+  ...VIDEO_EXTS.map((ext) => `.${ext}`).filter((ext) => !IOS_ORIGINALS.includes(ext)),
+].join(",");
 
 /** The accept list of an upload input on this device. */
 export function videoAccept(nav: NavigatorLike | undefined): string {
@@ -49,16 +72,6 @@ export function useIsIOS(): boolean {
 export function useVideoAccept(): string {
   return useSyncExternalStore(subscribeNever, () => videoAccept(nav()), () => VIDEO_ACCEPT);
 }
-
-/** The extensions of the video files an upload takes (backend/uploads.py
- *  VIDEO_EXTS and more; also how the Vorschau tells a file name's
- *  extension from a title's dots). A pick or drop of a file the browser
- *  doesn't type as a video goes by these (pickedKind): one missing here
- *  would refuse a real video. The server takes any file ffprobe reads,
- *  so camera and broadcast formats browsers type oddly or not at all are
- *  here too (MXF is application/mxf; VOB, DV, TOD, INSV …). */
-export const VIDEO_EXT =
-  /\.(mov|qt|mp4|m4v|hevc|h265|265|3gp|3g2|webm|mkv|avi|mts|m2ts|m2t|ts|tod|mod|mpg|mpeg|m2v|vob|wmv|asf|flv|f4v|ogv|dv|mxf|divx|insv|lrv)$/i;
 
 /** What a picked or dropped file is: a video (as the upload takes it),
  *  an audio file (uploadJob refuses it as no_video), or anything else (a

@@ -250,7 +250,6 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Seu envio cancelado ainda está sendo removido. Escolha o vídeo de novo em instantes.",
   "app.start.pickTooBig": "Este vídeo tem {size} GB, acima do limite de {max} GB. Escolha mesmo assim para enviar uma cópia convertida menor.",
   "app.start.stillNothing": "Ainda nada?",
-  "app.start.otherFormats": "Outros formatos",
   "app.start.format": "Formato",
   "app.start.formatPortrait": "Vertical",
   "app.start.formatLandscape": "Horizontal",

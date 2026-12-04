@@ -251,7 +251,6 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Отменённая загрузка ещё удаляется. Выбери видео ещё раз чуть позже.",
   "app.start.pickTooBig": "Это видео весит {size} ГБ, больше лимита в {max} ГБ. Выбери его всё равно, тогда загрузится меньшая конвертированная копия.",
   "app.start.stillNothing": "Всё ещё ничего?",
-  "app.start.otherFormats": "Другие форматы",
   "app.start.format": "Формат",
   "app.start.formatPortrait": "Вертикаль",
   "app.start.formatLandscape": "Горизонталь",

@@ -18,6 +18,8 @@ import {
   pickedKind,
   resumeWithAny,
   VIDEO_ACCEPT,
+  VIDEO_EXT,
+  VIDEO_EXTS,
   videoAccept,
 } from "./videoPicker";
 
@@ -42,8 +44,20 @@ describe("videoAccept", () => {
     expect(videoAccept(undefined)).toBe("video/*");
   });
 
-  it("lists exactly the formats of the owner's test C (MOV, MP4, HEVC; no wildcard)", () => {
-    expect(IOS_VIDEO_ACCEPT.split(",")).toEqual(["video/quicktime", "video/mp4", "video/hevc", ".mov", ".mp4", ".m4v", ".hevc"]);
+  it("lists the owner's test C first (MOV, MP4, HEVC; no wildcard), then every other format the upload takes by its extension (the Files app offers them; no Other formats link)", () => {
+    const list = IOS_VIDEO_ACCEPT.split(",");
+    expect(list.slice(0, 7)).toEqual(["video/quicktime", "video/mp4", "video/hevc", ".mov", ".mp4", ".m4v", ".hevc"]);
+    expect(list.some((x) => x.includes("*"))).toBe(false);
+    // No MIME type beyond C's: the photo library's choice stays C's.
+    expect(list.slice(7).every((x) => x.startsWith("."))).toBe(true);
+    for (const ext of VIDEO_EXTS) expect(list).toContain(`.${ext}`);
+    expect(new Set(list).size).toBe(list.length);
+  });
+
+  it("VIDEO_EXT is the list's extensions (one source)", () => {
+    for (const ext of VIDEO_EXTS) expect(VIDEO_EXT.test(`clip.${ext.toUpperCase()}`)).toBe(true);
+    expect(VIDEO_EXT.test("clip.pdf")).toBe(false);
+    expect(VIDEO_EXT.test("clipmov")).toBe(false);
   });
 });
 
@@ -264,7 +278,7 @@ describe("PickWatch (iOS gave up on the video)", () => {
     expect(w.missed).toBe(false);
   });
 
-  it("the unfiltered picker on its own (Other formats): a quick cancel says nothing", () => {
+  it("the unfiltered picker on its own (a resumed upload that came from it): a quick cancel says nothing", () => {
     const { w, advance } = watchWith();
     w.opened({ any: true });
     advance(1500);

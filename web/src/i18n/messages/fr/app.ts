@@ -253,7 +253,6 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Ton envoi annulé est encore en cours de suppression. Choisis à nouveau la vidéo dans un instant.",
   "app.start.pickTooBig": "Cette vidéo fait {size} Go, au-delà de la limite de {max} Go. Choisis-la quand même pour envoyer une copie convertie plus légère.",
   "app.start.stillNothing": "Toujours rien ?",
-  "app.start.otherFormats": "Autres formats",
   "app.start.format": "Format",
   "app.start.formatPortrait": "Vertical",
   "app.start.formatLandscape": "Horizontal",

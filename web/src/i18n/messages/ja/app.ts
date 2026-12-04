@@ -249,7 +249,6 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "キャンセルしたアップロードをまだ削除しています。少ししてからもう一度動画を選んでください。",
   "app.start.pickTooBig": "この動画は{size} GBで、上限の{max} GBを超えています。「それでも選ぶ」を使うと、変換された小さいコピーを送れます。",
   "app.start.stillNothing": "まだ届きませんか？",
-  "app.start.otherFormats": "その他の形式",
   "app.start.format": "フォーマット",
   "app.start.formatPortrait": "縦長",
   "app.start.formatLandscape": "横長",

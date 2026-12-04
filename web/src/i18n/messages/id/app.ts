@@ -252,7 +252,6 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Unggahan yang kamu batalkan masih dihapus. Pilih video lagi sebentar lagi.",
   "app.start.pickTooBig": "Video ini berukuran {size} GB, melebihi batas {max} GB. Tetap pilih untuk mengirim salinan hasil konversi yang lebih kecil.",
   "app.start.stillNothing": "Masih belum ada?",
-  "app.start.otherFormats": "Format lain",
   "app.start.format": "Format",
   "app.start.formatPortrait": "Vertikal",
   "app.start.formatLandscape": "Horizontal",

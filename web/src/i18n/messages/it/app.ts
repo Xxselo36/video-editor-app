@@ -252,7 +252,6 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Il caricamento annullato è ancora in fase di rimozione. Scegli di nuovo il video tra un attimo.",
   "app.start.pickTooBig": "Questo video pesa {size} GB, oltre il limite di {max} GB. Sceglilo comunque per inviare una copia convertita più leggera.",
   "app.start.stillNothing": "Ancora niente?",
-  "app.start.otherFormats": "Altri formati",
   "app.start.format": "Formato",
   "app.start.formatPortrait": "Verticale",
   "app.start.formatLandscape": "Orizzontale",
