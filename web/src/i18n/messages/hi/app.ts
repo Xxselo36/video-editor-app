@@ -252,7 +252,6 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "आपका रद्द किया गया अपलोड अभी हटाया जा रहा है। थोड़ी देर में वीडियो फिर से चुनें।",
   "app.start.pickTooBig": "यह वीडियो {size} GB का है, जो {max} GB की सीमा से ज़्यादा है। फिर भी चुनें, तो इसकी छोटी, कन्वर्ट की हुई कॉपी अपलोड होगी।",
   "app.start.stillNothing": "अब भी कुछ नहीं आया?",
-  "app.start.otherFormats": "दूसरे फ़ॉर्मैट",
   "app.start.format": "फ़ॉर्मैट",
   "app.start.formatPortrait": "वर्टिकल",
   "app.start.formatLandscape": "हॉरिज़ॉन्टल",

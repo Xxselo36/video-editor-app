@@ -17,6 +17,7 @@ import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { API, EDITOR_V2, WEB } from "./support/env";
+import { IOS_VIDEO_ACCEPT } from "../src/features/start/videoPicker";
 import {
   chooseFile,
   createdJobId,
@@ -1511,10 +1512,7 @@ test.describe("on an iPhone", () => {
   test("iOS gives up on a huge video: the hint, and Pick anyway without a format filter @editor-v2", async ({ page, stub, isMobile }) => {
     await page.clock.install();
     await openWithStorage(page, "/app/new");
-    await expect(page.getByTestId("upload-input")).toHaveAttribute(
-      "accept",
-      "video/quicktime,video/mp4,video/hevc,.mov,.mp4,.m4v,.hevc",
-    );
+    await expect(page.getByTestId("upload-input")).toHaveAttribute("accept", IOS_VIDEO_ACCEPT);
     // Closed again within seconds: the user did that, no hint.
     await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
     await page.clock.fastForward(3000);
@@ -1702,58 +1700,28 @@ test.describe("on an iPhone", () => {
     expect(await any.element().getAttribute("data-testid")).toBe("upload-input-any");
   });
 
-  test("Other formats, beside the length limit in the caption, opens the chooser without a format filter @editor-v2", async ({ page }) => {
+  test("one chooser: the caption says only the length limit; the card's chooser lists the original formats first, then every other format the upload takes (the Files app offers them) @editor-v2", async ({ page }) => {
     await openWithStorage(page, "/app/new");
-    const other = page.getByTestId("start-caption").getByRole("button", { name: "Other formats" });
-    await expect(other).toHaveAttribute("data-testid", "start-other-formats");
-    // (Measured at rest, after the screen's entrance: during its rise a
-    // word and a button can snap to different pixels.)
-    await page.waitForFunction(() =>
-      document.querySelector('[data-testid="start-screen"]')!.getAnimations({ subtree: true }).every((a) => a.playState === "finished"),
-    );
-    // On the limit's line (one quiet caption), with a tap area of 24 px
-    // or more round its word.
-    const [limit, word] = [(await page.getByTestId("start-limits").boundingBox())!, (await other.boundingBox())!];
-    expect(Math.abs(limit.y + limit.height / 2 - (word.y + word.height / 2))).toBeLessThanOrEqual(2);
-    expect(
-      await other.evaluate((el) => {
-        const b = el.getBoundingClientRect();
-        const cx = b.left + b.width / 2;
-        let top = b.top + b.height / 2;
-        let bottom = top;
-        while (document.elementFromPoint(cx, top - 1)?.closest("button") === el) top--;
-        while (document.elementFromPoint(cx, bottom + 1)?.closest("button") === el) bottom++;
-        return bottom - top;
-      }),
-    ).toBeGreaterThanOrEqual(24);
-    // Its tap starts 8 px or more under "Choose video" (it started 1 px
-    // under it): a tap just missing the button still opens the card's
-    // chooser, not the converting one (minutes for a long 4K video).
+    // No "Other formats" of its own (the owner, 2026-12: iOS's chooser
+    // already offers the Files app): the caption is the limit, no tap.
+    await expect(page.getByTestId("start-limits")).toBeVisible();
+    await expect(page.getByTestId("start-caption").getByRole("button")).toHaveCount(0);
+    await expect(page.getByTestId("start-other-formats")).toHaveCount(0);
+    const accept = (await page.getByTestId("upload-input").getAttribute("accept"))!.split(",");
+    // The owner's test C first (the photo library's MOV / HEVC come as
+    // originals), no wildcard, the rest by extension only.
+    expect(accept.slice(0, 7)).toEqual(["video/quicktime", "video/mp4", "video/hevc", ".mov", ".mp4", ".m4v", ".hevc"]);
+    expect(accept.some((t) => t.includes("*"))).toBe(false);
+    for (const ext of [".webm", ".mkv", ".avi", ".3gp", ".mts", ".mpg", ".wmv"]) expect(accept).toContain(ext);
+    // A tap just under "Choose video", on the caption, is the card's.
     const pill = (await page.getByTestId("upload-dropzone").locator("[data-variant]").boundingBox())!;
-    const reach = await other.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      const cx = b.left + b.width / 2;
-      let top = b.top + b.height / 2;
-      while (document.elementFromPoint(cx, top - 1)?.closest("button") === el) top--;
-      return top;
-    });
-    expect(reach - (pill.y + pill.height)).toBeGreaterThanOrEqual(8);
-    const x = pill.x + pill.width * 0.75;
-    for (const dy of [1, 2, 4, 6]) {
-      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.id ?? null, [x, pill.y + pill.height + dy]);
-      expect(hit, `${dy} px under the button`).toBe("start-choose");
-    }
     const card = page.getByTestId("upload-dropzone");
     const at = (await card.boundingBox())!;
     const [near] = await Promise.all([
       page.waitForEvent("filechooser"),
-      card.click({ position: { x: x - at.x, y: pill.y + pill.height + 4 - at.y } }),
+      card.click({ position: { x: pill.x + pill.width * 0.75 - at.x, y: pill.y + pill.height + 4 - at.y } }),
     ]);
     expect(await near.element().getAttribute("data-testid")).toBe("upload-input");
-    await near.element().dispatchEvent("cancel");
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("start-other-formats").click()]);
-    expect(await chooser.element().getAttribute("data-testid")).toBe("upload-input-any");
-    expect(await page.getByTestId("upload-input-any").getAttribute("accept")).toBeNull();
   });
 
   test("an interrupted upload picked with Pick anyway resumes with that chooser after a reload @editor-v2", async ({ page }) => {

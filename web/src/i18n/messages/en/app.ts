@@ -263,7 +263,6 @@ export const enApp = {
   // No word from iOS for a long while (features/start/pickWatch STALL_MS), then "Pick anyway"
   "app.start.stillNothing": "Still nothing?",
   // iOS: the chooser without a format filter (3GP, AVI, WebM, MKV …)
-  "app.start.otherFormats": "Other formats",
   "app.start.format": "Format",
   "app.start.formatPortrait": "Vertical",
   "app.start.formatLandscape": "Horizontal",

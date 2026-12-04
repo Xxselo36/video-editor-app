@@ -5,8 +5,7 @@
  * needs: example frames like the landing's (./ExampleFrames; on a phone
  * only as large as the card's room allows), "Video wählen" with one
  * quiet caption under it (the length limit; on desktop "oder hier
- * ablegen" before it, on iOS "Andere Formate" after it: the chooser
- * without a format filter), then what the pick has to say ("Video wird
+ * ablegen" before it), then what the pick has to say ("Video wird
  * vorbereitet…" with the iPhone hint, why iOS's video didn't come, why
  * the video can't go up: the pick-time check, which names the limit it
  * hit; the minutes left), and at the card's foot one small line: the
@@ -100,10 +99,10 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
   // "bis 30 Min." (none without a length limit).
   const limit =
     limits.max_seconds !== null ? t("app.start.maxLength", { minutes: fmtMinutes(limits.max_seconds / 60, lang) }) : null;
-  // iOS: MOV / MP4 / HEVC only in the card's chooser (./videoPicker);
-  // "Andere Formate" opens the one without a filter.
-  const otherFormats = ios && !preparing;
-  const hint = otherFormats && Boolean(status.missed || status.pickError || status.tooBig);
+  // iOS's large hint when its video didn't come, wasn't one, or is over
+  // the cap: "Trotzdem wählen" opens the chooser without a format filter
+  // (./videoPicker; the card's own lists the original formats first).
+  const hint = ios && !preparing && Boolean(status.missed || status.pickError || status.tooBig);
   // One filled button per view: with the resume card's, the card's is tint.
   const pill = resume ? "tint" : "primary";
   // The terms, named before a file is picked or dropped, and the privacy
@@ -201,22 +200,16 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
           </span>
         </div>
         {/* The one quiet caption: its text is the card's (it describes
-            the card's button), "Andere Formate" takes its own tap. */}
+            the card's button). */}
         <div className={s.caption} data-testid="start-caption">
           <span className={s.or} aria-hidden>
             {t("app.start.drop")}
-            {(limit || otherFormats) && <Dot />}
+            {limit && <Dot />}
           </span>
           {limit && (
             <span id={LIMIT_ID} aria-hidden data-testid="start-limits">
               {limit}
             </span>
-          )}
-          {limit && otherFormats && <Dot />}
-          {otherFormats && (
-            <button type="button" onClick={() => chooseAny(false)} data-testid="start-other-formats" className={s.link}>
-              {t("app.start.otherFormats")}
-            </button>
           )}
         </div>
         {/* iOS's large hint is a panel of its own with a pick of its own

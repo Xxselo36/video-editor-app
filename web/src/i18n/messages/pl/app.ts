@@ -252,7 +252,6 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Anulowane przesyłanie jest jeszcze usuwane. Wybierz film ponownie za chwilę.",
   "app.start.pickTooBig": "Ten film ma {size} GB, więcej niż limit {max} GB. Wybierz go mimo to, a prześlemy mniejszą, przekonwertowaną kopię.",
   "app.start.stillNothing": "Nadal nic?",
-  "app.start.otherFormats": "Inne formaty",
   "app.start.format": "Format",
   "app.start.formatPortrait": "Pionowy",
   "app.start.formatLandscape": "Poziomy",

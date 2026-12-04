@@ -288,14 +288,11 @@
 .dot {
   margin-inline: 0.45em;
 }
-/* The card's quiet links: "Andere Formate" and the legal line's two.
- * Underlined in the card's text colours, not violet (one violet thing on
- * the card: its button); each takes a tap a little beyond its word (24
- * px or more each way), the lines unmoved, and 8 px or more clear of any
- * other tap: a miss lands on the card (its chooser), never on another
- * link, and "Andere Formate" (iOS's converting chooser) starts 8 px or
- * more under the button. */
-.link,
+/* The card's quiet links: the legal line's two. Underlined in the card's
+ * text colours, not violet (one violet thing on the card: its button);
+ * each takes a tap a little beyond its word, the line unmoved, and 8 px
+ * or more clear of the other: a miss lands on the card (its chooser),
+ * never on the other link. */
 .terms a {
   position: relative;
   border-radius: 4px;
@@ -308,15 +305,9 @@
   -webkit-tap-highlight-color: transparent;
   transition: color 0.15s ease, text-decoration-color 0.15s ease, opacity 0.12s ease;
 }
-.link::after,
 .terms a::after {
   content: "";
   position: absolute;
-}
-/* "Andere Formate": 28 px tall, starting 11 px under the button (its word
- * 15 px under it, less 4) and ending 6 px under the caption. */
-.link::after {
-  inset: -4px -6px -6px;
 }
 /* The legal line's links: 33–34 px tall (the line's 24 px of air above
  * it), hardly wider than the word, so the two stay 8 px or more apart
@@ -324,7 +315,6 @@
 .terms a::after {
   inset: -10px -2px;
 }
-.link:active,
 .terms a:active {
   opacity: 0.7;
 }
@@ -455,7 +445,6 @@
   .minutes:hover {
     opacity: 0.8;
   }
-  .link:hover,
   .terms a:hover {
     color: var(--text-strong);
     text-decoration-color: currentColor;

@@ -252,7 +252,6 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Je geannuleerde upload wordt nog verwijderd. Kies de video zo opnieuw.",
   "app.start.pickTooBig": "Deze video is {size} GB, meer dan de limiet van {max} GB. Kies hem toch, dan wordt een kleinere, omgezette kopie geüpload.",
   "app.start.stillNothing": "Nog steeds niets?",
-  "app.start.otherFormats": "Andere formaten",
   "app.start.format": "Formaat",
   "app.start.formatPortrait": "Staand",
   "app.start.formatLandscape": "Liggend",

@@ -253,7 +253,6 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Tu subida cancelada todavía se está eliminando. Elige el video de nuevo en un momento.",
   "app.start.pickTooBig": "Este video pesa {size} GB y supera el límite de {max} GB. Elígelo de todos modos para subir una copia convertida más pequeña.",
   "app.start.stillNothing": "¿Todavía nada?",
-  "app.start.otherFormats": "Otros formatos",
   "app.start.format": "Formato",
   "app.start.formatPortrait": "Vertical",
   "app.start.formatLandscape": "Horizontal",

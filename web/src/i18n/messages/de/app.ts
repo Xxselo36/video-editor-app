@@ -252,7 +252,6 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.start.pickBusy": "Dein abgebrochener Upload wird noch entfernt. Wähl das Video gleich noch einmal.",
   "app.start.pickTooBig": "Dieses Video ist {size} GB groß, das Limit liegt bei {max} GB. Wähle es trotzdem, dann geht eine kleinere, umgewandelte Kopie hoch.",
   "app.start.stillNothing": "Immer noch nichts?",
-  "app.start.otherFormats": "Andere Formate",
   "app.start.format": "Format",
   "app.start.formatPortrait": "Hochkant",
   "app.start.formatLandscape": "Quer",
