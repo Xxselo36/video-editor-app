@@ -182,8 +182,8 @@
   transition: color 0.15s ease;
 }
 
-/* Cleo works on it: grey, the frame blurred under a soft shimmer, no way
-   in. Turning ready, the same frame clears (0.6 s). */
+/* Cleo works on it: grey, the frame blurred under a soft shimmer, its
+   percent on it, no way in. Turning ready, the same frame clears (0.6 s). */
 .row[data-busy] .title {
   color: var(--text-muted);
 }
@@ -208,6 +208,34 @@
   to {
     transform: translateX(100%);
   }
+}
+/* Its percent, centred on the frame, on a shade that keeps it legible
+   on any picture (the frame is at most 72 % bright under it, the shade
+   takes half of that off: AA at this size). Once the row turned ready it
+   fades as the frame clears. */
+.pct {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--surface-0) 50%, transparent);
+  color: var(--text-strong);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.18s ease,
+    visibility 0s linear 0.18s;
+}
+.row[data-busy] .pct {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
 }
 
 /* A video just started with "Los geht's": its row enters once. */
@@ -335,6 +363,9 @@
   .thumb,
   .skeletonThumb {
     width: 60px;
+  }
+  .pct {
+    font-size: 16px;
   }
   .list > li + li > .row::before {
     left: 74px;

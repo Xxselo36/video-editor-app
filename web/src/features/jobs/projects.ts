@@ -127,6 +127,9 @@ export type Project = {
   createdAt: number;
   /** An upload picked here: when its job was made (LocalJob). */
   startedAt: number | null;
+  /** When the server made the job (ms epoch; null until it said): the
+   *  time left of its analysis counts from it (workProgress). */
+  madeAt: number | null;
   duration: number | null;
   presetId: string | null;
   presetLabel: string | null;
@@ -258,6 +261,7 @@ export function buildProject(
     filename: local?.filename || r?.filename || "",
     createdAt: local?.timestamp ?? r?.createdAt ?? 0,
     startedAt: local?.startedAt ?? null,
+    madeAt: r?.createdAt ?? null,
     duration: r?.duration ?? null,
     presetId: local?.presetId ?? r?.presetId ?? null,
     presetLabel: local?.presetLabel ?? r?.presetLabel ?? null,

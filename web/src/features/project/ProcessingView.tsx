@@ -1,163 +1,54 @@
 "use client";
 /**
- * The Vorschau of a video being analysed (UX12, flows.md §3.4; PR2 plan
- * D11): what happens to it as a checklist from the job's stage codes
- * (backend/errors.py STAGES; only the steps it goes through, ./steps),
- * an estimate of the time left, and what the user may do meanwhile. When
- * the analysis ends the Vorschau shows the video in its place
- * (PreviewScreen). No "Notify me" button (review G9).
+ * The Vorschau of a video Cleo works on: what its row on Projekte says,
+ * larger (owner, Dec 2026: no page of steps; how long it still takes is
+ * what counts). Its frame where the video will play, blurred (the row's
+ * picture: features/jobs/ProjectThumb), the percent big on it and the
+ * time left under it (features/jobs/workProgress: the server's progress,
+ * never lower than this page saw of it; the time left counts down while
+ * the percent stands still). PreviewScreen puts the title, its ⋯ menu
+ * and the notes beside the frame and, once the analysis is done, the
+ * video in its place. Nothing here is live: screen readers read the
+ * percent and the time where they are, and hear no updates.
  */
-import { useEffect, useState } from "react";
-import { Check, Film, LoaderCircle } from "lucide-react";
-import { Icon } from "@/components/ui/Icon";
-import { Progress } from "@/components/ui/Progress";
-import { useLang, useT, type TFn } from "@/i18n";
-import { stageText } from "@/lib/errors";
-import { plural } from "@/lib/i18n/plural";
+import { cx } from "@/components/ui/cx";
+import { useLang, useT } from "@/i18n";
+import { formatPct } from "@/lib/percent";
+import { ProjectThumb } from "@/features/jobs/ProjectThumb";
+import { toMsTime, type Project } from "@/features/jobs/projects";
 import type { JobStatus } from "@/features/jobs/types";
-import { analysisEta, toMsTime } from "@/features/jobs/projects";
-import { useLocalThumb } from "@/features/upload/uploadState";
-import { stepsFor, type Step } from "./steps";
+import { timeLeft, useNow, usePercent, workLine } from "@/features/jobs/workProgress";
+import ps from "./player.module.css";
+import s from "./preview.module.css";
 
-/** Index of the step the job is in (a stage nobody knows: the first one
- *  after "Uploaded"). */
-export function currentStep(steps: Step[], stage: string | null | undefined): number {
-  const i = stage ? steps.findIndex((s) => s.stages.includes(stage)) : -1;
-  if (i >= 0) return i;
-  return steps[0].id === "uploaded" ? 1 : 0;
+/** Waiting for a free slot: nothing runs yet (no time left), its place
+ *  in line is PreviewScreen's note. */
+export function isQueued(job: Pick<JobStatus, "stage" | "message">): boolean {
+  return job.stage === "queued" || job.message === "queued";
 }
 
-/** The time-left line: null without an estimate. `slow` past 3× the
- *  estimate (flows.md §3.4: "taking longer than usual"). */
-export function etaLine(
-  { duration, createdAt, now }: { duration: number | null | undefined; createdAt: number | null; now: number },
-): { kind: "minutes"; n: number } | { kind: "underMinute" | "almost" | "slow" } | null {
-  const eta = analysisEta(duration ?? null);
-  if (eta === null || createdAt === null) return null;
-  const elapsed = Math.max(0, (now - createdAt) / 1000);
-  if (elapsed > eta * 3) return { kind: "slow" };
-  const left = eta - elapsed;
-  if (left <= 5) return { kind: "almost" };
-  if (left < 60) return { kind: "underMinute" };
-  return { kind: "minutes", n: Math.ceil(left / 60) };
-}
-
-function etaText(e: NonNullable<ReturnType<typeof etaLine>>, t: TFn, lang: string): string {
-  switch (e.kind) {
-    case "minutes":
-      return t(plural(lang, e.n, { one: "app.processing.etaMinutesOne", other: "app.processing.etaMinutesOther" }), { n: e.n });
-    case "underMinute":
-      return t("app.processing.etaUnderMinute");
-    case "almost":
-      return t("app.processing.etaAlmost");
-    case "slow":
-      return t("app.processing.slow");
-  }
-}
-
-/** `canLeave`: no upload runs in this page, so closing it loses nothing
- *  (the line that says so shows only then). */
-export function ProcessingView({ job, canLeave }: { job: JobStatus; canLeave: boolean }) {
+export function ProcessingFrame({ job, project, wide }: { job: JobStatus; project: Project; wide: boolean }) {
   const t = useT();
   const lang = useLang();
-  const thumb = useLocalThumb(job.id);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 5000);
-    return () => clearInterval(id);
-  }, []);
-  const steps = stepsFor(job);
-  const at = currentStep(steps, job.stage);
-  const queued = job.stage === "queued" || job.message === "queued";
-  const detail = queued
-    ? job.queue_position
-      ? t("app.card.queued.title", { n: job.queue_position })
-      : t("app.card.queued.titleNoPos")
-    : stageText(job.stage, job.stage_params, t);
-  const eta = etaLine({ duration: job.duration, createdAt: toMsTime(job.created_at), now });
-
+  const now = useNow(5_000);
+  const pct = usePercent(job.id, job.progress);
+  const left = isQueued(job) ? null : timeLeft({ duration: job.duration, createdAt: toMsTime(job.created_at), now });
   return (
-    <section
-      data-testid="processing"
-      data-phase="analyzing"
-      data-step={steps[at]?.id}
-      aria-labelledby="processing-title"
-      className="flex flex-col gap-6"
-    >
-      <div className="flex items-center gap-4">
-        <div
-          className="relative flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl"
-          style={{ background: "var(--surface-2)", color: "var(--text-faint)" }}
-        >
-          {thumb ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={thumb} alt="" className="h-full w-full object-contain" />
-          ) : (
-            <Icon icon={Film} size={24} strokeWidth={1.5} />
+    <div className={ps.player} data-shape={wide ? "wide" : "tall"} data-testid="processing" data-phase="analyzing">
+      <div className={cx(ps.frame, s.busy)} data-testid="processing-frame">
+        <ProjectThumb p={project} className={s.busyPicture} testId="processing" />
+        <span className={s.busyShine} aria-hidden="true" />
+        <div className={s.busyText}>
+          {pct !== null && (
+            <p className={s.busyPct} data-testid="processing-pct">
+              {formatPct(pct, lang)}
+            </p>
           )}
-        </div>
-        <h2 id="processing-title" className="min-w-0 text-xl font-bold tracking-tight" style={{ color: "var(--text-strong)" }}>
-          {t("app.processing.titleAnalyze")}
-        </h2>
-      </div>
-
-      <ol className="flex flex-col gap-1" data-testid="processing-steps">
-        {steps.map((s, i) => {
-          const state = i < at ? "done" : i === at ? "current" : "todo";
-          return (
-            <li
-              key={s.id}
-              data-testid={`processing-step-${s.id}`}
-              data-state={state}
-              aria-current={state === "current" ? "step" : undefined}
-              className="flex items-start gap-3 rounded-xl px-3 py-2.5"
-              style={state === "current" ? { background: "var(--surface-1)", border: "1px solid var(--border)" } : undefined}
-            >
-              <span
-                className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
-                style={{
-                  background: state === "done" ? "var(--success)" : state === "current" ? "var(--brand-tint)" : "var(--surface-2)",
-                  color: state === "done" ? "#0b0b0f" : "var(--brand-strong)",
-                }}
-              >
-                {state === "done" ? (
-                  <Icon icon={Check} size={13} strokeWidth={3} />
-                ) : state === "current" ? (
-                  <Icon icon={LoaderCircle} size={13} strokeWidth={2.5} className="animate-spin motion-reduce:animate-none" />
-                ) : null}
-              </span>
-              <span className="min-w-0">
-                <span
-                  className="block text-sm font-medium"
-                  style={{ color: state === "todo" ? "var(--text-muted)" : "var(--text-strong)" }}
-                >
-                  {t(s.key)}
-                  {state === "done" && <span className="sr-only"> ✓</span>}
-                </span>
-                {state === "current" && detail && (
-                  <span className="block text-xs" style={{ color: "var(--text-muted)" }} data-testid="project-stage">
-                    {detail}
-                  </span>
-                )}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-
-      <div className="flex flex-col gap-2">
-        <Progress value={job.progress} color="#8b5cf6" min={3} label={t(steps[at]?.key ?? steps[0].key)} />
-        <div className="flex items-center justify-between text-xs" style={{ color: "var(--text-muted)" }}>
-          <span data-testid="processing-eta" data-kind={eta?.kind}>{eta ? etaText(eta, t, lang) : null}</span>
-          <span className="tabular-nums">{Math.round(job.progress)}%</span>
+          <p className={s.busyLeft} data-testid="processing-eta" data-kind={left?.kind ?? "none"}>
+            {workLine(left, t, lang)}
+          </p>
         </div>
       </div>
-
-      {canLeave && (
-        <p className="rounded-xl px-4 py-3 text-sm" style={{ background: "var(--surface-1)", color: "var(--text-body)" }}>
-          {t("app.processing.closeTab")}
-        </p>
-      )}
-    </section>
+    </div>
   );
 }

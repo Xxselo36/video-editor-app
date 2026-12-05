@@ -2,7 +2,8 @@
  * The Vorschau's states (plan D11, §5.2): what /app/p/[jobId] shows for
  * the job as GET /jobs/{id} answers it.
  *
- *   processing   the analysis runs (pending / processing): ProcessingView
+ *   processing   the analysis runs (pending / processing): its frame
+ *                blurred, the percent and the time left (ProcessingView)
  *   finishing    the export runs (Fertigstellen): the working button
  *   ready        in review, never exported: Fertigstellen, Feinschliff
  *   edited       in review again after an export (reopened): ready, and

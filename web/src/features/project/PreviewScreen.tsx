@@ -4,7 +4,10 @@
  * docs/mockups/start/4-vorschau, -fertigstellen, -sichern): a project of
  * the v2 editor in every state, on /app/p/[jobId] (ProjectPage).
  *
- *   processing  the analysis as a checklist (ProcessingView)
+ *   processing  what its row on Projekte says, larger: its frame
+ *               blurred, the percent on it and the time left
+ *               (ProcessingView); "you can close this page", its place
+ *               in line while it waits for a slot
  *   ready       the preview of the stored edit, with its captions;
  *               Fertigstellen (the server renders the edit as stored,
  *               useFinish) and Feinschliff (the editor; its back comes
@@ -94,7 +97,7 @@ import { unsavedOnDevice } from "./finish";
 import { markRefine } from "./nav";
 import { rememberPreview } from "./pickPreview";
 import { isWide } from "./player";
-import { ProcessingView } from "./ProcessingView";
+import { isQueued, ProcessingFrame } from "./ProcessingView";
 import PreviewVideo from "./PreviewVideo";
 import { previewStateOf, renderFailed } from "./previewState";
 import { reopenJob } from "./projectApi";
@@ -415,6 +418,14 @@ export default function PreviewScreen({
   // Fertigstellen ran while the page was open (an instant export too).
   const [finishedHere, setFinishedHere] = useState(false);
   if (!finishedHere && (state === "finishing" || finish.starting)) setFinishedHere(true);
+  // The analysis finished while the page was open: said once, as on its
+  // row (the page changes around the title row, whose ⋯ keeps the focus).
+  const [analysing, setAnalysing] = useState(state === "processing");
+  const [readyHere, setReadyHere] = useState(false);
+  if (analysing !== (state === "processing")) {
+    setAnalysing(state === "processing");
+    if (analysing && (state === "ready" || state === "edited")) setReadyHere(true);
+  }
   // The Vorschau tab comes back to this one (pickPreview).
   useEffect(() => rememberPreview(job.id), [job.id]);
   // The job as last shown, for a rename that answers after a newer poll.
@@ -425,7 +436,7 @@ export default function PreviewScreen({
 
   const wide = isWide(job);
   const watch = useRef<HTMLDivElement>(null);
-  useRoomForInfo(watch, useIsDesktop() && wide && state !== "processing", finish.busy || state === "finishing");
+  useRoomForInfo(watch, useIsDesktop() && wide, finish.busy || state === "finishing");
   const local = useMemo(() => readLocalJobs().find((j) => j.jobId === job.id), [job.id]);
   // The name as the title shows it (no file extension; "" untitled): the
   // ⋯ menu, rename and delete say it too.
@@ -534,7 +545,8 @@ export default function PreviewScreen({
   );
 
   let frame: ReactNode;
-  if (state === "done")
+  if (state === "processing") frame = <ProcessingFrame job={job} project={project} wide={wide} />;
+  else if (state === "done")
     frame = <ExportedVideo key={gen} job={job} onPicture={() => setPictured(gen)} onPlaying={setPlaying} />;
   else if (state === "failed") frame = <FailedFrame job={job} wide={wide} />;
   else frame = <PreviewVideo job={job} settled={settled} failed={previewFailed} />;
@@ -549,7 +561,27 @@ export default function PreviewScreen({
     : null;
 
   let actions: ReactNode = null;
-  if (toRefine) {
+  if (state === "processing") {
+    // Under the title, as on its row: its place in line while it waits
+    // for a slot, and that the page can go (the work runs on the
+    // server), unless an upload runs in it.
+    const queued = isQueued(job);
+    actions =
+      queued || !uploadsHere ? (
+        <>
+          {queued && (
+            <p key="queued" className={s.note} data-testid="processing-queued">
+              {job.queue_position ? t("app.card.queued.title", { n: job.queue_position }) : t("app.card.queued.titleNoPos")}
+            </p>
+          )}
+          {!uploadsHere && (
+            <p key="close" className={s.note} data-testid="processing-close">
+              {t("app.processing.closeTab")}
+            </p>
+          )}
+        </>
+      ) : null;
+  } else if (toRefine) {
     actions = (
       <>
         {finish.needsEditor ? (
@@ -744,78 +776,75 @@ export default function PreviewScreen({
 
   return (
     <section className={s.root} data-testid="preview" data-state={state} aria-labelledby={TITLE_ID}>
-      {state === "processing" ? (
-        <div className={s.processing}>
+      <div
+        ref={watch}
+        className={s.watch}
+        data-shape={wide ? "wide" : "tall"}
+        data-more={(state === "done" && more) || undefined}
+      >
+        <div className={s.media}>{frame}</div>
+        <div className={s.info}>
           {titleRow}
-          <ProcessingView job={job} canLeave={!uploadsHere} />
-        </div>
-      ) : (
-        <div
-          ref={watch}
-          className={s.watch}
-          data-shape={wide ? "wide" : "tall"}
-          data-more={(state === "done" && more) || undefined}
-        >
-          <div className={s.media}>{frame}</div>
-          <div className={s.info}>
-            {titleRow}
-            <div className={s.acts}>{actions}</div>
-            {state === "done" && (
-              <button
-                type="button"
-                className={s.disc}
-                aria-expanded={more}
-                aria-controls={PANEL_ID}
-                onClick={toggleMore}
-                data-testid="preview-more"
-              >
-                {t("app.preview.more")}
-                <Icon icon={ChevronRight} size={17} />
-              </button>
-            )}
-          </div>
+          {actions && <div className={s.acts}>{actions}</div>}
           {state === "done" && (
-            <div className={s.after}>
-              <div ref={panel} id={PANEL_ID} className={s.panel} data-testid="preview-more-panel">
-                <div className={s.panelClip} inert={!more}>
-                  <div className={s.moreBody}>
-                    <PostText job={job} />
-                    <CaptionFiles job={job} />
-                    <BonusClips job={job} level={2} />
-                    {others.length > 0 && (
-                      <div className={s.files}>
-                        {others.map((d) => (
-                          <a
-                            key={d.format}
-                            className={s.file}
-                            href={mediaReady ? downloadHref(job, d.format) : undefined}
-                            download={job.download_names?.[d.format] ?? true}
-                            data-testid="done-download"
-                            data-format={d.format}
-                          >
-                            <Icon icon={Download} size={16} />
-                            {t("app.done.download")}
-                            <span className={s.fileMeta}>{downloadLabel(d.format, d.bytes, job.output_aspect ?? null, t)}</span>
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div className={s.extras}>
-                <Tip job={job} />
-                <Survey job={job} />
-              </div>
-            </div>
+            <button
+              type="button"
+              className={s.disc}
+              aria-expanded={more}
+              aria-controls={PANEL_ID}
+              onClick={toggleMore}
+              data-testid="preview-more"
+            >
+              {t("app.preview.more")}
+              <Icon icon={ChevronRight} size={17} />
+            </button>
           )}
         </div>
-      )}
-      {/* Done during the visit: said once, wherever the focus is (the
-          button pressed may still have it). There from the start, so a
-          screen reader announces the change. */}
+        {state === "done" && (
+          <div className={s.after}>
+            <div ref={panel} id={PANEL_ID} className={s.panel} data-testid="preview-more-panel">
+              <div className={s.panelClip} inert={!more}>
+                <div className={s.moreBody}>
+                  <PostText job={job} />
+                  <CaptionFiles job={job} />
+                  <BonusClips job={job} level={2} />
+                  {others.length > 0 && (
+                    <div className={s.files}>
+                      {others.map((d) => (
+                        <a
+                          key={d.format}
+                          className={s.file}
+                          href={mediaReady ? downloadHref(job, d.format) : undefined}
+                          download={job.download_names?.[d.format] ?? true}
+                          data-testid="done-download"
+                          data-format={d.format}
+                        >
+                          <Icon icon={Download} size={16} />
+                          {t("app.done.download")}
+                          <span className={s.fileMeta}>{downloadLabel(d.format, d.bytes, job.output_aspect ?? null, t)}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className={s.extras}>
+              <Tip job={job} />
+              <Survey job={job} />
+            </div>
+          </div>
+        )}
+      </div>
+      {/* Ready or done during the visit: said once, wherever the focus is
+          (the button pressed may still have it). There from the start, so
+          a screen reader announces the change. */}
       <p className="sr-only" role="status">
-        {state === "done" && finishedHere ? t("app.export.doneTitle") : null}
+        {state === "done" && finishedHere
+          ? t("app.export.doneTitle")
+          : readyHere && (state === "ready" || state === "edited")
+            ? t("app.projects.announceReady", { name })
+            : null}
       </p>
       {/* Outside the states: a new poll answer never closes them. */}
       {dialog === "rename" && (

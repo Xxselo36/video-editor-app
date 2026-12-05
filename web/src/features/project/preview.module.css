@@ -40,13 +40,6 @@
   -webkit-touch-callout: none;
 }
 
-/* ── processing: the title row over the checklist ── */
-.processing {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
 /* ── the video and its title, length and buttons ── */
 /* Phones: title, length and buttons share the frame's edges (a short
  * phone keeps 216 px, enough for its longest label). A 16:9 output
@@ -122,6 +115,69 @@
   display: grid;
   place-items: center;
   color: var(--text-faint);
+}
+/* A video Cleo works on (ProcessingView): its frame, blurred and dim
+ * (at most 36 % bright: the text on it stays AA on any picture), a soft
+ * shimmer running through it, the percent big in the middle and the time
+ * left under it. The percent follows the frame's width. */
+.busy {
+  container-type: inline-size;
+}
+.busyPicture {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: grayscale(1) blur(20px) brightness(0.36);
+  transform: scale(1.15);
+}
+.busyShine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    color-mix(in srgb, var(--text-strong) 6%, transparent) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  animation: shimmer 2.4s ease-in-out infinite;
+}
+.busyText {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 16px;
+  text-align: center;
+  color: var(--text-strong);
+}
+.busyPct {
+  margin: 0;
+  font-size: clamp(40px, 22cqi, 72px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* A 16:9 frame is wide and low: the percent by its height. */
+.watch[data-shape="wide"] .busyPct {
+  font-size: clamp(40px, 11cqi, 64px);
+}
+.busyLeft {
+  max-width: 24ch;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-wrap: balance;
 }
 .info {
   width: 100%;
@@ -230,6 +286,11 @@
 }
 .note[data-tone="warn"] {
   color: var(--warn);
+}
+/* While Cleo works on it the notes are the text under the title (no
+ * buttons to centre them under): they start where the title starts. */
+.root[data-state="processing"] .note {
+  text-align: start;
 }
 /* Fertigstellen's live lines (saving first, "you can close this page",
  * the place in line, offline): the region is there before they are, and
@@ -424,9 +485,6 @@
   .root {
     --fh: min(680px, calc(100svh - 120px), calc((100cqw - 368px) * 16 / 9));
   }
-  .processing {
-    max-width: 448px;
-  }
   .watch {
     margin-inline: 0;
   }
@@ -529,6 +587,9 @@
   .acts {
     margin-top: 24px;
   }
+  .busyLeft {
+    font-size: 16px;
+  }
   .note,
   .error {
     text-align: left;
@@ -542,10 +603,12 @@
   .frameSkeleton,
   .titleSkeleton,
   .buttonSkeleton,
-  .working::after {
+  .working::after,
+  .busyShine {
     animation: none;
   }
-  .working::after {
+  .working::after,
+  .busyShine {
     display: none;
   }
   .disc > svg,
