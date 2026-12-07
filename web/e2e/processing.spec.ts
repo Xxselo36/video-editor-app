@@ -35,6 +35,15 @@ import {
 import { API, WEB } from "./support/env";
 import { renderPosts, TOUR_DONE, vorschau } from "./support/vorschau";
 
+// A test's last check can pass while the page's next poll is still in one
+// of the route handlers here (a clock jump fires the polls at once); the
+// page closing then disposes that answer under the handler ("Response has
+// been disposed"), an error of the test's teardown, not of the page. Let
+// running handlers finish before the page closes.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 /** The server's answers about job `id` (GET /jobs/{id} and its status
  *  row) with `patch()` laid over them; `served()` counts the answers
  *  that had a patch. */
@@ -82,7 +91,7 @@ async function inside(inner: ReturnType<Page["getByTestId"]>, outer: ReturnType<
 test("its frame with the percent and the time left, never a lower percent, no steps; the video takes over in place when it is ready, said once", { tag: "@editor-v2" }, async ({ page, stub }) => {
   // (Its exports fail: a failed one says nothing of "ready" again.)
   const job = await stub.seed("review", { render: "fail", render_seconds: 1 });
-  // The job as the page sees it: analysed (2½ min of video, its analysis
+  // The job as the page sees it: analysed (10 min of video, its analysis
   // begun 10 s ago) at `progress` until `review`.
   const state = { progress: 42, review: false };
   const started = ago(10);
@@ -94,7 +103,7 @@ test("its frame with the percent and the time left, never a lower percent, no st
           stage: "analyze.transcribe",
           message: "…",
           progress: state.progress,
-          duration: 150,
+          duration: 600,
           analysis_started_at: started,
         },
   );
@@ -110,7 +119,7 @@ test("its frame with the percent and the time left, never a lower percent, no st
   const view = page.getByTestId("processing");
   await expect(view).toHaveAttribute("data-phase", "analyzing");
   // Its frame, where the video will play; the percent on it, the time
-  // left under it (2½ min of video ≈ 180 s of analysis, 10 s in).
+  // left under it (10 min of video ≈ 175 s of analysis, 10 s in).
   const frame = page.getByTestId("processing-frame");
   const pct = page.getByTestId("processing-pct");
   const eta = page.getByTestId("processing-eta");
@@ -206,16 +215,25 @@ test("the time left from the analysis' start; the estimate used up: 'almost done
   // Uploaded 20 minutes ago (it waited in line), its analysis begun 10 s ago.
   const server = { started: ago(10), progress: 62 };
   await serve(page, job.id, () => ({
-    duration: 150,
+    duration: 600,
     created_at: ago(1200),
     analysis_started_at: server.started,
     progress: server.progress,
   }));
   await openWithStorage(page, `/app/p/${job.id}`);
-  // 2½ min of video ≈ 180 s of analysis; 10 s in: "About 3 min left".
+  // 10 min of video ≈ 175 s of analysis; 10 s in: "About 3 min left".
   const eta = page.getByTestId("processing-eta");
   await expect(eta).toHaveAttribute("data-kind", "minutes");
   await expect(eta).toHaveText("About 3 min left");
+  // At 90 % (past the transcript: the rest takes seconds) never minutes,
+  // though the estimate has more than 2 left (a live run said "95 %,
+  // 3 min left" and was ready 17 s later).
+  server.progress = 90;
+  await page.reload();
+  await expect(page.getByTestId("processing-pct")).toHaveText("90%");
+  await expect(eta).toHaveText("Less than a minute left");
+  await expect(eta).toHaveAttribute("data-kind", "underMinute");
+  server.progress = 62;
   // 200 s in, the estimate used up at 62 %: longer than usual, at once.
   server.started = ago(200);
   await page.reload();
@@ -227,7 +245,7 @@ test("the time left from the analysis' start; the estimate used up: 'almost done
   await page.reload();
   await expect(eta).toHaveText("Almost done");
   await expect(page.getByTestId("processing-pct")).toHaveText("90%");
-  // ... but not past twice the estimate (360 s).
+  // ... but not past twice the estimate (350 s).
   server.started = ago(400);
   await page.reload();
   await expect(eta).toHaveText("Taking longer than usual. It's still working.");
@@ -237,14 +255,14 @@ test("the time left counts down while the percent stands still: on the row and i
   const busy = await stub.seed("review");
   // The page's clock (its timers too) is the test's: time passes in jumps.
   await page.clock.install();
-  // Analysed at 42 % all along: 2½ min of video (≈ 180 s), begun 10 s ago.
+  // Analysed at 42 % all along: 10 min of video (≈ 175 s), begun 10 s ago.
   const started = ago(10);
   await serve(page, busy.id, () => ({
     status: "processing",
     stage: "analyze.transcribe",
     message: "…",
     progress: 42,
-    duration: 150,
+    duration: 600,
     analysis_started_at: started,
   }));
   await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(busy.id, "Uhr.mp4", 5_000)] });
@@ -267,7 +285,7 @@ test("the time left counts down while the percent stands still: on the row and i
 
 test("the real flow: the length the server measured gives the time left, on the row and in the Vorschau; a reload during the cleanup shows no lower percent", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   // Nothing laid over the server's answers: the stub's POST /jobs and
-  // analysis are the backend's own (the grid clip: 30 s, ≈ 36 s of
+  // analysis are the backend's own (the grid clip: 30 s, ≈ 33 s of
   // analysis: less than a minute from its start). The stub's analysis
   // runs as the real one: its passes end at 90, then its cleanup reports
   // 85 (60 s here: the cleanup at about 46–53 s, then 95 until 60 s).
@@ -356,8 +374,8 @@ test("waiting in line: its place in line on its row and in its Vorschau alike, n
   // time left counts from when the page saw it leave the line.
   await serve(page, job.id, () =>
     state.queued
-      ? { duration: 120, created_at: ago(600) }
-      : { duration: 120, created_at: ago(600), stage: "analyze.normalize", message: "…", queue_position: null, progress: 3 },
+      ? { duration: 600, created_at: ago(600) }
+      : { duration: 600, created_at: ago(600), stage: "analyze.normalize", message: "…", queue_position: null, progress: 3 },
   );
   await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(job.id, "Warteschlange.mp4", 60_000)] });
   // Its row: the place in line where the time left will be (nothing runs
@@ -384,7 +402,7 @@ test("waiting in line: its place in line on its row and in its Vorschau alike, n
   await expect(page.getByTestId("processing-queued")).toHaveCount(0);
   await expect(vorschau(page).getByText("In der Warteschlange (#3)")).toHaveCount(1);
   await expect(page.getByTestId("processing-close")).toHaveText("Du kannst die Seite schließen. Dein Video wartet in den Projekten.");
-  // Its turn: the first percent, the time left (2 min of video ≈ 144 s,
+  // Its turn: the first percent, the time left (10 min of video ≈ 175 s,
   // from now: not from the upload 10 minutes ago).
   state.queued = false;
   await expect(page.getByTestId("processing-pct")).toHaveText(/^3\s%$/, { timeout: 10_000 });
@@ -399,9 +417,9 @@ test("waiting in line: its place in line on its row and in its Vorschau alike, n
 
 test("phones: the percent and the time left sit on the frame, on Projekte and in the Vorschau, nothing sideways", { tag: ["@editor-v2", "@safari"] }, async ({ page, stub }, info) => {
   const busy = await stub.seed("analyzing");
-  // 5 min of video, its analysis begun a minute ago: about 5 min left.
+  // 20 min of video (≈ 325 s of analysis), begun a minute ago: about 5 min left.
   const started = ago(60);
-  await serve(page, busy.id, () => ({ duration: 300, analysis_started_at: started }));
+  await serve(page, busy.id, () => ({ duration: 1200, analysis_started_at: started }));
   await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(busy.id, "Morgenroutine.mp4", 60_000)] });
   const row = page.getByTestId("job-card").filter({ hasText: "Morgenroutine" });
   await expect(row).toHaveAttribute("data-state", "processing");

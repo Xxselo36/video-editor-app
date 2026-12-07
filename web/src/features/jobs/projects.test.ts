@@ -175,8 +175,30 @@ describe("page helpers", () => {
     expect(daysLeft(NOW + 2.5 * 86_400_000, NOW)).toBe(3);
     expect(daysLeft(NOW - 1, NOW)).toBe(0);
     expect(analysisEta(null)).toBeNull();
-    expect(analysisEta(5)).toBe(20);
-    expect(analysisEta(60)).toBe(72);
+    expect(analysisEta(0)).toBeNull();
+    // 25 s plus a quarter of the video's length.
+    expect(analysisEta(5)).toBe(26);
+    expect(analysisEta(60)).toBe(40);
+    expect(analysisEta(180)).toBe(70);
+    expect(analysisEta(1800)).toBe(475);
+  });
+
+  it("the analysis estimate fits production: a little longer than each run, never 3–4× off", () => {
+    // Video length -> seconds until ready (Dec 2026). "Los": from the
+    // tap, with a short wait in line and the upload's tail; "start": from
+    // the analysis' start (what the estimate counts from).
+    const alone = [
+      { video: 30, took: 31, from: "Los" },
+      { video: 60, took: 38, from: "Los" },
+      { video: 180, took: 47, from: "start" },
+    ];
+    for (const run of alone) {
+      const eta = analysisEta(run.video)!;
+      expect(eta, `${run.video} s`).toBeGreaterThanOrEqual(run.took);
+      expect(eta, `${run.video} s`).toBeLessThanOrEqual(1.5 * run.took);
+    }
+    // Three at once, from "Los": a 10-minute video is still covered.
+    expect(analysisEta(601)!).toBeGreaterThanOrEqual(161);
   });
 
   it("displayName drops a video file's extension, never a title's dots", () => {

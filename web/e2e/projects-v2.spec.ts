@@ -31,6 +31,15 @@ import {
 } from "./support/app";
 import { API, WEB } from "./support/env";
 
+// A test's last check can pass while the page's next poll is still in one
+// of the route handlers here (a clock jump fires the polls at once); the
+// page closing then disposes that answer under the handler ("Response has
+// been disposed"), an error of the test's teardown, not of the page. Let
+// running handlers finish before the page closes.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 /** The Vorschau's ⋯ menu (the title row; on phones the top bar's end). */
 async function previewMenu(page: Page, item: "download" | "rename" | "delete") {
   await page.getByTestId("job-card-menu").click();
@@ -321,13 +330,13 @@ test("busy rows don't open, finished rows do; ready during the visit says Ready 
 });
 
 for (const [lang, want] of [
-  ["en", { pct: "42%", higher: "55%", left: "About 3 min left", meta: "42%, About 3 min left" }],
-  ["de", { pct: /^42\s%$/, higher: /^55\s%$/, left: "Noch etwa 3 Min.", meta: /^42\s%, Noch etwa 3 Min\.$/ }],
+  ["en", { pct: "42%", higher: "55%", left: "About 3 min left", meta: "42%, About 3 min left", near: "95%", nearLeft: "Less than a minute left", nearMeta: "95%, Less than a minute left" }],
+  ["de", { pct: /^42\s%$/, higher: /^55\s%$/, left: "Noch etwa 3 Min.", meta: /^42\s%, Noch etwa 3 Min\.$/, near: /^95\s%$/, nearLeft: "Weniger als eine Minute", nearMeta: /^95\s%, Weniger als eine Minute$/ }],
 ] as const) {
   test(`a row Cleo works on (${lang}): the percent on its frame, the time left in its status line, never lower; its Vorschau goes on from it`, { tag: "@editor-v2" }, async ({ page, stub }, info) => {
     const busy = await stub.seed("review");
-    // The job as the server reports it: analysed, 2½ min of video, its
-    // analysis begun 10 s before each answer (≈ 180 s of analysis: about
+    // The job as the server reports it: analysed, 10 min of video, its
+    // analysis begun 10 s before each answer (≈ 175 s of analysis: about
     // 3 min left).
     const state = { progress: 42 };
     const patch = () => ({
@@ -335,7 +344,7 @@ for (const [lang, want] of [
       stage: "analyze.transcribe",
       message: "…",
       progress: state.progress,
-      duration: 150,
+      duration: 600,
       analysis_started_at: Date.now() / 1000 - 10,
     });
     let served = 0;
@@ -397,6 +406,15 @@ for (const [lang, want] of [
     await expect.poll(() => served, { timeout: 15_000 }).toBeGreaterThan(there + 1);
     await expect(big).toHaveText(want.higher);
     await expect(page.getByTestId("processing-eta")).toHaveText(want.left);
+
+    // From 85 % (past the transcript: what is left takes seconds) no
+    // minutes, though the estimate has more than 2 left: here and on its row.
+    state.progress = 95.2;
+    await expect(big).toHaveText(want.near, { timeout: 15_000 });
+    await expect(page.getByTestId("processing-eta")).toHaveText(want.nearLeft);
+    await page.goBack();
+    await expect(page).toHaveURL(`${WEB}/app`);
+    await expect(meta).toHaveText(want.nearMeta);
   });
 }
 
@@ -419,7 +437,7 @@ const statusLine = (row: Locator) =>
 test("a row's status line on a phone: the dot beside its first line, a long line wraps under itself, the row keeps its height as the line changes", { tag: ["@editor-v2", "@safari"] }, async ({ page, stub }) => {
   const busy = await stub.seed("review");
   const below = await stub.seed("done");
-  // 2½ min of video (≈ 180 s of analysis), begun 200 s before each
+  // 10 min of video (≈ 175 s of analysis), begun 200 s before each
   // answer: the estimate used up — "takes longer" under 85 %, "almost
   // done" from there.
   const server = { progress: 42 };
@@ -436,7 +454,7 @@ test("a row's status line on a phone: the dot beside its first line, a long line
         stage: "analyze.transcribe",
         message: "…",
         progress: server.progress,
-        duration: 150,
+        duration: 600,
         analysis_started_at: Date.now() / 1000 - 200,
       });
     }
