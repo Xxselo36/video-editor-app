@@ -1,6 +1,7 @@
 /**
  * Saving the export (PR2 plan D21) after the live test's D1 and D2, on
- * the Vorschau and in the editor's export sheet:
+ * the Vorschau (also right after the editor's export, which hands over
+ * to it):
  *
  *   D1  every export's download link is its own (its generation, v=):
  *       after Fine-tune and a second export, Download and ⋯ → Download
@@ -9,7 +10,7 @@
  *       download is no-store, its redirect to R2 too); while the project
  *       is edited, the previous version keeps the first export's link.
  *       Every one of them names the file after the project (name=v2)
- *   D2  "Save video" on an iPhone and the editor's Save / Share ask the
+ *   D2  "Teilen" on an iPhone, and on Android after the editor's export, ask the
  *       API where the file is (?as=url), then fetch it there: on R2 from
  *       the bucket itself, with the page's Origin, never through
  *       /download (its redirect into the bucket is redirect-tainted,
@@ -293,7 +294,13 @@ function saveTests(store: Store) {
     });
   });
 
-  test("phones: the editor's Save / Share fetches the export the same way, ahead, and shares it once", async ({ page, stub }, info) => {
+  // Changed on purpose (the "Exportiert" screen): the editor's export
+  // sheet has no Save / Share of its own any more; it hands over to the
+  // Vorschau, whose Teilen (Android shares too now) fetches the same way.
+  test("phones: after the editor's export, Teilen fetches the export the same way, ahead, and shares it once", async ({
+    page,
+    stub,
+  }, info) => {
     test.skip(info.project.name !== "pixel7", "phones only");
     const storage = await storageOf(stub, store);
     await fakeShareSheet(page);
@@ -304,11 +311,11 @@ function saveTests(store: Store) {
     await expect(page.getByTestId("ed-timeline").getByTestId(/^clip-\d+$/).first()).toBeVisible({ timeout: 30_000 });
     await page.getByTestId("ed-export").click();
     await page.getByTestId("export-confirm").click();
-    const sheet = page.getByTestId("export-sheet");
-    await expect(sheet).toHaveAttribute("data-phase", "done", { timeout: 60_000 });
-    const share = sheet.getByTestId("done-share");
-    await expect(share).toHaveText(/Save \/ Share/, { timeout: 30_000 });
-    await expect(share).toBeEnabled();
+    await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 60_000 });
+    const share = page.getByTestId("done-share");
+    await expect(share).toHaveText("Share", { timeout: 30_000 });
+    // Handed over: fetched ahead, no tap needed.
+    await expect(share).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
     await share.click();
     await sharedOnce(page, "tiktok_3_mistakes_cleocuts_9x16.mp4");
     const key = (await stub.job(job.id))!.output_keys.primary;

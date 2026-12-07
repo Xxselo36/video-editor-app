@@ -11,6 +11,15 @@
  * is stored first — never an older cut), which then calls start() as the
  * editor's onApply. Leaving while it renders is fine: the project page
  * and its card show the rest.
+ *
+ * Done hands over to the Vorschau's "Exportiert" screen (one design for
+ * the moment, PreviewScreen): the job is marked (nav.ts
+ * markJustExported: the Vorschau fetches the file ahead, says "Dein
+ * Video ist fertig", focuses Teilen), then onExported leaves, once. It is
+ * called from the two places that see done (the poll, an instant
+ * export), never from an effect on the phase: the editor's leave is a
+ * new function every render, and such an effect could leave twice
+ * (router.back() twice goes past the Vorschau).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT, type TFn } from "@/i18n";
@@ -19,7 +28,7 @@ import { apiFetch } from "@/lib/api";
 import { describeError, jobErrorText } from "@/lib/errors";
 import type { JobStatus } from "@/features/jobs/types";
 import { useWatchWhileHidden } from "@/features/jobs/watchWhileHidden";
-import { reopenJob } from "@/features/project/projectApi";
+import { markJustExported } from "@/features/project/nav";
 
 export type ExportPhase = "closed" | "confirm" | "saving" | "rendering" | "done" | "failed";
 
@@ -30,13 +39,12 @@ type Wording = (t: TFn) => string;
 
 export type ExportFlow = {
   phase: ExportPhase;
-  /** The job as last read (cost numbers, stage, the Done view's data). */
+  /** The job as last read (cost numbers, stage). */
   job: JobStatus | null;
   /** Why it failed (failed), mapped from the code. */
   error: string | null;
   /** Render failures in a row (2: "failed again"). */
   failures: number;
-  instant: boolean;
   /** Saving or rendering: the editor's Export shows "Exporting…". */
   busy: boolean;
   open: (actions: { save: () => Promise<void>; reset: () => void }) => void;
@@ -45,39 +53,34 @@ export type ExportFlow = {
   close: () => void;
   /** The editor's onApply (after the timeline was stored). */
   start: () => void;
-  editAgain: () => void;
-  reopening: boolean;
-  reopenError: string | null;
 };
 
 export function useExportFlow({
   jobId,
   render,
   onLeave,
-  onReopened,
+  onExported,
 }: {
   jobId: string;
   /** POST /render with the editor's captions (startRender). */
   render: () => Promise<{ outcome: "started" | "not_in_review"; job: JobStatus | null }>;
-  /** Close while rendering or after done: the project page. */
+  /** Close while it renders: the project page. */
   onLeave: () => void;
-  /** Reopened for editing: load the editor again. */
-  onReopened: () => void;
+  /** The export is done: on to its Vorschau, in place of the editor
+   *  (called once by the flow; the sheet's × after done calls it again). */
+  onExported: () => void;
 }): ExportFlow {
   const t = useT();
   const [phase, setPhase] = useState<ExportPhase>("closed");
   const [job, setJob] = useState<JobStatus | null>(null);
-  // Why it didn't go (and below, why the edit didn't reopen): worded at
+  // Why it didn't go: worded at
   // render, so a language switch in the header rewords it.
   const [error, setError] = useState<Wording | null>(null);
   const [failures, setFailures] = useState(0);
-  const [instant, setInstant] = useState(false);
   // POST /render answered: from then on the job's state is the truth.
   const [posted, setPosted] = useState(false);
   // A hidden tab: "your video is ready" comes from the jobs store's poll.
   useWatchWhileHidden(phase === "rendering" && posted);
-  const [reopening, setReopening] = useState(false);
-  const [reopenError, setReopenError] = useState<Wording | null>(null);
   const actions = useRef<{ save: () => Promise<void>; reset: () => void } | null>(null);
   const started = useRef(false);
   const phaseRef = useRef(phase);
@@ -88,6 +91,25 @@ export function useExportFlow({
   useEffect(() => {
     renderRef.current = render;
   });
+  const exportedRef = useRef(onExported);
+  useEffect(() => {
+    exportedRef.current = onExported;
+  });
+  // Done: marked for the Vorschau, and left once; never from an editor
+  // already left (an answer that comes after × while it rendered).
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
+  const handOver = useCallback(() => {
+    if (left.current) return;
+    left.current = true;
+    markJustExported(jobId);
+    exportedRef.current();
+  }, [jobId]);
 
   const load = useCallback(async (): Promise<JobStatus | null> => {
     try {
@@ -113,6 +135,7 @@ export function useExportFlow({
           setPhase("done");
           setFailures(0);
           actions.current?.reset();
+          handOver();
           return;
         }
         if (j.status === "awaiting_review" || j.status === "error") {
@@ -133,14 +156,13 @@ export function useExportFlow({
       live = false;
       clearTimeout(timer);
     };
-  }, [phase, posted, load]);
+  }, [phase, posted, load, handOver]);
 
   const open = useCallback(
     (a: { save: () => Promise<void>; reset: () => void }) => {
       actions.current = a;
       setError(null);
       setFailures(0);
-      setInstant(false);
       setPhase("confirm");
       void load().then((j) => {
         if (!j) return;
@@ -161,9 +183,9 @@ export function useExportFlow({
         if (j) setJob(j);
         setPosted(true);
         if (outcome === "started" && j?.instant) {
-          setInstant(true);
           setPhase("done");
           actions.current?.reset();
+          handOver();
         }
         // not_in_review: already exporting (another tab) or done — the
         // poll shows which.
@@ -174,7 +196,7 @@ export function useExportFlow({
         setPhase("failed");
         actions.current?.reset();
       });
-  }, []);
+  }, [handOver]);
 
   const confirm = useCallback(() => {
     const a = actions.current;
@@ -202,39 +224,29 @@ export function useExportFlow({
   const close = useCallback(() => {
     const p = phaseRef.current;
     if (p === "saving") return;
-    if (p === "rendering" || p === "done") {
+    if (p === "rendering") {
       onLeave();
+      return;
+    }
+    // Done: the hand-off's way again (a route change that stalls can be
+    // tried once more; the editor's leave never goes back twice).
+    if (p === "done") {
+      exportedRef.current();
       return;
     }
     setPhase("closed");
   }, [onLeave]);
-
-  const editAgain = useCallback(() => {
-    setReopening(true);
-    setReopenError(null);
-    reopenJob(jobId, "export_sheet")
-      .then(() => {
-        setPhase("closed");
-        onReopened();
-      })
-      .catch((e: unknown) => setReopenError(() => (tt: TFn) => describeError(e, tt)))
-      .finally(() => setReopening(false));
-  }, [jobId, onReopened]);
 
   return {
     phase,
     job,
     error: error?.(t) ?? null,
     failures,
-    instant,
     busy: phase === "saving" || phase === "rendering",
     open,
     confirm,
     retry,
     close,
     start,
-    editAgain,
-    reopening,
-    reopenError: reopenError?.(t) ?? null,
   };
 }

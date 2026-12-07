@@ -104,7 +104,7 @@ import {
 import { costLine } from "./exportsInfo";
 import ExportedVideo from "./ExportedVideo";
 import { unsavedOnDevice } from "./finish";
-import { markRefine } from "./nav";
+import { markRefine, takeJustExported } from "./nav";
 import { rememberPreview } from "./pickPreview";
 import { isWide } from "./player";
 import { ProcessingFrame } from "./ProcessingView";
@@ -128,6 +128,11 @@ const STORAGE_CHECK_MS = 250;
 
 /** "Teilen" fetches ahead once the frame has its picture, or this long after done. */
 const PICTURE_WAIT_MS = 2_500;
+
+/** After the editor's hand-off: "Dein Video ist fertig" comes this long
+ *  after the screen is there (a live region whose text is there when it
+ *  is inserted is not announced; VoiceOver on iOS skips it). */
+const HANDED_OVER_SAY_MS = 150;
 
 /** An upload runs in this page: closing it would stop the upload. */
 function useUploadsHere(): boolean {
@@ -464,6 +469,11 @@ export default function PreviewScreen({
   // Exportieren ran while the page was open (an instant export too).
   const [finishedHere, setFinishedHere] = useState(false);
   if (!finishedHere && (state === "finishing" || finish.starting)) setFinishedHere(true);
+  // The editor's export just handed over to this screen (nav.ts, taken
+  // once): fetched ahead as if it finished here; said and focused once
+  // the screen is there (below).
+  const [handedOver] = useState(() => takeJustExported(job.id));
+  const [handOverSaid, setHandOverSaid] = useState(false);
   const local = useMemo(() => readLocalJobs().find((j) => j.jobId === job.id), [job.id]);
   // The name as the title shows it (no file extension; "" untitled): the
   // ⋯ menu, rename and delete say it too.
@@ -547,7 +557,7 @@ export default function PreviewScreen({
   const connection = (navigator as Navigator & { connection?: Connection }).connection;
   const share = useShareFile(job, files.primary, {
     on: handheld && state === "done",
-    prefetch: prefetchAhead(finishedHere, connection) && pictured === gen && !playing,
+    prefetch: prefetchAhead(finishedHere || handedOver, connection) && pictured === gen && !playing,
   });
 
   // The page changed in place: focus that was on a control that went
@@ -560,6 +570,22 @@ export default function PreviewScreen({
     if (document.activeElement && document.activeElement !== document.body) return;
     document.getElementById(state === "done" ? SAVE_ID : TITLE_ID)?.focus({ preventScroll: true });
   }, [state]);
+  // After the editor's hand-off: "Dein Video ist fertig" a moment after
+  // the screen is there, and the focus on Teilen / Herunterladen
+  // (keyboard users come from the export sheet). Only with the mark:
+  // any other visit leaves the focus alone.
+  const doneNow = state === "done";
+  useEffect(() => {
+    if (!handedOver || !doneNow || handOverSaid) return;
+    const timer = window.setTimeout(() => {
+      setHandOverSaid(true);
+      // (the router focuses the new screen's <main> on the way here: no one's focus yet)
+      const at = document.activeElement;
+      if (at && at !== document.body && at.id !== "main") return;
+      document.getElementById(SAVE_ID)?.focus({ preventScroll: true });
+    }, HANDED_OVER_SAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [handedOver, doneNow, handOverSaid]);
   // "Teilen" gave up: the focus it had goes on to the Download in its place.
   const shareFailed = share.state === "failed";
   useEffect(() => {
@@ -909,11 +935,12 @@ export default function PreviewScreen({
           </div>
         )}
       </div>
-      {/* Ready, failed or done during the visit: said once, wherever the
-          focus is (the button pressed may still have it). There from the
-          start, so a screen reader announces the change. */}
+      {/* Ready, failed or done during the visit (or handed over by the
+          editor's export): said once, wherever the focus is (the button
+          pressed may still have it). There from the start, so a screen
+          reader announces the change. */}
       <p className="sr-only" role="status" data-testid="preview-announce">
-        {state === "done" && finishedHere ? t("app.export.doneTitle") : news ? t(news.key, { name: news.name }) : null}
+        {state === "done" && (finishedHere || handOverSaid) ? t("app.export.doneTitle") : news ? t(news.key, { name: news.name }) : null}
       </p>
       {/* Outside the states: a new poll answer never closes them. */}
       {dialog === "rename" && (

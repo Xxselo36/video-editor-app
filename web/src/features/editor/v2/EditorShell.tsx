@@ -103,8 +103,6 @@ export type EditorShellProps = {
   exportFlow?: ExportFlow;
   /** UX11: this project was exported before (the re-edit note). */
   reedit?: { captionsKept: boolean } | null;
-  /** The export sheet's "New video". */
-  onNewVideo: () => void;
 };
 
 // UT5: live captions and the Style panel (the caption engine: own chunks).
@@ -576,7 +574,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
       }
       await session.apply();
     };
-    // UX11: the export sheet (confirm, progress, Done) when given
+    // UX11: the export sheet (confirm, progress; done hands over to the Vorschau) when given
     const flow = props.exportFlow;
     if (flow) {
       if (flow.phase === "closed") flow.open({ save, reset: session.endApply });
@@ -976,7 +974,6 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
           seconds={cutDuration(editSegs)}
           offline={!online}
           reexport={Boolean(props.reedit)}
-          onNewVideo={props.onNewVideo}
         />
       )}
     </PlayheadContext.Provider>

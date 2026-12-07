@@ -2,7 +2,7 @@
 /**
  * The export's captions as files (UX11, F8): SRT and VTT, in output
  * time. A row of the quick actions on the screen after an export
- * (done/QuickActions), and of the editor's Done view.
+ * (done/QuickActions).
  */
 import { Captions } from "lucide-react";
 import { PRESS } from "@/components/ui/Button";

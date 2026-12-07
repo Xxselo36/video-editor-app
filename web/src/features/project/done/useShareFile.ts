@@ -1,9 +1,8 @@
 "use client";
 /**
- * The export's files (the editor's Done view, the Vorschau's done state)
- * and sharing the main one through the share sheet (../share.ts): "Save /
- * Share…" in the Done view, "Teilen" and the platform tiles on the
- * Vorschau (plan D21).
+ * The export's files (the Vorschau's done state, also right after the
+ * editor's export) and sharing the main one through the share sheet
+ * (../share.ts): "Teilen" and the platform tiles (plan D21).
  *
  * iOS opens the share sheet only from a tap with no await before
  * navigator.share(): the file is fetched ahead and shared from the tap.
@@ -24,9 +23,10 @@
  *   failed     the fetch failed three times, or the browser can't share
  *              this file: the caller offers Download with a note
  *
- * `prefetch`: fetch as soon as media URLs work (the Done view; the
- * Vorschau as prefetchAhead says, once its frame has its picture, and
- * not while its video plays: a fetch ahead that started holds then, the
+ * `prefetch`: fetch ahead (the Vorschau as prefetchAhead says: an export
+ * finished during the visit or handed over by the editor's export), once
+ * its frame has its picture, and not while its video plays (a fetch ahead
+ * that started holds then, the
  * video comes first). A tap on "idle" or "preparing" asks for the file,
  * then shares it if it is in while the browser still counts that tap
  * (TAP_COUNTS_MS; else the next tap shares, and `late` says so). Nothing
@@ -73,7 +73,8 @@ export function downloadHref(job: Pick<JobStatus, "id" | "renders_ok">, format: 
 export type Connection = { saveData?: boolean; type?: string };
 
 /** Whether the Vorschau fetches the export before the tap (D21): only one
- *  that finished while the page was open, and not on a connection that
+ *  that finished while the page was open (or that the editor's export
+ *  just handed over), and not on a connection that
  *  says it is metered (Data Saver, mobile data: Chromium on Android says
  *  so): the file can be large. A browser that says nothing about its
  *  connection still fetches it: Safari and every iOS browser have no

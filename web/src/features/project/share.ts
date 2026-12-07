@@ -1,6 +1,6 @@
 /**
  * "Teilen" on phones and tablets (UX11, review C13; the Vorschau after an
- * export, and the editor's "Save / Share…"): the Web Share API with the
+ * export, also right after the editor's): the Web Share API with the
  * video FILE, so the share sheet offers "Save Video" (Photos on iOS) and
  * the TikTok / Instagram apps directly.
  *

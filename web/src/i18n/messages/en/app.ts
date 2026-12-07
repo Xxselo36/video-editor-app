@@ -549,12 +549,10 @@ export const enApp = {
   "app.export.failedAgain": "The export failed again. We've been notified.",
   "app.export.editsSafe": "Your edits are saved.",
   "app.export.tryAgain": "Try again",
-  "app.export.instantDone": "Ready instantly – nothing changed since the analysis.",
   "app.done.play": "Play",
   "app.done.preparing": "Preparing…",
   // {pct}: formatted for the language, percent sign included ("42%", "42 %")
   "app.done.preparingPct": "Preparing… {pct}",
-  "app.done.saveShare": "Save / Share…",
   "app.done.download": "Download",
   // The editor's Done view on a phone: the file couldn't be fetched (three tries) or the share sheet
   // refused it; this line under the downloads, the main one in the button's place

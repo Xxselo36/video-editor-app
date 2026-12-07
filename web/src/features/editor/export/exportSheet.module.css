@@ -32,9 +32,6 @@
     0 24px 80px rgba(0, 0, 0, 0.6);
   outline: none;
 }
-.dialog[data-wide="true"] {
-  width: 520px;
-}
 .scrim[data-phone="true"] .dialog {
   width: 100%;
   max-width: none;
@@ -68,10 +65,18 @@
   margin-bottom: 8px;
 }
 .title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 16px;
   line-height: 24px;
   font-weight: 600;
   margin: 0;
+}
+/* Done: the success check before "Exportiert" (the Vorschau's own). */
+.check {
+  flex: none;
+  color: var(--success);
 }
 
 .icon {
@@ -208,13 +213,6 @@
   line-height: 20px;
   color: var(--ed-text-1, #f4f4f6);
   margin: 0;
-}
-
-.done {
-  /* The Done view uses the app's tokens; inside the editor it sits on
-     the sheet's raised surface. */
-  --surface-0: var(--ed-bg, #0d0d10);
-  --surface-1: var(--ed-panel, #141418);
 }
 
 @keyframes fade {

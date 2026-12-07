@@ -9,11 +9,16 @@
  *   download  a phone that can't: a tile copies and downloads the file
  *   desktop   a tile is a link to the upload page in a new tab; the first
  *             one of an export downloads the file too, never twice
+ *   hand-off  the editor's export lands here once done, in the editor's
+ *             place in the history (Back never shows the editor of a
+ *             done project); said once it is there, the focus on
+ *             Herunterladen / Teilen; a later visit takes no focus
  *
  * No test leaves the machine: the upload pages are answered here.
  */
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
+import { openWithStorage } from "./support/app";
 import { WEB } from "./support/env";
 import {
   ANDROID_UA,
@@ -24,6 +29,7 @@ import {
   noShareSheet,
   openVorschau,
   tapStillActive,
+  TOUR_DONE,
   vorschau,
 } from "./support/vorschau";
 
@@ -195,5 +201,30 @@ test.describe("Exported: the platform row", V2, () => {
 
     await header.getByTestId("done-close").click();
     await expect(page).toHaveURL(`${WEB}/app`);
+  });
+
+  test("the editor's export lands on the Exportiert screen, in the editor's place", async ({ page, stub }, info) => {
+    test.skip(info.project.name !== "desktop", "a computer (phones: export-done.spec)");
+    const job = await stub.seed("review_speech", { render_seconds: 2 });
+    await openWithStorage(page, `/app/edit/${job.id}`, TOUR_DONE);
+    await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByTestId("ed-timeline").getByTestId(/^clip-\d+$/).first()).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("ed-export").click();
+    await page.getByTestId("export-confirm").click();
+    await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 60_000 });
+    await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    await expect(page.getByTestId("done-header")).toBeVisible();
+    await expect(page.getByTestId("preview-announce")).toHaveText("Your video is ready");
+    await expect(page.locator("#preview-save")).toBeFocused();
+    await expect(page.locator("#preview-save")).toHaveText("Download");
+    // The editor's entry was replaced: Back goes to the page before it.
+    await page.goBack();
+    await expect(page).toHaveURL(`${WEB}/imprint`);
+    // Another visit: nothing said, the focus left alone.
+    await page.goto(`/app/p/${job.id}`);
+    await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId("preview-announce")).toHaveText("");
+    await expect(page.locator("#preview-save")).not.toBeFocused();
   });
 });

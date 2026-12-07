@@ -2,8 +2,7 @@
 /**
  * "Did you have to edit this video anywhere else?" (UX11, review A5):
  * from the 2nd export seen in this tab on, until it is answered there
- * (page memory only, exportsInfo). The editor's Done view and the
- * Vorschau's done state.
+ * (page memory only, exportsInfo). The Vorschau's done state.
  */
 import { useEffect, useState } from "react";
 import { Button, PRESS } from "@/components/ui/Button";

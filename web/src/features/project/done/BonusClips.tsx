@@ -1,9 +1,8 @@
 "use client";
 /**
  * The export's bonus clips (UX11): only what the backend kept (an
- * untouched timeline of 90 s or more, G6), each a download. The editor's
- * Done view (its heading under the sheet's h2) and the Vorschau's "Mehr
- * zum Video" (under the page's h1: `level` 2).
+ * untouched timeline of 90 s or more, G6), each a download. The
+ * Vorschau's "Exportiert" screen (under the page's h1: `level` 2).
  */
 import { Download, Sparkles } from "lucide-react";
 import { PRESS } from "@/components/ui/Button";

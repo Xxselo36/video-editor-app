@@ -1,5 +1,5 @@
 // The export's files, when the Vorschau fetches one ahead (plan D21), and
-// the share session behind "Teilen" / "Save / Share…".
+// the share session behind "Teilen" and the platform tiles.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TFn } from "@/i18n";
 import { RETRY_WAITS_MS, type OnProgress } from "../share";

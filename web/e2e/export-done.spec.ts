@@ -13,9 +13,11 @@
  * saved, Share on a phone whose browser can share the file (an iPhone, an
  * Android phone within 50 MiB; else Download), the survey from the 2nd
  * export seen in a tab (page memory only) — Edit again → export again with the previous export
- * downloadable meanwhile; Export stays in the editor (cost, localized
- * stage, Done view, Save / Share on a phone); failures; the instant
- * export.
+ * downloadable meanwhile; the editor's export (cost, localized stage)
+ * hands over to the Vorschau's "Exportiert" screen once done (announced,
+ * Teilen / Herunterladen focused; Teilen on a phone fetched ahead and
+ * shared once); failures stay in the sheet; the instant export hands
+ * over too.
  */
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
@@ -138,11 +140,13 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
     // The previous export stays downloadable while the new one renders.
     const old = await page.request.get(`${API}/jobs/${job.id}/download`, { maxRedirects: 0 });
     expect([200, 307]).toContain(old.status());
-    await expect(sheet).toHaveAttribute("data-phase", "done", { timeout: 60_000 });
+    // Done: back to the Vorschau it was opened from (its "Exportiert" screen).
+    await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 60_000 });
+    await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
     const after = (await stub.job(job.id))!;
     expect(after.renders_ok).toBe(2);
     expect(after.output_keys.primary).not.toBe(before.output_keys.primary);
-    await expect(sheet.getByTestId("done-post")).toHaveValue("Mein eigener Text #ux11");
+    await expect(page.getByTestId("done-post")).toHaveValue("Mein eigener Text #ux11");
   });
 
   test("the survey asks from the 2nd export seen in a tab on, once; nothing of it is kept", async ({ page, stub }) => {
@@ -300,8 +304,11 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
   });
 });
 
+// Changed on purpose (Commit C of the "Exportiert" screen): the sheet no
+// longer has a Done view of its own; once done the editor hands over to
+// the Vorschau's "Exportiert" screen, so these tests follow it there.
 test.describe("export sheet (editor v2)", V2, () => {
-  test("Export stays in the editor: cost, stage, Done view, Edit again", async ({ page, stub }) => {
+  test("Export: cost, stage, then the Exportiert screen in the editor's place; Edit again from there", async ({ page, stub }) => {
     const job = await stub.seed("review_speech", { render_seconds: 4 });
     await openV2(page, job.id);
     await page.getByTestId("ed-export").click();
@@ -314,35 +321,43 @@ test.describe("export sheet (editor v2)", V2, () => {
       timeout: 20_000,
     });
     expect(new URL(page.url()).pathname).toBe(`/app/edit/${job.id}`);
-    await expect(sheet).toHaveAttribute("data-phase", "done", { timeout: 60_000 });
-    await expect(sheet.getByTestId("done-download").first()).toBeVisible();
+    // Done: the Vorschau, said once it is there, the focus on its Teilen / Herunterladen.
+    await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 60_000 });
+    await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    await expect(page.getByTestId("preview-announce")).toHaveText("Your video is ready");
+    await expect(page.locator("#preview-save")).toBeFocused();
     expect((await stub.job(job.id))!.renders_ok).toBe(1);
 
-    await sheet.getByTestId("done-edit-again").click();
+    // Edit again from its list → the editor; export again: the previous
+    // export is mentioned, then replaced, and the editor goes back.
+    await expect(page.getByTestId("preview-refine")).toHaveText("Edit again");
+    await page.getByTestId("preview-refine").click();
     await expect(page.getByTestId("ed-reedit")).toBeVisible({ timeout: 45_000 });
     await expect(page.getByTestId("export-sheet")).toHaveCount(0);
     expect((await stub.job(job.id))!.status).toBe("awaiting_review");
-
-    // Export again: the previous export is mentioned, then replaced.
     await page.getByTestId("ed-export").click();
     await expect(sheet).toContainText("Your previous export stays available");
     await page.getByTestId("export-confirm").click();
-    await expect(sheet).toHaveAttribute("data-phase", "done", { timeout: 60_000 });
+    await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 60_000 });
+    await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
     expect((await stub.job(job.id))!.renders_ok).toBe(2);
   });
 
-  test("phones: Save / Share in the Done view shares the export it fetched ahead, once", async ({ page, stub }, info) => {
+  test("phones: Teilen on the Exportiert screen shares the export the editor handed over, fetched ahead, once", async ({
+    page,
+    stub,
+  }, info) => {
     test.skip(info.project.name !== "pixel7", "phones only");
     await fakeShareSheet(page);
     const job = await stub.seed("review_speech", { render_seconds: 1 });
     await openV2(page, job.id);
     await page.getByTestId("ed-export").click();
     await page.getByTestId("export-confirm").click();
-    const sheet = page.getByTestId("export-sheet");
-    await expect(sheet).toHaveAttribute("data-phase", "done", { timeout: 60_000 });
-    const share = sheet.getByTestId("done-share");
-    await expect(share).toHaveText(/Save \/ Share/, { timeout: 30_000 });
-    await expect(share).toBeEnabled();
+    await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 60_000 });
+    const share = page.getByTestId("done-share");
+    await expect(share).toHaveText("Share", { timeout: 30_000 });
+    // Handed over: fetched ahead, no tap needed.
+    await expect(share).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
     expect(await sharedFiles(page)).toEqual([]);
     await share.click();
     await sharedOnce(page, "tiktok_3_mistakes_cleocuts_9x16.mp4");
@@ -362,14 +377,16 @@ test.describe("export sheet (editor v2)", V2, () => {
     await expect(page.getByTestId("export-error")).toContainText("failed again");
   });
 
-  test("no edits + speculative render ready → done instantly", async ({ page, stub }) => {
+  test("no edits + speculative render ready → the Exportiert screen at once", async ({ page, stub }) => {
     const job = await stub.seed("review_speech", { spec: "ready" });
     await openV2(page, job.id);
     await page.getByTestId("ed-export").click();
     await expect(page.getByTestId("export-cost")).toHaveText("Free · ready instantly");
     await page.getByTestId("export-confirm").click();
-    await expect(page.getByTestId("export-instant")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("export-sheet")).toHaveAttribute("data-phase", "done");
+    // Instant: the same hand-off, at once.
+    await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 15_000 });
+    await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    await expect(page.getByTestId("preview-announce")).toHaveText("Your video is ready");
     const j = (await stub.job(job.id))!;
     expect(j.spec_status).toBe("promoted");
     expect(j.renders_ok).toBe(0);
