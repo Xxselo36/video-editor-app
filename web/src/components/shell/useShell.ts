@@ -39,7 +39,8 @@ export function navigatedInApp(): boolean {
   return navigations > 0;
 }
 
-export type TopBar = { title: string; edge: "line" | "none" };
+/** `icon` "success": a check before the title (the screen after an export). */
+export type TopBar = { title: string; edge: "line" | "none"; icon?: "success" };
 
 // The titles screens ask for, oldest first: the newest one shows (a
 // screen that replaces another mounts before the old one is gone).
@@ -64,17 +65,17 @@ function subscribe(f: () => void) {
  * `edge` "none" when the screen draws the line under the bar itself
  * (the upload strip of "Untertitel wählen"). Off outside the shell.
  */
-export function useTopBarTitle(title: string, edge: TopBar["edge"], on: boolean): void {
+export function useTopBarTitle(title: string, edge: TopBar["edge"], on: boolean, icon?: TopBar["icon"]): void {
   useLayoutEffect(() => {
     if (!on) return;
-    const entry = { bar: { title, edge } };
+    const entry = { bar: { title, edge, icon } };
     asked = [...asked, entry];
     publish();
     return () => {
       asked = asked.filter((e) => e !== entry);
       publish();
     };
-  }, [title, edge, on]);
+  }, [title, edge, on, icon]);
 }
 
 /** AppShell: the title the screen asked for, null until one did. */

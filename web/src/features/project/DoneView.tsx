@@ -35,7 +35,7 @@ import type { JobStatus } from "@/features/jobs/types";
 import { useMediaQuery } from "@/features/editor/v2/hooks";
 import { BonusClips } from "./done/BonusClips";
 import { CaptionFiles } from "./done/CaptionFiles";
-import { PostText } from "./done/PostText";
+import { initialPostText, PostText } from "./done/PostText";
 import { Survey } from "./done/Survey";
 import { Tip } from "./done/Tip";
 import { downloadHref, exportFiles, preparingLabel, useShareFile } from "./done/useShareFile";
@@ -68,6 +68,8 @@ export function DoneView({
   // ── preview ──────────────────────────────────────────────────────
   const videoRef = useRef<HTMLVideoElement>(null);
   const [needsTap, setNeedsTap] = useState(false);
+  // The post text as its field holds it (PostText is controlled).
+  const [post, setPost] = useState(() => initialPostText(job));
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !watchSrc) return;
@@ -135,7 +137,7 @@ export function DoneView({
           <Button
             size="md"
             className="flex w-full items-center justify-center gap-2 py-3 tabular-nums"
-            onClick={share.share}
+            onClick={() => void share.share()}
             disabled={share.state === "preparing"}
             data-testid="done-share"
             data-state={share.state}
@@ -176,7 +178,7 @@ export function DoneView({
         </div>
       </div>
 
-      <PostText job={job} />
+      <PostText job={job} text={post} onText={setPost} />
       <CaptionFiles job={job} />
       <BonusClips job={job} />
 

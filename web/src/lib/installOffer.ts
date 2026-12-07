@@ -4,8 +4,9 @@
  * standalone, fullscreen or minimal-ui; iOS: navigator.standalone), is it
  * an iPhone or iPad (Safari's own steps), is it a phone or a tablet at all
  * (a computer gets nothing). Apart from lib/installPrompt, which every
- * /app screen loads to keep the browser's prompt: only Einstellungen needs
- * this.
+ * /app screen loads to keep the browser's prompt: Einstellungen, and the
+ * Vorschau after an export (isHandheld: share on a phone or tablet,
+ * download on a computer).
  */
 import type { InstallState } from "./installPrompt";
 

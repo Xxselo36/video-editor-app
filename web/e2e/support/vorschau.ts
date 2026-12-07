@@ -11,8 +11,8 @@ import { API, WEB } from "./env";
 
 export const TOUR_DONE = { "cleocuts.editor.tourDone.v1": "1" };
 
-/** Safari on an iPhone: the Vorschau saves the export through the share
- *  sheet ("Save video"; features/start/ios isIOS). */
+/** Safari on an iPhone: the Vorschau shares the export through the share
+ *  sheet ("Share"; features/start/ios isIOS: up to 250 MB there). */
 export const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 
@@ -62,20 +62,67 @@ export function renderPosts(page: Page, jobId: string): Record<string, unknown>[
 }
 
 /** A browser that can share video files; the names it was given to
- *  share: sharedFiles(). */
+ *  share: sharedFiles() (and "share:<name>" in clipboardLog()). */
 export async function fakeShareSheet(page: Page) {
   await page.addInitScript(() => {
-    const w = window as unknown as { __shared: string[] };
+    const w = window as unknown as { __shared: string[]; __log?: string[] };
     w.__shared = [];
     Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true });
     Object.defineProperty(navigator, "share", {
       value: (d: ShareData) => {
-        w.__shared.push(d.files?.[0]?.name ?? "");
+        const name = d.files?.[0]?.name ?? "";
+        w.__shared.push(name);
+        (w.__log ??= []).push(`share:${name}`);
         return Promise.resolve();
       },
       configurable: true,
     });
   });
+}
+
+/** A browser that can't share files (Firefox; the Chromium of these
+ *  tests may have Web Share or not): the phone gets the download path. */
+export async function noShareSheet(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", { value: undefined, configurable: true });
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+  });
+}
+
+/** A clipboard that keeps what was written: "copy:<text>" in
+ *  clipboardLog(), in turn with the shares of fakeShareSheet. */
+export async function fakeClipboard(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __log?: string[] };
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: (t: string) => {
+          (w.__log ??= []).push(`copy:${t}`);
+          return Promise.resolve();
+        },
+      },
+      configurable: true,
+    });
+  });
+}
+
+/** What fakeClipboard and fakeShareSheet were given, in turn. */
+export const clipboardLog = (page: Page) => page.evaluate(() => (window as unknown as { __log?: string[] }).__log ?? []);
+
+/** GET /jobs/{id} answers with the primary file listed at `bytes` (the
+ *  page decides share or download by it; the file itself stays small). */
+export async function listPrimaryAs(page: Page, jobId: string, bytes: number) {
+  await page.route(
+    (u) => u.pathname === `/jobs/${jobId}`,
+    async (r) => {
+      if (r.request().method() !== "GET") return r.fallback();
+      const res = await r.fetch();
+      const job = await res.json();
+      if (Array.isArray(job.downloads))
+        job.downloads = job.downloads.map((d: { format: string }) => (d.format === "primary" ? { ...d, bytes } : d));
+      return r.fulfill({ response: res, json: job });
+    },
+  );
 }
 
 export const sharedFiles = (page: Page) => page.evaluate(() => (window as unknown as { __shared: string[] }).__shared);

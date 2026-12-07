@@ -66,15 +66,27 @@
   flex: none;
 }
 .barTitle {
+  display: flex;
   flex: 1;
+  align-items: center;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.015em;
   color: var(--text-strong);
+}
+/* The title's text ends in "…" where the bar is too narrow for it. */
+.barText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A check before the title (the screen after an export). */
+.barIcon {
+  flex: none;
+  margin-right: 6px;
+  color: var(--success);
 }
 /* A screen's action (the Vorschau's menu): its 44 px target on the edge. */
 .trailing {

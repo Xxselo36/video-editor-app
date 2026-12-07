@@ -10,11 +10,11 @@
  *             other poster once one failed). Neither: the video's first
  *             frame through #t=0.001 (iOS paints none before play, nor
  *             does Chromium on a phone), never once the video was started
- *   start     "Video sichern" of an export finished during the visit is
+ *   start     "Teilen" of an export finished during the visit is
  *             fetched once the frame has its picture (a still that
  *             decoded, or the video's first frame once drawn), or 2.5 s
  *             after done
- *   playing   that fetch holds while the video plays ("Save video" again)
+ *   playing   that fetch holds while the video plays ("Share" again)
  *             and goes on from where it stopped (Range) once it stops
  *   retries   a file fetch that fails is tried twice more, each going on
  *             from where the last stopped: ready, and one tap shares it;
@@ -41,6 +41,7 @@ import {
   ANDROID_UA,
   fakeShareSheet,
   holdRequests,
+  listPrimaryAs,
   IPHONE_UA,
   openVorschau,
   sharedFiles,
@@ -54,7 +55,7 @@ import {
 type Store = "local" | "r2";
 
 /** The Vorschau's note (iPhone / iPad) and the editor Done view's. */
-const SAVE_FAILED = "Couldn't get the video ready for Photos. Download saves it to Files instead.";
+const SAVE_FAILED = "Couldn't get the video ready to share. Download saves it to Files instead.";
 const SHARE_FAILED = "Couldn't get the video ready to share. Download it instead.";
 
 /** The stub's media, as the block expects; R2: moto's origin. */
@@ -229,7 +230,7 @@ async function breakingFile(page: Page, jobId: string, size: number, sent: numbe
   };
 }
 
-/** Every label "Video sichern" / "Save / Share…" showed, in turn. */
+/** Every label "Teilen" / "Save / Share…" showed, in turn. */
 async function recordShareLabels(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as { __labels: string[] };
@@ -332,22 +333,6 @@ function fileFetches(page: Page, jobId: string, storage: string | null) {
     if (entry) entry.failed = r.failure()?.errorText ?? "failed";
   });
   return out;
-}
-
-/** GET /jobs/{id} answers with the primary file listed at `bytes` (the
- *  page decides share or download by it; the file itself stays small). */
-async function listPrimaryAs(page: Page, jobId: string, bytes: number) {
-  await page.route(
-    (u) => u.pathname === `/jobs/${jobId}`,
-    async (r) => {
-      if (r.request().method() !== "GET") return r.fallback();
-      const res = await r.fetch();
-      const job = await res.json();
-      if (Array.isArray(job.downloads))
-        job.downloads = job.downloads.map((d: { format: string }) => (d.format === "primary" ? { ...d, bytes } : d));
-      return r.fulfill({ response: res, json: job });
-    },
-  );
 }
 
 /** A browser that refuses to share like Chromium over its 50 MiB
@@ -483,7 +468,7 @@ function doneTests(store: Store) {
     });
   });
 
-  test.describe("Video sichern on an iPhone", () => {
+  test.describe("Teilen on an iPhone", () => {
     test.use({ userAgent: IPHONE_UA });
 
     test("finished during the visit: nothing fetched before the frame has its picture, or 2.5 s after done", async ({
@@ -661,7 +646,7 @@ function doneTests(store: Store) {
         await expect(save).toHaveAttribute("data-state", "preparing");
         file.release();
         await expect(save).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
-        await expect(save).toHaveText("Save video");
+        await expect(save).toHaveText("Share");
         await save.click();
         await sharedOnce(page, "tiktok_3_mistakes_final_cleocuts_9x16.mp4");
       } finally {
@@ -692,12 +677,12 @@ function doneTests(store: Store) {
         expect(from).toBeGreaterThan(0);
         expect(from).toBeLessThanOrEqual(420_000);
         // Once counting, the label never fell back: no bare "Preparing…"
-        // between the tries, no smaller percent; then "Save video".
+        // between the tries, no smaller percent; then "Share".
         const labels = await shareLabels(page);
         const first = labels.findIndex((l) => /\d%$/.test(l));
         expect(first, labels.join(" | ")).toBeGreaterThanOrEqual(0);
         const after = labels.slice(first);
-        expect(after.at(-1), labels.join(" | ")).toBe("Save video");
+        expect(after.at(-1), labels.join(" | ")).toBe("Share");
         const nums = after.slice(0, -1).map((l) => Number(/^Preparing… (\d+)%$/.exec(l)?.[1] ?? NaN));
         expect(nums.every((n, i) => Number.isFinite(n) && (i === 0 || n >= nums[i - 1])), labels.join(" | ")).toBe(true);
         await save.click();
@@ -741,11 +726,11 @@ function doneTests(store: Store) {
       await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 60_000 });
       const save = page.getByTestId("done-share");
       await expect(save).toHaveText(/^Preparing… [1-9]\d?%$/, { timeout: 30_000 });
-      // Play: the fetch stops at once, the button is "Save video" again.
+      // Play: the fetch stops at once, the button is "Share" again.
       await page.getByTestId("preview-play").click();
       await expect(frame(page)).toHaveAttribute("data-playing", "true");
       await expect(save).toHaveAttribute("data-state", "idle");
-      await expect(save).toHaveText("Save video");
+      await expect(save).toHaveText("Share");
       await expect.poll(() => fetches.at(-1)?.failed).toBeTruthy();
       const tries = fetches.length;
       await page.waitForTimeout(2_500);
@@ -817,7 +802,7 @@ function doneTests(store: Store) {
   test.describe("an iPhone's file over 50 MiB", () => {
     test.use({ userAgent: IPHONE_UA });
 
-    test("still Save video: WebKit has no such limit (the cap is 250 MB there)", async ({ page, stub }, info) => {
+    test("still Share: WebKit has no such limit (the cap is 250 MB there)", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
       await fakeShareSheet(page);

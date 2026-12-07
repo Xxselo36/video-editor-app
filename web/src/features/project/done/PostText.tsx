@@ -1,8 +1,10 @@
 "use client";
 /**
  * The post text of an export (UX11): the AI caption and hashtags,
- * editable (saved on blur), Copy; no regenerate (G7). The editor's Done
- * view and the Vorschau's "Mehr zum Video".
+ * editable (saved on blur), Copy; no regenerate (G7). The screen after an
+ * export and the editor's Done view. The text is the caller's
+ * (`text`, `onText`): the platform tiles copy what the field holds now,
+ * saved or not.
  */
 import { Check, Copy } from "lucide-react";
 import { useRef, useState } from "react";
@@ -13,15 +15,15 @@ import { useT } from "@/i18n";
 import type { JobStatus } from "@/features/jobs/types";
 import { saveSocialCaption } from "../projectApi";
 
-function initialPostText(job: JobStatus): string {
+/** The text the field starts with: the user's edit, else the AI caption and its hashtags. */
+export function initialPostText(job: JobStatus): string {
   if (job.social_caption_edited != null) return job.social_caption_edited;
   const tags = (job.social_hashtags ?? []).map((h) => `#${h.replace(/^#/, "")}`).join(" ");
   return [job.social_caption ?? "", tags].filter(Boolean).join("\n\n");
 }
 
-export function PostText({ job }: { job: JobStatus }) {
+export function PostText({ job, text: post, onText }: { job: JobStatus; text: string; onText: (text: string) => void }) {
   const t = useT();
-  const [post, setPost] = useState(() => initialPostText(job));
   const savedPost = useRef(post);
   const [postState, setPostState] = useState<"idle" | "saving" | "saved" | "failed" | "copied">("idle");
   const savePost = () => {
@@ -68,7 +70,7 @@ export function PostText({ job }: { job: JobStatus }) {
         id={`post-${job.id}`}
         value={post}
         onChange={(e) => {
-          setPost(e.target.value);
+          onText(e.target.value);
           if (postState !== "saving") setPostState("idle");
         }}
         onBlur={savePost}

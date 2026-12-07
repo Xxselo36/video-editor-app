@@ -1,5 +1,5 @@
 // The export's files, when the Vorschau fetches one ahead (plan D21), and
-// the share session behind "Video sichern" / "Save / Share…".
+// the share session behind "Teilen" / "Save / Share…".
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TFn } from "@/i18n";
 import { RETRY_WAITS_MS, type OnProgress } from "../share";
@@ -10,6 +10,7 @@ import {
   preparingLabel,
   ShareSession,
   TAP_COUNTS_MS,
+  needsSecondTap,
   type Prepared,
 } from "./useShareFile";
 
@@ -398,8 +399,20 @@ describe("ShareSession", () => {
     await late.s.start(true);
     expect(late.share).not.toHaveBeenCalled();
     expect(late.last()).toBe("ready");
+    // said, so the page can ask for the next tap ("Ready. Tap again to share.")
+    expect(late.states.at(-1)).toEqual({ state: "ready", progress: null, late: true });
     late.s.tap();
     expect(late.share).toHaveBeenCalledTimes(1);
+    // shared from the tap: not late
+    expect(quick.states.at(-1)).toEqual({ state: "ready", progress: null });
+  });
+
+  it("needsSecondTap: the session's rule (within 5 s of the tap, and the browser still counts it)", () => {
+    expect(needsSecondTap(1_000, 1_000 + TAP_COUNTS_MS - 1, true)).toBe(false);
+    expect(needsSecondTap(1_000, 1_000 + TAP_COUNTS_MS, true)).toBe(true);
+    expect(needsSecondTap(1_000, 1_100, false)).toBe(true);
+    // a browser that says nothing about it (Safari before 16.4): the next tap shares
+    expect(needsSecondTap(1_000, 1_100, undefined)).toBe(true);
   });
 
   // Review F4: each try started from 0 again ("90 %", "Preparing…", "5 %").

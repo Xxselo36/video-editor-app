@@ -16,13 +16,17 @@
  *               downloadable until the new one is done
  *   finishing   Exportieren runs: the working button, "you can close
  *               this page", the place in line
- *   done        the export (its frame always has a picture: ExportedVideo):
- *               "Video sichern" on an iPhone or iPad (the share sheet
- *               saves it to Photos; "Wird vorbereitet… 42 %" while the
+ *   done        "Exportiert" (the top bar on phones, a header row on a
+ *               desktop) and "Fertig" (to Projekte); the export (its
+ *               frame always has a picture: ExportedVideo); "Teilen" on
+ *               a phone or tablet whose browser can share the file
+ *               (the share sheet; "Wird vorbereitet… 42 %" while the
  *               file comes in), else, or when that fails, "Herunterladen"
- *               (with a note why: it goes to Files); Feinschliff (POST
- *               /reopen); "Mehr zum Video" (post text, SRT / VTT, bonus
- *               clips, other formats); survey and tip
+ *               (with a note why); "Teilen auf" (TikTok, Instagram,
+ *               YouTube, WhatsApp, Andere: done/platforms.ts); the quick
+ *               actions (Neues Video, Weiter bearbeiten: POST /reopen,
+ *               the downloads, SRT / VTT); post text, bonus clips;
+ *               survey and tip
  *   failed      the reason, "Anderes Video probieren"
  *
  * Ready and edited also say when an export failed (Exportieren tries
@@ -42,8 +46,9 @@
  * next/dynamic of their own: one inside a dynamic chunk makes Turbopack
  * copy the i18n and API modules into every route's first load, +16 KB.)
  */
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Download, Film, TriangleAlert } from "lucide-react";
+import { CircleCheck, Download, Film, Share, Share2, TriangleAlert } from "lucide-react";
 import {
   Fragment,
   useCallback,
@@ -58,14 +63,16 @@ import {
 } from "react";
 import { PageTitle } from "@/components/PageTitle";
 import { useInShell } from "@/components/shell/useShell";
-import { Button, buttonClass } from "@/components/ui/Button";
+import { Button, buttonClass, PRESS } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
+import { track } from "@/lib/analytics";
 import { useMediaReady, useMediaUrl } from "@/lib/api";
 import { fmtClock } from "@/lib/clock";
 import { describeError, jobErrorText } from "@/lib/errors";
+import { isHandheld } from "@/lib/installOffer";
 import { hasPendingSaves } from "@/lib/pendingSaves";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { readDocCopy, unsavedDocKey } from "@/features/editor/session/unsavedDoc";
@@ -80,8 +87,10 @@ import type { JobStatus } from "@/features/jobs/types";
 import { useIsIOS } from "@/features/start/videoPicker";
 import { getLiveUploads, subscribe as subscribeUploads, useLocalWide } from "@/features/upload/uploadState";
 import { BonusClips } from "./done/BonusClips";
-import { CaptionFiles } from "./done/CaptionFiles";
-import { PostText } from "./done/PostText";
+import { PlatformRow } from "./done/PlatformRow";
+import { copyText, downloadNow, hintFor, tileMode, COPY_ON_TILE, type Hint, type Platform } from "./done/platforms";
+import { initialPostText, PostText } from "./done/PostText";
+import { QuickActions } from "./done/QuickActions";
 import { Survey } from "./done/Survey";
 import { Tip } from "./done/Tip";
 import {
@@ -92,7 +101,7 @@ import {
   useShareFile,
   type Connection,
 } from "./done/useShareFile";
-import { costLine, downloadLabel } from "./exportsInfo";
+import { costLine } from "./exportsInfo";
 import ExportedVideo from "./ExportedVideo";
 import { unsavedOnDevice } from "./finish";
 import { markRefine } from "./nav";
@@ -108,7 +117,6 @@ import s from "./preview.module.css";
 
 const TITLE_ID = "preview-title";
 const SAVE_ID = "preview-save";
-const PANEL_ID = "preview-more-panel";
 const OPEN_ID = "preview-open-refine";
 const WHY_ID = "preview-open-why";
 // The render failures Exportieren tries again ("your edits are saved");
@@ -118,7 +126,7 @@ const RENDER_FAILURES = new Set(["render_failed", "render_unavailable", "render_
 /** Another tab's copies (the storage event): read once they stop changing for this long. */
 const STORAGE_CHECK_MS = 250;
 
-/** "Video sichern" fetches ahead once the frame has its picture, or this long after done. */
+/** "Teilen" fetches ahead once the frame has its picture, or this long after done. */
 const PICTURE_WAIT_MS = 2_500;
 
 /** An upload runs in this page: closing it would stop the upload. */
@@ -351,11 +359,30 @@ function measureRoom(w: HTMLElement) {
   w.style.setProperty("--below", `${Math.ceil(info.getBoundingClientRect().bottom - f.bottom)}px`);
 }
 
+/** Phones in the app shell: the top bar has the title, ⋯ and Fertig. */
+function useInBar(): boolean {
+  const desktop = useIsDesktop();
+  const shell = useInShell();
+  return shell && !desktop;
+}
+
+/** "Fertig" after an export: to Projekte (a push: Back after the editor's
+ *  export would be the editor, after a deep link outside the app). */
+function DoneClose({ inBar }: { inBar?: boolean }) {
+  const t = useT();
+  return (
+    <Link href="/app" className={cx(s.close, PRESS)} data-in-bar={inBar || undefined} data-testid="done-close">
+      {t("app.done.close")}
+    </Link>
+  );
+}
+
 /** Name · length · ⋯ (rename, delete, and what the tile's menu has). */
 function TitleRow({
   name,
   seconds,
   project,
+  done,
   onMenu,
   onOpen,
 }: {
@@ -363,20 +390,32 @@ function TitleRow({
   /** The edit's length; 0 while there is none. */
   seconds: number;
   project: Project;
+  /** Exported: the top bar says so (✓ Exportiert) and has Fertig. */
+  done: boolean;
   onMenu: (action: "rename" | "delete") => void;
   onOpen: (href: string) => void;
 }) {
   const t = useT();
   const desktop = useIsDesktop();
-  const shell = useInShell();
   // Phones in the app shell: the ⋯ sits at the end of the top bar.
-  const inBar = shell && !desktop;
+  const inBar = useInBar();
   const menu = <ProjectMenu p={project} size="lg" onAction={onMenu} onOpen={onOpen} />;
   return (
     // (data-len: the ⋯ ends the length's line on a desktop; without one,
     // processing or failed, the title's)
     <div className={s.trow} data-len={seconds > 0 || undefined}>
-      <PageTitle bar={t("editor.preview")} trailing={inBar ? menu : undefined} />
+      <PageTitle
+        bar={done ? t("app.done.title") : t("editor.preview")}
+        barIcon={done ? "success" : undefined}
+        trailing={
+          inBar ? (
+            <>
+              {menu}
+              {done && <DoneClose inBar />}
+            </>
+          ) : undefined
+        }
+      />
       {/* Named as it reads: breakable()'s separator boxes would add spaces to the name. */}
       <h1 id={TITLE_ID} className={s.title} tabIndex={-1} aria-label={name} data-testid="preview-title">
         {desktop ? breakable(name) : name}
@@ -414,9 +453,13 @@ export default function PreviewScreen({
   const online = useOnline();
   const uploadsHere = useUploadsHere();
   const ios = useIsIOS();
+  // A phone or a tablet (read once: this screen renders in the browser
+  // only, ProjectPage): the export is shared there, downloaded on a computer.
+  const [handheld] = useState(() => isHandheld(window));
+  // Phones in the app shell: "Exportiert" and Fertig are in the top bar.
+  const inBar = useInBar();
   const mediaReady = useMediaReady();
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
-  const [more, setMore] = useState(false);
   const [reopen, setReopen] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   // Exportieren ran while the page was open (an instant export too).
   const [finishedHere, setFinishedHere] = useState(false);
@@ -431,6 +474,23 @@ export default function PreviewScreen({
   // keeps the focus), with the name it had then. Any other change of
   // state clears it (an export, one that failed): a rename says nothing.
   const [seenState, setSeenState] = useState(state);
+  // After an export: the post text as the field holds it (the platform
+  // tiles copy it, saved or not), the tile tapped last (its ring while the
+  // file comes in) and the hint under the row. A new export starts over.
+  const [post, setPost] = useState(() => initialPostText(job));
+  const [tapped, setTapped] = useState<{ platform: Platform; at: number } | null>(null);
+  const [hint, setHint] = useState<Hint | null>(null);
+  const exportKey = `${job.id}:${job.renders_ok ?? 0}`;
+  const [seenExport, setSeenExport] = useState(exportKey);
+  if (seenExport !== exportKey) {
+    setSeenExport(exportKey);
+    setPost(initialPostText(job));
+    setTapped(null);
+    setHint(null);
+  }
+  // The exports this visit downloaded already (a desktop's platform link
+  // then only opens its tab: no second copy of the file).
+  const downloaded = useRef(new Set<number>());
   const [news, setNews] = useState<{ key: MessageKey; name: string } | null>(null);
   if (seenState !== state) {
     setSeenState(state);
@@ -443,6 +503,9 @@ export default function PreviewScreen({
             ? "app.projects.announceFailed"
             : null;
     setNews(key ? { key, name } : null);
+    // The platform row's hint and waiting tile belong to the state they were tapped in.
+    setTapped(null);
+    setHint(null);
   }
   // The Vorschau tab comes back to this one (pickPreview).
   useEffect(() => rememberPreview(job.id), [job.id]);
@@ -464,7 +527,8 @@ export default function PreviewScreen({
     name: shownName,
   };
 
-  // Saving the export (D21): the share sheet on an iPhone / iPad. An
+  // Sharing the export (D21): the share sheet on a phone or tablet whose
+  // browser can share the file (iOS up to 250 MB, else 50 MiB). An
   // export finished during the visit is fetched ahead, at low priority,
   // once the frame has its picture (ExportedVideo onPicture) or
   // PICTURE_WAIT_MS after done, whichever comes first, and never while
@@ -482,7 +546,7 @@ export default function PreviewScreen({
   const files = exportFiles(job);
   const connection = (navigator as Navigator & { connection?: Connection }).connection;
   const share = useShareFile(job, files.primary, {
-    on: ios && state === "done",
+    on: handheld && state === "done",
     prefetch: prefetchAhead(finishedHere, connection) && pictured === gen && !playing,
   });
 
@@ -496,7 +560,7 @@ export default function PreviewScreen({
     if (document.activeElement && document.activeElement !== document.body) return;
     document.getElementById(state === "done" ? SAVE_ID : TITLE_ID)?.focus({ preventScroll: true });
   }, [state]);
-  // "Video sichern" gave up: the focus it had goes on to the Download in its place.
+  // "Teilen" gave up: the focus it had goes on to the Download in its place.
   const shareFailed = share.state === "failed";
   useEffect(() => {
     if (!shareFailed || (document.activeElement && document.activeElement !== document.body)) return;
@@ -534,20 +598,47 @@ export default function PreviewScreen({
       setReopen({ busy: false, error: describeError(e, t) });
     }
   };
-  const panel = useRef<HTMLDivElement>(null);
-  const toggleMore = () => {
-    const open = !more;
-    setMore(open);
-    const el = panel.current;
-    if (!open || !el) return;
-    // Opened under the fold: once it has its height, it comes up.
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.setTimeout(
-      () => {
-        if (el.closest("[data-more]")) el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
-      },
-      reduce ? 0 : 320,
-    );
+
+  // After an export: what the platform row does (done/platforms.ts).
+  const primary = files.primary?.format ?? "primary";
+  const primaryHref = downloadHref(job, primary);
+  const primaryName = job.download_names?.[primary];
+  const mode = tileMode(handheld, share.state);
+  /** The big Teilen: shares now, or once the file is in (the 5 s rule). */
+  const shareNow = () => {
+    share.share();
+    setTapped(null);
+    setHint(null);
+  };
+  const onTile = (platform: Platform) => {
+    // In the tap, in this order, nothing awaited before the share: the
+    // copy only checks the tap, share() uses it up (WebKit refuses the
+    // other order).
+    const text = COPY_ON_TILE && mode !== "desktop" && post.trim() ? post : "";
+    if (mode === "share") {
+      const copied = copyText(text);
+      const at = share.share();
+      setTapped({ platform, at });
+      track("platform_tapped", { platform, via: "share" });
+      void copied.then((ok) => setHint(hintFor({ mode, platform, copied: ok })));
+    } else if (mode === "download") {
+      const copied = copyText(text);
+      // An iPhone or iPad only copies: its download lands in Files, which
+      // the apps don't read (Herunterladen and its note are there).
+      if (!ios && mediaReady) downloadNow(primaryHref, primaryName);
+      setTapped(null);
+      track("platform_tapped", { platform, via: "download" });
+      void copied.then((ok) => setHint(hintFor({ mode, platform, copied: ok, ios })));
+    } else {
+      // The link opens the tab itself; the first one of this export also downloads it.
+      const first = mediaReady && !downloaded.current.has(gen);
+      if (first) {
+        downloadNow(primaryHref, primaryName);
+        downloaded.current.add(gen);
+      }
+      track("platform_tapped", { platform, via: "tab" });
+      setHint(hintFor({ mode, platform, first }));
+    }
   };
 
   const titleRow = (
@@ -555,6 +646,7 @@ export default function PreviewScreen({
       name={name}
       seconds={timelineSeconds(job.edit_segments)}
       project={project}
+      done={state === "done"}
       onMenu={setDialog}
       onOpen={openEditor}
     />
@@ -700,33 +792,36 @@ export default function PreviewScreen({
       </>
     );
   } else if (state === "done") {
-    const sharing = share.state !== "off" && share.state !== "failed";
     const preparing = share.state === "preparing";
     actions = (
       <>
-        {sharing ? (
+        {mode === "share" ? (
+          // Not unavailable while the file comes in: a tap then shares it
+          // once it is in (aria-busy; the label says how far it is).
           <Button
             key="save"
             id={SAVE_ID}
             size="lg"
             className={s.act}
-            aria-disabled={preparing || undefined}
-            onClick={preparing ? undefined : share.share}
+            aria-busy={preparing || undefined}
+            onClick={shareNow}
             data-testid="done-share"
             data-state={share.state}
           >
-            <Icon icon={Download} size={19} />
-            {preparing ? preparingLabel(t, lang, share.progress) : t("app.preview.save")}
+            <Icon icon={ios ? Share : Share2} size={19} />
+            {preparing ? preparingLabel(t, lang, share.progress) : t("app.done.share")}
           </Button>
         ) : (
           <a
             key="save"
             id={SAVE_ID}
             className={cx(buttonClass("primary", "lg"), s.act)}
-            href={mediaReady ? downloadHref(job, files.primary?.format ?? "primary") : undefined}
-            download={job.download_names?.[files.primary?.format ?? "primary"] ?? true}
+            href={mediaReady ? primaryHref : undefined}
+            download={primaryName ?? true}
+            // (a desktop's platform links then download it no more)
+            onClick={() => downloaded.current.add(gen)}
             data-testid="done-download"
-            data-format={files.primary?.format ?? "primary"}
+            data-format={primary}
           >
             <Icon icon={Download} size={19} />
             {t("app.done.download")}
@@ -735,26 +830,10 @@ export default function PreviewScreen({
         <div key="saveStatus" className={s.status} role="status">
           {shareFailed && (
             <p className={s.note} data-testid="done-share-failed">
-              {t("app.preview.saveFailed")}
+              {t(ios ? "app.preview.saveFailed" : "app.done.shareFailed")}
             </p>
           )}
         </div>
-        <Button
-          key="refine"
-          size="lg"
-          variant="tint"
-          className={s.act}
-          aria-disabled={reopen.busy || undefined}
-          onClick={reopen.busy ? undefined : () => void refineExport()}
-          data-testid="preview-refine"
-        >
-          {t(reopen.busy ? "app.header.opening" : "app.preview.refine")}
-        </Button>
-        {reopen.error && (
-          <p key="error" className={s.error} role="alert" data-testid="preview-error">
-            {reopen.error}
-          </p>
-        )}
       </>
     );
   } else if (state === "failed") {
@@ -777,62 +856,51 @@ export default function PreviewScreen({
     );
   }
 
-  const others = files.all.filter((d) => d.format !== files.primary?.format);
+  // One Herunterladen per file: the main one is the big button unless that
+  // is Teilen.
+  const listed = mode === "share" ? files.all : files.all.filter((d) => d.format !== primary);
+  const hintShown: Hint | null = share.late && tapped !== null && tapped.at === share.askedAt ? { key: "app.done.hint.again" } : hint;
 
   return (
     <section className={s.root} data-testid="preview" data-state={state} aria-labelledby={TITLE_ID}>
-      <div
-        ref={watch}
-        className={s.watch}
-        data-shape={wide ? "wide" : "tall"}
-        data-more={(state === "done" && more) || undefined}
-      >
+      <div ref={watch} className={s.watch} data-shape={wide ? "wide" : "tall"}>
+        {state === "done" && !inBar && (
+          <div className={s.doneHead} data-testid="done-header">
+            <p className={s.doneTitle}>
+              <Icon icon={CircleCheck} size={20} />
+              {t("app.done.title")}
+            </p>
+            <DoneClose />
+          </div>
+        )}
         <div className={s.media}>{frame}</div>
         <div className={s.info}>
           {titleRow}
           {actions && <div className={s.acts}>{actions}</div>}
-          {state === "done" && (
-            <button
-              type="button"
-              className={s.disc}
-              aria-expanded={more}
-              aria-controls={PANEL_ID}
-              onClick={toggleMore}
-              data-testid="preview-more"
-            >
-              {t("app.preview.more")}
-              <Icon icon={ChevronRight} size={17} />
-            </button>
-          )}
         </div>
         {state === "done" && (
           <div className={s.after}>
-            <div ref={panel} id={PANEL_ID} className={s.panel} data-testid="preview-more-panel">
-              <div className={s.panelClip} inert={!more}>
-                <div className={s.moreBody}>
-                  <PostText job={job} />
-                  <CaptionFiles job={job} />
-                  <BonusClips job={job} level={2} />
-                  {others.length > 0 && (
-                    <div className={s.files}>
-                      {others.map((d) => (
-                        <a
-                          key={d.format}
-                          className={s.file}
-                          href={mediaReady ? downloadHref(job, d.format) : undefined}
-                          download={job.download_names?.[d.format] ?? true}
-                          data-testid="done-download"
-                          data-format={d.format}
-                        >
-                          <Icon icon={Download} size={16} />
-                          {t("app.done.download")}
-                          <span className={s.fileMeta}>{downloadLabel(d.format, d.bytes, job.output_aspect ?? null, t)}</span>
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+            <PlatformRow
+              mode={mode}
+              ios={ios}
+              pending={tapped && (share.state === "idle" || share.state === "preparing") ? tapped.platform : null}
+              hint={hintShown ? t(hintShown.key, hintShown.params) : ""}
+              onTile={onTile}
+            />
+            <QuickActions
+              job={job}
+              downloads={listed}
+              opening={reopen.busy}
+              onEditAgain={() => void refineExport()}
+            />
+            {reopen.error && (
+              <p className={s.error} role="alert" data-testid="preview-error">
+                {reopen.error}
+              </p>
+            )}
+            <div className={s.more}>
+              <PostText job={job} text={post} onText={setPost} />
+              <BonusClips job={job} level={2} />
             </div>
             <div className={s.extras}>
               <Tip job={job} />

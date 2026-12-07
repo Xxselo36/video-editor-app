@@ -567,7 +567,7 @@ export const enApp = {
   "app.done.saving": "Saving…",
   "app.done.saved": "Saved",
   "app.done.saveFailed": "Couldn't save the text. Copy it to keep it.",
-  "app.done.captionFiles": "Caption files:",
+  "app.done.captionFiles": "Caption files",
   "app.done.editAgain": "Edit again",
   "app.done.newVideo": "New video",
   "app.done.freeLeftOne": "{left} of {total} free export left for this video",
@@ -581,6 +581,24 @@ export const enApp = {
   "app.done.surveyWhat": "What did you change? (optional)",
   "app.done.surveySend": "Send",
   "app.done.surveyThanks": "Thanks, that helps us a lot.",
+  // The screen after an export ("Exportiert"): header, close, the big share, the platform row and its hints.
+  "app.done.title": "Exported",
+  "app.done.close": "Done",
+  "app.done.share": "Share",
+  "app.done.shareTo": "Share to",
+  // A platform button's name; {platform}: TikTok, Instagram, YouTube Shorts, WhatsApp.
+  "app.done.shareOn": "Share to {platform}",
+  "app.done.other": "Other",
+  "app.done.otherAria": "Other apps",
+  // Hints under the platform row; {platform} as the share sheet names the app: TikTok, Instagram, YouTube, WhatsApp.
+  "app.done.hint.copied": "Text copied. Now pick {platform}.",
+  "app.done.hint.pick": "Now pick {platform}.",
+  "app.done.hint.copiedApp": "Text copied. Now pick an app.",
+  "app.done.hint.again": "Ready. Tap again to share.",
+  "app.done.hint.phoneFallback": "Text copied, video downloading. Then open {platform} and upload it there.",
+  "app.done.hint.downloadThen": "Downloading the video. Then open {platform} and upload it there.",
+  "app.done.hint.desktop": "Downloading the video. {platform} opens in a new tab.",
+  "app.done.hint.tab": "{platform} opens in a new tab.",
   "app.reedit.banner": "You're editing an exported video. The previous export stays available until you export again.",
   "app.reedit.captionsKept": "Its captions keep the look of the first export.",
 
@@ -590,7 +608,6 @@ export const enApp = {
   "app.preview.emptyBody": "Upload a video and you'll see it here.",
   "app.preview.uploading": "Your video is still uploading.",
   "app.preview.refine": "Fine-tune",
-  "app.preview.more": "More for this video",
   // The play button while the video plays
   "app.preview.pause": "Pause",
   "app.preview.fullscreen": "Full screen",
@@ -601,12 +618,10 @@ export const enApp = {
   // In the frame: the server couldn't build the preview of the edit (asked twice); Export still renders it
   "app.preview.unavailable": "The preview couldn't be made. Your edits are saved.",
   "app.preview.offline": "Can't reach the server right now. We'll keep trying.",
-  // iPhone and iPad: the share sheet saves it to Photos
-  "app.preview.save": "Save video",
-  // iPhone / iPad, under "Download" when "Save video" gave up (the file couldn't be fetched in three
-  // tries, or the share sheet refused it): Download saves to Files, not Photos. Photos and Files are
-  // the iOS apps' names in the language
-  "app.preview.saveFailed": "Couldn't get the video ready for Photos. Download saves it to Files instead.",
+  // iPhone / iPad, under "Download" when "Share" gave up (the file couldn't be fetched in three
+  // tries, or the share sheet refused it): Download saves to Files, not Photos. Files is the iOS
+  // app's name in the language
+  "app.preview.saveFailed": "Couldn't get the video ready to share. Download saves it to Files instead.",
   // Changed after an export: the file exported before
   "app.preview.previousVersion": "Download the previous version",
   // This browser kept changes (timeline or text) the server doesn't have yet; the editor restores them

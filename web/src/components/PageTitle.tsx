@@ -6,7 +6,8 @@
  *
  * In the app shell (components/shell): `bar` is the phone top bar's
  * title, `trailing` an action at the bar's end (the Vorschau's menu),
- * `edge` "none" when the screen draws the line under the bar itself.
+ * `edge` "none" when the screen draws the line under the bar itself,
+ * `barIcon` "success" a check before the bar's title (after an export).
  * The <h1> is for screen readers on phones (the bar shows the title) and
  * stands above the screen from 960 px. Without the shell (v1) the heading
  * is all there is. `bar` is also the browser tab's title, in the UI
@@ -28,15 +29,17 @@ export function PageTitle({
   id,
   trailing,
   edge = "line",
+  barIcon,
 }: {
   bar: string;
   children?: ReactNode;
   id?: string;
   trailing?: ReactNode;
   edge?: "line" | "none";
+  barIcon?: "success";
 }) {
   const shell = useShell();
-  useTopBarTitle(bar, edge, shell !== null);
+  useTopBarTitle(bar, edge, shell !== null, barIcon);
   useDocumentTitle(screenTitle(bar));
   const slot = shell?.trailing ?? null;
   return (

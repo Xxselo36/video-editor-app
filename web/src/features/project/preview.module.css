@@ -358,105 +358,305 @@
   color: var(--text-muted);
 }
 
-/* ── done: "Mehr zum Video" ── */
-.disc {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  margin-top: 4px;
-  padding: 0 6px 0 2px;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-body);
-  transition:
-    color 0.15s ease,
-    transform 0.16s var(--ease-out);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.disc:active {
-  transform: scale(0.97);
-}
-.disc > svg {
-  color: var(--text-muted);
-  transition: transform 0.2s var(--ease-out);
-}
-.watch[data-more] .disc > svg {
-  transform: rotate(90deg);
-}
 .after {
   width: 100%;
 }
-.panel {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.3s var(--ease-out);
+/* ── done: "Exportiert" (the screen after an export) ── */
+/* Phones: the frame gives up height so that the title, Teilen and the
+ * whole "Teilen auf" row (its label, circles and names) stay above the
+ * tab bar: 268 = 14 padding + 16 + 28 title row + 18 + 56 Teilen + 16
+ * + 24 "Teilen auf" + 84 circles and names + 12 air. The column keeps
+ * the phone's width (the 9:16 frame keeps its own, centred). */
+@media (max-width: 959.98px) {
+  .root[data-state="done"] {
+    --fh: clamp(200px, calc(100svh - var(--app-topbar, 56px) - var(--app-tabbar, 65px) - 268px), 560px);
+  }
+  .root[data-state="done"] .watch {
+    width: min(100%, 448px);
+  }
 }
-.watch[data-more] .panel {
-  grid-template-rows: 1fr;
-}
-/* Closed: hidden once it has folded away (and inert all along). */
-.panelClip {
-  min-height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  transition: visibility 0s linear 0.3s;
-}
-.watch[data-more] .panelClip {
-  visibility: visible;
-  transition-delay: 0s;
-}
-.moreBody {
+/* Desktop (and any page without the phone's top bar): ✓ Exportiert and
+ * Fertig above the video. */
+.doneHead {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 16px;
-  padding: 8px 0 4px;
-  opacity: 0;
-  transform: translateY(-6px);
-  transition: opacity 0.2s ease, transform 0.3s var(--ease-out);
-}
-.watch[data-more] .moreBody {
-  opacity: 1;
-  transform: none;
-}
-/* The export's other formats. */
-.files {
-  display: flex;
   width: 100%;
-  flex-direction: column;
-  gap: 8px;
+  min-height: 44px;
+  margin-bottom: 24px;
 }
-.file {
+.doneTitle {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-strong);
+}
+.doneTitle > svg {
+  color: var(--success);
+}
+/* Fertig: a quiet pill (the one violet is Teilen / Herunterladen), 44 px
+ * to tap. In the phone's top bar after ⋯: the bar's slot sits 10 px over
+ * the edge for ⋯'s clear space, the pill keeps the edge's 16 px. */
+.close {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 36px;
   padding: 0 14px;
   border: 1px solid var(--border-hover);
-  border-radius: 12px;
-  font-size: 14px;
+  border-radius: 9999px;
+  background: var(--surface-2);
+  font-size: 15px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--text-strong);
   text-decoration: none;
-  transition: border-color 0.15s ease, transform 0.16s var(--ease-out);
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
+  transition:
+    border-color 0.15s ease,
+    scale 0.16s var(--ease-out);
 }
-.file:active {
-  transform: scale(0.97);
+.close::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
 }
-.file > svg {
+.close[data-in-bar] {
+  margin-right: 10px;
+}
+
+/* "Teilen auf": the label, the tiles, the hint. */
+.platforms {
+  margin-top: 16px;
+}
+.shareTo {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
   color: var(--text-muted);
 }
-.fileMeta {
+/* Phones: one column per tile across the width (a label may stand out
+ * of its column on both sides, never into the next one's label). */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr));
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 84px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.circle {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border: 1px solid var(--border-hover);
+  border-radius: 9999px;
+  background: var(--surface-2);
+  color: var(--text-strong);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+.glyph {
+  width: 30px;
+  height: 30px;
+  vertical-align: 0;
+}
+.tile[data-platform="other"] .glyph {
+  width: 26px;
+  height: 26px;
+}
+.tileLabel {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--text-body);
+  transition: color 0.15s ease;
+}
+/* Waiting for the file after its tap (the share sheet opens by itself). */
+.tile[data-pending] .circle {
+  border: 2px solid var(--brand-hover);
+}
+/* The ring of focus on the circle, not on the cell. */
+.root .tile:focus-visible {
+  outline: none;
+}
+.root .tile:focus-visible .circle {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 3px;
+}
+/* A narrow column (a 320 px phone): smaller circles. */
+@container screen (max-width: 339.98px) {
+  .circle {
+    width: 52px;
+    height: 52px;
+  }
+  .glyph {
+    width: 26px;
+    height: 26px;
+  }
+  .tile[data-platform="other"] .glyph {
+    width: 22px;
+    height: 22px;
+  }
+  /* (Instagram, YouTube and WhatsApp side by side keep a gap) */
+  .tileLabel {
+    letter-spacing: -0.01em;
+  }
+}
+/* Said after a tap; the room of two lines kept on phones, so the list
+ * under it doesn't jump when a longer one comes. */
+.hint {
+  min-height: 2lh;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+
+/* The quick actions: one card of rows. */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 24px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-1);
+}
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 6px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  color: var(--text-strong);
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+/* The divider, inset to the label. */
+.row + .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 46px;
+  border-top: 1px solid var(--border);
+}
+button.row,
+a.row {
+  cursor: pointer;
+}
+.row:is(a, button):active {
+  background: var(--surface-2);
+}
+.row[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+.root .row:focus-visible {
+  outline-offset: -2px;
+}
+.rowIcon {
+  flex: none;
+  color: var(--text-muted);
+  vertical-align: 0;
+}
+.rowLabel {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+.rowNote {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.rowEnd {
+  flex: none;
   margin-inline-start: auto;
+  color: var(--text-faint);
+  vertical-align: 0;
+}
+.rowMeta {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+.chips {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+/* SRT, VTT: 32 px to see, 44 px to tap. */
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-hover);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+  text-decoration: none;
+  transition: border-color 0.15s ease;
+}
+.chip::after {
+  content: "";
+  position: absolute;
+  inset: -6px -2px;
+}
+/* The post text and the bonus clips under the list. */
+.more {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin-top: 24px;
+}
+.more:empty {
+  display: none;
 }
 /* The survey and the "Cleo cut" tip, when due. */
 .extras {
@@ -470,12 +670,22 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .quiet:hover,
-  .disc:hover {
+  .quiet:hover {
     color: var(--text-strong);
   }
-  .file:hover {
-    border-color: var(--brand);
+  .tile:hover .circle {
+    border-color: var(--border-strong);
+    background: var(--surface-tint);
+  }
+  .tile:hover .tileLabel {
+    color: var(--text-strong);
+  }
+  .close:hover,
+  .chip:hover {
+    border-color: var(--border-strong);
+  }
+  .row:is(a, button):not([aria-disabled="true"]):hover {
+    background: var(--surface-2);
   }
 }
 
@@ -505,6 +715,45 @@
   }
   .watch[data-shape="tall"] > .after {
     grid-area: 2 / 2;
+  }
+  /* After an export (9:16): the frame stays in view on the left while
+   * the column on its right scrolls (title, the big button, the
+   * platform row, the list, the post text). */
+  .root[data-state="done"] {
+    --fh: min(640px, calc(100svh - 168px), calc((100cqw - 408px) * 16 / 9));
+  }
+  .root[data-state="done"] .watch[data-shape="tall"] {
+    grid-template-columns: auto 360px;
+    grid-template-rows: auto auto 1fr;
+    align-items: start;
+  }
+  /* ✓ Exportiert · Fertig across both columns */
+  .root[data-state="done"] .watch[data-shape="tall"] > .doneHead {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  .root[data-state="done"] .watch[data-shape="tall"] > .media {
+    grid-area: 2 / 1 / 4 / 2;
+    position: sticky;
+    top: 32px;
+    align-self: start;
+  }
+  .root[data-state="done"] .watch[data-shape="tall"] > .info {
+    grid-area: 2 / 2;
+    margin: 0;
+  }
+  .root[data-state="done"] .watch[data-shape="tall"] > .after {
+    grid-area: 3 / 2;
+  }
+  /* The platforms as a row from the start, not across the column. */
+  .tiles {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(64px, max-content);
+    justify-content: start;
+    column-gap: 16px;
+  }
+  .hint {
+    min-height: 1lh;
   }
   /* A 16:9 frame stacks over the title and the buttons: on a short
    * screen (a 768 px laptop) it gives up height so that the title, the
@@ -626,24 +875,16 @@
   .busyShine {
     display: none;
   }
-  .disc > svg,
-  .panel,
-  .moreBody,
-  .file,
-  .quiet,
-  .disc {
+  .quiet {
     transition-property: opacity, color, border-color;
   }
-  .moreBody {
-    transform: none;
-  }
-  .file:active {
-    transform: none;
-  }
   /* pressed: a dim instead of the scale */
-  .quiet:active,
-  .disc:active {
+  .quiet:active {
     transform: none;
     opacity: 0.7;
+  }
+  /* (the tiles' and the pills' scale is motion-safe already: PRESS) */
+  .tile:active .circle {
+    background: var(--surface-tint);
   }
 }

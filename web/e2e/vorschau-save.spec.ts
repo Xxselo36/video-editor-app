@@ -282,7 +282,7 @@ function saveTests(store: Store) {
       await expect(download).toHaveText("Download", { timeout: 30_000 });
       await expect(page.getByTestId("done-share")).toHaveCount(0);
       await expect(page.getByTestId("done-share-failed")).toHaveText(
-        "Couldn't get the video ready for Photos. Download saves it to Files instead.",
+        "Couldn't get the video ready to share. Download saves it to Files instead.",
       );
       expect(asked).toBe(3);
       await page.waitForTimeout(1000);

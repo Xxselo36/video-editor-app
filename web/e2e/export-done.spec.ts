@@ -8,10 +8,11 @@
  * makes the export instant on the server).
  *
  * Editor-v2 build (@editor-v2): the Vorschau of a finished project (PR2,
- * plan D11, D21) — one download per distinct file (the main one, the
- * others in "More for this video"), SRT / VTT, the post text saved, Save
- * video on an iPhone (Download on Android), the survey from the 2nd
- * export seen in a tab (page memory only) — Fine-tune → export again with the previous export
+ * plan D11, D21; "Exportiert") — one download per distinct file (the main
+ * one, the others in the list of quick actions), SRT / VTT, the post text
+ * saved, Share on a phone whose browser can share the file (an iPhone, an
+ * Android phone within 50 MiB; else Download), the survey from the 2nd
+ * export seen in a tab (page memory only) — Edit again → export again with the previous export
  * downloadable meanwhile; Export stays in the editor (cost, localized
  * stage, Done view, Save / Share on a phone); failures; the instant
  * export.
@@ -24,6 +25,8 @@ import {
   ANDROID_UA,
   fakeShareSheet,
   IPHONE_UA,
+  listPrimaryAs,
+  noShareSheet,
   openVorschau,
   sharedFiles,
   sharedOnce,
@@ -81,26 +84,26 @@ test.describe("v1 export flow unchanged (flag off)", () => {
 });
 
 test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
-  test("Download, More for this video (SRT / VTT, post text, bonus clips), Fine-tune → export again", async ({ page, stub }) => {
+  test("Download, SRT / VTT, post text, bonus clips all in view, Edit again → export again", async ({ page, stub }) => {
+    // (the download path on a phone too, whatever this Chromium can share)
+    await noShareSheet(page);
     const job = await stub.seed("done", { render_seconds: 3 });
     await openWithStorage(page, `/app/p/${job.id}`, TOUR_DONE);
     await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
     await expect(page.getByTestId("preview-frame")).toHaveAttribute("data-video", "export");
 
     // One download per distinct file: the main one under the video, the
-    // others with the bonus clips in "More for this video", folded.
+    // others in the list of quick actions; post text and bonus clips
+    // under it, nothing folded.
     const { downloads } = await jobJson(page, job.id);
     await expect(page.getByTestId("done-download")).toHaveCount(downloads.length);
     const main = page.getByTestId("done-download").first();
     await expect(main).toHaveText("Download");
     expect(await main.getAttribute("href")).toContain(`/jobs/${job.id}/download?format=primary`);
-    const more = page.getByTestId("preview-more");
-    await expect(more).toHaveText("More for this video");
-    await expect(more).toHaveAttribute("aria-expanded", "false");
-    await expect(page.getByTestId("done-post")).toBeHidden();
-    await more.click();
-    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("preview-more")).toHaveCount(0);
+    await expect(page.getByTestId("done-post")).toBeVisible();
     await expect(page.getByTestId("done-hooks")).toBeVisible();
+    await expect(page.getByTestId("done-srt")).toBeVisible();
 
     // The export's captions as files, in output time.
     const srt = await page.request.get((await page.getByTestId("done-srt").getAttribute("href"))!);
@@ -119,7 +122,8 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
     await expect.poll(async () => (await stub.job(job.id))!.social_caption_edited).toBe("Mein eigener Text #ux11");
     await expect(page.getByTestId("done-tip")).toBeVisible();
 
-    // Fine-tune → reopened (POST /reopen), the editor with the re-edit note.
+    // Edit again → reopened (POST /reopen), the editor with the re-edit note.
+    await expect(page.getByTestId("preview-refine")).toHaveText("Edit again");
     await page.getByTestId("preview-refine").click();
     await expect(page).toHaveURL(`${WEB}/app/edit/${job.id}`);
     await expect(page.getByTestId("ed-reedit")).toBeVisible({ timeout: 45_000 });
@@ -200,14 +204,14 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
 
   test.describe("on an iPhone", () => {
     test.use({ userAgent: IPHONE_UA });
-    test("Save video: the first tap fetches the file, the share sheet gets it from that tap", async ({ page, stub }, info) => {
+    test("Share: the first tap fetches the file, the share sheet gets it from that tap", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await fakeShareSheet(page);
       await tapStillActive(page, true);
       const job = await stub.seed("done");
       await openWithStorage(page, `/app/p/${job.id}`);
       const save = page.getByTestId("done-share");
-      await expect(save).toHaveText(/Save video/, { timeout: 30_000 });
+      await expect(save).toHaveText("Share", { timeout: 30_000 });
       // Exported before this visit: nothing fetched until the tap (D21).
       await expect(save).toHaveAttribute("data-state", "idle");
       await save.click();
@@ -216,7 +220,7 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
       await sharedOnce(page, "tiktok_3_mistakes_final_cleocuts_9x16.mp4");
     });
 
-    test("Save video after a slow fetch: nothing shared without a tap, the next tap shares it", async ({ page, stub }, info) => {
+    test("Share after a slow fetch: nothing shared without a tap, the next tap shares it", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await fakeShareSheet(page);
       await tapStillActive(page, false);
@@ -232,7 +236,7 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
       await sharedOnce(page, "tiktok_3_mistakes_final_cleocuts_9x16.mp4");
     });
 
-    test("Save video of an export finished during the visit: fetched ahead, the first tap shares it", async ({ page, stub }, info) => {
+    test("Share of an export finished during the visit: fetched ahead, the first tap shares it", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await fakeShareSheet(page);
       const job = await stub.seed("review_speech", { render_seconds: 1 });
@@ -259,16 +263,37 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
   test.describe(() => {
     // Android also where the phone project is an iPhone (a WebKit run)
     test.use({ userAgent: ANDROID_UA });
-    test("Android: Download, no share sheet", async ({ page, stub }, info) => {
+    // (Before the "Exportiert" screen Android always downloaded; the
+    // owner's plan shares on every phone that can share the file.)
+    test("Android: Share for a file within 50 MiB", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
-      // The browser could share the file: Android still downloads it (D21).
+      await fakeShareSheet(page);
+      await tapStillActive(page, true);
+      const job = await stub.seed("done");
+      await openWithStorage(page, `/app/p/${job.id}`);
+      await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+      const share = page.getByTestId("done-share");
+      await expect(share).toHaveText("Share");
+      await share.click();
+      await sharedOnce(page, "tiktok_3_mistakes_final_cleocuts_9x16.mp4");
+    });
+
+    test("Android: a file over 50 MiB is a plain Download, nothing fetched", async ({ page, stub }, info) => {
+      test.skip(info.project.name !== "pixel7", "phones only");
       await fakeShareSheet(page);
       const job = await stub.seed("done");
+      await listPrimaryAs(page, job.id, 60 * 1024 * 1024);
+      let fetched = 0;
+      page.on("request", (r) => {
+        if (r.url().startsWith(`${API}/jobs/${job.id}/download`)) fetched++;
+      });
       await openWithStorage(page, `/app/p/${job.id}`);
       await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
       const main = page.getByTestId("done-download").first();
       await expect(main).toHaveText("Download");
       await expect(page.getByTestId("done-share")).toHaveCount(0);
+      await page.waitForTimeout(1_000);
+      expect(fetched).toBe(0);
       expect(await tapDownload(page, main)).toBe("tiktok_3_mistakes_final_cleocuts_9x16.mp4");
       expect(await sharedFiles(page)).toEqual([]);
     });

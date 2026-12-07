@@ -1,7 +1,8 @@
 /**
- * "Save / Share…" on phones (UX11, review C13): the Web Share API with
- * the video FILE, so iOS offers "Save Video" (Photos) and the TikTok /
- * Instagram apps directly.
+ * "Teilen" on phones and tablets (UX11, review C13; the Vorschau after an
+ * export, and the editor's "Save / Share…"): the Web Share API with the
+ * video FILE, so the share sheet offers "Save Video" (Photos on iOS) and
+ * the TikTok / Instagram apps directly.
  *
  * iOS Safari only opens the share sheet from a user gesture with no
  * `await` between the tap and navigator.share(): the file is fetched

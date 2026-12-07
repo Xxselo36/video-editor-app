@@ -150,28 +150,6 @@ async function pressed(page: Page, el: Locator, settled?: (s: Pressed) => boolea
   return held;
 }
 
-/** "More for this video", opened at once and in view: with reduced motion
- *  (PreviewScreen toggleMore). With motion its panel comes up 320 ms after
- *  the tap with a smooth scroll, and in Playwright's WebKit, whose frames
- *  can be far apart, that scroll can still be on its way during a press
- *  (WebKit drops :active from a button the page scrolls away under the
- *  pointer). The media emulation goes back to the default after. */
-async function openMore(page: Page) {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.getByTestId("preview-more").click();
-  await expect
-    .poll(() =>
-      page.getByTestId("preview-more-panel").evaluate((el) => {
-        const clip = el.firstElementChild as HTMLElement;
-        const body = clip.firstElementChild as HTMLElement;
-        const r = el.getBoundingClientRect();
-        return `open ${clip.clientHeight > 0 && clip.clientHeight >= body.offsetHeight - 1}, in view ${r.bottom <= innerHeight + 1}`;
-      }),
-    )
-    .toBe("open true, in view true");
-  await page.emulateMedia({ reducedMotion: null });
-}
-
 test.describe("the Vorschau's screen", TAG, () => {
   test("a landscape video exported as Original: a wide frame before and after Export", async ({ page, stub }) => {
     // Format "Original" keeps the source's frame; the job says so only
@@ -197,7 +175,8 @@ test.describe("the Vorschau's screen", TAG, () => {
     for (const [job, state, actions] of [
       // the note under the frame (no caption opt-in): the longest ready state
       [ready, "ready", ["preview-captions-after", "preview-finish", "preview-refine"]],
-      [done, "done", ["done-download", "preview-refine"]],
+      // (Edit again is in the list under it; "Exported" and Done above the frame)
+      [done, "done", ["done-header", "done-download"]],
     ] as const) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await openVorschau(page, job.id);
@@ -507,8 +486,7 @@ test.describe("the Vorschau's screen", TAG, () => {
     expect(heights.length).toBeGreaterThanOrEqual(3);
     for (const h of heights) expect(h).toBeGreaterThanOrEqual(44);
     await page.keyboard.press("Escape");
-    await page.getByTestId("preview-more").click();
-    for (const id of ["done-copy", "done-srt", "done-vtt", "preview-more", "preview-refine", "job-card-menu"]) {
+    for (const id of ["done-copy", "done-srt", "done-vtt", "done-platform", "done-close", "preview-refine", "job-card-menu"]) {
       // (Safari has only -webkit-user-select; Chromium has both)
       const select = await page.getByTestId(id).first().evaluate((el) => getComputedStyle(el).webkitUserSelect || getComputedStyle(el).userSelect);
       expect(select, id).toBe("none");
@@ -523,6 +501,13 @@ test.describe("the Vorschau's screen", TAG, () => {
     await expect(vorschau(page)).toHaveAttribute("data-state", "done");
     // On phones ⋯ is at the end of the app's top bar (PR3).
     const menu = page.getByTestId("topbar").getByTestId("job-card-menu");
+    // Done (Fertig) after ⋯ at the bar's end.
+    await expect(page.getByTestId("topbar").getByTestId("done-close")).toHaveText("Done");
+    expect(
+      await page
+        .getByTestId("topbar")
+        .evaluate((el) => [...el.querySelectorAll('[data-testid="job-card-menu"], [data-testid="done-close"]')].map((n) => n.getAttribute("data-testid"))),
+    ).toEqual(["job-card-menu", "done-close"]);
     const [bx, by, bw, bh] = await box(menu);
     await menu.click();
     const list = page.getByTestId("job-card-menu-list");
@@ -598,8 +583,9 @@ test.describe("the Vorschau's screen", TAG, () => {
     const job = await stub.seed("done");
     await openVorschau(page, job.id);
     await expect(vorschau(page)).toHaveAttribute("data-state", "done");
-    await openMore(page);
     const small = [
+      page.getByTestId("done-platform").first(),
+      page.getByTestId("done-close"),
       page.getByTestId("done-copy"),
       page.getByTestId("done-srt"),
       page.getByTestId("done-vtt"),
@@ -642,26 +628,28 @@ test.describe("the Vorschau's screen", TAG, () => {
     }
   });
 
-  test("pressed, ⋯ and the quiet buttons give a little; not with reduced motion", async ({ page, stub }, info) => {
+  test("pressed, ⋯ and Done give a little; not with reduced motion", async ({ page, stub }, info) => {
     test.skip(info.project.name !== "desktop", "a mouse");
     const job = await stub.seed("done");
     await openVorschau(page, job.id);
     await expect(vorschau(page)).toHaveAttribute("data-state", "done");
     const menu = page.getByTestId("job-card-menu");
-    const more = page.getByTestId("preview-more");
+    const close = page.getByTestId("done-close");
     expect((await pressed(page, menu)).scale).toMatch(/^0\.97( 0\.97)?$/);
-    expect((await pressed(page, more)).transform).toBe("matrix(0.97, 0, 0, 0.97, 0, 0)");
+    expect((await pressed(page, close)).scale).toMatch(/^0\.97( 0\.97)?$/);
     await expect(page.getByTestId("job-card-menu-list")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/app/p/${job.id}$`));
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect((await pressed(page, menu)).scale).toBe("none");
-    expect((await pressed(page, more)).transform).toBe("none");
+    expect((await pressed(page, close)).scale).toBe("none");
   });
 
   test("done: the bonus clips' heading sits under the title; SRT and VTT are spelled out", async ({ page, stub }) => {
     const job = await stub.seed("done");
     await openVorschau(page, job.id);
     await expect(vorschau(page)).toHaveAttribute("data-state", "done");
-    await page.getByTestId("preview-more").click();
+    // ("Exported", "Share to" and the list are no headings)
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 2, name: /Bonus clips/ })).toBeVisible();
     await expect(page.getByRole("heading", { level: 3 })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "SRT", exact: true })).toBeVisible();
@@ -710,5 +698,14 @@ test.describe("the Vorschau's screen", TAG, () => {
       await page.unroute(`${API}/jobs/${job.id}/render`);
     }
     expect((await stub.job(job.id))!.status).toBe("awaiting_review");
+
+    // An exported project: "Exportiert", and "Fertig" closes it.
+    const done = await stub.seed("done");
+    await openVorschau(page, done.id, { storage: DE });
+    await expect(vorschau(page)).toHaveAttribute("data-state", "done");
+    await expect(page.getByTestId("done-close")).toHaveText("Fertig");
+    const head = (await page.getByTestId("topbar").isVisible()) ? page.getByTestId("topbar") : page.getByTestId("done-header");
+    await expect(head).toContainText("Exportiert");
+    await expect(page).toHaveTitle(/^Exportiert · CleoCuts$/);
   });
 });

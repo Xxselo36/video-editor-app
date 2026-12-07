@@ -92,7 +92,7 @@ test("four places, the current one marked; the legal footer above the tab bar", 
   await expect(page).toHaveURL(`${WEB}/app/settings`);
 });
 
-test("320 px: no sideways scroll in any language (New video, Choose captions, the tab bar, Projects)", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
+test("320 px: no sideways scroll in any language (New video, Choose captions, the tab bar, Projects, Exported)", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   test.skip(!info.project.use.isMobile, "phones");
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 320, height: 640 });
@@ -135,6 +135,12 @@ test("320 px: no sideways scroll in any language (New video, Choose captions, th
     await place(page, true, "/app").click();
     await expect(jobCard(page, "Mein_sehr_langer")).toHaveAttribute("data-state", "exported");
     await expect.poll(() => horizontalOverflow(page), { message: `projects ${lang}` }).toBeLessThanOrEqual(1);
+    // The screen after an export: "Exported" and Done in the top bar, the platform row.
+    await jobCard(page, "Mein_sehr_langer").getByTestId("job-card-open").click();
+    await expect(page.getByTestId("preview")).toHaveAttribute("data-state", "done");
+    await expect(page.getByTestId("topbar").getByTestId("done-close")).toBeVisible();
+    await expect(page.getByTestId("done-platform").first()).toBeVisible();
+    await expect.poll(() => horizontalOverflow(page), { message: `exported ${lang}` }).toBeLessThanOrEqual(1);
     await place(page, true, "/app/new").click();
     await expect(page.getByTestId("start-screen")).toHaveAttribute("data-screen", "style");
     await expect.poll(() => horizontalOverflow(page), { message: `choose captions ${lang}` }).toBeLessThanOrEqual(1);
