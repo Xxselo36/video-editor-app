@@ -7,11 +7,13 @@
  * An <article>. A project with something to show opens its Vorschau
  * through a link stretched over the row (job-card-open); the buttons sit
  * above it. While Cleo works on it the row is grey, its frame blurred,
- * and opens nothing; it keeps its nodes when it turns ready, so the frame
- * clears in place and the status line says "Bereit" for as long as the
- * page stays open (screen readers hear it once: useNews). The
- * menu (rename, delete) is on the
- * Vorschau. An expired row requests no frame.
+ * and opens nothing: the percent on its frame and the time left in its
+ * status line say how long it still takes (./workProgress; owner, Dec
+ * 2026: what happens meanwhile is nobody's concern). It keeps its nodes
+ * when it turns ready, so the frame clears in place and the status line
+ * says "Bereit" for as long as the page stays open (screen readers hear
+ * it once: useNews; never a percent or a minute). The menu (rename,
+ * delete) is on the Vorschau. An expired row requests no frame.
  *
  * An upload waiting for "Let's go" (D3) says so and leads back to the
  * start screen ("Continue"), also once it failed (instead of "Try
@@ -32,7 +34,6 @@ import { Icon } from "@/components/ui/Icon";
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes } from "@/lib/account";
-import { useMediaUrl } from "@/lib/api";
 import { getConfig } from "@/lib/config";
 import { describeError, refusesVideo, unexpectedFailure } from "@/lib/errors";
 import { OPERATOR } from "@/lib/legal";
@@ -45,7 +46,7 @@ import { usePickWatch } from "@/features/start/pickWatch";
 import { usePreparing } from "@/features/start/usePreparing";
 import { originalTooBig, overLimitGb, pickedKind, resumeWithAny, useIsIOS, useVideoAccept } from "@/features/start/videoPicker";
 import { canRetryInPlace, cancelUpload, retryUpload, retryUploadWith, runsElsewhere } from "@/features/upload/uploadControls";
-import { useAwaitingGo, useAwaitingGoIds, useLiveUpload, useLocalThumb, useUploadsRunning } from "@/features/upload/uploadState";
+import { useAwaitingGo, useAwaitingGoIds, useLiveUpload, useUploadsRunning } from "@/features/upload/uploadState";
 import { matchResumable, stoppedTileShowsError, useResumableUploads } from "@/features/upload/useResumable";
 import { discardResumable, findRecord } from "@/lib/uploadResume";
 import type { UploadSettings } from "@/features/upload/uploadJob";
@@ -53,7 +54,9 @@ import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import { forgetArriving, isArriving } from "./arrive";
 import { DeleteDialog } from "./ProjectDialogs";
 import { getLocalJob, removeJob } from "./jobsStore";
+import { ProjectThumb } from "./ProjectThumb";
 import { daysLeft, displayName, formatDuration, relativeTime, type Project, type ProjectState } from "./projects";
+import { timeLeft, usePercent, useWorkStart, workLine } from "./workProgress";
 import s from "./projects.module.css";
 
 /** `data-phase` of a row: the card phases the suites know (+ the new). */
@@ -143,37 +146,6 @@ function useRunsElsewhere(id: string, ask: boolean): boolean {
  *  upload: `other` names the stopped upload they do belong to. */
 type Mismatch = { file: File; other: string | null; confirm: boolean; source?: "any" };
 
-/**
- * The row's frame: this device's own (the upload's first frame), else the
- * export's thumbnail, else the analysis' poster, else a plain surface.
- * One that doesn't load gives way to the next. Never for an expired row.
- */
-function Thumb({ p }: { p: Project }) {
-  const local = useLocalThumb(p.id);
-  const gone = p.state === "expired";
-  const thumbnail = useMediaUrl(p.id, "thumbnail");
-  const poster = useMediaUrl(p.id, "poster");
-  const [failed, setFailed] = useState<readonly string[]>([]);
-  const src =
-    [local, !gone && p.hasOutput ? thumbnail : null, !gone && p.hasPoster ? poster : null].find(
-      (u): u is string => Boolean(u) && !failed.includes(u!),
-    ) ?? null;
-  return src ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      data-testid="job-card-thumb"
-      className={s.frame}
-      onError={() => setFailed((f) => [...f, src])}
-    />
-  ) : (
-    <span className={s.frame} data-testid="job-card-nothumb" />
-  );
-}
-
 /** What a screen reader hears when the row's state changes while the page
  *  is open (its status line changes without a word: percents, times).
  *  Any other change clears it, so the same news again is news again. */
@@ -242,6 +214,22 @@ export function ProjectRow({
   // Waiting for "Let's go" here, or in the tab that uploads it.
   const waits = awaitingGo || (elsewhere && Boolean(p.upload?.awaitingGo));
   const uploadsHere = useUploadsRunning();
+  // Cleo works on it: grey, blurred, not a way in; the percent on its
+  // frame (the analysis' progress only), never lower than before.
+  const busy = p.state === "processing";
+  const queued = (p.state === "processing" || p.state === "exporting") && p.stage === "queued";
+  const workPct = usePercent(p.id, busy ? p.progress : null);
+  // The clock of the relative times, and of the time left (every few
+  // seconds while Cleo works on it: it counts down while the percent
+  // stands still).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), busy ? 5_000 : 60_000);
+    return () => clearInterval(id);
+  }, [busy]);
+  // When its analysis began: the server's, else when this page first saw
+  // it out of the line (none while it waits there).
+  const workStart = useWorkStart(p.id, p.analysisStartedAt, busy && !queued, now);
   const fresh = useFresh(p.state);
   const news = useNews(p.state, p.renderFailed);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -287,11 +275,6 @@ export function ProjectRow({
     p.state === "upload_failed" && !canRetryInPlace(p.id)
       ? matchResumable(resumables, getLocalJob(p.id)?.fileSize, p.filename)
       : null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
 
   const name = p.name || t("app.library.untitled");
   const shown = displayName(name);
@@ -304,8 +287,6 @@ export function ProjectRow({
   };
   const tipOff = (e: PointerEvent<HTMLElement>) => e.currentTarget.removeAttribute("title");
   const href = openHref(p);
-  // Cleo works on it: grey, blurred, not a way in.
-  const busy = p.state === "processing";
   // Stored, waiting for "Let's go": not uploading any more.
   const stored = liveUpload ? liveUpload.uploaded : p.upload?.pct === 100;
   const left = p.state === "expired" ? null : daysLeft(p.expiresAt, now);
@@ -316,14 +297,14 @@ export function ProjectRow({
   // The file is stored and POST /jobs went out: the job may exist — no
   // cancel any more.
   const starting = uploading && Boolean(liveUpload?.starting || p.upload?.starting);
-  const queued = (p.state === "processing" || p.state === "exporting") && p.stage === "queued";
   const length = p.length ? formatDuration(p.length) : null;
   const when = p.createdAt ? relativeTime(p.createdAt, lang, now, t("app.relative.justNow")) : null;
   const joined = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
 
   // The status line: a dot in the state's hue while something happens,
   // what happens, else when and how long. A finished row's state word is
-  // for screen readers (the line shows only time and length).
+  // for screen readers (the line shows only time and length), and so is
+  // the percent on a busy row's frame (the time left after it).
   const meta: { dot?: Dot; word?: string; text: string } = (() => {
     switch (p.state) {
       case "uploading":
@@ -334,7 +315,13 @@ export function ProjectRow({
       case "unknown":
         return { text: t("app.projects.badge.checking") };
       case "processing":
-        return { dot: "busy", text: t("app.projects.badge.processing") };
+        // How long it still takes: the time left (not while it waits in
+        // line: nothing runs yet), else "Wird bearbeitet…".
+        return {
+          dot: "busy",
+          word: workPct === null ? undefined : formatPct(workPct, lang),
+          text: workLine(timeLeft({ duration: p.duration, startedAt: workStart, now, percent: workPct }), t, lang),
+        };
       case "exporting":
         return { dot: "export", text: t("app.projects.badge.exporting") };
       case "ready":
@@ -548,7 +535,14 @@ export function ProjectRow({
         />
       )}
       <span className={s.thumb} aria-hidden="true">
-        <Thumb p={p} />
+        <ProjectThumb p={p} className={s.frame} testId="job-card" />
+        {/* The percent, on a shade over the frame (the status line has it
+            for screen readers). Kept once the row turned ready, to fade. */}
+        {(busy || fresh) && workPct !== null && (
+          <span className={s.pct} data-testid="job-card-pct">
+            {formatPct(workPct, lang)}
+          </span>
+        )}
       </span>
       <div className={s.text}>
         <h3 ref={titleRef} className={s.title}>

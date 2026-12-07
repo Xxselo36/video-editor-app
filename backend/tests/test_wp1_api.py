@@ -508,6 +508,8 @@ def test_batch_status_with_etag(client):
         "preview_version",
         # UX12: the Projects tile
         "title", "duration", "created_at", "expires_at",
+        # The time left of a running analysis counts from its start.
+        "analysis_started_at",
         # PR2 live test D1: the export's generation (the tile's download link)
         "renders_ok",
         # P3: the Projects row's picture and the cut's length

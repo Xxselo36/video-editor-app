@@ -48,7 +48,12 @@ export type JobStatus = {
    *  failed and the video was centre-cropped. */
   format_warning?: string | null;
   audio_levels?: { mean_db?: number | null; max_db?: number | null };
+  /** Of the source, seconds: from the upload on (0 while unknown), the
+   *  analysis' own measure once it is done. */
   duration?: number;
+  /** When the analysis (its current attempt) began, Unix seconds; null
+   *  before, or a server from before it. Its time left counts from here. */
+  analysis_started_at?: number | null;
   cut_ranges?: CutRange[];
   /** What a command before any "Cleo start" would remove beyond a
    *  minute (a "Cleo cut"'s take, a "Cleo finish"'s rest, …): NOT cut by

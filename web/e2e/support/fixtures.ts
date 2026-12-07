@@ -106,6 +106,10 @@ export type StubJob = {
   preset_id: string | null;
   /** The name the user gave it (UX12). */
   title?: string | null;
+  /** Of the source, seconds: known from POST /jobs on (0 while unknown). */
+  duration?: number;
+  /** When its analysis began (Unix seconds; null before). */
+  analysis_started_at?: number | null;
   expires_at?: number;
   source_key: string | null;
   owner_id: string | null;

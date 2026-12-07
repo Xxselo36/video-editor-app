@@ -407,7 +407,7 @@ def test_parity_local_and_modal_store_the_same(leader, analysis, r2,
             return type(value)(norm(v, job_id) for v in value)
         return value
     skip = {"id", "created_at", "updated_at", "expires_at", "costs",
-            "source_key"}
+            "source_key", "analysis_started_at"}
 
     def fields(job):
         d = dataclasses.asdict(store.get(job.id))

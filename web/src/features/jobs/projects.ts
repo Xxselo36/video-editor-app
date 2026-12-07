@@ -86,6 +86,8 @@ export type RemoteJob = {
   filename: string | null;
   createdAt: number | null;
   duration: number | null;
+  /** When the analysis began (ms; null: not yet, or a server from before it). */
+  analysisStartedAt: number | null;
   presetId: string | null;
   presetLabel: string | null;
   /** Back in review after a failed export (edits kept). */
@@ -127,7 +129,12 @@ export type Project = {
   createdAt: number;
   /** An upload picked here: when its job was made (LocalJob). */
   startedAt: number | null;
+  /** Of the source (seconds; null: unknown): the server knows it from
+   *  the upload on, the time left of the analysis is reckoned from it. */
   duration: number | null;
+  /** When the server began the analysis (ms; null: not yet, or a server
+   *  from before it): its time left counts from it (workProgress). */
+  analysisStartedAt: number | null;
   presetId: string | null;
   presetLabel: string | null;
   progress: number;
@@ -191,6 +198,7 @@ export function remoteFrom(raw: Record<string, unknown> | JobStatusRow): RemoteJ
     filename: str(r.filename),
     createdAt: toMsTime(r.created_at),
     duration: num(r.duration) && (r.duration as number) > 0 ? (r.duration as number) : null,
+    analysisStartedAt: toMsTime(r.analysis_started_at),
     presetId: str(r.preset_id),
     presetLabel: str(r.preset_label),
     renderFailed: status === "awaiting_review" && Boolean(errorCode || str(r.error)),
@@ -259,6 +267,7 @@ export function buildProject(
     createdAt: local?.timestamp ?? r?.createdAt ?? 0,
     startedAt: local?.startedAt ?? null,
     duration: r?.duration ?? null,
+    analysisStartedAt: r?.analysisStartedAt ?? null,
     presetId: local?.presetId ?? r?.presetId ?? null,
     presetLabel: local?.presetLabel ?? r?.presetLabel ?? null,
     progress: local?.upload?.pct ?? r?.progress ?? 0,

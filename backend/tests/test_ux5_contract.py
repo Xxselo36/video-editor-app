@@ -122,6 +122,7 @@ JOB_KEYS = sorted([
     "social_hashtags", "hook_clips", "audio_warnings", "audio_warning_codes",
     "audio_levels",
     "duration", "cut_ranges", "scene_events", "edit_segments",
+    "analysis_started_at",  # a running analysis' time left counts from it
     "cut_suggestions",  # long "Cleo cut" takes without "Cleo start": offered, not cut
     "preview_segments", "preview_version", "caption_preset", "filename",
     "preset_id", "preset_label", "created_at", "updated_at",
@@ -192,6 +193,8 @@ def test_status_rows_snapshot(client):
         "has_output", "updated_at", "preview_version",
         # UX12: the Projects tile
         "title", "duration", "created_at", "expires_at",
+        # The time left of a running analysis counts from its start.
+        "analysis_started_at",
         # PR2 live test D1: the export's generation (the tile's download link)
         "renders_ok",
         # P3: the Projects row's picture and the cut's length

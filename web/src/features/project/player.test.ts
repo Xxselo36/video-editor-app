@@ -179,6 +179,16 @@ describe("isWide", () => {
     expect(isWide({ filmstrip: strip(160) })).toBe(false);
     expect(isWide({ output_aspect: null, filmstrip: strip(160) })).toBe(false);
   });
+
+  it("before the filmstrip (Cleo works on it): this device's frame of the picked video tells", () => {
+    expect(isWide({ output_aspect: "original", filmstrip: null }, true)).toBe(true);
+    expect(isWide({ output_aspect: "original", filmstrip: null }, false)).toBe(false);
+    expect(isWide({ output_aspect: "original", filmstrip: null }, null)).toBe(false);
+    // The filmstrip, once there, and a chosen format win over it.
+    expect(isWide({ output_aspect: "original", filmstrip: strip(50) }, true)).toBe(false);
+    expect(isWide({ output_aspect: "9:16", filmstrip: null }, true)).toBe(false);
+    expect(isWide({ output_aspect: "16:9", filmstrip: null }, false)).toBe(true);
+  });
 });
 
 // The owner's iPhone (2026-11): the done frame was empty before a tap.

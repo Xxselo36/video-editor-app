@@ -5,9 +5,11 @@
  * time and length), the existing customer's cards and library entries
  * carried over, expired projects collapsed without frame requests. Rows
  * with something to show open their Vorschau, where rename and delete
- * are; a row Cleo still works on is grey and opens nothing — its own
- * Delete asks first (Cleo stops) — and once it is ready it says so in
- * place. /app/library redirects to /app.
+ * are; a row Cleo still works on is grey and opens nothing — the percent
+ * on its blurred frame (never lower than before, its Vorschau goes on
+ * from it), the time left in its status line, its own Delete that asks
+ * first (Cleo stops) — and once it is ready it says so in place.
+ * /app/library redirects to /app.
  * The v2 editor only (@editor-v2: a v2 build, NEXT_PUBLIC_EDITOR_V2 unset
  * or 1); v1 browsers keep the dashboard and library (projects.spec.ts,
  * the v1 run's NEXT_PUBLIC_EDITOR_V2=optin build).
@@ -86,7 +88,12 @@ test("one list: a row per state, an existing customer's projects, 0 console erro
   await expectState("review.mp4", "ready", "Ready to edit");
   await expectState("analyzing.mp4", "processing", "Processing");
   await expectState("queued.mp4", "processing", "Processing");
-  await expect(jobCard(page, "queued.mp4").getByTestId("job-card-status")).toContainText("Waiting in line");
+  // Waiting in line: nothing runs yet, so no percent (never a made-up
+  // "0 %"), no time left; its place in line under it.
+  const queuedRow = jobCard(page, "queued.mp4");
+  await expect(queuedRow.getByTestId("job-card-pct")).toHaveCount(0);
+  await expect(queuedRow.getByTestId("job-card-meta")).toHaveText("Processing");
+  await expect(queuedRow.getByTestId("job-card-status")).toHaveText("Waiting in line (#3)");
   await expectState("rendering.mp4", "exporting", "Exporting");
   await expectState("done.mp4", "exported", "Exported");
   await expect(jobCard(page, "edited.mp4")).toHaveAttribute("data-state", "edited");
@@ -256,6 +263,10 @@ test("busy rows don't open, finished rows do; ready during the visit says Ready 
   await expect(row).toHaveAttribute("data-state", "processing");
   await expect(row).toHaveAttribute("data-busy", "true");
   await expect(row.getByTestId("job-card-open")).toHaveCount(0);
+  // The server's percent on its frame.
+  const pct = row.getByTestId("job-card-pct");
+  await expect(pct).toHaveText("40%");
+  await expect(pct).toBeVisible();
   // Its note: the work runs on the server.
   await expect(row.getByTestId("job-card-status")).toHaveText("You can close this page.");
   // Its own Delete (the Vorschau's ⋯ is out of reach from here).
@@ -280,6 +291,8 @@ test("busy rows don't open, finished rows do; ready during the visit says Ready 
   await expect(row).not.toHaveAttribute("data-busy", "true");
   await expect(row.getByTestId("job-card-delete")).toHaveCount(0);
   await expect(meta).toHaveText(/^Ready · \d+:\d\d$/);
+  // The percent went with the blur: the frame shows the video.
+  await expect(pct).toBeHidden();
   // The same line, in place, not a new row; screen readers hear which.
   expect(await meta.evaluate((el) => (window as unknown as { __metaNode: Element }).__metaNode === el)).toBe(true);
   await expect(announce).toHaveText("“frisch.mp4” is ready");
@@ -297,6 +310,86 @@ test("busy rows don't open, finished rows do; ready during the visit says Ready 
   await open.click({ position: await at(row.locator("h3")) });
   await expect(page).toHaveURL(`${WEB}/app/p/${busy.id}`);
 });
+
+for (const [lang, want] of [
+  ["en", { pct: "42%", higher: "55%", left: "About 3 min left", meta: "42%, About 3 min left" }],
+  ["de", { pct: /^42\s%$/, higher: /^55\s%$/, left: "Noch etwa 3 Min.", meta: /^42\s%, Noch etwa 3 Min\.$/ }],
+] as const) {
+  test(`a row Cleo works on (${lang}): the percent on its frame, the time left in its status line, never lower; its Vorschau goes on from it`, { tag: "@editor-v2" }, async ({ page, stub }, info) => {
+    const busy = await stub.seed("review");
+    // The job as the server reports it: analysed, 2½ min of video, its
+    // analysis begun 10 s before each answer (≈ 180 s of analysis: about
+    // 3 min left).
+    const state = { progress: 42 };
+    const patch = () => ({
+      status: "processing",
+      stage: "analyze.transcribe",
+      message: "…",
+      progress: state.progress,
+      duration: 150,
+      analysis_started_at: Date.now() / 1000 - 10,
+    });
+    let served = 0;
+    await page.route(`${API}/jobs/status*`, async (route: Route) => {
+      const res = await route.fetch();
+      const headers = { ...res.headers() };
+      delete headers.etag;
+      if (res.status() !== 200) return route.fulfill({ response: res, headers });
+      const body = (await res.json()) as { jobs: Record<string, unknown>[] };
+      for (const j of body.jobs) {
+        if (j.id !== busy.id) continue;
+        Object.assign(j, patch());
+        served++;
+      }
+      return route.fulfill({ response: res, headers, body: JSON.stringify(body) });
+    });
+    await page.route(`${API}/jobs/${busy.id}`, async (route: Route) => {
+      const res = await route.fetch();
+      if (res.status() !== 200) return route.fulfill({ response: res });
+      served++;
+      return route.fulfill({ response: res, body: JSON.stringify({ ...(await res.json()), ...patch() }) });
+    });
+    await openWithStorage(page, "/app", { [LANG_KEY]: lang, [JOBS]: [job(busy.id, "frisch.mp4", 5_000)] });
+    const row = jobCard(page, "frisch.mp4");
+    await expect(row).toHaveAttribute("data-state", "processing");
+    // The percent on its frame; the time left in its status line after
+    // the busy dot (the percent there too, for screen readers only).
+    const pct = row.getByTestId("job-card-pct");
+    await expect(pct).toHaveText(want.pct);
+    await expect(pct).toBeVisible();
+    const meta = row.getByTestId("job-card-meta");
+    await expect(meta).toHaveText(want.meta);
+    await expect(meta.getByText(want.left, { exact: true })).toBeVisible();
+    await expect(meta).not.toHaveAttribute("aria-live", /.+/);
+    // It opens nothing.
+    await expect(row.getByTestId("job-card-open")).toHaveCount(0);
+    await row.click({ position: { x: 12, y: 12 } });
+    await expect(page).toHaveURL(`${WEB}/app`);
+
+    // The server reports less (a pass that counts from its own start, a
+    // retry): the number stays where it was; more: it goes on.
+    state.progress = 30;
+    const before = served;
+    await expect.poll(() => served, { timeout: 15_000 }).toBeGreaterThan(before + 1);
+    await expect(pct).toHaveText(want.pct);
+    await expect(meta).toHaveText(want.meta);
+    state.progress = 55.8;
+    await expect(pct).toHaveText(want.higher, { timeout: 15_000 });
+
+    // Its Vorschau (the tab opens it) while the server says less again:
+    // the same number, larger, and the same time left.
+    state.progress = 20;
+    const mobile = Boolean(info.project.use.isMobile);
+    await page.getByTestId(mobile ? "tabbar" : "sidebar").locator('a[href="/app/preview"]').click();
+    await expect(page).toHaveURL(`${WEB}/app/p/${busy.id}`);
+    const big = page.getByTestId("processing-pct");
+    await expect(big).toHaveText(want.higher);
+    const there = served;
+    await expect.poll(() => served, { timeout: 15_000 }).toBeGreaterThan(there + 1);
+    await expect(big).toHaveText(want.higher);
+    await expect(page.getByTestId("processing-eta")).toHaveText(want.left);
+  });
+}
 
 test("a row Cleo works on: Delete asks first, says Cleo stops, then it is gone here and on the server", { tag: "@editor-v2" }, async ({ page, stub }) => {
   const busy = await stub.seed("analyzing");
