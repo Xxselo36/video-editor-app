@@ -13,7 +13,9 @@
  * status the video takes the frame's place; "“name” is ready" is said
  * once (a rename, an export that fails say nothing more); no editor
  * opens by itself. Waiting in line: no percent before the server reports
- * progress, its place in line on the frame. A landscape original is 16:9
+ * progress, its place in line on the frame, as on its row. A reload
+ * during the analysis' cleanup shows no lower percent (the server's
+ * progress never steps back within an attempt). A landscape original is 16:9
  * from the start. An export in progress is the Vorschau's finishing
  * state. No notify button (G9).
  */
@@ -263,10 +265,13 @@ test("the time left counts down while the percent stands still: on the row and i
   await expect(page.getByTestId("processing-pct")).toHaveText(/^42\s%$/);
 });
 
-test("the real flow: the length the server measured gives the time left, on the row and in the Vorschau", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
+test("the real flow: the length the server measured gives the time left, on the row and in the Vorschau; a reload during the cleanup shows no lower percent", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   // Nothing laid over the server's answers: the stub's POST /jobs and
   // analysis are the backend's own (the grid clip: 30 s, ≈ 36 s of
-  // analysis: less than a minute from its start).
+  // analysis: less than a minute from its start). The stub's analysis
+  // runs as the real one: its passes end at 90, then its cleanup reports
+  // 85 (60 s here: the cleanup at about 46–53 s, then 95 until 60 s).
+  test.slow();
   const name = "zeitansage.mp4";
   await stub.config({ by_filename: { [name]: { analysis_seconds: 60 } } });
   await openWithStorage(page, "/app/new", { [LANG_KEY]: "de", ...TOUR_DONE });
@@ -290,6 +295,18 @@ test("the real flow: the length the server measured gives the time left, on the 
   await openTab(page, Boolean(info.project.use.isMobile));
   await expect(page).toHaveURL(`${WEB}/app/p/${id}`);
   await expect(page.getByTestId("processing-eta")).toHaveText(line);
+
+  // The cleanup: the server says 90, not its 85 (the percent never steps
+  // back within an attempt) ...
+  await expect.poll(async () => (await stub.job(id))?.stage, { timeout: 90_000, intervals: [250] }).toBe("analyze.cleanup");
+  expect((await stub.job(id))!.progress).toBeGreaterThanOrEqual(90);
+  // ... so a reload (an iPhone's tab coming back, the Vorschau opened
+  // fresh by a link) shows no less than this page did, nor does
+  // Projekte loaded anew.
+  await page.reload();
+  await expect(page.getByTestId("processing-pct")).toHaveText(/^9\d\s%$/, { timeout: 15_000 });
+  await page.goto("/app");
+  await expect(row.getByTestId("job-card-pct")).toHaveText(/^9\d\s%$/, { timeout: 15_000 });
 });
 
 test("a landscape original: 16:9 from the start (this device's frame of it), still 16:9 when it is ready", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
@@ -332,7 +349,7 @@ test("“Captions only” and “No captions”: the same frame, percent and lin
   await expect(vorschau(page).getByText(/Cutting pauses|Writing captions/)).toHaveCount(0);
 });
 
-test("waiting in line: no percent before the server reports one, its place in line on the frame; the time left from when it left the line", { tag: "@editor-v2" }, async ({ page, stub }) => {
+test("waiting in line: its place in line on its row and in its Vorschau alike, no percent before the server reports one; the time left from when it left the line", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   const job = await stub.seed("queued");
   const state = { queued: true };
   // A length, and a server that doesn't say when the analysis began: the
@@ -342,8 +359,23 @@ test("waiting in line: no percent before the server reports one, its place in li
       ? { duration: 120, created_at: ago(600) }
       : { duration: 120, created_at: ago(600), stage: "analyze.normalize", message: "…", queue_position: null, progress: 3 },
   );
-  await openWithStorage(page, `/app/p/${job.id}`, { [LANG_KEY]: "de" });
+  await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(job.id, "Warteschlange.mp4", 60_000)] });
+  // Its row: the place in line where the time left will be (nothing runs
+  // yet: no percent, no time, a dot that doesn't pulse); the page can go.
+  const row = jobCard(page, "Warteschlange");
+  await expect(row).toHaveAttribute("data-state", "processing");
+  const rowLine = row.getByTestId("job-card-meta");
+  await expect(rowLine).toHaveText("In der Warteschlange (#3)");
+  await expect(row.locator("[data-dot]")).toHaveAttribute("data-dot", "wait");
+  await expect(row.getByTestId("job-card-pct")).toHaveCount(0);
+  await expect(row.getByTestId("job-card-status")).toHaveText("Du kannst die Seite schließen.");
+  const rowSaid = await rowLine.textContent();
+  // Its Vorschau (the tab) says the same, on the frame.
+  const mobile = Boolean(info.project.use.isMobile);
+  await openTab(page, mobile);
+  await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`);
   await expect(vorschau(page)).toHaveAttribute("data-state", "processing");
+  await expect(page.getByTestId("processing-eta")).toHaveText(rowSaid!);
   await expect(page.getByTestId("processing-pct")).toHaveCount(0);
   // Where the time left will be: its place in line (once, not twice).
   const line = page.getByTestId("processing-eta");
@@ -358,6 +390,11 @@ test("waiting in line: no percent before the server reports one, its place in li
   await expect(page.getByTestId("processing-pct")).toHaveText(/^3\s%$/, { timeout: 10_000 });
   await expect(line).toHaveText("Noch etwa 3 Min.");
   await expect(line).toHaveAttribute("data-kind", "minutes");
+  // Back on Projekte its row says the same again: the percent, the time
+  // left (from the same moment), the dot that pulses.
+  await page.goBack();
+  await expect(rowLine).toHaveText(/^3\s%, Noch etwa [23] Min\.$/);
+  await expect(row.locator("[data-dot]")).toHaveAttribute("data-dot", "busy");
 });
 
 test("phones: the percent and the time left sit on the frame, on Projekte and in the Vorschau, nothing sideways", { tag: ["@editor-v2", "@safari"] }, async ({ page, stub }, info) => {

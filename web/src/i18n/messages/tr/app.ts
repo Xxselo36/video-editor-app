@@ -498,6 +498,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.processing.etaUnderMinute": "Bir dakikadan az kaldı",
   "app.processing.etaAlmost": "Neredeyse bitti",
   "app.processing.slow": "Normalden uzun sürüyor. Hâlâ çalışıyor.",
+  "app.projects.slow": "Normalden uzun sürüyor.",
   "app.processing.closeTab": "Bu sayfayı kapatabilirsin. Videon Projeler’de seni bekliyor olacak.",
   "app.processing.closeTabExport": "Bu sayfayı kapatabilirsin. Videon Projeler’de seni bekliyor olacak.",
   // ── UX11: export sheet, Done view, re-edit ─────────────────────────

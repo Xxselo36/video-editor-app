@@ -24,7 +24,7 @@ import pytest
 
 import backend.main as M
 from backend import accounts, jobs, leader as task_leader, llm, pipeline
-from backend import taskq, worker
+from backend import errors, taskq, worker
 from backend.jobs import store
 from conftest import add_sub, analysis_result
 
@@ -1320,6 +1320,78 @@ def test_late_progress_never_overwrites_a_result():
     assert (got.status, got.message, got.progress) == (
         "awaiting_review", "Review subtitles", 100.0)
     p.close()
+
+
+def test_progress_never_steps_back_within_an_attempt(monkeypatch):
+    """The analysis' steps report up to 90, then its cleanup 85
+    (backend/pipeline.py): what the writer stores never goes down, also
+    when the lower tick replaced a higher one still waiting to be
+    written. A message alone writes no progress."""
+    job = store.create(None, {})
+    store.update(job.id, status="processing")
+    writes = []
+    real = store.patch_status
+    monkeypatch.setattr(store, "patch_status",
+                        lambda *a, **k: writes.append(k) or real(*a, **k))
+    p = worker.ProgressWriter(job.id, interval=0)
+    for pct in (26.0, 42.0, 58.0, 74.0, 90.0):
+        p("…", pct)
+    p(errors.stage_message("analyze.cleanup"), 85.0)
+    got = store.get(job.id)
+    assert (got.stage, got.progress) == ("analyze.cleanup", 90.0)
+    p("a finer note", -1)
+    assert writes[-1] == {"message": "a finer note"}
+    p(errors.stage_message("analyze.cuts"), 95.0)
+    assert [w["progress"] for w in writes if "progress" in w] == [
+        26.0, 42.0, 58.0, 74.0, 90.0, 90.0, 95.0]
+    p.close()
+    # Coalesced: 90 waiting, then 85 in its place — written as 90.
+    job2 = store.create(None, {})
+    store.update(job2.id, status="processing")
+    writes.clear()
+    q = worker.ProgressWriter(job2.id, interval=0.3)
+    q("the last pass", 74.0)
+    q("mapping", 90.0)
+    q(errors.stage_message("analyze.cleanup"), 85.0)
+    assert _wait_for(lambda: len(writes) == 2)
+    assert (writes[1]["stage"], writes[1]["progress"]) == ("analyze.cleanup",
+                                                           90.0)
+    q.close()
+
+
+def test_the_job_progress_never_steps_back_while_it_is_analysed(
+        leader, monkeypatch):
+    """Through the queue's worker (production's path): the steps' 90,
+    then the cleanup's 85, a pass counting from its own start — the job's
+    progress, as a page opened fresh reads it, only goes up until the
+    review."""
+    monkeypatch.setenv("CLEO_PROGRESS_INTERVAL_S", "0")
+
+    def analyze(input_path, output_dir, settings, progress_cb, **kw):
+        progress_cb(errors.stage_message("analyze.transcribe"), 10)
+        for pct in (26, 42, 58, 74, 90):
+            progress_cb("…", pct)
+        progress_cb(errors.stage_message("analyze.cleanup"), 85)
+        progress_cb("a finer note", -1)
+        progress_cb("Transcribing (12%)…", 10.8)
+        progress_cb(errors.stage_message("analyze.cuts"), 95)
+        return analysis_result(output_dir, 30.0)
+    monkeypatch.setattr(M, "analyze_only", analyze)
+    seen: list[tuple[str | None, float]] = []
+    real = store.patch_status
+
+    def patch(job_id, expect, **fields):
+        if "progress" in fields:
+            seen.append((fields.get("stage"), fields["progress"]))
+        return real(job_id, expect, **fields)
+    monkeypatch.setattr(store, "patch_status", patch)
+    job, _tid = _upload_job()
+    _settle(leader)
+    got = store.get(job.id)
+    assert (got.status, got.progress) == ("awaiting_review", 100.0)
+    progress = [pct for _, pct in seen]
+    assert progress == sorted(progress), seen
+    assert ("analyze.cleanup", 90) in seen and progress[-1] >= 95
 
 
 def test_progress_is_merged_into_the_row():

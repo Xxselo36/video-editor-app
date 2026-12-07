@@ -494,6 +494,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.processing.etaUnderMinute": "1분 미만 남음",
   "app.processing.etaAlmost": "거의 다 됐어요",
   "app.processing.slow": "평소보다 오래 걸리고 있어요. 계속 처리 중이에요.",
+  "app.projects.slow": "평소보다 오래 걸리고 있어요.",
   "app.processing.closeTab": "이 페이지를 닫아도 돼요. 동영상은 프로젝트에서 기다리고 있을 거예요.",
   "app.processing.closeTabExport": "이 페이지를 닫아도 돼요. 동영상은 프로젝트에서 기다리고 있을 거예요.",
   // ── UX11: export sheet, Done view, re-edit ─────────────────────────

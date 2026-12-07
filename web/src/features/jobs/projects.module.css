@@ -113,18 +113,44 @@
 .metaText {
   min-width: 0;
 }
+/* The dot hangs before the first line (6 px and its 7 px gap): a line too
+   long for the row (a language's longer words, a 360 px phone) wraps
+   under its own start, and the dot stays beside the first line. */
+.dotted {
+  position: relative;
+  padding-inline-start: 13px;
+}
 .dot {
-  flex: none;
+  position: absolute;
+  inset-inline-start: 0;
+  /* the first line's middle (its line-height is 1.4) */
+  top: calc((1.4em - 6px) / 2);
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  animation: soft-pulse 2s ease-in-out infinite;
+  animation: dot-pulse 2s ease-in-out infinite;
+}
+/* globals.css's soft-pulse, here: a CSS module scopes an animation's
+   name, and the global one never ran under its scoped name. */
+@keyframes dot-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 .dot[data-dot="upload"] {
   background: var(--cmd-start);
 }
 .dot[data-dot="busy"] {
   background: var(--cmd-stopgo);
+}
+/* Waiting in line: the analysis' amber, still (nothing runs yet). */
+.dot[data-dot="wait"] {
+  background: var(--cmd-stopgo);
+  animation: none;
 }
 .dot[data-dot="export"] {
   background: var(--cmd-finish);

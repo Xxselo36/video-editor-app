@@ -215,6 +215,36 @@ def test_upload_runs_the_fake_analysis(stub):
     assert stub.json("GET", f"/jobs/{job['id']}/doc")["doc"]["words"][0]["text"] == "Satz"
 
 
+def test_the_fake_analysis_progress_never_steps_back(stub):
+    """Its passes end at 90 and its cleanup reports 85, as the real
+    pipeline's do: the job's progress, read as a page reads it, never
+    goes down (the real progress writer around the fake analysis keeps
+    90 through the cleanup)."""
+    name = f"steps-{uuid.uuid4().hex[:6]}.mp4"
+    stub.json("POST", "/_test/config", {"by_filename": {name: {"clip": "grid", "analysis_seconds": 10}}})
+    _, _, clip = stub.call("GET", "/_test/media/grid.mp4")
+    boundary = uuid.uuid4().hex
+    body = ((f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+             "Content-Type: video/mp4\r\n\r\n").encode() + clip
+            + (f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="settings"\r\n\r\n'
+               f"{{}}\r\n--{boundary}--\r\n").encode())
+    job = stub.json("POST", "/jobs", body,
+                    headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    seen: list[tuple[str | None, float]] = []
+    end = time.monotonic() + 90
+    while time.monotonic() < end:
+        now = stub.json("GET", f"/jobs/{job['id']}")
+        if now["status"] != "processing":
+            break
+        seen.append((now.get("stage"), now["progress"]))
+        time.sleep(0.1)
+    assert now["status"] == "awaiting_review", now
+    progress = [pct for _, pct in seen]
+    assert progress == sorted(progress), seen
+    cleanup = [pct for stage, pct in seen if stage == "analyze.cleanup"]
+    assert cleanup and min(cleanup) >= 90, seen
+
+
 def test_an_original_keeps_a_landscape_upload_landscape(stub):
     """Format "Original" keeps the source's frame, as the real analysis
     does: a landscape upload ends landscape (its filmstrip's tiles)."""

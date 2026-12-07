@@ -495,6 +495,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.processing.etaUnderMinute": "残り 1 分未満",
   "app.processing.etaAlmost": "もうすぐ完了",
   "app.processing.slow": "いつもより時間がかかっています。処理は続いています。",
+  "app.projects.slow": "いつもより時間がかかっています。",
   "app.processing.closeTab": "このページは閉じても大丈夫です。動画はプロジェクトで待っています。",
   "app.processing.closeTabExport": "このページは閉じても大丈夫です。動画はプロジェクトで待っています。",
   // ── UX11: export sheet, Done view, re-edit ─────────────────────────

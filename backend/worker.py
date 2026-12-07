@@ -456,7 +456,14 @@ class ProgressWriter:
     CLEO_PROGRESS_INTERVAL_S (1 s), the newest tick written when the
     interval ends, merged into the job (store.patch_status) only while
     it is 'processing' — so a late tick of a zombie attempt can never
-    overwrite a result. close() before the commit."""
+    overwrite a result. close() before the commit.
+
+    The progress it writes never goes down within the attempt (one
+    writer each): the analysis' steps report up to 90 before its cleanup
+    reports 85, a local transcription counts 90 × its own share — the
+    page shows the job's percent, and one opened fresh (a reload, another
+    device) must not show less than before. A retry starts over (its
+    start writes 1)."""
 
     def __init__(self, job_id: str, interval: float | None = None) -> None:
         self.job_id = job_id
@@ -467,11 +474,15 @@ class ProgressWriter:
         self._pending: tuple[str, float] | None = None
         self._timer: threading.Timer | None = None
         self._closed = False
+        # The highest progress reported so far (-1: none yet).
+        self._top = -1.0
 
     def __call__(self, msg: str, pct: float) -> None:
         with self._lock:
             if self._closed:
                 return
+            if pct is not None and pct >= 0:
+                self._top = pct = max(self._top, pct)
             self._pending = (msg, pct)
             wait = self._last + self.interval - time.monotonic()
             if wait > 0:

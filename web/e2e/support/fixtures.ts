@@ -94,6 +94,10 @@ export type StubJob = {
   id: string;
   status: string;
   message: string;
+  /** Its stage (backend/errors.py STAGES; null when none). */
+  stage?: string | null;
+  /** 0–100, the server's: never lower within an attempt. */
+  progress?: number;
   error: string | null;
   has_proxy?: boolean;
   edit_segments: SegmentJson[];

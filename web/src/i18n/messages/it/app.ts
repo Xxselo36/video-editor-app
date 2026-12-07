@@ -497,6 +497,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.processing.etaUnderMinute": "Meno di un minuto",
   "app.processing.etaAlmost": "Quasi fatto",
   "app.processing.slow": "Ci vuole più del solito. Sta ancora lavorando.",
+  "app.projects.slow": "Ci vuole più del solito.",
   "app.processing.closeTab": "Puoi chiudere questa pagina. Il video ti aspetterà in Progetti.",
   "app.processing.closeTabExport": "Puoi chiudere questa pagina. Il video ti aspetterà in Progetti.",
   // ── UX11: export sheet, Done view, re-edit ─────────────────────────

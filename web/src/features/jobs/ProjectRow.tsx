@@ -9,11 +9,13 @@
  * above it. While Cleo works on it the row is grey, its frame blurred,
  * and opens nothing: the percent on its frame and the time left in its
  * status line say how long it still takes (./workProgress; owner, Dec
- * 2026: what happens meanwhile is nobody's concern). It keeps its nodes
- * when it turns ready, so the frame clears in place and the status line
- * says "Bereit" for as long as the page stays open (screen readers hear
- * it once: useNews; never a percent or a minute). The menu (rename,
- * delete) is on the Vorschau. An expired row requests no frame.
+ * 2026: what happens meanwhile is nobody's concern); waiting in line,
+ * its place in line, as its Vorschau says. It keeps its nodes when it
+ * turns ready, so the frame clears in place and the status line says
+ * "Bereit" for as long as the page stays open (screen readers hear it
+ * once: useNews; never a percent or a minute); the focus its Delete had
+ * goes to the row's way in. The menu (rename, delete) is on the
+ * Vorschau. An expired row requests no frame.
  *
  * An upload waiting for "Let's go" (D3) says so and leads back to the
  * start screen ("Continue"), also once it failed (instead of "Try
@@ -56,7 +58,7 @@ import { DeleteDialog } from "./ProjectDialogs";
 import { getLocalJob, removeJob } from "./jobsStore";
 import { ProjectThumb } from "./ProjectThumb";
 import { daysLeft, displayName, formatDuration, relativeTime, type Project, type ProjectState } from "./projects";
-import { timeLeft, usePercent, useWorkStart, workLine } from "./workProgress";
+import { queueLine, timeLeft, usePercent, useWorkStart, workLine } from "./workProgress";
 import s from "./projects.module.css";
 
 /** `data-phase` of a row: the card phases the suites know (+ the new). */
@@ -74,8 +76,9 @@ const PHASE: Record<ProjectState, string> = {
 };
 
 /** The job state's hue (plan §0): uploading blue, analysing amber, ready
- *  green, exporting purple, failed red. */
-type Dot = "upload" | "busy" | "ready" | "export" | "bad";
+ *  green, exporting purple, failed red. It pulses while something runs;
+ *  waiting in line for the analysis ("wait") it is amber and still. */
+type Dot = "upload" | "busy" | "wait" | "ready" | "export" | "bad";
 
 /** Where a row leads (null: nowhere): the Vorschau, whose Feinschliff
  *  opens the editor. Not while Cleo works on the video (D17: the
@@ -256,6 +259,20 @@ export function ProjectRow({
       rowRef.current?.querySelector<HTMLElement>("[data-testid=job-card-open]")?.focus({ preventScroll: true });
     });
   };
+  // What of this row has the focus (null: nothing). A change of state can
+  // take it away with its control (a busy row's Delete as Cleo finishes):
+  // then the focus goes to the row's way in, not to the page, whose next
+  // Tab would skip the row. (The removal itself says nothing: React
+  // passes on no blur while it changes the page.)
+  const focused = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const was = focused.current;
+    if (!was || was.isConnected) return;
+    focused.current = null;
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    rowRef.current?.querySelector<HTMLElement>("[data-testid=job-card-open]")?.focus({ preventScroll: true });
+  }, [p.state]);
   // iPhone/iPad: the original-formats chooser, and "Pick anyway" (no
   // filter) when iOS gives up on a very large video (features/start/
   // videoPicker, pickWatch).
@@ -315,12 +332,15 @@ export function ProjectRow({
       case "unknown":
         return { text: t("app.projects.badge.checking") };
       case "processing":
-        // How long it still takes: the time left (not while it waits in
-        // line: nothing runs yet), else "Wird bearbeitet…".
+        // How long it still takes: the time left, else "Wird bearbeitet…".
+        // Waiting in line its place in line, as its Vorschau says (nothing
+        // runs yet: no time left, a dot that doesn't pulse).
         return {
-          dot: "busy",
+          dot: queued ? "wait" : "busy",
           word: workPct === null ? undefined : formatPct(workPct, lang),
-          text: workLine(timeLeft({ duration: p.duration, startedAt: workStart, now, percent: workPct }), t, lang),
+          text: queued
+            ? queueLine(p.queuePosition, t)
+            : workLine(timeLeft({ duration: p.duration, startedAt: workStart, now, percent: workPct }), t, lang, "row"),
         };
       case "exporting":
         return { dot: "export", text: t("app.projects.badge.exporting") };
@@ -357,9 +377,11 @@ export function ProjectRow({
       case "processing":
       case "exporting":
         if (p.note === "cancel_too_late") return t("app.projects.cancelTooLate");
-        if (queued) return p.queuePosition ? t("app.card.queued.title", { n: p.queuePosition }) : t("app.card.queued.titleNoPos");
-        // The work runs on the server: the page can go, unless an upload
-        // runs in it.
+        // An export waiting in line: its place (an analysis' is its
+        // status line).
+        if (queued && p.state === "exporting") return queueLine(p.queuePosition, t);
+        // The work runs on the server (also once it waits in line): the
+        // page can go, unless an upload runs in it.
         return p.state === "processing" && !uploadsHere ? t("app.projects.canClose") : null;
       case "ready":
       case "edited":
@@ -523,6 +545,13 @@ export function ProjectRow({
       aria-label={name}
       onPointerEnter={tipOn}
       onPointerLeave={tipOff}
+      onFocus={(e) => {
+        focused.current = e.target;
+      }}
+      onBlur={(e) => {
+        // Gone out of the row (its dialog, a portal, included): not here.
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) focused.current = null;
+      }}
       className={s.row}
     >
       {href && (
@@ -553,9 +582,13 @@ export function ProjectRow({
           {news ? t(news, { name }) : ""}
         </span>
         <p className={s.meta} data-testid="job-card-meta">
-          {meta.dot && <span className={s.dot} data-dot={meta.dot} aria-hidden="true" />}
           {meta.word && <span className="sr-only">{meta.word}, </span>}
-          <span className={s.metaText}>{meta.text}</span>
+          {/* The dot hangs before the text's first line: a line too long
+              for the row wraps under itself, never under the dot. */}
+          <span className={cx(s.metaText, meta.dot && s.dotted)}>
+            {meta.dot && <span className={s.dot} data-dot={meta.dot} aria-hidden="true" />}
+            {meta.text}
+          </span>
           {expiring && (
             <span className={s.expiry} data-testid="job-card-expiry">
               <span aria-hidden="true">· </span>

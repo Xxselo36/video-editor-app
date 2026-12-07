@@ -2,12 +2,13 @@
 // and in its Vorschau (the server's progress, whole, never stepping back
 // on screen), and the time left under it (from the analysis' start).
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { loadLang, translate, type TFn } from "@/i18n";
+import { LANGS, loadLang, translate, type Lang, type TFn } from "@/i18n";
 import {
   _resetWork,
   higherPercent,
   notePercent,
   noteRunning,
+  queueLine,
   seenPercent,
   seenRunning,
   timeLeft,
@@ -151,6 +152,37 @@ describe("the time left", () => {
     expect(workLine({ kind: "minutes", n: 3 }, tEn, "en")).toBe("About 3 min left");
     expect(workLine({ kind: "slow" }, tEn, "en")).toBe("Taking longer than usual. It's still working.");
     expect(workLine(null, tEn, "en")).toBe("Processing");
+  });
+
+  it("on the row: 'takes longer' in its first sentence only (one line on a phone), the rest the same", () => {
+    expect(workLine({ kind: "slow" }, tDe, "de", "row")).toBe("Dauert länger als sonst.");
+    expect(workLine({ kind: "slow" }, tEn, "en", "row")).toBe("Taking longer than usual.");
+    expect(workLine({ kind: "slow" }, tDe, "de", "frame")).toBe("Dauert länger als sonst. Es läuft aber noch.");
+    for (const left of [{ kind: "minutes", n: 3 }, { kind: "underMinute" }, { kind: "almost" }, null] as const) {
+      expect(workLine(left, tDe, "de", "row")).toBe(workLine(left, tDe, "de"));
+    }
+  });
+
+  it("every language: the row's line is the first sentence of the Vorschau's", async () => {
+    for (const lang of Object.keys(LANGS) as Lang[]) {
+      expect(await loadLang(lang), lang).toBe(true);
+      const t: TFn = (key, vars) => translate(lang, key, vars);
+      const row = workLine({ kind: "slow" }, t, lang, "row");
+      const frame = workLine({ kind: "slow" }, t, lang, "frame");
+      expect(frame.startsWith(row), `${lang}: ${row} | ${frame}`).toBe(true);
+      expect(row.length, lang).toBeLessThan(frame.length);
+    }
+  });
+});
+
+describe("waiting in line", () => {
+  it("its place in line, the row's and the Vorschau's line alike", () => {
+    expect(queueLine(3, tDe)).toBe("In der Warteschlange (#3)");
+    expect(queueLine(3, tEn)).toBe("Waiting in line (#3)");
+    // No place known (yet): in line, without a number.
+    expect(queueLine(null, tDe)).toBe("In der Warteschlange");
+    expect(queueLine(undefined, tEn)).toBe("Waiting in line");
+    expect(queueLine(0, tEn)).toBe("Waiting in line");
   });
 });
 

@@ -161,8 +161,11 @@ export function timeLeft({
 }
 
 /** The line under a project Cleo works on: the time left, else (no
- *  estimate) that it is being worked on. */
-export function workLine(left: TimeLeft | null, t: TFn, lang: string): string {
+ *  estimate) that it is being worked on. On its row ("row") the estimate
+ *  used up is said in its first sentence only (one line on a phone in
+ *  every language: the row's pulsing dot says it still runs); its
+ *  Vorschau's frame has room for the whole. */
+export function workLine(left: TimeLeft | null, t: TFn, lang: string, on: "row" | "frame" = "frame"): string {
   if (!left) return t("app.projects.badge.processing");
   switch (left.kind) {
     case "minutes":
@@ -172,8 +175,14 @@ export function workLine(left: TimeLeft | null, t: TFn, lang: string): string {
     case "almost":
       return t("app.processing.etaAlmost");
     case "slow":
-      return t("app.processing.slow");
+      return t(on === "row" ? "app.projects.slow" : "app.processing.slow");
   }
+}
+
+/** Waiting for a free slot (nothing runs yet, so no time left): its
+ *  place in line, on its row and in its Vorschau alike. */
+export function queueLine(position: number | null | undefined, t: TFn): string {
+  return position ? t("app.card.queued.title", { n: position }) : t("app.card.queued.titleNoPos");
 }
 
 /** Date.now(), again every `ms`. */
