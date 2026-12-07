@@ -1,13 +1,15 @@
 // A project Cleo works on (./workProgress): the percent on its row's frame
 // and in its Vorschau (the server's progress, whole, never stepping back
-// on screen), and the time left under it.
+// on screen), and the time left under it (from the analysis' start).
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadLang, translate, type TFn } from "@/i18n";
 import {
-  _resetPercents,
+  _resetWork,
   higherPercent,
   notePercent,
+  noteRunning,
   seenPercent,
+  seenRunning,
   timeLeft,
   wholePercent,
   workLine,
@@ -47,7 +49,7 @@ describe("wholePercent: the server's progress as the percent to show", () => {
 });
 
 describe("the highest percent seen of each job", () => {
-  beforeEach(() => _resetPercents());
+  beforeEach(() => _resetWork());
 
   it("higherPercent: the higher of what was seen and the new progress", () => {
     expect(higherPercent(null, 30)).toBe(30);
@@ -91,32 +93,52 @@ describe("the highest percent seen of each job", () => {
 
 describe("the time left", () => {
   const T0 = Date.UTC(2026, 11, 5, 10, 0, 0);
-  const at = (duration: number | null, seconds: number) => timeLeft({ duration, createdAt: T0, now: T0 + seconds * 1000 });
+  /** `seconds` after the analysis began, the percent shown `percent`. */
+  const at = (duration: number | null, seconds: number, percent: number | null = 40) =>
+    timeLeft({ duration, startedAt: T0, now: T0 + seconds * 1000, percent });
+  const kinds = (l: ReturnType<typeof timeLeft>[]) => l.map((x) => (x?.kind === "minutes" ? x.n : x?.kind));
 
   it("from the video's length: a 2-minute video takes about 144 s", () => {
     expect(at(120, 10)).toEqual({ kind: "minutes", n: 3 });
     expect(at(120, 30)).toEqual({ kind: "minutes", n: 2 });
     expect(at(120, 100)).toEqual({ kind: "underMinute" });
-    expect(at(120, 140)).toEqual({ kind: "almost" });
+  });
+
+  it("whole minutes while more than one is left, under a minute down to 5 s", () => {
+    // 144 s: 84 s left at 60 s (2 min), exactly 60 s left at 84 s.
+    expect(kinds([at(120, 60), at(120, 83), at(120, 84), at(120, 138), at(120, 139)])).toEqual([
+      2,
+      2,
+      "underMinute",
+      "underMinute",
+      "slow",
+    ]);
   });
 
   it("counts down while the percent stands still: only the clock moves", () => {
-    const seen = [0, 30, 60, 90, 120, 139].map((s) => at(120, s));
-    expect(seen.map((l) => (l?.kind === "minutes" ? l.n : l?.kind))).toEqual([3, 2, 2, "underMinute", "underMinute", "almost"]);
+    const seen = [0, 30, 60, 90, 120, 139].map((s) => at(120, s, 88));
+    expect(kinds(seen)).toEqual([3, 2, 2, "underMinute", "underMinute", "almost"]);
   });
 
-  it("past 3× the estimate it says so", () => {
-    expect(at(120, 432)).toEqual({ kind: "almost" });
-    expect(at(120, 433)).toEqual({ kind: "slow" });
-    expect(at(60, 3600)).toEqual({ kind: "slow" });
+  it("the estimate used up: 'almost done' only at 85 % or more and under twice the estimate, else 'takes longer'", () => {
+    expect(at(120, 150, 85)).toEqual({ kind: "almost" });
+    expect(at(120, 287, 99)).toEqual({ kind: "almost" });
+    // Twice the estimate (288 s): longer than usual, whatever the percent.
+    expect(at(120, 288, 99)).toEqual({ kind: "slow" });
+    // A low percent says it takes longer, at once (not 5 minutes of
+    // "almost done" next to 35 %).
+    expect(at(120, 150, 84)).toEqual({ kind: "slow" });
+    expect(at(120, 432, 35)).toEqual({ kind: "slow" });
+    expect(at(120, 150, null)).toEqual({ kind: "slow" });
+    expect(at(60, 3600, 99)).toEqual({ kind: "slow" });
   });
 
-  it("no estimate without the length or the creation", () => {
+  it("no estimate without the length or the start", () => {
     expect(at(null, 10)).toBeNull();
     expect(at(0, 10)).toBeNull();
-    expect(timeLeft({ duration: 120, createdAt: null, now: T0 })).toBeNull();
+    expect(timeLeft({ duration: 120, startedAt: null, now: T0, percent: 40 })).toBeNull();
     // (A clock behind the server's: never more than the whole estimate.)
-    expect(timeLeft({ duration: 120, createdAt: T0 + 60_000, now: T0 })).toEqual({ kind: "minutes", n: 3 });
+    expect(timeLeft({ duration: 120, startedAt: T0 + 60_000, now: T0, percent: 40 })).toEqual({ kind: "minutes", n: 3 });
   });
 
   it("the line: the time left in the UI language, else that it is being worked on", () => {
@@ -129,5 +151,18 @@ describe("the time left", () => {
     expect(workLine({ kind: "minutes", n: 3 }, tEn, "en")).toBe("About 3 min left");
     expect(workLine({ kind: "slow" }, tEn, "en")).toBe("Taking longer than usual. It's still working.");
     expect(workLine(null, tEn, "en")).toBe("Processing");
+  });
+});
+
+describe("when the analysis began, for a server that doesn't say", () => {
+  beforeEach(() => _resetWork());
+
+  it("the first moment this page saw it running, per job; later sightings don't move it", () => {
+    expect(seenRunning("a")).toBeNull();
+    noteRunning("a", 1_000);
+    noteRunning("a", 9_000);
+    noteRunning("b", 5_000);
+    expect(seenRunning("a")).toBe(1_000);
+    expect(seenRunning("b")).toBe(5_000);
   });
 });

@@ -6,7 +6,14 @@ duration then). The stores keep output_seconds current on every write of
 segments or settings (backend/jobs.py derive_fields): the analysis
 commit (both paths), /edit-segments (speed changes included) and
 /recompute-scenes. A poster miss is answered with Cache-Control:
-no-store, so a browser doesn't keep it while the analysis makes one."""
+no-store, so a browser doesn't keep it while the analysis makes one.
+
+A video Cleo works on (owner, Dec 2026: its percent and the time left):
+the source's length is known from POST /jobs on (the header probe's, else
+the browser's reading; the packet scan of a body upload), and so is when
+its analysis began (analysis_started_at, both paths): GET /jobs/status
+and GET /jobs/{id} report both while it runs; the analysis' own measure
+replaces the length."""
 from __future__ import annotations
 
 import json
@@ -266,6 +273,150 @@ def test_the_workers_analysis_commit_stores_the_length(monkeypatch):
     t.join(30)
     assert out == [{"committed": True}]
     assert store.get(job.id).output_seconds == 5.75
+
+
+# ── a video Cleo works on: its length, when its analysis began ───────
+
+
+@pytest.fixture
+def upload_in_r2(monkeypatch, r2):
+    """An upload in R2 (HEAD faked) whose header probe answers
+    state["seconds"] (None: the header has no length, streamed WebM)."""
+    state: dict = {"seconds": 150.0}
+    real_size = M.media.size
+    monkeypatch.setattr(M.media, "size", lambda key, **kw: (
+        1000 if key.startswith("uploads/") else real_size(key, **kw)))
+    monkeypatch.setattr(M, "_probe_remote",
+                        lambda url: (state["seconds"], True, True))
+    return state
+
+
+@pytest.mark.parametrize("probed, sent, stored", [
+    (150.0, None, 150.0),     # the header's length
+    (None, "42.5", 42.5),     # none in the header: the browser's reading
+    (150.0, "42.5", 150.0),   # the header's wins
+    (None, None, 0.0),        # nobody knows it: unknown, as before
+])
+def test_post_jobs_stores_the_length_for_the_analysis(client, upload_in_r2,
+                                                      probed, sent, stored):
+    upload_in_r2["seconds"] = probed
+    form = {"settings": "{}", "storage_key": "uploads/talk.mov"}
+    if sent:
+        form["duration"] = sent
+    r = client.post("/jobs", data=form)
+    assert r.status_code == 200, r.text
+    job_id = r.json()["job_id"]
+    assert r.json()["duration"] == stored
+    assert store.get(job_id).duration == stored
+    # Waiting for its analysis: both endpoints say how long it is (a
+    # status row None while unknown, as every row), and nothing began.
+    row = _status_row(client, job_id)
+    body = client.get(f"/jobs/{job_id}").json()
+    assert row["status"] == body["status"] in ("pending", "processing")
+    assert (row["duration"], body["duration"]) == (stored or None, stored)
+    assert (row["analysis_started_at"], body["analysis_started_at"]) == (
+        None, None)
+
+
+def test_a_body_upload_keeps_its_scanned_length(client, monkeypatch, no_r2):
+    """A form upload (≤ 100 MB, the legacy path; the stub server's): the
+    packet scan's length."""
+    monkeypatch.setattr(M, "_probe_duration", lambda path: 30.5)
+    monkeypatch.setattr(M, "_probe_streams", lambda path: (True, True))
+    r = client.post("/jobs", data={"settings": "{}", "filename": "v.mp4"},
+                    files={"file": ("v.mp4", b"x" * 100, "video/mp4")})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["job_id"]
+    assert _status_row(client, job_id)["duration"] == 30.5
+    assert client.get(f"/jobs/{job_id}").json()["duration"] == 30.5
+
+
+def _seen_while_it_runs(client, job_id, monkeypatch, seen: dict,
+                        duration: float):
+    """analyze_only standing in for the analysis: what both endpoints
+    answer while it runs, then a result of `duration` seconds."""
+    def analyze(input_path, output_dir, settings, progress_cb, **kw):
+        seen["row"] = _status_row(client, job_id)
+        seen["body"] = client.get(f"/jobs/{job_id}").json()
+        return analysis_result(output_dir, duration, segments=ANALYSIS_SEGMENTS)
+    monkeypatch.setattr(M, "analyze_only", analyze)
+
+
+def _assert_running(seen: dict, since: float, until: float):
+    row, body = seen["row"], seen["body"]
+    assert (row["status"], body["status"]) == ("processing", "processing")
+    assert since <= row["analysis_started_at"] <= until
+    assert body["analysis_started_at"] == row["analysis_started_at"]
+    # The length POST /jobs stored, all along.
+    assert (row["duration"], body["duration"]) == (150.0, 150.0)
+
+
+def test_while_it_runs_both_endpoints_say_when_it_began(client, monkeypatch):
+    job = _new_upload_job()
+    store.update(job.id, duration=150.0)   # as POST /jobs stored it
+    seen: dict = {}
+    _seen_while_it_runs(client, job.id, monkeypatch, seen, 148.25)
+    since = time.time()
+    M._run_analyze_inner(job.id)
+    _assert_running(seen, since, time.time())
+    # Done: the analysis' own measure replaces the length.
+    got = store.get(job.id)
+    assert (got.status, got.duration) == ("awaiting_review", 148.25)
+    assert _status_row(client, job.id)["duration"] == 148.25
+
+
+@pytest.mark.no_task_leader
+def test_the_workers_attempt_says_when_it_began(client, monkeypatch):
+    """The task queue's worker (local or Modal executor: its start is
+    written here, on the API's side) the same."""
+    monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
+    job = _new_upload_job()
+    store.update(job.id, duration=150.0)
+    ts = jobs.task_store()
+    tid, _ = ts.enqueue(job.id, "ingest", {"v": taskq.WORKER_PROTOCOL,
+                                          "job_id": job.id, "est_audio_s": 3,
+                                          "size": 0},
+                        owner_id=None,
+                        job_change=dict(status="processing", message="queued"))
+    ts.claim_for_dispatch("ingest", 1, "L", 300, "local")
+    seen: dict = {}
+    _seen_while_it_runs(client, job.id, monkeypatch, seen, 148.25)
+    since = time.time()
+    out: list = []
+    t = threading.Thread(target=lambda: out.append(
+        worker.run("ingest", tid, job.id, 1, taskq.WORKER_PROTOCOL)))
+    t.start()
+    t.join(30)
+    assert out == [{"committed": True}]
+    _assert_running(seen, since, time.time())
+    assert store.get(job.id).duration == 148.25
+
+
+def test_summary_rows_say_when_the_analysis_began(client, auth_on, bearer,
+                                                  job_store):
+    running = _job(owner="user_a", status="processing", duration=150.0,
+                   analysis_started_at=1_700_000_000.5)
+    [row] = client.get("/jobs?fields=summary", headers=bearer("user_a")).json()
+    assert row["id"] == running.id
+    assert (row["duration"], row["analysis_started_at"]) == (150.0,
+                                                             1_700_000_000.5)
+
+
+def test_admin_costs_count_the_minutes_of_analysed_videos_only(
+        client, monkeypatch):
+    """A job knows its length from POST /jobs on; GET /admin/costs counts
+    its minutes once the analysis is done (its timeline), as before: the
+    load tests' cost per video minute."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    running = _job(status="processing", duration=120.0,
+                   costs={"usd_total": 0.01})
+    failed = _job(status="error", duration=60.0, costs={"usd_total": 0.02})
+    done = _job(status="awaiting_review", duration=90.0,
+                segments=[(0.0, 90.0)], costs={"usd_total": 0.03})
+    body = client.get("/admin/costs", headers={"X-Admin-Token": "s3cret"}).json()
+    minutes = {r["job_id"]: r["video_minutes"] for r in body["rows"]}
+    assert minutes == {running.id: 0.0, failed.id: 0.0, done.id: 1.5}
+    assert body["video_minutes"] == 1.5
 
 
 def _review_job(tmp_path, segments, duration=30.0):

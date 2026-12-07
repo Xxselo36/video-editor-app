@@ -168,6 +168,12 @@ class Job:
     title: str | None = None
     # Unix time of the upload. 0 = legacy job.
     created_at: float = 0.0
+    # Unix time the analysis began (its current attempt: written with its
+    # "Starting…", backend/main.py _run_analyze_inner and backend/worker.py
+    # _ingest; a retry starts over, as its progress does). Clients count
+    # the time left of an analysis from it, not from the upload: a wait in
+    # line is no analysis. None: not begun, or a job from before it.
+    analysis_started_at: float | None = None
     # 1-based place in line while the job waits for a free analysis or
     # render slot (status "processing", message "queued"); None otherwise.
     # Written by the waiting worker thread (backend/main.py) whenever the
@@ -423,7 +429,11 @@ class Job:
             "audio_warning_codes": errors.audio_warning_codes(
                 self.audio_warnings),
             "audio_levels": self.audio_levels,
+            # The source's length: known from POST /jobs on (its probe or
+            # the browser's reading; 0 when neither knew it), the
+            # analysis' own measure once it is done.
             "duration": self.duration,
+            "analysis_started_at": self.analysis_started_at,
             "cut_ranges": self.cut_ranges,
             "scene_events": self.scene_events,
             "cut_suggestions": self.cut_suggestions,
@@ -573,6 +583,8 @@ _STATUS_FIELDS = ("id", "status", "message", "progress", "queue_position",
                   # Projects page has no GET /jobs list); renders_ok:
                   # the export's generation in its menu's download link.
                   "plan", "title", "duration", "created_at", "renders_ok",
+                  # The time left of a running analysis counts from it.
+                  "analysis_started_at",
                   # The Projects row: poster_key only to tell has_poster
                   # (the key itself is never served), the cut's length.
                   # Scalars only — never segments or settings.

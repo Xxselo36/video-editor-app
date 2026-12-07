@@ -36,8 +36,11 @@ export type JobStatusRow = {
   // What a Projekte row shows (the anonymous page has no GET /jobs list):
   /** The name given in the app (null: the file's). */
   title?: string | null;
-  /** Of the source, seconds. */
+  /** Of the source, seconds (known from the upload on). */
   duration?: number | null;
+  /** When the analysis (its current attempt) began, Unix seconds; null
+   *  before, or a server from before it. Its time left counts from here. */
+  analysis_started_at?: number | null;
   /** Of the saved timeline: the length of the video it makes (seconds;
    *  null until the server knows it). */
   output_seconds?: number | null;
@@ -92,6 +95,7 @@ function toRow(id: string, raw: Record<string, unknown>): JobStatusRow {
     renders_ok: num(raw.renders_ok, 0),
     title: typeof raw.title === "string" ? raw.title : null,
     duration: opt(raw.duration),
+    analysis_started_at: opt(raw.analysis_started_at),
     output_seconds: opt(raw.output_seconds),
     has_poster: Boolean(raw.has_poster),
     created_at: opt(raw.created_at),

@@ -3055,12 +3055,14 @@ def _run_analyze_inner(job_id: str) -> None:
         if job is None or (job.input_path is None and not source_key):
             return
         where = media.store_of(job)
-        # Start exactly once, and only while the job still waits to start.
+        # Start exactly once, and only while the job still waits to start
+        # (its time left counts from here: analysis_started_at).
         if not _db_retry(job_id, "starting", store.update_if, job_id,
                          ("pending", "processing"), status="processing",
                          **errors.stage_fields(errors.stage_message(
                              "analyze.normalize", "Starting…")),
-                         progress=1.0, queue_position=None):
+                         progress=1.0, queue_position=None,
+                         analysis_started_at=time.time()):
             return
 
         ws.mkdir(parents=True, exist_ok=True)
@@ -4808,12 +4810,19 @@ async def _claim_upload(
     job_id: str | None = None,
     source_key: str | None = None,
     media_store: str | None = None,
+    seconds: float | None = None,
 ) -> Job | dict:
     """Insert this upload's job row as a claim (see _settled). Returns the
     claimed Job — or, when another request holds the storage key, that
     request's answer once it settled: its job (200, like a retry). If
-    that request dropped its claim (refused), claim the key again."""
+    that request dropped its claim (refused), claim the key again.
+    `seconds`: the upload's length as POST /jobs knows it (the header
+    probe's, else the browser's reading; the packet scan of a body): the
+    job's duration while it is analysed (the time left of the analysis
+    is reckoned from it), until the analysis stores its own measure."""
     job_id = job_id or new_job_id()
+    duration = (float(seconds) if isinstance(seconds, (int, float))
+                and math.isfinite(seconds) and seconds > 0 else 0.0)
     for _ in range(5):
         try:
             return await run_in_threadpool(functools.partial(
@@ -4830,6 +4839,7 @@ async def _claim_upload(
                                 255),
                 preset_id=_short(preset_id, 100),
                 preset_label=_short(preset_label, 200),
+                duration=duration,
             ))
         except DuplicateKey as dup:
             # Another request (another process: the in-process
@@ -5054,7 +5064,8 @@ async def _accept_upload(
                                       filename, preset_id, preset_label,
                                       user, job_id=job_id,
                                       source_key=source_key,
-                                      media_store=media_store)
+                                      media_store=media_store,
+                                      seconds=seconds)
         if isinstance(claimed, dict):  # another request's job: a retry
             await run_in_threadpool(_remove_upload, input_path)
             input_path = None
@@ -5388,13 +5399,14 @@ def _owner_jobs(owner_id: str) -> list[Job]:
 # outputs or hook clips (the tile's menu asks GET /jobs/{id} for those);
 # renders_ok: the export's generation in the menu's download link;
 # has_poster: GET /jobs/{id}/poster has the row's picture;
-# output_seconds: the cut's length (None: not stored yet — duration).
+# output_seconds: the cut's length (None: not stored yet — duration);
+# analysis_started_at: a running analysis' time left counts from it.
 _SUMMARY_FIELDS = (
     "id", "status", "message", "progress", "error_code", "error_params",
     "refunded", "stage", "stage_params", "queue_position", "filename",
     "title", "preset_id", "preset_label", "created_at", "updated_at",
     "expires_at", "has_output", "duration", "renders_ok",
-    "has_poster", "output_seconds",
+    "has_poster", "output_seconds", "analysis_started_at",
 )
 
 
@@ -5501,9 +5513,12 @@ def _status_rows(ids: list[str], user: User | None) -> dict:
             "has_output": has_output,
             "updated_at": row["updated_at"] or None,
             "preview_version": row["preview_version"],
-            # UX12: the Projects tile (name, length, lifetime).
+            # UX12: the Projects tile (name, length, lifetime). The length
+            # is known while the analysis runs (POST /jobs stored it), so
+            # is the analysis' start: its time left counts from there.
             "title": row.get("title"),
             "duration": row.get("duration") or None,
+            "analysis_started_at": _as_seconds(row.get("analysis_started_at")),
             "created_at": row.get("created_at") or None,
             "expires_at": expiry_time(row.get("plan"), row["updated_at"]),
             # The export's generation: the tile menu's download link.
@@ -5534,9 +5549,12 @@ async def jobs_status(request: Request, ids: str = "",
     `?ids=a,b,c` (at most 50) → {"jobs": [{id, status, message, progress,
     queue_position, error (its code unless admin), error_code,
     error_params, refunded, stage, stage_params, has_output, updated_at,
-    preview_version, title, duration, created_at, expires_at, renders_ok,
-    has_poster, output_seconds}], "missing": [ids that don't exist or
-    aren't the caller's]}. has_poster: GET /jobs/{id}/poster has a
+    preview_version, title, duration, analysis_started_at, created_at,
+    expires_at, renders_ok, has_poster, output_seconds}], "missing": [ids
+    that don't exist or aren't the caller's]}. duration: the source's
+    length, from POST /jobs on (None while unknown); analysis_started_at:
+    when the analysis (its current attempt) began, None before.
+    has_poster: GET /jobs/{id}/poster has a
     picture (a row asks for it only then); output_seconds: the length of
     the video the saved timeline renders to (speeds applied), None until
     a timeline write stored it — show `duration` (the source's) then.
@@ -6390,7 +6408,10 @@ def admin_costs(x_admin_token: str = Header(default=""),
         c["usd_egress_est"] = costs.egress_usd(
             served + (uploaded if r2 else stored_bytes))
         total = c.get("usd_total", 0.0) + c["usd_storage"] + c["usd_egress_est"]
-        minutes = (job.duration or 0) / 60
+        # Minutes of analysed video: a job knows its length from POST
+        # /jobs on, but counts here only once its analysis is done (its
+        # timeline), as before (the load tests' rate per minute).
+        minutes = (job.duration or 0) / 60 if job.segments else 0.0
         is_test = bool((job.settings or {}).get("_cost_test"))
         if exclude_tests and is_test:
             continue

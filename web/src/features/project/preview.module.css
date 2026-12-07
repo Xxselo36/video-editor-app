@@ -584,6 +584,21 @@
     align-self: center;
     margin: -12px -12px -12px 0;
   }
+  /* No length yet (Cleo works on it) or none to come (failed): the ⋯
+   * beside the title's first line, not alone on a line of its own. Its
+   * own clear space (the 44 px box around the dots) is the gap, so the
+   * title keeps as much of the column as it can. */
+  .watch .trow:not([data-len]) {
+    column-gap: 0;
+  }
+  .watch .trow:not([data-len]) .title {
+    grid-column: 1;
+  }
+  .watch .trow:not([data-len]) .menu {
+    grid-area: 1 / 2;
+    align-self: start;
+    margin: 0 -12px 0 0;
+  }
   .acts {
     margin-top: 24px;
   }

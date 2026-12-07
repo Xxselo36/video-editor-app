@@ -1106,10 +1106,12 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                                     "Please upload the video again.",
                          "error": "upload_missing"})
     where = media.store_of(job)
+    # (This attempt's start: the time left of the analysis counts from it.)
     _db_retry(job_id, "starting", store.update_if, job_id,
               ("pending", "processing"), status="processing",
               **errors.stage_fields(errors.stage_message(
-                  "analyze.normalize", "Starting…")), progress=1.0)
+                  "analyze.normalize", "Starting…")), progress=1.0,
+              analysis_started_at=time.time())
     ws = _fresh(workspace(job_id, f"a{t.attempts}"))
     progress = ProgressWriter(job_id)
     degraded = llm_degraded(ctx)

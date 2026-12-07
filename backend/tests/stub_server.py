@@ -7,8 +7,11 @@ root, with the expensive parts faked and a test API to create jobs:
 * Analysis: a new upload walks through the real stage messages
   (STUB_ANALYSIS_SECONDS, default 6 s) and lands in review with the
   speech clip of stub_media.py (landscape when the upload's settings ask
-  for landscape). The real worker path runs around it: slots, workspace,
-  storing mezz / proxy / preview (backend.main._store_analysis), commit.
+  for landscape, or keep the original's frame of a landscape upload).
+  The real worker path runs around it: POST /jobs (the upload's length
+  stored with the job), slots, its start (analysis_started_at),
+  workspace, storing mezz / proxy / preview
+  (backend.main._store_analysis), commit.
 * Rendering: pipeline.render_to_keys is replaced — stage messages, then
   the clip's VP8 proxy stored as the rendered formats (or a failure, per
   job). Social captions are canned. No Groq / Claude / Modal is called.
@@ -521,10 +524,27 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                     mezz_fps=30.0, mezz_cfr=True)
 
     # ── fake analysis (the real worker around it) ─────────────────────
+    def source_is_wide(path: str) -> bool:
+        """The upload's picture is wider than high (False when ffprobe
+        can't tell: random bytes, an audio file)."""
+        import subprocess
+        from src.ffmpeg_utils import get_ffprobe_path
+        try:
+            r = subprocess.run([get_ffprobe_path(), "-v", "error", "-select_streams", "v:0",
+                                "-show_entries", "stream=width,height", "-of", "json", path],
+                               capture_output=True, text=True, timeout=20)
+            st = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
+            return int(st.get("width") or 0) > int(st.get("height") or 0)
+        except Exception:  # noqa: BLE001 — portrait then, as before
+            return False
+
     def fake_analyze_only(input_path: str, output_dir: str, settings: dict,
                           progress_cb, on_normalized=None, **_: Any) -> dict[str, Any]:
         job_id = Path(output_dir).name
         job = store.get(job_id)
+        s = settings or {}
+        # (Read before on_normalized: the worker drops the upload then.)
+        wide_source = s.get("target_aspect") == "original" and source_is_wide(input_path)
         per_file = dict(CONFIG["by_filename"].get(job.filename if job else "", {}))
         total = float(per_file.pop("analysis_seconds", CONFIG["analysis_seconds"]))
         weight = sum(dt for *_, dt in STAGES)
@@ -533,9 +553,11 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             time.sleep(total * dt / weight)
         if on_normalized is not None:
             on_normalized()
-        s = settings or {}
         landscape = (s.get("target_aspect") == "16:9"
-                     or ("target_aspect" not in s and s.get("smartcam_format") == "landscape"))
+                     or ("target_aspect" not in s and s.get("smartcam_format") == "landscape")
+                     # "Original" keeps the source's frame, as the real
+                     # analysis does: a landscape upload stays landscape.
+                     or wide_source)
         clip = per_file.pop("clip", None) or ("speech" if speech_ready(120) else "grid")
         orientation = "landscape" if landscape else "portrait"
         # As the analysis does with CLEO_PROXY_VIDEO=1 (production from

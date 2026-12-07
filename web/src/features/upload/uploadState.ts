@@ -179,9 +179,34 @@ const thumbs = new Map<string, string>();
 // whose upload went meanwhile (setThumb) is let go when it comes.
 type Coming = { id: string; url: Promise<string | null> };
 const coming = new Map<string, Coming>();
+// Each frame's shape, by its URL (grabFrame notes it before it hands the
+// URL out): wider than high. The Vorschau of a landscape original takes
+// its frame from it before the analysis made the filmstrip.
+const wideFrames = new Map<string, boolean>();
 
 export function useLocalThumb(id: string): string | null {
   return useSyncExternalStore(subscribe, () => thumbs.get(id) ?? null, () => null);
+}
+
+/** Frame `url` (an object URL of grabFrame) is `w` × `h` px. */
+export function noteFrameSize(url: string, w: number, h: number): void {
+  if (w > 0 && h > 0) wideFrames.set(url, w > h);
+}
+
+/** Whether `url`'s frame is wider than high (null: not known). */
+export function frameIsWide(url: string | null): boolean | null {
+  return url ? (wideFrames.get(url) ?? null) : null;
+}
+
+/** Whether `id`'s local frame is wider than high (null: no frame here,
+ *  or its shape unknown). */
+export function useLocalWide(id: string): boolean | null {
+  return frameIsWide(useLocalThumb(id));
+}
+
+function revoke(url: string): void {
+  URL.revokeObjectURL(url);
+  wideFrames.delete(url);
 }
 
 /** The thumbnail of `id` once the frame being grabbed comes. */
@@ -205,10 +230,10 @@ export function setThumb(id: string, url: string | null): void {
   const c = coming.get(id);
   if (c) {
     coming.delete(id);
-    void c.url.then((u) => u && URL.revokeObjectURL(u), () => {});
+    void c.url.then((u) => u && revoke(u), () => {});
   }
   const old = thumbs.get(id);
-  if (old && old !== url) URL.revokeObjectURL(old);
+  if (old && old !== url) revoke(old);
   if (url) thumbs.set(id, url);
   else thumbs.delete(id);
   emit();

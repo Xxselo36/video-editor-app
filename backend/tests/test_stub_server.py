@@ -197,8 +197,12 @@ def test_upload_runs_the_fake_analysis(stub):
     ]
     job = stub.json("POST", "/jobs", b"".join(parts),
                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    # The real POST /jobs: the upload's length is the job's from the start
+    # (the time left of its analysis).
+    assert job["duration"] == pytest.approx(30.0, abs=0.5)
     review = stub.wait_status(job["id"], "awaiting_review")
     assert review["filename"] == name
+    assert review["analysis_started_at"] >= job["created_at"]
     assert len(review["preview_segments"]) == 4          # the grid clip's analysis
     internals = stub.json("GET", f"/_test/job/{job['id']}")
     assert internals["stub"]["clip"] == "grid"
@@ -209,6 +213,27 @@ def test_upload_runs_the_fake_analysis(stub):
     # new jobs carry the edit document (UT3)
     assert review["has_doc"] is True
     assert stub.json("GET", f"/jobs/{job['id']}/doc")["doc"]["words"][0]["text"] == "Satz"
+
+
+def test_an_original_keeps_a_landscape_upload_landscape(stub):
+    """Format "Original" keeps the source's frame, as the real analysis
+    does: a landscape upload ends landscape (its filmstrip's tiles)."""
+    name = f"quer-{uuid.uuid4().hex[:6]}.webm"
+    _, _, clip = stub.call("GET", "/_test/media/landscape.webm")
+    boundary = uuid.uuid4().hex
+    parts = [
+        (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+         "Content-Type: video/webm\r\n\r\n").encode() + clip + b"\r\n",
+        (f'--{boundary}\r\nContent-Disposition: form-data; name="settings"\r\n\r\n'
+         '{"target_aspect": "original"}\r\n').encode(),
+        f"--{boundary}--\r\n".encode(),
+    ]
+    job = stub.json("POST", "/jobs", b"".join(parts),
+                    headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    review = stub.wait_status(job["id"], "awaiting_review")
+    assert stub.json("GET", f"/_test/job/{job['id']}")["stub"]["orientation"] == "landscape"
+    tile = review["filmstrip"]
+    assert tile["tileW"] > tile["tileH"]
 
 
 def test_doc_get_and_patch(stub):

@@ -88,7 +88,12 @@ test("one list: a row per state, an existing customer's projects, 0 console erro
   await expectState("review.mp4", "ready", "Ready to edit");
   await expectState("analyzing.mp4", "processing", "Processing");
   await expectState("queued.mp4", "processing", "Processing");
-  await expect(jobCard(page, "queued.mp4").getByTestId("job-card-status")).toContainText("Waiting in line");
+  // Waiting in line: nothing runs yet, so no percent (never a made-up
+  // "0 %"), no time left; its place in line under it.
+  const queuedRow = jobCard(page, "queued.mp4");
+  await expect(queuedRow.getByTestId("job-card-pct")).toHaveCount(0);
+  await expect(queuedRow.getByTestId("job-card-meta")).toHaveText("Processing");
+  await expect(queuedRow.getByTestId("job-card-status")).toHaveText("Waiting in line (#3)");
   await expectState("rendering.mp4", "exporting", "Exporting");
   await expectState("done.mp4", "exported", "Exported");
   await expect(jobCard(page, "edited.mp4")).toHaveAttribute("data-state", "edited");
@@ -312,8 +317,9 @@ for (const [lang, want] of [
 ] as const) {
   test(`a row Cleo works on (${lang}): the percent on its frame, the time left in its status line, never lower; its Vorschau goes on from it`, { tag: "@editor-v2" }, async ({ page, stub }, info) => {
     const busy = await stub.seed("review");
-    // The job as the server reports it: analysed, 2½ min of video, started
-    // 10 s before each answer (≈ 180 s of analysis: about 3 min left).
+    // The job as the server reports it: analysed, 2½ min of video, its
+    // analysis begun 10 s before each answer (≈ 180 s of analysis: about
+    // 3 min left).
     const state = { progress: 42 };
     const patch = () => ({
       status: "processing",
@@ -321,7 +327,7 @@ for (const [lang, want] of [
       message: "…",
       progress: state.progress,
       duration: 150,
-      created_at: Date.now() / 1000 - 10,
+      analysis_started_at: Date.now() / 1000 - 10,
     });
     let served = 0;
     await page.route(`${API}/jobs/status*`, async (route: Route) => {

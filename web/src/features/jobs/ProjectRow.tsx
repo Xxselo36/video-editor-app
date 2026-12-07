@@ -56,7 +56,7 @@ import { DeleteDialog } from "./ProjectDialogs";
 import { getLocalJob, removeJob } from "./jobsStore";
 import { ProjectThumb } from "./ProjectThumb";
 import { daysLeft, displayName, formatDuration, relativeTime, type Project, type ProjectState } from "./projects";
-import { timeLeft, usePercent, workLine } from "./workProgress";
+import { timeLeft, usePercent, useWorkStart, workLine } from "./workProgress";
 import s from "./projects.module.css";
 
 /** `data-phase` of a row: the card phases the suites know (+ the new). */
@@ -217,7 +217,19 @@ export function ProjectRow({
   // Cleo works on it: grey, blurred, not a way in; the percent on its
   // frame (the analysis' progress only), never lower than before.
   const busy = p.state === "processing";
+  const queued = (p.state === "processing" || p.state === "exporting") && p.stage === "queued";
   const workPct = usePercent(p.id, busy ? p.progress : null);
+  // The clock of the relative times, and of the time left (every few
+  // seconds while Cleo works on it: it counts down while the percent
+  // stands still).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), busy ? 5_000 : 60_000);
+    return () => clearInterval(id);
+  }, [busy]);
+  // When its analysis began: the server's, else when this page first saw
+  // it out of the line (none while it waits there).
+  const workStart = useWorkStart(p.id, p.analysisStartedAt, busy && !queued, now);
   const fresh = useFresh(p.state);
   const news = useNews(p.state, p.renderFailed);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -263,14 +275,6 @@ export function ProjectRow({
     p.state === "upload_failed" && !canRetryInPlace(p.id)
       ? matchResumable(resumables, getLocalJob(p.id)?.fileSize, p.filename)
       : null;
-  // The clock of the relative times, and of the time left (every few
-  // seconds while Cleo works on it: it counts down while the percent
-  // stands still).
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), busy ? 5_000 : 60_000);
-    return () => clearInterval(id);
-  }, [busy]);
 
   const name = p.name || t("app.library.untitled");
   const shown = displayName(name);
@@ -293,7 +297,6 @@ export function ProjectRow({
   // The file is stored and POST /jobs went out: the job may exist — no
   // cancel any more.
   const starting = uploading && Boolean(liveUpload?.starting || p.upload?.starting);
-  const queued = (p.state === "processing" || p.state === "exporting") && p.stage === "queued";
   const length = p.length ? formatDuration(p.length) : null;
   const when = p.createdAt ? relativeTime(p.createdAt, lang, now, t("app.relative.justNow")) : null;
   const joined = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
@@ -317,7 +320,7 @@ export function ProjectRow({
         return {
           dot: "busy",
           word: workPct === null ? undefined : formatPct(workPct, lang),
-          text: workLine(queued ? null : timeLeft({ duration: p.duration, createdAt: p.madeAt, now }), t, lang),
+          text: workLine(timeLeft({ duration: p.duration, startedAt: workStart, now, percent: workPct }), t, lang),
         };
       case "exporting":
         return { dot: "export", text: t("app.projects.badge.exporting") };
