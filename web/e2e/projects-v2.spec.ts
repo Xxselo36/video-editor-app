@@ -31,6 +31,15 @@ import {
 } from "./support/app";
 import { API, WEB } from "./support/env";
 
+// A test's last check can pass while the page's next poll is still in one
+// of the route handlers here (a clock jump fires the polls at once); the
+// page closing then disposes that answer under the handler ("Response has
+// been disposed"), an error of the test's teardown, not of the page. Let
+// running handlers finish before the page closes.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 /** The Vorschau's ⋯ menu (the title row; on phones the top bar's end). */
 async function previewMenu(page: Page, item: "download" | "rename" | "delete") {
   await page.getByTestId("job-card-menu").click();
@@ -87,13 +96,22 @@ test("one list: a row per state, an existing customer's projects, 0 console erro
   };
   await expectState("review.mp4", "ready", "Ready to edit");
   await expectState("analyzing.mp4", "processing", "Processing");
-  await expectState("queued.mp4", "processing", "Processing");
+  // Its dot pulses: Cleo works on it. (A CSS module's scoped name for the
+  // global keyframes once left it still.)
+  const busyDot = jobCard(page, "analyzing.mp4").locator("[data-dot]");
+  await expect(busyDot).toHaveAttribute("data-dot", "busy");
+  expect(await busyDot.evaluate((d) => d.getAnimations().map((a) => a.playState))).toEqual(["running"]);
   // Waiting in line: nothing runs yet, so no percent (never a made-up
-  // "0 %"), no time left; its place in line under it.
+  // "0 %") and no time left. Its place in line is its status line, as in
+  // its Vorschau (not "Processing" there: that was the line before), by a
+  // dot that doesn't pulse; the page can close as for a running one.
+  await expectState("queued.mp4", "processing", "Waiting in line (#3)");
   const queuedRow = jobCard(page, "queued.mp4");
   await expect(queuedRow.getByTestId("job-card-pct")).toHaveCount(0);
-  await expect(queuedRow.getByTestId("job-card-meta")).toHaveText("Processing");
-  await expect(queuedRow.getByTestId("job-card-status")).toHaveText("Waiting in line (#3)");
+  await expect(queuedRow.getByTestId("job-card-meta")).toHaveText("Waiting in line (#3)");
+  await expect(queuedRow.locator("[data-dot]")).toHaveAttribute("data-dot", "wait");
+  expect(await queuedRow.locator("[data-dot]").evaluate((d) => d.getAnimations().length)).toBe(0);
+  await expect(queuedRow.getByTestId("job-card-status")).toHaveText("You can close this page.");
   await expectState("rendering.mp4", "exporting", "Exporting");
   await expectState("done.mp4", "exported", "Exported");
   await expect(jobCard(page, "edited.mp4")).toHaveAttribute("data-state", "edited");
@@ -312,13 +330,13 @@ test("busy rows don't open, finished rows do; ready during the visit says Ready 
 });
 
 for (const [lang, want] of [
-  ["en", { pct: "42%", higher: "55%", left: "About 3 min left", meta: "42%, About 3 min left" }],
-  ["de", { pct: /^42\s%$/, higher: /^55\s%$/, left: "Noch etwa 3 Min.", meta: /^42\s%, Noch etwa 3 Min\.$/ }],
+  ["en", { pct: "42%", higher: "55%", left: "About 3 min left", meta: "42%, About 3 min left", near: "95%", nearLeft: "Less than a minute left", nearMeta: "95%, Less than a minute left" }],
+  ["de", { pct: /^42\s%$/, higher: /^55\s%$/, left: "Noch etwa 3 Min.", meta: /^42\s%, Noch etwa 3 Min\.$/, near: /^95\s%$/, nearLeft: "Weniger als eine Minute", nearMeta: /^95\s%, Weniger als eine Minute$/ }],
 ] as const) {
   test(`a row Cleo works on (${lang}): the percent on its frame, the time left in its status line, never lower; its Vorschau goes on from it`, { tag: "@editor-v2" }, async ({ page, stub }, info) => {
     const busy = await stub.seed("review");
-    // The job as the server reports it: analysed, 2½ min of video, its
-    // analysis begun 10 s before each answer (≈ 180 s of analysis: about
+    // The job as the server reports it: analysed, 10 min of video, its
+    // analysis begun 10 s before each answer (≈ 175 s of analysis: about
     // 3 min left).
     const state = { progress: 42 };
     const patch = () => ({
@@ -326,7 +344,7 @@ for (const [lang, want] of [
       stage: "analyze.transcribe",
       message: "…",
       progress: state.progress,
-      duration: 150,
+      duration: 600,
       analysis_started_at: Date.now() / 1000 - 10,
     });
     let served = 0;
@@ -388,8 +406,100 @@ for (const [lang, want] of [
     await expect.poll(() => served, { timeout: 15_000 }).toBeGreaterThan(there + 1);
     await expect(big).toHaveText(want.higher);
     await expect(page.getByTestId("processing-eta")).toHaveText(want.left);
+
+    // From 85 % (past the transcript: what is left takes seconds) no
+    // minutes, though the estimate has more than 2 left: here and on its row.
+    state.progress = 95.2;
+    await expect(big).toHaveText(want.near, { timeout: 15_000 });
+    await expect(page.getByTestId("processing-eta")).toHaveText(want.nearLeft);
+    await page.goBack();
+    await expect(page).toHaveURL(`${WEB}/app`);
+    await expect(meta).toHaveText(want.nearMeta);
   });
 }
+
+/** A row's status line on screen: its dot, the lines of its text, the
+ *  row's height. */
+const statusLine = (row: Locator) =>
+  row.evaluate((el) => {
+    const dot = el.querySelector("[data-testid=job-card-meta] [data-dot]")!;
+    const text = [...dot.parentElement!.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const d = dot.getBoundingClientRect();
+    return {
+      row: el.getBoundingClientRect().height,
+      dot: { top: d.top, bottom: d.bottom, right: d.right },
+      lines: [...range.getClientRects()].filter((r) => r.width > 0).map((r) => ({ top: r.top, bottom: r.bottom, left: r.left })),
+    };
+  });
+
+test("a row's status line on a phone: the dot beside its first line, a long line wraps under itself, the row keeps its height as the line changes", { tag: ["@editor-v2", "@safari"] }, async ({ page, stub }) => {
+  const busy = await stub.seed("review");
+  const below = await stub.seed("done");
+  // 10 min of video (≈ 175 s of analysis), begun 200 s before each
+  // answer: the estimate used up — "takes longer" under 85 %, "almost
+  // done" from there.
+  const server = { progress: 42 };
+  await page.route(`${API}/jobs/status*`, async (route: Route) => {
+    const res = await route.fetch();
+    const headers = { ...res.headers() };
+    delete headers.etag;
+    if (res.status() !== 200) return route.fulfill({ response: res, headers });
+    const body = (await res.json()) as { jobs: Record<string, unknown>[] };
+    for (const j of body.jobs) {
+      if (j.id !== busy.id) continue;
+      Object.assign(j, {
+        status: "processing",
+        stage: "analyze.transcribe",
+        message: "…",
+        progress: server.progress,
+        duration: 600,
+        analysis_started_at: Date.now() / 1000 - 200,
+      });
+    }
+    return route.fulfill({ response: res, headers, body: JSON.stringify(body) });
+  });
+  // A 360 px phone in German, an iPhone in Spanish (the reviews saw both
+  // put the dot on a line of its own), and a 320 px one in Portuguese,
+  // whose line wraps.
+  for (const [width, lang, slow, almost] of [
+    [360, "de", "Dauert länger als sonst.", "Fast fertig"],
+    [393, "es", "Está tardando más de lo normal.", "Casi listo"],
+    [320, "pt", "Está demorando mais que o normal.", "Quase pronto"],
+  ] as const) {
+    server.progress = 42;
+    await page.setViewportSize({ width, height: 800 });
+    await openWithStorage(page, "/app", { [LANG_KEY]: lang, [JOBS]: [job(busy.id, "Uhr.mp4", 5_000), job(below.id, "Darunter.mp4", 3_600_000)] });
+    const row = jobCard(page, "Uhr");
+    const meta = row.getByTestId("job-card-meta");
+    // On the row the first sentence only (its Vorschau says the whole).
+    await expect(meta).toHaveText(new RegExp(`^42\\s?%, ${slow.replace(/\./g, "\\.")}$`));
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    const longer = await statusLine(row);
+    server.progress = 90;
+    await expect(meta).toHaveText(new RegExp(`^90\\s?%, ${almost}$`), { timeout: 15_000 });
+    const nearly = await statusLine(row);
+    for (const [what, s] of [["longer", longer], ["almost", nearly]] as const) {
+      const at = `${lang} at ${width} px, ${what}`;
+      // The dot on the text's first line, not on a line of its own.
+      expect(s.dot.top, at).toBeGreaterThanOrEqual(s.lines[0].top - 0.5);
+      expect(s.dot.bottom, at).toBeLessThanOrEqual(s.lines[0].bottom + 0.5);
+      // No line under the dot: every line starts after it, where the first does.
+      for (const l of s.lines) {
+        expect(l.left, at).toBeGreaterThanOrEqual(s.dot.right + 6);
+        expect(Math.abs(l.left - s.lines[0].left), at).toBeLessThanOrEqual(1);
+      }
+    }
+    // The rows below stay put as "almost done" turns into "takes longer"
+    // where the line fits; else it grows by that one line, no more.
+    const grew = longer.row - nearly.row;
+    expect(grew, `${lang} at ${width} px`).toBeLessThanOrEqual(width >= 360 ? 0.5 : 17.5 + 0.5);
+    expect(grew, `${lang} at ${width} px`).toBeGreaterThanOrEqual(-0.5);
+  }
+});
 
 test("a row Cleo works on: Delete asks first, says Cleo stops, then it is gone here and on the server", { tag: "@editor-v2" }, async ({ page, stub }) => {
   const busy = await stub.seed("analyzing");
@@ -477,6 +587,52 @@ test("Delete cancelled after Cleo finished meanwhile: the focus goes to the row'
   await expect(dialog).toHaveCount(0);
   await expect(row.getByTestId("job-card-open")).toBeFocused();
   expect(await stub.job(busy.id)).not.toBeNull();
+});
+
+test("the focus on a busy row's Delete as Cleo finishes: on the row's way in, Tab goes on from there; never taken from elsewhere", { tag: "@editor-v2" }, async ({ page, stub }) => {
+  const first = await stub.seed("review");
+  const second = await stub.seed("review");
+  const done = await stub.seed("done");
+  // The jobs as the page sees them: analysed until each is `ready`.
+  const ready = new Set<string>();
+  await page.route(`${API}/jobs/status*`, async (route: Route) => {
+    const res = await route.fetch();
+    const headers = { ...res.headers() };
+    delete headers.etag;
+    if (res.status() !== 200) return route.fulfill({ response: res, headers });
+    const body = (await res.json()) as { jobs: Record<string, unknown>[] };
+    for (const j of body.jobs) {
+      if ((j.id === first.id || j.id === second.id) && !ready.has(String(j.id))) {
+        Object.assign(j, { status: "processing", stage: "analyze.transcribe", progress: 96, message: "…" });
+      }
+    }
+    return route.fulfill({ response: res, headers, body: JSON.stringify(body) });
+  });
+  await openWithStorage(page, "/app", {
+    [JOBS]: [job(first.id, "gleich.mp4", 5_000), job(second.id, "spaeter.mp4", 6_000), job(done.id, "danach.mp4", 3_600_000)],
+  });
+  const row = jobCard(page, "gleich.mp4");
+  await expect(row).toHaveAttribute("data-state", "processing");
+  const del = row.getByTestId("job-card-delete");
+  await del.focus();
+  await expect(del).toBeFocused();
+  // Cleo finishes: its Delete goes, the focus to the row's way in (not
+  // lost to the page, whose next Tab would skip this row).
+  ready.add(first.id);
+  await expect(row).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+  await expect(del).toHaveCount(0);
+  await expect(row.getByTestId("job-card-open")).toBeFocused();
+  // Tab goes on from there: the next row's Delete, then the project after it.
+  await page.keyboard.press("Tab");
+  await expect(jobCard(page, "spaeter.mp4").getByTestId("job-card-delete")).toBeFocused();
+  await page.keyboard.press("Tab");
+  const next = jobCard(page, "danach.mp4").getByTestId("job-card-open");
+  await expect(next).toBeFocused();
+  // Another row finishing while the focus is elsewhere takes nothing.
+  ready.add(second.id);
+  await expect(jobCard(page, "spaeter.mp4")).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+  await page.waitForTimeout(300);
+  await expect(next).toBeFocused();
 });
 
 test("a mouse over a row whose name is cut shows the whole name; no title otherwise", { tag: "@editor-v2" }, async ({ page, stub }, info) => {

@@ -13,7 +13,7 @@ import jwt
 import pytest
 
 import backend.main as M
-from backend import auth
+from backend import auth, errors
 from backend.jobs import store
 from conftest import analysis_result
 
@@ -232,6 +232,51 @@ def test_late_progress_never_overwrites_a_finished_job():
         "awaiting_review", "Review subtitles", 100.0)
     p("way too late", 70.0)
     assert store.get(job.id).message == "Review subtitles"
+    p.close()
+
+
+def test_progress_never_steps_back_within_a_run(monkeypatch):
+    """The analysis' steps report up to 90, then its cleanup 85
+    (backend/pipeline.py; a local transcription 90 × its own share): the
+    job's progress as written never goes down — a page opened fresh (a
+    reload, another device) shows no less than before. Its stage and
+    message still change; a message alone writes no progress."""
+    job = store.create("/x.mp4", {})
+    store.update(job.id, status="processing")
+    writes = []
+    real = store.update_if
+    monkeypatch.setattr(store, "update_if",
+                        lambda *a, **k: writes.append(k) or real(*a, **k))
+    p = M._ProgressWriter(job.id, interval=0)
+    p(errors.stage_message("analyze.transcribe"), 10.0)
+    for pct in (26.0, 42.0, 58.0, 74.0, 90.0):   # the passes: 10 + 80 × step / 5
+        p("…", pct)
+    p(errors.stage_message("analyze.cleanup"), 85.0)
+    got = store.get(job.id)
+    assert (got.stage, got.progress) == ("analyze.cleanup", 90.0)
+    p("a finer note", -1)
+    assert writes[-1] == {"message": "a finer note"}
+    p("Transcribing (12%)…", 10.8)               # a pass of its own count
+    p(errors.stage_message("analyze.cuts"), 95.0)
+    progress = [w["progress"] for w in writes if "progress" in w]
+    assert progress == [10.0, 26.0, 42.0, 58.0, 74.0, 90.0, 90.0, 90.0, 95.0]
+    assert store.get(job.id).progress == 95.0
+    p.close()
+
+
+def test_coalesced_progress_ticks_write_the_highest_so_far(monkeypatch):
+    job = store.create("/x.mp4", {})
+    store.update(job.id, status="processing")
+    writes = []
+    real = store.update_if
+    monkeypatch.setattr(store, "update_if",
+                        lambda *a, **k: writes.append(k) or real(*a, **k))
+    p = M._ProgressWriter(job.id, interval=0.3)
+    p("the last pass", 74.0)                    # written at once
+    p("mapping", 90.0)                          # pending ...
+    p(errors.stage_message("analyze.cleanup"), 85.0)  # ... and replaced
+    assert _wait_for(lambda: len(writes) == 2)
+    assert writes[1]["progress"] == 90.0 and writes[1]["stage"] == "analyze.cleanup"
     p.close()
 
 

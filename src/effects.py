@@ -24,6 +24,7 @@ from moviepy.editor import (
     CompositeVideoClip, ImageClip, ColorClip
 )
 import random
+import threading
 import math
 from collections import OrderedDict
 
@@ -3136,8 +3137,11 @@ def apply_background_blur(clip, blur_amount: int = 25, face_detector=None):
 # =============================================================================
 
 # Cache des YuNet-Detector-Models — der ONNX-Load + JIT-Init dauert ein
-# paar 100 ms, deshalb pro Process nur einmal laden.
-_YUNET_DETECTOR_CACHE = {}
+# paar 100 ms, deshalb nur einmal laden: einmal pro Thread. Ein OpenCV-DNN-
+# Netz ist nicht thread-sicher; zwei Analysen gleichzeitig (Worker-Threads,
+# die Test-Suite) teilten sich vorher einen Detector und stürzten in
+# detect() mit SIGSEGV ab.
+_YUNET_LOCAL = threading.local()
 
 
 def _find_yunet_model():
@@ -3162,12 +3166,24 @@ def _find_yunet_model():
     return None
 
 
+def _yunet_cache():
+    """This thread's detectors, by input size."""
+    cache = getattr(_YUNET_LOCAL, "detectors", None)
+    if cache is None:
+        cache = _YUNET_LOCAL.detectors = {}
+    return cache
+
+
 def _get_yunet_detector(input_w, input_h):
-    """Get (and cache) a YuNet face detector at the given input size."""
+    """Get (and cache) a YuNet face detector at the given input size.
+
+    One per thread (see _YUNET_LOCAL): a detector is never used by two
+    threads at once."""
     import cv2 as _cv2
+    cache = _yunet_cache()
     key = (int(input_w), int(input_h))
-    if key in _YUNET_DETECTOR_CACHE:
-        return _YUNET_DETECTOR_CACHE[key]
+    if key in cache:
+        return cache[key]
     model = _find_yunet_model()
     if not model:
         return None
@@ -3176,7 +3192,7 @@ def _get_yunet_detector(input_w, input_h):
             model, "", (int(input_w), int(input_h)),
             score_threshold=0.4, nms_threshold=0.3, top_k=50,
         )
-        _YUNET_DETECTOR_CACHE[key] = det
+        cache[key] = det
         return det
     except Exception:
         return None

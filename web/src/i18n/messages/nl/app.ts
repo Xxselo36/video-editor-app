@@ -497,6 +497,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.processing.etaUnderMinute": "Minder dan een minuut",
   "app.processing.etaAlmost": "Bijna klaar",
   "app.processing.slow": "Duurt langer dan normaal. Het loopt nog.",
+  "app.projects.slow": "Duurt langer dan normaal.",
   "app.processing.closeTab": "Je kunt deze pagina sluiten. Je video wacht op je in Projecten.",
   "app.processing.closeTabExport": "Je kunt deze pagina sluiten. Je video wacht op je in Projecten.",
   // ── UX11: export sheet, Done view, re-edit ─────────────────────────

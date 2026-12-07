@@ -7,12 +7,12 @@
  * time left under it (features/jobs/workProgress: the server's progress,
  * never lower than this page saw of it; the time left counts from the
  * analysis' start, also while the percent stands still). Waiting in line:
- * its place in line where the time left will be (nothing runs yet). The
- * frame's shape: the video's (PreviewScreen, also from this device's
- * frame of a landscape original). PreviewScreen puts the title, its ⋯
- * menu and the note beside the frame and, once the analysis is done, the
- * video in its place. Nothing here is live: screen readers read the
- * percent and the time where they are, and hear no updates.
+ * its place in line where the time left will be, as on its row (nothing
+ * runs yet). The frame's shape: the video's (PreviewScreen, also from
+ * this device's frame of a landscape original). PreviewScreen puts the
+ * title, its ⋯ menu and the note beside the frame and, once the analysis
+ * is done, the video in its place. Nothing here is live: screen readers
+ * read the percent and the time where they are, and hear no updates.
  */
 import { cx } from "@/components/ui/cx";
 import { useLang, useT } from "@/i18n";
@@ -20,7 +20,7 @@ import { formatPct } from "@/lib/percent";
 import { ProjectThumb } from "@/features/jobs/ProjectThumb";
 import { toMsTime, type Project } from "@/features/jobs/projects";
 import type { JobStatus } from "@/features/jobs/types";
-import { timeLeft, useNow, usePercent, useWorkStart, workLine } from "@/features/jobs/workProgress";
+import { queueLine, timeLeft, useNow, usePercent, useWorkStart, workLine } from "@/features/jobs/workProgress";
 import ps from "./player.module.css";
 import s from "./preview.module.css";
 
@@ -38,11 +38,7 @@ export function ProcessingFrame({ job, project, wide }: { job: JobStatus; projec
   const queued = isQueued(job);
   const started = useWorkStart(job.id, toMsTime(job.analysis_started_at), !queued, now);
   const left = timeLeft({ duration: job.duration, startedAt: started, now, percent: pct });
-  const line = queued
-    ? job.queue_position
-      ? t("app.card.queued.title", { n: job.queue_position })
-      : t("app.card.queued.titleNoPos")
-    : workLine(left, t, lang);
+  const line = queued ? queueLine(job.queue_position, t) : workLine(left, t, lang);
   return (
     <div className={ps.player} data-shape={wide ? "wide" : "tall"} data-testid="processing" data-phase="analyzing">
       <div className={cx(ps.frame, s.busy)} data-testid="processing-frame">

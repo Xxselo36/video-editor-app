@@ -496,6 +496,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.processing.etaUnderMinute": "Меньше минуты",
   "app.processing.etaAlmost": "Почти готово",
   "app.processing.slow": "Дольше обычного. Работа ещё идёт.",
+  "app.projects.slow": "Дольше обычного.",
   "app.processing.closeTab": "Страницу можно закрыть. Видео будет ждать тебя в «Проектах».",
   "app.processing.closeTabExport": "Страницу можно закрыть. Видео будет ждать тебя в «Проектах».",
   // ── UX11: export sheet, Done view, re-edit ─────────────────────────

@@ -18,10 +18,14 @@
  * upload on), counted from when the analysis began: the server says when
  * (analysis_started_at); a server that doesn't, from the moment this page
  * first saw it running (a wait in line is no analysis). It goes on
- * counting down while the percent stands still. Once the estimate is used
- * up it says "almost done" only while the percent says so too (85 % or
- * more) and not past twice the estimate; else that it takes longer than
- * usual and still runs.
+ * counting down while the percent stands still. From 85 % it never says
+ * minutes: the server is past the transcript (its passes end at 90, the
+ * cleanup reports 85, the cuts 95, the saving 96–98), and what is left
+ * (the text cleanup, the cuts, the saving) takes seconds, so it says
+ * "under a minute" until the estimate is used up. Once it is, it says
+ * "almost done" only while the percent says so too (85 % or more) and
+ * not past twice the estimate; else that it takes longer than usual and
+ * still runs.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { TFn } from "@/i18n";
@@ -130,13 +134,19 @@ export function useWorkStart(id: string, startedAt: number | null, runs: boolean
 
 // ── the time left ────────────────────────────────────────────────────
 
+/** The percent from which the server is past the transcript (backend
+ *  pipeline.py: its passes end at 90, the cleanup reports 85, then 95 and
+ *  up): what is left takes seconds. */
+export const NEAR_DONE = 85;
+
 export type TimeLeft = { kind: "minutes"; n: number } | { kind: "underMinute" | "almost" | "slow" };
 
 /** The time left of the analysis at `now` (ms): null without an estimate
  *  (its length or start unknown). More than a minute: whole minutes
- *  (rounded up); more than 5 s: under a minute; then the estimate is used
- *  up: "almost" while `percent` is 85 or more and it runs less than twice
- *  the estimate, else "slow". */
+ *  (rounded up), unless `percent` is 85 or more (NEAR_DONE): then under a
+ *  minute, as with more than 5 s left; then the estimate is used up:
+ *  "almost" while `percent` is NEAR_DONE or more and it runs less than
+ *  twice the estimate, else "slow". */
 export function timeLeft({
   duration,
   startedAt,
@@ -155,14 +165,18 @@ export function timeLeft({
   if (eta === null || startedAt === null) return null;
   const elapsed = Math.max(0, (now - startedAt) / 1000);
   const left = eta - elapsed;
-  if (left > 60) return { kind: "minutes", n: Math.ceil(left / 60) };
+  const nearDone = percent !== null && percent >= NEAR_DONE;
+  if (left > 60 && !nearDone) return { kind: "minutes", n: Math.ceil(left / 60) };
   if (left > 5) return { kind: "underMinute" };
-  return percent !== null && percent >= 85 && elapsed < 2 * eta ? { kind: "almost" } : { kind: "slow" };
+  return nearDone && elapsed < 2 * eta ? { kind: "almost" } : { kind: "slow" };
 }
 
 /** The line under a project Cleo works on: the time left, else (no
- *  estimate) that it is being worked on. */
-export function workLine(left: TimeLeft | null, t: TFn, lang: string): string {
+ *  estimate) that it is being worked on. On its row ("row") the estimate
+ *  used up is said in its first sentence only (one line on a phone in
+ *  every language: the row's pulsing dot says it still runs); its
+ *  Vorschau's frame has room for the whole. */
+export function workLine(left: TimeLeft | null, t: TFn, lang: string, on: "row" | "frame" = "frame"): string {
   if (!left) return t("app.projects.badge.processing");
   switch (left.kind) {
     case "minutes":
@@ -172,8 +186,14 @@ export function workLine(left: TimeLeft | null, t: TFn, lang: string): string {
     case "almost":
       return t("app.processing.etaAlmost");
     case "slow":
-      return t("app.processing.slow");
+      return t(on === "row" ? "app.projects.slow" : "app.processing.slow");
   }
+}
+
+/** Waiting for a free slot (nothing runs yet, so no time left): its
+ *  place in line, on its row and in its Vorschau alike. */
+export function queueLine(position: number | null | undefined, t: TFn): string {
+  return position ? t("app.card.queued.title", { n: position }) : t("app.card.queued.titleNoPos");
 }
 
 /** Date.now(), again every `ms`. */

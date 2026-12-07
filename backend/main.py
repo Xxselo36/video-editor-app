@@ -890,7 +890,12 @@ class _ProgressWriter:
     coalesced and the newest is written when the interval ends. Writes
     only while the job is still 'processing', so a late tick can never
     overwrite the result (awaiting_review / done / error) the worker
-    stored; close() before storing it."""
+    stored; close() before storing it.
+
+    The progress it writes never goes down within the run (one writer
+    each), as backend/worker.py's ProgressWriter: the analysis' steps
+    report up to 90 before its cleanup reports 85 — a page opened fresh
+    must not show less than before."""
 
     def __init__(self, job_id: str, interval: float | None = None) -> None:
         self.job_id = job_id
@@ -901,11 +906,15 @@ class _ProgressWriter:
         self._pending: tuple[str, float] | None = None
         self._timer: threading.Timer | None = None
         self._closed = False
+        # The highest progress reported so far (-1: none yet).
+        self._top = -1.0
 
     def __call__(self, msg: str, pct: float) -> None:
         with self._lock:
             if self._closed:
                 return
+            if pct is not None and pct >= 0:
+                self._top = pct = max(self._top, pct)
             self._pending = (msg, pct)
             wait = self._last + self.interval - time.monotonic()
             if wait > 0:

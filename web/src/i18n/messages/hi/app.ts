@@ -497,6 +497,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.processing.etaUnderMinute": "एक मिनट से कम बाकी",
   "app.processing.etaAlmost": "लगभग हो गया",
   "app.processing.slow": "सामान्य से ज़्यादा समय लग रहा है। काम अभी जारी है।",
+  "app.projects.slow": "सामान्य से ज़्यादा समय लग रहा है।",
   "app.processing.closeTab": "आप यह पेज बंद कर सकते हैं। आपका वीडियो प्रोजेक्ट में आपका इंतज़ार करेगा।",
   "app.processing.closeTabExport": "आप यह पेज बंद कर सकते हैं। आपका वीडियो प्रोजेक्ट में आपका इंतज़ार करेगा।",
   // ── UX11: export sheet, Done view, re-edit ─────────────────────────

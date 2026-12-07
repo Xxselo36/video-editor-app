@@ -506,11 +506,19 @@ export function daysLeft(expiresAt: number | null, now: number): number | null {
   return Math.max(0, Math.ceil((expiresAt - now) / 86_400_000));
 }
 
-/** Seconds of analysis we expect for a video of `duration` s (≈ 72 s per
- *  minute of 1080p, measured; flows.md §3.4), at least 20 s. */
+/** Seconds of analysis we expect for a video of `duration` s: 25 s plus
+ *  a quarter of its length, a little more than it took on production
+ *  (Dec 2026; video length -> seconds until ready, alone unless marked;
+ *  "from Los" also holds a short wait in line and the upload's tail):
+ *    30 s -> 31 (from Los)            estimate 33
+ *    60 s -> 38 (from Los)            estimate 40
+ *    180 s -> 47 (from its start)     estimate 70
+ *    601 s -> 161 (from Los, 3 at once) estimate 175
+ *  Rather a little long than short; the percent (workProgress.ts
+ *  timeLeft) cuts it short near the end. */
 export function analysisEta(duration: number | null): number | null {
   if (!duration || duration <= 0) return null;
-  return Math.max(20, Math.round(duration * 1.2));
+  return Math.round(25 + duration / 4);
 }
 
 /** m:ss (h:mm:ss over an hour). */

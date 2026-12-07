@@ -519,6 +519,8 @@ export const enApp = {
   "app.processing.etaUnderMinute": "Less than a minute left",
   "app.processing.etaAlmost": "Almost done",
   "app.processing.slow": "Taking longer than usual. It's still working.",
+  // A project's row on Projects: the first sentence only (one line on a phone); its preview says it all.
+  "app.projects.slow": "Taking longer than usual.",
   "app.processing.closeTab": "You can close this page. Your video will be waiting in Projects.",
   "app.processing.closeTabExport": "You can close this page. Your video will be waiting in Projects.",
   // ── UX11: export sheet, Done view, re-edit ─────────────────────────

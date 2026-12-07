@@ -162,14 +162,16 @@ HOOKS = [{"key": "hook_1", "title": "Nobody waits ten seconds",
           "reason": "Clear takeaway with a punchline; high share and save potential.",
           "start": 19.2, "end": 28.3}]
 # Real stages of the analysis (backend/errors.py STAGES) with their
-# messages and share of its time.
+# messages and share of its time. Its passes end at 90 and the cleanup
+# after them reports 85, as backend/pipeline.py's do: the real progress
+# writer around it keeps the job at 90 (a page never shows less).
 STAGES = [("analyze.normalize", "Checking audio…", 1, 1.5),
           ("analyze.normalize", "Preparing video…", 3, 3),
           ("analyze.smartcam", "Preparing preview…", 9, 2),
           ("analyze.transcribe", "Analyzing audio…", 10, 2),
           ("analyze.transcribe", "Transcribing (35%)…", 35, 4),
           ("analyze.transcribe", "Transcribing (62%)…", 62, 4),
-          ("analyze.transcribe", "Transcribing (88%)…", 78, 3),
+          ("analyze.transcribe", "Mapping subtitles…", 90, 3),
           ("analyze.cleanup", "Polishing transcript…", 85, 3),
           ("analyze.cuts", "Building preview…", 95, 3)]
 
