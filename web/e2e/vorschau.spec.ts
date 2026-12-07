@@ -1,7 +1,7 @@
 /**
  * The Vorschau (PR2, plan D11 to D14, D21; mockups docs/mockups/start
  * 4-vorschau, -fertigstellen, -sichern): /app/p/<id> of a project on the
- * v2 editor. Export ("Fertigstellen") renders the edit as the server
+ * v2 editor. Export ("Exportieren") renders the edit as the server
  * stores it, without the editor (POST /render, source "stored"), with
  * the captions the preview shows; it waits for the editor's last saves
  * and never exports an older cut or one that misses this device's

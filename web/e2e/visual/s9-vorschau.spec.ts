@@ -112,7 +112,7 @@ for (const size of [PHONE, DESKTOP]) {
       const failed = await stub.seed("render_failed", { filename: NAME });
       await open(page, failed.id);
       await expect(page.getByTestId("preview-failed")).toBeVisible();
-      await snap(page, size, "3-bereit-fertigstellen-fehlgeschlagen");
+      await snap(page, size, "3-bereit-exportieren-fehlgeschlagen");
     });
 
     test("ready and done: a landscape video exported as Original (a wide frame)", async ({ page, stub }) => {
@@ -133,7 +133,7 @@ for (const size of [PHONE, DESKTOP]) {
       await expect(page.getByTestId("preview-unsaved")).toBeVisible();
       await snap(page, size, "4-ungespeichert-auf-dem-geraet");
 
-      // A change in Feinschliff whose save is still out: Fertigstellen waits.
+      // A change in Feinschliff whose save is still out: Exportieren waits.
       const other = await stub.seed("review_speech", { filename: NAME });
       await holdRequests(page, `${API}/jobs/${other.id}/doc`, "PATCH");
       await open(page, other.id);
@@ -159,7 +159,7 @@ for (const size of [PHONE, DESKTOP]) {
       await open(page, job.id);
       await page.getByTestId("preview-finish").click();
       await expect(page.getByTestId("preview-needs-editor")).toBeVisible();
-      await snap(page, size, "4-im-feinschliff-fertigstellen");
+      await snap(page, size, "4-im-feinschliff-exportieren");
     });
 
     test("ready: the preview still being built", async ({ page, stub }) => {
@@ -209,7 +209,7 @@ for (const size of [PHONE, DESKTOP]) {
       await captionFrame(page);
       await page.getByTestId("preview-finish").click();
       await expect(vorschau(page)).toHaveAttribute("data-state", "finishing");
-      await snap(page, size, "7-wird-fertiggestellt", { settleMs: 800 });
+      await snap(page, size, "7-wird-exportiert", { settleMs: 800 });
     });
 
     test("done: Herunterladen; Mehr zum Video with the survey and the tip; the ⋯ menu", async ({ page, stub }) => {

@@ -15,8 +15,9 @@
  * no "Edit again" next to Fine-tune; pressed, ⋯, the quiet buttons, the
  * done state's small controls and the dialogs' buttons give a little; a
  * long press selects no control's label. The done state's structure
- * (Bonus clips under the title, SRT / VTT spelled out). German: deleting and the refusals of Fertigstellen
- * say it without "Export", dashes or "verarbeitet"; the delete button's
+ * (Bonus clips under the title, SRT / VTT spelled out). German: the
+ * button says "Exportieren" and its refusals say "exportiert"; deleting
+ * says it without "Export", dashes or "verarbeitet"; the delete button's
  * text reaches AA on its red.
  * Desktop and pixel7, a v2 build (E2E_EDITOR_V2=1).
  */
@@ -667,13 +668,14 @@ test.describe("the Vorschau's screen", TAG, () => {
     await expect(page.getByRole("link", { name: "VTT", exact: true })).toBeVisible();
   });
 
-  test("German: deleting and Fertigstellen's refusals without Export, dashes or verarbeitet; the delete button AA", async ({
+  test("German: Exportieren and its refusals; deleting without Export, dashes or verarbeitet; the delete button AA", async ({
     page,
     stub,
   }) => {
     const job = await stub.seed("review_speech");
     await openVorschau(page, job.id, { storage: DE });
     await expect(vorschau(page)).toHaveAttribute("data-state", "ready");
+    await expect(page.getByTestId("preview-finish")).toHaveText("Exportieren");
     await page.getByTestId("job-card-menu").click();
     await page.getByTestId("job-card-delete").click();
     const dialog = page.getByTestId("dialog-delete");
@@ -695,9 +697,9 @@ test.describe("the Vorschau's screen", TAG, () => {
     await dialog.getByRole("button", { name: "Abbrechen" }).click();
     await expect(dialog).toHaveCount(0);
 
-    // Fertigstellen refused (429): too many at once, this video's limit for today.
+    // Exportieren refused (429): too many at once, this video's limit for today.
     for (const [code, text] of [
-      ["too_many_renders", "Gerade werden zu viele Videos fertiggestellt. Bitte warte, bis eins fertig ist."],
+      ["too_many_renders", "Gerade werden zu viele Videos exportiert. Bitte warte, bis eins fertig ist."],
       ["render_limit", "Dieses Video hat sein Limit für heute erreicht. Versuch es morgen noch einmal."],
     ]) {
       await page.route(`${API}/jobs/${job.id}/render`, (r) =>

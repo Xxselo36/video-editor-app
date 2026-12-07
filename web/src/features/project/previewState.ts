@@ -4,8 +4,8 @@
  *
  *   processing   the analysis runs (pending / processing): its frame
  *                blurred, the percent and the time left (ProcessingView)
- *   finishing    the export runs (Fertigstellen): the working button
- *   ready        in review, never exported: Fertigstellen, Feinschliff
+ *   finishing    the export runs (Exportieren): the working button
+ *   ready        in review, never exported: Exportieren, Feinschliff
  *   edited       in review again after an export (reopened): ready, and
  *                the previous version stays downloadable
  *   done         exported: Video sichern / Herunterladen

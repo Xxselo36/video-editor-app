@@ -9,12 +9,12 @@
  *               place in line while it waits for a slot (ProcessingView);
  *               "you can close this page"
  *   ready       the preview of the stored edit, with its captions;
- *               Fertigstellen (the server renders the edit as stored,
+ *               Exportieren (the server renders the edit as stored,
  *               useFinish) and Feinschliff (the editor; its back comes
  *               back here)
  *   edited      ready again after an export: the previous version stays
  *               downloadable until the new one is done
- *   finishing   Fertigstellen runs: the working button, "you can close
+ *   finishing   Exportieren runs: the working button, "you can close
  *               this page", the place in line
  *   done        the export (its frame always has a picture: ExportedVideo):
  *               "Video sichern" on an iPhone or iPad (the share sheet
@@ -25,14 +25,14 @@
  *               clips, other formats); survey and tip
  *   failed      the reason, "Anderes Video probieren"
  *
- * Ready and edited also say when an export failed (Fertigstellen tries
- * again), when the browser is offline (no Fertigstellen), and when this
+ * Ready and edited also say when an export failed (Exportieren tries
+ * again), when the browser is offline (no Exportieren), and when this
  * device keeps changes the server doesn't have (the editor's copies of
  * the timeline or the text, finish.ts unsavedOnDevice): then only
  * "Feinschliff öffnen" (the editor brings them back; an export now would
  * miss them). So does a server that can't render the edit as stored
  * (sentence edits without an edit document: the editor's export has
- * them). From the tap on Fertigstellen until the render runs or didn't
+ * them). From the tap on Exportieren until the render runs or didn't
  * start there is no Feinschliff; the button keeps its name until the
  * POST is out ("Änderungen werden gespeichert…" under it meanwhile).
  *
@@ -111,7 +111,7 @@ const SAVE_ID = "preview-save";
 const PANEL_ID = "preview-more-panel";
 const OPEN_ID = "preview-open-refine";
 const WHY_ID = "preview-open-why";
-// The render failures Fertigstellen tries again ("your edits are saved");
+// The render failures Exportieren tries again ("your edits are saved");
 // another code says what it is (the rule of the editor's export sheet).
 const RENDER_FAILURES = new Set(["render_failed", "render_unavailable", "render_timeout"]);
 
@@ -130,13 +130,13 @@ function useUploadsHere(): boolean {
  * Changes this device keeps that the server doesn't have (finish.ts
  * unsavedOnDevice: the editor's copies of the timeline and of the text).
  * Not while this job's saves are still out: their copies are what they
- * send, Fertigstellen waits for them (D12), and the page waits with it.
+ * send, Exportieren waits for them (D12), and the page waits with it.
  * Read again once they settle (useJobPoll's `settled`, with the job
  * asked for after them), when the stored timeline changes, and when an
  * editor of this job in another tab writes or drops a copy (the storage
- * event); `check` reads them right before Fertigstellen's POST. A copy
+ * event); `check` reads them right before Exportieren's POST. A copy
  * of the text needs the server's doc to tell: `checking` until that
- * answer (Fertigstellen waits, it never shows for a moment and goes);
+ * answer (Exportieren waits, it never shows for a moment and goes);
  * checks while one read of it is out share it.
  */
 function useUnsavedHere(
@@ -148,7 +148,7 @@ function useUnsavedHere(
   useEffect(() => {
     latest.current = job;
   });
-  // The timeline's copy at once (no Fertigstellen shown for a moment);
+  // The timeline's copy at once (no Exportieren shown for a moment);
   // the text's needs the server's doc, read below.
   const [unsaved, setUnsaved] = useState(() => {
     const b = hasPendingSaves(id) ? null : readUnsaved(id);
@@ -308,7 +308,7 @@ function breakable(name: string): ReactNode[] {
  * at each render and when they change size (a title on two lines, a
  * notice, the note), then a frame later: a cap changed in the
  * observer's own callback would change a size it watches. `hold`: from
- * the tap on Fertigstellen until it is done or didn't start, the frame
+ * the tap on Exportieren until it is done or didn't start, the frame
  * keeps its size while the buttons under it come and go (the pressed
  * one would move under the pointer); measured once if it never was (a
  * page opened while it runs).
@@ -418,7 +418,7 @@ export default function PreviewScreen({
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const [more, setMore] = useState(false);
   const [reopen, setReopen] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
-  // Fertigstellen ran while the page was open (an instant export too).
+  // Exportieren ran while the page was open (an instant export too).
   const [finishedHere, setFinishedHere] = useState(false);
   if (!finishedHere && (state === "finishing" || finish.starting)) setFinishedHere(true);
   const local = useMemo(() => readLocalJobs().find((j) => j.jobId === job.id), [job.id]);
@@ -507,7 +507,7 @@ export default function PreviewScreen({
   // edits the server can't render as stored): only "Feinschliff öffnen".
   const editable = state === "ready" || state === "edited";
   const toRefine = editable && !finish.busy && (here.unsaved || finish.needsEditor);
-  // Fertigstellen's button went away with the focus: on to "Feinschliff öffnen".
+  // Exportieren's button went away with the focus: on to "Feinschliff öffnen".
   const wasToRefine = useRef(toRefine);
   useEffect(() => {
     if (wasToRefine.current === toRefine) return;
@@ -517,7 +517,7 @@ export default function PreviewScreen({
   }, [toRefine]);
 
   const openEditor = (href = `/app/edit/${job.id}`) => {
-    // Not from the tap on Fertigstellen until its render runs or didn't
+    // Not from the tap on Exportieren until its render runs or didn't
     // start (a menu tap meanwhile does nothing): the editor would open a
     // job that is about to render the cut it was opened to change.
     if (finish.busy || state === "finishing") return;
@@ -612,11 +612,11 @@ export default function PreviewScreen({
       </>
     );
   } else if (editable || state === "finishing") {
-    // "Wird fertiggestellt…" once the POST is out (and while it renders);
+    // "Wird exportiert…" once the POST is out (and while it renders);
     // before that (waiting for the editor's saves, reading this device's
     // copies) the button keeps its name, unavailable, the wait said under it.
     const working = state === "finishing" || finish.starting;
-    // (also while this device's copy of the text is checked: it may hold Fertigstellen)
+    // (also while this device's copy of the text is checked: it may hold Exportieren)
     const waiting = !working && (finish.busy || here.checking);
     const off = !working && !waiting && !online;
     actions = (

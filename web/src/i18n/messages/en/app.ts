@@ -615,6 +615,6 @@ export const enApp = {
   // The export waits until the editor's last changes are saved
   "app.preview.saving": "Saving changes…",
   "app.preview.stillSaving": "Your last changes are still being saved. Try again in a moment.",
-  // Fertigstellen refused (422 needs_editor): sentence edits of a project without an edit document; only Fine-tune's export has them
+  // Export refused (422 needs_editor): sentence edits of a project without an edit document; only Fine-tune's export has them
   "app.preview.needsEditor": "Export your text edits from Fine-tune.",
 };
