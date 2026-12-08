@@ -107,7 +107,7 @@ import {
   useShareFile,
   type Connection,
 } from "./done/useShareFile";
-import { costLine } from "./exportsInfo";
+import { costLine, downloadLabel } from "./exportsInfo";
 import ExportedVideo from "./ExportedVideo";
 import { useExportProgress } from "./exportProgress";
 import { unsavedOnDevice } from "./finish";
@@ -119,7 +119,7 @@ import PreviewVideo from "./PreviewVideo";
 import { previewStateOf, renderFailed } from "./previewState";
 import { reopenJob } from "./projectApi";
 import { QualityPicker } from "./quality/QualityPicker";
-import { chosenQuality, qualitiesOf, type Quality } from "./quality/quality";
+import { chosenQuality, qualitiesOf, renderedQuality, type Quality } from "./quality/quality";
 import { useFinish } from "./useFinish";
 import ps from "./player.module.css";
 import s from "./preview.module.css";
@@ -869,6 +869,13 @@ export default function PreviewScreen({
             <Icon icon={Download} size={19} />
             {t("app.done.download")}
           </a>
+        )}
+        {/* What the big Herunterladen saves: "9:16 · 720p · 12 MB" (a
+            phone has it on its own download row). */}
+        {!sharing && files.primary && (
+          <p key="saveMeta" className={s.note} data-testid="done-download-meta">
+            {downloadLabel(files.primary.format, files.primary.bytes, job.output_aspect ?? null, t, renderedQuality(job))}
+          </p>
         )}
         <div key="saveStatus" className={s.status} role="status">
           {/* The file came in after the tap counted no more: the share

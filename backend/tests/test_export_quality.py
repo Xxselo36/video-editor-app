@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -208,3 +209,62 @@ def test_the_v1_primary_is_scaled_after(tmp_path):
     assert _size(src) == (160, 90)
     pipeline._scale_down(src, 720)                      # already smaller
     assert _size(src) == (160, 90)
+
+
+@pytest.mark.parametrize("fmt, short, size", [
+    ("9:16", 720, (720, 1280)), ("16:9", 720, (1280, 720)),
+    ("1:1", 720, (720, 720)), ("9:16", None, (1080, 1920)),
+    ("16:9", 2160, (1920, 1080)),                       # never larger
+])
+def test_an_extra_format_follows_the_export_quality(fmt, short, size):
+    assert pipeline.format_size(fmt, short) == size
+
+
+def test_a_small_export_never_scales_its_extra_formats_up(tmp_path):
+    """A 720p export with output_formats: each extra format is made at
+    720p too, not re-encoded up to the 1080 baseline (here at 90 px)."""
+    out = tmp_path / "out"
+    out.mkdir()
+    primary = _clip(out / "primary.mp4", size="160x90")     # as scaled
+    files = pipeline._finish_render(out, primary, ["9:16", "16:9"], [],
+                                    lambda *a: None, lambda name: None,
+                                    out_short=90)
+    assert files["formats"]["16:9"] == str(primary)         # same size: alias
+    assert _size(files["formats"]["9:16"]) == (90, 160)
+
+
+def test_the_volume_path_scales_every_file_it_made(tmp_path, monkeypatch):
+    """render_only (the volume path, a local v1) makes the extra formats
+    and hook clips at the mezz's size: at a 720p export each one is
+    scaled down too, the primary's aliases once."""
+    from backend import media
+    monkeypatch.setattr(pipeline, "_modal_configured", lambda: False)
+    monkeypatch.setattr(pipeline, "detect_hooks", lambda *a, **k: [])
+    monkeypatch.setattr(media, "get_file", lambda key, path, store=None: (
+        open(path, "wb").write(b"mezz")))
+    monkeypatch.setattr(media, "put_file", lambda path, key, **kw: 1)
+    scaled = []
+    monkeypatch.setattr(pipeline, "_scale_down",
+                        lambda path, short: scaled.append((path.name, short)))
+
+    def render_only(**kw):
+        out = Path(kw["output_dir"])
+        out.mkdir(parents=True, exist_ok=True)
+        for name in ("cleo_output.mp4", "cleo_output_1-1.mp4", "cleo_hook_1.mp4"):
+            (out / name).write_bytes(b"x")
+        p = str(out / "cleo_output.mp4")
+        return {"outputs": {"primary": p, "9:16": p,
+                            "1:1": str(out / "cleo_output_1-1.mp4"),
+                            "hook_1": str(out / "cleo_hook_1.mp4")},
+                "hook_clips": [{"key": "hook_1", "title": "A", "reason": "",
+                                "start": 0.0, "end": 1.0,
+                                "path": str(out / "cleo_hook_1.mp4")}]}
+    monkeypatch.setattr(pipeline, "render_only", render_only)
+    pipeline.render_to_keys(
+        job_id="0123456789ab", gen=1, mezz_key="jobs/0123456789ab/mezz.mp4",
+        out_prefix="jobs/0123456789ab/r1/", segments=[(0.0, 1.0)],
+        subtitles=[], settings={"output_formats": ["9:16", "1:1"]},
+        language="en", cut_ranges=None, disabled_cuts=None, duration=1.0,
+        workspace=str(tmp_path / "ws"), out_short=720)
+    assert scaled == [("cleo_output.mp4", 720), ("cleo_output_1-1.mp4", 720),
+                      ("cleo_hook_1.mp4", 720)]

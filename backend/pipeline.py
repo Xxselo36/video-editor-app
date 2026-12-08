@@ -311,6 +311,14 @@ def scaled_size(w: int, h: int, short: int) -> tuple[int, int]:
             max(2, int(round(h * f / 2)) * 2))
 
 
+def format_size(fmt: str, out_short: int | None = None) -> tuple[int, int]:
+    """EXPORT_FORMATS[fmt] at the export's quality: the 1080 baseline,
+    scaled down so its short side is `out_short` when that is smaller
+    (a 720p export's 9:16 is 720x1280, not 1080x1920). Never larger."""
+    tw, th = EXPORT_FORMATS[fmt]
+    return scaled_size(tw, th, int(out_short)) if out_short else (tw, th)
+
+
 def _scale_down(path: Path, out_short: int) -> None:
     """The v1 primary at an export quality below the mezz's (exports.py
     out_short_side): scaled in place so its short side is `out_short`,
@@ -4329,7 +4337,8 @@ def render_to_dir(
         if out_short:
             _scale_down(primary, int(out_short))
             lap("scale")
-    return _finish_render(out, primary, output_formats, hooks, stage, lap)
+    return _finish_render(out, primary, output_formats, hooks, stage, lap,
+                          out_short=out_short)
 
 
 def _render_v1_primary(mezz_path, primary: Path, segments, effects,
@@ -4378,8 +4387,10 @@ def _render_v1_primary(mezz_path, primary: Path, segments, effects,
 
 
 def _finish_render(out: Path, primary: Path, output_formats, hooks, stage,
-                   lap) -> dict[str, Any]:
-    """render_to_dir after the primary: thumbnail → formats → hooks."""
+                   lap, out_short: int | None = None) -> dict[str, Any]:
+    """render_to_dir after the primary: thumbnail → formats → hooks.
+    `out_short`: the extra formats are made at the export's quality too
+    (format_size), never scaled back up from a smaller primary."""
     thumb = out / "thumb.jpg"
     _generate_thumbnail(str(primary), str(thumb))
     lap("thumbnail")
@@ -4391,7 +4402,7 @@ def _finish_render(out: Path, primary: Path, output_formats, hooks, stage,
         size = _video_size(str(primary))
 
         def _do(fmt: str) -> tuple[str, str]:
-            tw, th = EXPORT_FORMATS[fmt]
+            tw, th = format_size(fmt, out_short)
             if size == (tw, th):
                 return fmt, str(primary)   # same size: alias the primary
             path = out / f"{fmt.replace(':', 'x')}.mp4"
@@ -4604,7 +4615,12 @@ def render_to_keys(
         use_modal=use_modal)
     files = _files_of(res, str(out_dir))
     if out_short:
-        _scale_down(Path(files["primary"]), int(out_short))
+        # render_only makes the extra formats and hook clips at the
+        # mezz's size too: every file follows the export's quality.
+        for path in dict.fromkeys(
+                [files["primary"], *files["formats"].values(),
+                 *(h["path"] for h in files["hooks"])]):
+            _scale_down(Path(path), int(out_short))
     _stage(errors.stage_message("render.finish"), 99)
     return store_render_files(files, out_prefix,
                               functools.partial(media.put_file, store=where))
