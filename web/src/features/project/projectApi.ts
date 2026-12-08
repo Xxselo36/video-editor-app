@@ -9,7 +9,7 @@ import type { JobStatus } from "@/features/jobs/types";
 
 /** POST /render from the Vorschau: the server renders the edit as stored
  *  (its timeline and caption doc), no captions sent along. */
-export type FinishBody = { client: "v2"; source: "stored"; disabled_cuts: []; caption_engine?: "v2" };
+export type FinishBody = { client: "v2"; source: "stored"; disabled_cuts: []; caption_engine?: "v2"; quality?: string };
 
 /** POST /jobs/{id}/render without the editor (plan D12). "not_in_review"
  *  (409): already exporting (another tab) or finished. job: the answer

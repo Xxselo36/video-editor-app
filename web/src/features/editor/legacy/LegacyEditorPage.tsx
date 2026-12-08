@@ -115,12 +115,13 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
   // UX11: the v2 editor's export sheet.
   const exportFlow = useExportFlow({
     jobId,
-    render: () => {
+    render: (quality) => {
       // v2 with an edit doc (UX10): the captions of the words that play
       const src = exportSourceRef.current?.();
       return startRender(jobId, src?.phrases ?? phrases, src?.units ?? unitsRef.current, captionPreset, {
         captionsV2,
         client: "v2",
+        quality,
       });
     },
     onLeave: backToPreview,

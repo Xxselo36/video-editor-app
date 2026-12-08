@@ -40,7 +40,7 @@ export async function startRender(
   phrases: Phrase[],
   units: Subtitle[],
   captionPreset: string,
-  opts: { captionsV2?: boolean; client?: "v2" } = {},
+  opts: { captionsV2?: boolean; client?: "v2"; quality?: string | null } = {},
 ): Promise<{ outcome: "started" | "not_in_review"; job: JobStatus | null }> {
   // Word units with their source times, not one subtitle per sentence:
   // the burn highlights each word at its own time (UX2).
@@ -59,6 +59,8 @@ export async function startRender(
       // server (fair use, instant export); the abuse caps hold for every
       // export.
       ...(opts.client ? { client: opts.client } : {}),
+      // The export sheet's quality (none: the server's default).
+      ...(opts.quality ? { quality: opts.quality } : {}),
     }),
   });
   if (r.status !== 409 && !r.ok) throw await apiError(r);
@@ -77,6 +79,7 @@ export async function startRender(
             lines: phrases.length,
             instant: Boolean(job?.instant),
             reexport: (job?.renders_ok ?? 0) > 0,
+            ...(opts.quality ? { quality: opts.quality } : {}),
           }
         : { caption_style: captionPreset, lines: phrases.length },
     );

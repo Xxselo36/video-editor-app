@@ -141,26 +141,19 @@ test("320 px: no sideways scroll in any language (New video, Choose captions, th
     await place(page, true, "/app").click();
     await expect(jobCard(page, "Mein_sehr_langer")).toHaveAttribute("data-state", "exported");
     await expect.poll(() => horizontalOverflow(page), { message: `projects ${lang}` }).toBeLessThanOrEqual(1);
-    // The screen after an export: "Exported" and Done in the top bar, the platform row.
+    // The screen after an export: "Exported" and Done in the top bar,
+    // Share and the post text's Copy; no platform row on a phone.
     await jobCard(page, "Mein_sehr_langer").getByTestId("job-card-open").click();
     await expect(page.getByTestId("preview")).toHaveAttribute("data-state", "done");
     await expect(page.getByTestId("topbar").getByTestId("done-close")).toBeVisible();
-    await expect(page.getByTestId("done-platform").first()).toBeVisible();
+    await expect(page.getByTestId("done-copy")).toBeVisible();
+    await expect(page.getByTestId("done-platform")).toHaveCount(0);
     await expect.poll(() => horizontalOverflow(page), { message: `exported ${lang}` }).toBeLessThanOrEqual(1);
     // The bar's title whole, not "Exporti…" (review R5).
     if (FULL_BAR_TITLE.has(lang)) {
       const title = page.getByTestId("topbar").locator('[aria-hidden="true"] > span');
       expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth), `bar title ${lang}: ${await title.textContent()}`).toBeLessThanOrEqual(0);
     }
-    // Instagram, YouTube and WhatsApp side by side: 6 px or more between labels (review R6).
-    const labels = await page.getByTestId("done-platform").evaluateAll((els) =>
-      els.map((el) => {
-        const r = (el.lastElementChild as HTMLElement).getBoundingClientRect();
-        return { text: el.textContent ?? "", left: r.left, right: r.right };
-      }),
-    );
-    for (let i = 1; i < labels.length; i++)
-      expect(labels[i].left - labels[i - 1].right, `${lang}: ${labels[i - 1].text} | ${labels[i].text}`).toBeGreaterThanOrEqual(6);
     await place(page, true, "/app/new").click();
     await expect(page.getByTestId("start-screen")).toHaveAttribute("data-screen", "style");
     await expect.poll(() => horizontalOverflow(page), { message: `choose captions ${lang}` }).toBeLessThanOrEqual(1);

@@ -128,11 +128,12 @@ test.describe("the Vorschau's frame", TAG, () => {
       if (route.request().method() !== "GET") return route.fallback();
       const res = await route.fetch();
       const body = await res.json();
-      Object.assign(body, { status: "processing", stage: "render.encode", preview_status: "failed", preview_error: "encode_failed" });
+      // (ready: while it exports, the frame shows the export's percent instead)
+      Object.assign(body, { preview_status: "failed", preview_error: "encode_failed" });
       return route.fulfill({ response: res, body: JSON.stringify(body) });
     });
     await openVorschau(page, job.id);
-    await expect(vorschau(page)).toHaveAttribute("data-state", "finishing");
+    await expect(vorschau(page)).toHaveAttribute("data-state", "ready");
     const f = await box(frame(page));
     expect(f.width).toBeGreaterThan(100);
     const chip = await box(page.getByTestId("preview-unavailable"));
