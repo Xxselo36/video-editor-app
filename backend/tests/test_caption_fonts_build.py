@@ -100,12 +100,13 @@ def test_notice_says_what_each_served_font_is_and_how_it_was_changed(build):
     # wave 3a: the eight faces of the next styles
     for fid in ("vt323-400", "instrument-serif-400i"):
         assert "layout features liga, dlig, clig removed" in blocks[fid]
-    assert "Modified: subset to latin, cyrillic; instanced from the variable font at wght 300" \
+    # wave 3b: the Vietnamese subset is named like the others
+    assert "Modified: subset to latin, cyrillic, vietnamese; instanced from the variable font at wght 300" \
         in blocks["montserrat-300"]
     assert "instanced from the variable font at wght 900, SOFT 100, WONK 0, opsz 144; " \
         "variation alternates (rvrn) applied to the character map" in blocks["fraunces-900s"]
     for fid in ("pacifico-400", "gloria-hallelujah-400", "courier-prime-700", "jersey-10-400"):
-        assert blocks[fid].rstrip().endswith("Modified: subset to latin, cyrillic" if fid == "pacifico-400"
+        assert blocks[fid].rstrip().endswith("Modified: subset to latin, cyrillic, vietnamese" if fid == "pacifico-400"
                                              else "Modified: subset to latin"), fid
     for fid in build.DEFERRED:
         assert "subset per caption job" in blocks[fid]
@@ -196,6 +197,51 @@ def test_ink_table_of_montserrat(build):
     xs = {row[0] for row in ink["x"]}
     assert ord("Q") in xs or ink["U0"][1] >= 0.1  # Q's tail: listed, or the class covers it
     assert "deva" not in ink
+
+
+def test_vietnamese_letters_never_change_another_letters_ink(build):
+    """The Vietnamese subset extends the latin one: its letters are listed
+    where they reach beyond their class, and every class the other subsets
+    have keeps its value — so a box around non-Vietnamese text keeps its size."""
+    for file in ("Montserrat-ExtraBold.ttf", "InterDisplay-Bold.ttf", "Pacifico-Regular.ttf"):
+        font = TTFont(ASSETS / file)
+        cmap = font.getBestCmap()
+        subsets = {k: sorted(cp for cp in cmap if build.in_ranges(cp, build.SUBSETS[k]))
+                   for k in ("latin", "cyrillic", "vietnamese")}
+        base = fm.ink_table(font, {k: v for k, v in subsets.items() if k != "vietnamese"})
+        ext = fm.ink_table(font, subsets, extensions=build.EXTENSIONS)
+        for k, v in base.items():
+            if k != "x":
+                assert ext[k] == v, (file, k)
+        vi = set(subsets["vietnamese"]) - set(subsets["latin"])
+        assert {tuple(r) for r in base["x"]} <= {tuple(r) for r in ext["x"]}
+        assert all(r[0] in vi for r in ext["x"] if r not in base["x"]), file
+        # classes only Vietnamese letters have (two marks above and one below …) come from them
+        assert set(ext) - set(base) <= {"L1b", "L2", "L2b", "U1b", "U2", "U2b"}, (file, set(ext) - set(base))
+
+
+def test_vietnamese_subsets_only_where_every_letter_is(build):
+    """A face gets a Vietnamese subset only if it has every Vietnamese letter;
+    the subset holds the letters (and tone marks) the latin one lacks, nothing else."""
+    manifest, files, _ = build.build()
+    vi = {ord(c) for c in build.VIETNAMESE}
+    extra = {cp for cp in vi if not build.in_ranges(cp, build.SUBSETS["latin"])}
+    assert extra == set(range(0x1A0, 0x1A2)) | set(range(0x1AF, 0x1B1)) | set(range(0x1EA0, 0x1EFA))
+    have = set()
+    for f in build.FONTS:
+        cmap = TTFont(ASSETS / f.file).getBestCmap()
+        sub = manifest["fonts"][f.id]["subsets"].get("vietnamese")
+        assert (sub is not None) == (vi <= set(cmap)), f.id
+        if not sub:
+            continue
+        have.add(f.id)
+        served = set(TTFont(io.BytesIO(files[sub["file"]])).getBestCmap())
+        assert extra <= served, f.id
+        assert served <= extra | {0x300, 0x301, 0x303, 0x309, 0x323}, (f.id, sorted(served - extra))
+        assert sub["file"] == f"{f.id}.vietnamese.woff2" and sub["family"] == f"cc-{f.id}-vietnamese"
+    assert have == {"montserrat-900", "montserrat-800", "montserrat-300", "bangers-400", "inter-display-700",
+                    "anton-400", "elegant-serif-800i", "oswald-700", "baloo-2-800", "native-sans-700",
+                    "pacifico-400", "fraunces-900s", "vt323-400"}
 
 
 def test_ink_table_bounds_devanagari():

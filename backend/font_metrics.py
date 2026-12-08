@@ -249,31 +249,46 @@ def _in(cp: int, ranges) -> bool:
     return any(a <= cp <= b for a, b in ranges)
 
 
-def ink_table(font: TTFont, cps_by_subset: dict[str, list[int]]) -> dict:
+def ink_table(font: TTFont, cps_by_subset: dict[str, list[int]],
+              extensions: tuple[str, ...] = ()) -> dict:
     """Ink extents (em) of a font's served letters, for boxes sized from the
     real ink (style.boxFit "ink"): per letter class (letter_class) the
     INK_PERCENTILE value of [top above the baseline, bottom below it];
     "x": [codepoint, top, bottom] of every letter beyond its class value by
     more than 0.01 em; "deva": the bounds of the Devanagari subset (with
     every glyph its shaping can reach), used until HarfBuzz is loaded.
-    Values rounded up to 0.005 em."""
+    The letters of `extensions` (subsets that extend another, Vietnamese)
+    never change a class the other subsets have: they are listed in "x"
+    where they reach beyond it, and only classes no other letter has are
+    made from them. Values rounded up to 0.005 em."""
     upm = font["head"].unitsPerEm
     cmap = font.getBestCmap()
     bounds = glyph_bounds(font)
-    by_class: dict[str, list[tuple[int, float, float]]] = {}
-    for cp in sorted({cp for script, cps in cps_by_subset.items() if script != "devanagari" for cp in cps}):
-        k = letter_class(chr(cp))
-        b = bounds(cmap[cp]) if k else None
-        if b:
-            by_class.setdefault(k, []).append((cp, b[1] / upm, max(0.0, -b[0] / upm)))
+
+    def classes(cps) -> dict[str, list[tuple[int, float, float]]]:
+        by_class: dict[str, list[tuple[int, float, float]]] = {}
+        for cp in sorted(cps):
+            k = letter_class(chr(cp))
+            b = bounds(cmap[cp]) if k else None
+            if b:
+                by_class.setdefault(k, []).append((cp, b[1] / upm, max(0.0, -b[0] / upm)))
+        return by_class
+
+    base = {cp for script, cps in cps_by_subset.items()
+            if script != "devanagari" and script not in extensions for cp in cps}
+    ext = {cp for script, cps in cps_by_subset.items() if script in extensions for cp in cps} - base
+    by_class = classes(base)
+    ext_by_class = classes(ext)
     out: dict = {}
     extra = []
-    for k in sorted(by_class):
-        letters = by_class[k]
+    for k in sorted(set(by_class) | set(ext_by_class)):
+        letters = by_class.get(k) or ext_by_class[k]
         q = min(len(letters) - 1, int(round(INK_PERCENTILE * (len(letters) - 1))))
         top = sorted(t for _, t, _ in letters)[q]
         bottom = sorted(b for _, _, b in letters)[q]
         out[k] = [ink_up(top), ink_up(bottom)]
+        if k in by_class:
+            letters = letters + ext_by_class.get(k, [])
         extra += [[cp, ink_up(t), ink_up(b)] for cp, t, b in letters if t > top + 0.01 or b > bottom + 0.01]
     out["x"] = sorted(extra)
     deva = [cp for cp in cps_by_subset.get("devanagari", []) if _in(cp, DEVANAGARI)]

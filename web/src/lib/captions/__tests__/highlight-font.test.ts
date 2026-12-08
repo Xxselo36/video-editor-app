@@ -269,9 +269,13 @@ describe("loading both faces", () => {
     const ru = await ensureFonts(FIXTURES.serifmix, { lang: "ru", text: "Привет", loader: nullLoader });
     expect(ru.uncovered).toEqual([]);
     expect(ru.loaded).toEqual(["inter-display-700:cyrillic", "oswald-700:cyrillic"]);
-    // Vietnamese ơ: neither served Latin subset has it
+    // Vietnamese ơ: both Montserrats draw it from their Vietnamese subsets (wave 3b) ...
     const vi = await ensureFonts(FIXTURES.lightbold, { lang: "vi", text: "cơm", loader: nullLoader });
-    expect(vi.uncovered).toEqual(["ơ"]);
+    expect(vi.uncovered).toEqual([]);
+    expect(vi.loaded).toEqual(["montserrat-300:latin", "montserrat-300:vietnamese", "montserrat-800:latin", "montserrat-800:vietnamese"]);
+    // ... the italic serif has no ơ at all, so Serif Mix leaves it uncovered (Vietnamese is a gap there)
+    const viSerif = await ensureFonts(FIXTURES.serifmix, { lang: "vi", text: "cơm", loader: nullLoader });
+    expect(viSerif.uncovered).toEqual(["ơ"]);
   });
 
   it("a failed table of the spoken face is reported before any layout, and the next call loads it", async () => {

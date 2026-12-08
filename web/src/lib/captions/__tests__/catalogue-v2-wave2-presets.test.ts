@@ -159,8 +159,12 @@ describe("per-language availability (catalogue §10)", () => {
     expect(presetSupport("news", "ja")).toMatchObject({ font: "noto-sans-jp-800", deferred: true });
   });
 
-  it("keep Vietnamese for the shipped presets as before (no Vietnamese subsets yet)", () => {
-    for (const id of LAUNCH_PRESETS.slice(0, 18)) expect(presetSupport(id, "vi").level, id).toBe("native");
+  it("offer Vietnamese where every face of the style has its letters (wave 3b: the Vietnamese subsets)", () => {
+    // Luckiest Guy (Mega), Poppins (Karaoke, Word by Word, Sunset, Marker) and Rubik (Neon, 3D, Metal) lack them
+    const lacking = ["mega", "karaoke", "reveal", "neon", "gradient", "extrude", "marker", "metal"];
+    for (const id of LAUNCH_PRESETS.slice(0, 18)) {
+      expect(presetSupport(id, "vi").level, id).toBe(lacking.includes(id) ? "unavailable" : "native");
+    }
   });
 });
 

@@ -120,12 +120,13 @@ describe("Text tab marker and Style panel", () => {
     expect(ru.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
       ["mega", "clipper", "punch", "edge", "comic", "cinema", "serifmix", "notes", "retro", "typewriter", "pixel", "terminal"],
     );
-    // Vietnamese: Word Pills (Poppins) and Cinema (Instrument Serif) lack its letters, and all nine of
-    // wave 3a are greyed until the Vietnamese subsets land (the shipped eighteen keep today's availability)
+    // Vietnamese: the styles whose faces lack its letters are greyed (Luckiest Guy: Mega; Rubik: 3D, Neon,
+    // Metal; Poppins: Karaoke, Word by Word, Word Pills, Marker, Sunset; Instrument Serif: Cinema, Serif Mix;
+    // Notes, Typewriter, 8-Bit); the others draw them from their faces' Vietnamese subsets
     const vi = tileOrder(null, ["cinema", "news"], "vi");
     expect(vi.recommended.map((t) => t.id)).toEqual(["news"]);
     expect(vi.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
-      ["pills", "lightbold", "cinema", "serifmix", "magazine", "script", "notes", "retro", "typewriter", "pixel", "terminal"],
+      ["mega", "extrude", "karaoke", "reveal", "pills", "marker", "cinema", "serifmix", "notes", "typewriter", "neon", "gradient", "metal", "pixel"],
     );
     // Romanian: Notes' handwriting has Ș but no Ț
     const ro = tileOrder(null, [], "ro");

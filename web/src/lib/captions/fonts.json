@@ -18,9 +18,9 @@
       "descender": -251,
       "capHeight": 700,
       "xHeight": 547,
-      "subsets": {"latin":{"family":"cc-montserrat-900-latin","file":"montserrat-900.latin.woff2","bytes":28396,"sha256":"d7ebff16b20c6c01227f3fa1e7d21384dde51189d66f539142dfcc73f13df745","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-900-cyrillic","file":"montserrat-900.cyrillic.woff2","bytes":19844,"sha256":"810f86a2884008e8f3f215c7951071b2e42430e85ce2bc67aa603cd4867a794a","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-montserrat-900-latin","file":"montserrat-900.latin.woff2","bytes":28396,"sha256":"d7ebff16b20c6c01227f3fa1e7d21384dde51189d66f539142dfcc73f13df745","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-900-cyrillic","file":"montserrat-900.cyrillic.woff2","bytes":19844,"sha256":"810f86a2884008e8f3f215c7951071b2e42430e85ce2bc67aa603cd4867a794a","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"},"vietnamese":{"family":"cc-montserrat-900-vietnamese","file":"montserrat-900.vietnamese.woff2","bytes":7128,"sha256":"544439ecdb7cba534cf86307495a8f8ca7fae8ab9bb8d0ce5778a5268b8430cf","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "montserrat-900.json",
-      "metricsSha256": "6db307c89141a562f4f28f0ff2a63f021c5bbd0f3c53e9a27a927acd01fe41ad"
+      "metricsSha256": "5d57ffa4acdc008a365a71785457244eb07632cb2f7cc5a6eede2b555854f84e"
     },
     "montserrat-800": {
       "name": "Montserrat ExtraBold",
@@ -36,9 +36,9 @@
       "descender": -251,
       "capHeight": 700,
       "xHeight": 542,
-      "subsets": {"latin":{"family":"cc-montserrat-800-latin","file":"montserrat-800.latin.woff2","bytes":31024,"sha256":"f5972affde31be3ea534f80da4242dcbdbcd91c5a02c9a328598c29018ab89cf","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-800-cyrillic","file":"montserrat-800.cyrillic.woff2","bytes":21604,"sha256":"dee030484b96a85528b8756d319490148fa8e4d862fb3ea5f66e21a5525a56f3","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-montserrat-800-latin","file":"montserrat-800.latin.woff2","bytes":31024,"sha256":"f5972affde31be3ea534f80da4242dcbdbcd91c5a02c9a328598c29018ab89cf","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-800-cyrillic","file":"montserrat-800.cyrillic.woff2","bytes":21604,"sha256":"dee030484b96a85528b8756d319490148fa8e4d862fb3ea5f66e21a5525a56f3","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"},"vietnamese":{"family":"cc-montserrat-800-vietnamese","file":"montserrat-800.vietnamese.woff2","bytes":7280,"sha256":"5b82ee5c59d53c58f6ffd645ec7faa8a26d1c60db5841e52f1dda62e014e32ea","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "montserrat-800.json",
-      "metricsSha256": "cee0df912e0c941c080ec7a945db9663e011b49051cf14bdd8cab4f2f9a89136"
+      "metricsSha256": "8be1a8b3b31c8af343dfdaca7f7f647d48e33c727101dc11142069aae745dd6b"
     },
     "luckiest-guy-400": {
       "name": "Luckiest Guy",
@@ -72,9 +72,9 @@
       "descender": -181,
       "capHeight": 721,
       "xHeight": 721,
-      "subsets": {"latin":{"family":"cc-bangers-400-latin","file":"bangers-400.latin.woff2","bytes":19192,"sha256":"1bc98159382c53ee46bd5a91368426fa7f8de4917b1adf392969e7e7f54fa9c0","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017E,U+0192,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-bangers-400-latin","file":"bangers-400.latin.woff2","bytes":19192,"sha256":"1bc98159382c53ee46bd5a91368426fa7f8de4917b1adf392969e7e7f54fa9c0","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017E,U+0192,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"vietnamese":{"family":"cc-bangers-400-vietnamese","file":"bangers-400.vietnamese.woff2","bytes":4064,"sha256":"8413058183c33edf63db0a726100da76836ccfabb6a2b164a05dd80dfe5c259c","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "bangers-400.json",
-      "metricsSha256": "130312a46f46acff4e8a11f198cf109e98083046d4348eed3790952a046beef9"
+      "metricsSha256": "ed03e29d4588d082a74ebde640785d1695e3698f2525fb7fd0aea95494b465de"
     },
     "poppins-800": {
       "name": "Poppins ExtraBold",
@@ -126,9 +126,9 @@
       "descender": -494,
       "capHeight": 1490,
       "xHeight": 1056,
-      "subsets": {"latin":{"family":"cc-inter-display-700-latin","file":"inter-display-700.latin.woff2","bytes":34208,"sha256":"518ab623445b3aadd6abe319304c08a9a5a1d040a622ad884a1e1147b676acc7","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-0148,U+014A-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-inter-display-700-cyrillic","file":"inter-display-700.cyrillic.woff2","bytes":26224,"sha256":"381e62ec088bf2d2c7495dfa75fe48711cff4c8379eef00447fbc8250f5256f5","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212"}},
+      "subsets": {"latin":{"family":"cc-inter-display-700-latin","file":"inter-display-700.latin.woff2","bytes":34208,"sha256":"518ab623445b3aadd6abe319304c08a9a5a1d040a622ad884a1e1147b676acc7","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-0148,U+014A-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-inter-display-700-cyrillic","file":"inter-display-700.cyrillic.woff2","bytes":26224,"sha256":"381e62ec088bf2d2c7495dfa75fe48711cff4c8379eef00447fbc8250f5256f5","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212"},"vietnamese":{"family":"cc-inter-display-700-vietnamese","file":"inter-display-700.vietnamese.woff2","bytes":4944,"sha256":"3ebb535ab5c8be4f6d672b7f78a5fb0cd690ef84bb74adf0e20e82928d0ee95d","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "inter-display-700.json",
-      "metricsSha256": "d65a20719dad1b0c4a3df5ed4d686154ccbda16f9215a12f53b0af30d87bdf89"
+      "metricsSha256": "8e21dbe1371e73a9c1167092c05ba9c248b8d5918a53249aae5d28cb6446d0e0"
     },
     "anton-400": {
       "name": "Anton",
@@ -144,9 +144,9 @@
       "descender": -674,
       "capHeight": 1760,
       "xHeight": 1500,
-      "subsets": {"latin":{"family":"cc-anton-400-latin","file":"anton-400.latin.woff2","bytes":16700,"sha256":"9f7f002f2c71b3c4530aa23ea73fb8ef25ebdddc3fa25789249f368e692c4d3f","unicodeRange":"U+0020-007E,U+00A0-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-anton-400-latin","file":"anton-400.latin.woff2","bytes":16700,"sha256":"9f7f002f2c71b3c4530aa23ea73fb8ef25ebdddc3fa25789249f368e692c4d3f","unicodeRange":"U+0020-007E,U+00A0-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"vietnamese":{"family":"cc-anton-400-vietnamese","file":"anton-400.vietnamese.woff2","bytes":5060,"sha256":"b6e359eaecac0f7c008e919142403f4a3ca67e1e81f8c9ea0eaeab44a0761ee4","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "anton-400.json",
-      "metricsSha256": "62635186d858fe5dabe19499a437b8589bb3bc5f21c00d3444d6c614ac265883"
+      "metricsSha256": "02e80820dd5bc10161fa94d6c7c54af9248dbc1ac82318ae6917b93ad0d65a15"
     },
     "rubik-800": {
       "name": "Rubik ExtraBold",
@@ -180,9 +180,9 @@
       "descender": -251,
       "capHeight": 708,
       "xHeight": 514,
-      "subsets": {"latin":{"family":"cc-elegant-serif-800i-latin","file":"elegant-serif-800i.latin.woff2","bytes":35572,"sha256":"a7fffde0ba63f1835b01dc9578c473a719f9269563416d5a68bf416426a193ba","unicodeRange":"U+0020-007E,U+00A0-00B4,U+00B6-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-elegant-serif-800i-cyrillic","file":"elegant-serif-800i.cyrillic.woff2","bytes":32576,"sha256":"dacda5f9402c00df1b810ab6c1e44347d11093c77cf30162fd01da9b9126f877","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00B4,U+00B6-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2116,U+2122,U+2190-2193,U+2212"}},
+      "subsets": {"latin":{"family":"cc-elegant-serif-800i-latin","file":"elegant-serif-800i.latin.woff2","bytes":35572,"sha256":"a7fffde0ba63f1835b01dc9578c473a719f9269563416d5a68bf416426a193ba","unicodeRange":"U+0020-007E,U+00A0-00B4,U+00B6-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-elegant-serif-800i-cyrillic","file":"elegant-serif-800i.cyrillic.woff2","bytes":32576,"sha256":"dacda5f9402c00df1b810ab6c1e44347d11093c77cf30162fd01da9b9126f877","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00B4,U+00B6-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2116,U+2122,U+2190-2193,U+2212"},"vietnamese":{"family":"cc-elegant-serif-800i-vietnamese","file":"elegant-serif-800i.vietnamese.woff2","bytes":6368,"sha256":"94a6f87e83c2eca042b9daa3e0672f9dadfcb757f19528264db20655f5d18ba8","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "elegant-serif-800i.json",
-      "metricsSha256": "a0cce2c60bc7c375659c531199125dba9e9f95b253b70df512ed410553275c48"
+      "metricsSha256": "bdd1f3868836a1a8b2132f166d16d15dd70db628ddd81d851f0eb919877a0dea"
     },
     "oswald-700": {
       "name": "Oswald Bold",
@@ -198,9 +198,9 @@
       "descender": -289,
       "capHeight": 810,
       "xHeight": 578,
-      "subsets": {"latin":{"family":"cc-oswald-700-latin","file":"oswald-700.latin.woff2","bytes":14248,"sha256":"47b30396636cae8bc4667eaee0d283a6e75c8ee610c9213f82a041520a2b8996","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2212,U+2215"},"cyrillic":{"family":"cc-oswald-700-cyrillic","file":"oswald-700.cyrillic.woff2","bytes":11448,"sha256":"5b7f63d54a81d72414c98e5775a40e7243f7ff85c217884604456ec955bec5d1","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-oswald-700-latin","file":"oswald-700.latin.woff2","bytes":14248,"sha256":"47b30396636cae8bc4667eaee0d283a6e75c8ee610c9213f82a041520a2b8996","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2212,U+2215"},"cyrillic":{"family":"cc-oswald-700-cyrillic","file":"oswald-700.cyrillic.woff2","bytes":11448,"sha256":"5b7f63d54a81d72414c98e5775a40e7243f7ff85c217884604456ec955bec5d1","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2212,U+2215"},"vietnamese":{"family":"cc-oswald-700-vietnamese","file":"oswald-700.vietnamese.woff2","bytes":3336,"sha256":"6bcc3b5225d42935cb99e80798a72d1192616c99aa6ed69d6a670b29ede89bd1","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "oswald-700.json",
-      "metricsSha256": "3e8c4c729f8952c4edd81a67c1b0d5c767ec32be3f697dbd9f577742bf57df08"
+      "metricsSha256": "ff3bf8a71dcca7a169cf4f68ef20ddfa40b2acedf6989934a34f50608dd59ba5"
     },
     "instrument-serif-400": {
       "name": "Instrument Serif",
@@ -234,9 +234,9 @@
       "descender": -524,
       "capHeight": 602,
       "xHeight": 460,
-      "subsets": {"latin":{"family":"cc-baloo-2-800-latin","file":"baloo-2-800.latin.woff2","bytes":23572,"sha256":"4a390bb59b0c6744777635677ac79be347fb604a0530e0def9dcfc135d04dce3","unicodeRange":"U+0020-007E,U+00A0-017E,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"devanagari":{"family":"cc-baloo-2-800-devanagari","file":"baloo-2-800.devanagari.ttf","bytes":317096,"sha256":"474c7badf7c568f43fd8d4fd4f835d7be501e8687ff2d5d41518907d41d24f87","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0900-097F,U+200C-200D,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215,U+25CC,U+A8FB"}},
+      "subsets": {"latin":{"family":"cc-baloo-2-800-latin","file":"baloo-2-800.latin.woff2","bytes":23572,"sha256":"4a390bb59b0c6744777635677ac79be347fb604a0530e0def9dcfc135d04dce3","unicodeRange":"U+0020-007E,U+00A0-017E,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"devanagari":{"family":"cc-baloo-2-800-devanagari","file":"baloo-2-800.devanagari.ttf","bytes":317096,"sha256":"474c7badf7c568f43fd8d4fd4f835d7be501e8687ff2d5d41518907d41d24f87","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0900-097F,U+200C-200D,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215,U+25CC,U+A8FB"},"vietnamese":{"family":"cc-baloo-2-800-vietnamese","file":"baloo-2-800.vietnamese.woff2","bytes":3924,"sha256":"4ad281e331bcf0a3aea200d44c9a01c3212e1f30c7049bb74074305ce6e442fe","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "baloo-2-800.json",
-      "metricsSha256": "55577fa061042809b7213616a0a3ceb8e25c8e44aaabc20e4d2ab63e54e05991"
+      "metricsSha256": "3f72fc394872f9388381489b6f56a0426958a02dd9f3cead5cac5f74515be938"
     },
     "native-sans-700": {
       "name": "CC Native Sans Bold",
@@ -252,9 +252,9 @@
       "descender": -300,
       "capHeight": 705,
       "xHeight": 522,
-      "subsets": {"latin":{"family":"cc-native-sans-700-latin","file":"native-sans-700.latin.woff2","bytes":31224,"sha256":"d5d90e5d7717d1a32a4dea179aec363ad366af93558538b20d940cada666692a","unicodeRange":"U+0020-007E,U+00A0-00A5,U+00A7-00AB,U+00AE-00B4,U+00B6-017E,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-native-sans-700-cyrillic","file":"native-sans-700.cyrillic.woff2","bytes":26512,"sha256":"70af956b033015bbdc06e37894d8f0d07c7e0a43a28009a12cbb9e2b7bfc2bd6","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00A5,U+00A7-00AB,U+00AE-00B4,U+00B6-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"}},
+      "subsets": {"latin":{"family":"cc-native-sans-700-latin","file":"native-sans-700.latin.woff2","bytes":31224,"sha256":"d5d90e5d7717d1a32a4dea179aec363ad366af93558538b20d940cada666692a","unicodeRange":"U+0020-007E,U+00A0-00A5,U+00A7-00AB,U+00AE-00B4,U+00B6-017E,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-native-sans-700-cyrillic","file":"native-sans-700.cyrillic.woff2","bytes":26512,"sha256":"70af956b033015bbdc06e37894d8f0d07c7e0a43a28009a12cbb9e2b7bfc2bd6","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00A5,U+00A7-00AB,U+00AE-00B4,U+00B6-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"vietnamese":{"family":"cc-native-sans-700-vietnamese","file":"native-sans-700.vietnamese.woff2","bytes":4500,"sha256":"ee6cf18c9a778b2650e3ff52d0a949305958e3fe4baad6d7b9f79db5eda40fcb","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "native-sans-700.json",
-      "metricsSha256": "aef9c039dacb26d3bb55444fb893ebdffd6ac03082a3a069f11db00a9f427b0c"
+      "metricsSha256": "9f283958ab45ade1cf78eabc3a07b348bb5e522ea3efb2986b27c096f7256c7a"
     },
     "montserrat-300": {
       "name": "Montserrat Light",
@@ -270,9 +270,9 @@
       "descender": -251,
       "capHeight": 700,
       "xHeight": 522,
-      "subsets": {"latin":{"family":"cc-montserrat-300-latin","file":"montserrat-300.latin.woff2","bytes":29912,"sha256":"4aa1f169d044b059338953c6b00b88403156ef7dafe6d21936dad92971af697a","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-300-cyrillic","file":"montserrat-300.cyrillic.woff2","bytes":21036,"sha256":"9af99635a4f62425c1ab6d1643df8a4cfd12bbac34e3df484a3033a2d88bcd8a","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-montserrat-300-latin","file":"montserrat-300.latin.woff2","bytes":29912,"sha256":"4aa1f169d044b059338953c6b00b88403156ef7dafe6d21936dad92971af697a","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-300-cyrillic","file":"montserrat-300.cyrillic.woff2","bytes":21036,"sha256":"9af99635a4f62425c1ab6d1643df8a4cfd12bbac34e3df484a3033a2d88bcd8a","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"},"vietnamese":{"family":"cc-montserrat-300-vietnamese","file":"montserrat-300.vietnamese.woff2","bytes":7084,"sha256":"8b12fb5e9debb30e6924929721c85ab66f07a4566dfa8c99fc77b6d4376cd275","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "montserrat-300.json",
-      "metricsSha256": "65c81f4efd7eb13272157daf1ddc4b9cb2d81dac1f5d9a223639bb71c6d6a9f0"
+      "metricsSha256": "4a74650ee34a4360f016bd9c1c6ead7576a4f57cc2f96089b97b51f3d82b7120"
     },
     "instrument-serif-400i": {
       "name": "Instrument Serif Italic",
@@ -306,9 +306,9 @@
       "descender": -453,
       "capHeight": 840,
       "xHeight": 460,
-      "subsets": {"latin":{"family":"cc-pacifico-400-latin","file":"pacifico-400.latin.woff2","bytes":31376,"sha256":"28759d315ddb3508ecac5a644aea847594c34729d97843d4883d4632306cff4b","unicodeRange":"U+0020-007E,U+00A0-0131,U+0134-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2212,U+2215"},"cyrillic":{"family":"cc-pacifico-400-cyrillic","file":"pacifico-400.cyrillic.woff2","bytes":24560,"sha256":"c98bd1fc7f47ac8fa6362e3494451af1392c71ae8987bd22a4dc51e9d1f38f8c","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-pacifico-400-latin","file":"pacifico-400.latin.woff2","bytes":31376,"sha256":"28759d315ddb3508ecac5a644aea847594c34729d97843d4883d4632306cff4b","unicodeRange":"U+0020-007E,U+00A0-0131,U+0134-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2212,U+2215"},"cyrillic":{"family":"cc-pacifico-400-cyrillic","file":"pacifico-400.cyrillic.woff2","bytes":24560,"sha256":"c98bd1fc7f47ac8fa6362e3494451af1392c71ae8987bd22a4dc51e9d1f38f8c","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2212,U+2215"},"vietnamese":{"family":"cc-pacifico-400-vietnamese","file":"pacifico-400.vietnamese.woff2","bytes":6932,"sha256":"7827fe06eb31a9adfc10180beeedcac2af5bd08a0cf2e504bc4d8dedec028c0a","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "pacifico-400.json",
-      "metricsSha256": "a39e0e4ba7df507a9e09b86fa453223d2d961e17df6d615a61a88c32c9b4e03b"
+      "metricsSha256": "0ba0cc2172fd498a6cc15eecd9cc7da56e58c1f493a3b5901d0ee90eb500c17c"
     },
     "gloria-hallelujah-400": {
       "name": "Gloria Hallelujah",
@@ -342,9 +342,9 @@
       "descender": -510,
       "capHeight": 1400,
       "xHeight": 964,
-      "subsets": {"latin":{"family":"cc-fraunces-900s-latin","file":"fraunces-900s.latin.woff2","bytes":20984,"sha256":"04dabd5db2af2af747e205022c4cdb0f2d211bb88110f8ce29e0d9e97391a641","unicodeRange":"U+0020-007E,U+00A0-0148,U+014A-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-fraunces-900s-latin","file":"fraunces-900s.latin.woff2","bytes":20984,"sha256":"04dabd5db2af2af747e205022c4cdb0f2d211bb88110f8ce29e0d9e97391a641","unicodeRange":"U+0020-007E,U+00A0-0148,U+014A-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"vietnamese":{"family":"cc-fraunces-900s-vietnamese","file":"fraunces-900s.vietnamese.woff2","bytes":5000,"sha256":"f42285d3a8f9616568798de38ca8145e6be2e1392aa413f601257f7881e94ede","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+1EA0-1EF9"}},
       "metrics": "fraunces-900s.json",
-      "metricsSha256": "cad2b8e1d5e0a8a3a53bb89cd75ef24d55b688b044e1d57cb1eed971a75d09aa"
+      "metricsSha256": "b70ef18fc10d809f9f4e60820569c2ed8a096ba292955357b9a8a644bc788dcc"
     },
     "courier-prime-700": {
       "name": "Courier Prime Bold",
@@ -396,9 +396,9 @@
       "descender": -200,
       "capHeight": 560,
       "xHeight": 400,
-      "subsets": {"latin":{"family":"cc-vt323-400-latin","file":"vt323-400.latin.woff2","bytes":8216,"sha256":"6caee9b3d45d5048bb03d158b8a0695113dfae7395256902a7ed83dee66a81c7","unicodeRange":"U+0020-007E,U+00A0-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-vt323-400-latin","file":"vt323-400.latin.woff2","bytes":8216,"sha256":"6caee9b3d45d5048bb03d158b8a0695113dfae7395256902a7ed83dee66a81c7","unicodeRange":"U+0020-007E,U+00A0-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"vietnamese":{"family":"cc-vt323-400-vietnamese","file":"vt323-400.vietnamese.woff2","bytes":2796,"sha256":"509602c1e3b654f1e8adf39f69ff81b31f1d81576760e2691ce1ebc9dd1373cf","unicodeRange":"U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303,U+0309,U+0323,U+1EA0-1EF9"}},
       "metrics": "vt323-400.json",
-      "metricsSha256": "cff52344bb7a1eaca2c07be51272962929552b447bcfd6a596b4123f36eb0234"
+      "metricsSha256": "64b75a9a3759eaf1926b44ebb3e165115fa8cd95a040872bfead5cae626b8bc4"
     }
   },
   "deferred": {

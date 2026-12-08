@@ -509,6 +509,34 @@ def test_the_doc_version_picks_one_words_cyrillic_face(v, face):
     assert plan["fonts"]["loaded"] == [face]
 
 
+@pytest.mark.parametrize("preset, faces", [
+    ("power", ["montserrat-900:latin", "montserrat-900:vietnamese"]),
+    ("lightbold", ["montserrat-300:latin", "montserrat-300:vietnamese",
+                   "montserrat-800:latin", "montserrat-800:vietnamese"]),
+])
+def test_vietnamese_draws_from_the_vietnamese_subsets(preset, faces):
+    """Wave 3b: ơ ư ạ … come from the faces' Vietnamese subsets — the plan
+    is complete (before, the served Latin subsets lacked them: exit 4)."""
+    words = [{"id": f"v{i}", "text": t, "start": i * 0.4, "end": i * 0.4 + 0.35}
+             for i, t in enumerate("Được thôi, cảm ơn bạn nhiều!".split())]
+    src = {"W": W, "H": H, "fps": FPS}
+    plan = C.layer_plan(C._layer_input(_spec(words, preset=preset, lang="vi"),
+                                       {"words": words, "breaks": []}, src, 100, []))
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["fonts"]["uncovered"] == []
+    assert plan["fonts"]["loaded"] == faces
+
+
+def test_vietnamese_in_a_face_without_its_letters_still_fails():
+    """Karaoke's Poppins has no ơ: greyed for Vietnamese, and an export that
+    gets one anyway exits 4 instead of drawing tofu."""
+    words = [{"id": "v0", "text": "cảm ơn", "start": 0.2, "end": 0.8}]
+    src = {"W": W, "H": H, "fps": FPS}
+    with pytest.raises(C.CaptionFontError, match="exit 4"):
+        C.layer_plan(C._layer_input(_spec(words, preset="karaoke", lang="vi"),
+                                    {"words": words, "breaks": []}, src, 100, []))
+
+
 # ── CJK with the job's subset ────────────────────────────────────────
 
 

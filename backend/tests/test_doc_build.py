@@ -103,7 +103,8 @@ def test_catalogue_v2_wave2_presets(monkeypatch):
     assert D.support_level("cinema", "vi") == "unavailable"
     assert D.support_level("pills", "ro") == "native"
     assert D.support_level("news", "vi") == "native"
-    assert D.support_level("karaoke", "vi") == "native"       # shipped: unchanged this wave
+    # wave 3b: Poppins has no Vietnamese letters, the Vietnamese subsets made that visible
+    assert D.support_level("karaoke", "vi") == "unavailable"
     assert "pills" not in D.recommended("vi")
     assert D.recommended("hi")[0] == "karaoke"
 
@@ -328,10 +329,11 @@ def test_catalogue_v2_wave3a_presets(monkeypatch):
     assert D.support_level("terminal", "ko") == "fallback"
     assert D.support_level("lightbold", "ja") == "unavailable"
     assert D.support_level("magazine", "zh") == "unavailable"
-    # gaps: Vietnamese in all nine (four faces lack its letters, the other five's served Latin
-    # subsets do until the Vietnamese subsets come), Gloria Hallelujah without Ț ț
+    # gaps: Vietnamese where a face lacks its letters (the other five draw them from their
+    # Vietnamese subsets since wave 3b), Gloria Hallelujah without Ț ț
     for p in WAVE3A:
-        assert D.support_level(p, "vi") == "unavailable"
+        vi = "unavailable" if p in ("serifmix", "notes", "typewriter", "pixel") else "native"
+        assert D.support_level(p, "vi") == vi, p
     assert D.support_level("notes", "ro") == "unavailable"
     assert D.support_level("notes", "de") == "native"
     assert D.support_level("typewriter", "ro") == "native"

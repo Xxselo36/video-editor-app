@@ -158,17 +158,17 @@ describe("per-language availability (catalogue §10)", () => {
   const level = (id: string, lang: string) => presetSupport(id, lang).level[0].toUpperCase();
   it.each([
     // id          ru   uk   hi   ja   ko   zh   vi   ro
-    // vi is a gap in all nine until the Vietnamese subsets come (wave 3b): the served Latin
-    // subsets lack ơ ư ạ …, so a tile would draw a detached accent and the export refuse
-    ["lightbold", "N", "N", "U", "U", "U", "U", "U", "N"],
+    // vi (wave 3b): the five whose faces have every Vietnamese letter draw them from the faces'
+    // Vietnamese subsets; the other four faces lack them (catalogue §10)
+    ["lightbold", "N", "N", "U", "U", "U", "U", "N", "N"],
     ["serifmix", "U", "U", "U", "U", "U", "U", "U", "N"],
-    ["magazine", "N", "N", "U", "U", "U", "U", "U", "N"],
-    ["script", "N", "N", "U", "U", "U", "U", "U", "N"],
+    ["magazine", "N", "N", "U", "U", "U", "U", "N", "N"],
+    ["script", "N", "N", "U", "U", "U", "U", "N", "N"],
     ["notes", "U", "U", "U", "U", "U", "U", "U", "U"],
-    ["retro", "U", "U", "U", "U", "U", "U", "U", "N"],
+    ["retro", "U", "U", "U", "U", "U", "U", "N", "N"],
     ["typewriter", "U", "U", "U", "F", "F", "F", "U", "N"],
     ["pixel", "U", "U", "U", "U", "U", "U", "U", "N"],
-    ["terminal", "U", "U", "U", "F", "F", "F", "U", "N"],
+    ["terminal", "U", "U", "U", "F", "F", "F", "N", "N"],
   ])("%s", (id, ...want) => {
     expect(["ru", "uk", "hi", "ja", "ko", "zh", "vi", "ro"].map((l) => level(id, l))).toEqual(want);
   });

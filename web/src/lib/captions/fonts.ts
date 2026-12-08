@@ -2,9 +2,11 @@
  * Caption fonts: manifest, fallback chains, loading (UT2).
  *
  * - fonts.json (scripts/build-caption-fonts.py) lists every shipped font
- *   with one FACE per script subset (latin, cyrillic, devanagari), each its
- *   own CSS family "cc-<font>-<subset>". Faces load separately, so a user
- *   only downloads the scripts the captions use; so do the fonts' metric
+ *   with one FACE per script subset (latin, cyrillic, devanagari; and
+ *   "vietnamese", the letters the latin face lacks, for the fonts that
+ *   have them all), each its own CSS family "cc-<font>-<subset>". Faces
+ *   load separately, so a user only downloads the scripts (and the
+ *   Vietnamese letters) the captions use; so do the fonts' metric
  *   tables (face-metrics/<id>.json): ensureFonts loads those of every font
  *   the style's face chains can reach (chainFontIds) before any layout.
  * - A word is drawn with a face list (the CSS family list in ctx.font):
@@ -305,11 +307,18 @@ export async function ensureFonts(
   const lower = style.font.case === "lower";
   const needed = new Map<string, Face>();
   if (!texts.length) {
-    // no text yet (e.g. a tile before the transcript): the script's face + Latin
+    // no text yet (e.g. a tile before the transcript): the script's face + Latin,
+    // and for Vietnamese the font's Vietnamese face (its letters the latin face lacks)
     for (const s of new Set<Script>(["latin", langScript])) {
       if (s === "rtl") continue;
       for (const fid of drawn) {
         const f = faceChain(fid, lang, s, fbOf(fid))[0];
+        if (f) needed.set(f.key, f);
+      }
+    }
+    if (normLang(lang) === "vi") {
+      for (const fid of drawn) {
+        const f = getFont(fid)?.face("vietnamese");
         if (f) needed.set(f.key, f);
       }
     }

@@ -18,7 +18,9 @@ Outputs (committed; the --check mode keeps them honest in CI):
       cyrillic subsets; devanagari as .ttf, because the engine shapes
       Devanagari with HarfBuzz (web/src/lib/captions/shape-hb.ts), which
       needs sfnt bytes — the browser loads that one file for drawing and
-      shaping.
+      shaping. A "vietnamese" subset for every font that has all of
+      Vietnamese's letters: only the letters the latin subset lacks (and
+      the tone marks), loaded only for a caption that has them.
   web/src/lib/captions/fonts.json   manifest (families, files, unicode
       ranges, hashes, unitsPerEm, ascender, descender, capHeight, xHeight)
       and per font the name of its metric file.
@@ -261,6 +263,8 @@ def parse_ranges(spec: str) -> list[tuple[int, int]]:
 
 
 # Subsets per script: users download only the scripts their captions use.
+# "vietnamese" is not a script but an extension of the latin subset (see
+# VIETNAMESE below).
 #
 # Every subset also carries the COMMON characters (space, digits,
 # punctuation, currency) and is registered as its own font family
@@ -280,7 +284,23 @@ SUBSETS: dict[str, list[tuple[int, int]]] = {
     # ZWJ/ZWNJ and the dotted circle take part in Devanagari shaping.
     "devanagari": parse_ranges(COMMON + ",U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20F0,U+25CC,U+A830-A839,"
                                "U+A8E0-A8FF"),
+    # Vietnamese (catalogue v2 §11): the letters the latin subset lacks
+    # (Ơ ơ Ư ư and Latin Extended Additional's Ạ … ỹ) and the combining
+    # tone marks the font has (grave, acute, tilde, hook above, dot below).
+    # Without COMMON: the latin face comes first in every face chain and
+    # draws everything else, so a Vietnamese word is runs of the latin and
+    # this face (fonts.ts faceChain, metrics.ts measureText). Inside the
+    # 600 KB latin budget it would cost every Latin user ~62 KB.
+    "vietnamese": parse_ranges("U+0300-0301,U+0303,U+0309,U+0323,U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9"),
 }
+# Subsets that extend another one rather than a script of their own: their
+# letters don't change the letter classes of the ink table (ink_table
+# `extensions`), so adding one leaves every other letter's box as it was.
+EXTENSIONS = ("vietnamese",)
+# Every Vietnamese letter (all of them precomposed in NFC, which the
+# engine draws): the ones in the latin subset too, so a font without one of
+# them gets no Vietnamese subset (its styles list "vi" under "gaps").
+VIETNAMESE = ("ĂăÂâĐđÊêÔôƠơƯư" + "".join(chr(cp) for cp in range(0x1EA0, 0x1EFA)))
 
 # A font gets a script's subset only if it has every one of these letters:
 # a partial alphabet would put fallback glyphs in the middle of words.
@@ -288,6 +308,7 @@ REQUIRED = {
     "latin": "AaBbCcÄäÖöÜüßÉéÈèÊêÇçÑñÃãÕõÀàÌìÒòÙùĞğİıŞşĄąĆćĘęŁłŃńŚśŹźŻż",
     "cyrillic": "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя",
     "devanagari": "अआइईउऊएऐओऔकखगघचछजझटठडढणतथदधनपफबभमयरलवशषसहािीुूेैोौंँः्",
+    "vietnamese": VIETNAMESE,
 }
 
 
@@ -354,7 +375,7 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
             **vertical_metrics(font),
             "subsets": subsets,
         }
-        ink = ink_table(font, cps_by_subset)
+        ink = ink_table(font, cps_by_subset, extensions=EXTENSIONS)
         tables = dump_json({"advances": runs(advances), "kerning": kern, "ink": ink}) + "\n"
         metrics_file = f"{f.id}.json"
         metrics[metrics_file] = tables

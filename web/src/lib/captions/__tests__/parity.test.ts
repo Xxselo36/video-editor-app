@@ -282,6 +282,13 @@ const V3_CELLS: [string, string, StyleOverrides][] = [
   ["edge", "ru", { highlightColor: "#FF3B3B" }],
 ];
 
+/**
+ * Vietnamese (wave 3b): letters drawn from the faces' Vietnamese subsets
+ * next to their latin ones (a word is runs of two faces), with marks above
+ * and below (boxes sized from the ink), and the spoken word in another face.
+ */
+const VI_CELLS: string[] = ["power", "boxed", "elegant", "subtitle", "headline", "card", "lightbold", "magazine", "terminal"];
+
 async function checkCell(preset: string, lang: string, overrides?: StyleOverrides, docVersion?: number) {
   if (lang === "ja" && !cjk) {
     expect(REQUIRED, "no CJK subset (python3 + fontTools) — ja parity not checked").toBe(false);
@@ -371,6 +378,8 @@ describe.skipIf(!HAVE_CHROMIUM)("caption parity: Chromium preview ↔ render lay
   it.each(ADJUST_CELLS)("%s · %s with per-caption position / size", (preset, lang) => checkCell(preset, lang, adjusted(wordsFor(lang))), 60_000);
 
   it.each(V3_CELLS)("%s · %s in a doc of version 3 %j", (preset, lang, overrides) => checkCell(preset, lang, overrides, 3), 60_000);
+
+  it.each(VI_CELLS)("%s · vi", (preset) => checkCell(preset, "vi"), 60_000);
 
   it("mean SSIM over the matrix", () => {
     expect(scores.length).toBeGreaterThan(100);

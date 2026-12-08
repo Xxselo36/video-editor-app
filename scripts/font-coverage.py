@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Caption font coverage (UT2, CI): no missing glyphs, honest support table.
 
-1. For every preset × the 14 UI languages where the preset is offered
-   (script-support.json: native or fallback), the language's sample line
+1. For every preset × the 14 UI languages and Vietnamese where the preset
+   is offered (script-support.json: native or fallback, not a gap), the
+   language's sample line
    (web/src/lib/captions/samples.json, cased like the preset draws it)
    renders with 0 .notdef: every character resolves to a face of the
    preset's chain (same order as web/src/lib/captions/fonts.ts faceChain)
@@ -16,8 +17,12 @@
    CJK rows are "deferred": those fonts are subset per job (UT3).
 3. Every language a row lists under "gaps" (greyed although its script is
    supported) is a real gap: the preset's font (or its highlightFont) lacks
-   at least one of that language's letters (GAP_LETTERS), in its file or
-   in the subset served for that script.
+   at least one of that language's letters (LANG_LETTERS), in its file or
+   in the subsets served for it. And the other way round: wherever a
+   preset is offered for Romanian, Vietnamese or Ukrainian (in docs of
+   either version), every one of that language's letters is drawn by a
+   face its chain serves (Vietnamese ones from the font's Vietnamese
+   subset; Ukrainian's Ґ Є І Ї by every Cyrillic face, fallbacks too).
 4. Letters deliberately not counted as a language's letters (NOT_GAPS):
    the faces that lack them are pinned, so a new face without them (or an
    update that adds them) is a decision, not an accident.
@@ -46,6 +51,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "web", "src", "lib", "captions")
 WEB_FONTS = os.path.join(ROOT, "web", "public", "fonts", "captions")
 UI_LANGS = ["en", "de", "es", "fr", "pt", "it", "tr", "pl", "nl", "ru", "ja", "ko", "id", "hi"]
+# Sample lines checked besides the UI languages: Vietnamese, whose letters a
+# font serves in a subset of their own (build-caption-fonts.py "vietnamese").
+SAMPLE_LANGS = UI_LANGS + ["vi"]
 SCRIPTS = ["latin", "cyrillic", "devanagari"]
 ALPHABET = {
     "latin": "AaBbCcÄäÖöÜüßÉéÈèÊêÇçÑñÃãÕõÀàÌìÒòÙùĞğİıŞşĄąĆćĘęŁłŃńŚśŹźŻż",
@@ -54,10 +62,14 @@ ALPHABET = {
 }
 
 
-# The letters a "gaps" language needs beyond the script's alphabet.
-GAP_LETTERS = {
+# The letters a language needs beyond its script's alphabet: a preset
+# offered for it draws all of them, a "gaps" entry means a face lacks one.
+# The languages whose letters every preset offered for them must draw.
+CHECKED_LETTERS = ("vi",)
+LANG_LETTERS = {
     "ro": "ȘșȚț",
-    "vi": "ƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ",
+    "vi": "ĂăÂâĐđÊêÔôƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ",
+    "uk": "ҐґЄєІіЇї",
 }
 # Letters of a language that are NOT gaps, with the faces (of any preset or
 # highlightFont) that lack them. Catalan ŀ/Ŀ (U+0140/U+013F, the "ela
@@ -178,7 +190,8 @@ def chain(font_id: str, script: str, v: int = 2) -> list[Face]:
                 or face(SUPPORT["lastResort"][s], s))
 
     push(for_script(script))
-    for s in SCRIPTS:
+    # every face of the font, in the manifest's order (the Vietnamese one too)
+    for s in FONTS["fonts"].get(font_id, {}).get("subsets", {}):
         push(face(font_id, s))
     for s in SCRIPTS:
         push(for_script(s))
@@ -272,28 +285,50 @@ def face_level(font_id: str, script: str, v: int = 2) -> str:
     return "unavailable"
 
 
-def served(font_id: str, script: str, cp: int) -> bool:
-    """Whether the face's served subset of `script` (what a browser and the
-    render worker load) has the character."""
-    f = face(font_id, script)
-    return f is not None and cp in f.cps and cp in f.cmap
+def served(font_id: str, script: str, cp: int, v: int = 2) -> bool:
+    """Whether the face chain of the font for `script` (what a browser and
+    the render worker load: its own subsets, the Vietnamese one included,
+    then the fallbacks) draws the character from a face that has it."""
+    f = next((f for f in chain(font_id, script, v) if cp in f.cps), None)
+    return f is not None and cp in f.cmap
 
 
 def gap_problems(preset: str, row: dict) -> list[str]:
     """A listed gap must be real: one of the preset's faces misses one of
-    the language's letters, in its font file or in the subset served for
-    the language's script (Vietnamese: the font files of most faces have
-    every letter, but no served Latin subset has ơ ư ạ … until a Vietnamese
-    subset is built, so a style would draw detached accents)."""
+    the language's letters, in its font file or in the subsets served for
+    the language (Vietnamese: a face whose file has every letter gets them
+    served in its Vietnamese subset)."""
     out = []
     cmaps = {fid: TTFont(os.path.join(TTF_DIR, FONTS["fonts"][fid]["ttf"])).getBestCmap() for fid in row_fonts(row)}
     for lang in row.get("gaps", []):
-        letters = GAP_LETTERS.get(lang)
+        letters = LANG_LETTERS.get(lang)
         script = SUPPORT["languages"].get(lang, "latin")
         if not letters:
-            out.append(f"gaps: {preset} lists {lang}, which has no GAP_LETTERS")
+            out.append(f"gaps: {preset} lists {lang}, which has no LANG_LETTERS")
         elif all(ord(c) in cmap and served(fid, script, ord(c)) for fid, cmap in cmaps.items() for c in letters):
             out.append(f"gaps: {preset} lists {lang}, but {' and '.join(cmaps)} have every {lang} letter, served too")
+    return out
+
+
+def letter_problems(preset: str, row: dict) -> list[str]:
+    """Where a preset is offered for a LANG_LETTERS language (its script's
+    level is not "unavailable" in docs of version 2 or 3, and the language
+    is no gap), each of its faces' chains draws every one of the letters."""
+    out = []
+    for lang in CHECKED_LETTERS:
+        letters = LANG_LETTERS[lang]
+        if lang in row.get("gaps", []):
+            continue
+        script = SUPPORT["languages"].get(lang, "latin")
+        for v in (2, 3):
+            if level(row, preset, script, v) == "unavailable":
+                continue
+            for fid in row_fonts(row):
+                fv = v if fid == row["font"] else 2
+                missing = "".join(c for c in letters if not served(fid, script, ord(c), fv))
+                if missing:
+                    out.append(f"letters: {preset} is offered for {lang} (docs of version {v}) "
+                               f"but {fid}'s chain lacks {missing}")
     return out
 
 
@@ -316,6 +351,7 @@ def main() -> int:
     v3 = 0
     for preset, row in SUPPORT["presets"].items():
         errors += gap_problems(preset, row)
+        errors += letter_problems(preset, row)
         for script in SCRIPTS:
             real = real_level(preset, script)
             if row[script] != real:
@@ -325,9 +361,9 @@ def main() -> int:
                 real3 = real_level(preset, script, 3)
                 if level(row, preset, script, 3) != real3:
                     errors.append(f"table (v3): {preset}/{script} says {level(row, preset, script, 3)}, fonts say {real3}")
-        for lang in UI_LANGS:
+        for lang in SAMPLE_LANGS:
             script = lang_script(lang)
-            lv = row[script]
+            lv = "unavailable" if lang in row.get("gaps", []) else row[script]
             if script == "cjk":
                 deferred += lv != "unavailable"
                 skipped += lv == "unavailable"
@@ -337,7 +373,7 @@ def main() -> int:
                 checked += 1
             else:
                 skipped += 1
-            if level(row, preset, script, 3) != "unavailable" and (
+            if lang not in row.get("gaps", []) and level(row, preset, script, 3) != "unavailable" and (
                     level(row, preset, script, 3) != lv or fallbacks(row["font"], 3) != fallbacks(row["font"])):
                 errors += check_sample(preset, lang, cases[preset], 3)
                 v3 += 1

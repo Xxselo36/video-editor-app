@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { cssFont, ensureFonts, faceChain, type FontLoader } from "../fonts";
-import { fontTables, getFont, parseUnicodeRange, type Face } from "../metrics";
+import { fontTables, getFont, measureText, parseUnicodeRange, type Face } from "../metrics";
 import { resolveStyle } from "../presets";
 import { hasShapingFont, shaperReady } from "../shape-hb";
 import type { CaptionStyle } from "../types";
@@ -67,21 +67,29 @@ describe("fonts.json manifest", () => {
         expect(fs.statSync(path.join(FONTS_DIR, s.file)).size).toBe(s.bytes);
       }
     }
-    expect(Object.keys(t.fonts["montserrat-900"].subsets)).toEqual(["latin", "cyrillic"]);
+    // "vietnamese" (wave 3b): the fonts with every Vietnamese letter
+    expect(Object.keys(t.fonts["montserrat-900"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
     expect(Object.keys(t.fonts["poppins-800"].subsets)).toEqual(["latin", "devanagari"]);
-    expect(Object.keys(t.fonts["bangers-400"].subsets)).toEqual(["latin"]);
-    expect(Object.keys(t.fonts["oswald-700"].subsets)).toEqual(["latin", "cyrillic"]);
+    expect(Object.keys(t.fonts["bangers-400"].subsets)).toEqual(["latin", "vietnamese"]);
+    expect(Object.keys(t.fonts["oswald-700"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
     expect(Object.keys(t.fonts["instrument-serif-400"].subsets)).toEqual(["latin"]);
-    expect(Object.keys(t.fonts["baloo-2-800"].subsets)).toEqual(["latin", "devanagari"]);
-    expect(Object.keys(t.fonts["native-sans-700"].subsets)).toEqual(["latin", "cyrillic"]);
-    expect(Object.keys(t.fonts["montserrat-300"].subsets)).toEqual(["latin", "cyrillic"]);
-    expect(Object.keys(t.fonts["pacifico-400"].subsets)).toEqual(["latin", "cyrillic"]);
-    for (const id of ["instrument-serif-400i", "gloria-hallelujah-400", "fraunces-900s", "courier-prime-700", "jersey-10-400", "vt323-400"])
+    expect(Object.keys(t.fonts["baloo-2-800"].subsets)).toEqual(["latin", "devanagari", "vietnamese"]);
+    expect(Object.keys(t.fonts["native-sans-700"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
+    expect(Object.keys(t.fonts["montserrat-300"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
+    expect(Object.keys(t.fonts["pacifico-400"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
+    for (const id of ["fraunces-900s", "vt323-400"]) expect(Object.keys(t.fonts[id].subsets), id).toEqual(["latin", "vietnamese"]);
+    for (const id of ["instrument-serif-400i", "gloria-hallelujah-400", "courier-prime-700", "jersey-10-400"])
       expect(Object.keys(t.fonts[id].subsets), id).toEqual(["latin"]);
-    // no Vietnamese subset in this wave: no latin subset carries Ạ…ỹ (U+1EA0-1EF9) or Ơ / Ư
+    // the latin subsets still carry none of Ạ…ỹ (U+1EA0-1EF9) or Ơ / Ư (they'd cost every Latin user);
+    // the Vietnamese ones carry all of them and no letter the latin subset has
+    const VI = [0x1a0, 0x1a1, 0x1af, 0x1b0, ...Array.from({ length: 0x1efa - 0x1ea0 }, (_, i) => 0x1ea0 + i)];
     for (const f of Object.values(t.fonts)) {
-      const cps = parseUnicodeRange(f.subsets.latin.unicodeRange);
-      expect([0x1ea0, 0x1ef9, 0x01a0, 0x01af].some((cp) => cps.has(cp)), f.name).toBe(false);
+      const latin = parseUnicodeRange(f.subsets.latin.unicodeRange);
+      expect(VI.some((cp) => latin.has(cp)), f.name).toBe(false);
+      if (!f.subsets.vietnamese) continue;
+      const vi = parseUnicodeRange(f.subsets.vietnamese.unicodeRange);
+      expect(VI.every((cp) => vi.has(cp)), f.name).toBe(true);
+      expect([...vi].filter((cp) => latin.has(cp)), f.name).toEqual([]);
     }
   });
 
@@ -146,6 +154,34 @@ describe("ensureFonts", () => {
     const mixed = fakeLoader();
     await ensureFonts(style("power"), { lang: "ru", text: "привет hello", loader: mixed.loader });
     expect(mixed.calls.sort()).toEqual(["montserrat-900:cyrillic", "montserrat-900:latin"]);
+  });
+
+  it("loads a font's Vietnamese face only for the Vietnamese letters the latin face lacks", async () => {
+    const { loader, calls } = fakeLoader();
+    const st = await ensureFonts(style("power"), { lang: "vi", text: "Được thôi, cảm ơn!", loader });
+    expect([st.ok, st.uncovered]).toEqual([true, []]);
+    expect(calls.sort()).toEqual(["montserrat-900:latin", "montserrat-900:vietnamese"]);
+    // Vietnamese without those letters (đ, ô are Latin Extended-A / Latin-1): the latin face alone
+    const plain = fakeLoader();
+    await ensureFonts(style("power"), { lang: "vi", text: "Đi thôi", loader: plain.loader });
+    expect(plain.calls).toEqual(["montserrat-900:latin"]);
+    // a tile before the transcript: the Vietnamese face too
+    const tile = fakeLoader();
+    await ensureFonts(style("elegant"), { lang: "vi", loader: tile.loader });
+    expect(tile.calls.sort()).toEqual(["elegant-serif-800i:latin", "elegant-serif-800i:vietnamese"]);
+    // a face without the letters: uncovered, never a fallback's Vietnamese face (Karaoke: Poppins)
+    const none = await ensureFonts(style("karaoke"), { lang: "vi", text: "cảm ơn", loader: fakeLoader().loader });
+    expect(none.uncovered.sort()).toEqual(["ơ", "ả"]);
+  });
+
+  it("measures a Vietnamese word as runs of the latin and the Vietnamese face, kerned inside each", () => {
+    const chain = faceChain("montserrat-900", "vi", "latin");
+    expect(chain.map((f) => f.key).slice(0, 3)).toEqual(["montserrat-900:latin", "montserrat-900:cyrillic", "montserrat-900:vietnamese"]);
+    const m = getFont("montserrat-900")!;
+    const run = (t: string) => [...t].reduce((a, ch, i, all) => a + m.advance(ch.codePointAt(0)!)! + (i ? m.kern(all[i - 1].codePointAt(0)!, ch.codePointAt(0)!) : 0), 0);
+    // "được": đ (latin) | ượ (vietnamese) | c (latin)
+    expect(measureText("được", chain)).toEqual({ em: run("đ") / m.upm + run("ượ") / m.upm + run("c") / m.upm, approximate: false });
+    expect(measureText("Đi", chain).em).toBeCloseTo(run("Đi") / m.upm, 12);
   });
 
   it("lowers the text like the layout does before choosing faces (Customize \"aa\")", async () => {
