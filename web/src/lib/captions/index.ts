@@ -51,6 +51,7 @@ export {
 export type { PresetSupport, SupportLevel } from "./scripts";
 export {
   browserFontLoader,
+  chainFontIds,
   cssFont,
   ensureFonts,
   faceChain,
@@ -58,8 +59,17 @@ export {
   setDefaultFontLoader,
 } from "./fonts";
 export type { FontLoader, FontStatus } from "./fonts";
-export { fontTables, getFont, loadFontTables, measureText, setFontTables } from "./metrics";
-export type { Face, FontJson, FontTables } from "./metrics";
+export {
+  fontTables,
+  getFont,
+  hasFontMetrics,
+  loadFontMetrics,
+  loadFontTables,
+  measureText,
+  registerFontMetrics,
+  setFontTables,
+} from "./metrics";
+export type { Face, FontJson, FontManifestJson, FontMetricsJson, FontTables } from "./metrics";
 export { loadShaper, shaperReady } from "./shape-hb";
 export { OFFSET_LIMIT_MS, mapToOutput, outToSrc, outputDuration, srcToOut } from "./timeline";
 export type { Clip, OutputTimeline, OutputWord, SourceWord } from "./timeline";

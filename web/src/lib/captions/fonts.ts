@@ -4,7 +4,9 @@
  * - fonts.json (scripts/build-caption-fonts.py) lists every shipped font
  *   with one FACE per script subset (latin, cyrillic, devanagari), each its
  *   own CSS family "cc-<font>-<subset>". Faces load separately, so a user
- *   only downloads the scripts the captions use.
+ *   only downloads the scripts the captions use; so do the fonts' metric
+ *   tables (face-metrics/<id>.json): ensureFonts loads those of every font
+ *   the style's face chains can reach (chainFontIds) before any layout.
  * - A word is drawn with a face list (the CSS family list in ctx.font):
  *   the face for the word's script first, then the preset font's other
  *   faces, then per-script fallbacks (script-support.json), the job's CJK
@@ -18,8 +20,11 @@
  */
 import {
   deferredFont,
+  fontsRevision,
   getFont,
+  loadFontMetrics,
   loadFontTables,
+  manifestFont,
   registerFont,
   requireFont,
   type Face,
@@ -42,7 +47,34 @@ import type { CaptionStyle, Script } from "./types";
 
 function faceOf(fontId: string | undefined, subset: string): Face | undefined {
   if (!fontId) return undefined;
-  return getFont(fontId)?.face(subset);
+  const font = getFont(fontId);
+  // A built-in font with this face whose tables aren't loaded: never skip
+  // it (the next face would measure with other widths than the browser draws).
+  if (!font && manifestFont(fontId)?.subsets[subset]) requireFont(fontId);
+  return font?.face(subset);
+}
+
+/** Does a built-in or registered font have a face for `subset`? */
+function hasFace(fontId: string | undefined, subset: string): boolean {
+  if (!fontId) return false;
+  const font = getFont(fontId);
+  return font ? !!font.face(subset) : !!manifestFont(fontId)?.subsets[subset];
+}
+
+/**
+ * The fonts whose metric tables `faceChain(fontId, …)` can use, for any
+ * language and script: the font itself and, per shipped script it has
+ * no face for, the fallback faceChain picks. Needs the manifest only.
+ */
+export function chainFontIds(fontId: string): string[] {
+  const out = [fontId];
+  for (const s of FONT_SCRIPTS) {
+    if (hasFace(fontId, s)) continue;
+    const fb = SUPPORT.fallbacks[fontId]?.[s];
+    const id = hasFace(fb, s) ? fb : hasFace(SUPPORT.lastResort[s], s) ? SUPPORT.lastResort[s] : undefined;
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
 }
 
 /** The job's CJK face (registered by UT5 from the job's font subset), if any. */
@@ -53,14 +85,20 @@ function cjkFaces(lang: string): Face[] {
 }
 
 const chainCache = new Map<string, Face[]>();
-let fontsRevision = 0;
+let chainRevision = -1;
 
 /**
  * Face list for a word of `script` in a caption set in `fontId`, for a
  * transcript in `lang`. Deterministic; cached until fonts are registered.
+ * Throws if a font of the chain is in the manifest but its metric tables
+ * are not loaded (ensureFonts loads them).
  */
 export function faceChain(fontId: string, lang: string | undefined, script: Script): Face[] {
-  const key = `${fontId}|${normLang(lang)}|${script}|${fontsRevision}`;
+  if (chainRevision !== fontsRevision()) {
+    chainCache.clear();
+    chainRevision = fontsRevision();
+  }
+  const key = `${fontId}|${normLang(lang)}|${script}`;
   const hit = chainCache.get(key);
   if (hit) return hit;
   const primary = requireFont(fontId);
@@ -130,10 +168,7 @@ export function cssFont(faces: readonly Face[], px: number): string {
  * face chains.
  */
 export function registerCaptionFont(id: string, json: FontJson, baseUrl = ""): FontMetrics {
-  const m = registerFont(id, json, baseUrl);
-  fontsRevision++;
-  chainCache.clear();
-  return m;
+  return registerFont(id, json, baseUrl);
 }
 
 // ---------------------------------------------------------------- loading
@@ -152,6 +187,7 @@ export type FontStatus = {
   /** Every face the text needs is loaded. */
   ok: boolean;
   loaded: string[];
+  /** Faces (key) that didn't load; "metrics:<font>" for a font's metric tables, "harfbuzz" for the shaper. */
   failed: { face: string; error: string }[];
   /** Characters no shipped face covers (CJK before the job's subset, emoji): drawn with a system font. */
   uncovered: string[];
@@ -206,6 +242,18 @@ export async function ensureFonts(
   await loadFontTables();
   const status: FontStatus = { ok: true, loaded: [], failed: [], uncovered: [], deferred: [] };
   if (style.presetId === "none") return status;
+  // the metric tables first: nothing below may measure before they're in
+  const ids = chainFontIds(style.font.id);
+  const tables = await Promise.allSettled(ids.map((id) => loadFontMetrics([id])));
+  tables.forEach((r, i) => {
+    if (r.status === "rejected") {
+      status.failed.push({ face: `metrics:${ids[i]}`, error: errorText(r.reason) });
+    }
+  });
+  if (status.failed.length) {
+    status.ok = false;
+    return status;
+  }
   const loader = opts.loader ?? defaultLoader ?? browserDefault();
   const lang = opts.lang;
   const langScript = scriptOfLang(lang);
@@ -264,13 +312,17 @@ export async function ensureFonts(
         }
         status.loaded.push(face.key);
       } catch (e) {
-        status.failed.push({ face: face.key, error: e instanceof Error ? e.message : String(e) });
+        status.failed.push({ face: face.key, error: errorText(e) });
       }
     }),
   );
   status.loaded.sort();
   status.ok = status.failed.length === 0;
   return status;
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 function safeUpper(text: string, lang?: string): string {

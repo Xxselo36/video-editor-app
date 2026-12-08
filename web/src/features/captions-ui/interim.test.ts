@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import fontsJson from "@/lib/captions/fonts.json";
-import { buildPages, frameState, resolveStyle, setFontTables, type FontTables } from "@/lib/captions";
+import { buildPages, frameState, resolveStyle } from "@/lib/captions";
+import { loadRealFonts } from "@/lib/captions/__tests__/helpers";
 import {
   WEB_SUB_POS,
   canvasPixels,
@@ -139,7 +139,9 @@ describe("interimStyleRef (v1 preset → v2 style at the export's position)", ()
 });
 
 describe("the engine on the interim feed", () => {
-  beforeAll(() => setFontTables(fontsJson as unknown as FontTables));
+  beforeAll(() => {
+    loadRealFonts();
+  });
 
   it("the active word changes at the stub's word times; no page across a cut", () => {
     const ref = interimStyleRef("clipper");
