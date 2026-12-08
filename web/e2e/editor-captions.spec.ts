@@ -293,8 +293,7 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
           .filter(({ over }) => over)
           .map(({ id }) => id);
       });
-      // Japanese "Highlight Box" was cut before wave 3a (its long katakana); nothing else may be
-      if (over.filter((id) => !(lang === "ja" && id === "boxed")).length) cut[lang] = over;
+      if (over.length) cut[lang] = over;
     }
     expect(cut).toEqual({});
   });

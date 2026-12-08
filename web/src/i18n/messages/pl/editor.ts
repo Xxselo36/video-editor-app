@@ -265,7 +265,7 @@ export const plEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.scribble": "Bazgroł",
   "editor.style.preset.card": "Śledź tekst",
   "editor.style.preset.chat": "Czat",
-  "editor.style.preset.news": "Pasek wiadomości",
+  "editor.style.preset.news": "Pasek newsów",
   "editor.style.preset.cinema": "Kino",
   "editor.style.preset.lightbold": "Cienka i gruba",
   "editor.style.preset.serifmix": "Miks szeryfowy",

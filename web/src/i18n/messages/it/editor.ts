@@ -270,7 +270,7 @@ export const itEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.lightbold": "Sottile e grassetto",
   "editor.style.preset.serifmix": "Mix serif",
   "editor.style.preset.magazine": "Rivista",
-  "editor.style.preset.script": "Corsivo",
+  "editor.style.preset.script": "Calligrafia",
   "editor.style.preset.notes": "Appunti",
   "editor.style.preset.retro": "Retrò",
   "editor.style.preset.typewriter": "Dattilografia",

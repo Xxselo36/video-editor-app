@@ -243,7 +243,7 @@ export const jaEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.mega": "Mega",
   "editor.style.preset.clipper": "Clipper",
   "editor.style.preset.karaoke": "カラオケ",
-  "editor.style.preset.boxed": "ハイライトボックス",
+  "editor.style.preset.boxed": "強調ボックス",
   "editor.style.preset.punch": "ワンワード",
   "editor.style.preset.reveal": "1語ずつ",
   "editor.style.preset.neon": "ネオン",
