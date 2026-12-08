@@ -47,7 +47,7 @@ export const StyleTile = memo(function StyleTile({ presetId, look, selected, tab
   const own = presetSupport(presetId, lang).level !== "unavailable";
   const sample = own ? t("app.start.styleSample") : translate("en", "app.start.styleSample");
   const drawLang = own ? lang : "en";
-  const words = useMemo(() => sampleWords(sample.split(" "), presetId), [sample, presetId]);
+  const words = useMemo(() => sampleWords(sample.split(" ")), [sample]);
 
   useEffect(() => {
     const el = band.current;

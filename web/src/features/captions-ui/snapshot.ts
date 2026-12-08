@@ -39,11 +39,17 @@ const SHORT_SIDE = 540;
 const BACKDROP = "#1B1B21";
 const NOT_DRAWN = { ok: false, withFrame: false } as const;
 
-/** The sample: the first two words (one for One Word), as spoken words; "Aa" without any. */
-export function sampleWords(texts: readonly string[], presetId: string): CaptionWord[] {
-  const picked = texts.slice(0, presetId === "punch" ? 1 : 2);
+/** The sample: the first two words as spoken words; "Aa" without any (a style of one word per page shows the first: drawCaptionSnapshot). */
+export function sampleWords(texts: readonly string[]): CaptionWord[] {
+  const picked = texts.slice(0, 2);
   const shown = picked.length ? picked : ["Aa"];
   return shown.map((text, i) => ({ id: `s${i}`, text, start: i * 0.5, end: i * 0.5 + 0.45 }));
+}
+
+/** Does the style show one word per caption (One Word, or "1 word" picked in Customize)? */
+export function oneWordPerPage(style: Pick<CaptionStyle, "layout">): boolean {
+  const L = style.layout;
+  return (L.maxWords ?? L.wordsPerLine * L.maxLines) === 1;
 }
 
 /**
@@ -224,7 +230,7 @@ export async function drawCaptionSnapshot(
   },
   opts: { onFontsLoading?: () => void; signal?: AbortSignal } = {},
 ): Promise<{ ok: boolean; withFrame: boolean }> {
-  const { engine, presetId, frame, words, lang, crop } = input;
+  const { engine, presetId, frame, lang, crop } = input;
   const fw = input.frameW || 9;
   const fh = input.frameH || 16;
   // The canvas's layout box, unlike its rounded client size, keeps the
@@ -236,6 +242,8 @@ export async function drawCaptionSnapshot(
   const H = Math.round(oh * k);
   const style = engine.resolveStyle(presetId, input.overrides as StyleOverrides | undefined, { W, H });
   if (!style) return NOT_DRAWN;
+  // one word per caption: the sample's first word (spoken last, it would be the second)
+  const words = oneWordPerPage(style) ? input.words.slice(0, 1) : input.words;
   opts.onFontsLoading?.();
   const fonts = await engine.ensureFonts(style, { lang, text: words.map((w) => w.text) }).catch(() => null);
   if (opts.signal?.aborted || !fonts?.ok) return NOT_DRAWN;

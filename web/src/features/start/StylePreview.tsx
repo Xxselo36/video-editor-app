@@ -55,7 +55,7 @@ export function StylePreview({ frame }: { frame: HTMLImageElement | null }) {
           frame,
           frameW: frame?.naturalWidth ?? 0,
           frameH: frame?.naturalHeight ?? 0,
-          words: sampleWords(sample.split(" "), presetId),
+          words: sampleWords(sample.split(" ")),
           lang: drawLang,
           crop: "frame",
         },

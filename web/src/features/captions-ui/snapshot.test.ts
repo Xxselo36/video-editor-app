@@ -7,19 +7,27 @@ import { nodeFontLoader } from "@/lib/captions/node/fonts";
 import { resolveStyle } from "@/lib/captions/presets";
 import { FONTS_DIR, loadRealFonts } from "@/lib/captions/__tests__/helpers";
 import { buildPages, layoutPage } from "@/lib/captions/layout";
-import { bandCrop, coverRect, drawCaptionSnapshot, sampleWords, tileInkBox, type SnapshotEngine } from "./snapshot";
+import { bandCrop, coverRect, drawCaptionSnapshot, oneWordPerPage, sampleWords, tileInkBox, type SnapshotEngine } from "./snapshot";
 
 describe("sampleWords: the tile's sample", () => {
   it("the first two words, spoken half a second apart", () => {
-    expect(sampleWords(["Hallo", "zusammen", "heute"], "power")).toEqual([
+    expect(sampleWords(["Hallo", "zusammen", "heute"])).toEqual([
       { id: "s0", text: "Hallo", start: 0, end: 0.45 },
       { id: "s1", text: "zusammen", start: 0.5, end: 0.95 },
     ]);
   });
 
-  it("one word for One Word (punch), and Aa without words", () => {
-    expect(sampleWords(["Hallo", "zusammen"], "punch")).toEqual([{ id: "s0", text: "Hallo", start: 0, end: 0.45 }]);
-    expect(sampleWords([], "karaoke")).toEqual([{ id: "s0", text: "Aa", start: 0, end: 0.45 }]);
+  it("Aa without words", () => {
+    expect(sampleWords([])).toEqual([{ id: "s0", text: "Aa", start: 0, end: 0.45 }]);
+  });
+});
+
+describe("oneWordPerPage: a style flag, not a preset id", () => {
+  it("One Word, and any style set to one word per caption", () => {
+    expect(oneWordPerPage(resolveStyle("punch")!)).toBe(true);
+    expect(oneWordPerPage(resolveStyle("power")!)).toBe(false);
+    expect(oneWordPerPage(resolveStyle("power", { wordsPerPage: 1 })!)).toBe(true);
+    expect(oneWordPerPage(resolveStyle("karaoke", { wordsPerPage: 2 })!)).toBe(false);
   });
 });
 
@@ -63,7 +71,7 @@ describe("tileInkBox: what a tile's band must hold", () => {
   const at = (id: string) => {
     loadRealFonts();
     const style = resolveStyle(id, {}, { W, H })!;
-    const words = sampleWords(["Hallo", "zusammen"], id);
+    const words = sampleWords(["Hallo", "zusammen"]);
     const layout = layoutPage(buildPages(words, style, { W, H })[0], style, { W, H });
     return { style, layout, ink: tileInkBox(layout, style, { ringBounds, slotBox }) };
   };
@@ -209,7 +217,7 @@ describe("coverRect: the picture under the caption", () => {
 
 describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 30_000 }, () => {
   const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds, slotBox };
-  const WORDS = sampleWords(["Hallo", "zusammen"], "power");
+  const WORDS = sampleWords(["Hallo", "zusammen"]);
   const yellow = ([r, g, b]: number[]) => r > 200 && g > 200 && b < 90; // Power's active word
 
   /** A canvas on the page: its layout box and its rounded client size. */
@@ -339,7 +347,7 @@ describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 
     }
     const engine: SnapshotEngine = { ...ENGINE, CaptionRenderer: Recording };
     for (const presetId of ["typewriter", "terminal"]) {
-      const words = sampleWords(["今日は", "三つの"], presetId);
+      const words = sampleWords(["今日は", "三つの"]);
       drawn.length = 0;
       expect((await drawCaptionSnapshot(onPage(100, 72), { engine, presetId, frame: null, frameW: 0, frameH: 0, words, lang: "ja", crop: "band" })).ok).toBe(true);
       const [d] = drawn;
@@ -350,15 +358,33 @@ describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 
       expect(d.t, presetId).toBeGreaterThan(words[1].start + 0.3);
       // the English tile is drawn when it always was (its last word starts the page's last unit)
       drawn.length = 0;
-      const en = sampleWords(["Hey,", "so"], presetId);
+      const en = sampleWords(["Hey,", "so"]);
       await drawCaptionSnapshot(onPage(100, 72), { engine, presetId, frame: null, frameW: 0, frameH: 0, words: en, lang: "en", crop: "band" });
       expect([drawn[0].t, drawn[0].wordP]).toEqual([en[1].start + 0.3, 1]);
     }
     // a style without the typing wipe keeps its time in Japanese too, settled or not
     drawn.length = 0;
-    const ja = sampleWords(["今日は", "三つの"], "karaoke");
+    const ja = sampleWords(["今日は", "三つの"]);
     await drawCaptionSnapshot(onPage(100, 72), { engine, presetId: "karaoke", frame: null, frameW: 0, frameH: 0, words: ja, lang: "ja", crop: "band" });
     expect(drawn[0].t).toBe(ja[1].start + 0.3);
+  });
+
+  it("a style of one word per caption shows the sample's first word, the others the last spoken one's page", async () => {
+    const shown: string[][] = [];
+    class Recording extends CaptionRenderer {
+      draw(ctx: Parameters<CaptionRenderer["draw"]>[0], t: number) {
+        const st = super.draw(ctx, t);
+        if (st) shown.push(this.pages[st.page].words.map((w) => w.source));
+        return st;
+      }
+    }
+    const engine: SnapshotEngine = { ...ENGINE, CaptionRenderer: Recording };
+    const draw = (presetId: string, overrides?: Record<string, unknown>) =>
+      drawCaptionSnapshot(onPage(100, 72), { engine, presetId, overrides, frame: null, frameW: 0, frameH: 0, words: WORDS, lang: "de", crop: "band" });
+    await draw("punch");
+    await draw("power", { wordsPerPage: 1 });
+    await draw("power");
+    expect(shown).toEqual([["Hallo"], ["Hallo"], ["Hallo", "zusammen"]]);
   });
 
   it("Off (none) and fonts that fail draw nothing", async () => {
