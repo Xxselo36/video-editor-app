@@ -539,6 +539,8 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "Text für deinen Post",
   "app.done.copyText": "Kopieren",
   "app.done.copied": "Kopiert",
+  "app.done.copyPostText": "Text kopieren",
+  "app.done.tapAgain": "Bereit. Tipp nochmal, um zu teilen.",
   "app.done.postPlaceholder": "Schreib den Text für deinen Post…",
   "app.done.saving": "Wird gespeichert…",
   "app.done.saved": "Gespeichert",

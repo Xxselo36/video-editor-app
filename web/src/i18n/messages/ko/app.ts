@@ -536,6 +536,8 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "게시물용 텍스트",
   "app.done.copyText": "복사",
   "app.done.copied": "복사됨",
+  "app.done.copyPostText": "텍스트 복사",
+  "app.done.tapAgain": "준비됐어요. 공유하려면 한 번 더 탭하세요.",
   "app.done.postPlaceholder": "게시물에 쓸 텍스트를 입력하세요…",
   "app.done.saving": "저장 중…",
   "app.done.saved": "저장됨",

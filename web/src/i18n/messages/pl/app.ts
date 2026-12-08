@@ -539,6 +539,8 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "Tekst do Twojego posta",
   "app.done.copyText": "Kopiuj",
   "app.done.copied": "Skopiowano",
+  "app.done.copyPostText": "Kopiuj tekst",
+  "app.done.tapAgain": "Gotowe. Dotknij ponownie, aby udostępnić.",
   "app.done.postPlaceholder": "Napisz tekst do swojego posta…",
   "app.done.saving": "Zapisywanie…",
   "app.done.saved": "Zapisano",

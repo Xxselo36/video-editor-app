@@ -5,8 +5,9 @@
  *   phones    no platform row (owner, Dec 2026: a web page can't hand
  *   tablets   the file to TikTok or WhatsApp, the tiles only opened the
  *             share sheet): Teilen (the share sheet with the file), or
- *             Herunterladen where the browser can't share it, and the
- *             post text with its Kopieren
+ *             Herunterladen where the browser can't share it, and
+ *             "Text kopieren" right under it (the post text; the field
+ *             keeps its own Kopieren)
  *   desktop   "Teilen auf" with TikTok, Instagram, YouTube and WhatsApp:
  *             a tile is a link to the upload page in a new tab; the first
  *             one of an export downloads the file too, never twice
@@ -62,7 +63,7 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
   test.describe(() => {
     test.use({ userAgent: IPHONE_UA });
     test(
-      "iPhone: Share and the post text's Copy, no platform tiles",
+      "iPhone: Share and Copy text in the first view, no platform tiles",
       { tag: ["@editor-v2", "@safari"] },
       async ({ page, stub }, info) => {
         test.skip(info.project.name === "desktop", "the phone projects");
@@ -86,16 +87,30 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
         await expect(page.getByTestId("done-header")).toHaveCount(0);
         await expect(page.getByTestId("done-share")).toHaveText("Share");
         await noPlatformRow(page);
-        // The post text as the field holds it: Copy copies it.
+        // Share and Copy text: one under the other, both in the first view.
+        const copyPost = page.getByTestId("done-copy-post");
+        await expect(copyPost).toHaveText("Copy text");
+        await expect(page.getByTestId("done-share")).toBeInViewport({ ratio: 1 });
+        await expect(copyPost).toBeInViewport({ ratio: 1 });
+        const [shareBox, copyBox] = [await page.getByTestId("done-share").boundingBox(), await copyPost.boundingBox()];
+        expect(copyBox!.y).toBeGreaterThan(shareBox!.y);
+        expect(copyBox!.width).toBeCloseTo(shareBox!.width, 0);
+        // Copy text: the post text as the field holds it (edited here).
         const post = page.getByTestId("done-post");
         const text = `${await post.inputValue()} #mine`;
         await post.fill(text);
-        await page.getByTestId("done-copy").click();
+        await copyPost.click();
         await expect.poll(() => clipboardLog(page)).toEqual([`copy:${text}`]);
+        await expect(copyPost).toHaveText("Copied");
+        // The field's own Copy stays; a changed text is copied anew.
+        await post.fill(`${text} #more`);
+        await expect(copyPost).toHaveText("Copy text");
+        await page.getByTestId("done-copy").click();
+        await expect.poll(() => clipboardLog(page)).toEqual([`copy:${text}`, `copy:${text} #more`]);
         await expect(page.getByTestId("done-copy")).toHaveText("Copied");
         // Share: the file to the share sheet.
         await page.getByTestId("done-share").click();
-        await expect.poll(() => clipboardLog(page), { timeout: 30_000 }).toEqual([`copy:${text}`, `share:${NAME}`]);
+        await expect.poll(() => clipboardLog(page), { timeout: 30_000 }).toEqual([`copy:${text}`, `copy:${text} #more`, `share:${NAME}`]);
         await page.waitForTimeout(500);
         expect(downloads).toEqual([]);
         await bar.getByTestId("done-close").click();
@@ -116,6 +131,7 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
         await expect(page.locator("#preview-save")).toHaveText("Download");
         await noPlatformRow(page);
         await expect(page.getByTestId("done-copy")).toBeDisabled();
+        await expect(page.getByTestId("done-copy-post")).toHaveCount(0);
       },
     );
   });
@@ -139,11 +155,12 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
       const post = await page.getByTestId("done-post").inputValue();
       const [file] = await Promise.all([page.waitForEvent("download"), main.click()]);
       expect(file.suggestedFilename()).toBe(NAME);
-      await page.getByTestId("done-copy").click();
+      await page.getByTestId("done-copy-post").click();
       await expect.poll(() => clipboardLog(page)).toEqual([`copy:${post}`]);
+      await expect(page.getByTestId("done-copy-post")).toHaveText("Copied");
     });
 
-    test("320 px: Share and Copy in the column, nothing wider than the screen", async ({ page, stub }, info) => {
+    test("320 px: Share, Copy text and Copy in the column, nothing wider than the screen", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await fakeShareSheet(page);
       await page.setViewportSize({ width: 320, height: 640 });
@@ -152,6 +169,7 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
       await expect(page.getByTestId("done-share")).toHaveText("Share");
       await noPlatformRow(page);
       await expect(page.getByTestId("done-copy")).toBeVisible();
+      await expect(page.getByTestId("done-copy-post")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     });
   });
@@ -168,6 +186,7 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
       await expect(page.locator("#preview-save")).toHaveAttribute("data-testid", "done-share");
       await noPlatformRow(page);
       await expect(page.getByTestId("done-copy")).toBeVisible();
+      await expect(page.getByTestId("done-copy-post")).toBeVisible();
     });
   });
 
@@ -183,6 +202,8 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
     await expect(header.getByTestId("done-close")).toHaveText("Done");
     await expect(page.getByTestId("topbar")).toBeHidden();
     await expect(page.getByTestId("done-share")).toHaveCount(0);
+    // (Copy text is a phone's: here the platform row and the field's Copy)
+    await expect(page.getByTestId("done-copy-post")).toHaveCount(0);
     await expect(page.locator("#preview-save")).toHaveAttribute("data-testid", "done-download");
     await expect(page.locator("#preview-save")).toHaveText("Download");
     expect(await platformsOf(page)).toEqual(ORDER);

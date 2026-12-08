@@ -537,6 +537,8 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "投稿用テキスト",
   "app.done.copyText": "コピー",
   "app.done.copied": "コピーしました",
+  "app.done.copyPostText": "テキストをコピー",
+  "app.done.tapAgain": "準備ができました。もう一度タップして共有してください。",
   "app.done.postPlaceholder": "投稿用のテキストを書く…",
   "app.done.saving": "保存中…",
   "app.done.saved": "保存しました",

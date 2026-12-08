@@ -538,6 +538,8 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "Текст для поста",
   "app.done.copyText": "Копировать",
   "app.done.copied": "Скопировано",
+  "app.done.copyPostText": "Копировать текст",
+  "app.done.tapAgain": "Готово. Нажми ещё раз, чтобы поделиться.",
   "app.done.postPlaceholder": "Напиши текст для поста…",
   "app.done.saving": "Сохраняем…",
   "app.done.saved": "Сохранено",

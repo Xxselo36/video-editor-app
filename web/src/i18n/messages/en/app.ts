@@ -566,6 +566,10 @@ export const enApp = {
   "app.done.postText": "Text for your post",
   "app.done.copyText": "Copy",
   "app.done.copied": "Copied",
+  // A phone's button under Share: copies the post text (caption and hashtags) for the app it is shared to.
+  "app.done.copyPostText": "Copy text",
+  // Under Share on a phone: the video came in after the tap counted no more, so that tap could not open the share sheet.
+  "app.done.tapAgain": "Ready. Tap again to share.",
   "app.done.postPlaceholder": "Write the text for your post…",
   "app.done.saving": "Saving…",
   "app.done.saved": "Saved",

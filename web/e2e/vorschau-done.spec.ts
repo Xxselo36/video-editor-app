@@ -640,11 +640,20 @@ function doneTests(store: Store) {
         await save.click();
         await expect(save).toHaveText("Preparing… 42%", { timeout: 15_000 });
         await expect(save).toHaveAttribute("data-state", "preparing");
+        // Nothing under the button while it comes in.
+        await expect(page.getByTestId("done-share-again")).toHaveCount(0);
         file.release();
         await expect(save).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
         await expect(save).toHaveText("Share");
+        // In too late for the tap (the browser counts it no more): no
+        // share sheet opened, and the line under the button says why.
+        const again = page.getByTestId("done-share-again");
+        await expect(again).toHaveText("Ready. Tap again to share.");
+        await expect(again.locator("xpath=..")).toHaveAttribute("role", "status");
+        expect(await sharedFiles(page)).toEqual([]);
         await save.click();
         await sharedOnce(page, "tiktok_3_mistakes_final_cleocuts_9x16.mp4");
+        await expect(again).toHaveCount(0);
       } finally {
         file.close();
       }

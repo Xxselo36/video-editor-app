@@ -539,6 +539,8 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "Teks untuk postinganmu",
   "app.done.copyText": "Salin",
   "app.done.copied": "Disalin",
+  "app.done.copyPostText": "Salin teks",
+  "app.done.tapAgain": "Siap. Ketuk lagi untuk membagikan.",
   "app.done.postPlaceholder": "Tulis teks untuk postinganmu…",
   "app.done.saving": "Menyimpan…",
   "app.done.saved": "Tersimpan",

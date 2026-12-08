@@ -22,7 +22,9 @@
  *               a phone or tablet whose browser can share the file
  *               (the share sheet; "Wird vorbereitet… 42 %" while the
  *               file comes in), else, or when that fails, "Herunterladen"
- *               (with a note why); on a computer "Teilen auf" (TikTok,
+ *               (with a note why; "tap again" when the file came in
+ *               too late for the tap); on a phone or tablet "Text
+ *               kopieren" under it; on a computer "Teilen auf" (TikTok,
  *               Instagram, YouTube, WhatsApp: done/platforms.ts; phones
  *               and tablets have no row, "Teilen" is theirs); the quick
  *               actions (Neues Video, Weiter bearbeiten: POST /reopen,
@@ -90,6 +92,7 @@ import type { JobStatus } from "@/features/jobs/types";
 import { useIsIOS } from "@/features/start/videoPicker";
 import { getLiveUploads, subscribe as subscribeUploads, useLocalWide } from "@/features/upload/uploadState";
 import { BonusClips } from "./done/BonusClips";
+import { CopyPostButton } from "./done/CopyPostButton";
 import { PlatformRow } from "./done/PlatformRow";
 import { downloadNow, hintFor, type Hint, type Platform } from "./done/platforms";
 import { initialPostText, PostText } from "./done/PostText";
@@ -868,12 +871,21 @@ export default function PreviewScreen({
           </a>
         )}
         <div key="saveStatus" className={s.status} role="status">
+          {/* The file came in after the tap counted no more: the share
+              sheet didn't open, the next tap opens it. */}
+          {sharing && share.late && (
+            <p className={s.note} data-testid="done-share-again">
+              {t("app.done.tapAgain")}
+            </p>
+          )}
           {shareFailed && (
             <p className={s.note} data-testid="done-share-failed">
               {t(ios ? "app.preview.saveFailed" : "app.done.shareFailed")}
             </p>
           )}
         </div>
+        {/* A phone's post text beside Teilen (a computer has the field's Kopieren). */}
+        {handheld && <CopyPostButton key="copyPost" text={post} className={s.act} />}
       </>
     );
   } else if (state === "failed") {

@@ -29,7 +29,8 @@
  * that started holds then, the
  * video comes first). A tap on "idle" or "preparing" asks for the file,
  * then shares it if it is in while the browser still counts that tap
- * (TAP_COUNTS_MS; else the next tap shares, and `late` says so). Nothing
+ * (TAP_COUNTS_MS; else the next tap shares, and `late` says so until
+ * then: the Vorschau says "tap again"). Nothing
  * downloads by itself (the owner's
  * iPhone, 2026-11: the download landed in Files instead of Photos): a
  * share the user closed, or one while a sheet is open, leaves the file
@@ -307,6 +308,9 @@ export function useShareFile(
 ): {
   state: ShareState;
   progress: number | null;
+  /** Ready after a tap asked for it, too late to share from that tap
+   *  (needsSecondTap), and not tapped since: the next tap shares. */
+  late: boolean;
   /** A tap: shares when ready, else asks for the file. Its time (performance.now()). */
   share: () => number;
 } {
@@ -335,6 +339,9 @@ export function useShareFile(
   const result = mine && mine.state !== "preparing" ? mine.state : null;
   const state: ShareState = !usable ? "off" : (result ?? (want ? "preparing" : "idle"));
   const progress = state === "preparing" && mine ? mine.progress : null;
+  // The late tap a later tap answered (its askedAt): "tap again" is said.
+  const [answered, setAnswered] = useState<number | null>(null);
+  const late = state === "ready" && !!mine?.late && askedAt !== null && answered !== askedAt;
 
   // The session ends with its export, when sharing goes off, and with the
   // page; what it fetched goes with it (a new one for the same export
@@ -379,10 +386,11 @@ export function useShareFile(
   const share = () => {
     const at = performance.now();
     if (state === "ready") {
+      if (late) setAnswered(askedAt);
       if (session.current?.key === key) session.current.s.tap();
     } else if (state === "idle" || state === "preparing") setTap({ key, at });
     return at;
   };
 
-  return { state, progress, share };
+  return { state, progress, late, share };
 }

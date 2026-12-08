@@ -539,6 +539,8 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "आपकी पोस्ट के लिए टेक्स्ट",
   "app.done.copyText": "कॉपी करें",
   "app.done.copied": "कॉपी हो गया",
+  "app.done.copyPostText": "टेक्स्ट कॉपी करें",
+  "app.done.tapAgain": "तैयार है। शेयर करने के लिए फिर से टैप करें।",
   "app.done.postPlaceholder": "अपनी पोस्ट के लिए टेक्स्ट लिखें…",
   "app.done.saving": "सेव हो रहा है…",
   "app.done.saved": "सेव हो गया",

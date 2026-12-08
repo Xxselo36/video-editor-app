@@ -539,6 +539,8 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "Tekst voor je post",
   "app.done.copyText": "Kopiëren",
   "app.done.copied": "Gekopieerd",
+  "app.done.copyPostText": "Tekst kopiëren",
+  "app.done.tapAgain": "Klaar. Tik nog een keer om te delen.",
   "app.done.postPlaceholder": "Schrijf de tekst voor je post…",
   "app.done.saving": "Opslaan…",
   "app.done.saved": "Opgeslagen",

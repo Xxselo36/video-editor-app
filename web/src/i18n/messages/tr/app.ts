@@ -540,6 +540,8 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "Gönderin için metin",
   "app.done.copyText": "Kopyala",
   "app.done.copied": "Kopyalandı",
+  "app.done.copyPostText": "Metni kopyala",
+  "app.done.tapAgain": "Hazır. Paylaşmak için tekrar dokun.",
   "app.done.postPlaceholder": "Gönderin için metni yaz…",
   "app.done.saving": "Kaydediliyor…",
   "app.done.saved": "Kaydedildi",

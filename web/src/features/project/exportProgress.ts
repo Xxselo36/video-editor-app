@@ -14,9 +14,13 @@
  * as while Cleo works on a video; a store of its own, so an analysis the
  * same visit watched never starts the export at its 99 %).
  *
- * The time left counts from when the render left the line (the server's
- * render_started_at; a server without it: when this page first saw it
- * run). Waiting in line, there is none: its place in line instead.
+ * The time left counts from when the render left the line: the server's
+ * render_started_at, or when this page first saw it run where that was
+ * earlier (the worker writes render_started_at a second or so after the
+ * export shows as running; counting on from the page's own start keeps
+ * the percent from stalling or stepping back then). A new
+ * render_started_at while it runs (the worker's retry) starts over.
+ * Waiting in line, there is none: its place in line instead.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { timelineSeconds, toMsTime } from "@/features/jobs/projects";
@@ -93,30 +97,19 @@ export function exportTimeLeft(elapsed: number | null, eta: number): TimeLeft | 
 
 // ── the page's memory ────────────────────────────────────────────────
 
-// The highest percent this page showed of each export, and when it first
-// saw each one run (a server without render_started_at). Changed only in
-// effects, never during a render.
-const highest = new Map<string, number>();
-const firstRun = new Map<string, number>();
-const subs = new Set<() => void>();
-const changed = () => subs.forEach((f) => f());
-const subscribe = (cb: () => void) => {
-  subs.add(cb);
-  return () => {
-    subs.delete(cb);
-  };
+/** What the page keeps of one export while it runs (keyed by the export:
+ *  the job and its export count, renders_ok; nothing about where its
+ *  start came from, so render_started_at arriving late changes nothing). */
+export type ExportMemory = {
+  /** When this page first saw it run while the server had no start yet (ms). */
+  seenRun: number | null;
+  /** The server's render_started_at last seen (ms): a different one later is a retry. */
+  lastServer: number | null;
+  /** The highest percent shown. */
+  highest: number | null;
 };
 
-/** For tests: forget every export. */
-export function _resetExports(): void {
-  highest.clear();
-  firstRun.clear();
-}
-
-/** Waiting for a free slot: nothing runs yet. */
-function queued(job: Pick<JobStatus, "stage" | "message"> | null): boolean {
-  return job?.stage === "queued" || job?.message === "queued";
-}
+const NONE: ExportMemory = { seenRun: null, lastServer: null, highest: null };
 
 export type ExportProgress = {
   /** The percent to show (null: none yet). */
@@ -127,50 +120,83 @@ export type ExportProgress = {
   queued: boolean;
 };
 
+/** Waiting for a free slot: nothing runs yet. */
+function queued(job: Pick<JobStatus, "stage" | "message"> | null): boolean {
+  return job?.stage === "queued" || job?.message === "queued";
+}
+
+/**
+ * The export's percent and time left at `now` (ms) from what the page
+ * kept of it (`mem`), and what to keep next (`next`; NONE once it no
+ * longer runs). Pure: useExportProgress keeps `next` after the render.
+ */
+export function readExport(
+  mem: ExportMemory,
+  job: JobStatus | null,
+  now: number,
+  quality: Quality | null = null,
+): ExportProgress & { next: ExportMemory } {
+  if (job?.status !== "processing") return { pct: null, left: null, queued: false, next: NONE };
+  const server = toMsTime(job.render_started_at);
+  // The worker's retry wrote a new start: that try starts over.
+  const retry = server !== null && mem.lastServer !== null && server !== mem.lastServer;
+  const seenRun = retry ? null : mem.seenRun;
+  const shown = retry ? null : mem.highest;
+  const lastServer = server ?? mem.lastServer;
+  if (queued(job)) return { pct: null, left: null, queued: true, next: { seenRun, lastServer, highest: shown } };
+  const startedAt = server !== null && seenRun !== null ? Math.min(server, seenRun) : (server ?? seenRun ?? now);
+  const eta = exportEta(renderedQuality(job) ?? quality, timelineSeconds(job.edit_segments));
+  const elapsed = (now - startedAt) / 1000;
+  const pct = shownPercent(shown, null, exportPercent({ server: job.progress ?? null, elapsed, eta }));
+  return {
+    pct,
+    left: exportTimeLeft(elapsed, eta),
+    queued: false,
+    next: { seenRun: seenRun ?? (server === null ? now : null), lastServer, highest: pct },
+  };
+}
+
+// Each export's memory, changed only in effects, never during a render.
+const memory = new Map<string, ExportMemory>();
+const subs = new Set<() => void>();
+const subscribe = (cb: () => void) => {
+  subs.add(cb);
+  return () => {
+    subs.delete(cb);
+  };
+};
+
+/** For tests: forget every export. */
+export function _resetExports(): void {
+  memory.clear();
+}
+
+const same = (a: ExportMemory, b: ExportMemory) => a.seenRun === b.seenRun && a.lastServer === b.lastServer && a.highest === b.highest;
+
 /**
  * The percent and the time left of job `job`'s export while it runs
- * (status processing; null: not read yet). `quality`: what was asked for, until the job says
- * (render_quality). One export is the job's export count (renders_ok)
- * plus the moment its render began: a new export, or a retry after a
- * failure, starts over.
+ * (status processing; null: not read yet). `quality`: what was asked for,
+ * until the job says (render_quality). One export is the job's export
+ * count (renders_ok): a new export starts over, and so does the worker's
+ * retry (a new render_started_at).
  */
 export function useExportProgress(job: JobStatus | null, quality: Quality | null = null): ExportProgress {
   const now = useNow(1_000);
-  const runs = job?.status === "processing";
-  const waiting = runs && queued(job);
-  const server = toMsTime(job?.render_started_at);
-  const exportKey = `${job?.id ?? ""}:${job?.renders_ok ?? 0}`;
-  const seenRun = useSyncExternalStore(
+  const key = `${job?.id ?? ""}:${job?.renders_ok ?? 0}`;
+  const mem = useSyncExternalStore(
     subscribe,
-    () => firstRun.get(exportKey) ?? null,
-    () => null,
+    () => memory.get(key) ?? NONE,
+    () => NONE,
   );
-  const startedAt = runs && !waiting ? (server ?? seenRun ?? now) : null;
-  const key = `${exportKey}:${startedAt === null ? "-" : (server ?? "seen")}`;
-  const seen = useSyncExternalStore(
-    subscribe,
-    () => highest.get(key) ?? null,
-    () => null,
-  );
-  const eta = exportEta((job && renderedQuality(job)) ?? quality, timelineSeconds(job?.edit_segments));
-  const elapsed = startedAt === null ? null : (now - startedAt) / 1000;
-  const fresh = runs ? exportPercent({ server: waiting ? null : (job?.progress ?? null), elapsed, eta }) : null;
-  const pct = shownPercent(seen, null, fresh);
+  const { pct, left, queued: waiting, next } = readExport(mem, job, now, quality);
 
   useEffect(() => {
-    if (runs && !waiting && server === null && !firstRun.has(exportKey)) {
-      firstRun.set(exportKey, Date.now());
-      changed();
-    }
-    // An export that ended (done, failed, back in review): the next one starts over.
-    if (!runs && firstRun.delete(exportKey)) changed();
-  }, [runs, waiting, server, exportKey]);
-  useEffect(() => {
-    if (pct !== null && runs && pct !== highest.get(key)) {
-      highest.set(key, pct);
-      changed();
-    }
-  }, [pct, runs, key]);
+    // (an export that ended, done, failed or back in review: the next one starts over)
+    if (same(next, memory.get(key) ?? NONE)) return;
+    if (same(next, NONE)) memory.delete(key);
+    else memory.set(key, next);
+    subs.forEach((f) => f());
+  }, [key, next]);
 
-  return { pct: runs && !waiting ? pct : null, left: runs && !waiting ? exportTimeLeft(elapsed, eta) : null, queued: waiting };
+  return { pct, left, queued: waiting };
 }

@@ -540,6 +540,8 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "Texto para tu publicación",
   "app.done.copyText": "Copiar",
   "app.done.copied": "Copiado",
+  "app.done.copyPostText": "Copiar texto",
+  "app.done.tapAgain": "Listo. Toca de nuevo para compartir.",
   "app.done.postPlaceholder": "Escribe el texto para tu publicación…",
   "app.done.saving": "Guardando…",
   "app.done.saved": "Guardado",

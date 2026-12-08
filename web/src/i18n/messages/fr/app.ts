@@ -540,6 +540,8 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.done.postText": "Texte de ta publication",
   "app.done.copyText": "Copier",
   "app.done.copied": "Copié",
+  "app.done.copyPostText": "Copier le texte",
+  "app.done.tapAgain": "C’est prêt. Touche à nouveau pour partager.",
   "app.done.postPlaceholder": "Écris le texte de ta publication…",
   "app.done.saving": "Enregistrement…",
   "app.done.saved": "Enregistré",

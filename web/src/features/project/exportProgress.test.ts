@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { exportEta, exportPercent, exportTimeLeft } from "./exportProgress";
+import type { JobStatus } from "@/features/jobs/types";
+import { exportEta, exportPercent, exportTimeLeft, readExport, type ExportMemory } from "./exportProgress";
 
 describe("exportEta: measured at 1080p on production", () => {
   it("fits the measured exports within a few seconds", () => {
@@ -57,5 +58,49 @@ describe("exportTimeLeft", () => {
     expect(exportTimeLeft(79, 40)).toEqual({ kind: "almost" });
     expect(exportTimeLeft(80, 40)).toEqual({ kind: "slow" });
     expect(exportTimeLeft(null, 40)).toBeNull();
+  });
+});
+
+describe("readExport: the page's memory of one export", () => {
+  const NONE: ExportMemory = { seenRun: null, lastServer: null, highest: null };
+  // A 60 s cut at 1080p (eta about 27 s); render_started_at in seconds, as the server sends it.
+  const job = (o: Partial<JobStatus> = {}): JobStatus =>
+    ({ id: "j", status: "processing", renders_ok: 0, progress: 10, edit_segments: [{ start: 0, end: 60 }], ...o }) as JobStatus;
+  /** Polls once a second from `from` to `to` (s), each answer from `at(t)`; the percents shown. */
+  function watch(at: (t: number) => JobStatus, from: number, to: number, mem0 = NONE) {
+    let mem = mem0;
+    const shown: (number | null)[] = [];
+    for (let t = from; t <= to; t++) {
+      const r = readExport(mem, at(t), 1_000_000 + t * 1000);
+      shown.push(r.pct);
+      mem = r.next;
+    }
+    return { shown, mem };
+  }
+  const T0 = 1_000; // the server's clock in seconds: 1_000_000 ms
+
+  it("render_started_at a few seconds after the page saw it run: the percent never steps back nor stalls", () => {
+    // The worker writes its start 4 s after the export shows as running (and its clock is 4 s on).
+    const { shown } = watch((t) => job({ render_started_at: t < 4 ? null : T0 + 4 }), 0, 12);
+    for (let i = 1; i < shown.length; i++) expect(shown[i]!, `second ${i}`).toBeGreaterThan(shown[i - 1]!);
+    expect(shown[0]).toBe(10);
+  });
+  it("also when render_started_at is a little before the page saw it run", () => {
+    const { shown } = watch((t) => job({ render_started_at: t < 2 ? null : T0 - 1 }), 0, 10);
+    for (let i = 1; i < shown.length; i++) expect(shown[i]!).toBeGreaterThan(shown[i - 1]!);
+  });
+  it("a worker retry (a new render_started_at) starts over at 10 %", () => {
+    const first = watch(() => job({ render_started_at: T0 }), 0, 15);
+    expect(first.shown.at(-1)!).toBeGreaterThan(50);
+    const retry = watch(() => job({ render_started_at: T0 + 16 }), 16, 18, first.mem);
+    expect(retry.shown).toEqual([10, expect.any(Number), expect.any(Number)]);
+    expect(retry.shown[2]!).toBeLessThan(20);
+  });
+  it("waiting in line: no percent; once it ends the memory is gone", () => {
+    const r = readExport(NONE, job({ stage: "queued", render_started_at: null }), 0);
+    expect(r).toMatchObject({ pct: null, left: null, queued: true });
+    const run = watch(() => job({ render_started_at: T0 }), 0, 5);
+    expect(readExport(run.mem, job({ status: "done" }), 1_010_000).next).toEqual(NONE);
+    expect(readExport(run.mem, null, 1_010_000).next).toEqual(NONE);
   });
 });
