@@ -486,7 +486,7 @@ test.describe("the Vorschau's screen", TAG, () => {
     expect(heights.length).toBeGreaterThanOrEqual(3);
     for (const h of heights) expect(h).toBeGreaterThanOrEqual(44);
     await page.keyboard.press("Escape");
-    for (const id of ["done-copy", "done-srt", "done-vtt", "done-platform", "done-close", "preview-refine", "job-card-menu"]) {
+    for (const id of ["done-copy", "done-srt", "done-vtt", "done-close", "preview-refine", "job-card-menu"]) {
       // (Safari has only -webkit-user-select; Chromium has both)
       const select = await page.getByTestId(id).first().evaluate((el) => getComputedStyle(el).webkitUserSelect || getComputedStyle(el).userSelect);
       expect(select, id).toBe("none");

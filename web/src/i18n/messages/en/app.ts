@@ -586,21 +586,9 @@ export const enApp = {
   "app.done.shareTo": "Share to",
   // A platform button's name; {platform}: TikTok, Instagram, YouTube Shorts, WhatsApp.
   "app.done.shareOn": "Share to {platform}",
-  "app.done.other": "Other",
-  "app.done.otherAria": "Other apps",
-  // Hints under the platform row; {platform} as the share sheet names the app: TikTok, Instagram, YouTube, WhatsApp.
-  "app.done.hint.copied": "Text copied. Now pick {platform}.",
-  "app.done.hint.pick": "Now pick {platform}.",
-  "app.done.hint.copiedApp": "Text copied. Now pick an app.",
-  "app.done.hint.again": "Ready. Tap again to share.",
-  "app.done.hint.phoneFallback": "Text copied, video downloading. Then open {platform} and upload it there.",
-  "app.done.hint.downloadThen": "Downloading the video. Then open {platform} and upload it there.",
+  // Hints under the platform row (a computer); {platform}: TikTok, Instagram, YouTube, WhatsApp.
   "app.done.hint.desktop": "Downloading the video. {platform} opens in a new tab.",
   "app.done.hint.tab": "{platform} opens in a new tab.",
-  // A later tap of a phone that downloads (the video came with an earlier one): it only copies.
-  "app.done.hint.downloaded": "The video is already in your downloads. Then open {platform} and upload it there.",
-  // An iPhone or iPad that downloads, a tap with no post text: its tiles only copy.
-  "app.done.hint.noText": "No text to copy. Download saves the video to Files.",
   "app.reedit.banner": "You're editing an exported video. The previous export stays available until you export again.",
   "app.reedit.captionsKept": "Its captions keep the look of the first export.",
 

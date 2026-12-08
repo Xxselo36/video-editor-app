@@ -307,10 +307,6 @@ export function useShareFile(
 ): {
   state: ShareState;
   progress: number | null;
-  /** Ready after the tap at `askedAt`, too late to share from it. */
-  late: boolean;
-  /** When the last tap asked for this file (performance.now()); null: none did. */
-  askedAt: number | null;
   /** A tap: shares when ready, else asks for the file. Its time (performance.now()). */
   share: () => number;
 } {
@@ -388,5 +384,5 @@ export function useShareFile(
     return at;
   };
 
-  return { state, progress, late: state === "ready" && !!mine?.late, askedAt, share };
+  return { state, progress, share };
 }

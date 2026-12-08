@@ -2,9 +2,9 @@
 /**
  * The post text of an export (UX11): the AI caption and hashtags,
  * editable (saved on blur), Copy; no regenerate (G7). The screen after an
- * export. The text is the caller's
- * (`text`, `onText`): the platform tiles copy what the field holds now,
- * saved or not.
+ * export, phones and computers alike (a phone's "Text kopieren" beside
+ * Teilen). The text is the caller's (`text`, `onText`: a new export
+ * starts it over).
  */
 import { Check, Copy } from "lucide-react";
 import { useRef, useState } from "react";
