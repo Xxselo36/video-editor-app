@@ -10,20 +10,21 @@
  *             other poster once one failed). Neither: the video's first
  *             frame through #t=0.001 (iOS paints none before play, nor
  *             does Chromium on a phone), never once the video was started
- *   start     "Video sichern" of an export finished during the visit is
+ *   start     "Teilen" of an export finished during the visit is
  *             fetched once the frame has its picture (a still that
  *             decoded, or the video's first frame once drawn), or 2.5 s
  *             after done
- *   playing   that fetch holds while the video plays ("Save video" again)
+ *   playing   that fetch holds while the video plays ("Share" again)
  *             and goes on from where it stopped (Range) once it stops
  *   retries   a file fetch that fails is tried twice more, each going on
  *             from where the last stopped: ready, and one tap shares it;
  *             one that keeps failing: Download with a note (Files, not
  *             Photos), nothing downloaded or shared by itself
  *   progress  "Preparing… 42%" while the file comes in
- *   Android   the editor's Save / Share: a file Chromium refuses (over its
- *             50 MiB) fails with a note, never a dead button; a file over
- *             50 MiB is a plain Download there (an iPhone shares it)
+ *   Android   Teilen: a file Chromium refuses (over its 50 MiB) fails
+ *             with a note, never a dead button; a file over 50 MiB is a
+ *             plain Download there, not fetched ahead even right after
+ *             the editor's export (an iPhone shares it)
  *
  * Desktop and pixel7 of a v2 build (E2E_EDITOR_V2=1), once with local
  * media (the anonymous run) and once on R2 (E2E_MODE=r2: the stills and
@@ -39,22 +40,23 @@ import { openWithStorage } from "./support/app";
 import { API, WEB } from "./support/env";
 import {
   ANDROID_UA,
+  fakeClipboard,
   fakeShareSheet,
   holdRequests,
+  listPrimaryAs,
   IPHONE_UA,
   openVorschau,
   sharedFiles,
   sharedOnce,
   tapDownload,
   tapStillActive,
-  TOUR_DONE,
   vorschau,
 } from "./support/vorschau";
 
 type Store = "local" | "r2";
 
-/** The Vorschau's note (iPhone / iPad) and the editor Done view's. */
-const SAVE_FAILED = "Couldn't get the video ready for Photos. Download saves it to Files instead.";
+/** The note when Teilen gave up: an iPhone / iPad's, and every other phone's. */
+const SAVE_FAILED = "Couldn't get the video ready to share. Download saves it to Files instead.";
 const SHARE_FAILED = "Couldn't get the video ready to share. Download it instead.";
 
 /** The stub's media, as the block expects; R2: moto's origin. */
@@ -229,7 +231,7 @@ async function breakingFile(page: Page, jobId: string, size: number, sent: numbe
   };
 }
 
-/** Every label "Video sichern" / "Save / Share…" showed, in turn. */
+/** Every label "Teilen" showed, in turn. */
 async function recordShareLabels(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as { __labels: string[] };
@@ -334,22 +336,6 @@ function fileFetches(page: Page, jobId: string, storage: string | null) {
   return out;
 }
 
-/** GET /jobs/{id} answers with the primary file listed at `bytes` (the
- *  page decides share or download by it; the file itself stays small). */
-async function listPrimaryAs(page: Page, jobId: string, bytes: number) {
-  await page.route(
-    (u) => u.pathname === `/jobs/${jobId}`,
-    async (r) => {
-      if (r.request().method() !== "GET") return r.fallback();
-      const res = await r.fetch();
-      const job = await res.json();
-      if (Array.isArray(job.downloads))
-        job.downloads = job.downloads.map((d: { format: string }) => (d.format === "primary" ? { ...d, bytes } : d));
-      return r.fulfill({ response: res, json: job });
-    },
-  );
-}
-
 /** A browser that refuses to share like Chromium over its 50 MiB
  *  (NotAllowedError "Permission denied", from a real tap); the calls. */
 async function refusingShareSheet(page: Page) {
@@ -367,16 +353,12 @@ async function refusingShareSheet(page: Page) {
   });
 }
 
-/** The editor of `jobId`, exported: its export sheet in the done phase. */
-async function exportInEditor(page: Page, jobId: string) {
-  await openWithStorage(page, `/app/edit/${jobId}`, TOUR_DONE);
-  await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByTestId("ed-timeline").getByTestId(/^clip-\d+$/).first()).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("ed-export").click();
-  await page.getByTestId("export-confirm").click();
-  const sheet = page.getByTestId("export-sheet");
-  await expect(sheet).toHaveAttribute("data-phase", "done", { timeout: 60_000 });
-  return sheet;
+/** The Vorschau of `jobId` as the editor's export hands it over (its
+ *  one-shot mark, nav.ts: fetched ahead as if it finished in the visit). */
+async function openHandedOver(page: Page, jobId: string) {
+  await page.goto("/imprint");
+  await page.evaluate((id) => sessionStorage.setItem("cleocuts.justExported.v1", id), jobId);
+  await page.goto(`/app/p/${jobId}`);
 }
 
 function doneTests(store: Store) {
@@ -483,7 +465,7 @@ function doneTests(store: Store) {
     });
   });
 
-  test.describe("Video sichern on an iPhone", () => {
+  test.describe("Teilen on an iPhone", () => {
     test.use({ userAgent: IPHONE_UA });
 
     test("finished during the visit: nothing fetched before the frame has its picture, or 2.5 s after done", async ({
@@ -645,6 +627,32 @@ function doneTests(store: Store) {
       expect(await tapDownload(page, download)).toBe("tiktok_3_mistakes_final_cleocuts_9x16.mp4");
     });
 
+    // Review R4: a tile's "pick WhatsApp" stayed under the row once the
+    // file failed and the row turned to Download.
+    test("platforms tapped while the file keeps failing: the hint goes with the share", async ({ page, stub }, info) => {
+      test.skip(info.project.name !== "pixel7", "phones only");
+      const storage = await storageOf(stub, store);
+      await fakeClipboard(page);
+      await fakeShareSheet(page);
+      await tapStillActive(page, true);
+      const job = await stub.seed("done");
+      await failFileFetches(page, job.id, storage, 99);
+      await openWithStorage(page, `/app/p/${job.id}`);
+      await expect(page.getByTestId("done-share")).toHaveAttribute("data-state", "idle", { timeout: 30_000 });
+      const tile = (p: string) => page.locator(`[data-testid="done-platform"][data-platform="${p}"]`);
+      const hint = page.getByTestId("done-hint");
+      await tile("tiktok").click();
+      await expect(hint).toHaveText("Text copied. Now pick TikTok.");
+      await expect(page.getByTestId("done-share")).toHaveAttribute("data-state", "preparing");
+      await tile("whatsapp").click();
+      await expect(hint).toHaveText("Text copied. Now pick WhatsApp.");
+      await expect(page.getByTestId("done-share-failed")).toHaveText(SAVE_FAILED, { timeout: 30_000 });
+      await expect(page.getByTestId("done-download").first()).toHaveText("Download");
+      await expect(hint).toHaveText("");
+      await expect(tile("whatsapp")).not.toHaveAttribute("data-pending", /.*/);
+      expect(await sharedFiles(page)).toEqual([]);
+    });
+
     test("while the file comes in, the button says how much of it is here", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
@@ -661,7 +669,7 @@ function doneTests(store: Store) {
         await expect(save).toHaveAttribute("data-state", "preparing");
         file.release();
         await expect(save).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
-        await expect(save).toHaveText("Save video");
+        await expect(save).toHaveText("Share");
         await save.click();
         await sharedOnce(page, "tiktok_3_mistakes_final_cleocuts_9x16.mp4");
       } finally {
@@ -692,12 +700,12 @@ function doneTests(store: Store) {
         expect(from).toBeGreaterThan(0);
         expect(from).toBeLessThanOrEqual(420_000);
         // Once counting, the label never fell back: no bare "Preparing…"
-        // between the tries, no smaller percent; then "Save video".
+        // between the tries, no smaller percent; then "Share".
         const labels = await shareLabels(page);
         const first = labels.findIndex((l) => /\d%$/.test(l));
         expect(first, labels.join(" | ")).toBeGreaterThanOrEqual(0);
         const after = labels.slice(first);
-        expect(after.at(-1), labels.join(" | ")).toBe("Save video");
+        expect(after.at(-1), labels.join(" | ")).toBe("Share");
         const nums = after.slice(0, -1).map((l) => Number(/^Preparing… (\d+)%$/.exec(l)?.[1] ?? NaN));
         expect(nums.every((n, i) => Number.isFinite(n) && (i === 0 || n >= nums[i - 1])), labels.join(" | ")).toBe(true);
         await save.click();
@@ -741,11 +749,11 @@ function doneTests(store: Store) {
       await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 60_000 });
       const save = page.getByTestId("done-share");
       await expect(save).toHaveText(/^Preparing… [1-9]\d?%$/, { timeout: 30_000 });
-      // Play: the fetch stops at once, the button is "Save video" again.
+      // Play: the fetch stops at once, the button is "Share" again.
       await page.getByTestId("preview-play").click();
       await expect(frame(page)).toHaveAttribute("data-playing", "true");
       await expect(save).toHaveAttribute("data-state", "idle");
-      await expect(save).toHaveText("Save video");
+      await expect(save).toHaveText("Share");
       await expect.poll(() => fetches.at(-1)?.failed).toBeTruthy();
       const tries = fetches.length;
       await page.waitForTimeout(2_500);
@@ -770,8 +778,10 @@ function doneTests(store: Store) {
 
   // Review F2: Chromium refuses to share more than 50 MiB of files
   // (NotAllowedError from a real tap): "Save / Share…" did nothing on
-  // every tap, with no note and no download.
-  test.describe("the editor's Save / Share on Android", () => {
+  // every tap, with no note and no download. (Moved from the editor's
+  // Done view, which is gone, to the Vorschau's Teilen: Android shares
+  // there too since the "Exportiert" screen.)
+  test.describe("Teilen on Android", () => {
     // Android also where the phone project is an iPhone (a WebKit run):
     // an iPhone shares a file over 50 MiB (below).
     test.use({ userAgent: ANDROID_UA });
@@ -783,41 +793,59 @@ function doneTests(store: Store) {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
       await refusingShareSheet(page);
-      const job = await stub.seed("review_speech", { render_seconds: 1 });
+      await tapStillActive(page, true);
+      const job = await stub.seed("done");
       const downloads: string[] = [];
       page.on("download", (d) => downloads.push(d.suggestedFilename()));
-      const sheet = await exportInEditor(page, job.id);
-      const share = sheet.getByTestId("done-share");
-      await expect(share).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
+      await openWithStorage(page, `/app/p/${job.id}`);
+      const share = page.getByTestId("done-share");
+      await expect(share).toHaveAttribute("data-state", "idle", { timeout: 30_000 });
       await share.click();
-      await expect(sheet.getByTestId("done-share-failed")).toHaveText(SHARE_FAILED);
-      await expect(sheet.getByTestId("done-share")).toHaveCount(0);
+      await expect(page.getByTestId("done-share-failed")).toHaveText(SHARE_FAILED, { timeout: 30_000 });
+      await expect(page.getByTestId("done-hint")).toHaveText("");
+      await expect(page.getByTestId("done-share")).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as { __shareCalls: number }).__shareCalls)).toBe(1);
+      // The focus Teilen had goes on to the Download in its place.
+      await expect(page.locator("#preview-save")).toBeFocused();
       await page.waitForTimeout(1_000);
       expect(downloads).toEqual([]);
       // The export's Download is the main action now.
-      expect(await tapDownload(page, sheet.getByTestId("done-download").first())).toBe("tiktok_3_mistakes_cleocuts_9x16.mp4");
+      expect(await tapDownload(page, page.getByTestId("done-download").first())).toBe("tiktok_3_mistakes_final_cleocuts_9x16.mp4");
     });
 
-    test("a file over 50 MiB: a plain Download, nothing fetched ahead", async ({ page, stub }, info) => {
+    test("a file over 50 MiB: a plain Download, nothing fetched ahead right after the editor's export", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
       await fakeShareSheet(page);
-      const job = await stub.seed("review_speech", { render_seconds: 1 });
+      const job = await stub.seed("done");
       await listPrimaryAs(page, job.id, 60 * 1024 * 1024);
       const asked = askedWhere(page, job.id);
-      const sheet = await exportInEditor(page, job.id);
-      await expect(sheet.getByTestId("done-download").first()).toBeVisible();
-      await page.waitForTimeout(1_500);
-      await expect(sheet.getByTestId("done-share")).toHaveCount(0);
+      await openHandedOver(page, job.id);
+      await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+      await expect(page.getByTestId("done-download").first()).toHaveText("Download");
+      await page.waitForTimeout(3_000);
+      await expect(page.getByTestId("done-share")).toHaveCount(0);
       expect(asked).toEqual([]);
+    });
+
+    test("within 50 MiB, right after the editor's export: fetched ahead, one tap shares it", async ({ page, stub }, info) => {
+      test.skip(info.project.name !== "pixel7", "phones only");
+      await storageOf(stub, store);
+      await fakeShareSheet(page);
+      const job = await stub.seed("done");
+      await openHandedOver(page, job.id);
+      const share = page.getByTestId("done-share");
+      await expect(share).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
+      expect(await sharedFiles(page)).toEqual([]);
+      await share.click();
+      await sharedOnce(page, "tiktok_3_mistakes_final_cleocuts_9x16.mp4");
     });
   });
 
   test.describe("an iPhone's file over 50 MiB", () => {
     test.use({ userAgent: IPHONE_UA });
 
-    test("still Save video: WebKit has no such limit (the cap is 250 MB there)", async ({ page, stub }, info) => {
+    test("still Share: WebKit has no such limit (the cap is 250 MB there)", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
       await fakeShareSheet(page);

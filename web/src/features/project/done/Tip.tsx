@@ -1,8 +1,7 @@
 "use client";
 /**
  * The "Cleo cut" tip (UX11, review E3): for a video recorded without
- * voice commands, until it is dismissed. The editor's Done view and the
- * Vorschau's done state.
+ * voice commands, until it is dismissed. The Vorschau's done state.
  */
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";

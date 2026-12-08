@@ -112,7 +112,7 @@ for (const size of [PHONE, DESKTOP]) {
       const failed = await stub.seed("render_failed", { filename: NAME });
       await open(page, failed.id);
       await expect(page.getByTestId("preview-failed")).toBeVisible();
-      await snap(page, size, "3-bereit-fertigstellen-fehlgeschlagen");
+      await snap(page, size, "3-bereit-exportieren-fehlgeschlagen");
     });
 
     test("ready and done: a landscape video exported as Original (a wide frame)", async ({ page, stub }) => {
@@ -133,7 +133,7 @@ for (const size of [PHONE, DESKTOP]) {
       await expect(page.getByTestId("preview-unsaved")).toBeVisible();
       await snap(page, size, "4-ungespeichert-auf-dem-geraet");
 
-      // A change in Feinschliff whose save is still out: Fertigstellen waits.
+      // A change in Feinschliff whose save is still out: Exportieren waits.
       const other = await stub.seed("review_speech", { filename: NAME });
       await holdRequests(page, `${API}/jobs/${other.id}/doc`, "PATCH");
       await open(page, other.id);
@@ -159,7 +159,7 @@ for (const size of [PHONE, DESKTOP]) {
       await open(page, job.id);
       await page.getByTestId("preview-finish").click();
       await expect(page.getByTestId("preview-needs-editor")).toBeVisible();
-      await snap(page, size, "4-im-feinschliff-fertigstellen");
+      await snap(page, size, "4-im-feinschliff-exportieren");
     });
 
     test("ready: the preview still being built", async ({ page, stub }) => {
@@ -209,10 +209,10 @@ for (const size of [PHONE, DESKTOP]) {
       await captionFrame(page);
       await page.getByTestId("preview-finish").click();
       await expect(vorschau(page)).toHaveAttribute("data-state", "finishing");
-      await snap(page, size, "7-wird-fertiggestellt", { settleMs: 800 });
+      await snap(page, size, "7-wird-exportiert", { settleMs: 800 });
     });
 
-    test("done: Herunterladen; Mehr zum Video with the survey and the tip; the ⋯ menu", async ({ page, stub }) => {
+    test("done: Exportiert, Herunterladen, Teilen auf, the list, the survey and the tip; the ⋯ menu", async ({ page, stub }) => {
       // The survey asks from the 2nd export seen in a tab (page memory
       // only, done/Survey): an earlier one first, then this one from
       // Projekte, without a reload.
@@ -224,14 +224,12 @@ for (const size of [PHONE, DESKTOP]) {
       await jobCard(page, NAME).getByTestId("job-card-open").click();
       await expect(page).toHaveURL(new RegExp(`/app/p/${job.id}$`));
       await expect(vorschau(page)).toHaveAttribute("data-state", "done");
-      await expect(page.getByTestId("done-download").first()).toHaveText("Herunterladen");
-      await snap(page, size, "8-fertig");
-      await page.getByTestId("preview-more").click();
+      await expect(page.locator("#preview-save")).toHaveText("Herunterladen");
+      await snap(page, size, "8-exportiert");
       await expect(page.getByTestId("done-post")).toBeVisible();
       await expect(page.getByTestId("done-survey")).toBeVisible();
       await expect(page.getByTestId("done-tip")).toBeVisible();
-      await snap(page, size, "8-mehr-zum-video", { settleMs: 800 });
-      await snapWhole(page, size, "8-mehr-zum-video-ganz");
+      await snapWhole(page, size, "8-exportiert-ganz");
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.getByTestId("job-card-menu").click();
       await expect(page.getByTestId("job-card-menu-list")).toBeVisible();
@@ -249,13 +247,13 @@ for (const size of [PHONE, DESKTOP]) {
 
 test.describe(`Vorschau ${PHONE.width}×${PHONE.height} on an iPhone`, TAG, () => {
   test.use({ userAgent: IPHONE_UA });
-  test("done: Video sichern", async ({ page, stub }, info) => {
+  test("done: Teilen", async ({ page, stub }, info) => {
     test.skip(info.project.name !== "pixel7", "a phone");
     await page.setViewportSize(PHONE);
     await fakeShareSheet(page);
     const job = await stub.seed("done", { filename: NAME });
     await open(page, job.id);
-    await expect(page.getByTestId("done-share")).toHaveText(/Video sichern/);
+    await expect(page.getByTestId("done-share")).toHaveText("Teilen");
     await snap(page, PHONE, "8-fertig-iphone");
   });
 });

@@ -29,3 +29,34 @@ export function takeRefine(jobId: string): boolean {
     return false;
   }
 }
+
+/**
+ * The editor's export hands over to the Vorschau: the editor marks the
+ * job when its export is done, right before it leaves; the Vorschau
+ * takes the mark once when it mounts. Marked, it fetches the file ahead
+ * (as for an export finished during its own visit), says "Dein Video ist
+ * fertig" and puts the focus on Teilen / Herunterladen. Same rules as
+ * the refine mark: one per tab, any take clears it, blocked storage
+ * marks nothing (the Vorschau then just shows the export).
+ */
+export const JUST_EXPORTED_KEY = "cleocuts.justExported.v1";
+
+/** This job's export just finished in the editor, which now leaves to its Vorschau. */
+export function markJustExported(jobId: string): void {
+  try {
+    sessionStorage.setItem(JUST_EXPORTED_KEY, jobId);
+  } catch {
+    /* storage blocked: the Vorschau shows the export without the hand-off */
+  }
+}
+
+/** Whether the editor just handed this job's export over; clears the mark. */
+export function takeJustExported(jobId: string): boolean {
+  try {
+    const marked = sessionStorage.getItem(JUST_EXPORTED_KEY);
+    if (marked !== null) sessionStorage.removeItem(JUST_EXPORTED_KEY);
+    return marked === jobId;
+  } catch {
+    return false;
+  }
+}

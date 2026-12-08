@@ -1,6 +1,6 @@
 "use client";
 /**
- * Fertigstellen on the Vorschau (plan D12): the server renders the edit
+ * Exportieren on the Vorschau (plan D12): the server renders the edit
  * as stored (POST /render, source "stored"), without the editor. The
  * steps are finish.ts runFinish:
  *
@@ -50,7 +50,7 @@ export type Finish = {
   needsEditor: boolean;
   /** Why it didn't start, worded (preview-error); null otherwise. */
   error: string | null;
-  /** Fertigstellen (a second call while one runs does nothing). */
+  /** Exportieren (a second call while one runs does nothing). */
   finish: () => void;
 };
 

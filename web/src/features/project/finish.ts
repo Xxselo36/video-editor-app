@@ -1,5 +1,5 @@
 /**
- * Fertigstellen on the Vorschau without React (useFinish wraps it), and
+ * Exportieren on the Vorschau without React (useFinish wraps it), and
  * what it checks first (plan D12, never an older cut): changes this
  * device keeps for the job that the server doesn't have, the editor's
  * copies of the timeline (editor/session/unsavedKey) and of the edit

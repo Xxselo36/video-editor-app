@@ -138,6 +138,28 @@ function routeTitle(pathname: string, t: ReturnType<typeof useT>): string {
   return t("app.projects.title");
 }
 
+// lucide 1.x CircleCheck (ISC), drawn inline as the menu icons are
+// (navIcons.tsx): the shell is in the first load of every app screen.
+function SuccessIcon() {
+  return (
+    <svg
+      className={s.barIcon}
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="m16 9-5.5 5.5L8 12" />
+    </svg>
+  );
+}
+
 /**
  * The phone top bar: the mark, the screen's title (its <h1> is there for
  * screen readers, PageTitle) and the screen's action at the end. Clear
@@ -168,7 +190,8 @@ function TopBar({ pathname, slot }: { pathname: string; slot: (el: HTMLElement |
       >
         <LogoMark size={26} idPrefix="cleoTop" />
         <span className={s.barTitle} aria-hidden="true">
-          {asked?.title ?? routeTitle(pathname, t)}
+          {asked?.icon === "success" && <SuccessIcon />}
+          <span className={s.barText}>{asked?.title ?? routeTitle(pathname, t)}</span>
         </span>
         <div ref={slot} className={s.trailing} />
       </div>

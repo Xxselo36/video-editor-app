@@ -9,18 +9,19 @@
  *              changed since the analysis (speculative render)
  *   saving /   progress with the stage; "You can leave" (the project
  *   rendering  page and its card show the rest)
- *   done       the Done view (download, share, post text, SRT / VTT,
- *              Edit again)
+ *   done       only its title ("Exportiert", the success check) for the
+ *              moment the editor leaves to the Vorschau, whose
+ *              "Exportiert" screen has the rest (useExportFlow hands
+ *              over); × goes there too
  *   failed     the cause, Try again; the edit is intact. The 2nd failure
  *              in a row says so ("We've been notified": the backend
  *              reports every render failure to Sentry)
  */
-import { CircleHelp, Download, X } from "lucide-react";
+import { CircleCheck, CircleHelp, Download, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLang, useT } from "@/i18n";
 import { useMe } from "@/lib/account";
 import { stageText } from "@/lib/errors";
-import { DoneView } from "@/features/project/DoneView";
 import { clock, costHelp, costLine } from "@/features/project/exportsInfo";
 import type { ExportFlow } from "./useExportFlow";
 import s from "./exportSheet.module.css";
@@ -32,7 +33,6 @@ export function ExportSheet({
   seconds,
   offline,
   reexport,
-  onNewVideo,
 }: {
   flow: ExportFlow;
   phone: boolean;
@@ -43,7 +43,6 @@ export function ExportSheet({
   offline: boolean;
   /** The project was exported before (its export stays until this one). */
   reexport: boolean;
-  onNewVideo: () => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -88,7 +87,7 @@ export function ExportSheet({
 
   const title =
     phase === "done"
-      ? t("app.export.doneTitle")
+      ? t("app.done.title")
       : phase === "failed"
         ? t("app.export.failedTitle")
         : phase === "confirm"
@@ -112,7 +111,6 @@ export function ExportSheet({
       <div
         ref={box}
         className={s.dialog}
-        data-wide={phase === "done" && !phone}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -123,6 +121,7 @@ export function ExportSheet({
         {phone && <span className={s.handle} aria-hidden />}
         <div className={s.head}>
           <h2 id={titleId} className={s.title}>
+            {phase === "done" && <CircleCheck className={s.check} size={18} strokeWidth={2} aria-hidden />}
             {title}
           </h2>
           {canClose && (
@@ -230,23 +229,6 @@ export function ExportSheet({
           </>
         )}
 
-        {phase === "done" && job && (
-          <div className={s.done}>
-            {flow.instant && (
-              <p className={s.muted} style={{ textAlign: "center" }} data-testid="export-instant">
-                {t("app.export.instantDone")}
-              </p>
-            )}
-            <DoneView
-              job={job}
-              inEditor
-              onEditAgain={flow.editAgain}
-              editAgainBusy={flow.reopening}
-              editAgainError={flow.reopenError}
-              onNewVideo={onNewVideo}
-            />
-          </div>
-        )}
       </div>
     </div>
   );

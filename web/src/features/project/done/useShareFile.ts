@@ -1,8 +1,8 @@
 "use client";
 /**
- * The export's files (the editor's Done view, the Vorschau's done state)
- * and saving the main one through the share sheet (../share.ts): "Save /
- * Share…" in the Done view, "Video sichern" on the Vorschau (plan D21).
+ * The export's files (the Vorschau's done state, also right after the
+ * editor's export) and sharing the main one through the share sheet
+ * (../share.ts): "Teilen" and the platform tiles (plan D21).
  *
  * iOS opens the share sheet only from a tap with no await before
  * navigator.share(): the file is fetched ahead and shared from the tap.
@@ -23,12 +23,14 @@
  *   failed     the fetch failed three times, or the browser can't share
  *              this file: the caller offers Download with a note
  *
- * `prefetch`: fetch as soon as media URLs work (the Done view; the
- * Vorschau as prefetchAhead says, once its frame has its picture, and
- * not while its video plays: a fetch ahead that started holds then, the
- * video comes first). A tap on "idle" fetches, then shares if the file
- * is in while the browser still counts that tap (TAP_COUNTS_MS; else
- * the next tap shares). Nothing downloads by itself (the owner's
+ * `prefetch`: fetch ahead (the Vorschau as prefetchAhead says: an export
+ * finished during the visit or handed over by the editor's export), once
+ * its frame has its picture, and not while its video plays (a fetch ahead
+ * that started holds then, the
+ * video comes first). A tap on "idle" or "preparing" asks for the file,
+ * then shares it if it is in while the browser still counts that tap
+ * (TAP_COUNTS_MS; else the next tap shares, and `late` says so). Nothing
+ * downloads by itself (the owner's
  * iPhone, 2026-11: the download landed in Files instead of Photos): a
  * share the user closed, or one while a sheet is open, leaves the file
  * ready for the next tap;
@@ -71,14 +73,15 @@ export function downloadHref(job: Pick<JobStatus, "id" | "renders_ok">, format: 
 export type Connection = { saveData?: boolean; type?: string };
 
 /** Whether the Vorschau fetches the export before the tap (D21): only one
- *  that finished while the page was open, and not on a connection that
- *  says it is metered (Data Saver, mobile data): the file can be large.
- *  A browser that says nothing about its connection still fetches it:
- *  Safari and every iOS browser have no navigator.connection, and the
- *  share path runs only there. The share sheet must open inside the tap
- *  with the file ready, and the creator just finished this video to save
- *  it. (The Vorschau also waits for its frame's picture and holds the
- *  fetch while its video plays: PreviewScreen.) */
+ *  that finished while the page was open (or that the editor's export
+ *  just handed over), and not on a connection that
+ *  says it is metered (Data Saver, mobile data: Chromium on Android says
+ *  so): the file can be large. A browser that says nothing about its
+ *  connection still fetches it: Safari and every iOS browser have no
+ *  navigator.connection. The share sheet must open inside the tap with
+ *  the file ready, and the creator just exported this video to share it.
+ *  (The Vorschau also waits for its frame's picture and holds the fetch
+ *  while its video plays: PreviewScreen.) */
 export function prefetchAhead(finishedHere: boolean, connection: Connection | undefined): boolean {
   return finishedHere && !connection?.saveData && connection?.type !== "cellular";
 }
@@ -86,8 +89,9 @@ export function prefetchAhead(finishedHere: boolean, connection: Connection | un
 export type ShareState = "off" | "idle" | "preparing" | "ready" | "failed";
 
 /** A ShareSession's state: how much of the file is here while it is
- *  fetched (whole percent / 100; null: unknown). */
-export type Prepared = { state: "preparing" | "ready" | "failed"; progress: number | null };
+ *  fetched (whole percent / 100; null: unknown). `late`: ready after a
+ *  tap asked for it, too late to share from that tap (needsSecondTap). */
+export type Prepared = { state: "preparing" | "ready" | "failed"; progress: number | null; late?: boolean };
 
 export type ShareSessionOptions = {
   /** One try at the file, on from where the last one stopped (FileFetch.next of the export's link). */
@@ -111,6 +115,13 @@ export type ShareSessionOptions = {
  *  activation: 5 s in WebKit and Chromium): a tap's fetch shares the
  *  file by itself only when it is in by then. */
 export const TAP_COUNTS_MS = 5_000;
+
+/** The file a tap asked for at `askedAt` came in `now`: too late to share
+ *  from that tap (the browser counts it no more, or says nothing about
+ *  it: Safari before 16.4), so the next tap shares. */
+export function needsSecondTap(askedAt: number, now: number, active: boolean | undefined): boolean {
+  return now - askedAt >= TAP_COUNTS_MS || !active;
+}
 
 /** Why a try was stopped by hold(): a pause, not a failure. */
 const HELD = "held";
@@ -234,9 +245,10 @@ export class ShareSession {
       let cut = false;
       try {
         this.file = await load(ctrl.signal, onProgress);
-        this.set({ state: "ready", progress: null });
         const at = this.askedAt;
-        if (at !== null && this.clock() - at < TAP_COUNTS_MS && nav?.userActivation?.isActive) this.tap();
+        const late = at !== null && needsSecondTap(at, this.clock(), nav?.userActivation?.isActive);
+        this.set({ state: "ready", progress: null, ...(late ? { late } : {}) });
+        if (at !== null && !late) this.tap();
         return;
       } catch {
         if (signal.aborted) return;
@@ -292,7 +304,16 @@ export function useShareFile(
   job: Pick<JobStatus, "id" | "renders_ok" | "download_names">,
   file: ExportFile | undefined,
   { on, prefetch }: { on: boolean; prefetch: boolean },
-): { state: ShareState; progress: number | null; share: () => void } {
+): {
+  state: ShareState;
+  progress: number | null;
+  /** Ready after the tap at `askedAt`, too late to share from it. */
+  late: boolean;
+  /** When the last tap asked for this file (performance.now()); null: none did. */
+  askedAt: number | null;
+  /** A tap: shares when ready, else asks for the file. Its time (performance.now()). */
+  share: () => number;
+} {
   const mediaReady = useMediaReady();
   const jobId = job.id;
   const gen = job.renders_ok ?? 0;
@@ -360,10 +381,12 @@ export function useShareFile(
   }, [live, go, askedAt, key, jobId, gen, format, name, bytes]);
 
   const share = () => {
+    const at = performance.now();
     if (state === "ready") {
       if (session.current?.key === key) session.current.s.tap();
-    } else if (state === "idle") setTap({ key, at: performance.now() });
+    } else if (state === "idle" || state === "preparing") setTap({ key, at });
+    return at;
   };
 
-  return { state, progress, share };
+  return { state, progress, late: state === "ready" && !!mine?.late, askedAt, share };
 }

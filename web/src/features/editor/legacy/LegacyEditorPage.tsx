@@ -17,8 +17,12 @@
  * Back (D14): the v2 editor returns to the Vorschau, as the history entry
  * before it when its Feinschliff opened the editor (no second Vorschau
  * entry), else pushed; so does leaving its export sheet while the export
- * runs or once it is done. A project deleted meanwhile leads to Projects.
- * The v1 editor goes to the dashboard as before.
+ * runs. Once the export is done the editor hands over to the Vorschau's
+ * "Exportiert" screen: back to it when Feinschliff opened the editor,
+ * else the Vorschau replaces the editor in the history (Back from there
+ * would open the editor of a done project, which itself replaces to the
+ * Vorschau: a flash and a loop). A project deleted meanwhile leads to
+ * Projects. The v1 editor goes to the dashboard as before.
  */
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -95,6 +99,16 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
     if (fromRefine) router.back();
     else router.push(`/app/p/${jobId}`);
   };
+  // v2: the export is done, on to the Vorschau in the editor's place.
+  // Back only once: the sheet's × after done comes here again.
+  const wentBack = useRef(false);
+  const toExported = () => {
+    flushPhraseSave();
+    if (fromRefine && !wentBack.current) {
+      wentBack.current = true;
+      router.back();
+    } else router.replace(`/app/p/${jobId}`);
+  };
   const [attempt, setAttempt] = useState(0);
   // UT4 opt-in: this browser asks for the v2 export captions.
   const captionsV2 = useCaptionsV2();
@@ -110,10 +124,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
       });
     },
     onLeave: backToPreview,
-    onReopened: () => {
-      setLoad({ state: "loading" });
-      setAttempt((n) => n + 1);
-    },
+    onExported: toExported,
   });
 
   useEffect(() => {
@@ -285,7 +296,6 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         // A project pinned to the v1 burn keeps that look (UT4 F11): the
         // v2 Style tab doesn't change its export.
         reedit={exportedBefore ? { captionsKept: job.caption_engine === "v1" } : null}
-        onNewVideo={() => router.push("/app/new")}
       />
     );
   }

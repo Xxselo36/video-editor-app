@@ -1,7 +1,7 @@
 /**
  * The Vorschau (PR2, plan D11 to D14, D21; mockups docs/mockups/start
  * 4-vorschau, -fertigstellen, -sichern): /app/p/<id> of a project on the
- * v2 editor. Export ("Fertigstellen") renders the edit as the server
+ * v2 editor. Export ("Exportieren") renders the edit as the server
  * stores it, without the editor (POST /render, source "stored"), with
  * the captions the preview shows; it waits for the editor's last saves
  * and never exports an older cut or one that misses this device's
@@ -36,6 +36,7 @@ import {
   holdRequests,
   lengthOf,
   openRefine,
+  noShareSheet,
   openVorschau,
   pickStyle,
   previewPosts,
@@ -92,6 +93,8 @@ test.describe("the Vorschau", TAG, () => {
   test("no caption opt-in: the note under the frame; an untouched edit with its render ready is done at once", async ({ page, stub }) => {
     const job = await stub.seed("review_speech", { spec: "ready" });
     const renders = renderPosts(page, job.id);
+    // (a phone downloads too, whatever this Chromium can share)
+    await noShareSheet(page);
     await openVorschau(page, job.id);
     await expect(vorschau(page)).toHaveAttribute("data-state", "ready");
     await expect(page.getByTestId("preview-captions-after")).toHaveText("You'll see the captions once it's exported.");
@@ -1213,7 +1216,7 @@ test.describe("the Vorschau and changes the server doesn't have yet", TAG, () =>
     await expect(vorschau(page)).toHaveAttribute("data-state", "finishing");
     await expect(page.getByTestId("preview-refine")).toHaveCount(0);
     await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 60_000 });
-    await expect(page.getByTestId("preview-refine")).toHaveText("Fine-tune");
+    await expect(page.getByTestId("preview-refine")).toHaveText("Edit again");
   });
 
   test("sentence edits on a project without an edit document: Export says they are exported from Fine-tune; nothing rendered", async ({
