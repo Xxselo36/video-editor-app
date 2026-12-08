@@ -1431,7 +1431,8 @@ def _render(ctx: Attempt) -> dict[str, Any]:
     progress = ProgressWriter(job_id)
     _db_retry(job_id, "starting the render", store.patch_status, job_id,
               ("processing",), **errors.stage_fields(errors.stage_message(
-                  "render.prepare", "Rendering…")), progress=1.0)
+                  "render.prepare", "Rendering…")), progress=1.0,
+              render_started_at=time.time())
     ws = _fresh(workspace(job_id, f"render-a{t.attempts}"))
     degraded = llm_degraded(ctx, render=True)
     obs = llm.Observer(skip=degraded)
@@ -1459,6 +1460,10 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                                                       subtitles)
                 if captions and _accepts(render_fn, "captions"):
                     extra["captions"] = captions
+                # A quality below the mezz's: the export scaled down.
+                short = exports.out_short_side(job, job.render_quality)
+                if short and _accepts(render_fn, "out_short"):
+                    extra["out_short"] = short
                 with llm.observing(obs):
                     result = render_fn(
                         job_id=job_id, gen=gen, mezz_key=mezz_key,

@@ -740,7 +740,10 @@ def test_render_r2_signature_takes_captions_last():
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
               and n.name == "render_r2")
     names = [a.arg for a in fn.args.args]
-    assert names[-1] == "captions" and ast.unparse(fn.args.defaults[-1]) == "None"
+    # captions, then the export quality's out_short: optional kwargs
+    # after the old ones (an API deployed before Modal leaves them out)
+    assert names[-2:] == ["captions", "out_short"]
+    assert [ast.unparse(d) for d in fn.args.defaults[-2:]] == ["None", "None"]
     src = (REPO / "backend" / "modal_render.py").read_text()
     # the Modal image builds the layer and points captions_v2 at it
     for needle in ("NODE_SHA256", "npm ci", "node build.mjs", "CLEO_CAPTION_LAYER_DIR",

@@ -947,9 +947,13 @@ def render_primary(
     cancel_check: Callable[[], bool] | None = None,
     progress: Callable[[str, float], None] | None = None,
     trace: str | None = None,
+    out_short: int | None = None,
 ) -> dict[str, Any]:
     """Cut + captions + encode in one ffmpeg pass (module doc). Returns
-    {frames, band, path: 'select'|'segments', clips, plan}."""
+    {frames, band, path: 'select'|'segments', clips, plan, size}.
+    `out_short`: the export's short side in px below the mezz's (an
+    export quality, backend/exports.py): the captions are drawn at the
+    mezz's size and the frame scaled down in the same pass."""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     timings = timings if timings is not None else {}
@@ -986,6 +990,12 @@ def render_primary(
         # CLEO_LOUDNORM of its own, so a loudness in the spec is applied.
         loudness=spec.get("loudness"),
         segment_inputs=seg)
+    size = (src["W"], src["H"])
+    if out_short and min(size) > int(out_short):
+        from backend.pipeline import scaled_size
+        size = scaled_size(src["W"], src["H"], int(out_short))
+        graph = graph.replace("[vout]", "[vfull]") + (
+            f";[vfull]scale={size[0]}:{size[1]}:flags=lanczos,setsar=1[vout]")
     from src.ffmpeg_utils import filter_complex_args, get_ffmpeg_path, knows_alpha_mode
     cmd = [get_ffmpeg_path(), "-y", "-v", "error"]
     if layer_in is None:
@@ -1046,7 +1056,7 @@ def render_primary(
                 print(line[-1], flush=True)
     timings["encode"] = round(time.monotonic() - t, 3)
     return {"frames": frames, "band": band, "path": "segments" if seg else "select",
-            "clips": len(clips), "plan": {k: plan.get(k) for k in ("pages", "presetId", "approximate", "fonts", "stripped")}}
+            "clips": len(clips), "size": list(size), "plan": {k: plan.get(k) for k in ("pages", "presetId", "approximate", "fonts", "stripped")}}
 
 
 def _feed(node: subprocess.Popen, layer_in: dict[str, Any]) -> None:

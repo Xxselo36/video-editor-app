@@ -82,6 +82,9 @@ Test API (only this script registers it; never part of the backend):
               render: "ok" | "fail"; render_seconds; slow_rebuild (s
               every /edit-segments waits before its rebuild)
               renders_ok (UX11: successful exports so far)
+              video_size ([w, h] of the mezz, the export quality's
+                             ceiling; null: an old job without it;
+                             default the phone frame 1080x1920 / 1920x1080)
               span: {text?, fail?, seconds?} (backlog #20: what POST
                              /jobs/{id}/transcribe-span "hears"; no Groq)
               spec: "ready"  (UX11, review seeds) a finished speculative
@@ -511,7 +514,14 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                 "cut_ranges": cuts,
                 "language": data["language"], "audio_warnings": audio_warnings or [],
                 "audio_levels": {}, "scene_events": [],
-                "doc": doc, "peaks_path": peaks}
+                "doc": doc, "peaks_path": peaks,
+                # A phone's 1080p frame (the stub clips are smaller): the
+                # export offers 720p and 1080p, as for a real upload.
+                **clip_sizes(orientation)}
+
+    def clip_sizes(orientation: str) -> dict[str, list[int]]:
+        size = [1920, 1080] if orientation == "landscape" else [1080, 1920]
+        return {"source_size": list(size), "video_size": list(size)}
 
     def review_fields(res: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
         """The job fields _run_analyze_inner commits for a finished analysis."""
@@ -523,7 +533,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                     audio_warnings=res["audio_warnings"], audio_levels=res["audio_levels"],
                     scene_events=res["scene_events"], doc=res.get("doc"), doc_rev=0,
                     # both stub clips are 30 fps CFR, like a new job's mezz (UT3)
-                    mezz_fps=30.0, mezz_cfr=True)
+                    mezz_fps=30.0, mezz_cfr=True,
+                    source_size=res.get("source_size"), video_size=res.get("video_size"))
 
     # ── fake analysis (the real worker around it) ─────────────────────
     def source_is_wide(path: str) -> bool:
@@ -887,6 +898,12 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             store.update(job.id, created_at=time.time() - float(opts["age_s"]))
         if opts.get("renders_ok") is not None:
             store.update(job.id, renders_ok=int(opts["renders_ok"]))
+        if "video_size" in opts:
+            # [w, h] of the mezz (the export's quality ceiling); null: a
+            # job analysed before it was recorded.
+            size = opts["video_size"]
+            store.update(job.id, video_size=list(size) if size else None,
+                         source_size=list(size) if size else None)
         if opts.get("spec") == "ready" and store.get(job.id).status == "awaiting_review":
             seed_spec(job.id, clip or "grid", orientation)
         set_cfg(job.id, proxy=opts.get("proxy") or proxy, render=opts.get("render") or "ok",
