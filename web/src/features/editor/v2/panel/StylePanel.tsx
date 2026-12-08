@@ -1,7 +1,9 @@
 "use client";
 /**
- * "Style" (UX7 placeholder): the 12 caption styles of the engine as static
- * tiles over a frame of the user's video, the job's style marked. Live
+ * "Style" (UX7 placeholder): the 12 shipped caption styles as static
+ * tiles over a frame of the user's video, the job's style marked. Only the
+ * shipped twelve: this panel serves v1 docs (and the moment before the doc
+ * loads), whose exports cannot draw the catalogue v2 looks. Live
  * switching, the recommended row and "Customize" come with UT5
  * (features/captions-ui StylePanel) into this tab.
  */
@@ -9,7 +11,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { useLang, useT } from "@/i18n";
 import { migratePresetId } from "@/lib/captions/migrate";
 import { presetName } from "@/lib/captions/presetNames";
-import { LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { SHIPPED_PRESETS } from "@/lib/captions/presetIds";
 import s from "../editor.module.css";
 
 /** The video's current frame, cropped to the tile (neck/chest band). */
@@ -64,7 +66,7 @@ export function StylePanel({
     <div className={`${s.scroll} ${s.styleScroll}`} data-testid="ed-style">
       <div className={s.label}>{t("editor.style.heading")}</div>
       <ul className={s.tiles}>
-        {LAUNCH_PRESETS.map((id) => (
+        {SHIPPED_PRESETS.map((id) => (
           <li key={id} className={s.tile} aria-current={id === current ? "true" : undefined} data-testid={`ed-tile-${id}`}>
             <span className={s.tileImg}>
               <FrameCanvas videoRef={videoRef} />

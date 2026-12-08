@@ -99,6 +99,45 @@ describe("tileInkBox: what a tile's band must hold", () => {
     const m = at("marker");
     expect(m.layout.box.left - m.ink.left).toBeCloseTo((0.02 + 0.15 / 2) * m.layout.px, 9);
   });
+
+  it("holds Comic's box with its hard shadow and its slant, more to the shadow's side", () => {
+    const { layout, ink } = at("comic");
+    const px = layout.px;
+    expect(ink.right - layout.box.right).toBeGreaterThan((0.32 + 0.1) * px);
+    expect(layout.box.left - ink.left).toBeGreaterThan(0.32 * px);
+    expect(ink.right - layout.box.right).toBeGreaterThan(layout.box.left - ink.left);
+    expect(ink.bottom - layout.box.bottom).toBeGreaterThan((0.2 + 0.12) * px - 0.22 * px);
+  });
+
+  it("holds Chat's bubble tail below its box", () => {
+    const chat = at("chat");
+    const card = at("card");
+    // Follow Along's card: the same face, no tail
+    expect(chat.ink.bottom - chat.layout.lines.at(-1)!.baseline).toBeGreaterThan(
+      card.ink.bottom - card.layout.lines.at(-1)!.baseline + 0.3 * chat.layout.px,
+    );
+  });
+
+  it("holds News Bar's band above and below but not across the frame", () => {
+    const { layout, ink } = at("news");
+    expect(ink.left).toBe(layout.box.left);
+    expect(ink.right).toBe(layout.box.right);
+    expect(layout.box.top - ink.top).toBeGreaterThan((0.32 + 0.12) * layout.px - 1e-9);
+    expect(ink.right - ink.left).toBeLessThan(W * 0.55);
+  });
+
+  it("holds Scribble's ring around the spoken word", () => {
+    const { layout, ink } = at("scribble");
+    expect(layout.box.left - ink.left).toBeCloseTo((0.18 + 0.085) * layout.px, 9);
+    expect(layout.box.top - ink.top).toBeCloseTo((0.24 * 1.12 + 0.085) * layout.px, 9);
+  });
+
+  it("leaves the shipped tiles as they were: Subtitle Bar and Highlight Box keep their text block", () => {
+    for (const id of ["subtitle", "boxed", "mega", "clipper"]) {
+      const { layout, ink, style } = at(id);
+      if (style.highlight.mode !== "scale") expect(ink, id).toEqual(layout.box);
+    }
+  });
 });
 
 describe("coverRect: the picture under the caption", () => {

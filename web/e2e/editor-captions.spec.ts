@@ -18,6 +18,12 @@ import { API } from "./support/env";
 import { cutWords } from "./support/vorschau";
 
 const TAG = { tag: "@editor-v2" };
+/** English tile names (editor.style.preset.<id>) of the styles the wave-2 test reads. */
+const NAMES: Record<string, string> = {
+  power: "Power", mega: "Mega", clipper: "Clipper", punch: "One Word", edge: "Color Edge", headline: "Headline",
+  extrude: "3D", sticker: "Sticker", banner: "Banner", comic: "Comic", subtitle: "Subtitle Bar", minimal: "Minimal",
+  card: "Follow Along", chat: "Chat", news: "News Bar", cinema: "Cinema",
+};
 const STORAGE = { "cleocuts.editor.tourDone.v1": "1", "cleocuts.captions.engine.v1": "v2" };
 
 type Hook = {
@@ -81,9 +87,9 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await showCaption(page);
     const before = (await hook(page))!.preset;
     await openStyle(page);
-    // all eighteen live (12 shipped + the catalogue v2's wave 1), three recommended on top, nothing greyed for English
+    // all 28 live (12 shipped + the catalogue v2's waves 1 and 2), three recommended on top, nothing greyed for English
     await expect(page.getByTestId("ed-style-recommended").getByRole("button")).toHaveCount(3);
-    await expect(page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])")).toHaveCount(18);
+    await expect(page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])")).toHaveCount(28);
     await expect(page.locator("[data-testid^=ed-tile-]:disabled")).toHaveCount(0);
     // tiles are drawn by the engine (no PNG previews)
     await expect(page.getByTestId("ed-tile-power")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
@@ -143,6 +149,51 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
       await expect(row.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
       await expect(row.getByRole("button", { name: "#FF8A00" })).toHaveCount(0);
     }
+  });
+
+  test("wave 2: a box look draws, saves and offers the colours that read on its surface", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    const recommended = await page.getByTestId("ed-style-recommended").locator("[data-testid^=ed-tile-]").evaluateAll((els) =>
+      els.map((e) => e.getAttribute("data-testid")!.slice("ed-tile-".length)),
+    );
+    // the new looks sit in their sections in picker order (a recommended one is on top instead)
+    const inGroup = (group: string, ids: string[]) =>
+      expect(page.getByTestId(`ed-style-group-${group}`).locator("[data-testid^=ed-tile-]")).toHaveText(
+        ids.filter((id) => !recommended.includes(id)).map((id) => NAMES[id]),
+      );
+    await inGroup("hook", ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"]);
+    await inGroup("read", ["subtitle", "minimal", "card", "chat", "news", "cinema"]);
+    // News Bar: drawn by the engine, the pick reaches the preview and the doc
+    const news = page.getByTestId("ed-tile-news");
+    await news.scrollIntoViewIfNeeded();
+    await expect(news).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    await news.click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("news");
+    await expect.poll(async () => (await savedStyle(stub, job.id)).presetId, { timeout: 10_000 }).toBe("news");
+    // Word Pills: the spoken word's pill is never white or yellow (it would vanish on the white pills)
+    await page.getByTestId("ed-tile-pills").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("pills");
+    await page.getByTestId("ed-style-customize").click();
+    const text = page.getByTestId("ed-style-text-color");
+    const highlight = page.getByTestId("ed-style-highlight-color");
+    await expect(highlight.getByRole("button", { name: "#FF8A00" })).toBeVisible();
+    await expect(highlight.getByRole("button", { name: "#FFFFFF" })).toHaveCount(0);
+    await expect(highlight.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
+    // Follow Along: dark text colours for its white card, no light ones
+    await page.getByTestId("ed-tile-card").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("card");
+    await expect(text.getByRole("button", { name: "#1D4ED8" })).toBeVisible();
+    await expect(text.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
+    await text.getByRole("button", { name: "#1D4ED8" }).click();
+    await expect.poll(async () => (await savedStyle(stub, job.id)).overrides, { timeout: 10_000 }).toMatchObject({ textColor: "#1D4ED8" });
+    // Cinema marks no spoken word: no highlight row
+    await page.getByTestId("ed-tile-cinema").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("cinema");
+    await expect(text).toBeVisible();
+    await expect(highlight).toHaveCount(0);
   });
 
   test("Customize: collapsed; words per caption and size change the preview and the doc", async ({ page, stub }) => {

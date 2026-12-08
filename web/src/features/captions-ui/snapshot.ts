@@ -76,6 +76,11 @@ export function coverRect(fw: number, fh: number, W: number, H: number): Rect {
  * shadow layers (3D block, colour split; the spoken word's further out)
  * reach past the letters, and a bar highlight reaches past its word
  * (padding and half its slant) and, under the text, below the last line.
+ * A box drawn behind the text (a label, a card, a bubble, word pills)
+ * adds its padding around the real ink, its hard shadow, a bubble's
+ * tail and, slanted, half its slant; a full-width band adds its padding
+ * above and below (it runs off the tile's sides, as on the video); a ring
+ * around the spoken word adds its padding and stroke.
  */
 export function tileInkBox(layout: PageLayout, style: CaptionStyle): Box {
   let { left, right, top, bottom } = layout.box;
@@ -102,8 +107,43 @@ export function tileInkBox(layout: PageLayout, style: CaptionStyle): Box {
     const last = layout.lines[layout.lines.length - 1];
     if (last) bottom = Math.max(bottom, last.baseline + ((H.offset ?? 0.12) + (H.thickness ?? 0.08)) * px);
   }
+  if (H.mode === "circle") {
+    const t = H.thickness ?? 0.07;
+    const side = ((H.padX ?? 0.22) + t) * px;
+    const vert = ((H.padY ?? 0.2) * RING_TALL + t) * px;
+    left -= side;
+    right += side;
+    top -= vert;
+    bottom += vert;
+  }
+  const B = style.box;
+  if (B && style.boxFit === "ink") {
+    // the box hugs the real ink (accents, descenders), plus its padding
+    const first = layout.lines[0];
+    const last = layout.lines[layout.lines.length - 1];
+    if (layout.ink && first && last) {
+      top = Math.min(top, first.baseline - layout.ink.top * px);
+      bottom = Math.max(bottom, last.baseline + layout.ink.bottom * px);
+    }
+    top -= B.padY * px + (B.accent?.height ?? 0) * px;
+    bottom += B.padY * px;
+    if (B.mode !== "band") {
+      const sh = B.shadow;
+      left -= B.padX * px - Math.min(0, sh?.dx ?? 0) * px;
+      right += B.padX * px + Math.max(0, sh?.dx ?? 0) * px;
+      top += Math.min(0, sh?.dy ?? 0) * px;
+      bottom += Math.max(0, sh?.dy ?? 0) * px + (B.tail ? TAIL * px : 0);
+      const slant = Math.abs(Math.tan(((style.transform?.skewDeg ?? 0) * Math.PI) / 180)) * ((bottom - top) / 2);
+      left -= slant;
+      right += slant;
+    }
+  }
   return { left, right, top, bottom };
 }
+/** A ring is drawn this much taller than its padding (draw.ts ringReach). */
+const RING_TALL = 1.12;
+/** How far a speech bubble's tail reaches below its box, × font size (draw.ts TAIL_REACH). */
+const TAIL = 0.42 * 0.85;
 
 /** A video draws once it has a frame, an image once it has loaded. */
 function hasPicture(f: CanvasImageSource): boolean {
