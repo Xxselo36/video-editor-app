@@ -3,7 +3,8 @@
  * The export sheet of the v2 editor (UX11; DF mock "Desktop-Export" /
  * "Handy-Export"): a modal on desktop, a bottom sheet on the phone.
  *
- *   confirm    what is exported ("9:16 · 0:28") and what it costs —
+ *   confirm    what is exported ("9:16 · 0:28"), its quality (720p,
+ *              1080p, 4K: up to the video's own) and what it costs —
  *              exportsInfo.costLine: "Free", the free exports left, or
  *              the minutes it records; "ready instantly" when nothing
  *              changed since the analysis (speculative render)
@@ -22,7 +23,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useLang, useT } from "@/i18n";
 import { useMe } from "@/lib/account";
 import { stageText } from "@/lib/errors";
+import { formatPct } from "@/lib/percent";
+import { workLine } from "@/features/jobs/workProgress";
+import { useExportProgress } from "@/features/project/exportProgress";
 import { clock, costHelp, costLine } from "@/features/project/exportsInfo";
+import { QualityPicker } from "@/features/project/quality/QualityPicker";
+import { qualitiesOf } from "@/features/project/quality/quality";
 import type { ExportFlow } from "./useExportFlow";
 import s from "./exportSheet.module.css";
 
@@ -51,6 +57,8 @@ export function ExportSheet({
   const box = useRef<HTMLDivElement>(null);
   const [help, setHelp] = useState(false);
   const { phase, job } = flow;
+  // While it renders: the percent and the time left (exportProgress.ts).
+  const run = useExportProgress(phase === "rendering" ? job : null, flow.quality);
 
   const closeRef = useRef(flow.close);
   useEffect(() => {
@@ -94,7 +102,17 @@ export function ExportSheet({
           ? t("app.export.title")
           : t("app.export.exportingTitle");
   const canClose = phase !== "saving";
-  const progress = job?.status === "processing" ? Math.max(1, Math.min(100, job.progress || 0)) : null;
+  const progress = phase === "rendering" ? run.pct : null;
+  const leftLine =
+    phase !== "rendering" || job?.status !== "processing"
+      ? null
+      : run.queued
+        ? job.queue_position
+          ? t("app.export.queued", { n: job.queue_position })
+          : null
+        : run.left
+          ? workLine(run.left, t, lang)
+          : null;
   const stage =
     phase === "saving"
       ? t("app.export.saving")
@@ -144,6 +162,7 @@ export function ExportSheet({
               <p className={s.line} style={{ fontVariantNumeric: "tabular-nums" }} data-testid="export-summary">
                 {summary}
               </p>
+              <QualityPicker offered={qualitiesOf(job)} value={flow.quality} onChange={flow.pickQuality} className={s.quality} />
               <div className={s.cost} data-testid="export-cost">
                 <span>{cost ? cost.text : t("app.export.costLoading")}</span>
                 {helpText && (
@@ -188,10 +207,16 @@ export function ExportSheet({
         )}
 
         {(phase === "saving" || phase === "rendering") && (
-          <div aria-live="polite">
-            <p className={s.line} data-testid="export-stage">
-              {stage}
-              {progress !== null && <span className={s.muted}>{`  ${Math.round(progress)} %`}</span>}
+          <div>
+            {/* (the stage is said when it changes; the percent and the
+                time left are read where they are, not every second) */}
+            <p className={`${s.line} ${s.stageLine}`} data-testid="export-stage">
+              <span aria-live="polite">{stage}</span>
+              {progress !== null && (
+                <span className={s.pct} data-testid="export-pct">
+                  {formatPct(progress, lang)}
+                </span>
+              )}
             </p>
             <div className={s.bar} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress ?? undefined} aria-label={stage}>
               <div
@@ -200,10 +225,12 @@ export function ExportSheet({
                 style={progress !== null ? { width: `${progress}%` } : undefined}
               />
             </div>
+            {leftLine && (
+              <p className={s.left} data-testid="export-eta" data-kind={run.queued ? "queued" : (run.left?.kind ?? "none")}>
+                {leftLine}
+              </p>
+            )}
             <p className={s.muted}>{t("app.export.canLeave")}</p>
-            {job?.queue_position ? (
-              <p className={s.muted}>{t("app.export.queued", { n: job.queue_position })}</p>
-            ) : null}
           </div>
         )}
 

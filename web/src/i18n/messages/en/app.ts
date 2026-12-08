@@ -549,6 +549,11 @@ export const enApp = {
   "app.export.failedAgain": "The export failed again. We've been notified.",
   "app.export.editsSafe": "Your edits are saved.",
   "app.export.tryAgain": "Try again",
+  // Before an export: its resolution, offered up to the video's own. 2160 = 4K.
+  "app.export.quality": "Quality",
+  "app.export.quality720": "720p",
+  "app.export.quality1080": "1080p",
+  "app.export.quality2160": "4K",
   "app.done.play": "Play",
   "app.done.preparing": "Preparing…",
   // {pct}: formatted for the language, percent sign included ("42%", "42 %")

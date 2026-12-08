@@ -29,6 +29,7 @@ import { describeError, jobErrorText } from "@/lib/errors";
 import type { JobStatus } from "@/features/jobs/types";
 import { useWatchWhileHidden } from "@/features/jobs/watchWhileHidden";
 import { markJustExported } from "@/features/project/nav";
+import { chosenQuality, type Quality } from "@/features/project/quality/quality";
 
 export type ExportPhase = "closed" | "confirm" | "saving" | "rendering" | "done" | "failed";
 
@@ -47,6 +48,10 @@ export type ExportFlow = {
   failures: number;
   /** Saving or rendering: the editor's Export shows "Exporting…". */
   busy: boolean;
+  /** The export's quality: the user's pick, else the job's default
+   *  (null: a server without the choice, or the job not read yet). */
+  quality: Quality | null;
+  pickQuality: (q: Quality) => void;
   open: (actions: { save: () => Promise<void>; reset: () => void }) => void;
   confirm: () => void;
   retry: () => void;
@@ -62,8 +67,8 @@ export function useExportFlow({
   onExported,
 }: {
   jobId: string;
-  /** POST /render with the editor's captions (startRender). */
-  render: () => Promise<{ outcome: "started" | "not_in_review"; job: JobStatus | null }>;
+  /** POST /render with the editor's captions (startRender), at `quality`. */
+  render: (quality: Quality | null) => Promise<{ outcome: "started" | "not_in_review"; job: JobStatus | null }>;
   /** Close while it renders: the project page. */
   onLeave: () => void;
   /** The export is done: on to its Vorschau, in place of the editor
@@ -77,6 +82,9 @@ export function useExportFlow({
   // render, so a language switch in the header rewords it.
   const [error, setError] = useState<Wording | null>(null);
   const [failures, setFailures] = useState(0);
+  const [picked, setPicked] = useState<Quality | null>(null);
+  // The quality as the sheet shows it, for start() (a retry too).
+  const qualityRef = useRef<Quality | null>(null);
   // POST /render answered: from then on the job's state is the truth.
   const [posted, setPosted] = useState(false);
   // A hidden tab: "your video is ready" comes from the jobs store's poll.
@@ -178,7 +186,7 @@ export function useExportFlow({
     setPosted(false);
     setPhase("rendering");
     renderRef
-      .current()
+      .current(qualityRef.current)
       .then(({ outcome, job: j }) => {
         if (j) setJob(j);
         setPosted(true);
@@ -237,12 +245,21 @@ export function useExportFlow({
     setPhase("closed");
   }, [onLeave]);
 
+  // The quality as it shows: read by start() from the ref (written in an
+  // effect, as the other refs here).
+  const quality = chosenQuality(job, picked);
+  useEffect(() => {
+    qualityRef.current = quality;
+  });
+
   return {
     phase,
     job,
     error: error?.(t) ?? null,
     failures,
     busy: phase === "saving" || phase === "rendering",
+    quality,
+    pickQuality: setPicked,
     open,
     confirm,
     retry,

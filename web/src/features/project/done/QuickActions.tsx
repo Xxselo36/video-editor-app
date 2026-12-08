@@ -13,6 +13,7 @@ import { useLang, useT } from "@/i18n";
 import { useMediaReady } from "@/lib/api";
 import type { JobStatus } from "@/features/jobs/types";
 import { downloadLabel, editAgainNote } from "../exportsInfo";
+import { renderedQuality } from "../quality/quality";
 import { CaptionFiles } from "./CaptionFiles";
 import { downloadHref, type ExportFile } from "./useShareFile";
 import s from "../preview.module.css";
@@ -66,7 +67,7 @@ export function QuickActions({
         >
           <Icon icon={Download} size={18} className={s.rowIcon} />
           <span className={s.rowLabel}>{t("app.done.download")}</span>
-          <span className={s.rowMeta}>{downloadLabel(d.format, d.bytes, job.output_aspect ?? null, t)}</span>
+          <span className={s.rowMeta}>{downloadLabel(d.format, d.bytes, job.output_aspect ?? null, t, renderedQuality(job))}</span>
         </a>
       ))}
       <CaptionFiles job={job} />

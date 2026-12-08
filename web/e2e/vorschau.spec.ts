@@ -78,7 +78,8 @@ test.describe("the Vorschau", TAG, () => {
     await expect(finish).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByTestId("preview-refine")).toHaveCount(0);
     // The edit as stored, with the captions this browser opted in to.
-    expect(renders).toEqual([{ client: "v2", source: "stored", disabled_cuts: [], caption_engine: "v2" }]);
+    // (1080p: the default for the phone's 1080p video)
+    expect(renders).toEqual([{ client: "v2", source: "stored", disabled_cuts: [], caption_engine: "v2", quality: "1080" }]);
 
     await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 60_000 });
     await expect(page.getByTestId("preview-frame")).toHaveAttribute("data-video", "export");
@@ -100,7 +101,7 @@ test.describe("the Vorschau", TAG, () => {
     await expect(page.getByTestId("preview-captions-after")).toHaveText("You'll see the captions once it's exported.");
     await page.getByTestId("preview-finish").click();
     await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 15_000 });
-    expect(renders).toEqual([{ client: "v2", source: "stored", disabled_cuts: [] }]);
+    expect(renders).toEqual([{ client: "v2", source: "stored", disabled_cuts: [], quality: "1080" }]);
     const j = (await stub.job(job.id))!;
     expect(j.spec_status).toBe("promoted");
     expect(j.caption_engine).not.toBe("v2");

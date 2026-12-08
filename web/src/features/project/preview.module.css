@@ -243,6 +243,39 @@
 .act[aria-disabled="true"] {
   cursor: default;
 }
+/* Exportieren and, before it runs, the quality beside it: one row where
+ * the column has room (the button takes what is left), else the quality
+ * over the button, each across the column (a phone). */
+.exportRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+.exportRow > * {
+  flex: 1 0 auto;
+}
+.exportRow > .act {
+  flex: 999 1 120px;
+  width: auto;
+}
+/* While it exports: the percent big (digits of one width), the time
+ * left under it. */
+.exportProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.exportPct {
+  margin: 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  text-align: center;
+}
 /* Unavailable for now (offline, preparing, opening): as the kit's
  * disabled button. The working one keeps its tint. */
 .act[aria-disabled="true"]:not(.working) {
@@ -850,7 +883,8 @@ a.row {
     font-size: 16px;
   }
   .note,
-  .error {
+  .error,
+  .exportPct {
     text-align: left;
   }
   .quiet {

@@ -112,6 +112,10 @@
   font-weight: 500;
   margin: 0;
 }
+/* The quality choice between what is exported and its cost. */
+.quality {
+  margin: 4px 0;
+}
 .cost {
   display: flex;
   align-items: flex-start;
@@ -190,6 +194,30 @@
   cursor: default;
 }
 
+/* While it renders: the stage, its percent at the end of the line (big,
+ * digits of one width), the time left under the bar. */
+.stageLine {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pct {
+  flex: none;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--ed-text-1, #f4f4f6);
+}
+.left {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--ed-text-2, #b4b4be);
+}
 .bar {
   height: 6px;
   margin: 16px 0 8px;

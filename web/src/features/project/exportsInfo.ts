@@ -12,6 +12,7 @@
 import type { TFn } from "@/i18n";
 import { plural } from "@/lib/i18n/plural";
 import type { ExportFields } from "@/features/jobs/types";
+import { qualityLabel, type Quality } from "./quality/quality";
 
 /** m:ss (h:mm:ss from an hour), rounding seconds up — a cost is never
  *  shown smaller than it is. */
@@ -111,12 +112,15 @@ export function downloadLabel(
   bytes: number | null,
   aspect: string | null,
   t: TFn,
+  /** The export's quality (the main file's row only; null: unknown). */
+  quality: Quality | null = null,
 ): string {
   const a = format === "primary" ? aspect : format;
   const parts: string[] = [];
   if (a && a !== "original") parts.push(a);
   else if (format === "primary") parts.push(t("app.done.video"));
   else parts.push(format);
+  if (quality && format === "primary") parts.push(t(qualityLabel(quality)));
   if (bytes && bytes > 0) parts.push(sizeText(bytes));
   return parts.join(" · ");
 }

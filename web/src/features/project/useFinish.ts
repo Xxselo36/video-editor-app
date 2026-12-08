@@ -36,6 +36,7 @@ import { setExportHint } from "@/features/jobs/localJobs";
 import type { JobStatus } from "@/features/jobs/types";
 import { runFinish, type FinishStep } from "./finish";
 import { finishJob } from "./projectApi";
+import type { Quality } from "./quality/quality";
 
 export type Finish = {
   /** Waiting for this job's last saves ("Änderungen werden gespeichert…"). */
@@ -50,8 +51,9 @@ export type Finish = {
   needsEditor: boolean;
   /** Why it didn't start, worded (preview-error); null otherwise. */
   error: string | null;
-  /** Exportieren (a second call while one runs does nothing). */
-  finish: () => void;
+  /** Exportieren at `quality` (null: the server's default; a second
+   *  call while one runs does nothing). */
+  finish: (quality?: Quality | null) => void;
 };
 
 /** `unsaved`: changes on this device the server doesn't have (finish.ts
@@ -84,7 +86,7 @@ export function useFinish(
     };
   }, []);
 
-  const finish = useCallback(() => {
+  const finish = useCallback((quality: Quality | null = null) => {
     if (busy.current) return;
     busy.current = true;
     setError(null);
@@ -103,6 +105,8 @@ export function useFinish(
               disabled_cuts: [],
               // This browser opted in to the v2 export captions (captions-ui/flag).
               ...(readCaptionsV2() ? { caption_engine: "v2" } : {}),
+              // The quality picked (none from a server without the choice).
+              ...(quality ? { quality } : {}),
             }),
         });
         if (run.kind === "stillSaving") setError({ text: t("app.preview.stillSaving"), whileSaving: settledRef.current });
@@ -114,7 +118,8 @@ export function useFinish(
         // for an instant export: it shows up as finished there).
         setExportHint(id);
         void import("@/features/jobs/jobsStore").then((m) => m.noteExporting(id));
-        if (outcome === "started") track("export_started", { from: "preview", instant: Boolean(answer?.instant) });
+        if (outcome === "started")
+          track("export_started", { from: "preview", instant: Boolean(answer?.instant), ...(quality ? { quality } : {}) });
         const now = answer ?? (await currentJob(id));
         if (now) setJob(now);
         else setError({ text: t("app.notice.loadFailed") });

@@ -275,17 +275,18 @@ test.describe("the Vorschau's screen", TAG, () => {
       ["review_land", { width: 320, height: 568 }],
     ] as const) {
       const job = await stub.seed(seed);
-      // Exporting, and the preview of the stored edit failed: nothing to play.
+      // The preview of the stored edit failed: nothing to play. (Ready:
+      // while it exports, the frame shows the export's percent instead.)
       await page.route(`${API}/jobs/${job.id}`, async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         const res = await route.fetch();
         const body = await res.json();
-        Object.assign(body, { status: "processing", stage: "render.encode", preview_status: "failed", preview_error: "encode_failed" });
+        Object.assign(body, { preview_status: "failed", preview_error: "encode_failed" });
         return route.fulfill({ response: res, body: JSON.stringify(body) });
       });
       await page.setViewportSize(size);
       await openVorschau(page, job.id, { storage: DE });
-      await expect(vorschau(page)).toHaveAttribute("data-state", "finishing");
+      await expect(vorschau(page)).toHaveAttribute("data-state", "ready");
       const chip = page.getByTestId("preview-unavailable");
       await expect(chip).toHaveText("Die Vorschau konnte nicht erstellt werden. Deine Änderungen sind gespeichert.");
       await expect(page.getByTestId("preview-play")).toBeHidden();

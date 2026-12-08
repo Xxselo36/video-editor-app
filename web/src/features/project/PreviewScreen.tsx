@@ -72,6 +72,7 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { track } from "@/lib/analytics";
 import { useMediaReady, useMediaUrl } from "@/lib/api";
 import { fmtClock } from "@/lib/clock";
+import { formatPct } from "@/lib/percent";
 import { describeError, jobErrorText } from "@/lib/errors";
 import { isHandheld } from "@/lib/installOffer";
 import { hasPendingSaves } from "@/lib/pendingSaves";
@@ -82,6 +83,7 @@ import { copyIsStored, readUnsaved, unsavedKey } from "@/features/editor/session
 import { useOnline } from "@/features/editor/v2/hooks";
 import { hasExportHint, readLocalJobs } from "@/features/jobs/localJobs";
 import { DeleteDialog, RenameDialog } from "@/features/jobs/ProjectDialogs";
+import { workLine } from "@/features/jobs/workProgress";
 import { ProjectMenu } from "@/features/jobs/ProjectMenu";
 import { buildProject, displayName, remoteFrom, timelineSeconds, type Project } from "@/features/jobs/projects";
 import type { JobStatus } from "@/features/jobs/types";
@@ -104,6 +106,7 @@ import {
 } from "./done/useShareFile";
 import { costLine } from "./exportsInfo";
 import ExportedVideo from "./ExportedVideo";
+import { useExportProgress } from "./exportProgress";
 import { unsavedOnDevice } from "./finish";
 import { markRefine, takeJustExported } from "./nav";
 import { rememberPreview } from "./pickPreview";
@@ -112,6 +115,8 @@ import { ProcessingFrame } from "./ProcessingView";
 import PreviewVideo from "./PreviewVideo";
 import { previewStateOf, renderFailed } from "./previewState";
 import { reopenJob } from "./projectApi";
+import { QualityPicker } from "./quality/QualityPicker";
+import { chosenQuality, qualitiesOf, type Quality } from "./quality/quality";
 import { useFinish } from "./useFinish";
 import ps from "./player.module.css";
 import s from "./preview.module.css";
@@ -456,6 +461,13 @@ export default function PreviewScreen({
   const state = previewStateOf(job);
   const here = useUnsavedHere(job, settled);
   const finish = useFinish(job, setJob, here.check, settled);
+  // The export's quality: the user's pick, else the server's default
+  // (1080p, or the video's own when lower).
+  const [picked, setPicked] = useState<Quality | null>(null);
+  const quality = chosenQuality(job, picked);
+  // While it exports: its percent, big, and the time left, under the
+  // working button (as while Cleo works on a video; exportProgress).
+  const run = useExportProgress(state === "finishing" ? job : null, quality);
   const online = useOnline();
   const uploadsHere = useUploadsHere();
   const ios = useIsIOS();
@@ -720,18 +732,43 @@ export default function PreviewScreen({
             <span>{failedText}</span>
           </p>
         )}
-        <Button
-          key="finish"
-          size="lg"
-          variant={working ? "tint" : "primary"}
-          className={cx(s.act, working && s.working)}
-          aria-disabled={working || waiting || off || undefined}
-          onClick={working || waiting || off ? undefined : finish.finish}
-          data-testid="preview-finish"
-          data-state={working ? "working" : waiting ? "waiting" : "idle"}
-        >
-          {t(working ? "editor.exporting" : "editor.export")}
-        </Button>
+        {/* The quality beside Exportieren (one row: a short laptop screen
+            keeps the 16:9 frame's height); gone once it runs. */}
+        <div key="finish" className={s.exportRow}>
+          {!working && (
+            <QualityPicker
+              offered={qualitiesOf(job)}
+              value={quality}
+              onChange={setPicked}
+              disabled={waiting}
+              hideLabel
+            />
+          )}
+          <Button
+            size="lg"
+            variant={working ? "tint" : "primary"}
+            className={cx(s.act, working && s.working)}
+            aria-disabled={working || waiting || off || undefined}
+            onClick={working || waiting || off ? undefined : () => finish.finish(quality)}
+            data-testid="preview-finish"
+            data-state={working ? "working" : waiting ? "waiting" : "idle"}
+          >
+            {t(working ? "editor.exporting" : "editor.export")}
+          </Button>
+        </div>
+        {/* Not live: read where it is, not every second. */}
+        {state === "finishing" && run.pct !== null && (
+          <div key="progress" className={s.exportProgress}>
+            <p className={s.exportPct} data-testid="export-pct">
+              {formatPct(run.pct, lang)}
+            </p>
+            {run.left && (
+              <p className={s.note} data-testid="export-eta" data-kind={run.left.kind}>
+                {workLine(run.left, t, lang)}
+              </p>
+            )}
+          </div>
+        )}
         <div key="status" className={s.status} role="status">
           {finish.saving && (
             <p className={s.note} data-testid="preview-saving">
@@ -895,7 +932,7 @@ export default function PreviewScreen({
               </p>
             )}
             <div className={s.more}>
-              <PostText job={job} text={post} onText={setPost} />
+              <PostText key={exportKey} job={job} text={post} onText={setPost} />
               <BonusClips job={job} level={2} />
             </div>
             <div className={s.extras}>

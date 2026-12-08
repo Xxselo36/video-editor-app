@@ -25,7 +25,10 @@ export function initialPostText(job: JobStatus): string {
 export function PostText({ job, text: post, onText }: { job: JobStatus; text: string; onText: (text: string) => void }) {
   const t = useT();
   const savedPost = useRef(post);
-  const [postState, setPostState] = useState<"idle" | "saving" | "saved" | "failed" | "copied">("idle");
+  const [postState, setPostState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  // Copied since the last edit: its own state, so the save that the tap
+  // on Kopieren starts (the field loses the focus) doesn't take it back.
+  const [copied, setCopied] = useState(false);
   const savePost = () => {
     if (post === savedPost.current) return;
     const text = post;
@@ -41,7 +44,7 @@ export function PostText({ job, text: post, onText }: { job: JobStatus; text: st
     if (!post || !navigator.clipboard) return;
     navigator.clipboard
       .writeText(post)
-      .then(() => setPostState("copied"))
+      .then(() => setCopied(true))
       .catch(() => {});
   };
 
@@ -62,8 +65,8 @@ export function PostText({ job, text: post, onText }: { job: JobStatus; text: st
           )}
           data-testid="done-copy"
         >
-          <Icon icon={postState === "copied" ? Check : Copy} size={13} />
-          {postState === "copied" ? t("app.done.copied") : t("app.done.copyText")}
+          <Icon icon={copied ? Check : Copy} size={13} />
+          {copied ? t("app.done.copied") : t("app.done.copyText")}
         </button>
       </div>
       <textarea
@@ -71,6 +74,7 @@ export function PostText({ job, text: post, onText }: { job: JobStatus; text: st
         value={post}
         onChange={(e) => {
           onText(e.target.value);
+          setCopied(false);
           if (postState !== "saving") setPostState("idle");
         }}
         onBlur={savePost}
