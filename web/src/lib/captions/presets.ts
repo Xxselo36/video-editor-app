@@ -585,7 +585,7 @@ export function resolveStyle(
       s.layout.maxLines = 1;
     }
   }
-  if (o.case === "none" || o.case === "upper") s.font.case = o.case;
+  if (o.case === "none" || o.case === "upper" || o.case === "lower") s.font.case = o.case;
   // a text colour replaces the fill's gradient (Sunset, Metal)
   if (o.textColor && HEX.test(o.textColor)) s.fill = { color: o.textColor };
   if (o.highlightColor && HEX.test(o.highlightColor)) {

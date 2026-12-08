@@ -252,7 +252,7 @@ def validate_overrides(over: Any) -> dict[str, Any]:
         "y": lambda v: _in(v, 0, 1),
         "sizeScale": lambda v: _in(v, 0.6, 1.6),
         "wordsPerPage": lambda v: v in (1, 2, 3, "auto") and not isinstance(v, bool),
-        "case": lambda v: v in ("none", "upper"),
+        "case": lambda v: v in ("none", "upper", "lower"),
         "textColor": lambda v: isinstance(v, str) and bool(_HEX.match(v)),
         "highlightColor": lambda v: isinstance(v, str) and bool(_HEX.match(v)),
         "animation": lambda v: v in ("none", "pop", "fade"),

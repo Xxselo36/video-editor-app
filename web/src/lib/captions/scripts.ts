@@ -37,6 +37,25 @@ export function normLang(lang?: string | null): string {
   return base || "en";
 }
 
+/**
+ * Lower case as captions draw it ("aa"). Turkish and Azeri lower with
+ * their locale (İ → i, I → ı). Every other language first turns İ into a
+ * plain i: the default mapping (and Lithuanian's) makes it i + U+0307, a
+ * combining dot no served subset has. The layout and ensureFonts both
+ * call this, so the faces loaded are the faces drawn.
+ */
+export function lowerText(text: string, lang?: string | null): string {
+  const l = normLang(lang);
+  if (l === "tr" || l === "az") {
+    try {
+      return text.toLocaleLowerCase(l);
+    } catch {
+      // no locale data: the plain mapping below
+    }
+  }
+  return text.replace(/\u0130/g, "i").toLowerCase();
+}
+
 /** Script of a transcript language; unknown languages are treated as Latin. */
 export function scriptOfLang(lang?: string | null): Script {
   return SUPPORT.languages[normLang(lang)] ?? "latin";

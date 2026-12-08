@@ -77,6 +77,17 @@ def test_patch_style_format_words(client):
                                                          "w0004": {"sizeScale": 0.8}}
 
 
+def test_case_lower_is_a_valid_override(client):
+    """Customize "aa" (wave 3a): lower case is saved like "none" and "upper"."""
+    job = _review_job()
+    for rev, case in enumerate(("lower", "none", "upper"), start=1):
+        style = {"presetId": "power", "overrides": {"case": case}}
+        r = _patch(client, job.id, {"base_rev": rev - 1, "rev": rev, "style": style})
+        assert r.status_code == 200, r.text
+        assert store.get(job.id).doc["style"] == style
+    assert D.validate_overrides({"case": "lower"}) == {"case": "lower"}
+
+
 def test_get_doc_tells_the_editor_about_captions(client, monkeypatch):
     """UT5: the engine the editor previews for, the style an export draws
     now, the live presets and the recommended ones."""
@@ -170,6 +181,8 @@ def test_state_guards(client):
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"offsetMs": 400}}}, "bad_style"),
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"font": "x"}}}, "bad_style"),
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"textColor": "red"}}}, "bad_style"),
+    ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"case": "Lower"}}}, "bad_style"),
+    ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"case": "title"}}}, "bad_style"),
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power",
                                          "overrides": {"captions": {"w1": {"y": 2}}}}}, "bad_style"),
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power",

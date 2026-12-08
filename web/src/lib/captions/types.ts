@@ -108,7 +108,8 @@ export type CaptionStyle = {
     /** Font id from fonts.json (e.g. "montserrat-900"). */
     id: string;
     size: number;
-    case: "none" | "upper";
+    /** "upper" capitals, "lower" lower case (scripts.ts lowerText), "none" as transcribed. */
+    case: "none" | "upper" | "lower";
     lineHeight: number;
   };
   /** gradient: 2–4 colours top to bottom; stops: their offsets 0..1 (default: evenly spaced). */
@@ -207,7 +208,7 @@ export type StyleOverrides = Partial<{
   y: number;
   sizeScale: number;
   wordsPerPage: 1 | 2 | 3 | "auto";
-  case: "none" | "upper";
+  case: "none" | "upper" | "lower";
   textColor: string;
   highlightColor: string;
   animation: AnimationOverride;

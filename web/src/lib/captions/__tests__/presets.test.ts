@@ -125,6 +125,12 @@ describe("resolveStyle", () => {
     expect(resolveStyle("does-not-exist")!.presetId).toBe("power");
   });
 
+  it("accepts lower case (Customize \"aa\") and ignores unknown cases", () => {
+    expect(resolveStyle("power", { case: "lower" })!.font.case).toBe("lower");
+    expect(resolveStyle("karaoke", { case: "upper" })!.font.case).toBe("upper");
+    expect(resolveStyle("power", { case: "title" as never })!.font.case).toBe("upper");
+  });
+
   it("ignores invalid colours and non-finite numbers", () => {
     const s = resolveStyle("power", { textColor: "red; x", y: Number.NaN, sizeScale: Number.POSITIVE_INFINITY })!;
     expect(s.fill.color).toBe("#FFFFFF");

@@ -35,6 +35,7 @@ import { hasShapingFont, loadShaper, registerShapingFont } from "./shape-hb";
 import {
   FONT_SCRIPTS,
   SUPPORT,
+  lowerText,
   normLang,
   scriptOfCodepoint,
   scriptOfLang,
@@ -259,6 +260,7 @@ export async function ensureFonts(
   const langScript = scriptOfLang(lang);
   const texts = opts.text === undefined ? [] : typeof opts.text === "string" ? [opts.text] : opts.text;
   const upper = style.font.case === "upper";
+  const lower = style.font.case === "lower";
   const needed = new Map<string, Face>();
   if (!texts.length) {
     // no text yet (e.g. a tile before the transcript): the script's face + Latin
@@ -271,7 +273,7 @@ export async function ensureFonts(
   const uncovered = new Set<string>();
   let devanagari = false;
   for (const raw of texts) {
-    const text = upper ? safeUpper(raw, lang) : raw;
+    const text = upper ? safeUpper(raw, lang) : lower ? lowerText(raw, lang) : raw;
     for (const full of text.normalize("NFC").split(/\s+/)) {
       // what the layout will draw: emoji and symbols no face has are
       // stripped there (stripUndrawable), so they're not "uncovered"

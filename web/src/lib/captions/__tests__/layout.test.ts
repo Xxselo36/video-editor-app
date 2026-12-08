@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { registerCaptionFont } from "../fonts";
-import { buildPages, layoutPage, snapPx } from "../layout";
+import { buildPages, caseText, layoutPage, snapPx } from "../layout";
 import type { FontJson } from "../metrics";
 import { resolveStyle } from "../presets";
 import type { CaptionStyle, CaptionWord, Page } from "../types";
@@ -161,6 +161,24 @@ describe("case mapping", () => {
     expect(de[0].words[0].text).toBe("STRASSE");
     // "İ" has real metrics (latin subset), so the layout is exact
     expect(tr[0].words[0].approximate).toBeUndefined();
+  });
+
+  it("lower case (Customize \"aa\"): Turkish dotless ı, no combining dot elsewhere, upper untouched", () => {
+    expect(caseText("İSTANBUL IŞIK ÄRGER", "lower", "tr")).toBe("istanbul ışık ärger");
+    expect(caseText("IŞIK", "lower", "az-Latn")).toBe("ışık");
+    // the default mapping makes İ "i" + U+0307, a mark no served subset has
+    expect(caseText("İstanbul", "lower", "en")).toBe("istanbul");
+    expect(caseText("İstanbul", "lower", "lt")).toBe("istanbul");
+    expect(caseText("STRASSE ẞ Ärger", "lower", "de")).toBe("strasse ß ärger");
+    expect(caseText("ПРИВЕТ, ЁЖ", "lower", "ru")).toBe("привет, ёж");
+    expect(caseText("istanbul", "upper", "tr")).toBe("İSTANBUL");
+    expect(caseText("Hello", "none", "en")).toBe("Hello");
+    // the layout draws the lowered text, measured with real metrics
+    const s = { ...style("power"), font: { ...style("power").font, case: "lower" as const } };
+    const tr = buildPages(timed("İSTANBUL Işık"), s, { W, H, lang: "tr" });
+    expect(tr[0].words.map((w) => w.text)).toEqual(["istanbul", "ışık"]);
+    expect(tr[0].words.some((w) => w.approximate)).toBe(false);
+    expect(buildPages(timed("İstanbul"), s, { W, H, lang: "en" })[0].words[0].text).toBe("istanbul");
   });
 
   it("keeps the spoken case for as-spoken presets", () => {

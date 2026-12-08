@@ -160,6 +160,14 @@ def upper(text: str, lang: str) -> str:
     return text.upper()
 
 
+def lower(text: str, lang: str) -> str:
+    """As web/src/lib/captions/scripts.ts lowerText: Turkish and Azeri
+    lower I to ı; everywhere İ becomes a plain i (no combining dot)."""
+    if lang in ("tr", "az"):
+        text = text.replace("I", "ı")
+    return text.replace("İ", "i").lower()
+
+
 def lang_script(lang: str) -> str:
     return SUPPORT["languages"].get(lang, "latin")
 
@@ -169,6 +177,8 @@ def check_sample(preset: str, lang: str, case: str) -> list[str]:
     text = unicodedata.normalize("NFC", SAMPLES[lang])
     if case == "upper":
         text = upper(text, lang)
+    elif case == "lower":
+        text = lower(text, lang)
     problems = []
     for word in text.split():
         counts: dict[str, int] = {}

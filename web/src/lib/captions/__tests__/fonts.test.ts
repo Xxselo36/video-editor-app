@@ -148,6 +148,18 @@ describe("ensureFonts", () => {
     expect(mixed.calls.sort()).toEqual(["montserrat-900:cyrillic", "montserrat-900:latin"]);
   });
 
+  it("lowers the text like the layout does before choosing faces (Customize \"aa\")", async () => {
+    const lower = { ...style("power"), font: { ...style("power").font, case: "lower" as const } };
+    const { loader, calls } = fakeLoader();
+    const st = await ensureFonts(lower, { lang: "tr", text: ["IŞIK İSTANBUL"], loader });
+    expect(st.ok).toBe(true);
+    expect(st.uncovered).toEqual([]);
+    expect(calls).toEqual(["montserrat-900:latin"]);
+    // elsewhere İ becomes a plain i: no U+0307 to report as uncovered
+    const en = await ensureFonts(lower, { lang: "en", text: "İSTANBUL", loader: fakeLoader().loader });
+    expect(en.uncovered).toEqual([]);
+  });
+
   it("without text loads the script's face and Latin", async () => {
     const { loader, calls } = fakeLoader();
     await ensureFonts(style("karaoke"), { lang: "ru", loader });

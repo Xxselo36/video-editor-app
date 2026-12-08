@@ -23,7 +23,7 @@ import { isEmphasis } from "./emphasis";
 import { faceChain, stripUndrawable } from "./fonts";
 import { INK_PAD } from "./draw";
 import { devanagariInkBoxes, inkOf, measureText, requireFont } from "./metrics";
-import { joinsWithoutSpace, scriptOfLang, segmentsWithoutSpaces, wordScript } from "./scripts";
+import { joinsWithoutSpace, lowerText, scriptOfLang, segmentsWithoutSpaces, wordScript } from "./scripts";
 import type { CaptionStyle, CaptionWord, LineBox, Page, PageLayout, PageWord, Script, WordBox } from "./types";
 
 export type LayoutOptions = {
@@ -92,6 +92,7 @@ function breakIndex(breaks: readonly number[]): (x: number) => number | undefine
 }
 
 export function caseText(text: string, mode: CaptionStyle["font"]["case"], lang?: string): string {
+  if (mode === "lower") return lowerText(text, lang);
   if (mode !== "upper") return text;
   try {
     return text.toLocaleUpperCase(lang ? lang.split(/[-_]/)[0] : undefined);
