@@ -287,7 +287,7 @@ const V3_CELLS: [string, string, StyleOverrides][] = [
  * next to their latin ones (a word is runs of two faces), with marks above
  * and below (boxes sized from the ink), and the spoken word in another face.
  */
-const VI_CELLS: string[] = ["power", "boxed", "elegant", "subtitle", "headline", "card", "lightbold", "magazine", "terminal"];
+const VI_CELLS: string[] = ["power", "boxed", "elegant", "subtitle", "headline", "card", "lightbold", "magazine", "script", "terminal"];
 
 async function checkCell(preset: string, lang: string, overrides?: StyleOverrides, docVersion?: number) {
   if (lang === "ja" && !cjk) {

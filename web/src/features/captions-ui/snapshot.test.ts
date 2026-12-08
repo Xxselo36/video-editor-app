@@ -388,6 +388,13 @@ describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 
     expect(shown).toEqual([["Hallo"], ["Hallo"], ["Hallo", "zusammen"]]);
   });
 
+  it("lays a shaped face out from the tables: a tile never downloads HarfBuzz for Script", async () => {
+    const ensure = vi.fn(ensureFonts);
+    const res = await drawCaptionSnapshot(onPage(100, 72), { engine: { ...ENGINE, ensureFonts: ensure }, presetId: "script", frame: null, frameW: 0, frameH: 0, words: WORDS, lang: "de", crop: "band" });
+    expect(res.ok).toBe(true);
+    expect(ensure).toHaveBeenCalledWith(expect.objectContaining({ presetId: "script" }), expect.objectContaining({ unshaped: true }));
+  });
+
   it("Off (none) and fonts that fail draw nothing", async () => {
     const onFontsLoading = vi.fn();
     const off = await drawCaptionSnapshot(onPage(100, 72), { engine: ENGINE, presetId: "none", frame: null, frameW: 0, frameH: 0, words: WORDS, crop: "band" }, { onFontsLoading });

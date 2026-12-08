@@ -238,7 +238,9 @@ def test_vietnamese_subsets_only_where_every_letter_is(build):
         served = set(TTFont(io.BytesIO(files[sub["file"]])).getBestCmap())
         assert extra <= served, f.id
         assert served <= extra | {0x300, 0x301, 0x303, 0x309, 0x323}, (f.id, sorted(served - extra))
-        assert sub["file"] == f"{f.id}.vietnamese.woff2" and sub["family"] == f"cc-{f.id}-vietnamese"
+        # a shaped font (Pacifico) serves every subset as TrueType
+        assert sub["file"] == f"{f.id}.vietnamese.{'ttf' if f.shaped else 'woff2'}"
+        assert sub["family"] == f"cc-{f.id}-vietnamese"
     assert have == {"montserrat-900", "montserrat-800", "montserrat-300", "bangers-400", "inter-display-700",
                     "anton-400", "elegant-serif-800i", "oswald-700", "baloo-2-800", "native-sans-700",
                     "pacifico-400", "fraunces-900s", "vt323-400"}
@@ -335,6 +337,25 @@ def test_bake_rvrn_composes_chained_lookups(build):
     assert _gsub_tags(font) == {"liga"}
 
 
+def test_shaped_fonts_are_served_as_truetype_and_flagged(build):
+    """Wave 3b: Pacifico keeps calt and liga (words up to 12 % off the
+    tables), so it is laid out with HarfBuzz widths: every subset is a
+    .ttf (the bytes the browser draws with feed HarfBuzz) and flagged
+    "shaped" in the manifest; no other font is."""
+    manifest, files, _ = build.build()
+    shaped = {f.id for f in build.FONTS if f.shaped}
+    assert shaped == {"pacifico-400"}
+    for fid, e in manifest["fonts"].items():
+        for script, sub in e["subsets"].items():
+            assert sub.get("shaped", False) == (fid in shaped), (fid, script)
+            sfnt = fid in shaped or script == "devanagari"
+            assert sub["file"].endswith(".ttf" if sfnt else ".woff2"), sub["file"]
+            assert files[sub["file"]][:4] == (b"\x00\x01\x00\x00" if sfnt else b"wOF2"), sub["file"]
+    # its served latin subset keeps the width-changing features it is shaped with
+    assert {"calt", "liga"} <= _features(files["pacifico-400.latin.ttf"])
+    assert "pacifico-400" not in build.SHAPED_DRIFT
+
+
 def test_served_subsets_draw_words_at_the_table_widths(build):
     """The contract of the metric tables (catalogue v2 §11): a served
     subset, shaped with its default features (what Chromium and the render
@@ -346,15 +367,14 @@ def test_served_subsets_draw_words_at_the_table_widths(build):
     served = REPO / "web" / "public" / "fonts" / "captions"
     files = {p.name: p.read_bytes() for p in served.glob("*.woff2")}
     drift = build.shaped_drift(files)
-    assert set(drift) == {f.id for f in build.FONTS}
+    # a shaped font (Pacifico) is laid out with HarfBuzz widths: no table drift to bound
+    assert set(drift) == {f.id for f in build.FONTS if not f.shaped}
     for fid, (rel, word) in drift.items():
         assert rel <= build.SHAPED_DRIFT.get(fid, 0.0), (fid, word, rel)
     exact = {fid for fid, (rel, _) in drift.items() if rel == 0}
     # the faces of wave 3a without a kept feature draw exactly like their tables
     assert {"instrument-serif-400i", "gloria-hallelujah-400", "fraunces-900s", "courier-prime-700",
             "jersey-10-400", "vt323-400"} <= exact
-    # Pacifico keeps calt on purpose: the drift is real, and bounded
-    assert 0.09 < drift["pacifico-400"][0] <= build.SHAPED_DRIFT["pacifico-400"]
     assert build.drift_problems(files) == []
     # VT323 with its ligatures would fail: "fluffy" is a third narrower
     vt = next(f for f in build.FONTS if f.id == "vt323-400")

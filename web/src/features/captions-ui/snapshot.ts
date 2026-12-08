@@ -247,7 +247,8 @@ export async function drawCaptionSnapshot(
   // one word per caption: the sample's first word (spoken last, it would be the second)
   const words = oneWordPerPage(style) ? input.words.slice(0, 1) : input.words;
   opts.onFontsLoading?.();
-  const fonts = await engine.ensureFonts(style, { lang, text: words.map((w) => w.text) }).catch(() => null);
+  // a tile lays a shaped face (Script's Pacifico) out from the tables: no HarfBuzz download for the Style tab
+  const fonts = await engine.ensureFonts(style, { lang, text: words.map((w) => w.text), unshaped: true }).catch(() => null);
   if (opts.signal?.aborted || !fonts?.ok) return NOT_DRAWN;
   const shot = document.createElement("canvas");
   shot.width = W;

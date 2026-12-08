@@ -50,7 +50,8 @@ describe("metric tables vs HarfBuzz (kerning, no ligatures)", () => {
     let checked = 0;
     for (const id of tables()) {
       const face = getFont(id)!.face(subset);
-      if (!face) continue;
+      // a shaped face (Pacifico) is laid out with HarfBuzz widths: "shaped faces" below
+      if (!face || face.shaped) continue;
       for (const word of subset === "latin" ? LATIN : CYRILLIC) {
         if (![...word].every((c) => face.cps.has(c.codePointAt(0)!))) continue;
         const ours = measureText(word, [face]);
@@ -190,5 +191,40 @@ describe("ink tables (boxFit ink)", () => {
     const without = registerFont("test-cjk-plain", json());
     expect(inkOf("日本", without.faces)).toEqual([0.88, 0.12]);
     expect(base.ink.get("cjk")).toBeUndefined();
+  });
+});
+
+describe("shaped faces: laid out with HarfBuzz widths (Script's Pacifico)", () => {
+  // words whose drawn width the tables miss by up to 12 % (calt word-final forms, liga)
+  const WORDS = ["così?", "où,", "il", "el", "Nobody", "office", "fifty", "Привет,", "ещё"];
+
+  it("only Pacifico is shaped, every one of its faces served as TrueType", () => {
+    const shaped = Object.keys(loadRealFonts().fonts).filter((id) => getFont(id)!.faces.some((f) => f.shaped));
+    expect(shaped).toEqual(["pacifico-400"]);
+    for (const f of getFont("pacifico-400")!.faces) expect([f.shaped, f.format, f.file.endsWith(".ttf")], f.key).toEqual([true, "truetype", true]);
+  });
+
+  it("without the shaper the tables give an estimate, flagged approximate", () => {
+    const face = getFont("pacifico-400")!.face("latin")!;
+    expect(measureText("così?", [face]).approximate).toBe(hasShapingFont(face.key) ? false : true);
+  });
+
+  it("with it, widths are HarfBuzz's on the served file with its default features (calt, liga)", async () => {
+    await loadShaper();
+    let differs = 0;
+    for (const subset of ["latin", "cyrillic"]) {
+      const face = getFont("pacifico-400")!.face(subset)!;
+      if (!hasShapingFont(face.key)) registerShapingFont(face.key, fs.readFileSync(path.join(FONTS_DIR, face.file)));
+      for (const word of WORDS) {
+        if (![...word].every((c) => face.cps.has(c.codePointAt(0)!))) continue;
+        const ours = measureText(word, [face]);
+        expect(ours.approximate, word).toBe(false);
+        expect(Math.round(ours.em * face.metrics.upm), word).toBe(hbWidth(face, word, []));
+        const table = [...word].reduce((a, ch, i, all) => a + face.metrics.advance(ch.codePointAt(0)!)! + (i ? face.metrics.kern(all[i - 1].codePointAt(0)!, ch.codePointAt(0)!) : 0), 0);
+        if (Math.abs(table - ours.em * face.metrics.upm) > 0.01 * table) differs++;
+      }
+    }
+    // the reason for shaping: "così?", "où,", "il", "el" are drawn more than 1 % off the tables' widths
+    expect(differs).toBeGreaterThanOrEqual(4);
   });
 });

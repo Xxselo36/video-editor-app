@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { cssFont, ensureFonts, faceChain, type FontLoader } from "../fonts";
+import { chainFontIds, cssFont, ensureFonts, faceChain, highlightFontId, type FontLoader } from "../fonts";
 import { fontTables, getFont, measureText, parseUnicodeRange, type Face } from "../metrics";
-import { resolveStyle } from "../presets";
+import { LAUNCH_PRESETS, resolveStyle } from "../presets";
 import { hasShapingFont, shaperReady } from "../shape-hb";
 import type { CaptionStyle } from "../types";
 import { FONTS_DIR, loadRealFonts } from "./helpers";
@@ -193,6 +193,29 @@ describe("ensureFonts", () => {
     // "được": đ (latin) | ượ (vietnamese) | c (latin)
     expect(measureText("được", chain)).toEqual({ em: run("đ") / m.upm + run("ượ") / m.upm + run("c") / m.upm, approximate: false });
     expect(measureText("Đi", chain).em).toBeCloseTo(run("Đi") / m.upm, 12);
+  });
+
+  it("loads HarfBuzz and the bytes of a shaped face (Script's Pacifico); a tile can lay it out without", async () => {
+    const tile = fakeLoader();
+    const quick = await ensureFonts(style("script"), { lang: "de", text: "Größe, Straße", loader: tile.loader, unshaped: true });
+    expect([quick.ok, tile.calls]).toEqual([true, ["pacifico-400:latin"]]);
+    expect(hasShapingFont("pacifico-400:latin")).toBe(false);
+    const { loader, calls } = fakeLoader();
+    const st = await ensureFonts(style("script"), { lang: "de", text: "Größe, Straße", loader });
+    expect([st.ok, calls]).toEqual([true, ["pacifico-400:latin"]]);
+    expect(shaperReady()).toBe(true);
+    expect(hasShapingFont("pacifico-400:latin")).toBe(true);
+  });
+
+  it("no style of the 28 before wave 3a reaches a shaped face (their words keep their table widths)", () => {
+    for (const id of LAUNCH_PRESETS.slice(0, 28)) {
+      for (const docVersion of [2, 3]) {
+        const s = resolveStyle(id, {}, undefined, { docVersion })!;
+        const alt = highlightFontId(s);
+        const ids = [...chainFontIds(s.font.id, s.font.fallbacks), ...(alt ? chainFontIds(alt) : [])];
+        for (const fid of ids) expect(getFont(fid)!.faces.some((f) => f.shaped), `${id} ${fid}`).toBe(false);
+      }
+    }
   });
 
   it("lowers the text like the layout does before choosing faces (Customize \"aa\")", async () => {

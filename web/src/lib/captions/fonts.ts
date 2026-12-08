@@ -17,6 +17,11 @@
  * - A "font" highlight draws the spoken word in a second face
  *   (highlight.fontId): ensureFonts loads both faces' tables and faces in
  *   one pass, and a symbol stays only if both chains can draw it.
+ * - A face the build marks "shaped" (Pacifico) is laid out with HarfBuzz
+ *   widths like Devanagari: ensureFonts loads the shaper and registers the
+ *   face's bytes (the .ttf the canvas draws with), unless asked not to
+ *   (`unshaped`: the Style tab's tiles, which then use the tables' widths
+ *   and never download the WASM).
  * - ensureFonts() loads what a text needs before the first draw: canvas
  *   text never triggers a web font download, and a draw before the load
  *   would use a system font (the lab saw fallback-font tiles until fixed).
@@ -276,7 +281,17 @@ function browserDefault(): FontLoader {
  */
 export async function ensureFonts(
   style: Pick<CaptionStyle, "font" | "presetId"> & { highlight?: Pick<CaptionStyle["highlight"], "mode" | "fontId"> },
-  opts: { lang?: string; text?: string | readonly string[]; loader?: FontLoader } = {},
+  opts: {
+    lang?: string;
+    text?: string | readonly string[];
+    loader?: FontLoader;
+    /**
+     * Lay shaped faces (Face.shaped) out with the tables' widths instead of
+     * loading HarfBuzz for them (a tile: approximate widths, no WASM).
+     * Devanagari is shaped either way.
+     */
+    unshaped?: boolean;
+  } = {},
 ): Promise<FontStatus> {
   await loadFontTables();
   const status: FontStatus = { ok: true, loaded: [], failed: [], uncovered: [], deferred: [] };
@@ -349,12 +364,15 @@ export async function ensureFonts(
     }
   }
   if (langScript === "devanagari") devanagari = true;
+  // a shaped face (Pacifico) is measured by HarfBuzz too, unless the caller lays it out from the tables
+  const shapes = (face: Face) => (face.subset === "devanagari" && devanagari) || (face.shaped && !opts.unshaped);
+  const shaping = [...needed.values()].some(shapes);
   const cjkId = SUPPORT.cjk[normLang(lang)];
   if ((langScript === "cjk" || [...uncovered].some((c) => scriptOfCodepoint(c.codePointAt(0)!) === "cjk")) && cjkId) {
     if (!getFont(cjkId) && deferredFont(cjkId)) status.deferred.push(cjkId);
   }
   status.uncovered = [...uncovered];
-  if (devanagari) {
+  if (devanagari || shaping) {
     try {
       await loadShaper();
     } catch (e) {
@@ -365,7 +383,7 @@ export async function ensureFonts(
     [...needed.values()].map(async (face) => {
       try {
         await loadFace(face, loader);
-        if (face.subset === "devanagari" && devanagari && !hasShapingFont(face.key) && loader.bytes) {
+        if (shapes(face) && !hasShapingFont(face.key) && loader.bytes) {
           registerShapingFont(face.key, await loader.bytes(face));
         }
         status.loaded.push(face.key);

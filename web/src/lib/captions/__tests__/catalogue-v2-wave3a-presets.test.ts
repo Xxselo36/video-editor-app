@@ -15,7 +15,7 @@ import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drawPage, pageBounds } from "../draw";
 import { ANIM_STEPS, drawCaptions } from "../engine";
-import { ensureFonts } from "../fonts";
+import { cssFont, ensureFonts, faceChain } from "../fonts";
 import { buildPages, layoutPage } from "../layout";
 import { nodeFontLoader } from "../node/fonts";
 import { PRESET_NAMES } from "../presetNames";
@@ -190,6 +190,24 @@ describe("per-language availability (catalogue §10)", () => {
 describe("drawing", () => {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d") as unknown as Ctx;
+
+  it("Script: every word is laid out at the width the canvas draws it (HarfBuzz widths, wave 3b)", async () => {
+    const style = resolveStyle("script", {}, { W, H })!;
+    for (const lang of ["en", "de", "ru", "vi"]) {
+      const words = lang === "en" ? timed("Nobody waits ten seconds for you, così? où, il el") : timed((samples.samples as Record<string, string>)[lang]);
+      const st = await ensureFonts(style, { lang, text: words.map((w) => w.text), loader });
+      expect(st.ok, lang).toBe(true);
+      for (const page of buildPages(words, style, { W, H, lang })) {
+        const l = layoutPage(page, style, { W, H, lang });
+        expect(l.approximate, lang).toBe(false);
+        for (const r of l.lines.flatMap((x) => x.words)) {
+          ctx.font = cssFont(faceChain(style.font.id, lang, page.words[r.k].script), r.px);
+          // the drawn width is the slot the layout gave it (the canvas's own HarfBuzz, the served .ttf)
+          expect(Math.abs(ctx.measureText!(r.text).width - r.width), `${lang} ${r.text}`).toBeLessThan(0.05);
+        }
+      }
+    }
+  });
 
   function inkBounds(d: Uint8ClampedArray) {
     let x0 = W,

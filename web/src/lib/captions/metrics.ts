@@ -11,6 +11,9 @@
  *
  * Devanagari needs shaping (conjuncts, matras): runs in a font's
  * devanagari face are measured by HarfBuzz (shape-hb.ts) once it is loaded.
+ * So are runs in the faces of a font the build marks "shaped" (Pacifico:
+ * contextual letter forms and ligatures change its word widths by up to
+ * 12 % against the tables), whose files are served as .ttf for that.
  *
  * Fonts are addressed as FACES: one per font and script subset, each its
  * own CSS family ("cc-<font>-<subset>"), because the browser loads them as
@@ -34,6 +37,8 @@ export type SubsetJson = {
   bytes: number;
   sha256: string;
   unicodeRange: string;
+  /** Laid out with HarfBuzz widths (the build's Font.shaped; the file is a .ttf). */
+  shaped?: boolean;
 };
 
 export type FontJson = {
@@ -114,6 +119,8 @@ export type Face = {
   format: "woff2" | "truetype";
   unicodeRange: string;
   cps: ReadonlySet<number>;
+  /** Its runs are measured by HarfBuzz once the shaper and the face's bytes are in (SubsetJson.shaped). */
+  shaped: boolean;
   metrics: FontMetrics;
 };
 
@@ -185,6 +192,7 @@ export class FontMetrics {
       format: s.file.endsWith(".ttf") ? "truetype" : "woff2",
       unicodeRange: s.unicodeRange,
       cps: parseUnicodeRange(s.unicodeRange),
+      shaped: s.shaped === true,
       metrics: this,
     }));
   }
@@ -400,7 +408,10 @@ function isDevanagari(cp: number): boolean {
  * Width of `text` in em when drawn with the face list `faces` (the order
  * of the CSS family list): every character takes the first face that
  * covers it, consecutive characters of one face form a run, runs are
- * kerned inside (never across) — like the browser's font fallback.
+ * kerned inside (never across) — like the browser's font fallback. A
+ * Devanagari run, and any run of a shaped face (Face.shaped), is shaped
+ * by HarfBuzz; until the shaper has it, the tables give an estimate
+ * (`approximate`).
  */
 export function measureText(text: string, faces: readonly Face[]): Measure {
   let em = 0;
@@ -449,7 +460,7 @@ export function measureText(text: string, faces: readonly Face[]): Measure {
       prev = -1;
     }
     run += ch;
-    if (face.subset === "devanagari" && isDevanagari(cp)) runShaped = true;
+    if (face.shaped || (face.subset === "devanagari" && isDevanagari(cp))) runShaped = true;
     const a = face.metrics.advance(cp) ?? 0;
     runUnits += a + (prev >= 0 ? face.metrics.kern(prev, cp) : 0);
     prev = cp;
