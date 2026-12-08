@@ -13,7 +13,8 @@
  *   second, format), then all other live styles in five sections by what
  *   the caption is for (lib/captions PRESET_GROUPS); a style that can't
  *   caption the transcript's script is greyed with the reason. "Off".
- * - "Customize", collapsed: size, position, words per caption, case,
+ * - "Customize", collapsed: size, position, words per caption, case (as
+ *   written, capitals, lower case),
  *   text and highlight colour (each style's own swatch first, then its
  *   set: ./swatches.ts), animation, sync offset, button zones;
  *   "Reset to the style's look". Every change is one doc step (undo,
@@ -28,6 +29,7 @@ import {
   listPresets,
   resolveStyle,
   ringBounds,
+  slotBox,
   CaptionRenderer,
   type PresetGroup,
   type PresetId,
@@ -65,7 +67,7 @@ const selWords = (st: DocState) => st.present.words;
 const selLang = (st: DocState) => st.present.language;
 
 const HAS = Object.fromEntries(listPresets().map((p) => [p.id, p])) as Record<PresetId, ReturnType<typeof listPresets>[number]>;
-const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds };
+const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds, slotBox };
 
 const nameKey = (id: PresetId) => `editor.style.preset.${id}` as MessageKey;
 const groupKey = (id: PresetGroup) => `editor.style.group.${id}` as MessageKey;
@@ -190,7 +192,8 @@ function Seg<T extends string | number>({
 }: {
   label: string;
   value: T | null;
-  options: { v: T; label: string }[];
+  /** name: a spoken name when the visible label alone is ambiguous ("Aa" / "aa"); it starts with the label. */
+  options: { v: T; label: string; name?: string }[];
   onPick: (v: T) => void;
   disabled?: boolean;
   testId: string;
@@ -200,7 +203,16 @@ function Seg<T extends string | number>({
       <span className={c.rowLabel}>{label}</span>
       <div className={c.seg} role="group" aria-label={label} data-testid={testId}>
         {options.map((o) => (
-          <button key={String(o.v)} type="button" aria-pressed={value === o.v} disabled={disabled} onClick={() => onPick(o.v)} style={{ flex: 1 }}>
+          <button
+            key={String(o.v)}
+            type="button"
+            aria-pressed={value === o.v}
+            aria-label={o.name}
+            title={o.name}
+            disabled={disabled}
+            onClick={() => onPick(o.v)}
+            style={{ flex: 1 }}
+          >
             {o.label}
           </button>
         ))}
@@ -482,8 +494,9 @@ export default function StylePanel(p: StylePanelProps) {
             label={t("editor.style.case")}
             value={resolved?.font.case ?? "none"}
             options={[
-              { v: "none", label: "Aa" },
-              { v: "upper", label: "AA" },
+              { v: "none", label: "Aa", name: t("editor.style.caseNone") },
+              { v: "upper", label: "AA", name: t("editor.style.caseUpper") },
+              { v: "lower", label: "aa", name: t("editor.style.caseLower") },
             ]}
             onPick={(v) => setO({ case: preset && preset.font.case === v ? undefined : v })}
             disabled={off || p.readOnly}

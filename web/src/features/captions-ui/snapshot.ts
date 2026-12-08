@@ -11,7 +11,7 @@
  * while the editor passes its barrel imports.
  */
 import type { CaptionRenderer } from "@/lib/captions/cache";
-import type { ringBounds } from "@/lib/captions/draw";
+import type { ringBounds, slotBox } from "@/lib/captions/draw";
 import type { ensureFonts } from "@/lib/captions/fonts";
 import type { resolveStyle } from "@/lib/captions/presets";
 import type { CaptionStyle, CaptionWord, Ctx2D, PageLayout, StyleOverrides } from "@/lib/captions/types";
@@ -22,6 +22,8 @@ export type SnapshotEngine = {
   ensureFonts: typeof ensureFonts;
   /** The ring of a "circle" highlight around a word (tileInkBox). */
   ringBounds: typeof ringBounds;
+  /** Where a word is drawn, spoken or not, for a "font" highlight (tileInkBox). */
+  slotBox: typeof slotBox;
 };
 
 /** A caption's text block in the frame, px. */
@@ -83,12 +85,25 @@ export function coverRect(fw: number, fh: number, W: number, H: number): Rect {
  * adds its padding around the real ink, its hard shadow, a bubble's
  * tail and, slanted, half its slant; a full-width band adds its padding
  * above and below (it runs off the tile's sides, as on the video); a ring
- * around the spoken word adds its padding and stroke.
+ * around the spoken word adds its padding and stroke; a spoken word in
+ * another face (Magazine's serif italic) may reach past its slot.
  */
-export function tileInkBox(layout: PageLayout, style: CaptionStyle, ring: typeof ringBounds): Box {
+export function tileInkBox(
+  layout: PageLayout,
+  style: CaptionStyle,
+  engine: Pick<SnapshotEngine, "ringBounds" | "slotBox">,
+): Box {
   let { left, right, top, bottom } = layout.box;
   const px = layout.px;
   const H = style.highlight;
+  if (H.mode === "font") {
+    // any word may be the spoken one: where it is drawn then (draw.ts slotBox, its overflow included)
+    for (const r of layout.lines.flatMap((l) => l.words)) {
+      const b = engine.slotBox(r, true);
+      left = Math.min(left, b.x);
+      right = Math.max(right, b.x + b.w);
+    }
+  }
   if (H.mode === "scale") {
     const widest = Math.max(...layout.lines.flatMap((l) => l.words.map((w) => w.width)));
     const grow = (((H.scale ?? 1.12) - 1) * widest) / 2;
@@ -113,7 +128,7 @@ export function tileInkBox(layout: PageLayout, style: CaptionStyle, ring: typeof
   if (H.mode === "circle") {
     // any word may be the spoken one: the ring around each (its outline, overshoot and stroke)
     for (const r of layout.lines.flatMap((l) => l.words)) {
-      const q = ring(style, layout, r);
+      const q = engine.ringBounds(style, layout, r);
       left = Math.min(left, q.left);
       right = Math.max(right, q.right);
       top = Math.min(top, q.top);
@@ -227,7 +242,7 @@ export async function drawCaptionSnapshot(
   const src =
     crop === "frame"
       ? { sx: 0, sy: 0, sw: W, sh: H }
-      : bandCrop(st ? tileInkBox(r.layout(st.page), style, engine.ringBounds) : { left: W * 0.3, right: W * 0.7, top: H * 0.6, bottom: H * 0.7 }, W, H, cw, ch);
+      : bandCrop(st ? tileInkBox(r.layout(st.page), style, engine) : { left: W * 0.3, right: W * 0.7, top: H * 0.6, bottom: H * 0.7 }, W, H, cw, ch);
   r.dispose();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(cw * dpr);

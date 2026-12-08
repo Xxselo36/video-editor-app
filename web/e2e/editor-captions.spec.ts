@@ -18,11 +18,15 @@ import { API } from "./support/env";
 import { cutWords } from "./support/vorschau";
 
 const TAG = { tag: "@editor-v2" };
-/** English tile names (editor.style.preset.<id>) of the styles the wave-2 test reads. */
+/** English tile names (editor.style.preset.<id>) of the styles the wave-2 and wave-3a tests read. */
 const NAMES: Record<string, string> = {
   power: "Power", mega: "Mega", clipper: "Clipper", punch: "One Word", edge: "Color Edge", headline: "Headline",
   extrude: "3D", sticker: "Sticker", banner: "Banner", comic: "Comic", subtitle: "Subtitle Bar", minimal: "Minimal",
   card: "Follow Along", chat: "Chat", news: "News Bar", cinema: "Cinema",
+  karaoke: "Karaoke", reveal: "Word by Word", boxed: "Highlight Box", pills: "Word Pills", marker: "Marker",
+  underline: "Underline", scribble: "Scribble", lightbold: "Light & Bold", elegant: "Elegant", serifmix: "Serif Mix",
+  magazine: "Magazine", script: "Script", notes: "Notes", retro: "Retro", typewriter: "Typewriter",
+  neon: "Neon", gradient: "Sunset", metal: "Metal", glitch: "Glitch", pixel: "8-Bit", terminal: "Terminal",
 };
 const STORAGE = { "cleocuts.editor.tourDone.v1": "1", "cleocuts.captions.engine.v1": "v2" };
 
@@ -87,9 +91,9 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await showCaption(page);
     const before = (await hook(page))!.preset;
     await openStyle(page);
-    // all 28 live (12 shipped + the catalogue v2's waves 1 and 2), three recommended on top, nothing greyed for English
+    // all 37 live (12 shipped + the catalogue v2's waves 1, 2 and 3a), three recommended on top, nothing greyed for English
     await expect(page.getByTestId("ed-style-recommended").getByRole("button")).toHaveCount(3);
-    await expect(page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])")).toHaveCount(28);
+    await expect(page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])")).toHaveCount(37);
     await expect(page.locator("[data-testid^=ed-tile-]:disabled")).toHaveCount(0);
     // tiles are drawn by the engine (no PNG previews)
     await expect(page.getByTestId("ed-tile-power")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
@@ -119,7 +123,7 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await expect(sections.getByRole("heading")).toHaveText(["Scroll stoppers", "In sync", "Easy to read", "Aesthetic", "Effects"]);
     // the new looks sit in their sections, in picker order (recommended ones are on top instead)
     const fx = page.getByTestId("ed-style-group-fx").locator("[data-testid^=ed-tile-]");
-    await expect(fx).toHaveText(["Neon", "Sunset", "Metal", "Glitch"]);
+    await expect(fx).toHaveText(["Neon", "Sunset", "Metal", "Glitch", "8-Bit", "Terminal"]);
     await expect(page.getByTestId("ed-style-group-sync").getByTestId("ed-tile-marker")).toBeVisible();
     // Marker: the tile is drawn by the engine; the pick reaches the preview and the doc
     const marker = page.getByTestId("ed-tile-marker");
@@ -194,6 +198,58 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("cinema");
     await expect(text).toBeVisible();
     await expect(highlight).toHaveCount(0);
+  });
+
+  test("wave 3a: the light-to-bold and typing looks draw, save, offer their case and their colours", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    const recommended = await page.getByTestId("ed-style-recommended").locator("[data-testid^=ed-tile-]").evaluateAll((els) =>
+      els.map((e) => e.getAttribute("data-testid")!.slice("ed-tile-".length)),
+    );
+    const inGroup = (group: string, ids: string[]) =>
+      expect(page.getByTestId(`ed-style-group-${group}`).locator("[data-testid^=ed-tile-]")).toHaveText(
+        ids.filter((id) => !recommended.includes(id)).map((id) => NAMES[id]),
+      );
+    await inGroup("sync", ["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble", "lightbold"]);
+    await inGroup("style", ["elegant", "serifmix", "magazine", "script", "notes", "retro", "typewriter"]);
+    // Light & Bold: drawn by the engine (two faces), the pick reaches the preview and the doc
+    const lb = page.getByTestId("ed-tile-lightbold");
+    await lb.scrollIntoViewIfNeeded();
+    await expect(lb).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    await lb.click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("lightbold");
+    await expect.poll(async () => (await savedStyle(stub, job.id)).presetId, { timeout: 10_000 }).toBe("lightbold");
+    // its own case is lower case: "aa" pressed; each case button names itself
+    await page.getByTestId("ed-style-customize").click();
+    const kase = page.getByTestId("ed-style-case");
+    await expect(kase.getByRole("button")).toHaveCount(3);
+    await expect(kase.getByRole("button", { name: "aa – lowercase" })).toHaveAttribute("aria-pressed", "true");
+    await expect(kase.getByRole("button", { name: "Aa – as written" })).toHaveAttribute("aria-pressed", "false");
+    await kase.getByRole("button", { name: "AA – capitals" }).click();
+    await expect.poll(async () => ((await savedStyle(stub, job.id)).overrides as { case?: string }).case, { timeout: 10_000 }).toBe("upper");
+    await expect(kase.getByRole("button", { name: "AA – capitals" })).toHaveAttribute("aria-pressed", "true");
+    // picking its own case again clears the override
+    await kase.getByRole("button", { name: "aa – lowercase" }).click();
+    await expect
+      .poll(async () => ((await savedStyle(stub, job.id)).overrides as { case?: string }).case ?? null, { timeout: 10_000 })
+      .toBeNull();
+    // Typewriter: no spoken-word marking (no highlight row); dark ink for its cream strips
+    const text = page.getByTestId("ed-style-text-color");
+    const highlight = page.getByTestId("ed-style-highlight-color");
+    await page.getByTestId("ed-tile-typewriter").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("typewriter");
+    await expect(highlight).toHaveCount(0);
+    await expect(text.getByRole("button", { name: "#1D4ED8" })).toBeVisible();
+    await expect(text.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
+    await expect(kase.getByRole("button", { name: "Aa – as written" })).toHaveAttribute("aria-pressed", "true");
+    // Terminal: its own green chip, no second green next to it
+    await page.getByTestId("ed-tile-terminal").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("terminal");
+    await expect(highlight.getByRole("button", { name: "#FFE600" })).toBeVisible();
+    await expect(highlight.getByRole("button", { name: "#22E55B" })).toHaveCount(0);
+    await expect(text.getByRole("button", { name: "#22E55B" })).toHaveCount(0);
   });
 
   test("Customize: collapsed; words per caption and size change the preview and the doc", async ({ page, stub }) => {

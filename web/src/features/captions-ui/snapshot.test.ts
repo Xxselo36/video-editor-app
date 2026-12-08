@@ -1,7 +1,7 @@
 import { createCanvas, GlobalFonts, type Canvas } from "@napi-rs/canvas";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CaptionRenderer } from "@/lib/captions/cache";
-import { ringBounds } from "@/lib/captions/draw";
+import { ringBounds, slotBox } from "@/lib/captions/draw";
 import { ensureFonts, setDefaultFontLoader } from "@/lib/captions/fonts";
 import { nodeFontLoader } from "@/lib/captions/node/fonts";
 import { resolveStyle } from "@/lib/captions/presets";
@@ -65,7 +65,7 @@ describe("tileInkBox: what a tile's band must hold", () => {
     const style = resolveStyle(id, {}, { W, H })!;
     const words = sampleWords(["Hallo", "zusammen"], id);
     const layout = layoutPage(buildPages(words, style, { W, H })[0], style, { W, H });
-    return { style, layout, ink: tileInkBox(layout, style, ringBounds) };
+    return { style, layout, ink: tileInkBox(layout, style, { ringBounds, slotBox }) };
   };
 
   it("is the text block for a plain colour highlight", () => {
@@ -141,6 +141,40 @@ describe("tileInkBox: what a tile's band must hold", () => {
     expect(layout.box.top - ink.top).toBeGreaterThan((0.24 + 0.085) * layout.px);
   });
 
+  it("holds a spoken word drawn in another face past its slot (Light & Bold's bold, Magazine's serif in its bars)", async () => {
+    loadRealFonts();
+    const loader = nodeFontLoader(GlobalFonts, { fontsDir: FONTS_DIR });
+    for (const id of ["lightbold", "magazine"]) {
+      const style = resolveStyle(id, {}, { W, H })!;
+      expect((await ensureFonts(style, { lang: "de", text: ["Hallo", "zusammen"], loader })).ok, id).toBe(true);
+    }
+    const lb = at("lightbold");
+    for (const r of lb.layout.lines.flatMap((l) => l.words)) {
+      const b = slotBox(r, true);
+      expect(lb.ink.left, r.text).toBeLessThanOrEqual(b.x);
+      expect(lb.ink.right, r.text).toBeGreaterThanOrEqual(b.x + b.w);
+    }
+    // "zusammen" in ExtraBold is wider than its slot: the box reaches past the text block
+    expect(lb.ink.right).toBeGreaterThan(lb.layout.box.right);
+    // Magazine: the serif word stays inside its black bar's padding
+    const mg = at("magazine");
+    for (const r of mg.layout.lines.flatMap((l) => l.words)) {
+      const b = slotBox(r, true);
+      expect(b.x).toBeGreaterThan(mg.ink.left + 0.2 * mg.layout.px);
+      expect(b.x + b.w).toBeLessThan(mg.ink.right - 0.2 * mg.layout.px);
+    }
+  });
+
+  it("holds Typewriter's paper strip and Terminal's screen strip around the ink", () => {
+    for (const [id, padX, padY] of [["typewriter", 0.24, 0.12], ["terminal", 0.3, 0.1]] as const) {
+      const { layout, ink } = at(id);
+      expect(layout.box.left - ink.left, id).toBeGreaterThanOrEqual(padX * layout.px - 1e-9);
+      expect(ink.right - layout.box.right, id).toBeGreaterThanOrEqual(padX * layout.px - 1e-9);
+      const first = layout.lines[0];
+      expect(ink.top, id).toBeLessThanOrEqual(first.baseline - layout.ink!.top * layout.px - padY * layout.px + 1e-9);
+    }
+  });
+
   it("leaves the shipped tiles as they were: Subtitle Bar and Highlight Box keep their text block", () => {
     for (const id of ["subtitle", "boxed", "mega", "clipper"]) {
       const { layout, ink, style } = at(id);
@@ -174,7 +208,7 @@ describe("coverRect: the picture under the caption", () => {
 });
 
 describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 30_000 }, () => {
-  const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds };
+  const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds, slotBox };
   const WORDS = sampleWords(["Hallo", "zusammen"], "power");
   const yellow = ([r, g, b]: number[]) => r > 200 && g > 200 && b < 90; // Power's active word
 

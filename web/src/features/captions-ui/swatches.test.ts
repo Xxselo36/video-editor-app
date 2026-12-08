@@ -139,4 +139,46 @@ describe("Customize swatches (catalogue v2 §8)", () => {
       }
     });
   });
+
+  describe("wave 3a", () => {
+    const rows = (id: PresetId) =>
+      (["text", "highlight"] as const).map((row) => {
+        const own = styleSwatch(getPreset(id), row);
+        return [own.color, ...setSwatches(id, row, own)];
+      });
+    const contrast = (a: string, b: string) => {
+      const L = (h: string) => {
+        const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      };
+      const [x, y] = [L(a), L(b)].sort((p, q) => q - p);
+      return (x + 0.05) / (y + 0.05);
+    };
+
+    it("Typewriter: dark ink on its cream strips (the set's near-black is its own)", () => {
+      expect(rows("typewriter")[0]).toEqual(["#161412", "#1D4ED8", "#B91C1C", "#047857", "#6D28D9", "#C2410C"]);
+      for (const c of rows("typewriter")[0]) expect(contrast(c, "#F4EFE3"), c).toBeGreaterThanOrEqual(3);
+    });
+
+    it("Terminal: its own green, then the light set without the green next to it, in both rows", () => {
+      const want = ["#3BFF6E", "#FFFFFF", "#FFE600", "#38BDF8", "#FF5CA8", "#FF8A00"];
+      expect(rows("terminal")).toEqual([want, want]);
+      // the chip's dark text reads on every chip colour offered; the light text on the dark strip too
+      for (const c of want) {
+        expect(contrast(c, "#050A06"), c).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    it("the face-changing looks offer colours for the spoken word, starting from the text's white", () => {
+      for (const id of ["lightbold", "serifmix", "magazine"] as const) {
+        expect(rows(id)[1], id).toEqual(["#FFFFFF", "#FFE600", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"]);
+      }
+    });
+
+    it("a set colour next to the style's own is left out (Retro's cream, Notes' yellow, 8-Bit's cyan)", () => {
+      expect(rows("retro")[0]).toEqual(["#FFF1D6", "#FFE600", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"]);
+      expect(rows("notes")[1]).toEqual(["#FFE14D", "#FFFFFF", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"]);
+      expect(rows("pixel")[1]).toEqual(["#3DF5FF", "#FFFFFF", "#FFE600", "#22E55B", "#FF5CA8", "#FF8A00"]);
+    });
+  });
 });
