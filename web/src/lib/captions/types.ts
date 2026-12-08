@@ -60,9 +60,10 @@ export type PresetId =
 
 /**
  * "bar": a band behind or a line under the spoken word (highlighter,
- * underline). "circle": a hand-drawn ring around it.
+ * underline). "circle": a hand-drawn ring around it. "font": the spoken
+ * word in another face (highlight.fontId: light to bold, serif to sans).
  */
-export type HighlightMode = "none" | "color" | "box" | "scale" | "karaoke" | "bar" | "circle";
+export type HighlightMode = "none" | "color" | "box" | "scale" | "karaoke" | "bar" | "circle" | "font";
 /**
  * How a page or the spoken word comes in. Page: "rise" slides up while
  * it fades in, "bounce" springs in past its size, "stomp" lands from big.
@@ -157,6 +158,12 @@ export type CaptionStyle = {
     /** "circle": the ring's tilt in degrees (thickness, padX and padY size it). */
     rotate?: number;
     /**
+     * "font": the face the spoken word is drawn in (a fonts.json id). Every
+     * word's slot keeps room for it (layout.ts FONT_SLOT_ALLOW), so nothing
+     * moves when the spoken word changes; a colour (highlight.color) is optional.
+     */
+    fontId?: string;
+    /**
      * "box": the chip's text follows the chip colour (#111111 or #FFFFFF,
      * whichever reads better; presets.ts resolveStyle) when a highlight
      * colour is set.
@@ -233,8 +240,14 @@ export type PageWord = {
   emphasis: boolean;
   /** Script used to pick the font face order for this word. */
   script: Script;
-  /** Width in em of the style's font size (metric tables). */
+  /**
+   * Width in em of the style's font size (metric tables). With a "font"
+   * highlight: the word's slot (its own width plus room for the spoken face).
+   */
   em: number;
+  /** "font" highlight only: the word's width in em in the style's face and in the spoken word's face. */
+  emOwn?: number;
+  emAlt?: number;
   /** Space before the NEXT word in em (0 between two CJK words). */
   spaceAfterEm: number;
   /** Some character had no metrics: `em` is an estimate. */
@@ -273,6 +286,12 @@ export type WordBox = {
   pill?: readonly [number, number];
   /** boxFit "ink": the word's own ink in px, [top above the baseline, bottom below it] (PageWord.ink). */
   ink?: readonly [number, number];
+  /**
+   * "font" highlight only, in px: the word's width in the style's face
+   * (`own`) and in the spoken word's face (`alt`), and the space next to it.
+   * `x` / `width` are its slot; draw.ts slotBox centres the word in it.
+   */
+  slot?: { own: number; alt: number; space: number };
 };
 
 export type LineBox = {

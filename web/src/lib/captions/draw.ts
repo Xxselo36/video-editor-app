@@ -8,8 +8,8 @@
  *   4. the fills on top (so a stroke never covers a neighbour's fill)
  * Every addition of the catalogue v2 (bars, layers, gradient stops,
  * rise / bounce / stomp / wipe, box modes, ink-fit boxes, the ring, the
- * spoken word's outline) is opt-in style data: a style without it draws
- * exactly as before.
+ * spoken word's outline) and of wave 3a (the spoken word in another face)
+ * is opt-in style data: a style without it draws exactly as before.
  * The karaoke sweep of the active word is a separate layer (drawSweep)
  * that the caller clips to the spoken part.
  *
@@ -201,27 +201,54 @@ function pixelBaseline(ctx: Ctx2D, y: number): number {
   return (Math.round(m.d * y + m.f) - m.f) / m.d;
 }
 
-/** fillText / strokeText of a word at its layout box, compressed to fit it if needed. */
+/** "font" highlight: the face word `r` is drawn in (the spoken word's own, or the style's). */
+function fontOf(c: Ctx, r: WordBox): string {
+  const H = c.style.highlight;
+  return H.mode === "font" && H.fontId && r.k === c.state.active ? H.fontId : c.style.font.id;
+}
+
+/**
+ * "font" highlight: how far the spoken word may reach past its slot on each
+ * side, × the space next to it. Beyond that it is compressed (fitScale).
+ */
+export const FONT_OVERFLOW = 0.4;
+
+/**
+ * x and width (px) word `r` is drawn into: its layout box, or with a "font"
+ * highlight (WordBox.slot) its own width centred in its slot. The spoken
+ * word in its other face may be wider than the slot (layout.ts
+ * FONT_SLOT_ALLOW): it overflows by at most FONT_OVERFLOW of a space per
+ * side and is compressed beyond that.
+ */
+export function slotBox(r: WordBox, spoken: boolean): { x: number; w: number } {
+  const s = r.slot;
+  if (!s) return { x: r.x, w: r.width };
+  const w = Math.min(spoken ? s.alt : s.own, spoken ? r.width + 2 * FONT_OVERFLOW * s.space : r.width);
+  return { x: r.x + (r.width - w) / 2, w };
+}
+
+/** fillText / strokeText of a word at its layout box (slotBox), compressed to fit it if needed. */
 function drawWordText(c: Ctx, r: WordBox, op: "fill" | "stroke", text = r.text) {
   const { ctx } = c;
+  const box = slotBox(r, r.k === c.state.active);
   let fit = 1;
   if (typeof ctx.measureText === "function") {
-    const key = `${ctx.font}|${text}|${r.width}`;
+    const key = `${ctx.font}|${text}|${box.w}`;
     let f = c.fits.get(key);
     if (f === undefined) {
-      f = fitScale(ctx.measureText(text).width, r.width);
+      f = fitScale(ctx.measureText(text).width, box.w);
       c.fits.set(key, f);
     }
     fit = f;
   }
   const y = pixelBaseline(ctx, r.baseline);
   if (fit === 1) {
-    if (op === "fill") ctx.fillText(text, r.x, y);
-    else ctx.strokeText(text, r.x, y);
+    if (op === "fill") ctx.fillText(text, box.x, y);
+    else ctx.strokeText(text, box.x, y);
     return;
   }
   ctx.save();
-  ctx.translate(r.x, 0);
+  ctx.translate(box.x, 0);
   ctx.scale(fit, 1);
   if (op === "fill") ctx.fillText(text, 0, y);
   else ctx.strokeText(text, 0, y);
@@ -252,10 +279,11 @@ function withWord(c: Ctx, r: WordBox, fn: () => void) {
 
 function setFont(c: Ctx, r: WordBox) {
   const w = c.page.words[r.k];
-  const key = `${w.script}|${r.px}`;
+  const fid = fontOf(c, r);
+  const key = `${fid}|${w.script}|${r.px}`;
   let font = c.fonts.get(key);
   if (!font) {
-    font = cssFont(faceChain(c.style.font.id, c.lang, w.script), r.px);
+    font = cssFont(faceChain(fid, c.lang, w.script), r.px);
     c.fonts.set(key, font);
   }
   c.ctx.font = font;
@@ -301,7 +329,7 @@ function fillFor(c: Ctx, r: WordBox): unknown {
   if (G && G.length >= 2) fill = gradientFor(ctx, r, G, style.fill.stops);
   if (w.emphasis && style.emphasis) fill = style.emphasis.color;
   const active = r.k === state.active;
-  if (active && (H.mode === "color" || H.mode === "scale")) {
+  if (active && (H.mode === "color" || H.mode === "scale" || H.mode === "font")) {
     // the spoken word's own gradient (Metal's gold); a highlight colour replaces it (presets.ts)
     if (H.gradient && H.gradient.length >= 2) fill = gradientFor(ctx, r, H.gradient, H.stops);
     else if (H.color) fill = H.color;
@@ -844,6 +872,15 @@ export function pageBounds(layout: PageLayout, style: CaptionStyle) {
     const side = (H.padX ?? 0.06) + (H.slant ?? 0) / 2;
     const under = (H.offset ?? 0.12) + (H.thickness ?? 0.08) + 0.6 * (style.stroke?.width ?? 0.05);
     m += Math.max(side, under) * px;
+  }
+  if (H.mode === "font") {
+    // the spoken word's reach past its slot (slotBox), the farthest of the page's words
+    let over = 0;
+    for (const r of layout.lines.flatMap((l) => l.words)) {
+      const b = slotBox(r, true);
+      over = Math.max(over, r.x - b.x);
+    }
+    m += over;
   }
   const left = layout.box.left;
   const right = layout.box.right;

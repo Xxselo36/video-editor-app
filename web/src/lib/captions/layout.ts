@@ -20,7 +20,7 @@
  * characters inside a token), and no space is put between two CJK words.
  */
 import { isEmphasis } from "./emphasis";
-import { faceChain, stripUndrawable } from "./fonts";
+import { faceChain, highlightFontId, stripUndrawable } from "./fonts";
 import { INK_PAD } from "./draw";
 import { devanagariInkBoxes, inkOf, measureText, requireFont } from "./metrics";
 import { joinsWithoutSpace, lowerText, scriptOfLang, segmentsWithoutSpaces, wordScript } from "./scripts";
@@ -335,15 +335,36 @@ export function pillReach(text: string, chain: Parameters<typeof devanagariInkBo
   return left > 0 || right > 0 ? [Math.max(0, left), Math.max(0, right)] : null;
 }
 
+/**
+ * "font" highlight: a word's slot is its own width plus at most this share
+ * of a space for its spoken face. Not the wider of both faces, which left
+ * every word that is not being spoken in a slot too wide for it: draw.ts
+ * lets the spoken word overflow its slot a little (FONT_OVERFLOW) and
+ * compresses it beyond that, so nothing reflows when the spoken word
+ * changes and the gaps stay even.
+ */
+export const FONT_SLOT_ALLOW = 0.25;
+
 function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: string): PageWord[] {
+  const alt = highlightFontId(style);
   const words = units.map((u): PageWord => {
     const text = caseText(u.source, style.font.case, lang);
     const script = wordScript(text, geo.langScript);
     const chain = faceChain(style.font.id, lang, script);
     const m = measureText(text, chain);
+    // "font" highlight: the word measured in the spoken face too (both
+    // chains are strict: ensureFonts loads their tables first)
+    const altChain = alt ? faceChain(alt, lang, script) : null;
+    const a = altChain ? measureText(text, altChain) : null;
+    const allow = a ? Math.min(Math.max(0, a.em - m.em), FONT_SLOT_ALLOW * geo.spaceEm) : 0;
     // boxFit "ink": how far the word's letters reach (only for such styles,
-    // so every other style's pages stay exactly as they were)
-    const ink = style.boxFit === "ink" ? inkOf(text, chain) : null;
+    // so every other style's pages stay exactly as they were); with a
+    // "font" highlight, the farther of both faces
+    let ink = style.boxFit === "ink" ? inkOf(text, chain) : null;
+    if (ink && altChain) {
+      const b = inkOf(text, altChain);
+      if (b) ink = [Math.max(ink[0], b[0]), Math.max(ink[1], b[1])];
+    } else if (style.boxFit === "ink" && altChain) ink = inkOf(text, altChain);
     const pill = geo.pillGapEm !== undefined ? pillReach(text, chain, style) : null;
     return {
       index: u.index,
@@ -354,9 +375,10 @@ function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: s
       end: Math.max(u.start, u.end),
       emphasis: isEmphasis(u.source),
       script,
-      em: m.em,
+      em: m.em + allow,
+      ...(a ? { emOwn: m.em, emAlt: a.em } : {}),
       spaceAfterEm: geo.spaceEm,
-      ...(m.approximate ? { approximate: true } : {}),
+      ...(m.approximate || a?.approximate ? { approximate: true } : {}),
       ...(ink ? { ink } : {}),
       ...(pill ? { pill } : {}),
     };
@@ -412,7 +434,7 @@ export function buildPages(
   else {
     units = [];
     words.forEach((w, index) => {
-      const source = clean(stripUndrawable(w.text, style.font.id, lang).text);
+      const source = clean(stripUndrawable(w.text, style.font.id, lang, highlightFontId(style)).text);
       if (!source) return;
       units.push({ index, ...(w.id ? { id: w.id } : {}), source, start: w.start, end: w.end, breakBefore: w.breakBefore });
     });
@@ -592,6 +614,11 @@ export function layoutPage(page: Page, style: CaptionStyle, opts: { W: number; H
       const box: WordBox = { k: k + j, text: w.text, x, width: w.em * px, baseline, px };
       if (w.pill) box.pill = [w.pill[0] * px, w.pill[1] * px];
       if (w.ink) box.ink = [w.ink[0] * px, w.ink[1] * px];
+      if (w.emOwn !== undefined && w.emAlt !== undefined) {
+        // the space after the word (0 only between two CJK words: then the one before it)
+        const space = w.spaceAfterEm || page.words[Math.max(0, k + j - 1)].spaceAfterEm;
+        box.slot = { own: w.emOwn * px, alt: w.emAlt * px, space: space * px };
+      }
       x += w.em * px + w.spaceAfterEm * px;
       return box;
     });

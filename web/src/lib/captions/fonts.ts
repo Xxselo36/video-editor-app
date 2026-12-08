@@ -12,6 +12,9 @@
  *   faces, then per-script fallbacks (script-support.json), the job's CJK
  *   face (UT3) and a generic family. metrics.ts measures with the same list,
  *   so measured and drawn fonts agree.
+ * - A "font" highlight draws the spoken word in a second face
+ *   (highlight.fontId): ensureFonts loads both faces' tables and faces in
+ *   one pass, and a symbol stays only if both chains can draw it.
  * - ensureFonts() loads what a text needs before the first draw: canvas
  *   text never triggers a web font download, and a draw before the load
  *   would use a system font (the lab saw fallback-font tiles until fixed).
@@ -128,19 +131,42 @@ const SYMBOL = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicato
 const EMOJI_GLUE = /[‍︎️\u{E0100}-\u{E01EF}\u{1F3FB}-\u{1F3FF}]/u;
 
 /**
+ * The spoken word's face of a "font" highlight, if it differs from the
+ * style's own face: the second font ensureFonts loads and stripUndrawable
+ * checks. Undefined for every other style.
+ */
+export function highlightFontId(style: {
+  font: { id: string };
+  highlight?: { mode?: string; fontId?: string };
+}): string | undefined {
+  const H = style.highlight;
+  return H?.mode === "font" && H.fontId && H.fontId !== style.font.id ? H.fontId : undefined;
+}
+
+/**
  * `text` without the symbols no face of the caption's chain can draw
  * (emoji, pictographs, dingbats, private use …) and the joiners and
  * variation selectors around them. The editor preview and the render
  * worker (UT4) both lay out and draw only what this returns, so neither
  * shows tofu or a system emoji the other doesn't have. Letters of any
  * script are never stripped: missing ones are a font problem (the job's
- * CJK subset), reported by ensureFonts as `uncovered`.
+ * CJK subset), reported by ensureFonts as `uncovered`. `alsoFontId` (a
+ * "font" highlight's spoken face, highlightFontId): a symbol stays only
+ * if that chain draws it too, as any word may be spoken.
  */
-export function stripUndrawable(text: string, fontId: string, lang?: string): { text: string; removed: number } {
+export function stripUndrawable(
+  text: string,
+  fontId: string,
+  lang?: string,
+  alsoFontId?: string,
+): { text: string; removed: number } {
   if (!SYMBOL.test(text) && !EMOJI_GLUE.test(text)) return { text, removed: 0 };
   const chars = [...text];
-  const faces = faceChain(fontId, lang, wordScript(text, scriptOfLang(lang)));
-  const drop = chars.map((ch) => SYMBOL.test(ch) && !faces.some((f) => f.cps.has(ch.codePointAt(0)!)));
+  const script = wordScript(text, scriptOfLang(lang));
+  const chains = [faceChain(fontId, lang, script)];
+  if (alsoFontId && alsoFontId !== fontId) chains.push(faceChain(alsoFontId, lang, script));
+  const drawable = (ch: string) => chains.every((faces) => faces.some((f) => f.cps.has(ch.codePointAt(0)!)));
+  const drop = chars.map((ch) => SYMBOL.test(ch) && !drawable(ch));
   // glue next to a dropped symbol (or next to glue that goes) goes too
   for (let changed = true; changed; ) {
     changed = false;
@@ -233,18 +259,24 @@ function browserDefault(): FontLoader {
 /**
  * Loads every face `text` needs in `style` for a transcript in `lang`, plus
  * HarfBuzz when Devanagari appears. Without `text`, loads the faces for the
- * language's script. Never throws for a missing font: the status says what
- * is missing and the caller decides (UT5 shows "Preview font didn't load").
+ * language's script. A "font" highlight's spoken face is loaded the same
+ * way in the same pass (any word may be spoken): a character is uncovered
+ * if either chain lacks it. Never throws for a missing font: the status
+ * says what is missing and the caller decides (UT5 shows "Preview font
+ * didn't load").
  */
 export async function ensureFonts(
-  style: Pick<CaptionStyle, "font" | "presetId">,
+  style: Pick<CaptionStyle, "font" | "presetId"> & { highlight?: Pick<CaptionStyle["highlight"], "mode" | "fontId"> },
   opts: { lang?: string; text?: string | readonly string[]; loader?: FontLoader } = {},
 ): Promise<FontStatus> {
   await loadFontTables();
   const status: FontStatus = { ok: true, loaded: [], failed: [], uncovered: [], deferred: [] };
   if (style.presetId === "none") return status;
+  const alt = highlightFontId(style);
+  const drawn = alt ? [style.font.id, alt] : [style.font.id];
   // the metric tables first: nothing below may measure before they're in
-  const ids = chainFontIds(style.font.id);
+  const ids: string[] = [];
+  for (const fid of drawn) for (const id of chainFontIds(fid)) if (!ids.includes(id)) ids.push(id);
   const tables = await Promise.allSettled(ids.map((id) => loadFontMetrics([id])));
   tables.forEach((r, i) => {
     if (r.status === "rejected") {
@@ -266,8 +298,10 @@ export async function ensureFonts(
     // no text yet (e.g. a tile before the transcript): the script's face + Latin
     for (const s of new Set<Script>(["latin", langScript])) {
       if (s === "rtl") continue;
-      const f = faceChain(style.font.id, lang, s)[0];
-      if (f) needed.set(f.key, f);
+      for (const fid of drawn) {
+        const f = faceChain(fid, lang, s)[0];
+        if (f) needed.set(f.key, f);
+      }
     }
   }
   const uncovered = new Set<string>();
@@ -277,17 +311,20 @@ export async function ensureFonts(
     for (const full of text.normalize("NFC").split(/\s+/)) {
       // what the layout will draw: emoji and symbols no face has are
       // stripped there (stripUndrawable), so they're not "uncovered"
-      const word = stripUndrawable(full, style.font.id, lang).text;
+      const word = stripUndrawable(full, style.font.id, lang, alt).text;
       if (!word) continue;
-      const faces = faceChain(style.font.id, lang, wordScript(word, langScript));
-      for (const ch of word) {
-        const cp = ch.codePointAt(0)!;
-        const face = faces.find((f) => f.cps.has(cp));
-        if (face) {
-          needed.set(face.key, face);
-          if (face.subset === "devanagari" && scriptOfCodepoint(cp) === "devanagari") devanagari = true;
-        } else if (cp > 0x20 && !/\p{Default_Ignorable_Code_Point}|\p{M}/u.test(ch)) {
-          uncovered.add(ch);
+      const script = wordScript(word, langScript);
+      for (const fid of drawn) {
+        const faces = faceChain(fid, lang, script);
+        for (const ch of word) {
+          const cp = ch.codePointAt(0)!;
+          const face = faces.find((f) => f.cps.has(cp));
+          if (face) {
+            needed.set(face.key, face);
+            if (face.subset === "devanagari" && scriptOfCodepoint(cp) === "devanagari") devanagari = true;
+          } else if (cp > 0x20 && !/\p{Default_Ignorable_Code_Point}|\p{M}/u.test(ch)) {
+            uncovered.add(ch);
+          }
         }
       }
     }

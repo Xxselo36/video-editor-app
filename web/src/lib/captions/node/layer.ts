@@ -23,7 +23,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { CaptionRenderer } from "../cache";
 import { pageBounds } from "../draw";
 import { frameState } from "../engine";
-import { ensureFonts, registerCaptionFont, setDefaultFontLoader, stripUndrawable, type FontStatus } from "../fonts";
+import { ensureFonts, highlightFontId, registerCaptionFont, setDefaultFontLoader, stripUndrawable, type FontStatus } from "../fonts";
 import { layoutJSON } from "../layout";
 import { setFontTables, type FontJson, type FontTables } from "../metrics";
 import { resolveStyle } from "../presets";
@@ -129,7 +129,8 @@ export async function prepare(input: LayerInput, deps: LayerDeps): Promise<Prepa
   };
   if (!style || !input.words.length) return { input, style, renderer: null, plan: empty };
   const fonts = await ensureFonts(style, { lang, text: input.words.map((w) => w.text), loader });
-  const stripped = input.words.reduce((n, w) => n + stripUndrawable(w.text, style.font.id, lang).removed, 0);
+  const alt = highlightFontId(style);
+  const stripped = input.words.reduce((n, w) => n + stripUndrawable(w.text, style.font.id, lang, alt).removed, 0);
   const surface = (w: number, h: number): Surface => {
     const canvas = deps.createCanvas(w, h);
     return { canvas, ctx: canvas.getContext("2d") as Ctx2D };
