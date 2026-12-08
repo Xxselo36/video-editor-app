@@ -27,7 +27,7 @@
   "lastResort": { "latin": "inter-display-700", "cyrillic": "inter-display-700", "devanagari": "poppins-800" },
   "presets": {
     "power":    { "font": "montserrat-900",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
-    "mega":     { "font": "luckiest-guy-400",      "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "unavailable", "gaps": ["vi"] },
+    "mega":     { "font": "luckiest-guy-400",      "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "unavailable", "gaps": ["ro", "vi"] },
     "clipper":  { "font": "bangers-400",           "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "unavailable" },
     "karaoke":  { "font": "poppins-800",           "latin": "native", "cyrillic": "fallback",    "devanagari": "native",      "cjk": "fallback", "gaps": ["vi"] },
     "boxed":    { "font": "montserrat-800",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },

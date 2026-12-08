@@ -64,8 +64,11 @@ ALPHABET = {
 
 # The letters a language needs beyond its script's alphabet: a preset
 # offered for it draws all of them, a "gaps" entry means a face lacks one.
-# The languages whose letters every preset offered for them must draw.
-CHECKED_LETTERS = ("vi",)
+# The languages whose letters every preset offered for them must draw:
+# Romanian's comma-below letters, Vietnamese, and Ukrainian's Ґ Є І Ї
+# (every Cyrillic face a style draws with, fallbacks and the version-3
+# Oswald fallback included, must have them).
+CHECKED_LETTERS = ("ro", "vi", "uk")
 LANG_LETTERS = {
     "ro": "ȘșȚț",
     "vi": "ĂăÂâĐđÊêÔôƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ",

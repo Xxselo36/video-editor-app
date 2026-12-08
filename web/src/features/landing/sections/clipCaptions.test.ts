@@ -21,7 +21,8 @@ import { frameState } from "@/lib/captions/engine";
 import { buildPages } from "@/lib/captions/layout";
 import { getFont } from "@/lib/captions/metrics";
 import { resolveStyle } from "@/lib/captions/presets";
-import { scriptOfLang, segmentsWithoutSpaces } from "@/lib/captions/scripts";
+import { DOC_VERSION } from "@/lib/captions/presetIds";
+import { presetSupport, scriptOfLang, segmentsWithoutSpaces } from "@/lib/captions/scripts";
 import { hasShapingFont, loadShaper, registerShapingFont } from "@/lib/captions/shape-hb";
 import type { Page } from "@/lib/captions/types";
 import { captionWords, splitPhrases, spokenAt, spokenUntil } from "../captions/words";
@@ -113,6 +114,16 @@ describe("bonus clip captions: three phrases, one page each, in every language",
 
   it("has a style for every language: Power, Karaoke for Hindi", () => {
     for (const lang of Object.keys(LANGS)) expect(clipPreset(lang), lang).toBe(lang === "hi" ? "karaoke" : "power");
+  });
+
+  it("picks with the rules of a new doc: a style available there, Power wherever it is (Ukrainian, Vietnamese, Romanian too)", () => {
+    for (const lang of [...Object.keys(LANGS), "uk", "vi", "ro"]) {
+      const pick = clipPreset(lang)!;
+      expect(presetSupport(pick, lang, DOC_VERSION).level, `${lang} ${pick}`).not.toBe("unavailable");
+      if (presetSupport("power", lang, DOC_VERSION).level !== "unavailable") expect(pick, lang).toBe("power");
+    }
+    // no style for right-to-left scripts at launch
+    expect(clipPreset("ar")).toBeNull();
   });
 
   it("says each line in three phrases, each with its highlighted word marked", () => {

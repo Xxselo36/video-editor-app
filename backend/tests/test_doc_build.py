@@ -400,3 +400,24 @@ def test_a_doc_keeps_its_version_when_edited():
     with pytest.raises(D.DocError) as e:
         D.apply_patch(doc, 0, {"base_rev": 0, "rev": 1, "v": 3})
     assert (e.value.status, e.value.code) == (400, "unknown_field")
+
+
+def test_script_support_remainders():
+    """Wave 3b (catalogue v2 §10): Mega greyed for Romanian and Vietnamese,
+    the Poppins and Rubik looks for Vietnamese (their faces lack the
+    letters), the five wave-3a looks whose faces have them offered."""
+    rows = D.support()["presets"]
+    assert rows["mega"]["gaps"] == ["ro", "vi"]
+    for p in ("karaoke", "reveal", "neon", "gradient", "extrude", "marker", "metal"):
+        assert rows[p]["gaps"] == ["vi"], p
+        assert D.support_level(p, "vi") == "unavailable", p
+        assert D.support_level(p, "ro") == "native", p
+    for p in ("lightbold", "magazine", "script", "retro", "terminal", "power", "elegant", "subtitle"):
+        assert "vi" not in rows[p].get("gaps", []), p
+        assert D.support_level(p, "vi") == "native", p
+    assert D.support_level("mega", "ro") == "unavailable"
+    assert D.support_level("mega", "de") == "native"
+    # Ukrainian follows Russian's levels (every Cyrillic face has Ґ Є І Ї: font-coverage.py)
+    for p in D.LAUNCH_PRESETS:
+        for v in (2, 3):
+            assert D.support_level(p, "uk", v) == D.support_level(p, "ru", v), (p, v)

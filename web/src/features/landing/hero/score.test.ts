@@ -20,7 +20,9 @@ import { FONTS_DIR, loadRealFonts } from "@/lib/captions/__tests__/helpers";
 import { frameState } from "@/lib/captions/engine";
 import { buildPages } from "@/lib/captions/layout";
 import { getFont } from "@/lib/captions/metrics";
+import { DOC_VERSION } from "@/lib/captions/presetIds";
 import { resolveStyle } from "@/lib/captions/presets";
+import { presetSupport } from "@/lib/captions/scripts";
 import { hasShapingFont, loadShaper, registerShapingFont } from "@/lib/captions/shape-hb";
 import { FIRST_WORD_AT, captionWords, spokenUntil } from "../captions/words";
 import { SMALL_FRAME_OVERRIDES } from "../shared";
@@ -478,6 +480,16 @@ function* everySentence() {
     yield { lang, text, words, half, k: words.findIndex((w) => w.start === half.at) };
   }
 }
+
+describe("hero caption style", () => {
+  it("is Power wherever a new doc can caption the language with it, else the first style that can", () => {
+    for (const lang of [...Object.keys(LANGS), "uk", "vi", "ro"]) {
+      const pick = heroPreset(lang);
+      expect(presetSupport(pick, lang, DOC_VERSION).level, `${lang} ${pick}`).not.toBe("unavailable");
+      expect(pick, lang).toBe(lang === "hi" ? "karaoke" : "power");
+    }
+  });
+});
 
 describe("hero first load: the result plays from half way", () => {
   beforeAll(async () => {

@@ -93,6 +93,17 @@ describe("fonts.json manifest", () => {
     }
   });
 
+  it("every Cyrillic face has Ukrainian's Ґ ґ Є є І і Ї ї (the faces of every style offered for Ukrainian)", () => {
+    const t = fontTables()!;
+    const uk = [..."ҐґЄєІіЇї"].map((c) => c.codePointAt(0)!);
+    const cyrillic = Object.entries(t.fonts).filter(([, f]) => f.subsets.cyrillic);
+    expect(cyrillic.length).toBeGreaterThan(8);
+    for (const [id, f] of cyrillic) {
+      const cps = parseUnicodeRange(f.subsets.cyrillic.unicodeRange);
+      expect(uk.filter((cp) => !cps.has(cp)), id).toEqual([]);
+    }
+  });
+
   it("serves no file, family or font id under a Reserved Font Name, and serves every licence", () => {
     const t = fontTables()!;
     // a Reserved Font Name (Playfair Display), and no platform name either (CC Native Sans)

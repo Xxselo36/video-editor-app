@@ -128,9 +128,13 @@ describe("Text tab marker and Style panel", () => {
     expect(vi.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
       ["mega", "extrude", "karaoke", "reveal", "pills", "marker", "cinema", "serifmix", "notes", "typewriter", "neon", "gradient", "metal", "pixel"],
     );
-    // Romanian: Notes' handwriting has Ș but no Ț
+    // Romanian: Notes' handwriting has Ș but no Ț, Mega's Luckiest Guy neither (wave 3b)
     const ro = tileOrder(null, [], "ro");
-    expect(ro.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(["notes"]);
+    expect(ro.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(["mega", "notes"]);
+    // Ukrainian (a doc of version 3): One Word and Color Edge in Oswald, which has Ґ Є І Ї
+    const uk = tileOrder(null, [], "uk", 3);
+    expect(uk.rest.find((t) => t.id === "punch")).toMatchObject({ available: true, fallback: true });
+    expect(tileOrder(null, [], "uk").rest.find((t) => t.id === "punch")).toMatchObject({ available: false });
     // only live presets; a section without live presets is left out
     const narrow = tileOrder(["power", "clipper", "metal", "none"], [], "en");
     expect([...narrow.recommended, ...narrow.rest].map((t) => t.id)).toEqual(["power", "clipper", "metal"]);
