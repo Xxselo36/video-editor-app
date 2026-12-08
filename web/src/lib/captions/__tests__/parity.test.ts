@@ -70,6 +70,28 @@ const SSIM_MIN = 0.88;
  * only; everything else keeps 0.88.
  */
 const SSIM_MIN_BY_PRESET: Partial<Record<string, number>> = { power: 0.86 };
+/**
+ * Chat (catalogue v2, wave 2) in Hindi draws its Devanagari in Poppins
+ * ExtraBold at a whole 35 px. At exactly that size the Node canvas's
+ * Skia sets Poppins's Devanagari 1 px lower than Chromium does (the text
+ * centroid of the same word at 30–38 px, same baseline: 35 px differs by
+ * 1.0 px, every other size by ≤ 0.25 px, measured with both canvases),
+ * so the white letters on the blue bubble sit 1 px apart: settled SSIM
+ * 0.856, layout JSON identical and the ink box exact. Follow Along at
+ * that size shows the same; at its own 33 px it doesn't. Only this cell
+ * gets the lower floor; every other Hindi cell keeps 0.88.
+ */
+const SSIM_MIN_BY_CELL: Partial<Record<string, number>> = { "chat/hi": 0.85 };
+/**
+ * Headline (wave 2) rises in under a 17 px double halo: in the rise's
+ * first step the page is at 23 % opacity, and the halo's faint tail,
+ * where it crosses inkBox's alpha 16, differs by one luma level between
+ * Chromium and Skia, which moves that crossing by up to 4 px (the frames
+ * still match at SSIM ≥ 0.96). For Headline's animation steps the ink box
+ * may differ by 4 px when the frame's SSIM is at least 0.95; its settled
+ * frames keep 2 px like every other style.
+ */
+const STEP_BOX_PX_BY_PRESET: Partial<Record<string, { px: number; ssim: number }>> = { headline: { px: 4, ssim: 0.95 } };
 const SSIM_MIN_STEP = 0.75;
 const SSIM_MEAN_MIN = 0.95;
 const BOX_PX = 2;
@@ -289,8 +311,11 @@ async function checkCell(preset: string, lang: string, overrides?: StyleOverride
     if (!box || !ia || !ib) return;
     const s = ssim(a, b, W, box);
     const dBox = Math.max(Math.abs(ia.x0 - ib.x0), Math.abs(ia.x1 - ib.x1), Math.abs(ia.y0 - ib.y0), Math.abs(ia.y1 - ib.y1));
-    const floor = SSIM_MIN_BY_PRESET[preset] ?? SSIM_MIN;
-    if (s < floor || dBox > BOX_PX || process.env.CAPTIONS_PARITY_DUMP) {
+    const floor = SSIM_MIN_BY_CELL[`${preset}/${lang}`] ?? SSIM_MIN_BY_PRESET[preset] ?? SSIM_MIN;
+    const settled = /:6:6$/.test(f.key ?? "");
+    const stepBox = settled ? undefined : STEP_BOX_PX_BY_PRESET[preset];
+    const boxPx = stepBox && s >= stepBox.ssim ? stepBox.px : BOX_PX;
+    if (s < floor || dBox > boxPx || process.env.CAPTIONS_PARITY_DUMP) {
       savePng(path.join(OUT, `${preset}-${lang}-${i}.png`), heatmap(a, b, W, band.height), W, band.height);
       if (process.env.CAPTIONS_PARITY_DUMP) {
         savePng(path.join(OUT, `${preset}-${lang}-${i}.preview.png`), heatmap(a, a, W, band.height), W, band.height);
@@ -301,11 +326,10 @@ async function checkCell(preset: string, lang: string, overrides?: StyleOverride
     scores.push(s);
     if (process.env.CAPTIONS_PARITY_LOG) process.stderr.write(`${preset}/${lang}/${i} ${f.key} ssim=${s.toFixed(4)} box±${dBox}\n`);
     if (process.env.CAPTIONS_PARITY_LOG === "soft") return;
-    expect(dBox, `${preset}/${lang} t=${t} ink box ${JSON.stringify(ia)} vs ${JSON.stringify(ib)}`).toBeLessThanOrEqual(BOX_PX);
+    expect(dBox, `${preset}/${lang} t=${t} ink box ${JSON.stringify(ia)} vs ${JSON.stringify(ib)}`).toBeLessThanOrEqual(boxPx);
     // An animation step (pop / fade in progress) lasts under 20 ms —
     // less than a frame — and its scaled text snaps to the pixel grid
     // differently in the two Skia builds: a looser floor there.
-    const settled = /:6:6$/.test(f.key ?? "");
     expect(s, `${preset}/${lang} t=${t} SSIM`).toBeGreaterThanOrEqual(settled ? floor : SSIM_MIN_STEP);
   });
 }
