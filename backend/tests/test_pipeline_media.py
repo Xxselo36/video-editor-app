@@ -640,6 +640,25 @@ def _mean_rgb(path) -> tuple[int, int, int]:
     return tuple(raw[:3])
 
 
+def test_smartcam_face_detector_is_per_thread():
+    """An OpenCV DNN net is not thread-safe: two SmartCam jobs at once used
+    to share one YuNet detector and crashed the process in detect()
+    (SIGSEGV in CI). Each thread gets its own detector and reuses it."""
+    pytest.importorskip("cv2")
+    from src import effects
+    if effects._find_yunet_model() is None:
+        pytest.skip("YuNet model not bundled")
+    mine = effects._get_yunet_detector(320, 180)
+    assert mine is not None
+    assert effects._get_yunet_detector(320, 180) is mine
+    other = []
+    t = threading.Thread(
+        target=lambda: other.append(effects._get_yunet_detector(320, 180)))
+    t.start()
+    t.join()
+    assert other and other[0] is not None and other[0] is not mine
+
+
 def test_concurrent_smartcam_jobs_never_share_output(tmp_path, fake_analysis,
                                                      private_tmp, monkeypatch):
     """Two web jobs starting SmartCam in the same second each get their
