@@ -26,7 +26,7 @@
  * rather than measure with another font's widths.
  */
 import { FACE_METRICS } from "./face-metrics/index";
-import { shapeWidth } from "./shape-hb";
+import { shapeExtents, shapeWidth } from "./shape-hb";
 
 export type SubsetJson = {
   family: string;
@@ -54,17 +54,31 @@ export type FontJson = {
   ttfSha256?: string;
   version?: string | null;
   license?: string;
+  /** How far letters reach above and below the baseline (em): see InkJson. */
+  ink?: InkJson;
+};
+
+/**
+ * Ink extents in em, [top above the baseline, bottom below it], rounded up
+ * to 0.005 (backend/font_metrics.py ink_table / cjk_ink): per letter class
+ * (inkClass: "U0", "U1", "U0b", "L2" …), "x" the letters beyond their
+ * class ([codepoint, top, bottom]), "deva" the Devanagari subset's bounds
+ * (until HarfBuzz is loaded), "cjk" a job's CJK font.
+ */
+export type InkJson = {
+  [key: string]: readonly number[] | readonly (readonly number[])[] | undefined;
+  x?: readonly (readonly number[])[];
 };
 
 /** A font's metric tables: face-metrics/<id>.json. */
-export type FontMetricsJson = Pick<FontJson, "advances" | "kerning">;
+export type FontMetricsJson = Pick<FontJson, "advances" | "kerning" | "ink">;
 
 /**
  * A font as fonts.json lists it: everything but the metric tables, which
  * are in `metrics` (a file of face-metrics/). Built-in tables in the full
  * FontJson format (tests, an older fonts.json) are accepted too.
  */
-export type FontManifestJson = Omit<FontJson, "advances" | "kerning"> &
+export type FontManifestJson = Omit<FontJson, "advances" | "kerning" | "ink"> &
   Partial<FontMetricsJson> & {
     metrics?: string;
     metricsSha256?: string;
@@ -130,6 +144,9 @@ export class FontMetrics {
   readonly capHeight: number;
   readonly xHeight: number;
   readonly faces: Face[];
+  /** Ink per letter class and the letters beyond their class (em): see InkJson. */
+  readonly ink: ReadonlyMap<string, readonly [number, number]>;
+  readonly inkX: ReadonlyMap<number, readonly [number, number]>;
   private readonly adv: Map<number, number>;
   private readonly kernLeft: Map<number, number>;
   private readonly kernRight: Map<number, number>;
@@ -149,6 +166,15 @@ export class FontMetrics {
     this.kernRight = expandRuns(json.kerning.right);
     this.nRight = json.kerning.nRight;
     this.kernValues = json.kerning.values;
+    const ink = new Map<string, readonly [number, number]>();
+    const inkX = new Map<number, readonly [number, number]>();
+    for (const [k, v] of Object.entries(json.ink ?? {})) {
+      if (!v) continue;
+      if (k === "x") for (const row of v as readonly (readonly number[])[]) inkX.set(row[0], [row[1], row[2]]);
+      else if (v.length === 2 && typeof v[0] === "number") ink.set(k, [v[0], v[1] as number]);
+    }
+    this.ink = ink;
+    this.inkX = inkX;
     this.faces = Object.entries(json.subsets).map(([subset, s]) => ({
       key: `${id}:${subset}`,
       fontId: id,
@@ -250,7 +276,7 @@ export function manifestFont(id: string): FontManifestJson | undefined {
 export function registerFontMetrics(id: string, json: FontMetricsJson): FontMetrics {
   const entry = tables?.fonts[id];
   if (!tables || !entry) throw new Error(`caption font "${id}" is not in the font manifest`);
-  const m = new FontMetrics(id, { ...entry, advances: json.advances, kerning: json.kerning }, tables.baseUrl);
+  const m = new FontMetrics(id, { ...entry, advances: json.advances, kerning: json.kerning, ink: json.ink }, tables.baseUrl);
   fonts.set(id, m);
   builtin.add(id);
   revision++;
@@ -430,4 +456,97 @@ export function measureText(text: string, faces: readonly Face[]): Measure {
   }
   flush();
   return { em, approximate };
+}
+
+// ---------------------------------------------------------------- ink
+
+// Combining marks that sit below their base (cedilla, ogonek, comma and
+// dot below …); backend/font_metrics.py MARKS_BELOW is the same list.
+const MARK_BELOW = /[\u0316-\u0319\u031C-\u0333\u0339-\u033C\u0345\u0347-\u0349\u034D\u034E\u0353-\u0356\u0359\u035A]/;
+
+/**
+ * Letter class of the ink tables: "U" / "L" (case) + marks above (0, 1, 2 =
+ * two or more) + "b" when a mark sits below, by the letter's NFD; null for
+ * anything that is not a cased letter. The font build classes the letters
+ * with the same rule (backend/font_metrics.py letter_class).
+ */
+export function inkClass(ch: string): string | null {
+  const lower = ch.toLowerCase();
+  if (lower === ch.toUpperCase()) return null;
+  let above = 0;
+  let below = false;
+  for (const m of [...ch.normalize("NFD")].slice(1)) {
+    const cp = m.codePointAt(0)!;
+    if (cp < 0x0300 || cp > 0x036f) continue;
+    if (MARK_BELOW.test(m)) below = true;
+    else above++;
+  }
+  if (ch === "Ґ" || ch === "ґ") above = Math.max(above, 1);
+  return (ch !== lower ? "U" : "L") + Math.min(above, 2) + (below ? "b" : "");
+}
+
+/** A CJK job font without an ink table: the ideographic em box. */
+const CJK_INK: readonly [number, number] = [0.88, 0.12];
+
+function isCjkInk(cp: number): boolean {
+  return (
+    (cp >= 0x1100 && cp <= 0x11ff) ||
+    (cp >= 0x2e80 && cp <= 0x9fff) ||
+    (cp >= 0xac00 && cp <= 0xd7af) ||
+    (cp >= 0xf900 && cp <= 0xfaff) ||
+    (cp >= 0xff00 && cp <= 0xffef) ||
+    cp >= 0x20000
+  );
+}
+
+/**
+ * Ink extent of `text` drawn with the face list `faces`, in em: [top above
+ * the baseline, bottom below it]. Letters by class from each font's ink
+ * table (a letter listed on its own wins), Devanagari runs from HarfBuzz
+ * (the shaped glyphs' extents; the subset's bounds until the shaper is
+ * loaded), CJK from the job font's table (else the em box). Digits,
+ * punctuation and symbols are not counted: the cap band covers them.
+ * null when nothing was counted.
+ */
+export function inkOf(text: string, faces: readonly Face[]): [number, number] | null {
+  let top = -Infinity;
+  let bottom = -Infinity;
+  const add = (v: readonly [number, number]) => {
+    if (v[0] > top) top = v[0];
+    if (v[1] > bottom) bottom = v[1];
+  };
+  let devaFace: Face | null = null;
+  let deva = "";
+  const flushDeva = () => {
+    if (!devaFace || !deva) return;
+    const m = devaFace.metrics;
+    const e = shapeExtents(devaFace.key, deva);
+    if (e) add([e[0] / m.upm, e[1] / m.upm]);
+    else add(m.ink.get("deva") ?? [m.ascender / m.upm, -m.descender / m.upm]);
+    deva = "";
+    devaFace = null;
+  };
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    const face = faces.find((f) => f.cps.has(cp));
+    if (!face) continue;
+    const m = face.metrics;
+    if (face.subset === "devanagari" && isDevanagari(cp)) {
+      if (devaFace !== face) flushDeva();
+      devaFace = face;
+      deva += ch;
+      continue;
+    }
+    flushDeva();
+    if (isCjkInk(cp)) {
+      add(m.ink.get("cjk") ?? CJK_INK);
+      continue;
+    }
+    const k = inkClass(ch);
+    if (!k) continue;
+    const v = m.inkX.get(cp) ?? m.ink.get(k);
+    if (v) add(v);
+  }
+  flushDeva();
+  return top === -Infinity ? null : [top, Math.max(0, bottom)];
 }

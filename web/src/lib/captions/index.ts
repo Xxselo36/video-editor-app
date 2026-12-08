@@ -63,13 +63,15 @@ export {
   fontTables,
   getFont,
   hasFontMetrics,
+  inkClass,
+  inkOf,
   loadFontMetrics,
   loadFontTables,
   measureText,
   registerFontMetrics,
   setFontTables,
 } from "./metrics";
-export type { Face, FontJson, FontManifestJson, FontMetricsJson, FontTables } from "./metrics";
+export type { Face, FontJson, FontManifestJson, FontMetricsJson, FontTables, InkJson } from "./metrics";
 export { loadShaper, shaperReady } from "./shape-hb";
 export { OFFSET_LIMIT_MS, mapToOutput, outToSrc, outputDuration, srcToOut } from "./timeline";
 export type { Clip, OutputTimeline, OutputWord, SourceWord } from "./timeline";

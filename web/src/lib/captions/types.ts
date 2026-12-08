@@ -47,8 +47,11 @@ export type PresetId =
   | "glitch"
   | "none";
 
-/** "bar": a band behind or a line under the spoken word (highlighter, underline). */
-export type HighlightMode = "none" | "color" | "box" | "scale" | "karaoke" | "bar";
+/**
+ * "bar": a band behind or a line under the spoken word (highlighter,
+ * underline). "circle": a hand-drawn ring around it.
+ */
+export type HighlightMode = "none" | "color" | "box" | "scale" | "karaoke" | "bar" | "circle";
 /**
  * How a page or the spoken word comes in. Page: "rise" slides up while
  * it fades in, "bounce" springs in past its size, "stomp" lands from big.
@@ -61,6 +64,27 @@ export type AnimationOverride = "none" | "pop" | "fade";
 
 /** A hard (unblurred) copy of a word, offset × the font size (3D block, colour split). */
 export type ShadowLayer = { color: string; opacity: number; dx: number; dy: number };
+
+/**
+ * Boxes behind the text. "line": one per line, "page": one around the
+ * page, "band": a full-frame-width band behind the page (news bar, cinema
+ * letterbox; it takes the page's fade and rise but never its scale or
+ * skew), "word": one pill per word. Paddings and radius × font size.
+ */
+export type CaptionBox = {
+  mode: "line" | "page" | "band" | "word";
+  color: string;
+  opacity: number;
+  radius: number;
+  padX: number;
+  padY: number;
+  /** A hard copy of each box, offset × font size, under it (comic panel). */
+  shadow?: { color: string; dx: number; dy: number };
+  /** "page": a speech-bubble tail at the bottom left or right corner. */
+  tail?: "left" | "right";
+  /** "band": a strip of this colour along the band's top edge, height × font size. */
+  accent?: { color: string; height: number };
+};
 
 /**
  * A fully resolved style. Sizes are × the frame's short side (font.size)
@@ -83,7 +107,13 @@ export type CaptionStyle = {
   /** Hard copies of every word under its outline, drawn first to last (at most MAX_SHADOW_LAYERS). */
   shadows?: readonly ShadowLayer[];
   glow?: { color: string; blur: number; passes: number };
-  box?: { mode: "line" | "page"; color: string; opacity: number; radius: number; padX: number; padY: number };
+  box?: CaptionBox;
+  /**
+   * "ink": every box (line, page, band, word pills, the active-word box) is
+   * sized from the page's real ink (accents, descenders, Devanagari, CJK:
+   * metrics.ts inkOf), never cutting a glyph. Without it boxes use the cap band.
+   */
+  boxFit?: "ink";
   /** How the ACTIVE word (the one being spoken) is marked. */
   highlight: {
     mode: HighlightMode;
@@ -110,6 +140,16 @@ export type CaptionStyle = {
     edge?: string;
     /** "bar": the top edge shifted right by this × font size against the bottom one (a marker stroke). */
     slant?: number;
+    /** The spoken word's outline: a colour instead of the style's, or "none" (no outline). */
+    stroke?: string;
+    /** "circle": the ring's tilt in degrees (thickness, padX and padY size it). */
+    rotate?: number;
+    /**
+     * "box": the chip's text follows the chip colour (#111111 or #FFFFFF,
+     * whichever reads better; presets.ts resolveStyle) when a highlight
+     * colour is set.
+     */
+    textFollows?: boolean;
   };
   /** Words not spoken yet (e.g. dimmed). */
   upcoming?: { opacity: number };
@@ -187,6 +227,8 @@ export type PageWord = {
   spaceAfterEm: number;
   /** Some character had no metrics: `em` is an estimate. */
   approximate?: boolean;
+  /** boxFit "ink": the word's ink in em, [top above the baseline, bottom below it]. */
+  ink?: readonly [number, number];
 };
 
 export type Page = {
@@ -233,6 +275,8 @@ export type PageLayout = {
   box: { left: number; top: number; right: number; bottom: number };
   /** True if some character had no metrics (deferred CJK font, emoji): widths are estimates. */
   approximate: boolean;
+  /** boxFit "ink": the page's ink in em (the highest top and lowest bottom of its words). */
+  ink?: { top: number; bottom: number };
 };
 
 /**
@@ -251,10 +295,12 @@ export interface Ctx2D {
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
   arcTo(x1: number, y1: number, x2: number, y2: number, r: number): void;
+  ellipse(x: number, y: number, rx: number, ry: number, rotation: number, start: number, end: number): void;
   closePath(): void;
   rect(x: number, y: number, w: number, h: number): void;
   clip(): void;
   fill(): void;
+  stroke(): void;
   clearRect(x: number, y: number, w: number, h: number): void;
   fillText(text: string, x: number, y: number): void;
   strokeText(text: string, x: number, y: number): void;

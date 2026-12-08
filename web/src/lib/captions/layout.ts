@@ -21,7 +21,7 @@
  */
 import { isEmphasis } from "./emphasis";
 import { faceChain, stripUndrawable } from "./fonts";
-import { measureText, requireFont } from "./metrics";
+import { inkOf, measureText, requireFont } from "./metrics";
 import { joinsWithoutSpace, scriptOfLang, segmentsWithoutSpaces, wordScript } from "./scripts";
 import type { CaptionStyle, CaptionWord, LineBox, Page, PageLayout, PageWord, Script, WordBox } from "./types";
 
@@ -270,7 +270,11 @@ function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: s
   const words = units.map((u): PageWord => {
     const text = caseText(u.source, style.font.case, lang);
     const script = wordScript(text, geo.langScript);
-    const m = measureText(text, faceChain(style.font.id, lang, script));
+    const chain = faceChain(style.font.id, lang, script);
+    const m = measureText(text, chain);
+    // boxFit "ink": how far the word's letters reach (only for such styles,
+    // so every other style's pages stay exactly as they were)
+    const ink = style.boxFit === "ink" ? inkOf(text, chain) : null;
     return {
       index: u.index,
       ...(u.id ? { id: u.id } : {}),
@@ -283,6 +287,7 @@ function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: s
       em: m.em,
       spaceAfterEm: geo.spaceEm,
       ...(m.approximate ? { approximate: true } : {}),
+      ...(ink ? { ink } : {}),
     };
   });
   for (let i = 0; i + 1 < words.length; i++) {
@@ -517,6 +522,12 @@ export function layoutPage(page: Page, style: CaptionStyle, opts: { W: number; H
     k += count;
   });
   const approximate = page.words.some((w) => w.approximate === true);
+  // boxFit "ink": the page's ink, one height for every box of the page
+  let ink: PageLayout["ink"];
+  for (const w of page.words) {
+    if (!w.ink) continue;
+    ink = ink ? { top: Math.max(ink.top, w.ink[0]), bottom: Math.max(ink.bottom, w.ink[1]) } : { top: w.ink[0], bottom: w.ink[1] };
+  }
   const layout: PageLayout = {
     W,
     H,
@@ -533,6 +544,7 @@ export function layoutPage(page: Page, style: CaptionStyle, opts: { W: number; H
       bottom: lines[lines.length - 1].baseline + px * 0.22,
     },
     approximate,
+    ...(ink ? { ink } : {}),
   };
   layoutCache.set(page, { key, layout });
   return layout;

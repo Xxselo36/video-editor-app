@@ -1,13 +1,15 @@
 /**
  * Drawing one caption state (captions.md §4.4.7 draw order):
- *   1. line / page boxes
- *   2. the active-word box, or its bar (highlighter band, underline)
+ *   0. a full-width band (box mode "band"), outside the page's scale and skew
+ *   1. line / page boxes or word pills (with their hard shadow, a bubble tail)
+ *   2. the active-word box, its bar (highlighter band, underline) or ring
  *   3. a) the hard shadow layers of every word (3D block, colour split)
- *      b) glow, shadow and stroke of every word
+ *      b) glow, shadow and stroke of every word (the spoken word's own outline)
  *   4. the fills on top (so a stroke never covers a neighbour's fill)
  * Every addition of the catalogue v2 (bars, layers, gradient stops,
- * rise / bounce / stomp / wipe) is opt-in style data: a style without it
- * draws exactly as before.
+ * rise / bounce / stomp / wipe, box modes, ink-fit boxes, the ring, the
+ * spoken word's outline) is opt-in style data: a style without it draws
+ * exactly as before.
  * The karaoke sweep of the active word is a separate layer (drawSweep)
  * that the caller clips to the spoken part.
  *
@@ -19,7 +21,7 @@
  * the space and line breaks and positions stay identical everywhere.
  */
 import { cssFont, faceChain } from "./fonts";
-import type { CaptionStyle, Ctx2D, Page, PageLayout, WordBox } from "./types";
+import type { CaptionBox, CaptionStyle, Ctx2D, Page, PageLayout, WordBox } from "./types";
 
 /** A quantized animation state: what a frame shows. */
 export type DrawState = {
@@ -55,12 +57,32 @@ function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: nu
   ctx.closePath();
 }
 
-/** Vertical extent of text around the baseline, in px (above, below). */
-export function textBand(style: CaptionStyle, layout: PageLayout, px = layout.px): { above: number; below: number } {
+/** boxFit "ink": room kept between the outermost ink and a box's edge, × font size (before its padding). */
+export const INK_PAD = 0.02;
+
+/**
+ * Vertical extent of text around the baseline, in px (above, below): the
+ * cap band. With boxFit "ink" it also covers the page's real ink
+ * (layout.ink: accented capitals, descenders, Devanagari, CJK) wherever a
+ * box with padding `padY` (px) would cut it: the band grows only by what
+ * the padding doesn't already cover, so ordinary pages keep the cap band.
+ */
+export function textBand(
+  style: CaptionStyle,
+  layout: PageLayout,
+  px = layout.px,
+  padY = 0,
+): { above: number; below: number } {
   const capH = (layout.capH / layout.px) * px;
-  return style.font.case === "upper"
-    ? { above: capH + 0.02 * px, below: 0.04 * px }
-    : { above: capH + 0.07 * px, below: 0.24 * px };
+  const band =
+    style.font.case === "upper"
+      ? { above: capH + 0.02 * px, below: 0.04 * px }
+      : { above: capH + 0.07 * px, below: 0.24 * px };
+  if (style.boxFit !== "ink" || !layout.ink) return band;
+  return {
+    above: Math.max(band.above, (layout.ink.top + INK_PAD) * px - padY),
+    below: Math.max(band.below, (layout.ink.bottom + INK_PAD) * px - padY),
+  };
 }
 
 /** Most hard shadow layers a style may have (draw cost: each is a stroke and a fill per word). */
@@ -247,6 +269,19 @@ function prepareText(ctx: Ctx2D) {
 }
 
 /**
+ * The outline of word `r`: the style's, or for the spoken word
+ * highlight.stroke (another colour at the same width, or "none"). A style
+ * without an outline gives the spoken word none either.
+ */
+function strokeFor(c: Ctx, r: WordBox): { color: string; width: number } | undefined {
+  const K = c.style.stroke && c.style.stroke.width > 0 ? c.style.stroke : undefined;
+  const own = c.style.highlight.stroke;
+  if (own === undefined || r.k !== c.state.active) return K;
+  if (own === "none" || !K) return undefined;
+  return { color: own, width: K.width };
+}
+
+/**
  * A vertical gradient over word `r` (top of the capitals to just below the
  * baseline): 2–4 colours at `stops` (default evenly spaced). Two colours
  * without stops give exactly the stops 0 and 1 the gradient always had.
@@ -290,36 +325,57 @@ export function drawPage(
   const alpha = pageAlpha(style, state.pageP);
   ctx.save();
   prepareText(ctx);
+  const B = style.box;
+  // 0) a full-width band takes the page's fade and rise but not its scale
+  //    or skew: a pop / bounce / stomp never shows a band narrower than the frame
+  if (B && B.mode === "band") drawBand(c, B, alpha);
   pageTransform(ctx, style, layout, state);
 
-  // 1) boxes behind lines / the page
-  const B = style.box;
-  if (B) {
-    const band = textBand(style, layout);
-    const padX = B.padX * layout.px;
-    const padY = B.padY * layout.px;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = rgba(B.color, B.opacity);
+  // 1) boxes behind lines / the page, or one pill per word
+  if (B && B.mode !== "band") {
+    const px = layout.px;
+    const padX = B.padX * px;
+    const padY = B.padY * px;
+    const band = textBand(style, layout, px, padY);
     const rows = layout.lines
       .map((l) => l.words.filter((r) => visible(style, r.k, state)))
       .filter((ws) => ws.length);
-    if (B.mode === "line") {
+    const rects: { x: number; y: number; w: number; h: number }[] = [];
+    if (B.mode === "word") {
+      for (const r of rows.flat()) {
+        rects.push({ x: r.x - padX, y: r.baseline - band.above - padY, w: r.width + 2 * padX, h: band.above + band.below + 2 * padY });
+      }
+    } else if (B.mode === "line") {
       for (const ws of rows) {
         const left = ws[0].x;
         const right = ws[ws.length - 1].x + ws[ws.length - 1].width;
         const top = ws[0].baseline - band.above - padY;
-        roundRect(ctx, left - padX, top, right - left + 2 * padX, band.above + band.below + 2 * padY, B.radius * layout.px);
-        ctx.fill();
+        rects.push({ x: left - padX, y: top, w: right - left + 2 * padX, h: band.above + band.below + 2 * padY });
       }
     } else if (rows.length) {
       const left = Math.min(...rows.map((ws) => ws[0].x));
       const right = Math.max(...rows.map((ws) => ws[ws.length - 1].x + ws[ws.length - 1].width));
       const top = rows[0][0].baseline - band.above - padY;
       const bottom = rows[rows.length - 1][0].baseline + band.below + padY;
-      roundRect(ctx, left - padX, top, right - left + 2 * padX, bottom - top, B.radius * layout.px);
+      rects.push({ x: left - padX, y: top, w: right - left + 2 * padX, h: bottom - top });
+    }
+    const radius = B.radius * px;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (B.shadow) {
+      // a hard copy of each box, under it (comic panel)
+      ctx.fillStyle = B.shadow.color;
+      for (const q of rects) {
+        roundRect(ctx, q.x + B.shadow.dx * px, q.y + B.shadow.dy * px, q.w, q.h, radius);
+        ctx.fill();
+      }
+    }
+    ctx.fillStyle = rgba(B.color, B.opacity);
+    for (const q of rects) {
+      roundRect(ctx, q.x, q.y, q.w, q.h, radius);
       ctx.fill();
     }
+    if (B.tail && B.mode === "page" && rects.length) drawTail(ctx, rects[0], Math.min(radius, rects[0].h / 2), B.tail, px);
     ctx.restore();
   }
 
@@ -329,9 +385,9 @@ export function drawPage(
     const r = words.find((x) => x.k === state.active);
     if (r && visible(style, r.k, state)) {
       withWord(c, r, () => {
-        const band = textBand(style, layout, r.px);
         const padX = (H.padX ?? 0.18) * r.px;
         const padY = (H.padY ?? 0.08) * r.px;
+        const band = textBand(style, layout, r.px, padY);
         ctx.fillStyle = H.boxColor ?? "#7C3AED";
         // "wipe": the box grows from the left while the word comes in
         const w = (r.width + 2 * padX) * wipeOf(style, state);
@@ -344,15 +400,19 @@ export function drawPage(
     const r = words.find((x) => x.k === state.active);
     if (r && visible(style, r.k, state)) withWord(c, r, () => drawBar(c, r));
   }
+  if (H.mode === "circle" && state.active >= 0) {
+    const r = words.find((x) => x.k === state.active);
+    if (r && visible(style, r.k, state)) withWord(c, r, () => drawRing(c, r));
+  }
 
   // 3a) hard shadow layers of every word, under every outline
   const SL = style.shadows;
   if (SL && SL.length) {
-    const K = style.stroke && style.stroke.width > 0 ? style.stroke : null;
     for (const r of words) {
       if (!visible(style, r.k, state)) continue;
       withWord(c, r, () => {
         setFont(c, r);
+        const K = strokeFor(c, r);
         const spoken = r.k === state.active;
         const own = spoken ? H.layers : undefined;
         const k = spoken ? (H.layerScale ?? 1) : 1;
@@ -377,13 +437,13 @@ export function drawPage(
 
   // 3b) glow / shadow / stroke for every word
   const S = style.shadow;
-  const K = style.stroke;
   const G = style.glow;
   for (const r of words) {
     if (!visible(style, r.k, state)) continue;
     withWord(c, r, () => {
       setFont(c, r);
       const text = r.text;
+      const K = strokeFor(c, r);
       if (G) {
         ctx.save();
         ctx.shadowColor = G.color;
@@ -398,7 +458,7 @@ export function drawPage(
         ctx.shadowBlur = S.blur * r.px;
         ctx.shadowOffsetX = S.dx * r.px;
         ctx.shadowOffsetY = S.dy * r.px;
-        if (K && K.width > 0) {
+        if (K) {
           ctx.lineJoin = "round";
           ctx.miterLimit = 2;
           ctx.lineWidth = 2 * K.width * r.px;
@@ -410,7 +470,7 @@ export function drawPage(
         }
         ctx.restore();
       }
-      if (K && K.width > 0) {
+      if (K) {
         ctx.lineJoin = "round";
         ctx.miterLimit = 2;
         ctx.lineWidth = 2 * K.width * r.px;
@@ -432,9 +492,96 @@ export function drawPage(
   ctx.restore();
 }
 
-/** "wipe" on the spoken word: how much of its box or bar is drawn, 0..1. */
+/** "wipe" on the spoken word: how much of its box, bar or ring is drawn, 0..1. */
 function wipeOf(style: CaptionStyle, state: DrawState): number {
   return style.animation.wordIn === "wipe" ? easeOutCubic(state.wordP) : 1;
+}
+
+/**
+ * Box mode "band": the frame's full width (a little past both edges) from
+ * the first line's top to the last line's bottom plus padY, with an accent
+ * strip along its top edge (boxFit "ink": never over a glyph). Drawn in
+ * frame space with the page's alpha and rise shift.
+ */
+function drawBand(c: Ctx, B: CaptionBox, alpha: number) {
+  const { ctx, style, layout, state } = c;
+  const px = layout.px;
+  const padY = B.padY * px;
+  // the accent strip covers the top of the padding: only the rest keeps ink clear of it
+  const accent = B.accent ? Math.min(padY, B.accent.height * px) : 0;
+  const above = textBand(style, layout, px, padY - accent).above;
+  const below = textBand(style, layout, px, padY).below;
+  const top = layout.lines[0].baseline - above - padY;
+  const bottom = layout.lines[layout.lines.length - 1].baseline + below + padY;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(0, pageShift(style, layout, state.pageP));
+  ctx.fillStyle = rgba(B.color, B.opacity);
+  ctx.beginPath();
+  ctx.rect(-2, top, layout.W + 4, bottom - top);
+  ctx.fill();
+  if (B.accent) {
+    ctx.fillStyle = B.accent.color;
+    ctx.beginPath();
+    ctx.rect(-2, top, layout.W + 4, B.accent.height * px);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** How far a speech-bubble tail reaches below its box, × font size (pageBounds). */
+const TAIL_REACH = 0.42 * 0.85;
+
+/** A speech-bubble tail under the bottom-left (or right) corner of box `q` (radius `rr`, px). */
+function drawTail(ctx: Ctx2D, q: { x: number; y: number; w: number; h: number }, rr: number, side: "left" | "right", px: number) {
+  const s = 0.42 * px;
+  const dir = side === "right" ? 1 : -1;
+  const x0 = side === "right" ? q.x + q.w - rr * 0.9 : q.x + rr * 0.9;
+  const bottom = q.y + q.h;
+  ctx.beginPath();
+  // starts and ends 1 px inside the box, so no seam shows between them
+  ctx.moveTo(x0 - dir * s * 0.9, bottom - 1);
+  ctx.lineTo(x0 + dir * s * 0.55, bottom + s * 0.85);
+  ctx.lineTo(x0 + dir * s * 0.15, bottom - 1);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** "circle": how far the ring reaches past the word's band, × font size, for its padding (pageBounds). */
+function ringReach(H: CaptionStyle["highlight"]): number {
+  return Math.max(H.padX ?? 0.22, H.padY ?? 0.2) * 1.12 + (H.thickness ?? 0.07) + 0.1;
+}
+
+/**
+ * "circle": a hand-drawn ring around the spoken word, tilted by `rotate`
+ * degrees. With "wipe" it is drawn on as the word comes in; once closed,
+ * the pen runs a little past its start, like a loop drawn by hand.
+ */
+function drawRing(c: Ctx, r: WordBox) {
+  const { ctx, style, layout, state } = c;
+  const H = style.highlight;
+  const band = textBand(style, layout, r.px);
+  const cx = r.x + r.width / 2;
+  const cy = r.baseline - (band.above - band.below) / 2;
+  const rx = r.width / 2 + (H.padX ?? 0.22) * r.px;
+  const ry = (band.above + band.below) / 2 + (H.padY ?? 0.2) * r.px;
+  const rot = ((H.rotate ?? -4) * Math.PI) / 180;
+  const p = wipeOf(style, state);
+  if (p <= 0) return;
+  const a0 = -Math.PI * 0.62;
+  ctx.strokeStyle = H.color ?? "#FF3B30";
+  ctx.lineWidth = (H.thickness ?? 0.07) * r.px;
+  ctx.lineJoin = "round";
+  const k = ctx as unknown as { lineCap?: string };
+  if ("lineCap" in ctx) k.lineCap = "round";
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, rot, a0, a0 + 2 * Math.PI * p);
+  ctx.stroke();
+  if (p >= 1) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 0.04 * r.px, rx * 1.05, ry * 1.12, rot + 0.06, a0 - 0.1, a0 + 0.55);
+    ctx.stroke();
+  }
 }
 
 /**
@@ -567,8 +714,14 @@ export function pageBounds(layout: PageLayout, style: CaptionStyle) {
     m += far * Math.max(1, H.layerScale ?? 1) * px;
   }
   if (style.glow) m += 2.5 * style.glow.blur * px;
-  if (style.box) m += Math.max(style.box.padX, style.box.padY) * px;
+  const B = style.box;
+  if (B) {
+    m += Math.max(B.padX, B.padY) * px;
+    if (B.shadow) m += Math.max(Math.abs(B.shadow.dx), Math.abs(B.shadow.dy)) * px;
+    if (B.tail) m += TAIL_REACH * px;
+  }
   if (H.mode === "box") m += Math.max(H.padX ?? 0.18, H.padY ?? 0.08) * px;
+  if (H.mode === "circle") m += ringReach(H) * px;
   if (H.mode === "bar") {
     // padding plus half the slant to the side; below the letters: the bar, its edge
     const side = (H.padX ?? 0.06) + (H.slant ?? 0) / 2;
@@ -588,8 +741,10 @@ export function pageBounds(layout: PageLayout, style: CaptionStyle) {
   const popX = Math.max(0.04, over) * (right - left) + over * m;
   const popY = (over * (bottom - top + 2 * m)) / 2;
   const rise = style.animation.pageIn === "rise" ? RISE_LINES * layout.lineH : 0;
-  const x0 = Math.floor(Math.max(0, left - m - grow - skew - popX));
-  const x1 = Math.ceil(Math.min(layout.W, right + m + grow + skew + popX));
+  // a band runs the frame's full width
+  const full = B?.mode === "band";
+  const x0 = full ? 0 : Math.floor(Math.max(0, left - m - grow - skew - popX));
+  const x1 = full ? layout.W : Math.ceil(Math.min(layout.W, right + m + grow + skew + popX));
   const y0 = Math.floor(Math.max(0, top - m - 0.2 * px - popY));
   const y1 = Math.ceil(Math.min(layout.H, bottom + m + 0.2 * px + popY + rise));
   return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };

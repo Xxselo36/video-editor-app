@@ -71,3 +71,39 @@ export function shapeWidth(faceKey: string, text: string): number | undefined {
   widths.set(key, w);
   return w;
 }
+
+const extents = new Map<string, [number, number]>();
+
+/**
+ * Ink extent of `text` shaped with the face, in font units: [top above
+ * the baseline, bottom below it], from the shaped glyphs' extents plus
+ * their GPOS offsets (matras, reph, stacked conjuncts). The same HarfBuzz
+ * and font bytes as shapeWidth, so preview and export agree. undefined
+ * until the shaper and the face are registered.
+ */
+export function shapeExtents(faceKey: string, text: string): [number, number] | undefined {
+  const font = faces.get(faceKey);
+  if (!hb || !font) return undefined;
+  const key = `${faceKey}\u0000${text}`;
+  const hit = extents.get(key);
+  if (hit) return hit;
+  const buf = new hb.Buffer();
+  buf.addText(text);
+  buf.guessSegmentProperties();
+  hb.shape(font, buf);
+  const infos = buf.getGlyphInfos();
+  const pos = buf.getGlyphPositions();
+  let top = -Infinity;
+  let bottom = -Infinity;
+  infos.forEach((g, i) => {
+    const e = font.glyphExtents(g.codepoint);
+    if (!e || (e.width === 0 && e.height === 0)) return;
+    const y = pos[i]?.yOffset ?? 0;
+    top = Math.max(top, y + e.yBearing);
+    bottom = Math.max(bottom, -(y + e.yBearing + e.height));
+  });
+  const out: [number, number] = top === -Infinity ? [0, 0] : [top, Math.max(0, bottom)];
+  if (extents.size >= MAX_CACHE) extents.clear();
+  extents.set(key, out);
+  return out;
+}

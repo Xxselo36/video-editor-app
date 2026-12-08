@@ -8,8 +8,9 @@ import path from "node:path";
 import * as hb from "harfbuzzjs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { faceChain } from "../fonts";
-import { getFont, measureText, type Face } from "../metrics";
-import { hasShapingFont, loadShaper, registerShapingFont } from "../shape-hb";
+import { getFont, inkClass, inkOf, measureText, registerFont, type Face, type FontJson } from "../metrics";
+import { hasShapingFont, loadShaper, registerShapingFont, shapeExtents } from "../shape-hb";
+import vectors from "./ink-class-vectors.json";
 import { FONTS_DIR, loadRealFonts } from "./helpers";
 
 const NO_LIGATURES = ["liga", "clig", "calt", "dlig", "rlig"].map((f) => new hb.Feature(f, 0));
@@ -115,5 +116,79 @@ describe("Devanagari shaping (harfbuzzjs)", () => {
     const shaped = measureText("क्षत्रिय", [face]).em;
     const summed = [..."क्षत्रिय"].reduce((s, c) => s + (face.metrics.advance(c.codePointAt(0)!) ?? 0), 0) / face.metrics.upm;
     expect(Math.abs(shaped - summed)).toBeGreaterThan(0.05);
+  });
+});
+
+describe("ink tables (boxFit ink)", () => {
+  beforeAll(async () => {
+    await loadShaper();
+    for (const id of ["poppins-800", "baloo-2-800"]) {
+      const face = getFont(id)!.face("devanagari")!;
+      if (!hasShapingFont(face.key)) registerShapingFont(face.key, fs.readFileSync(path.join(FONTS_DIR, face.file)));
+    }
+  });
+
+  it("classes letters like the font build (shared vectors)", () => {
+    for (const [ch, k] of Object.entries(vectors.classes)) expect(inkClass(ch), ch).toBe(k);
+  });
+
+  it("every font has its table; marks above and below reach further than plain letters", () => {
+    for (const id of Object.keys(loadRealFonts().fonts)) {
+      const m = getFont(id)!;
+      const u0 = m.ink.get("U0")!;
+      expect(u0, id).toBeDefined();
+      expect(u0[0], id).toBeCloseTo(m.capHeight / m.upm, 1);
+      expect(m.ink.get("U1")![0], id).toBeGreaterThan(u0[0]);
+      expect(m.ink.get("U0b")![1], id).toBeGreaterThan(u0[1] + 0.05); // Ç, Ą: a mark below
+    }
+  });
+
+  it("measures a word's ink by its letters", () => {
+    const chain = faceChain("montserrat-800", "de", "latin");
+    const plain = inkOf("ARGER", chain)!;
+    const umlaut = inkOf("ÄRGER", chain)!;
+    expect(umlaut[0]).toBeGreaterThan(plain[0] + 0.1);
+    expect(inkOf("Ąg", chain)![1]).toBeGreaterThan(plain[1] + 0.1);
+    expect(inkOf("100 %", chain)).toBeNull(); // digits and punctuation: the cap band covers them
+    // a letter beyond its class is counted with its own extent
+    const m = getFont("montserrat-800")!;
+    const aring = m.inkX.get("Å".codePointAt(0)!);
+    if (aring) expect(inkOf("Å", chain)![0]).toBe(aring[0]);
+    const ru = inkOf("Щука", faceChain("montserrat-800", "ru", "cyrillic"))!;
+    expect(ru[1]).toBeGreaterThan(0.1); // Щ's tail
+  });
+
+  it("asks HarfBuzz for Devanagari: a matra above reaches higher than the bare letter", () => {
+    const chain = faceChain("poppins-800", "hi", "devanagari");
+    const bare = inkOf("क", chain)!;
+    const ki = inkOf("कि", chain)!;
+    expect(ki[0]).toBeGreaterThan(bare[0]);
+    const face = chain[0];
+    const e = shapeExtents(face.key, "कि")!;
+    expect(ki[0]).toBeCloseTo(e[0] / face.metrics.upm, 9);
+    expect(inkOf("कु", chain)![1]).toBeGreaterThan(bare[1]); // u-matra below
+  });
+
+  it("uses a CJK job font's ink.cjk, else the em box", () => {
+    const base = getFont("poppins-800")!;
+    const json = (ink?: FontJson["ink"]): FontJson => ({
+      name: "test cjk",
+      weight: 800,
+      italic: false,
+      unitsPerEm: 1000,
+      ascender: 1160,
+      descender: -288,
+      capHeight: 733,
+      xHeight: 543,
+      subsets: { job: { family: "cc-test-cjk", file: "x.woff2", bytes: 1, sha256: "", unicodeRange: "U+65E5,U+672C" } },
+      advances: [[0x65e5, 1000], [0x672c, 1000]],
+      kerning: { left: [], right: [], nRight: 0, values: [] },
+      ...(ink ? { ink } : {}),
+    });
+    const withInk = registerFont("test-cjk-ink", json({ cjk: [0.86, 0.095] }));
+    expect(inkOf("日本", withInk.faces)).toEqual([0.86, 0.095]);
+    const without = registerFont("test-cjk-plain", json());
+    expect(inkOf("日本", without.faces)).toEqual([0.88, 0.12]);
+    expect(base.ink.get("cjk")).toBeUndefined();
   });
 });
