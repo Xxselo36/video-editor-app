@@ -1,0 +1,9 @@
+{
+  "comment": "Letter classes of the ink tables: the font build (backend/font_metrics.py letter_class) and the engine (metrics.ts inkClass) must agree. Read by metrics.test.ts and backend/tests/test_caption_fonts_build.py.",
+  "classes": {
+    "A": "U0", "a": "L0", "Ä": "U1", "ä": "L1", "É": "U1", "Ç": "U0b", "ç": "L0b", "Ą": "U0b", "Ș": "U0b",
+    "Ő": "U1", "Ǻ": "U2", "Ấ": "U2", "Ặ": "U1b", "Ơ": "U1", "ß": "L0", "İ": "U1", "ı": "L0", "Ø": "U0",
+    "Ё": "U1", "Й": "U1", "Ґ": "U1", "ґ": "L1", "Д": "U0", "д": "L0", "Ž": "U1", "ŉ": "L0",
+    "1": null, "%": null, "-": null, " ": null, "क": null, "日": null, "あ": null
+  }
+}

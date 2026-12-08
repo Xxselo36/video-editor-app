@@ -20,7 +20,7 @@
       "xHeight": 547,
       "subsets": {"latin":{"family":"cc-montserrat-900-latin","file":"montserrat-900.latin.woff2","bytes":28396,"sha256":"d7ebff16b20c6c01227f3fa1e7d21384dde51189d66f539142dfcc73f13df745","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-900-cyrillic","file":"montserrat-900.cyrillic.woff2","bytes":19844,"sha256":"810f86a2884008e8f3f215c7951071b2e42430e85ce2bc67aa603cd4867a794a","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
       "metrics": "montserrat-900.json",
-      "metricsSha256": "2e1b7e0bb9f1855646849063255c5b2cf7889cd087491334ecfa9321632f6ece"
+      "metricsSha256": "6db307c89141a562f4f28f0ff2a63f021c5bbd0f3c53e9a27a927acd01fe41ad"
     },
     "montserrat-800": {
       "name": "Montserrat ExtraBold",
@@ -38,7 +38,7 @@
       "xHeight": 542,
       "subsets": {"latin":{"family":"cc-montserrat-800-latin","file":"montserrat-800.latin.woff2","bytes":31024,"sha256":"f5972affde31be3ea534f80da4242dcbdbcd91c5a02c9a328598c29018ab89cf","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-800-cyrillic","file":"montserrat-800.cyrillic.woff2","bytes":21604,"sha256":"dee030484b96a85528b8756d319490148fa8e4d862fb3ea5f66e21a5525a56f3","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
       "metrics": "montserrat-800.json",
-      "metricsSha256": "a89aa23305235fb87a88cc6493e2e22a92b27b5bc8e53e0454398a25132e1d15"
+      "metricsSha256": "cee0df912e0c941c080ec7a945db9663e011b49051cf14bdd8cab4f2f9a89136"
     },
     "luckiest-guy-400": {
       "name": "Luckiest Guy",
@@ -56,7 +56,7 @@
       "xHeight": 1400,
       "subsets": {"latin":{"family":"cc-luckiest-guy-400-latin","file":"luckiest-guy-400.latin.woff2","bytes":21504,"sha256":"cb383d4e4e6acbf5a3ef5f9594b1f6e656febc9a38d5446414f54e2de9ec5185","unicodeRange":"U+0020-007E,U+00A0-017E,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+2122,U+2212"}},
       "metrics": "luckiest-guy-400.json",
-      "metricsSha256": "212c0d63cb71b2c9d5ad2384f6a3a0c3b51885ce4e3d050b7576a3dbb607ecc5"
+      "metricsSha256": "b42063135a1d22a140c8cd4ba3a73d1769220c5e1e5e3b443dbb6e640e2a7a10"
     },
     "bangers-400": {
       "name": "Bangers",
@@ -74,7 +74,7 @@
       "xHeight": 721,
       "subsets": {"latin":{"family":"cc-bangers-400-latin","file":"bangers-400.latin.woff2","bytes":19192,"sha256":"1bc98159382c53ee46bd5a91368426fa7f8de4917b1adf392969e7e7f54fa9c0","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017E,U+0192,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"}},
       "metrics": "bangers-400.json",
-      "metricsSha256": "1d65ee020494decddc5d4d9732259aa318dceed81b7ec4dfae34b1b42d67d7fc"
+      "metricsSha256": "130312a46f46acff4e8a11f198cf109e98083046d4348eed3790952a046beef9"
     },
     "poppins-800": {
       "name": "Poppins ExtraBold",
@@ -92,7 +92,7 @@
       "xHeight": 561,
       "subsets": {"latin":{"family":"cc-poppins-800-latin","file":"poppins-800.latin.woff2","bytes":10800,"sha256":"c61bb4b7b65eac560271db02bfe3dd6a379bf9a7eb945a1c4225fcd27289332d","unicodeRange":"U+0020-007E,U+00A0-0107,U+010A-011B,U+011E-0123,U+0128-0131,U+0136-0137,U+0139-0148,U+014C-015B,U+015E-0165,U+0168-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"devanagari":{"family":"cc-poppins-800-devanagari","file":"poppins-800.devanagari.ttf","bytes":126844,"sha256":"7da6d36329e45ab08d8ce1cdd7a24bed829d1b29fa3a266206aae15b3c07fcff","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0901-0903,U+0905-090D,U+090F-0911,U+0913-0928,U+092A-0933,U+0935-0939,U+093C-0945,U+0947-0949,U+094B-094D,U+0950,U+0958-095E,U+0960-0970,U+0972,U+200C-200D,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215,U+25CC"}},
       "metrics": "poppins-800.json",
-      "metricsSha256": "594860c722e932bf6d86552e5e387ff894a2a48408459c6f1e1fdc1ed0e4f548"
+      "metricsSha256": "e1113ac4773b83811a3bc3b21cc6a9b47a50b49fff9ef4c8c6c0b956e89c64aa"
     },
     "poppins-900": {
       "name": "Poppins Black",
@@ -110,7 +110,7 @@
       "xHeight": 564,
       "subsets": {"latin":{"family":"cc-poppins-900-latin","file":"poppins-900.latin.woff2","bytes":10412,"sha256":"065f414db05f600dc7de8b811526a85c2cb55e0ea9ee329da66a97a7d13b3bb9","unicodeRange":"U+0020-007E,U+00A0-0107,U+010A-011B,U+011E-0123,U+0128-0131,U+0136-0137,U+0139-0148,U+014C-015B,U+015E-0165,U+0168-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"devanagari":{"family":"cc-poppins-900-devanagari","file":"poppins-900.devanagari.ttf","bytes":125544,"sha256":"4760ab972d295adb71218f06eeb079ca41697075f9f53003931d858f35d6c5f4","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0901-0903,U+0905-090D,U+090F-0911,U+0913-0928,U+092A-0933,U+0935-0939,U+093C-0945,U+0947-0949,U+094B-094D,U+0950,U+0958-095E,U+0960-0970,U+0972,U+200C-200D,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215,U+25CC"}},
       "metrics": "poppins-900.json",
-      "metricsSha256": "946a4da06c815f93cf3815bdfacd42efc31631fb51c12a18a6096544600cac1b"
+      "metricsSha256": "867cb5fd032678612b44139ab772175f7515de6128ac220b6c7f4e54df7cf5a0"
     },
     "inter-display-700": {
       "name": "Inter Display Bold",
@@ -128,7 +128,7 @@
       "xHeight": 1056,
       "subsets": {"latin":{"family":"cc-inter-display-700-latin","file":"inter-display-700.latin.woff2","bytes":34208,"sha256":"518ab623445b3aadd6abe319304c08a9a5a1d040a622ad884a1e1147b676acc7","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-0148,U+014A-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-inter-display-700-cyrillic","file":"inter-display-700.cyrillic.woff2","bytes":26224,"sha256":"381e62ec088bf2d2c7495dfa75fe48711cff4c8379eef00447fbc8250f5256f5","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212"}},
       "metrics": "inter-display-700.json",
-      "metricsSha256": "1d598b1e26a2707603538f2c0bd6d4a29190fbe49db675cf11453400dddf7e7a"
+      "metricsSha256": "d65a20719dad1b0c4a3df5ed4d686154ccbda16f9215a12f53b0af30d87bdf89"
     },
     "anton-400": {
       "name": "Anton",
@@ -146,7 +146,7 @@
       "xHeight": 1500,
       "subsets": {"latin":{"family":"cc-anton-400-latin","file":"anton-400.latin.woff2","bytes":16700,"sha256":"9f7f002f2c71b3c4530aa23ea73fb8ef25ebdddc3fa25789249f368e692c4d3f","unicodeRange":"U+0020-007E,U+00A0-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"}},
       "metrics": "anton-400.json",
-      "metricsSha256": "8ca0ab864af1c190661b8ae74505244fd267878b46cc46a6129fa0d3bdb75407"
+      "metricsSha256": "62635186d858fe5dabe19499a437b8589bb3bc5f21c00d3444d6c614ac265883"
     },
     "rubik-800": {
       "name": "Rubik ExtraBold",
@@ -164,7 +164,7 @@
       "xHeight": 520,
       "subsets": {"latin":{"family":"cc-rubik-800-latin","file":"rubik-800.latin.woff2","bytes":24656,"sha256":"f438288404de385b58a3ad37d7f5a1b0f4c9222516aae85d616254efc88a1239","unicodeRange":"U+0020-007E,U+00A0-0161,U+0164-017F,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B4,U+20B8-20B9,U+20BD,U+2122,U+2212,U+2215"},"cyrillic":{"family":"cc-rubik-800-cyrillic","file":"rubik-800.cyrillic.woff2","bytes":16540,"sha256":"7ee9b5d456f88209396864aa44d39693ea5c4db87e8fbf98dcae37e6bfbeae3b","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B4,U+20B8-20B9,U+20BD,U+2116,U+2122,U+2212,U+2215"}},
       "metrics": "rubik-800.json",
-      "metricsSha256": "6c8db20d7ad21dd5678dfbc3ca419b5bc79c8a671433a549f8e7bfb5ccac1ca2"
+      "metricsSha256": "b1a0c38011a847386d498e1be067be85ab97f1954fdd137f09a19986c5ada3cd"
     },
     "elegant-serif-800i": {
       "name": "CC Elegant Serif ExtraBold Italic",
@@ -182,7 +182,79 @@
       "xHeight": 514,
       "subsets": {"latin":{"family":"cc-elegant-serif-800i-latin","file":"elegant-serif-800i.latin.woff2","bytes":35572,"sha256":"a7fffde0ba63f1835b01dc9578c473a719f9269563416d5a68bf416426a193ba","unicodeRange":"U+0020-007E,U+00A0-00B4,U+00B6-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-elegant-serif-800i-cyrillic","file":"elegant-serif-800i.cyrillic.woff2","bytes":32576,"sha256":"dacda5f9402c00df1b810ab6c1e44347d11093c77cf30162fd01da9b9126f877","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00B4,U+00B6-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2116,U+2122,U+2190-2193,U+2212"}},
       "metrics": "elegant-serif-800i.json",
-      "metricsSha256": "230a96dcc201afd40b545797ec4ef3ff75dea7529e445ec847fcc600d051b799"
+      "metricsSha256": "a0cce2c60bc7c375659c531199125dba9e9f95b253b70df512ed410553275c48"
+    },
+    "oswald-700": {
+      "name": "Oswald Bold",
+      "weight": 700,
+      "italic": false,
+      "ttf": "Oswald-Bold.ttf",
+      "ttfBytes": 88908,
+      "ttfSha256": "829cfd1ad0aa5ed9ea50db7e3c84f96c07299cb8ece337125b7494b7640eb3af",
+      "version": "Version 4.103;gftools[0.9.33.dev8+g029e19f]",
+      "license": "OFL-1.1",
+      "unitsPerEm": 1000,
+      "ascender": 1193,
+      "descender": -289,
+      "capHeight": 810,
+      "xHeight": 578,
+      "subsets": {"latin":{"family":"cc-oswald-700-latin","file":"oswald-700.latin.woff2","bytes":14248,"sha256":"47b30396636cae8bc4667eaee0d283a6e75c8ee610c9213f82a041520a2b8996","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2212,U+2215"},"cyrillic":{"family":"cc-oswald-700-cyrillic","file":"oswald-700.cyrillic.woff2","bytes":11448,"sha256":"5b7f63d54a81d72414c98e5775a40e7243f7ff85c217884604456ec955bec5d1","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2212,U+2215"}},
+      "metrics": "oswald-700.json",
+      "metricsSha256": "3e8c4c729f8952c4edd81a67c1b0d5c767ec32be3f697dbd9f577742bf57df08"
+    },
+    "instrument-serif-400": {
+      "name": "Instrument Serif",
+      "weight": 400,
+      "italic": false,
+      "ttf": "InstrumentSerif-Regular.ttf",
+      "ttfBytes": 70012,
+      "ttfSha256": "498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88",
+      "version": "Version 1.000; ttfautohint (v1.8.4.7-5d5b);gftools[0.9.27]",
+      "license": "OFL-1.1",
+      "unitsPerEm": 1000,
+      "ascender": 990,
+      "descender": -310,
+      "capHeight": 720,
+      "xHeight": 510,
+      "subsets": {"latin":{"family":"cc-instrument-serif-400-latin","file":"instrument-serif-400.latin.woff2","bytes":17060,"sha256":"732bb6691c39714b59f2307d12afcbce70c680adcaef1fadc5e6d0ccf0cdbdaa","unicodeRange":"U+0020-007E,U+00A0-00A3,U+00A5,U+00A7-00AB,U+00AE-00B0,U+00B4,U+00B6-00B8,U+00BA-00BB,U+00BF-0107,U+010A-0113,U+0116-011B,U+011E-0123,U+0126-0127,U+012A-012B,U+012E-0133,U+0136-0137,U+0139-013E,U+0141-0148,U+014A-014D,U+0150-015B,U+015E-0161,U+0164-0165,U+016A-017E,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2030,U+2039-203A,U+20AC,U+2122,U+2212"}},
+      "metrics": "instrument-serif-400.json",
+      "metricsSha256": "56c0ce8028271ab0b0fea151b97fa4f76ff0def61143b3494678cf887c6c44d2"
+    },
+    "baloo-2-800": {
+      "name": "Baloo 2 ExtraBold",
+      "weight": 800,
+      "italic": false,
+      "ttf": "Baloo2-ExtraBold.ttf",
+      "ttfBytes": 421888,
+      "ttfSha256": "fbfdfcd9a99463fd32187f312814f2ce4c23cdca5c20dd6d68c4407a97310947",
+      "version": "Version 1.700",
+      "license": "OFL-1.1",
+      "unitsPerEm": 1000,
+      "ascender": 1078,
+      "descender": -524,
+      "capHeight": 602,
+      "xHeight": 460,
+      "subsets": {"latin":{"family":"cc-baloo-2-800-latin","file":"baloo-2-800.latin.woff2","bytes":23572,"sha256":"4a390bb59b0c6744777635677ac79be347fb604a0530e0def9dcfc135d04dce3","unicodeRange":"U+0020-007E,U+00A0-017E,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"devanagari":{"family":"cc-baloo-2-800-devanagari","file":"baloo-2-800.devanagari.ttf","bytes":317096,"sha256":"474c7badf7c568f43fd8d4fd4f835d7be501e8687ff2d5d41518907d41d24f87","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0900-097F,U+200C-200D,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215,U+25CC,U+A8FB"}},
+      "metrics": "baloo-2-800.json",
+      "metricsSha256": "55577fa061042809b7213616a0a3ceb8e25c8e44aaabc20e4d2ab63e54e05991"
+    },
+    "native-sans-700": {
+      "name": "CC Native Sans Bold",
+      "weight": 700,
+      "italic": false,
+      "ttf": "CCNativeSans-Bold.ttf",
+      "ttfBytes": 200748,
+      "ttfSha256": "e6f485155dc1b3af7f811c9e2f3b2f61d63a107a0eed7c24210dd52b852a26cd",
+      "version": "Version 4.000",
+      "license": "OFL-1.1",
+      "unitsPerEm": 1000,
+      "ascender": 1000,
+      "descender": -300,
+      "capHeight": 705,
+      "xHeight": 522,
+      "subsets": {"latin":{"family":"cc-native-sans-700-latin","file":"native-sans-700.latin.woff2","bytes":31224,"sha256":"d5d90e5d7717d1a32a4dea179aec363ad366af93558538b20d940cada666692a","unicodeRange":"U+0020-007E,U+00A0-00A5,U+00A7-00AB,U+00AE-00B4,U+00B6-017E,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-native-sans-700-cyrillic","file":"native-sans-700.cyrillic.woff2","bytes":26512,"sha256":"70af956b033015bbdc06e37894d8f0d07c7e0a43a28009a12cbb9e2b7bfc2bd6","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00A5,U+00A7-00AB,U+00AE-00B4,U+00B6-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"}},
+      "metrics": "native-sans-700.json",
+      "metricsSha256": "aef9c039dacb26d3bb55444fb893ebdffd6ac03082a3a069f11db00a9f427b0c"
     }
   },
   "deferred": {

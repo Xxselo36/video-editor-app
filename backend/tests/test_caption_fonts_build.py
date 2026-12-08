@@ -95,3 +95,43 @@ def test_check_sources_catches_a_ttf_that_does_not_match(build, tmp_path):
     errors = build.check_sources(str(ttf_dir / "SOURCES.md"), str(ttf_dir))
     assert any("Anton-Regular.ttf differs from SOURCES.md" in e for e in errors)
     assert any("LICENSES/Bangers-OFL.txt" in e for e in errors)
+
+
+VECTORS = REPO / "web" / "src" / "lib" / "captions" / "__tests__" / "ink-class-vectors.json"
+
+
+def test_letter_classes_match_the_engine():
+    import json
+
+    for ch, k in json.loads(VECTORS.read_text(encoding="utf-8"))["classes"].items():
+        assert fm.letter_class(ch) == k, ch
+
+
+def test_ink_table_of_montserrat(build):
+    font = TTFont(ASSETS / "Montserrat-ExtraBold.ttf")
+    cmap = font.getBestCmap()
+    latin = sorted(cp for cp in cmap if build.in_ranges(cp, build.SUBSETS["latin"]))
+    ink = fm.ink_table(font, {"latin": latin})
+    upm = font["head"].unitsPerEm
+    cap = font["OS/2"].sCapHeight / upm
+    # capitals reach the cap height; one mark above reaches higher; a cedilla goes below
+    assert cap - 0.01 <= ink["U0"][0] <= cap + 0.03
+    assert ink["U1"][0] > ink["U0"][0] + 0.1
+    assert ink["U0b"][1] > ink["U0"][1] + 0.1
+    assert ink["L0"][1] > 0.15  # descenders
+    for v in ink.values():
+        if isinstance(v, list) and v and not isinstance(v[0], list):
+            assert all(round(x * 200, 6) == int(round(x * 200)) for x in v)  # 0.005 em steps
+    # letters beyond their class are listed one by one
+    xs = {row[0] for row in ink["x"]}
+    assert ord("Q") in xs or ink["U0"][1] >= 0.1  # Q's tail: listed, or the class covers it
+    assert "deva" not in ink
+
+
+def test_ink_table_bounds_devanagari():
+    font = TTFont(ASSETS / "Poppins-ExtraBold.ttf")
+    cmap = font.getBestCmap()
+    deva = sorted(cp for cp in cmap if 0x0900 <= cp <= 0x097F)
+    ink = fm.ink_table(font, {"devanagari": deva})
+    top, bottom = ink["deva"]
+    assert 0.8 < top < 1.6 and 0.2 < bottom < 1.0

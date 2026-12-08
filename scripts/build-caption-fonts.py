@@ -21,7 +21,10 @@ Outputs (committed; the --check mode keeps them honest in CI):
   web/src/lib/captions/face-metrics/<font>.json   the metric tables of one
       font: advances per codepoint of the shipped subsets and GPOS pair
       kerning flattened to those codepoints (stored as exact class tables:
-      codepoints with identical kerning rows or columns share a class).
+      codepoints with identical kerning rows or columns share a class), and
+      the ink extents of its letters (backend/font_metrics.py ink_table: how
+      far they reach above and below the baseline, for boxes sized from the
+      real ink).
       One file per font, loaded with the font (metrics.ts loadFontMetrics),
       so a caption downloads only the tables of the faces it can draw with.
   web/src/lib/captions/face-metrics/index.ts   the import map of those
@@ -72,6 +75,7 @@ if ROOT not in sys.path:
 # (backend/font_subset.py): one implementation, one format.
 from backend.font_metrics import (  # noqa: E402
     flatten_kerning,
+    ink_table,
     kerning_classes,
     make_subset,
     range_string,
@@ -97,6 +101,12 @@ KB = 1024
 BUDGET_DEFAULT_FONT = 60 * KB  # Power's font, latin subset
 BUDGET_LATIN_TILES = 600 * KB  # latin subsets of all preset fonts
 DEFAULT_FONT = "montserrat-900"
+
+
+# Ligatures that make words narrower than the metric tables (which add up
+# single advances): left out of the served subsets of the fonts that have
+# such ligatures for ordinary words (Oswald, Instrument Serif: "fi", "ff").
+NO_LIGATURES = ("liga", "dlig", "clig")
 
 
 @dataclass(frozen=True)
@@ -157,6 +167,25 @@ FONTS: list[Font] = [
          "\"Playfair Display\" is a Reserved Font Name of its OFL, so a modified version (instance, subset) "
          "may not carry it. Glyphs, advances and kerning are the original's; the copyright line stays.",
          ("CC Elegant Serif", "ExtraBold Italic"), "renamed: Reserved Font Name"),
+    # catalogue v2, wave 2
+    Font("oswald-700", "Oswald-Bold.ttf", "Oswald Bold", 700, False,
+         "ofl/oswald/Oswald[wght].ttf", "ofl/oswald/OFL.txt", "Oswald-OFL.txt", "OFL-1.1",
+         {"wght": 700}, drop_features=NO_LIGATURES),
+    Font("instrument-serif-400", "InstrumentSerif-Regular.ttf", "Instrument Serif", 400, False,
+         "ofl/instrumentserif/InstrumentSerif-Regular.ttf", "ofl/instrumentserif/OFL.txt",
+         "InstrumentSerif-OFL.txt", "OFL-1.1", drop_features=NO_LIGATURES),
+    Font("baloo-2-800", "Baloo2-ExtraBold.ttf", "Baloo 2 ExtraBold", 800, False,
+         "ofl/baloo2/Baloo2[wght].ttf", "ofl/baloo2/OFL.txt", "Baloo2-OFL.txt", "OFL-1.1",
+         {"wght": 800}),
+    Font("native-sans-700", "CCNativeSans-Bold.ttf", "CC Native Sans Bold", 700, False,
+         "ofl/tiktoksans/TikTokSans[opsz,slnt,wdth,wght].ttf", "ofl/tiktoksans/OFL.txt",
+         "CCNativeSans-OFL.txt", "OFL-1.1", {"wght": 700, "wdth": 100, "opsz": 36, "slnt": 0},
+         "TikTok Sans (google/fonts ofl/tiktoksans) instanced at opsz 36, wdth 100, wght 700 and named "
+         "CC Native Sans, so no platform name is in our ids, files or CSS; its copyright line and licence "
+         "are the original's. The served subsets leave out 'calt', whose arrows and dash sequences change "
+         "widths against the metric tables.",
+         ("CC Native Sans", "Bold"), "renamed: no platform name in ids, files or CSS",
+         drop_features=("calt",)),
 ]
 
 # CJK fallbacks are subset per job from the transcript's characters (UT3,
@@ -276,7 +305,8 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
             **vertical_metrics(font),
             "subsets": subsets,
         }
-        tables = dump_json({"advances": runs(advances), "kerning": kern}) + "\n"
+        ink = ink_table(font, cps_by_subset)
+        tables = dump_json({"advances": runs(advances), "kerning": kern, "ink": ink}) + "\n"
         metrics_file = f"{f.id}.json"
         metrics[metrics_file] = tables
         entry["metrics"] = metrics_file

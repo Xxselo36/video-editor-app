@@ -100,3 +100,12 @@ def test_subset_keeps_the_licence_names(tmp_path):
     for kind in ("woff2", "ttf"):
         ids = {r.nameID for r in TTFont(m["files"][kind])["name"].names}
         assert {0, 1, 13, 14} <= ids, kind
+
+
+def test_subset_has_the_cjk_ink(tmp_path):
+    """ink.cjk: how far the job font's glyphs reach above and below the
+    baseline (em), for boxes sized from the real ink."""
+    m = fs.make("noto-sans-jp-800", "日本語のテスト、今日は晴れ。", tmp_path)
+    metrics = json.loads(Path(m["files"]["json"]).read_text(encoding="utf-8"))
+    top, bottom = metrics["ink"]["cjk"]
+    assert 0.75 < top < 1.0 and 0 <= bottom < 0.25

@@ -12,4 +12,8 @@ export const FACE_METRICS: Record<string, () => Promise<unknown>> = {
   "anton-400": () => import("./anton-400.json"),
   "rubik-800": () => import("./rubik-800.json"),
   "elegant-serif-800i": () => import("./elegant-serif-800i.json"),
+  "oswald-700": () => import("./oswald-700.json"),
+  "instrument-serif-400": () => import("./instrument-serif-400.json"),
+  "baloo-2-800": () => import("./baloo-2-800.json"),
+  "native-sans-700": () => import("./native-sans-700.json"),
 };

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { cssFont, ensureFonts, faceChain, type FontLoader } from "../fonts";
-import { fontTables, getFont, type Face } from "../metrics";
+import { fontTables, getFont, parseUnicodeRange, type Face } from "../metrics";
 import { resolveStyle } from "../presets";
 import { hasShapingFont, shaperReady } from "../shape-hb";
 import type { CaptionStyle } from "../types";
@@ -29,7 +29,7 @@ beforeAll(() => {
 });
 
 describe("fonts.json manifest", () => {
-  it("lists the ten launch fonts with their subsets and the deferred CJK fonts", () => {
+  it("lists the ten launch fonts, the four of catalogue v2 wave 2, their subsets and the deferred CJK fonts", () => {
     const t = fontTables()!;
     expect(Object.keys(t.fonts).sort()).toEqual(
       [
@@ -43,6 +43,11 @@ describe("fonts.json manifest", () => {
         "poppins-800",
         "poppins-900",
         "rubik-800",
+        // wave 2
+        "oswald-700",
+        "instrument-serif-400",
+        "baloo-2-800",
+        "native-sans-700",
       ].sort(),
     );
     expect(Object.keys(t.deferred).sort()).toEqual(["noto-sans-jp-800", "noto-sans-kr-800", "noto-sans-sc-800"]);
@@ -56,11 +61,21 @@ describe("fonts.json manifest", () => {
     expect(Object.keys(t.fonts["montserrat-900"].subsets)).toEqual(["latin", "cyrillic"]);
     expect(Object.keys(t.fonts["poppins-800"].subsets)).toEqual(["latin", "devanagari"]);
     expect(Object.keys(t.fonts["bangers-400"].subsets)).toEqual(["latin"]);
+    expect(Object.keys(t.fonts["oswald-700"].subsets)).toEqual(["latin", "cyrillic"]);
+    expect(Object.keys(t.fonts["instrument-serif-400"].subsets)).toEqual(["latin"]);
+    expect(Object.keys(t.fonts["baloo-2-800"].subsets)).toEqual(["latin", "devanagari"]);
+    expect(Object.keys(t.fonts["native-sans-700"].subsets)).toEqual(["latin", "cyrillic"]);
+    // no Vietnamese subset in this wave: no latin subset carries Ạ…ỹ (U+1EA0-1EF9) or Ơ / Ư
+    for (const f of Object.values(t.fonts)) {
+      const cps = parseUnicodeRange(f.subsets.latin.unicodeRange);
+      expect([0x1ea0, 0x1ef9, 0x01a0, 0x01af].some((cp) => cps.has(cp)), f.name).toBe(false);
+    }
   });
 
   it("serves no file, family or font id under a Reserved Font Name, and serves every licence", () => {
     const t = fontTables()!;
-    const reserved = /playfair/i;
+    // a Reserved Font Name (Playfair Display), and no platform name either (CC Native Sans)
+    const reserved = /playfair|tiktok/i;
     for (const [id, f] of Object.entries(t.fonts)) {
       expect(id).not.toMatch(reserved);
       expect(f.name).not.toMatch(reserved);
