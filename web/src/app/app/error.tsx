@@ -11,6 +11,7 @@ import {
   SiteShell,
 } from "@/components/site/SiteShell";
 import { hasPendingSaves, waitForAllSaves } from "@/lib/pendingSaves";
+import { reloadForNewVersion, reloadsFor, whenNoUpload } from "@/lib/chunkReload";
 
 type SaveState = "none" | "saving" | "saved" | "unsaved";
 
@@ -20,6 +21,12 @@ type SaveState = "none" | "saving" | "saved" | "unsaved";
  * boundary lets those saves finish before it offers the reload, so
  * reloading loads what the user last did. The legal footer comes from
  * app/app/layout.tsx.
+ *
+ * A chunk of the build in the browser that is gone (a new version went
+ * live meanwhile, lib/chunkReload) is no crash: the page reloads into the
+ * new version by itself, once the saves are out and no upload runs in it,
+ * and shows nothing of this page meanwhile (the error page only while an
+ * upload holds the reload back).
  */
 export default function AppError({
   error,
@@ -30,11 +37,29 @@ export default function AppError({
 }) {
   const t = useT();
   const [saves, setSaves] = useState<SaveState>("none");
+  // Decided once, as the boundary mounts (the guard against a loop is
+  // written just before the reload).
+  const [reload] = useState(() => reloadsFor(error));
+  const [quiet] = useState(() => reload && !document.documentElement.hasAttribute("data-uploading"));
 
   useEffect(() => {
     console.error(error);
-    reportError(error);
-  }, [error]);
+    // A new version, not a bug: nothing to report.
+    if (!reload) reportError(error);
+  }, [error, reload]);
+
+  useEffect(() => {
+    if (!reload) return;
+    let alive = true;
+    void waitForAllSaves()
+      .then(() => whenNoUpload())
+      .then(() => {
+        if (alive) reloadForNewVersion();
+      });
+    return () => {
+      alive = false;
+    };
+  }, [reload]);
 
   useEffect(() => {
     // Runs after the crashed editor's cleanup queued its last save.
@@ -53,6 +78,7 @@ export default function AppError({
     };
   }, []);
 
+  if (quiet) return <div aria-busy="true" className="min-h-[60svh]" data-testid="app-reloading" />;
   const saving = saves === "saving";
   return (
     <SiteShell footer={false}>

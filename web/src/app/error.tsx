@@ -1,9 +1,10 @@
 "use client"; // Error boundaries must be Client Components
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "@/i18n";
 import { reportError } from "@/components/ErrorReporting";
+import { reloadForNewVersion, reloadsFor, whenNoUpload } from "@/lib/chunkReload";
 import {
   PRIMARY_BUTTON,
   PRIMARY_STYLE,
@@ -16,7 +17,9 @@ import {
  * A page of the site crashed (landing, legal pages, pricing, sign-in):
  * the site header and footer stay, the page offers a retry. The editor
  * has its own boundary (app/app/error.tsx). Errors in the root layout
- * itself fall through to Next's built-in global error page.
+ * itself fall through to Next's built-in global error page. A chunk of
+ * an older build (a new version went live meanwhile, lib/chunkReload):
+ * the page reloads into the new version instead, showing nothing of this.
  */
 export default function SiteError({
   error,
@@ -26,10 +29,24 @@ export default function SiteError({
   unstable_retry: () => void;
 }) {
   const t = useT();
+  const [reload] = useState(() => reloadsFor(error));
+  const [quiet] = useState(() => reload && !document.documentElement.hasAttribute("data-uploading"));
   useEffect(() => {
     console.error(error);
-    reportError(error);
-  }, [error]);
+    if (!reload) reportError(error);
+  }, [error, reload]);
+  useEffect(() => {
+    if (!reload) return;
+    let alive = true;
+    void whenNoUpload().then(() => {
+      if (alive) reloadForNewVersion();
+    });
+    return () => {
+      alive = false;
+    };
+  }, [reload]);
+
+  if (quiet) return <div aria-busy="true" className="min-h-[60svh]" data-testid="app-reloading" />;
 
   return (
     <SiteShell>

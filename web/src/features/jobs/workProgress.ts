@@ -10,8 +10,20 @@
  * _analyze_cb: the transcript reports 90 × its share, the passes after
  * it 10 + 80 × step / steps, the cleanup 85). So the page keeps the
  * highest percent it saw of each job for as long as it is open, the row
- * and the Vorschau of the same job alike; and it shows none before the
- * server reports progress (never a made-up "0 %").
+ * and the Vorschau of the same job alike.
+ *
+ * The server's percent alone stands at 1–3 % for most of a run and then
+ * jumps to 74–98 % near its end: the transcript reports no progress of
+ * its own on a short video (owner, Dec 2026: "man hat nur 1 % gesehen und
+ * dann war das video schon fertig"). So while the analysis runs, the
+ * percent shown is the higher of the server's and an estimate from the
+ * time it has run against the time it should take (estimatePercent: the
+ * same analysisEta as the time left, eased, 90 at most): it moves on
+ * steadily and slows down towards its cap, and the server's own percent
+ * takes over once it is ahead. Counted from the server's start, a page
+ * loaded again shows what it showed before. It shows none while the job
+ * waits in line, nor before the server reports progress when the
+ * video's length is unknown (never a made-up "0 %").
  *
  * The time left is the estimate of the analysis (projects.ts
  * analysisEta: from the video's length, which the server knows from the
@@ -71,8 +83,49 @@ export function higherPercent(seen: number | null, progress: unknown): number | 
   return seen === null ? now : Math.max(seen, now);
 }
 
-// The highest percent this page saw of each job.
+/** Where the estimate begins, and the most it says: the server's own
+ *  percent goes on from there (its cleanup reports 85, the cuts 95). */
+export const ESTIMATE_FROM = 3;
+export const ESTIMATE_CAP = 90;
+// How fast the estimate eases towards its cap: about 73 % when the
+// estimated time is used up, 87 % at twice that.
+const EASE = 1.6;
+
+/** The percent the time says, while the analysis runs: from
+ *  ESTIMATE_FROM at its start towards ESTIMATE_CAP, eased (quick at
+ *  first, slower and slower on), whole; null without an estimate (the
+ *  video's length or the start unknown, or waiting in line). */
+export function estimatePercent({
+  duration,
+  startedAt,
+  now,
+}: {
+  /** Of the video, seconds. */
+  duration: number | null | undefined;
+  /** When the analysis began (ms; null: not running). */
+  startedAt: number | null;
+  now: number;
+}): number | null {
+  const eta = analysisEta(duration ?? null);
+  if (eta === null || startedAt === null) return null;
+  const share = Math.max(0, (now - startedAt) / 1000) / eta;
+  const eased = 1 - Math.exp(-EASE * share);
+  return Math.min(ESTIMATE_CAP, Math.floor(ESTIMATE_FROM + (ESTIMATE_CAP - ESTIMATE_FROM) * eased));
+}
+
+/** The percent to show: the highest of `shown` (before), the server's
+ *  `progress` and the time's `estimate` (null: none of them). */
+export function shownPercent(shown: number | null, progress: unknown, estimate: number | null): number | null {
+  const both = higherPercent(shown, progress);
+  if (estimate === null) return both;
+  return both === null ? estimate : Math.max(both, estimate);
+}
+
+// The highest percent the server reported of each job (the time left
+// reads it: from NEAR_DONE the server is past the transcript), and the
+// highest this page showed of each.
 const highest = store<number>();
+const shownStore = store<number>();
 
 /** The highest percent this page saw of job `id` (null: none yet). */
 export function seenPercent(id: string): number | null {
@@ -86,15 +139,40 @@ export function notePercent(id: string, progress: unknown): void {
   highest.set(id, next);
 }
 
-/** The percent to show for job `id` while Cleo works on it: `progress`
- *  (the server's, null when it isn't the analysis') or the highest seen
- *  before, whichever is higher. */
-export function usePercent(id: string, progress: number | null): number | null {
+/** The highest percent this page showed of job `id` (null: none yet). */
+export function seenShown(id: string): number | null {
+  return shownStore.get(id);
+}
+
+/** Job `id` showed `percent`: kept if it is the highest so far. */
+export function noteShown(id: string, percent: number | null): void {
+  if (percent === null) return;
+  const before = shownStore.get(id);
+  if (before === null || percent > before) shownStore.set(id, percent);
+}
+
+/** The percents of job `id` while Cleo works on it. `shown`: the one to
+ *  show, the highest of the server's `progress` (null when it isn't the
+ *  analysis'), the estimate from the time its analysis has run (`work`:
+ *  the video's length, when it began, null while it waits in line; the
+ *  clock) and what was shown before. `server`: the highest the server
+ *  reported (for the time left). */
+export function usePercent(
+  id: string,
+  progress: number | null,
+  work: { duration: number | null | undefined; startedAt: number | null; now: number },
+): { shown: number | null; server: number | null } {
   const seen = useSyncExternalStore(highest.subscribe, () => seenPercent(id), () => null);
+  const before = useSyncExternalStore(shownStore.subscribe, () => seenShown(id), () => null);
+  const server = higherPercent(seen, progress);
+  const shown = shownPercent(before, server, estimatePercent(work));
   useEffect(() => {
     if (progress !== null) notePercent(id, progress);
   }, [id, progress]);
-  return higherPercent(seen, progress);
+  useEffect(() => {
+    noteShown(id, shown);
+  }, [id, shown]);
+  return { shown, server };
 }
 
 // ── when the analysis began ──────────────────────────────────────────
@@ -116,6 +194,7 @@ export function noteRunning(id: string, at: number): void {
 /** For tests: forget every job's percent and start. */
 export function _resetWork(): void {
   highest.clear();
+  shownStore.clear();
   running.clear();
 }
 
@@ -158,7 +237,7 @@ export function timeLeft({
   /** When the analysis began (ms). */
   startedAt: number | null;
   now: number;
-  /** The percent shown (null: none yet). */
+  /** The highest percent the server reported (null: none yet). */
   percent: number | null;
 }): TimeLeft | null {
   const eta = analysisEta(duration ?? null);

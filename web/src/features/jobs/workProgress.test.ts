@@ -5,12 +5,17 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LANGS, loadLang, translate, type Lang, type TFn } from "@/i18n";
 import {
   _resetWork,
+  ESTIMATE_CAP,
+  estimatePercent,
   higherPercent,
   notePercent,
   noteRunning,
+  noteShown,
   queueLine,
   seenPercent,
   seenRunning,
+  seenShown,
+  shownPercent,
   timeLeft,
   wholePercent,
   workLine,
@@ -89,6 +94,75 @@ describe("the highest percent seen of each job", () => {
     // Nothing reported: nothing kept.
     notePercent("c", 0);
     expect(seenPercent("c")).toBeNull();
+  });
+});
+
+describe("the percent shown while the analysis runs: the server's or the time's, whichever is higher", () => {
+  beforeEach(() => _resetWork());
+  const T0 = Date.UTC(2026, 11, 8, 10, 0, 0);
+  // A 3-minute video: its analysis should take round(25 + 180 / 4) = 70 s.
+  const est = (seconds: number, duration: number | null = 180) =>
+    estimatePercent({ duration, startedAt: T0, now: T0 + seconds * 1000 });
+
+  it("begins at 3 % when the analysis starts", () => {
+    expect(est(0)).toBe(3);
+    // A clock a little behind the server's start: still the start.
+    expect(est(-5)).toBe(3);
+  });
+
+  it("moves on steadily in the middle, slower and slower", () => {
+    const seen = [5, 10, 20, 30, 35, 45, 60, 70].map((s) => est(s)!);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(est(10)).toBe(20);
+    expect(est(35)).toBe(50);
+    // Each step of 10 s adds less than the one before.
+    const steps = [0, 10, 20, 30, 40, 50, 60, 70].map((s) => est(s)!);
+    const gains = steps.slice(1).map((v, i) => v - steps[i]);
+    for (let i = 1; i < gains.length; i++) expect(gains[i]).toBeLessThanOrEqual(gains[i - 1] + 1);
+  });
+
+  it("past the estimate it goes on slowly, never over its cap", () => {
+    expect(est(70)).toBe(72);
+    expect(est(140)).toBe(86);
+    expect(est(3600)).toBeLessThanOrEqual(ESTIMATE_CAP);
+    expect(est(3600)).toBeGreaterThanOrEqual(ESTIMATE_CAP - 1);
+  });
+
+  it("none without an estimate: the length unknown, or waiting in line", () => {
+    expect(est(30, null)).toBeNull();
+    expect(est(30, 0)).toBeNull();
+    expect(estimatePercent({ duration: 180, startedAt: null, now: T0 })).toBeNull();
+  });
+
+  it("the server's own percent once it is ahead of the estimate", () => {
+    expect(shownPercent(null, 1, est(30))).toBe(est(30));
+    expect(shownPercent(null, 95.4, est(30))).toBe(95);
+    expect(shownPercent(null, 100, est(30))).toBe(99);
+    // No estimate: the server's, as before (none before it reports).
+    expect(shownPercent(null, 42, null)).toBe(42);
+    expect(shownPercent(null, 0, null)).toBeNull();
+  });
+
+  it("never lower than what was shown before", () => {
+    // The page's clock was ahead, or the server's percent was: it stands.
+    expect(shownPercent(60, 2, est(10))).toBe(60);
+    noteShown("a", 60);
+    noteShown("a", 20);
+    noteShown("a", null);
+    expect(seenShown("a")).toBe(60);
+    noteShown("a", 61);
+    expect(seenShown("a")).toBe(61);
+    expect(seenShown("b")).toBeNull();
+  });
+
+  it("a page loaded again shows what it showed before, counted from the server's start", () => {
+    const before = shownPercent(seenShown("a"), 2, est(45));
+    noteShown("a", before);
+    _resetWork();
+    expect(seenShown("a")).toBeNull();
+    expect(shownPercent(seenShown("a"), 2, est(45))).toBe(before);
+    expect(shownPercent(seenShown("a"), 2, est(50))).toBeGreaterThan(before!);
   });
 });
 
