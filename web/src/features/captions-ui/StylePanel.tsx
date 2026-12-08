@@ -10,10 +10,12 @@
  *   with the start screen). A tile draws (and loads its font) only when it
  *   scrolls into view. Static like the approved mock: no tile animates.
  * - "Recommended for your video" on top (server: script, words per
- *   second, format), then all other live styles; a style that can't
+ *   second, format), then all other live styles in five sections by what
+ *   the caption is for (lib/captions PRESET_GROUPS); a style that can't
  *   caption the transcript's script is greyed with the reason. "Off".
  * - "Customize", collapsed: size, position, words per caption, case,
- *   text and highlight colour, animation, sync offset, button zones;
+ *   text and highlight colour (each style's own swatch first, then its
+ *   set: ./swatches.ts), animation, sync offset, button zones;
  *   "Reset to the style's look". Every change is one doc step (undo,
  *   autosave); a slider commits when it is let go.
  */
@@ -26,6 +28,7 @@ import {
   listPresets,
   resolveStyle,
   CaptionRenderer,
+  type PresetGroup,
   type PresetId,
   type StyleOverrides,
 } from "@/lib/captions";
@@ -41,6 +44,7 @@ import {
 } from "@/features/start/captionDefault";
 import { shownWords, tileOrder, type TileInfo } from "./live";
 import { drawCaptionSnapshot, sampleWords, type SnapshotEngine } from "./snapshot";
+import { setSwatches, styleSwatch, type StyleSwatch } from "./swatches";
 import c from "./captions.module.css";
 
 export type StylePanelProps = {
@@ -59,11 +63,11 @@ const selStyle = (st: DocState) => st.present.style;
 const selWords = (st: DocState) => st.present.words;
 const selLang = (st: DocState) => st.present.language;
 
-const COLORS = ["#FFFFFF", "#FFE600", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"] as const;
 const HAS = Object.fromEntries(listPresets().map((p) => [p.id, p])) as Record<PresetId, ReturnType<typeof listPresets>[number]>;
 const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts };
 
 const nameKey = (id: PresetId) => `editor.style.preset.${id}` as MessageKey;
+const groupKey = (id: PresetGroup) => `editor.style.group.${id}` as MessageKey;
 
 /** Language name for "not available for …" (the transcript's language, in the UI language). */
 function languageName(code: string | null | undefined, ui: string): string {
@@ -256,10 +260,16 @@ function Slider({
   );
 }
 
+/**
+ * A colour row: the style's own colour (or gradient) first, then its set
+ * (./swatches.ts). The first swatch removes the override. Under a
+ * gradient a note says that a colour replaces it.
+ */
 function Swatches({
   label,
   value,
-  presetColor,
+  own,
+  colors,
   onPick,
   disabled,
   t,
@@ -267,32 +277,55 @@ function Swatches({
 }: {
   label: string;
   value: string | undefined;
-  presetColor: string;
+  own: StyleSwatch;
+  colors: readonly string[];
   onPick: (v: string | undefined) => void;
   disabled?: boolean;
   t: TFn;
   testId: string;
 }) {
-  const colors = [presetColor.toUpperCase(), ...COLORS.filter((x) => x !== presetColor.toUpperCase())].slice(0, 6);
-  const cur = (value ?? presetColor).toUpperCase();
+  const cur = value?.toUpperCase();
+  const noteId = `${testId}-note`;
   return (
     <div className={c.row}>
       <span className={c.rowLabel}>{label}</span>
-      <div className={c.swatches} role="group" aria-label={label} data-testid={testId}>
-        {colors.map((col, i) => (
+      <div
+        className={c.swatches}
+        role="group"
+        aria-label={label}
+        aria-describedby={own.gradient ? noteId : undefined}
+        data-testid={testId}
+      >
+        <button
+          type="button"
+          className={c.swatch}
+          style={{ background: own.background }}
+          aria-pressed={cur === undefined || (!own.gradient && cur === own.color)}
+          aria-label={t("editor.style.colorStyle")}
+          title={t("editor.style.colorStyle")}
+          disabled={disabled}
+          onClick={() => onPick(undefined)}
+          data-gradient={own.gradient ? "" : undefined}
+        />
+        {colors.map((col) => (
           <button
             key={col}
             type="button"
             className={c.swatch}
             style={{ background: col }}
             aria-pressed={cur === col}
-            aria-label={i === 0 ? t("editor.style.colorStyle") : col}
-            title={i === 0 ? t("editor.style.colorStyle") : col}
+            aria-label={col}
+            title={col}
             disabled={disabled}
-            onClick={() => onPick(i === 0 ? undefined : col)}
+            onClick={() => onPick(col)}
           />
         ))}
       </div>
+      {own.gradient && (
+        <p id={noteId} className={c.hint} data-testid={noteId}>
+          {t("editor.style.gradientNote")}
+        </p>
+      )}
     </div>
   );
 }
@@ -356,29 +389,33 @@ export default function StylePanel(p: StylePanelProps) {
   const posValue = o.y === undefined ? "bottom" : o.y < 0.35 ? "top" : o.y < 0.6 ? "middle" : "bottom";
   const resolved = resolveStyle(off ? "power" : current, o);
   const hasHighlight = !off && HAS[current as PresetId]?.hasHighlight;
-  const presetHighlight = preset
-    ? preset.highlight.mode === "box"
-      ? (preset.highlight.boxColor ?? "#FFFFFF")
-      : (preset.highlight.color ?? "#FFFFFF")
-    : "#FFFFFF";
+  const ownText = styleSwatch(preset, "text");
+  const ownHighlight = styleSwatch(preset, "highlight");
+  const swatchId = (off ? "power" : current) as PresetId;
   const hasOverrides = Object.keys(o).some((k) => k !== "captions");
 
   return (
     <div className={`${c.panel} ${p.phone ? c.phone : ""}`} data-testid="ed-style" data-live="1">
       {tiles.recommended.length > 0 && (
-        <>
-          <div className={c.label}>{t("editor.style.recommended")}</div>
+        <section aria-labelledby="ed-style-g-recommended">
+          <h3 id="ed-style-g-recommended" className={c.label}>
+            {t("editor.style.recommended")}
+          </h3>
           <ul className={c.grid} data-testid="ed-style-recommended">
             {tiles.recommended.map(tile)}
           </ul>
-          <div className={c.label} style={{ marginTop: 16 }}>
-            {t("editor.style.all")}
-          </div>
-        </>
+        </section>
       )}
-      <ul className={c.grid} data-testid="ed-style-all">
-        {tiles.rest.map(tile)}
-      </ul>
+      <div className={c.groups} data-testid="ed-style-all">
+        {tiles.groups.map((g) => (
+          <section key={g.id} aria-labelledby={`ed-style-g-${g.id}`} data-testid={`ed-style-group-${g.id}`}>
+            <h3 id={`ed-style-g-${g.id}`} className={c.label}>
+              {t(groupKey(g.id))}
+            </h3>
+            <ul className={c.grid}>{g.tiles.map(tile)}</ul>
+          </section>
+        ))}
+      </div>
       <button
         type="button"
         className={c.off}
@@ -454,7 +491,8 @@ export default function StylePanel(p: StylePanelProps) {
           <Swatches
             label={t("editor.style.textColor")}
             value={o.textColor}
-            presetColor={preset?.fill.color ?? "#FFFFFF"}
+            own={ownText}
+            colors={setSwatches(swatchId, "text", ownText)}
             onPick={(v) => setO({ textColor: v })}
             disabled={off || p.readOnly}
             t={t}
@@ -464,7 +502,8 @@ export default function StylePanel(p: StylePanelProps) {
             <Swatches
               label={t("editor.style.highlightColor")}
               value={o.highlightColor}
-              presetColor={presetHighlight}
+              own={ownHighlight}
+              colors={setSwatches(swatchId, "highlight", ownHighlight)}
               onPick={(v) => setO({ highlightColor: v })}
               disabled={off || p.readOnly}
               t={t}

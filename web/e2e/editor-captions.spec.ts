@@ -32,7 +32,7 @@ type Hook = {
 const hook = (page: Page) => page.evaluate(() => (window as unknown as { __captionLayer?: Hook }).__captionLayer ?? null);
 const isPhone = (page: Page) => page.getByTestId("editor-v2").evaluate((el) => el.getAttribute("data-layout") !== "desktop");
 
-type Overrides = { y?: number; sizeScale?: number; wordsPerPage?: number | string; captions?: Record<string, { y?: number; sizeScale?: number }> };
+type Overrides = { y?: number; sizeScale?: number; wordsPerPage?: number | string; textColor?: string; captions?: Record<string, { y?: number; sizeScale?: number }> };
 const savedStyle = async (stub: Stub, id: string) =>
   (await stub.doc(id)).doc.style as unknown as { presetId: string; overrides: Overrides };
 
@@ -81,9 +81,9 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await showCaption(page);
     const before = (await hook(page))!.preset;
     await openStyle(page);
-    // all twelve live, three recommended on top, nothing greyed for English
+    // all eighteen live (12 shipped + the catalogue v2's wave 1), three recommended on top, nothing greyed for English
     await expect(page.getByTestId("ed-style-recommended").getByRole("button")).toHaveCount(3);
-    await expect(page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])")).toHaveCount(12);
+    await expect(page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])")).toHaveCount(18);
     await expect(page.locator("[data-testid^=ed-tile-]:disabled")).toHaveCount(0);
     // tiles are drawn by the engine (no PNG previews)
     await expect(page.getByTestId("ed-tile-power")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
@@ -102,6 +102,38 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await page.getByTestId("ed-undo").click();
     await expect.poll(async () => (await hook(page))?.preset).toBe(before);
     await expect.poll(async () => (await savedStyle(stub, job.id)).presetId, { timeout: 10_000 }).toBe(before);
+  });
+
+  test("the styles come in five sections by purpose; a new style draws, saves and offers its own colours", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    const sections = page.getByTestId("ed-style-all").locator("section");
+    await expect(sections.getByRole("heading")).toHaveText(["Scroll stoppers", "In sync", "Easy to read", "Aesthetic", "Effects"]);
+    // the new looks sit in their sections, in picker order (recommended ones are on top instead)
+    const fx = page.getByTestId("ed-style-group-fx").locator("[data-testid^=ed-tile-]");
+    await expect(fx).toHaveText(["Neon", "Sunset", "Metal", "Glitch"]);
+    await expect(page.getByTestId("ed-style-group-sync").getByTestId("ed-tile-marker")).toBeVisible();
+    // Marker: the tile is drawn by the engine; the pick reaches the preview and the doc
+    const marker = page.getByTestId("ed-tile-marker");
+    await marker.scrollIntoViewIfNeeded();
+    await expect(marker).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    await marker.click();
+    await expect(marker).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("marker");
+    await expect.poll(async () => (await savedStyle(stub, job.id)).presetId, { timeout: 10_000 }).toBe("marker");
+    // Metal: its own swatch is the gradient, and a colour says it replaces it
+    await page.getByTestId("ed-tile-metal").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("metal");
+    await page.getByTestId("ed-style-customize").click();
+    const text = page.getByTestId("ed-style-text-color");
+    await expect(text.locator("[data-gradient]")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("ed-style-text-color-note")).toHaveText("A color replaces the gradient.");
+    await expect(page.getByTestId("ed-style-highlight-color-note")).toBeVisible();
+    await text.getByRole("button", { name: "#FFE600" }).click();
+    await expect.poll(async () => (await savedStyle(stub, job.id)).overrides, { timeout: 10_000 }).toMatchObject({ textColor: "#FFE600" });
+    await expect(text.locator("[data-gradient]")).toHaveAttribute("aria-pressed", "false");
   });
 
   test("Customize: collapsed; words per caption and size change the preview and the doc", async ({ page, stub }) => {

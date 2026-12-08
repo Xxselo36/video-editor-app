@@ -69,14 +69,40 @@ export function coverRect(fw: number, fh: number, W: number, H: number): Rect {
   return { x: (W - w) / 2, y: (H - h) / 2, w, h };
 }
 
-/** The caption's box for the band: a "scale" highlight draws the spoken
- *  word bigger around its own centre, past the laid-out line. */
-function inkBox(layout: PageLayout, style: CaptionStyle): Box {
-  const { box } = layout;
-  if (style.highlight.mode !== "scale") return box;
-  const widest = Math.max(...layout.lines.flatMap((l) => l.words.map((w) => w.width)));
-  const grow = (((style.highlight.scale ?? 1.12) - 1) * widest) / 2;
-  return { ...box, left: box.left - grow, right: box.right + grow };
+/**
+ * The caption's box for the band: the laid-out text plus what a style
+ * draws past it, so a tile never cuts its signature off: a "scale"
+ * highlight draws the spoken word bigger around its own centre, hard
+ * shadow layers (3D block, colour split; the spoken word's further out)
+ * reach past the letters, and a bar highlight reaches past its word
+ * (padding and half its slant) and, under the text, below the last line.
+ */
+export function tileInkBox(layout: PageLayout, style: CaptionStyle): Box {
+  let { left, right, top, bottom } = layout.box;
+  const px = layout.px;
+  const H = style.highlight;
+  if (H.mode === "scale") {
+    const widest = Math.max(...layout.lines.flatMap((l) => l.words.map((w) => w.width)));
+    const grow = (((H.scale ?? 1.12) - 1) * widest) / 2;
+    left -= grow;
+    right += grow;
+  }
+  const layers = style.shadows ?? [];
+  if (layers.length) {
+    const k = Math.max(1, H.layerScale ?? 1) * px;
+    left += Math.min(0, ...layers.map((l) => l.dx)) * k;
+    right += Math.max(0, ...layers.map((l) => l.dx)) * k;
+    top += Math.min(0, ...layers.map((l) => l.dy)) * k;
+    bottom += Math.max(0, ...layers.map((l) => l.dy)) * k;
+  }
+  if (H.mode === "bar") {
+    const side = ((H.padX ?? 0.06) + (H.slant ?? 0) / 2) * px;
+    left -= side;
+    right += side;
+    const last = layout.lines[layout.lines.length - 1];
+    if (last) bottom = Math.max(bottom, last.baseline + ((H.offset ?? 0.12) + (H.thickness ?? 0.08)) * px);
+  }
+  return { left, right, top, bottom };
 }
 
 /** A video draws once it has a frame, an image once it has loaded. */
@@ -155,7 +181,7 @@ export async function drawCaptionSnapshot(
   const src =
     crop === "frame"
       ? { sx: 0, sy: 0, sw: W, sh: H }
-      : bandCrop(st ? inkBox(r.layout(st.page), style) : { left: W * 0.3, right: W * 0.7, top: H * 0.6, bottom: H * 0.7 }, W, H, cw, ch);
+      : bandCrop(st ? tileInkBox(r.layout(st.page), style) : { left: W * 0.3, right: W * 0.7, top: H * 0.6, bottom: H * 0.7 }, W, H, cw, ch);
   r.dispose();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(cw * dpr);

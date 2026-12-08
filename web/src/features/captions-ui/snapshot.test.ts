@@ -5,7 +5,8 @@ import { ensureFonts, setDefaultFontLoader } from "@/lib/captions/fonts";
 import { nodeFontLoader } from "@/lib/captions/node/fonts";
 import { resolveStyle } from "@/lib/captions/presets";
 import { FONTS_DIR, loadRealFonts } from "@/lib/captions/__tests__/helpers";
-import { bandCrop, coverRect, drawCaptionSnapshot, sampleWords, type SnapshotEngine } from "./snapshot";
+import { buildPages, layoutPage } from "@/lib/captions/layout";
+import { bandCrop, coverRect, drawCaptionSnapshot, sampleWords, tileInkBox, type SnapshotEngine } from "./snapshot";
 
 describe("sampleWords: the tile's sample", () => {
   it("the first two words, spoken half a second apart", () => {
@@ -52,6 +53,51 @@ describe("bandCrop: the caption band of the frame", () => {
     expect(c.sw).toBeCloseTo(528); // 55 % of a wide frame
     expect(c.sh).toBeCloseTo(2112);
     expect(c.sy).toBe(0);
+  });
+});
+
+describe("tileInkBox: what a tile's band must hold", () => {
+  const W = 540;
+  const H = 960;
+  const at = (id: string) => {
+    loadRealFonts();
+    const style = resolveStyle(id, {}, { W, H })!;
+    const words = sampleWords(["Hallo", "zusammen"], id);
+    const layout = layoutPage(buildPages(words, style, { W, H })[0], style, { W, H });
+    return { style, layout, ink: tileInkBox(layout, style) };
+  };
+
+  it("is the text block for a plain colour highlight", () => {
+    const { layout, ink } = at("power");
+    expect(ink).toEqual(layout.box);
+  });
+
+  it("holds the spoken word's growth (scale) on both sides", () => {
+    const { layout, ink } = at("mega");
+    expect(ink.left).toBeLessThan(layout.box.left);
+    expect(layout.box.left - ink.left).toBeCloseTo(ink.right - layout.box.right, 9);
+  });
+
+  it("holds the 3D block: down and right, as far as the spoken word's (× layerScale)", () => {
+    const { layout, ink } = at("extrude");
+    const reach = 0.23 * 1.9 * layout.px;
+    expect(ink.right).toBeGreaterThanOrEqual(layout.box.right + reach - 1e-9);
+    expect(ink.bottom).toBeCloseTo(layout.box.bottom + 0.27 * 1.9 * layout.px, 9);
+    expect(ink.top).toBe(layout.box.top);
+  });
+
+  it("holds Glitch's split on both sides", () => {
+    const { layout, ink } = at("glitch");
+    expect(layout.box.left - ink.left).toBeGreaterThan(0.045 * layout.px);
+    expect(ink.right - layout.box.right).toBeGreaterThan(0.045 * layout.px);
+  });
+
+  it("holds an underline's bar below the last line and a marker's slant to the sides", () => {
+    const u = at("underline");
+    const last = u.layout.lines[u.layout.lines.length - 1];
+    expect(u.ink.bottom).toBeGreaterThanOrEqual(last.baseline + (0.16 + 0.085) * u.layout.px - 1e-9);
+    const m = at("marker");
+    expect(m.layout.box.left - m.ink.left).toBeCloseTo((0.02 + 0.15 / 2) * m.layout.px, 9);
   });
 });
 

@@ -243,6 +243,15 @@
 .grid + .label {
   margin-top: 16px;
 }
+/* the style sections: one rhythm, a little more air above a heading than under it */
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+section + .groups {
+  margin-top: 20px;
+}
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -442,6 +451,12 @@
 .phone .swatch {
   width: 32px;
   height: 32px;
+}
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ed-text-3, #8a8a95);
 }
 .swatch[aria-pressed="true"] {
   box-shadow:
