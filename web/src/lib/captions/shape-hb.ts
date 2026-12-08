@@ -107,3 +107,44 @@ export function shapeExtents(faceKey: string, text: string): [number, number] | 
   extents.set(key, out);
   return out;
 }
+
+/** A shaped glyph's ink box in font units: [left, right] from the run's pen start, [top above the baseline, bottom below it]. */
+export type GlyphBox = readonly [x0: number, x1: number, top: number, bottom: number];
+
+const boxes = new Map<string, readonly GlyphBox[]>();
+
+/**
+ * Ink boxes of the glyphs of `text` shaped with the face, in font units
+ * (pen positions, GPOS offsets and glyph extents, as shapeExtents): where
+ * the letters reach past the run's advance box, e.g. the curl of ई and ी
+ * to the right of its word (box mode "word": a pill's rounded ends).
+ * undefined until the shaper and the face are registered.
+ */
+export function shapeGlyphBoxes(faceKey: string, text: string): readonly GlyphBox[] | undefined {
+  const font = faces.get(faceKey);
+  if (!hb || !font) return undefined;
+  const key = `${faceKey}\u0000${text}`;
+  const hit = boxes.get(key);
+  if (hit) return hit;
+  const buf = new hb.Buffer();
+  buf.addText(text);
+  buf.guessSegmentProperties();
+  hb.shape(font, buf);
+  const infos = buf.getGlyphInfos();
+  const pos = buf.getGlyphPositions();
+  const out: GlyphBox[] = [];
+  let pen = 0;
+  infos.forEach((g, i) => {
+    const p = pos[i];
+    const e = font.glyphExtents(g.codepoint);
+    if (e && (e.width !== 0 || e.height !== 0)) {
+      const x0 = pen + (p?.xOffset ?? 0) + e.xBearing;
+      const y = (p?.yOffset ?? 0) + e.yBearing;
+      out.push([x0, x0 + e.width, y, -(y + e.height)]);
+    }
+    pen += p?.xAdvance ?? 0;
+  });
+  if (boxes.size >= MAX_CACHE) boxes.clear();
+  boxes.set(key, out);
+  return out;
+}

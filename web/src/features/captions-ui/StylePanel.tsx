@@ -27,6 +27,7 @@ import {
   getPreset,
   listPresets,
   resolveStyle,
+  ringBounds,
   CaptionRenderer,
   type PresetGroup,
   type PresetId,
@@ -64,7 +65,7 @@ const selWords = (st: DocState) => st.present.words;
 const selLang = (st: DocState) => st.present.language;
 
 const HAS = Object.fromEntries(listPresets().map((p) => [p.id, p])) as Record<PresetId, ReturnType<typeof listPresets>[number]>;
-const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts };
+const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds };
 
 const nameKey = (id: PresetId) => `editor.style.preset.${id}` as MessageKey;
 const groupKey = (id: PresetGroup) => `editor.style.group.${id}` as MessageKey;

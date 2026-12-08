@@ -240,6 +240,12 @@ export type PageWord = {
   approximate?: boolean;
   /** boxFit "ink": the word's ink in em, [top above the baseline, bottom below it]. */
   ink?: readonly [number, number];
+  /**
+   * Box mode "word": how much wider than its padding the word's pill is on
+   * the left and right, in em, so letters that reach past the advance box
+   * (the curl of ई / ी) stay inside its rounded ends (layout.ts pillReach).
+   */
+  pill?: readonly [number, number];
 };
 
 export type Page = {
@@ -262,6 +268,10 @@ export type WordBox = {
   baseline: number;
   /** Font size in px for this word. */
   px: number;
+  /** Box mode "word": the pill's extra width left and right of its padding, in px (PageWord.pill). */
+  pill?: readonly [number, number];
+  /** boxFit "ink": the word's own ink in px, [top above the baseline, bottom below it] (PageWord.ink). */
+  ink?: readonly [number, number];
 };
 
 export type LineBox = {

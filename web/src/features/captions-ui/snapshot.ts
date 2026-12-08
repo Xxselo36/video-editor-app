@@ -11,6 +11,7 @@
  * while the editor passes its barrel imports.
  */
 import type { CaptionRenderer } from "@/lib/captions/cache";
+import type { ringBounds } from "@/lib/captions/draw";
 import type { ensureFonts } from "@/lib/captions/fonts";
 import type { resolveStyle } from "@/lib/captions/presets";
 import type { CaptionStyle, CaptionWord, Ctx2D, PageLayout, StyleOverrides } from "@/lib/captions/types";
@@ -19,6 +20,8 @@ export type SnapshotEngine = {
   CaptionRenderer: typeof CaptionRenderer;
   resolveStyle: typeof resolveStyle;
   ensureFonts: typeof ensureFonts;
+  /** The ring of a "circle" highlight around a word (tileInkBox). */
+  ringBounds: typeof ringBounds;
 };
 
 /** A caption's text block in the frame, px. */
@@ -82,7 +85,7 @@ export function coverRect(fw: number, fh: number, W: number, H: number): Rect {
  * above and below (it runs off the tile's sides, as on the video); a ring
  * around the spoken word adds its padding and stroke.
  */
-export function tileInkBox(layout: PageLayout, style: CaptionStyle): Box {
+export function tileInkBox(layout: PageLayout, style: CaptionStyle, ring: typeof ringBounds): Box {
   let { left, right, top, bottom } = layout.box;
   const px = layout.px;
   const H = style.highlight;
@@ -108,13 +111,14 @@ export function tileInkBox(layout: PageLayout, style: CaptionStyle): Box {
     if (last) bottom = Math.max(bottom, last.baseline + ((H.offset ?? 0.12) + (H.thickness ?? 0.08)) * px);
   }
   if (H.mode === "circle") {
-    const t = H.thickness ?? 0.07;
-    const side = ((H.padX ?? 0.22) + t) * px;
-    const vert = ((H.padY ?? 0.2) * RING_TALL + t) * px;
-    left -= side;
-    right += side;
-    top -= vert;
-    bottom += vert;
+    // any word may be the spoken one: the ring around each (its outline, overshoot and stroke)
+    for (const r of layout.lines.flatMap((l) => l.words)) {
+      const q = ring(style, layout, r);
+      left = Math.min(left, q.left);
+      right = Math.max(right, q.right);
+      top = Math.min(top, q.top);
+      bottom = Math.max(bottom, q.bottom);
+    }
   }
   const B = style.box;
   if (B && style.boxFit === "ink") {
@@ -129,8 +133,12 @@ export function tileInkBox(layout: PageLayout, style: CaptionStyle): Box {
     bottom += B.padY * px;
     if (B.mode !== "band") {
       const sh = B.shadow;
-      left -= B.padX * px - Math.min(0, sh?.dx ?? 0) * px;
-      right += B.padX * px + Math.max(0, sh?.dx ?? 0) * px;
+      // word pills a Devanagari word's letters make wider (layout.ts pillReach)
+      const words = layout.lines.flatMap((l) => l.words);
+      const pillL = Math.max(0, ...words.map((w) => w.pill?.[0] ?? 0));
+      const pillR = Math.max(0, ...words.map((w) => w.pill?.[1] ?? 0));
+      left -= B.padX * px + pillL - Math.min(0, sh?.dx ?? 0) * px;
+      right += B.padX * px + pillR + Math.max(0, sh?.dx ?? 0) * px;
       top += Math.min(0, sh?.dy ?? 0) * px;
       bottom += Math.max(0, sh?.dy ?? 0) * px + (B.tail ? TAIL * px : 0);
       const slant = Math.abs(Math.tan(((style.transform?.skewDeg ?? 0) * Math.PI) / 180)) * ((bottom - top) / 2);
@@ -140,8 +148,6 @@ export function tileInkBox(layout: PageLayout, style: CaptionStyle): Box {
   }
   return { left, right, top, bottom };
 }
-/** A ring is drawn this much taller than its padding (draw.ts ringReach). */
-const RING_TALL = 1.12;
 /** How far a speech bubble's tail reaches below its box, × font size (draw.ts TAIL_REACH). */
 const TAIL = 0.42 * 0.85;
 
@@ -221,7 +227,7 @@ export async function drawCaptionSnapshot(
   const src =
     crop === "frame"
       ? { sx: 0, sy: 0, sw: W, sh: H }
-      : bandCrop(st ? tileInkBox(r.layout(st.page), style) : { left: W * 0.3, right: W * 0.7, top: H * 0.6, bottom: H * 0.7 }, W, H, cw, ch);
+      : bandCrop(st ? tileInkBox(r.layout(st.page), style, engine.ringBounds) : { left: W * 0.3, right: W * 0.7, top: H * 0.6, bottom: H * 0.7 }, W, H, cw, ch);
   r.dispose();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(cw * dpr);

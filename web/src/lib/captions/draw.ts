@@ -343,7 +343,8 @@ export function drawPage(
     const rects: { x: number; y: number; w: number; h: number }[] = [];
     if (B.mode === "word") {
       for (const r of rows.flat()) {
-        rects.push({ x: r.x - padX, y: r.baseline - band.above - padY, w: r.width + 2 * padX, h: band.above + band.below + 2 * padY });
+        const [eL, eR] = r.pill ?? [0, 0];
+        rects.push({ x: r.x - padX - eL, y: r.baseline - band.above - padY, w: r.width + 2 * padX + eL + eR, h: band.above + band.below + 2 * padY });
       }
     } else if (B.mode === "line") {
       for (const ws of rows) {
@@ -389,9 +390,11 @@ export function drawPage(
         const padY = (H.padY ?? 0.08) * r.px;
         const band = textBand(style, layout, r.px, padY);
         ctx.fillStyle = H.boxColor ?? "#7C3AED";
+        // box mode "word": the spoken word's pill is as wide as its own one
+        const [eL, eR] = (B?.mode === "word" && r.pill) || [0, 0];
         // "wipe": the box grows from the left while the word comes in
-        const w = (r.width + 2 * padX) * wipeOf(style, state);
-        roundRect(ctx, r.x - padX, r.baseline - band.above - padY, w, band.above + band.below + 2 * padY, (H.radius ?? 0.18) * r.px);
+        const w = (r.width + 2 * padX + eL + eR) * wipeOf(style, state);
+        roundRect(ctx, r.x - padX - eL, r.baseline - band.above - padY, w, band.above + band.below + 2 * padY, (H.radius ?? 0.18) * r.px);
         ctx.fill();
       });
     }
@@ -552,20 +555,122 @@ function ringReach(H: CaptionStyle["highlight"]): number {
   return Math.max(H.padX ?? 0.22, H.padY ?? 0.2) * 1.12 + (H.thickness ?? 0.07) + 0.1;
 }
 
+/** "circle": the ring's tilt is damped for wide rings: at most `rotate` × RING_LEVEL × (half height / half width). */
+const RING_LEVEL = 2;
+/** "circle": the squarest a ring gets (superellipse exponent; 2 is an ellipse). */
+const RING_MAX_EXP = 5;
+/** "circle": the highest a corner of the word's ink may reach of the ring's half height. */
+const RING_ROOM = 0.9;
+/** "circle": the overshoot stroke, × the ring's half axes (a loop drawn by hand runs past its start). */
+const RING_OVER_X = 1.05;
+const RING_OVER_Y = 1.12;
+
+/**
+ * "circle": the ring around word `r`, in px: centre, half axes a and b,
+ * superellipse exponent n (2: an ellipse) and tilt (radians). The half
+ * axes are the word's half width and its band's half height plus the
+ * padding; a wide word gets a flatter tilt (a tilted long ring would run
+ * through the letters at its ends and reach the line above) and, where an
+ * ellipse would cut the corners of the word's box, a squarer outline
+ * (|x/a|^n + |y/b|^n = 1) that holds them with the stroke clear of them.
+ */
+export function ringGeometry(style: CaptionStyle, layout: PageLayout, r: WordBox) {
+  const H = style.highlight;
+  const band = textBand(style, layout, r.px);
+  const hw = r.width / 2;
+  const hh = (band.above + band.below) / 2;
+  const cx = r.x + hw;
+  const cy = r.baseline - (band.above - band.below) / 2;
+  const t = (H.thickness ?? 0.07) * r.px;
+  let a = hw + (H.padX ?? 0.22) * r.px;
+  let b = hh + (H.padY ?? 0.2) * r.px;
+  const rot0 = ((H.rotate ?? -4) * Math.PI) / 180;
+  const rot = rot0 * Math.min(1, (RING_LEVEL * b) / a);
+  // the corners of the word's own ink box (boxFit "ink": its ascenders, dots, accents and
+  // descenders; else cap height to baseline) in the ring's own, untilted frame, the stroke's
+  // half width clear of them
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const capH = (layout.capH / layout.px) * r.px;
+  const above = Math.max(capH, r.ink?.[0] ?? 0);
+  const below = Math.max(0, r.ink?.[1] ?? 0);
+  const x0 = hw + t / 2;
+  const corners: [number, number][] = [];
+  for (const y of [r.baseline - above - cy - t / 2, r.baseline + below - cy + t / 2]) {
+    for (const x of [-x0, x0]) corners.push([Math.abs(x * cos + y * sin), Math.abs(-x * sin + y * cos)]);
+  }
+  // a corner as high as the half height (tall accents over a short word): the ring grows taller first
+  const tallest = Math.max(...corners.map(([, y]) => y));
+  if (tallest > RING_ROOM * b) b = tallest / RING_ROOM;
+  const reach = (n: number, aa: number) => Math.max(...corners.map(([x, y]) => (x / aa) ** n + (y / b) ** n));
+  let n = 2;
+  if (reach(2, a) > 1) {
+    if (reach(RING_MAX_EXP, a) <= 1) {
+      // the least n that holds the corners (a superellipse grows towards its box as n grows)
+      let lo = 2;
+      let hi = RING_MAX_EXP;
+      for (let i = 0; i < 24; i++) {
+        const mid = (lo + hi) / 2;
+        if (reach(mid, a) <= 1) hi = mid;
+        else lo = mid;
+      }
+      n = hi;
+    } else {
+      // even the squarest outline is too short: it grows sideways, never towards the lines around it
+      n = RING_MAX_EXP;
+      a = Math.max(...corners.map(([x, y]) => x / Math.pow(1 - (y / b) ** n, 1 / n)));
+    }
+  }
+  return { cx, cy, a, b, n, rot, damp: rot0 === 0 ? 1 : rot / rot0 };
+}
+
+/** The ring's outline from angle t0 to t1 (superellipse parameter), as a path. */
+function ringPath(ctx: Ctx2D, cx: number, cy: number, a: number, b: number, n: number, rot: number, t0: number, t1: number) {
+  if (n === 2) {
+    ctx.ellipse(cx, cy, a, b, rot, t0, t1);
+    return;
+  }
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const e = 2 / n;
+  const steps = Math.max(2, Math.ceil((Math.abs(t1 - t0) / (2 * Math.PI)) * 160));
+  for (let i = 0; i <= steps; i++) {
+    const th = t0 + ((t1 - t0) * i) / steps;
+    const c = Math.cos(th);
+    const s = Math.sin(th);
+    const x = a * Math.sign(c) * Math.abs(c) ** e;
+    const y = b * Math.sign(s) * Math.abs(s) ** e;
+    const px = cx + x * cos - y * sin;
+    const py = cy + x * sin + y * cos;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+}
+
+/** Axis-aligned bounds of the ring around `r` (its overshoot and stroke included), in px. */
+export function ringBounds(style: CaptionStyle, layout: PageLayout, r: WordBox) {
+  const g = ringGeometry(style, layout, r);
+  const t = ((style.highlight.thickness ?? 0.07) * r.px) / 2 + 1;
+  const a = g.a * RING_OVER_X;
+  const b = g.b * RING_OVER_Y;
+  const rot = Math.abs(g.rot) + 0.06 * g.damp;
+  const cy = g.cy - 0.04 * r.px;
+  const w = a * Math.cos(rot) + b * Math.sin(rot) + t;
+  const h = a * Math.sin(rot) + b * Math.cos(rot) + t;
+  return { left: g.cx - w, right: g.cx + w, top: Math.min(cy, g.cy) - h, bottom: Math.max(cy, g.cy) + h };
+}
+
 /**
  * "circle": a hand-drawn ring around the spoken word, tilted by `rotate`
- * degrees. With "wipe" it is drawn on as the word comes in; once closed,
- * the pen runs a little past its start, like a loop drawn by hand.
+ * degrees (less for a wide word), an ellipse or, around a long word, a
+ * squarer oval that keeps clear of its letters (ringGeometry). With
+ * "wipe" it is drawn on as the word comes in; once closed, the pen runs a
+ * little past its start, like a loop drawn by hand.
  */
 function drawRing(c: Ctx, r: WordBox) {
   const { ctx, style, layout, state } = c;
   const H = style.highlight;
-  const band = textBand(style, layout, r.px);
-  const cx = r.x + r.width / 2;
-  const cy = r.baseline - (band.above - band.below) / 2;
-  const rx = r.width / 2 + (H.padX ?? 0.22) * r.px;
-  const ry = (band.above + band.below) / 2 + (H.padY ?? 0.2) * r.px;
-  const rot = ((H.rotate ?? -4) * Math.PI) / 180;
+  const { cx, cy, a, b, n, rot, damp } = ringGeometry(style, layout, r);
   const p = wipeOf(style, state);
   if (p <= 0) return;
   const a0 = -Math.PI * 0.62;
@@ -575,11 +680,11 @@ function drawRing(c: Ctx, r: WordBox) {
   const k = ctx as unknown as { lineCap?: string };
   if ("lineCap" in ctx) k.lineCap = "round";
   ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, ry, rot, a0, a0 + 2 * Math.PI * p);
+  ringPath(ctx, cx, cy, a, b, n, rot, a0, a0 + 2 * Math.PI * p);
   ctx.stroke();
   if (p >= 1) {
     ctx.beginPath();
-    ctx.ellipse(cx, cy - 0.04 * r.px, rx * 1.05, ry * 1.12, rot + 0.06, a0 - 0.1, a0 + 0.55);
+    ringPath(ctx, cx, cy - 0.04 * r.px, a * RING_OVER_X, b * RING_OVER_Y, n, rot + 0.06 * damp, a0 - 0.1, a0 + 0.55);
     ctx.stroke();
   }
 }
@@ -717,11 +822,23 @@ export function pageBounds(layout: PageLayout, style: CaptionStyle) {
   const B = style.box;
   if (B) {
     m += Math.max(B.padX, B.padY) * px;
+    // box mode "word": a pill wider than its padding (Devanagari, layout.ts pillReach)
+    if (B.mode === "word") m += Math.max(0, ...layout.lines.flatMap((l) => l.words.flatMap((w) => w.pill ?? [0])));
     if (B.shadow) m += Math.max(Math.abs(B.shadow.dx), Math.abs(B.shadow.dy)) * px;
     if (B.tail) m += TAIL_REACH * px;
   }
   if (H.mode === "box") m += Math.max(H.padX ?? 0.18, H.padY ?? 0.08) * px;
-  if (H.mode === "circle") m += ringReach(H) * px;
+  if (H.mode === "circle") {
+    // the ring of the widest reach past its word (a long word's ring is squarer, a short one's tilted)
+    let reach = ringReach(H) * px;
+    for (const r of layout.lines.flatMap((l) => l.words)) {
+      const q = ringBounds(style, layout, r);
+      const above = r.baseline - band.above;
+      const below = r.baseline + band.below;
+      reach = Math.max(reach, r.x - q.left, q.right - (r.x + r.width), above - q.top, q.bottom - below);
+    }
+    m += reach;
+  }
   if (H.mode === "bar") {
     // padding plus half the slant to the side; below the letters: the bar, its edge
     const side = (H.padX ?? 0.06) + (H.slant ?? 0) / 2;

@@ -7,6 +7,7 @@
  * HarfBuzz with it (fonts.ts), only for Hindi pages.
  */
 import type { CaptionRenderer } from "@/lib/captions/cache";
+import type { ringBounds } from "@/lib/captions/draw";
 import type { ensureFonts } from "@/lib/captions/fonts";
 import type { resolveStyle } from "@/lib/captions/presets";
 
@@ -14,6 +15,7 @@ export type Engine = {
   CaptionRenderer: typeof CaptionRenderer;
   resolveStyle: typeof resolveStyle;
   ensureFonts: typeof ensureFonts;
+  ringBounds: typeof ringBounds;
 };
 
 let loading: Promise<Engine> | null = null;
@@ -24,13 +26,15 @@ export function loadEngine(): Promise<Engine> {
       import("@/lib/captions/cache"),
       import("@/lib/captions/presets"),
       import("@/lib/captions/fonts"),
-    ]).then(([cache, presets, fonts]) => {
+      import("@/lib/captions/draw"),
+    ]).then(([cache, presets, fonts, draw]) => {
       // One browser loader for the page: each face loads (and revalidates) once.
       fonts.setDefaultFontLoader(fonts.browserFontLoader());
       return {
         CaptionRenderer: cache.CaptionRenderer,
         resolveStyle: presets.resolveStyle,
         ensureFonts: fonts.ensureFonts,
+        ringBounds: draw.ringBounds,
       };
     });
     loading.catch(() => {

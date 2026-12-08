@@ -498,3 +498,117 @@ describe("the wave-2 faces", () => {
     expect(Math.abs(drawn - table.em * px), `${drawn} vs ${table.em * px}`).toBeLessThan(0.5);
   });
 });
+
+describe("the shipped wave-2 looks: pills apart, letters inside, the ring clear of them", () => {
+  const T = "rgba(0,0,0,0)";
+  const PILL_TEXTS: Record<string, string> = {
+    en: "Nobody waits ten seconds for you",
+    de: "Ärger über ÅNGSTRÖM Ölçü heute",
+    ru: "Никто не ждёт десять секунд",
+    hi: "कोई भी दस सेकंड इंतज़ार नहीं",
+    ja: "誰もあなたが来るのを",
+  };
+  const RING_TEXTS: [string, string, number][] = [
+    ["de", "Wer Sekundenzeiger zieht, gewinnt", 1],
+    ["ru", "Достопримечательности это", 0],
+    ["ru", "Я вижу Достопримечательности", 2],
+    ["de", "Heute zeige ich dir drei", 2],
+  ];
+  const words = (lang: string, text: string) =>
+    lang === "ja"
+      ? [...text].reduce<string[]>((a, ch, i) => (i % 2 ? [...a.slice(0, -1), a[a.length - 1] + ch] : [...a, ch]), [])
+      : text.split(" ");
+
+  beforeAll(async () => {
+    for (const [lang, text] of Object.entries(PILL_TEXTS)) {
+      const st = await ensureFonts(resolveStyle("pills", {}, { W, H })!, { lang, text: words(lang, text), loader });
+      expect(st.ok, `pills ${lang}`).toBe(true);
+    }
+    for (const [lang, text] of RING_TEXTS) {
+      const st = await ensureFonts(resolveStyle("scribble", {}, { W, H })!, { lang, text: text.split(" "), loader });
+      expect(st.ok, `scribble ${lang}`).toBe(true);
+    }
+  }, 60_000);
+
+  const pillsWords = (lang: string) =>
+    words(lang, PILL_TEXTS[lang]).map((text, i) => ({ id: `p${i}`, text, start: i * 0.3, end: i * 0.3 + 0.25 }));
+
+  it.each(Object.keys(PILL_TEXTS))("Word Pills (%s): at least 1 px between two pills, CJK words too", (lang) => {
+    const style = resolveStyle("pills", {}, { W, H })!;
+    const padX = style.box!.padX;
+    let pairs = 0;
+    for (const page of buildPages(pillsWords(lang), style, { W, H, lang })) {
+      const L = layoutPage(page, style, { W, H, lang });
+      for (const line of L.lines) {
+        for (let i = 0; i + 1 < line.words.length; i++) {
+          const a = line.words[i];
+          const b = line.words[i + 1];
+          const gap = b.x - padX * L.px - (b.pill?.[0] ?? 0) - (a.x + a.width + padX * L.px + (a.pill?.[1] ?? 0));
+          expect(gap, `${a.text} | ${b.text}`).toBeGreaterThanOrEqual(1);
+          pairs++;
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(1);
+  });
+
+  it("Word Pills (hi): the curl of ई / ी stays inside its pill (and the spoken word's)", () => {
+    const base = resolveStyle("pills", {}, { W, H })!;
+    const boxOnly: CaptionStyle = { ...base, fill: { color: T }, highlight: { ...base.highlight, textColor: T } };
+    const textOnly: CaptionStyle = {
+      ...base,
+      box: { ...base.box!, opacity: 0 },
+      highlight: { ...base.highlight, boxColor: T, textColor: "#FFFFFF" },
+      fill: { color: "#FFFFFF" },
+    };
+    const ws = pillsWords("hi");
+    const curls = new Set(["कोई", "नहीं"]);
+    let checked = 0;
+    for (const w of ws) {
+      const t = w.start + 0.2; // each word spoken in turn: its pink pill over its white one
+      const box = draw(boxOnly, ws, t, "hi").data.slice();
+      const { res, data: text } = draw(textOnly, ws, t, "hi");
+      const r = res.layout.lines.flatMap((l) => l.words).find((x) => curls.has(x.text));
+      if (!r) continue;
+      expect(r.pill?.[1] ?? 0, r.text).toBeGreaterThan(0);
+      let out = 0;
+      for (let y = 0; y < H; y++) {
+        for (let x = Math.floor(r.x + r.width); x < W; x++) {
+          const i = (y * W + x) * 4;
+          if (text[i + 3] > 40 && box[i + 3] < 200 && Math.abs(y - r.baseline) < 1.5 * r.px && x < r.x + r.width + 0.6 * r.px) out++;
+        }
+      }
+      expect(out, `${r.text} at t=${t}`).toBe(0);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(1);
+  });
+
+  it.each(RING_TEXTS)("Scribble (%s) %s: the settled ring touches no letter, of its word or the line above", (lang, text, k) => {
+    const base = resolveStyle("scribble", {}, { W, H })!;
+    const plain = { ...base, glow: undefined, shadow: undefined };
+    const ringOnly: CaptionStyle = { ...plain, fill: { color: T } };
+    const textOnly: CaptionStyle = { ...plain, highlight: { mode: "none" } };
+    const ws = text.split(" ").map((t, i) => ({ id: `r${i}`, text: t, start: i * 0.4, end: i * 0.4 + 0.35 }));
+    const t = ws[k].start + 0.3; // wipe (0.24 s) done, the overshoot drawn
+    const ring = draw(ringOnly, ws, t, lang).data.slice();
+    const letters = draw(textOnly, ws, t, lang).data;
+    let red = 0;
+    let touch = 0;
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        if (ring[(y * W + x) * 4 + 3] <= 60) continue;
+        red++;
+        // a letter pixel here or right next to it
+        for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (letters[((y + dy) * W + x + dx) * 4 + 3] > 60) {
+            touch++;
+            break;
+          }
+        }
+      }
+    }
+    expect(red).toBeGreaterThan(100);
+    expect(touch).toBe(0);
+  });
+});

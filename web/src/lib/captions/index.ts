@@ -18,6 +18,7 @@ export type { DrawResult, FrameState } from "./engine";
 export { ADJUST_MAX_WIDTH, caseText, geometry, layoutJSON, segmentChunk } from "./layout";
 export { adjustedIds, captionIdOf, effectiveAdjust, normAdjust, resetAdjust, setCaptionAdjust, setStyleAdjust } from "./adjust";
 export { CaptionRenderer, browserSurface } from "./cache";
+export { ringBounds } from "./draw";
 export type { RendererInput, RendererOptions } from "./cache";
 export {
   DEFAULT_LIVE_PRESETS,

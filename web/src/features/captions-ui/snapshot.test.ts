@@ -1,6 +1,7 @@
 import { createCanvas, GlobalFonts, type Canvas } from "@napi-rs/canvas";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CaptionRenderer } from "@/lib/captions/cache";
+import { ringBounds } from "@/lib/captions/draw";
 import { ensureFonts, setDefaultFontLoader } from "@/lib/captions/fonts";
 import { nodeFontLoader } from "@/lib/captions/node/fonts";
 import { resolveStyle } from "@/lib/captions/presets";
@@ -64,7 +65,7 @@ describe("tileInkBox: what a tile's band must hold", () => {
     const style = resolveStyle(id, {}, { W, H })!;
     const words = sampleWords(["Hallo", "zusammen"], id);
     const layout = layoutPage(buildPages(words, style, { W, H })[0], style, { W, H });
-    return { style, layout, ink: tileInkBox(layout, style) };
+    return { style, layout, ink: tileInkBox(layout, style, ringBounds) };
   };
 
   it("is the text block for a plain colour highlight", () => {
@@ -126,10 +127,18 @@ describe("tileInkBox: what a tile's band must hold", () => {
     expect(ink.right - ink.left).toBeLessThan(W * 0.55);
   });
 
-  it("holds Scribble's ring around the spoken word", () => {
-    const { layout, ink } = at("scribble");
-    expect(layout.box.left - ink.left).toBeCloseTo((0.18 + 0.085) * layout.px, 9);
-    expect(layout.box.top - ink.top).toBeCloseTo((0.24 * 1.12 + 0.085) * layout.px, 9);
+  it("holds Scribble's ring around any spoken word, its overshoot and stroke (draw.ts ringBounds)", () => {
+    const { layout, ink, style } = at("scribble");
+    for (const r of layout.lines.flatMap((l) => l.words)) {
+      const q = ringBounds(style, layout, r);
+      expect(ink.left, r.text).toBeLessThanOrEqual(q.left);
+      expect(ink.right, r.text).toBeGreaterThanOrEqual(q.right);
+      expect(ink.top, r.text).toBeLessThanOrEqual(q.top);
+      expect(ink.bottom, r.text).toBeGreaterThanOrEqual(q.bottom);
+    }
+    // past the padding and the stroke
+    expect(layout.box.left - ink.left).toBeGreaterThan((0.18 + 0.085) * layout.px);
+    expect(layout.box.top - ink.top).toBeGreaterThan((0.24 + 0.085) * layout.px);
   });
 
   it("leaves the shipped tiles as they were: Subtitle Bar and Highlight Box keep their text block", () => {
@@ -165,7 +174,7 @@ describe("coverRect: the picture under the caption", () => {
 });
 
 describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 30_000 }, () => {
-  const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts };
+  const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds };
   const WORDS = sampleWords(["Hallo", "zusammen"], "power");
   const yellow = ([r, g, b]: number[]) => r > 200 && g > 200 && b < 90; // Power's active word
 

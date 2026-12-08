@@ -26,7 +26,7 @@
  * rather than measure with another font's widths.
  */
 import { FACE_METRICS } from "./face-metrics/index";
-import { shapeExtents, shapeWidth } from "./shape-hb";
+import { shapeExtents, shapeGlyphBoxes, shapeWidth } from "./shape-hb";
 
 export type SubsetJson = {
   family: string;
@@ -549,4 +549,49 @@ export function inkOf(text: string, faces: readonly Face[]): [number, number] | 
   }
   flushDeva();
   return top === -Infinity ? null : [top, Math.max(0, bottom)];
+}
+
+/**
+ * The ink boxes of the Devanagari glyphs of `text` drawn with `faces`, in
+ * em from the word's pen start ([left, right], [top above the baseline,
+ * bottom below it]), from HarfBuzz: where its letters reach past the
+ * word's advance box (the curl of ई / ी). null when the word has no
+ * Devanagari run or the shaper isn't loaded (no extension: the advance box).
+ */
+export function devanagariInkBoxes(text: string, faces: readonly Face[]): [number, number, number, number][] | null {
+  const out: [number, number, number, number][] = [];
+  let shapedAny = false;
+  let missing = false;
+  let devaFace: Face | null = null;
+  let deva = "";
+  let prefix = "";
+  let runStart = "";
+  const flushDeva = () => {
+    if (!devaFace || !deva) return;
+    const m = devaFace.metrics;
+    const got = shapeGlyphBoxes(devaFace.key, deva);
+    if (!got) missing = true;
+    else {
+      shapedAny = true;
+      const x = measureText(runStart, faces).em;
+      for (const [x0, x1, top, bottom] of got) out.push([x + x0 / m.upm, x + x1 / m.upm, top / m.upm, bottom / m.upm]);
+    }
+    deva = "";
+    devaFace = null;
+  };
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    const face = faces.find((f) => f.cps.has(cp));
+    if (face && face.subset === "devanagari" && isDevanagari(cp)) {
+      if (devaFace !== face) {
+        flushDeva();
+        runStart = prefix;
+      }
+      devaFace = face;
+      deva += ch;
+    } else flushDeva();
+    prefix += ch;
+  }
+  flushDeva();
+  return shapedAny && !missing ? out : null;
 }
