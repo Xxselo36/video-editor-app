@@ -88,6 +88,16 @@
   margin-right: 6px;
   color: var(--success);
 }
+/* A 320 px phone: the title before the check (the success of the screen
+   after an export is in its title, and the tick needs 24 px of it). */
+@media (max-width: 359.98px) {
+  .topbar {
+    gap: 8px;
+  }
+  .barIcon {
+    display: none;
+  }
+}
 /* A screen's action (the Vorschau's menu): its 44 px target on the edge. */
 .trailing {
   display: flex;

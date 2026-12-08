@@ -554,7 +554,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.done.surveyWhat": "Qu'as-tu modifié ? (facultatif)",
   "app.done.surveySend": "Envoyer",
   "app.done.surveyThanks": "Merci, ça nous aide beaucoup.",
-  "app.done.title": "Vidéo exportée",
+  "app.done.title": "Exporté",
   "app.done.close": "Terminé",
   "app.done.share": "Partager",
   "app.done.shareTo": "Partager sur",

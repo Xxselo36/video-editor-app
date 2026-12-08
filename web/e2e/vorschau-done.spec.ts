@@ -40,6 +40,7 @@ import { openWithStorage } from "./support/app";
 import { API, WEB } from "./support/env";
 import {
   ANDROID_UA,
+  fakeClipboard,
   fakeShareSheet,
   holdRequests,
   listPrimaryAs,
@@ -626,6 +627,32 @@ function doneTests(store: Store) {
       expect(await tapDownload(page, download)).toBe("tiktok_3_mistakes_final_cleocuts_9x16.mp4");
     });
 
+    // Review R4: a tile's "pick WhatsApp" stayed under the row once the
+    // file failed and the row turned to Download.
+    test("platforms tapped while the file keeps failing: the hint goes with the share", async ({ page, stub }, info) => {
+      test.skip(info.project.name !== "pixel7", "phones only");
+      const storage = await storageOf(stub, store);
+      await fakeClipboard(page);
+      await fakeShareSheet(page);
+      await tapStillActive(page, true);
+      const job = await stub.seed("done");
+      await failFileFetches(page, job.id, storage, 99);
+      await openWithStorage(page, `/app/p/${job.id}`);
+      await expect(page.getByTestId("done-share")).toHaveAttribute("data-state", "idle", { timeout: 30_000 });
+      const tile = (p: string) => page.locator(`[data-testid="done-platform"][data-platform="${p}"]`);
+      const hint = page.getByTestId("done-hint");
+      await tile("tiktok").click();
+      await expect(hint).toHaveText("Text copied. Now pick TikTok.");
+      await expect(page.getByTestId("done-share")).toHaveAttribute("data-state", "preparing");
+      await tile("whatsapp").click();
+      await expect(hint).toHaveText("Text copied. Now pick WhatsApp.");
+      await expect(page.getByTestId("done-share-failed")).toHaveText(SAVE_FAILED, { timeout: 30_000 });
+      await expect(page.getByTestId("done-download").first()).toHaveText("Download");
+      await expect(hint).toHaveText("");
+      await expect(tile("whatsapp")).not.toHaveAttribute("data-pending", /.*/);
+      expect(await sharedFiles(page)).toEqual([]);
+    });
+
     test("while the file comes in, the button says how much of it is here", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
@@ -775,6 +802,7 @@ function doneTests(store: Store) {
       await expect(share).toHaveAttribute("data-state", "idle", { timeout: 30_000 });
       await share.click();
       await expect(page.getByTestId("done-share-failed")).toHaveText(SHARE_FAILED, { timeout: 30_000 });
+      await expect(page.getByTestId("done-hint")).toHaveText("");
       await expect(page.getByTestId("done-share")).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as { __shareCalls: number }).__shareCalls)).toBe(1);
       // The focus Teilen had goes on to the Download in its place.

@@ -631,6 +631,14 @@ export default function PreviewScreen({
   const primaryHref = downloadHref(job, primary);
   const primaryName = job.download_names?.[primary];
   const mode = tileMode(handheld, share.state);
+  // A hint and waiting tile belong to the mode they were tapped in: a share
+  // that fails turns the row to download, and "pick WhatsApp" is wrong then.
+  const [seenMode, setSeenMode] = useState(mode);
+  if (seenMode !== mode) {
+    setSeenMode(mode);
+    setTapped(null);
+    setHint(null);
+  }
   /** The big Teilen: shares now, or once the file is in (the 5 s rule). */
   const shareNow = () => {
     share.share();
@@ -655,14 +663,17 @@ export default function PreviewScreen({
       // Elsewhere the first tap of this export downloads it, a later one
       // (or one after the big Herunterladen) only copies: the file is
       // 50 to 120 MB, on mobile data.
-      const first = !downloaded.current.has(gen);
-      if (!ios && first && mediaReady) {
+      // The hint says what this tap did: before the media links are ready
+      // nothing downloads, the tile only copies.
+      const none = !downloaded.current.has(gen);
+      const first = !ios && none && mediaReady;
+      if (first) {
         downloadNow(primaryHref, primaryName);
         downloaded.current.add(gen);
       }
       setTapped(null);
       track("platform_tapped", { platform, via: "download" });
-      void copied.then((ok) => setHint(hintFor({ mode, platform, copied: ok, ios, first })));
+      void copied.then((ok) => setHint(hintFor({ mode, platform, copied: ok, ios, first, waiting: none && !first })));
     } else {
       // The link opens the tab itself; the first one of this export also downloads it.
       const first = mediaReady && !downloaded.current.has(gen);

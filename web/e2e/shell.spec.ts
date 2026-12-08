@@ -13,6 +13,12 @@ import { chooseFile, horizontalOverflow, job, JOBS, jobCard, openWithStorage, st
 import { WEB } from "./support/env";
 
 const LANGS = ["en", "de", "es", "fr", "pt", "it", "tr", "pl", "nl", "ru", "ja", "ko", "id", "hi"];
+/** At 320 px the top bar of the screen after an export says its title
+ *  whole in these. Not in Polish ("Wyeksportowano") and Russian
+ *  ("Экспортировано"): one long word with no shorter one for it (and the
+ *  projects' badge says the same); it ends in "…" there, the screen's
+ *  <h1> says it whole. */
+const FULL_BAR_TITLE = new Set(["en", "de", "es", "fr", "pt", "it", "tr", "nl", "ja", "ko", "id", "hi"]);
 
 /** The menu of this viewport: the tab bar on phones, the sidebar from 960 px. */
 const menu = (page: Page, mobile: boolean) => page.getByTestId(mobile ? "tabbar" : "sidebar");
@@ -141,6 +147,20 @@ test("320 px: no sideways scroll in any language (New video, Choose captions, th
     await expect(page.getByTestId("topbar").getByTestId("done-close")).toBeVisible();
     await expect(page.getByTestId("done-platform").first()).toBeVisible();
     await expect.poll(() => horizontalOverflow(page), { message: `exported ${lang}` }).toBeLessThanOrEqual(1);
+    // The bar's title whole, not "Exporti…" (review R5).
+    if (FULL_BAR_TITLE.has(lang)) {
+      const title = page.getByTestId("topbar").locator('[aria-hidden="true"] > span');
+      expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth), `bar title ${lang}: ${await title.textContent()}`).toBeLessThanOrEqual(0);
+    }
+    // Instagram, YouTube and WhatsApp side by side: 6 px or more between labels (review R6).
+    const labels = await page.getByTestId("done-platform").evaluateAll((els) =>
+      els.map((el) => {
+        const r = (el.lastElementChild as HTMLElement).getBoundingClientRect();
+        return { text: el.textContent ?? "", left: r.left, right: r.right };
+      }),
+    );
+    for (let i = 1; i < labels.length; i++)
+      expect(labels[i].left - labels[i - 1].right, `${lang}: ${labels[i - 1].text} | ${labels[i].text}`).toBeGreaterThanOrEqual(6);
     await place(page, true, "/app/new").click();
     await expect(page.getByTestId("start-screen")).toHaveAttribute("data-screen", "style");
     await expect.poll(() => horizontalOverflow(page), { message: `choose captions ${lang}` }).toBeLessThanOrEqual(1);

@@ -54,6 +54,10 @@ describe("hintFor: what the row says after a tap", () => {
       params: { platform: "WhatsApp" },
     });
   });
+  it("download before the media links are ready: nothing downloaded, so never 'downloading' nor 'already in your downloads'", () => {
+    expect(tt({ mode: "download", platform: "instagram", copied: true, first: false, waiting: true })).toEqual({ key: "app.done.copied" });
+    expect(tt({ mode: "download", platform: "whatsapp", copied: false, first: false, waiting: true })).toEqual({ key: "app.done.preparing" });
+  });
   it("download on an iPhone or iPad: the tile only copies (a download lands in Files, which the apps don't read); without text it says so", () => {
     for (const first of [true, false]) {
       expect(tt({ mode: "download", ios: true, copied: true, first })).toEqual({ key: "app.done.copied" });
@@ -65,7 +69,8 @@ describe("hintFor: what the row says after a tap", () => {
       for (const platform of ["tiktok", "instagram", "youtube", "whatsapp"] as const)
         for (const copied of [true, false])
           for (const ios of [true, false])
-            for (const first of [true, false]) expect(hintFor({ mode, platform, copied, ios, first })).not.toBeNull();
+            for (const first of [true, false])
+              for (const waiting of [true, false]) expect(hintFor({ mode, platform, copied, ios, first, waiting })).not.toBeNull();
   });
   it("desktop: the first tap downloads and opens the tab, a later one only opens it", () => {
     expect(tt({ mode: "desktop", first: true })).toEqual({ key: "app.done.hint.desktop", params: { platform: "TikTok" } });

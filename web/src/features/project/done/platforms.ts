@@ -74,11 +74,20 @@ export type Hint = { key: MessageKey; params?: Record<string, string> };
  * The hint under the row after a tile tap. `copied`: the post text went
  * to the clipboard; `first` (download, desktop): this tap downloaded the
  * file, not an earlier one of this export (the big Herunterladen or
- * another tile); `ios` (download mode): the tile only copies. A phone's
- * tap always says something: a tile that only copies and has no text to
+ * another tile); `waiting` (download): nothing downloaded it yet and this
+ * tap could not either (the media links are not ready), so it only
+ * copied; `ios` (download mode): the tile only copies. A phone's tap
+ * always says something: a tile that only copies and has no text to
  * copy says so, and where the video is.
  */
-export function hintFor(o: { mode: TileMode; platform: Platform; copied?: boolean; first?: boolean; ios?: boolean }): Hint | null {
+export function hintFor(o: {
+  mode: TileMode;
+  platform: Platform;
+  copied?: boolean;
+  first?: boolean;
+  waiting?: boolean;
+  ios?: boolean;
+}): Hint | null {
   const name = platformInfo(o.platform).sheetName;
   if (o.mode === "share") {
     if (o.platform === "other") return o.copied ? { key: "app.done.hint.copiedApp" } : null;
@@ -86,8 +95,9 @@ export function hintFor(o: { mode: TileMode; platform: Platform; copied?: boolea
   }
   if (o.mode === "download") {
     if (o.ios) return { key: o.copied ? "app.done.copied" : "app.done.hint.noText" };
-    if (!o.first) return o.copied ? { key: "app.done.copied" } : { key: "app.done.hint.downloaded", params: { platform: name } };
-    return { key: o.copied ? "app.done.hint.phoneFallback" : "app.done.hint.downloadThen", params: { platform: name } };
+    if (o.first) return { key: o.copied ? "app.done.hint.phoneFallback" : "app.done.hint.downloadThen", params: { platform: name } };
+    if (o.copied) return { key: "app.done.copied" };
+    return o.waiting ? { key: "app.done.preparing" } : { key: "app.done.hint.downloaded", params: { platform: name } };
   }
   return { key: o.first ? "app.done.hint.desktop" : "app.done.hint.tab", params: { platform: name } };
 }

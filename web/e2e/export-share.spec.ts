@@ -202,6 +202,25 @@ test.describe("Exported: the platform row", V2, () => {
       await expect.poll(() => clipboardLog(page), { timeout: 30_000 }).toEqual([`copy:${post}`, `share:${NAME}`]);
       await expect(page.getByTestId("done-hint")).toHaveText("Text copied. Now pick an app.");
     });
+
+    // Review R6: at 320 px "Instagram YouTube WhatsApp" ran together (3.5 px apart).
+    test("320 px, five tiles: each label 6 px or more from the next", async ({ page, stub }, info) => {
+      test.skip(info.project.name !== "pixel7", "phones only");
+      await fakeShareSheet(page);
+      await page.setViewportSize({ width: 320, height: 640 });
+      const job = await stub.seed("done");
+      await openVorschau(page, job.id);
+      await expect(page.getByTestId("done-share")).toHaveText("Share");
+      expect(await platformsOf(page)).toEqual(ORDER);
+      const labels = await tiles(page).evaluateAll((els) =>
+        els.map((el) => {
+          const r = (el.lastElementChild as HTMLElement).getBoundingClientRect();
+          return { text: el.textContent ?? "", left: r.left, right: r.right };
+        }),
+      );
+      for (let i = 1; i < labels.length; i++)
+        expect(labels[i].left - labels[i - 1].right, `${labels[i - 1].text} | ${labels[i].text}`).toBeGreaterThanOrEqual(6);
+    });
   });
 
   test.describe(() => {

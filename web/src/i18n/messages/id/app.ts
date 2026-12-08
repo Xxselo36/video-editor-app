@@ -553,7 +553,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.done.surveyWhat": "Apa yang kamu ubah? (opsional)",
   "app.done.surveySend": "Kirim",
   "app.done.surveyThanks": "Terima kasih, ini sangat membantu kami.",
-  "app.done.title": "Berhasil diekspor",
+  "app.done.title": "Diekspor",
   "app.done.close": "Selesai",
   "app.done.share": "Bagikan",
   "app.done.shareTo": "Bagikan ke",
