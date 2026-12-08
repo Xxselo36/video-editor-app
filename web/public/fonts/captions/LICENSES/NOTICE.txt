@@ -87,6 +87,54 @@ native-sans-700: native-sans-700.latin.woff2, native-sans-700.cyrillic.woff2
   Licence: OFL-1.1, CCNativeSans-OFL.txt
   Modified: subset to latin, cyrillic; instanced from the variable font at wght 700, wdth 100, opsz 36, slnt 0; renamed from TikTok Sans to CC Native Sans; layout features calt removed
 
+montserrat-300: montserrat-300.latin.woff2, montserrat-300.cyrillic.woff2
+  Font: Montserrat Light, from Montserrat (Version 9.000)
+  Copyright: Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
+  Licence: OFL-1.1, Montserrat-OFL.txt
+  Modified: subset to latin, cyrillic; instanced from the variable font at wght 300
+
+instrument-serif-400i: instrument-serif-400i.latin.woff2
+  Font: Instrument Serif Italic, from Instrument Serif (Version 1.000; ttfautohint (v1.8.4.7-5d5b);gftools[0.9.27])
+  Copyright: Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
+  Licence: OFL-1.1, InstrumentSerif-OFL.txt
+  Modified: subset to latin; layout features liga, dlig, clig removed
+
+pacifico-400: pacifico-400.latin.woff2, pacifico-400.cyrillic.woff2
+  Font: Pacifico, from Pacifico (Version 3.001)
+  Copyright: Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+  Licence: OFL-1.1, Pacifico-OFL.txt
+  Modified: subset to latin, cyrillic
+
+gloria-hallelujah-400: gloria-hallelujah-400.latin.woff2
+  Font: Gloria Hallelujah, from Gloria Hallelujah (Version 1.004 2010)
+  Copyright: Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)
+  Licence: OFL-1.1, GloriaHallelujah-OFL.txt
+  Modified: subset to latin
+
+fraunces-900s: fraunces-900s.latin.woff2
+  Font: Fraunces Soft Black, from Fraunces (Version 1.000;[b76b70a41])
+  Copyright: Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces)
+  Licence: OFL-1.1, Fraunces-OFL.txt
+  Modified: subset to latin; instanced from the variable font at wght 900, SOFT 100, WONK 0, opsz 144; variation alternates (rvrn) applied to the character map
+
+courier-prime-700: courier-prime-700.latin.woff2
+  Font: Courier Prime Bold, from Courier Prime (Version 3.018)
+  Copyright: Copyright 2015 The Courier Prime Project Authors (https://github.com/quoteunquoteapps/CourierPrime).
+  Licence: OFL-1.1, CourierPrime-OFL.txt
+  Modified: subset to latin
+
+jersey-10-400: jersey-10-400.latin.woff2
+  Font: Jersey 10, from Jersey 10 (Version 1.001; ttfautohint (v1.8.4.7-5d5b))
+  Copyright: Copyright 2023 The Soft Type Project Authors (https://github.com/scfried/soft-type-jersey)
+  Licence: OFL-1.1, Jersey10-OFL.txt
+  Modified: subset to latin
+
+vt323-400: vt323-400.latin.woff2
+  Font: VT323, from VT323 (Version 2.000)
+  Copyright: Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)
+  Licence: OFL-1.1, VT323-OFL.txt
+  Modified: subset to latin; layout features liga, dlig, clig removed
+
 noto-sans-jp-800: not in this folder; subset per caption job to its characters (backend/font_subset.py)
   Font: Noto Sans JP ExtraBold, from ofl/notosansjp/NotoSansJP[wght].ttf
   Copyright: Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'

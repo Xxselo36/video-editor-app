@@ -97,6 +97,16 @@ def test_notice_says_what_each_served_font_is_and_how_it_was_changed(build):
     assert "renamed from Playfair Display (a Reserved Font Name of its licence) to CC Elegant Serif" \
         in blocks["elegant-serif-800i"]
     assert "layout features liga, dlig, clig removed" in blocks["oswald-700"]
+    # wave 3a: the eight faces of the next styles
+    for fid in ("vt323-400", "instrument-serif-400i"):
+        assert "layout features liga, dlig, clig removed" in blocks[fid]
+    assert "Modified: subset to latin, cyrillic; instanced from the variable font at wght 300" \
+        in blocks["montserrat-300"]
+    assert "instanced from the variable font at wght 900, SOFT 100, WONK 0, opsz 144; " \
+        "variation alternates (rvrn) applied to the character map" in blocks["fraunces-900s"]
+    for fid in ("pacifico-400", "gloria-hallelujah-400", "courier-prime-700", "jersey-10-400"):
+        assert blocks[fid].rstrip().endswith("Modified: subset to latin, cyrillic" if fid == "pacifico-400"
+                                             else "Modified: subset to latin"), fid
     for fid in build.DEFERRED:
         assert "subset per caption job" in blocks[fid]
     lucky = TTFont(served / "luckiest-guy-400.latin.woff2")
@@ -195,3 +205,96 @@ def test_ink_table_bounds_devanagari():
     ink = fm.ink_table(font, {"devanagari": deva})
     top, bottom = ink["deva"]
     assert 0.8 < top < 1.6 and 0.2 < bottom < 1.0
+
+
+def _gsub_tags(font: TTFont) -> set[str]:
+    return {r.FeatureTag for r in font["GSUB"].table.FeatureList.FeatureRecord} if "GSUB" in font else set()
+
+
+def test_fraunces_alternates_are_in_its_character_map(build):
+    """The Fraunces instance (wght 900, SOFT 100) keeps the variable font's
+    alternates for that location as a required 'rvrn' feature, which every
+    shaper applies; --fetch bakes them into the cmap (bake_rvrn), so the
+    committed TTF has no rvrn left and its cmap points at the soft forms."""
+    font = TTFont(ASSETS / "Fraunces-SoftBlack.ttf")
+    assert "rvrn" not in _gsub_tags(font)
+    order = font.getGlyphOrder()
+    cmap = font.getBestCmap()
+    for ch in "nsñń":
+        assert cmap[ord(ch)] != order[0] and cmap[ord(ch)] not in ("n", "s"), ch
+    assert next(f for f in build.FONTS if f.id == "fraunces-900s").bake_rvrn
+    assert not [f.id for f in build.FONTS if f.bake_rvrn and f.id != "fraunces-900s"]
+
+
+def _rvrn_font(lookup_type: int) -> TTFont:
+    """A small font with an 'rvrn' feature of one lookup of `lookup_type`
+    (1 = single substitution, 4 = ligature) next to 'liga'."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+    glyphs = [".notdef", "a", "a.alt", "b", "f", "i", "f_i"]
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder(glyphs)
+    fb.setupCharacterMap({ord("a"): "a", ord("b"): "b", ord("f"): "f", ord("i"): "i"})
+    pen = TTGlyphPen(None)
+    pen.moveTo((0, 0)), pen.lineTo((0, 500)), pen.lineTo((400, 0)), pen.closePath()
+    glyph = pen.glyph()
+    fb.setupGlyf({g: glyph for g in glyphs})
+    fb.setupHorizontalMetrics({g: (500 if g != "a.alt" else 520, 0) for g in glyphs})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupNameTable({"familyName": "T", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    rvrn = "sub a by a.alt;" if lookup_type == 1 else "sub a b by a.alt;"
+    addOpenTypeFeaturesFromString(fb.font, f"""
+        languagesystem DFLT dflt;
+        languagesystem latn dflt;
+        feature liga {{ sub f i by f_i; }} liga;
+        feature rvrn {{ {rvrn} }} rvrn;
+    """)
+    return fb.font
+
+
+def test_bake_rvrn_maps_single_substitutions_and_refuses_the_rest(build):
+    font = _rvrn_font(1)
+    assert build.bake_rvrn(font) == 1
+    assert font.getBestCmap()[ord("a")] == "a.alt"
+    assert _gsub_tags(font) == {"liga"}
+    # the language systems now point at the features that are left
+    gsub = font["GSUB"].table
+    for srec in gsub.ScriptList.ScriptRecord:
+        ls = srec.Script.DefaultLangSys
+        assert [gsub.FeatureList.FeatureRecord[i].FeatureTag for i in ls.FeatureIndex] == ["liga"]
+    assert build.bake_rvrn(font) == 0  # nothing left to bake
+    with pytest.raises(ValueError, match="not a single substitution"):
+        build.bake_rvrn(_rvrn_font(4))
+
+
+def test_served_subsets_draw_words_at_the_table_widths(build):
+    """The contract of the metric tables (catalogue v2 §11): a served
+    subset, shaped with its default features (what Chromium and the render
+    worker draw), measures every test word like the tables do — exactly,
+    except the faces that keep a width-changing feature (SHAPED_DRIFT),
+    whose worst drift stays within its measured bound. A new face with an
+    undeclared ligature or contextual form fails here."""
+    pytest.importorskip("uharfbuzz")
+    served = REPO / "web" / "public" / "fonts" / "captions"
+    files = {p.name: p.read_bytes() for p in served.glob("*.woff2")}
+    drift = build.shaped_drift(files)
+    assert set(drift) == {f.id for f in build.FONTS}
+    for fid, (rel, word) in drift.items():
+        assert rel <= build.SHAPED_DRIFT.get(fid, 0.0), (fid, word, rel)
+    exact = {fid for fid, (rel, _) in drift.items() if rel == 0}
+    # the faces of wave 3a without a kept feature draw exactly like their tables
+    assert {"instrument-serif-400i", "gloria-hallelujah-400", "fraunces-900s", "courier-prime-700",
+            "jersey-10-400", "vt323-400"} <= exact
+    # Pacifico keeps calt on purpose: the drift is real, and bounded
+    assert 0.09 < drift["pacifico-400"][0] <= build.SHAPED_DRIFT["pacifico-400"]
+    assert build.drift_problems(files) == []
+    # VT323 with its ligatures would fail: "fluffy" is a third narrower
+    vt = next(f for f in build.FONTS if f.id == "vt323-400")
+    data = (ASSETS / vt.file).read_bytes()
+    cps = sorted(cp for cp in TTFont(io.BytesIO(data)).getBestCmap() if build.in_ranges(cp, build.SUBSETS["latin"]))
+    files["vt323-400.latin.woff2"] = fm.make_subset(data, cps, "woff2")
+    assert any(p.startswith("vt323-400: drawn width of") for p in build.drift_problems(files))

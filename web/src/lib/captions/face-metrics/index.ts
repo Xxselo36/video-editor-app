@@ -16,4 +16,12 @@ export const FACE_METRICS: Record<string, () => Promise<unknown>> = {
   "instrument-serif-400": () => import("./instrument-serif-400.json"),
   "baloo-2-800": () => import("./baloo-2-800.json"),
   "native-sans-700": () => import("./native-sans-700.json"),
+  "montserrat-300": () => import("./montserrat-300.json"),
+  "instrument-serif-400i": () => import("./instrument-serif-400i.json"),
+  "pacifico-400": () => import("./pacifico-400.json"),
+  "gloria-hallelujah-400": () => import("./gloria-hallelujah-400.json"),
+  "fraunces-900s": () => import("./fraunces-900s.json"),
+  "courier-prime-700": () => import("./courier-prime-700.json"),
+  "jersey-10-400": () => import("./jersey-10-400.json"),
+  "vt323-400": () => import("./vt323-400.json"),
 };

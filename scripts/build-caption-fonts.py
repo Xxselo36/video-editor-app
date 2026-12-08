@@ -38,11 +38,14 @@ Modes:
   build-caption-fonts.py            write the outputs
   build-caption-fonts.py --check    rebuild in memory; exit 1 if a committed
                                     output differs, a TTF or licence doesn't
-                                    match assets/caption-fonts/SOURCES.md, or
-                                    a size budget is broken
+                                    match assets/caption-fonts/SOURCES.md,
+                                    a size budget is broken, or a served
+                                    subset draws words at other widths
+                                    than the metric tables (SHAPED_DRIFT)
   build-caption-fonts.py --fetch    download the pinned upstream files
                                     (google/fonts @ GF_COMMIT), instantiate
-                                    the variable fonts to static weights and
+                                    the variable fonts to static weights
+                                    (bake_rvrn where a Font says so) and
                                     write assets/caption-fonts/ (TTFs,
                                     LICENSES/, SOURCES.md). Needs network.
 
@@ -138,6 +141,10 @@ class Font:
     drop_features: tuple[str, ...] = ()
     # the upstream family, for fonts named by this build (LICENSES/NOTICE.txt)
     original: str = ""
+    # apply the instance's required variation alternates (an 'rvrn' feature
+    # of single substitutions left by the instancer) to its character map, so
+    # the metric tables measure the glyphs every shaper draws (bake_rvrn)
+    bake_rvrn: bool = False
 
 
 FONTS: list[Font] = [
@@ -194,6 +201,35 @@ FONTS: list[Font] = [
          "widths against the metric tables.",
          ("CC Native Sans", "Bold"), "renamed: no platform name in ids, files or CSS",
          drop_features=("calt",), original="TikTok Sans"),
+    # catalogue v2, wave 3a
+    Font("montserrat-300", "Montserrat-Light.ttf", "Montserrat Light", 300, False,
+         "ofl/montserrat/Montserrat[wght].ttf", "ofl/montserrat/OFL.txt", "Montserrat-OFL.txt", "OFL-1.1",
+         {"wght": 300}),
+    Font("instrument-serif-400i", "InstrumentSerif-Italic.ttf", "Instrument Serif Italic", 400, True,
+         "ofl/instrumentserif/InstrumentSerif-Italic.ttf", "ofl/instrumentserif/OFL.txt",
+         "InstrumentSerif-OFL.txt", "OFL-1.1", drop_features=NO_LIGATURES),
+    Font("pacifico-400", "Pacifico-Regular.ttf", "Pacifico", 400, False,
+         "ofl/pacifico/Pacifico-Regular.ttf", "ofl/pacifico/OFL.txt", "Pacifico-OFL.txt", "OFL-1.1",
+         note="Keeps calt (word-final letter forms) and liga: without calt every word ends in a connecting "
+              "stroke that reaches into the next word. Drawn widths differ from the metric tables (single "
+              "advances + kerning) by up to 12 % on words that end in punctuation; preview and export shape "
+              "alike, so they agree."),
+    Font("gloria-hallelujah-400", "GloriaHallelujah.ttf", "Gloria Hallelujah", 400, False,
+         "ofl/gloriahallelujah/GloriaHallelujah.ttf", "ofl/gloriahallelujah/OFL.txt",
+         "GloriaHallelujah-OFL.txt", "OFL-1.1"),
+    Font("fraunces-900s", "Fraunces-SoftBlack.ttf", "Fraunces Soft Black", 900, False,
+         "ofl/fraunces/Fraunces[SOFT,WONK,opsz,wght].ttf", "ofl/fraunces/OFL.txt", "Fraunces-OFL.txt", "OFL-1.1",
+         {"wght": 900, "SOFT": 100, "WONK": 0, "opsz": 144},
+         "Fraunces at wght 900, SOFT 100, WONK 0, opsz 144. The instance keeps the variable font's alternates "
+         "for that location as a required 'rvrn' feature; the build applies them to its character map, so the "
+         "metric tables measure the glyphs every shaper draws.", bake_rvrn=True),
+    Font("courier-prime-700", "CourierPrime-Bold.ttf", "Courier Prime Bold", 700, False,
+         "ofl/courierprime/CourierPrime-Bold.ttf", "ofl/courierprime/OFL.txt", "CourierPrime-OFL.txt", "OFL-1.1"),
+    Font("jersey-10-400", "Jersey10-Regular.ttf", "Jersey 10", 400, False,
+         "ofl/jersey10/Jersey10-Regular.ttf", "ofl/jersey10/OFL.txt", "Jersey10-OFL.txt", "OFL-1.1"),
+    Font("vt323-400", "VT323-Regular.ttf", "VT323", 400, False,
+         "ofl/vt323/VT323-Regular.ttf", "ofl/vt323/OFL.txt", "VT323-OFL.txt", "OFL-1.1",
+         drop_features=NO_LIGATURES),
 ]
 
 # CJK fallbacks are subset per job from the transcript's characters (UT3,
@@ -382,6 +418,8 @@ def notice(manifest: dict, ttf_dir: str = TTF_DIR) -> str:
             changes.append(f"renamed from {upstream}{reserved} to {f.names[0]}")
         elif f.names:
             changes.append(f"named {f.names[0]} by this build")
+        if f.bake_rvrn:
+            changes.append("variation alternates (rvrn) applied to the character map")
         if f.drop_features:
             changes.append(f"layout features {', '.join(f.drop_features)} removed")
         if f.spdx in MARK_MODIFIED:
@@ -527,7 +565,103 @@ def check(manifest: dict, files: dict[str, bytes], metrics: dict[str, str]) -> l
             errors.append(f"{os.path.relpath(p, ROOT)} is stale (TTF, metrics or tool versions changed)")
     for extra in sorted(metrics_on_disk - set(metrics)):
         errors.append(f"unexpected file {os.path.relpath(os.path.join(METRICS_DIR, extra), ROOT)}")
-    return errors + check_sources() + budgets(manifest) + reserved_name_fonts()
+    return errors + check_sources() + budgets(manifest) + reserved_name_fonts() + drift_problems(files)
+
+
+# What the browser and the render worker draw (the served subsets, shaped
+# with their default features) must be what the metric tables say (single
+# advances + flattened kerning), or line breaks and word positions drift
+# from the layout. Width-changing features are dropped from the served
+# subsets (Font.drop_features), except where a face keeps one: its worst
+# relative drift on drift_words() is bounded here, a little above the
+# measured value (Dec 2026, fontTools 4.66.0 / uharfbuzz 0.56.2). A new face
+# with an undeclared width-changing feature fails --check.
+SHAPED_DRIFT = {
+    # "fi"/"ffi" ligatures ("office"; Luckiest Guy "fi" in "fifty"), kept
+    # since the launch; changing them would move the shipped styles
+    "montserrat-900": 0.007,  # measured 0.64 %
+    "montserrat-800": 0.005,  # 0.46 %
+    "luckiest-guy-400": 0.009,  # 0.87 %
+    "rubik-800": 0.04,  # 3.87 %
+    "elegant-serif-800i": 0.04,  # 3.76 %
+    "baloo-2-800": 0.004,  # 0.33 %
+    "montserrat-300": 0.002,  # 0.11 %, like the other Montserrats
+    # calt (word-final letter forms) + liga, kept on purpose (Font.note):
+    # measured 10.84 % ("où,": a word that ends in punctuation is drawn
+    # narrower than its table width)
+    "pacifico-400": 0.11,
+}
+DRIFT_LATIN = ["Nobody", "WAITS", "Tomorrow", "AVATAR", "Yesterday", "PRÄSIDENT", "Straße", "façon", "Gdańsk",
+               "ZAŻÓŁĆ", "İSTANBUL", "Ağaç", "10%", "$5,000", "\u201cquotes\u201d", "it's", "L'année",
+               "office", "fifty", "fluffy", "Añade", "così?"]
+DRIFT_CYRILLIC = ["Привет,", "дела?", "ТЕЛЕВИЗОР", "съешь", "ещё", "«Да»", "Юля:"]
+DRIFT_SAMPLE_LANGS = {"latin": ("en", "de", "es", "fr", "pt", "it", "tr", "pl", "nl", "id"), "cyrillic": ("ru",)}
+
+
+def drift_words(script: str) -> list[str]:
+    """The fixed words (DRIFT_LATIN / DRIFT_CYRILLIC) and every word of the
+    script's sample lines (web/src/lib/captions/samples.json)."""
+    with open(os.path.join(os.path.dirname(FONTS_JSON), "samples.json"), encoding="utf-8") as fh:
+        samples = json.load(fh)["samples"]
+    words = list(DRIFT_LATIN if script == "latin" else DRIFT_CYRILLIC)
+    for lang in DRIFT_SAMPLE_LANGS.get(script, ()):
+        words += samples[lang].split()
+    return sorted(set(words))
+
+
+def shaped_drift(files: dict[str, bytes], ttf_dir: str = TTF_DIR) -> dict[str, tuple[float, str]]:
+    """Per font: the worst relative difference between HarfBuzz shaping a
+    word with the served subset's default features and the metric tables,
+    over its latin and cyrillic subsets (Devanagari is shaped in the
+    engine itself); with the word. Needs uharfbuzz."""
+    import uharfbuzz as hb
+
+    out: dict[str, tuple[float, str]] = {}
+    for f in FONTS:
+        src = TTFont(os.path.join(ttf_dir, f.file))
+        cmap = src.getBestCmap()
+        hmtx = src["hmtx"]
+        worst = (0.0, "")
+        for script in ("latin", "cyrillic"):
+            name = f"{f.id}.{script}.woff2"
+            if name not in files:
+                continue
+            served = TTFont(io.BytesIO(files[name]))
+            served.flavor = None
+            buf = io.BytesIO()
+            served.save(buf)
+            font = hb.Font(hb.Face(hb.Blob(buf.getvalue())))
+            cps = set(served.getBestCmap())
+            kern = flatten_kerning(src, {script: sorted(cps)})
+            for word in drift_words(script):
+                if not all(ord(c) in cps for c in word):
+                    continue
+                table = sum(hmtx[cmap[ord(c)]][0] for c in word) + \
+                    sum(kern.get((ord(a), ord(b)), 0) for a, b in zip(word, word[1:]))
+                b = hb.Buffer()
+                b.add_str(word)
+                b.guess_segment_properties()
+                hb.shape(font, b)
+                drawn = sum(p.x_advance for p in b.glyph_positions)
+                rel = abs(drawn - table) / table
+                if rel > worst[0]:
+                    worst = (rel, word)
+        out[f.id] = worst
+    return out
+
+
+def drift_problems(files: dict[str, bytes], ttf_dir: str = TTF_DIR) -> list[str]:
+    try:
+        drift = shaped_drift(files, ttf_dir)
+    except ImportError:
+        return ["uharfbuzz is missing (scripts/requirements-caption-fonts.txt): served widths not checked"]
+    errors = []
+    for fid, (rel, word) in drift.items():
+        bound = SHAPED_DRIFT.get(fid, 0.0)
+        if rel > bound:
+            errors.append(f"{fid}: drawn width of {word!r} differs from the metric tables by {rel:.2%} "
+                          f"(allowed {bound:.1%}): drop the feature (Font.drop_features) or bound it in SHAPED_DRIFT")
+    return errors
 
 
 def sources_rows(text: str) -> dict[str, tuple[str, str]]:
@@ -673,6 +807,60 @@ def set_names(font: TTFont, family: str, style: str) -> None:
     font["head"].macStyle = (1 if bold else 0) | (2 if italic else 0)
 
 
+def bake_rvrn(font: TTFont) -> int:
+    """Apply a static instance's 'rvrn' feature to its character map.
+
+    fontTools' instancer turns the FeatureVariations that hold at the
+    instance's location into a plain 'rvrn' feature, which every shaper
+    applies (it is required) but the metric tables (cmap advances + kerning)
+    don't see. Every lookup of that feature must be a single substitution:
+    each cmap entry then points at its substitute, and the feature is
+    removed, so the tables and the drawn glyphs are the same. Anything else
+    raises: such an instance can't be baked and needs a decision.
+    Returns the number of cmap entries changed."""
+    if "GSUB" not in font:
+        return 0
+    gsub = font["GSUB"].table
+    records = gsub.FeatureList.FeatureRecord if gsub.FeatureList else []
+    keep = [i for i, r in enumerate(records) if r.FeatureTag != "rvrn"]
+    rvrn = [r for r in records if r.FeatureTag == "rvrn"]
+    if not rvrn:
+        return 0
+    if getattr(gsub, "FeatureVariations", None):
+        raise ValueError("bake_rvrn: the font still has FeatureVariations (not a static instance)")
+    subst: dict[str, str] = {}
+    for rec in rvrn:
+        for li in rec.Feature.LookupListIndex:
+            lookup = gsub.LookupList.Lookup[li]
+            for st in lookup.SubTable:
+                kind = lookup.LookupType
+                if kind == 7:  # extension: look through it
+                    kind, st = st.ExtensionLookupType, st.ExtSubTable
+                if kind != 1:
+                    raise ValueError(f"bake_rvrn: rvrn lookup {li} is type {kind}, not a single substitution")
+                for a, b in st.mapping.items():
+                    subst.setdefault(a, b)
+    changed = 0
+    for table in font["cmap"].tables:
+        for cp, g in list(table.cmap.items()):
+            if g in subst and subst[g] != g:
+                table.cmap[cp] = subst[g]
+                changed += 1
+    # remove the feature records and renumber every LangSys's indices
+    new_index = {old: new for new, old in enumerate(keep)}
+    gsub.FeatureList.FeatureRecord = [records[i] for i in keep]
+    gsub.FeatureList.FeatureCount = len(keep)
+    for srec in gsub.ScriptList.ScriptRecord:
+        langsys = [srec.Script.DefaultLangSys] if srec.Script.DefaultLangSys else []
+        langsys += [lr.LangSys for lr in srec.Script.LangSysRecord]
+        for ls in langsys:
+            if ls.ReqFeatureIndex != 0xFFFF:
+                ls.ReqFeatureIndex = new_index.get(ls.ReqFeatureIndex, 0xFFFF)
+            ls.FeatureIndex = [new_index[i] for i in ls.FeatureIndex if i in new_index]
+            ls.FeatureCount = len(ls.FeatureIndex)
+    return changed
+
+
 def fetch(cache: str) -> None:
     import fontTools
     from fontTools.varLib import instancer
@@ -687,6 +875,8 @@ def fetch(cache: str) -> None:
             font = instancer.instantiateVariableFont(font, dict(f.instance), updateFontNames=f.names is None)
             if f.names:
                 set_names(font, *f.names)
+        if f.bake_rvrn and not bake_rvrn(font):
+            raise ValueError(f"{f.id}: bake_rvrn is set but the instance has no rvrn alternates")
         buf = io.BytesIO()
         font.save(buf)
         out = buf.getvalue() if f.instance else src  # static upstream files are copied byte for byte
@@ -698,6 +888,8 @@ def fetch(cache: str) -> None:
         how = ("instance " + ", ".join(f"{k}={v}" for k, v in f.instance.items())) if f.instance else "copied as is"
         if f.renamed:
             how += f", {f.renamed} ({f.names[0]})"
+        if f.bake_rvrn:
+            how += "; rvrn alternates applied to the cmap"
         if f.drop_features:
             how += f"; served subsets without {', '.join(f.drop_features)}"
         rows.append((f, sha256(src), sha256(out), version, how))

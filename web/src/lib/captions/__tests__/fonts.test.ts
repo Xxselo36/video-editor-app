@@ -29,7 +29,7 @@ beforeAll(() => {
 });
 
 describe("fonts.json manifest", () => {
-  it("lists the ten launch fonts, the four of catalogue v2 wave 2, their subsets and the deferred CJK fonts", () => {
+  it("lists the ten launch fonts, the four of wave 2, the eight of wave 3a, their subsets and the deferred CJK fonts", () => {
     const t = fontTables()!;
     expect(Object.keys(t.fonts).sort()).toEqual(
       [
@@ -48,6 +48,15 @@ describe("fonts.json manifest", () => {
         "instrument-serif-400",
         "baloo-2-800",
         "native-sans-700",
+        // wave 3a
+        "montserrat-300",
+        "instrument-serif-400i",
+        "pacifico-400",
+        "gloria-hallelujah-400",
+        "fraunces-900s",
+        "courier-prime-700",
+        "jersey-10-400",
+        "vt323-400",
       ].sort(),
     );
     expect(Object.keys(t.deferred).sort()).toEqual(["noto-sans-jp-800", "noto-sans-kr-800", "noto-sans-sc-800"]);
@@ -65,6 +74,10 @@ describe("fonts.json manifest", () => {
     expect(Object.keys(t.fonts["instrument-serif-400"].subsets)).toEqual(["latin"]);
     expect(Object.keys(t.fonts["baloo-2-800"].subsets)).toEqual(["latin", "devanagari"]);
     expect(Object.keys(t.fonts["native-sans-700"].subsets)).toEqual(["latin", "cyrillic"]);
+    expect(Object.keys(t.fonts["montserrat-300"].subsets)).toEqual(["latin", "cyrillic"]);
+    expect(Object.keys(t.fonts["pacifico-400"].subsets)).toEqual(["latin", "cyrillic"]);
+    for (const id of ["instrument-serif-400i", "gloria-hallelujah-400", "fraunces-900s", "courier-prime-700", "jersey-10-400", "vt323-400"])
+      expect(Object.keys(t.fonts[id].subsets), id).toEqual(["latin"]);
     // no Vietnamese subset in this wave: no latin subset carries Ạ…ỹ (U+1EA0-1EF9) or Ơ / Ư
     for (const f of Object.values(t.fonts)) {
       const cps = parseUnicodeRange(f.subsets.latin.unicodeRange);
