@@ -6,16 +6,28 @@
  * set; a style whose text sits on a light surface of its own will name a
  * set with ≥ 3:1 against that surface here (later waves). A set colour
  * too close to the style's own is left out: two swatches that look the
- * same are one choice.
+ * same are one choice. So is one too close to the style's outline: the
+ * outline draws the letter shapes, and a fill in its colour melts them
+ * into a blob (Color Edge's yellow edge).
  */
-import type { CaptionStyle, PresetId } from "@/lib/captions";
+import { getPreset, type CaptionStyle, type PresetId } from "@/lib/captions";
 
 /** For text on video: the shipped six. */
 export const LIGHT_SET = ["#FFFFFF", "#FFE600", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"] as const;
 
 type Row = "text" | "highlight";
-/** Styles whose rows use another set than LIGHT_SET (none in wave 1: every new look's text sits on the video). */
-const SETS: Partial<Record<PresetId, Partial<Record<Row, readonly string[]>>>> = {};
+
+/**
+ * Color Edge: the letters sit inside a yellow edge, so the light set's
+ * yellow and orange (too close to the edge) make way for a red and a
+ * violet that read inside it. Both rows: the spoken word keeps the edge.
+ */
+const EDGE_SET = ["#FFFFFF", "#22E55B", "#38BDF8", "#FF5CA8", "#FF3B3B", "#8B5CF6"] as const;
+
+/** Styles whose rows use another set than LIGHT_SET. */
+const SETS: Partial<Record<PresetId, Partial<Record<Row, readonly string[]>>>> = {
+  edge: { text: EDGE_SET, highlight: EDGE_SET },
+};
 
 /** How many swatches a row shows, the style's own included. */
 export const SWATCHES = 6;
@@ -59,11 +71,16 @@ export function styleSwatch(preset: CaptionStyle | null, row: Row): StyleSwatch 
   return { color: c, background: c, gradient: false };
 }
 
-/** The other swatches of a row (hex, upper case): the style's set, without colours too close to its own. */
+/**
+ * The other swatches of a row (hex, upper case): the style's set, without
+ * colours too close to its own or to its outline (which both rows keep).
+ */
 export function setSwatches(presetId: PresetId, row: Row, own: StyleSwatch): string[] {
   const set = SETS[presetId]?.[row] ?? LIGHT_SET;
+  const outline = getPreset(presetId)?.stroke?.color;
   return set
     .map((c) => c.toUpperCase())
     .filter((c) => own.gradient || distance(c, own.color) >= SAME)
+    .filter((c) => !outline || distance(c, outline) >= SAME)
     .slice(0, SWATCHES - 1);
 }

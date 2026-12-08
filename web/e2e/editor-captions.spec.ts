@@ -134,6 +134,15 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await text.getByRole("button", { name: "#FFE600" }).click();
     await expect.poll(async () => (await savedStyle(stub, job.id)).overrides, { timeout: 10_000 }).toMatchObject({ textColor: "#FFE600" });
     await expect(text.locator("[data-gradient]")).toHaveAttribute("aria-pressed", "false");
+    // Color Edge: no yellow or orange that would melt into its yellow edge, in either row
+    await page.getByTestId("ed-tile-edge").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("edge");
+    const highlight = page.getByTestId("ed-style-highlight-color");
+    for (const row of [text, highlight]) {
+      await expect(row.getByRole("button", { name: "#FF3B3B" })).toBeVisible();
+      await expect(row.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
+      await expect(row.getByRole("button", { name: "#FF8A00" })).toHaveCount(0);
+    }
   });
 
   test("Customize: collapsed; words per caption and size change the preview and the doc", async ({ page, stub }) => {

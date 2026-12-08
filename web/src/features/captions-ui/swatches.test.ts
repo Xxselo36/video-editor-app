@@ -19,6 +19,36 @@ describe("Customize swatches (catalogue v2 §8)", () => {
     expect(setSwatches("karaoke", "highlight", karaoke)).not.toContain("#FFE600");
   });
 
+  it("a set colour that looks like the outline is left out: Color Edge's yellow and orange would melt into its yellow edge", () => {
+    const edge = getPreset("edge")!;
+    expect(edge.stroke?.color).toBe("#FFD400");
+    for (const row of ["text", "highlight"] as const) {
+      const rest = setSwatches("edge", row, styleSwatch(edge, row));
+      expect(rest, row).not.toContain("#FFE600");
+      expect(rest, row).not.toContain("#FF8A00");
+      // a red (and on the text row a violet) that reads inside the edge keeps the row full
+      expect(rest, row).toContain("#FF3B3B");
+      expect(rest.length + 1, row).toBe(SWATCHES);
+    }
+    expect(setSwatches("edge", "text", styleSwatch(edge, "text"))).toEqual(["#22E55B", "#38BDF8", "#FF5CA8", "#FF3B3B", "#8B5CF6"]);
+    expect(setSwatches("edge", "highlight", styleSwatch(edge, "highlight"))).toEqual(["#FFFFFF", "#22E55B", "#38BDF8", "#FF5CA8", "#FF3B3B"]);
+  });
+
+  it("no style offers a swatch within reach of its own outline", () => {
+    const near = (a: string, b: string) => {
+      const n = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const [x, y] = [n(a), n(b)];
+      return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) < 80;
+    };
+    for (const id of LAUNCH_PRESETS) {
+      const outline = getPreset(id)?.stroke?.color;
+      if (!outline) continue;
+      for (const row of ["text", "highlight"] as const) {
+        for (const c of setSwatches(id, row, styleSwatch(getPreset(id), row))) expect(near(c, outline), `${id} ${row} ${c}`).toBe(false);
+      }
+    }
+  });
+
   it("a gradient is its own first swatch (Sunset, Metal's silver and gold); the set stays whole", () => {
     const text = styleSwatch(getPreset("metal"), "text");
     expect(text.gradient).toBe(true);
