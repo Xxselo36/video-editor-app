@@ -8,6 +8,7 @@ import { ANALYTICS_ENABLED } from "@/lib/analytics";
 import { AnalyticsMount } from "@/components/AnalyticsMount";
 import { SharedClientCode } from "@/components/SharedClientCode";
 import { LANG_INIT_SCRIPT } from "@/i18n/langs";
+import { CHUNK_RETRY_SCRIPT } from "@/lib/chunkScripts";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL, TITLE_TEMPLATE } from "@/lib/site";
 
 // No web fonts: the UI uses the system font stack (globals.css), the
@@ -56,6 +57,9 @@ export default function RootLayout({
     <html lang="en" className="h-full antialiased" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: LANG_INIT_SCRIPT }} />
+        {/* A chunk that fails before the runtime waits for it still
+            fails the screen, never leaves it loading (lib/chunkScripts). */}
+        <script dangerouslySetInnerHTML={{ __html: CHUNK_RETRY_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
         {/* One shared copy of the i18n runtime and next/link (see the file). */}

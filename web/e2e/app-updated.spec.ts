@@ -10,7 +10,7 @@
  * The deploy here: from a moment on every chunk not loaded yet answers
  * 404, until the next page load (a real deploy's chunks have new names:
  * the reloaded page finds its own). A broken one: the chunks that failed
- * keep failing after it.
+ * keep failing after it, the reloaded page's own chunk among them.
  */
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
@@ -33,9 +33,23 @@ type Deploy = {
   chunksQuiet: () => Promise<void>;
 };
 
+/** The chunks only `screen` (a client component of the page) needs, as
+ *  the page's HTML lists them: its client reference's chunks less those
+ *  of every other reference (the layouts', the error boundaries'). */
+function ownChunks(html: string, screen: string): string[] {
+  const refs = [...html.matchAll(/I\[\d+,\[([^\]]*)\],\\"(\w+)\\"/g)].map((m) => ({
+    name: m[2],
+    chunks: [...m[1].matchAll(/\/_next\/static\/chunks\/[\w.-]+\.js/g)].map((c) => c[0]),
+  }));
+  const others = new Set(refs.filter((r) => r.name !== screen).flatMap((r) => r.chunks));
+  return [...new Set(refs.filter((r) => r.name === screen).flatMap((r) => r.chunks))].filter((c) => !others.has(c));
+}
+
 /** "new": the next page load is the new version (its chunks load);
- *  "broken": the chunks that failed keep failing after it. */
-async function deploy(page: Page, kind: "new" | "broken"): Promise<Deploy> {
+ *  "broken": the chunks that failed keep failing after it, and so does
+ *  the chunk of `screen`, the reloaded page's own (CI, Dec 2026: it was
+ *  among the chunks that failed before the reload). */
+async function deploy(page: Page, kind: "new" | "broken", screen?: string): Promise<Deploy> {
   let gone = false;
   let loads = 0;
   let errorPages = 0;
@@ -47,16 +61,36 @@ async function deploy(page: Page, kind: "new" | "broken"): Promise<Deploy> {
     if (gone) failed.add(url);
     if (gone || (kind === "broken" && failed.has(url))) {
       await route.fulfill({ status: 404, contentType: "text/plain", body: "Not Found" });
-    } else await route.fallback();
+      return;
+    }
+    // A broken deploy on a slow phone (and the CI runner): after the
+    // reload the chunk that fails has answered before the page's other
+    // scripts have arrived and run, Turbopack's runtime among them — the
+    // 404 is over before anything waits for that chunk (app/layout.tsx,
+    // CHUNK_RETRY_SCRIPT).
+    if (kind === "broken" && loads > 0) await new Promise((r) => setTimeout(r, 1_000));
+    await route.fallback();
   });
   await page.route(
     (url) => url.origin === WEB && url.pathname.startsWith("/app"),
     async (route) => {
-      if (route.request().resourceType() === "document" && route.request().frame() === page.mainFrame()) {
-        if (gone) loads++;
-        gone = false;
+      if (route.request().resourceType() !== "document" || route.request().frame() !== page.mainFrame()) {
+        await route.fallback();
+        return;
       }
-      await route.fallback();
+      const reload = gone;
+      if (gone) loads++;
+      gone = false;
+      if (!reload || kind !== "broken" || !screen) {
+        await route.fallback();
+        return;
+      }
+      const res = await route.fetch();
+      const html = await res.text();
+      const own = ownChunks(html, screen);
+      expect(own, `${screen}'s own chunk in the page`).not.toHaveLength(0);
+      for (const c of own) failed.add(`${WEB}${c}`);
+      await route.fulfill({ response: res, body: html });
     },
   );
   page.on("console", (m) => {
@@ -129,7 +163,7 @@ test("a new version goes live on the Exportiert screen: “Neues Video” reload
 
 test("chunks that fail again after the reload: the error page, no reload loop", V2, async ({ page, stub }) => {
   const done = await stub.seed("done");
-  const d = await deploy(page, "broken");
+  const d = await deploy(page, "broken", "NewVideoPage");
   await openWithStorage(page, "/imprint", { [LANG_KEY]: "de", ...TOUR_DONE, [JOBS]: [stored(done.id, done.filename)] });
   await page.evaluate((id) => sessionStorage.setItem("cleocuts.justExported.v1", id), done.id);
   await page.goto(`/app/p/${done.id}`);
