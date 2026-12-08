@@ -13,7 +13,7 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import type { Page } from "@playwright/test";
 import { expect, test, type Stub } from "./support/fixtures";
-import { openWithStorage } from "./support/app";
+import { LANG_KEY, LANGS, openWithStorage } from "./support/app";
 import { API } from "./support/env";
 import { cutWords } from "./support/vorschau";
 
@@ -227,9 +227,15 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await expect(kase.getByRole("button")).toHaveCount(3);
     await expect(kase.getByRole("button", { name: "aa – lowercase" })).toHaveAttribute("aria-pressed", "true");
     await expect(kase.getByRole("button", { name: "Aa – as written" })).toHaveAttribute("aria-pressed", "false");
-    await kase.getByRole("button", { name: "AA – capitals" }).click();
+    await kase.getByRole("button", { name: "AA – uppercase" }).click();
     await expect.poll(async () => ((await savedStyle(stub, job.id)).overrides as { case?: string }).case, { timeout: 10_000 }).toBe("upper");
-    await expect(kase.getByRole("button", { name: "AA – capitals" })).toHaveAttribute("aria-pressed", "true");
+    await expect(kase.getByRole("button", { name: "AA – uppercase" })).toHaveAttribute("aria-pressed", "true");
+    // a touch screen gets a 44 px target for each of the three, whose labels differ only in case
+    if (await isPhone(page)) {
+      for (const h of await kase.getByRole("button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height))) {
+        expect(h).toBeGreaterThanOrEqual(44);
+      }
+    }
     // picking its own case again clears the override
     await kase.getByRole("button", { name: "aa – lowercase" }).click();
     await expect
@@ -250,6 +256,83 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await expect(highlight.getByRole("button", { name: "#FFE600" })).toBeVisible();
     await expect(highlight.getByRole("button", { name: "#22E55B" })).toHaveCount(0);
     await expect(text.getByRole("button", { name: "#22E55B" })).toHaveCount(0);
+  });
+
+  test("wave 3a: every style's name fits its tile in each of the 14 languages", async ({ page, stub }, info) => {
+    test.skip(info.project.name !== "desktop", "the desktop tiles are the narrowest for a name (the phone's three columns fit)");
+    test.setTimeout(240_000);
+    const job = await stub.seed("review_speech");
+    const cut: Record<string, string[]> = {};
+    for (const lang of LANGS) {
+      await openWithStorage(page, `/app/edit/${job.id}?captions=v2`, { ...STORAGE, [LANG_KEY]: lang });
+      await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
+      await expect.poll(async () => (await hook(page))?.ready, { timeout: 30_000 }).toBe(true);
+      await openStyle(page);
+      const tiles = page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])");
+      await expect(tiles).toHaveCount(37);
+      const over = await tiles.evaluateAll((els) =>
+        els
+          .map((t) => ({ id: t.getAttribute("data-testid")!.slice("ed-tile-".length), n: t.children[1] as HTMLElement }))
+          .filter(({ n }) => n.scrollWidth > n.clientWidth)
+          .map(({ id }) => id),
+      );
+      // Japanese "Highlight Box" was cut before wave 3a (its long katakana); nothing else may be
+      if (over.filter((id) => !(lang === "ja" && id === "boxed")).length) cut[lang] = over;
+    }
+    expect(cut).toEqual({});
+  });
+
+  test("wave 3a: a Japanese transcript's Typewriter and Terminal tiles are typed in, the paper only as far as the letters", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    // the job's words in Japanese (no spaces: the engine cuts the second word into pieces spoken after it starts)
+    await page.route(`**/jobs/${job.id}/doc`, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const res = await route.fetch();
+      const body = await res.json();
+      body.doc.language = "ja";
+      body.doc.words[0].text = "今日は";
+      body.doc.words[1].text = "三つの";
+      await route.fulfill({ response: res, json: body });
+    });
+    await openLive(page, job.id);
+    await openStyle(page);
+    for (const id of ["typewriter", "terminal"]) {
+      const tile = page.getByTestId(`ed-tile-${id}`);
+      await tile.scrollIntoViewIfNeeded();
+      await expect(tile).toBeEnabled();
+      await expect(tile).toHaveAttribute("data-state", "done", { timeout: 20_000 });
+    }
+    // Typewriter: on the strip's row, from the last dark letter to the cream paper's end is the padding,
+    // not a blank piece of paper for letters still to come
+    // (read from a screenshot: the tile's canvas holds the video's frame, which a page can't read back)
+    const shot = await loadImage(await page.getByTestId("ed-tile-typewriter").locator("canvas").screenshot());
+    const c = createCanvas(shot.width, shot.height);
+    const cx = c.getContext("2d");
+    cx.drawImage(shot, 0, 0);
+    const d = cx.getImageData(0, 0, c.width, c.height).data;
+    const at = (x: number, y: number) => [d[(y * c.width + x) * 4], d[(y * c.width + x) * 4 + 1], d[(y * c.width + x) * 4 + 2]];
+    const cream = ([r, g, b]: number[]) => r > 225 && g > 220 && b > 200;
+    const dark = ([r, g, b]: number[]) => r < 90 && g < 90 && b < 90;
+    const rows: number[] = [];
+    for (let y = 0; y < c.height; y++) {
+      let n = 0;
+      for (let x = 0; x < c.width; x++) n += cream(at(x, y)) ? 1 : 0;
+      if (n > c.width * 0.05) rows.push(y);
+    }
+    expect(rows.length).toBeGreaterThan(0);
+    // the lowest strip (the line being typed): its rows, and its middle one
+    let top = rows[rows.length - 1];
+    while (rows.includes(top - 1)) top--;
+    const bottom = rows[rows.length - 1];
+    const mid = Math.round((top + bottom) / 2);
+    let paper = -1;
+    for (let x = 0; x < c.width; x++) if (cream(at(x, mid))) paper = x;
+    let ink = -1;
+    for (let y = top; y <= bottom; y++) for (let x = 0; x < paper; x++) if (dark(at(x, y))) ink = Math.max(ink, x);
+    const strip = { height: bottom - top + 1, gap: paper - ink };
+    expect(strip.height).toBeGreaterThan(8);
+    expect(strip.gap).toBeGreaterThan(0);
+    expect(strip.gap).toBeLessThan(strip.height * 0.5);
   });
 
   test("Customize: collapsed; words per caption and size change the preview and the doc", async ({ page, stub }) => {

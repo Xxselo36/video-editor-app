@@ -375,9 +375,13 @@ export function drawPage(
         rects.push({ x: r.x - padX - eL, y: r.baseline - band.above - padY, w: r.width + 2 * padX + eL + eR, h: band.above + band.below + 2 * padY });
       }
     } else if (B.mode === "line") {
+      // a word-by-word typing wipe (Typewriter, Terminal): the line's box ends where the
+      // spoken word's letters are typed to (withWord's clip), not at its full width
+      const typing = style.reveal === "word" && style.animation.wordIn === "wipe" && state.wordP < 1;
       for (const ws of rows) {
+        const last = ws[ws.length - 1];
+        const right = last.x + last.width * (typing && last.k === state.active ? state.wordP : 1);
         const left = ws[0].x;
-        const right = ws[ws.length - 1].x + ws[ws.length - 1].width;
         const top = ws[0].baseline - band.above - padY;
         rects.push({ x: left - padX, y: top, w: right - left + 2 * padX, h: band.above + band.below + 2 * padY });
       }

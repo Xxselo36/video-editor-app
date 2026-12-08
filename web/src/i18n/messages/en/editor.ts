@@ -223,7 +223,7 @@ export const enEditor = {
   "editor.style.auto": "Auto",
   "editor.style.case": "Letters",
   "editor.style.caseNone": "Aa – as written",
-  "editor.style.caseUpper": "AA – capitals",
+  "editor.style.caseUpper": "AA – uppercase",
   "editor.style.caseLower": "aa – lowercase",
   "editor.style.textColor": "Text color",
   "editor.style.highlightColor": "Highlight color",

@@ -6,8 +6,8 @@
  * may overflow it by FONT_OVERFLOW of a space per side before it is
  * compressed. So the page never reflows when the spoken word changes, the
  * gaps stay even, and both faces are loaded before anything is laid out.
- * The styles here are test fixtures with the catalogue's numbers; the
- * presets that use them come with the styles.
+ * A spoken face so much wider that the word would keep less than
+ * highlight.keep of its width widens the slot instead (FONT_KEEP).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -18,8 +18,8 @@ import { FONT_OVERFLOW, drawPage, pageBounds, slotBox } from "../draw";
 import { drawCaptions, hitTest } from "../engine";
 import { FACE_METRICS } from "../face-metrics/index";
 import fontsJson from "../fonts.json";
-import { ensureFonts, faceChain, highlightFontId, registerCaptionFont, stripUndrawable, type FontLoader } from "../fonts";
-import { FONT_SLOT_ALLOW, buildPages, layoutJSON, layoutPage } from "../layout";
+import { cssFont, ensureFonts, faceChain, highlightFontId, registerCaptionFont, stripUndrawable, type FontLoader } from "../fonts";
+import { FONT_KEEP, FONT_SLOT_ALLOW, buildPages, layoutJSON, layoutPage } from "../layout";
 import { hasFontMetrics, measureText, setFontTables, type Face, type FontJson, type FontTables } from "../metrics";
 import { nodeFontLoader } from "../node/fonts";
 import { resolveStyle } from "../presets";
@@ -32,60 +32,53 @@ const H = 960;
 const SAMPLES = samplesJson.samples as Record<string, string>;
 const MANIFEST = fontsJson as unknown as FontTables;
 
-type Spec = Partial<Omit<CaptionStyle, "font" | "layout">> & { font: CaptionStyle["font"]; layout?: Partial<CaptionStyle["layout"]> };
-
-/** A style with the catalogue's numbers on top of a shipped preset (the base of every other field). */
-function fixture(spec: Spec): CaptionStyle {
-  const base = resolveStyle("minimal", {}, { W, H }) as CaptionStyle;
-  return { ...base, ...spec, presetId: "minimal", layout: { ...base.layout, ...spec.layout } } as CaptionStyle;
-}
-
-const GLOW = { color: "#000000", blur: 0.32, passes: 2 };
+/** The three presets that draw the spoken word in another face. */
 const FIXTURES = {
-  // light to bold (catalogue "lightbold")
-  lightbold: fixture({
-    font: { id: "montserrat-300", size: 0.074, case: "lower", lineHeight: 1.18 },
-    glow: GLOW,
-    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.02, blur: 0.22 },
-    highlight: { mode: "font", fontId: "montserrat-800" },
-    reveal: "page",
-    layout: { y: 0.7, wordsPerLine: 4, maxLines: 2, wordSpacing: 1, maxGapSec: 0.6 },
-    boxFit: "ink",
-  }),
-  // italic serif to a condensed sans ("serifmix")
-  serifmix: fixture({
-    font: { id: "instrument-serif-400i", size: 0.1, case: "none", lineHeight: 1.1 },
-    glow: GLOW,
-    shadow: { color: "#000000", opacity: 0.65, dx: 0, dy: 0.03, blur: 0.2 },
-    highlight: { mode: "font", fontId: "oswald-700" },
-    reveal: "page",
-    layout: { y: 0.68, wordsPerLine: 4, maxLines: 2, wordSpacing: 1.3, maxGapSec: 0.6 },
-    boxFit: "ink",
-  }),
-  // capitals on black bars, the spoken word an italic serif ("magazine")
-  magazine: fixture({
-    font: { id: "montserrat-800", size: 0.08, case: "upper", lineHeight: 1.46 },
-    shadow: undefined,
-    box: { mode: "line", color: "#000000", opacity: 1, radius: 0, padX: 0.32, padY: 0.2 },
-    highlight: { mode: "font", fontId: "elegant-serif-800i" },
-    reveal: "page",
-    layout: { y: 0.68, wordsPerLine: 3, maxLines: 2, wordSpacing: 1, maxGapSec: 0.6 },
-    boxFit: "ink",
-  }),
-} satisfies Record<string, CaptionStyle>;
+  // light to bold
+  lightbold: resolveStyle("lightbold", {}, { W, H }) as CaptionStyle,
+  // italic serif to a condensed sans
+  serifmix: resolveStyle("serifmix", {}, { W, H }) as CaptionStyle,
+  // capitals on black bars, the spoken word an italic serif
+  magazine: resolveStyle("magazine", {}, { W, H }) as CaptionStyle,
+};
 type FixtureId = keyof typeof FIXTURES;
 
 /**
- * How much of its own width the spoken word keeps at least, on these
- * samples (measured Dec 2026; the prototype's single German sentence gave
- * 0.95 / 0.90 / 1): light to bold 0.941 ("результат." in Russian, 0.942
- * "reichweite." in German), italic serif to Oswald 0.787 ("100 %": the
- * condensed sans has wide digits and percent sign; 0.898 "seconds" in
- * English), capitals to the italic serif 1 (the serif is narrower).
+ * How much of its own width the spoken word keeps at least: the catalogue's
+ * numbers (v2 §1 #5), held by the slot floor (highlight.keep, layout.ts
+ * FONT_KEEP) on every Latin UI sample, Russian where the style draws it,
+ * and a line of hard words (digits and percent signs, which the condensed
+ * sans draws wide; guillemets; one very long word).
  */
-const KEPT: Record<FixtureId, number> = { lightbold: 0.94, serifmix: 0.78, magazine: 1 };
-const LANGS: Record<FixtureId, string[]> = { lightbold: ["en", "de", "ru"], serifmix: ["en", "de"], magazine: ["en", "de", "ru"] };
-const wordsOf = (lang: string) => (lang === "en" ? AUDIT_WORDS : timed(SAMPLES[lang]));
+const KEPT: Record<FixtureId, number> = { lightbold: 0.95, serifmix: 0.9, magazine: 1 };
+const LATIN = ["en", "de", "es", "fr", "pt", "it", "tr", "pl", "nl", "id"];
+const STRESS = "Ärger İstanbul ÜBUNG Ångström Żółć Donaudampfschifffahrtsgesellschaftskapitänsmütze 100 % — 2026: 99,9 $ «Test» geïnteresseerd. Perché";
+const LANGS: Record<FixtureId, string[]> = {
+  lightbold: [...LATIN, "ru", "stress"],
+  serifmix: [...LATIN, "stress"],
+  magazine: [...LATIN, "ru", "stress"],
+};
+/** The transcript language of a LANGS entry ("stress": a German transcript of the hard words). */
+const langOf = (lang: string) => (lang === "stress" ? "de" : lang);
+const wordsOf = (lang: string) => (lang === "en" ? AUDIT_WORDS : lang === "stress" ? timed(STRESS) : timed(SAMPLES[lang]));
+
+/**
+ * The widest gap between two words not spoken, in spaces, and the share of
+ * them wider than 1 + FONT_SLOT_ALLOW: the price of the keep floor, paid
+ * only next to a word whose spoken face is far wider (measured Dec 2026 on
+ * LANGS: Light & Bold 1.252, 3 of 389; Serif Mix 2.61 next to French
+ * "100 % —", whose Oswald digits are 1.44× as wide, 28 of 379; Magazine
+ * none, its serif is narrower).
+ */
+const QUIET_MAX: Record<FixtureId, number> = { lightbold: 1.26, serifmix: 2.65, magazine: 1 + FONT_SLOT_ALLOW + 1e-9 };
+const WIDE_SHARE: Record<FixtureId, number> = { lightbold: 0.01, serifmix: 0.08, magazine: 0 };
+
+/** Every page of a fixture × language, each with its layout. */
+function pagesOf(id: FixtureId, lang: string) {
+  const s = FIXTURES[id];
+  const L = langOf(lang);
+  return buildPages(wordsOf(lang), s, { W, H, lang: L }).map((p) => ({ p, l: layoutPage(p, s, { W, H, lang: L }) }));
+}
 
 const nullLoader: FontLoader = {
   async load() {},
@@ -104,29 +97,42 @@ describe("slots and gaps (no canvas: the widths the tables give)", () => {
     loadRealFonts();
   });
 
-  /** Every page of every fixture × language, each with its layout. */
-  function pagesOf(id: FixtureId, lang: string) {
-    const s = FIXTURES[id];
-    return buildPages(wordsOf(lang), s, { W, H, lang }).map((p) => ({ p, l: layoutPage(p, s, { W, H, lang }) }));
-  }
-
-  it("measures every word in both faces: the slot is its own width plus at most FONT_SLOT_ALLOW of a space", () => {
+  it("measures every word in both faces: the slot is its own width plus at most FONT_SLOT_ALLOW of a space, or what keeps the spoken word's share", () => {
+    let floored = 0;
     for (const id of Object.keys(FIXTURES) as FixtureId[]) {
       const s = FIXTURES[id];
+      const keep = s.highlight.keep ?? FONT_KEEP;
       for (const lang of LANGS[id]) {
         for (const { p } of pagesOf(id, lang)) {
           for (const w of p.words) {
-            const own = measureText(w.text, faceChain(s.font.id, lang, w.script)).em;
-            const alt = measureText(w.text, faceChain(s.highlight.fontId!, lang, w.script)).em;
+            const own = measureText(w.text, faceChain(s.font.id, langOf(lang), w.script)).em;
+            const alt = measureText(w.text, faceChain(s.highlight.fontId!, langOf(lang), w.script)).em;
             expect([w.emOwn, w.emAlt]).toEqual([own, alt]);
-            expect(w.em).toBeCloseTo(own + Math.min(Math.max(0, alt - own), FONT_SLOT_ALLOW * w.spaceAfterEm), 12);
+            const room = Math.min(Math.max(0, alt - own), FONT_SLOT_ALLOW * w.spaceAfterEm);
+            const floor = keep * alt - 2 * FONT_OVERFLOW * w.spaceAfterEm;
+            expect(w.em).toBeCloseTo(Math.max(own + room, floor), 12);
+            if (floor > own + room) floored++;
           }
         }
       }
     }
+    // the floor is real on these words (digits in the condensed sans, long bold words), not dead code
+    expect(floored).toBeGreaterThan(0);
   });
 
-  it("keeps the gaps even: between words not spoken 1 to 1 + FONT_SLOT_ALLOW spaces, next to the spoken word ≥ 0.6, overflow ≤ FONT_OVERFLOW", () => {
+  it("the keep floor is opt-in data: highlight.keep 0.95 on Light & Bold, the default elsewhere", () => {
+    expect(FONT_KEEP).toBe(0.9);
+    expect(FIXTURES.lightbold.highlight.keep).toBe(0.95);
+    expect(FIXTURES.serifmix.highlight.keep).toBeUndefined();
+    expect(FIXTURES.magazine.highlight.keep).toBeUndefined();
+    // a lower keep never narrows a slot below its own width plus the allowance
+    const s = { ...FIXTURES.serifmix, highlight: { ...FIXTURES.serifmix.highlight, keep: 0 } };
+    for (const w of buildPages(wordsOf("de"), s, { W, H, lang: "de" }).flatMap((p) => p.words)) {
+      expect(w.em).toBeCloseTo(w.emOwn! + Math.min(Math.max(0, w.emAlt! - w.emOwn!), FONT_SLOT_ALLOW * w.spaceAfterEm), 12);
+    }
+  });
+
+  it("keeps the gaps even: between words not spoken from 1 space (most at most 1 + FONT_SLOT_ALLOW), next to the spoken word ≥ 0.6, overflow ≤ FONT_OVERFLOW", () => {
     const summary: Record<string, { quiet: [number, number]; near: number; kept: number; over: number }> = {};
     for (const id of Object.keys(FIXTURES) as FixtureId[]) {
       let quietMin = Infinity;
@@ -134,6 +140,7 @@ describe("slots and gaps (no canvas: the widths the tables give)", () => {
       let near = Infinity;
       let kept = Infinity;
       let over = 0;
+      const quietAll: number[] = [];
       for (const lang of LANGS[id]) {
         for (const { p, l } of pagesOf(id, lang)) {
           // the gap between two words that are not spoken, per pair: the same whichever word is spoken
@@ -161,6 +168,7 @@ describe("slots and gaps (no canvas: the widths the tables give)", () => {
                 else expect(gap, `${id} ${lang} no reflow`).toBeCloseTo(seen, 9);
                 quietMin = Math.min(quietMin, gap);
                 quietMax = Math.max(quietMax, gap);
+                quietAll.push(gap);
               }
             }
           }
@@ -168,15 +176,18 @@ describe("slots and gaps (no canvas: the widths the tables give)", () => {
       }
       summary[id] = { quiet: [quietMin, quietMax], near, kept, over };
       expect(quietMin, id).toBeGreaterThanOrEqual(1 - 1e-9);
-      expect(quietMax, id).toBeLessThanOrEqual(1 + FONT_SLOT_ALLOW + 1e-9);
-      expect(near, id).toBeGreaterThanOrEqual(0.6);
+      // only next to a word whose slot the keep floor widened is a quiet gap wider than 1 + FONT_SLOT_ALLOW
+      expect(quietMax, id).toBeLessThanOrEqual(QUIET_MAX[id]);
+      const wide = quietAll.filter((g) => g > 1 + FONT_SLOT_ALLOW + 1e-9).length;
+      expect(wide / quietAll.length, `${id} share of widened quiet gaps`).toBeLessThanOrEqual(WIDE_SHARE[id]);
+      expect(near, id).toBeGreaterThanOrEqual(1 - FONT_OVERFLOW - 1e-9);
       expect(kept, id).toBeGreaterThanOrEqual(KEPT[id] - 1e-9);
       expect(over, id).toBeLessThanOrEqual(FONT_OVERFLOW + 1e-9);
     }
+    console.log("font highlight gaps", JSON.stringify(summary));
     // light to bold: nearly every word's bold face is wider by more than the allowance, so the quiet
-    // gaps are nearly all the same (measured 1.21 to 1.25: short words and punctuation)
+    // gaps are nearly all the same (short words and punctuation a little less)
     expect(summary.lightbold.quiet[0]).toBeGreaterThan(1.2);
-    expect(summary.lightbold.quiet[1]).toBeCloseTo(1 + FONT_SLOT_ALLOW, 9);
     // capitals to the italic serif: the serif is narrower, so it is never compressed nor overflows
     expect(summary.magazine.kept).toBe(1);
   });
@@ -185,10 +196,11 @@ describe("slots and gaps (no canvas: the widths the tables give)", () => {
     const s = FIXTURES.lightbold;
     const coloured: CaptionStyle = { ...s, highlight: { ...s.highlight, color: "#FFE600" } };
     for (const lang of LANGS.lightbold) {
-      const a = buildPages(wordsOf(lang), s, { W, H, lang });
-      const b = buildPages(wordsOf(lang), coloured, { W, H, lang });
-      expect(b.map((p) => layoutJSON(p, layoutPage(p, coloured, { W, H, lang })))).toEqual(
-        a.map((p) => layoutJSON(p, layoutPage(p, s, { W, H, lang }))),
+      const L = langOf(lang);
+      const a = buildPages(wordsOf(lang), s, { W, H, lang: L });
+      const b = buildPages(wordsOf(lang), coloured, { W, H, lang: L });
+      expect(b.map((p) => layoutJSON(p, layoutPage(p, coloured, { W, H, lang: L })))).toEqual(
+        a.map((p) => layoutJSON(p, layoutPage(p, s, { W, H, lang: L }))),
       );
     }
   });
@@ -354,7 +366,7 @@ describe("drawing (real faces, @napi-rs/canvas)", () => {
     const loader = nodeFontLoader(GlobalFonts, { fontsDir: FONTS_DIR });
     for (const id of Object.keys(FIXTURES) as FixtureId[]) {
       for (const lang of LANGS[id]) {
-        const st = await ensureFonts(FIXTURES[id], { lang, text: wordsOf(lang).map((w) => w.text), loader });
+        const st = await ensureFonts(FIXTURES[id], { lang: langOf(lang), text: wordsOf(lang).map((w) => w.text), loader });
         expect(st.ok, `${id} ${lang}`).toBe(true);
       }
     }
@@ -399,6 +411,26 @@ describe("drawing (real faces, @napi-rs/canvas)", () => {
       return false;
     });
     expect(yellow).toBe(true);
+  });
+
+  it("the spoken word as the canvas draws it keeps the catalogue's share of its width (no visible squash)", () => {
+    const ctx = createCanvas(W, H).getContext("2d");
+    const worst: Record<string, [number, string]> = {};
+    for (const id of Object.keys(FIXTURES) as FixtureId[]) {
+      const s = FIXTURES[id];
+      for (const lang of LANGS[id]) {
+        for (const { p, l } of pagesOf(id, lang)) {
+          for (const r of l.lines.flatMap((x) => x.words)) {
+            ctx.font = cssFont(faceChain(s.highlight.fontId!, langOf(lang), p.words[r.k].script), r.px);
+            const kept = Math.min(1, slotBox(r, true).w / ctx.measureText(r.text).width);
+            if (!worst[id] || kept < worst[id][0]) worst[id] = [kept, `${lang} ${r.text}`];
+          }
+        }
+      }
+      // the canvas measures within 0.5 % of the tables (kerning and rounding)
+      expect(worst[id][0], `${id} ${worst[id][1]}`).toBeGreaterThanOrEqual(KEPT[id] - 0.005);
+    }
+    console.log("font highlight kept (canvas)", JSON.stringify(worst));
   });
 
   it("every state stays inside the page bounds, and the cache draws what a direct draw does", () => {

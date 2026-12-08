@@ -170,6 +170,15 @@
   padding: 0 12px;
   font-size: 13px;
 }
+/* Touch: a 44 px target for every choice (Aa / AA / aa differ only in case,
+ * so a mis-tap is easy); the row grows, the buttons keep their look. */
+@media (pointer: coarse) {
+  .seg button,
+  .phone .seg button {
+    height: auto;
+    min-height: 44px;
+  }
+}
 .barBtn {
   display: inline-flex;
   align-items: center;

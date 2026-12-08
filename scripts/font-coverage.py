@@ -15,8 +15,12 @@
    highlightFont the lower of the two faces' levels.
    CJK rows are "deferred": those fonts are subset per job (UT3).
 3. Every language a row lists under "gaps" (greyed although its script is
-   supported) is a real gap: the preset's font file (or its highlightFont)
-   lacks at least one of that language's letters (GAP_LETTERS).
+   supported) is a real gap: the preset's font (or its highlightFont) lacks
+   at least one of that language's letters (GAP_LETTERS), in its file or
+   in the subset served for that script.
+4. Letters deliberately not counted as a language's letters (NOT_GAPS):
+   the faces that lack them are pinned, so a new face without them (or an
+   update that adds them) is a decision, not an accident.
 
 Exit 1 on any failure. Requirements: scripts/requirements-caption-fonts.txt.
 """
@@ -51,6 +55,15 @@ ALPHABET = {
 GAP_LETTERS = {
     "ro": "ȘșȚț",
     "vi": "ƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ",
+}
+# Letters of a language that are NOT gaps, with the faces (of any preset or
+# highlightFont) that lack them. Catalan ŀ/Ŀ (U+0140/U+013F, the "ela
+# geminada" as one character): speech-to-text writes "l·l" (U+00B7, which
+# every face has), so a missing ŀ doesn't grey a style for Catalan. A
+# transcript edited to contain one is reported uncovered like any other
+# missing character (the export refuses it).
+NOT_GAPS = {
+    "ca": ("ŀĿ", {"instrument-serif-400", "instrument-serif-400i", "jersey-10-400"}),
 }
 TTF_DIR = os.path.join(ROOT, "assets", "caption-fonts")
 
@@ -240,22 +253,46 @@ def face_level(font_id: str, script: str) -> str:
     return "unavailable"
 
 
+def served(font_id: str, script: str, cp: int) -> bool:
+    """Whether the face's served subset of `script` (what a browser and the
+    render worker load) has the character."""
+    f = face(font_id, script)
+    return f is not None and cp in f.cps and cp in f.cmap
+
+
 def gap_problems(preset: str, row: dict) -> list[str]:
-    """A listed gap must be real: one of the preset's faces misses one of the language's letters."""
+    """A listed gap must be real: one of the preset's faces misses one of
+    the language's letters, in its font file or in the subset served for
+    the language's script (Vietnamese: the font files of most faces have
+    every letter, but no served Latin subset has ơ ư ạ … until a Vietnamese
+    subset is built, so a style would draw detached accents)."""
     out = []
     cmaps = {fid: TTFont(os.path.join(TTF_DIR, FONTS["fonts"][fid]["ttf"])).getBestCmap() for fid in row_fonts(row)}
     for lang in row.get("gaps", []):
         letters = GAP_LETTERS.get(lang)
+        script = SUPPORT["languages"].get(lang, "latin")
         if not letters:
             out.append(f"gaps: {preset} lists {lang}, which has no GAP_LETTERS")
-        elif all(ord(c) in cmap for cmap in cmaps.values() for c in letters):
-            out.append(f"gaps: {preset} lists {lang}, but {' and '.join(cmaps)} have every {lang} letter")
+        elif all(ord(c) in cmap and served(fid, script, ord(c)) for fid, cmap in cmaps.items() for c in letters):
+            out.append(f"gaps: {preset} lists {lang}, but {' and '.join(cmaps)} have every {lang} letter, served too")
+    return out
+
+
+def not_gap_problems() -> list[str]:
+    """The faces that lack a NOT_GAPS language's letters are exactly the pinned ones."""
+    out = []
+    ids = sorted({fid for row in SUPPORT["presets"].values() for fid in row_fonts(row)})
+    cmaps = {fid: TTFont(os.path.join(TTF_DIR, FONTS["fonts"][fid]["ttf"])).getBestCmap() for fid in ids}
+    for lang, (letters, pinned) in NOT_GAPS.items():
+        lacking = {fid for fid, cmap in cmaps.items() if any(ord(c) not in cmap for c in letters)}
+        if lacking != pinned:
+            out.append(f"not-gaps: {lang} {letters} is missing from {sorted(lacking)}, pinned {sorted(pinned)}")
     return out
 
 
 def main() -> int:
     cases = preset_cases()
-    errors: list[str] = []
+    errors: list[str] = not_gap_problems()
     checked = deferred = skipped = 0
     for preset, row in SUPPORT["presets"].items():
         errors += gap_problems(preset, row)

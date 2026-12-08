@@ -328,11 +328,10 @@ def test_catalogue_v2_wave3a_presets(monkeypatch):
     assert D.support_level("terminal", "ko") == "fallback"
     assert D.support_level("lightbold", "ja") == "unavailable"
     assert D.support_level("magazine", "zh") == "unavailable"
-    # gaps: faces without Vietnamese letters, Gloria Hallelujah without Ț ț
-    for p in ("serifmix", "notes", "typewriter", "pixel"):
+    # gaps: Vietnamese in all nine (four faces lack its letters, the other five's served Latin
+    # subsets do until the Vietnamese subsets come), Gloria Hallelujah without Ț ț
+    for p in WAVE3A:
         assert D.support_level(p, "vi") == "unavailable"
-    for p in ("lightbold", "magazine", "script", "retro", "terminal"):
-        assert D.support_level(p, "vi") == "native"
     assert D.support_level("notes", "ro") == "unavailable"
     assert D.support_level("notes", "de") == "native"
     assert D.support_level("typewriter", "ro") == "native"

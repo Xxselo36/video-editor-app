@@ -47,6 +47,29 @@ export function sampleWords(texts: readonly string[], presetId: string): Caption
 }
 
 /**
+ * When a tile is drawn: the last sample word is being spoken, its animation
+ * settled (0.3 s after it starts). A word-by-word typing wipe (reveal
+ * "word" + wordIn "wipe": Typewriter, Terminal) settles on the page's last
+ * unit, which for a language without spaces (Japanese, Chinese) is a piece
+ * of the last word that starts later (layout.ts segments it): the tile then
+ * waits until that piece is typed in, still on the same page. Every other
+ * style keeps exactly the time it had.
+ */
+export function snapshotTime(
+  r: Pick<CaptionRenderer, "pages" | "state">,
+  words: readonly CaptionWord[],
+  style: CaptionStyle,
+): number {
+  const at = words[words.length - 1].start + 0.3;
+  if (style.reveal !== "word" || style.animation.wordIn !== "wipe") return at;
+  const st = r.state(at);
+  const page = st ? r.pages[st.page] : undefined;
+  const last = page?.words[page.words.length - 1];
+  if (!page || !last) return at;
+  return Math.max(at, Math.min(last.start + style.animation.wordInSec + 0.02, page.end - 0.001));
+}
+
+/**
  * The caption band of a W×H frame for a cw×ch canvas: about half the
  * frame wide (the mock's zoom), never cutting the caption, centred on it
  * and kept inside the frame.
@@ -234,8 +257,7 @@ export async function drawCaptionSnapshot(
     }
   }
   const r = new engine.CaptionRenderer({ words, style, W, H, lang });
-  // the last sample word is being spoken, its animation settled
-  const at = words[words.length - 1].start + 0.3;
+  const at = snapshotTime(r, words, style);
   const st = r.draw(sctx as unknown as Ctx2D, at);
   const cw = canvas.clientWidth || 100;
   const ch = canvas.clientHeight || 72;

@@ -325,6 +325,42 @@ describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 
     expect(canvas.width).toBe(1);
   });
 
+  it("a typing wipe is drawn typed in: Typewriter and Terminal wait for the last piece of a Japanese word, other tiles keep their time", async () => {
+    const drawn: { t: number; wordP: number; active: number; last: number; lastStart: number }[] = [];
+    class Recording extends CaptionRenderer {
+      draw(ctx: Parameters<CaptionRenderer["draw"]>[0], t: number) {
+        const st = super.draw(ctx, t);
+        if (st) {
+          const page = this.pages[st.page];
+          drawn.push({ t, wordP: st.wordP, active: st.active, last: page.words.length - 1, lastStart: page.words[page.words.length - 1].start });
+        }
+        return st;
+      }
+    }
+    const engine: SnapshotEngine = { ...ENGINE, CaptionRenderer: Recording };
+    for (const presetId of ["typewriter", "terminal"]) {
+      const words = sampleWords(["今日は", "三つの"], presetId);
+      drawn.length = 0;
+      expect((await drawCaptionSnapshot(onPage(100, 72), { engine, presetId, frame: null, frameW: 0, frameH: 0, words, lang: "ja", crop: "band" })).ok).toBe(true);
+      const [d] = drawn;
+      // "三つの" is cut into pieces that start after it does: the last one is the one being typed, and it is typed in
+      expect(d.lastStart, presetId).toBeGreaterThan(words[1].start);
+      expect(d.active, presetId).toBe(d.last);
+      expect(d.wordP, presetId).toBe(1);
+      expect(d.t, presetId).toBeGreaterThan(words[1].start + 0.3);
+      // the English tile is drawn when it always was (its last word starts the page's last unit)
+      drawn.length = 0;
+      const en = sampleWords(["Hey,", "so"], presetId);
+      await drawCaptionSnapshot(onPage(100, 72), { engine, presetId, frame: null, frameW: 0, frameH: 0, words: en, lang: "en", crop: "band" });
+      expect([drawn[0].t, drawn[0].wordP]).toEqual([en[1].start + 0.3, 1]);
+    }
+    // a style without the typing wipe keeps its time in Japanese too, settled or not
+    drawn.length = 0;
+    const ja = sampleWords(["今日は", "三つの"], "karaoke");
+    await drawCaptionSnapshot(onPage(100, 72), { engine, presetId: "karaoke", frame: null, frameW: 0, frameH: 0, words: ja, lang: "ja", crop: "band" });
+    expect(drawn[0].t).toBe(ja[1].start + 0.3);
+  });
+
   it("Off (none) and fonts that fail draw nothing", async () => {
     const onFontsLoading = vi.fn();
     const off = await drawCaptionSnapshot(onPage(100, 72), { engine: ENGINE, presetId: "none", frame: null, frameW: 0, frameH: 0, words: WORDS, crop: "band" }, { onFontsLoading });

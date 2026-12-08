@@ -13,7 +13,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import { beforeAll, describe, expect, it } from "vitest";
-import { pageBounds } from "../draw";
+import { drawPage, pageBounds } from "../draw";
 import { ANIM_STEPS, drawCaptions } from "../engine";
 import { ensureFonts } from "../fonts";
 import { buildPages, layoutPage } from "../layout";
@@ -94,6 +94,9 @@ describe("catalogue v2 presets (wave 3a)", () => {
     expect(NEW.map((id) => getPreset(id)!.highlight.fontId ?? "-")).toEqual(
       ["montserrat-800", "oswald-700", "elegant-serif-800i", "-", "-", "-", "-", "-", "-"],
     );
+    // the share of its width the spoken word keeps at least (catalogue §1 #5): Light & Bold 95 %,
+    // the others the default 90 % (Magazine's serif is narrower than its capitals anyway)
+    expect(NEW.map((id) => getPreset(id)!.highlight.keep ?? "-")).toEqual([0.95, "-", "-", "-", "-", "-", "-", "-", "-"]);
     const src = fs.readFileSync(fileURLToPath(new URL("../presets.ts", import.meta.url)), "utf8");
     expect(/playfair/i.test(src)).toBe(false);
     expect(getPreset("retro")!.shadows).toEqual([
@@ -120,7 +123,7 @@ describe("catalogue v2 presets (wave 3a)", () => {
   it("a highlight colour colours the spoken word of a face-changing look, nothing moves", () => {
     const own = resolveStyle("lightbold")!;
     const pink = resolveStyle("lightbold", { highlightColor: "#FF5CA8" })!;
-    expect(pink.highlight).toEqual({ mode: "font", fontId: "montserrat-800", color: "#FF5CA8" });
+    expect(pink.highlight).toEqual({ mode: "font", fontId: "montserrat-800", keep: 0.95, color: "#FF5CA8" });
     const words = timed(wordsOf("de"));
     const a = layoutPage(buildPages(words, own, { W, H, lang: "de" })[0], own, { W, H, lang: "de" });
     const b = layoutPage(buildPages(words, pink, { W, H, lang: "de" })[0], pink, { W, H, lang: "de" });
@@ -155,15 +158,17 @@ describe("per-language availability (catalogue §10)", () => {
   const level = (id: string, lang: string) => presetSupport(id, lang).level[0].toUpperCase();
   it.each([
     // id          ru   uk   hi   ja   ko   zh   vi   ro
-    ["lightbold", "N", "N", "U", "U", "U", "U", "N", "N"],
+    // vi is a gap in all nine until the Vietnamese subsets come (wave 3b): the served Latin
+    // subsets lack ơ ư ạ …, so a tile would draw a detached accent and the export refuse
+    ["lightbold", "N", "N", "U", "U", "U", "U", "U", "N"],
     ["serifmix", "U", "U", "U", "U", "U", "U", "U", "N"],
-    ["magazine", "N", "N", "U", "U", "U", "U", "N", "N"],
-    ["script", "N", "N", "U", "U", "U", "U", "N", "N"],
+    ["magazine", "N", "N", "U", "U", "U", "U", "U", "N"],
+    ["script", "N", "N", "U", "U", "U", "U", "U", "N"],
     ["notes", "U", "U", "U", "U", "U", "U", "U", "U"],
-    ["retro", "U", "U", "U", "U", "U", "U", "N", "N"],
+    ["retro", "U", "U", "U", "U", "U", "U", "U", "N"],
     ["typewriter", "U", "U", "U", "F", "F", "F", "U", "N"],
     ["pixel", "U", "U", "U", "U", "U", "U", "U", "N"],
-    ["terminal", "U", "U", "U", "F", "F", "F", "N", "N"],
+    ["terminal", "U", "U", "U", "F", "F", "F", "U", "N"],
   ])("%s", (id, ...want) => {
     expect(["ru", "uk", "hi", "ja", "ko", "zh", "vi", "ro"].map((l) => level(id, l))).toEqual(want);
   });
@@ -254,5 +259,30 @@ describe("drawing", () => {
     const mid = inkAt(words[1].start + style.animation.wordInSec / 2);
     expect(mid).toBeGreaterThan(settled[0]);
     expect(mid).toBeLessThan(settled[1]);
+  });
+
+  it.each(["typewriter", "terminal"] as const)("%s: the line's strip ends where the spoken word is typed to, growing with it", (id) => {
+    const style = resolveStyle(id, {}, { W, H })!;
+    const [page] = buildPages(timed("one two three four"), style, { W, H, lang: "en" });
+    const layout = layoutPage(page, style, { W, H, lang: "en" });
+    const r = layout.lines[0].words[3];
+    const padX = style.box!.padX * layout.px;
+    // the strip's right edge on a row through the middle of the letters, left of any later word
+    const rightEdge = (wordP: number) => {
+      ctx.clearRect(0, 0, W, H);
+      drawPage(ctx, page, layout, style, { active: 3, pageP: 1, wordP }, "en");
+      const y = Math.round(r.baseline - r.px * 0.3);
+      const d = ctx.getImageData(0, y, W, 1).data;
+      let x1 = -1;
+      for (let x = 0; x < W; x++) if (d[x * 4 + 3] > 0) x1 = x;
+      return x1;
+    };
+    const steps = Array.from({ length: ANIM_STEPS }, (_, k) => (k + 0.5) / ANIM_STEPS).concat(1);
+    const edges = steps.map(rightEdge);
+    steps.forEach((p, i) => {
+      // the box's antialiased edge: within a pixel of where the letters are typed to, plus the padding
+      expect(Math.abs(edges[i] + 1 - (r.x + r.width * p + padX)), `${id} wordP=${p}`).toBeLessThanOrEqual(1.5);
+      if (i) expect(edges[i], `${id} grows`).toBeGreaterThan(edges[i - 1]);
+    });
   });
 });

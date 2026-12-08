@@ -120,12 +120,12 @@ describe("Text tab marker and Style panel", () => {
     expect(ru.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
       ["mega", "clipper", "punch", "edge", "comic", "cinema", "serifmix", "notes", "retro", "typewriter", "pixel", "terminal"],
     );
-    // Vietnamese: Word Pills (Poppins) and Cinema (Instrument Serif) lack its letters (the shipped
-    // eighteen keep today's availability until the Vietnamese subsets land)
+    // Vietnamese: Word Pills (Poppins) and Cinema (Instrument Serif) lack its letters, and all nine of
+    // wave 3a are greyed until the Vietnamese subsets land (the shipped eighteen keep today's availability)
     const vi = tileOrder(null, ["cinema", "news"], "vi");
     expect(vi.recommended.map((t) => t.id)).toEqual(["news"]);
     expect(vi.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
-      ["pills", "cinema", "serifmix", "notes", "typewriter", "pixel"],
+      ["pills", "lightbold", "cinema", "serifmix", "magazine", "script", "notes", "retro", "typewriter", "pixel", "terminal"],
     );
     // Romanian: Notes' handwriting has Ș but no Ț
     const ro = tileOrder(null, [], "ro");

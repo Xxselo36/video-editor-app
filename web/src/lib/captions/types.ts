@@ -174,6 +174,11 @@ export type CaptionStyle = {
      */
     fontId?: string;
     /**
+     * "font": the share of its own width the spoken word keeps at least
+     * (default layout.ts FONT_KEEP 0.9); its slot widens instead.
+     */
+    keep?: number;
+    /**
      * "box": the chip's text follows the chip colour (#111111 or #FFFFFF,
      * whichever reads better; presets.ts resolveStyle) when a highlight
      * colour is set.

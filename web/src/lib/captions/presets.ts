@@ -470,7 +470,7 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
     fill: { color: "#FFFFFF" },
     glow: { color: "#000000", blur: 0.32, passes: 2 },
     shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.02, blur: 0.22 },
-    highlight: { mode: "font", fontId: "montserrat-800" },
+    highlight: { mode: "font", fontId: "montserrat-800", keep: 0.95 },
     reveal: "page",
     emphasis: null,
     animation: anim({}),

@@ -273,7 +273,7 @@ export const itEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.script": "Corsivo",
   "editor.style.preset.notes": "Appunti",
   "editor.style.preset.retro": "Retrò",
-  "editor.style.preset.typewriter": "Macchina da scrivere",
+  "editor.style.preset.typewriter": "Dattilografia",
   "editor.style.preset.pixel": "8 bit",
   "editor.style.preset.terminal": "Terminale",
   "editor.style.preset.none": "Disattivati",

@@ -21,7 +21,7 @@
  */
 import { isEmphasis } from "./emphasis";
 import { faceChain, highlightFontId, stripUndrawable } from "./fonts";
-import { INK_PAD } from "./draw";
+import { FONT_OVERFLOW, INK_PAD } from "./draw";
 import { devanagariInkBoxes, inkOf, measureText, requireFont } from "./metrics";
 import { joinsWithoutSpace, lowerText, scriptOfLang, segmentsWithoutSpaces, wordScript } from "./scripts";
 import type { CaptionStyle, CaptionWord, LineBox, Page, PageLayout, PageWord, Script, WordBox } from "./types";
@@ -345,6 +345,15 @@ export function pillReach(text: string, chain: Parameters<typeof devanagariInkBo
  */
 export const FONT_SLOT_ALLOW = 0.25;
 
+/**
+ * "font" highlight: the share of its own width the spoken word keeps at
+ * least (highlight.keep, default this). A word whose spoken face is so much
+ * wider that slot + 2 × FONT_OVERFLOW would compress it further gets a
+ * wider slot instead: slightly wider gaps around that word, no squashed
+ * letters (catalogue v2 §1 #5: Light & Bold ≥ 95 %, Serif Mix ≥ 90 %).
+ */
+export const FONT_KEEP = 0.9;
+
 function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: string): PageWord[] {
   const alt = highlightFontId(style);
   const words = units.map((u): PageWord => {
@@ -356,7 +365,12 @@ function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: s
     // chains are strict: ensureFonts loads their tables first)
     const altChain = alt ? faceChain(alt, lang, script) : null;
     const a = altChain ? measureText(text, altChain) : null;
-    const allow = a ? Math.min(Math.max(0, a.em - m.em), FONT_SLOT_ALLOW * geo.spaceEm) : 0;
+    // the slot's room beyond the word's own width: at most FONT_SLOT_ALLOW of a space,
+    // more only where the spoken word would otherwise keep less than `keep` of its width
+    const keep = style.highlight.keep ?? FONT_KEEP;
+    const allow = a
+      ? Math.max(Math.min(Math.max(0, a.em - m.em), FONT_SLOT_ALLOW * geo.spaceEm), keep * a.em - 2 * FONT_OVERFLOW * geo.spaceEm - m.em)
+      : 0;
     // boxFit "ink": how far the word's letters reach (only for such styles,
     // so every other style's pages stay exactly as they were); with a
     // "font" highlight, the farther of both faces
