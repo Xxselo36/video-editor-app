@@ -149,7 +149,7 @@ Source of truth in code: `web/src/app/globals.css` (tokens), `web/src/components
 
 A dark, quiet edit bay at night. Surfaces are near-black with a slight violet undertone, layered from page to card to elevated by lightness, with a soft ambient violet and magenta glow fixed behind the page. Into that calm, colour enters for exactly two reasons: violet marks the one thing to do (the action, focus, the link), and five fixed hues name the spoken commands. Everything else is neutral, so a coloured word always means something.
 
-Type is the system font, set heavy and tight for headlines and plain for reading; the site ships no web font. The editor alone loads Geist and Geist Mono. Caption fonts (Bangers, Montserrat, Poppins, Playfair, Inter) belong to the video, never to the interface. Motion is quick and calm: one ease-out curve, short steps, no bounce, and every animation has a reduced-motion answer.
+Type is the system font, set heavy and tight for headlines and plain for reading; the site ships no web font. The editor alone loads Geist and Geist Mono. Caption fonts (Bangers, Montserrat, Poppins, an elegant serif, Inter) belong to the video, never to the interface. Motion is quick and calm: one ease-out curve, short steps, no bounce, and every animation has a reduced-motion answer.
 
 **Key Characteristics:**
 - Dark UI only (`color-scheme: dark`); no light theme, no pure black, no cold zinc.

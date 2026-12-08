@@ -192,7 +192,7 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
   },
   // Serif italic, soft fade-in word by word, numbers in gold.
   elegant: {
-    font: { id: "playfair-display-800i", size: 0.088, case: "none", lineHeight: 1.15 },
+    font: { id: "elegant-serif-800i", size: 0.088, case: "none", lineHeight: 1.15 },
     fill: { color: "#FFFFFF" },
     shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.2 },
     highlight: { mode: "none" },

@@ -91,3 +91,12 @@ def test_for_doc(tmp_path):
     assert fs.for_doc({"language": "en", "words": [{"text": "hi"}]}, tmp_path) == {}
     out = fs.for_doc({"language": "ja", "words": [{"text": "今日"}, {"text": "は"}]}, tmp_path)
     assert list(out) == ["noto-sans-jp-800"]
+
+
+def test_subset_keeps_the_licence_names(tmp_path):
+    """OFL: the licence notice travels with the font. Every subset keeps
+    the copyright (0) and the licence description and URL (13, 14)."""
+    m = fs.make("noto-sans-jp-800", "日本語", tmp_path)
+    for kind in ("woff2", "ttf"):
+        ids = {r.nameID for r in TTFont(m["files"][kind])["name"].names}
+        assert {0, 1, 13, 14} <= ids, kind

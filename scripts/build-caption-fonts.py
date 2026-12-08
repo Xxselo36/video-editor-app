@@ -8,6 +8,8 @@ Safari and on the render worker. This script produces those tables and the
 web font files from the static TTFs in assets/caption-fonts/.
 
 Outputs (committed; the --check mode keeps them honest in CI):
+  web/public/fonts/captions/LICENSES/   the licence of every served font
+      (copied from assets/caption-fonts/LICENSES/): it goes with the files.
   web/public/fonts/captions/<font>.<subset>.woff2   latin (+ latin-ext) and
       cyrillic subsets; devanagari as .ttf, because the engine shapes
       Devanagari with HarfBuzz (web/src/lib/captions/shape-hb.ts), which
@@ -28,13 +30,19 @@ Outputs (committed; the --check mode keeps them honest in CI):
 Modes:
   build-caption-fonts.py            write the outputs
   build-caption-fonts.py --check    rebuild in memory; exit 1 if a committed
-                                    output differs, a TTF's hash differs from
-                                    the manifest, or a size budget is broken
+                                    output differs, a TTF or licence doesn't
+                                    match assets/caption-fonts/SOURCES.md, or
+                                    a size budget is broken
   build-caption-fonts.py --fetch    download the pinned upstream files
                                     (google/fonts @ GF_COMMIT), instantiate
                                     the variable fonts to static weights and
                                     write assets/caption-fonts/ (TTFs,
                                     LICENSES/, SOURCES.md). Needs network.
+
+Licences: every subset keeps the name records 0-6 and 13/14 (licence
+description and URL). A font whose name is a Reserved Font Name of its OFL
+(Playfair Display) is renamed in its instance (Font.names), and its engine
+id, files and CSS families don't carry the name either.
 
 Budgets (review C17): the default style's font (Power: Montserrat Black,
 latin subset) <= 60 KB; the latin subsets of all preset fonts <= 600 KB.
@@ -72,6 +80,8 @@ from backend.font_metrics import (  # noqa: E402
     vertical_metrics,
 )
 TTF_DIR = os.path.join(ROOT, "assets", "caption-fonts")
+LICENSE_DIR = os.path.join(TTF_DIR, "LICENSES")
+SOURCES_MD = os.path.join(TTF_DIR, "SOURCES.md")
 WEB_FONT_DIR = os.path.join(ROOT, "web", "public", "fonts", "captions")
 FONTS_JSON = os.path.join(ROOT, "web", "src", "lib", "captions", "fonts.json")
 METRICS_DIR = os.path.join(ROOT, "web", "src", "lib", "captions", "face-metrics")
@@ -102,8 +112,14 @@ class Font:
     spdx: str
     instance: dict = field(default_factory=dict)  # VF axis location, or {} if static upstream
     note: str = ""
-    # (family, style) for instances the VF's STAT table cannot name
+    # (family, style) for instances the VF's STAT table cannot name, and for
+    # renamed fonts (a Reserved Font Name may not name a modified version)
     names: tuple[str, str] | None = None
+    # why the font is renamed (SOURCES.md "How"), if it is
+    renamed: str = ""
+    # layout features left out of the served subsets: ligatures that change
+    # word widths against the metric tables (which sum single advances)
+    drop_features: tuple[str, ...] = ()
 
 
 FONTS: list[Font] = [
@@ -134,9 +150,13 @@ FONTS: list[Font] = [
     Font("rubik-800", "Rubik-ExtraBold.ttf", "Rubik ExtraBold", 800, False,
          "ofl/rubik/Rubik[wght].ttf", "ofl/rubik/OFL.txt", "Rubik-OFL.txt", "OFL-1.1",
          {"wght": 800}),
-    Font("playfair-display-800i", "PlayfairDisplay-ExtraBoldItalic.ttf", "Playfair Display ExtraBold Italic",
+    Font("elegant-serif-800i", "ElegantSerif-ExtraBoldItalic.ttf", "CC Elegant Serif ExtraBold Italic",
          800, True, "ofl/playfairdisplay/PlayfairDisplay-Italic[wght].ttf", "ofl/playfairdisplay/OFL.txt",
-         "PlayfairDisplay-OFL.txt", "OFL-1.1", {"wght": 800}),
+         "PlayfairDisplay-OFL.txt", "OFL-1.1", {"wght": 800},
+         "Playfair Display ExtraBold Italic (wght 800 of the italic VF), renamed CC Elegant Serif: "
+         "\"Playfair Display\" is a Reserved Font Name of its OFL, so a modified version (instance, subset) "
+         "may not carry it. Glyphs, advances and kerning are the original's; the copyright line stays.",
+         ("CC Elegant Serif", "ExtraBold Italic"), "renamed: Reserved Font Name"),
 ]
 
 # CJK fallbacks are subset per job from the transcript's characters (UT3,
@@ -230,7 +250,7 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
             cps_by_subset[script] = sorted(cp for cp in cmap if in_ranges(cp, ranges))
         subsets = {}
         for script, cps in cps_by_subset.items():
-            blob = make_subset(data, cps, None if script == "devanagari" else "woff2")
+            blob = make_subset(data, cps, None if script == "devanagari" else "woff2", f.drop_features)
             ext = "ttf" if script == "devanagari" else "woff2"
             name = f"{f.id}.{script}.{ext}"
             files[name] = blob
@@ -273,7 +293,16 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
             "note": "per-job subset (UT3); metrics arrive with the subset",
         }
     metrics[METRICS_INDEX] = metrics_index(manifest)
+    for name in license_files():
+        with open(os.path.join(LICENSE_DIR, name), "rb") as fh:
+            files[f"LICENSES/{name}"] = fh.read()
     return manifest, files, metrics
+
+
+def license_files() -> list[str]:
+    """The licence of every shipped and deferred font, once each."""
+    names = [f.license_file for f in FONTS] + [d["license_file"] for d in DEFERRED.values()]
+    return sorted(set(names))
 
 
 def metrics_index(manifest: dict) -> str:
@@ -325,13 +354,23 @@ def report(manifest: dict) -> None:
     print(f"  all latin subsets: {total_latin / KB:.1f} KB (budget {BUDGET_LATIN_TILES // KB} KB)")
 
 
+def served_files() -> set[str]:
+    """The files under web/public/fonts/captions/, as paths relative to it."""
+    out = set()
+    for root, _dirs, names in os.walk(WEB_FONT_DIR):
+        for name in names:
+            out.add(os.path.relpath(os.path.join(root, name), WEB_FONT_DIR).replace(os.sep, "/"))
+    return out
+
+
 def write_outputs(manifest: dict, files: dict[str, bytes], metrics: dict[str, str]) -> None:
     os.makedirs(WEB_FONT_DIR, exist_ok=True)
-    for old in os.listdir(WEB_FONT_DIR):
-        if old not in files:
-            os.remove(os.path.join(WEB_FONT_DIR, old))
+    for old in served_files() - set(files):
+        os.remove(os.path.join(WEB_FONT_DIR, old))
     for name, blob in files.items():
-        with open(os.path.join(WEB_FONT_DIR, name), "wb") as fh:
+        path = os.path.join(WEB_FONT_DIR, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
             fh.write(blob)
     os.makedirs(os.path.dirname(FONTS_JSON), exist_ok=True)
     with open(FONTS_JSON, "w", encoding="utf-8") as fh:
@@ -355,7 +394,7 @@ def check(manifest: dict, files: dict[str, bytes], metrics: dict[str, str]) -> l
         committed = ""
     if committed != expected_json:
         errors.append(f"{os.path.relpath(FONTS_JSON, ROOT)} is stale (TTF, metrics or tool versions changed)")
-    on_disk = set(os.listdir(WEB_FONT_DIR)) if os.path.isdir(WEB_FONT_DIR) else set()
+    on_disk = served_files() if os.path.isdir(WEB_FONT_DIR) else set()
     for name, blob in files.items():
         p = os.path.join(WEB_FONT_DIR, name)
         if name not in on_disk:
@@ -379,7 +418,53 @@ def check(manifest: dict, files: dict[str, bytes], metrics: dict[str, str]) -> l
             errors.append(f"{os.path.relpath(p, ROOT)} is stale (TTF, metrics or tool versions changed)")
     for extra in sorted(metrics_on_disk - set(metrics)):
         errors.append(f"unexpected file {os.path.relpath(os.path.join(METRICS_DIR, extra), ROOT)}")
-    return errors + budgets(manifest)
+    return errors + check_sources() + budgets(manifest)
+
+
+def sources_rows(text: str) -> dict[str, tuple[str, str]]:
+    """SOURCES.md table rows: {file: (licence file, sha256 prefix of the file)}."""
+    rows = {}
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 8 or not cells[0].startswith("`"):
+            continue
+        lic = cells[3].split("`LICENSES/")[-1].split("`")[0] if "`LICENSES/" in cells[3] else ""
+        rows[cells[0].strip("`")] = (lic, cells[7].strip("`").rstrip("…"))
+    return rows
+
+
+def check_sources(sources_md: str = SOURCES_MD, ttf_dir: str = TTF_DIR) -> list[str]:
+    """SOURCES.md (written by --fetch) still describes the TTFs on disk:
+    every shipped and deferred font has a row, the row's file hash is the
+    file's, and its licence file is in LICENSES/. A TTF changed or added
+    by hand (not by --fetch) fails here."""
+    errors = []
+    try:
+        with open(sources_md, encoding="utf-8") as fh:
+            rows = sources_rows(fh.read())
+    except FileNotFoundError:
+        return [f"missing {os.path.relpath(sources_md, ROOT)}"]
+    expected = [(f.file, f.license_file) for f in FONTS] + \
+        [(f"cjk/{d['file']}", d["license_file"]) for d in DEFERRED.values()]
+    for file, lic in expected:
+        row = rows.get(file)
+        if not row:
+            errors.append(f"SOURCES.md has no row for {file} (run --fetch)")
+            continue
+        if row[0] != lic:
+            errors.append(f"SOURCES.md names licence {row[0]!r} for {file}, the build {lic!r}")
+        path = os.path.join(ttf_dir, file)
+        if not os.path.exists(path):
+            errors.append(f"missing {os.path.relpath(path, ROOT)}")
+        else:
+            with open(path, "rb") as fh:
+                if not row[1] or not sha256(fh.read()).startswith(row[1]):
+                    errors.append(f"{file} differs from SOURCES.md (sha256 {row[1]}…): run --fetch")
+        if not os.path.exists(os.path.join(ttf_dir, "LICENSES", lic)):
+            errors.append(f"missing licence LICENSES/{lic}")
+    for file in sorted(set(rows) - {f for f, _ in expected}):
+        errors.append(f"SOURCES.md lists {file}, which the build doesn't use")
+    return errors
 
 
 # ---------------------------------------------------------------- fetch
@@ -444,6 +529,10 @@ def fetch(cache: str) -> None:
             fh.write(lic)
         version = TTFont(io.BytesIO(out))["name"].getDebugName(5)
         how = ("instance " + ", ".join(f"{k}={v}" for k, v in f.instance.items())) if f.instance else "copied as is"
+        if f.renamed:
+            how += f", {f.renamed} ({f.names[0]})"
+        if f.drop_features:
+            how += f"; served subsets without {', '.join(f.drop_features)}"
         rows.append((f, sha256(src), sha256(out), version, how))
     os.makedirs(CJK_DIR, exist_ok=True)
     cjk_rows = []
@@ -469,8 +558,11 @@ def fetch(cache: str) -> None:
         f"- Upstream: [google/fonts](https://github.com/google/fonts) at commit `{GF_COMMIT}`",
         "  (files under `https://raw.githubusercontent.com/google/fonts/<commit>/<path>`).",
         "- Variable fonts are instantiated to the static weight with fontTools "
-        f"{fontTools.version} (`varLib.instancer`, `updateFontNames=True`); static upstream files are copied "
-        "byte for byte.",
+        f"{fontTools.version} (`varLib.instancer`, `updateFontNames=True`, or named by the script where the "
+        "notes say so); static upstream files are copied byte for byte.",
+        "- A font whose name is a Reserved Font Name of its licence is renamed in the instance (name IDs 1-4, "
+        "6); its copyright line (name ID 0) stays. Every served subset keeps name IDs 0-6, 13 and 14 "
+        "(licence description and URL), and `web/public/fonts/captions/LICENSES/` serves the licence files.",
         "- The web subsets in `web/public/fonts/captions/`, the manifest `web/src/lib/captions/fonts.json` and "
         "the metric tables in `web/src/lib/captions/face-metrics/` are generated from these TTFs by the same "
         "script.",

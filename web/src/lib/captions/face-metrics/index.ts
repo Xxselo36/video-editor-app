@@ -11,5 +11,5 @@ export const FACE_METRICS: Record<string, () => Promise<unknown>> = {
   "inter-display-700": () => import("./inter-display-700.json"),
   "anton-400": () => import("./anton-400.json"),
   "rubik-800": () => import("./rubik-800.json"),
-  "playfair-display-800i": () => import("./playfair-display-800i.json"),
+  "elegant-serif-800i": () => import("./elegant-serif-800i.json"),
 };

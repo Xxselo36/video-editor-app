@@ -39,7 +39,7 @@ describe("fonts.json manifest", () => {
         "luckiest-guy-400",
         "montserrat-800",
         "montserrat-900",
-        "playfair-display-800i",
+        "elegant-serif-800i",
         "poppins-800",
         "poppins-900",
         "rubik-800",
@@ -56,6 +56,24 @@ describe("fonts.json manifest", () => {
     expect(Object.keys(t.fonts["montserrat-900"].subsets)).toEqual(["latin", "cyrillic"]);
     expect(Object.keys(t.fonts["poppins-800"].subsets)).toEqual(["latin", "devanagari"]);
     expect(Object.keys(t.fonts["bangers-400"].subsets)).toEqual(["latin"]);
+  });
+
+  it("serves no file, family or font id under a Reserved Font Name, and serves every licence", () => {
+    const t = fontTables()!;
+    const reserved = /playfair/i;
+    for (const [id, f] of Object.entries(t.fonts)) {
+      expect(id).not.toMatch(reserved);
+      expect(f.name).not.toMatch(reserved);
+      for (const s of Object.values(f.subsets)) {
+        expect(s.family).not.toMatch(reserved);
+        expect(s.file).not.toMatch(reserved);
+      }
+    }
+    // the licence files go with the fonts (OFL / Apache)
+    const licences = fs.readdirSync(path.join(FONTS_DIR, "LICENSES"));
+    expect(licences).toContain("LuckiestGuy-LICENSE.txt");
+    expect(licences).toContain("PlayfairDisplay-OFL.txt");
+    expect(licences.length).toBeGreaterThanOrEqual(11);
   });
 
   it("keeps the budgets: default style ≤ 60 KB, all latin tile fonts ≤ 600 KB", () => {

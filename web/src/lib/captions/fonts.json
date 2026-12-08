@@ -18,7 +18,7 @@
       "descender": -251,
       "capHeight": 700,
       "xHeight": 547,
-      "subsets": {"latin":{"family":"cc-montserrat-900-latin","file":"montserrat-900.latin.woff2","bytes":28388,"sha256":"bf7f6572b841c5f59cac6f5f5b25fe10abf7b9d2b9bdb3369d8604ed88a1c2dc","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-900-cyrillic","file":"montserrat-900.cyrillic.woff2","bytes":19712,"sha256":"e3461dc28e7e7d6e2b1f6a769e9a2a8625635a2c356829a5d8ee2c5afb5ed503","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-montserrat-900-latin","file":"montserrat-900.latin.woff2","bytes":28396,"sha256":"d7ebff16b20c6c01227f3fa1e7d21384dde51189d66f539142dfcc73f13df745","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-900-cyrillic","file":"montserrat-900.cyrillic.woff2","bytes":19844,"sha256":"810f86a2884008e8f3f215c7951071b2e42430e85ce2bc67aa603cd4867a794a","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
       "metrics": "montserrat-900.json",
       "metricsSha256": "2e1b7e0bb9f1855646849063255c5b2cf7889cd087491334ecfa9321632f6ece"
     },
@@ -36,7 +36,7 @@
       "descender": -251,
       "capHeight": 700,
       "xHeight": 542,
-      "subsets": {"latin":{"family":"cc-montserrat-800-latin","file":"montserrat-800.latin.woff2","bytes":30916,"sha256":"a2ff82d4a173b435eca51f7ff412c6b5c1979f5a0a0a2928fbeaedb8bc137f77","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-800-cyrillic","file":"montserrat-800.cyrillic.woff2","bytes":21480,"sha256":"a4af2970d8e4fd5d24d9ca590ac12592c78b8df3c5ebbc13cc168de5cf072e32","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-montserrat-800-latin","file":"montserrat-800.latin.woff2","bytes":31024,"sha256":"f5972affde31be3ea534f80da4242dcbdbcd91c5a02c9a328598c29018ab89cf","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"},"cyrillic":{"family":"cc-montserrat-800-cyrillic","file":"montserrat-800.cyrillic.woff2","bytes":21604,"sha256":"dee030484b96a85528b8756d319490148fa8e4d862fb3ea5f66e21a5525a56f3","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212,U+2215"}},
       "metrics": "montserrat-800.json",
       "metricsSha256": "a89aa23305235fb87a88cc6493e2e22a92b27b5bc8e53e0454398a25132e1d15"
     },
@@ -54,7 +54,7 @@
       "descender": -608,
       "capHeight": 1424,
       "xHeight": 1400,
-      "subsets": {"latin":{"family":"cc-luckiest-guy-400-latin","file":"luckiest-guy-400.latin.woff2","bytes":21452,"sha256":"206f2d74a67a26f2de15d04284b22521392e1c113ef0bd944bcc7e9f28668e70","unicodeRange":"U+0020-007E,U+00A0-017E,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+2122,U+2212"}},
+      "subsets": {"latin":{"family":"cc-luckiest-guy-400-latin","file":"luckiest-guy-400.latin.woff2","bytes":21504,"sha256":"cb383d4e4e6acbf5a3ef5f9594b1f6e656febc9a38d5446414f54e2de9ec5185","unicodeRange":"U+0020-007E,U+00A0-017E,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+2122,U+2212"}},
       "metrics": "luckiest-guy-400.json",
       "metricsSha256": "212c0d63cb71b2c9d5ad2384f6a3a0c3b51885ce4e3d050b7576a3dbb607ecc5"
     },
@@ -72,7 +72,7 @@
       "descender": -181,
       "capHeight": 721,
       "xHeight": 721,
-      "subsets": {"latin":{"family":"cc-bangers-400-latin","file":"bangers-400.latin.woff2","bytes":19060,"sha256":"7a716b62187df50cd919f6f1bb0b84e82ab9f7e9feb429431ca099c7e1ca6b30","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017E,U+0192,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-bangers-400-latin","file":"bangers-400.latin.woff2","bytes":19192,"sha256":"1bc98159382c53ee46bd5a91368426fa7f8de4917b1adf392969e7e7f54fa9c0","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-017E,U+0192,U+0218-021B,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"}},
       "metrics": "bangers-400.json",
       "metricsSha256": "1d65ee020494decddc5d4d9732259aa318dceed81b7ec4dfae34b1b42d67d7fc"
     },
@@ -90,7 +90,7 @@
       "descender": -350,
       "capHeight": 709,
       "xHeight": 561,
-      "subsets": {"latin":{"family":"cc-poppins-800-latin","file":"poppins-800.latin.woff2","bytes":10716,"sha256":"4f5030d456d0a9e69c872ec4253d3ebb5b200b3606016eeed82d4a42d48d9a15","unicodeRange":"U+0020-007E,U+00A0-0107,U+010A-011B,U+011E-0123,U+0128-0131,U+0136-0137,U+0139-0148,U+014C-015B,U+015E-0165,U+0168-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"devanagari":{"family":"cc-poppins-800-devanagari","file":"poppins-800.devanagari.ttf","bytes":126476,"sha256":"44e58e517fbe14ccee38128820258bdef0d6935e730415765057596a67a98196","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0901-0903,U+0905-090D,U+090F-0911,U+0913-0928,U+092A-0933,U+0935-0939,U+093C-0945,U+0947-0949,U+094B-094D,U+0950,U+0958-095E,U+0960-0970,U+0972,U+200C-200D,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215,U+25CC"}},
+      "subsets": {"latin":{"family":"cc-poppins-800-latin","file":"poppins-800.latin.woff2","bytes":10800,"sha256":"c61bb4b7b65eac560271db02bfe3dd6a379bf9a7eb945a1c4225fcd27289332d","unicodeRange":"U+0020-007E,U+00A0-0107,U+010A-011B,U+011E-0123,U+0128-0131,U+0136-0137,U+0139-0148,U+014C-015B,U+015E-0165,U+0168-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"devanagari":{"family":"cc-poppins-800-devanagari","file":"poppins-800.devanagari.ttf","bytes":126844,"sha256":"7da6d36329e45ab08d8ce1cdd7a24bed829d1b29fa3a266206aae15b3c07fcff","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0901-0903,U+0905-090D,U+090F-0911,U+0913-0928,U+092A-0933,U+0935-0939,U+093C-0945,U+0947-0949,U+094B-094D,U+0950,U+0958-095E,U+0960-0970,U+0972,U+200C-200D,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215,U+25CC"}},
       "metrics": "poppins-800.json",
       "metricsSha256": "594860c722e932bf6d86552e5e387ff894a2a48408459c6f1e1fdc1ed0e4f548"
     },
@@ -108,7 +108,7 @@
       "descender": -350,
       "capHeight": 713,
       "xHeight": 564,
-      "subsets": {"latin":{"family":"cc-poppins-900-latin","file":"poppins-900.latin.woff2","bytes":10328,"sha256":"c8d1ea1587d3f96934be040f19a20f4cfd02302c8d3d074d4c148acffe2f4c7a","unicodeRange":"U+0020-007E,U+00A0-0107,U+010A-011B,U+011E-0123,U+0128-0131,U+0136-0137,U+0139-0148,U+014C-015B,U+015E-0165,U+0168-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"devanagari":{"family":"cc-poppins-900-devanagari","file":"poppins-900.devanagari.ttf","bytes":125176,"sha256":"76ec26b86581dc4d13d3c5353faf0303eeda6bc3c26b0d266564c55cbda64286","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0901-0903,U+0905-090D,U+090F-0911,U+0913-0928,U+092A-0933,U+0935-0939,U+093C-0945,U+0947-0949,U+094B-094D,U+0950,U+0958-095E,U+0960-0970,U+0972,U+200C-200D,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215,U+25CC"}},
+      "subsets": {"latin":{"family":"cc-poppins-900-latin","file":"poppins-900.latin.woff2","bytes":10412,"sha256":"065f414db05f600dc7de8b811526a85c2cb55e0ea9ee329da66a97a7d13b3bb9","unicodeRange":"U+0020-007E,U+00A0-0107,U+010A-011B,U+011E-0123,U+0128-0131,U+0136-0137,U+0139-0148,U+014C-015B,U+015E-0165,U+0168-017E,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215"},"devanagari":{"family":"cc-poppins-900-devanagari","file":"poppins-900.devanagari.ttf","bytes":125544,"sha256":"4760ab972d295adb71218f06eeb079ca41697075f9f53003931d858f35d6c5f4","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0901-0903,U+0905-090D,U+090F-0911,U+0913-0928,U+092A-0933,U+0935-0939,U+093C-0945,U+0947-0949,U+094B-094D,U+0950,U+0958-095E,U+0960-0970,U+0972,U+200C-200D,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B9-20BA,U+20BD,U+2122,U+2212,U+2215,U+25CC"}},
       "metrics": "poppins-900.json",
       "metricsSha256": "946a4da06c815f93cf3815bdfacd42efc31631fb51c12a18a6096544600cac1b"
     },
@@ -126,7 +126,7 @@
       "descender": -494,
       "capHeight": 1490,
       "xHeight": 1056,
-      "subsets": {"latin":{"family":"cc-inter-display-700-latin","file":"inter-display-700.latin.woff2","bytes":33940,"sha256":"15d5fa49621fd0a59f07cec601b3e46a9a8ea0b4803e028bf090d7a8c02e00a1","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-0148,U+014A-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-inter-display-700-cyrillic","file":"inter-display-700.cyrillic.woff2","bytes":26132,"sha256":"50e9c161b39980e1f00d1a2e8401be49cda37bc20e2c154ae0b42b59eb22c9d9","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212"}},
+      "subsets": {"latin":{"family":"cc-inter-display-700-latin","file":"inter-display-700.latin.woff2","bytes":34208,"sha256":"518ab623445b3aadd6abe319304c08a9a5a1d040a622ad884a1e1147b676acc7","unicodeRange":"U+0020-007E,U+00A0-00AC,U+00AE-0148,U+014A-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-inter-display-700-cyrillic","file":"inter-display-700.cyrillic.woff2","bytes":26224,"sha256":"381e62ec088bf2d2c7495dfa75fe48711cff4c8379eef00447fbc8250f5256f5","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00AC,U+00AE-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010-2027,U+202F-203A,U+2044,U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2116,U+2122,U+2190-2193,U+2212"}},
       "metrics": "inter-display-700.json",
       "metricsSha256": "1d598b1e26a2707603538f2c0bd6d4a29190fbe49db675cf11453400dddf7e7a"
     },
@@ -144,7 +144,7 @@
       "descender": -674,
       "capHeight": 1760,
       "xHeight": 1500,
-      "subsets": {"latin":{"family":"cc-anton-400-latin","file":"anton-400.latin.woff2","bytes":16568,"sha256":"28ea13bb53b870f10308f6a3e1bd88f85c4d517c3436732d3716a4e0f8d7d6c3","unicodeRange":"U+0020-007E,U+00A0-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-anton-400-latin","file":"anton-400.latin.woff2","bytes":16700,"sha256":"9f7f002f2c71b3c4530aa23ea73fb8ef25ebdddc3fa25789249f368e692c4d3f","unicodeRange":"U+0020-007E,U+00A0-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2012-2015,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A9,U+20AB-20AC,U+20B9-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215"}},
       "metrics": "anton-400.json",
       "metricsSha256": "8ca0ab864af1c190661b8ae74505244fd267878b46cc46a6129fa0d3bdb75407"
     },
@@ -162,17 +162,17 @@
       "descender": -250,
       "capHeight": 700,
       "xHeight": 520,
-      "subsets": {"latin":{"family":"cc-rubik-800-latin","file":"rubik-800.latin.woff2","bytes":24748,"sha256":"30ef9feea49d5acd24fb6703f6f8259ae3b1a7def83611966b848324ee6bc189","unicodeRange":"U+0020-007E,U+00A0-0161,U+0164-017F,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B4,U+20B8-20B9,U+20BD,U+2122,U+2212,U+2215"},"cyrillic":{"family":"cc-rubik-800-cyrillic","file":"rubik-800.cyrillic.woff2","bytes":16464,"sha256":"9fd14621a4d290db81e634796616f81f72069f75b60e07cc4233a17eda398cbd","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B4,U+20B8-20B9,U+20BD,U+2116,U+2122,U+2212,U+2215"}},
+      "subsets": {"latin":{"family":"cc-rubik-800-latin","file":"rubik-800.latin.woff2","bytes":24656,"sha256":"f438288404de385b58a3ad37d7f5a1b0f4c9222516aae85d616254efc88a1239","unicodeRange":"U+0020-007E,U+00A0-0161,U+0164-017F,U+0192,U+0218-021B,U+02BC,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B4,U+20B8-20B9,U+20BD,U+2122,U+2212,U+2215"},"cyrillic":{"family":"cc-rubik-800-cyrillic","file":"rubik-800.cyrillic.woff2","bytes":16540,"sha256":"7ee9b5d456f88209396864aa44d39693ea5c4db87e8fbf98dcae37e6bfbeae3b","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+20B4,U+20B8-20B9,U+20BD,U+2116,U+2122,U+2212,U+2215"}},
       "metrics": "rubik-800.json",
       "metricsSha256": "6c8db20d7ad21dd5678dfbc3ca419b5bc79c8a671433a549f8e7bfb5ccac1ca2"
     },
-    "playfair-display-800i": {
-      "name": "Playfair Display ExtraBold Italic",
+    "elegant-serif-800i": {
+      "name": "CC Elegant Serif ExtraBold Italic",
       "weight": 800,
       "italic": true,
-      "ttf": "PlayfairDisplay-ExtraBoldItalic.ttf",
-      "ttfBytes": 178348,
-      "ttfSha256": "6da7f88019c2ef230d332120b880e7c35346a4226c4701952992055b52f7f428",
+      "ttf": "ElegantSerif-ExtraBoldItalic.ttf",
+      "ttfBytes": 178148,
+      "ttfSha256": "b1aa0a316cacc4521f5cd6a6667e2b280cbde555595551dd9ac582ee35662f56",
       "version": "Version 1.203",
       "license": "OFL-1.1",
       "unitsPerEm": 1000,
@@ -180,8 +180,8 @@
       "descender": -251,
       "capHeight": 708,
       "xHeight": 514,
-      "subsets": {"latin":{"family":"cc-playfair-display-800i-latin","file":"playfair-display-800i.latin.woff2","bytes":35388,"sha256":"a553705b351a049edefa2af9c50fa74799a5a079654f3bb215c6266e69554e16","unicodeRange":"U+0020-007E,U+00A0-00B4,U+00B6-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-playfair-display-800i-cyrillic","file":"playfair-display-800i.cyrillic.woff2","bytes":32572,"sha256":"4a1f6941ce057be9c5961abec2e8fc34815e2eb72997ba60e118cfe09f297661","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00B4,U+00B6-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2116,U+2122,U+2190-2193,U+2212"}},
-      "metrics": "playfair-display-800i.json",
+      "subsets": {"latin":{"family":"cc-elegant-serif-800i-latin","file":"elegant-serif-800i.latin.woff2","bytes":35572,"sha256":"a7fffde0ba63f1835b01dc9578c473a719f9269563416d5a68bf416426a193ba","unicodeRange":"U+0020-007E,U+00A0-00B4,U+00B6-017F,U+0192,U+0218-021B,U+02BB-02BC,U+02C6-02C7,U+02D8-02DD,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2122,U+2190-2193,U+2212"},"cyrillic":{"family":"cc-elegant-serif-800i-cyrillic","file":"elegant-serif-800i.cyrillic.woff2","bytes":32576,"sha256":"dacda5f9402c00df1b810ab6c1e44347d11093c77cf30162fd01da9b9126f877","unicodeRange":"U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00B4,U+00B6-00BF,U+00D7,U+00F7,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+20B9,U+2116,U+2122,U+2190-2193,U+2212"}},
+      "metrics": "elegant-serif-800i.json",
       "metricsSha256": "230a96dcc201afd40b545797ec4ef3ff75dea7529e445ec847fcc600d051b799"
     }
   },

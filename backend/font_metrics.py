@@ -192,17 +192,35 @@ def vertical_metrics(font: TTFont) -> dict:
 
 # ---------------------------------------------------------------- subsets
 
-def subset_options(flavor: str | None) -> ft_subset.Options:
+# Name records every subset keeps: family and style names, version, and
+# the licence description and URL (13, 14), which travel with each served
+# file (OFL / Apache: the notice goes with the font).
+SUBSET_NAME_IDS = [0, 1, 2, 3, 4, 5, 6, 13, 14]
+
+
+def layout_feature_tags(font: TTFont) -> list[str]:
+    """Every GSUB and GPOS feature tag of a font, sorted."""
+    tags: set[str] = set()
+    for table in ("GSUB", "GPOS"):
+        if table in font and font[table].table.FeatureList:
+            tags.update(r.FeatureTag for r in font[table].table.FeatureList.FeatureRecord)
+    return sorted(tags)
+
+
+def subset_options(flavor: str | None, features: list[str] | None = None) -> ft_subset.Options:
     """`flavor`: "woff2" for the browser, None for sfnt (.ttf: the render
-    worker, and HarfBuzz shaping in the browser)."""
+    worker, and HarfBuzz shaping in the browser). `features`: the layout
+    features to keep (default: all of them)."""
     opts = ft_subset.Options()
     # Keep every layout feature: the browser draws with the subset, the
     # render worker with the full TTF, and both must shape identically.
-    opts.layout_features = ["*"]
+    # Fonts whose ligatures change word widths against the metric tables
+    # name the features to drop (make_subset `drop`).
+    opts.layout_features = list(features) if features is not None else ["*"]
     opts.layout_scripts = ["*"]
     opts.hinting = False  # captions are large; saves ~30 %
     opts.desubroutinize = True
-    opts.name_IDs = [0, 1, 2, 3, 4, 5, 6]
+    opts.name_IDs = list(SUBSET_NAME_IDS)
     opts.name_languages = [0x409]
     opts.notdef_outline = True
     opts.glyph_names = False
@@ -212,11 +230,14 @@ def subset_options(flavor: str | None) -> ft_subset.Options:
     return opts
 
 
-def make_subset(ttf: bytes | TTFont, cps: list[int], flavor: str | None) -> bytes:
+def make_subset(ttf: bytes | TTFont, cps: list[int], flavor: str | None,
+                drop: tuple[str, ...] | list[str] = ()) -> bytes:
     """The subset of a font (TTF bytes, or a loaded TTFont — then it is
-    changed in place) with the glyphs of `cps`."""
+    changed in place) with the glyphs of `cps`, without the layout
+    features in `drop` (e.g. "liga")."""
     font = ttf if isinstance(ttf, TTFont) else TTFont(io.BytesIO(ttf), recalcTimestamp=False)
-    sub = ft_subset.Subsetter(subset_options(flavor))
+    features = [t for t in layout_feature_tags(font) if t not in set(drop)] if drop else None
+    sub = ft_subset.Subsetter(subset_options(flavor, features))
     sub.populate(unicodes=cps)
     sub.subset(font)
     font.flavor = flavor

@@ -2,6 +2,7 @@ name: Web
 
 # Checks of the web app (web/) on every change to it (UX1, PLAN_TECH §3):
 #   checks  npm ci → typecheck → lint → vitest → i18n check
+#   caption-fonts  scripts/build-caption-fonts.py --check → font-coverage.py
 #   e2e     next build → bundle budget (desktop, editor-v2) → Playwright against
 #           the stub backend (backend/tests/stub_server.py), in parallel:
 #             desktop  Chromium 1440×900, anonymous beta
@@ -38,6 +39,11 @@ on:
       # the job CJK subset the caption parity suite makes (UT4)
       - 'backend/font_subset.py'
       - 'backend/font_metrics.py'
+      # the caption font build and its sources (caption-fonts job)
+      - 'scripts/build-caption-fonts.py'
+      - 'scripts/font-coverage.py'
+      - 'scripts/requirements-caption-fonts.txt'
+      - 'assets/caption-fonts/**'
       - 'docs/i18n-glossary.md'
       - '.github/workflows/web.yml'
       - '.github/actions/e2e-setup/**'
@@ -51,6 +57,11 @@ on:
       # the job CJK subset the caption parity suite makes (UT4)
       - 'backend/font_subset.py'
       - 'backend/font_metrics.py'
+      # the caption font build and its sources (caption-fonts job)
+      - 'scripts/build-caption-fonts.py'
+      - 'scripts/font-coverage.py'
+      - 'scripts/requirements-caption-fonts.txt'
+      - 'assets/caption-fonts/**'
       - 'docs/i18n-glossary.md'
       - '.github/workflows/web.yml'
       - '.github/actions/e2e-setup/**'
@@ -127,6 +138,30 @@ jobs:
         run: npm test
       - name: i18n check
         run: npm run i18n:check
+
+  caption-fonts:
+    name: caption fonts (build check · coverage)
+    if: github.event_name != 'schedule'
+    # The committed caption fonts, metric tables and served licences are what
+    # scripts/build-caption-fonts.py makes from assets/caption-fonts/ (whose
+    # TTFs match SOURCES.md), the budgets hold, and every preset draws every
+    # language it offers without a missing glyph (scripts/font-coverage.py).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # pinned: the woff2 bytes depend on the fontTools and Brotli versions
+      - run: python -m pip install -r scripts/requirements-caption-fonts.txt
+      - name: Fonts match a rebuild
+        run: python scripts/build-caption-fonts.py --check
+      - name: No missing glyphs
+        run: python scripts/font-coverage.py
 
   e2e:
     name: e2e (${{ matrix.name }})
