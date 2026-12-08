@@ -815,8 +815,9 @@ def bake_rvrn(font: TTFont) -> int:
     applies (it is required) but the metric tables (cmap advances + kerning)
     don't see. Every lookup of that feature must be a single substitution:
     each cmap entry then points at its substitute, and the feature is
-    removed, so the tables and the drawn glyphs are the same. Anything else
-    raises: such an instance can't be baked and needs a decision.
+    removed, so the tables and the drawn glyphs are the same (chained
+    lookups compose: the cmap points at the glyph the last one gives).
+    Anything else raises: such an instance can't be baked and needs a decision.
     Returns the number of cmap entries changed."""
     if "GSUB" not in font:
         return 0
@@ -828,18 +829,23 @@ def bake_rvrn(font: TTFont) -> int:
         return 0
     if getattr(gsub, "FeatureVariations", None):
         raise ValueError("bake_rvrn: the font still has FeatureVariations (not a static instance)")
+    # A shaper applies the feature's lookups one after the other, in
+    # LookupList order (whichever feature record lists them), and within a
+    # lookup the first subtable that covers a glyph: so a -> b in one lookup
+    # and b -> c in a later one draws c. The map is their composition.
     subst: dict[str, str] = {}
-    for rec in rvrn:
-        for li in rec.Feature.LookupListIndex:
-            lookup = gsub.LookupList.Lookup[li]
-            for st in lookup.SubTable:
-                kind = lookup.LookupType
-                if kind == 7:  # extension: look through it
-                    kind, st = st.ExtensionLookupType, st.ExtSubTable
-                if kind != 1:
-                    raise ValueError(f"bake_rvrn: rvrn lookup {li} is type {kind}, not a single substitution")
-                for a, b in st.mapping.items():
-                    subst.setdefault(a, b)
+    for li in sorted({li for rec in rvrn for li in rec.Feature.LookupListIndex}):
+        lookup = gsub.LookupList.Lookup[li]
+        step: dict[str, str] = {}
+        for st in lookup.SubTable:
+            kind = lookup.LookupType
+            if kind == 7:  # extension: look through it
+                kind, st = st.ExtensionLookupType, st.ExtSubTable
+            if kind != 1:
+                raise ValueError(f"bake_rvrn: rvrn lookup {li} is type {kind}, not a single substitution")
+            for a, b in st.mapping.items():
+                step.setdefault(a, b)
+        subst = {a: step.get(b, b) for a, b in subst.items()} | {a: b for a, b in step.items() if a not in subst}
     changed = 0
     for table in font["cmap"].tables:
         for cp, g in list(table.cmap.items()):

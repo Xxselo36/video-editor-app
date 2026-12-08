@@ -226,14 +226,16 @@ def test_fraunces_alternates_are_in_its_character_map(build):
     assert not [f.id for f in build.FONTS if f.bake_rvrn and f.id != "fraunces-900s"]
 
 
-def _rvrn_font(lookup_type: int) -> TTFont:
+def _rvrn_font(lookup_type: int, chained: bool = False) -> TTFont:
     """A small font with an 'rvrn' feature of one lookup of `lookup_type`
-    (1 = single substitution, 4 = ligature) next to 'liga'."""
+    (1 = single substitution, 4 = ligature) next to 'liga'; `chained` adds
+    a second single-substitution lookup that takes the first one's output
+    further (a -> a.alt, then a.alt -> a.alt2 and b -> b.alt)."""
     from fontTools.fontBuilder import FontBuilder
     from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
     from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-    glyphs = [".notdef", "a", "a.alt", "b", "f", "i", "f_i"]
+    glyphs = [".notdef", "a", "a.alt", "a.alt2", "b", "b.alt", "f", "i", "f_i"]
     fb = FontBuilder(1000, isTTF=True)
     fb.setupGlyphOrder(glyphs)
     fb.setupCharacterMap({ord("a"): "a", ord("b"): "b", ord("f"): "f", ord("i"): "i"})
@@ -247,6 +249,8 @@ def _rvrn_font(lookup_type: int) -> TTFont:
     fb.setupOS2()
     fb.setupPost()
     rvrn = "sub a by a.alt;" if lookup_type == 1 else "sub a b by a.alt;"
+    if chained:
+        rvrn = "lookup one { sub a by a.alt; } one; lookup two { sub a.alt by a.alt2; sub b by b.alt; } two;"
     addOpenTypeFeaturesFromString(fb.font, f"""
         languagesystem DFLT dflt;
         languagesystem latn dflt;
@@ -269,6 +273,20 @@ def test_bake_rvrn_maps_single_substitutions_and_refuses_the_rest(build):
     assert build.bake_rvrn(font) == 0  # nothing left to bake
     with pytest.raises(ValueError, match="not a single substitution"):
         build.bake_rvrn(_rvrn_font(4))
+
+
+def test_bake_rvrn_composes_chained_lookups(build):
+    """Lookups apply one after the other: a -> a.alt in the first and
+    a.alt -> a.alt2 in the second draws a.alt2, so the cmap must point there
+    (not at the first lookup's output)."""
+    font = _rvrn_font(1, chained=True)
+    gsub = font["GSUB"].table
+    rvrn = next(r for r in gsub.FeatureList.FeatureRecord if r.FeatureTag == "rvrn")
+    assert len(rvrn.Feature.LookupListIndex) == 2
+    assert build.bake_rvrn(font) == 2
+    cmap = font.getBestCmap()
+    assert (cmap[ord("a")], cmap[ord("b")], cmap[ord("f")]) == ("a.alt2", "b.alt", "f")
+    assert _gsub_tags(font) == {"liga"}
 
 
 def test_served_subsets_draw_words_at_the_table_widths(build):
