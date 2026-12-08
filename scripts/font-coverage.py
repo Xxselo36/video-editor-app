@@ -21,6 +21,9 @@
 4. Letters deliberately not counted as a language's letters (NOT_GAPS):
    the faces that lack them are pinned, so a new face without them (or an
    update that adds them) is a decision, not an accident.
+5. Docs of version 3 (script-support.json "v3": its fallbacks and levels
+   replace the shared ones there): checks 1 and 2 again with those, for
+   every preset whose level or fallback changes.
 
 Exit 1 on any failure. Requirements: scripts/requirements-caption-fonts.txt.
 """
@@ -150,16 +153,28 @@ def script_of(ch: str) -> str | None:
     return None
 
 
-def chain(font_id: str, script: str) -> list[Face]:
-    """Mirror of fonts.ts faceChain for the shipped scripts."""
+def fallbacks(font_id: str, v: int = 2) -> dict:
+    """scripts.ts fontFallbacks: the shared fallbacks, those of version-3 docs on top."""
+    base = SUPPORT["fallbacks"].get(font_id, {})
+    return {**base, **SUPPORT["v3"]["fallbacks"].get(font_id, {})} if v >= 3 else base
+
+
+def level(row: dict, preset: str, script: str, v: int = 2) -> str:
+    """scripts.ts presetSupport's level for a script (gaps aside), in a doc of version `v`."""
+    return (SUPPORT["v3"]["presets"].get(preset, {}).get(script) if v >= 3 else None) or row[script]
+
+
+def chain(font_id: str, script: str, v: int = 2) -> list[Face]:
+    """Mirror of fonts.ts faceChain for the shipped scripts (a doc of version `v`)."""
     out: list[Face] = []
+    fb = fallbacks(font_id, v)
 
     def push(f):
         if f and f not in out:
             out.append(f)
 
     def for_script(s):
-        return (face(font_id, s) or face(SUPPORT["fallbacks"].get(font_id, {}).get(s), s)
+        return (face(font_id, s) or face(fb.get(s), s)
                 or face(SUPPORT["lastResort"][s], s))
 
     push(for_script(script))
@@ -193,14 +208,15 @@ def row_fonts(row: dict) -> list[str]:
     return [row["font"]] + ([row["highlightFont"]] if row.get("highlightFont") else [])
 
 
-def check_sample(preset: str, lang: str, case: str) -> list[str]:
+def check_sample(preset: str, lang: str, case: str, v: int = 2) -> list[str]:
     problems = []
     for font_id in row_fonts(SUPPORT["presets"][preset]):
-        problems += check_sample_in(preset, lang, case, font_id)
+        # version-3 fallbacks belong to the style's own face (presets.ts getPreset)
+        problems += check_sample_in(preset, lang, case, font_id, v if font_id == SUPPORT["presets"][preset]["font"] else 2)
     return problems
 
 
-def check_sample_in(preset: str, lang: str, case: str, font_id: str) -> list[str]:
+def check_sample_in(preset: str, lang: str, case: str, font_id: str, v: int = 2) -> list[str]:
     text = unicodedata.normalize("NFC", SAMPLES[lang])
     if case == "upper":
         text = upper(text, lang)
@@ -214,13 +230,14 @@ def check_sample_in(preset: str, lang: str, case: str, font_id: str) -> list[str
             if s:
                 counts[s] = counts.get(s, 0) + 1
         ws = max(counts, key=lambda s: (counts[s], s == lang_script(lang))) if counts else lang_script(lang)
-        faces = chain(font_id, ws if ws in SCRIPTS else "latin")
+        faces = chain(font_id, ws if ws in SCRIPTS else "latin", v)
         runs: list[tuple[Face, str]] = []
         for ch in word:
             cp = ord(ch)
             f = next((f for f in faces if cp in f.cps), None)
             if f is None or cp not in f.cmap:
-                problems.append(f"{preset}/{lang}: no glyph for {ch!r} (U+{cp:04X}) in {word!r} ({font_id})")
+                problems.append(f"{preset}/{lang}{'' if v < 3 else ' (v3)'}: no glyph for {ch!r} (U+{cp:04X}) "
+                                f"in {word!r} ({font_id})")
                 continue
             if runs and runs[-1][0] is f:
                 runs[-1] = (f, runs[-1][1] + ch)
@@ -235,19 +252,21 @@ def check_sample_in(preset: str, lang: str, case: str, font_id: str) -> list[str
 LEVELS = ["unavailable", "fallback", "native"]
 
 
-def real_level(preset: str, script: str) -> str:
-    """The lower of the levels of the preset's faces (both must draw the script)."""
-    return min((face_level(fid, script) for fid in row_fonts(SUPPORT["presets"][preset])), key=LEVELS.index)
+def real_level(preset: str, script: str, v: int = 2) -> str:
+    """The lower of the levels of the preset's faces (both must draw the
+    script), in a doc of version `v` (its fallbacks: the style's own face)."""
+    row = SUPPORT["presets"][preset]
+    return min((face_level(fid, script, v if fid == row["font"] else 2) for fid in row_fonts(row)), key=LEVELS.index)
 
 
-def face_level(font_id: str, script: str) -> str:
+def face_level(font_id: str, script: str, v: int = 2) -> str:
     def covers(fid):
         f = face(fid, script)
         return f is not None and all(ord(c) in f.cmap for c in ALPHABET[script])
 
     if covers(font_id):
         return "native"
-    fb = SUPPORT["fallbacks"].get(font_id, {}).get(script)
+    fb = fallbacks(font_id, v).get(script)
     if fb and covers(fb):
         return "fallback"
     return "unavailable"
@@ -294,26 +313,40 @@ def main() -> int:
     cases = preset_cases()
     errors: list[str] = not_gap_problems()
     checked = deferred = skipped = 0
+    v3 = 0
     for preset, row in SUPPORT["presets"].items():
         errors += gap_problems(preset, row)
         for script in SCRIPTS:
             real = real_level(preset, script)
             if row[script] != real:
                 errors.append(f"table: {preset}/{script} says {row[script]}, fonts say {real}")
+            # docs of version 3: their levels and fallbacks, where they differ
+            if level(row, preset, script, 3) != row[script] or fallbacks(row["font"], 3) != fallbacks(row["font"]):
+                real3 = real_level(preset, script, 3)
+                if level(row, preset, script, 3) != real3:
+                    errors.append(f"table (v3): {preset}/{script} says {level(row, preset, script, 3)}, fonts say {real3}")
         for lang in UI_LANGS:
             script = lang_script(lang)
-            level = row[script]
+            lv = row[script]
             if script == "cjk":
-                deferred += level != "unavailable"
-                skipped += level == "unavailable"
+                deferred += lv != "unavailable"
+                skipped += lv == "unavailable"
                 continue
-            if level == "unavailable":
+            if lv != "unavailable":
+                errors += check_sample(preset, lang, cases[preset])
+                checked += 1
+            else:
                 skipped += 1
-                continue
-            errors += check_sample(preset, lang, cases[preset])
-            checked += 1
+            if level(row, preset, script, 3) != "unavailable" and (
+                    level(row, preset, script, 3) != lv or fallbacks(row["font"], 3) != fallbacks(row["font"])):
+                errors += check_sample(preset, lang, cases[preset], 3)
+                v3 += 1
+    for preset in SUPPORT["v3"]["presets"]:
+        if preset not in SUPPORT["presets"]:
+            errors.append(f"v3: {preset} is not a preset")
     print(f"font coverage: {checked} preset×language samples checked, {skipped} unavailable by design, "
-          f"{deferred} CJK deferred (per-job subsets, UT3){'' if hb else ' (uharfbuzz missing: no shaping check)'}")
+          f"{deferred} CJK deferred (per-job subsets, UT3), {v3} more in docs of version 3"
+          f"{'' if hb else ' (uharfbuzz missing: no shaping check)'}")
     if errors:
         print("FAILED:\n  " + "\n  ".join(errors), file=sys.stderr)
         return 1

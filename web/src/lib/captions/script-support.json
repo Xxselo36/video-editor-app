@@ -19,6 +19,11 @@
     "baloo-2-800": { "cyrillic": "montserrat-800" },
     "native-sans-700": { "devanagari": "poppins-800" }
   },
+  "v3": {
+    "comment": "Docs of version 3 and later (backend/doc.py DOC_VERSION; scripts.ts presetSupport, presets.ts resolveStyle): these fallbacks and levels replace the ones above. Version-2 docs keep the ones above, so no existing project changes.",
+    "fallbacks": { "anton-400": { "cyrillic": "oswald-700" } },
+    "presets": { "punch": { "cyrillic": "fallback" }, "edge": { "cyrillic": "fallback" } }
+  },
   "lastResort": { "latin": "inter-display-700", "cyrillic": "inter-display-700", "devanagari": "poppins-800" },
   "presets": {
     "power":    { "font": "montserrat-900",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },

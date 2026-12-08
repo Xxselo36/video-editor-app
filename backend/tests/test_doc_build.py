@@ -282,7 +282,7 @@ def test_build_doc_shape():
     words = D.words_from_transcript(RAW)
     doc = D.build_doc(words, "en", {"smartcam_enabled": True, "smartcam_format": "portrait"},
                       segments=[(0.4, 3.1)])
-    assert doc["v"] == 2 and doc["clips"] is None and doc["rev"] == 0
+    assert doc["v"] == 3 and doc["clips"] is None and doc["rev"] == 0   # wave 3b: DOC_VERSION 3
     assert doc["language"] == "en" and doc["format"] == {"aspect": "9:16"}
     assert doc["style"] == {"presetId": "power", "overrides": {}}
     assert len(doc["words"]) == len(RAW)
@@ -340,3 +340,61 @@ def test_catalogue_v2_wave3a_presets(monkeypatch):
     assert D.recommended("en", None, 4.0)[:3] == ["power", "punch", "edge"]
     assert D.recommended("hi")[0] == "karaoke"
     assert D.recommended("ar") == ["none"]
+
+
+def test_doc_version_picks_the_rules():
+    """Wave 3b (catalogue v2 §4): new docs are version 3; a doc's `v` picks
+    the support levels (script-support.json "v3"), version 2 keeps today's."""
+    assert D.DOC_VERSION == 3 and D.LEGACY_DOC_VERSION == 2
+    assert [D.doc_version(d) for d in (None, {}, {"v": 2}, {"v": "3"}, {"v": True}, {"v": 3}, {"v": 4})] \
+        == [2, 2, 2, 2, 2, 3, 3]
+    # One Word and Color Edge caption Cyrillic in Oswald, in version-3 docs only
+    for p in ("punch", "edge"):
+        for lang in ("ru", "uk"):
+            assert D.support_level(p, lang) == "unavailable"
+            assert D.support_level(p, lang, 2) == "unavailable"
+            assert D.support_level(p, lang, 3) == "fallback"
+    assert D.support()["v3"]["fallbacks"] == {"anton-400": {"cyrillic": "oswald-700"}}
+    # every other preset and language: the same level in both versions
+    for p in D.LAUNCH_PRESETS:
+        for lang in ("en", "de", "ru", "uk", "hi", "ja", "vi", "ro", "ar"):
+            if p in ("punch", "edge") and lang in ("ru", "uk"):
+                continue
+            assert D.support_level(p, lang, 3) == D.support_level(p, lang, 2), (p, lang)
+    # a fast Russian talker: One Word and Color Edge only where the doc is version 3,
+    # as the first fallbacks (after every native preset)
+    old = D.recommended("ru", "9:16", words_per_s=3.5)
+    assert "edge" not in old and "punch" not in old
+    rec = D.recommended("ru", "9:16", words_per_s=3.5, doc_version=3)
+    natives = [p for p in rec if D.support_level(p, "ru", 3) == "native"]
+    assert rec[:len(natives)] == natives and rec[len(natives):len(natives) + 2] == ["punch", "edge"]
+    assert [p for p in rec if p not in ("punch", "edge")] == old
+
+
+def test_new_docs_resolve_their_style_with_version_3_rules():
+    # One Word for a Russian transcript: a new doc keeps it (Oswald fallback) ...
+    doc = D.build_doc(D.words_from_transcript(RAW), "ru", {"caption_style": "punch"}, live=D.PRESET_IDS)
+    assert doc["v"] == 3 and doc["style"]["presetId"] == "punch"
+    # ... the rules of version 2 would replace it
+    assert D.resolve_style({"caption_style": "punch"}, None, "ru", "9:16", live=D.PRESET_IDS,
+                           doc_version=2)["presetId"] == "power"
+
+    # the commit keeps the analysed doc's version
+    class J:
+        status = "processing"
+        settings = {"caption_style": "edge"}
+    res = {"doc": doc, "segments": []}
+    out = D.commit_change({"status": "awaiting_review"}, res)(J())
+    assert out["doc"]["v"] == 3 and out["doc"]["style"]["presetId"] == "edge"
+
+
+def test_a_doc_keeps_its_version_when_edited():
+    for v in (2, 3):
+        doc = {**D.build_doc(D.words_from_transcript(RAW), "en", {}), "v": v}
+        new, rev = D.apply_patch(doc, 0, {"base_rev": 0, "rev": 5, "style": {"presetId": "minimal",
+                                                                             "overrides": {"highlightColor": "#FF5CA8"}}})
+        assert new["v"] == v and rev == 5 and new["style"]["presetId"] == "minimal"
+    # a PATCH cannot carry `v`
+    with pytest.raises(D.DocError) as e:
+        D.apply_patch(doc, 0, {"base_rev": 0, "rev": 1, "v": 3})
+    assert (e.value.status, e.value.code) == (400, "unknown_field")

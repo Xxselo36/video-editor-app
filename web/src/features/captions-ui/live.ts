@@ -114,13 +114,20 @@ export type TileGroup = { id: PresetGroup; tiles: TileInfo[] };
  * server's order), the rest by the picker's sections (lib/captions
  * PRESET_GROUPS: what the caption is for), each in picker order; a
  * section left without tiles is dropped. Only live presets; a preset that
- * can't caption the transcript's script is greyed, never recommended.
- * `rest` is the sections' tiles one after the other.
+ * can't caption the transcript's script is greyed, never recommended
+ * (under the rules of the doc's version `docVersion`: in version 3 One
+ * Word and Color Edge caption Cyrillic). `rest` is the sections' tiles
+ * one after the other.
  */
-export function tileOrder(live: readonly string[] | null, recommended: readonly string[], lang: string | null | undefined) {
+export function tileOrder(
+  live: readonly string[] | null,
+  recommended: readonly string[],
+  lang: string | null | undefined,
+  docVersion?: number,
+) {
   const isLive = (id: string) => !live || live.includes(id);
   const info = (id: PresetId): TileInfo => {
-    const level = presetSupport(id, lang).level;
+    const level = presetSupport(id, lang, docVersion).level;
     return { id, available: level !== "unavailable", fallback: level === "fallback" };
   };
   const sections = PRESET_GROUPS.map((g) => ({ id: g.id, tiles: g.presets.filter(isLive).map(info) }));

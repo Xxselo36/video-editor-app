@@ -43,6 +43,7 @@ import {
   scriptOfCodepoint,
   scriptOfLang,
   wordScript,
+  type FontFallbacks,
   type FontScript,
 } from "./scripts";
 import type { CaptionStyle, Script } from "./types";
@@ -69,12 +70,14 @@ function hasFace(fontId: string | undefined, subset: string): boolean {
  * The fonts whose metric tables `faceChain(fontId, …)` can use, for any
  * language and script: the font itself and, per shipped script it has
  * no face for, the fallback faceChain picks. Needs the manifest only.
+ * `fallbacks`: the style's own (CaptionStyle font.fallbacks), replacing
+ * script-support.json's for this font.
  */
-export function chainFontIds(fontId: string): string[] {
+export function chainFontIds(fontId: string, fallbacks?: FontFallbacks): string[] {
   const out = [fontId];
   for (const s of FONT_SCRIPTS) {
     if (hasFace(fontId, s)) continue;
-    const fb = SUPPORT.fallbacks[fontId]?.[s];
+    const fb = (fallbacks ?? SUPPORT.fallbacks[fontId])?.[s];
     const id = hasFace(fb, s) ? fb : hasFace(SUPPORT.lastResort[s], s) ? SUPPORT.lastResort[s] : undefined;
     if (id && !out.includes(id)) out.push(id);
   }
@@ -95,14 +98,17 @@ let chainRevision = -1;
  * Face list for a word of `script` in a caption set in `fontId`, for a
  * transcript in `lang`. Deterministic; cached until fonts are registered.
  * Throws if a font of the chain is in the manifest but its metric tables
- * are not loaded (ensureFonts loads them).
+ * are not loaded (ensureFonts loads them). `fallbacks`: the style's own
+ * (CaptionStyle font.fallbacks; only for the style's own font), replacing
+ * script-support.json's.
  */
-export function faceChain(fontId: string, lang: string | undefined, script: Script): Face[] {
+export function faceChain(fontId: string, lang: string | undefined, script: Script, fallbacks?: FontFallbacks): Face[] {
   if (chainRevision !== fontsRevision()) {
     chainCache.clear();
     chainRevision = fontsRevision();
   }
-  const key = `${fontId}|${normLang(lang)}|${script}`;
+  const fb = fallbacks ?? SUPPORT.fallbacks[fontId];
+  const key = `${fontId}|${normLang(lang)}|${script}${fallbacks ? `|${JSON.stringify(fallbacks)}` : ""}`;
   const hit = chainCache.get(key);
   if (hit) return hit;
   const primary = requireFont(fontId);
@@ -111,7 +117,7 @@ export function faceChain(fontId: string, lang: string | undefined, script: Scri
     if (f && !out.includes(f)) out.push(f);
   };
   const forScript = (s: FontScript) =>
-    primary.face(s) ?? faceOf(SUPPORT.fallbacks[fontId]?.[s], s) ?? faceOf(SUPPORT.lastResort[s], s);
+    primary.face(s) ?? faceOf(fb?.[s], s) ?? faceOf(SUPPORT.lastResort[s], s);
   if (script === "cjk") for (const f of cjkFaces(lang ?? "")) push(f);
   else if (script !== "rtl") push(forScript(script));
   for (const f of primary.faces) push(f);
@@ -159,11 +165,12 @@ export function stripUndrawable(
   fontId: string,
   lang?: string,
   alsoFontId?: string,
+  fallbacks?: FontFallbacks,
 ): { text: string; removed: number } {
   if (!SYMBOL.test(text) && !EMOJI_GLUE.test(text)) return { text, removed: 0 };
   const chars = [...text];
   const script = wordScript(text, scriptOfLang(lang));
-  const chains = [faceChain(fontId, lang, script)];
+  const chains = [faceChain(fontId, lang, script, fallbacks)];
   if (alsoFontId && alsoFontId !== fontId) chains.push(faceChain(alsoFontId, lang, script));
   const drawable = (ch: string) => chains.every((faces) => faces.some((f) => f.cps.has(ch.codePointAt(0)!)));
   const drop = chars.map((ch) => SYMBOL.test(ch) && !drawable(ch));
@@ -274,9 +281,12 @@ export async function ensureFonts(
   if (style.presetId === "none") return status;
   const alt = highlightFontId(style);
   const drawn = alt ? [style.font.id, alt] : [style.font.id];
+  // the style's own fallbacks (docs of version 3) belong to its own font only
+  const own = style.font.fallbacks;
+  const fbOf = (fid: string) => (fid === style.font.id ? own : undefined);
   // the metric tables first: nothing below may measure before they're in
   const ids: string[] = [];
-  for (const fid of drawn) for (const id of chainFontIds(fid)) if (!ids.includes(id)) ids.push(id);
+  for (const fid of drawn) for (const id of chainFontIds(fid, fbOf(fid))) if (!ids.includes(id)) ids.push(id);
   const tables = await Promise.allSettled(ids.map((id) => loadFontMetrics([id])));
   tables.forEach((r, i) => {
     if (r.status === "rejected") {
@@ -299,7 +309,7 @@ export async function ensureFonts(
     for (const s of new Set<Script>(["latin", langScript])) {
       if (s === "rtl") continue;
       for (const fid of drawn) {
-        const f = faceChain(fid, lang, s)[0];
+        const f = faceChain(fid, lang, s, fbOf(fid))[0];
         if (f) needed.set(f.key, f);
       }
     }
@@ -311,11 +321,11 @@ export async function ensureFonts(
     for (const full of text.normalize("NFC").split(/\s+/)) {
       // what the layout will draw: emoji and symbols no face has are
       // stripped there (stripUndrawable), so they're not "uncovered"
-      const word = stripUndrawable(full, style.font.id, lang, alt).text;
+      const word = stripUndrawable(full, style.font.id, lang, alt, own).text;
       if (!word) continue;
       const script = wordScript(word, langScript);
       for (const fid of drawn) {
-        const faces = faceChain(fid, lang, script);
+        const faces = faceChain(fid, lang, script, fbOf(fid));
         for (const ch of word) {
           const cp = ch.codePointAt(0)!;
           const face = faces.find((f) => f.cps.has(cp));

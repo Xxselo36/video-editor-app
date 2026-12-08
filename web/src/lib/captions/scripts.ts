@@ -6,16 +6,22 @@
  * scripts/font-coverage.py can verify it against the fonts' real coverage
  * (0 missing glyphs for every supported preset × language).
  */
+import { docRules } from "./presetIds";
 import supportJson from "./script-support.json";
 import type { Script } from "./types";
 
 export type SupportLevel = "native" | "fallback" | "unavailable";
 export type FontScript = "latin" | "cyrillic" | "devanagari";
+/** Per script the face that draws it where a font has none of its own. */
+export type FontFallbacks = Partial<Record<FontScript, string>>;
+type Level4 = Partial<Record<"latin" | "cyrillic" | "devanagari" | "cjk", SupportLevel>>;
 
 type SupportJson = {
   languages: Record<string, Script>;
   cjk: Record<string, string>;
-  fallbacks: Record<string, Partial<Record<FontScript, string>>>;
+  fallbacks: Record<string, FontFallbacks>;
+  /** Docs of version 3 and later: fallbacks and levels that replace the ones above. */
+  v3: { fallbacks: Record<string, FontFallbacks>; presets: Record<string, Level4> };
   lastResort: Record<FontScript, string>;
   presets: Record<
     string,
@@ -144,20 +150,34 @@ export type PresetSupport = {
 };
 
 /**
- * Can `presetId` caption a transcript in `lang`? RTL scripts: no preset at
- * launch (captions default to "none" with the script_unsupported notice).
+ * The fallback faces of `fontId` in a doc of version `docVersion`: the
+ * shared ones, with those of version-3 docs on top (One Word and Color
+ * Edge draw Cyrillic in Oswald there; version-2 docs keep the last resort).
  */
-export function presetSupport(presetId: string, lang?: string | null): PresetSupport {
+export function fontFallbacks(fontId: string, docVersion?: number): FontFallbacks | undefined {
+  const base = SUPPORT.fallbacks[fontId];
+  const v3 = docRules(docVersion) >= 3 ? SUPPORT.v3.fallbacks[fontId] : undefined;
+  return v3 ? { ...base, ...v3 } : base;
+}
+
+/**
+ * Can `presetId` caption a transcript in `lang`, in a doc of version
+ * `docVersion` (default: the rules of version-2 docs)? RTL scripts: no
+ * preset at launch (captions default to "none" with the
+ * script_unsupported notice).
+ */
+export function presetSupport(presetId: string, lang?: string | null, docVersion?: number): PresetSupport {
   const script = scriptOfLang(lang);
   if (presetId === "none") return { level: "native", script, font: null, deferred: false };
   const row = SUPPORT.presets[presetId];
   if (!row || script === "rtl") return { level: "unavailable", script, font: null, deferred: false };
+  const v3 = docRules(docVersion) >= 3 ? SUPPORT.v3.presets[presetId]?.[script] : undefined;
   // a language the font lacks letters for (Word Pills and Cinema have no Vietnamese) is greyed too
-  const level = row.gaps?.includes(normLang(lang)) ? "unavailable" : row[script];
+  const level = row.gaps?.includes(normLang(lang)) ? "unavailable" : (v3 ?? row[script]);
   if (level === "unavailable") return { level, script, font: null, deferred: false };
   if (script === "cjk") {
     return { level, script, font: SUPPORT.cjk[normLang(lang)] ?? SUPPORT.cjk.ja, deferred: true };
   }
-  const font = level === "native" ? row.font : (SUPPORT.fallbacks[row.font]?.[script] ?? null);
+  const font = level === "native" ? row.font : (fontFallbacks(row.font, docVersion)?.[script] ?? null);
   return { level, script, font, deferred: false };
 }

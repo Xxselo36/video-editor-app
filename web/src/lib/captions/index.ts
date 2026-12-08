@@ -2,7 +2,7 @@
  * Caption engine v2 (UT2) — public API.
  *
  * Typical use (editor overlay, UT1/UT5):
- *   const style = resolveStyle(doc.style.presetId, doc.style.overrides, { W, H });
+ *   const style = resolveStyle(doc.style.presetId, doc.style.overrides, { W, H }, { docVersion: doc.v });
  *   const { words, breaks } = mapToOutput(clips, doc.words, { offsetMs: doc.style.overrides.offsetMs });
  *   await ensureFonts(style, { lang: doc.language, text: words.map((w) => w.text) });
  *   const r = new CaptionRenderer({ words, breaks, style, W, H, lang: doc.language });
@@ -23,6 +23,8 @@ export type { RendererInput, RendererOptions } from "./cache";
 export {
   DEFAULT_LIVE_PRESETS,
   DEFAULT_PRESET,
+  DOC_VERSION,
+  LEGACY_DOC_VERSION,
   LAUNCH_PRESETS,
   PICKER_ORDER,
   PRESET_GROUPS,
@@ -30,6 +32,7 @@ export {
   PRESET_IDS,
   SHIPPED_PRESETS,
   defaultY,
+  docRules,
   getPreset,
   isPresetId,
   listPresets,
@@ -43,6 +46,7 @@ export { V1_PRESETS, migratePresetId } from "./migrate";
 export { isEmphasis } from "./emphasis";
 export {
   SUPPORT,
+  fontFallbacks,
   normLang,
   presetSupport,
   scriptOfCodepoint,
@@ -50,7 +54,7 @@ export {
   segmentsWithoutSpaces,
   wordScript,
 } from "./scripts";
-export type { PresetSupport, SupportLevel } from "./scripts";
+export type { FontFallbacks, PresetSupport, SupportLevel } from "./scripts";
 export {
   browserFontLoader,
   chainFontIds,

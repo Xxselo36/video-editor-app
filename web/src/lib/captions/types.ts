@@ -122,6 +122,12 @@ export type CaptionStyle = {
     /** "upper" capitals, "lower" lower case (scripts.ts lowerText), "none" as transcribed. */
     case: "none" | "upper" | "lower";
     lineHeight: number;
+    /**
+     * Per script the face that draws it when this font has none, replacing
+     * script-support.json's shared fallbacks for this style (scripts.ts
+     * fontFallbacks: set by resolveStyle for docs of version 3).
+     */
+    fallbacks?: Partial<Record<"latin" | "cyrillic" | "devanagari", string>>;
   };
   /** gradient: 2–4 colours top to bottom; stops: their offsets 0..1 (default: evenly spaced). */
   fill: { color: string; gradient?: readonly string[]; stops?: readonly number[] };

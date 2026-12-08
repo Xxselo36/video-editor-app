@@ -495,6 +495,20 @@ def test_magazine_spoken_word_changes_face_without_moving_the_bars():
     assert changed.sum() > 200
 
 
+@pytest.mark.parametrize("v, face", [(2, "inter-display-700:cyrillic"), (3, "oswald-700:cyrillic")])
+def test_the_doc_version_picks_one_words_cyrillic_face(v, face):
+    """Wave 3b: the layer follows the doc's version — One Word draws
+    Russian in Oswald for a version-3 doc and keeps Inter Display (the
+    last resort it always had) for a version-2 one."""
+    words = [{"id": f"r{i}", "text": t, "start": i * 0.4, "end": i * 0.4 + 0.35}
+             for i, t in enumerate("Привет как дела".split())]
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(words, preset="punch", lang="ru", docVersion=v)
+    plan = C.layer_plan(C._layer_input(spec, {"words": words, "breaks": []}, src, 100, []))
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["fonts"]["loaded"] == [face]
+
+
 # ── CJK with the job's subset ────────────────────────────────────────
 
 

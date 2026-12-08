@@ -14,6 +14,7 @@ import { drawCaptionSnapshot, sampleWords } from "@/features/captions-ui/snapsho
 import { loadEngine } from "@/features/landing/captions/engine";
 import { translate, useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
+import { DOC_VERSION } from "@/lib/captions/presetIds";
 import { presetSupport } from "@/lib/captions/scripts";
 import type { PresetId } from "@/lib/captions/types";
 import type { StyleChoice } from "./choices";
@@ -44,7 +45,7 @@ export const StyleTile = memo(function StyleTile({ presetId, look, selected, tab
   const plain = useRef<HTMLCanvasElement>(null);
   const framed = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<"idle" | "loading" | "done">("idle");
-  const own = presetSupport(presetId, lang).level !== "unavailable";
+  const own = presetSupport(presetId, lang, DOC_VERSION).level !== "unavailable";
   const sample = own ? t("app.start.styleSample") : translate("en", "app.start.styleSample");
   const drawLang = own ? lang : "en";
   const words = useMemo(() => sampleWords(sample.split(" ")), [sample]);
@@ -71,6 +72,8 @@ export const StyleTile = memo(function StyleTile({ presetId, look, selected, tab
           words,
           lang: drawLang,
           crop: "band",
+          // the upload makes a new doc: its rules
+          docVersion: DOC_VERSION,
         },
         { signal: ac.signal, onFontsLoading: () => setState((st) => (st === "done" ? st : "loading")) },
       );

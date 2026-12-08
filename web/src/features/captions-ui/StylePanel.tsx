@@ -24,6 +24,7 @@ import { BookmarkPlus, Check, ChevronRight, CaptionsOff, RotateCcw } from "lucid
 import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useLang, useT, type TFn } from "@/i18n";
 import {
+  docRules,
   ensureFonts,
   getPreset,
   listPresets,
@@ -65,8 +66,24 @@ export type StylePanelProps = {
 const selStyle = (st: DocState) => st.present.style;
 const selWords = (st: DocState) => st.present.words;
 const selLang = (st: DocState) => st.present.language;
+const selVersion = (st: DocState) => st.present.v;
 
-const HAS = Object.fromEntries(listPresets().map((p) => [p.id, p])) as Record<PresetId, ReturnType<typeof listPresets>[number]>;
+type PresetInfo = ReturnType<typeof listPresets>[number];
+const HAS_BY_RULES = new Map<number, Record<PresetId, PresetInfo>>();
+/**
+ * What Customize can change per preset in a doc of version `v` (its
+ * rules: version 3 gives Minimal, Subtitle Bar and Elegant a highlight
+ * row), made once per rule set.
+ */
+function presetInfo(v: number): Record<PresetId, PresetInfo> {
+  const rules = docRules(v);
+  let has = HAS_BY_RULES.get(rules);
+  if (!has) {
+    has = Object.fromEntries(listPresets(undefined, rules).map((p) => [p.id, p])) as Record<PresetId, PresetInfo>;
+    HAS_BY_RULES.set(rules, has);
+  }
+  return has;
+}
 const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds, slotBox };
 
 const nameKey = (id: PresetId) => `editor.style.preset.${id}` as MessageKey;
@@ -91,13 +108,15 @@ type TileProps = {
   videoRef: RefObject<HTMLVideoElement | null>;
   sample: readonly string[];
   lang: string | undefined;
+  /** The doc's version (EditDoc `v`): the rules the tile is drawn with. */
+  docVersion: number;
   why: string;
   disabled: boolean;
   onPick: (id: PresetId) => void;
   label: string;
 };
 
-const PresetTile = memo(function PresetTile({ info, selected, videoRef, sample, lang, why, disabled, onPick, label }: TileProps) {
+const PresetTile = memo(function PresetTile({ info, selected, videoRef, sample, lang, docVersion, why, disabled, onPick, label }: TileProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<"idle" | "loading" | "done">("idle");
   useEffect(() => {
@@ -120,6 +139,7 @@ const PresetTile = memo(function PresetTile({ info, selected, videoRef, sample, 
           words: sampleWords(sample),
           lang,
           crop: "band",
+          docVersion,
         },
         { signal: ac.signal, onFontsLoading: () => setState((s) => (s === "done" ? s : "loading")) },
       );
@@ -154,7 +174,7 @@ const PresetTile = memo(function PresetTile({ info, selected, videoRef, sample, 
       v?.removeEventListener("loadeddata", again);
       v?.removeEventListener("seeked", again);
     };
-  }, [info.id, info.available, sample, lang, videoRef]);
+  }, [info.id, info.available, sample, lang, docVersion, videoRef]);
   return (
     <li>
       <button
@@ -351,18 +371,22 @@ export default function StylePanel(p: StylePanelProps) {
   const style = useDocStore(p.doc, selStyle);
   const words = useDocStore(p.doc, selWords);
   const lang = useDocStore(p.doc, selLang) ?? undefined;
+  const docVersion = docRules(useDocStore(p.doc, selVersion));
   const [open, setOpen] = useState(false);
   // the transcript's first words, for the tiles (stable while the first words stay)
   const first = useMemo(() => shownWords(words).slice(0, 2).map((w) => w.text), [words]);
   const sampleKey = first.join(" ");
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sample = useMemo(() => first, [sampleKey]);
-  const tiles = useMemo(() => tileOrder(p.presetsLive, p.recommended, lang), [p.presetsLive, p.recommended, lang]);
+  const tiles = useMemo(
+    () => tileOrder(p.presetsLive, p.recommended, lang, docVersion),
+    [p.presetsLive, p.recommended, lang, docVersion],
+  );
   const current = style.presetId;
   const o = (style.overrides ?? {}) as StyleOverrides;
   const why = t("editor.style.unavailable", { lang: languageName(lang, ui) });
   const off = current === "none";
-  const preset = !off ? getPreset((current as PresetId) ?? "power") : null;
+  const preset = !off ? getPreset((current as PresetId) ?? "power", docVersion) : null;
 
   const pick = (id: PresetId | "none") => {
     p.apply((d) => setStyle(d, { presetId: id, overrides: d.style.overrides ?? {} }));
@@ -392,6 +416,7 @@ export default function StylePanel(p: StylePanelProps) {
       videoRef={p.videoRef}
       sample={sample}
       lang={lang}
+      docVersion={docVersion}
       why={why}
       disabled={!!p.readOnly}
       onPick={pick}
@@ -400,8 +425,8 @@ export default function StylePanel(p: StylePanelProps) {
   );
 
   const posValue = o.y === undefined ? "bottom" : o.y < 0.35 ? "top" : o.y < 0.6 ? "middle" : "bottom";
-  const resolved = resolveStyle(off ? "power" : current, o);
-  const hasHighlight = !off && HAS[current as PresetId]?.hasHighlight;
+  const resolved = resolveStyle(off ? "power" : current, o, undefined, { docVersion });
+  const hasHighlight = !off && presetInfo(docVersion)[current as PresetId]?.hasHighlight;
   const ownText = styleSwatch(preset, "text");
   const ownHighlight = styleSwatch(preset, "highlight");
   const swatchId = (off ? "power" : current) as PresetId;

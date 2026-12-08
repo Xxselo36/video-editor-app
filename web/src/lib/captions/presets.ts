@@ -18,12 +18,16 @@
  * GET /config after UX5): only live presets are offered in the Style panel
  * and accepted by the v2 render; the rest are "preview" (test page only).
  */
-import { DEFAULT_LIVE_PRESETS, DEFAULT_PRESET, PRESET_IDS, isPresetId } from "./presetIds";
+import { DEFAULT_LIVE_PRESETS, DEFAULT_PRESET, LEGACY_DOC_VERSION, PRESET_IDS, docRules, isPresetId } from "./presetIds";
+import { SUPPORT, fontFallbacks } from "./scripts";
 import type { CaptionAdjust, CaptionStyle, PresetId, ShadowLayer, StyleOverrides } from "./types";
 
 export {
   DEFAULT_LIVE_PRESETS,
   DEFAULT_PRESET,
+  DOC_VERSION,
+  LEGACY_DOC_VERSION,
+  docRules,
   LAUNCH_PRESETS,
   PICKER_ORDER,
   PRESET_GROUPS,
@@ -595,11 +599,48 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
   },
 };
 
-/** The preset's own style (no overrides, portrait position). */
-export function getPreset(id: PresetId): CaptionStyle | null {
+/**
+ * What docs of version 3 change in the twelve shipped presets (catalogue
+ * v2 §4). Docs of version 2 keep the presets above exactly, with any
+ * stored override (a highlight colour on Minimal stays ignored there).
+ * New presets look the same in every doc. Each rule edits a fresh copy.
+ */
+const V3_RULES: Partial<Record<PresetId, (s: CaptionStyle) => void>> = {
+  // the highlight row: a colour for the spoken word once the user picks one
+  // (without one the spoken word looks like the others, as in version 2)
+  minimal: (s) => {
+    s.highlight = { mode: "color" };
+  },
+  elegant: (s) => {
+    s.highlight = { mode: "color" };
+  },
+  // the same, and its bar sized from the page's real ink
+  subtitle: (s) => {
+    s.highlight = { mode: "color" };
+    s.boxFit = "ink";
+  },
+  // the chip's text follows the chip colour (near-black without an outline
+  // on light chips) and the chip encloses the word's real ink
+  boxed: (s) => {
+    s.highlight.textFollows = true;
+    s.boxFit = "ink";
+  },
+};
+
+/**
+ * The preset's own style (no overrides, portrait position) under the
+ * rules of a doc of version `docVersion` (default: version 2).
+ */
+export function getPreset(id: PresetId, docVersion: number = LEGACY_DOC_VERSION): CaptionStyle | null {
   if (id === "none") return null;
   const def = PRESETS[id];
-  return structuredCloneStyle({ presetId: id, ...def });
+  const s = structuredCloneStyle({ presetId: id, ...def });
+  if (docRules(docVersion) >= 3) {
+    V3_RULES[id]?.(s);
+    // One Word and Color Edge: Cyrillic in Oswald (script-support.json "v3")
+    if (SUPPORT.v3.fallbacks[s.font.id]) s.font.fallbacks = fontFallbacks(s.font.id, docVersion);
+  }
+  return s;
 }
 
 function structuredCloneStyle(s: CaptionStyle): CaptionStyle {
@@ -634,15 +675,26 @@ export type PresetInfo = {
   hasEmphasis: boolean;
 };
 
-export function listPresets(live: readonly string[] = parseLiveList(undefined)): PresetInfo[] {
-  return PRESET_IDS.map((id) => ({
-    id,
-    status: presetStatus(id, live),
-    nameKey: `captions.preset.${id}.name` as const,
-    descKey: `captions.preset.${id}.desc` as const,
-    hasHighlight: id !== "none" && PRESETS[id].highlight.mode !== "none",
-    hasEmphasis: id !== "none" && PRESETS[id].emphasis !== null,
-  }));
+/**
+ * Every preset with its status and what Customize can change on it, under
+ * the rules of a doc of version `docVersion` (default: version 2; the
+ * highlight row of Minimal, Subtitle Bar and Elegant exists from 3 on).
+ */
+export function listPresets(
+  live: readonly string[] = parseLiveList(undefined),
+  docVersion: number = LEGACY_DOC_VERSION,
+): PresetInfo[] {
+  return PRESET_IDS.map((id) => {
+    const s = getPreset(id, docVersion);
+    return {
+      id,
+      status: presetStatus(id, live),
+      nameKey: `captions.preset.${id}.name` as const,
+      descKey: `captions.preset.${id}.desc` as const,
+      hasHighlight: !!s && s.highlight.mode !== "none",
+      hasEmphasis: !!s && s.emphasis !== null,
+    };
+  });
 }
 
 /** Frame shape → default block centre y (review: 9:16 → 0.68, 16:9 → 0.85). */
@@ -693,7 +745,10 @@ export function onChipDark(chip: string): boolean {
 }
 
 /**
- * The style to draw: preset + per-video overrides, for a frame of W×H.
+ * The style to draw: preset + per-video overrides, for a frame of W×H,
+ * under the rules of the doc's version (`opts.docVersion`, the EditDoc's
+ * `v`; default 2, the rules every doc before version 3 keeps: callers
+ * pass the doc's `v`, or DOC_VERSION where no doc exists yet).
  * Returns null for "none". Unknown preset ids fall back to the default.
  * (offsetMs is a timing override: see timeline.ts `mapToOutput`.)
  */
@@ -701,9 +756,10 @@ export function resolveStyle(
   presetId: string,
   overrides: StyleOverrides = {},
   frame: { W: number; H: number } = { W: 1080, H: 1920 },
+  opts: { docVersion?: number } = {},
 ): CaptionStyle | null {
   const id: PresetId = isPresetId(presetId) ? presetId : DEFAULT_PRESET;
-  const s = getPreset(id);
+  const s = getPreset(id, opts.docVersion ?? LEGACY_DOC_VERSION);
   if (!s) return null;
   const o = overrides ?? {};
   s.layout.y = typeof o.y === "number" && Number.isFinite(o.y) ? clamp(o.y, 0.05, 0.95) : defaultY(s.layout.y, frame.W, frame.H);

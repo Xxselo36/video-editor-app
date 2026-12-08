@@ -280,14 +280,14 @@ describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 
     const input = { presetId: "power", frame: wide, frameW: 1920, frameH: 1080, words: WORDS, crop: "band" as const };
     const res = await drawCaptionSnapshot(canvas, { ...input, engine: { ...ENGINE, resolveStyle: resolve }, shape: { width: 9, height: 16 } });
     expect(res).toEqual({ ok: true, withFrame: true });
-    expect(resolve).toHaveBeenCalledWith("power", undefined, { W: 540, H: 960 });
+    expect(resolve).toHaveBeenCalledWith("power", undefined, { W: 540, H: 960 }, { docVersion: undefined });
     const px = pixels(canvas);
     expect(px.at(0, 0)).toEqual([0, 255, 0]);
     expect(px.at(199, 143)).toEqual([0, 255, 0]);
     expect(px.all().filter(yellow).length).toBeGreaterThan(100);
     // Without a shape: the picture's own.
     await drawCaptionSnapshot(onPage(100, 72), { ...input, engine: { ...ENGINE, resolveStyle: resolve } });
-    expect(resolve).toHaveBeenLastCalledWith("power", undefined, { W: 960, H: 540 });
+    expect(resolve).toHaveBeenLastCalledWith("power", undefined, { W: 960, H: 540 }, { docVersion: undefined });
   });
 
   it("band: a video without a frame yet leaves the backdrop, so the tile draws again later", async () => {
@@ -302,9 +302,10 @@ describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 
     const canvas = onPage(90, 160);
     const resolve = vi.fn(resolveStyle);
     const wide = picture(1920, 1080, ["#ff0000", "#00ff00", "#0000ff"]);
-    const res = await drawCaptionSnapshot(canvas, { engine: { ...ENGINE, resolveStyle: resolve }, presetId: "power", frame: wide, frameW: 1920, frameH: 1080, words: WORDS, crop: "frame" });
+    const res = await drawCaptionSnapshot(canvas, { engine: { ...ENGINE, resolveStyle: resolve }, presetId: "power", frame: wide, frameW: 1920, frameH: 1080, words: WORDS, crop: "frame", docVersion: 3 });
     expect(res).toEqual({ ok: true, withFrame: true });
-    expect(resolve).toHaveBeenCalledWith("power", undefined, { W: 540, H: 960 });
+    // the doc's version goes with it (the start screen's: a new doc's)
+    expect(resolve).toHaveBeenCalledWith("power", undefined, { W: 540, H: 960 }, { docVersion: 3 });
     expect([canvas.width, canvas.height]).toEqual([180, 320]);
     const px = pixels(canvas);
     expect(px.at(0, 0)).toEqual([0, 255, 0]);
@@ -315,7 +316,7 @@ describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 
   it("frame: the layout box keeps the output format exact (4:5) where the client size is rounded", async () => {
     const resolve = vi.fn(resolveStyle);
     await drawCaptionSnapshot(onPage(298, 372.5), { engine: { ...ENGINE, resolveStyle: resolve }, presetId: "karaoke", overrides: { wordsPerPage: 2 }, frame: null, frameW: 0, frameH: 0, words: WORDS, crop: "frame" });
-    expect(resolve).toHaveBeenCalledWith("karaoke", { wordsPerPage: 2 }, { W: 540, H: 675 });
+    expect(resolve).toHaveBeenCalledWith("karaoke", { wordsPerPage: 2 }, { W: 540, H: 675 }, { docVersion: undefined });
   });
 
   it("onFontsLoading runs before the fonts are awaited; after an abort nothing is drawn", async () => {

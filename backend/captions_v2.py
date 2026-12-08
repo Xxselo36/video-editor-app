@@ -229,7 +229,7 @@ def decide(job: Any, style: dict[str, Any] | None = None) -> tuple[str, str]:
     if pid not in edit_doc.live_presets():
         return "v1", f"preset_not_live:{pid}"
     lang = job.doc.get("language") or job.language
-    if edit_doc.support_level(pid, lang) == "unavailable":
+    if edit_doc.support_level(pid, lang, edit_doc.doc_version(job.doc)) == "unavailable":
         return "v1", f"script_unsupported:{pid}/{edit_doc.norm_lang(lang)}"
     return "v2", f"{mode}:{pid}"
 
@@ -251,7 +251,8 @@ def editor_engine(job: Any) -> str:
         return "v1"
     pid = style_for(job)["presetId"]
     lang = job.doc.get("language") or job.language
-    if pid not in edit_doc.live_presets() or edit_doc.support_level(pid, lang) == "unavailable":
+    if pid not in edit_doc.live_presets() or edit_doc.support_level(
+            pid, lang, edit_doc.doc_version(job.doc)) == "unavailable":
         return "v1"
     return mode
 
@@ -374,6 +375,9 @@ def build_spec(job: Any, subtitles: list | None, style: dict[str, Any]) -> dict[
         "v": SPEC_VERSION,
         "engine": "v2",
         "style": style,
+        # the rules the style follows (doc.py doc_version; the layer's
+        # resolveStyle): a doc made before wave 3b keeps those of v 2
+        "docVersion": edit_doc.doc_version(doc),
         "language": lang,
         "words": source_words(subtitles, doc.get("words")),
         "fonts": fonts,
@@ -502,6 +506,7 @@ def prepare_render(store: Any, job_id: str, job: Any,
         return None
     snapshot = {"v": 2, "gen": int(job.render_gen or 0),
                 "source": "units", "style": copy.deepcopy(style),
+                "docVersion": spec.get("docVersion"),
                 "language": spec["language"], "words": spec["words"]}
     store.modify(job_id, lambda cur: {"render_doc": snapshot})
     return spec
@@ -839,6 +844,9 @@ def _layer_input(spec: dict[str, Any], mapped: dict[str, Any], src: dict[str, An
         # the layer draws them as the editor's preview does.
         "style": {"presetId": style.get("presetId") or "none",
                   "overrides": dict(style.get("overrides") or {})},
+        # a spec of an API before wave 3b has none: the layer then follows
+        # the rules of version-2 docs, as that API's editor did
+        "docVersion": spec.get("docVersion") or edit_doc.LEGACY_DOC_VERSION,
         "lang": spec.get("language") or "en",
         "W": src["W"], "H": src["H"], "fps": src["fps"], "frames": frames,
         "fontsDir": str(Path(os.environ.get("CLEO_CAPTION_FONTS_DIR") or FONTS_DIR)),

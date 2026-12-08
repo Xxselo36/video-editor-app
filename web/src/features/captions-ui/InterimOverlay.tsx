@@ -24,6 +24,7 @@
 import { memo, useEffect, useRef, type RefObject } from "react";
 import {
   CaptionRenderer,
+  LEGACY_DOC_VERSION,
   ensureFonts,
   resolveStyle,
   type CaptionStyle,
@@ -187,7 +188,11 @@ function InterimOverlay({ videoRef, phrases, units, captionPreset, mode, segment
     const prepare = () => {
       if (!L.W || !L.H) return;
       const ref = interimStyleRef(presetRef.current);
-      const style: CaptionStyle | null = pinV1Geometry(resolveStyle(ref.presetId, ref.overrides, { W: L.W, H: L.H }), presetRef.current);
+      // a v1 job has no doc: the rules of version-2 docs (the shipped presets as they were)
+      const style: CaptionStyle | null = pinV1Geometry(
+        resolveStyle(ref.presetId, ref.overrides, { W: L.W, H: L.H }, { docVersion: LEGACY_DOC_VERSION }),
+        presetRef.current,
+      );
       const gen = ++L.gen;
       if (!style || style.presetId === "none") {
         L.renderer?.dispose();

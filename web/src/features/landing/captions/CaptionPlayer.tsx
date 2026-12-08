@@ -39,7 +39,7 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } fro
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { presetSupport } from "@/lib/captions/scripts";
-import { LAUNCH_PRESETS } from "@/lib/captions/presetIds";
+import { DOC_VERSION, LAUNCH_PRESETS } from "@/lib/captions/presetIds";
 import type { PresetId } from "@/lib/captions/types";
 import { cx } from "@/components/ui/cx";
 import { CaptionPoster } from "../CaptionFrame";
@@ -80,7 +80,7 @@ const START_SHARE = 0.6;
 /** The three styles this language can show (fewer only where captions
  *  aren't supported at all). */
 function ringStyles(lang: string): PresetId[] {
-  const ok = (id: PresetId) => presetSupport(id, lang).level !== "unavailable";
+  const ok = (id: PresetId) => presetSupport(id, lang, DOC_VERSION).level !== "unavailable";
   const named = new Set<PresetId>(LOOKS.flat());
   const out: PresetId[] = [];
   for (const look of LOOKS) {

@@ -5665,7 +5665,8 @@ def _doc_captions(job: Job) -> dict[str, Any]:
         "caption_engine": captions_v2.editor_engine(job),
         "render_style": style,
         "presets_live": edit_doc.live_presets(),
-        "recommended": [p for p in edit_doc.recommended(lang, aspect, wps, style["presetId"])
+        "recommended": [p for p in edit_doc.recommended(lang, aspect, wps, style["presetId"],
+                                                         edit_doc.doc_version(doc))
                         if p != "none"][:3],
     }
 

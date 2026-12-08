@@ -42,6 +42,12 @@ export type LayerInput = {
   breaks?: number[];
   /** {presetId, overrides}; presetId "none" (or null) draws nothing. */
   style: { presetId: string; overrides?: StyleOverrides } | null;
+  /**
+   * The EditDoc's version (`v`): the rules its style follows (presets.ts
+   * resolveStyle). Absent (an API before wave 3b, a job without a doc):
+   * the rules of version-2 docs.
+   */
+  docVersion?: number;
   lang?: string;
   W: number;
   H: number;
@@ -116,7 +122,9 @@ export async function prepare(input: LayerInput, deps: LayerDeps): Promise<Prepa
   const loader = nodeFontLoader(deps.GlobalFonts, { fontsDir: input.fontsDir });
   setDefaultFontLoader(loader);
   const { W, H, lang } = input;
-  const style = input.style ? resolveStyle(input.style.presetId, input.style.overrides ?? {}, { W, H }) : null;
+  const style = input.style
+    ? resolveStyle(input.style.presetId, input.style.overrides ?? {}, { W, H }, { docVersion: input.docVersion })
+    : null;
   const empty: LayerPlan = {
     v: LAYER_VERSION,
     band: null,
@@ -130,7 +138,7 @@ export async function prepare(input: LayerInput, deps: LayerDeps): Promise<Prepa
   if (!style || !input.words.length) return { input, style, renderer: null, plan: empty };
   const fonts = await ensureFonts(style, { lang, text: input.words.map((w) => w.text), loader });
   const alt = highlightFontId(style);
-  const stripped = input.words.reduce((n, w) => n + stripUndrawable(w.text, style.font.id, lang, alt).removed, 0);
+  const stripped = input.words.reduce((n, w) => n + stripUndrawable(w.text, style.font.id, lang, alt, style.font.fallbacks).removed, 0);
   const surface = (w: number, h: number): Surface => {
     const canvas = deps.createCanvas(w, h);
     return { canvas, ctx: canvas.getContext("2d") as Ctx2D };

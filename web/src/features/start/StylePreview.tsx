@@ -11,6 +11,7 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import { drawCaptionSnapshot, sampleWords } from "@/features/captions-ui/snapshot";
 import { loadEngine } from "@/features/landing/captions/engine";
 import { translate, useLang, useT } from "@/i18n";
+import { DOC_VERSION } from "@/lib/captions/presetIds";
 import { presetSupport } from "@/lib/captions/scripts";
 import { outputShape } from "./choices";
 import { useStartView } from "./pendingStart";
@@ -26,7 +27,7 @@ export function StylePreview({ frame }: { frame: HTMLImageElement | null }) {
   const ratio = shape ? shape.width / shape.height : 9 / 16;
   const one = useRef<HTMLCanvasElement>(null);
   const two = useRef<HTMLCanvasElement>(null);
-  const own = presetSupport(presetId, lang).level !== "unavailable";
+  const own = presetSupport(presetId, lang, DOC_VERSION).level !== "unavailable";
   const sample = own ? t("app.start.styleSample") : translate("en", "app.start.styleSample");
   const drawLang = own ? lang : "en";
 
@@ -58,6 +59,8 @@ export function StylePreview({ frame }: { frame: HTMLImageElement | null }) {
           words: sampleWords(sample.split(" ")),
           lang: drawLang,
           crop: "frame",
+          // the upload makes a new doc: its rules
+          docVersion: DOC_VERSION,
         },
         { signal: ac.signal },
       );

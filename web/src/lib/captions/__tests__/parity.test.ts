@@ -263,7 +263,26 @@ const ADJUST_CELLS: [string, string][] = [
   ["boxed", "ja"],
 ];
 
-async function checkCell(preset: string, lang: string, overrides?: StyleOverrides) {
+/**
+ * Docs of version 3 (catalogue v2 §4): the shipped presets' new rules —
+ * Highlight Box's chip text following a light chip and its ink-sized chip
+ * (Ü, Devanagari-free scripts, CJK), Subtitle Bar's ink-sized bar with a
+ * highlight colour, Minimal's and Elegant's highlight colour, and One
+ * Word / Color Edge drawing Russian in their Oswald fallback.
+ */
+const V3_CELLS: [string, string, StyleOverrides][] = [
+  ["boxed", "de", { highlightColor: "#FFE600" }],
+  ["boxed", "ru", {}],
+  ["boxed", "ja", { highlightColor: "#FFFFFF" }],
+  ["subtitle", "de", { highlightColor: "#FFE600" }],
+  ["subtitle", "hi", {}],
+  ["minimal", "en", { highlightColor: "#FF5CA8" }],
+  ["elegant", "ru", { highlightColor: "#7CF3FF" }],
+  ["punch", "ru", {}],
+  ["edge", "ru", { highlightColor: "#FF3B3B" }],
+];
+
+async function checkCell(preset: string, lang: string, overrides?: StyleOverrides, docVersion?: number) {
   if (lang === "ja" && !cjk) {
     expect(REQUIRED, "no CJK subset (python3 + fontTools) — ja parity not checked").toBe(false);
     return;
@@ -271,7 +290,7 @@ async function checkCell(preset: string, lang: string, overrides?: StyleOverride
   const words = wordsFor(lang);
   const fonts = lang === "ja" && cjk ? [{ id: cjk.id, json: cjk.jsonPath, file: cjk.ttf }] : [];
   const prep = await prepare(
-    { words, style: { presetId: preset, overrides }, lang, W, H, fps: 30, frames: 0, fontsDir: FONTS_DIR, fonts },
+    { words, style: { presetId: preset, overrides }, docVersion, lang, W, H, fps: 30, frames: 0, fontsDir: FONTS_DIR, fonts },
     deps,
   );
   if (overrides?.captions) expect(prep.renderer!.pages.some((p) => p.adjust), "an adjusted page").toBe(true);
@@ -289,6 +308,7 @@ async function checkCell(preset: string, lang: string, overrides?: StyleOverride
     {
       preset,
       overrides,
+      docVersion,
       lang,
       words,
       times,
@@ -349,6 +369,8 @@ describe.skipIf(!HAVE_CHROMIUM)("caption parity: Chromium preview ↔ render lay
   it.each(cells)("%s · %s", (preset, lang) => checkCell(preset, lang), 60_000);
 
   it.each(ADJUST_CELLS)("%s · %s with per-caption position / size", (preset, lang) => checkCell(preset, lang, adjusted(wordsFor(lang))), 60_000);
+
+  it.each(V3_CELLS)("%s · %s in a doc of version 3 %j", (preset, lang, overrides) => checkCell(preset, lang, overrides, 3), 60_000);
 
   it("mean SSIM over the matrix", () => {
     expect(scores.length).toBeGreaterThan(100);

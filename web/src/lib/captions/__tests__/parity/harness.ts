@@ -17,6 +17,8 @@ export type CellRequest = {
   preset: string;
   /** Style overrides (UT5: per-caption position / size). */
   overrides?: StyleOverrides;
+  /** The doc's version (presets.ts resolveStyle); absent: version 2. */
+  docVersion?: number;
   lang: string;
   words: CaptionWord[];
   times: number[];
@@ -41,7 +43,7 @@ async function cell(req: CellRequest) {
     registered.add(req.cjk.id);
   }
   const { W, H, lang, band } = req;
-  const style = resolveStyle(req.preset, req.overrides ?? {}, { W, H });
+  const style = resolveStyle(req.preset, req.overrides ?? {}, { W, H }, { docVersion: req.docVersion });
   if (!style) throw new Error(`no style ${req.preset}`);
   const fonts = await ensureFonts(style, { lang, text: req.words.map((w) => w.text) });
   const r = new CaptionRenderer({ words: req.words, style, W, H, lang, surface: browserSurface });

@@ -283,7 +283,8 @@ function setFont(c: Ctx, r: WordBox) {
   const key = `${fid}|${w.script}|${r.px}`;
   let font = c.fonts.get(key);
   if (!font) {
-    font = cssFont(faceChain(fid, c.lang, w.script), r.px);
+    // the style's own fallbacks (docs of version 3) belong to its own font, not the spoken word's
+    font = cssFont(faceChain(fid, c.lang, w.script, fid === c.style.font.id ? c.style.font.fallbacks : undefined), r.px);
     c.fonts.set(key, font);
   }
   c.ctx.font = font;

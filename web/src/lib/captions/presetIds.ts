@@ -87,6 +87,24 @@ export const PRESET_GROUPS: readonly { id: PresetGroup; presets: readonly Preset
 /** Every launch preset in picker order (the sections one after the other). */
 export const PICKER_ORDER: readonly PresetId[] = PRESET_GROUPS.flatMap((g) => g.presets);
 
+/**
+ * The EditDoc version new docs get (backend/doc.py DOC_VERSION). A doc's
+ * `v` picks the rules its style follows (catalogue v2 §4): docs of
+ * version 2 (every project made before wave 3b) keep the twelve shipped
+ * presets exactly as they were, with any stored override; version 3 gives
+ * Minimal, Subtitle Bar and Elegant a highlight colour, Highlight Box a
+ * chip whose text follows it, ink-sized chips and bars, and One Word /
+ * Color Edge their Cyrillic fallback. A doc keeps its `v` when edited.
+ */
+export const DOC_VERSION = 3;
+/** The rules for docs before DOC_VERSION 3 (and the default where no doc is known). */
+export const LEGACY_DOC_VERSION = 2;
+
+/** A doc's `v` as the rule set it picks: 3 for 3 and later, else 2 (missing, malformed, older). */
+export function docRules(v: unknown): 2 | 3 {
+  return typeof v === "number" && Number.isFinite(v) && v >= 3 ? 3 : 2;
+}
+
 export function isPresetId(id: unknown): id is PresetId {
   return typeof id === "string" && (PRESET_IDS as readonly string[]).includes(id);
 }

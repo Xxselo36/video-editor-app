@@ -227,6 +227,8 @@ export async function drawCaptionSnapshot(
     words: CaptionWord[];
     lang?: string;
     crop: "band" | "frame";
+    /** The doc's version (EditDoc `v`); DOC_VERSION for a doc not made yet (start screen). */
+    docVersion?: number;
   },
   opts: { onFontsLoading?: () => void; signal?: AbortSignal } = {},
 ): Promise<{ ok: boolean; withFrame: boolean }> {
@@ -240,7 +242,7 @@ export async function drawCaptionSnapshot(
   const k = SHORT_SIDE / Math.min(ow, oh);
   const W = Math.round(ow * k);
   const H = Math.round(oh * k);
-  const style = engine.resolveStyle(presetId, input.overrides as StyleOverrides | undefined, { W, H });
+  const style = engine.resolveStyle(presetId, input.overrides as StyleOverrides | undefined, { W, H }, { docVersion: input.docVersion });
   if (!style) return NOT_DRAWN;
   // one word per caption: the sample's first word (spoken last, it would be the second)
   const words = oneWordPerPage(style) ? input.words.slice(0, 1) : input.words;

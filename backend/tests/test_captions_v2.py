@@ -750,3 +750,30 @@ def test_render_r2_signature_takes_captions_last():
                    '"web/public/fonts/captions"', '"web/src/lib/captions"'):
         assert needle in src, needle
     assert storage is not None
+
+
+def test_the_doc_version_reaches_the_layer(monkeypatch):
+    """Wave 3b: the render draws a doc's style under its own version's
+    rules — the spec carries the doc's `v`, the layer input passes it on,
+    and a spec of an API before wave 3b (none) means version 2."""
+    v3 = _job(doc={**_doc(), "v": 3})
+    assert C.build_spec(v3, UNITS, C.style_for(v3))["docVersion"] == 3
+    old = _job()                                                     # every doc before: v 2
+    spec = C.build_spec(old, UNITS, C.style_for(old))
+    assert spec["docVersion"] == 2
+    mapped = C.output_words(spec, [{"start": 0.0, "end": 3.0, "speed": 1.0}])
+    src = {"W": 540, "H": 960, "fps": 30.0}
+    assert C._layer_input({**spec, "docVersion": 3}, mapped, src, 90, [])["docVersion"] == 3
+    legacy = {k: v for k, v in spec.items() if k != "docVersion"}
+    assert C._layer_input(legacy, mapped, src, 90, [])["docVersion"] == 2
+
+
+@pytest.mark.parametrize("v, engine", [(2, "v1"), (3, "v2")])
+def test_one_word_in_russian_is_v2_only_in_version_3_docs(monkeypatch, v, engine):
+    """One Word (Anton, no Cyrillic) draws Russian in Oswald in docs of
+    version 3; a version-2 doc keeps today's answer (v1, script_unsupported)."""
+    monkeypatch.setenv("CLEO_CAPTION_ENGINE", "v2")
+    job = _job(language="ru", settings={"caption_style": "punch"},
+               doc={**_doc({"presetId": "punch", "overrides": {}}, lang="ru"), "v": v})
+    assert C.decide(job)[0] == engine
+    assert C.editor_engine(job) == engine

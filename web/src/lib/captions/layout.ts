@@ -359,7 +359,7 @@ function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: s
   const words = units.map((u): PageWord => {
     const text = caseText(u.source, style.font.case, lang);
     const script = wordScript(text, geo.langScript);
-    const chain = faceChain(style.font.id, lang, script);
+    const chain = faceChain(style.font.id, lang, script, style.font.fallbacks);
     const m = measureText(text, chain);
     // "font" highlight: the word measured in the spoken face too (both
     // chains are strict: ensureFonts loads their tables first)
@@ -448,7 +448,7 @@ export function buildPages(
   else {
     units = [];
     words.forEach((w, index) => {
-      const source = clean(stripUndrawable(w.text, style.font.id, lang, highlightFontId(style)).text);
+      const source = clean(stripUndrawable(w.text, style.font.id, lang, highlightFontId(style), style.font.fallbacks).text);
       if (!source) return;
       units.push({ index, ...(w.id ? { id: w.id } : {}), source, start: w.start, end: w.end, breakBefore: w.breakBefore });
     });

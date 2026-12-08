@@ -27,6 +27,7 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { PresetId, StyleOverrides } from "@/lib/captions/types";
 import type { CaptionRenderer } from "@/lib/captions/cache";
+import { DOC_VERSION } from "@/lib/captions/presetIds";
 import { cx } from "@/components/ui/cx";
 import { loadEngine } from "./engine";
 import { subscribe } from "./ticker";
@@ -153,7 +154,8 @@ export function LiveCaption({
       const { W, H } = size;
       const engine = await loadEngine().catch(() => null);
       if (!alive || !engine) return;
-      const style = engine.resolveStyle(preset, JSON.parse(overridesKey) as StyleOverrides, { W, H });
+      // the landing shows the looks a new project gets: the rules of a new doc
+      const style = engine.resolveStyle(preset, JSON.parse(overridesKey) as StyleOverrides, { W, H }, { docVersion: DOC_VERSION });
       if (!style) return;
       const fonts = await engine.ensureFonts(style, { lang, text: words.map((w) => w.text) }).catch(() => null);
       if (!alive || !fonts?.ok || size.W !== W || size.H !== H) return;
