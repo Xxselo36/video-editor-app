@@ -217,14 +217,12 @@ export function ProjectRow({
   // Waiting for "Let's go" here, or in the tab that uploads it.
   const waits = awaitingGo || (elsewhere && Boolean(p.upload?.awaitingGo));
   const uploadsHere = useUploadsRunning();
-  // Cleo works on it: grey, blurred, not a way in; the percent on its
-  // frame (the analysis' progress only), never lower than before.
+  // Cleo works on it: grey, blurred, not a way in.
   const busy = p.state === "processing";
   const queued = (p.state === "processing" || p.state === "exporting") && p.stage === "queued";
-  const workPct = usePercent(p.id, busy ? p.progress : null);
-  // The clock of the relative times, and of the time left (every few
-  // seconds while Cleo works on it: it counts down while the percent
-  // stands still).
+  // The clock of the relative times, and of the percent and the time
+  // left (every few seconds while Cleo works on it: they go on while the
+  // server's percent stands still).
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), busy ? 5_000 : 60_000);
@@ -233,6 +231,13 @@ export function ProjectRow({
   // When its analysis began: the server's, else when this page first saw
   // it out of the line (none while it waits there).
   const workStart = useWorkStart(p.id, p.analysisStartedAt, busy && !queued, now);
+  // The percent on its frame: the analysis' progress or the time's
+  // estimate, whichever is higher, never lower than before.
+  const { shown: workPct, server: serverPct } = usePercent(p.id, busy ? p.progress : null, {
+    duration: p.duration,
+    startedAt: workStart,
+    now,
+  });
   const fresh = useFresh(p.state);
   const news = useNews(p.state, p.renderFailed);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -340,7 +345,7 @@ export function ProjectRow({
           word: workPct === null ? undefined : formatPct(workPct, lang),
           text: queued
             ? queueLine(p.queuePosition, t)
-            : workLine(timeLeft({ duration: p.duration, startedAt: workStart, now, percent: workPct }), t, lang, "row"),
+            : workLine(timeLeft({ duration: p.duration, startedAt: workStart, now, percent: serverPct }), t, lang, "row"),
         };
       case "exporting":
         return { dot: "export", text: t("app.projects.badge.exporting") };
