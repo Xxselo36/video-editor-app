@@ -273,7 +273,7 @@ export const ruEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.script": "Каллиграфия",
   "editor.style.preset.notes": "Заметки",
   "editor.style.preset.retro": "Ретро",
-  "editor.style.preset.typewriter": "Печатная машинка",
+  "editor.style.preset.typewriter": "Машинопись",
   "editor.style.preset.pixel": "8-бит",
   "editor.style.preset.terminal": "Терминал",
   "editor.style.preset.none": "Выкл.",

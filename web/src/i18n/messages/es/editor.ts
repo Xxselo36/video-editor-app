@@ -273,7 +273,7 @@ export const esEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.script": "Caligrafía",
   "editor.style.preset.notes": "Notas",
   "editor.style.preset.retro": "Retro",
-  "editor.style.preset.typewriter": "Máquina de escribir",
+  "editor.style.preset.typewriter": "Mecanografía",
   "editor.style.preset.pixel": "8 bits",
   "editor.style.preset.terminal": "Terminal",
   "editor.style.preset.none": "Sin subtítulos",

@@ -258,7 +258,7 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await expect(text.getByRole("button", { name: "#22E55B" })).toHaveCount(0);
   });
 
-  test("wave 3a: every style's name fits its tile in each of the 14 languages", async ({ page, stub }, info) => {
+  test("wave 3a: every style's name fits its tile in each of the 14 languages, also as the picked tile's name", async ({ page, stub }, info) => {
     test.skip(info.project.name !== "desktop", "the desktop tiles are the narrowest for a name (the phone's three columns fit)");
     test.setTimeout(240_000);
     const job = await stub.seed("review_speech");
@@ -270,12 +270,29 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
       await openStyle(page);
       const tiles = page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])");
       await expect(tiles).toHaveCount(37);
-      const over = await tiles.evaluateAll((els) =>
-        els
-          .map((t) => ({ id: t.getAttribute("data-testid")!.slice("ed-tile-".length), n: t.children[1] as HTMLElement }))
-          .filter(({ n }) => n.scrollWidth > n.clientWidth)
-          .map(({ id }) => id),
-      );
+      // The picked tile's name is drawn heavier (aria-pressed="true" in
+      // captions.module.css), so each name is measured as it is and as
+      // the picked one: its text's width against the name's box.
+      const over = await tiles.evaluateAll((els) => {
+        const wider = (n: HTMLElement) => {
+          const r = document.createRange();
+          r.selectNodeContents(n);
+          return r.getBoundingClientRect().width > n.getBoundingClientRect().width + 0.01;
+        };
+        return els
+          .map((t) => {
+            const n = t.children[1] as HTMLElement;
+            const was = t.getAttribute("aria-pressed");
+            const plain = n.scrollWidth > n.clientWidth || wider(n);
+            t.setAttribute("aria-pressed", "true");
+            const picked = wider(n);
+            if (was === null) t.removeAttribute("aria-pressed");
+            else t.setAttribute("aria-pressed", was);
+            return { id: t.getAttribute("data-testid")!.slice("ed-tile-".length), over: plain || picked };
+          })
+          .filter(({ over }) => over)
+          .map(({ id }) => id);
+      });
       // Japanese "Highlight Box" was cut before wave 3a (its long katakana); nothing else may be
       if (over.filter((id) => !(lang === "ja" && id === "boxed")).length) cut[lang] = over;
     }
