@@ -94,18 +94,27 @@ describe("Text tab marker and Style panel", () => {
     expect(adjustedWordIds(null).size).toBe(0);
   });
 
-  it("tiles: recommended first (live and available only), the rest in launch order", () => {
+  it("tiles: recommended first (live and available only), the rest by section in picker order", () => {
     const en = tileOrder(null, ["power", "punch", "karaoke"], "en");
     expect(en.recommended.map((t) => t.id)).toEqual(["power", "punch", "karaoke"]);
-    expect(en.rest).toHaveLength(9);
+    // 12 shipped + 6 catalogue v2 presets, 3 of them on top (was 9 of 12 before the catalogue)
+    expect(en.rest).toHaveLength(15);
     expect(en.rest.every((t) => t.available)).toBe(true);
-    // Russian: Mega, Clipper and One Word can't caption Cyrillic — greyed, never recommended
+    expect(en.groups.map((g) => g.id)).toEqual(["hook", "sync", "read", "style", "fx"]);
+    expect(en.groups[0].tiles.map((t) => t.id)).toEqual(["mega", "clipper", "edge", "extrude"]);
+    expect(en.groups[1].tiles.map((t) => t.id)).toEqual(["reveal", "boxed", "marker", "underline"]);
+    expect(en.groups[4].tiles.map((t) => t.id)).toEqual(["neon", "gradient", "metal", "glitch"]);
+    expect(en.rest.map((t) => t.id)).toEqual(en.groups.flatMap((g) => g.tiles.map((t) => t.id)));
+    // Russian: Mega, Clipper, One Word and Color Edge can't caption Cyrillic — greyed, never recommended
     const ru = tileOrder(null, ["clipper", "power"], "ru");
     expect(ru.recommended.map((t) => t.id)).toEqual(["power"]);
-    expect(ru.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(["mega", "clipper", "punch"]);
-    // only live presets
-    const narrow = tileOrder(["power", "clipper", "none"], [], "en");
-    expect([...narrow.recommended, ...narrow.rest].map((t) => t.id)).toEqual(["power", "clipper"]);
+    expect(ru.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(["mega", "clipper", "punch", "edge"]);
+    // only live presets; a section without live presets is left out
+    const narrow = tileOrder(["power", "clipper", "metal", "none"], [], "en");
+    expect([...narrow.recommended, ...narrow.rest].map((t) => t.id)).toEqual(["power", "clipper", "metal"]);
+    expect(narrow.groups.map((g) => g.id)).toEqual(["hook", "fx"]);
+    // a section whose only tile is recommended goes too
+    expect(tileOrder(null, ["elegant"], "en").groups.map((g) => g.id)).toEqual(["hook", "sync", "read", "fx"]);
   });
 });
 

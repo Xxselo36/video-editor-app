@@ -1,8 +1,10 @@
 /**
  * The launch caption styles (UT2; PLAN 3.5, owner decisions 2026-09-30).
  *
- * Twelve presets plus "none". Default for new users: power. Values come
- * from the audited lab presets (G1 gallery). Sizes are × the frame's short
+ * The twelve shipped presets plus the catalogue v2 additions (wave 1:
+ * Color Edge, 3D, Marker, Underline, Metal, Glitch) and "none". Default
+ * for new users: power. The shipped values come from the audited lab
+ * presets (G1 gallery); the new ones from the approved catalogue v2. Sizes are × the frame's short
  * side; stroke, shadow, glow and boxes are × the font size; y is the centre
  * of the text block (0 top, 1 bottom) for portrait frames.
  *
@@ -13,34 +15,19 @@
  * GET /config after UX5): only live presets are offered in the Style panel
  * and accepted by the v2 render; the rest are "preview" (test page only).
  */
-import type { CaptionAdjust, CaptionStyle, PresetId, StyleOverrides } from "./types";
+import { DEFAULT_LIVE_PRESETS, DEFAULT_PRESET, PRESET_IDS, isPresetId } from "./presetIds";
+import type { CaptionAdjust, CaptionStyle, PresetId, ShadowLayer, StyleOverrides } from "./types";
 
-export const DEFAULT_PRESET: PresetId = "power";
-
-/** Tile order in the Style panel (UT5 puts recommended ones first). */
-export const LAUNCH_PRESETS = [
-  "power",
-  "mega",
-  "clipper",
-  "karaoke",
-  "boxed",
-  "punch",
-  "reveal",
-  "neon",
-  "gradient",
-  "elegant",
-  "subtitle",
-  "minimal",
-] as const satisfies readonly PresetId[];
-
-export const PRESET_IDS: readonly PresetId[] = [...LAUNCH_PRESETS, "none"];
-
-/**
- * Live by default: all twelve (UT5 — every preset is in the parity suite,
- * __tests__/parity.test.ts). CLEO_CAPTION_PRESETS_LIVE narrows it on the
- * server; the editor gets the server's list with the doc.
- */
-export const DEFAULT_LIVE_PRESETS = "power,mega,clipper,karaoke,boxed,punch,reveal,neon,gradient,elegant,subtitle,minimal";
+export {
+  DEFAULT_LIVE_PRESETS,
+  DEFAULT_PRESET,
+  LAUNCH_PRESETS,
+  PICKER_ORDER,
+  PRESET_GROUPS,
+  PRESET_IDS,
+  isPresetId,
+  type PresetGroup,
+} from "./presetIds";
 
 type PresetDef = Omit<CaptionStyle, "presetId">;
 
@@ -62,6 +49,27 @@ const anim = (o: Partial<CaptionStyle["animation"]>): CaptionStyle["animation"] 
   ...o,
 });
 const HOLD = { holdSec: 0.35 };
+
+const hex2 = (n: number) => Math.round(n).toString(16).padStart(2, "0").toUpperCase();
+/**
+ * A 3D block: `n` hard layers from the farthest (dx, dy, colour `from`)
+ * to the nearest (dx/n, dy/n, colour `to`), drawn in that order so the
+ * nearest lies on top.
+ */
+export function extrusion(n: number, dx: number, dy: number, from: string, to: string): ShadowLayer[] {
+  const a = [1, 3, 5].map((i) => parseInt(from.slice(i, i + 2), 16));
+  const b = [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16));
+  return Array.from({ length: n }, (_, i) => {
+    const f = n > 1 ? i / (n - 1) : 1;
+    const k = (n - i) / n;
+    return {
+      color: `#${a.map((v, j) => hex2(v + (b[j] - v) * f)).join("")}`,
+      opacity: 1,
+      dx: +(dx * k).toFixed(6),
+      dy: +(dy * k).toFixed(6),
+    };
+  });
+}
 
 const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
   // Bold upper case, thick black outline, the spoken word yellow, numbers green.
@@ -218,11 +226,95 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
     layout: layout({ y: 0.74, wordsPerLine: 6, maxLines: 2, maxGapSec: 1 }),
     timing: { holdSec: 0.5 },
   },
-};
 
-export function isPresetId(id: unknown): id is PresetId {
-  return typeof id === "string" && (PRESET_IDS as readonly string[]).includes(id);
-}
+  // ── catalogue v2, wave 1 ──
+  // "Color Edge": tall white capitals in a yellow edge; the spoken word turns dark inside it.
+  edge: {
+    font: { id: "anton-400", size: 0.11, case: "upper", lineHeight: 1.02 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#FFD400", width: 0.09 },
+    shadow: { color: "#000000", opacity: 0.85, dx: 0, dy: 0.04, blur: 0.18 },
+    highlight: { mode: "scale", scale: 1.06, color: "#111111" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "rise", pageInSec: 0.22 }),
+    layout: layout({ y: 0.66, maxWidth: 0.84, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.2 }),
+    timing: HOLD,
+  },
+  // "3D": white capitals on a deep pink block; the spoken word pops out further.
+  extrude: {
+    font: { id: "rubik-800", size: 0.09, case: "upper", lineHeight: 1.28 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#3A0A24", width: 0.04 },
+    shadows: extrusion(20, 0.23, 0.27, "#7A0A42", "#FF4F97"),
+    highlight: { mode: "scale", scale: 1.14, layerScale: 1.9 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "pop", pageInSec: 0.14 }),
+    layout: layout({ y: 0.66, maxWidth: 0.82, wordsPerLine: 2, maxLines: 2, wordSpacing: 1.25 }),
+    timing: HOLD,
+  },
+  // "Marker": the spoken word gets a pink highlighter stroke over its
+  // x-height. Padding + half the slant stay within 40 % of the space
+  // (draw.ts BAR_GAP_SHARE), so the band never runs into the next word.
+  marker: {
+    font: { id: "poppins-800", size: 0.078, case: "none", lineHeight: 1.22 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#000000", width: 0.04 },
+    highlight: { mode: "bar", color: "#FF3EA5", opacity: 0.95, offset: -0.56, thickness: 0.68, padX: 0.02, radius: 0.02, slant: 0.15 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.18 }),
+    layout: layout({ wordsPerLine: 4, maxLines: 2, wordSpacing: 1.25 }),
+    timing: HOLD,
+  },
+  // "Underline": clean text; a yellow line grows under the spoken word.
+  underline: {
+    font: { id: "montserrat-800", size: 0.074, case: "none", lineHeight: 1.3 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.3, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.18 },
+    highlight: { mode: "bar", color: "#FFE600", edge: "#000000", offset: 0.16, thickness: 0.085, padX: 0.02, radius: 0.045 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.16 }),
+    layout: layout({ wordsPerLine: 4, maxLines: 2 }),
+    timing: HOLD,
+  },
+  // "Metal": polished silver capitals; the spoken word turns to gold.
+  metal: {
+    font: { id: "rubik-800", size: 0.1, case: "upper", lineHeight: 1.08 },
+    fill: { color: "#FFFFFF", gradient: ["#FFFFFF", "#BFC8DC", "#262B47", "#DCE3F2"], stops: [0, 0.5, 0.53, 1] },
+    stroke: { color: "#0B0D1E", width: 0.055 },
+    shadow: { color: "#000000", opacity: 0.55, dx: 0, dy: 0.05, blur: 0.1 },
+    highlight: { mode: "scale", scale: 1.08, gradient: ["#FFF7D6", "#FFD36A", "#6B3A00", "#FFE7A3"], stops: [0, 0.5, 0.53, 1] },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "pop", pageInSec: 0.12 }),
+    layout: layout({ y: 0.66, wordsPerLine: 2, maxLines: 2 }),
+    timing: HOLD,
+  },
+  // "Glitch": capitals with a red and cyan split; the spoken word splits wider.
+  // The soft shadow sits 0.06 em low (catalogue: 0.03): its blurred top edge
+  // then stays inside the parity suite's 2 px between Chromium and the
+  // render worker's Skia (0.03 put it 3 px apart on Montserrat Black).
+  glitch: {
+    font: { id: "montserrat-900", size: 0.1, case: "upper", lineHeight: 1.06 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#0A0A0A", width: 0.035 },
+    shadows: [
+      { color: "#FF1F5A", opacity: 0.95, dx: -0.045, dy: 0 },
+      { color: "#00E5FF", opacity: 0.95, dx: 0.045, dy: 0 },
+    ],
+    shadow: { color: "#000000", opacity: 0.55, dx: 0, dy: 0.06, blur: 0.16 },
+    highlight: { mode: "scale", scale: 1.08, layerScale: 2.2, color: "#FFD6E5" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.08 }),
+    layout: layout({ wordsPerLine: 3, maxLines: 2 }),
+    timing: { holdSec: 0.3 },
+  },
+};
 
 /** The preset's own style (no overrides, portrait position). */
 export function getPreset(id: PresetId): CaptionStyle | null {
@@ -333,11 +425,17 @@ export function resolveStyle(
     }
   }
   if (o.case === "none" || o.case === "upper") s.font.case = o.case;
+  // a text colour replaces the fill's gradient (Sunset, Metal)
   if (o.textColor && HEX.test(o.textColor)) s.fill = { color: o.textColor };
   if (o.highlightColor && HEX.test(o.highlightColor)) {
     const h = s.highlight;
     if (h.mode === "box") h.boxColor = o.highlightColor;
-    else if (h.mode !== "none") h.color = o.highlightColor;
+    else if (h.mode !== "none") {
+      // the spoken word's colour, or the bar's; it replaces the spoken word's gradient (Metal's gold)
+      h.color = o.highlightColor;
+      delete h.gradient;
+      delete h.stops;
+    }
   }
   if (o.animation === "none" || o.animation === "pop" || o.animation === "fade") {
     const a = s.animation;
@@ -346,8 +444,10 @@ export function resolveStyle(
       a.pageIn = "none";
       a.wordIn = o.animation;
     } else {
-      // the page comes in; an active-word pop stays only with "pop"
-      a.wordIn = a.wordIn === "pop" && o.animation === "pop" ? "pop" : "none";
+      // the page comes in; an active-word pop stays only with "pop", a
+      // bar's wipe (Marker, Underline) with any entrance but "none"
+      a.wordIn =
+        a.wordIn === "pop" && o.animation === "pop" ? "pop" : a.wordIn === "wipe" && o.animation !== "none" ? "wipe" : "none";
       a.pageIn = o.animation;
       a.pageInSec = o.animation === "pop" ? Math.max(a.pageInSec, 0.12) : 0.1;
     }

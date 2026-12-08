@@ -19,10 +19,12 @@ import {
 import { SUPPORT, presetSupport, scriptOfLang } from "../scripts";
 
 describe("launch presets", () => {
-  it("are exactly the owner's 12 plus none, default power", () => {
-    expect([...LAUNCH_PRESETS].sort()).toEqual(
-      ["boxed", "clipper", "elegant", "gradient", "karaoke", "mega", "minimal", "neon", "power", "punch", "reveal", "subtitle"],
+  it("are the owner's 12, then the catalogue v2's wave 1, plus none, default power", () => {
+    // the shipped twelve keep their places (landing .find picks, Hindi → Karaoke); wave 1 is appended
+    expect(LAUNCH_PRESETS.slice(0, 12)).toEqual(
+      ["power", "mega", "clipper", "karaoke", "boxed", "punch", "reveal", "neon", "gradient", "elegant", "subtitle", "minimal"],
     );
+    expect(LAUNCH_PRESETS.slice(12)).toEqual(["edge", "extrude", "marker", "underline", "metal", "glitch"]);
     expect(PRESET_IDS).toContain("none");
     expect(DEFAULT_PRESET).toBe("power");
     expect(getPreset("none")).toBeNull();
@@ -67,7 +69,7 @@ describe("launch presets", () => {
 });
 
 describe("live list", () => {
-  it("defaults to all twelve (UT5); 'all' opens every preset", () => {
+  it("defaults to every launch preset (12 shipped + wave 1); 'all' opens every preset", () => {
     expect(parseLiveList(undefined)).toEqual([...LAUNCH_PRESETS, "none"]);
     expect(DEFAULT_LIVE_PRESETS).toBe(LAUNCH_PRESETS.join(","));
     expect(parseLiveList("all")).toEqual([...PRESET_IDS]);

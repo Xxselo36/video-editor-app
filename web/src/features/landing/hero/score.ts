@@ -26,7 +26,7 @@
  * timings the stage's CSS shares are set on it as custom properties
  * (TakeStrip), so the steps below and the motion cannot drift apart.
  */
-import { LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { LAUNCH_PRESETS } from "@/lib/captions/presetIds";
 import { presetSupport, segmentsWithoutSpaces } from "@/lib/captions/scripts";
 import type { CaptionWord, PresetId } from "@/lib/captions/types";
 import { spokenUntil } from "../captions/words";

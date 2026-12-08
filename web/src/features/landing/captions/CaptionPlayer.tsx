@@ -39,7 +39,7 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } fro
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { presetSupport } from "@/lib/captions/scripts";
-import { LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { LAUNCH_PRESETS } from "@/lib/captions/presetIds";
 import type { PresetId } from "@/lib/captions/types";
 import { cx } from "@/components/ui/cx";
 import { CaptionPoster } from "../CaptionFrame";

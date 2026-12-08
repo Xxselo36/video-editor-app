@@ -23,6 +23,8 @@ export {
   DEFAULT_LIVE_PRESETS,
   DEFAULT_PRESET,
   LAUNCH_PRESETS,
+  PICKER_ORDER,
+  PRESET_GROUPS,
   captionAdjusts,
   PRESET_IDS,
   defaultY,
@@ -33,7 +35,7 @@ export {
   presetStatus,
   resolveStyle,
 } from "./presets";
-export type { PresetInfo, PresetStatus } from "./presets";
+export type { PresetGroup, PresetInfo, PresetStatus } from "./presets";
 export { PRESET_NAMES, presetName } from "./presetNames";
 export { V1_PRESETS, migratePresetId } from "./migrate";
 export { isEmphasis } from "./emphasis";

@@ -30,6 +30,12 @@
     "gradient": { "font": "poppins-900",           "latin": "native", "cyrillic": "fallback",    "devanagari": "native",      "cjk": "fallback" },
     "elegant":  { "font": "playfair-display-800i", "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "unavailable" },
     "subtitle": { "font": "inter-display-700",     "latin": "native", "cyrillic": "native",      "devanagari": "fallback",    "cjk": "fallback" },
-    "minimal":  { "font": "inter-display-700",     "latin": "native", "cyrillic": "native",      "devanagari": "fallback",    "cjk": "fallback" }
+    "minimal":  { "font": "inter-display-700",     "latin": "native", "cyrillic": "native",      "devanagari": "fallback",    "cjk": "fallback" },
+    "edge":     { "font": "anton-400",             "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "fallback" },
+    "extrude":  { "font": "rubik-800",             "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
+    "marker":   { "font": "poppins-800",           "latin": "native", "cyrillic": "fallback",    "devanagari": "native",      "cjk": "fallback" },
+    "underline":{ "font": "montserrat-800",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
+    "metal":    { "font": "rubik-800",             "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
+    "glitch":   { "font": "montserrat-900",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" }
   }
 }

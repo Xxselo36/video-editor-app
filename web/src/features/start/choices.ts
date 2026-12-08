@@ -20,7 +20,7 @@
  */
 import type { UploadSettings } from "@/features/upload/settings";
 import type { MessageKey } from "@/i18n/messages/en";
-import { DEFAULT_PRESET, LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { DEFAULT_PRESET, PICKER_ORDER } from "@/lib/captions/presetIds";
 import type { PresetId } from "@/lib/captions/types";
 import { DEFAULT_SETTINGS, settingsFromPrefs, type JobSettings, type SavedSettings, type TargetAspect } from "./defaults";
 import type { LastUsedPrefs } from "./lastUsed";
@@ -53,10 +53,11 @@ export type ChoiceSources = {
   live: readonly string[] | undefined;
 };
 
-/** The style tiles in launch order: the live presets. "Ohne Untertitel"
- *  is the row below them, always there. */
+/** The style tiles in the picker's order (its sections one after the
+ *  other, as the editor's Style tab shows them): the live presets.
+ *  "Ohne Untertitel" is the row below them, always there. */
 export function styleTiles(live: readonly string[] | undefined): PresetId[] {
-  return LAUNCH_PRESETS.filter((id) => !live || live.includes(id));
+  return PICKER_ORDER.filter((id) => !live || live.includes(id));
 }
 
 const offered = (id: string, live: readonly string[] | undefined) =>

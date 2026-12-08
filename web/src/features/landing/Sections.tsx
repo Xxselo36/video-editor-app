@@ -23,7 +23,7 @@ import { CaptionPoster } from "./CaptionFrame";
 import { LiveCaption, type LiveCaptionHandle } from "./captions/LiveCaption";
 import { Scene } from "./scene/Scene";
 import { presetSupport } from "@/lib/captions/scripts";
-import { LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { LAUNCH_PRESETS } from "@/lib/captions/presetIds";
 import { CtaLink, PASS_ROOT_MARGIN, PASS_THRESHOLDS, passShare, useInView, useReducedMotion } from "./shared";
 import styles from "./Landing.module.css";
 

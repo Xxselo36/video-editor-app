@@ -1,9 +1,13 @@
 /**
  * Drawing one caption state (captions.md §4.4.7 draw order):
  *   1. line / page boxes
- *   2. the active-word box
- *   3. glow, shadow and stroke of every word
+ *   2. the active-word box, or its bar (highlighter band, underline)
+ *   3. a) the hard shadow layers of every word (3D block, colour split)
+ *      b) glow, shadow and stroke of every word
  *   4. the fills on top (so a stroke never covers a neighbour's fill)
+ * Every addition of the catalogue v2 (bars, layers, gradient stops,
+ * rise / bounce / stomp / wipe) is opt-in style data: a style without it
+ * draws exactly as before.
  * The karaoke sweep of the active word is a separate layer (drawSweep)
  * that the caller clips to the spoken part.
  *
@@ -27,8 +31,7 @@ export type DrawState = {
   wordP: number;
 };
 
-const easeOutBack = (p: number) => {
-  const c1 = 1.70158;
+const easeOutBack = (p: number, c1 = 1.70158) => {
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
 };
@@ -60,13 +63,36 @@ export function textBand(style: CaptionStyle, layout: PageLayout, px = layout.px
     : { above: capH + 0.07 * px, below: 0.24 * px };
 }
 
+/** Most hard shadow layers a style may have (draw cost: each is a stroke and a fill per word). */
+export const MAX_SHADOW_LAYERS = 24;
+
+/** Largest page scale each page-in reaches in its quantized steps (pageBounds). */
+const MAX_PAGE_SCALE: Partial<Record<string, number>> = { bounce: 1.11, stomp: 1.43 };
+
 export function pageScale(style: CaptionStyle, pageP: number): number {
-  return style.animation.pageIn === "pop" && pageP < 1 ? 0.8 + 0.2 * easeOutBack(pageP) : 1;
+  if (pageP >= 1) return 1;
+  const k = style.animation.pageIn;
+  if (k === "pop") return 0.8 + 0.2 * easeOutBack(pageP);
+  // a springy overshoot (≈ 1.10 at its peak) and a landing from 1.45×
+  if (k === "bounce") return 0.5 + 0.5 * easeOutBack(pageP, 2.6);
+  if (k === "stomp") return 1 + 0.45 * (1 - easeOutCubic(pageP));
+  return 1;
 }
 
 export function pageAlpha(style: CaptionStyle, pageP: number): number {
-  return style.animation.pageIn === "fade" && pageP < 1 ? easeOutCubic(pageP) : 1;
+  if (pageP >= 1) return 1;
+  const k = style.animation.pageIn;
+  if (k === "fade" || k === "rise") return easeOutCubic(pageP);
+  if (k === "bounce" || k === "stomp") return Math.min(1, pageP * 3);
+  return 1;
 }
+
+/** "rise": how far (px) below its place the page is while it comes in. */
+export function pageShift(style: CaptionStyle, layout: PageLayout, pageP: number): number {
+  return style.animation.pageIn === "rise" && pageP < 1 ? (1 - easeOutCubic(pageP)) * RISE_LINES * layout.lineH : 0;
+}
+/** "rise" starts this many line heights below the page's place. */
+const RISE_LINES = 0.45;
 
 function wordScale(style: CaptionStyle, k: number, s: DrawState, room = Infinity): number {
   if (k !== s.active) return 1;
@@ -103,12 +129,13 @@ function wordAlpha(style: CaptionStyle, k: number, s: DrawState): number {
   return 1;
 }
 
-/** Applies the page transform (pop scale, skew) around the block centre. */
+/** Applies the page transform (page-in scale and shift, skew) around the block centre. */
 function pageTransform(ctx: Ctx2D, style: CaptionStyle, layout: PageLayout, s: DrawState) {
   const scale = pageScale(style, s.pageP);
   const skew = style.transform?.skewDeg ?? 0;
-  if (scale === 1 && !skew) return;
-  ctx.translate(layout.cx, layout.cy);
+  const dy = pageShift(style, layout, s.pageP);
+  if (scale === 1 && !skew && !dy) return;
+  ctx.translate(layout.cx, layout.cy + dy);
   if (scale !== 1) ctx.scale(scale, scale);
   if (skew) ctx.transform(1, 0, Math.tan((skew * Math.PI) / 180), 1, 0, 0);
   ctx.translate(-layout.cx, -layout.cy);
@@ -191,6 +218,12 @@ function withWord(c: Ctx, r: WordBox, fn: () => void) {
     ctx.scale(s, s);
     ctx.translate(-mx, -my);
   }
+  // "wipe" on a word-by-word reveal: the spoken word is typed on from the left
+  if (style.reveal === "word" && style.animation.wordIn === "wipe" && r.k === state.active && state.wordP < 1) {
+    ctx.beginPath();
+    ctx.rect(r.x - r.px, r.baseline - 2 * r.px, r.px + r.width * state.wordP, 3 * r.px);
+    ctx.clip();
+  }
   fn();
   ctx.restore();
 }
@@ -213,21 +246,32 @@ function prepareText(ctx: Ctx2D) {
   if ("fontKerning" in ctx) k.fontKerning = "normal";
 }
 
+/**
+ * A vertical gradient over word `r` (top of the capitals to just below the
+ * baseline): 2–4 colours at `stops` (default evenly spaced). Two colours
+ * without stops give exactly the stops 0 and 1 the gradient always had.
+ */
+export function gradientFor(ctx: Ctx2D, r: WordBox, colors: readonly string[], stops?: readonly number[]): unknown {
+  const g = ctx.createLinearGradient(0, r.baseline - r.px * 0.8, 0, r.baseline + r.px * 0.1);
+  colors.forEach((col, i) => g.addColorStop(Math.min(1, Math.max(0, stops?.[i] ?? i / (colors.length - 1))), col));
+  return g;
+}
+
 function fillFor(c: Ctx, r: WordBox): unknown {
   const { style, state, ctx } = c;
   const w = c.page.words[r.k];
   const H = style.highlight;
   let fill: unknown = style.fill.color;
-  if (style.fill.gradient) {
-    const g = ctx.createLinearGradient(0, r.baseline - r.px * 0.8, 0, r.baseline + r.px * 0.1);
-    g.addColorStop(0, style.fill.gradient[0]);
-    g.addColorStop(1, style.fill.gradient[1]);
-    fill = g;
-  }
+  const G = style.fill.gradient;
+  if (G && G.length >= 2) fill = gradientFor(ctx, r, G, style.fill.stops);
   if (w.emphasis && style.emphasis) fill = style.emphasis.color;
   const active = r.k === state.active;
-  if (active && (H.mode === "color" || H.mode === "scale") && H.color) fill = H.color;
-  if (active && H.mode === "box" && H.textColor) fill = H.textColor;
+  if (active && (H.mode === "color" || H.mode === "scale")) {
+    // the spoken word's own gradient (Metal's gold); a highlight colour replaces it (presets.ts)
+    if (H.gradient && H.gradient.length >= 2) fill = gradientFor(ctx, r, H.gradient, H.stops);
+    else if (H.color) fill = H.color;
+  }
+  if (active && (H.mode === "box" || H.mode === "bar") && H.textColor) fill = H.textColor;
   if (H.mode === "karaoke" && r.k < state.active && H.color) fill = H.color;
   return fill;
 }
@@ -279,7 +323,7 @@ export function drawPage(
     ctx.restore();
   }
 
-  // 2) the active-word box
+  // 2) the active-word box or bar
   const H = style.highlight;
   if (H.mode === "box" && state.active >= 0) {
     const r = words.find((x) => x.k === state.active);
@@ -289,13 +333,49 @@ export function drawPage(
         const padX = (H.padX ?? 0.18) * r.px;
         const padY = (H.padY ?? 0.08) * r.px;
         ctx.fillStyle = H.boxColor ?? "#7C3AED";
-        roundRect(ctx, r.x - padX, r.baseline - band.above - padY, r.width + 2 * padX, band.above + band.below + 2 * padY, (H.radius ?? 0.18) * r.px);
+        // "wipe": the box grows from the left while the word comes in
+        const w = (r.width + 2 * padX) * wipeOf(style, state);
+        roundRect(ctx, r.x - padX, r.baseline - band.above - padY, w, band.above + band.below + 2 * padY, (H.radius ?? 0.18) * r.px);
         ctx.fill();
       });
     }
   }
+  if (H.mode === "bar" && state.active >= 0) {
+    const r = words.find((x) => x.k === state.active);
+    if (r && visible(style, r.k, state)) withWord(c, r, () => drawBar(c, r));
+  }
 
-  // 3) glow / shadow / stroke for every word
+  // 3a) hard shadow layers of every word, under every outline
+  const SL = style.shadows;
+  if (SL && SL.length) {
+    const K = style.stroke && style.stroke.width > 0 ? style.stroke : null;
+    for (const r of words) {
+      if (!visible(style, r.k, state)) continue;
+      withWord(c, r, () => {
+        setFont(c, r);
+        const spoken = r.k === state.active;
+        const own = spoken ? H.layers : undefined;
+        const k = spoken ? (H.layerScale ?? 1) : 1;
+        for (const L of SL.slice(0, MAX_SHADOW_LAYERS)) {
+          ctx.save();
+          ctx.translate(L.dx * r.px * k, L.dy * r.px * k);
+          const col = rgba(own ?? L.color, L.opacity);
+          if (K) {
+            ctx.lineJoin = "round";
+            ctx.miterLimit = 2;
+            ctx.lineWidth = 2 * K.width * r.px;
+            ctx.strokeStyle = col;
+            drawWordText(c, r, "stroke");
+          }
+          ctx.fillStyle = col;
+          drawWordText(c, r, "fill");
+          ctx.restore();
+        }
+      });
+    }
+  }
+
+  // 3b) glow / shadow / stroke for every word
   const S = style.shadow;
   const K = style.stroke;
   const G = style.glow;
@@ -352,6 +432,92 @@ export function drawPage(
   ctx.restore();
 }
 
+/** "wipe" on the spoken word: how much of its box or bar is drawn, 0..1. */
+function wipeOf(style: CaptionStyle, state: DrawState): number {
+  return style.animation.wordIn === "wipe" ? easeOutCubic(state.wordP) : 1;
+}
+
+/**
+ * Of the gap to its nearest neighbour on the line, how much a bar may
+ * cover on each side of the spoken word: the space between two words
+ * stays readable as a space (a highlighter band that touched the word
+ * before read as one long word).
+ */
+export const BAR_GAP_SHARE = 0.4;
+
+/** Room (px) a bar may take on each side of word `r`: BAR_GAP_SHARE of the smaller gap to a neighbour. */
+function barRoom(layout: PageLayout, r: WordBox): number {
+  const line = layout.lines.find((l) => l.words.includes(r));
+  if (!line) return Infinity;
+  const i = line.words.indexOf(r);
+  const prev = line.words[i - 1];
+  const next = line.words[i + 1];
+  const left = prev ? r.x - (prev.x + prev.width) : Infinity;
+  const right = next ? next.x - (r.x + r.width) : Infinity;
+  return BAR_GAP_SHARE * Math.max(0, Math.min(left, right));
+}
+
+/**
+ * Where the "bar" highlight of word `r` goes (px, unscaled word space): a
+ * band behind the letters (offset < 0, a highlighter) or a line under
+ * them. With a slant it is a parallelogram whose top edge starts `slant`
+ * further right than its bottom edge, centred on the word. Its reach past
+ * the word (padding plus half the slant) never takes more than
+ * BAR_GAP_SHARE of the space to a neighbour: padding and slant shrink
+ * together to keep it. `grow` (0..1, "wipe") is how much of it is drawn
+ * from the left.
+ */
+export function barGeometry(style: CaptionStyle, layout: PageLayout, r: WordBox, grow = 1) {
+  const H = style.highlight;
+  let padX = (H.padX ?? 0.06) * r.px;
+  let slant = (H.slant ?? 0) * r.px;
+  const reach = padX + slant / 2;
+  const room = barRoom(layout, r);
+  if (reach > room) {
+    const k = room / reach;
+    padX *= k;
+    slant *= k;
+  }
+  const offset = H.offset ?? 0.12;
+  const w = (r.width + 2 * padX) * grow;
+  return {
+    /** Left end of the bottom edge; the top edge starts `slant` further right. */
+    x: r.x - padX - slant / 2,
+    top: r.baseline + offset * r.px,
+    w,
+    h: (H.thickness ?? 0.08) * r.px,
+    slant,
+    under: offset >= 0,
+  };
+}
+
+/** Draws the "bar" highlight of word `r` (barGeometry), with an edge under a line below the letters. */
+function drawBar(c: Ctx, r: WordBox) {
+  const { ctx, style, state } = c;
+  const H = style.highlight;
+  const g = barGeometry(style, c.layout, r, wipeOf(style, state));
+  if (g.w <= 0) return;
+  const rad = (H.radius ?? 0.02) * r.px;
+  // a line under the letters gets an edge (its own, else the text's outline) so it reads on bright frames
+  const K = H.edge ? { color: H.edge, width: style.stroke?.width ?? 0.05 } : style.stroke;
+  if (g.under && K && K.width > 0) {
+    const e = K.width * 0.6 * r.px;
+    ctx.fillStyle = K.color;
+    roundRect(ctx, g.x - e, g.top - e, g.w + 2 * e, g.h + 2 * e, rad + e);
+    ctx.fill();
+  }
+  ctx.fillStyle = rgba(H.color ?? "#FFE600", H.opacity ?? 1);
+  if (g.slant) {
+    ctx.beginPath();
+    ctx.moveTo(g.x + g.slant, g.top);
+    ctx.lineTo(g.x + g.slant + g.w, g.top);
+    ctx.lineTo(g.x + g.w, g.top + g.h);
+    ctx.lineTo(g.x, g.top + g.h);
+    ctx.closePath();
+  } else roundRect(ctx, g.x, g.top, g.w, g.h, rad);
+  ctx.fill();
+}
+
 /** The karaoke layer: the active word's fill in the highlight colour. */
 export function drawSweep(
   ctx: Ctx2D,
@@ -392,24 +558,39 @@ export function sweepRect(layout: PageLayout, active: number, progress: number) 
 export function pageBounds(layout: PageLayout, style: CaptionStyle) {
   const px = layout.px;
   const band = textBand(style, layout);
+  const H = style.highlight;
   let m = 0.3 * px;
   if (style.stroke) m += style.stroke.width * px;
   if (style.shadow) m += (Math.max(Math.abs(style.shadow.dx), Math.abs(style.shadow.dy)) + 2 * style.shadow.blur) * px;
+  if (style.shadows?.length) {
+    const far = Math.max(...style.shadows.map((l) => Math.max(Math.abs(l.dx), Math.abs(l.dy))));
+    m += far * Math.max(1, H.layerScale ?? 1) * px;
+  }
   if (style.glow) m += 2.5 * style.glow.blur * px;
   if (style.box) m += Math.max(style.box.padX, style.box.padY) * px;
-  if (style.highlight.mode === "box") m += Math.max(style.highlight.padX ?? 0.18, style.highlight.padY ?? 0.08) * px;
+  if (H.mode === "box") m += Math.max(H.padX ?? 0.18, H.padY ?? 0.08) * px;
+  if (H.mode === "bar") {
+    // padding plus half the slant to the side; below the letters: the bar, its edge
+    const side = (H.padX ?? 0.06) + (H.slant ?? 0) / 2;
+    const under = (H.offset ?? 0.12) + (H.thickness ?? 0.08) + 0.6 * (style.stroke?.width ?? 0.05);
+    m += Math.max(side, under) * px;
+  }
   const left = layout.box.left;
   const right = layout.box.right;
   const top = layout.lines[0].baseline - band.above;
   const bottom = layout.lines[layout.lines.length - 1].baseline + band.below;
-  // active-word scale (≤ 1.14 × 1.25) and page pop overshoot (≈ 1.03)
+  // active-word scale (≤ 1.14 × 1.25)
   const widest = Math.max(...layout.lines.flatMap((l) => l.words.map((w) => w.width)));
   const grow = 0.2 * widest + 0.2 * px;
   const skew = Math.abs(Math.tan(((style.transform?.skewDeg ?? 0) * Math.PI) / 180)) * (bottom - top);
-  const popX = 0.04 * (right - left);
+  // the page-in scale around the block centre: pop ≈ 1.03 (0.04 of the width), bounce / stomp more
+  const over = (MAX_PAGE_SCALE[style.animation.pageIn] ?? 1) - 1;
+  const popX = Math.max(0.04, over) * (right - left) + over * m;
+  const popY = (over * (bottom - top + 2 * m)) / 2;
+  const rise = style.animation.pageIn === "rise" ? RISE_LINES * layout.lineH : 0;
   const x0 = Math.floor(Math.max(0, left - m - grow - skew - popX));
   const x1 = Math.ceil(Math.min(layout.W, right + m + grow + skew + popX));
-  const y0 = Math.floor(Math.max(0, top - m - 0.2 * px));
-  const y1 = Math.ceil(Math.min(layout.H, bottom + m + 0.2 * px));
+  const y0 = Math.floor(Math.max(0, top - m - 0.2 * px - popY));
+  const y1 = Math.ceil(Math.min(layout.H, bottom + m + 0.2 * px + popY + rise));
   return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
 }

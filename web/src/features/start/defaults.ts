@@ -6,7 +6,7 @@
  * the returning-browser Clipper rule is gone (D4).
  */
 import type { UploadSettings } from "@/features/upload/settings";
-import { isPresetId } from "@/lib/captions/presets";
+import { isPresetId } from "@/lib/captions/presetIds";
 import type { PresetId } from "@/lib/captions/types";
 
 export type TargetAspect = "9:16" | "16:9" | "original";

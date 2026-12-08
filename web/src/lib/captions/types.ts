@@ -38,10 +38,29 @@ export type PresetId =
   | "elegant"
   | "subtitle"
   | "minimal"
+  // catalogue v2, wave 1
+  | "edge"
+  | "extrude"
+  | "marker"
+  | "underline"
+  | "metal"
+  | "glitch"
   | "none";
 
-export type HighlightMode = "none" | "color" | "box" | "scale" | "karaoke";
-export type AnimationKind = "none" | "pop" | "fade";
+/** "bar": a band behind or a line under the spoken word (highlighter, underline). */
+export type HighlightMode = "none" | "color" | "box" | "scale" | "karaoke" | "bar";
+/**
+ * How a page or the spoken word comes in. Page: "rise" slides up while
+ * it fades in, "bounce" springs in past its size, "stomp" lands from big.
+ * Word: "wipe" grows the spoken word's bar or box from the left (on a
+ * word-by-word reveal it types the word on).
+ */
+export type AnimationKind = "none" | "pop" | "fade" | "rise" | "bounce" | "stomp" | "wipe";
+/** The animation choices Customize offers (backend/doc.py validate_overrides). */
+export type AnimationOverride = "none" | "pop" | "fade";
+
+/** A hard (unblurred) copy of a word, offset × the font size (3D block, colour split). */
+export type ShadowLayer = { color: string; opacity: number; dx: number; dy: number };
 
 /**
  * A fully resolved style. Sizes are × the frame's short side (font.size)
@@ -57,21 +76,40 @@ export type CaptionStyle = {
     case: "none" | "upper";
     lineHeight: number;
   };
-  fill: { color: string; gradient?: readonly [string, string] };
+  /** gradient: 2–4 colours top to bottom; stops: their offsets 0..1 (default: evenly spaced). */
+  fill: { color: string; gradient?: readonly string[]; stops?: readonly number[] };
   stroke?: { color: string; width: number };
   shadow?: { color: string; opacity: number; dx: number; dy: number; blur: number };
+  /** Hard copies of every word under its outline, drawn first to last (at most MAX_SHADOW_LAYERS). */
+  shadows?: readonly ShadowLayer[];
   glow?: { color: string; blur: number; passes: number };
   box?: { mode: "line" | "page"; color: string; opacity: number; radius: number; padX: number; padY: number };
   /** How the ACTIVE word (the one being spoken) is marked. */
   highlight: {
     mode: HighlightMode;
     color?: string;
+    /** The spoken word in its own 2–4 colour gradient (a highlight colour replaces it). */
+    gradient?: readonly string[];
+    stops?: readonly number[];
+    /** The spoken word's shadow layers in this colour instead of their own. */
+    layers?: string;
+    /** The spoken word's shadow layers this many times further out (a deeper block, a wider split). */
+    layerScale?: number;
     boxColor?: string;
     textColor?: string;
     scale?: number;
     radius?: number;
     padX?: number;
     padY?: number;
+    /** "bar": top edge below the baseline and thickness, × font size (negative offset = above the baseline). */
+    offset?: number;
+    thickness?: number;
+    /** "bar": fill opacity (a translucent highlighter). */
+    opacity?: number;
+    /** "bar" under the text: an edge in this colour (default: the text's outline, if any). */
+    edge?: string;
+    /** "bar": the top edge shifted right by this × font size against the bottom one (a marker stroke). */
+    slant?: number;
   };
   /** Words not spoken yet (e.g. dimmed). */
   upcoming?: { opacity: number };
@@ -121,7 +159,7 @@ export type StyleOverrides = Partial<{
   case: "none" | "upper";
   textColor: string;
   highlightColor: string;
-  animation: AnimationKind;
+  animation: AnimationOverride;
   offsetMs: number;
   /** Per-caption position / size by caption id (UT5; backend/doc.py validate_overrides). */
   captions: Record<string, CaptionAdjust>;
@@ -211,6 +249,7 @@ export interface Ctx2D {
   setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
   beginPath(): void;
   moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
   arcTo(x1: number, y1: number, x2: number, y2: number, r: number): void;
   closePath(): void;
   rect(x: number, y: number, w: number, h: number): void;

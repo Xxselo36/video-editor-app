@@ -41,14 +41,18 @@ SCRIPT_SUPPORT = REPO / "web" / "src" / "lib" / "captions" / "script-support.jso
 
 DOC_VERSION = 2
 DEFAULT_PRESET = "power"
-# Tile order of the Style panel (web/src/lib/captions/presets.ts
-# LAUNCH_PRESETS; a test keeps them equal).
+# Every preset, the shipped twelve first (web/src/lib/captions/presetIds.ts
+# LAUNCH_PRESETS; a test keeps them equal), then the catalogue v2 additions
+# (wave 1: Color Edge, 3D, Marker, Underline, Metal, Glitch). The order
+# breaks ties in recommended(); the Style panel shows them by section.
 LAUNCH_PRESETS = ("power", "mega", "clipper", "karaoke", "boxed", "punch",
                   "reveal", "neon", "gradient", "elegant", "subtitle",
-                  "minimal")
+                  "minimal",
+                  "edge", "extrude", "marker", "underline", "metal",
+                  "glitch")
 PRESET_IDS = LAUNCH_PRESETS + ("none",)
-# UT5: all twelve (each is in the parity suite, web/src/lib/captions/
-# __tests__/parity.test.ts); CLEO_CAPTION_PRESETS_LIVE narrows it.
+# Unset: every launch preset (each is in the parity suite, web/src/lib/
+# captions/__tests__/parity.test.ts); CLEO_CAPTION_PRESETS_LIVE narrows it.
 DEFAULT_LIVE_PRESETS = ",".join(LAUNCH_PRESETS)
 # v1 preset ids → v2 styles (web/src/lib/captions/migrate.ts V1_PRESETS).
 V1_PRESETS: dict[str, dict[str, Any]] = {
@@ -139,7 +143,8 @@ def recommended(lang: str | None, aspect: str | None = None,
                 last: str | None = None) -> list[str]:
     """The presets UT5 recommends for a transcript, best first: those the
     script supports (native before fallback), within that 16:9 → Subtitle
-    Bar, Minimal; fast talkers (> 3 words/s) → Power, One Word; slow ones
+    Bar, Minimal; fast talkers (> 3 words/s) → Power, One Word, Color
+    Edge; slow ones
     (< 2) → Karaoke, Subtitle Bar; ties → the user's last style, then the
     tile order. RTL scripts: only "none"."""
     if script_of_lang(lang) == "rtl":
@@ -148,7 +153,7 @@ def recommended(lang: str | None, aspect: str | None = None,
     if aspect == "16:9":
         liked += ["subtitle", "minimal"]
     if words_per_s is not None and words_per_s > 3.0:
-        liked += ["power", "punch"]
+        liked += ["power", "punch", "edge"]
     elif words_per_s is not None and 0 < words_per_s < 2.0:
         liked += ["karaoke", "subtitle"]
     rank = {"native": 0, "fallback": 1}

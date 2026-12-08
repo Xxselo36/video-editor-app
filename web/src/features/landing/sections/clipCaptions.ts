@@ -6,7 +6,7 @@
  * page each, in every language, and is spoken well before its clip
  * loops) use the same choices.
  */
-import { LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { LAUNCH_PRESETS } from "@/lib/captions/presetIds";
 import { presetSupport, segmentsWithoutSpaces } from "@/lib/captions/scripts";
 import type { PresetId } from "@/lib/captions/types";
 import { captionWords, splitPhrases, splitWords, spokenAt } from "../captions/words";

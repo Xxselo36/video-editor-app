@@ -46,13 +46,36 @@ def test_text_edit_keeps_input_and_order():
 
 
 def test_preset_order_matches_the_web():
-    ts = (REPO / "web/src/lib/captions/presets.ts").read_text()
+    # the ids live in presetIds.ts (catalogue v2: the landing loads them
+    # without the looks); the web's default live list is every one of them
+    ts = (REPO / "web/src/lib/captions/presetIds.ts").read_text()
     block = ts[ts.index("export const LAUNCH_PRESETS"):]
     block = block[:block.index("]")]
     assert tuple(re.findall(r'"([a-z]+)"', block)) == D.LAUNCH_PRESETS
     assert tuple(D.support()["presets"]) == D.LAUNCH_PRESETS
     assert f'DEFAULT_PRESET: PresetId = "{D.DEFAULT_PRESET}"' in ts
-    assert f'DEFAULT_LIVE_PRESETS = "{D.DEFAULT_LIVE_PRESETS}"' in ts
+    assert "DEFAULT_LIVE_PRESETS: string = LAUNCH_PRESETS.join(\",\")" in ts
+    assert D.DEFAULT_LIVE_PRESETS == ",".join(D.LAUNCH_PRESETS)
+
+
+def test_catalogue_v2_wave1_presets(monkeypatch):
+    new = ("edge", "extrude", "marker", "underline", "metal", "glitch")
+    assert D.LAUNCH_PRESETS[12:] == new
+    assert "cyber" not in D.PRESET_IDS
+    # an unset (or empty) CLEO_CAPTION_PRESETS_LIVE offers them; a narrowed one doesn't
+    monkeypatch.delenv("CLEO_CAPTION_PRESETS_LIVE", raising=False)
+    assert D.live_presets() == list(D.PRESET_IDS)
+    monkeypatch.setenv("CLEO_CAPTION_PRESETS_LIVE", "")
+    assert set(new) <= set(D.live_presets())
+    assert D.live_presets("power,marker") == ["power", "marker", "none"]
+    # the shared script table: Anton has no Cyrillic, Marker falls back to Montserrat
+    assert D.support_level("edge", "ru") == "unavailable"
+    assert D.support_level("marker", "ru") == "fallback"
+    assert D.support_level("marker", "hi") == "native"
+    assert D.support_level("glitch", "hi") == "unavailable"
+    assert all(D.support_level(p, "ja") == "fallback" for p in new)
+    # Hindi still starts with Karaoke (the shipped order breaks the tie)
+    assert D.recommended("hi")[0] == "karaoke"
 
 
 def test_v1_aliases_match_migrate_ts():
@@ -116,7 +139,9 @@ def test_script_unavailable_takes_first_recommended():
 
 def test_recommended_rules():
     assert D.recommended("en", "16:9")[:2] == ["subtitle", "minimal"]
-    assert D.recommended("en", "9:16", words_per_s=3.5)[:2] == ["power", "punch"]
+    assert D.recommended("en", "9:16", words_per_s=3.5)[:3] == ["power", "punch", "edge"]
+    # Color Edge can't caption Cyrillic: a fast Russian talker gets the next ones
+    assert "edge" not in D.recommended("ru", "9:16", words_per_s=3.5)
     assert D.recommended("en", "9:16", words_per_s=1.5)[:2] == ["karaoke", "subtitle"]
     assert "clipper" not in D.recommended("ru")
     assert D.recommended("he") == ["none"]
