@@ -141,6 +141,11 @@ JOB_KEYS = sorted([
     "renders_ok", "downloads", "social_caption_edited", "has_captions_file",
     "spec_status", "fair_use", "free_renders_left",
     "next_render_cost_seconds", "spec_ready", "download_names", "output_aspect",
+    # The export's quality: what the job offers and picks by default
+    # (main._export_fields), what the current export asked for and when
+    # its render started (the export percent counts from it).
+    "export_qualities", "export_quality_default", "render_quality",
+    "render_started_at",
 ])
 
 
