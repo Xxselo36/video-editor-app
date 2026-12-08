@@ -146,6 +146,15 @@ for p in (str(REPO), str(HERE)):
 
 import stub_media  # noqa: E402
 
+
+def has_container_signature(head: bytes) -> bool:
+    """Do these first bytes of an upload start a media container (MP4 /
+    MOV / M4A: an ftyp box; WebM / Matroska: EBML; AVI / WAV: RIFF; Ogg;
+    MP3 with ID3; FLAC)? Random bytes don't (the R2 suites' payloads);
+    every clip of stub_media does. See stub_probe_remote in main()."""
+    return (head[4:8] == b"ftyp" or head[:4] in (b"\x1a\x45\xdf\xa3", b"RIFF", b"OggS", b"fLaC")
+            or head[:3] == b"ID3")
+
 SEED_NAMES = ("review", "review_speech", "review_land", "review_long", "render_failed", "analyzing",
               "queued", "rendering", "error", "err_no_speech", "err_unreadable", "done",
               "done_land", "edited", "projects_all_expired")
@@ -371,6 +380,35 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
         shutil.copyfile(cached, output_path)
 
     pipeline._ffmpeg_cuts_preview = chromium_cuts_preview
+
+    # ── the header probe of an upload in R2: random bytes stay unknown ─
+    # The R2 suites upload random bytes as videos (_prepare_env). Now and
+    # then ffprobe takes such bytes for a stream of their own (a picture
+    # stream without sound, an LRC subtitle, an audio stream: about one
+    # 3 MiB payload in 200 here), and POST /jobs refused that "video"
+    # (no_audio, no_video, video_too_short) at random: a suite that goes on
+    # to Let's go failed once in a while. An object without a container
+    # signature (stub_server.has_container_signature) is probed as unknown,
+    # like the random bytes ffprobe can't read at all (accepted, as the
+    # backend accepts a video whose header says nothing); the stub's clips
+    # and its refusal clips (audio.m4a, silent.mp4, short.mp4) are probed
+    # for real.
+    real_probe_remote = M._probe_remote
+
+    def stub_probe_remote(url: str):
+        import urllib.request
+        try:
+            req = urllib.request.Request(url, headers={"Range": "bytes=0-15"})
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=10) as r:
+                head = r.read(16)
+        except Exception:
+            return real_probe_remote(url)
+        if not has_container_signature(head):
+            return M._Probed((None, None, None))
+        return real_probe_remote(url)
+
+    M._probe_remote = stub_probe_remote
 
     # ── span transcription (backlog #20): no ffmpeg cut, no Groq ──────
     # Seed option `span`: {text: "words to find" (spread over the span;
