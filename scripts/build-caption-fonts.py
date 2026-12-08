@@ -38,8 +38,11 @@ Modes:
   build-caption-fonts.py            write the outputs
   build-caption-fonts.py --check    rebuild in memory; exit 1 if a committed
                                     output differs, a TTF or licence doesn't
-                                    match assets/caption-fonts/SOURCES.md, or
-                                    a size budget is broken
+                                    match assets/caption-fonts/SOURCES.md,
+                                    a size budget is broken, or a font in
+                                    docs/ or web/ (file or data: URI) lacks
+                                    its licence records or carries a
+                                    Reserved Font Name
   build-caption-fonts.py --fetch    download the pinned upstream files
                                     (google/fonts @ GF_COMMIT), instantiate
                                     the variable fonts to static weights and
@@ -527,7 +530,7 @@ def check(manifest: dict, files: dict[str, bytes], metrics: dict[str, str]) -> l
             errors.append(f"{os.path.relpath(p, ROOT)} is stale (TTF, metrics or tool versions changed)")
     for extra in sorted(metrics_on_disk - set(metrics)):
         errors.append(f"unexpected file {os.path.relpath(os.path.join(METRICS_DIR, extra), ROOT)}")
-    return errors + check_sources() + budgets(manifest) + reserved_name_fonts()
+    return errors + check_sources() + budgets(manifest) + reserved_name_fonts() + unlicensed_fonts()
 
 
 def sources_rows(text: str) -> dict[str, tuple[str, str]]:
@@ -577,60 +580,94 @@ def check_sources(sources_md: str = SOURCES_MD, ttf_dir: str = TTF_DIR) -> list[
 
 
 # Where a font may be committed or embedded (data: URIs in mockups, pages,
-# styles): none of them may carry a Reserved Font Name of a font we modify.
+# styles): each of them is a modified version (a subset) of one of our fonts,
+# so each must carry its licence records and none a Reserved Font Name.
 SCAN_DIRS = ("docs", os.path.join("web", "src"), os.path.join("web", "public"))
 FONT_EXT = (".woff2", ".woff", ".ttf", ".otf")
 TEXT_EXT = (".html", ".htm", ".css", ".svg", ".md", ".ts", ".tsx", ".js", ".mjs")
 DATA_FONT = re.compile(rb"data:(?:font/[a-z0-9.+-]+|application/(?:x-)?font-[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)")
 # name IDs that name a font (family, unique id, full name, PostScript, typographic family)
 NAMING_IDS = (1, 3, 4, 6, 16)
+# name IDs every font in the repo keeps: copyright, licence description, licence URL
+LICENCE_IDS = (0, 13, 14)
 
 
 def reserved_names() -> tuple[str, ...]:
     return tuple(f.original for f in FONTS if f.original and "Reserved" in f.renamed)
 
 
-def reserved_name_fonts(root: str = ROOT, dirs: tuple[str, ...] = SCAN_DIRS) -> list[str]:
-    """Fonts in the repo (files, or data: URIs in text files) whose name
-    records 1, 3, 4, 6 or 16 carry a Reserved Font Name (OFL condition 3: a
-    modified version, such as a subset, may not use it)."""
-    banned = [n.replace(" ", "").lower() for n in reserved_names()]
-    errors = []
-
-    def named(blob: bytes) -> str | None:
-        try:
-            font = TTFont(io.BytesIO(blob), lazy=True)
-            records = font["name"].names
-        except Exception:  # not a font fontTools can read: nothing to check
-            return None
-        for rec in records:
-            if rec.nameID in NAMING_IDS:
-                text = rec.toUnicode().replace(" ", "").replace("-", "").lower()
-                if any(b in text for b in banned):
-                    return rec.toUnicode()
-        return None
-
+def embedded_fonts(root: str = ROOT, dirs: tuple[str, ...] = SCAN_DIRS):
+    """Every font in `dirs` under `root` that fontTools can read: font files,
+    and data: URIs in text files. Yields (path relative to `root`, True for a
+    font file or False for a data: URI, TTFont)."""
     for d in dirs:
         for base, subdirs, names in os.walk(os.path.join(root, d)):
             subdirs[:] = [s for s in subdirs if s not in ("node_modules", ".next")]
-            for name in names:
+            for name in sorted(names):
                 path = os.path.join(base, name)
-                rel = os.path.relpath(path, root)
+                rel = os.path.relpath(path, root).replace(os.sep, "/")
                 ext = os.path.splitext(name)[1].lower()
                 if ext in FONT_EXT:
                     with open(path, "rb") as fh:
-                        hit = named(fh.read())
-                    if hit:
-                        errors.append(f"{rel} is named {hit!r}, a Reserved Font Name")
+                        blobs = [(True, fh.read())]
                 elif ext in TEXT_EXT:
                     with open(path, "rb") as fh:
                         text = fh.read()
                     if b"base64," not in text:
                         continue
-                    for m in DATA_FONT.finditer(text):
-                        hit = named(base64.b64decode(m.group(1)))
-                        if hit:
-                            errors.append(f"{rel} embeds a font named {hit!r}, a Reserved Font Name")
+                    blobs = [(False, base64.b64decode(m.group(1))) for m in DATA_FONT.finditer(text)]
+                else:
+                    continue
+                for is_file, blob in blobs:
+                    try:
+                        font = TTFont(io.BytesIO(blob), lazy=True)
+                        font["name"]
+                    except Exception:  # not a font fontTools can read: nothing to check
+                        continue
+                    yield rel, is_file, font
+
+
+def _squash(text: str) -> str:
+    return text.replace(" ", "").replace("-", "").lower()
+
+
+def reserved_name_fonts(root: str = ROOT, dirs: tuple[str, ...] = SCAN_DIRS) -> list[str]:
+    """Fonts in the repo (files, or data: URIs in text files) whose name
+    records 1, 3, 4, 6 or 16 carry a Reserved Font Name (OFL condition 3: a
+    modified version, such as a subset, may not use it)."""
+    banned = [_squash(n) for n in reserved_names()]
+    errors = []
+    for rel, is_file, font in embedded_fonts(root, dirs):
+        for rec in font["name"].names:
+            if rec.nameID in NAMING_IDS and any(b in _squash(rec.toUnicode()) for b in banned):
+                what = "is named" if is_file else "embeds a font named"
+                errors.append(f"{rel} {what} {rec.toUnicode()!r}, a Reserved Font Name")
+                break
+    return errors
+
+
+def unlicensed_fonts(root: str = ROOT, dirs: tuple[str, ...] = SCAN_DIRS) -> list[str]:
+    """Fonts in the repo (files, or data: URIs in text files) without their
+    licence records: every one is a modified version (a subset) and keeps the
+    copyright line and licence description and URL (name IDs 0, 13, 14; OFL
+    condition 2), and an Apache-licensed one says in its version string that
+    it was changed (MODIFIED_NOTE, Apache-2.0 4(b)), as the served subsets."""
+    apache = [_squash(f.original or f.name) for f in FONTS if f.spdx in MARK_MODIFIED]
+    errors = []
+    for rel, is_file, font in embedded_fonts(root, dirs):
+        where = rel if is_file else f"{rel}: an embedded font"
+        name = font["name"]
+        ids = {rec.nameID for rec in name.names}
+        missing = [i for i in LICENCE_IDS if i not in ids]
+        if missing:
+            errors.append(f"{where} lacks name ID {', '.join(map(str, missing))} (copyright, licence)")
+        licence = " ".join(rec.toUnicode() for rec in name.names if rec.nameID in (13, 14))
+        named = [_squash(rec.toUnicode()) for rec in name.names if rec.nameID in NAMING_IDS]
+        if "apache" in licence.lower() or any(a in n for a in apache for n in named):
+            versions = [rec.toUnicode() for rec in name.names if rec.nameID == 5]
+            if not versions or not all(v.endswith(MODIFIED_NOTE) for v in versions):
+                errors.append(f"{where} is Apache-licensed and modified, but its version string "
+                              f"(name ID 5) doesn't say so")
     return errors
 
 

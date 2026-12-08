@@ -141,6 +141,107 @@ def test_no_font_in_the_repo_carries_a_reserved_name(build, tmp_path):
     assert any(e.startswith("docs/x.woff2 is named") for e in errors)
 
 
+def test_every_font_in_the_repo_keeps_its_licence_records(build, tmp_path):
+    """OFL condition 2, Apache-2.0 4(b): every font in docs/ and web/ (a
+    subset, so a modified version), as a file or a data: URI, keeps name IDs
+    0, 13 and 14, and an Apache-licensed one says in name ID 5 that it was
+    modified. Planted subsets without them are found in both forms."""
+    import base64
+
+    from fontTools import subset as ft_subset
+
+    assert build.unlicensed_fonts() == []
+    served = REPO / "web" / "public" / "fonts" / "captions"
+
+    def bare(file: str, text: str, flavor: str) -> bytes:
+        """A subset as a plain fontTools call makes it: name IDs 0-6 only."""
+        font = TTFont(ASSETS / file)
+        opts = ft_subset.Options()
+        opts.flavor = flavor
+        sub = ft_subset.Subsetter(opts)
+        sub.populate(unicodes=[ord(c) for c in text])
+        sub.subset(font)
+        font.flavor = flavor
+        buf = io.BytesIO()
+        font.save(buf)
+        return buf.getvalue()
+
+    no_records = bare("Anton-Regular.ttf", "Hallo", "woff")
+    assert {r.nameID for r in TTFont(io.BytesIO(no_records))["name"].names} == {0, 1, 2, 3, 4, 5, 6}
+    # Apache-licensed, with its licence records but no modification note
+    unmarked = fm.make_subset((ASSETS / "LuckiestGuy-Regular.ttf").read_bytes(), [ord(c) for c in "Hallo"], "woff2")
+    assert "apache" in TTFont(io.BytesIO(unmarked))["name"].getDebugName(13).lower()
+    # Apache-licensed without any licence record: found by its family name
+    lucky_bare = bare("LuckiestGuy-Regular.ttf", "Hallo", "woff")
+
+    def page(*blobs: tuple[str, bytes]) -> str:
+        faces = "".join(f'@font-face{{font-family:"X{i}";src:url(data:{mime};base64,'
+                        f'{base64.b64encode(b).decode()})}}' for i, (mime, b) in enumerate(blobs))
+        return f"<style>{faces}</style>"
+
+    (tmp_path / "docs" / "mock").mkdir(parents=True)
+    (tmp_path / "docs" / "mock" / "a.html").write_text(
+        page(("font/woff", no_records), ("font/woff2", unmarked), ("font/woff", lucky_bare)), encoding="utf-8")
+    (tmp_path / "docs" / "x.woff").write_bytes(no_records)
+    (tmp_path / "docs" / "y.woff2").write_bytes(unmarked)
+    # the served subsets, as files and embedded, pass
+    lucky = (served / "luckiest-guy-400.latin.woff2").read_bytes()
+    anton = (served / "anton-400.latin.woff2").read_bytes()
+    (tmp_path / "docs" / "ok.woff2").write_bytes(lucky)
+    (tmp_path / "docs" / "mock" / "ok.html").write_text(
+        page(("font/woff2", lucky), ("font/woff2", anton)), encoding="utf-8")
+    errors = build.unlicensed_fonts(str(tmp_path), ("docs",))
+    assert sorted(errors) == sorted([
+        "docs/mock/a.html: an embedded font lacks name ID 13, 14 (copyright, licence)",
+        "docs/mock/a.html: an embedded font is Apache-licensed and modified, but its version string "
+        "(name ID 5) doesn't say so",
+        "docs/mock/a.html: an embedded font lacks name ID 13, 14 (copyright, licence)",
+        "docs/mock/a.html: an embedded font is Apache-licensed and modified, but its version string "
+        "(name ID 5) doesn't say so",
+        "docs/x.woff lacks name ID 13, 14 (copyright, licence)",
+        "docs/y.woff2 is Apache-licensed and modified, but its version string (name ID 5) doesn't say so",
+    ]), errors
+    # a font without its copyright line is named too
+    font = TTFont(io.BytesIO(no_records))
+    font["name"].removeNames(nameID=0)
+    buf = io.BytesIO()
+    font.save(buf)
+    (tmp_path / "docs" / "x.woff").write_bytes(buf.getvalue())
+    assert "docs/x.woff lacks name ID 0, 13, 14 (copyright, licence)" in build.unlicensed_fonts(str(tmp_path), ("docs",))
+
+
+def test_mockup_fonts_are_the_source_glyphs(build):
+    """The subsets embedded in the design mockups are the faces in
+    assets/caption-fonts/: same advances and outlines for every codepoint."""
+    import base64
+    import re
+
+    from fontTools.pens.recordingPen import DecomposingRecordingPen
+
+    sources = {}
+    for f in build.FONTS:
+        font = TTFont(ASSETS / f.file)
+        sources[font["name"].getDebugName(4)] = font
+
+    def outline(font, glyph):
+        glyphs = font.getGlyphSet()
+        pen = DecomposingRecordingPen(glyphs)
+        glyphs[glyph].draw(pen)
+        return pen.value
+
+    seen = 0
+    for page in sorted((REPO / "docs" / "mockups").rglob("*.html")):
+        for m in re.finditer(r"data:font/[a-z0-9]+;base64,([A-Za-z0-9+/=]+)", page.read_text(encoding="utf-8")):
+            sub = TTFont(io.BytesIO(base64.b64decode(m.group(1))))
+            src = sources[sub["name"].getDebugName(4)]
+            cmap, src_cmap = sub.getBestCmap(), src.getBestCmap()
+            for cp, glyph in cmap.items():
+                assert sub["hmtx"][glyph][0] == src["hmtx"][src_cmap[cp]][0], (page.name, cp)
+                assert outline(sub, glyph) == outline(src, src_cmap[cp]), (page.name, cp)
+            seen += 1
+    assert seen >= 40
+
+
 def test_check_sources_catches_a_ttf_that_does_not_match(build, tmp_path):
     assert build.check_sources() == []
     ttf_dir = tmp_path / "caption-fonts"
