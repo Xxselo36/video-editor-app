@@ -54,7 +54,7 @@
       "descender": -608,
       "capHeight": 1424,
       "xHeight": 1400,
-      "subsets": {"latin":{"family":"cc-luckiest-guy-400-latin","file":"luckiest-guy-400.latin.woff2","bytes":21504,"sha256":"cb383d4e4e6acbf5a3ef5f9594b1f6e656febc9a38d5446414f54e2de9ec5185","unicodeRange":"U+0020-007E,U+00A0-017E,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+2122,U+2212"}},
+      "subsets": {"latin":{"family":"cc-luckiest-guy-400-latin","file":"luckiest-guy-400.latin.woff2","bytes":21576,"sha256":"2ef2583e068537216603363ff43840a6ebff3895ceb29a5eb0a7e48f24ba5c05","unicodeRange":"U+0020-007E,U+00A0-017E,U+02C6-02C7,U+02D8-02DD,U+2013-2014,U+2018-201A,U+201C-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+2044,U+20AC,U+2122,U+2212"}},
       "metrics": "luckiest-guy-400.json",
       "metricsSha256": "b42063135a1d22a140c8cd4ba3a73d1769220c5e1e5e3b443dbb6e640e2a7a10"
     },

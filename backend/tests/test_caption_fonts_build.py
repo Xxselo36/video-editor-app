@@ -81,6 +81,66 @@ def test_licences_are_served(build):
             (ASSETS / "LICENSES" / n).read_bytes()
 
 
+def test_notice_says_what_each_served_font_is_and_how_it_was_changed(build):
+    """LICENSES/NOTICE.txt (OFL, Apache-2.0 §4(b)): one block per font with
+    its files, upstream font, copyright line, licence and changes; the
+    Apache-licensed subsets also say so in their own version string."""
+    served = REPO / "web" / "public" / "fonts" / "captions"
+    text = (served / "LICENSES" / "NOTICE.txt").read_text(encoding="utf-8")
+    blocks = {b.split(":", 1)[0]: b for b in text.split("\n\n") if b.strip()}
+    for f in build.FONTS:
+        block = blocks[f.id]
+        assert f"Licence: {f.spdx}, {f.license_file}" in block
+        assert "Copyright: Copyright" in block
+        assert "Modified: subset to latin" in block
+    assert "Modified: subset to latin; version string marked" in blocks["luckiest-guy-400"]
+    assert "renamed from Playfair Display (a Reserved Font Name of its licence) to CC Elegant Serif" \
+        in blocks["elegant-serif-800i"]
+    assert "layout features liga, dlig, clig removed" in blocks["oswald-700"]
+    for fid in build.DEFERRED:
+        assert "subset per caption job" in blocks[fid]
+    lucky = TTFont(served / "luckiest-guy-400.latin.woff2")
+    assert lucky["name"].getDebugName(5).endswith("; " + build.MODIFIED_NOTE)
+    assert lucky["name"].getDebugName(0).startswith("Copyright (c) 2010 by Brian J. Bonislawsky")
+    # an OFL font keeps its version string as it was
+    assert TTFont(served / "anton-400.latin.woff2")["name"].getDebugName(5) == \
+        TTFont(ASSETS / "Anton-Regular.ttf")["name"].getDebugName(5)
+
+
+def test_mark_modified_appends_to_every_version_record(build):
+    font = TTFont(ASSETS / "LuckiestGuy-Regular.ttf")
+    before = [r.toUnicode() for r in font["name"].names if r.nameID == 5]
+    build.mark_modified(font)
+    after = [r.toUnicode() for r in font["name"].names if r.nameID == 5]
+    assert after == [f"{v}; {build.MODIFIED_NOTE}" for v in before] and after
+
+
+def test_no_font_in_the_repo_carries_a_reserved_name(build, tmp_path):
+    """OFL condition 3: no subset (a modified version) in docs/ or web/,
+    as a file or a data: URI, is named "Playfair Display"; a planted one
+    is found in both forms."""
+    import base64
+
+    assert build.reserved_names() == ("Playfair Display",)
+    assert build.reserved_name_fonts() == []
+    font = TTFont(ASSETS / "ElegantSerif-ExtraBoldItalic.ttf")
+    build.set_names(font, "Playfair Display", "ExtraBold Italic")
+    buf = io.BytesIO()
+    font.save(buf)
+    blob = fm.make_subset(buf.getvalue(), [ord(c) for c in "Elegant"], "woff2")
+    (tmp_path / "docs" / "mock").mkdir(parents=True)
+    (tmp_path / "docs" / "mock" / "a.html").write_text(
+        '<style>@font-face{font-family:"X";src:url(data:font/woff2;base64,'
+        + base64.b64encode(blob).decode() + ')}</style>', encoding="utf-8")
+    (tmp_path / "docs" / "x.woff2").write_bytes(blob)
+    (tmp_path / "docs" / "ok.woff2").write_bytes((REPO / "web" / "public" / "fonts" / "captions" /
+                                                  "elegant-serif-800i.latin.woff2").read_bytes())
+    errors = build.reserved_name_fonts(str(tmp_path), ("docs",))
+    assert len(errors) == 2, errors
+    assert any(e.startswith("docs/mock/a.html embeds a font named") for e in errors)
+    assert any(e.startswith("docs/x.woff2 is named") for e in errors)
+
+
 def test_check_sources_catches_a_ttf_that_does_not_match(build, tmp_path):
     assert build.check_sources() == []
     ttf_dir = tmp_path / "caption-fonts"

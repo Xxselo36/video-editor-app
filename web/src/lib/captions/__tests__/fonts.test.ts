@@ -89,6 +89,13 @@ describe("fonts.json manifest", () => {
     expect(licences).toContain("LuckiestGuy-LICENSE.txt");
     expect(licences).toContain("PlayfairDisplay-OFL.txt");
     expect(licences.length).toBeGreaterThanOrEqual(11);
+    // and a notice of what each served file is and how it was changed (OFL; Apache-2.0 §4(b))
+    const notice = fs.readFileSync(path.join(FONTS_DIR, "LICENSES", "NOTICE.txt"), "utf8");
+    const lucky = notice.split("\n\n").find((b) => b.startsWith("luckiest-guy-400:"));
+    expect(lucky).toContain("luckiest-guy-400.latin.woff2");
+    expect(lucky).toContain("Licence: Apache-2.0, LuckiestGuy-LICENSE.txt");
+    expect(lucky).toMatch(/\n {2}Modified: subset to latin/);
+    for (const id of Object.keys(fontTables()!.fonts)) expect(notice, id).toContain(`\n${id}: `);
   });
 
   it("keeps the budgets: default style ≤ 60 KB, all latin tile fonts ≤ 600 KB", () => {

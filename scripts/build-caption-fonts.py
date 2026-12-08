@@ -10,6 +10,10 @@ web font files from the static TTFs in assets/caption-fonts/.
 Outputs (committed; the --check mode keeps them honest in CI):
   web/public/fonts/captions/LICENSES/   the licence of every served font
       (copied from assets/caption-fonts/LICENSES/): it goes with the files.
+      NOTICE.txt next to them says per font which files are served, the
+      upstream font, its copyright line and what this build changed
+      (subset, instanced, renamed, features removed), as the OFL and
+      Apache-2.0 §4(b) ask of modified versions.
   web/public/fonts/captions/<font>.<subset>.woff2   latin (+ latin-ext) and
       cyrillic subsets; devanagari as .ttf, because the engine shapes
       Devanagari with HarfBuzz (web/src/lib/captions/shape-hb.ts), which
@@ -56,9 +60,11 @@ bytes depend on the fontTools and Brotli versions).
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import json
 import os
+import re
 import ssl
 import sys
 import tempfile
@@ -130,6 +136,8 @@ class Font:
     # layout features left out of the served subsets: ligatures that change
     # word widths against the metric tables (which sum single advances)
     drop_features: tuple[str, ...] = ()
+    # the upstream family, for fonts named by this build (LICENSES/NOTICE.txt)
+    original: str = ""
 
 
 FONTS: list[Font] = [
@@ -154,7 +162,7 @@ FONTS: list[Font] = [
          "Inter Bold at the display optical size (opsz 32, = upstream's Inter Display Bold): the size "
          "browsers pick automatically for text >= 32 px, and the look of the approved lab gallery. "
          "Named by the script (the VF's STAT table has no opsz=32 value).",
-         ("Inter Display", "Bold")),
+         ("Inter Display", "Bold"), original="Inter"),
     Font("anton-400", "Anton-Regular.ttf", "Anton", 400, False,
          "ofl/anton/Anton-Regular.ttf", "ofl/anton/OFL.txt", "Anton-OFL.txt", "OFL-1.1"),
     Font("rubik-800", "Rubik-ExtraBold.ttf", "Rubik ExtraBold", 800, False,
@@ -166,7 +174,7 @@ FONTS: list[Font] = [
          "Playfair Display ExtraBold Italic (wght 800 of the italic VF), renamed CC Elegant Serif: "
          "\"Playfair Display\" is a Reserved Font Name of its OFL, so a modified version (instance, subset) "
          "may not carry it. Glyphs, advances and kerning are the original's; the copyright line stays.",
-         ("CC Elegant Serif", "ExtraBold Italic"), "renamed: Reserved Font Name"),
+         ("CC Elegant Serif", "ExtraBold Italic"), "renamed: Reserved Font Name", original="Playfair Display"),
     # catalogue v2, wave 2
     Font("oswald-700", "Oswald-Bold.ttf", "Oswald Bold", 700, False,
          "ofl/oswald/Oswald[wght].ttf", "ofl/oswald/OFL.txt", "Oswald-OFL.txt", "OFL-1.1",
@@ -185,7 +193,7 @@ FONTS: list[Font] = [
          "are the original's. The served subsets leave out 'calt', whose arrows and dash sequences change "
          "widths against the metric tables.",
          ("CC Native Sans", "Bold"), "renamed: no platform name in ids, files or CSS",
-         drop_features=("calt",)),
+         drop_features=("calt",), original="TikTok Sans"),
 ]
 
 # CJK fallbacks are subset per job from the transcript's characters (UT3,
@@ -279,7 +287,12 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
             cps_by_subset[script] = sorted(cp for cp in cmap if in_ranges(cp, ranges))
         subsets = {}
         for script, cps in cps_by_subset.items():
-            blob = make_subset(data, cps, None if script == "devanagari" else "woff2", f.drop_features)
+            src = data
+            if f.spdx in MARK_MODIFIED:
+                # Apache-2.0 §4(b): a modified file carries a notice that it was changed
+                src = TTFont(io.BytesIO(data), recalcTimestamp=False)
+                mark_modified(src)
+            blob = make_subset(src, cps, None if script == "devanagari" else "woff2", f.drop_features)
             ext = "ttf" if script == "devanagari" else "woff2"
             name = f"{f.id}.{script}.{ext}"
             files[name] = blob
@@ -326,7 +339,73 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
     for name in license_files():
         with open(os.path.join(LICENSE_DIR, name), "rb") as fh:
             files[f"LICENSES/{name}"] = fh.read()
+    files[NOTICE] = notice(manifest, ttf_dir).encode("utf-8")
     return manifest, files, metrics
+
+
+# Licences whose modified files must say so in the file itself (Apache-2.0
+# §4(b)): the served subsets get MODIFIED_NOTE after their version string.
+MARK_MODIFIED = ("Apache-2.0",)
+MODIFIED_NOTE = "modified: subset, see LICENSES/NOTICE.txt"
+NOTICE = "LICENSES/NOTICE.txt"
+
+
+def mark_modified(font: TTFont) -> None:
+    """Append MODIFIED_NOTE to the version string (name ID 5) of `font`."""
+    name = font["name"]
+    for rec in list(name.names):
+        if rec.nameID == 5:
+            name.setName(f"{rec.toUnicode()}; {MODIFIED_NOTE}", 5, rec.platformID, rec.platEncID, rec.langID)
+
+
+def notice(manifest: dict, ttf_dir: str = TTF_DIR) -> str:
+    """LICENSES/NOTICE.txt: per served font its files, upstream font,
+    copyright line (name ID 0), licence file, and what this build changed
+    (OFL and Apache-2.0 both ask that a modified version says so)."""
+    lines = [
+        "Caption fonts: what each font file in this folder is, and how it was changed.",
+        "Generated by scripts/build-caption-fonts.py; the licence texts are next to this file.",
+        "Every file below is a modified version of the upstream font: subset to the characters",
+        "listed in its @font-face unicode-range, and converted to WOFF2 (Devanagari subsets stay TrueType).",
+        "",
+    ]
+    for f in FONTS:
+        e = manifest["fonts"][f.id]
+        font = TTFont(os.path.join(ttf_dir, f.file), lazy=True)
+        name = font["name"]
+        upstream = f.original or name.getDebugName(16) or name.getDebugName(1)
+        changes = [f"subset to {', '.join(e['subsets'])}"]
+        if f.instance:
+            changes.append("instanced from the variable font at " + ", ".join(f"{k} {v}" for k, v in f.instance.items()))
+        if f.names and f.renamed:
+            reserved = " (a Reserved Font Name of its licence)" if "Reserved" in f.renamed else ""
+            changes.append(f"renamed from {upstream}{reserved} to {f.names[0]}")
+        elif f.names:
+            changes.append(f"named {f.names[0]} by this build")
+        if f.drop_features:
+            changes.append(f"layout features {', '.join(f.drop_features)} removed")
+        if f.spdx in MARK_MODIFIED:
+            changes.append(f"version string marked \"{MODIFIED_NOTE}\"")
+        lines += [
+            f"{f.id}: {', '.join(s['file'] for s in e['subsets'].values())}",
+            f"  Font: {f.name}, from {upstream} ({e['version']})",
+            f"  Copyright: {name.getDebugName(0)}",
+            f"  Licence: {f.spdx}, {f.license_file}",
+            f"  Modified: {'; '.join(changes)}",
+            "",
+        ]
+    for fid, d in DEFERRED.items():
+        with open(os.path.join(LICENSE_DIR, d["license_file"]), encoding="utf-8-sig") as fh:
+            copyright_line = fh.readline().strip()
+        lines += [
+            f"{fid}: not in this folder; subset per caption job to its characters (backend/font_subset.py)",
+            f"  Font: {d['name']}, from {d['source']}",
+            f"  Copyright: {copyright_line}",
+            f"  Licence: OFL-1.1, {d['license_file']}",
+            f"  Modified: instanced from the variable font at wght {d['weight']}; subset per job",
+            "",
+        ]
+    return "\n".join(lines)
 
 
 def license_files() -> list[str]:
@@ -448,7 +527,7 @@ def check(manifest: dict, files: dict[str, bytes], metrics: dict[str, str]) -> l
             errors.append(f"{os.path.relpath(p, ROOT)} is stale (TTF, metrics or tool versions changed)")
     for extra in sorted(metrics_on_disk - set(metrics)):
         errors.append(f"unexpected file {os.path.relpath(os.path.join(METRICS_DIR, extra), ROOT)}")
-    return errors + check_sources() + budgets(manifest)
+    return errors + check_sources() + budgets(manifest) + reserved_name_fonts()
 
 
 def sources_rows(text: str) -> dict[str, tuple[str, str]]:
@@ -494,6 +573,64 @@ def check_sources(sources_md: str = SOURCES_MD, ttf_dir: str = TTF_DIR) -> list[
             errors.append(f"missing licence LICENSES/{lic}")
     for file in sorted(set(rows) - {f for f, _ in expected}):
         errors.append(f"SOURCES.md lists {file}, which the build doesn't use")
+    return errors
+
+
+# Where a font may be committed or embedded (data: URIs in mockups, pages,
+# styles): none of them may carry a Reserved Font Name of a font we modify.
+SCAN_DIRS = ("docs", os.path.join("web", "src"), os.path.join("web", "public"))
+FONT_EXT = (".woff2", ".woff", ".ttf", ".otf")
+TEXT_EXT = (".html", ".htm", ".css", ".svg", ".md", ".ts", ".tsx", ".js", ".mjs")
+DATA_FONT = re.compile(rb"data:(?:font/[a-z0-9.+-]+|application/(?:x-)?font-[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)")
+# name IDs that name a font (family, unique id, full name, PostScript, typographic family)
+NAMING_IDS = (1, 3, 4, 6, 16)
+
+
+def reserved_names() -> tuple[str, ...]:
+    return tuple(f.original for f in FONTS if f.original and "Reserved" in f.renamed)
+
+
+def reserved_name_fonts(root: str = ROOT, dirs: tuple[str, ...] = SCAN_DIRS) -> list[str]:
+    """Fonts in the repo (files, or data: URIs in text files) whose name
+    records 1, 3, 4, 6 or 16 carry a Reserved Font Name (OFL condition 3: a
+    modified version, such as a subset, may not use it)."""
+    banned = [n.replace(" ", "").lower() for n in reserved_names()]
+    errors = []
+
+    def named(blob: bytes) -> str | None:
+        try:
+            font = TTFont(io.BytesIO(blob), lazy=True)
+            records = font["name"].names
+        except Exception:  # not a font fontTools can read: nothing to check
+            return None
+        for rec in records:
+            if rec.nameID in NAMING_IDS:
+                text = rec.toUnicode().replace(" ", "").replace("-", "").lower()
+                if any(b in text for b in banned):
+                    return rec.toUnicode()
+        return None
+
+    for d in dirs:
+        for base, subdirs, names in os.walk(os.path.join(root, d)):
+            subdirs[:] = [s for s in subdirs if s not in ("node_modules", ".next")]
+            for name in names:
+                path = os.path.join(base, name)
+                rel = os.path.relpath(path, root)
+                ext = os.path.splitext(name)[1].lower()
+                if ext in FONT_EXT:
+                    with open(path, "rb") as fh:
+                        hit = named(fh.read())
+                    if hit:
+                        errors.append(f"{rel} is named {hit!r}, a Reserved Font Name")
+                elif ext in TEXT_EXT:
+                    with open(path, "rb") as fh:
+                        text = fh.read()
+                    if b"base64," not in text:
+                        continue
+                    for m in DATA_FONT.finditer(text):
+                        hit = named(base64.b64decode(m.group(1)))
+                        if hit:
+                            errors.append(f"{rel} embeds a font named {hit!r}, a Reserved Font Name")
     return errors
 
 
@@ -592,7 +729,8 @@ def fetch(cache: str) -> None:
         "notes say so); static upstream files are copied byte for byte.",
         "- A font whose name is a Reserved Font Name of its licence is renamed in the instance (name IDs 1-4, "
         "6); its copyright line (name ID 0) stays. Every served subset keeps name IDs 0-6, 13 and 14 "
-        "(licence description and URL), and `web/public/fonts/captions/LICENSES/` serves the licence files.",
+        "(licence description and URL), and `web/public/fonts/captions/LICENSES/` serves the licence files and "
+        "`NOTICE.txt` (each served file's upstream font, copyright line and what the build changed).",
         "- The web subsets in `web/public/fonts/captions/`, the manifest `web/src/lib/captions/fonts.json` and "
         "the metric tables in `web/src/lib/captions/face-metrics/` are generated from these TTFs by the same "
         "script.",
