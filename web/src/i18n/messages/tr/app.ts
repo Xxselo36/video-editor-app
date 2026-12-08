@@ -569,6 +569,8 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Video indiriliyor. Sonra {platform} uygulamasını aç ve videoyu oraya yükle.",
   "app.done.hint.desktop": "Video indiriliyor. {platform} yeni bir sekmede açılıyor.",
   "app.done.hint.tab": "{platform} yeni bir sekmede açılıyor.",
+  "app.done.hint.downloaded": "Video zaten indirilenlerde. Sonra {platform} uygulamasını aç ve videoyu oraya yükle.",
+  "app.done.hint.noText": "Kopyalanacak metin yok. \"İndir\" videoyu Dosyalar'a kaydeder.",
   "app.reedit.banner": "Dışa aktarılmış bir videoyu düzenliyorsun. Önceki dışa aktarma, tekrar dışa aktarana kadar kullanılabilir kalır.",
   "app.reedit.captionsKept": "Altyazıları ilk dışa aktarmanın görünümünü korur.",
 

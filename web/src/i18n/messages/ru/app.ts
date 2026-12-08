@@ -567,6 +567,8 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Видео скачивается. Потом открой {platform} и загрузи его туда.",
   "app.done.hint.desktop": "Видео скачивается. {platform} откроется в новой вкладке.",
   "app.done.hint.tab": "{platform} откроется в новой вкладке.",
+  "app.done.hint.downloaded": "Видео уже в загрузках. Потом открой {platform} и загрузи его туда.",
+  "app.done.hint.noText": "Нет текста для копирования. «Скачать» сохранит видео в «Файлы».",
   "app.reedit.banner": "Ты редактируешь экспортированное видео. Предыдущий экспорт остаётся доступным, пока ты не экспортируешь снова.",
   "app.reedit.captionsKept": "Его субтитры сохраняют вид первого экспорта.",
 

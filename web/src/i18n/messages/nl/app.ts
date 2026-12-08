@@ -568,6 +568,8 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "De video wordt gedownload. Open daarna {platform} en upload hem daar.",
   "app.done.hint.desktop": "De video wordt gedownload. {platform} opent in een nieuw tabblad.",
   "app.done.hint.tab": "{platform} opent in een nieuw tabblad.",
+  "app.done.hint.downloaded": "De video staat al in je downloads. Open daarna {platform} en upload hem daar.",
+  "app.done.hint.noText": "Geen tekst om te kopiëren. “Downloaden” bewaart de video in Bestanden.",
   "app.reedit.banner": "Je bewerkt een geëxporteerde video. De vorige export blijft beschikbaar tot je opnieuw exporteert.",
   "app.reedit.captionsKept": "De ondertitels behouden de look van de eerste export.",
 

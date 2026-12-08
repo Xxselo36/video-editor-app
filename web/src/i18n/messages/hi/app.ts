@@ -568,6 +568,8 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "वीडियो डाउनलोड हो रहा है। फिर {platform} खोलें और वहाँ अपलोड करें।",
   "app.done.hint.desktop": "वीडियो डाउनलोड हो रहा है। {platform} नए टैब में खुलेगा।",
   "app.done.hint.tab": "{platform} नए टैब में खुलेगा।",
+  "app.done.hint.downloaded": "वीडियो पहले से आपके डाउनलोड में है। फिर {platform} खोलें और वहाँ अपलोड करें।",
+  "app.done.hint.noText": "कॉपी करने के लिए कोई टेक्स्ट नहीं है। \"डाउनलोड करें\" वीडियो को फ़ाइलें में सेव करता है।",
   "app.reedit.banner": "आप एक एक्सपोर्ट किया हुआ वीडियो एडिट कर रहे हैं। जब तक आप फिर से एक्सपोर्ट नहीं करते, पिछला एक्सपोर्ट उपलब्ध रहेगा।",
   "app.reedit.captionsKept": "इसके कैप्शन पहले एक्सपोर्ट जैसे ही दिखते हैं।",
 

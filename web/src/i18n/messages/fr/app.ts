@@ -569,6 +569,8 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Téléchargement de la vidéo. Ouvre ensuite {platform} et importe-la.",
   "app.done.hint.desktop": "Téléchargement de la vidéo. {platform} s’ouvre dans un nouvel onglet.",
   "app.done.hint.tab": "{platform} s’ouvre dans un nouvel onglet.",
+  "app.done.hint.downloaded": "La vidéo est déjà dans tes téléchargements. Ouvre ensuite {platform} et importe-la.",
+  "app.done.hint.noText": "Aucun texte à copier. « Télécharger » enregistre la vidéo dans Fichiers.",
   "app.reedit.banner": "Tu modifies une vidéo exportée. L'export précédent reste disponible jusqu'à ton prochain export.",
   "app.reedit.captionsKept": "Ses sous-titres gardent le style du premier export.",
 

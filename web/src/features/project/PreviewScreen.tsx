@@ -498,8 +498,9 @@ export default function PreviewScreen({
     setTapped(null);
     setHint(null);
   }
-  // The exports this visit downloaded already (a desktop's platform link
-  // then only opens its tab: no second copy of the file).
+  // The exports this visit downloaded already (a platform tile then
+  // downloads it no more: a desktop's link only opens its tab, a phone's
+  // tile only copies; no second copy of the file).
   const downloaded = useRef(new Set<number>());
   const [news, setNews] = useState<{ key: MessageKey; name: string } | null>(null);
   if (seenState !== state) {
@@ -651,10 +652,17 @@ export default function PreviewScreen({
       const copied = copyText(text);
       // An iPhone or iPad only copies: its download lands in Files, which
       // the apps don't read (Herunterladen and its note are there).
-      if (!ios && mediaReady) downloadNow(primaryHref, primaryName);
+      // Elsewhere the first tap of this export downloads it, a later one
+      // (or one after the big Herunterladen) only copies: the file is
+      // 50 to 120 MB, on mobile data.
+      const first = !downloaded.current.has(gen);
+      if (!ios && first && mediaReady) {
+        downloadNow(primaryHref, primaryName);
+        downloaded.current.add(gen);
+      }
       setTapped(null);
       track("platform_tapped", { platform, via: "download" });
-      void copied.then((ok) => setHint(hintFor({ mode, platform, copied: ok, ios })));
+      void copied.then((ok) => setHint(hintFor({ mode, platform, copied: ok, ios, first })));
     } else {
       // The link opens the tab itself; the first one of this export also downloads it.
       const first = mediaReady && !downloaded.current.has(gen);
@@ -844,8 +852,10 @@ export default function PreviewScreen({
             className={cx(buttonClass("primary", "lg"), s.act)}
             href={mediaReady ? primaryHref : undefined}
             download={primaryName ?? true}
-            // (a desktop's platform links then download it no more)
-            onClick={() => downloaded.current.add(gen)}
+            // (the platform tiles then download it no more)
+            onClick={() => {
+              if (mediaReady) downloaded.current.add(gen);
+            }}
             data-testid="done-download"
             data-format={primary}
           >

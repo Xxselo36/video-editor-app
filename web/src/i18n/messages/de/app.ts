@@ -568,6 +568,8 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Video wird heruntergeladen. Öffne dann {platform} und lade es dort hoch.",
   "app.done.hint.desktop": "Video wird heruntergeladen. {platform} öffnet sich in einem neuen Tab.",
   "app.done.hint.tab": "{platform} öffnet sich in einem neuen Tab.",
+  "app.done.hint.downloaded": "Das Video ist schon in deinen Downloads. Öffne dann {platform} und lade es dort hoch.",
+  "app.done.hint.noText": "Kein Text zum Kopieren. „Herunterladen“ legt das Video in Dateien ab.",
   "app.reedit.banner": "Du bearbeitest ein exportiertes Video. Die bisherige Version bleibt verfügbar, bis du es erneut exportierst.",
   "app.reedit.captionsKept": "Seine Untertitel behalten den Look der ersten Version.",
 

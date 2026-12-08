@@ -11,7 +11,9 @@
  *             the last one "Andere"
  *   download  a phone or tablet that can't share it (no file sharing,
  *             over the cap, a share that failed): a tile copies the text
- *             and downloads the file; on an iPhone or iPad only copies (a
+ *             and downloads the file, the first one of an export only
+ *             (not after the big Herunterladen either; a later one only
+ *             copies); on an iPhone or iPad only copies (a
  *             download lands in Files, where TikTok, Instagram and YouTube
  *             don't look: the Herunterladen button and its note are there)
  *   desktop   a computer: a tile is a link to the platform's upload page
@@ -70,8 +72,11 @@ export type Hint = { key: MessageKey; params?: Record<string, string> };
 
 /**
  * The hint under the row after a tile tap. `copied`: the post text went
- * to the clipboard; `first` (desktop): this tap downloaded the file;
- * `ios` (download mode): the tile only copied.
+ * to the clipboard; `first` (download, desktop): this tap downloaded the
+ * file, not an earlier one of this export (the big Herunterladen or
+ * another tile); `ios` (download mode): the tile only copies. A phone's
+ * tap always says something: a tile that only copies and has no text to
+ * copy says so, and where the video is.
  */
 export function hintFor(o: { mode: TileMode; platform: Platform; copied?: boolean; first?: boolean; ios?: boolean }): Hint | null {
   const name = platformInfo(o.platform).sheetName;
@@ -80,7 +85,8 @@ export function hintFor(o: { mode: TileMode; platform: Platform; copied?: boolea
     return { key: o.copied ? "app.done.hint.copied" : "app.done.hint.pick", params: { platform: name } };
   }
   if (o.mode === "download") {
-    if (o.ios) return o.copied ? { key: "app.done.copied" } : null;
+    if (o.ios) return { key: o.copied ? "app.done.copied" : "app.done.hint.noText" };
+    if (!o.first) return o.copied ? { key: "app.done.copied" } : { key: "app.done.hint.downloaded", params: { platform: name } };
     return { key: o.copied ? "app.done.hint.phoneFallback" : "app.done.hint.downloadThen", params: { platform: name } };
   }
   return { key: o.first ? "app.done.hint.desktop" : "app.done.hint.tab", params: { platform: name } };

@@ -566,6 +566,8 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Baixando o vídeo. Depois abra {platform} e envie o vídeo lá.",
   "app.done.hint.desktop": "Baixando o vídeo. {platform} abre em uma nova aba.",
   "app.done.hint.tab": "{platform} abre em uma nova aba.",
+  "app.done.hint.downloaded": "O vídeo já está nos seus downloads. Depois abra {platform} e envie o vídeo lá.",
+  "app.done.hint.noText": "Não há texto para copiar. \"Baixar\" salva o vídeo no app Arquivos.",
   "app.reedit.banner": "Você está editando um vídeo exportado. A exportação anterior continua disponível até você exportar de novo.",
   "app.reedit.captionsKept": "As legendas mantêm o estilo da primeira exportação.",
 

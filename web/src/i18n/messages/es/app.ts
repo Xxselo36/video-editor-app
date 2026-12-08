@@ -569,6 +569,8 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Descargando el video. Luego abre {platform} y súbelo allí.",
   "app.done.hint.desktop": "Descargando el video. {platform} se abre en una pestaña nueva.",
   "app.done.hint.tab": "{platform} se abre en una pestaña nueva.",
+  "app.done.hint.downloaded": "El video ya está en tus descargas. Luego abre {platform} y súbelo allí.",
+  "app.done.hint.noText": "No hay texto para copiar. \"Descargar\" guarda el video en Archivos.",
   "app.reedit.banner": "Estás editando un video exportado. La exportación anterior sigue disponible hasta que vuelvas a exportar.",
   "app.reedit.captionsKept": "Sus subtítulos mantienen el estilo de la primera exportación.",
 

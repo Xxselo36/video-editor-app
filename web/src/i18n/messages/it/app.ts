@@ -568,6 +568,8 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Download del video in corso. Poi apri {platform} e caricalo lì.",
   "app.done.hint.desktop": "Download del video in corso. {platform} si apre in una nuova scheda.",
   "app.done.hint.tab": "{platform} si apre in una nuova scheda.",
+  "app.done.hint.downloaded": "Il video è già nei tuoi download. Poi apri {platform} e caricalo lì.",
+  "app.done.hint.noText": "Nessun testo da copiare. \"Scarica\" salva il video in File.",
   "app.reedit.banner": "Stai modificando un video esportato. L'esportazione precedente resta disponibile finché non esporti di nuovo.",
   "app.reedit.captionsKept": "I suoi sottotitoli mantengono lo stile della prima esportazione.",
 

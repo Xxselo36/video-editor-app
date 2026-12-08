@@ -566,6 +566,8 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "動画をダウンロードしています。そのあと{platform}を開いてアップロードしてください。",
   "app.done.hint.desktop": "動画をダウンロードしています。{platform}が新しいタブで開きます。",
   "app.done.hint.tab": "{platform}が新しいタブで開きます。",
+  "app.done.hint.downloaded": "動画はダウンロード済みです。そのあと{platform}を開いてアップロードしてください。",
+  "app.done.hint.noText": "コピーするテキストがありません。「ダウンロード」で動画は「ファイル」に保存されます。",
   "app.reedit.banner": "書き出し済みの動画を編集しています。前回の書き出しは、再び書き出すまで利用できます。",
   "app.reedit.captionsKept": "字幕は最初の書き出しの見た目のままです。",
 

@@ -565,6 +565,8 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "영상을 다운로드하고 있어요. 그다음 {platform} 앱을 열어 업로드하세요.",
   "app.done.hint.desktop": "영상을 다운로드하고 있어요. {platform} 페이지가 새 탭에서 열려요.",
   "app.done.hint.tab": "{platform} 페이지가 새 탭에서 열려요.",
+  "app.done.hint.downloaded": "영상은 이미 다운로드 목록에 있어요. 그다음 {platform} 앱을 열어 업로드하세요.",
+  "app.done.hint.noText": "복사할 텍스트가 없어요. \"다운로드\"하면 영상이 파일 앱에 저장돼요.",
   "app.reedit.banner": "내보낸 영상을 편집하고 있어요. 다시 내보낼 때까지 이전 내보내기는 계속 이용할 수 있어요.",
   "app.reedit.captionsKept": "자막은 첫 내보내기의 모양을 그대로 유지해요.",
 

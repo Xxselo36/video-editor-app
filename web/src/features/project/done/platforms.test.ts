@@ -37,19 +37,35 @@ describe("hintFor: what the row says after a tap", () => {
     expect(tt({ platform: "other", copied: true })).toEqual({ key: "app.done.hint.copiedApp" });
     expect(tt({ platform: "other", copied: false })).toBeNull();
   });
-  it("download: copied and downloading, or downloading", () => {
-    expect(tt({ mode: "download", platform: "instagram", copied: true })).toEqual({
+  it("download, the first tap of the export: copied and downloading, or downloading", () => {
+    expect(tt({ mode: "download", platform: "instagram", copied: true, first: true })).toEqual({
       key: "app.done.hint.phoneFallback",
       params: { platform: "Instagram" },
     });
-    expect(tt({ mode: "download", platform: "whatsapp", copied: false })).toEqual({
+    expect(tt({ mode: "download", platform: "whatsapp", copied: false, first: true })).toEqual({
       key: "app.done.hint.downloadThen",
       params: { platform: "WhatsApp" },
     });
   });
-  it("download on an iPhone or iPad: the tile only copies (a download lands in Files, which the apps don't read)", () => {
-    expect(tt({ mode: "download", ios: true, copied: true })).toEqual({ key: "app.done.copied" });
-    expect(tt({ mode: "download", ios: true, copied: false })).toBeNull();
+  it("download, a later tap (the video came already): copied, or where the video is; never 'downloading'", () => {
+    expect(tt({ mode: "download", platform: "instagram", copied: true, first: false })).toEqual({ key: "app.done.copied" });
+    expect(tt({ mode: "download", platform: "whatsapp", copied: false, first: false })).toEqual({
+      key: "app.done.hint.downloaded",
+      params: { platform: "WhatsApp" },
+    });
+  });
+  it("download on an iPhone or iPad: the tile only copies (a download lands in Files, which the apps don't read); without text it says so", () => {
+    for (const first of [true, false]) {
+      expect(tt({ mode: "download", ios: true, copied: true, first })).toEqual({ key: "app.done.copied" });
+      expect(tt({ mode: "download", ios: true, copied: false, first })).toEqual({ key: "app.done.hint.noText" });
+    }
+  });
+  it("a phone's tap always says something, except Other with nothing copied (the share sheet itself opens)", () => {
+    for (const mode of ["share", "download"] as const)
+      for (const platform of ["tiktok", "instagram", "youtube", "whatsapp"] as const)
+        for (const copied of [true, false])
+          for (const ios of [true, false])
+            for (const first of [true, false]) expect(hintFor({ mode, platform, copied, ios, first })).not.toBeNull();
   });
   it("desktop: the first tap downloads and opens the tab, a later one only opens it", () => {
     expect(tt({ mode: "desktop", first: true })).toEqual({ key: "app.done.hint.desktop", params: { platform: "TikTok" } });

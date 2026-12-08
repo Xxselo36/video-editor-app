@@ -568,6 +568,8 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Pobieranie wideo. Potem otwórz {platform} i prześlij je tam.",
   "app.done.hint.desktop": "Pobieranie wideo. {platform} otworzy się w nowej karcie.",
   "app.done.hint.tab": "{platform} otworzy się w nowej karcie.",
+  "app.done.hint.downloaded": "Wideo jest już w pobranych plikach. Potem otwórz {platform} i prześlij je tam.",
+  "app.done.hint.noText": "Brak tekstu do skopiowania. „Pobierz” zapisze wideo w Plikach.",
   "app.reedit.banner": "Edytujesz wyeksportowane wideo. Poprzedni eksport pozostaje dostępny, dopóki nie wyeksportujesz ponownie.",
   "app.reedit.captionsKept": "Jego napisy zachowują wygląd pierwszego eksportu.",
 

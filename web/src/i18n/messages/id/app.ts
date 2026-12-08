@@ -568,6 +568,8 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.done.hint.downloadThen": "Video sedang diunduh. Lalu buka {platform} dan unggah di sana.",
   "app.done.hint.desktop": "Video sedang diunduh. {platform} terbuka di tab baru.",
   "app.done.hint.tab": "{platform} terbuka di tab baru.",
+  "app.done.hint.downloaded": "Video sudah ada di unduhan. Lalu buka {platform} dan unggah di sana.",
+  "app.done.hint.noText": "Tidak ada teks untuk disalin. \"Unduh\" menyimpan video ke File.",
   "app.reedit.banner": "Kamu sedang mengedit video yang sudah diekspor. Ekspor sebelumnya tetap tersedia sampai kamu mengekspor lagi.",
   "app.reedit.captionsKept": "Teksnya tetap memakai tampilan ekspor pertama.",
 
