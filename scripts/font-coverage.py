@@ -7,14 +7,16 @@
    renders with 0 .notdef: every character resolves to a face of the
    preset's chain (same order as web/src/lib/captions/fonts.ts faceChain)
    whose shipped subset file really has the glyph, and Devanagari runs
-   shaped by HarfBuzz produce no glyph 0.
+   shaped by HarfBuzz produce no glyph 0. A preset that draws the spoken
+   word in another face (row "highlightFont") is checked in both chains.
 2. The support table matches the fonts' real coverage: "native" iff the
    preset's own font covers the script's alphabet, "fallback" iff only the
-   configured same-weight fallback does, "unavailable" otherwise.
+   configured same-weight fallback does, "unavailable" otherwise; with a
+   highlightFont the lower of the two faces' levels.
    CJK rows are "deferred": those fonts are subset per job (UT3).
 3. Every language a row lists under "gaps" (greyed although its script is
-   supported) is a real gap: the preset's font file lacks at least one of
-   that language's letters (GAP_LETTERS).
+   supported) is a real gap: the preset's font file (or its highlightFont)
+   lacks at least one of that language's letters (GAP_LETTERS).
 
 Exit 1 on any failure. Requirements: scripts/requirements-caption-fonts.txt.
 """
@@ -47,6 +49,7 @@ ALPHABET = {
 
 # The letters a "gaps" language needs beyond the script's alphabet.
 GAP_LETTERS = {
+    "ro": "ȘșȚț",
     "vi": "ƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ",
 }
 TTF_DIR = os.path.join(ROOT, "assets", "caption-fonts")
@@ -172,8 +175,19 @@ def lang_script(lang: str) -> str:
     return SUPPORT["languages"].get(lang, "latin")
 
 
+def row_fonts(row: dict) -> list[str]:
+    """The preset's face, then the spoken word's face if it has its own."""
+    return [row["font"]] + ([row["highlightFont"]] if row.get("highlightFont") else [])
+
+
 def check_sample(preset: str, lang: str, case: str) -> list[str]:
-    font_id = SUPPORT["presets"][preset]["font"]
+    problems = []
+    for font_id in row_fonts(SUPPORT["presets"][preset]):
+        problems += check_sample_in(preset, lang, case, font_id)
+    return problems
+
+
+def check_sample_in(preset: str, lang: str, case: str, font_id: str) -> list[str]:
     text = unicodedata.normalize("NFC", SAMPLES[lang])
     if case == "upper":
         text = upper(text, lang)
@@ -193,7 +207,7 @@ def check_sample(preset: str, lang: str, case: str) -> list[str]:
             cp = ord(ch)
             f = next((f for f in faces if cp in f.cps), None)
             if f is None or cp not in f.cmap:
-                problems.append(f"{preset}/{lang}: no glyph for {ch!r} (U+{cp:04X}) in {word!r}")
+                problems.append(f"{preset}/{lang}: no glyph for {ch!r} (U+{cp:04X}) in {word!r} ({font_id})")
                 continue
             if runs and runs[-1][0] is f:
                 runs[-1] = (f, runs[-1][1] + ch)
@@ -205,9 +219,15 @@ def check_sample(preset: str, lang: str, case: str) -> list[str]:
     return problems
 
 
-def real_level(preset: str, script: str) -> str:
-    font_id = SUPPORT["presets"][preset]["font"]
+LEVELS = ["unavailable", "fallback", "native"]
 
+
+def real_level(preset: str, script: str) -> str:
+    """The lower of the levels of the preset's faces (both must draw the script)."""
+    return min((face_level(fid, script) for fid in row_fonts(SUPPORT["presets"][preset])), key=LEVELS.index)
+
+
+def face_level(font_id: str, script: str) -> str:
     def covers(fid):
         f = face(fid, script)
         return f is not None and all(ord(c) in f.cmap for c in ALPHABET[script])
@@ -221,16 +241,15 @@ def real_level(preset: str, script: str) -> str:
 
 
 def gap_problems(preset: str, row: dict) -> list[str]:
-    """A listed gap must be real: the preset's font misses one of the language's letters."""
+    """A listed gap must be real: one of the preset's faces misses one of the language's letters."""
     out = []
-    font = FONTS["fonts"][row["font"]]
-    cmap = TTFont(os.path.join(TTF_DIR, font["ttf"])).getBestCmap()
+    cmaps = {fid: TTFont(os.path.join(TTF_DIR, FONTS["fonts"][fid]["ttf"])).getBestCmap() for fid in row_fonts(row)}
     for lang in row.get("gaps", []):
         letters = GAP_LETTERS.get(lang)
         if not letters:
             out.append(f"gaps: {preset} lists {lang}, which has no GAP_LETTERS")
-        elif all(ord(c) in cmap for c in letters):
-            out.append(f"gaps: {preset} lists {lang}, but {row['font']} has every {lang} letter")
+        elif all(ord(c) in cmap for cmap in cmaps.values() for c in letters):
+            out.append(f"gaps: {preset} lists {lang}, but {' and '.join(cmaps)} have every {lang} letter")
     return out
 
 

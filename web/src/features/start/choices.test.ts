@@ -111,8 +111,8 @@ describe("the style", () => {
   it("a style that isn't live is ignored", () => {
     const live = ["power", "neon", "none"];
     expect(styleTiles(live)).toEqual(["power", "neon"]);
-    // unset: every launch preset (12 shipped + 16 of the catalogue v2), in picker order
-    expect(styleTiles(undefined)).toHaveLength(28);
+    // unset: every launch preset (12 shipped + 25 of the catalogue v2's waves 1, 2 and 3a), in picker order
+    expect(styleTiles(undefined)).toHaveLength(37);
     expect(styleTiles(undefined).slice(0, 10)).toEqual(
       ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"],
     );

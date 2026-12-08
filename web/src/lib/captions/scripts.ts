@@ -19,7 +19,13 @@ type SupportJson = {
   lastResort: Record<FontScript, string>;
   presets: Record<
     string,
-    { font: string; /** Languages of a supported script whose letters the font lacks (greyed). */ gaps?: string[] } & Record<
+    {
+      font: string;
+      /** The face the spoken word is drawn in (highlight "font"); every level holds for both faces. */
+      highlightFont?: string;
+      /** Languages of a supported script whose letters the font lacks (greyed). */
+      gaps?: string[];
+    } & Record<
       "latin" | "cyrillic" | "devanagari" | "cjk",
       SupportLevel
     >

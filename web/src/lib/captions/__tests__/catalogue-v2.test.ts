@@ -53,12 +53,15 @@ describe("catalogue v2 presets (wave 1)", () => {
     const at = (id: PresetId) => PRESET_GROUPS.find((g) => g.presets.includes(id))!.id;
     expect(NEW.map(at)).toEqual(["hook", "hook", "sync", "sync", "fx", "fx"]);
     // the catalogue's picker order: Color Edge after One Word, 3D after Headline (wave 2); Metal between
-    // Sunset and Glitch. Wave 2's looks sit in between (catalogue-v2-wave2-presets.test.ts).
+    // Sunset and Glitch. Waves 2 and 3a's looks sit in between and after (catalogue-v2-wave2-presets.test.ts,
+    // catalogue-v2-wave3a-presets.test.ts).
     expect(PRESET_GROUPS[0].presets).toEqual(
       ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"],
     );
-    expect(PRESET_GROUPS[1].presets).toEqual(["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble"]);
-    expect(PRESET_GROUPS[4].presets).toEqual(["neon", "gradient", "metal", "glitch"]);
+    expect(PRESET_GROUPS[1].presets).toEqual(
+      ["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble", "lightbold"],
+    );
+    expect(PRESET_GROUPS[4].presets).toEqual(["neon", "gradient", "metal", "glitch", "pixel", "terminal"]);
   });
 
   it("offer a highlight colour on all six", () => {

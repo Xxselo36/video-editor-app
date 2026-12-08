@@ -45,15 +45,18 @@ DEFAULT_PRESET = "power"
 # LAUNCH_PRESETS; a test keeps them equal), then the catalogue v2 additions
 # (wave 1: Color Edge, 3D, Marker, Underline, Metal, Glitch; wave 2:
 # Headline, Sticker, Banner, Comic, Word Pills, Scribble, Follow Along,
-# Chat, News Bar, Cinema). The order breaks ties in recommended(); the
-# Style panel shows them by section.
+# Chat, News Bar, Cinema; wave 3a: Light & Bold, Serif Mix, Magazine,
+# Script, Notes, Retro, Typewriter, 8-Bit, Terminal). The order breaks ties
+# in recommended(); the Style panel shows them by section.
 LAUNCH_PRESETS = ("power", "mega", "clipper", "karaoke", "boxed", "punch",
                   "reveal", "neon", "gradient", "elegant", "subtitle",
                   "minimal",
                   "edge", "extrude", "marker", "underline", "metal",
                   "glitch",
                   "headline", "sticker", "banner", "comic", "pills",
-                  "scribble", "card", "chat", "news", "cinema")
+                  "scribble", "card", "chat", "news", "cinema",
+                  "lightbold", "serifmix", "magazine", "script", "notes",
+                  "retro", "typewriter", "pixel", "terminal")
 PRESET_IDS = LAUNCH_PRESETS + ("none",)
 # Unset: every launch preset (each is in the parity suite, web/src/lib/
 # captions/__tests__/parity.test.ts); CLEO_CAPTION_PRESETS_LIVE narrows it.

@@ -97,34 +97,46 @@ describe("Text tab marker and Style panel", () => {
   it("tiles: recommended first (live and available only), the rest by section in picker order", () => {
     const en = tileOrder(null, ["power", "punch", "karaoke"], "en");
     expect(en.recommended.map((t) => t.id)).toEqual(["power", "punch", "karaoke"]);
-    // 12 shipped + 16 catalogue v2 presets (waves 1 and 2), 3 of them on top (was 15 of 18 before wave 2)
-    expect(en.rest).toHaveLength(25);
+    // 12 shipped + 25 catalogue v2 presets (waves 1, 2 and 3a), 3 of them on top (was 25 of 28 before wave 3a)
+    expect(en.rest).toHaveLength(34);
     expect(en.rest.every((t) => t.available)).toBe(true);
     expect(en.groups.map((g) => g.id)).toEqual(["hook", "sync", "read", "style", "fx"]);
     expect(en.groups[0].tiles.map((t) => t.id)).toEqual(
       ["mega", "clipper", "edge", "headline", "extrude", "sticker", "banner", "comic"],
     );
-    expect(en.groups[1].tiles.map((t) => t.id)).toEqual(["reveal", "boxed", "pills", "marker", "underline", "scribble"]);
+    expect(en.groups[1].tiles.map((t) => t.id)).toEqual(
+      ["reveal", "boxed", "pills", "marker", "underline", "scribble", "lightbold"],
+    );
     expect(en.groups[2].tiles.map((t) => t.id)).toEqual(["subtitle", "minimal", "card", "chat", "news", "cinema"]);
-    expect(en.groups[4].tiles.map((t) => t.id)).toEqual(["neon", "gradient", "metal", "glitch"]);
+    expect(en.groups[3].tiles.map((t) => t.id)).toEqual(
+      ["elegant", "serifmix", "magazine", "script", "notes", "retro", "typewriter"],
+    );
+    expect(en.groups[4].tiles.map((t) => t.id)).toEqual(["neon", "gradient", "metal", "glitch", "pixel", "terminal"]);
     expect(en.rest.map((t) => t.id)).toEqual(en.groups.flatMap((g) => g.tiles.map((t) => t.id)));
-    // Russian: Mega, Clipper, One Word, Color Edge, Comic and Cinema can't caption Cyrillic — greyed, never recommended
+    // Russian: Mega, Clipper, One Word, Color Edge, Comic, Cinema and six of wave 3a's faces can't caption
+    // Cyrillic — greyed, never recommended
     const ru = tileOrder(null, ["clipper", "power"], "ru");
     expect(ru.recommended.map((t) => t.id)).toEqual(["power"]);
     expect(ru.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
-      ["mega", "clipper", "punch", "edge", "comic", "cinema"],
+      ["mega", "clipper", "punch", "edge", "comic", "cinema", "serifmix", "notes", "retro", "typewriter", "pixel", "terminal"],
     );
     // Vietnamese: Word Pills (Poppins) and Cinema (Instrument Serif) lack its letters (the shipped
     // eighteen keep today's availability until the Vietnamese subsets land)
     const vi = tileOrder(null, ["cinema", "news"], "vi");
     expect(vi.recommended.map((t) => t.id)).toEqual(["news"]);
-    expect(vi.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(["pills", "cinema"]);
+    expect(vi.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
+      ["pills", "cinema", "serifmix", "notes", "typewriter", "pixel"],
+    );
+    // Romanian: Notes' handwriting has Ș but no Ț
+    const ro = tileOrder(null, [], "ro");
+    expect(ro.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(["notes"]);
     // only live presets; a section without live presets is left out
     const narrow = tileOrder(["power", "clipper", "metal", "none"], [], "en");
     expect([...narrow.recommended, ...narrow.rest].map((t) => t.id)).toEqual(["power", "clipper", "metal"]);
     expect(narrow.groups.map((g) => g.id)).toEqual(["hook", "fx"]);
-    // a section whose only tile is recommended goes too
-    expect(tileOrder(null, ["elegant"], "en").groups.map((g) => g.id)).toEqual(["hook", "sync", "read", "fx"]);
+    // a section whose only tile is recommended goes too (Elegant was Style's only tile before wave 3a)
+    expect(tileOrder(["power", "elegant", "none"], ["elegant"], "en").groups.map((g) => g.id)).toEqual(["hook"]);
+    expect(tileOrder(null, ["elegant"], "en").groups.map((g) => g.id)).toEqual(["hook", "sync", "read", "style", "fx"]);
   });
 });
 

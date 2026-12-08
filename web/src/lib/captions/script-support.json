@@ -1,5 +1,5 @@
 {
-  "comment": "Script support per preset (PLAN_TECH UT2 table). native = the preset's own font; fallback = a same-weight fallback keeps the look (tile badge 'fallback font'); unavailable = tile greyed, never picked for that script. gaps = languages of a supported script the preset's font still lacks letters for (greyed like unavailable). Read by scripts.ts and backend/doc.py and verified against the real font coverage by scripts/font-coverage.py.",
+  "comment": "Script support per preset (PLAN_TECH UT2 table). native = the preset's own font; fallback = a same-weight fallback keeps the look (tile badge 'fallback font'); unavailable = tile greyed, never picked for that script. gaps = languages of a supported script the preset's font still lacks letters for (greyed like unavailable). highlightFont = the face the spoken word is drawn in (highlight mode \"font\"); a level holds for both faces. Read by scripts.ts and backend/doc.py and verified against the real font coverage by scripts/font-coverage.py.",
   "languages": {
     "en": "latin", "de": "latin", "es": "latin", "fr": "latin", "pt": "latin", "it": "latin", "tr": "latin",
     "pl": "latin", "nl": "latin", "id": "latin", "ms": "latin", "sv": "latin", "da": "latin", "no": "latin",
@@ -48,6 +48,15 @@
     "card":     { "font": "native-sans-700",       "latin": "native", "cyrillic": "native",      "devanagari": "fallback",    "cjk": "fallback" },
     "chat":     { "font": "native-sans-700",       "latin": "native", "cyrillic": "native",      "devanagari": "fallback",    "cjk": "fallback" },
     "news":     { "font": "oswald-700",            "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
-    "cinema":   { "font": "instrument-serif-400",  "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "fallback", "gaps": ["vi"] }
+    "cinema":   { "font": "instrument-serif-400",  "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "fallback", "gaps": ["vi"] },
+    "lightbold": { "font": "montserrat-300",        "highlightFont": "montserrat-800", "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "unavailable" },
+    "serifmix": { "font": "instrument-serif-400i", "highlightFont": "oswald-700", "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "unavailable", "gaps": ["vi"] },
+    "magazine": { "font": "montserrat-800",        "highlightFont": "elegant-serif-800i", "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "unavailable" },
+    "script":   { "font": "pacifico-400",          "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "unavailable" },
+    "notes":    { "font": "gloria-hallelujah-400", "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "unavailable", "gaps": ["ro", "vi"] },
+    "retro":    { "font": "fraunces-900s",         "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "unavailable" },
+    "typewriter": { "font": "courier-prime-700",     "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "fallback", "gaps": ["vi"] },
+    "pixel":    { "font": "jersey-10-400",         "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "unavailable", "gaps": ["vi"] },
+    "terminal": { "font": "vt323-400",             "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "fallback" }
   }
 }

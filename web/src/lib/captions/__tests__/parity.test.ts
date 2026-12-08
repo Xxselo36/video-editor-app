@@ -2,9 +2,10 @@
  * Preview ↔ export parity (UT4, review C3): the editor's caption path in
  * real Chromium (parity/harness.ts: FontFace + bitmap cache on a canvas)
  * against the render worker's caption layer (node/layer.ts on
- * @napi-rs/canvas, the frames backend/captions_v2.py overlays), for all
- * 12 presets × the scripts each supports (en, de, ru, hi with HarfBuzz,
- * ja with the job's CJK subset made by backend/font_subset.py) at
+ * @napi-rs/canvas, the frames backend/captions_v2.py overlays), for every
+ * launch preset (37 after wave 3a) × the scripts each supports (en, de,
+ * ru, hi with HarfBuzz, ja with the job's CJK subset made by
+ * backend/font_subset.py) at
  * 540×960 and 4 moments (page start, mid page, word 4, next page).
  *
  * Tolerances:
@@ -90,8 +91,18 @@ const SSIM_MIN_BY_CELL: Partial<Record<string, number>> = { "chat/hi": 0.85 };
  * still match at SSIM ≥ 0.96). For Headline's animation steps the ink box
  * may differ by 4 px when the frame's SSIM is at least 0.95; its settled
  * frames keep 2 px like every other style.
+ *
+ * Script (wave 3a) fades in under a 0.32 em double halo around Pacifico's
+ * tall swashes. In Russian, the fade's first step (t = 0.02 s) puts the
+ * top of that halo 3 px apart at inkBox's alpha 16 (Chromium 78, Skia 75;
+ * 2 px at alpha 24 to 48, 1 px at 64), on the capital Н's swash: the same
+ * faint blur tail as Headline's, frame SSIM 0.963. Its settled frames
+ * keep 2 px (measured ≤ 2), and en/de stay within 2 px on every step.
  */
-const STEP_BOX_PX_BY_PRESET: Partial<Record<string, { px: number; ssim: number }>> = { headline: { px: 4, ssim: 0.95 } };
+const STEP_BOX_PX_BY_PRESET: Partial<Record<string, { px: number; ssim: number }>> = {
+  headline: { px: 4, ssim: 0.95 },
+  script: { px: 3, ssim: 0.95 },
+};
 const SSIM_MIN_STEP = 0.75;
 const SSIM_MEAN_MIN = 0.95;
 const BOX_PX = 2;

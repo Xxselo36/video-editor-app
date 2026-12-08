@@ -4,7 +4,8 @@
  * The twelve shipped presets plus the catalogue v2 additions (wave 1:
  * Color Edge, 3D, Marker, Underline, Metal, Glitch; wave 2: Headline,
  * Sticker, Banner, Comic, Word Pills, Scribble, Follow Along, Chat, News
- * Bar, Cinema) and "none". Default
+ * Bar, Cinema; wave 3a: Light & Bold, Serif Mix, Magazine, Script, Notes,
+ * Retro, Typewriter, 8-Bit, Terminal) and "none". Default
  * for new users: power. The shipped values come from the audited lab
  * presets (G1 gallery); the new ones from the approved catalogue v2. Sizes are × the frame's short
  * side; stroke, shadow, glow and boxes are × the font size; y is the centre
@@ -456,6 +457,140 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
     animation: anim({ pageIn: "fade", pageInSec: 0.2 }),
     layout: layout({ y: 0.82, maxWidth: 0.86, wordsPerLine: 7, maxLines: 2, maxGapSec: 1 }),
     timing: { holdSec: 0.6 },
+    boxFit: "ink",
+  },
+
+  // ── catalogue v2, wave 3a ──
+  // Every look sits on the page's real ink (boxFit "ink"). Two of them lower
+  // the text (font.case "lower"); three draw the spoken word in another face
+  // (highlight "font": every word's slot keeps room for it, layout.ts).
+  // "Light & Bold": thin lowercase with a soft halo; the spoken word turns bold.
+  lightbold: {
+    font: { id: "montserrat-300", size: 0.074, case: "lower", lineHeight: 1.18 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.32, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.02, blur: 0.22 },
+    highlight: { mode: "font", fontId: "montserrat-800" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({}),
+    layout: layout({ y: 0.7, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Serif Mix": a thin italic serif with a soft halo; the spoken word steps out in a bold condensed sans.
+  serifmix: {
+    font: { id: "instrument-serif-400i", size: 0.1, case: "none", lineHeight: 1.1 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.32, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.65, dx: 0, dy: 0.03, blur: 0.2 },
+    highlight: { mode: "font", fontId: "oswald-700" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.14 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2, wordSpacing: 1.3 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Magazine": white capitals on black bars like a cover line; the spoken word in the bold italic serif.
+  magazine: {
+    font: { id: "montserrat-800", size: 0.08, case: "upper", lineHeight: 1.46 },
+    fill: { color: "#FFFFFF" },
+    box: { mode: "line", color: "#000000", opacity: 1, radius: 0, padX: 0.32, padY: 0.2 },
+    highlight: { mode: "font", fontId: "elegant-serif-800i" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.12 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Script": flowing brush lettering with a dark halo; the spoken word soft pink.
+  script: {
+    font: { id: "pacifico-400", size: 0.085, case: "none", lineHeight: 1.3 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#2A0F1F", width: 0.03 },
+    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.18 },
+    glow: { color: "#000000", blur: 0.32, passes: 2 },
+    highlight: { mode: "color", color: "#FFB3D1" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.16 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Notes": lowercase handwriting like a note to yourself; the spoken word yellow.
+  notes: {
+    font: { id: "gloria-hallelujah-400", size: 0.08, case: "lower", lineHeight: 1.32 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#1A1A1A", width: 0.035 },
+    shadow: { color: "#000000", opacity: 0.45, dx: 0, dy: 0.03, blur: 0.12 },
+    glow: { color: "#000000", blur: 0.3, passes: 2 },
+    highlight: { mode: "color", color: "#FFE14D" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.12 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Retro": cream seventies poster letters with brown and orange drop shadows; the spoken word teal.
+  retro: {
+    font: { id: "fraunces-900s", size: 0.105, case: "none", lineHeight: 1.12 },
+    fill: { color: "#FFF1D6" },
+    stroke: { color: "#4A1409", width: 0.035 },
+    shadows: [
+      { color: "#7A2414", opacity: 1, dx: 0.075, dy: 0.075 },
+      { color: "#F08A2C", opacity: 1, dx: 0.04, dy: 0.04 },
+    ],
+    highlight: { mode: "color", color: "#119E90" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "rise", pageInSec: 0.2 }),
+    layout: layout({ y: 0.66, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Typewriter": dark typewriter letters on cream paper strips; each word is typed in as it is spoken.
+  typewriter: {
+    font: { id: "courier-prime-700", size: 0.068, case: "none", lineHeight: 1.36 },
+    fill: { color: "#161412" },
+    box: { mode: "line", color: "#F4EFE3", opacity: 1, radius: 0.02, padX: 0.24, padY: 0.12 },
+    highlight: { mode: "none" },
+    reveal: "word",
+    emphasis: null,
+    animation: anim({ wordIn: "wipe", wordInSec: 0.22 }),
+    layout: layout({ y: 0.7, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.45 },
+    boxFit: "ink",
+  },
+  // "8-Bit": chunky pixel capitals with a hard black shadow; the spoken word cyan.
+  pixel: {
+    font: { id: "jersey-10-400", size: 0.17, case: "upper", lineHeight: 0.95 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#000000", width: 0.06 },
+    shadows: [{ color: "#000000", opacity: 1, dx: 0.06, dy: 0.06 }],
+    highlight: { mode: "color", color: "#3DF5FF" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "pop", pageInSec: 0.1 }),
+    layout: layout({ y: 0.64, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.1 }),
+    timing: { holdSec: 0.3 },
+    boxFit: "ink",
+  },
+  // "Terminal": green screen letters on black strips, typed in as spoken; the spoken word selected
+  // (a green chip with dark text). No textFollows: every highlight swatch it offers is light.
+  terminal: {
+    font: { id: "vt323-400", size: 0.105, case: "none", lineHeight: 1.12 },
+    fill: { color: "#3BFF6E" },
+    box: { mode: "line", color: "#050A06", opacity: 0.9, radius: 0, padX: 0.3, padY: 0.1 },
+    highlight: { mode: "box", boxColor: "#3BFF6E", textColor: "#050A06", radius: 0, padX: 0.06, padY: 0.04 },
+    reveal: "word",
+    emphasis: null,
+    animation: anim({ wordIn: "wipe", wordInSec: 0.2 }),
+    layout: layout({ y: 0.7, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.4 },
     boxFit: "ink",
   },
 };

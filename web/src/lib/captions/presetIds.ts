@@ -44,6 +44,16 @@ export const LAUNCH_PRESETS = [
   "chat",
   "news",
   "cinema",
+  // catalogue v2, wave 3a (picker order)
+  "lightbold",
+  "serifmix",
+  "magazine",
+  "script",
+  "notes",
+  "retro",
+  "typewriter",
+  "pixel",
+  "terminal",
 ] as const satisfies readonly PresetId[];
 
 export const PRESET_IDS: readonly PresetId[] = [...LAUNCH_PRESETS, "none"];
@@ -68,10 +78,10 @@ export type PresetGroup = "hook" | "sync" | "read" | "style" | "fx";
 /** The sections in picker order, each with its presets in picker order. */
 export const PRESET_GROUPS: readonly { id: PresetGroup; presets: readonly PresetId[] }[] = [
   { id: "hook", presets: ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"] },
-  { id: "sync", presets: ["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble"] },
+  { id: "sync", presets: ["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble", "lightbold"] },
   { id: "read", presets: ["subtitle", "minimal", "card", "chat", "news", "cinema"] },
-  { id: "style", presets: ["elegant"] },
-  { id: "fx", presets: ["neon", "gradient", "metal", "glitch"] },
+  { id: "style", presets: ["elegant", "serifmix", "magazine", "script", "notes", "retro", "typewriter"] },
+  { id: "fx", presets: ["neon", "gradient", "metal", "glitch", "pixel", "terminal"] },
 ];
 
 /** Every launch preset in picker order (the sections one after the other). */

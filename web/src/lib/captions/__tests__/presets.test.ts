@@ -19,14 +19,18 @@ import {
 import { SUPPORT, presetSupport, scriptOfLang } from "../scripts";
 
 describe("launch presets", () => {
-  it("are the owner's 12, then the catalogue v2's waves 1 and 2, plus none, default power", () => {
+  it("are the owner's 12, then the catalogue v2's waves 1, 2 and 3a, plus none, default power", () => {
     // the shipped twelve keep their places (landing .find picks, Hindi → Karaoke); the waves are appended
     expect(LAUNCH_PRESETS.slice(0, 12)).toEqual(
       ["power", "mega", "clipper", "karaoke", "boxed", "punch", "reveal", "neon", "gradient", "elegant", "subtitle", "minimal"],
     );
     expect(LAUNCH_PRESETS.slice(12, 18)).toEqual(["edge", "extrude", "marker", "underline", "metal", "glitch"]);
-    expect(LAUNCH_PRESETS.slice(18)).toEqual(
+    expect(LAUNCH_PRESETS.slice(18, 28)).toEqual(
       ["headline", "sticker", "banner", "comic", "pills", "scribble", "card", "chat", "news", "cinema"],
+    );
+    // wave 3a appended nine (in picker order)
+    expect(LAUNCH_PRESETS.slice(28)).toEqual(
+      ["lightbold", "serifmix", "magazine", "script", "notes", "retro", "typewriter", "pixel", "terminal"],
     );
     expect(PRESET_IDS).toContain("none");
     expect(DEFAULT_PRESET).toBe("power");
@@ -37,7 +41,7 @@ describe("launch presets", () => {
     const dir = fileURLToPath(new URL("../", import.meta.url));
     const files = fs.readdirSync(dir).filter((f) => /\.(ts|json)$/.test(f));
     // the forbidden names, assembled so this file does not contain them either
-    const banned = [["hor", "mozi"], ["mr", "beast"], ["be", "ast"]].map((p) => p.join(""));
+    const banned = [["hor", "mozi"], ["mr", "beast"], ["be", "ast"], ["gad", "zhi"]].map((p) => p.join(""));
     for (const f of files) {
       const text = fs.readFileSync(dir + f, "utf8").toLowerCase();
       for (const b of banned) expect(text.includes(b), `${f} contains a real name`).toBe(false);
@@ -49,6 +53,13 @@ describe("launch presets", () => {
       const p = getPreset(id)!;
       expect(Object.keys(fontsJson.fonts)).toContain(p.font.id);
       expect(SUPPORT.presets[id].font, id).toBe(p.font.id);
+      // the spoken word's own face (highlight "font") is in the table too, so its coverage is checked
+      if (p.highlight.mode === "font") {
+        expect(Object.keys(fontsJson.fonts)).toContain(p.highlight.fontId);
+        expect(SUPPORT.presets[id].highlightFont, id).toBe(p.highlight.fontId);
+      } else {
+        expect(SUPPORT.presets[id].highlightFont, id).toBeUndefined();
+      }
     }
   });
 
@@ -162,7 +173,8 @@ describe("migrate (v1 preset ids)", () => {
   it("passes new ids through and defaults unknown ones to power", () => {
     expect(migratePresetId("neon").presetId).toBe("neon");
     expect(migratePresetId("  Karaoke ").presetId).toBe("karaoke");
-    expect(migratePresetId("retro").presetId).toBe("power");
+    // (an unknown id: "retro" was one until wave 3a made it a preset)
+    expect(migratePresetId("cyber").presetId).toBe("power");
     expect(migratePresetId(undefined).presetId).toBe("power");
   });
 

@@ -1586,12 +1586,19 @@ Code: `backend/captions_v2.py`, `backend/captions/` (Node-Paket + Build),
 - **Notbremse:** `CLEO_CAPTION_ENGINE=off` (wirkt nur auf Projekte, die
   noch nie exportiert wurden). Prüfen, ob ein Export v2 bekam: Log
   `[captions] v2 primary: … frames`.
-- **Stile:** Seit UT5 sind alle 12 Stile live (Default von
-  `CLEO_CAPTION_PRESETS_LIVE`; jeder steht in der Paritätsprüfung
-  Vorschau ↔ Export). Ein Stil, den du im Abnahmeblatt **nicht**
-  abhakst, fliegt raus, indem du die Liste setzt, z. B.
-  `CLEO_CAPTION_PRESETS_LIVE=power,clipper,karaoke` — der Stil-Tab
-  bietet dann nur diese an.
+- **Stile:** Ohne `CLEO_CAPTION_PRESETS_LIVE` sind alle 37 Stile live
+  (die 12 aus UT5 und 25 aus dem Katalog v2, Wellen 1, 2 und 3a; jeder
+  steht in der Paritätsprüfung Vorschau ↔ Export). Ein Stil, den du im
+  Abnahmeblatt **nicht** abhakst, fliegt raus, indem du die Liste setzt,
+  z. B. `CLEO_CAPTION_PRESETS_LIVE=power,clipper,karaoke` — der Stil-Tab
+  bietet dann nur diese an. Ist die Liste gesetzt, kommen neue Stile erst
+  dazu, wenn ihre Ids drinstehen.
+- **Neue Stile deployen** (z. B. Welle 3a: `lightbold`, `serifmix`,
+  `magazine`, `script`, `notes`, `retro`, `typewriter`, `pixel`,
+  `terminal`): erst API und Modal-Render-Image (mit neu gebautem
+  `backend/captions/render_layer.mjs`), dann das Web. Eine alte API lehnt
+  „aa“ (Kleinbuchstaben, `case: "lower"`) mit 400 ab; ein alter Render
+  kennt die neuen Stile nicht und zeichnet Power.
 - **Editor (UT5):** Mit v2 (Default; bei `optin` nur in deinem `?captions=v2`-Browser) zeigt
   der neue Editor die Untertitel so, wie der Export sie zeichnet: Stil
   wählen im Tab „Stil“, einen Untertitel in der Vorschau ziehen

@@ -445,6 +445,56 @@ def test_news_bar_runs_the_frames_full_width():
     assert abs(navy[0] - 0x0B) < 12 and abs(navy[2] - 0x4A) < 12, navy
 
 
+# ── catalogue v2, wave 3a: lower case and the spoken word in another face ──
+
+
+WAVE3A = ("lightbold", "serifmix", "magazine", "script", "notes", "retro",
+          "typewriter", "pixel", "terminal")
+EN_WORDS = [{"id": f"e{i}", "text": t, "start": 0.3 + 0.4 * i, "end": 0.6 + 0.4 * i}
+            for i, t in enumerate("Three quick tips for better videos today".split())]
+
+
+@pytest.mark.parametrize("preset", WAVE3A)
+def test_wave3a_looks_plan_with_their_own_fonts(preset):
+    """The layer knows each new look and lays it out with real fonts (both
+    faces for the spoken-word-face looks), umlauts and ß included."""
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(DE_WORDS, preset=preset, lang="de")
+    plan = C.layer_plan(C._layer_input(spec, {"words": DE_WORDS, "breaks": []}, src, 100, []))
+    assert plan["presetId"] == preset
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["band"] and 0 < plan["band"]["top"] < H
+    assert plan["pages"] >= 1
+    assert plan["stripped"] == 0
+
+
+def test_notes_draws_lower_case_in_german():
+    src = {"W": W, "H": H, "fps": FPS}
+    plan = C.layer_plan(C._layer_input(_spec(DE_WORDS, preset="notes", lang="de"),
+                                       {"words": DE_WORDS, "breaks": []}, src, 100, []))
+    texts = [b["text"] for page in plan["layout"] for line in page["lines"] for b in line]
+    assert texts == [w["text"].lower() for w in DE_WORDS]
+    assert "größe" in texts and "straße" in texts   # ß stays, no SS
+
+
+def test_magazine_spoken_word_changes_face_without_moving_the_bars():
+    """The export draws the spoken word in the italic serif: the text's
+    pixels change from one spoken word to the next, the black bars (the
+    page's layout) do not move by a pixel."""
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(EN_WORDS, preset="magazine", lang="en")
+    mapped = {"words": EN_WORDS, "breaks": []}
+    plan = C.layer_plan(C._layer_input(spec, mapped, src, 100, []))
+    assert plan["fonts"]["ok"] and "elegant-serif-800i:latin" in plan["fonts"]["loaded"]
+    band = plan["band"]
+    # word 1 and word 2 spoken (mid-word, after the 0.12 s fade), same page
+    a = _layer_band(spec, src, int(0.85 * FPS), mapped, band)
+    b = _layer_band(spec, src, int(1.25 * FPS), mapped, band)
+    assert np.array_equal(a[..., 3], b[..., 3])
+    changed = np.abs(a[..., :3] - b[..., :3]).max(axis=2) > 64
+    assert changed.sum() > 200
+
+
 # ── CJK with the job's subset ────────────────────────────────────────
 
 

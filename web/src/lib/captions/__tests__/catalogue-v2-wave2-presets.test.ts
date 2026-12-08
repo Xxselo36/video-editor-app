@@ -44,11 +44,10 @@ beforeAll(async () => {
 
 describe("catalogue v2 presets (wave 2)", () => {
   it("append the ten after wave 1, the shipped twelve unchanged", () => {
-    expect(LAUNCH_PRESETS.slice(18)).toEqual(NEW);
+    // wave 3a appended nine after these (catalogue-v2-wave3a-presets.test.ts); Cyber is dropped for good
+    expect(LAUNCH_PRESETS.slice(18, 28)).toEqual(NEW);
     expect(SHIPPED_PRESETS).toEqual(LAUNCH_PRESETS.slice(0, 12));
-    for (const id of ["lightbold", "serifmix", "magazine", "terminal", "cyber"]) {
-      expect(LAUNCH_PRESETS as readonly string[]).not.toContain(id);
-    }
+    expect(LAUNCH_PRESETS as readonly string[]).not.toContain("cyber");
   });
 
   it("sit in the catalogue's sections at their picker places", () => {
@@ -68,7 +67,8 @@ describe("catalogue v2 presets (wave 2)", () => {
       "read:5",
       "read:6",
     ]);
-    expect(PRESET_GROUPS.map((g) => g.presets.length)).toEqual([10, 7, 6, 1, 4]);
+    // wave 3a: Light & Bold ends In sync, six looks join Elegant, 8-Bit and Terminal end Effects
+    expect(PRESET_GROUPS.map((g) => g.presets.length)).toEqual([10, 8, 6, 7, 6]);
   });
 
   it("draw with the catalogue's faces, surfaces and markings, every box sized from the ink", () => {

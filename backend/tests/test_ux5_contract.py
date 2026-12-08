@@ -334,13 +334,15 @@ def test_config(client, monkeypatch):
     assert c["caption_presets"][0] == {"id": "clean", "name_key": "app.captions.clean",
                                        "status": "live", "scripts": None}
     # The start screen's styles: the 12 shipped presets, the catalogue v2
-    # waves 1 and 2 (unset CLEO_CAPTION_PRESETS_LIVE offers every one), then "none".
+    # waves 1, 2 and 3a (unset CLEO_CAPTION_PRESETS_LIVE offers every one), then "none".
     assert c["caption_styles_live"] == [
         "power", "mega", "clipper", "karaoke", "boxed", "punch", "reveal",
         "neon", "gradient", "elegant", "subtitle", "minimal",
         "edge", "extrude", "marker", "underline", "metal", "glitch",
         "headline", "sticker", "banner", "comic", "pills", "scribble", "card",
-        "chat", "news", "cinema", "none"]
+        "chat", "news", "cinema",
+        "lightbold", "serifmix", "magazine", "script", "notes", "retro",
+        "typewriter", "pixel", "terminal", "none"]
     monkeypatch.setenv("CLEO_CAPTION_PRESETS_LIVE", "karaoke,power")
     assert client.get("/config").json()["caption_styles_live"] == [
         "karaoke", "power", "none"]

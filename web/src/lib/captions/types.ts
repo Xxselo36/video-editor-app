@@ -56,6 +56,16 @@ export type PresetId =
   | "chat"
   | "news"
   | "cinema"
+  // catalogue v2, wave 3a
+  | "lightbold"
+  | "serifmix"
+  | "magazine"
+  | "script"
+  | "notes"
+  | "retro"
+  | "typewriter"
+  | "pixel"
+  | "terminal"
   | "none";
 
 /**
