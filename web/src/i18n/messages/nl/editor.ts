@@ -258,7 +258,7 @@ export const nlEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.sticker": "Sticker",
   "editor.style.preset.banner": "Banner",
   "editor.style.preset.comic": "Strip",
-  "editor.style.preset.pills": "Woordpillen",
+  "editor.style.preset.pills": "Woordlabels",
   "editor.style.preset.scribble": "Krabbel",
   "editor.style.preset.card": "Meelezen",
   "editor.style.preset.chat": "Chat",

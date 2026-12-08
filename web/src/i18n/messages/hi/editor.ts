@@ -258,7 +258,7 @@ export const hiEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.sticker": "स्टिकर",
   "editor.style.preset.banner": "बैनर",
   "editor.style.preset.comic": "कॉमिक",
-  "editor.style.preset.pills": "वर्ड पिल्स",
+  "editor.style.preset.pills": "वर्ड चिप्स",
   "editor.style.preset.scribble": "घेरा",
   "editor.style.preset.card": "साथ पढ़ें",
   "editor.style.preset.chat": "चैट",

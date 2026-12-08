@@ -258,7 +258,7 @@ export const plEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.sticker": "Naklejka",
   "editor.style.preset.banner": "Baner",
   "editor.style.preset.comic": "Komiks",
-  "editor.style.preset.pills": "Pigułki",
+  "editor.style.preset.pills": "Etykiety słów",
   "editor.style.preset.scribble": "Bazgroł",
   "editor.style.preset.card": "Śledź tekst",
   "editor.style.preset.chat": "Czat",

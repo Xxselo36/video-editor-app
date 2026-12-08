@@ -258,7 +258,7 @@ export const esEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.sticker": "Pegatina",
   "editor.style.preset.banner": "Banner",
   "editor.style.preset.comic": "Cómic",
-  "editor.style.preset.pills": "Píldoras",
+  "editor.style.preset.pills": "Chips de palabras",
   "editor.style.preset.scribble": "Garabato",
   "editor.style.preset.card": "Sigue el texto",
   "editor.style.preset.chat": "Chat",

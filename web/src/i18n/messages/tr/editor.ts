@@ -258,7 +258,7 @@ export const trEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.sticker": "Çıkartma",
   "editor.style.preset.banner": "Afiş",
   "editor.style.preset.comic": "Çizgi Roman",
-  "editor.style.preset.pills": "Kelime Hapları",
+  "editor.style.preset.pills": "Kelime Etiketleri",
   "editor.style.preset.scribble": "Karalama",
   "editor.style.preset.card": "Birlikte Oku",
   "editor.style.preset.chat": "Sohbet",
