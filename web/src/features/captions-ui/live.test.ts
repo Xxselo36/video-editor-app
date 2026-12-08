@@ -97,18 +97,28 @@ describe("Text tab marker and Style panel", () => {
   it("tiles: recommended first (live and available only), the rest by section in picker order", () => {
     const en = tileOrder(null, ["power", "punch", "karaoke"], "en");
     expect(en.recommended.map((t) => t.id)).toEqual(["power", "punch", "karaoke"]);
-    // 12 shipped + 6 catalogue v2 presets, 3 of them on top (was 9 of 12 before the catalogue)
-    expect(en.rest).toHaveLength(15);
+    // 12 shipped + 16 catalogue v2 presets (waves 1 and 2), 3 of them on top (was 15 of 18 before wave 2)
+    expect(en.rest).toHaveLength(25);
     expect(en.rest.every((t) => t.available)).toBe(true);
     expect(en.groups.map((g) => g.id)).toEqual(["hook", "sync", "read", "style", "fx"]);
-    expect(en.groups[0].tiles.map((t) => t.id)).toEqual(["mega", "clipper", "edge", "extrude"]);
-    expect(en.groups[1].tiles.map((t) => t.id)).toEqual(["reveal", "boxed", "marker", "underline"]);
+    expect(en.groups[0].tiles.map((t) => t.id)).toEqual(
+      ["mega", "clipper", "edge", "headline", "extrude", "sticker", "banner", "comic"],
+    );
+    expect(en.groups[1].tiles.map((t) => t.id)).toEqual(["reveal", "boxed", "pills", "marker", "underline", "scribble"]);
+    expect(en.groups[2].tiles.map((t) => t.id)).toEqual(["subtitle", "minimal", "card", "chat", "news", "cinema"]);
     expect(en.groups[4].tiles.map((t) => t.id)).toEqual(["neon", "gradient", "metal", "glitch"]);
     expect(en.rest.map((t) => t.id)).toEqual(en.groups.flatMap((g) => g.tiles.map((t) => t.id)));
-    // Russian: Mega, Clipper, One Word and Color Edge can't caption Cyrillic — greyed, never recommended
+    // Russian: Mega, Clipper, One Word, Color Edge, Comic and Cinema can't caption Cyrillic — greyed, never recommended
     const ru = tileOrder(null, ["clipper", "power"], "ru");
     expect(ru.recommended.map((t) => t.id)).toEqual(["power"]);
-    expect(ru.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(["mega", "clipper", "punch", "edge"]);
+    expect(ru.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
+      ["mega", "clipper", "punch", "edge", "comic", "cinema"],
+    );
+    // Vietnamese: Word Pills (Poppins) and Cinema (Instrument Serif) lack its letters (the shipped
+    // eighteen keep today's availability until the Vietnamese subsets land)
+    const vi = tileOrder(null, ["cinema", "news"], "vi");
+    expect(vi.recommended.map((t) => t.id)).toEqual(["news"]);
+    expect(vi.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(["pills", "cinema"]);
     // only live presets; a section without live presets is left out
     const narrow = tileOrder(["power", "clipper", "metal", "none"], [], "en");
     expect([...narrow.recommended, ...narrow.rest].map((t) => t.id)).toEqual(["power", "clipper", "metal"]);

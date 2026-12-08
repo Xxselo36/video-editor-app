@@ -43,13 +43,17 @@ DOC_VERSION = 2
 DEFAULT_PRESET = "power"
 # Every preset, the shipped twelve first (web/src/lib/captions/presetIds.ts
 # LAUNCH_PRESETS; a test keeps them equal), then the catalogue v2 additions
-# (wave 1: Color Edge, 3D, Marker, Underline, Metal, Glitch). The order
-# breaks ties in recommended(); the Style panel shows them by section.
+# (wave 1: Color Edge, 3D, Marker, Underline, Metal, Glitch; wave 2:
+# Headline, Sticker, Banner, Comic, Word Pills, Scribble, Follow Along,
+# Chat, News Bar, Cinema). The order breaks ties in recommended(); the
+# Style panel shows them by section.
 LAUNCH_PRESETS = ("power", "mega", "clipper", "karaoke", "boxed", "punch",
                   "reveal", "neon", "gradient", "elegant", "subtitle",
                   "minimal",
                   "edge", "extrude", "marker", "underline", "metal",
-                  "glitch")
+                  "glitch",
+                  "headline", "sticker", "banner", "comic", "pills",
+                  "scribble", "card", "chat", "news", "cinema")
 PRESET_IDS = LAUNCH_PRESETS + ("none",)
 # Unset: every launch preset (each is in the parity suite, web/src/lib/
 # captions/__tests__/parity.test.ts); CLEO_CAPTION_PRESETS_LIVE narrows it.
@@ -123,6 +127,9 @@ def support_level(preset_id: str, lang: str | None) -> str:
     row = support()["presets"].get(preset_id)
     if not row or script == "rtl":
         return "unavailable"
+    # a language whose letters the font lacks (Word Pills, Cinema: no Vietnamese)
+    if norm_lang(lang) in row.get("gaps", ()):
+        return "unavailable"
     return row.get(script, "unavailable")
 
 
@@ -142,20 +149,20 @@ def recommended(lang: str | None, aspect: str | None = None,
                 words_per_s: float | None = None,
                 last: str | None = None) -> list[str]:
     """The presets UT5 recommends for a transcript, best first: those the
-    script supports (native before fallback), within that 16:9 → Subtitle
-    Bar, Minimal; fast talkers (> 3 words/s) → Power, One Word, Color
-    Edge; slow ones
-    (< 2) → Karaoke, Subtitle Bar; ties → the user's last style, then the
-    tile order. RTL scripts: only "none"."""
+    script supports (native before fallback), within that (catalogue v2
+    §9) 16:9 → Subtitle Bar, Cinema, News Bar; fast talkers (> 3 words/s)
+    → Power, One Word, Color Edge; slow ones (< 2) → Karaoke, Follow
+    Along, Minimal; ties → the user's last style, then the tile order.
+    RTL scripts: only "none"."""
     if script_of_lang(lang) == "rtl":
         return ["none"]
     liked: list[str] = []
     if aspect == "16:9":
-        liked += ["subtitle", "minimal"]
+        liked += ["subtitle", "cinema", "news"]
     if words_per_s is not None and words_per_s > 3.0:
         liked += ["power", "punch", "edge"]
     elif words_per_s is not None and 0 < words_per_s < 2.0:
-        liked += ["karaoke", "subtitle"]
+        liked += ["karaoke", "card", "minimal"]
     rank = {"native": 0, "fallback": 1}
     out = []
     for i, p in enumerate(LAUNCH_PRESETS):

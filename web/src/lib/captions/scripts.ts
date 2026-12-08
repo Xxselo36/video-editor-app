@@ -17,7 +17,13 @@ type SupportJson = {
   cjk: Record<string, string>;
   fallbacks: Record<string, Partial<Record<FontScript, string>>>;
   lastResort: Record<FontScript, string>;
-  presets: Record<string, { font: string } & Record<"latin" | "cyrillic" | "devanagari" | "cjk", SupportLevel>>;
+  presets: Record<
+    string,
+    { font: string; /** Languages of a supported script whose letters the font lacks (greyed). */ gaps?: string[] } & Record<
+      "latin" | "cyrillic" | "devanagari" | "cjk",
+      SupportLevel
+    >
+  >;
 };
 
 export const SUPPORT = supportJson as unknown as SupportJson;
@@ -121,7 +127,8 @@ export function presetSupport(presetId: string, lang?: string | null): PresetSup
   if (presetId === "none") return { level: "native", script, font: null, deferred: false };
   const row = SUPPORT.presets[presetId];
   if (!row || script === "rtl") return { level: "unavailable", script, font: null, deferred: false };
-  const level = row[script];
+  // a language the font lacks letters for (Word Pills and Cinema have no Vietnamese) is greyed too
+  const level = row.gaps?.includes(normLang(lang)) ? "unavailable" : row[script];
   if (level === "unavailable") return { level, script, font: null, deferred: false };
   if (script === "cjk") {
     return { level, script, font: SUPPORT.cjk[normLang(lang)] ?? SUPPORT.cjk.ja, deferred: true };

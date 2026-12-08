@@ -90,7 +90,10 @@ def test_get_doc_tells_the_editor_about_captions(client, monkeypatch):
     monkeypatch.delenv("CLEO_CAPTION_ENGINE")
     assert body["render_style"] == {"presetId": "power", "overrides": {}}
     assert body["presets_live"] == list(D.PRESET_IDS)
-    assert len(body["recommended"]) == 3 and "power" in body["recommended"]
+    # the fixture's speaker is slow (< 2 words/s): catalogue v2 §9 puts Karaoke,
+    # Follow Along and Minimal on top (the two-preset rule before it left room
+    # for the current style, Power, as the third)
+    assert body["recommended"] == ["karaoke", "card", "minimal"]
     # before the first editor save, a v1 caption_preset decides the export's look
     v1 = _review_job(settings={"caption_preset": "clean"})
     assert client.get(f"/jobs/{v1.id}/doc").json()["render_style"] == {

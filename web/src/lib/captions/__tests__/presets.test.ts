@@ -19,12 +19,15 @@ import {
 import { SUPPORT, presetSupport, scriptOfLang } from "../scripts";
 
 describe("launch presets", () => {
-  it("are the owner's 12, then the catalogue v2's wave 1, plus none, default power", () => {
-    // the shipped twelve keep their places (landing .find picks, Hindi → Karaoke); wave 1 is appended
+  it("are the owner's 12, then the catalogue v2's waves 1 and 2, plus none, default power", () => {
+    // the shipped twelve keep their places (landing .find picks, Hindi → Karaoke); the waves are appended
     expect(LAUNCH_PRESETS.slice(0, 12)).toEqual(
       ["power", "mega", "clipper", "karaoke", "boxed", "punch", "reveal", "neon", "gradient", "elegant", "subtitle", "minimal"],
     );
-    expect(LAUNCH_PRESETS.slice(12)).toEqual(["edge", "extrude", "marker", "underline", "metal", "glitch"]);
+    expect(LAUNCH_PRESETS.slice(12, 18)).toEqual(["edge", "extrude", "marker", "underline", "metal", "glitch"]);
+    expect(LAUNCH_PRESETS.slice(18)).toEqual(
+      ["headline", "sticker", "banner", "comic", "pills", "scribble", "card", "chat", "news", "cinema"],
+    );
     expect(PRESET_IDS).toContain("none");
     expect(DEFAULT_PRESET).toBe("power");
     expect(getPreset("none")).toBeNull();
@@ -49,9 +52,10 @@ describe("launch presets", () => {
     }
   });
 
-  it("colour numbers only in power (green), punch (yellow) and elegant (gold)", () => {
+  it("colour numbers only in power (green), punch (yellow), elegant (gold) and news (yellow, wave 2)", () => {
     const withEmphasis = LAUNCH_PRESETS.filter((id) => getPreset(id)!.emphasis);
-    expect(withEmphasis.sort()).toEqual(["elegant", "power", "punch"]);
+    expect(withEmphasis.sort()).toEqual(["elegant", "news", "power", "punch"]);
+    expect(getPreset("news")!.emphasis!.color).toBe("#FFD400");
     expect(getPreset("power")!.emphasis!.color).toBe("#22E55B");
     expect(getPreset("punch")!.emphasis!.color).toBe("#FFE600");
     expect(getPreset("elegant")!.emphasis!.color).toBe("#E8B04A");
@@ -69,7 +73,7 @@ describe("launch presets", () => {
 });
 
 describe("live list", () => {
-  it("defaults to every launch preset (12 shipped + wave 1); 'all' opens every preset", () => {
+  it("defaults to every launch preset (12 shipped + waves 1 and 2); 'all' opens every preset", () => {
     expect(parseLiveList(undefined)).toEqual([...LAUNCH_PRESETS, "none"]);
     expect(DEFAULT_LIVE_PRESETS).toBe(LAUNCH_PRESETS.join(","));
     expect(parseLiveList("all")).toEqual([...PRESET_IDS]);

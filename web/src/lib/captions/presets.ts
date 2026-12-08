@@ -2,7 +2,9 @@
  * The launch caption styles (UT2; PLAN 3.5, owner decisions 2026-09-30).
  *
  * The twelve shipped presets plus the catalogue v2 additions (wave 1:
- * Color Edge, 3D, Marker, Underline, Metal, Glitch) and "none". Default
+ * Color Edge, 3D, Marker, Underline, Metal, Glitch; wave 2: Headline,
+ * Sticker, Banner, Comic, Word Pills, Scribble, Follow Along, Chat, News
+ * Bar, Cinema) and "none". Default
  * for new users: power. The shipped values come from the audited lab
  * presets (G1 gallery); the new ones from the approved catalogue v2. Sizes are × the frame's short
  * side; stroke, shadow, glow and boxes are × the font size; y is the centre
@@ -25,6 +27,7 @@ export {
   PICKER_ORDER,
   PRESET_GROUPS,
   PRESET_IDS,
+  SHIPPED_PRESETS,
   isPresetId,
   type PresetGroup,
 } from "./presetIds";
@@ -314,6 +317,147 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
     layout: layout({ wordsPerLine: 3, maxLines: 2 }),
     timing: { holdSec: 0.3 },
   },
+
+  // ── catalogue v2, wave 2 ──
+  // Every box sits on the page's real ink (boxFit "ink": accents, descenders,
+  // Devanagari and CJK never poke out); the shipped box looks keep the cap band.
+  // "Headline": tall newspaper capitals, no outline (a dark halo carries them); the spoken word orange-red.
+  headline: {
+    font: { id: "oswald-700", size: 0.115, case: "upper", lineHeight: 1 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.28, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.7, dx: 0, dy: 0.04, blur: 0.2 },
+    highlight: { mode: "color", color: "#FF5A1F" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "rise", pageInSec: 0.22 }),
+    layout: layout({ y: 0.64, maxWidth: 0.82, wordsPerLine: 3, maxLines: 2 }),
+    timing: { holdSec: 0.3 },
+    boxFit: "ink",
+  },
+  // "Sticker": pink letters cut out with a white border and a hard shadow; the line bounces in.
+  sticker: {
+    font: { id: "baloo-2-800", size: 0.11, case: "none", lineHeight: 1.12 },
+    fill: { color: "#FF3E9A" },
+    stroke: { color: "#FFFFFF", width: 0.15 },
+    shadows: [{ color: "#000000", opacity: 0.5, dx: 0.03, dy: 0.06 }],
+    highlight: { mode: "color", color: "#2D7BFF" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "bounce", pageInSec: 0.24 }),
+    layout: layout({ y: 0.66, maxWidth: 0.82, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.15 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Banner": white capitals on red labels, one per line, slanted; the spoken word yellow.
+  banner: {
+    font: { id: "montserrat-900", size: 0.082, case: "upper", lineHeight: 1.34 },
+    fill: { color: "#FFFFFF" },
+    box: { mode: "line", color: "#E5262D", opacity: 1, radius: 0.1, padX: 0.22, padY: 0.1 },
+    highlight: { mode: "color", color: "#FFE600" },
+    reveal: "page",
+    emphasis: null,
+    transform: { skewDeg: -5 },
+    animation: anim({ pageIn: "pop", pageInSec: 0.12 }),
+    layout: layout({ y: 0.66, maxWidth: 0.82, wordsPerLine: 3, maxLines: 2 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Comic": black lettering in a yellow caption box with a hard shadow; the spoken word red.
+  comic: {
+    font: { id: "bangers-400", size: 0.095, case: "upper", lineHeight: 1.08 },
+    fill: { color: "#111111" },
+    box: { mode: "page", color: "#FFD60A", opacity: 1, radius: 0.04, padX: 0.32, padY: 0.2, shadow: { color: "#111111", dx: 0.1, dy: 0.12 } },
+    highlight: { mode: "color", color: "#E5262D" },
+    reveal: "page",
+    emphasis: null,
+    transform: { skewDeg: -6 },
+    animation: anim({ pageIn: "pop", pageInSec: 0.12 }),
+    layout: layout({ y: 0.66, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.2 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Word Pills": every word on its own white pill; the spoken word's pill turns pink. A highlight
+  // colour recolours the pill and its text follows (dark or white, whichever reads: resolveStyle).
+  pills: {
+    font: { id: "poppins-800", size: 0.07, case: "none", lineHeight: 1.5 },
+    fill: { color: "#141414" },
+    box: { mode: "word", color: "#FFFFFF", opacity: 1, radius: 0.5, padX: 0.2, padY: 0.08 },
+    highlight: { mode: "box", boxColor: "#FF3EA5", textColor: "#FFFFFF", radius: 0.5, padX: 0.2, padY: 0.08, textFollows: true },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "pop", pageInSec: 0.12 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.9 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Scribble": clean text with a dark halo; a red pen circles the spoken word.
+  scribble: {
+    font: { id: "montserrat-800", size: 0.076, case: "none", lineHeight: 1.5 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.3, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.18 },
+    highlight: { mode: "circle", color: "#FF3B30", thickness: 0.085, padX: 0.18, padY: 0.24, rotate: -5 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.24 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.5 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Follow Along": dark text on a white card; words still to come wait in grey, the spoken one violet.
+  card: {
+    font: { id: "native-sans-700", size: 0.062, case: "none", lineHeight: 1.26 },
+    fill: { color: "#16141C" },
+    box: { mode: "page", color: "#FFFFFF", opacity: 0.96, radius: 0.32, padX: 0.42, padY: 0.26 },
+    highlight: { mode: "color", color: "#6D28D9" },
+    upcoming: { opacity: 0.38 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.12 }),
+    layout: layout({ y: 0.72, maxWidth: 0.82, wordsPerLine: 5, maxLines: 2, maxGapSec: 0.9 }),
+    timing: { holdSec: 0.5 },
+    boxFit: "ink",
+  },
+  // "Chat": the words in a blue message bubble with a tail that springs in; the spoken word yellow.
+  chat: {
+    font: { id: "native-sans-700", size: 0.064, case: "none", lineHeight: 1.24 },
+    fill: { color: "#FFFFFF" },
+    box: { mode: "page", color: "#1F7AFF", opacity: 1, radius: 0.6, padX: 0.5, padY: 0.3, tail: "left" },
+    highlight: { mode: "color", color: "#FFE34D" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "bounce", pageInSec: 0.24 }),
+    layout: layout({ y: 0.7, maxWidth: 0.78, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.45 },
+    boxFit: "ink",
+  },
+  // "News Bar": condensed capitals on a full-width navy band with a red top line; numbers yellow.
+  news: {
+    font: { id: "oswald-700", size: 0.07, case: "upper", lineHeight: 1.22 },
+    fill: { color: "#FFFFFF" },
+    box: { mode: "band", color: "#0B1A4A", opacity: 0.95, radius: 0, padX: 0, padY: 0.32, accent: { color: "#E5262D", height: 0.12 } },
+    highlight: { mode: "color", color: "#FFD400" },
+    reveal: "page",
+    emphasis: { color: "#FFD400" },
+    animation: anim({ pageIn: "fade", pageInSec: 0.12 }),
+    layout: layout({ y: 0.8, maxWidth: 0.88, wordsPerLine: 5, maxLines: 2, maxGapSec: 0.8 }),
+    timing: { holdSec: 0.45 },
+    boxFit: "ink",
+  },
+  // "Cinema": a light serif in pale yellow on a black letterbox band; no spoken-word marking.
+  cinema: {
+    font: { id: "instrument-serif-400", size: 0.064, case: "none", lineHeight: 1.22 },
+    fill: { color: "#FFE680" },
+    box: { mode: "band", color: "#000000", opacity: 0.88, radius: 0, padX: 0, padY: 0.42 },
+    highlight: { mode: "none" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.2 }),
+    layout: layout({ y: 0.82, maxWidth: 0.86, wordsPerLine: 7, maxLines: 2, maxGapSec: 1 }),
+    timing: { holdSec: 0.6 },
+    boxFit: "ink",
+  },
 };
 
 /** The preset's own style (no overrides, portrait position). */
@@ -396,6 +540,23 @@ export function captionAdjusts(value: unknown): Record<string, CaptionAdjust> | 
 }
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
+/** WCAG relative luminance of a #rgb / #rrggbb colour. */
+export function luminance(hex: string): number {
+  const h = hex.replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6);
+  const ch = [0, 2, 4]
+    .map((i) => parseInt(full.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+/** Does near-black text (#111111) read better than white on a chip of this colour? */
+export function onChipDark(chip: string): boolean {
+  const L = luminance(chip);
+  const NEAR_BLACK = luminance("#111111");
+  return (L + 0.05) / (NEAR_BLACK + 0.05) > 1.05 / (L + 0.05);
+}
+
 /**
  * The style to draw: preset + per-video overrides, for a frame of W×H.
  * Returns null for "none". Unknown preset ids fall back to the default.
@@ -429,8 +590,15 @@ export function resolveStyle(
   if (o.textColor && HEX.test(o.textColor)) s.fill = { color: o.textColor };
   if (o.highlightColor && HEX.test(o.highlightColor)) {
     const h = s.highlight;
-    if (h.mode === "box") h.boxColor = o.highlightColor;
-    else if (h.mode !== "none") {
+    if (h.mode === "box") {
+      h.boxColor = o.highlightColor;
+      if (h.textFollows) {
+        // the chip's text follows the chip (Word Pills): near-black without an outline, or white
+        const dark = onChipDark(o.highlightColor);
+        h.textColor = dark ? "#111111" : "#FFFFFF";
+        if (dark) h.stroke = "none";
+      }
+    } else if (h.mode !== "none") {
       // the spoken word's colour, or the bar's; it replaces the spoken word's gradient (Metal's gold)
       h.color = o.highlightColor;
       delete h.gradient;

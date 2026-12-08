@@ -60,7 +60,7 @@ def test_preset_order_matches_the_web():
 
 def test_catalogue_v2_wave1_presets(monkeypatch):
     new = ("edge", "extrude", "marker", "underline", "metal", "glitch")
-    assert D.LAUNCH_PRESETS[12:] == new
+    assert D.LAUNCH_PRESETS[12:18] == new
     assert "cyber" not in D.PRESET_IDS
     # an unset (or empty) CLEO_CAPTION_PRESETS_LIVE offers them; a narrowed one doesn't
     monkeypatch.delenv("CLEO_CAPTION_PRESETS_LIVE", raising=False)
@@ -75,6 +75,37 @@ def test_catalogue_v2_wave1_presets(monkeypatch):
     assert D.support_level("glitch", "hi") == "unavailable"
     assert all(D.support_level(p, "ja") == "fallback" for p in new)
     # Hindi still starts with Karaoke (the shipped order breaks the tie)
+    assert D.recommended("hi")[0] == "karaoke"
+
+
+WAVE2 = ("headline", "sticker", "banner", "comic", "pills", "scribble", "card",
+         "chat", "news", "cinema")
+
+
+def test_catalogue_v2_wave2_presets(monkeypatch):
+    assert D.LAUNCH_PRESETS[18:] == WAVE2
+    assert len(D.LAUNCH_PRESETS) == 28
+    for later in ("lightbold", "serifmix", "magazine", "terminal", "cyber"):
+        assert later not in D.PRESET_IDS
+    monkeypatch.delenv("CLEO_CAPTION_PRESETS_LIVE", raising=False)
+    assert set(WAVE2) <= set(D.live_presets())
+    assert D.live_presets("power,news") == ["power", "news", "none"]
+    # catalogue §10: own face, a same-weight fallback, or greyed
+    assert D.support_level("sticker", "ru") == "fallback"     # Baloo 2: no Cyrillic
+    assert D.support_level("sticker", "hi") == "native"
+    assert D.support_level("card", "hi") == "fallback"        # Poppins for Devanagari
+    assert D.support_level("chat", "uk") == "native"
+    assert D.support_level("comic", "ru") == "unavailable"    # Bangers
+    assert D.support_level("cinema", "ru") == "unavailable"   # Instrument Serif
+    assert D.support_level("headline", "ja") == "unavailable"  # the condensed face is the look
+    assert all(D.support_level(p, "ja") == "fallback" for p in WAVE2 if p != "headline")
+    # Vietnamese: only the faces without its letters are greyed (Poppins, Instrument Serif)
+    assert D.support_level("pills", "vi") == "unavailable"
+    assert D.support_level("cinema", "vi") == "unavailable"
+    assert D.support_level("pills", "ro") == "native"
+    assert D.support_level("news", "vi") == "native"
+    assert D.support_level("karaoke", "vi") == "native"       # shipped: unchanged this wave
+    assert "pills" not in D.recommended("vi")
     assert D.recommended("hi")[0] == "karaoke"
 
 
@@ -138,11 +169,19 @@ def test_script_unavailable_takes_first_recommended():
 
 
 def test_recommended_rules():
-    assert D.recommended("en", "16:9")[:2] == ["subtitle", "minimal"]
+    # catalogue v2 §9 (owner-approved): 16:9 → Subtitle Bar, Cinema, News Bar;
+    # slow talkers → Karaoke, Follow Along, Minimal (were Subtitle Bar, Minimal
+    # and Karaoke, Subtitle Bar); fast talkers unchanged
+    assert D.recommended("en", "16:9")[:3] == ["subtitle", "cinema", "news"]
+    # Cinema can't caption Cyrillic: a Russian 16:9 video gets the others
+    assert D.recommended("ru", "16:9")[:2] == ["subtitle", "news"]
+    assert "cinema" not in D.recommended("ru", "16:9")
     assert D.recommended("en", "9:16", words_per_s=3.5)[:3] == ["power", "punch", "edge"]
     # Color Edge can't caption Cyrillic: a fast Russian talker gets the next ones
     assert "edge" not in D.recommended("ru", "9:16", words_per_s=3.5)
-    assert D.recommended("en", "9:16", words_per_s=1.5)[:2] == ["karaoke", "subtitle"]
+    assert D.recommended("en", "9:16", words_per_s=1.5)[:3] == ["karaoke", "card", "minimal"]
+    # Hindi: Follow Along only by its Poppins fallback, so native Karaoke stays first
+    assert D.recommended("hi", "9:16", words_per_s=1.5)[0] == "karaoke"
     assert "clipper" not in D.recommended("ru")
     assert D.recommended("he") == ["none"]
 

@@ -111,9 +111,11 @@ describe("the style", () => {
   it("a style that isn't live is ignored", () => {
     const live = ["power", "neon", "none"];
     expect(styleTiles(live)).toEqual(["power", "neon"]);
-    // unset: every launch preset (12 shipped + 6 of the catalogue v2), in picker order
-    expect(styleTiles(undefined)).toHaveLength(18);
-    expect(styleTiles(undefined).slice(0, 6)).toEqual(["power", "mega", "clipper", "punch", "edge", "extrude"]);
+    // unset: every launch preset (12 shipped + 16 of the catalogue v2), in picker order
+    expect(styleTiles(undefined)).toHaveLength(28);
+    expect(styleTiles(undefined).slice(0, 10)).toEqual(
+      ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"],
+    );
     const sources = fromPrefs(
       { caption_style_default: { presetId: "karaoke", overrides: { wordsPerPage: 2 } }, caption_style_last: "neon" },
       live,

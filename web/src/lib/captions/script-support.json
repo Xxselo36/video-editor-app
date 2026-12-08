@@ -1,11 +1,11 @@
 {
-  "comment": "Script support per preset (PLAN_TECH UT2 table). native = the preset's own font; fallback = a same-weight fallback keeps the look (tile badge 'fallback font'); unavailable = tile greyed, never picked for that script. Read by scripts.ts and verified against the real font coverage by scripts/font-coverage.py.",
+  "comment": "Script support per preset (PLAN_TECH UT2 table). native = the preset's own font; fallback = a same-weight fallback keeps the look (tile badge 'fallback font'); unavailable = tile greyed, never picked for that script. gaps = languages of a supported script the preset's font still lacks letters for (greyed like unavailable). Read by scripts.ts and backend/doc.py and verified against the real font coverage by scripts/font-coverage.py.",
   "languages": {
     "en": "latin", "de": "latin", "es": "latin", "fr": "latin", "pt": "latin", "it": "latin", "tr": "latin",
     "pl": "latin", "nl": "latin", "id": "latin", "ms": "latin", "sv": "latin", "da": "latin", "no": "latin",
     "nb": "latin", "fi": "latin", "cs": "latin", "sk": "latin", "hu": "latin", "ro": "latin", "hr": "latin",
     "sl": "latin", "ca": "latin", "tl": "latin", "sw": "latin", "af": "latin", "et": "latin", "lv": "latin",
-    "lt": "latin", "sq": "latin", "eu": "latin", "gl": "latin", "cy": "latin", "is": "latin",
+    "lt": "latin", "sq": "latin", "eu": "latin", "gl": "latin", "cy": "latin", "is": "latin", "vi": "latin",
     "ru": "cyrillic", "uk": "cyrillic", "bg": "cyrillic", "be": "cyrillic", "sr": "cyrillic", "mk": "cyrillic",
     "hi": "devanagari", "mr": "devanagari", "ne": "devanagari", "sa": "devanagari",
     "ja": "cjk", "ko": "cjk", "zh": "cjk", "yue": "cjk",
@@ -15,7 +15,9 @@
   "fallbacks": {
     "poppins-800": { "cyrillic": "montserrat-800" },
     "poppins-900": { "cyrillic": "montserrat-900" },
-    "inter-display-700": { "devanagari": "poppins-800" }
+    "inter-display-700": { "devanagari": "poppins-800" },
+    "baloo-2-800": { "cyrillic": "montserrat-800" },
+    "native-sans-700": { "devanagari": "poppins-800" }
   },
   "lastResort": { "latin": "inter-display-700", "cyrillic": "inter-display-700", "devanagari": "poppins-800" },
   "presets": {
@@ -36,6 +38,16 @@
     "marker":   { "font": "poppins-800",           "latin": "native", "cyrillic": "fallback",    "devanagari": "native",      "cjk": "fallback" },
     "underline":{ "font": "montserrat-800",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
     "metal":    { "font": "rubik-800",             "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
-    "glitch":   { "font": "montserrat-900",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" }
+    "glitch":   { "font": "montserrat-900",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
+    "headline": { "font": "oswald-700",            "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "unavailable" },
+    "sticker":  { "font": "baloo-2-800",           "latin": "native", "cyrillic": "fallback",    "devanagari": "native",      "cjk": "fallback" },
+    "banner":   { "font": "montserrat-900",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
+    "comic":    { "font": "bangers-400",           "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "fallback" },
+    "pills":    { "font": "poppins-800",           "latin": "native", "cyrillic": "fallback",    "devanagari": "native",      "cjk": "fallback", "gaps": ["vi"] },
+    "scribble": { "font": "montserrat-800",        "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
+    "card":     { "font": "native-sans-700",       "latin": "native", "cyrillic": "native",      "devanagari": "fallback",    "cjk": "fallback" },
+    "chat":     { "font": "native-sans-700",       "latin": "native", "cyrillic": "native",      "devanagari": "fallback",    "cjk": "fallback" },
+    "news":     { "font": "oswald-700",            "latin": "native", "cyrillic": "native",      "devanagari": "unavailable", "cjk": "fallback" },
+    "cinema":   { "font": "instrument-serif-400",  "latin": "native", "cyrillic": "unavailable", "devanagari": "unavailable", "cjk": "fallback", "gaps": ["vi"] }
   }
 }

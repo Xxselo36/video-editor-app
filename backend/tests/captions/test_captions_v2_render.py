@@ -407,6 +407,44 @@ def test_none_style_cuts_without_a_layer(tone_src, tmp_path):
     assert res["band"] is None and out.is_file()
 
 
+# ── catalogue v2, wave 2: the new looks in the export ───────────────
+
+
+WAVE2 = ("headline", "sticker", "banner", "comic", "pills", "scribble", "card",
+         "chat", "news", "cinema")
+DE_WORDS = [{"id": f"d{i}", "text": t, "start": 0.3 + 0.4 * i, "end": 0.6 + 0.4 * i}
+            for i, t in enumerate("Größe Straße Übung drei Tipps für mehr Reichweite".split())]
+
+
+@pytest.mark.parametrize("preset", WAVE2)
+def test_wave2_looks_plan_with_their_own_fonts(preset):
+    """The layer knows each new look (an older layer would fall back to
+    Power) and lays it out with real fonts, umlauts and ß included."""
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(DE_WORDS, preset=preset, lang="de")
+    plan = C.layer_plan(C._layer_input(spec, {"words": DE_WORDS, "breaks": []}, src, 100, []))
+    assert plan["presetId"] == preset
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["band"] and 0 < plan["band"]["top"] < H
+    assert plan["pages"] >= 1
+
+
+def test_news_bar_runs_the_frames_full_width():
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(DE_WORDS, preset="news", lang="de")
+    mapped = {"words": DE_WORDS, "breaks": []}
+    band = C.layer_plan(C._layer_input(spec, mapped, src, 100, []))["band"]
+    lay = _layer_band(spec, src, int(1.0 * FPS), mapped, band)
+    a = lay[..., 3]
+    rows = np.nonzero(a[:, W // 2] > 200)[0]
+    assert len(rows) > 20
+    mid = rows[len(rows) // 2]
+    # opaque navy from the left edge to the right one, in the middle of the band
+    assert a[mid, 0] > 200 and a[mid, W - 1] > 200
+    navy = lay[mid, 2, :3] / (a[mid, 2] / 255.0)
+    assert abs(navy[0] - 0x0B) < 12 and abs(navy[2] - 0x4A) < 12, navy
+
+
 # ── CJK with the job's subset ────────────────────────────────────────
 
 

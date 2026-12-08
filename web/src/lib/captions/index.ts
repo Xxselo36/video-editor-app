@@ -27,6 +27,7 @@ export {
   PRESET_GROUPS,
   captionAdjusts,
   PRESET_IDS,
+  SHIPPED_PRESETS,
   defaultY,
   getPreset,
   isPresetId,

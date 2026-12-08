@@ -45,6 +45,17 @@ export type PresetId =
   | "underline"
   | "metal"
   | "glitch"
+  // catalogue v2, wave 2
+  | "headline"
+  | "sticker"
+  | "banner"
+  | "comic"
+  | "pills"
+  | "scribble"
+  | "card"
+  | "chat"
+  | "news"
+  | "cinema"
   | "none";
 
 /**

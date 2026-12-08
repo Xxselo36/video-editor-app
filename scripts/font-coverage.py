@@ -12,6 +12,9 @@
    preset's own font covers the script's alphabet, "fallback" iff only the
    configured same-weight fallback does, "unavailable" otherwise.
    CJK rows are "deferred": those fonts are subset per job (UT3).
+3. Every language a row lists under "gaps" (greyed although its script is
+   supported) is a real gap: the preset's font file lacks at least one of
+   that language's letters (GAP_LETTERS).
 
 Exit 1 on any failure. Requirements: scripts/requirements-caption-fonts.txt.
 """
@@ -40,6 +43,13 @@ ALPHABET = {
     "cyrillic": "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя",
     "devanagari": "अआइईउऊएऐओऔकखगघचछजझटठडढणतथदधनपफबभमयरलवशषसहािीुूेैोौंँः्",
 }
+
+
+# The letters a "gaps" language needs beyond the script's alphabet.
+GAP_LETTERS = {
+    "vi": "ƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ",
+}
+TTF_DIR = os.path.join(ROOT, "assets", "caption-fonts")
 
 
 def load(name: str) -> dict:
@@ -200,11 +210,26 @@ def real_level(preset: str, script: str) -> str:
     return "unavailable"
 
 
+def gap_problems(preset: str, row: dict) -> list[str]:
+    """A listed gap must be real: the preset's font misses one of the language's letters."""
+    out = []
+    font = FONTS["fonts"][row["font"]]
+    cmap = TTFont(os.path.join(TTF_DIR, font["ttf"])).getBestCmap()
+    for lang in row.get("gaps", []):
+        letters = GAP_LETTERS.get(lang)
+        if not letters:
+            out.append(f"gaps: {preset} lists {lang}, which has no GAP_LETTERS")
+        elif all(ord(c) in cmap for c in letters):
+            out.append(f"gaps: {preset} lists {lang}, but {row['font']} has every {lang} letter")
+    return out
+
+
 def main() -> int:
     cases = preset_cases()
     errors: list[str] = []
     checked = deferred = skipped = 0
     for preset, row in SUPPORT["presets"].items():
+        errors += gap_problems(preset, row)
         for script in SCRIPTS:
             real = real_level(preset, script)
             if row[script] != real:
