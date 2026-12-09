@@ -254,7 +254,7 @@ export const frEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.neon": "Néon",
   "editor.style.preset.gradient": "Sunset",
   "editor.style.preset.elegant": "Élégant",
-  "editor.style.preset.subtitle": "Bandeau",
+  "editor.style.preset.subtitle": "Classique",
   "editor.style.preset.minimal": "Minimal",
   "editor.style.preset.edge": "Contour couleur",
   "editor.style.preset.extrude": "3D",
