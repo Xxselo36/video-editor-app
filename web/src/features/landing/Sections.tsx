@@ -23,7 +23,7 @@ import { CaptionPoster } from "./CaptionFrame";
 import { LiveCaption, type LiveCaptionHandle } from "./captions/LiveCaption";
 import { Scene } from "./scene/Scene";
 import { presetSupport } from "@/lib/captions/scripts";
-import { LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { DOC_VERSION, LAUNCH_PRESETS } from "@/lib/captions/presetIds";
 import { CtaLink, PASS_ROOT_MARGIN, PASS_THRESHOLDS, passShare, useInView, useReducedMotion } from "./shared";
 import styles from "./Landing.module.css";
 
@@ -173,7 +173,7 @@ function FinalReprise({ onLanded }: { onLanded: () => void }) {
   // One take per landing: a new one starts the caption over.
   const [take, setTake] = useState(0);
   const armed = useSyncExternalStore(noSubscription, canArm, () => false);
-  const preset = presetSupport("power", lang).level !== "unavailable" ? "power" : (LAUNCH_PRESETS.find((p) => presetSupport(p, lang).level !== "unavailable") ?? "power");
+  const preset = presetSupport("power", lang, DOC_VERSION).level !== "unavailable" ? "power" : (LAUNCH_PRESETS.find((p) => presetSupport(p, lang, DOC_VERSION).level !== "unavailable") ?? "power");
   const caption = t("site.demo.caption");
 
   useEffect(() => {

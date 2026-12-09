@@ -11,7 +11,7 @@
  * onto the OUTPUT timeline (timeline.ts mapToOutput = timeline_map.py), so
  * pages, cut breaks and the sync offset are the export's.
  */
-import { LAUNCH_PRESETS, presetSupport, type Clip, type PresetId, type SourceWord } from "@/lib/captions";
+import { PRESET_GROUPS, presetSupport, type Clip, type PresetGroup, type PresetId, type SourceWord } from "@/lib/captions";
 import type { DocWord } from "@/features/editor/state/doc";
 import type { EditorSeg } from "@/features/editor/timeline/mechanics";
 
@@ -107,26 +107,39 @@ export function nextSize(scale: number): number {
 }
 
 export type TileInfo = { id: PresetId; available: boolean; fallback: boolean };
+export type TileGroup = { id: PresetGroup; tiles: TileInfo[] };
 
 /**
  * The Style panel's tiles: up to three recommended ones on top (the
- * server's order), the rest in the launch order. Only live presets; a
- * preset that can't caption the transcript's script is greyed, never
- * recommended.
+ * server's order), the rest by the picker's sections (lib/captions
+ * PRESET_GROUPS: what the caption is for), each in picker order; a
+ * section left without tiles is dropped. Only live presets; a preset that
+ * can't caption the transcript's script is greyed, never recommended
+ * (under the rules of the doc's version `docVersion`: in version 3 One
+ * Word and Color Edge caption Cyrillic). `rest` is the sections' tiles
+ * one after the other.
  */
-export function tileOrder(live: readonly string[] | null, recommended: readonly string[], lang: string | null | undefined) {
+export function tileOrder(
+  live: readonly string[] | null,
+  recommended: readonly string[],
+  lang: string | null | undefined,
+  docVersion?: number,
+) {
   const isLive = (id: string) => !live || live.includes(id);
   const info = (id: PresetId): TileInfo => {
-    const level = presetSupport(id, lang).level;
+    const level = presetSupport(id, lang, docVersion).level;
     return { id, available: level !== "unavailable", fallback: level === "fallback" };
   };
-  const all = LAUNCH_PRESETS.filter(isLive).map(info);
+  const sections = PRESET_GROUPS.map((g) => ({ id: g.id, tiles: g.presets.filter(isLive).map(info) }));
+  const all = sections.flatMap((g) => g.tiles);
   const rec = recommended
     .map((id) => all.find((t) => t.id === id && t.available))
     .filter((t): t is TileInfo => !!t)
     .slice(0, 3);
-  const rest = all.filter((t) => !rec.includes(t));
-  return { recommended: rec, rest };
+  const groups: TileGroup[] = sections
+    .map((g) => ({ id: g.id, tiles: g.tiles.filter((t) => !rec.includes(t)) }))
+    .filter((g) => g.tiles.length > 0);
+  return { recommended: rec, groups, rest: groups.flatMap((g) => g.tiles) };
 }
 
 /**

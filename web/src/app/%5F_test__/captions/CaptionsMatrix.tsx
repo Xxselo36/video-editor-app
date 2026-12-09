@@ -4,7 +4,8 @@
  * by the real engine (fonts from /fonts/captions, bitmap cache path) on a
  * 540×960 canvas over a plain dark gradient, then kept as an image.
  *
- * Query: ?lang=de,en  ?preset=power,clipper  ?size=1080x1920
+ * Query: ?lang=de,en  ?preset=power,clipper  ?size=1080x1920  ?v=2 (the doc
+ * version whose rules the styles follow; default DOC_VERSION, a new doc's)
  * Output for the parity suite: window.__captionsLayout (one entry per
  * cell: preset, lang, moment, t, frame state, rounded layout JSON) and
  * window.__captionsReady = true when every cell is drawn.
@@ -12,6 +13,7 @@
 import { useEffect, useState } from "react";
 import {
   CaptionRenderer,
+  DOC_VERSION,
   LAUNCH_PRESETS,
   PRESET_NAMES,
   browserSurface,
@@ -93,6 +95,7 @@ async function run(onCell: (c: Cell) => void): Promise<void> {
   const H = size && size[1] > 0 ? size[1] : 960;
   const langs = param("lang") ?? [...LANGS];
   const presets = param("preset") ?? [...LAUNCH_PRESETS];
+  const docVersion = Number(param("v")?.[0] ?? DOC_VERSION) || DOC_VERSION;
   const records: LayoutRecord[] = [];
   const errors: string[] = [];
   window.__captionsLayout = records;
@@ -104,8 +107,8 @@ async function run(onCell: (c: Cell) => void): Promise<void> {
   for (const lang of langs) {
     const words = wordsFor(lang);
     for (const preset of presets) {
-      const support = presetSupport(preset, lang).level;
-      const style = resolveStyle(preset, {}, { W, H });
+      const support = presetSupport(preset, lang, docVersion).level;
+      const style = resolveStyle(preset, {}, { W, H }, { docVersion });
       if (!style) continue;
       const status = await ensureFonts(style, { lang, text: words.map((w) => w.text) });
       if (!status.ok) errors.push(`${preset}/${lang}: ${status.failed.map((f) => f.face).join(", ")}`);

@@ -1,0 +1,70 @@
+/* "Qualität": a label, then the qualities side by side (as the start
+ * screen's format choice). Each at least 44 px tall. */
+.quality {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.label {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.options {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  flex: 1;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-0);
+}
+.option {
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-body);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.option[aria-checked="true"] {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+  color: var(--brand-strong);
+}
+.option[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+.option:focus-visible {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .option:not([aria-checked="true"]):not([aria-disabled="true"]):hover {
+    color: var(--text-strong);
+    background: var(--surface-2);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .option:active:not([aria-disabled="true"]) {
+    transform: scale(0.97);
+  }
+}

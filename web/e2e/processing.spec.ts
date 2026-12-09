@@ -490,6 +490,11 @@ test("an export in progress is the finishing state: Exporting…, the page can c
   await expect(vorschau(page)).toHaveAttribute("data-state", "finishing");
   const finish = page.getByTestId("preview-finish");
   await expect(finish).toHaveText("Exporting…");
+  // How far it is: the server's 58 % or more, and the time left.
+  const pct = page.getByTestId("export-pct");
+  await expect(pct).toHaveText(/^\d+\s?%$/);
+  expect(parseInt((await pct.textContent())!.replace(/\D/g, ""), 10)).toBeGreaterThanOrEqual(58);
+  await expect(page.getByTestId("export-eta")).toHaveText(/left|Almost done/);
   await expect(finish).toHaveAttribute("data-state", "working");
   await expect(finish).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("preview-note")).toHaveText("You can close this page. Your video will be waiting in Projects.");
@@ -499,6 +504,9 @@ test("an export in progress is the finishing state: Exporting…, the page can c
   await finish.click({ force: true });
   queued = true;
   await expect(page.getByTestId("preview-queue")).toHaveText("Waiting for a free slot (number 2 in line)", { timeout: 10_000 });
+  // In line: nothing runs, so no percent and no time left.
+  await expect(page.getByTestId("export-pct")).toHaveCount(0);
+  await expect(page.getByTestId("export-eta")).toHaveCount(0);
   await expect(vorschau(page)).toHaveAttribute("data-state", "finishing");
   expect(renders).toEqual([]);
 });

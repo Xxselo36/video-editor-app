@@ -1,8 +1,13 @@
 /**
  * The launch caption styles (UT2; PLAN 3.5, owner decisions 2026-09-30).
  *
- * Twelve presets plus "none". Default for new users: power. Values come
- * from the audited lab presets (G1 gallery). Sizes are × the frame's short
+ * The twelve shipped presets plus the catalogue v2 additions (wave 1:
+ * Color Edge, 3D, Marker, Underline, Metal, Glitch; wave 2: Headline,
+ * Sticker, Banner, Comic, Word Pills, Scribble, Follow Along, Chat, News
+ * Bar, Cinema; wave 3a: Light & Bold, Serif Mix, Magazine, Script, Notes,
+ * Retro, Typewriter, 8-Bit, Terminal) and "none". Default
+ * for new users: power. The shipped values come from the audited lab
+ * presets (G1 gallery); the new ones from the approved catalogue v2. Sizes are × the frame's short
  * side; stroke, shadow, glow and boxes are × the font size; y is the centre
  * of the text block (0 top, 1 bottom) for portrait frames.
  *
@@ -13,34 +18,24 @@
  * GET /config after UX5): only live presets are offered in the Style panel
  * and accepted by the v2 render; the rest are "preview" (test page only).
  */
-import type { CaptionAdjust, CaptionStyle, PresetId, StyleOverrides } from "./types";
+import { DEFAULT_LIVE_PRESETS, DEFAULT_PRESET, LEGACY_DOC_VERSION, PRESET_IDS, docRules, isPresetId } from "./presetIds";
+import { SUPPORT, fontFallbacks } from "./scripts";
+import type { AnimationKind, AnimationOverride, CaptionAdjust, CaptionStyle, PresetId, ShadowLayer, StyleOverrides } from "./types";
 
-export const DEFAULT_PRESET: PresetId = "power";
-
-/** Tile order in the Style panel (UT5 puts recommended ones first). */
-export const LAUNCH_PRESETS = [
-  "power",
-  "mega",
-  "clipper",
-  "karaoke",
-  "boxed",
-  "punch",
-  "reveal",
-  "neon",
-  "gradient",
-  "elegant",
-  "subtitle",
-  "minimal",
-] as const satisfies readonly PresetId[];
-
-export const PRESET_IDS: readonly PresetId[] = [...LAUNCH_PRESETS, "none"];
-
-/**
- * Live by default: all twelve (UT5 — every preset is in the parity suite,
- * __tests__/parity.test.ts). CLEO_CAPTION_PRESETS_LIVE narrows it on the
- * server; the editor gets the server's list with the doc.
- */
-export const DEFAULT_LIVE_PRESETS = "power,mega,clipper,karaoke,boxed,punch,reveal,neon,gradient,elegant,subtitle,minimal";
+export {
+  DEFAULT_LIVE_PRESETS,
+  DEFAULT_PRESET,
+  DOC_VERSION,
+  LEGACY_DOC_VERSION,
+  docRules,
+  LAUNCH_PRESETS,
+  PICKER_ORDER,
+  PRESET_GROUPS,
+  PRESET_IDS,
+  SHIPPED_PRESETS,
+  isPresetId,
+  type PresetGroup,
+} from "./presetIds";
 
 type PresetDef = Omit<CaptionStyle, "presetId">;
 
@@ -62,6 +57,27 @@ const anim = (o: Partial<CaptionStyle["animation"]>): CaptionStyle["animation"] 
   ...o,
 });
 const HOLD = { holdSec: 0.35 };
+
+const hex2 = (n: number) => Math.round(n).toString(16).padStart(2, "0").toUpperCase();
+/**
+ * A 3D block: `n` hard layers from the farthest (dx, dy, colour `from`)
+ * to the nearest (dx/n, dy/n, colour `to`), drawn in that order so the
+ * nearest lies on top.
+ */
+export function extrusion(n: number, dx: number, dy: number, from: string, to: string): ShadowLayer[] {
+  const a = [1, 3, 5].map((i) => parseInt(from.slice(i, i + 2), 16));
+  const b = [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16));
+  return Array.from({ length: n }, (_, i) => {
+    const f = n > 1 ? i / (n - 1) : 1;
+    const k = (n - i) / n;
+    return {
+      color: `#${a.map((v, j) => hex2(v + (b[j] - v) * f)).join("")}`,
+      opacity: 1,
+      dx: +(dx * k).toFixed(6),
+      dy: +(dy * k).toFixed(6),
+    };
+  });
+}
 
 const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
   // Bold upper case, thick black outline, the spoken word yellow, numbers green.
@@ -184,7 +200,7 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
   },
   // Serif italic, soft fade-in word by word, numbers in gold.
   elegant: {
-    font: { id: "playfair-display-800i", size: 0.088, case: "none", lineHeight: 1.15 },
+    font: { id: "elegant-serif-800i", size: 0.088, case: "none", lineHeight: 1.15 },
     fill: { color: "#FFFFFF" },
     shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.2 },
     highlight: { mode: "none" },
@@ -218,17 +234,413 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
     layout: layout({ y: 0.74, wordsPerLine: 6, maxLines: 2, maxGapSec: 1 }),
     timing: { holdSec: 0.5 },
   },
+
+  // ── catalogue v2, wave 1 ──
+  // "Color Edge": tall white capitals in a yellow edge; the spoken word turns dark inside it.
+  edge: {
+    font: { id: "anton-400", size: 0.11, case: "upper", lineHeight: 1.02 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#FFD400", width: 0.09 },
+    shadow: { color: "#000000", opacity: 0.85, dx: 0, dy: 0.04, blur: 0.18 },
+    highlight: { mode: "scale", scale: 1.06, color: "#111111" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "rise", pageInSec: 0.22 }),
+    layout: layout({ y: 0.66, maxWidth: 0.84, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.2 }),
+    timing: HOLD,
+  },
+  // "3D": white capitals on a deep pink block; the spoken word pops out further.
+  extrude: {
+    font: { id: "rubik-800", size: 0.09, case: "upper", lineHeight: 1.28 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#3A0A24", width: 0.04 },
+    shadows: extrusion(20, 0.23, 0.27, "#7A0A42", "#FF4F97"),
+    highlight: { mode: "scale", scale: 1.14, layerScale: 1.9 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "pop", pageInSec: 0.14 }),
+    layout: layout({ y: 0.66, maxWidth: 0.82, wordsPerLine: 2, maxLines: 2, wordSpacing: 1.25 }),
+    timing: HOLD,
+  },
+  // "Marker": the spoken word gets a pink highlighter stroke over its
+  // x-height. Padding + half the slant stay within 40 % of the space
+  // (draw.ts BAR_GAP_SHARE), so the band never runs into the next word.
+  marker: {
+    font: { id: "poppins-800", size: 0.078, case: "none", lineHeight: 1.22 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#000000", width: 0.04 },
+    highlight: { mode: "bar", color: "#FF3EA5", opacity: 0.95, offset: -0.56, thickness: 0.68, padX: 0.02, radius: 0.02, slant: 0.15 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.18 }),
+    layout: layout({ wordsPerLine: 4, maxLines: 2, wordSpacing: 1.25 }),
+    timing: HOLD,
+  },
+  // "Underline": clean text; a yellow line grows under the spoken word.
+  underline: {
+    font: { id: "montserrat-800", size: 0.074, case: "none", lineHeight: 1.3 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.3, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.18 },
+    highlight: { mode: "bar", color: "#FFE600", edge: "#000000", offset: 0.16, thickness: 0.085, padX: 0.02, radius: 0.045 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.16 }),
+    layout: layout({ wordsPerLine: 4, maxLines: 2 }),
+    timing: HOLD,
+  },
+  // "Metal": polished silver capitals; the spoken word turns to gold.
+  metal: {
+    font: { id: "rubik-800", size: 0.1, case: "upper", lineHeight: 1.08 },
+    fill: { color: "#FFFFFF", gradient: ["#FFFFFF", "#BFC8DC", "#262B47", "#DCE3F2"], stops: [0, 0.5, 0.53, 1] },
+    stroke: { color: "#0B0D1E", width: 0.055 },
+    shadow: { color: "#000000", opacity: 0.55, dx: 0, dy: 0.05, blur: 0.1 },
+    highlight: { mode: "scale", scale: 1.08, gradient: ["#FFF7D6", "#FFD36A", "#6B3A00", "#FFE7A3"], stops: [0, 0.5, 0.53, 1] },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "pop", pageInSec: 0.12 }),
+    layout: layout({ y: 0.66, wordsPerLine: 2, maxLines: 2 }),
+    timing: HOLD,
+  },
+  // "Glitch": capitals with a red and cyan split; the spoken word splits wider.
+  // The soft shadow sits 0.06 em low (catalogue: 0.03): its blurred top edge
+  // then stays inside the parity suite's 2 px between Chromium and the
+  // render worker's Skia (0.03 put it 3 px apart on Montserrat Black).
+  glitch: {
+    font: { id: "montserrat-900", size: 0.1, case: "upper", lineHeight: 1.06 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#0A0A0A", width: 0.035 },
+    shadows: [
+      { color: "#FF1F5A", opacity: 0.95, dx: -0.045, dy: 0 },
+      { color: "#00E5FF", opacity: 0.95, dx: 0.045, dy: 0 },
+    ],
+    shadow: { color: "#000000", opacity: 0.55, dx: 0, dy: 0.06, blur: 0.16 },
+    highlight: { mode: "scale", scale: 1.08, layerScale: 2.2, color: "#FFD6E5" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.08 }),
+    layout: layout({ wordsPerLine: 3, maxLines: 2 }),
+    timing: { holdSec: 0.3 },
+  },
+
+  // ── catalogue v2, wave 2 ──
+  // Every box sits on the page's real ink (boxFit "ink": accents, descenders,
+  // Devanagari and CJK never poke out); the shipped box looks keep the cap band.
+  // "Headline": tall newspaper capitals, no outline (a dark halo carries them); the spoken word orange-red.
+  headline: {
+    font: { id: "oswald-700", size: 0.115, case: "upper", lineHeight: 1 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.28, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.7, dx: 0, dy: 0.04, blur: 0.2 },
+    highlight: { mode: "color", color: "#FF5A1F" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "rise", pageInSec: 0.22 }),
+    layout: layout({ y: 0.64, maxWidth: 0.82, wordsPerLine: 3, maxLines: 2 }),
+    timing: { holdSec: 0.3 },
+    boxFit: "ink",
+  },
+  // "Sticker": pink letters cut out with a white border and a hard shadow; the line bounces in.
+  sticker: {
+    font: { id: "baloo-2-800", size: 0.11, case: "none", lineHeight: 1.12 },
+    fill: { color: "#FF3E9A" },
+    stroke: { color: "#FFFFFF", width: 0.15 },
+    shadows: [{ color: "#000000", opacity: 0.5, dx: 0.03, dy: 0.06 }],
+    highlight: { mode: "color", color: "#2D7BFF" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "bounce", pageInSec: 0.24 }),
+    layout: layout({ y: 0.66, maxWidth: 0.82, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.15 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Banner": white capitals on red labels, one per line, slanted; the spoken word yellow.
+  banner: {
+    font: { id: "montserrat-900", size: 0.082, case: "upper", lineHeight: 1.34 },
+    fill: { color: "#FFFFFF" },
+    box: { mode: "line", color: "#E5262D", opacity: 1, radius: 0.1, padX: 0.22, padY: 0.1 },
+    highlight: { mode: "color", color: "#FFE600" },
+    reveal: "page",
+    emphasis: null,
+    transform: { skewDeg: -5 },
+    animation: anim({ pageIn: "pop", pageInSec: 0.12 }),
+    layout: layout({ y: 0.66, maxWidth: 0.82, wordsPerLine: 3, maxLines: 2 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Comic": black lettering in a yellow caption box with a hard shadow; the spoken word red.
+  comic: {
+    font: { id: "bangers-400", size: 0.095, case: "upper", lineHeight: 1.08 },
+    fill: { color: "#111111" },
+    box: { mode: "page", color: "#FFD60A", opacity: 1, radius: 0.04, padX: 0.32, padY: 0.2, shadow: { color: "#111111", dx: 0.1, dy: 0.12 } },
+    highlight: { mode: "color", color: "#E5262D" },
+    reveal: "page",
+    emphasis: null,
+    transform: { skewDeg: -6 },
+    animation: anim({ pageIn: "pop", pageInSec: 0.12 }),
+    layout: layout({ y: 0.66, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.2 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Word Pills": every word on its own white pill; the spoken word's pill turns pink. A highlight
+  // colour recolours the pill and its text follows (dark or white, whichever reads: resolveStyle).
+  pills: {
+    font: { id: "poppins-800", size: 0.07, case: "none", lineHeight: 1.5 },
+    fill: { color: "#141414" },
+    box: { mode: "word", color: "#FFFFFF", opacity: 1, radius: 0.5, padX: 0.2, padY: 0.08 },
+    highlight: { mode: "box", boxColor: "#FF3EA5", textColor: "#FFFFFF", radius: 0.5, padX: 0.2, padY: 0.08, textFollows: true },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "pop", pageInSec: 0.12 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.9 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Scribble": clean text with a dark halo; a red pen circles the spoken word.
+  scribble: {
+    font: { id: "montserrat-800", size: 0.076, case: "none", lineHeight: 1.5 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.3, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.18 },
+    highlight: { mode: "circle", color: "#FF3B30", thickness: 0.085, padX: 0.18, padY: 0.24, rotate: -5 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.24 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.5 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Follow Along": dark text on a white card; words still to come wait in grey, the spoken one violet.
+  card: {
+    font: { id: "native-sans-700", size: 0.062, case: "none", lineHeight: 1.26 },
+    fill: { color: "#16141C" },
+    box: { mode: "page", color: "#FFFFFF", opacity: 0.96, radius: 0.32, padX: 0.42, padY: 0.26 },
+    highlight: { mode: "color", color: "#6D28D9" },
+    upcoming: { opacity: 0.38 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.12 }),
+    layout: layout({ y: 0.72, maxWidth: 0.82, wordsPerLine: 5, maxLines: 2, maxGapSec: 0.9 }),
+    timing: { holdSec: 0.5 },
+    boxFit: "ink",
+  },
+  // "Chat": the words in a blue message bubble with a tail that springs in; the spoken word yellow.
+  chat: {
+    font: { id: "native-sans-700", size: 0.064, case: "none", lineHeight: 1.24 },
+    fill: { color: "#FFFFFF" },
+    box: { mode: "page", color: "#1F7AFF", opacity: 1, radius: 0.6, padX: 0.5, padY: 0.3, tail: "left" },
+    highlight: { mode: "color", color: "#FFE34D" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "bounce", pageInSec: 0.24 }),
+    layout: layout({ y: 0.7, maxWidth: 0.78, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.45 },
+    boxFit: "ink",
+  },
+  // "News Bar": condensed capitals on a full-width navy band with a red top line; numbers yellow.
+  news: {
+    font: { id: "oswald-700", size: 0.07, case: "upper", lineHeight: 1.22 },
+    fill: { color: "#FFFFFF" },
+    box: { mode: "band", color: "#0B1A4A", opacity: 0.95, radius: 0, padX: 0, padY: 0.32, accent: { color: "#E5262D", height: 0.12 } },
+    highlight: { mode: "color", color: "#FFD400" },
+    reveal: "page",
+    emphasis: { color: "#FFD400" },
+    animation: anim({ pageIn: "fade", pageInSec: 0.12 }),
+    layout: layout({ y: 0.8, maxWidth: 0.88, wordsPerLine: 5, maxLines: 2, maxGapSec: 0.8 }),
+    timing: { holdSec: 0.45 },
+    boxFit: "ink",
+  },
+  // "Cinema": a light serif in pale yellow on a black letterbox band; no spoken-word marking.
+  cinema: {
+    font: { id: "instrument-serif-400", size: 0.064, case: "none", lineHeight: 1.22 },
+    fill: { color: "#FFE680" },
+    box: { mode: "band", color: "#000000", opacity: 0.88, radius: 0, padX: 0, padY: 0.42 },
+    highlight: { mode: "none" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.2 }),
+    layout: layout({ y: 0.82, maxWidth: 0.86, wordsPerLine: 7, maxLines: 2, maxGapSec: 1 }),
+    timing: { holdSec: 0.6 },
+    boxFit: "ink",
+  },
+
+  // ── catalogue v2, wave 3a ──
+  // Every look sits on the page's real ink (boxFit "ink"). Two of them lower
+  // the text (font.case "lower"); three draw the spoken word in another face
+  // (highlight "font": every word's slot keeps room for it, layout.ts).
+  // "Light & Bold": thin lowercase with a soft halo; the spoken word turns bold.
+  lightbold: {
+    font: { id: "montserrat-300", size: 0.074, case: "lower", lineHeight: 1.18 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.32, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.02, blur: 0.22 },
+    highlight: { mode: "font", fontId: "montserrat-800", keep: 0.95 },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({}),
+    layout: layout({ y: 0.7, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Serif Mix": a thin italic serif with a soft halo; the spoken word steps out in a bold condensed sans.
+  serifmix: {
+    font: { id: "instrument-serif-400i", size: 0.1, case: "none", lineHeight: 1.1 },
+    fill: { color: "#FFFFFF" },
+    glow: { color: "#000000", blur: 0.32, passes: 2 },
+    shadow: { color: "#000000", opacity: 0.65, dx: 0, dy: 0.03, blur: 0.2 },
+    highlight: { mode: "font", fontId: "oswald-700" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.14 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2, wordSpacing: 1.3 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Magazine": white capitals on black bars like a cover line; the spoken word in the bold italic serif.
+  magazine: {
+    font: { id: "montserrat-800", size: 0.08, case: "upper", lineHeight: 1.46 },
+    fill: { color: "#FFFFFF" },
+    box: { mode: "line", color: "#000000", opacity: 1, radius: 0, padX: 0.32, padY: 0.2 },
+    highlight: { mode: "font", fontId: "elegant-serif-800i" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.12 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Script": flowing brush lettering with a dark halo; the spoken word soft pink.
+  script: {
+    font: { id: "pacifico-400", size: 0.085, case: "none", lineHeight: 1.3 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#2A0F1F", width: 0.03 },
+    shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.18 },
+    glow: { color: "#000000", blur: 0.32, passes: 2 },
+    highlight: { mode: "color", color: "#FFB3D1" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.16 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Notes": lowercase handwriting like a note to yourself; the spoken word yellow.
+  notes: {
+    font: { id: "gloria-hallelujah-400", size: 0.08, case: "lower", lineHeight: 1.32 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#1A1A1A", width: 0.035 },
+    shadow: { color: "#000000", opacity: 0.45, dx: 0, dy: 0.03, blur: 0.12 },
+    glow: { color: "#000000", blur: 0.3, passes: 2 },
+    highlight: { mode: "color", color: "#FFE14D" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "fade", pageInSec: 0.12 }),
+    layout: layout({ y: 0.68, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
+  // "Retro": cream seventies poster letters with brown and orange drop shadows; the spoken word teal.
+  retro: {
+    font: { id: "fraunces-900s", size: 0.105, case: "none", lineHeight: 1.12 },
+    fill: { color: "#FFF1D6" },
+    stroke: { color: "#4A1409", width: 0.035 },
+    shadows: [
+      { color: "#7A2414", opacity: 1, dx: 0.075, dy: 0.075 },
+      { color: "#F08A2C", opacity: 1, dx: 0.04, dy: 0.04 },
+    ],
+    highlight: { mode: "color", color: "#119E90" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "rise", pageInSec: 0.2 }),
+    layout: layout({ y: 0.66, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2 }),
+    timing: HOLD,
+    boxFit: "ink",
+  },
+  // "Typewriter": dark typewriter letters on cream paper strips; each word is typed in as it is spoken.
+  typewriter: {
+    font: { id: "courier-prime-700", size: 0.068, case: "none", lineHeight: 1.36 },
+    fill: { color: "#161412" },
+    box: { mode: "line", color: "#F4EFE3", opacity: 1, radius: 0.02, padX: 0.24, padY: 0.12 },
+    highlight: { mode: "none" },
+    reveal: "word",
+    emphasis: null,
+    animation: anim({ wordIn: "wipe", wordInSec: 0.22 }),
+    layout: layout({ y: 0.7, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.45 },
+    boxFit: "ink",
+  },
+  // "8-Bit": chunky pixel capitals with a hard black shadow; the spoken word cyan.
+  pixel: {
+    font: { id: "jersey-10-400", size: 0.17, case: "upper", lineHeight: 0.95 },
+    fill: { color: "#FFFFFF" },
+    stroke: { color: "#000000", width: 0.06 },
+    shadows: [{ color: "#000000", opacity: 1, dx: 0.06, dy: 0.06 }],
+    highlight: { mode: "color", color: "#3DF5FF" },
+    reveal: "page",
+    emphasis: null,
+    animation: anim({ pageIn: "pop", pageInSec: 0.1 }),
+    layout: layout({ y: 0.64, maxWidth: 0.8, wordsPerLine: 3, maxLines: 2, wordSpacing: 1.1 }),
+    timing: { holdSec: 0.3 },
+    boxFit: "ink",
+  },
+  // "Terminal": green screen letters on black strips, typed in as spoken; the spoken word selected
+  // (a green chip with dark text). No textFollows: every highlight swatch it offers is light.
+  terminal: {
+    font: { id: "vt323-400", size: 0.105, case: "none", lineHeight: 1.12 },
+    fill: { color: "#3BFF6E" },
+    box: { mode: "line", color: "#050A06", opacity: 0.9, radius: 0, padX: 0.3, padY: 0.1 },
+    highlight: { mode: "box", boxColor: "#3BFF6E", textColor: "#050A06", radius: 0, padX: 0.06, padY: 0.04 },
+    reveal: "word",
+    emphasis: null,
+    animation: anim({ wordIn: "wipe", wordInSec: 0.2 }),
+    layout: layout({ y: 0.7, maxWidth: 0.8, wordsPerLine: 4, maxLines: 2 }),
+    timing: { holdSec: 0.4 },
+    boxFit: "ink",
+  },
 };
 
-export function isPresetId(id: unknown): id is PresetId {
-  return typeof id === "string" && (PRESET_IDS as readonly string[]).includes(id);
-}
+/**
+ * What docs of version 3 change in the twelve shipped presets (catalogue
+ * v2 §4). Docs of version 2 keep the presets above exactly, with any
+ * stored override (a highlight colour on Minimal stays ignored there).
+ * New presets look the same in every doc. Each rule edits a fresh copy.
+ */
+const V3_RULES: Partial<Record<PresetId, (s: CaptionStyle) => void>> = {
+  // the highlight row: a colour for the spoken word once the user picks one
+  // (without one the spoken word looks like the others, as in version 2)
+  minimal: (s) => {
+    s.highlight = { mode: "color" };
+  },
+  elegant: (s) => {
+    s.highlight = { mode: "color" };
+  },
+  // the same, and its bar sized from the page's real ink
+  subtitle: (s) => {
+    s.highlight = { mode: "color" };
+    s.boxFit = "ink";
+  },
+  // the chip's text follows the chip colour (near-black without an outline
+  // on light chips) and the chip encloses the word's real ink
+  boxed: (s) => {
+    s.highlight.textFollows = true;
+    s.boxFit = "ink";
+  },
+};
 
-/** The preset's own style (no overrides, portrait position). */
-export function getPreset(id: PresetId): CaptionStyle | null {
+/**
+ * The preset's own style (no overrides, portrait position) under the
+ * rules of a doc of version `docVersion` (default: version 2).
+ */
+export function getPreset(id: PresetId, docVersion: number = LEGACY_DOC_VERSION): CaptionStyle | null {
   if (id === "none") return null;
   const def = PRESETS[id];
-  return structuredCloneStyle({ presetId: id, ...def });
+  const s = structuredCloneStyle({ presetId: id, ...def });
+  if (docRules(docVersion) >= 3) {
+    V3_RULES[id]?.(s);
+    // One Word and Color Edge: Cyrillic in Oswald (script-support.json "v3")
+    if (SUPPORT.v3.fallbacks[s.font.id]) s.font.fallbacks = fontFallbacks(s.font.id, docVersion);
+  }
+  return s;
 }
 
 function structuredCloneStyle(s: CaptionStyle): CaptionStyle {
@@ -263,15 +675,26 @@ export type PresetInfo = {
   hasEmphasis: boolean;
 };
 
-export function listPresets(live: readonly string[] = parseLiveList(undefined)): PresetInfo[] {
-  return PRESET_IDS.map((id) => ({
-    id,
-    status: presetStatus(id, live),
-    nameKey: `captions.preset.${id}.name` as const,
-    descKey: `captions.preset.${id}.desc` as const,
-    hasHighlight: id !== "none" && PRESETS[id].highlight.mode !== "none",
-    hasEmphasis: id !== "none" && PRESETS[id].emphasis !== null,
-  }));
+/**
+ * Every preset with its status and what Customize can change on it, under
+ * the rules of a doc of version `docVersion` (default: version 2; the
+ * highlight row of Minimal, Subtitle Bar and Elegant exists from 3 on).
+ */
+export function listPresets(
+  live: readonly string[] = parseLiveList(undefined),
+  docVersion: number = LEGACY_DOC_VERSION,
+): PresetInfo[] {
+  return PRESET_IDS.map((id) => {
+    const s = getPreset(id, docVersion);
+    return {
+      id,
+      status: presetStatus(id, live),
+      nameKey: `captions.preset.${id}.name` as const,
+      descKey: `captions.preset.${id}.desc` as const,
+      hasHighlight: !!s && s.highlight.mode !== "none",
+      hasEmphasis: !!s && s.emphasis !== null,
+    };
+  });
 }
 
 /** Frame shape → default block centre y (review: 9:16 → 0.68, 16:9 → 0.85). */
@@ -304,8 +727,62 @@ export function captionAdjusts(value: unknown): Record<string, CaptionAdjust> | 
 }
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
+/** WCAG relative luminance of a #rgb / #rrggbb colour. */
+export function luminance(hex: string): number {
+  const h = hex.replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6);
+  const ch = [0, 2, 4]
+    .map((i) => parseInt(full.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+/** Does near-black text (#111111) read better than white on a chip of this colour? */
+export function onChipDark(chip: string): boolean {
+  const L = luminance(chip);
+  const NEAR_BLACK = luminance("#111111");
+  return (L + 0.05) / (NEAR_BLACK + 0.05) > 1.05 / (L + 0.05);
+}
+
+/** Customize's animation row for a style whose page comes in at once: how the page comes in. */
+export const PAGE_ANIMATIONS = ["none", "pop", "fade", "rise", "bounce", "stomp"] as const satisfies readonly AnimationOverride[];
+/** … and for a word-by-word style: how each word comes in ("typing" types it on). */
+export const WORD_ANIMATIONS = ["none", "pop", "fade", "typing"] as const satisfies readonly AnimationOverride[];
+/** Seconds a page entrance takes when the style has another one (Sticker and Chat bounce in 0.24 s, Retro rises in 0.2 s). */
+const ENTRANCE_SEC: Partial<Record<AnimationKind, number>> = { rise: 0.22, bounce: 0.24, stomp: 0.18 };
+/** The slowest a word is typed on (Typewriter 0.22 s, Terminal 0.2 s); faster words are slowed to this. */
+const TYPING_SEC = 0.2;
+
 /**
- * The style to draw: preset + per-video overrides, for a frame of W×H.
+ * The animation choice that applies to a style (null: the style's own
+ * animation). A choice the style's row does not offer (a stored override
+ * that outlived a style change) maps to the nearest one it does: a page
+ * entrance on a word-by-word style pops each word in, typing on a style
+ * whose page comes in at once fades the page in.
+ */
+export function animationChoice(value: unknown, wordByWord: boolean): AnimationOverride | null {
+  if (typeof value !== "string") return null;
+  const offered: readonly string[] = wordByWord ? WORD_ANIMATIONS : PAGE_ANIMATIONS;
+  if (offered.includes(value)) return value as AnimationOverride;
+  if (wordByWord) return value === "rise" || value === "bounce" || value === "stomp" ? "pop" : null;
+  return value === "typing" ? "fade" : null;
+}
+
+/** A style's own animation as the choice that gives it (Customize shows it pressed; picking it clears the override). */
+export function ownAnimation(style: CaptionStyle): AnimationOverride {
+  const a = style.animation;
+  if (style.reveal === "word") {
+    if (a.wordIn === "wipe") return "typing";
+    return a.wordIn === "none" || a.wordIn === "pop" || a.wordIn === "fade" ? a.wordIn : "pop";
+  }
+  return (PAGE_ANIMATIONS as readonly string[]).includes(a.pageIn) ? (a.pageIn as AnimationOverride) : "fade";
+}
+
+/**
+ * The style to draw: preset + per-video overrides, for a frame of W×H,
+ * under the rules of the doc's version (`opts.docVersion`, the EditDoc's
+ * `v`; default 2, the rules every doc before version 3 keeps: callers
+ * pass the doc's `v`, or DOC_VERSION where no doc exists yet).
  * Returns null for "none". Unknown preset ids fall back to the default.
  * (offsetMs is a timing override: see timeline.ts `mapToOutput`.)
  */
@@ -313,9 +790,10 @@ export function resolveStyle(
   presetId: string,
   overrides: StyleOverrides = {},
   frame: { W: number; H: number } = { W: 1080, H: 1920 },
+  opts: { docVersion?: number } = {},
 ): CaptionStyle | null {
   const id: PresetId = isPresetId(presetId) ? presetId : DEFAULT_PRESET;
-  const s = getPreset(id);
+  const s = getPreset(id, opts.docVersion ?? LEGACY_DOC_VERSION);
   if (!s) return null;
   const o = overrides ?? {};
   s.layout.y = typeof o.y === "number" && Number.isFinite(o.y) ? clamp(o.y, 0.05, 0.95) : defaultY(s.layout.y, frame.W, frame.H);
@@ -332,24 +810,45 @@ export function resolveStyle(
       s.layout.maxLines = 1;
     }
   }
-  if (o.case === "none" || o.case === "upper") s.font.case = o.case;
+  if (o.case === "none" || o.case === "upper" || o.case === "lower") s.font.case = o.case;
+  // a text colour replaces the fill's gradient (Sunset, Metal)
   if (o.textColor && HEX.test(o.textColor)) s.fill = { color: o.textColor };
   if (o.highlightColor && HEX.test(o.highlightColor)) {
     const h = s.highlight;
-    if (h.mode === "box") h.boxColor = o.highlightColor;
-    else if (h.mode !== "none") h.color = o.highlightColor;
+    if (h.mode === "box") {
+      h.boxColor = o.highlightColor;
+      if (h.textFollows) {
+        // the chip's text follows the chip (Word Pills): near-black without an outline, or white
+        const dark = onChipDark(o.highlightColor);
+        h.textColor = dark ? "#111111" : "#FFFFFF";
+        if (dark) h.stroke = "none";
+      }
+    } else if (h.mode !== "none") {
+      // the spoken word's colour, or the bar's; it replaces the spoken word's gradient (Metal's gold)
+      h.color = o.highlightColor;
+      delete h.gradient;
+      delete h.stops;
+    }
   }
-  if (o.animation === "none" || o.animation === "pop" || o.animation === "fade") {
+  const choice = animationChoice(o.animation, s.reveal === "word");
+  if (choice) {
     const a = s.animation;
     if (s.reveal === "word") {
-      // words appear one by one: the choice is how each word comes in
+      // words appear one by one: the choice is how each word comes in;
+      // "typing" types it on (the word-in wipe) at the pace of Typewriter
       a.pageIn = "none";
-      a.wordIn = o.animation;
+      if (choice === "typing") {
+        a.wordIn = "wipe";
+        a.wordInSec = Math.max(a.wordInSec, TYPING_SEC);
+      } else a.wordIn = choice as AnimationKind;
     } else {
-      // the page comes in; an active-word pop stays only with "pop"
-      a.wordIn = a.wordIn === "pop" && o.animation === "pop" ? "pop" : "none";
-      a.pageIn = o.animation;
-      a.pageInSec = o.animation === "pop" ? Math.max(a.pageInSec, 0.12) : 0.1;
+      // the page comes in; an active-word pop stays only with "pop", a
+      // bar's or ring's wipe (Marker, Underline, Scribble) with any entrance but "none"
+      const k = choice as AnimationKind;
+      a.wordIn = a.wordIn === "pop" && k === "pop" ? "pop" : a.wordIn === "wipe" && k !== "none" ? "wipe" : "none";
+      a.pageInSec =
+        k === "pop" ? Math.max(a.pageInSec, 0.12) : k === "none" || k === "fade" ? 0.1 : a.pageIn === k ? a.pageInSec : ENTRANCE_SEC[k] ?? 0.1;
+      a.pageIn = k;
     }
   }
   return s;

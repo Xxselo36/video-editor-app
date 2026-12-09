@@ -168,6 +168,10 @@ class Job:
     title: str | None = None
     # Unix time of the upload. 0 = legacy job.
     created_at: float = 0.0
+    # Unix time the current render began (its attempt left the line:
+    # backend/worker.py _render, main._run_render_inner). Clients count
+    # an export's time left from it. None: no render since it existed.
+    render_started_at: float | None = None
     # Unix time the analysis began (its current attempt: written with its
     # "Starting…", backend/main.py _run_analyze_inner and backend/worker.py
     # _ingest; a retry starts over, as its progress does). Clients count
@@ -223,6 +227,12 @@ class Job:
     # normalize makes it so; review C8). UT4 snaps cuts to that grid.
     mezz_fps: float | None = None
     mezz_cfr: bool = False
+    # [w, h] of the upload as shown and of the mezz (every render's
+    # source), from the analysis (pipeline.analyze_only). The mezz's is
+    # the ceiling of an export's quality (exports.export_qualities);
+    # None: analysed before they were recorded (720p and 1080p).
+    source_size: list[int] | None = None
+    video_size: list[int] | None = None
     # loudnorm measurement of the mezz audio {I, TP, LRA, thresh, offset}.
     audio_loudness: dict[str, Any] | None = None
     # jobs/{id}/peaks.bin: 100 Hz int8 RMS envelope (audio_analysis.py).
@@ -269,6 +279,10 @@ class Job:
     # What the latest export drew, for its SRT / VTT files
     # (exports.export_captions): {v, units, clips, offset_ms}.
     export_captions: dict[str, Any] | None = None
+    # The quality of the latest export request ("720", "1080", "2160",
+    # exports.QUALITIES): written by POST /render, so a done job's export
+    # has it. None: an export from before the choice (the mezz's size).
+    render_quality: str | None = None
     # "v2" when the latest export came from the v2 export sheet (POST
     # /render {"client": "v2"}); None = a v1 export, which behaves exactly
     # as before UX11 (exports.is_v2).
@@ -434,6 +448,10 @@ class Job:
             # analysis' own measure once it is done.
             "duration": self.duration,
             "analysis_started_at": self.analysis_started_at,
+            "render_started_at": self.render_started_at,
+            # The latest export request's quality ("720", "1080", "2160";
+            # None: from before the choice).
+            "render_quality": self.render_quality,
             "cut_ranges": self.cut_ranges,
             "scene_events": self.scene_events,
             "cut_suggestions": self.cut_suggestions,

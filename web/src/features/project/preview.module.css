@@ -243,6 +243,39 @@
 .act[aria-disabled="true"] {
   cursor: default;
 }
+/* Exportieren and, before it runs, the quality beside it: one row where
+ * the column has room (the button takes what is left), else the quality
+ * over the button, each across the column (a phone). */
+.exportRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+.exportRow > * {
+  flex: 1 0 auto;
+}
+.exportRow > .act {
+  flex: 999 1 120px;
+  width: auto;
+}
+/* While it exports: the percent big (digits of one width), the time
+ * left under it. */
+.exportProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.exportPct {
+  margin: 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  text-align: center;
+}
 /* Unavailable for now (offline, preparing, opening): as the kit's
  * disabled button. The working one keeps its tint. */
 .act[aria-disabled="true"]:not(.working) {
@@ -448,11 +481,12 @@
   line-height: 16px;
   color: var(--text-muted);
 }
-/* Phones: one column per tile across the width (a label may stand out
- * of its column on both sides, never into the next one's label). */
+/* A computer only (phones and tablets have no row). A narrow window:
+ * one column per tile across the width (a label may stand out of its
+ * column on both sides, never into the next one's label). */
 .tiles {
   display: grid;
-  grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr));
 }
 .tile {
   display: flex;
@@ -486,10 +520,6 @@
   height: 30px;
   vertical-align: 0;
 }
-.tile[data-platform="other"] .glyph {
-  width: 26px;
-  height: 26px;
-}
 .tileLabel {
   font-size: 12px;
   font-weight: 500;
@@ -497,10 +527,6 @@
   white-space: nowrap;
   color: var(--text-body);
   transition: color 0.15s ease;
-}
-/* Waiting for the file after its tap (the share sheet opens by itself). */
-.tile[data-pending] .circle {
-  border: 2px solid var(--brand-hover);
 }
 /* The ring of focus on the circle, not on the cell. */
 .root .tile:focus-visible {
@@ -510,7 +536,7 @@
   outline: 2px solid var(--brand-hover);
   outline-offset: 3px;
 }
-/* A narrow column (a 320 px phone): smaller circles. */
+/* A narrow column (a 320 px window): smaller circles. */
 @container screen (max-width: 339.98px) {
   .circle {
     width: 52px;
@@ -520,17 +546,13 @@
     width: 26px;
     height: 26px;
   }
-  .tile[data-platform="other"] .glyph {
-    width: 22px;
-    height: 22px;
-  }
   /* (Instagram, YouTube and WhatsApp side by side keep a gap of 6 px or more) */
   .tileLabel {
     font-size: 11px;
   }
 }
-/* Said after a tap; the room of two lines kept on phones, so the list
- * under it doesn't jump when a longer one comes. */
+/* Said after a click; the room of two lines kept in a narrow window,
+ * so the list under it doesn't jump when a longer one comes. */
 .hint {
   min-height: 2lh;
   margin: 8px 0 0;
@@ -758,13 +780,6 @@ a.row {
     justify-content: start;
     column-gap: 16px;
   }
-  /* A tablet in share mode has five (with Andere): 5 x 64 + 4 x 16 is
-   * more than the 360 px column, so they share it as on a phone. */
-  .tiles[data-mode="share"] {
-    grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr));
-    grid-auto-flow: row;
-    column-gap: 0;
-  }
   .hint {
     min-height: 1lh;
   }
@@ -868,7 +883,8 @@ a.row {
     font-size: 16px;
   }
   .note,
-  .error {
+  .error,
+  .exportPct {
     text-align: left;
   }
   .quiet {

@@ -527,7 +527,11 @@ def test_modal_function_definition():
     assert args == ["job_id", "gen", "mezz_key", "out_prefix", "segments",
                     "subtitles", "caption_preset", "cut_style", "language",
                     "output_formats", "segment_effects", "hooks", "bucket",
-                    "captions"]
+                    "captions", "out_short"]
+    # (the export quality's kwarg, last and optional: the API sends it
+    # only below the mezz's size, so Modal deploys first)
+    defaults = fns["render_r2"].args.defaults
+    assert ast.unparse(defaults[-1]) == "None"
     assert '"boto3' in src
     assert pipeline._MODAL_FUNCTION_TIMEOUT_S == 3600.0
 

@@ -1,5 +1,5 @@
 {
-  "comment": "Sample caption lines in the 14 UI languages: the test page (/__test__/captions), the layout snapshots and scripts/font-coverage.py (0 missing glyphs per supported preset). Each line uses the language's special letters and a number.",
+  "comment": "Sample caption lines in the 14 UI languages and Vietnamese (its letters come from a font's separate Vietnamese subset): the test page (/__test__/captions), the layout snapshots and scripts/font-coverage.py (0 missing glyphs per supported preset). Each line uses the language's special letters and a number.",
   "samples": {
     "en": "Nobody waits ten seconds for you to get to the point, so show the result first. It's 100% worth it!",
     "de": "Niemand wartet zehn Sekunden, bis du zur Sache kommst – zeig zuerst das Ergebnis. Größe, Straße, Übung: 3 Tipps für 100 % mehr Reichweite.",
@@ -14,6 +14,7 @@
     "ja": "誰もあなたが本題に入るまで十秒も待ってくれません。まず結果を見せましょう！",
     "ko": "아무도 당신이 본론에 들어갈 때까지 10초를 기다려 주지 않습니다. 먼저 결과를 보여 주세요!",
     "id": "Tidak ada yang menunggu sepuluh detik sampai kamu ke inti: tunjukkan hasilnya dulu. Tiga tips untuk 100% lebih baik.",
-    "hi": "कोई भी दस सेकंड इंतज़ार नहीं करता कि आप मुद्दे पर आएँ: पहले नतीजा दिखाइए। क्षत्रिय, श्री, प्रधानमंत्री, ३ सुझाव।"
+    "hi": "कोई भी दस सेकंड इंतज़ार नहीं करता कि आप मुद्दे पर आएँ: पहले नतीजा दिखाइए। क्षत्रिय, श्री, प्रधानमंत्री, ३ सुझाव।",
+    "vi": "Không ai chờ mười giây để bạn vào vấn đề: hãy cho xem kết quả trước. Được thôi, 3 mẹo hữu ích ở đây!"
   }
 }

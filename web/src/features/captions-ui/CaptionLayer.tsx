@@ -103,6 +103,8 @@ export type CaptionLayerHook = {
   /** Position / size of the drawn page (0..1 / scale) and whether they are its own. */
   adjust: { y: number; sizeScale: number; own: boolean } | null;
   selected: string | null;
+  /** How the drawn style's page and spoken word come in (Customize's animation, resolved). */
+  anim: { pageIn: string; wordIn: string } | null;
 };
 
 declare global {
@@ -122,6 +124,8 @@ type RVFCVideo = HTMLVideoElement & {
 const selStyle = (st: DocState) => st.present.style;
 const selWords = (st: DocState) => st.present.words;
 const selLang = (st: DocState) => st.present.language;
+/** The doc's version: the rules its style follows (lib/captions DOC_VERSION). A doc keeps it when edited. */
+const selVersion = (st: DocState) => st.present.v;
 
 /** Caption box in CSS px of the layer (+ the bar's room above). */
 type Geo = {
@@ -172,6 +176,7 @@ function CaptionLayer(props: CaptionLayerProps) {
   const style = useDocStore(doc, selStyle);
   const words = useDocStore(doc, selWords);
   const lang = useDocStore(doc, selLang) ?? undefined;
+  const docVersion = useDocStore(doc, selVersion);
   const clips = useMemo(() => clipsOf(editSegs), [editSegs]);
   const removed = props.removed;
   const source = useMemo(() => shownWords(words, removed ? cutBy(removed) : undefined), [words, removed]);
@@ -243,7 +248,7 @@ function CaptionLayer(props: CaptionLayerProps) {
     if (!ctx) return;
     const L = live.current;
     const hook: CaptionLayerHook | null = TEST_HOOK
-      ? { ready: false, preset: null, draws: 0, fontMs: 0, pages: 0, t: null, page: null, pageId: null, adjust: null, selected: null }
+      ? { ready: false, preset: null, draws: 0, fontMs: 0, pages: 0, t: null, page: null, pageId: null, adjust: null, selected: null, anim: null }
       : null;
     if (hook) window.__captionLayer = hook;
 
@@ -313,6 +318,7 @@ function CaptionLayer(props: CaptionLayerProps) {
         if (hook) {
           hook.ready = true;
           hook.preset = "none";
+          hook.anim = null;
           hook.page = null;
           hook.pageId = null;
         }
@@ -370,6 +376,7 @@ function CaptionLayer(props: CaptionLayerProps) {
           if (hook) {
             hook.ready = true;
             hook.preset = s.presetId;
+            hook.anim = { pageIn: s.animation.pageIn, wordIn: s.animation.wordIn };
             hook.fontMs = Math.round(performance.now() - t0);
           }
           draw();
@@ -405,8 +412,8 @@ function CaptionLayer(props: CaptionLayerProps) {
     };
     // the style for this canvas size (resolveStyle depends on the frame shape)
     const resolveFromDoc = () => {
-      const st = doc.getState().present.style;
-      return resolveStyle(st.presetId, (st.overrides ?? {}) as StyleOverrides, frameOf(L));
+      const { style: st, v } = doc.getState().present;
+      return resolveStyle(st.presetId, (st.overrides ?? {}) as StyleOverrides, frameOf(L), { docVersion: v });
     };
     layout();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(layout) : null;
@@ -462,11 +469,11 @@ function CaptionLayer(props: CaptionLayerProps) {
     const L = live.current;
     L.clips = clips;
     L.timeline = timeline;
-    L.style = L.W && L.H ? resolveStyle(style.presetId, overrides, frameOf(L)) : null;
+    L.style = L.W && L.H ? resolveStyle(style.presetId, overrides, frameOf(L), { docVersion }) : null;
     L.prepare();
     // overrides is part of style
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [style, timeline, clips]);
+  }, [style, timeline, clips, docVersion]);
 
   useEffect(() => {
     setBarHost(boxRef.current?.closest<HTMLElement>("[data-testid=ed-fullscreen-wrap]") ?? null);
@@ -638,7 +645,7 @@ function CaptionLayer(props: CaptionLayerProps) {
           else o.y = before.y;
           if (before.sizeScale === undefined) delete o.sizeScale;
           else o.sizeScale = before.sizeScale;
-          const restored = resolveStyle(d.style.presetId, o, frameOf(L));
+          const restored = resolveStyle(d.style.presetId, o, frameOf(L), { docVersion: d.v });
           const no = setCaptionAdjust(o, cur.page, restored ? ownOf(cur.eff, restored) : null);
           return setStyle(d, { presetId: d.style.presetId, overrides: no as Record<string, unknown> });
         });

@@ -685,3 +685,73 @@ def to_vtt(cues: list[tuple[float, float, list[str]]]) -> str:
 
 def _vtt_safe(line: str) -> str:
     return line.replace("&", "&amp;").replace("<", "&lt;").replace("-->", "→")
+
+
+# ── The export's quality (owner, Dec 2026: "720p, 1080p oder 4K, nur
+# bis zur Qualität des Originals") ─────────────────────────────────────
+# A quality is the short side of the export in px. Every render is made
+# from the job's mezz (pipeline.analyze_only: the upload, its longest
+# side at most 1920 today, never scaled up), so the mezz's size is the
+# ceiling: 4K is offered only for a mezz of about 2160 px and more,
+# which no upload makes yet. A quality below the mezz's scales the
+# export down in the render (out_short_side).
+QUALITIES: dict[str, int] = {"720": 720, "1080": 1080, "2160": 2160}
+DEFAULT_QUALITY = "1080"
+# A video a little under a quality still offers it (a 1072 px phone
+# frame is 1080p).
+_QUALITY_SLACK = 0.9
+# A job analysed before video_size: its mezz is at most 1080p.
+_UNKNOWN_SHORT = 1080
+_QUALITY_ALIASES = {"4k": "2160", "2160p": "2160", "1080p": "1080",
+                    "720p": "720"}
+
+
+def video_short_side(job: Any) -> int | None:
+    """The short side of the job's mezz in px (video_size), None when
+    not recorded."""
+    size = getattr(job, "video_size", None)
+    try:
+        w, h = int(size[0]), int(size[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+    return min(w, h) if w > 0 and h > 0 else None
+
+
+def export_qualities(job: Any) -> list[str]:
+    """The qualities an export of the job offers, lowest first: each up
+    to the mezz's own (720p always)."""
+    short = video_short_side(job) or _UNKNOWN_SHORT
+    offered = [q for q, px in QUALITIES.items() if px * _QUALITY_SLACK <= short]
+    return offered or ["720"]
+
+
+def default_quality(job: Any) -> str:
+    """1080p, or the highest the job offers when that is lower."""
+    offered = export_qualities(job)
+    return DEFAULT_QUALITY if DEFAULT_QUALITY in offered else offered[-1]
+
+
+def pick_quality(job: Any, requested: Any) -> str:
+    """The quality an export request asks for (POST /render "quality"):
+    none → the default; one above the video's own → its highest (a
+    second tab's or an old page's choice: the export is never scaled
+    up). Raises ValueError for a value that is no quality."""
+    if requested is None:
+        return default_quality(job)
+    q = str(requested).strip().lower()
+    q = _QUALITY_ALIASES.get(q, q)
+    if q not in QUALITIES:
+        raise ValueError(f"unknown quality {requested!r}")
+    offered = export_qualities(job)
+    return q if q in offered else offered[-1]
+
+
+def out_short_side(job: Any, quality: str | None) -> int | None:
+    """The short side (px) the render scales the export down to for
+    `quality`; None: the mezz's own size (no scaling; also every export
+    from before the choice)."""
+    px = QUALITIES.get(quality or "")
+    if px is None:
+        return None
+    short = video_short_side(job) or _UNKNOWN_SHORT
+    return px if px < short else None

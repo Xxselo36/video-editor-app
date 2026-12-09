@@ -26,7 +26,7 @@
  * timings the stage's CSS shares are set on it as custom properties
  * (TakeStrip), so the steps below and the motion cannot drift apart.
  */
-import { LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { DOC_VERSION, LAUNCH_PRESETS } from "@/lib/captions/presetIds";
 import { presetSupport, segmentsWithoutSpaces } from "@/lib/captions/scripts";
 import type { CaptionWord, PresetId } from "@/lib/captions/types";
 import { spokenUntil } from "../captions/words";
@@ -310,8 +310,8 @@ export const CAPTION_HOLD = 0.4;
 
 /** The caption style the hero's video uses in this language. */
 export function heroPreset(lang: string): PresetId {
-  if (presetSupport("power", lang).level !== "unavailable") return "power";
-  return LAUNCH_PRESETS.find((p) => presetSupport(p, lang).level !== "unavailable") ?? "power";
+  if (presetSupport("power", lang, DOC_VERSION).level !== "unavailable") return "power";
+  return LAUNCH_PRESETS.find((p) => presetSupport(p, lang, DOC_VERSION).level !== "unavailable") ?? "power";
 }
 
 export type Halfway = {

@@ -308,6 +308,7 @@ if WITH_R2:
         hooks: list[dict],
         bucket: str | None = None,
         captions: dict | None = None,
+        out_short: int | None = None,
     ) -> dict:
         """One render, R2 in and out: get the mezz to local SSD, then burn →
         concat → effects → thumbnail → formats → hook cuts, and put every
@@ -319,7 +320,10 @@ if WITH_R2:
 
         `captions` (UT4, backend/captions_v2.py): a v2 render — the
         editor's caption engine (Node, /app/backend/captions) draws the
-        captions into one cut + overlay + encode pass. None: v1."""
+        captions into one cut + overlay + encode pass. None: v1.
+
+        `out_short` (backend/exports.py out_short_side): an export below
+        the mezz's quality, its short side in px. None: the mezz's size."""
         import os
         import shutil
         import sys
@@ -359,7 +363,7 @@ if WITH_R2:
                 segment_effects or [], subtitles, caption_preset, cut_style,
                 language, output_formats or [], hooks or [],
                 parallelism=8, timings=timings, captions=captions,
-                fetch=storage.get_file)
+                fetch=storage.get_file, out_short=out_short)
             t = time.monotonic()
             result = store_render_files(files, out_prefix, storage.put_file)
             timings["put"] = round(time.monotonic() - t, 3)

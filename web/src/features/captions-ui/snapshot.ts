@@ -11,6 +11,7 @@
  * while the editor passes its barrel imports.
  */
 import type { CaptionRenderer } from "@/lib/captions/cache";
+import type { ringBounds, slotBox } from "@/lib/captions/draw";
 import type { ensureFonts } from "@/lib/captions/fonts";
 import type { resolveStyle } from "@/lib/captions/presets";
 import type { CaptionStyle, CaptionWord, Ctx2D, PageLayout, StyleOverrides } from "@/lib/captions/types";
@@ -19,6 +20,10 @@ export type SnapshotEngine = {
   CaptionRenderer: typeof CaptionRenderer;
   resolveStyle: typeof resolveStyle;
   ensureFonts: typeof ensureFonts;
+  /** The ring of a "circle" highlight around a word (tileInkBox). */
+  ringBounds: typeof ringBounds;
+  /** Where a word is drawn, spoken or not, for a "font" highlight (tileInkBox). */
+  slotBox: typeof slotBox;
 };
 
 /** A caption's text block in the frame, px. */
@@ -34,11 +39,40 @@ const SHORT_SIDE = 540;
 const BACKDROP = "#1B1B21";
 const NOT_DRAWN = { ok: false, withFrame: false } as const;
 
-/** The sample: the first two words (one for One Word), as spoken words; "Aa" without any. */
-export function sampleWords(texts: readonly string[], presetId: string): CaptionWord[] {
-  const picked = texts.slice(0, presetId === "punch" ? 1 : 2);
+/** The sample: the first two words as spoken words; "Aa" without any (a style of one word per page shows the first: drawCaptionSnapshot). */
+export function sampleWords(texts: readonly string[]): CaptionWord[] {
+  const picked = texts.slice(0, 2);
   const shown = picked.length ? picked : ["Aa"];
   return shown.map((text, i) => ({ id: `s${i}`, text, start: i * 0.5, end: i * 0.5 + 0.45 }));
+}
+
+/** Does the style show one word per caption (One Word, or "1 word" picked in Customize)? */
+export function oneWordPerPage(style: Pick<CaptionStyle, "layout">): boolean {
+  const L = style.layout;
+  return (L.maxWords ?? L.wordsPerLine * L.maxLines) === 1;
+}
+
+/**
+ * When a tile is drawn: the last sample word is being spoken, its animation
+ * settled (0.3 s after it starts). A word-by-word typing wipe (reveal
+ * "word" + wordIn "wipe": Typewriter, Terminal) settles on the page's last
+ * unit, which for a language without spaces (Japanese, Chinese) is a piece
+ * of the last word that starts later (layout.ts segments it): the tile then
+ * waits until that piece is typed in, still on the same page. Every other
+ * style keeps exactly the time it had.
+ */
+export function snapshotTime(
+  r: Pick<CaptionRenderer, "pages" | "state">,
+  words: readonly CaptionWord[],
+  style: CaptionStyle,
+): number {
+  const at = words[words.length - 1].start + 0.3;
+  if (style.reveal !== "word" || style.animation.wordIn !== "wipe") return at;
+  const st = r.state(at);
+  const page = st ? r.pages[st.page] : undefined;
+  const last = page?.words[page.words.length - 1];
+  if (!page || !last) return at;
+  return Math.max(at, Math.min(last.start + style.animation.wordInSec + 0.02, page.end - 0.001));
 }
 
 /**
@@ -69,15 +103,97 @@ export function coverRect(fw: number, fh: number, W: number, H: number): Rect {
   return { x: (W - w) / 2, y: (H - h) / 2, w, h };
 }
 
-/** The caption's box for the band: a "scale" highlight draws the spoken
- *  word bigger around its own centre, past the laid-out line. */
-function inkBox(layout: PageLayout, style: CaptionStyle): Box {
-  const { box } = layout;
-  if (style.highlight.mode !== "scale") return box;
-  const widest = Math.max(...layout.lines.flatMap((l) => l.words.map((w) => w.width)));
-  const grow = (((style.highlight.scale ?? 1.12) - 1) * widest) / 2;
-  return { ...box, left: box.left - grow, right: box.right + grow };
+/**
+ * The caption's box for the band: the laid-out text plus what a style
+ * draws past it, so a tile never cuts its signature off: a "scale"
+ * highlight draws the spoken word bigger around its own centre, hard
+ * shadow layers (3D block, colour split; the spoken word's further out)
+ * reach past the letters, and a bar highlight reaches past its word
+ * (padding and half its slant) and, under the text, below the last line.
+ * A box drawn behind the text (a label, a card, a bubble, word pills)
+ * adds its padding around the real ink, its hard shadow, a bubble's
+ * tail and, slanted, half its slant; a full-width band adds its padding
+ * above and below (it runs off the tile's sides, as on the video); a ring
+ * around the spoken word adds its padding and stroke; a spoken word in
+ * another face (Magazine's serif italic) may reach past its slot.
+ */
+export function tileInkBox(
+  layout: PageLayout,
+  style: CaptionStyle,
+  engine: Pick<SnapshotEngine, "ringBounds" | "slotBox">,
+): Box {
+  let { left, right, top, bottom } = layout.box;
+  const px = layout.px;
+  const H = style.highlight;
+  if (H.mode === "font") {
+    // any word may be the spoken one: where it is drawn then (draw.ts slotBox, its overflow included)
+    for (const r of layout.lines.flatMap((l) => l.words)) {
+      const b = engine.slotBox(r, true);
+      left = Math.min(left, b.x);
+      right = Math.max(right, b.x + b.w);
+    }
+  }
+  if (H.mode === "scale") {
+    const widest = Math.max(...layout.lines.flatMap((l) => l.words.map((w) => w.width)));
+    const grow = (((H.scale ?? 1.12) - 1) * widest) / 2;
+    left -= grow;
+    right += grow;
+  }
+  const layers = style.shadows ?? [];
+  if (layers.length) {
+    const k = Math.max(1, H.layerScale ?? 1) * px;
+    left += Math.min(0, ...layers.map((l) => l.dx)) * k;
+    right += Math.max(0, ...layers.map((l) => l.dx)) * k;
+    top += Math.min(0, ...layers.map((l) => l.dy)) * k;
+    bottom += Math.max(0, ...layers.map((l) => l.dy)) * k;
+  }
+  if (H.mode === "bar") {
+    const side = ((H.padX ?? 0.06) + (H.slant ?? 0) / 2) * px;
+    left -= side;
+    right += side;
+    const last = layout.lines[layout.lines.length - 1];
+    if (last) bottom = Math.max(bottom, last.baseline + ((H.offset ?? 0.12) + (H.thickness ?? 0.08)) * px);
+  }
+  if (H.mode === "circle") {
+    // any word may be the spoken one: the ring around each (its outline, overshoot and stroke)
+    for (const r of layout.lines.flatMap((l) => l.words)) {
+      const q = engine.ringBounds(style, layout, r);
+      left = Math.min(left, q.left);
+      right = Math.max(right, q.right);
+      top = Math.min(top, q.top);
+      bottom = Math.max(bottom, q.bottom);
+    }
+  }
+  const B = style.box;
+  if (B && style.boxFit === "ink") {
+    // the box hugs the real ink (accents, descenders), plus its padding
+    const first = layout.lines[0];
+    const last = layout.lines[layout.lines.length - 1];
+    if (layout.ink && first && last) {
+      top = Math.min(top, first.baseline - layout.ink.top * px);
+      bottom = Math.max(bottom, last.baseline + layout.ink.bottom * px);
+    }
+    top -= B.padY * px + (B.accent?.height ?? 0) * px;
+    bottom += B.padY * px;
+    if (B.mode !== "band") {
+      const sh = B.shadow;
+      // word pills a Devanagari word's letters make wider (layout.ts pillReach)
+      const words = layout.lines.flatMap((l) => l.words);
+      const pillL = Math.max(0, ...words.map((w) => w.pill?.[0] ?? 0));
+      const pillR = Math.max(0, ...words.map((w) => w.pill?.[1] ?? 0));
+      left -= B.padX * px + pillL - Math.min(0, sh?.dx ?? 0) * px;
+      right += B.padX * px + pillR + Math.max(0, sh?.dx ?? 0) * px;
+      top += Math.min(0, sh?.dy ?? 0) * px;
+      bottom += Math.max(0, sh?.dy ?? 0) * px + (B.tail ? TAIL * px : 0);
+      const slant = Math.abs(Math.tan(((style.transform?.skewDeg ?? 0) * Math.PI) / 180)) * ((bottom - top) / 2);
+      left -= slant;
+      right += slant;
+    }
+  }
+  return { left, right, top, bottom };
 }
+/** How far a speech bubble's tail reaches below its box, × font size (draw.ts TAIL_REACH). */
+const TAIL = 0.42 * 0.85;
 
 /** A video draws once it has a frame, an image once it has loaded. */
 function hasPicture(f: CanvasImageSource): boolean {
@@ -111,10 +227,18 @@ export async function drawCaptionSnapshot(
     words: CaptionWord[];
     lang?: string;
     crop: "band" | "frame";
+    /** The doc's version (EditDoc `v`); DOC_VERSION for a doc not made yet (start screen). */
+    docVersion?: number;
+    /**
+     * Lay a shaped face (Script's Pacifico) out with HarfBuzz widths, as the
+     * editor and the export do: the start screen's one large preview. Off
+     * for tiles (the tables' widths, no HarfBuzz download for 37 tiles).
+     */
+    shaped?: boolean;
   },
   opts: { onFontsLoading?: () => void; signal?: AbortSignal } = {},
 ): Promise<{ ok: boolean; withFrame: boolean }> {
-  const { engine, presetId, frame, words, lang, crop } = input;
+  const { engine, presetId, frame, lang, crop } = input;
   const fw = input.frameW || 9;
   const fh = input.frameH || 16;
   // The canvas's layout box, unlike its rounded client size, keeps the
@@ -124,10 +248,15 @@ export async function drawCaptionSnapshot(
   const k = SHORT_SIDE / Math.min(ow, oh);
   const W = Math.round(ow * k);
   const H = Math.round(oh * k);
-  const style = engine.resolveStyle(presetId, input.overrides as StyleOverrides | undefined, { W, H });
+  const style = engine.resolveStyle(presetId, input.overrides as StyleOverrides | undefined, { W, H }, { docVersion: input.docVersion });
   if (!style) return NOT_DRAWN;
+  // one word per caption: the sample's first word (spoken last, it would be the second)
+  const words = oneWordPerPage(style) ? input.words.slice(0, 1) : input.words;
   opts.onFontsLoading?.();
-  const fonts = await engine.ensureFonts(style, { lang, text: words.map((w) => w.text) }).catch(() => null);
+  // a tile lays a shaped face (Script's Pacifico) out from the tables: no HarfBuzz download for the Style tab
+  const fonts = await engine
+    .ensureFonts(style, { lang, text: words.map((w) => w.text), unshaped: !input.shaped })
+    .catch(() => null);
   if (opts.signal?.aborted || !fonts?.ok) return NOT_DRAWN;
   const shot = document.createElement("canvas");
   shot.width = W;
@@ -147,15 +276,14 @@ export async function drawCaptionSnapshot(
     }
   }
   const r = new engine.CaptionRenderer({ words, style, W, H, lang });
-  // the last sample word is being spoken, its animation settled
-  const at = words[words.length - 1].start + 0.3;
+  const at = snapshotTime(r, words, style);
   const st = r.draw(sctx as unknown as Ctx2D, at);
   const cw = canvas.clientWidth || 100;
   const ch = canvas.clientHeight || 72;
   const src =
     crop === "frame"
       ? { sx: 0, sy: 0, sw: W, sh: H }
-      : bandCrop(st ? inkBox(r.layout(st.page), style) : { left: W * 0.3, right: W * 0.7, top: H * 0.6, bottom: H * 0.7 }, W, H, cw, ch);
+      : bandCrop(st ? tileInkBox(r.layout(st.page), style, engine) : { left: W * 0.3, right: W * 0.7, top: H * 0.6, bottom: H * 0.7 }, W, H, cw, ch);
   r.dispose();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(cw * dpr);

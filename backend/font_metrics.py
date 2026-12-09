@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import math
+import unicodedata
 
 from fontTools import subset as ft_subset
 from fontTools.ttLib import TTFont
@@ -190,19 +192,174 @@ def vertical_metrics(font: TTFont) -> dict:
     }
 
 
+# ---------------------------------------------------------------- ink
+
+# Combining marks that sit BELOW their base letter (cedilla, ogonek, comma
+# and dot below ...). Same list as web/src/lib/captions/metrics.ts MARK_BELOW.
+MARKS_BELOW = (set(range(0x0316, 0x031A)) | set(range(0x031C, 0x0334)) | set(range(0x0339, 0x033D))
+               | {0x0345, 0x0347, 0x0348, 0x0349, 0x034D, 0x034E, 0x0353, 0x0354, 0x0355, 0x0356, 0x0359,
+                  0x035A})
+DEVANAGARI = [(0x0900, 0x097F), (0xA8E0, 0xA8FF), (0x1CD0, 0x1CFF)]
+CJK = [(0x1100, 0x11FF), (0x2E80, 0x2FDF), (0x3000, 0x30FF), (0x3130, 0x318F), (0x31F0, 0x31FF),
+       (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xAC00, 0xD7AF), (0xF900, 0xFAFF), (0xFF00, 0xFFEF),
+       (0x20000, 0x3FFFF)]
+# share of a class's letters whose ink sets the class value; the rest are
+# listed one by one ("x"), so one rare tall letter (Å, Ø) doesn't size every box
+INK_PERCENTILE = 0.85
+
+
+def letter_class(ch: str) -> str | None:
+    """Letter class of the ink tables: "U" / "L" (case) + marks above (0, 1,
+    2 = two or more) + "b" when a mark sits below, by the letter's NFD; None
+    for anything that is not a cased letter. Same rule as the engine's
+    inkClass (web/src/lib/captions/metrics.ts)."""
+    lower = ch.lower()
+    if lower == ch.upper():
+        return None
+    marks = [ord(m) for m in unicodedata.normalize("NFD", ch)[1:] if 0x0300 <= ord(m) <= 0x036F]
+    above = sum(1 for m in marks if m not in MARKS_BELOW)
+    below = any(m in MARKS_BELOW for m in marks)
+    if ch in "Ґґ":  # the upturn is a stroke, not a mark: it rises like one
+        above = max(above, 1)
+    return ("U" if ch != lower else "L") + str(min(above, 2)) + ("b" if below else "")
+
+
+def ink_up(v: float) -> float:
+    """Rounded UP to 0.005 em (a box may be a hair too big, never too small)."""
+    return math.ceil(v * 200 - 1e-9) / 200
+
+
+def glyph_bounds(font: TTFont):
+    """name -> (yMin, yMax) in font units, None for an empty glyph."""
+    from fontTools.pens.boundsPen import BoundsPen
+
+    glyphs = font.getGlyphSet()
+    cache: dict[str, tuple[int, int] | None] = {}
+
+    def bounds(name: str):
+        if name not in cache:
+            pen = BoundsPen(glyphs)
+            glyphs[name].draw(pen)
+            cache[name] = (pen.bounds[1], pen.bounds[3]) if pen.bounds else None
+        return cache[name]
+    return bounds
+
+
+def _in(cp: int, ranges) -> bool:
+    return any(a <= cp <= b for a, b in ranges)
+
+
+def ink_table(font: TTFont, cps_by_subset: dict[str, list[int]],
+              extensions: tuple[str, ...] = ()) -> dict:
+    """Ink extents (em) of a font's served letters, for boxes sized from the
+    real ink (style.boxFit "ink"): per letter class (letter_class) the
+    INK_PERCENTILE value of [top above the baseline, bottom below it];
+    "x": [codepoint, top, bottom] of every letter beyond its class value by
+    more than 0.01 em; "deva": the bounds of the Devanagari subset (with
+    every glyph its shaping can reach), used until HarfBuzz is loaded.
+    The letters of `extensions` (subsets that extend another, Vietnamese)
+    never change a class the other subsets have: they are listed in "x"
+    where they reach beyond it, and only classes no other letter has are
+    made from them. Values rounded up to 0.005 em."""
+    upm = font["head"].unitsPerEm
+    cmap = font.getBestCmap()
+    bounds = glyph_bounds(font)
+
+    def classes(cps) -> dict[str, list[tuple[int, float, float]]]:
+        by_class: dict[str, list[tuple[int, float, float]]] = {}
+        for cp in sorted(cps):
+            k = letter_class(chr(cp))
+            b = bounds(cmap[cp]) if k else None
+            if b:
+                by_class.setdefault(k, []).append((cp, b[1] / upm, max(0.0, -b[0] / upm)))
+        return by_class
+
+    base = {cp for script, cps in cps_by_subset.items()
+            if script != "devanagari" and script not in extensions for cp in cps}
+    ext = {cp for script, cps in cps_by_subset.items() if script in extensions for cp in cps} - base
+    by_class = classes(base)
+    ext_by_class = classes(ext)
+    out: dict = {}
+    extra = []
+    for k in sorted(set(by_class) | set(ext_by_class)):
+        letters = by_class.get(k) or ext_by_class[k]
+        q = min(len(letters) - 1, int(round(INK_PERCENTILE * (len(letters) - 1))))
+        top = sorted(t for _, t, _ in letters)[q]
+        bottom = sorted(b for _, _, b in letters)[q]
+        out[k] = [ink_up(top), ink_up(bottom)]
+        if k in by_class:
+            letters = letters + ext_by_class.get(k, [])
+        extra += [[cp, ink_up(t), ink_up(b)] for cp, t, b in letters if t > top + 0.01 or b > bottom + 0.01]
+    out["x"] = sorted(extra)
+    deva = [cp for cp in cps_by_subset.get("devanagari", []) if _in(cp, DEVANAGARI)]
+    if deva:
+        sub = TTFont(io.BytesIO(_sfnt(font)))
+        opts = ft_subset.Options()
+        opts.layout_features = ["*"]
+        opts.notdef_outline = False
+        s = ft_subset.Subsetter(opts)
+        s.populate(unicodes=cps_by_subset["devanagari"])
+        s.subset(sub)
+        sb = glyph_bounds(sub)
+        ys = [b for b in (sb(g) for g in sub.getGlyphOrder() if g != ".notdef") if b]
+        out["deva"] = [ink_up(max(b[1] for b in ys) / upm), ink_up(max(-b[0] for b in ys) / upm)]
+    return out
+
+
+def cjk_ink(font: TTFont, cps: list[int]) -> list[float] | None:
+    """[top, bottom] (em) over the CJK glyphs of `cps` (a job's CJK subset):
+    ideographs, kana and hangul reach past the Latin cap band."""
+    upm = font["head"].unitsPerEm
+    cmap = font.getBestCmap()
+    bounds = glyph_bounds(font)
+    ys = [b for b in (bounds(cmap[cp]) for cp in cps if cp in cmap and _in(cp, CJK)) if b]
+    if not ys:
+        return None
+    return [ink_up(max(b[1] for b in ys) / upm), ink_up(max(-b[0] for b in ys) / upm)]
+
+
+def _sfnt(font: TTFont) -> bytes:
+    buf = io.BytesIO()
+    flavor = font.flavor
+    font.flavor = None
+    try:
+        font.save(buf)
+    finally:
+        font.flavor = flavor
+    return buf.getvalue()
+
+
 # ---------------------------------------------------------------- subsets
 
-def subset_options(flavor: str | None) -> ft_subset.Options:
+# Name records every subset keeps: family and style names, version, and
+# the licence description and URL (13, 14), which travel with each served
+# file (OFL / Apache: the notice goes with the font).
+SUBSET_NAME_IDS = [0, 1, 2, 3, 4, 5, 6, 13, 14]
+
+
+def layout_feature_tags(font: TTFont) -> list[str]:
+    """Every GSUB and GPOS feature tag of a font, sorted."""
+    tags: set[str] = set()
+    for table in ("GSUB", "GPOS"):
+        if table in font and font[table].table.FeatureList:
+            tags.update(r.FeatureTag for r in font[table].table.FeatureList.FeatureRecord)
+    return sorted(tags)
+
+
+def subset_options(flavor: str | None, features: list[str] | None = None) -> ft_subset.Options:
     """`flavor`: "woff2" for the browser, None for sfnt (.ttf: the render
-    worker, and HarfBuzz shaping in the browser)."""
+    worker, and HarfBuzz shaping in the browser). `features`: the layout
+    features to keep (default: all of them)."""
     opts = ft_subset.Options()
     # Keep every layout feature: the browser draws with the subset, the
     # render worker with the full TTF, and both must shape identically.
-    opts.layout_features = ["*"]
+    # Fonts whose ligatures change word widths against the metric tables
+    # name the features to drop (make_subset `drop`).
+    opts.layout_features = list(features) if features is not None else ["*"]
     opts.layout_scripts = ["*"]
     opts.hinting = False  # captions are large; saves ~30 %
     opts.desubroutinize = True
-    opts.name_IDs = [0, 1, 2, 3, 4, 5, 6]
+    opts.name_IDs = list(SUBSET_NAME_IDS)
     opts.name_languages = [0x409]
     opts.notdef_outline = True
     opts.glyph_names = False
@@ -212,11 +369,14 @@ def subset_options(flavor: str | None) -> ft_subset.Options:
     return opts
 
 
-def make_subset(ttf: bytes | TTFont, cps: list[int], flavor: str | None) -> bytes:
+def make_subset(ttf: bytes | TTFont, cps: list[int], flavor: str | None,
+                drop: tuple[str, ...] | list[str] = ()) -> bytes:
     """The subset of a font (TTF bytes, or a loaded TTFont — then it is
-    changed in place) with the glyphs of `cps`."""
+    changed in place) with the glyphs of `cps`, without the layout
+    features in `drop` (e.g. "liga")."""
     font = ttf if isinstance(ttf, TTFont) else TTFont(io.BytesIO(ttf), recalcTimestamp=False)
-    sub = ft_subset.Subsetter(subset_options(flavor))
+    features = [t for t in layout_feature_tags(font) if t not in set(drop)] if drop else None
+    sub = ft_subset.Subsetter(subset_options(flavor, features))
     sub.populate(unicodes=cps)
     sub.subset(font)
     font.flavor = flavor

@@ -7,8 +7,9 @@
  * Run by the Modal image build (backend/modal_render.py) and by the
  * tests' session fixture. @napi-rs/canvas (native) and harfbuzzjs (WASM)
  * stay external: they load from backend/captions/node_modules at run
- * time. The web's own fonts.json is inlined; the font files are read
- * from the fontsDir the backend passes (web/public/fonts/captions).
+ * time. The web's fonts.json (the manifest) and every
+ * face-metrics/<id>.json are inlined; the font files are read from the
+ * fontsDir the backend passes (web/public/fonts/captions).
  */
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";

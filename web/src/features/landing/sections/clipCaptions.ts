@@ -6,7 +6,7 @@
  * page each, in every language, and is spoken well before its clip
  * loops) use the same choices.
  */
-import { LAUNCH_PRESETS } from "@/lib/captions/presets";
+import { DOC_VERSION, LAUNCH_PRESETS } from "@/lib/captions/presetIds";
 import { presetSupport, segmentsWithoutSpaces } from "@/lib/captions/scripts";
 import type { PresetId } from "@/lib/captions/types";
 import { captionWords, splitPhrases, splitWords, spokenAt } from "../captions/words";
@@ -14,9 +14,9 @@ import { captionWords, splitPhrases, splitWords, spokenAt } from "../captions/wo
 /** One caption style for the three clips: Power where the language's
  *  script has it, else the first style that renders it natively. */
 export function clipPreset(lang: string): PresetId | null {
-  if (presetSupport("power", lang).level !== "unavailable") return "power";
-  const native = LAUNCH_PRESETS.find((p) => presetSupport(p, lang).level === "native");
-  return native ?? LAUNCH_PRESETS.find((p) => presetSupport(p, lang).level !== "unavailable") ?? null;
+  if (presetSupport("power", lang, DOC_VERSION).level !== "unavailable") return "power";
+  const native = LAUNCH_PRESETS.find((p) => presetSupport(p, lang, DOC_VERSION).level === "native");
+  return native ?? LAUNCH_PRESETS.find((p) => presetSupport(p, lang, DOC_VERSION).level !== "unavailable") ?? null;
 }
 
 /** A line's first phrase, as its still shows it (the CSS poster, which

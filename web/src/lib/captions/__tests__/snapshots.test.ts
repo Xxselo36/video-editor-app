@@ -38,6 +38,8 @@ beforeAll(async () => {
     const face = getFont(id)!.face("devanagari")!;
     registerShapingFont(face.key, fs.readFileSync(path.join(FONTS_DIR, face.file)));
   }
+  // shaped faces (Script's Pacifico) are laid out with HarfBuzz widths, as ensureFonts sets them up
+  for (const face of getFont("pacifico-400")!.faces) registerShapingFont(face.key, fs.readFileSync(path.join(FONTS_DIR, face.file)));
 });
 
 describe("layout snapshots (real fonts.json)", () => {

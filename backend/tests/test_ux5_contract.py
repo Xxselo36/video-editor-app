@@ -141,6 +141,11 @@ JOB_KEYS = sorted([
     "renders_ok", "downloads", "social_caption_edited", "has_captions_file",
     "spec_status", "fair_use", "free_renders_left",
     "next_render_cost_seconds", "spec_ready", "download_names", "output_aspect",
+    # The export's quality: what the job offers and picks by default
+    # (main._export_fields), what the current export asked for and when
+    # its render started (the export percent counts from it).
+    "export_qualities", "export_quality_default", "render_quality",
+    "render_started_at",
 ])
 
 
@@ -328,10 +333,16 @@ def test_config(client, monkeypatch):
     assert c["formats"] == ["9:16", "1:1", "16:9"]
     assert c["caption_presets"][0] == {"id": "clean", "name_key": "app.captions.clean",
                                        "status": "live", "scripts": None}
-    # The start screen's styles: the 12 launch presets, then "none".
+    # The start screen's styles: the 12 shipped presets, the catalogue v2
+    # waves 1, 2 and 3a (unset CLEO_CAPTION_PRESETS_LIVE offers every one), then "none".
     assert c["caption_styles_live"] == [
         "power", "mega", "clipper", "karaoke", "boxed", "punch", "reveal",
-        "neon", "gradient", "elegant", "subtitle", "minimal", "none"]
+        "neon", "gradient", "elegant", "subtitle", "minimal",
+        "edge", "extrude", "marker", "underline", "metal", "glitch",
+        "headline", "sticker", "banner", "comic", "pills", "scribble", "card",
+        "chat", "news", "cinema",
+        "lightbold", "serifmix", "magazine", "script", "notes", "retro",
+        "typewriter", "pixel", "terminal", "none"]
     monkeypatch.setenv("CLEO_CAPTION_PRESETS_LIVE", "karaoke,power")
     assert client.get("/config").json()["caption_styles_live"] == [
         "karaoke", "power", "none"]

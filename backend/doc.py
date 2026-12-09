@@ -1,7 +1,7 @@
 """The edit document (EditDoc v2, PLAN_TECH §1.3): built at analysis end
 for new web jobs (UT3), read and patched by the editor.
 
-    {v: 2, language, words: [Word], clips: null, style: {presetId,
+    {v: 3, language, words: [Word], clips: null, style: {presetId,
      overrides}, format: {aspect}, rev}
     Word = {id, text, start, end (SOURCE s), conf?, filler?, hidden?,
             breakBefore?}
@@ -23,6 +23,11 @@ for new web jobs (UT3), read and patched by the editor.
   read by both sides).
 - apply_text_edit is shared with the web editor (state/textEdit.ts)
   through testdata/text_edit_vectors.json.
+- The doc's `v` picks the rules its style follows (catalogue v2 §4; the
+  web's presets.ts resolveStyle and scripts.ts presetSupport): new docs
+  get DOC_VERSION (3); every doc made before keeps v 2 and the twelve
+  shipped presets exactly as they were. A doc keeps its `v` when edited
+  (apply_prepared copies it; a PATCH cannot carry `v`).
 """
 from __future__ import annotations
 
@@ -39,16 +44,29 @@ from typing import Any, Callable, Iterable
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT_SUPPORT = REPO / "web" / "src" / "lib" / "captions" / "script-support.json"
 
-DOC_VERSION = 2
+DOC_VERSION = 3
+# The rules of docs made before DOC_VERSION 3, and of a job without a doc.
+LEGACY_DOC_VERSION = 2
 DEFAULT_PRESET = "power"
-# Tile order of the Style panel (web/src/lib/captions/presets.ts
-# LAUNCH_PRESETS; a test keeps them equal).
+# Every preset, the shipped twelve first (web/src/lib/captions/presetIds.ts
+# LAUNCH_PRESETS; a test keeps them equal), then the catalogue v2 additions
+# (wave 1: Color Edge, 3D, Marker, Underline, Metal, Glitch; wave 2:
+# Headline, Sticker, Banner, Comic, Word Pills, Scribble, Follow Along,
+# Chat, News Bar, Cinema; wave 3a: Light & Bold, Serif Mix, Magazine,
+# Script, Notes, Retro, Typewriter, 8-Bit, Terminal). The order breaks ties
+# in recommended(); the Style panel shows them by section.
 LAUNCH_PRESETS = ("power", "mega", "clipper", "karaoke", "boxed", "punch",
                   "reveal", "neon", "gradient", "elegant", "subtitle",
-                  "minimal")
+                  "minimal",
+                  "edge", "extrude", "marker", "underline", "metal",
+                  "glitch",
+                  "headline", "sticker", "banner", "comic", "pills",
+                  "scribble", "card", "chat", "news", "cinema",
+                  "lightbold", "serifmix", "magazine", "script", "notes",
+                  "retro", "typewriter", "pixel", "terminal")
 PRESET_IDS = LAUNCH_PRESETS + ("none",)
-# UT5: all twelve (each is in the parity suite, web/src/lib/captions/
-# __tests__/parity.test.ts); CLEO_CAPTION_PRESETS_LIVE narrows it.
+# Unset: every launch preset (each is in the parity suite, web/src/lib/
+# captions/__tests__/parity.test.ts); CLEO_CAPTION_PRESETS_LIVE narrows it.
 DEFAULT_LIVE_PRESETS = ",".join(LAUNCH_PRESETS)
 # v1 preset ids → v2 styles (web/src/lib/captions/migrate.ts V1_PRESETS).
 V1_PRESETS: dict[str, dict[str, Any]] = {
@@ -72,6 +90,11 @@ MAX_WORD_TEXT = 200
 _WORD_ID = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 _CAPTION_ID = re.compile(r"^[A-Za-z0-9._:-]{1,40}$")
 _HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+# Customize's animation choices (web/src/lib/captions/types.ts AnimationOverride):
+# how the page comes in (none … stomp), or for a word-by-word style how each
+# word comes in ("typing" types it on); presets.ts animationChoice maps a choice
+# a style does not offer to the nearest one it does.
+ANIMATIONS = ("none", "pop", "fade", "rise", "bounce", "stomp", "typing")
 # JavaScript's \s, so tokens split exactly like the web port's.
 _WS = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 _TOKEN = re.compile(f"[^{_WS}]+")
@@ -111,14 +134,32 @@ def script_of_lang(lang: str | None) -> str:
     return support()["languages"].get(norm_lang(lang), "latin")
 
 
-def support_level(preset_id: str, lang: str | None) -> str:
-    """"native" | "fallback" | "unavailable" (scripts.ts presetSupport)."""
+def doc_version(doc: Any) -> int:
+    """The rule set a doc's `v` picks (presetIds.ts docRules): 3 for 3
+    and later, else 2 (no doc, no or a malformed `v`, older docs)."""
+    v = doc.get("v") if isinstance(doc, dict) else None
+    return 3 if _num(v) and v >= 3 else LEGACY_DOC_VERSION
+
+
+def support_level(preset_id: str, lang: str | None,
+                  doc_version: int = LEGACY_DOC_VERSION) -> str:
+    """"native" | "fallback" | "unavailable" (scripts.ts presetSupport),
+    under the rules of a doc of version `doc_version`: from 3 on the
+    "v3" levels of script-support.json replace the row's (One Word and
+    Color Edge caption Cyrillic in Oswald)."""
     script = script_of_lang(lang)
     if preset_id == "none":
         return "native"
     row = support()["presets"].get(preset_id)
     if not row or script == "rtl":
         return "unavailable"
+    # a language whose letters the font lacks (Word Pills, Cinema: no Vietnamese)
+    if norm_lang(lang) in row.get("gaps", ()):
+        return "unavailable"
+    if doc_version >= 3:
+        level = support()["v3"]["presets"].get(preset_id, {}).get(script)
+        if level:
+            return level
     return row.get(script, "unavailable")
 
 
@@ -136,25 +177,28 @@ def live_presets(value: str | None = None) -> list[str]:
 
 def recommended(lang: str | None, aspect: str | None = None,
                 words_per_s: float | None = None,
-                last: str | None = None) -> list[str]:
+                last: str | None = None,
+                doc_version: int = LEGACY_DOC_VERSION) -> list[str]:
     """The presets UT5 recommends for a transcript, best first: those the
-    script supports (native before fallback), within that 16:9 → Subtitle
-    Bar, Minimal; fast talkers (> 3 words/s) → Power, One Word; slow ones
-    (< 2) → Karaoke, Subtitle Bar; ties → the user's last style, then the
-    tile order. RTL scripts: only "none"."""
+    script supports (native before fallback), within that (catalogue v2
+    §9) 16:9 → Subtitle Bar, Cinema, News Bar; fast talkers (> 3 words/s)
+    → Power, One Word, Color Edge; slow ones (< 2) → Karaoke, Follow
+    Along, Minimal; ties → the user's last style, then the tile order.
+    Levels under the rules of a doc of version `doc_version`.
+    RTL scripts: only "none"."""
     if script_of_lang(lang) == "rtl":
         return ["none"]
     liked: list[str] = []
     if aspect == "16:9":
-        liked += ["subtitle", "minimal"]
+        liked += ["subtitle", "cinema", "news"]
     if words_per_s is not None and words_per_s > 3.0:
-        liked += ["power", "punch"]
+        liked += ["power", "punch", "edge"]
     elif words_per_s is not None and 0 < words_per_s < 2.0:
-        liked += ["karaoke", "subtitle"]
+        liked += ["karaoke", "card", "minimal"]
     rank = {"native": 0, "fallback": 1}
     out = []
     for i, p in enumerate(LAUNCH_PRESETS):
-        level = support_level(p, lang)
+        level = support_level(p, lang, doc_version)
         if level not in rank:
             continue
         pref = liked.index(p) if p in liked else len(liked)
@@ -185,8 +229,10 @@ def style_ref(value: Any) -> dict[str, Any] | None:
 
 def resolve_style(settings: dict | None, prefs: dict | None, language: str | None,
                   aspect: str, words_per_s: float | None = None,
-                  live: list[str] | None = None) -> dict[str, Any]:
-    """The doc's style at analysis end (precedence in the module doc)."""
+                  live: list[str] | None = None,
+                  doc_version: int = DOC_VERSION) -> dict[str, Any]:
+    """The doc's style at analysis end (precedence in the module doc),
+    for a doc of version `doc_version` (a new doc's: DOC_VERSION)."""
     settings = settings or {}
     by_aspect = (prefs or {}).get("caption_style_by_aspect") or {}
     candidates = [settings.get("caption_style"),
@@ -197,10 +243,10 @@ def resolve_style(settings: dict | None, prefs: dict | None, language: str | Non
         ref["overrides"] = validate_overrides(ref["overrides"])
     except DocError:
         ref["overrides"] = {}
-    if support_level(ref["presetId"], language) == "unavailable":
+    if support_level(ref["presetId"], language, doc_version) == "unavailable":
         live = live if live is not None else live_presets()
         recs = recommended(language, aspect, words_per_s,
-                           last=ref["presetId"])
+                           last=ref["presetId"], doc_version=doc_version)
         pick = next((p for p in recs if p in live), recs[0])
         ref = {"presetId": pick, "overrides": ref["overrides"]}
     return ref
@@ -240,10 +286,10 @@ def validate_overrides(over: Any) -> dict[str, Any]:
         "y": lambda v: _in(v, 0, 1),
         "sizeScale": lambda v: _in(v, 0.6, 1.6),
         "wordsPerPage": lambda v: v in (1, 2, 3, "auto") and not isinstance(v, bool),
-        "case": lambda v: v in ("none", "upper"),
+        "case": lambda v: v in ("none", "upper", "lower"),
         "textColor": lambda v: isinstance(v, str) and bool(_HEX.match(v)),
         "highlightColor": lambda v: isinstance(v, str) and bool(_HEX.match(v)),
-        "animation": lambda v: v in ("none", "pop", "fade"),
+        "animation": lambda v: v in ANIMATIONS,
         "offsetMs": lambda v: _in(v, -300, 300),
     }
     for k, v in over.items():
@@ -442,7 +488,8 @@ def apply_prepared(doc: dict, cur_rev: float, prep: dict[str, Any], *,
                    duration: float | None = None) -> tuple[dict, float]:
     """The part of a PATCH that needs the stored doc (under the row
     lock): the revision rule, the word merge and its checks. The doc is
-    copied shallowly: words are never changed in place."""
+    copied shallowly: words are never changed in place, and its `v`
+    (the rules its style follows) stays — prepare_patch refuses a `v`."""
     cur = float(cur_rev or 0)
     if prep["base_rev"] != cur or prep["rev"] <= cur:
         raise DocError(409, "stale_rev", rev=cur)
@@ -909,7 +956,8 @@ def commit_change(fields: dict[str, Any], res: dict[str, Any],
             doc["style"] = resolve_style(
                 cur.settings, prefs, doc.get("language"),
                 (doc.get("format") or {}).get("aspect") or "original",
-                words_per_second(doc.get("words") or [], res.get("segments")))
+                words_per_second(doc.get("words") or [], res.get("segments")),
+                doc_version=doc_version(doc))
             out["doc"] = doc
             out["doc_rev"] = 0.0
         return out

@@ -73,6 +73,9 @@ describe("downloadLabel / sizeText", () => {
     expect(downloadLabel("primary", 12 * 1024 * 1024, "9:16", tEn)).toBe("9:16 · 12 MB");
     expect(downloadLabel("16:9", 2.5 * 1024 * 1024, "9:16", tEn)).toBe("16:9 · 2.5 MB");
     expect(downloadLabel("primary", null, "original", tEn)).toBe("Video");
+    // the export's quality on the main file's row only
+    expect(downloadLabel("primary", 12 * 1024 * 1024, "9:16", tEn, "720")).toBe("9:16 · 720p · 12 MB");
+    expect(downloadLabel("16:9", 2.5 * 1024 * 1024, "9:16", tEn, "720")).toBe("16:9 · 2.5 MB");
     expect(sizeText(2 * 1024 ** 3)).toBe("2.0 GB");
     expect(sizeText(300)).toBe("1 KB");
   });

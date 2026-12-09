@@ -229,7 +229,7 @@ def decide(job: Any, style: dict[str, Any] | None = None) -> tuple[str, str]:
     if pid not in edit_doc.live_presets():
         return "v1", f"preset_not_live:{pid}"
     lang = job.doc.get("language") or job.language
-    if edit_doc.support_level(pid, lang) == "unavailable":
+    if edit_doc.support_level(pid, lang, edit_doc.doc_version(job.doc)) == "unavailable":
         return "v1", f"script_unsupported:{pid}/{edit_doc.norm_lang(lang)}"
     return "v2", f"{mode}:{pid}"
 
@@ -251,7 +251,8 @@ def editor_engine(job: Any) -> str:
         return "v1"
     pid = style_for(job)["presetId"]
     lang = job.doc.get("language") or job.language
-    if pid not in edit_doc.live_presets() or edit_doc.support_level(pid, lang) == "unavailable":
+    if pid not in edit_doc.live_presets() or edit_doc.support_level(
+            pid, lang, edit_doc.doc_version(job.doc)) == "unavailable":
         return "v1"
     return mode
 
@@ -374,6 +375,9 @@ def build_spec(job: Any, subtitles: list | None, style: dict[str, Any]) -> dict[
         "v": SPEC_VERSION,
         "engine": "v2",
         "style": style,
+        # the rules the style follows (doc.py doc_version; the layer's
+        # resolveStyle): a doc made before wave 3b keeps those of v 2
+        "docVersion": edit_doc.doc_version(doc),
         "language": lang,
         "words": source_words(subtitles, doc.get("words")),
         "fonts": fonts,
@@ -502,6 +506,7 @@ def prepare_render(store: Any, job_id: str, job: Any,
         return None
     snapshot = {"v": 2, "gen": int(job.render_gen or 0),
                 "source": "units", "style": copy.deepcopy(style),
+                "docVersion": spec.get("docVersion"),
                 "language": spec["language"], "words": spec["words"]}
     store.modify(job_id, lambda cur: {"render_doc": snapshot})
     return spec
@@ -839,6 +844,9 @@ def _layer_input(spec: dict[str, Any], mapped: dict[str, Any], src: dict[str, An
         # the layer draws them as the editor's preview does.
         "style": {"presetId": style.get("presetId") or "none",
                   "overrides": dict(style.get("overrides") or {})},
+        # a spec of an API before wave 3b has none: the layer then follows
+        # the rules of version-2 docs, as that API's editor did
+        "docVersion": spec.get("docVersion") or edit_doc.LEGACY_DOC_VERSION,
         "lang": spec.get("language") or "en",
         "W": src["W"], "H": src["H"], "fps": src["fps"], "frames": frames,
         "fontsDir": str(Path(os.environ.get("CLEO_CAPTION_FONTS_DIR") or FONTS_DIR)),
@@ -947,9 +955,13 @@ def render_primary(
     cancel_check: Callable[[], bool] | None = None,
     progress: Callable[[str, float], None] | None = None,
     trace: str | None = None,
+    out_short: int | None = None,
 ) -> dict[str, Any]:
     """Cut + captions + encode in one ffmpeg pass (module doc). Returns
-    {frames, band, path: 'select'|'segments', clips, plan}."""
+    {frames, band, path: 'select'|'segments', clips, plan, size}.
+    `out_short`: the export's short side in px below the mezz's (an
+    export quality, backend/exports.py): the captions are drawn at the
+    mezz's size and the frame scaled down in the same pass."""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     timings = timings if timings is not None else {}
@@ -986,6 +998,12 @@ def render_primary(
         # CLEO_LOUDNORM of its own, so a loudness in the spec is applied.
         loudness=spec.get("loudness"),
         segment_inputs=seg)
+    size = (src["W"], src["H"])
+    if out_short and min(size) > int(out_short):
+        from backend.pipeline import scaled_size
+        size = scaled_size(src["W"], src["H"], int(out_short))
+        graph = graph.replace("[vout]", "[vfull]") + (
+            f";[vfull]scale={size[0]}:{size[1]}:flags=lanczos,setsar=1[vout]")
     from src.ffmpeg_utils import filter_complex_args, get_ffmpeg_path, knows_alpha_mode
     cmd = [get_ffmpeg_path(), "-y", "-v", "error"]
     if layer_in is None:
@@ -1046,7 +1064,7 @@ def render_primary(
                 print(line[-1], flush=True)
     timings["encode"] = round(time.monotonic() - t, 3)
     return {"frames": frames, "band": band, "path": "segments" if seg else "select",
-            "clips": len(clips), "plan": {k: plan.get(k) for k in ("pages", "presetId", "approximate", "fonts", "stripped")}}
+            "clips": len(clips), "size": list(size), "plan": {k: plan.get(k) for k in ("pages", "presetId", "approximate", "fonts", "stripped")}}
 
 
 def _feed(node: subprocess.Popen, layer_in: dict[str, Any]) -> None:

@@ -130,6 +130,16 @@ export type ExportFields = {
   /** null when not billed. */
   free_renders_left?: number | null;
   next_render_cost_seconds?: number;
+  /** The export's quality (backend/exports.py): the ones it offers, up
+   *  to the video's own ("720", "1080", "2160" = 4K; none from a server
+   *  before the choice), the one picked unless the user picks another,
+   *  and the latest export's (null: from before the choice). */
+  export_qualities?: string[];
+  export_quality_default?: string;
+  render_quality?: string | null;
+  /** When the current render left the line, Unix seconds (null: none
+   *  yet). The export's time left counts from here. */
+  render_started_at?: number | null;
   /** POST /render's answer. */
   instant?: boolean;
   cost_seconds?: number;

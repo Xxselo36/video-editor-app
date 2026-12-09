@@ -46,13 +46,67 @@ def test_text_edit_keeps_input_and_order():
 
 
 def test_preset_order_matches_the_web():
-    ts = (REPO / "web/src/lib/captions/presets.ts").read_text()
+    # the ids live in presetIds.ts (catalogue v2: the landing loads them
+    # without the looks); the web's default live list is every one of them
+    ts = (REPO / "web/src/lib/captions/presetIds.ts").read_text()
     block = ts[ts.index("export const LAUNCH_PRESETS"):]
     block = block[:block.index("]")]
     assert tuple(re.findall(r'"([a-z]+)"', block)) == D.LAUNCH_PRESETS
     assert tuple(D.support()["presets"]) == D.LAUNCH_PRESETS
     assert f'DEFAULT_PRESET: PresetId = "{D.DEFAULT_PRESET}"' in ts
-    assert f'DEFAULT_LIVE_PRESETS = "{D.DEFAULT_LIVE_PRESETS}"' in ts
+    assert "DEFAULT_LIVE_PRESETS: string = LAUNCH_PRESETS.join(\",\")" in ts
+    assert D.DEFAULT_LIVE_PRESETS == ",".join(D.LAUNCH_PRESETS)
+
+
+def test_catalogue_v2_wave1_presets(monkeypatch):
+    new = ("edge", "extrude", "marker", "underline", "metal", "glitch")
+    assert D.LAUNCH_PRESETS[12:18] == new
+    assert "cyber" not in D.PRESET_IDS
+    # an unset (or empty) CLEO_CAPTION_PRESETS_LIVE offers them; a narrowed one doesn't
+    monkeypatch.delenv("CLEO_CAPTION_PRESETS_LIVE", raising=False)
+    assert D.live_presets() == list(D.PRESET_IDS)
+    monkeypatch.setenv("CLEO_CAPTION_PRESETS_LIVE", "")
+    assert set(new) <= set(D.live_presets())
+    assert D.live_presets("power,marker") == ["power", "marker", "none"]
+    # the shared script table: Anton has no Cyrillic, Marker falls back to Montserrat
+    assert D.support_level("edge", "ru") == "unavailable"
+    assert D.support_level("marker", "ru") == "fallback"
+    assert D.support_level("marker", "hi") == "native"
+    assert D.support_level("glitch", "hi") == "unavailable"
+    assert all(D.support_level(p, "ja") == "fallback" for p in new)
+    # Hindi still starts with Karaoke (the shipped order breaks the tie)
+    assert D.recommended("hi")[0] == "karaoke"
+
+
+WAVE2 = ("headline", "sticker", "banner", "comic", "pills", "scribble", "card",
+         "chat", "news", "cinema")
+
+
+def test_catalogue_v2_wave2_presets(monkeypatch):
+    # wave 3a appended nine presets after these ten; Cyber is dropped for good
+    assert D.LAUNCH_PRESETS[18:28] == WAVE2
+    assert "cyber" not in D.PRESET_IDS
+    monkeypatch.delenv("CLEO_CAPTION_PRESETS_LIVE", raising=False)
+    assert set(WAVE2) <= set(D.live_presets())
+    assert D.live_presets("power,news") == ["power", "news", "none"]
+    # catalogue §10: own face, a same-weight fallback, or greyed
+    assert D.support_level("sticker", "ru") == "fallback"     # Baloo 2: no Cyrillic
+    assert D.support_level("sticker", "hi") == "native"
+    assert D.support_level("card", "hi") == "fallback"        # Poppins for Devanagari
+    assert D.support_level("chat", "uk") == "native"
+    assert D.support_level("comic", "ru") == "unavailable"    # Bangers
+    assert D.support_level("cinema", "ru") == "unavailable"   # Instrument Serif
+    assert D.support_level("headline", "ja") == "unavailable"  # the condensed face is the look
+    assert all(D.support_level(p, "ja") == "fallback" for p in WAVE2 if p != "headline")
+    # Vietnamese: only the faces without its letters are greyed (Poppins, Instrument Serif)
+    assert D.support_level("pills", "vi") == "unavailable"
+    assert D.support_level("cinema", "vi") == "unavailable"
+    assert D.support_level("pills", "ro") == "native"
+    assert D.support_level("news", "vi") == "native"
+    # wave 3b: Poppins has no Vietnamese letters, the Vietnamese subsets made that visible
+    assert D.support_level("karaoke", "vi") == "unavailable"
+    assert "pills" not in D.recommended("vi")
+    assert D.recommended("hi")[0] == "karaoke"
 
 
 def test_v1_aliases_match_migrate_ts():
@@ -115,9 +169,19 @@ def test_script_unavailable_takes_first_recommended():
 
 
 def test_recommended_rules():
-    assert D.recommended("en", "16:9")[:2] == ["subtitle", "minimal"]
-    assert D.recommended("en", "9:16", words_per_s=3.5)[:2] == ["power", "punch"]
-    assert D.recommended("en", "9:16", words_per_s=1.5)[:2] == ["karaoke", "subtitle"]
+    # catalogue v2 §9 (owner-approved): 16:9 → Subtitle Bar, Cinema, News Bar;
+    # slow talkers → Karaoke, Follow Along, Minimal (were Subtitle Bar, Minimal
+    # and Karaoke, Subtitle Bar); fast talkers unchanged
+    assert D.recommended("en", "16:9")[:3] == ["subtitle", "cinema", "news"]
+    # Cinema can't caption Cyrillic: a Russian 16:9 video gets the others
+    assert D.recommended("ru", "16:9")[:2] == ["subtitle", "news"]
+    assert "cinema" not in D.recommended("ru", "16:9")
+    assert D.recommended("en", "9:16", words_per_s=3.5)[:3] == ["power", "punch", "edge"]
+    # Color Edge can't caption Cyrillic: a fast Russian talker gets the next ones
+    assert "edge" not in D.recommended("ru", "9:16", words_per_s=3.5)
+    assert D.recommended("en", "9:16", words_per_s=1.5)[:3] == ["karaoke", "card", "minimal"]
+    # Hindi: Follow Along only by its Poppins fallback, so native Karaoke stays first
+    assert D.recommended("hi", "9:16", words_per_s=1.5)[0] == "karaoke"
     assert "clipper" not in D.recommended("ru")
     assert D.recommended("he") == ["none"]
 
@@ -219,7 +283,7 @@ def test_build_doc_shape():
     words = D.words_from_transcript(RAW)
     doc = D.build_doc(words, "en", {"smartcam_enabled": True, "smartcam_format": "portrait"},
                       segments=[(0.4, 3.1)])
-    assert doc["v"] == 2 and doc["clips"] is None and doc["rev"] == 0
+    assert doc["v"] == 3 and doc["clips"] is None and doc["rev"] == 0   # wave 3b: DOC_VERSION 3
     assert doc["language"] == "en" and doc["format"] == {"aspect": "9:16"}
     assert doc["style"] == {"presetId": "power", "overrides": {}}
     assert len(doc["words"]) == len(RAW)
@@ -237,3 +301,123 @@ def test_commit_change_reads_the_style_picked_while_processing():
     assert res["doc"]["style"]["presetId"] == "power"   # the result isn't changed
     J.status = "error"
     assert change(J()) is None
+
+
+WAVE3A = ("lightbold", "serifmix", "magazine", "script", "notes", "retro",
+          "typewriter", "pixel", "terminal")
+
+
+def test_catalogue_v2_wave3a_presets(monkeypatch):
+    assert D.LAUNCH_PRESETS[28:] == WAVE3A
+    assert len(D.LAUNCH_PRESETS) == 37
+    monkeypatch.delenv("CLEO_CAPTION_PRESETS_LIVE", raising=False)
+    assert set(WAVE3A) <= set(D.live_presets())
+    assert D.live_presets("power,typewriter") == ["power", "typewriter", "none"]
+    # catalogue §10: a level holds for both faces of a spoken-word-face look
+    rows = D.support()["presets"]
+    assert rows["lightbold"]["highlightFont"] == "montserrat-800"
+    assert rows["serifmix"]["highlightFont"] == "oswald-700"
+    assert rows["magazine"]["highlightFont"] == "elegant-serif-800i"
+    for p in ("lightbold", "magazine", "script"):
+        assert D.support_level(p, "ru") == "native"
+        assert D.support_level(p, "uk") == "native"
+    for p in ("serifmix", "notes", "retro", "typewriter", "pixel", "terminal"):
+        assert D.support_level(p, "ru") == "unavailable"
+    assert all(D.support_level(p, "hi") == "unavailable" for p in WAVE3A)
+    # Typewriter and Terminal keep their look in CJK with the Noto fallback; the rest need their face
+    assert D.support_level("typewriter", "ja") == "fallback"
+    assert D.support_level("terminal", "ko") == "fallback"
+    assert D.support_level("lightbold", "ja") == "unavailable"
+    assert D.support_level("magazine", "zh") == "unavailable"
+    # gaps: Vietnamese where a face lacks its letters (the other five draw them from their
+    # Vietnamese subsets since wave 3b), Gloria Hallelujah without Ț ț
+    for p in WAVE3A:
+        vi = "unavailable" if p in ("serifmix", "notes", "typewriter", "pixel") else "native"
+        assert D.support_level(p, "vi") == vi, p
+    assert D.support_level("notes", "ro") == "unavailable"
+    assert D.support_level("notes", "de") == "native"
+    assert D.support_level("typewriter", "ro") == "native"
+    # no recommendation rule names them: the first picks are unchanged
+    assert D.recommended("en", "16:9")[:3] == ["subtitle", "cinema", "news"]
+    assert D.recommended("en", None, 4.0)[:3] == ["power", "punch", "edge"]
+    assert D.recommended("hi")[0] == "karaoke"
+    assert D.recommended("ar") == ["none"]
+
+
+def test_doc_version_picks_the_rules():
+    """Wave 3b (catalogue v2 §4): new docs are version 3; a doc's `v` picks
+    the support levels (script-support.json "v3"), version 2 keeps today's."""
+    assert D.DOC_VERSION == 3 and D.LEGACY_DOC_VERSION == 2
+    assert [D.doc_version(d) for d in (None, {}, {"v": 2}, {"v": "3"}, {"v": True}, {"v": 3}, {"v": 4})] \
+        == [2, 2, 2, 2, 2, 3, 3]
+    # One Word and Color Edge caption Cyrillic in Oswald, in version-3 docs only
+    for p in ("punch", "edge"):
+        for lang in ("ru", "uk"):
+            assert D.support_level(p, lang) == "unavailable"
+            assert D.support_level(p, lang, 2) == "unavailable"
+            assert D.support_level(p, lang, 3) == "fallback"
+    assert D.support()["v3"]["fallbacks"] == {"anton-400": {"cyrillic": "oswald-700"}}
+    # every other preset and language: the same level in both versions
+    for p in D.LAUNCH_PRESETS:
+        for lang in ("en", "de", "ru", "uk", "hi", "ja", "vi", "ro", "ar"):
+            if p in ("punch", "edge") and lang in ("ru", "uk"):
+                continue
+            assert D.support_level(p, lang, 3) == D.support_level(p, lang, 2), (p, lang)
+    # a fast Russian talker: One Word and Color Edge only where the doc is version 3,
+    # as the first fallbacks (after every native preset)
+    old = D.recommended("ru", "9:16", words_per_s=3.5)
+    assert "edge" not in old and "punch" not in old
+    rec = D.recommended("ru", "9:16", words_per_s=3.5, doc_version=3)
+    natives = [p for p in rec if D.support_level(p, "ru", 3) == "native"]
+    assert rec[:len(natives)] == natives and rec[len(natives):len(natives) + 2] == ["punch", "edge"]
+    assert [p for p in rec if p not in ("punch", "edge")] == old
+
+
+def test_new_docs_resolve_their_style_with_version_3_rules():
+    # One Word for a Russian transcript: a new doc keeps it (Oswald fallback) ...
+    doc = D.build_doc(D.words_from_transcript(RAW), "ru", {"caption_style": "punch"}, live=D.PRESET_IDS)
+    assert doc["v"] == 3 and doc["style"]["presetId"] == "punch"
+    # ... the rules of version 2 would replace it
+    assert D.resolve_style({"caption_style": "punch"}, None, "ru", "9:16", live=D.PRESET_IDS,
+                           doc_version=2)["presetId"] == "power"
+
+    # the commit keeps the analysed doc's version
+    class J:
+        status = "processing"
+        settings = {"caption_style": "edge"}
+    res = {"doc": doc, "segments": []}
+    out = D.commit_change({"status": "awaiting_review"}, res)(J())
+    assert out["doc"]["v"] == 3 and out["doc"]["style"]["presetId"] == "edge"
+
+
+def test_a_doc_keeps_its_version_when_edited():
+    for v in (2, 3):
+        doc = {**D.build_doc(D.words_from_transcript(RAW), "en", {}), "v": v}
+        new, rev = D.apply_patch(doc, 0, {"base_rev": 0, "rev": 5, "style": {"presetId": "minimal",
+                                                                             "overrides": {"highlightColor": "#FF5CA8"}}})
+        assert new["v"] == v and rev == 5 and new["style"]["presetId"] == "minimal"
+    # a PATCH cannot carry `v`
+    with pytest.raises(D.DocError) as e:
+        D.apply_patch(doc, 0, {"base_rev": 0, "rev": 1, "v": 3})
+    assert (e.value.status, e.value.code) == (400, "unknown_field")
+
+
+def test_script_support_remainders():
+    """Wave 3b (catalogue v2 §10): Mega greyed for Romanian and Vietnamese,
+    the Poppins and Rubik looks for Vietnamese (their faces lack the
+    letters), the five wave-3a looks whose faces have them offered."""
+    rows = D.support()["presets"]
+    assert rows["mega"]["gaps"] == ["ro", "vi"]
+    for p in ("karaoke", "reveal", "neon", "gradient", "extrude", "marker", "metal"):
+        assert rows[p]["gaps"] == ["vi"], p
+        assert D.support_level(p, "vi") == "unavailable", p
+        assert D.support_level(p, "ro") == "native", p
+    for p in ("lightbold", "magazine", "script", "retro", "terminal", "power", "elegant", "subtitle"):
+        assert "vi" not in rows[p].get("gaps", []), p
+        assert D.support_level(p, "vi") == "native", p
+    assert D.support_level("mega", "ro") == "unavailable"
+    assert D.support_level("mega", "de") == "native"
+    # Ukrainian follows Russian's levels (every Cyrillic face has Ґ Є І Ї: font-coverage.py)
+    for p in D.LAUNCH_PRESETS:
+        for v in (2, 3):
+            assert D.support_level(p, "uk", v) == D.support_level(p, "ru", v), (p, v)

@@ -2,9 +2,10 @@
  * Preview ↔ export parity (UT4, review C3): the editor's caption path in
  * real Chromium (parity/harness.ts: FontFace + bitmap cache on a canvas)
  * against the render worker's caption layer (node/layer.ts on
- * @napi-rs/canvas, the frames backend/captions_v2.py overlays), for all
- * 12 presets × the scripts each supports (en, de, ru, hi with HarfBuzz,
- * ja with the job's CJK subset made by backend/font_subset.py) at
+ * @napi-rs/canvas, the frames backend/captions_v2.py overlays), for every
+ * launch preset (37 after wave 3a) × the scripts each supports (en, de,
+ * ru, hi with HarfBuzz, ja with the job's CJK subset made by
+ * backend/font_subset.py) at
  * 540×960 and 4 moments (page start, mid page, word 4, next page).
  *
  * Tolerances:
@@ -70,6 +71,38 @@ const SSIM_MIN = 0.88;
  * only; everything else keeps 0.88.
  */
 const SSIM_MIN_BY_PRESET: Partial<Record<string, number>> = { power: 0.86 };
+/**
+ * Chat (catalogue v2, wave 2) in Hindi draws its Devanagari in Poppins
+ * ExtraBold at a whole 35 px. At exactly that size the Node canvas's
+ * Skia sets Poppins's Devanagari 1 px lower than Chromium does (the text
+ * centroid of the same word at 30–38 px, same baseline: 35 px differs by
+ * 1.0 px, every other size by ≤ 0.25 px, measured with both canvases),
+ * so the white letters on the blue bubble sit 1 px apart: settled SSIM
+ * 0.856, layout JSON identical and the ink box exact. Follow Along at
+ * that size shows the same; at its own 33 px it doesn't. Only this cell
+ * gets the lower floor; every other Hindi cell keeps 0.88.
+ */
+const SSIM_MIN_BY_CELL: Partial<Record<string, number>> = { "chat/hi": 0.85 };
+/**
+ * Headline (wave 2) rises in under a 17 px double halo: in the rise's
+ * first step the page is at 23 % opacity, and the halo's faint tail,
+ * where it crosses inkBox's alpha 16, differs by one luma level between
+ * Chromium and Skia, which moves that crossing by up to 4 px (the frames
+ * still match at SSIM ≥ 0.96). For Headline's animation steps the ink box
+ * may differ by 4 px when the frame's SSIM is at least 0.95; its settled
+ * frames keep 2 px like every other style.
+ *
+ * Script (wave 3a) fades in under a 0.32 em double halo around Pacifico's
+ * tall swashes. In Russian, the fade's first step (t = 0.02 s) puts the
+ * top of that halo 3 px apart at inkBox's alpha 16 (Chromium 78, Skia 75;
+ * 2 px at alpha 24 to 48, 1 px at 64), on the capital Н's swash: the same
+ * faint blur tail as Headline's, frame SSIM 0.963. Its settled frames
+ * keep 2 px (measured ≤ 2), and en/de stay within 2 px on every step.
+ */
+const STEP_BOX_PX_BY_PRESET: Partial<Record<string, { px: number; ssim: number }>> = {
+  headline: { px: 4, ssim: 0.95 },
+  script: { px: 3, ssim: 0.95 },
+};
 const SSIM_MIN_STEP = 0.75;
 const SSIM_MEAN_MIN = 0.95;
 const BOX_PX = 2;
@@ -230,7 +263,33 @@ const ADJUST_CELLS: [string, string][] = [
   ["boxed", "ja"],
 ];
 
-async function checkCell(preset: string, lang: string, overrides?: StyleOverrides) {
+/**
+ * Docs of version 3 (catalogue v2 §4): the shipped presets' new rules —
+ * Highlight Box's chip text following a light chip and its ink-sized chip
+ * (Ü, Devanagari-free scripts, CJK), Subtitle Bar's ink-sized bar with a
+ * highlight colour, Minimal's and Elegant's highlight colour, and One
+ * Word / Color Edge drawing Russian in their Oswald fallback.
+ */
+const V3_CELLS: [string, string, StyleOverrides][] = [
+  ["boxed", "de", { highlightColor: "#FFE600" }],
+  ["boxed", "ru", {}],
+  ["boxed", "ja", { highlightColor: "#FFFFFF" }],
+  ["subtitle", "de", { highlightColor: "#FFE600" }],
+  ["subtitle", "hi", {}],
+  ["minimal", "en", { highlightColor: "#FF5CA8" }],
+  ["elegant", "ru", { highlightColor: "#7CF3FF" }],
+  ["punch", "ru", {}],
+  ["edge", "ru", { highlightColor: "#FF3B3B" }],
+];
+
+/**
+ * Vietnamese (wave 3b): letters drawn from the faces' Vietnamese subsets
+ * next to their latin ones (a word is runs of two faces), with marks above
+ * and below (boxes sized from the ink), and the spoken word in another face.
+ */
+const VI_CELLS: string[] = ["power", "boxed", "elegant", "subtitle", "headline", "card", "lightbold", "magazine", "script", "terminal"];
+
+async function checkCell(preset: string, lang: string, overrides?: StyleOverrides, docVersion?: number) {
   if (lang === "ja" && !cjk) {
     expect(REQUIRED, "no CJK subset (python3 + fontTools) — ja parity not checked").toBe(false);
     return;
@@ -238,7 +297,7 @@ async function checkCell(preset: string, lang: string, overrides?: StyleOverride
   const words = wordsFor(lang);
   const fonts = lang === "ja" && cjk ? [{ id: cjk.id, json: cjk.jsonPath, file: cjk.ttf }] : [];
   const prep = await prepare(
-    { words, style: { presetId: preset, overrides }, lang, W, H, fps: 30, frames: 0, fontsDir: FONTS_DIR, fonts },
+    { words, style: { presetId: preset, overrides }, docVersion, lang, W, H, fps: 30, frames: 0, fontsDir: FONTS_DIR, fonts },
     deps,
   );
   if (overrides?.captions) expect(prep.renderer!.pages.some((p) => p.adjust), "an adjusted page").toBe(true);
@@ -256,6 +315,7 @@ async function checkCell(preset: string, lang: string, overrides?: StyleOverride
     {
       preset,
       overrides,
+      docVersion,
       lang,
       words,
       times,
@@ -289,8 +349,11 @@ async function checkCell(preset: string, lang: string, overrides?: StyleOverride
     if (!box || !ia || !ib) return;
     const s = ssim(a, b, W, box);
     const dBox = Math.max(Math.abs(ia.x0 - ib.x0), Math.abs(ia.x1 - ib.x1), Math.abs(ia.y0 - ib.y0), Math.abs(ia.y1 - ib.y1));
-    const floor = SSIM_MIN_BY_PRESET[preset] ?? SSIM_MIN;
-    if (s < floor || dBox > BOX_PX || process.env.CAPTIONS_PARITY_DUMP) {
+    const floor = SSIM_MIN_BY_CELL[`${preset}/${lang}`] ?? SSIM_MIN_BY_PRESET[preset] ?? SSIM_MIN;
+    const settled = /:6:6$/.test(f.key ?? "");
+    const stepBox = settled ? undefined : STEP_BOX_PX_BY_PRESET[preset];
+    const boxPx = stepBox && s >= stepBox.ssim ? stepBox.px : BOX_PX;
+    if (s < floor || dBox > boxPx || process.env.CAPTIONS_PARITY_DUMP) {
       savePng(path.join(OUT, `${preset}-${lang}-${i}.png`), heatmap(a, b, W, band.height), W, band.height);
       if (process.env.CAPTIONS_PARITY_DUMP) {
         savePng(path.join(OUT, `${preset}-${lang}-${i}.preview.png`), heatmap(a, a, W, band.height), W, band.height);
@@ -301,11 +364,10 @@ async function checkCell(preset: string, lang: string, overrides?: StyleOverride
     scores.push(s);
     if (process.env.CAPTIONS_PARITY_LOG) process.stderr.write(`${preset}/${lang}/${i} ${f.key} ssim=${s.toFixed(4)} box±${dBox}\n`);
     if (process.env.CAPTIONS_PARITY_LOG === "soft") return;
-    expect(dBox, `${preset}/${lang} t=${t} ink box ${JSON.stringify(ia)} vs ${JSON.stringify(ib)}`).toBeLessThanOrEqual(BOX_PX);
+    expect(dBox, `${preset}/${lang} t=${t} ink box ${JSON.stringify(ia)} vs ${JSON.stringify(ib)}`).toBeLessThanOrEqual(boxPx);
     // An animation step (pop / fade in progress) lasts under 20 ms —
     // less than a frame — and its scaled text snaps to the pixel grid
     // differently in the two Skia builds: a looser floor there.
-    const settled = /:6:6$/.test(f.key ?? "");
     expect(s, `${preset}/${lang} t=${t} SSIM`).toBeGreaterThanOrEqual(settled ? floor : SSIM_MIN_STEP);
   });
 }
@@ -314,6 +376,10 @@ describe.skipIf(!HAVE_CHROMIUM)("caption parity: Chromium preview ↔ render lay
   it.each(cells)("%s · %s", (preset, lang) => checkCell(preset, lang), 60_000);
 
   it.each(ADJUST_CELLS)("%s · %s with per-caption position / size", (preset, lang) => checkCell(preset, lang, adjusted(wordsFor(lang))), 60_000);
+
+  it.each(V3_CELLS)("%s · %s in a doc of version 3 %j", (preset, lang, overrides) => checkCell(preset, lang, overrides, 3), 60_000);
+
+  it.each(VI_CELLS)("%s · vi", (preset) => checkCell(preset, "vi"), 60_000);
 
   it("mean SSIM over the matrix", () => {
     expect(scores.length).toBeGreaterThan(100);

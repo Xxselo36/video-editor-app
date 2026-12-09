@@ -13,11 +13,21 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import type { Page } from "@playwright/test";
 import { expect, test, type Stub } from "./support/fixtures";
-import { openWithStorage } from "./support/app";
+import { LANG_KEY, LANGS, openWithStorage } from "./support/app";
 import { API } from "./support/env";
 import { cutWords } from "./support/vorschau";
 
 const TAG = { tag: "@editor-v2" };
+/** English tile names (editor.style.preset.<id>) of the styles the wave-2 and wave-3a tests read. */
+const NAMES: Record<string, string> = {
+  power: "Power", mega: "Mega", clipper: "Clipper", punch: "One Word", edge: "Color Edge", headline: "Headline",
+  extrude: "3D", sticker: "Sticker", banner: "Banner", comic: "Comic", subtitle: "Subtitle Bar", minimal: "Minimal",
+  card: "Follow Along", chat: "Chat", news: "News Bar", cinema: "Cinema",
+  karaoke: "Karaoke", reveal: "Word by Word", boxed: "Highlight Box", pills: "Word Pills", marker: "Marker",
+  underline: "Underline", scribble: "Scribble", lightbold: "Light & Bold", elegant: "Elegant", serifmix: "Serif Mix",
+  magazine: "Magazine", script: "Script", notes: "Notes", retro: "Retro", typewriter: "Typewriter",
+  neon: "Neon", gradient: "Sunset", metal: "Metal", glitch: "Glitch", pixel: "8-Bit", terminal: "Terminal",
+};
 const STORAGE = { "cleocuts.editor.tourDone.v1": "1", "cleocuts.captions.engine.v1": "v2" };
 
 type Hook = {
@@ -28,11 +38,20 @@ type Hook = {
   pageId: string | null;
   adjust: { y: number; sizeScale: number; own: boolean } | null;
   selected: string | null;
+  anim: { pageIn: string; wordIn: string } | null;
 };
 const hook = (page: Page) => page.evaluate(() => (window as unknown as { __captionLayer?: Hook }).__captionLayer ?? null);
 const isPhone = (page: Page) => page.getByTestId("editor-v2").evaluate((el) => el.getAttribute("data-layout") !== "desktop");
 
-type Overrides = { y?: number; sizeScale?: number; wordsPerPage?: number | string; captions?: Record<string, { y?: number; sizeScale?: number }> };
+type Overrides = {
+  y?: number;
+  sizeScale?: number;
+  wordsPerPage?: number | string;
+  textColor?: string;
+  highlightColor?: string;
+  animation?: string;
+  captions?: Record<string, { y?: number; sizeScale?: number }>;
+};
 const savedStyle = async (stub: Stub, id: string) =>
   (await stub.doc(id)).doc.style as unknown as { presetId: string; overrides: Overrides };
 
@@ -51,6 +70,25 @@ async function showCaption(page: Page, t = 4.6) {
     el.currentTime = at;
   }, t);
   await expect.poll(async () => (await hook(page))?.page ?? null, { timeout: 15_000 }).not.toBeNull();
+}
+
+/**
+ * Text widths are only right in the editor's UI font. Geist comes with
+ * display: swap, so until it has arrived the labels are drawn in "Geist
+ * Fallback" (Arial sized to Geist), a few pixels wider or narrower per
+ * name: measured that early, names that fit came out cut (CI, Dec 2026:
+ * es Subtitle Bar, pt Word by Word, ru News Bar). Load the faces the
+ * labels need (their scripts, plain and picked weight) before measuring,
+ * and fail if they don't come.
+ */
+async function uiFontFor(page: Page, selector: string) {
+  const ready = await page.evaluate(async (sel) => {
+    const text = [...document.querySelectorAll(sel)].map((e) => e.textContent ?? "").join(" ");
+    const fonts = ["400 12px Geist", "500 12px Geist"];
+    await Promise.all(fonts.map((f) => document.fonts.load(f, text)));
+    return fonts.every((f) => document.fonts.check(f, text));
+  }, selector);
+  expect(ready, "Geist is loaded for the measured labels").toBe(true);
 }
 
 async function openStyle(page: Page) {
@@ -81,9 +119,9 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await showCaption(page);
     const before = (await hook(page))!.preset;
     await openStyle(page);
-    // all twelve live, three recommended on top, nothing greyed for English
+    // all 37 live (12 shipped + the catalogue v2's waves 1, 2 and 3a), three recommended on top, nothing greyed for English
     await expect(page.getByTestId("ed-style-recommended").getByRole("button")).toHaveCount(3);
-    await expect(page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])")).toHaveCount(12);
+    await expect(page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])")).toHaveCount(37);
     await expect(page.locator("[data-testid^=ed-tile-]:disabled")).toHaveCount(0);
     // tiles are drawn by the engine (no PNG previews)
     await expect(page.getByTestId("ed-tile-power")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
@@ -102,6 +140,455 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await page.getByTestId("ed-undo").click();
     await expect.poll(async () => (await hook(page))?.preset).toBe(before);
     await expect.poll(async () => (await savedStyle(stub, job.id)).presetId, { timeout: 10_000 }).toBe(before);
+  });
+
+  test("the styles come in five sections by purpose; a new style draws, saves and offers its own colours", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    const sections = page.getByTestId("ed-style-all").locator("section");
+    await expect(sections.getByRole("heading")).toHaveText(["Scroll stoppers", "In sync", "Easy to read", "Aesthetic", "Effects"]);
+    // the new looks sit in their sections, in picker order (recommended ones are on top instead)
+    const fx = page.getByTestId("ed-style-group-fx").locator("[data-testid^=ed-tile-]");
+    await expect(fx).toHaveText(["Neon", "Sunset", "Metal", "Glitch", "8-Bit", "Terminal"]);
+    await expect(page.getByTestId("ed-style-group-sync").getByTestId("ed-tile-marker")).toBeVisible();
+    // Marker: the tile is drawn by the engine; the pick reaches the preview and the doc
+    const marker = page.getByTestId("ed-tile-marker");
+    await marker.scrollIntoViewIfNeeded();
+    await expect(marker).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    await marker.click();
+    await expect(marker).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("marker");
+    await expect.poll(async () => (await savedStyle(stub, job.id)).presetId, { timeout: 10_000 }).toBe("marker");
+    // Metal: its own swatch is the gradient, and a colour says it replaces it
+    await page.getByTestId("ed-tile-metal").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("metal");
+    await page.getByTestId("ed-style-customize").click();
+    const text = page.getByTestId("ed-style-text-color");
+    await expect(text.locator("[data-gradient]")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("ed-style-text-color-note")).toHaveText("A color replaces the gradient.");
+    await expect(page.getByTestId("ed-style-highlight-color-note")).toBeVisible();
+    await text.getByRole("button", { name: "#FFE600" }).click();
+    await expect.poll(async () => (await savedStyle(stub, job.id)).overrides, { timeout: 10_000 }).toMatchObject({ textColor: "#FFE600" });
+    await expect(text.locator("[data-gradient]")).toHaveAttribute("aria-pressed", "false");
+    // Color Edge: no yellow or orange that would melt into its yellow edge, in either row
+    await page.getByTestId("ed-tile-edge").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("edge");
+    const highlight = page.getByTestId("ed-style-highlight-color");
+    for (const row of [text, highlight]) {
+      await expect(row.getByRole("button", { name: "#FF3B3B" })).toBeVisible();
+      await expect(row.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
+      await expect(row.getByRole("button", { name: "#FF8A00" })).toHaveCount(0);
+    }
+  });
+
+  test("wave 2: a box look draws, saves and offers the colours that read on its surface", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    const recommended = await page.getByTestId("ed-style-recommended").locator("[data-testid^=ed-tile-]").evaluateAll((els) =>
+      els.map((e) => e.getAttribute("data-testid")!.slice("ed-tile-".length)),
+    );
+    // the new looks sit in their sections in picker order (a recommended one is on top instead)
+    const inGroup = (group: string, ids: string[]) =>
+      expect(page.getByTestId(`ed-style-group-${group}`).locator("[data-testid^=ed-tile-]")).toHaveText(
+        ids.filter((id) => !recommended.includes(id)).map((id) => NAMES[id]),
+      );
+    await inGroup("hook", ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"]);
+    await inGroup("read", ["subtitle", "minimal", "card", "chat", "news", "cinema"]);
+    // News Bar: drawn by the engine, the pick reaches the preview and the doc
+    const news = page.getByTestId("ed-tile-news");
+    await news.scrollIntoViewIfNeeded();
+    await expect(news).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    await news.click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("news");
+    await expect.poll(async () => (await savedStyle(stub, job.id)).presetId, { timeout: 10_000 }).toBe("news");
+    // Word Pills: the spoken word's pill is never white or yellow (it would vanish on the white pills)
+    await page.getByTestId("ed-tile-pills").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("pills");
+    await page.getByTestId("ed-style-customize").click();
+    const text = page.getByTestId("ed-style-text-color");
+    const highlight = page.getByTestId("ed-style-highlight-color");
+    await expect(highlight.getByRole("button", { name: "#FF8A00" })).toBeVisible();
+    await expect(highlight.getByRole("button", { name: "#FFFFFF" })).toHaveCount(0);
+    await expect(highlight.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
+    // Follow Along: dark text colours for its white card, no light ones
+    await page.getByTestId("ed-tile-card").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("card");
+    await expect(text.getByRole("button", { name: "#1D4ED8" })).toBeVisible();
+    await expect(text.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
+    await text.getByRole("button", { name: "#1D4ED8" }).click();
+    await expect.poll(async () => (await savedStyle(stub, job.id)).overrides, { timeout: 10_000 }).toMatchObject({ textColor: "#1D4ED8" });
+    // Cinema marks no spoken word: no highlight row
+    await page.getByTestId("ed-tile-cinema").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("cinema");
+    await expect(text).toBeVisible();
+    await expect(highlight).toHaveCount(0);
+  });
+
+  test("wave 3a: the light-to-bold and typing looks draw, save, offer their case and their colours", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    const recommended = await page.getByTestId("ed-style-recommended").locator("[data-testid^=ed-tile-]").evaluateAll((els) =>
+      els.map((e) => e.getAttribute("data-testid")!.slice("ed-tile-".length)),
+    );
+    const inGroup = (group: string, ids: string[]) =>
+      expect(page.getByTestId(`ed-style-group-${group}`).locator("[data-testid^=ed-tile-]")).toHaveText(
+        ids.filter((id) => !recommended.includes(id)).map((id) => NAMES[id]),
+      );
+    await inGroup("sync", ["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble", "lightbold"]);
+    await inGroup("style", ["elegant", "serifmix", "magazine", "script", "notes", "retro", "typewriter"]);
+    // Light & Bold: drawn by the engine (two faces), the pick reaches the preview and the doc
+    const lb = page.getByTestId("ed-tile-lightbold");
+    await lb.scrollIntoViewIfNeeded();
+    await expect(lb).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    await lb.click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("lightbold");
+    await expect.poll(async () => (await savedStyle(stub, job.id)).presetId, { timeout: 10_000 }).toBe("lightbold");
+    // its own case is lower case: "aa" pressed; each case button names itself
+    await page.getByTestId("ed-style-customize").click();
+    const kase = page.getByTestId("ed-style-case");
+    await expect(kase.getByRole("button")).toHaveCount(3);
+    await expect(kase.getByRole("button", { name: "aa – lowercase" })).toHaveAttribute("aria-pressed", "true");
+    await expect(kase.getByRole("button", { name: "Aa – as written" })).toHaveAttribute("aria-pressed", "false");
+    await kase.getByRole("button", { name: "AA – uppercase" }).click();
+    await expect.poll(async () => ((await savedStyle(stub, job.id)).overrides as { case?: string }).case, { timeout: 10_000 }).toBe("upper");
+    await expect(kase.getByRole("button", { name: "AA – uppercase" })).toHaveAttribute("aria-pressed", "true");
+    // a touch screen gets a 44 px target for each of the three, whose labels differ only in case
+    if (await isPhone(page)) {
+      for (const h of await kase.getByRole("button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height))) {
+        expect(h).toBeGreaterThanOrEqual(44);
+      }
+    }
+    // picking its own case again clears the override
+    await kase.getByRole("button", { name: "aa – lowercase" }).click();
+    await expect
+      .poll(async () => ((await savedStyle(stub, job.id)).overrides as { case?: string }).case ?? null, { timeout: 10_000 })
+      .toBeNull();
+    // Typewriter: no spoken-word marking (no highlight row); dark ink for its cream strips
+    const text = page.getByTestId("ed-style-text-color");
+    const highlight = page.getByTestId("ed-style-highlight-color");
+    await page.getByTestId("ed-tile-typewriter").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("typewriter");
+    await expect(highlight).toHaveCount(0);
+    await expect(text.getByRole("button", { name: "#1D4ED8" })).toBeVisible();
+    await expect(text.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
+    await expect(kase.getByRole("button", { name: "Aa – as written" })).toHaveAttribute("aria-pressed", "true");
+    // Terminal: its own green chip, no second green next to it
+    await page.getByTestId("ed-tile-terminal").click();
+    await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("terminal");
+    await expect(highlight.getByRole("button", { name: "#FFE600" })).toBeVisible();
+    await expect(highlight.getByRole("button", { name: "#22E55B" })).toHaveCount(0);
+    await expect(text.getByRole("button", { name: "#22E55B" })).toHaveCount(0);
+  });
+
+  test("wave 3a: every style's name fits its tile in each of the 14 languages, also as the picked tile's name", async ({ page, stub }, info) => {
+    test.setTimeout(420_000);
+    // A phone's three columns are narrower than the desktop's at 360 px
+    // and below: a long name takes two lines there (never more, never cut).
+    const sizes = info.project.name !== "desktop" ? [page.viewportSize()!, { width: 360, height: 800 }, { width: 320, height: 800 }] : [page.viewportSize()!];
+    const job = await stub.seed("review_speech");
+    const cut: Record<string, string[]> = {};
+    for (const lang of LANGS) {
+      await openWithStorage(page, `/app/edit/${job.id}?captions=v2`, { ...STORAGE, [LANG_KEY]: lang });
+      await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
+      await expect.poll(async () => (await hook(page))?.ready, { timeout: 30_000 }).toBe(true);
+      await openStyle(page);
+      const tiles = page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])");
+      await expect(tiles).toHaveCount(37);
+      await uiFontFor(page, "[data-testid^=ed-tile-]");
+      // The picked tile's name is drawn heavier (aria-pressed="true" in
+      // captions.module.css), so each name is measured as it is and as
+      // the picked one: its text's width against the name's box, and
+      // (a phone's name may take two lines) its height against its box.
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        const over = await tiles.evaluateAll((els) => {
+          const cut = (n: HTMLElement) => {
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            return (
+              n.scrollWidth > n.clientWidth ||
+              n.scrollHeight > n.clientHeight + 0.5 ||
+              r.getBoundingClientRect().width > n.getBoundingClientRect().width + 0.01
+            );
+          };
+          return els
+            .map((t) => {
+              const n = t.children[1] as HTMLElement;
+              const was = t.getAttribute("aria-pressed");
+              const plain = cut(n);
+              t.setAttribute("aria-pressed", "true");
+              const picked = cut(n);
+              if (was === null) t.removeAttribute("aria-pressed");
+              else t.setAttribute("aria-pressed", was);
+              return { id: t.getAttribute("data-testid")!.slice("ed-tile-".length), over: plain || picked };
+            })
+            .filter(({ over }) => over)
+            .map(({ id }) => id);
+        });
+        if (over.length) cut[`${lang} ${size.width}`] = over;
+      }
+      await page.setViewportSize(sizes[0]);
+    }
+    expect(cut).toEqual({});
+  });
+
+  test("wave 3a: a Japanese transcript's Typewriter and Terminal tiles are typed in, the paper only as far as the letters", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    // the job's words in Japanese (no spaces: the engine cuts the second word into pieces spoken after it starts)
+    await page.route(`**/jobs/${job.id}/doc`, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const res = await route.fetch();
+      const body = await res.json();
+      body.doc.language = "ja";
+      body.doc.words[0].text = "今日は";
+      body.doc.words[1].text = "三つの";
+      await route.fulfill({ response: res, json: body });
+    });
+    await openLive(page, job.id);
+    await openStyle(page);
+    for (const id of ["typewriter", "terminal"]) {
+      const tile = page.getByTestId(`ed-tile-${id}`);
+      await tile.scrollIntoViewIfNeeded();
+      await expect(tile).toBeEnabled();
+      await expect(tile).toHaveAttribute("data-state", "done", { timeout: 20_000 });
+    }
+    // Typewriter: on the strip's row, from the last dark letter to the cream paper's end is the padding,
+    // not a blank piece of paper for letters still to come
+    // (read from a screenshot: the tile's canvas holds the video's frame, which a page can't read back)
+    const shot = await loadImage(await page.getByTestId("ed-tile-typewriter").locator("canvas").screenshot());
+    const c = createCanvas(shot.width, shot.height);
+    const cx = c.getContext("2d");
+    cx.drawImage(shot, 0, 0);
+    const d = cx.getImageData(0, 0, c.width, c.height).data;
+    const at = (x: number, y: number) => [d[(y * c.width + x) * 4], d[(y * c.width + x) * 4 + 1], d[(y * c.width + x) * 4 + 2]];
+    const cream = ([r, g, b]: number[]) => r > 225 && g > 220 && b > 200;
+    const dark = ([r, g, b]: number[]) => r < 90 && g < 90 && b < 90;
+    const rows: number[] = [];
+    for (let y = 0; y < c.height; y++) {
+      let n = 0;
+      for (let x = 0; x < c.width; x++) n += cream(at(x, y)) ? 1 : 0;
+      if (n > c.width * 0.05) rows.push(y);
+    }
+    expect(rows.length).toBeGreaterThan(0);
+    // the lowest strip (the line being typed): its rows, and its middle one
+    let top = rows[rows.length - 1];
+    while (rows.includes(top - 1)) top--;
+    const bottom = rows[rows.length - 1];
+    const mid = Math.round((top + bottom) / 2);
+    let paper = -1;
+    for (let x = 0; x < c.width; x++) if (cream(at(x, mid))) paper = x;
+    let ink = -1;
+    for (let y = top; y <= bottom; y++) for (let x = 0; x < paper; x++) if (dark(at(x, y))) ink = Math.max(ink, x);
+    const strip = { height: bottom - top + 1, gap: paper - ink };
+    expect(strip.height).toBeGreaterThan(8);
+    expect(strip.gap).toBeGreaterThan(0);
+    expect(strip.gap).toBeLessThan(strip.height * 0.5);
+  });
+
+  test("wave 3b: Customize's animations: six entrances, a word-by-word style's typing, a style's own wipe kept", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    const pickStyle = async (id: string) => {
+      await page.getByTestId(`ed-tile-${id}`).click();
+      await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe(id);
+    };
+    const savedAnimation = async () => (await savedStyle(stub, job.id)).overrides.animation ?? null;
+    const anim = page.getByTestId("ed-style-animation");
+    const pressed = anim.locator("button[aria-pressed=true]");
+    // Power: how the page comes in, six choices in two lines of three; its own (Pop) is pressed
+    await pickStyle("power");
+    await page.getByTestId("ed-style-customize").click();
+    await expect(anim.getByRole("button")).toHaveText(["None", "Pop", "Fade", "Rise", "Bounce", "Stomp"]);
+    await expect(pressed).toHaveText("Pop");
+    const tops = await anim.getByRole("button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+    expect(new Set(tops.slice(0, 3)).size, "first line").toBe(1);
+    expect(new Set(tops.slice(3)).size, "second line").toBe(1);
+    expect(tops[3]).toBeGreaterThan(tops[0]);
+    if (await isPhone(page)) {
+      for (const h of await anim.getByRole("button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height))) {
+        expect(h).toBeGreaterThanOrEqual(44);
+      }
+    }
+    await anim.getByRole("button", { name: "Rise" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBe("rise");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "rise", wordIn: "none" });
+    await expect(pressed).toHaveText("Rise");
+    // picking the style's own again clears the choice
+    await anim.getByRole("button", { name: "Pop" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBeNull();
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "pop", wordIn: "none" });
+    // Marker: its highlighter wipe stays with an entrance, None takes it away too
+    await pickStyle("marker");
+    await expect(pressed).toHaveText("Fade");
+    await anim.getByRole("button", { name: "Stomp" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBe("stomp");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "stomp", wordIn: "wipe" });
+    await anim.getByRole("button", { name: "None" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBe("none");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "none", wordIn: "none" });
+    // Word by Word: how each word comes in, four choices in one line; the choice carried over (None) is pressed
+    await pickStyle("reveal");
+    await expect(anim.getByRole("button")).toHaveText(["None", "Pop", "Fade", "Typing"]);
+    await expect(pressed).toHaveText("None");
+    const wordTops = await anim.getByRole("button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+    expect(new Set(wordTops).size, "one line").toBe(1);
+    await anim.getByRole("button", { name: "Typing" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBe("typing");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "none", wordIn: "wipe" });
+    // back on a page style, a stored Typing reads as the nearest entrance (Fade); "Reset" brings the style's own back
+    await pickStyle("power");
+    await expect(pressed).toHaveText("Fade");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "fade", wordIn: "none" });
+    await page.getByTestId("ed-style-reset").click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBeNull();
+    await expect(pressed).toHaveText("Pop");
+  });
+
+  test("wave 3b: Minimal, Subtitle Bar and Elegant mark the spoken word in a new project, not in one from before", async ({ page, stub }) => {
+    const highlight = page.getByTestId("ed-style-highlight-color");
+    const pickStyle = async (id: string) => {
+      await page.getByTestId(`ed-tile-${id}`).click();
+      await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe(id);
+    };
+    // a new project (doc version 3): each has a highlight row, its first swatch the text's own white
+    const job = await stub.seed("review_speech");
+    expect((await stub.doc(job.id)).doc.v).toBe(3);
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    await pickStyle("minimal");
+    await page.getByTestId("ed-style-customize").click();
+    await expect(highlight).toBeVisible();
+    const own = highlight.getByRole("button").first();
+    await expect(own).toHaveAttribute("aria-pressed", "true");
+    // the spoken word keeps the text's colour: its first swatch says so, the text row's says "the style's"
+    await expect(own).toHaveAttribute("aria-label", "Same as the text");
+    await expect(page.getByTestId("ed-style-text-color").getByRole("button").first()).toHaveAttribute("aria-label", "The style's color");
+    expect(await own.evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(255, 255, 255)");
+    await expect(highlight.getByRole("button", { name: "#FFFFFF" })).toHaveCount(0);
+    await highlight.getByRole("button", { name: "#FFE600" }).click();
+    await expect.poll(async () => (await savedStyle(stub, job.id)).overrides.highlightColor, { timeout: 10_000 }).toBe("#FFE600");
+    await expect(highlight.getByRole("button", { name: "#FFE600" })).toHaveAttribute("aria-pressed", "true");
+    // a picked text colour is the spoken word's own too: the row starts with it
+    await page.getByTestId("ed-style-text-color").getByRole("button", { name: "#38BDF8" }).click();
+    await expect.poll(async () => own.evaluate((b) => getComputedStyle(b).backgroundColor), { timeout: 5_000 }).toBe("rgb(56, 189, 248)");
+    await expect(highlight.getByRole("button", { name: "#38BDF8" })).toHaveCount(0);
+    for (const id of ["subtitle", "elegant"]) {
+      await pickStyle(id);
+      await expect(highlight, id).toBeVisible();
+    }
+    // a project from before (doc version 2): the three keep their old look, no highlight row; other styles keep theirs
+    const old = await stub.seed("review_speech", { doc_version: 2 });
+    expect((await stub.doc(old.id)).doc.v).toBe(2);
+    await openLive(page, old.id);
+    await showCaption(page);
+    await openStyle(page);
+    await pickStyle("minimal");
+    await page.getByTestId("ed-style-customize").click();
+    await expect(page.getByTestId("ed-style-text-color")).toBeVisible();
+    for (const id of ["minimal", "subtitle", "elegant"]) {
+      if (id !== "minimal") await pickStyle(id);
+      await expect(highlight, id).toHaveCount(0);
+    }
+    await pickStyle("boxed");
+    await expect(highlight).toBeVisible();
+    // a chip of its own colour: the style's
+    await expect(highlight.getByRole("button").first()).toHaveAttribute("aria-label", "The style's color");
+    // the doc keeps its version through an edit
+    await expect.poll(async () => (await savedStyle(stub, old.id)).presetId, { timeout: 10_000 }).toBe("boxed");
+    expect((await stub.doc(old.id)).doc.v).toBe(2);
+  });
+
+  test("wave 3b: the animation choices fit their buttons in each of the 14 languages, on phones down to 320 px", async ({ page, stub }, info) => {
+    test.setTimeout(420_000);
+    // A phone's sheet is the screen's width and its labels are 13 px: at
+    // 360 and 320 px a word-by-word style's four cells were narrower than
+    // the desktop panel's (Italian "Dissolvenza" was cut); there the row
+    // goes to two lines of two.
+    const phone = info.project.name !== "desktop";
+    const sizes = phone ? [page.viewportSize()!, { width: 360, height: 800 }, { width: 320, height: 800 }] : [page.viewportSize()!];
+    const job = await stub.seed("review_speech");
+    const cut: Record<string, string[]> = {};
+    const overflowing = () =>
+      page
+        .getByTestId("ed-style-animation")
+        .getByRole("button")
+        .evaluateAll((bs) =>
+          bs
+            .filter((b) => {
+              const r = document.createRange();
+              r.selectNodeContents(b);
+              const pad = parseFloat(getComputedStyle(b).paddingLeft) + parseFloat(getComputedStyle(b).paddingRight);
+              return b.scrollWidth > b.clientWidth || r.getBoundingClientRect().width > b.getBoundingClientRect().width - pad + 0.01;
+            })
+            .map((b) => b.textContent ?? ""),
+        );
+    for (const lang of LANGS) {
+      await openWithStorage(page, `/app/edit/${job.id}?captions=v2`, { ...STORAGE, [LANG_KEY]: lang });
+      await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
+      await expect.poll(async () => (await hook(page))?.ready, { timeout: 30_000 }).toBe(true);
+      await openStyle(page);
+      await page.getByTestId("ed-style-customize").click();
+      const over: string[] = [];
+      for (const id of ["power", "reveal"]) {
+        await page.getByTestId(`ed-tile-${id}`).click();
+        await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe(id);
+        await expect(page.getByTestId("ed-style-animation").getByRole("button")).toHaveCount(id === "power" ? 6 : 4);
+        await uiFontFor(page, '[data-testid="ed-style-animation"] button');
+        for (const size of sizes) {
+          await page.setViewportSize(size);
+          over.push(...(await overflowing()).map((l) => `${size.width}:${l}`));
+          // each label sits in the middle of its cell
+          const aligns = await page.getByTestId("ed-style-animation").getByRole("button").evaluateAll((bs) => bs.map((b) => getComputedStyle(b).textAlign));
+          expect(new Set(aligns)).toEqual(new Set(["center"]));
+        }
+        await page.setViewportSize(sizes[0]);
+      }
+      if (over.length) cut[lang] = over;
+    }
+    expect(cut).toEqual({});
+    // the four in one line where they fit (desktop, Pixel 7), two lines of two on a 360 px phone
+    const rows = async () =>
+      new Set(await page.getByTestId("ed-style-animation").getByRole("button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)))).size;
+    expect(await rows()).toBe(1);
+    if (phone) {
+      await page.setViewportSize({ width: 360, height: 800 });
+      await expect.poll(rows).toBe(2);
+      await page.setViewportSize(sizes[0]);
+    }
+  });
+
+  test("wave 3b: Reset and Save as default keep room between them, side by side or one under the other", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    for (const lang of ["en", "de", "ru"]) {
+      await openWithStorage(page, `/app/edit/${job.id}?captions=v2`, { ...STORAGE, [LANG_KEY]: lang });
+      await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
+      await expect.poll(async () => (await hook(page))?.ready, { timeout: 30_000 }).toBe(true);
+      await openStyle(page);
+      await page.getByTestId("ed-style-customize").click();
+      const sizes = (await isPhone(page)) ? [page.viewportSize()!, { width: 360, height: 800 }, { width: 320, height: 800 }] : [page.viewportSize()!];
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        const a = (await page.getByTestId("ed-style-reset").boundingBox())!;
+        const b = (await page.getByTestId("ed-style-save-default").boundingBox())!;
+        const side = Math.abs(a.y - b.y) < 1;
+        // side by side: 12 px between the buttons (their text 28 px apart); else the second under the first
+        if (side) expect(b.x - (a.x + a.width), `${lang} ${size.width}`).toBeGreaterThanOrEqual(11.5);
+        else expect(b.y, `${lang} ${size.width}`).toBeGreaterThanOrEqual(a.y + a.height - 0.5);
+        // neither runs past the panel
+        const panel = (await page.getByTestId("ed-style").boundingBox())!;
+        expect(Math.max(a.x + a.width, b.x + b.width), `${lang} ${size.width}`).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+      }
+      await page.setViewportSize(sizes[0]);
+    }
   });
 
   test("Customize: collapsed; words per caption and size change the preview and the doc", async ({ page, stub }) => {

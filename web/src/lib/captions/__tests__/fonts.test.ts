@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { cssFont, ensureFonts, faceChain, type FontLoader } from "../fonts";
-import { fontTables, getFont, type Face } from "../metrics";
-import { resolveStyle } from "../presets";
+import { chainFontIds, cssFont, ensureFonts, faceChain, highlightFontId, type FontLoader } from "../fonts";
+import { fontTables, getFont, measureText, parseUnicodeRange, type Face } from "../metrics";
+import { LAUNCH_PRESETS, resolveStyle } from "../presets";
 import { hasShapingFont, shaperReady } from "../shape-hb";
 import type { CaptionStyle } from "../types";
 import { FONTS_DIR, loadRealFonts } from "./helpers";
@@ -29,7 +29,7 @@ beforeAll(() => {
 });
 
 describe("fonts.json manifest", () => {
-  it("lists the ten launch fonts with their subsets and the deferred CJK fonts", () => {
+  it("lists the ten launch fonts, the four of wave 2, the eight of wave 3a, their subsets and the deferred CJK fonts", () => {
     const t = fontTables()!;
     expect(Object.keys(t.fonts).sort()).toEqual(
       [
@@ -39,10 +39,24 @@ describe("fonts.json manifest", () => {
         "luckiest-guy-400",
         "montserrat-800",
         "montserrat-900",
-        "playfair-display-800i",
+        "elegant-serif-800i",
         "poppins-800",
         "poppins-900",
         "rubik-800",
+        // wave 2
+        "oswald-700",
+        "instrument-serif-400",
+        "baloo-2-800",
+        "native-sans-700",
+        // wave 3a
+        "montserrat-300",
+        "instrument-serif-400i",
+        "pacifico-400",
+        "gloria-hallelujah-400",
+        "fraunces-900s",
+        "courier-prime-700",
+        "jersey-10-400",
+        "vt323-400",
       ].sort(),
     );
     expect(Object.keys(t.deferred).sort()).toEqual(["noto-sans-jp-800", "noto-sans-kr-800", "noto-sans-sc-800"]);
@@ -53,9 +67,67 @@ describe("fonts.json manifest", () => {
         expect(fs.statSync(path.join(FONTS_DIR, s.file)).size).toBe(s.bytes);
       }
     }
-    expect(Object.keys(t.fonts["montserrat-900"].subsets)).toEqual(["latin", "cyrillic"]);
+    // "vietnamese" (wave 3b): the fonts with every Vietnamese letter
+    expect(Object.keys(t.fonts["montserrat-900"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
     expect(Object.keys(t.fonts["poppins-800"].subsets)).toEqual(["latin", "devanagari"]);
-    expect(Object.keys(t.fonts["bangers-400"].subsets)).toEqual(["latin"]);
+    expect(Object.keys(t.fonts["bangers-400"].subsets)).toEqual(["latin", "vietnamese"]);
+    expect(Object.keys(t.fonts["oswald-700"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
+    expect(Object.keys(t.fonts["instrument-serif-400"].subsets)).toEqual(["latin"]);
+    expect(Object.keys(t.fonts["baloo-2-800"].subsets)).toEqual(["latin", "devanagari", "vietnamese"]);
+    expect(Object.keys(t.fonts["native-sans-700"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
+    expect(Object.keys(t.fonts["montserrat-300"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
+    expect(Object.keys(t.fonts["pacifico-400"].subsets)).toEqual(["latin", "cyrillic", "vietnamese"]);
+    for (const id of ["fraunces-900s", "vt323-400"]) expect(Object.keys(t.fonts[id].subsets), id).toEqual(["latin", "vietnamese"]);
+    for (const id of ["instrument-serif-400i", "gloria-hallelujah-400", "courier-prime-700", "jersey-10-400"])
+      expect(Object.keys(t.fonts[id].subsets), id).toEqual(["latin"]);
+    // the latin subsets still carry none of Ạ…ỹ (U+1EA0-1EF9) or Ơ / Ư (they'd cost every Latin user);
+    // the Vietnamese ones carry all of them and no letter the latin subset has
+    const VI = [0x1a0, 0x1a1, 0x1af, 0x1b0, ...Array.from({ length: 0x1efa - 0x1ea0 }, (_, i) => 0x1ea0 + i)];
+    for (const f of Object.values(t.fonts)) {
+      const latin = parseUnicodeRange(f.subsets.latin.unicodeRange);
+      expect(VI.some((cp) => latin.has(cp)), f.name).toBe(false);
+      if (!f.subsets.vietnamese) continue;
+      const vi = parseUnicodeRange(f.subsets.vietnamese.unicodeRange);
+      expect(VI.every((cp) => vi.has(cp)), f.name).toBe(true);
+      expect([...vi].filter((cp) => latin.has(cp)), f.name).toEqual([]);
+    }
+  });
+
+  it("every Cyrillic face has Ukrainian's Ґ ґ Є є І і Ї ї (the faces of every style offered for Ukrainian)", () => {
+    const t = fontTables()!;
+    const uk = [..."ҐґЄєІіЇї"].map((c) => c.codePointAt(0)!);
+    const cyrillic = Object.entries(t.fonts).filter(([, f]) => f.subsets.cyrillic);
+    expect(cyrillic.length).toBeGreaterThan(8);
+    for (const [id, f] of cyrillic) {
+      const cps = parseUnicodeRange(f.subsets.cyrillic.unicodeRange);
+      expect(uk.filter((cp) => !cps.has(cp)), id).toEqual([]);
+    }
+  });
+
+  it("serves no file, family or font id under a Reserved Font Name, and serves every licence", () => {
+    const t = fontTables()!;
+    // a Reserved Font Name (Playfair Display), and no platform name either (CC Native Sans)
+    const reserved = /playfair|tiktok/i;
+    for (const [id, f] of Object.entries(t.fonts)) {
+      expect(id).not.toMatch(reserved);
+      expect(f.name).not.toMatch(reserved);
+      for (const s of Object.values(f.subsets)) {
+        expect(s.family).not.toMatch(reserved);
+        expect(s.file).not.toMatch(reserved);
+      }
+    }
+    // the licence files go with the fonts (OFL / Apache)
+    const licences = fs.readdirSync(path.join(FONTS_DIR, "LICENSES"));
+    expect(licences).toContain("LuckiestGuy-LICENSE.txt");
+    expect(licences).toContain("PlayfairDisplay-OFL.txt");
+    expect(licences.length).toBeGreaterThanOrEqual(11);
+    // and a notice of what each served file is and how it was changed (OFL; Apache-2.0 §4(b))
+    const notice = fs.readFileSync(path.join(FONTS_DIR, "LICENSES", "NOTICE.txt"), "utf8");
+    const lucky = notice.split("\n\n").find((b) => b.startsWith("luckiest-guy-400:"));
+    expect(lucky).toContain("luckiest-guy-400.latin.woff2");
+    expect(lucky).toContain("Licence: Apache-2.0, LuckiestGuy-LICENSE.txt");
+    expect(lucky).toMatch(/\n {2}Modified: subset to latin/);
+    for (const id of Object.keys(fontTables()!.fonts)) expect(notice, id).toContain(`\n${id}: `);
   });
 
   it("keeps the budgets: default style ≤ 60 KB, all latin tile fonts ≤ 600 KB", () => {
@@ -93,6 +165,69 @@ describe("ensureFonts", () => {
     const mixed = fakeLoader();
     await ensureFonts(style("power"), { lang: "ru", text: "привет hello", loader: mixed.loader });
     expect(mixed.calls.sort()).toEqual(["montserrat-900:cyrillic", "montserrat-900:latin"]);
+  });
+
+  it("loads a font's Vietnamese face only for the Vietnamese letters the latin face lacks", async () => {
+    const { loader, calls } = fakeLoader();
+    const st = await ensureFonts(style("power"), { lang: "vi", text: "Được thôi, cảm ơn!", loader });
+    expect([st.ok, st.uncovered]).toEqual([true, []]);
+    expect(calls.sort()).toEqual(["montserrat-900:latin", "montserrat-900:vietnamese"]);
+    // Vietnamese without those letters (đ, ô are Latin Extended-A / Latin-1): the latin face alone
+    const plain = fakeLoader();
+    await ensureFonts(style("power"), { lang: "vi", text: "Đi thôi", loader: plain.loader });
+    expect(plain.calls).toEqual(["montserrat-900:latin"]);
+    // a tile before the transcript: the Vietnamese face too
+    const tile = fakeLoader();
+    await ensureFonts(style("elegant"), { lang: "vi", loader: tile.loader });
+    expect(tile.calls.sort()).toEqual(["elegant-serif-800i:latin", "elegant-serif-800i:vietnamese"]);
+    // a face without the letters: uncovered, never a fallback's Vietnamese face (Karaoke: Poppins)
+    const none = await ensureFonts(style("karaoke"), { lang: "vi", text: "cảm ơn", loader: fakeLoader().loader });
+    expect(none.uncovered.sort()).toEqual(["ơ", "ả"]);
+  });
+
+  it("measures a Vietnamese word as runs of the latin and the Vietnamese face, kerned inside each", () => {
+    const chain = faceChain("montserrat-900", "vi", "latin");
+    expect(chain.map((f) => f.key).slice(0, 3)).toEqual(["montserrat-900:latin", "montserrat-900:cyrillic", "montserrat-900:vietnamese"]);
+    const m = getFont("montserrat-900")!;
+    const run = (t: string) => [...t].reduce((a, ch, i, all) => a + m.advance(ch.codePointAt(0)!)! + (i ? m.kern(all[i - 1].codePointAt(0)!, ch.codePointAt(0)!) : 0), 0);
+    // "được": đ (latin) | ượ (vietnamese) | c (latin)
+    expect(measureText("được", chain)).toEqual({ em: run("đ") / m.upm + run("ượ") / m.upm + run("c") / m.upm, approximate: false });
+    expect(measureText("Đi", chain).em).toBeCloseTo(run("Đi") / m.upm, 12);
+  });
+
+  it("loads HarfBuzz and the bytes of a shaped face (Script's Pacifico); a tile can lay it out without", async () => {
+    const tile = fakeLoader();
+    const quick = await ensureFonts(style("script"), { lang: "de", text: "Größe, Straße", loader: tile.loader, unshaped: true });
+    expect([quick.ok, tile.calls]).toEqual([true, ["pacifico-400:latin"]]);
+    expect(hasShapingFont("pacifico-400:latin")).toBe(false);
+    const { loader, calls } = fakeLoader();
+    const st = await ensureFonts(style("script"), { lang: "de", text: "Größe, Straße", loader });
+    expect([st.ok, calls]).toEqual([true, ["pacifico-400:latin"]]);
+    expect(shaperReady()).toBe(true);
+    expect(hasShapingFont("pacifico-400:latin")).toBe(true);
+  });
+
+  it("no style of the 28 before wave 3a reaches a shaped face (their words keep their table widths)", () => {
+    for (const id of LAUNCH_PRESETS.slice(0, 28)) {
+      for (const docVersion of [2, 3]) {
+        const s = resolveStyle(id, {}, undefined, { docVersion })!;
+        const alt = highlightFontId(s);
+        const ids = [...chainFontIds(s.font.id, s.font.fallbacks), ...(alt ? chainFontIds(alt) : [])];
+        for (const fid of ids) expect(getFont(fid)!.faces.some((f) => f.shaped), `${id} ${fid}`).toBe(false);
+      }
+    }
+  });
+
+  it("lowers the text like the layout does before choosing faces (Customize \"aa\")", async () => {
+    const lower = { ...style("power"), font: { ...style("power").font, case: "lower" as const } };
+    const { loader, calls } = fakeLoader();
+    const st = await ensureFonts(lower, { lang: "tr", text: ["IŞIK İSTANBUL"], loader });
+    expect(st.ok).toBe(true);
+    expect(st.uncovered).toEqual([]);
+    expect(calls).toEqual(["montserrat-900:latin"]);
+    // elsewhere İ becomes a plain i: no U+0307 to report as uncovered
+    const en = await ensureFonts(lower, { lang: "en", text: "İSTANBUL", loader: fakeLoader().loader });
+    expect(en.uncovered).toEqual([]);
   });
 
   it("without text loads the script's face and Latin", async () => {

@@ -62,6 +62,8 @@ Test API (only this script registers it; never part of the backend):
                        Whisper-like times — about 100 ms early, touching
                        where the pause is short — instead of their true
                        sound extents; stub_media.whisper_like),
+              doc_version (review seeds: the edit document's v, e.g. 2 for
+                       a project made before doc version 3),
               format_warning (e.g. "smartcam_failed", UX6),
               filmstrip (false: a job from before UX7b — none until GET
                        /jobs/{id}/filmstrip makes it from the stored proxy),
@@ -82,6 +84,9 @@ Test API (only this script registers it; never part of the backend):
               render: "ok" | "fail"; render_seconds; slow_rebuild (s
               every /edit-segments waits before its rebuild)
               renders_ok (UX11: successful exports so far)
+              video_size ([w, h] of the mezz, the export quality's
+                             ceiling; null: an old job without it;
+                             default the phone frame 1080x1920 / 1920x1080)
               span: {text?, fail?, seconds?} (backlog #20: what POST
                              /jobs/{id}/transcribe-span "hears"; no Groq)
               spec: "ready"  (UX11, review seeds) a finished speculative
@@ -142,6 +147,15 @@ for p in (str(REPO), str(HERE)):
         sys.path.insert(0, p)
 
 import stub_media  # noqa: E402
+
+
+def has_container_signature(head: bytes) -> bool:
+    """Do these first bytes of an upload start a media container (MP4 /
+    MOV / M4A: an ftyp box; WebM / Matroska: EBML; AVI / WAV: RIFF; Ogg;
+    MP3 with ID3; FLAC)? Random bytes don't (the R2 suites' payloads);
+    every clip of stub_media does. See stub_probe_remote in main()."""
+    return (head[4:8] == b"ftyp" or head[:4] in (b"\x1a\x45\xdf\xa3", b"RIFF", b"OggS", b"fLaC")
+            or head[:3] == b"ID3")
 
 SEED_NAMES = ("review", "review_speech", "review_land", "review_long", "render_failed", "analyzing",
               "queued", "rendering", "error", "err_no_speech", "err_unreadable", "done",
@@ -369,6 +383,35 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
 
     pipeline._ffmpeg_cuts_preview = chromium_cuts_preview
 
+    # ── the header probe of an upload in R2: random bytes stay unknown ─
+    # The R2 suites upload random bytes as videos (_prepare_env). Now and
+    # then ffprobe takes such bytes for a stream of their own (a picture
+    # stream without sound, an LRC subtitle, an audio stream: about one
+    # 3 MiB payload in 200 here), and POST /jobs refused that "video"
+    # (no_audio, no_video, video_too_short) at random: a suite that goes on
+    # to Let's go failed once in a while. An object without a container
+    # signature (stub_server.has_container_signature) is probed as unknown,
+    # like the random bytes ffprobe can't read at all (accepted, as the
+    # backend accepts a video whose header says nothing); the stub's clips
+    # and its refusal clips (audio.m4a, silent.mp4, short.mp4) are probed
+    # for real.
+    real_probe_remote = M._probe_remote
+
+    def stub_probe_remote(url: str):
+        import urllib.request
+        try:
+            req = urllib.request.Request(url, headers={"Range": "bytes=0-15"})
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=10) as r:
+                head = r.read(16)
+        except Exception:
+            return real_probe_remote(url)
+        if not has_container_signature(head):
+            return M._Probed((None, None, None))
+        return real_probe_remote(url)
+
+    M._probe_remote = stub_probe_remote
+
     # ── span transcription (backlog #20): no ffmpeg cut, no Groq ──────
     # Seed option `span`: {text: "words to find" (spread over the span;
     # default none: Whisper heard nothing), fail: n (the first n calls
@@ -511,7 +554,14 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                 "cut_ranges": cuts,
                 "language": data["language"], "audio_warnings": audio_warnings or [],
                 "audio_levels": {}, "scene_events": [],
-                "doc": doc, "peaks_path": peaks}
+                "doc": doc, "peaks_path": peaks,
+                # A phone's 1080p frame (the stub clips are smaller): the
+                # export offers 720p and 1080p, as for a real upload.
+                **clip_sizes(orientation)}
+
+    def clip_sizes(orientation: str) -> dict[str, list[int]]:
+        size = [1920, 1080] if orientation == "landscape" else [1080, 1920]
+        return {"source_size": list(size), "video_size": list(size)}
 
     def review_fields(res: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
         """The job fields _run_analyze_inner commits for a finished analysis."""
@@ -523,7 +573,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                     audio_warnings=res["audio_warnings"], audio_levels=res["audio_levels"],
                     scene_events=res["scene_events"], doc=res.get("doc"), doc_rev=0,
                     # both stub clips are 30 fps CFR, like a new job's mezz (UT3)
-                    mezz_fps=30.0, mezz_cfr=True)
+                    mezz_fps=30.0, mezz_cfr=True,
+                    source_size=res.get("source_size"), video_size=res.get("video_size"))
 
     # ── fake analysis (the real worker around it) ─────────────────────
     def source_is_wide(path: str) -> bool:
@@ -887,6 +938,16 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             store.update(job.id, created_at=time.time() - float(opts["age_s"]))
         if opts.get("renders_ok") is not None:
             store.update(job.id, renders_ok=int(opts["renders_ok"]))
+        if opts.get("doc_version") is not None and store.get(job.id).doc:
+            # a project from before doc version 3 (the shipped presets' old rules)
+            cur = store.get(job.id)
+            store.update(job.id, doc={**cur.doc, "v": int(opts["doc_version"])})
+        if "video_size" in opts:
+            # [w, h] of the mezz (the export's quality ceiling); null: a
+            # job analysed before it was recorded.
+            size = opts["video_size"]
+            store.update(job.id, video_size=list(size) if size else None,
+                         source_size=list(size) if size else None)
         if opts.get("spec") == "ready" and store.get(job.id).status == "awaiting_review":
             seed_spec(job.id, clip or "grid", orientation)
         set_cfg(job.id, proxy=opts.get("proxy") or proxy, render=opts.get("render") or "ok",

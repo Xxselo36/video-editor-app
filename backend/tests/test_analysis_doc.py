@@ -142,7 +142,7 @@ def _extras_result(output_dir, **extra):
 def _assert_committed(job_id):
     got = store.get(job_id)
     assert got.status == "awaiting_review"
-    assert got.doc["v"] == 2 and got.doc_rev == 0
+    assert got.doc["v"] == 3 and got.doc_rev == 0          # wave 3b: new docs follow the rules of version 3
     assert got.doc["style"]["presetId"] == "neon"          # picked while processing
     assert (got.mezz_fps, got.mezz_cfr) == (29.97, True)
     assert got.audio_loudness["I"] == -20.0

@@ -12,7 +12,8 @@ digits and basic Latin, and stores three files under jobs/{id}/fonts/:
     {font}.{rev}.json    metrics in the fonts.json entry format, for the
                          web's registerCaptionFont(font, json, baseUrl) —
                          subsets.job.file names the woff2 relative to
-                         GET /jobs/{id}/fonts/
+                         GET /jobs/{id}/fonts/; ink.cjk is how far its
+                         glyphs reach above and below the baseline (em)
 
 `rev` is the first 8 hex digits of the woff2's sha256 (the CSS family is
 cc-{font}-{rev}, so a refreshed subset never collides with a loaded one).
@@ -122,6 +123,11 @@ def make(font_id: str, text: str, out_dir: str | Path) -> dict[str, Any]:
         "advances": fm.runs({cp: hmtx[sub_cmap[cp]][0] for cp in cps}),
         "kerning": fm.kerning_classes(fm.flatten_kerning(font, {"job": cps})),
     }
+    # how far the CJK glyphs reach past the cap band (boxes sized from the
+    # real ink, style.boxFit "ink"); an older web build ignores the field
+    cjk = fm.cjk_ink(font, cps)
+    if cjk:
+        metrics["ink"] = {"cjk": cjk}
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     files = {"woff2": out / f"{base}.woff2", "ttf": out / f"{base}.ttf",

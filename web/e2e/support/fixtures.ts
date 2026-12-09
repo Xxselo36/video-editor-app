@@ -55,6 +55,9 @@ export type SeedOptions = {
   format_warning?: string;
   /** false: a job from before the edit document (404 no_doc). */
   doc?: boolean;
+  /** Review seeds: the edit document's version (2: a project made before
+   *  doc version 3, whose shipped presets keep their old rules). */
+  doc_version?: number;
   /** false: no first-frame poster (an analysis from before UT5). */
   poster?: boolean;
   /** false: a job from before the filmstrip (UX7b; made on request). */
@@ -69,6 +72,10 @@ export type SeedOptions = {
   peaks?: "redirect";
   /** UX11: successful exports so far. */
   renders_ok?: number;
+  /** [w, h] of the video every render is made from (the export
+   *  quality's ceiling); null: a job analysed before it was recorded.
+   *  Default: a phone's 1080 x 1920 (1920 x 1080 landscape). */
+  video_size?: [number, number] | null;
   /** UX11 (review seeds): a finished speculative render — an export
    *  without changes is instant. */
   spec?: "ready";
@@ -124,6 +131,8 @@ export type StubJob = {
   /** UX11 */
   renders_ok: number;
   spec_status: string | null;
+  /** The latest export request's quality ("720", "1080", "2160"). */
+  render_quality?: string | null;
   /** The captions an export burns ("v2" once an export asked for them, UT4). */
   caption_engine?: string | null;
   social_caption: string;
@@ -143,7 +152,7 @@ export type StubWord = {
   nospeech?: boolean;
 };
 export type StubDoc = {
-  doc: { words: StubWord[]; style: { presetId: string }; rev: number };
+  doc: { words: StubWord[]; style: { presetId: string }; rev: number; v: number };
   rev: number;
   read_only: boolean;
 };

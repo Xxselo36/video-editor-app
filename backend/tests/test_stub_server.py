@@ -25,6 +25,8 @@ import pytest
 
 import stub_media
 
+from backend import doc as edit_doc
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 WEBM_MAGIC = b"\x1a\x45\xdf\xa3"
@@ -270,7 +272,10 @@ def test_doc_get_and_patch(stub):
     job = stub.json("POST", "/_test/seed/review", {})
     got = stub.json("GET", f"/jobs/{job['id']}/doc")
     doc = got["doc"]
-    assert (got["rev"], got["read_only"], doc["v"], doc["clips"]) == (0, False, 2, None)
+    # a new project's doc is of the current version (doc.py DOC_VERSION: 3)
+    assert (got["rev"], got["read_only"], doc["v"], doc["clips"]) == (
+        0, False, edit_doc.DOC_VERSION, None)
+    assert doc["v"] == 3
     assert doc["style"] == {"presetId": "power", "overrides": {}}
     assert [w["text"] for w in doc["words"][:3]] == ["Satz", "1", "hier."]
     w = dict(doc["words"][0], text="Szene")
@@ -286,6 +291,26 @@ def test_doc_get_and_patch(stub):
     old = stub.json("POST", "/_test/seed/review", {"doc": False})
     assert stub.call("GET", f"/jobs/{old['id']}/doc")[0] == 404
     assert stub.json("GET", f"/jobs/{old['id']}")["has_doc"] is False
+
+
+def test_a_doc_v2_project_keeps_its_version_when_edited(stub):
+    """A project made before doc version 3 (seed option doc_version) keeps
+    the shipped presets' old rules: GET /doc gives v 2 and a PATCH (which
+    cannot carry v) leaves it at 2."""
+    job = stub.json("POST", "/_test/seed/review", {"doc_version": 2})
+    got = stub.json("GET", f"/jobs/{job['id']}/doc")
+    assert (got["rev"], got["doc"]["v"]) == (0, 2)
+    w = dict(got["doc"]["words"][0], text="Szene")
+    assert stub.json("PATCH", f"/jobs/{job['id']}/doc", {
+        "base_rev": 0, "rev": 3, "words": {"upsert": [w]},
+        "style": {"presetId": "minimal", "overrides": {"y": 0.6}}}) == {"rev": 3}
+    again = stub.json("GET", f"/jobs/{job['id']}/doc")
+    assert (again["rev"], again["doc"]["v"]) == (3, 2)
+    assert again["doc"]["words"][0]["text"] == "Szene"
+    status, _, _ = stub.call("PATCH", f"/jobs/{job['id']}/doc",
+                             {"base_rev": 3, "rev": 4, "v": 3})
+    assert status == 400                      # "v" is not a patch field
+    assert stub.json("GET", f"/jobs/{job['id']}/doc")["doc"]["v"] == 2
 
 
 def test_whisper_like_times_touch_and_drift():
@@ -371,3 +396,61 @@ def test_r2_stub_lets_a_whole_run_open_its_uploads(tmp_path):
                                       {"filename": f"clip-{n}.mp4", "content_type": "video/mp4",
                                        "size": 3 * 1024 * 1024, "duration": 12})
             assert status == 200, f"init {n + 1}: {status} {raw[:300]!r}"
+
+
+def test_container_signatures():
+    """The stub's clips start a container; random bytes (the R2 suites'
+    payloads) and a text ffprobe takes for subtitles don't."""
+    import random
+
+    import stub_server
+    for path in (stub_media.grid()["src"], *(stub_media.refused_media(n) for n in stub_media.REFUSED_MEDIA)):
+        assert stub_server.has_container_signature(path.read_bytes()[:16]), path.name
+    assert stub_server.has_container_signature(b"\x1a\x45\xdf\xa3" + bytes(12))      # WebM
+    rnd = random.Random(7)
+    for _ in range(200):
+        assert not stub_server.has_container_signature(rnd.randbytes(16))
+    assert not stub_server.has_container_signature(b"[00:01.00]one\n[0")
+
+
+def _r2_upload(api: Api, data: bytes, name: str) -> str:
+    """The browser's multipart upload to the stub's moto: its storage key."""
+    init = api.json("POST", "/uploads/multipart/init",
+                    {"filename": name, "content_type": "video/mp4", "size": len(data), "duration": 12})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    ps = init["part_size"]
+    for p in init["parts"]:
+        n = p["part_number"]
+        req = urllib.request.Request(p["url"], data=data[(n - 1) * ps:n * ps], method="PUT",
+                                     headers={"Content-Type": "application/octet-stream"})
+        with opener.open(req, timeout=30) as r:
+            assert r.status == 200
+    api.json("POST", "/uploads/multipart/complete", {"ticket": init["ticket"]})
+    return init["storage_key"]
+
+
+def _post_job(api: Api, key: str, name: str):
+    boundary = uuid.uuid4().hex
+    fields = {"storage_key": key, "filename": name, "duration": "12", "settings": "{}"}
+    body = "".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+                   for k, v in fields.items()) + f"--{boundary}--\r\n"
+    return api.call("POST", "/jobs", body.encode(),
+                    headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+
+
+def test_r2_stub_takes_bytes_without_a_container_for_a_video(tmp_path):
+    """The R2 suites upload random bytes as videos. ffprobe takes some
+    for a stream of their own (here, deterministically: LRC subtitles),
+    and the backend's header probe then refused them (no_video) — a
+    suite going on to Let's go failed at random. The stub probes an
+    object without a container signature as unknown (accepted); a real
+    clip is still probed, so its refusal stays."""
+    with _running_stub(tmp_path, "--r2") as api:
+        lrc = b"".join(b"[00:%02d.00]line %d\n" % (i, i) for i in range(40))
+        key = _r2_upload(api, lrc, "lrc.mp4")
+        status, _, raw = _post_job(api, key, "lrc.mp4")
+        assert status == 200, raw[:300]
+        silent = stub_media.refused_media("silent.mp4").read_bytes()
+        key = _r2_upload(api, silent, "silent.mp4")
+        status, _, raw = _post_job(api, key, "silent.mp4")
+        assert status == 400 and json.loads(raw)["code"] == "no_audio", raw[:300]

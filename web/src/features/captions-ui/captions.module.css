@@ -152,10 +152,40 @@
   font: inherit;
   font-size: 12px;
   font-weight: 500;
+  text-align: center;
   cursor: pointer;
   transition:
     background-color var(--ed-fast, 0.14s) ease-out,
     color var(--ed-fast, 0.14s) ease-out;
+}
+/* Equal cells (the animation row): the six entrances in two lines of
+ * three in one well, a word-by-word style's four in one line. */
+.segGrid {
+  display: grid;
+  grid-template-columns: repeat(var(--seg-cols, 3), minmax(0, 1fr));
+  gap: 2px;
+}
+.seg.segGrid button,
+.phone .seg.segGrid button {
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A word-by-word style's four choices go to two lines of two where four
+ * cells would cut the longest label (Italian "Dissolvenza", German
+ * "Einblenden"): under 370 px of panel on a phone (13 px labels, phones
+ * narrower than about 400 px), under 320 px elsewhere (12 px). */
+@container (max-width: 370px) {
+  .phone .segGrid[data-cols="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 320px) {
+  .segGrid[data-cols="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .seg button:hover {
   color: var(--ed-text-1, #f4f4f6);
@@ -169,6 +199,15 @@
   height: 40px;
   padding: 0 12px;
   font-size: 13px;
+}
+/* Touch: a 44 px target for every choice (Aa / AA / aa differ only in case,
+ * so a mis-tap is easy); the row grows, the buttons keep their look. */
+@media (pointer: coarse) {
+  .seg button,
+  .phone .seg button {
+    height: auto;
+    min-height: 44px;
+  }
 }
 .barBtn {
   display: inline-flex;
@@ -243,6 +282,15 @@
 .grid + .label {
   margin-top: 16px;
 }
+/* the style sections: one rhythm, a little more air above a heading than under it */
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+section + .groups {
+  margin-top: 20px;
+}
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -305,6 +353,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A phone's three columns can be too narrow for a long name at 360 px
+ * (German "Untertitel-Balken", Italian "Parola per parola"): it takes a
+ * second line instead of an ellipsis. */
+.phone .tn {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .tile[aria-pressed="true"] .tn {
   color: var(--ed-text-1, #f4f4f6);
@@ -405,6 +464,8 @@
   flex-direction: column;
   gap: 12px;
   padding: 8px 0 4px;
+  /* its rows size by the panel's width (.segGrid[data-cols]) */
+  container-type: inline-size;
 }
 .row {
   display: flex;
@@ -436,15 +497,23 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  /* the edge keeps a near-black swatch (#16141C, the dark set of the box styles) visible on the panel */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
   cursor: pointer;
 }
 .phone .swatch {
   width: 32px;
   height: 32px;
 }
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ed-text-3, #8a8a95);
+}
 .swatch[aria-pressed="true"] {
   box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4),
     0 0 0 2px var(--ed-panel, #141418),
     0 0 0 4px var(--ed-brand, #8b5cf6);
 }
@@ -462,13 +531,28 @@
   height: 16px;
   accent-color: var(--ed-brand, #8b5cf6);
 }
+/* "Reset to the style's look" and "Save as default": side by side with
+ * room between them, one under the other where they don't fit; their
+ * hover fill reaches past the text, so the row starts 8 px further out. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin: 4px -8px 0;
+}
+.actions .note {
+  flex-basis: 100%;
+  margin: 8px 8px 0;
+}
 .reset {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   width: max-content;
+  max-width: 100%;
   height: 32px;
-  margin: 4px -8px 0;
+  margin: 0;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;

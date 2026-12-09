@@ -1,14 +1,29 @@
 /** Test helpers for the caption engine (vitest, Node). */
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fontsJson from "../fonts.json";
-import { setFontTables, type FontTables } from "../metrics";
+import { hasFontMetrics, registerFontMetrics, setFontTables, type FontMetricsJson, type FontTables } from "../metrics";
 import type { CaptionWord } from "../types";
 
 export const FONTS_DIR = fileURLToPath(new URL("../../../../public/fonts/captions/", import.meta.url));
+export const METRICS_DIR = fileURLToPath(new URL("../face-metrics/", import.meta.url));
 
+/** The metric tables of a built-in font, read from disk (face-metrics/<id>.json). */
+export function readFontMetrics(id: string): FontMetricsJson {
+  const file = (fontsJson as unknown as FontTables).fonts[id].metrics!;
+  return JSON.parse(readFileSync(METRICS_DIR + file, "utf8")) as FontMetricsJson;
+}
+
+/**
+ * The real manifest with every font's metric tables registered, at once
+ * (synchronous: what ensureFonts loads per font in the app).
+ */
 export function loadRealFonts(): FontTables {
   const tables = fontsJson as unknown as FontTables;
   setFontTables(tables);
+  for (const id of Object.keys(tables.fonts)) {
+    if (!hasFontMetrics(id)) registerFontMetrics(id, readFontMetrics(id));
+  }
   return tables;
 }
 

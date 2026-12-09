@@ -740,10 +740,64 @@ def test_render_r2_signature_takes_captions_last():
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
               and n.name == "render_r2")
     names = [a.arg for a in fn.args.args]
-    assert names[-1] == "captions" and ast.unparse(fn.args.defaults[-1]) == "None"
+    # captions, then the export quality's out_short: optional kwargs
+    # after the old ones (an API deployed before Modal leaves them out)
+    assert names[-2:] == ["captions", "out_short"]
+    assert [ast.unparse(d) for d in fn.args.defaults[-2:]] == ["None", "None"]
     src = (REPO / "backend" / "modal_render.py").read_text()
     # the Modal image builds the layer and points captions_v2 at it
     for needle in ("NODE_SHA256", "npm ci", "node build.mjs", "CLEO_CAPTION_LAYER_DIR",
                    '"web/public/fonts/captions"', '"web/src/lib/captions"'):
         assert needle in src, needle
     assert storage is not None
+
+
+def test_the_doc_version_reaches_the_layer(monkeypatch):
+    """Wave 3b: the render draws a doc's style under its own version's
+    rules — the spec carries the doc's `v`, the layer input passes it on,
+    and a spec of an API before wave 3b (none) means version 2."""
+    v3 = _job(doc={**_doc(), "v": 3})
+    assert C.build_spec(v3, UNITS, C.style_for(v3))["docVersion"] == 3
+    old = _job()                                                     # every doc before: v 2
+    spec = C.build_spec(old, UNITS, C.style_for(old))
+    assert spec["docVersion"] == 2
+    mapped = C.output_words(spec, [{"start": 0.0, "end": 3.0, "speed": 1.0}])
+    src = {"W": 540, "H": 960, "fps": 30.0}
+    assert C._layer_input({**spec, "docVersion": 3}, mapped, src, 90, [])["docVersion"] == 3
+    legacy = {k: v for k, v in spec.items() if k != "docVersion"}
+    assert C._layer_input(legacy, mapped, src, 90, [])["docVersion"] == 2
+
+
+@pytest.mark.parametrize("v, engine", [(2, "v1"), (3, "v2")])
+def test_one_word_in_russian_is_v2_only_in_version_3_docs(monkeypatch, v, engine):
+    """One Word (Anton, no Cyrillic) draws Russian in Oswald in docs of
+    version 3; a version-2 doc keeps today's answer (v1, script_unsupported)."""
+    monkeypatch.setenv("CLEO_CAPTION_ENGINE", "v2")
+    job = _job(language="ru", settings={"caption_style": "punch"},
+               doc={**_doc({"presetId": "punch", "overrides": {}}, lang="ru"), "v": v})
+    assert C.decide(job)[0] == engine
+    assert C.editor_engine(job) == engine
+
+
+# Wave 3b greyed these pairs (the style's face lacks letters of the
+# language) for docs of every version. An existing, not yet exported
+# version-2 project in one of them moves to v1 captions in the editor and
+# the export (before: v2, whose export stopped on the uncovered letters).
+NEWLY_GAPPED = [("karaoke", "vi"), ("reveal", "vi"), ("neon", "vi"), ("gradient", "vi"),
+                ("extrude", "vi"), ("marker", "vi"), ("metal", "vi"), ("mega", "vi"),
+                ("mega", "ro")]
+
+
+@pytest.mark.parametrize("pid, lang", NEWLY_GAPPED)
+def test_an_old_doc_in_a_newly_gapped_pair_previews_and_exports_v1(monkeypatch, pid, lang):
+    monkeypatch.setenv("CLEO_CAPTION_ENGINE", "v2")
+    monkeypatch.delenv("CLEO_CAPTION_PRESETS_LIVE", raising=False)
+    job = _job(language=lang, settings={"caption_style": pid},
+               doc=_doc({"presetId": pid, "overrides": {}}, lang=lang))
+    assert job.doc["v"] == 2
+    assert C.decide(job) == ("v1", f"script_unsupported:{pid}/{lang}")
+    assert C.editor_engine(job) == "v1"
+    # the same style in a language its face draws stays v2
+    ok = _job(language="de", settings={"caption_style": pid},
+              doc=_doc({"presetId": pid, "overrides": {}}, lang="de"))
+    assert C.decide(ok) == ("v2", f"v2:{pid}") and C.editor_engine(ok) == "v2"

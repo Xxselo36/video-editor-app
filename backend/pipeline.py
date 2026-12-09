@@ -298,6 +298,50 @@ def _video_size(path: str) -> tuple[int, int] | None:
         return None
 
 
+def _size_list(size: tuple[int, int] | None) -> list[int] | None:
+    """(w, h) as the job stores it ([w, h]), None when unknown."""
+    return [int(size[0]), int(size[1])] if size else None
+
+
+def scaled_size(w: int, h: int, short: int) -> tuple[int, int]:
+    """(w, h) scaled so its short side is `short`, both even (libx264
+    yuv420p); never larger than (w, h)."""
+    f = min(1.0, short / max(1, min(w, h)))
+    return (max(2, int(round(w * f / 2)) * 2),
+            max(2, int(round(h * f / 2)) * 2))
+
+
+def format_size(fmt: str, out_short: int | None = None) -> tuple[int, int]:
+    """EXPORT_FORMATS[fmt] at the export's quality: the 1080 baseline,
+    scaled down so its short side is `out_short` when that is smaller
+    (a 720p export's 9:16 is 720x1280, not 1080x1920). Never larger."""
+    tw, th = EXPORT_FORMATS[fmt]
+    return scaled_size(tw, th, int(out_short)) if out_short else (tw, th)
+
+
+def _scale_down(path: Path, out_short: int) -> None:
+    """The v1 primary at an export quality below the mezz's (exports.py
+    out_short_side): scaled in place so its short side is `out_short`,
+    audio as it is. Nothing when it is that small already."""
+    size = _video_size(str(path))
+    if not size or min(size) <= out_short:
+        return
+    tw, th = scaled_size(size[0], size[1], out_short)
+    tmp = path.with_name(path.stem + "_q.mp4")
+    cmd = [get_ffmpeg_path(), "-y", "-v", "error", "-i", str(path),
+           "-vf", f"scale={tw}:{th}:flags=lanczos,setsar=1",
+           "-c:v", "libx264",
+           "-preset", os.environ.get("CLEO_FINAL_PRESET", "veryfast"),
+           "-crf", os.environ.get("CLEO_FINAL_CRF", "20"),
+           *_threads(), *BT709_TV_ARGS, "-c:a", "copy",
+           "-movflags", "+faststart", str(tmp)]
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if r.returncode != 0 or not tmp.is_file():
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"scaling the export failed (exit {r.returncode})")
+    os.replace(tmp, path)
+
+
 def _export_format(
     input_path: str,
     output_path: str,
@@ -2718,6 +2762,11 @@ def analyze_only(
         "doc": doc,
         "mezz_fps": round(mezz_fps, 4) if mezz_fps else None,
         "mezz_cfr": mezz_cfr,
+        # The upload's frame as shown and the mezz's (what every render
+        # is made from: the ceiling of an export's quality, exports.py
+        # export_qualities).
+        "source_size": _size_list(_display_size(input_path)),
+        "video_size": _size_list(_video_size(normalized_path)),
         "audio_loudness": audio["loudness"],
         "peaks_path": peaks_path if audio["peaks"] else None,
         "poster_path": poster_path if poster_ok else None,
@@ -2754,7 +2803,8 @@ def _analysis_doc(result: Any, subtitles: list, cleaned: dict[int, str],
 # Job fields of an analysis result besides the ones every release wrote
 # (UT3); the doc is committed through backend.doc.commit_change.
 _ANALYSIS_FIELDS = ("mezz_fps", "mezz_cfr", "audio_loudness",
-                    "format_warning", "cut_suggestions")
+                    "format_warning", "cut_suggestions", "source_size",
+                    "video_size")
 
 
 def analysis_fields(res: dict[str, Any]) -> dict[str, Any]:
@@ -4237,6 +4287,7 @@ def render_to_dir(
     timings: dict[str, float] | None = None,
     captions: dict[str, Any] | None = None,
     fetch: Callable[[str, str], Any] | None = None,
+    out_short: int | None = None,
 ) -> dict[str, Any]:
     """burn → concat → effects → thumbnail → formats → hook cuts, all in
     `out_dir` (render_r2 on Modal). `segments` / `effects` come from
@@ -4248,7 +4299,11 @@ def render_to_dir(
     cut, caption layer, audio and encode in one pass
     (captions_v2.render_primary) instead of burn → concat → effects;
     `fetch(key, path)` gets the job's CJK font subset. None: v1, as
-    before."""
+    before.
+
+    `out_short`: the export's quality below the mezz's (exports.py
+    out_short_side): the primary's short side in px, scaled down in the
+    v2 encode itself (v1: one more encode). None: the mezz's size."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     stage = progress_cb or (lambda msg, pct: None)
@@ -4268,7 +4323,8 @@ def render_to_dir(
         info = captions_v2.render_primary(
             str(mezz_path), str(primary), segments, effects, captions,
             out / "captions", fetch=fetch, timings=timings,
-            cancel_check=cancel_check)
+            cancel_check=cancel_check,
+            **({"out_short": out_short} if out_short else {}))
         shutil.rmtree(out / "captions", ignore_errors=True)
         print(f"[captions] v2 primary: {info['frames']} frames, "
               f"{info['clips']} clip(s), {info['path']} path, band "
@@ -4278,7 +4334,11 @@ def render_to_dir(
         _render_v1_primary(mezz_path, primary, segments, effects, subtitles,
                            caption_preset, cut_style, language, parallelism,
                            stage, cancel_check, lap)
-    return _finish_render(out, primary, output_formats, hooks, stage, lap)
+        if out_short:
+            _scale_down(primary, int(out_short))
+            lap("scale")
+    return _finish_render(out, primary, output_formats, hooks, stage, lap,
+                          out_short=out_short)
 
 
 def _render_v1_primary(mezz_path, primary: Path, segments, effects,
@@ -4327,8 +4387,10 @@ def _render_v1_primary(mezz_path, primary: Path, segments, effects,
 
 
 def _finish_render(out: Path, primary: Path, output_formats, hooks, stage,
-                   lap) -> dict[str, Any]:
-    """render_to_dir after the primary: thumbnail → formats → hooks."""
+                   lap, out_short: int | None = None) -> dict[str, Any]:
+    """render_to_dir after the primary: thumbnail → formats → hooks.
+    `out_short`: the extra formats are made at the export's quality too
+    (format_size), never scaled back up from a smaller primary."""
     thumb = out / "thumb.jpg"
     _generate_thumbnail(str(primary), str(thumb))
     lap("thumbnail")
@@ -4340,7 +4402,7 @@ def _finish_render(out: Path, primary: Path, output_formats, hooks, stage,
         size = _video_size(str(primary))
 
         def _do(fmt: str) -> tuple[str, str]:
-            tw, th = EXPORT_FORMATS[fmt]
+            tw, th = format_size(fmt, out_short)
             if size == (tw, th):
                 return fmt, str(primary)   # same size: alias the primary
             path = out / f"{fmt.replace(':', 'x')}.mp4"
@@ -4454,6 +4516,7 @@ def render_to_keys(
     store: str | None = None,
     mezz_bytes: int | None = None,
     captions: dict[str, Any] | None = None,
+    out_short: int | None = None,
 ) -> dict[str, Any]:
     """Render job `job_id` (generation `gen`) from its mezz object into
     keys under `out_prefix`, both in `store` (the job's, media.store_of).
@@ -4464,7 +4527,11 @@ def render_to_keys(
     `captions` (UT4, captions_v2.prepare_render): a v2 render. It runs
     on render_r2 or locally (render_to_dir); the volume path
     (render_burn_concat) and a machine without the caption layer render
-    v1 instead (logged)."""
+    v1 instead (logged).
+
+    `out_short` (exports.py out_short_side): the export's short side in
+    px when its quality is below the mezz's; None renders at the mezz's
+    size, as before."""
     import functools
     from backend import media
 
@@ -4491,7 +4558,8 @@ def render_to_keys(
                 output_formats=settings.get("output_formats") or [],
                 hooks=hooks, _stage=_stage, cancel_check=cancel_check,
                 mezz_bytes=mezz_bytes,
-                **({"captions": captions} if captions else {}))
+                **({"captions": captions} if captions else {}),
+                **({"out_short": int(out_short)} if out_short else {}))
         except _RenderR2Missing as e:
             print(f"[modal] render_r2 is not deployed ({e}) — rendering "
                   "on the volume path (render_burn_concat)", flush=True)
@@ -4531,7 +4599,8 @@ def render_to_keys(
             settings.get("output_formats") or [], hooks,
             progress_cb=progress_cb, cancel_check=cancel_check,
             timings=timings, captions=captions,
-            fetch=functools.partial(media.get_file, store=where))
+            fetch=functools.partial(media.get_file, store=where),
+            out_short=out_short)
         _stage(errors.stage_message("render.finish"), 99)
         result = store_render_files(
             files, out_prefix, functools.partial(media.put_file, store=where))
@@ -4544,8 +4613,16 @@ def render_to_keys(
         disabled_cuts=disabled_cuts, duration=duration,
         progress_cb=progress_cb, cancel_check=cancel_check, hooks=hooks,
         use_modal=use_modal)
+    files = _files_of(res, str(out_dir))
+    if out_short:
+        # render_only makes the extra formats and hook clips at the
+        # mezz's size too: every file follows the export's quality.
+        for path in dict.fromkeys(
+                [files["primary"], *files["formats"].values(),
+                 *(h["path"] for h in files["hooks"])]):
+            _scale_down(Path(path), int(out_short))
     _stage(errors.stage_message("render.finish"), 99)
-    return store_render_files(_files_of(res, str(out_dir)), out_prefix,
+    return store_render_files(files, out_prefix,
                               functools.partial(media.put_file, store=where))
 
 
@@ -4567,6 +4644,7 @@ def _try_modal_render_r2(
     cancel_check: Callable[[], bool] | None = None,
     mezz_bytes: int | None = None,
     captions: dict[str, Any] | None = None,
+    out_short: int | None = None,
 ) -> dict[str, Any]:
     """render_r2 on Modal: reads the mezz from R2, writes every output
     under `out_prefix`, returns their keys and sizes. Same policy as
@@ -4615,7 +4693,10 @@ def _try_modal_render_r2(
                     # Only for v2 renders: a render_r2 deployed before
                     # UT4 doesn't take the argument (deploy Modal before
                     # the API: v2 is the CLEO_CAPTION_ENGINE default).
-                    **({"captions": captions} if captions else {}))
+                    **({"captions": captions} if captions else {}),
+                    # Only for an export below the mezz's quality (720p
+                    # of a 1080p video): deploy Modal before the API.
+                    **({"out_short": int(out_short)} if out_short else {}))
                 result = _await_modal_call(fn, call, t0, deadline_s,
                                            len(segments), _stage,
                                            cancel_check)

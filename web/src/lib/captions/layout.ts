@@ -20,9 +20,10 @@
  * characters inside a token), and no space is put between two CJK words.
  */
 import { isEmphasis } from "./emphasis";
-import { faceChain, stripUndrawable } from "./fonts";
-import { measureText, requireFont } from "./metrics";
-import { joinsWithoutSpace, scriptOfLang, segmentsWithoutSpaces, wordScript } from "./scripts";
+import { faceChain, highlightFontId, stripUndrawable } from "./fonts";
+import { FONT_OVERFLOW, INK_PAD } from "./draw";
+import { devanagariInkBoxes, inkOf, measureText, requireFont } from "./metrics";
+import { joinsWithoutSpace, lowerText, scriptOfLang, segmentsWithoutSpaces, wordScript } from "./scripts";
 import type { CaptionStyle, CaptionWord, LineBox, Page, PageLayout, PageWord, Script, WordBox } from "./types";
 
 export type LayoutOptions = {
@@ -91,6 +92,7 @@ function breakIndex(breaks: readonly number[]): (x: number) => number | undefine
 }
 
 export function caseText(text: string, mode: CaptionStyle["font"]["case"], lang?: string): string {
+  if (mode === "lower") return lowerText(text, lang);
   if (mode !== "upper") return text;
   try {
     return text.toLocaleUpperCase(lang ? lang.split(/[-_]/)[0] : undefined);
@@ -237,6 +239,8 @@ export type Geometry = {
   pxExact: number;
   maxEm: number;
   spaceEm: number;
+  /** Box mode "word": the least space between two words in em (two pills never touch), also between two CJK words. */
+  pillGapEm?: number;
   langScript: Script;
 };
 
@@ -263,14 +267,119 @@ export function geometry(style: CaptionStyle, W: number, H: number, lang?: strin
   const space = (font.advance(0x20) ?? font.upm * 0.26) / font.upm;
   // a scaled active word needs room so it never touches its neighbours
   const grow = style.highlight.mode === "scale" ? ((style.highlight.scale ?? 1.12) - 1) * 2.2 : 0;
-  return { px, pxExact, maxEm, spaceEm: space * style.layout.wordSpacing + grow, langScript: scriptOfLang(lang) };
+  const spaceEm = space * style.layout.wordSpacing + grow;
+  const pills = pillShape(style);
+  // box mode "word": two pills never touch, whatever the font's space
+  const out: Geometry = { px, pxExact, maxEm, spaceEm, langScript: scriptOfLang(lang) };
+  if (pills) {
+    out.spaceEm = Math.max(spaceEm, pills.gap);
+    out.pillGapEm = pills.gap;
+  }
+  return out;
 }
 
+/** Box mode "word": the clear space between two pills, × font size (beyond their padding). */
+export const PILL_GAP = 0.08;
+
+/** Box mode "word": the pills' padding, corner radius and least distance between two words, in em. */
+function pillShape(style: CaptionStyle): { padX: number; radius: number; gap: number } | null {
+  const B = style.box;
+  if (B?.mode !== "word") return null;
+  const H = style.highlight;
+  // the spoken word's pill (highlight "box") is drawn over the word's own
+  const own = H.mode === "box";
+  const padX = Math.max(B.padX, own ? (H.padX ?? 0.18) : 0);
+  const radius = Math.max(B.radius, own ? (H.radius ?? 0.18) : 0);
+  return { padX, radius, gap: 2 * padX + PILL_GAP };
+}
+
+/**
+ * Box mode "word" with boxFit "ink": how much wider than its padding a
+ * Devanagari word's pill must be, [left, right] in em, so every glyph's ink
+ * box stays inside the pill's rounded ends (the curl of ई / ी reaches
+ * about 0.15 em past the advance, at the very top of the ink). Assumes the
+ * lowest pill top and bottom the page can give the word (its own ink, or
+ * the cap band, plus the padding) and the largest corner radius, so the
+ * real pill always holds its letters. null: no extension (other scripts,
+ * or the shaper not loaded yet).
+ */
+export function pillReach(text: string, chain: Parameters<typeof devanagariInkBoxes>[1], style: CaptionStyle): [number, number] | null {
+  const shape = pillShape(style);
+  if (!shape || style.boxFit !== "ink") return null;
+  const boxes = devanagariInkBoxes(text, chain);
+  if (!boxes || !boxes.length) return null;
+  const font = requireFont(style.font.id);
+  const capH = font.capHeight / font.upm;
+  const B = style.box!;
+  const band = style.font.case === "upper" ? { above: capH + 0.02, below: 0.04 } : { above: capH + 0.07, below: 0.24 };
+  let inkTop = -Infinity;
+  let inkBottom = -Infinity;
+  for (const b of boxes) {
+    inkTop = Math.max(inkTop, b[2]);
+    inkBottom = Math.max(inkBottom, b[3]);
+  }
+  // the pill's edges above and below the baseline (textBand with boxFit "ink", then the padding)
+  const top = Math.max(band.above, inkTop + INK_PAD - B.padY) + B.padY;
+  const bottom = Math.max(band.below, inkBottom + INK_PAD - B.padY) + B.padY;
+  const r = Math.min(shape.radius, (top + bottom) / 2);
+  // how far the rounded end is in from the pill's side, at depth d below its top (or above its bottom)
+  const cut = (d: number) => (d >= r ? 0 : r - Math.sqrt(r * r - (r - d) * (r - d)));
+  const em = measureText(text, chain).em;
+  let left = 0;
+  let right = 0;
+  for (const [x0, x1, t, b] of boxes) {
+    const inset = Math.max(INK_PAD, cut(Math.min(top - t, bottom - b)));
+    right = Math.max(right, x1 + inset - (em + shape.padX));
+    left = Math.max(left, -shape.padX - (x0 - inset));
+  }
+  return left > 0 || right > 0 ? [Math.max(0, left), Math.max(0, right)] : null;
+}
+
+/**
+ * "font" highlight: a word's slot is its own width plus at most this share
+ * of a space for its spoken face. Not the wider of both faces, which left
+ * every word that is not being spoken in a slot too wide for it: draw.ts
+ * lets the spoken word overflow its slot a little (FONT_OVERFLOW) and
+ * compresses it beyond that, so nothing reflows when the spoken word
+ * changes and the gaps stay even.
+ */
+export const FONT_SLOT_ALLOW = 0.25;
+
+/**
+ * "font" highlight: the share of its own width the spoken word keeps at
+ * least (highlight.keep, default this). A word whose spoken face is so much
+ * wider that slot + 2 × FONT_OVERFLOW would compress it further gets a
+ * wider slot instead: slightly wider gaps around that word, no squashed
+ * letters (catalogue v2 §1 #5: Light & Bold ≥ 95 %, Serif Mix ≥ 90 %).
+ */
+export const FONT_KEEP = 0.9;
+
 function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: string): PageWord[] {
+  const alt = highlightFontId(style);
   const words = units.map((u): PageWord => {
     const text = caseText(u.source, style.font.case, lang);
     const script = wordScript(text, geo.langScript);
-    const m = measureText(text, faceChain(style.font.id, lang, script));
+    const chain = faceChain(style.font.id, lang, script, style.font.fallbacks);
+    const m = measureText(text, chain);
+    // "font" highlight: the word measured in the spoken face too (both
+    // chains are strict: ensureFonts loads their tables first)
+    const altChain = alt ? faceChain(alt, lang, script) : null;
+    const a = altChain ? measureText(text, altChain) : null;
+    // the slot's room beyond the word's own width: at most FONT_SLOT_ALLOW of a space,
+    // more only where the spoken word would otherwise keep less than `keep` of its width
+    const keep = style.highlight.keep ?? FONT_KEEP;
+    const allow = a
+      ? Math.max(Math.min(Math.max(0, a.em - m.em), FONT_SLOT_ALLOW * geo.spaceEm), keep * a.em - 2 * FONT_OVERFLOW * geo.spaceEm - m.em)
+      : 0;
+    // boxFit "ink": how far the word's letters reach (only for such styles,
+    // so every other style's pages stay exactly as they were); with a
+    // "font" highlight, the farther of both faces
+    let ink = style.boxFit === "ink" ? inkOf(text, chain) : null;
+    if (ink && altChain) {
+      const b = inkOf(text, altChain);
+      if (b) ink = [Math.max(ink[0], b[0]), Math.max(ink[1], b[1])];
+    } else if (style.boxFit === "ink" && altChain) ink = inkOf(text, altChain);
+    const pill = geo.pillGapEm !== undefined ? pillReach(text, chain, style) : null;
     return {
       index: u.index,
       ...(u.id ? { id: u.id } : {}),
@@ -280,13 +389,20 @@ function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: s
       end: Math.max(u.start, u.end),
       emphasis: isEmphasis(u.source),
       script,
-      em: m.em,
+      em: m.em + allow,
+      ...(a ? { emOwn: m.em, emAlt: a.em } : {}),
       spaceAfterEm: geo.spaceEm,
-      ...(m.approximate ? { approximate: true } : {}),
+      ...(m.approximate || a?.approximate ? { approximate: true } : {}),
+      ...(ink ? { ink } : {}),
+      ...(pill ? { pill } : {}),
     };
   });
   for (let i = 0; i + 1 < words.length; i++) {
-    if (joinsWithoutSpace(words[i].text, words[i + 1].text)) words[i].spaceAfterEm = 0;
+    const w = words[i];
+    if (geo.pillGapEm !== undefined) {
+      // box mode "word": every word its own pill, CJK words too, wider by what its letters need
+      w.spaceAfterEm = Math.max(geo.spaceEm, geo.pillGapEm + (w.pill?.[1] ?? 0) + (words[i + 1].pill?.[0] ?? 0));
+    } else if (joinsWithoutSpace(w.text, words[i + 1].text)) w.spaceAfterEm = 0;
   }
   return words;
 }
@@ -332,7 +448,7 @@ export function buildPages(
   else {
     units = [];
     words.forEach((w, index) => {
-      const source = clean(stripUndrawable(w.text, style.font.id, lang).text);
+      const source = clean(stripUndrawable(w.text, style.font.id, lang, highlightFontId(style), style.font.fallbacks).text);
       if (!source) return;
       units.push({ index, ...(w.id ? { id: w.id } : {}), source, start: w.start, end: w.end, breakBefore: w.breakBefore });
     });
@@ -510,6 +626,13 @@ export function layoutPage(page: Page, style: CaptionStyle, opts: { W: number; H
     let x = cx - width / 2;
     const boxes: WordBox[] = ws.map((w, j) => {
       const box: WordBox = { k: k + j, text: w.text, x, width: w.em * px, baseline, px };
+      if (w.pill) box.pill = [w.pill[0] * px, w.pill[1] * px];
+      if (w.ink) box.ink = [w.ink[0] * px, w.ink[1] * px];
+      if (w.emOwn !== undefined && w.emAlt !== undefined) {
+        // the space after the word (0 only between two CJK words: then the one before it)
+        const space = w.spaceAfterEm || page.words[Math.max(0, k + j - 1)].spaceAfterEm;
+        box.slot = { own: w.emOwn * px, alt: w.emAlt * px, space: space * px };
+      }
       x += w.em * px + w.spaceAfterEm * px;
       return box;
     });
@@ -517,6 +640,12 @@ export function layoutPage(page: Page, style: CaptionStyle, opts: { W: number; H
     k += count;
   });
   const approximate = page.words.some((w) => w.approximate === true);
+  // boxFit "ink": the page's ink, one height for every box of the page
+  let ink: PageLayout["ink"];
+  for (const w of page.words) {
+    if (!w.ink) continue;
+    ink = ink ? { top: Math.max(ink.top, w.ink[0]), bottom: Math.max(ink.bottom, w.ink[1]) } : { top: w.ink[0], bottom: w.ink[1] };
+  }
   const layout: PageLayout = {
     W,
     H,
@@ -533,6 +662,7 @@ export function layoutPage(page: Page, style: CaptionStyle, opts: { W: number; H
       bottom: lines[lines.length - 1].baseline + px * 0.22,
     },
     approximate,
+    ...(ink ? { ink } : {}),
   };
   layoutCache.set(page, { key, layout });
   return layout;

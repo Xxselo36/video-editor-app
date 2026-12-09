@@ -3337,7 +3337,8 @@ def _run_render_inner(
         _db_retry(job_id, "starting the render", store.update, job_id,
                   status="processing", **errors.stage_fields(
                       errors.stage_message("render.prepare", "Rendering…")),
-                  progress=1.0, queue_position=None)
+                  progress=1.0, queue_position=None,
+                  render_started_at=time.time())
         gen = max(1, int(job.render_gen or 0))
         out_prefix = f"{media.job_prefix(job_id)}r{gen}/"
         where = media.store_of(job)
@@ -3361,6 +3362,10 @@ def _run_render_inner(
             stop = ({"cancel_check": lambda: _deleted_meanwhile(job_id)}
                     if _accepts(pipeline.render_to_keys, "cancel_check")
                     else {})
+            # A quality below the mezz's: the export scaled down.
+            short = exports.out_short_side(job, job.render_quality)
+            if short and _accepts(pipeline.render_to_keys, "out_short"):
+                stop["out_short"] = short
             result = pipeline.render_to_keys(
                 job_id=job_id, gen=gen, mezz_key=mezz_key,
                 out_prefix=out_prefix, store=where,
@@ -3613,7 +3618,8 @@ def _queue_start_render(job_id: str, edited: list | None, disabled_cuts: list,
                         owner_id: str | None, plan: str | None,
                         before: dict | None = None,
                         v2: bool = False,
-                        units_of: Callable[[Job], list | None] | None = None
+                        units_of: Callable[[Job], list | None] | None = None,
+                        quality: str | None = None,
                         ) -> int | None:
     """POST /render: the compare-and-set to processing and the render
     task, in one transaction. None: not in review (409), or `units_of`
@@ -3636,7 +3642,7 @@ def _queue_start_render(job_id: str, edited: list | None, disabled_cuts: list,
         return dict(status="processing", **_RENDER_STARTED, progress=1.0,
                     **errors.no_error(), queue_position=None,
                     render_gen=int(cur.render_gen or 0) + 1,
-                    **_render_start_fields(cur, v2))
+                    **_render_start_fields(cur, v2, quality))
 
     def _payload(written: dict | None) -> dict:
         return {"v": taskq.WORKER_PROTOCOL, "job_id": job_id,
@@ -5659,7 +5665,8 @@ def _doc_captions(job: Job) -> dict[str, Any]:
         "caption_engine": captions_v2.editor_engine(job),
         "render_style": style,
         "presets_live": edit_doc.live_presets(),
-        "recommended": [p for p in edit_doc.recommended(lang, aspect, wps, style["presetId"])
+        "recommended": [p for p in edit_doc.recommended(lang, aspect, wps, style["presetId"],
+                                                         edit_doc.doc_version(doc))
                         if p != "none"][:3],
     }
 
@@ -8253,6 +8260,10 @@ def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
         "spec_ready": bool(ready and job.status == "awaiting_review"),
         # The primary's frame ("9:16", "16:9" or "original").
         "output_aspect": _output_aspect(job),
+        # The export's quality: the ones it offers (up to the video's
+        # own) and the one picked unless the user picks another.
+        "export_qualities": exports.export_qualities(job),
+        "export_quality_default": exports.default_quality(job),
         # The file name each download gets (Save / Share names the file).
         "download_names": {
             fmt: _download_name(job, fmt)
@@ -8301,12 +8312,15 @@ def _render_caps(job: Job, user: User | None) -> None:
     _check_spend_cap(export=True)
 
 
-def _render_start_fields(cur: Job, v2: bool = False) -> dict[str, Any]:
+def _render_start_fields(cur: Job, v2: bool = False,
+                         quality: str | None = None) -> dict[str, Any]:
     """What every user export writes when it starts, besides the status:
-    which client exported (exports.is_v2), its request time (the daily
-    cap counts every export) and a speculative render it doesn't take
-    over marked stale."""
+    which client exported (exports.is_v2), its quality (the render reads
+    it from the job), its request time (the daily cap counts every
+    export) and a speculative render it doesn't take over marked stale."""
     out: dict[str, Any] = {"export_client": "v2" if v2 else None,
+                           "render_quality": quality,
+                           "render_started_at": None,
                            "render_times": [
                                *exports.recent_renders(cur.render_times),
                                time.time()]}
@@ -8640,7 +8654,8 @@ def _spec_failed(job_id: str, gen: int) -> None:
               f"failed: {e}", flush=True)
 
 
-def _promote_spec(job_id: str, units_digest: str) -> bool:
+def _promote_spec(job_id: str, units_digest: str,
+                  quality: str | None = None) -> bool:
     """POST /render of exactly what the finished speculative render
     shows: its files become the job's export — instant, free, not
     counted (renders_ok, fair use, the daily cap)."""
@@ -8677,6 +8692,7 @@ def _promote_spec(job_id: str, units_digest: str) -> bool:
             hook_clips=list(spec.get("hook_clips") or []),
             media_bytes=media_bytes,
             export_captions=spec.get("export_captions"),
+            render_quality=quality,
             spec={**spec, "status": "promoted"})
     try:
         if store.modify(job_id, change) is None:
@@ -8746,13 +8762,22 @@ def post_render(job_id: str, payload: dict,
     disabled_cuts = payload.get("disabled_cuts") or []
     if not isinstance(disabled_cuts, list):
         raise HTTPException(400, "payload.disabled_cuts must be a list")
+    # The export's quality: up to the video's own (one above it is
+    # capped there), the default without one (exports.pick_quality).
+    try:
+        quality = exports.pick_quality(job, payload.get("quality"))
+    except ValueError:
+        raise HTTPException(400, "payload.quality must be one of "
+                                 + ", ".join(exports.QUALITIES))
 
     # The instant export compares the captions with the speculative
-    # render's (its own compare-and-set re-checks every revision).
+    # render's (its own compare-and-set re-checks every revision). The
+    # speculative render has the mezz's size: not for a quality below it.
     if (v2 and isinstance(job.spec, dict) and job.spec.get("status") == "done"
             and not disabled_cuts
+            and exports.out_short_side(job, quality) is None
             and _promote_spec(job_id, exports.units_hash(
-                exports.stored_units(job) if stored else edited))):
+                exports.stored_units(job) if stored else edited), quality)):
         out = _job_out(store.get(job_id), user)
         out.update(instant=True, cost_seconds=0, gen=job.spec.get("gen"))
         return out
@@ -8786,7 +8811,8 @@ def post_render(job_id: str, payload: dict,
         # (the unique active-task index guards it too, across replicas).
         task_id = _queue_start_render(job_id, edited, disabled_cuts,
                                       job.owner_id, job.plan, before, v2,
-                                      units_of if stored else None)
+                                      units_of if stored else None,
+                                      quality)
         if task_id is None:
             if refused:
                 raise ApiRefusal(422, "needs_editor")
@@ -8824,7 +8850,7 @@ def post_render(job_id: str, payload: dict,
         return dict(status="processing", **_RENDER_STARTED, progress=1.0,
                     **errors.no_error(), queue_position=None,
                     render_gen=int(cur.render_gen or 0) + 1,
-                    **_render_start_fields(cur, v2))
+                    **_render_start_fields(cur, v2, quality))
     if not store.modify(job_id, _start):
         if refused:
             raise ApiRefusal(422, "needs_editor")

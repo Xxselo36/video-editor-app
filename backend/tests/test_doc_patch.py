@@ -77,6 +77,34 @@ def test_patch_style_format_words(client):
                                                          "w0004": {"sizeScale": 0.8}}
 
 
+def test_case_lower_is_a_valid_override(client):
+    """Customize "aa" (wave 3a): lower case is saved like "none" and "upper"."""
+    job = _review_job()
+    for rev, case in enumerate(("lower", "none", "upper"), start=1):
+        style = {"presetId": "power", "overrides": {"case": case}}
+        r = _patch(client, job.id, {"base_rev": rev - 1, "rev": rev, "style": style})
+        assert r.status_code == 200, r.text
+        assert store.get(job.id).doc["style"] == style
+    assert D.validate_overrides({"case": "lower"}) == {"case": "lower"}
+
+
+def test_customize_animations_are_valid_overrides(client):
+    """Customize's animation row (wave 3b): the page entrances Rise, Bounce and
+    Stomp and, for word-by-word styles, Typing are saved like None, Pop and
+    Fade; the engine's own names ("wipe") and other spellings are refused."""
+    job = _review_job()
+    for rev, anim in enumerate(("rise", "bounce", "stomp", "typing", "none", "pop", "fade"), start=1):
+        style = {"presetId": "reveal" if anim == "typing" else "power", "overrides": {"animation": anim}}
+        r = _patch(client, job.id, {"base_rev": rev - 1, "rev": rev, "style": style})
+        assert r.status_code == 200, r.text
+        assert store.get(job.id).doc["style"] == style
+    assert D.ANIMATIONS == ("none", "pop", "fade", "rise", "bounce", "stomp", "typing")
+    for bad in ("wipe", "Rise", "slide", "", None, 1):
+        with pytest.raises(D.DocError) as e:
+            D.validate_overrides({"animation": bad})
+        assert e.value.status == 400 and e.value.code == "bad_style"
+
+
 def test_get_doc_tells_the_editor_about_captions(client, monkeypatch):
     """UT5: the engine the editor previews for, the style an export draws
     now, the live presets and the recommended ones."""
@@ -90,7 +118,10 @@ def test_get_doc_tells_the_editor_about_captions(client, monkeypatch):
     monkeypatch.delenv("CLEO_CAPTION_ENGINE")
     assert body["render_style"] == {"presetId": "power", "overrides": {}}
     assert body["presets_live"] == list(D.PRESET_IDS)
-    assert len(body["recommended"]) == 3 and "power" in body["recommended"]
+    # the fixture's speaker is slow (< 2 words/s): catalogue v2 §9 puts Karaoke,
+    # Follow Along and Minimal on top (the two-preset rule before it left room
+    # for the current style, Power, as the third)
+    assert body["recommended"] == ["karaoke", "card", "minimal"]
     # before the first editor save, a v1 caption_preset decides the export's look
     v1 = _review_job(settings={"caption_preset": "clean"})
     assert client.get(f"/jobs/{v1.id}/doc").json()["render_style"] == {
@@ -167,6 +198,8 @@ def test_state_guards(client):
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"offsetMs": 400}}}, "bad_style"),
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"font": "x"}}}, "bad_style"),
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"textColor": "red"}}}, "bad_style"),
+    ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"case": "Lower"}}}, "bad_style"),
+    ({"base_rev": 0, "rev": 1, "style": {"presetId": "power", "overrides": {"case": "title"}}}, "bad_style"),
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power",
                                          "overrides": {"captions": {"w1": {"y": 2}}}}}, "bad_style"),
     ({"base_rev": 0, "rev": 1, "style": {"presetId": "power",

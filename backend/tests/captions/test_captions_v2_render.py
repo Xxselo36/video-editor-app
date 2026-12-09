@@ -407,6 +407,177 @@ def test_none_style_cuts_without_a_layer(tone_src, tmp_path):
     assert res["band"] is None and out.is_file()
 
 
+# ── catalogue v2, wave 2: the new looks in the export ───────────────
+
+
+WAVE2 = ("headline", "sticker", "banner", "comic", "pills", "scribble", "card",
+         "chat", "news", "cinema")
+DE_WORDS = [{"id": f"d{i}", "text": t, "start": 0.3 + 0.4 * i, "end": 0.6 + 0.4 * i}
+            for i, t in enumerate("Größe Straße Übung drei Tipps für mehr Reichweite".split())]
+
+
+@pytest.mark.parametrize("preset", WAVE2)
+def test_wave2_looks_plan_with_their_own_fonts(preset):
+    """The layer knows each new look (an older layer would fall back to
+    Power) and lays it out with real fonts, umlauts and ß included."""
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(DE_WORDS, preset=preset, lang="de")
+    plan = C.layer_plan(C._layer_input(spec, {"words": DE_WORDS, "breaks": []}, src, 100, []))
+    assert plan["presetId"] == preset
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["band"] and 0 < plan["band"]["top"] < H
+    assert plan["pages"] >= 1
+
+
+def test_news_bar_runs_the_frames_full_width():
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(DE_WORDS, preset="news", lang="de")
+    mapped = {"words": DE_WORDS, "breaks": []}
+    band = C.layer_plan(C._layer_input(spec, mapped, src, 100, []))["band"]
+    lay = _layer_band(spec, src, int(1.0 * FPS), mapped, band)
+    a = lay[..., 3]
+    rows = np.nonzero(a[:, W // 2] > 200)[0]
+    assert len(rows) > 20
+    mid = rows[len(rows) // 2]
+    # opaque navy from the left edge to the right one, in the middle of the band
+    assert a[mid, 0] > 200 and a[mid, W - 1] > 200
+    navy = lay[mid, 2, :3] / (a[mid, 2] / 255.0)
+    assert abs(navy[0] - 0x0B) < 12 and abs(navy[2] - 0x4A) < 12, navy
+
+
+# ── catalogue v2, wave 3a: lower case and the spoken word in another face ──
+
+
+WAVE3A = ("lightbold", "serifmix", "magazine", "script", "notes", "retro",
+          "typewriter", "pixel", "terminal")
+EN_WORDS = [{"id": f"e{i}", "text": t, "start": 0.3 + 0.4 * i, "end": 0.6 + 0.4 * i}
+            for i, t in enumerate("Three quick tips for better videos today".split())]
+
+
+@pytest.mark.parametrize("preset", WAVE3A)
+def test_wave3a_looks_plan_with_their_own_fonts(preset):
+    """The layer knows each new look and lays it out with real fonts (both
+    faces for the spoken-word-face looks), umlauts and ß included."""
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(DE_WORDS, preset=preset, lang="de")
+    plan = C.layer_plan(C._layer_input(spec, {"words": DE_WORDS, "breaks": []}, src, 100, []))
+    assert plan["presetId"] == preset
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["band"] and 0 < plan["band"]["top"] < H
+    assert plan["pages"] >= 1
+    assert plan["stripped"] == 0
+
+
+def test_notes_draws_lower_case_in_german():
+    src = {"W": W, "H": H, "fps": FPS}
+    plan = C.layer_plan(C._layer_input(_spec(DE_WORDS, preset="notes", lang="de"),
+                                       {"words": DE_WORDS, "breaks": []}, src, 100, []))
+    texts = [b["text"] for page in plan["layout"] for line in page["lines"] for b in line]
+    assert texts == [w["text"].lower() for w in DE_WORDS]
+    assert "größe" in texts and "straße" in texts   # ß stays, no SS
+
+
+def test_magazine_spoken_word_changes_face_without_moving_the_bars():
+    """The export draws the spoken word in the italic serif: the text's
+    pixels change from one spoken word to the next, the black bars (the
+    page's layout) do not move by a pixel."""
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(EN_WORDS, preset="magazine", lang="en")
+    mapped = {"words": EN_WORDS, "breaks": []}
+    plan = C.layer_plan(C._layer_input(spec, mapped, src, 100, []))
+    assert plan["fonts"]["ok"] and "elegant-serif-800i:latin" in plan["fonts"]["loaded"]
+    band = plan["band"]
+    # word 1 and word 2 spoken (mid-word, after the 0.12 s fade), same page
+    a = _layer_band(spec, src, int(0.85 * FPS), mapped, band)
+    b = _layer_band(spec, src, int(1.25 * FPS), mapped, band)
+    assert np.array_equal(a[..., 3], b[..., 3])
+    changed = np.abs(a[..., :3] - b[..., :3]).max(axis=2) > 64
+    assert changed.sum() > 200
+
+
+@pytest.mark.parametrize("v, face", [(2, "inter-display-700:cyrillic"), (3, "oswald-700:cyrillic")])
+def test_the_doc_version_picks_one_words_cyrillic_face(v, face):
+    """Wave 3b: the layer follows the doc's version — One Word draws
+    Russian in Oswald for a version-3 doc and keeps Inter Display (the
+    last resort it always had) for a version-2 one."""
+    words = [{"id": f"r{i}", "text": t, "start": i * 0.4, "end": i * 0.4 + 0.35}
+             for i, t in enumerate("Привет как дела".split())]
+    src = {"W": W, "H": H, "fps": FPS}
+    spec = _spec(words, preset="punch", lang="ru", docVersion=v)
+    plan = C.layer_plan(C._layer_input(spec, {"words": words, "breaks": []}, src, 100, []))
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["fonts"]["loaded"] == [face]
+
+
+@pytest.mark.parametrize("preset, faces", [
+    ("power", ["montserrat-900:latin", "montserrat-900:vietnamese"]),
+    ("lightbold", ["montserrat-300:latin", "montserrat-300:vietnamese",
+                   "montserrat-800:latin", "montserrat-800:vietnamese"]),
+])
+def test_vietnamese_draws_from_the_vietnamese_subsets(preset, faces):
+    """Wave 3b: ơ ư ạ … come from the faces' Vietnamese subsets — the plan
+    is complete (before, the served Latin subsets lacked them: exit 4)."""
+    words = [{"id": f"v{i}", "text": t, "start": i * 0.4, "end": i * 0.4 + 0.35}
+             for i, t in enumerate("Được thôi, cảm ơn bạn nhiều!".split())]
+    src = {"W": W, "H": H, "fps": FPS}
+    plan = C.layer_plan(C._layer_input(_spec(words, preset=preset, lang="vi"),
+                                       {"words": words, "breaks": []}, src, 100, []))
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["fonts"]["uncovered"] == []
+    assert plan["fonts"]["loaded"] == faces
+
+
+def test_vietnamese_in_a_face_without_its_letters_still_fails():
+    """Karaoke's Poppins has no ơ: greyed for Vietnamese, and an export that
+    gets one anyway exits 4 instead of drawing tofu."""
+    words = [{"id": "v0", "text": "cảm ơn", "start": 0.2, "end": 0.8}]
+    src = {"W": W, "H": H, "fps": FPS}
+    with pytest.raises(C.CaptionFontError, match="exit 4"):
+        C.layer_plan(C._layer_input(_spec(words, preset="karaoke", lang="vi"),
+                                    {"words": words, "breaks": []}, src, 100, []))
+
+
+def _with(spec, **over):
+    return {**spec, "style": {"presetId": spec["style"]["presetId"], "overrides": over}}
+
+
+def test_customize_page_entrances_reach_the_export():
+    """Wave 3b: Customize's Rise comes in from below in the export too,
+    then settles exactly where None puts the page."""
+    src = {"W": W, "H": H, "fps": FPS}
+    mapped = {"words": EN_WORDS, "breaks": []}
+    base = _spec(EN_WORDS, preset="power", lang="en", docVersion=3)
+    rise, none = _with(base, animation="rise"), _with(base, animation="none")
+    band = C.layer_plan(C._layer_input(rise, mapped, src, 100, []))["band"]
+    top = lambda a: int(np.nonzero(a[..., 3].max(axis=1) > 128)[0][0])   # noqa: E731
+    # 0.02 s into the first page (it starts at 0.3 s): Rise is still below its place
+    a, b = _layer_band(rise, src, 8, mapped, band), _layer_band(none, src, 8, mapped, band)
+    assert top(a) > top(b) + 4
+    # settled (0.72 s): the same page, the same pixels
+    a, b = _layer_band(rise, src, 18, mapped, band), _layer_band(none, src, 18, mapped, band)
+    assert np.array_equal(a[..., 3], b[..., 3])
+
+
+def test_customize_typing_types_each_word_on_in_the_export():
+    """Wave 3b: Typing on a word-by-word style: the spoken word is typed
+    on (part of it drawn just after it starts), then it is whole."""
+    src = {"W": W, "H": H, "fps": FPS}
+    mapped = {"words": EN_WORDS, "breaks": []}
+    base = _spec(EN_WORDS, preset="reveal", lang="en", docVersion=3)
+    typing, none = _with(base, animation="typing"), _with(base, animation="none")
+    band = C.layer_plan(C._layer_input(typing, mapped, src, 100, []))["band"]
+    ink = lambda a: float((a[..., 3] > 128).sum())   # noqa: E731
+    # 0.02 s into the second word: typed in part, where None shows it whole
+    # and Pop grows it from its middle (another picture)
+    a, b = _layer_band(typing, src, 18, mapped, band), _layer_band(none, src, 18, mapped, band)
+    assert ink(a) < ink(b) - 50
+    pop = _layer_band(_with(base, animation="pop"), src, 18, mapped, band)
+    assert not np.array_equal(a[..., 3], pop[..., 3])
+    # 0.3 s in, before the third word: whole in both
+    a, b = _layer_band(typing, src, 25, mapped, band), _layer_band(none, src, 25, mapped, band)
+    assert np.array_equal(a[..., 3], b[..., 3])
+
+
 # ── CJK with the job's subset ────────────────────────────────────────
 
 
