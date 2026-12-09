@@ -20,7 +20,7 @@
  */
 import { DEFAULT_LIVE_PRESETS, DEFAULT_PRESET, LEGACY_DOC_VERSION, PRESET_IDS, docRules, isPresetId } from "./presetIds";
 import { SUPPORT, fontFallbacks } from "./scripts";
-import type { CaptionAdjust, CaptionStyle, PresetId, ShadowLayer, StyleOverrides } from "./types";
+import type { AnimationKind, AnimationOverride, CaptionAdjust, CaptionStyle, PresetId, ShadowLayer, StyleOverrides } from "./types";
 
 export {
   DEFAULT_LIVE_PRESETS,
@@ -744,6 +744,40 @@ export function onChipDark(chip: string): boolean {
   return (L + 0.05) / (NEAR_BLACK + 0.05) > 1.05 / (L + 0.05);
 }
 
+/** Customize's animation row for a style whose page comes in at once: how the page comes in. */
+export const PAGE_ANIMATIONS = ["none", "pop", "fade", "rise", "bounce", "stomp"] as const satisfies readonly AnimationOverride[];
+/** … and for a word-by-word style: how each word comes in ("typing" types it on). */
+export const WORD_ANIMATIONS = ["none", "pop", "fade", "typing"] as const satisfies readonly AnimationOverride[];
+/** Seconds a page entrance takes when the style has another one (Sticker and Chat bounce in 0.24 s, Retro rises in 0.2 s). */
+const ENTRANCE_SEC: Partial<Record<AnimationKind, number>> = { rise: 0.22, bounce: 0.24, stomp: 0.18 };
+/** The slowest a word is typed on (Typewriter 0.22 s, Terminal 0.2 s); faster words are slowed to this. */
+const TYPING_SEC = 0.2;
+
+/**
+ * The animation choice that applies to a style (null: the style's own
+ * animation). A choice the style's row does not offer (a stored override
+ * that outlived a style change) maps to the nearest one it does: a page
+ * entrance on a word-by-word style pops each word in, typing on a style
+ * whose page comes in at once fades the page in.
+ */
+export function animationChoice(value: unknown, wordByWord: boolean): AnimationOverride | null {
+  if (typeof value !== "string") return null;
+  const offered: readonly string[] = wordByWord ? WORD_ANIMATIONS : PAGE_ANIMATIONS;
+  if (offered.includes(value)) return value as AnimationOverride;
+  if (wordByWord) return value === "rise" || value === "bounce" || value === "stomp" ? "pop" : null;
+  return value === "typing" ? "fade" : null;
+}
+
+/** A style's own animation as the choice that gives it (Customize shows it pressed; picking it clears the override). */
+export function ownAnimation(style: CaptionStyle): AnimationOverride {
+  const a = style.animation;
+  if (style.reveal === "word") {
+    if (a.wordIn === "wipe") return "typing";
+    return a.wordIn === "none" || a.wordIn === "pop" || a.wordIn === "fade" ? a.wordIn : "pop";
+  }
+  return (PAGE_ANIMATIONS as readonly string[]).includes(a.pageIn) ? (a.pageIn as AnimationOverride) : "fade";
+}
+
 /**
  * The style to draw: preset + per-video overrides, for a frame of W×H,
  * under the rules of the doc's version (`opts.docVersion`, the EditDoc's
@@ -796,19 +830,25 @@ export function resolveStyle(
       delete h.stops;
     }
   }
-  if (o.animation === "none" || o.animation === "pop" || o.animation === "fade") {
+  const choice = animationChoice(o.animation, s.reveal === "word");
+  if (choice) {
     const a = s.animation;
     if (s.reveal === "word") {
-      // words appear one by one: the choice is how each word comes in
+      // words appear one by one: the choice is how each word comes in;
+      // "typing" types it on (the word-in wipe) at the pace of Typewriter
       a.pageIn = "none";
-      a.wordIn = o.animation;
+      if (choice === "typing") {
+        a.wordIn = "wipe";
+        a.wordInSec = Math.max(a.wordInSec, TYPING_SEC);
+      } else a.wordIn = choice as AnimationKind;
     } else {
       // the page comes in; an active-word pop stays only with "pop", a
-      // bar's wipe (Marker, Underline) with any entrance but "none"
-      a.wordIn =
-        a.wordIn === "pop" && o.animation === "pop" ? "pop" : a.wordIn === "wipe" && o.animation !== "none" ? "wipe" : "none";
-      a.pageIn = o.animation;
-      a.pageInSec = o.animation === "pop" ? Math.max(a.pageInSec, 0.12) : 0.1;
+      // bar's or ring's wipe (Marker, Underline, Scribble) with any entrance but "none"
+      const k = choice as AnimationKind;
+      a.wordIn = a.wordIn === "pop" && k === "pop" ? "pop" : a.wordIn === "wipe" && k !== "none" ? "wipe" : "none";
+      a.pageInSec =
+        k === "pop" ? Math.max(a.pageInSec, 0.12) : k === "none" || k === "fade" ? 0.1 : a.pageIn === k ? a.pageInSec : ENTRANCE_SEC[k] ?? 0.1;
+      a.pageIn = k;
     }
   }
   return s;

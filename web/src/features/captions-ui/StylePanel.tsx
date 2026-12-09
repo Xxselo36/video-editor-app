@@ -16,22 +16,30 @@
  * - "Customize", collapsed: size, position, words per caption, case (as
  *   written, capitals, lower case),
  *   text and highlight colour (each style's own swatch first, then its
- *   set: ./swatches.ts), animation, sync offset, button zones;
+ *   set: ./swatches.ts), animation (how the page comes in: None, Pop,
+ *   Fade, Rise, Bounce, Stomp; on a word-by-word style how each word
+ *   comes in: None, Pop, Fade, Typing; the style's own one is pressed),
+ *   sync offset, button zones;
  *   "Reset to the style's look". Every change is one doc step (undo,
  *   autosave); a slider commits when it is let go.
  */
 import { BookmarkPlus, Check, ChevronRight, CaptionsOff, RotateCcw } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useLang, useT, type TFn } from "@/i18n";
 import {
+  PAGE_ANIMATIONS,
+  WORD_ANIMATIONS,
+  animationChoice,
   docRules,
   ensureFonts,
   getPreset,
   listPresets,
+  ownAnimation,
   resolveStyle,
   ringBounds,
   slotBox,
   CaptionRenderer,
+  type AnimationOverride,
   type PresetGroup,
   type PresetId,
   type StyleOverrides,
@@ -85,6 +93,16 @@ function presetInfo(v: number): Record<PresetId, PresetInfo> {
   return has;
 }
 const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds, slotBox };
+
+const ANIM_KEY: Record<AnimationOverride, MessageKey> = {
+  none: "editor.style.animNone",
+  pop: "editor.style.animPop",
+  fade: "editor.style.animFade",
+  rise: "editor.style.animRise",
+  bounce: "editor.style.animBounce",
+  stomp: "editor.style.animStomp",
+  typing: "editor.style.animTyping",
+};
 
 const nameKey = (id: PresetId) => `editor.style.preset.${id}` as MessageKey;
 const groupKey = (id: PresetGroup) => `editor.style.group.${id}` as MessageKey;
@@ -209,6 +227,7 @@ function Seg<T extends string | number>({
   onPick,
   disabled,
   testId,
+  columns,
 }: {
   label: string;
   value: T | null;
@@ -217,11 +236,19 @@ function Seg<T extends string | number>({
   onPick: (v: T) => void;
   disabled?: boolean;
   testId: string;
+  /** Choices per line (more than fit side by side wrap into a grid); default: all on one line. */
+  columns?: number;
 }) {
   return (
     <div className={c.row}>
       <span className={c.rowLabel}>{label}</span>
-      <div className={c.seg} role="group" aria-label={label} data-testid={testId}>
+      <div
+        className={columns ? `${c.seg} ${c.segGrid}` : c.seg}
+        style={columns ? ({ "--seg-cols": columns } as CSSProperties) : undefined}
+        role="group"
+        aria-label={label}
+        data-testid={testId}
+      >
         {options.map((o) => (
           <button
             key={String(o.v)}
@@ -428,7 +455,12 @@ export default function StylePanel(p: StylePanelProps) {
   const resolved = resolveStyle(off ? "power" : current, o, undefined, { docVersion });
   const hasHighlight = !off && presetInfo(docVersion)[current as PresetId]?.hasHighlight;
   const ownText = styleSwatch(preset, "text");
-  const ownHighlight = styleSwatch(preset, "highlight");
+  const ownHighlight = styleSwatch(preset, "highlight", o.textColor);
+  // the animation row: how the page comes in, or on a word-by-word style how each word does
+  const wordByWord = preset?.reveal === "word";
+  const animOptions = wordByWord ? WORD_ANIMATIONS : PAGE_ANIMATIONS;
+  const ownAnim = preset ? ownAnimation(preset) : null;
+  const animValue = animationChoice(o.animation, wordByWord) ?? ownAnim;
   const swatchId = (off ? "power" : current) as PresetId;
   const hasOverrides = Object.keys(o).some((k) => k !== "captions");
 
@@ -549,17 +581,14 @@ export default function StylePanel(p: StylePanelProps) {
               testId="ed-style-highlight-color"
             />
           )}
-          <Seg
+          <Seg<AnimationOverride>
             label={t("editor.style.animation")}
-            value={o.animation ?? null}
-            options={[
-              { v: "none", label: t("editor.style.animNone") },
-              { v: "pop", label: t("editor.style.animPop") },
-              { v: "fade", label: t("editor.style.animFade") },
-            ]}
-            onPick={(v) => setO({ animation: o.animation === v ? undefined : v })}
+            value={animValue}
+            options={animOptions.map((v) => ({ v, label: t(ANIM_KEY[v]) }))}
+            onPick={(v) => setO({ animation: v === ownAnim ? undefined : v })}
             disabled={off || p.readOnly}
             testId="ed-style-animation"
+            columns={animOptions.length > 4 ? 3 : animOptions.length}
           />
           <Slider
             label={t("editor.style.sync")}

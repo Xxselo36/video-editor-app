@@ -55,6 +55,9 @@ export type SeedOptions = {
   format_warning?: string;
   /** false: a job from before the edit document (404 no_doc). */
   doc?: boolean;
+  /** Review seeds: the edit document's version (2: a project made before
+   *  doc version 3, whose shipped presets keep their old rules). */
+  doc_version?: number;
   /** false: no first-frame poster (an analysis from before UT5). */
   poster?: boolean;
   /** false: a job from before the filmstrip (UX7b; made on request). */
@@ -149,7 +152,7 @@ export type StubWord = {
   nospeech?: boolean;
 };
 export type StubDoc = {
-  doc: { words: StubWord[]; style: { presetId: string }; rev: number };
+  doc: { words: StubWord[]; style: { presetId: string }; rev: number; v: number };
   rev: number;
   read_only: boolean;
 };

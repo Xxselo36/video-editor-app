@@ -90,6 +90,11 @@ MAX_WORD_TEXT = 200
 _WORD_ID = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 _CAPTION_ID = re.compile(r"^[A-Za-z0-9._:-]{1,40}$")
 _HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+# Customize's animation choices (web/src/lib/captions/types.ts AnimationOverride):
+# how the page comes in (none … stomp), or for a word-by-word style how each
+# word comes in ("typing" types it on); presets.ts animationChoice maps a choice
+# a style does not offer to the nearest one it does.
+ANIMATIONS = ("none", "pop", "fade", "rise", "bounce", "stomp", "typing")
 # JavaScript's \s, so tokens split exactly like the web port's.
 _WS = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 _TOKEN = re.compile(f"[^{_WS}]+")
@@ -284,7 +289,7 @@ def validate_overrides(over: Any) -> dict[str, Any]:
         "case": lambda v: v in ("none", "upper", "lower"),
         "textColor": lambda v: isinstance(v, str) and bool(_HEX.match(v)),
         "highlightColor": lambda v: isinstance(v, str) and bool(_HEX.match(v)),
-        "animation": lambda v: v in ("none", "pop", "fade"),
+        "animation": lambda v: v in ANIMATIONS,
         "offsetMs": lambda v: _in(v, -300, 300),
     }
     for k, v in over.items():

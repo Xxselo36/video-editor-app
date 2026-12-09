@@ -88,6 +88,23 @@ def test_case_lower_is_a_valid_override(client):
     assert D.validate_overrides({"case": "lower"}) == {"case": "lower"}
 
 
+def test_customize_animations_are_valid_overrides(client):
+    """Customize's animation row (wave 3b): the page entrances Rise, Bounce and
+    Stomp and, for word-by-word styles, Typing are saved like None, Pop and
+    Fade; the engine's own names ("wipe") and other spellings are refused."""
+    job = _review_job()
+    for rev, anim in enumerate(("rise", "bounce", "stomp", "typing", "none", "pop", "fade"), start=1):
+        style = {"presetId": "reveal" if anim == "typing" else "power", "overrides": {"animation": anim}}
+        r = _patch(client, job.id, {"base_rev": rev - 1, "rev": rev, "style": style})
+        assert r.status_code == 200, r.text
+        assert store.get(job.id).doc["style"] == style
+    assert D.ANIMATIONS == ("none", "pop", "fade", "rise", "bounce", "stomp", "typing")
+    for bad in ("wipe", "Rise", "slide", "", None, 1):
+        with pytest.raises(D.DocError) as e:
+            D.validate_overrides({"animation": bad})
+        assert e.value.status == 400 and e.value.code == "bad_style"
+
+
 def test_get_doc_tells_the_editor_about_captions(client, monkeypatch):
     """UT5: the engine the editor previews for, the style an export draws
     now, the live presets and the recommended ones."""

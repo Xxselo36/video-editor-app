@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LAUNCH_PRESETS, getPreset, type PresetId } from "@/lib/captions";
+import { DOC_VERSION, LAUNCH_PRESETS, getPreset, type PresetId } from "@/lib/captions";
 import { LIGHT_SET, SWATCHES, setSwatches, styleSwatch } from "./swatches";
 
 describe("Customize swatches (catalogue v2 §8)", () => {
@@ -65,6 +65,27 @@ describe("Customize swatches (catalogue v2 §8)", () => {
     // no colour of its own: the spoken word keeps the text's white
     expect(styleSwatch(getPreset("extrude"), "highlight").color).toBe("#FFFFFF");
     expect(styleSwatch(null, "text").color).toBe("#FFFFFF");
+  });
+
+  it("a spoken word with no colour of its own keeps the text's look: its row starts with the text's colour", () => {
+    // Minimal, Subtitle Bar and Elegant get their highlight row in docs of version 3 (no colour until one is picked)
+    for (const id of ["minimal", "subtitle", "elegant"] as const) {
+      const p = getPreset(id, DOC_VERSION);
+      expect(styleSwatch(p, "highlight"), id).toEqual(styleSwatch(p, "text"));
+      // with a text colour picked, the spoken word wears it too, and that colour is not offered twice
+      const own = styleSwatch(p, "highlight", "#ffe600");
+      expect(own).toEqual({ color: "#FFE600", background: "#FFE600", gradient: false });
+      expect(setSwatches(id, "highlight", own)).not.toContain("#FFE600");
+      expect(setSwatches(id, "highlight", own)).toContain("#FFFFFF");
+    }
+    // Sunset's spoken word grows in the text's gradient; a colour replaces it
+    const sunset = getPreset("gradient");
+    expect(styleSwatch(sunset, "highlight")).toEqual(styleSwatch(sunset, "text"));
+    expect(styleSwatch(sunset, "highlight").gradient).toBe(true);
+    // the text row is always the style's own; a colour of its own is never replaced
+    expect(styleSwatch(getPreset("minimal", DOC_VERSION), "text", "#FFE600").color).toBe("#FFFFFF");
+    expect(styleSwatch(getPreset("power"), "highlight", "#38BDF8").color).toBe("#FFE600");
+    expect(styleSwatch(getPreset("metal"), "highlight", "#38BDF8").gradient).toBe(true);
   });
 
   it("every launch style has a full row in both, but Banner and Chat (three colours read on their surface)", () => {

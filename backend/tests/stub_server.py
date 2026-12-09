@@ -62,6 +62,8 @@ Test API (only this script registers it; never part of the backend):
                        Whisper-like times — about 100 ms early, touching
                        where the pause is short — instead of their true
                        sound extents; stub_media.whisper_like),
+              doc_version (review seeds: the edit document's v, e.g. 2 for
+                       a project made before doc version 3),
               format_warning (e.g. "smartcam_failed", UX6),
               filmstrip (false: a job from before UX7b — none until GET
                        /jobs/{id}/filmstrip makes it from the stored proxy),
@@ -936,6 +938,10 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             store.update(job.id, created_at=time.time() - float(opts["age_s"]))
         if opts.get("renders_ok") is not None:
             store.update(job.id, renders_ok=int(opts["renders_ok"]))
+        if opts.get("doc_version") is not None and store.get(job.id).doc:
+            # a project from before doc version 3 (the shipped presets' old rules)
+            cur = store.get(job.id)
+            store.update(job.id, doc={**cur.doc, "v": int(opts["doc_version"])})
         if "video_size" in opts:
             # [w, h] of the mezz (the export's quality ceiling); null: a
             # job analysed before it was recorded.

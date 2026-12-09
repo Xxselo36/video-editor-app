@@ -103,6 +103,8 @@ export type CaptionLayerHook = {
   /** Position / size of the drawn page (0..1 / scale) and whether they are its own. */
   adjust: { y: number; sizeScale: number; own: boolean } | null;
   selected: string | null;
+  /** How the drawn style's page and spoken word come in (Customize's animation, resolved). */
+  anim: { pageIn: string; wordIn: string } | null;
 };
 
 declare global {
@@ -246,7 +248,7 @@ function CaptionLayer(props: CaptionLayerProps) {
     if (!ctx) return;
     const L = live.current;
     const hook: CaptionLayerHook | null = TEST_HOOK
-      ? { ready: false, preset: null, draws: 0, fontMs: 0, pages: 0, t: null, page: null, pageId: null, adjust: null, selected: null }
+      ? { ready: false, preset: null, draws: 0, fontMs: 0, pages: 0, t: null, page: null, pageId: null, adjust: null, selected: null, anim: null }
       : null;
     if (hook) window.__captionLayer = hook;
 
@@ -316,6 +318,7 @@ function CaptionLayer(props: CaptionLayerProps) {
         if (hook) {
           hook.ready = true;
           hook.preset = "none";
+          hook.anim = null;
           hook.page = null;
           hook.pageId = null;
         }
@@ -373,6 +376,7 @@ function CaptionLayer(props: CaptionLayerProps) {
           if (hook) {
             hook.ready = true;
             hook.preset = s.presetId;
+            hook.anim = { pageIn: s.animation.pageIn, wordIn: s.animation.wordIn };
             hook.fontMs = Math.round(performance.now() - t0);
           }
           draw();

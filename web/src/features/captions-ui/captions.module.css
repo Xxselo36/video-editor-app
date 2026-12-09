@@ -157,6 +157,21 @@
     background-color var(--ed-fast, 0.14s) ease-out,
     color var(--ed-fast, 0.14s) ease-out;
 }
+/* Equal cells (the animation row): the six entrances in two lines of
+ * three in one well, a word-by-word style's four in one line. */
+.segGrid {
+  display: grid;
+  grid-template-columns: repeat(var(--seg-cols, 3), minmax(0, 1fr));
+  gap: 2px;
+}
+.seg.segGrid button,
+.phone .seg.segGrid button {
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .seg button:hover {
   color: var(--ed-text-1, #f4f4f6);
 }

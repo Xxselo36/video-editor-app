@@ -82,20 +82,32 @@ function css(colors: readonly string[], stops?: readonly number[]): string {
   return `linear-gradient(180deg, ${colors.map((c, i) => `${c} ${at(i)}%`).join(", ")})`;
 }
 
-/** The style's own text or highlight colour, as Customize's first swatch shows it. */
-export function styleSwatch(preset: CaptionStyle | null, row: Row): StyleSwatch {
-  if (!preset) return { color: "#FFFFFF", background: "#FFFFFF", gradient: false };
-  if (row === "text") {
+const plain = (hex: string): StyleSwatch => {
+  const c = hex.toUpperCase();
+  return { color: c, background: c, gradient: false };
+};
+
+/**
+ * The style's own text or highlight colour, as Customize's first swatch
+ * shows it. A spoken word with no colour of its own (Minimal, Subtitle
+ * Bar and Elegant in docs of version 3, Sunset, 3D, the face-change
+ * looks) keeps the text's look, so its highlight row's first swatch is
+ * the text's: the text colour the user picked (`textColor`), else the
+ * style's own. The text row's first swatch is always the style's own.
+ */
+export function styleSwatch(preset: CaptionStyle | null, row: Row, textColor?: string): StyleSwatch {
+  if (!preset) return plain("#FFFFFF");
+  const H = preset.highlight;
+  const followsText = row === "highlight" && (H.mode === "color" || H.mode === "scale" || H.mode === "font") && !H.color && !(H.gradient && H.gradient.length >= 2);
+  if (row === "text" || followsText) {
+    if (followsText && textColor) return plain(textColor);
     const G = preset.fill.gradient;
     if (G && G.length >= 2) return { color: G[0].toUpperCase(), background: css(G, preset.fill.stops), gradient: true };
-    const c = preset.fill.color.toUpperCase();
-    return { color: c, background: c, gradient: false };
+    return plain(preset.fill.color);
   }
-  const H = preset.highlight;
   if (H.gradient && H.gradient.length >= 2) return { color: H.gradient[0].toUpperCase(), background: css(H.gradient, H.stops), gradient: true };
-  // the colour the spoken word is marked with: the box, the bar or the word itself (white = the text's own)
-  const c = (H.mode === "box" ? (H.boxColor ?? "#FFFFFF") : (H.color ?? "#FFFFFF")).toUpperCase();
-  return { color: c, background: c, gradient: false };
+  // the colour the spoken word is marked with: the box, the bar or the word itself
+  return plain(H.mode === "box" ? (H.boxColor ?? "#FFFFFF") : (H.color ?? "#FFFFFF"));
 }
 
 /**

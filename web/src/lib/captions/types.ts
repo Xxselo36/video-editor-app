@@ -81,8 +81,13 @@ export type HighlightMode = "none" | "color" | "box" | "scale" | "karaoke" | "ba
  * word-by-word reveal it types the word on).
  */
 export type AnimationKind = "none" | "pop" | "fade" | "rise" | "bounce" | "stomp" | "wipe";
-/** The animation choices Customize offers (backend/doc.py validate_overrides). */
-export type AnimationOverride = "none" | "pop" | "fade";
+/**
+ * The animation choices Customize offers (backend/doc.py validate_overrides).
+ * A style whose page comes in at once takes "none" … "stomp" (how the page
+ * comes in); a word-by-word style takes "none", "pop", "fade" or "typing"
+ * (how each word comes in; "typing" is the word-in "wipe").
+ */
+export type AnimationOverride = "none" | "pop" | "fade" | "rise" | "bounce" | "stomp" | "typing";
 
 /** A hard (unblurred) copy of a word, offset × the font size (3D block, colour split). */
 export type ShadowLayer = { color: string; opacity: number; dx: number; dy: number };

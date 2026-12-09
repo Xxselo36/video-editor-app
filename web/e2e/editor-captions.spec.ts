@@ -38,11 +38,20 @@ type Hook = {
   pageId: string | null;
   adjust: { y: number; sizeScale: number; own: boolean } | null;
   selected: string | null;
+  anim: { pageIn: string; wordIn: string } | null;
 };
 const hook = (page: Page) => page.evaluate(() => (window as unknown as { __captionLayer?: Hook }).__captionLayer ?? null);
 const isPhone = (page: Page) => page.getByTestId("editor-v2").evaluate((el) => el.getAttribute("data-layout") !== "desktop");
 
-type Overrides = { y?: number; sizeScale?: number; wordsPerPage?: number | string; textColor?: string; captions?: Record<string, { y?: number; sizeScale?: number }> };
+type Overrides = {
+  y?: number;
+  sizeScale?: number;
+  wordsPerPage?: number | string;
+  textColor?: string;
+  highlightColor?: string;
+  animation?: string;
+  captions?: Record<string, { y?: number; sizeScale?: number }>;
+};
 const savedStyle = async (stub: Stub, id: string) =>
   (await stub.doc(id)).doc.style as unknown as { presetId: string; overrides: Overrides };
 
@@ -349,6 +358,154 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     expect(strip.height).toBeGreaterThan(8);
     expect(strip.gap).toBeGreaterThan(0);
     expect(strip.gap).toBeLessThan(strip.height * 0.5);
+  });
+
+  test("wave 3b: Customize's animations: six entrances, a word-by-word style's typing, a style's own wipe kept", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    const pickStyle = async (id: string) => {
+      await page.getByTestId(`ed-tile-${id}`).click();
+      await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe(id);
+    };
+    const savedAnimation = async () => (await savedStyle(stub, job.id)).overrides.animation ?? null;
+    const anim = page.getByTestId("ed-style-animation");
+    const pressed = anim.locator("button[aria-pressed=true]");
+    // Power: how the page comes in, six choices in two lines of three; its own (Pop) is pressed
+    await pickStyle("power");
+    await page.getByTestId("ed-style-customize").click();
+    await expect(anim.getByRole("button")).toHaveText(["None", "Pop", "Fade", "Rise", "Bounce", "Stomp"]);
+    await expect(pressed).toHaveText("Pop");
+    const tops = await anim.getByRole("button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+    expect(new Set(tops.slice(0, 3)).size, "first line").toBe(1);
+    expect(new Set(tops.slice(3)).size, "second line").toBe(1);
+    expect(tops[3]).toBeGreaterThan(tops[0]);
+    if (await isPhone(page)) {
+      for (const h of await anim.getByRole("button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height))) {
+        expect(h).toBeGreaterThanOrEqual(44);
+      }
+    }
+    await anim.getByRole("button", { name: "Rise" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBe("rise");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "rise", wordIn: "none" });
+    await expect(pressed).toHaveText("Rise");
+    // picking the style's own again clears the choice
+    await anim.getByRole("button", { name: "Pop" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBeNull();
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "pop", wordIn: "none" });
+    // Marker: its highlighter wipe stays with an entrance, None takes it away too
+    await pickStyle("marker");
+    await expect(pressed).toHaveText("Fade");
+    await anim.getByRole("button", { name: "Stomp" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBe("stomp");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "stomp", wordIn: "wipe" });
+    await anim.getByRole("button", { name: "None" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBe("none");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "none", wordIn: "none" });
+    // Word by Word: how each word comes in, four choices in one line; the choice carried over (None) is pressed
+    await pickStyle("reveal");
+    await expect(anim.getByRole("button")).toHaveText(["None", "Pop", "Fade", "Typing"]);
+    await expect(pressed).toHaveText("None");
+    const wordTops = await anim.getByRole("button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+    expect(new Set(wordTops).size, "one line").toBe(1);
+    await anim.getByRole("button", { name: "Typing" }).click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBe("typing");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "none", wordIn: "wipe" });
+    // back on a page style, a stored Typing reads as the nearest entrance (Fade); "Reset" brings the style's own back
+    await pickStyle("power");
+    await expect(pressed).toHaveText("Fade");
+    await expect.poll(async () => (await hook(page))?.anim, { timeout: 5_000 }).toEqual({ pageIn: "fade", wordIn: "none" });
+    await page.getByTestId("ed-style-reset").click();
+    await expect.poll(savedAnimation, { timeout: 10_000 }).toBeNull();
+    await expect(pressed).toHaveText("Pop");
+  });
+
+  test("wave 3b: Minimal, Subtitle Bar and Elegant mark the spoken word in a new project, not in one from before", async ({ page, stub }) => {
+    const highlight = page.getByTestId("ed-style-highlight-color");
+    const pickStyle = async (id: string) => {
+      await page.getByTestId(`ed-tile-${id}`).click();
+      await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe(id);
+    };
+    // a new project (doc version 3): each has a highlight row, its first swatch the text's own white
+    const job = await stub.seed("review_speech");
+    expect((await stub.doc(job.id)).doc.v).toBe(3);
+    await openLive(page, job.id);
+    await showCaption(page);
+    await openStyle(page);
+    await pickStyle("minimal");
+    await page.getByTestId("ed-style-customize").click();
+    await expect(highlight).toBeVisible();
+    const own = highlight.getByRole("button").first();
+    await expect(own).toHaveAttribute("aria-pressed", "true");
+    expect(await own.evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(255, 255, 255)");
+    await expect(highlight.getByRole("button", { name: "#FFFFFF" })).toHaveCount(0);
+    await highlight.getByRole("button", { name: "#FFE600" }).click();
+    await expect.poll(async () => (await savedStyle(stub, job.id)).overrides.highlightColor, { timeout: 10_000 }).toBe("#FFE600");
+    await expect(highlight.getByRole("button", { name: "#FFE600" })).toHaveAttribute("aria-pressed", "true");
+    // a picked text colour is the spoken word's own too: the row starts with it
+    await page.getByTestId("ed-style-text-color").getByRole("button", { name: "#38BDF8" }).click();
+    await expect.poll(async () => own.evaluate((b) => getComputedStyle(b).backgroundColor), { timeout: 5_000 }).toBe("rgb(56, 189, 248)");
+    await expect(highlight.getByRole("button", { name: "#38BDF8" })).toHaveCount(0);
+    for (const id of ["subtitle", "elegant"]) {
+      await pickStyle(id);
+      await expect(highlight, id).toBeVisible();
+    }
+    // a project from before (doc version 2): the three keep their old look, no highlight row; other styles keep theirs
+    const old = await stub.seed("review_speech", { doc_version: 2 });
+    expect((await stub.doc(old.id)).doc.v).toBe(2);
+    await openLive(page, old.id);
+    await showCaption(page);
+    await openStyle(page);
+    await pickStyle("minimal");
+    await page.getByTestId("ed-style-customize").click();
+    await expect(page.getByTestId("ed-style-text-color")).toBeVisible();
+    for (const id of ["minimal", "subtitle", "elegant"]) {
+      if (id !== "minimal") await pickStyle(id);
+      await expect(highlight, id).toHaveCount(0);
+    }
+    await pickStyle("boxed");
+    await expect(highlight).toBeVisible();
+    // the doc keeps its version through an edit
+    await expect.poll(async () => (await savedStyle(stub, old.id)).presetId, { timeout: 10_000 }).toBe("boxed");
+    expect((await stub.doc(old.id)).doc.v).toBe(2);
+  });
+
+  test("wave 3b: the animation choices fit their buttons in each of the 14 languages", async ({ page, stub }, info) => {
+    test.skip(info.project.name !== "desktop", "the desktop panel is the narrowest for the row (the phone's sheet is the screen's width)");
+    test.setTimeout(240_000);
+    const job = await stub.seed("review_speech");
+    const cut: Record<string, string[]> = {};
+    const overflowing = () =>
+      page
+        .getByTestId("ed-style-animation")
+        .getByRole("button")
+        .evaluateAll((bs) =>
+          bs
+            .filter((b) => {
+              const r = document.createRange();
+              r.selectNodeContents(b);
+              const pad = parseFloat(getComputedStyle(b).paddingLeft) + parseFloat(getComputedStyle(b).paddingRight);
+              return b.scrollWidth > b.clientWidth || r.getBoundingClientRect().width > b.getBoundingClientRect().width - pad + 0.01;
+            })
+            .map((b) => b.textContent ?? ""),
+        );
+    for (const lang of LANGS) {
+      await openWithStorage(page, `/app/edit/${job.id}?captions=v2`, { ...STORAGE, [LANG_KEY]: lang });
+      await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
+      await expect.poll(async () => (await hook(page))?.ready, { timeout: 30_000 }).toBe(true);
+      await openStyle(page);
+      await page.getByTestId("ed-style-customize").click();
+      const over: string[] = [];
+      for (const id of ["power", "reveal"]) {
+        await page.getByTestId(`ed-tile-${id}`).click();
+        await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe(id);
+        await expect(page.getByTestId("ed-style-animation").getByRole("button")).toHaveCount(id === "power" ? 6 : 4);
+        over.push(...(await overflowing()));
+      }
+      if (over.length) cut[lang] = over;
+    }
+    expect(cut).toEqual({});
   });
 
   test("Customize: collapsed; words per caption and size change the preview and the doc", async ({ page, stub }) => {

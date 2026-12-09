@@ -537,6 +537,47 @@ def test_vietnamese_in_a_face_without_its_letters_still_fails():
                                     {"words": words, "breaks": []}, src, 100, []))
 
 
+def _with(spec, **over):
+    return {**spec, "style": {"presetId": spec["style"]["presetId"], "overrides": over}}
+
+
+def test_customize_page_entrances_reach_the_export():
+    """Wave 3b: Customize's Rise comes in from below in the export too,
+    then settles exactly where None puts the page."""
+    src = {"W": W, "H": H, "fps": FPS}
+    mapped = {"words": EN_WORDS, "breaks": []}
+    base = _spec(EN_WORDS, preset="power", lang="en", docVersion=3)
+    rise, none = _with(base, animation="rise"), _with(base, animation="none")
+    band = C.layer_plan(C._layer_input(rise, mapped, src, 100, []))["band"]
+    top = lambda a: int(np.nonzero(a[..., 3].max(axis=1) > 128)[0][0])   # noqa: E731
+    # 0.02 s into the first page (it starts at 0.3 s): Rise is still below its place
+    a, b = _layer_band(rise, src, 8, mapped, band), _layer_band(none, src, 8, mapped, band)
+    assert top(a) > top(b) + 4
+    # settled (0.72 s): the same page, the same pixels
+    a, b = _layer_band(rise, src, 18, mapped, band), _layer_band(none, src, 18, mapped, band)
+    assert np.array_equal(a[..., 3], b[..., 3])
+
+
+def test_customize_typing_types_each_word_on_in_the_export():
+    """Wave 3b: Typing on a word-by-word style: the spoken word is typed
+    on (part of it drawn just after it starts), then it is whole."""
+    src = {"W": W, "H": H, "fps": FPS}
+    mapped = {"words": EN_WORDS, "breaks": []}
+    base = _spec(EN_WORDS, preset="reveal", lang="en", docVersion=3)
+    typing, none = _with(base, animation="typing"), _with(base, animation="none")
+    band = C.layer_plan(C._layer_input(typing, mapped, src, 100, []))["band"]
+    ink = lambda a: float((a[..., 3] > 128).sum())   # noqa: E731
+    # 0.02 s into the second word: typed in part, where None shows it whole
+    # and Pop grows it from its middle (another picture)
+    a, b = _layer_band(typing, src, 18, mapped, band), _layer_band(none, src, 18, mapped, band)
+    assert ink(a) < ink(b) - 50
+    pop = _layer_band(_with(base, animation="pop"), src, 18, mapped, band)
+    assert not np.array_equal(a[..., 3], pop[..., 3])
+    # 0.3 s in, before the third word: whole in both
+    a, b = _layer_band(typing, src, 25, mapped, band), _layer_band(none, src, 25, mapped, band)
+    assert np.array_equal(a[..., 3], b[..., 3])
+
+
 # ── CJK with the job's subset ────────────────────────────────────────
 
 
