@@ -56,7 +56,7 @@ import {
 } from "@/features/start/captionDefault";
 import { shownWords, tileOrder, type TileInfo } from "./live";
 import { drawCaptionSnapshot, sampleWords, type SnapshotEngine } from "./snapshot";
-import { setSwatches, styleSwatch, type StyleSwatch } from "./swatches";
+import { highlightFollowsText, setSwatches, styleSwatch, type StyleSwatch } from "./swatches";
 import c from "./captions.module.css";
 
 export type StylePanelProps = {
@@ -245,6 +245,7 @@ function Seg<T extends string | number>({
       <div
         className={columns ? `${c.seg} ${c.segGrid}` : c.seg}
         style={columns ? ({ "--seg-cols": columns } as CSSProperties) : undefined}
+        data-cols={columns}
         role="group"
         aria-label={label}
         data-testid={testId}
@@ -330,6 +331,7 @@ function Swatches({
   value,
   own,
   colors,
+  ownName,
   onPick,
   disabled,
   t,
@@ -338,6 +340,8 @@ function Swatches({
   label: string;
   value: string | undefined;
   own: StyleSwatch;
+  /** What the first swatch is called: the style's colour, or (a spoken word that keeps the text's) the text's. */
+  ownName: string;
   colors: readonly string[];
   onPick: (v: string | undefined) => void;
   disabled?: boolean;
@@ -361,8 +365,8 @@ function Swatches({
           className={c.swatch}
           style={{ background: own.background }}
           aria-pressed={cur === undefined || (!own.gradient && cur === own.color)}
-          aria-label={t("editor.style.colorStyle")}
-          title={t("editor.style.colorStyle")}
+          aria-label={ownName}
+          title={ownName}
           disabled={disabled}
           onClick={() => onPick(undefined)}
           data-gradient={own.gradient ? "" : undefined}
@@ -563,6 +567,7 @@ export default function StylePanel(p: StylePanelProps) {
             label={t("editor.style.textColor")}
             value={o.textColor}
             own={ownText}
+            ownName={t("editor.style.colorStyle")}
             colors={setSwatches(swatchId, "text", ownText)}
             onPick={(v) => setO({ textColor: v })}
             disabled={off || p.readOnly}
@@ -574,6 +579,7 @@ export default function StylePanel(p: StylePanelProps) {
               label={t("editor.style.highlightColor")}
               value={o.highlightColor}
               own={ownHighlight}
+              ownName={t(highlightFollowsText(preset) ? "editor.style.colorSameAsText" : "editor.style.colorStyle")}
               colors={setSwatches(swatchId, "highlight", ownHighlight)}
               onPick={(v) => setO({ highlightColor: v })}
               disabled={off || p.readOnly}
@@ -607,18 +613,20 @@ export default function StylePanel(p: StylePanelProps) {
           </label>
         </div>
       )}
-      <button
-        type="button"
-        className={c.reset}
-        disabled={!hasOverrides || p.readOnly}
-        title={t("editor.style.resetTip")}
-        onClick={resetStyle}
-        data-testid="ed-style-reset"
-      >
-        <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
-        {t("editor.style.reset")}
-      </button>
-      <SaveDefault style={style} />
+      <div className={c.actions} data-testid="ed-style-actions">
+        <button
+          type="button"
+          className={c.reset}
+          disabled={!hasOverrides || p.readOnly}
+          title={t("editor.style.resetTip")}
+          onClick={resetStyle}
+          data-testid="ed-style-reset"
+        >
+          <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
+          {t("editor.style.reset")}
+        </button>
+        <SaveDefault style={style} />
+      </div>
     </div>
   );
 }

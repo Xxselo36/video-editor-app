@@ -152,6 +152,7 @@
   font: inherit;
   font-size: 12px;
   font-weight: 500;
+  text-align: center;
   cursor: pointer;
   transition:
     background-color var(--ed-fast, 0.14s) ease-out,
@@ -171,6 +172,20 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* A word-by-word style's four choices go to two lines of two where four
+ * cells would cut the longest label (Italian "Dissolvenza", German
+ * "Einblenden"): under 370 px of panel on a phone (13 px labels, phones
+ * narrower than about 400 px), under 320 px elsewhere (12 px). */
+@container (max-width: 370px) {
+  .phone .segGrid[data-cols="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 320px) {
+  .segGrid[data-cols="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .seg button:hover {
   color: var(--ed-text-1, #f4f4f6);
@@ -339,6 +354,17 @@ section + .groups {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A phone's three columns can be too narrow for a long name at 360 px
+ * (Spanish "Barra de subtítulos", Russian "Полоса субтитров"): it takes a
+ * second line instead of an ellipsis. */
+.phone .tn {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
 .tile[aria-pressed="true"] .tn {
   color: var(--ed-text-1, #f4f4f6);
   font-weight: 500;
@@ -438,6 +464,8 @@ section + .groups {
   flex-direction: column;
   gap: 12px;
   padding: 8px 0 4px;
+  /* its rows size by the panel's width (.segGrid[data-cols]) */
+  container-type: inline-size;
 }
 .row {
   display: flex;
@@ -503,13 +531,28 @@ section + .groups {
   height: 16px;
   accent-color: var(--ed-brand, #8b5cf6);
 }
+/* "Reset to the style's look" and "Save as default": side by side with
+ * room between them, one under the other where they don't fit; their
+ * hover fill reaches past the text, so the row starts 8 px further out. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin: 4px -8px 0;
+}
+.actions .note {
+  flex-basis: 100%;
+  margin: 8px 8px 0;
+}
 .reset {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   width: max-content;
+  max-width: 100%;
   height: 32px;
-  margin: 4px -8px 0;
+  margin: 0;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;

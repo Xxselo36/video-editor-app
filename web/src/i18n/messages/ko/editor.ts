@@ -221,6 +221,7 @@ export const koEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.textColor": "글자 색",
   "editor.style.highlightColor": "강조 색",
   "editor.style.colorStyle": "스타일 기본 색",
+  "editor.style.colorSameAsText": "텍스트와 같은 색",
   "editor.style.group.hook": "시선 강탈",
   "editor.style.group.sync": "박자에 맞춰",
   "editor.style.group.read": "읽기 쉬운",

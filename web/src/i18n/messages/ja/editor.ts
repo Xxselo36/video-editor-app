@@ -221,6 +221,7 @@ export const jaEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.textColor": "文字の色",
   "editor.style.highlightColor": "強調の色",
   "editor.style.colorStyle": "スタイルの色",
+  "editor.style.colorSameAsText": "テキストと同じ",
   "editor.style.group.hook": "目を引く",
   "editor.style.group.sync": "リズムに合わせて",
   "editor.style.group.read": "読みやすい",

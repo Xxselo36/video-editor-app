@@ -221,6 +221,7 @@ export const trEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.textColor": "Metin rengi",
   "editor.style.highlightColor": "Vurgu rengi",
   "editor.style.colorStyle": "Stilin rengi",
+  "editor.style.colorSameAsText": "Metinle aynı",
   "editor.style.group.hook": "Dikkat çekenler",
   "editor.style.group.sync": "Ritimde",
   "editor.style.group.read": "Kolay okunur",

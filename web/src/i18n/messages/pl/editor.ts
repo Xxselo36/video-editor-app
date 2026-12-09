@@ -221,6 +221,7 @@ export const plEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.textColor": "Kolor tekstu",
   "editor.style.highlightColor": "Kolor wyróżnienia",
   "editor.style.colorStyle": "Kolor stylu",
+  "editor.style.colorSameAsText": "Jak tekst",
   "editor.style.group.hook": "Przyciągające uwagę",
   "editor.style.group.sync": "W rytm",
   "editor.style.group.read": "Czytelne",

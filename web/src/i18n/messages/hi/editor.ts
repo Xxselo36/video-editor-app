@@ -221,6 +221,7 @@ export const hiEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.textColor": "टेक्स्ट का रंग",
   "editor.style.highlightColor": "हाइलाइट का रंग",
   "editor.style.colorStyle": "स्टाइल का रंग",
+  "editor.style.colorSameAsText": "टेक्स्ट जैसा",
   "editor.style.group.hook": "ध्यान खींचने वाले",
   "editor.style.group.sync": "लय में",
   "editor.style.group.read": "पढ़ने में आसान",

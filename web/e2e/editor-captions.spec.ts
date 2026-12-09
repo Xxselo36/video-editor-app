@@ -268,8 +268,10 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
   });
 
   test("wave 3a: every style's name fits its tile in each of the 14 languages, also as the picked tile's name", async ({ page, stub }, info) => {
-    test.skip(info.project.name !== "desktop", "the desktop tiles are the narrowest for a name (the phone's three columns fit)");
-    test.setTimeout(240_000);
+    test.setTimeout(420_000);
+    // A phone's three columns are narrower than the desktop's at 360 px
+    // and below: a long name takes two lines there (never more, never cut).
+    const sizes = info.project.name !== "desktop" ? [page.viewportSize()!, { width: 360, height: 800 }, { width: 320, height: 800 }] : [page.viewportSize()!];
     const job = await stub.seed("review_speech");
     const cut: Record<string, string[]> = {};
     for (const lang of LANGS) {
@@ -281,28 +283,37 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
       await expect(tiles).toHaveCount(37);
       // The picked tile's name is drawn heavier (aria-pressed="true" in
       // captions.module.css), so each name is measured as it is and as
-      // the picked one: its text's width against the name's box.
-      const over = await tiles.evaluateAll((els) => {
-        const wider = (n: HTMLElement) => {
-          const r = document.createRange();
-          r.selectNodeContents(n);
-          return r.getBoundingClientRect().width > n.getBoundingClientRect().width + 0.01;
-        };
-        return els
-          .map((t) => {
-            const n = t.children[1] as HTMLElement;
-            const was = t.getAttribute("aria-pressed");
-            const plain = n.scrollWidth > n.clientWidth || wider(n);
-            t.setAttribute("aria-pressed", "true");
-            const picked = wider(n);
-            if (was === null) t.removeAttribute("aria-pressed");
-            else t.setAttribute("aria-pressed", was);
-            return { id: t.getAttribute("data-testid")!.slice("ed-tile-".length), over: plain || picked };
-          })
-          .filter(({ over }) => over)
-          .map(({ id }) => id);
-      });
-      if (over.length) cut[lang] = over;
+      // the picked one: its text's width against the name's box, and
+      // (a phone's name may take two lines) its height against its box.
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        const over = await tiles.evaluateAll((els) => {
+          const cut = (n: HTMLElement) => {
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            return (
+              n.scrollWidth > n.clientWidth ||
+              n.scrollHeight > n.clientHeight + 0.5 ||
+              r.getBoundingClientRect().width > n.getBoundingClientRect().width + 0.01
+            );
+          };
+          return els
+            .map((t) => {
+              const n = t.children[1] as HTMLElement;
+              const was = t.getAttribute("aria-pressed");
+              const plain = cut(n);
+              t.setAttribute("aria-pressed", "true");
+              const picked = cut(n);
+              if (was === null) t.removeAttribute("aria-pressed");
+              else t.setAttribute("aria-pressed", was);
+              return { id: t.getAttribute("data-testid")!.slice("ed-tile-".length), over: plain || picked };
+            })
+            .filter(({ over }) => over)
+            .map(({ id }) => id);
+        });
+        if (over.length) cut[`${lang} ${size.width}`] = over;
+      }
+      await page.setViewportSize(sizes[0]);
     }
     expect(cut).toEqual({});
   });
@@ -438,6 +449,9 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await expect(highlight).toBeVisible();
     const own = highlight.getByRole("button").first();
     await expect(own).toHaveAttribute("aria-pressed", "true");
+    // the spoken word keeps the text's colour: its first swatch says so, the text row's says "the style's"
+    await expect(own).toHaveAttribute("aria-label", "Same as the text");
+    await expect(page.getByTestId("ed-style-text-color").getByRole("button").first()).toHaveAttribute("aria-label", "The style's color");
     expect(await own.evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(255, 255, 255)");
     await expect(highlight.getByRole("button", { name: "#FFFFFF" })).toHaveCount(0);
     await highlight.getByRole("button", { name: "#FFE600" }).click();
@@ -466,14 +480,21 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     }
     await pickStyle("boxed");
     await expect(highlight).toBeVisible();
+    // a chip of its own colour: the style's
+    await expect(highlight.getByRole("button").first()).toHaveAttribute("aria-label", "The style's color");
     // the doc keeps its version through an edit
     await expect.poll(async () => (await savedStyle(stub, old.id)).presetId, { timeout: 10_000 }).toBe("boxed");
     expect((await stub.doc(old.id)).doc.v).toBe(2);
   });
 
-  test("wave 3b: the animation choices fit their buttons in each of the 14 languages", async ({ page, stub }, info) => {
-    test.skip(info.project.name !== "desktop", "the desktop panel is the narrowest for the row (the phone's sheet is the screen's width)");
-    test.setTimeout(240_000);
+  test("wave 3b: the animation choices fit their buttons in each of the 14 languages, on phones down to 320 px", async ({ page, stub }, info) => {
+    test.setTimeout(420_000);
+    // A phone's sheet is the screen's width and its labels are 13 px: at
+    // 360 and 320 px a word-by-word style's four cells were narrower than
+    // the desktop panel's (Italian "Dissolvenza" was cut); there the row
+    // goes to two lines of two.
+    const phone = info.project.name !== "desktop";
+    const sizes = phone ? [page.viewportSize()!, { width: 360, height: 800 }, { width: 320, height: 800 }] : [page.viewportSize()!];
     const job = await stub.seed("review_speech");
     const cut: Record<string, string[]> = {};
     const overflowing = () =>
@@ -501,11 +522,52 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
         await page.getByTestId(`ed-tile-${id}`).click();
         await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe(id);
         await expect(page.getByTestId("ed-style-animation").getByRole("button")).toHaveCount(id === "power" ? 6 : 4);
-        over.push(...(await overflowing()));
+        for (const size of sizes) {
+          await page.setViewportSize(size);
+          over.push(...(await overflowing()).map((l) => `${size.width}:${l}`));
+          // each label sits in the middle of its cell
+          const aligns = await page.getByTestId("ed-style-animation").getByRole("button").evaluateAll((bs) => bs.map((b) => getComputedStyle(b).textAlign));
+          expect(new Set(aligns)).toEqual(new Set(["center"]));
+        }
+        await page.setViewportSize(sizes[0]);
       }
       if (over.length) cut[lang] = over;
     }
     expect(cut).toEqual({});
+    // the four in one line where they fit (desktop, Pixel 7), two lines of two on a 360 px phone
+    const rows = async () =>
+      new Set(await page.getByTestId("ed-style-animation").getByRole("button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)))).size;
+    expect(await rows()).toBe(1);
+    if (phone) {
+      await page.setViewportSize({ width: 360, height: 800 });
+      await expect.poll(rows).toBe(2);
+      await page.setViewportSize(sizes[0]);
+    }
+  });
+
+  test("wave 3b: Reset and Save as default keep room between them, side by side or one under the other", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    for (const lang of ["en", "de", "ru"]) {
+      await openWithStorage(page, `/app/edit/${job.id}?captions=v2`, { ...STORAGE, [LANG_KEY]: lang });
+      await expect(page.getByTestId("editor-v2")).toBeVisible({ timeout: 45_000 });
+      await expect.poll(async () => (await hook(page))?.ready, { timeout: 30_000 }).toBe(true);
+      await openStyle(page);
+      await page.getByTestId("ed-style-customize").click();
+      const sizes = (await isPhone(page)) ? [page.viewportSize()!, { width: 360, height: 800 }, { width: 320, height: 800 }] : [page.viewportSize()!];
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        const a = (await page.getByTestId("ed-style-reset").boundingBox())!;
+        const b = (await page.getByTestId("ed-style-save-default").boundingBox())!;
+        const side = Math.abs(a.y - b.y) < 1;
+        // side by side: 12 px between the buttons (their text 28 px apart); else the second under the first
+        if (side) expect(b.x - (a.x + a.width), `${lang} ${size.width}`).toBeGreaterThanOrEqual(11.5);
+        else expect(b.y, `${lang} ${size.width}`).toBeGreaterThanOrEqual(a.y + a.height - 0.5);
+        // neither runs past the panel
+        const panel = (await page.getByTestId("ed-style").boundingBox())!;
+        expect(Math.max(a.x + a.width, b.x + b.width), `${lang} ${size.width}`).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+      }
+      await page.setViewportSize(sizes[0]);
+    }
   });
 
   test("Customize: collapsed; words per caption and size change the preview and the doc", async ({ page, stub }) => {

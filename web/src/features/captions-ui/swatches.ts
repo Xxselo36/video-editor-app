@@ -98,7 +98,7 @@ const plain = (hex: string): StyleSwatch => {
 export function styleSwatch(preset: CaptionStyle | null, row: Row, textColor?: string): StyleSwatch {
   if (!preset) return plain("#FFFFFF");
   const H = preset.highlight;
-  const followsText = row === "highlight" && (H.mode === "color" || H.mode === "scale" || H.mode === "font") && !H.color && !(H.gradient && H.gradient.length >= 2);
+  const followsText = row === "highlight" && highlightFollowsText(preset);
   if (row === "text" || followsText) {
     if (followsText && textColor) return plain(textColor);
     const G = preset.fill.gradient;
@@ -108,6 +108,17 @@ export function styleSwatch(preset: CaptionStyle | null, row: Row, textColor?: s
   if (H.gradient && H.gradient.length >= 2) return { color: H.gradient[0].toUpperCase(), background: css(H.gradient, H.stops), gradient: true };
   // the colour the spoken word is marked with: the box, the bar or the word itself
   return plain(H.mode === "box" ? (H.boxColor ?? "#FFFFFF") : (H.color ?? "#FFFFFF"));
+}
+
+/**
+ * Whether the style's spoken word has no colour of its own and keeps the
+ * text's (its highlight row's first swatch is the text's: "Same as the
+ * text").
+ */
+export function highlightFollowsText(preset: CaptionStyle | null): boolean {
+  if (!preset) return false;
+  const H = preset.highlight;
+  return (H.mode === "color" || H.mode === "scale" || H.mode === "font") && !H.color && !(H.gradient && H.gradient.length >= 2);
 }
 
 /**

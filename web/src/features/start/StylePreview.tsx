@@ -61,6 +61,8 @@ export function StylePreview({ frame }: { frame: HTMLImageElement | null }) {
           crop: "frame",
           // the upload makes a new doc: its rules
           docVersion: DOC_VERSION,
+          // one large preview: Script spaced as the editor and the export space it
+          shaped: true,
         },
         { signal: ac.signal },
       );

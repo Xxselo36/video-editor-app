@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { CaptionRenderer } from "@/lib/captions/cache";
 import { ringBounds, slotBox } from "@/lib/captions/draw";
 import { ensureFonts, setDefaultFontLoader } from "@/lib/captions/fonts";
+import { hasShapingFont, shapeWidth } from "@/lib/captions/shape-hb";
 import { nodeFontLoader } from "@/lib/captions/node/fonts";
 import { resolveStyle } from "@/lib/captions/presets";
 import { FONTS_DIR, loadRealFonts } from "@/lib/captions/__tests__/helpers";
@@ -393,6 +394,18 @@ describe("drawCaptionSnapshot (the real engine on @napi-rs/canvas)", { timeout: 
     const res = await drawCaptionSnapshot(onPage(100, 72), { engine: { ...ENGINE, ensureFonts: ensure }, presetId: "script", frame: null, frameW: 0, frameH: 0, words: WORDS, lang: "de", crop: "band" });
     expect(res.ok).toBe(true);
     expect(ensure).toHaveBeenCalledWith(expect.objectContaining({ presetId: "script" }), expect.objectContaining({ unshaped: true }));
+  });
+
+  it("shaped: the start screen's large preview lays Script out with HarfBuzz widths, as the editor and the export do", async () => {
+    const ensure = vi.fn(ensureFonts);
+    const input = { engine: { ...ENGINE, ensureFonts: ensure }, presetId: "script", frame: null, frameW: 0, frameH: 0, words: WORDS, lang: "de", crop: "frame" as const, docVersion: 3 };
+    expect((await drawCaptionSnapshot(onPage(298, 530), { ...input, shaped: true })).ok).toBe(true);
+    expect(ensure).toHaveBeenLastCalledWith(expect.objectContaining({ presetId: "script" }), expect.objectContaining({ unshaped: false }));
+    // the shaper has Pacifico's bytes: its runs are measured by HarfBuzz, not the tables
+    expect(hasShapingFont("pacifico-400:latin")).toBe(true);
+    expect(shapeWidth("pacifico-400:latin", "zusammen")).toBeGreaterThan(0);
+    await drawCaptionSnapshot(onPage(100, 72), input);
+    expect(ensure).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ unshaped: true }));
   });
 
   it("Off (none) and fonts that fail draw nothing", async () => {

@@ -221,6 +221,7 @@ export const ptEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.textColor": "Cor do texto",
   "editor.style.highlightColor": "Cor de destaque",
   "editor.style.colorStyle": "Cor do estilo",
+  "editor.style.colorSameAsText": "Igual ao texto",
   "editor.style.group.hook": "Chamativos",
   "editor.style.group.sync": "No ritmo",
   "editor.style.group.read": "Fáceis de ler",

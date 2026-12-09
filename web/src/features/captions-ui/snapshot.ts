@@ -229,6 +229,12 @@ export async function drawCaptionSnapshot(
     crop: "band" | "frame";
     /** The doc's version (EditDoc `v`); DOC_VERSION for a doc not made yet (start screen). */
     docVersion?: number;
+    /**
+     * Lay a shaped face (Script's Pacifico) out with HarfBuzz widths, as the
+     * editor and the export do: the start screen's one large preview. Off
+     * for tiles (the tables' widths, no HarfBuzz download for 37 tiles).
+     */
+    shaped?: boolean;
   },
   opts: { onFontsLoading?: () => void; signal?: AbortSignal } = {},
 ): Promise<{ ok: boolean; withFrame: boolean }> {
@@ -248,7 +254,9 @@ export async function drawCaptionSnapshot(
   const words = oneWordPerPage(style) ? input.words.slice(0, 1) : input.words;
   opts.onFontsLoading?.();
   // a tile lays a shaped face (Script's Pacifico) out from the tables: no HarfBuzz download for the Style tab
-  const fonts = await engine.ensureFonts(style, { lang, text: words.map((w) => w.text), unshaped: true }).catch(() => null);
+  const fonts = await engine
+    .ensureFonts(style, { lang, text: words.map((w) => w.text), unshaped: !input.shaped })
+    .catch(() => null);
   if (opts.signal?.aborted || !fonts?.ok) return NOT_DRAWN;
   const shot = document.createElement("canvas");
   shot.width = W;

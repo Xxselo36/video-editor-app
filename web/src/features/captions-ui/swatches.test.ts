@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DOC_VERSION, LAUNCH_PRESETS, getPreset, type PresetId } from "@/lib/captions";
-import { LIGHT_SET, SWATCHES, setSwatches, styleSwatch } from "./swatches";
+import { LIGHT_SET, SWATCHES, highlightFollowsText, setSwatches, styleSwatch } from "./swatches";
 
 describe("Customize swatches (catalogue v2 §8)", () => {
   it("the style's own colour comes first; the light set fills the row without repeating it", () => {
@@ -86,6 +86,18 @@ describe("Customize swatches (catalogue v2 §8)", () => {
     expect(styleSwatch(getPreset("minimal", DOC_VERSION), "text", "#FFE600").color).toBe("#FFFFFF");
     expect(styleSwatch(getPreset("power"), "highlight", "#38BDF8").color).toBe("#FFE600");
     expect(styleSwatch(getPreset("metal"), "highlight", "#38BDF8").gradient).toBe(true);
+  });
+
+  it("names the highlight row's first swatch after the text where the spoken word keeps the text's colour", () => {
+    // "Same as the text": the swatch is the text's colour, picked or the style's own
+    for (const id of ["minimal", "subtitle", "elegant", "gradient", "extrude", "lightbold", "serifmix", "magazine"] as const) {
+      expect(highlightFollowsText(getPreset(id, DOC_VERSION)), id).toBe(true);
+    }
+    // a spoken word with its own colour, box, bar or gradient: "The style's color"
+    for (const id of ["power", "boxed", "underline", "marker", "metal", "karaoke"] as const) {
+      expect(highlightFollowsText(getPreset(id, DOC_VERSION)), id).toBe(false);
+    }
+    expect(highlightFollowsText(null)).toBe(false);
   });
 
   it("every launch style has a full row in both, but Banner and Chat (three colours read on their surface)", () => {

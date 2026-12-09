@@ -221,6 +221,7 @@ export const nlEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.textColor": "Tekstkleur",
   "editor.style.highlightColor": "Markeerkleur",
   "editor.style.colorStyle": "Kleur van de stijl",
+  "editor.style.colorSameAsText": "Zelfde als de tekst",
   "editor.style.group.hook": "Blikvangers",
   "editor.style.group.sync": "Op de maat",
   "editor.style.group.read": "Goed leesbaar",

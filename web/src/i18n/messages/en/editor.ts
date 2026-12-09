@@ -228,6 +228,7 @@ export const enEditor = {
   "editor.style.textColor": "Text color",
   "editor.style.highlightColor": "Highlight color",
   "editor.style.colorStyle": "The style's color",
+  "editor.style.colorSameAsText": "Same as the text",
   "editor.style.group.hook": "Scroll stoppers",
   "editor.style.group.sync": "In sync",
   "editor.style.group.read": "Easy to read",
