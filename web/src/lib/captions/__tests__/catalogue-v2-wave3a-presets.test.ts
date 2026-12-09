@@ -146,7 +146,7 @@ describe("catalogue v2 presets (wave 3a)", () => {
 
   it("have German and English names from the catalogue", () => {
     expect(NEW.map((id) => PRESET_NAMES.de[id].name)).toEqual(
-      ["Leicht & Fett", "Serifen-Mix", "Magazin", "Schreibschrift", "Notizen", "Retro", "Schreibmaschine", "8-Bit", "Terminal"],
+      ["Dünn & Fett", "Serifen-Mix", "Magazin", "Schreibschrift", "Notizen", "Retro", "Schreibmaschine", "8-Bit", "Terminal"],
     );
     expect(NEW.map((id) => PRESET_NAMES.en[id].name)).toEqual(
       ["Light & Bold", "Serif Mix", "Magazine", "Script", "Notes", "Retro", "Typewriter", "8-Bit", "Terminal"],

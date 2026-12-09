@@ -355,7 +355,7 @@ section + .groups {
   white-space: nowrap;
 }
 /* A phone's three columns can be too narrow for a long name at 360 px
- * (German "Untertitel-Balken", Italian "Parola per parola"): it takes a
+ * (Italian "Parola per parola", Russian "Слово за словом"): it takes a
  * second line instead of an ellipsis. */
 .phone .tn {
   display: -webkit-box;
