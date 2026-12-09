@@ -3,7 +3,8 @@
  * analysed; owner, Dec 2026, replacing the stage checklist of UX12 /
  * PR2 plan D11): what its row on Projekte says, larger. Its frame,
  * blurred, the percent big on it (the server's progress, rounded down,
- * never lower than the page showed before) and the time left under it:
+ * or the time's estimate while the server's stands still, whichever is
+ * higher; never lower than the page showed before) and the time left under it:
  * from the video's length (the server knows it from the upload on),
  * counted from when the analysis began (its server says when; else from
  * when the page saw it leave the line), also while the percent stands
@@ -234,12 +235,13 @@ test("the time left from the analysis' start; the estimate used up: 'almost done
   await expect(eta).toHaveText("Less than a minute left");
   await expect(eta).toHaveAttribute("data-kind", "underMinute");
   server.progress = 62;
-  // 200 s in, the estimate used up at 62 %: longer than usual, at once.
+  // 200 s in, the estimate used up at 62 %: longer than usual, at once
+  // (the server's percent says so: the one shown is the time's, ahead of it).
   server.started = ago(200);
   await page.reload();
   await expect(eta).toHaveText("Taking longer than usual. It's still working.");
   await expect(eta).toHaveAttribute("data-kind", "slow");
-  await expect(page.getByTestId("processing-pct")).toHaveText("62%");
+  await expect(page.getByTestId("processing-pct")).toHaveText(/^7\d%$/);
   // At 90 %: almost done ...
   server.progress = 90;
   await page.reload();
@@ -251,7 +253,7 @@ test("the time left from the analysis' start; the estimate used up: 'almost done
   await expect(eta).toHaveText("Taking longer than usual. It's still working.");
 });
 
-test("the time left counts down while the percent stands still: on the row and in the Vorschau", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
+test("the time left counts down and the percent goes on while the server's percent stands still: on the row and in the Vorschau", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   const busy = await stub.seed("review");
   // The page's clock (its timers too) is the test's: time passes in jumps.
   await page.clock.install();
@@ -269,10 +271,11 @@ test("the time left counts down while the percent stands still: on the row and i
   const row = jobCard(page, "Uhr");
   const meta = row.getByTestId("job-card-meta");
   await expect(meta).toHaveText(/^42\s%, Noch etwa 3 Min\.$/);
-  // A minute later, the server's percent the same: a minute less.
+  // A minute later, the server's percent the same: a minute less, and the
+  // percent the time says (about 70 s of 175: 44 %) ahead of the server's.
   await page.clock.fastForward(60_000);
-  await expect(meta).toHaveText(/^42\s%, Noch etwa 2 Min\.$/);
-  await expect(row.getByTestId("job-card-pct")).toHaveText(/^42\s%$/);
+  await expect(meta).toHaveText(/^4[3-9]\s%, Noch etwa 2 Min\.$/);
+  await expect(row.getByTestId("job-card-pct")).toHaveText(/^4[3-9]\s%$/);
   // Its Vorschau goes on from there, and counts on.
   await openTab(page, Boolean(info.project.use.isMobile));
   await expect(page).toHaveURL(`${WEB}/app/p/${busy.id}`);
@@ -280,7 +283,8 @@ test("the time left counts down while the percent stands still: on the row and i
   await expect(eta).toHaveText("Noch etwa 2 Min.");
   await page.clock.fastForward(60_000);
   await expect(eta).toHaveText("Weniger als eine Minute");
-  await expect(page.getByTestId("processing-pct")).toHaveText(/^42\s%$/);
+  // (About 130 s of 175: 63 %.)
+  await expect(page.getByTestId("processing-pct")).toHaveText(/^6\d\s%$/);
 });
 
 test("the real flow: the length the server measured gives the time left, on the row and in the Vorschau; a reload during the cleanup shows no lower percent", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
@@ -402,16 +406,17 @@ test("waiting in line: its place in line on its row and in its Vorschau alike, n
   await expect(page.getByTestId("processing-queued")).toHaveCount(0);
   await expect(vorschau(page).getByText("In der Warteschlange (#3)")).toHaveCount(1);
   await expect(page.getByTestId("processing-close")).toHaveText("Du kannst die Seite schließen. Dein Video wartet in den Projekten.");
-  // Its turn: the first percent, the time left (10 min of video ≈ 175 s,
-  // from now: not from the upload 10 minutes ago).
+  // Its turn: the first percent (from 3 %, as the time goes on), the time
+  // left (10 min of video ≈ 175 s, from now: not from the upload 10
+  // minutes ago).
   state.queued = false;
-  await expect(page.getByTestId("processing-pct")).toHaveText(/^3\s%$/, { timeout: 10_000 });
+  await expect(page.getByTestId("processing-pct")).toHaveText(/^[3-9]\s%$/, { timeout: 10_000 });
   await expect(line).toHaveText("Noch etwa 3 Min.");
   await expect(line).toHaveAttribute("data-kind", "minutes");
   // Back on Projekte its row says the same again: the percent, the time
   // left (from the same moment), the dot that pulses.
   await page.goBack();
-  await expect(rowLine).toHaveText(/^3\s%, Noch etwa [23] Min\.$/);
+  await expect(rowLine).toHaveText(/^([3-9]|1\d)\s%, Noch etwa [23] Min\.$/);
   await expect(row.locator("[data-dot]")).toHaveAttribute("data-dot", "busy");
 });
 

@@ -474,7 +474,8 @@ test("a row's status line on a phone: the dot beside its first line, a long line
     const row = jobCard(page, "Uhr");
     const meta = row.getByTestId("job-card-meta");
     // On the row the first sentence only (its Vorschau says the whole).
-    await expect(meta).toHaveText(new RegExp(`^42\\s?%, ${slow.replace(/\./g, "\\.")}$`));
+    // The percent the time says (200 s of 175: 76 %), ahead of the server's 42.
+    await expect(meta).toHaveText(new RegExp(`^7\\d\\s?%, ${slow.replace(/\./g, "\\.")}$`));
     await page.evaluate(async () => {
       await document.fonts.ready;
     });

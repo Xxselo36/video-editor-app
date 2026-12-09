@@ -34,10 +34,10 @@ export function ProcessingFrame({ job, project, wide }: { job: JobStatus; projec
   const t = useT();
   const lang = useLang();
   const now = useNow(5_000);
-  const pct = usePercent(job.id, job.progress);
   const queued = isQueued(job);
   const started = useWorkStart(job.id, toMsTime(job.analysis_started_at), !queued, now);
-  const left = timeLeft({ duration: job.duration, startedAt: started, now, percent: pct });
+  const { shown: pct, server } = usePercent(job.id, job.progress, { duration: job.duration, startedAt: started, now });
+  const left = timeLeft({ duration: job.duration, startedAt: started, now, percent: server });
   const line = queued ? queueLine(job.queue_position, t) : workLine(left, t, lang);
   return (
     <div className={ps.player} data-shape={wide ? "wide" : "tall"} data-testid="processing" data-phase="analyzing">
