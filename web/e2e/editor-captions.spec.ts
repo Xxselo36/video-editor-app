@@ -72,6 +72,25 @@ async function showCaption(page: Page, t = 4.6) {
   await expect.poll(async () => (await hook(page))?.page ?? null, { timeout: 15_000 }).not.toBeNull();
 }
 
+/**
+ * Text widths are only right in the editor's UI font. Geist comes with
+ * display: swap, so until it has arrived the labels are drawn in "Geist
+ * Fallback" (Arial sized to Geist), a few pixels wider or narrower per
+ * name: measured that early, names that fit came out cut (CI, Dec 2026:
+ * es Subtitle Bar, pt Word by Word, ru News Bar). Load the faces the
+ * labels need (their scripts, plain and picked weight) before measuring,
+ * and fail if they don't come.
+ */
+async function uiFontFor(page: Page, selector: string) {
+  const ready = await page.evaluate(async (sel) => {
+    const text = [...document.querySelectorAll(sel)].map((e) => e.textContent ?? "").join(" ");
+    const fonts = ["400 12px Geist", "500 12px Geist"];
+    await Promise.all(fonts.map((f) => document.fonts.load(f, text)));
+    return fonts.every((f) => document.fonts.check(f, text));
+  }, selector);
+  expect(ready, "Geist is loaded for the measured labels").toBe(true);
+}
+
 async function openStyle(page: Page) {
   await page.getByTestId("ed-tab-style").click();
   await expect(page.getByTestId("ed-style")).toHaveAttribute("data-live", "1");
@@ -281,6 +300,7 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
       await openStyle(page);
       const tiles = page.locator("[data-testid^=ed-tile-]:not([data-testid=ed-tile-none])");
       await expect(tiles).toHaveCount(37);
+      await uiFontFor(page, "[data-testid^=ed-tile-]");
       // The picked tile's name is drawn heavier (aria-pressed="true" in
       // captions.module.css), so each name is measured as it is and as
       // the picked one: its text's width against the name's box, and
@@ -522,6 +542,7 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
         await page.getByTestId(`ed-tile-${id}`).click();
         await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe(id);
         await expect(page.getByTestId("ed-style-animation").getByRole("button")).toHaveCount(id === "power" ? 6 : 4);
+        await uiFontFor(page, '[data-testid="ed-style-animation"] button');
         for (const size of sizes) {
           await page.setViewportSize(size);
           over.push(...(await overflowing()).map((l) => `${size.width}:${l}`));
