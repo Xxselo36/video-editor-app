@@ -250,7 +250,7 @@ export const nlEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.karaoke": "Karaoke",
   "editor.style.preset.boxed": "Markeerblok",
   "editor.style.preset.punch": "Eén woord",
-  "editor.style.preset.reveal": "Woord voor woord",
+  "editor.style.preset.reveal": "Woord na woord",
   "editor.style.preset.neon": "Neon",
   "editor.style.preset.gradient": "Sunset",
   "editor.style.preset.elegant": "Elegant",

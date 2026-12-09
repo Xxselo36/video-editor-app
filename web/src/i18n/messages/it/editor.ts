@@ -272,7 +272,7 @@ export const itEditor: Partial<Record<EditorKey, string>> = {
   "editor.style.preset.chat": "Chat",
   "editor.style.preset.news": "Barra news",
   "editor.style.preset.cinema": "Cinema",
-  "editor.style.preset.lightbold": "Sottile e grassetto",
+  "editor.style.preset.lightbold": "Fine e grassetto",
   "editor.style.preset.serifmix": "Mix serif",
   "editor.style.preset.magazine": "Rivista",
   "editor.style.preset.script": "Calligrafia",
