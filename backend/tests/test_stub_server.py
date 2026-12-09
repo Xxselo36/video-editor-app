@@ -25,6 +25,8 @@ import pytest
 
 import stub_media
 
+from backend import doc as edit_doc
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 WEBM_MAGIC = b"\x1a\x45\xdf\xa3"
@@ -270,7 +272,10 @@ def test_doc_get_and_patch(stub):
     job = stub.json("POST", "/_test/seed/review", {})
     got = stub.json("GET", f"/jobs/{job['id']}/doc")
     doc = got["doc"]
-    assert (got["rev"], got["read_only"], doc["v"], doc["clips"]) == (0, False, 2, None)
+    # a new project's doc is of the current version (doc.py DOC_VERSION: 3)
+    assert (got["rev"], got["read_only"], doc["v"], doc["clips"]) == (
+        0, False, edit_doc.DOC_VERSION, None)
+    assert doc["v"] == 3
     assert doc["style"] == {"presetId": "power", "overrides": {}}
     assert [w["text"] for w in doc["words"][:3]] == ["Satz", "1", "hier."]
     w = dict(doc["words"][0], text="Szene")
@@ -286,6 +291,26 @@ def test_doc_get_and_patch(stub):
     old = stub.json("POST", "/_test/seed/review", {"doc": False})
     assert stub.call("GET", f"/jobs/{old['id']}/doc")[0] == 404
     assert stub.json("GET", f"/jobs/{old['id']}")["has_doc"] is False
+
+
+def test_a_doc_v2_project_keeps_its_version_when_edited(stub):
+    """A project made before doc version 3 (seed option doc_version) keeps
+    the shipped presets' old rules: GET /doc gives v 2 and a PATCH (which
+    cannot carry v) leaves it at 2."""
+    job = stub.json("POST", "/_test/seed/review", {"doc_version": 2})
+    got = stub.json("GET", f"/jobs/{job['id']}/doc")
+    assert (got["rev"], got["doc"]["v"]) == (0, 2)
+    w = dict(got["doc"]["words"][0], text="Szene")
+    assert stub.json("PATCH", f"/jobs/{job['id']}/doc", {
+        "base_rev": 0, "rev": 3, "words": {"upsert": [w]},
+        "style": {"presetId": "minimal", "overrides": {"y": 0.6}}}) == {"rev": 3}
+    again = stub.json("GET", f"/jobs/{job['id']}/doc")
+    assert (again["rev"], again["doc"]["v"]) == (3, 2)
+    assert again["doc"]["words"][0]["text"] == "Szene"
+    status, _, _ = stub.call("PATCH", f"/jobs/{job['id']}/doc",
+                             {"base_rev": 3, "rev": 4, "v": 3})
+    assert status == 400                      # "v" is not a patch field
+    assert stub.json("GET", f"/jobs/{job['id']}/doc")["doc"]["v"] == 2
 
 
 def test_whisper_like_times_touch_and_drift():

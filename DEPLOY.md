@@ -1599,6 +1599,17 @@ Code: `backend/captions_v2.py`, `backend/captions/` (Node-Paket + Build),
   `backend/captions/render_layer.mjs`), dann das Web. Eine alte API lehnt
   „aa“ (Kleinbuchstaben, `case: "lower"`) mit 400 ab; ein alter Render
   kennt die neuen Stile nicht und zeichnet Power.
+- **Welle 3b, Dokument-Version 3:** neue Projekte bekommen ein
+  Edit-Dokument `v: 3` (neue Regeln für die zwölf ersten Stile, z. B. eine
+  Markierungsfarbe für Minimal, Untertitel-Balken und Elegant); ein
+  bestehendes Projekt behält seine Version beim Bearbeiten und sieht aus
+  wie vorher. **Migration:** noch nie exportierte Projekte mit Karaoke,
+  Wort für Wort, Neon, Sunset, 3D, Textmarker, Metall oder Mega auf
+  Vietnamesisch oder mit Mega auf Rumänisch wechseln im Editor und im
+  Export auf v1-Untertitel (Log `script_unsupported:<stil>/<sprache>`):
+  die Schrift dieser Stile hat nicht alle Buchstaben der Sprache. Vorher
+  bekamen sie v2, und ihr Export scheiterte an den fehlenden Buchstaben.
+  Auf v2 gepinnte Projekte bleiben bei v2.
 - **Editor (UT5):** Mit v2 (Default; bei `optin` nur in deinem `?captions=v2`-Browser) zeigt
   der neue Editor die Untertitel so, wie der Export sie zeichnet: Stil
   wählen im Tab „Stil“, einen Untertitel in der Vorschau ziehen

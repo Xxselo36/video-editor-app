@@ -777,3 +777,27 @@ def test_one_word_in_russian_is_v2_only_in_version_3_docs(monkeypatch, v, engine
                doc={**_doc({"presetId": "punch", "overrides": {}}, lang="ru"), "v": v})
     assert C.decide(job)[0] == engine
     assert C.editor_engine(job) == engine
+
+
+# Wave 3b greyed these pairs (the style's face lacks letters of the
+# language) for docs of every version. An existing, not yet exported
+# version-2 project in one of them moves to v1 captions in the editor and
+# the export (before: v2, whose export stopped on the uncovered letters).
+NEWLY_GAPPED = [("karaoke", "vi"), ("reveal", "vi"), ("neon", "vi"), ("gradient", "vi"),
+                ("extrude", "vi"), ("marker", "vi"), ("metal", "vi"), ("mega", "vi"),
+                ("mega", "ro")]
+
+
+@pytest.mark.parametrize("pid, lang", NEWLY_GAPPED)
+def test_an_old_doc_in_a_newly_gapped_pair_previews_and_exports_v1(monkeypatch, pid, lang):
+    monkeypatch.setenv("CLEO_CAPTION_ENGINE", "v2")
+    monkeypatch.delenv("CLEO_CAPTION_PRESETS_LIVE", raising=False)
+    job = _job(language=lang, settings={"caption_style": pid},
+               doc=_doc({"presetId": pid, "overrides": {}}, lang=lang))
+    assert job.doc["v"] == 2
+    assert C.decide(job) == ("v1", f"script_unsupported:{pid}/{lang}")
+    assert C.editor_engine(job) == "v1"
+    # the same style in a language its face draws stays v2
+    ok = _job(language="de", settings={"caption_style": pid},
+              doc=_doc({"presetId": pid, "overrides": {}}, lang="de"))
+    assert C.decide(ok) == ("v2", f"v2:{pid}") and C.editor_engine(ok) == "v2"
