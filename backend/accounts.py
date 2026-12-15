@@ -1,4 +1,4 @@
-"""Accounts database: users, Lemon Squeezy subscriptions, minutes usage.
+"""Accounts database: users, Stripe subscriptions, minutes usage.
 
 Lives in the same SQLite file as the jobs (backend.jobs._db_path()) but
 in its own tables, with its own connection + lock — or, with Postgres
@@ -16,7 +16,11 @@ Tables (all CREATE TABLE IF NOT EXISTS, so adding them is migration-safe):
 
     meta(key, value)                     media-token secret etc.
     users(id, email, ...)                id = Clerk user id (JWT `sub`)
-    subscriptions(id, user_id, ...)      one row per LS subscription
+    subscriptions(id, user_id, ...)      one row per Stripe subscription
+                                         (variant_id holds its price id,
+                                         ls_updated_at the time it was
+                                         read from the API; the names are
+                                         from the Lemon Squeezy days)
     usage(job_id, user_id, seconds_billed, ...)
                                          minutes ledger; outlives job
                                          deletion so deleting a project
@@ -54,12 +58,14 @@ PLAN_MINUTES: dict[str, float] = {
     for plan, minutes in (("starter", 90), ("pro", 300), ("studio", 900))
 }
 
-# LS statuses that keep access. `cancelled` does too, until ends_at;
+# Statuses that keep access (billing._sub_row maps Stripe's onto these
+# words, which the web app reads). `cancelled` does too, until ends_at;
 # paused / unpaid / expired don't.
 _GRANTING = {"active", "on_trial", "past_due"}
 # No access, but billing can start again (a paused subscription resumes,
-# an unpaid one recovers once the card is fixed): a second checkout now
-# would end in two paid subscriptions.
+# an unpaid one recovers once the card is fixed, Stripe's `incomplete` —
+# first payment still pending — is stored as unpaid): a second checkout
+# now would end in two paid subscriptions.
 _REACTIVATABLE = {"paused", "unpaid"}
 
 # The analysis may find the video longer than the upload probe said
@@ -316,14 +322,17 @@ def media_secret() -> str:
 
 
 def checkout_secret() -> str:
-    """Key that signs the user id in our checkouts' custom data
+    """Key that signs the user id in our checkout sessions' metadata
     (backend/billing.py). Generated once, kept in the DB."""
     return meta_get_or_create(CHECKOUT_SECRET_KEY,
                               lambda: secrets.token_hex(32))
 
 
 def note_checkout(user_id: str, now: float | None = None) -> None:
-    """Remember when the user last opened one of our checkouts."""
+    """Remember when the user last opened one of our checkouts. Billing
+    no longer writes or reads it (Stripe subscriptions carry our signed
+    metadata, so reconcile needs no e-mail match any more); kept for the
+    rows already stored and the store tests."""
     meta_set(f"checkout_at:{user_id}", repr(time.time() if now is None
                                              else float(now)))
 
@@ -401,8 +410,9 @@ def upsert_subscription_tx(conn: Any, sub: dict[str, Any]) -> bool:
     """Insert or update one subscription inside the caller's transaction.
 
     Skips (returns False) when the stored row is newer than `sub`
-    (ls_updated_at), so a late or replayed event can't roll the state
-    back. period_start is only ever set by set_period_start_tx.
+    (ls_updated_at: for Stripe the time the object was read from the
+    API), so a slower read of an older state can't roll the state back.
+    period_start is only ever set by set_period_start_tx.
     """
     now = time.time()
     _xact_lock(conn, f"sub:{sub['id']}")
@@ -450,11 +460,12 @@ def get_subscription(sub_id: str) -> dict[str, Any] | None:
 
 
 def subscriptions_for(user_id: str) -> list[dict[str, Any]]:
-    """Newest first by Lemon Squeezy's own time. Not by `updated_at`: that
-    is the local sync time, bumped by every re-sync, so the order (and
+    """Newest first by when the provider created them. Not by
+    `updated_at` or `ls_updated_at`: those are bumped by every re-sync
+    (with Stripe ls_updated_at is the API read time), so the order (and
     the subscription GET /me shows) would flip with each refresh."""
     rows = _read("SELECT * FROM subscriptions WHERE user_id = ? "
-                 "ORDER BY COALESCE(ls_updated_at, created_at, updated_at) "
+                 "ORDER BY COALESCE(created_at, ls_updated_at, updated_at) "
                  "DESC, id DESC", (user_id,))
     return [dict(r) for r in rows]
 
@@ -469,8 +480,8 @@ def event_seen(key: str) -> bool:
 
 def apply_event(key: str, fn: Callable[[Any], Any]) -> bool:
     """Record webhook `key` and run fn(conn) in ONE transaction: if fn
-    fails nothing is recorded, so Lemon Squeezy's retry is processed
-    again. Returns False when the key was already processed (also when
+    fails nothing is recorded, so Stripe's retry is processed
+    again (`key` is the Stripe event id). Returns False when the key was already processed (also when
     another process records it at the same moment: its insert wins, ours
     waits for it and then does nothing)."""
     def _do(conn):
@@ -488,11 +499,13 @@ def apply_event(key: str, fn: Callable[[Any], Any]) -> bool:
 
 
 def test_mode() -> bool:
-    """LEMONSQUEEZY_TEST_MODE=1: only test-mode subscriptions count (for
-    trying the flow on production with a test card); otherwise only
-    live ones."""
-    return os.environ.get("LEMONSQUEEZY_TEST_MODE", "").strip().lower() in (
-        "1", "true", "yes")
+    """A Stripe sandbox key (STRIPE_SECRET_KEY = sk_test_… / rk_test_…):
+    only sandbox subscriptions count, and only the billing testers may
+    check out. A live key: only live ones. Stripe keys see one mode
+    only, so the key decides — no separate switch that could disagree
+    with it."""
+    key = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+    return key.startswith(("sk_test_", "rk_test_"))
 
 
 def _listed(env: str, user_id: str, email: str | None) -> bool:
@@ -518,7 +531,7 @@ def is_comp(user_id: str, email: str | None = None) -> bool:
 
 
 def is_billing_tester(user_id: str, email: str | None = None) -> bool:
-    """May check out while LEMONSQUEEZY_TEST_MODE is on: CLEO_BILLING_TESTERS
+    """May check out in test mode (a sandbox key): CLEO_BILLING_TESTERS
     (same format as CLEO_COMP_USERS) and the comp users. Everyone else
     would get a plan for a public test card number."""
     return (_listed("CLEO_BILLING_TESTERS", user_id, email)
@@ -770,7 +783,8 @@ def minutes_summary(user_id: str, ent: Entitlement,
 
 
 def parse_ts(value: Any) -> float | None:
-    """LS timestamps ('2025-05-23T13:50:48.000000Z') → Unix seconds."""
+    """Unix seconds (Stripe) or ISO timestamps ('2025-05-23T13:50:48Z')
+    → Unix seconds."""
     if value in (None, ""):
         return None
     if isinstance(value, (int, float)):

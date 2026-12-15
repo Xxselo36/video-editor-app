@@ -68,7 +68,7 @@ def test_best_plan_wins_and_test_mode_filters(monkeypatch):
     add_sub("s3", plan="pro")
     add_sub("s4", plan="studio", test_mode=1)
     assert accounts.entitlement("user_a").plan == "pro"
-    monkeypatch.setenv("LEMONSQUEEZY_TEST_MODE", "1")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")  # sandbox
     assert accounts.entitlement("user_a").plan == "studio"
     assert accounts.entitlement("user_b") is None
 
@@ -363,32 +363,247 @@ def test_deleting_a_job_keeps_the_usage(client, billing_on, bearer, probe):
     assert accounts.get_usage(job_id)["seconds_billed"] == 60
 
 
+# ── Stripe status mapping, test mode, configuration ─────────────────
+
+T0 = 1788256800.0       # 2026-09-01 10:00 UTC
+PEND = 1790848800.0     # 2026-10-01 10:00 UTC
+
+
+def _stripe_sub(status, **fields):
+    sub = {"id": "sub_1", "object": "subscription", "status": status,
+           "livemode": True, "customer": "cus_1", "created": T0,
+           "cancel_at": None, "cancel_at_period_end": False,
+           "canceled_at": None, "ended_at": None, "trial_end": None,
+           "metadata": {},
+           "items": {"data": [{"price": {"id": "price_pro_1"},
+                               "current_period_end": PEND}]}}
+    sub.update(fields)
+    return sub
+
+
+@pytest.mark.parametrize("status,fields,ours,renews,ends", [
+    ("active", {}, "active", PEND, None),
+    ("trialing", {"trial_end": PEND - 99}, "on_trial", PEND - 99, None),
+    ("active", {"cancel_at_period_end": True}, "cancelled", PEND, PEND),
+    # flexible billing mode: a period-end cancel shows as cancel_at
+    ("active", {"cancel_at": PEND}, "cancelled", PEND, PEND),
+    ("active", {"cancel_at": PEND + 5 * 86400}, "cancelled", PEND,
+     PEND + 5 * 86400),
+    ("trialing", {"trial_end": PEND, "cancel_at_period_end": True},
+     "cancelled", PEND, PEND),
+    ("past_due", {}, "past_due", PEND, None),
+    ("unpaid", {}, "unpaid", PEND, None),
+    ("paused", {}, "paused", PEND, None),
+    ("canceled", {"ended_at": PEND - 7, "canceled_at": PEND - 9},
+     "expired", PEND, PEND - 7),
+    ("canceled", {"canceled_at": PEND - 9}, "expired", PEND, PEND - 9),
+    # first payment pending: no access, but no second checkout either
+    ("incomplete", {}, "unpaid", PEND, None),
+    ("incomplete_expired", {"ended_at": T0 + 82800}, "expired", PEND,
+     T0 + 82800),
+])
+def test_stripe_status_mapping(status, fields, ours, renews, ends):
+    row = billing._sub_row(_stripe_sub(status, **fields), "user_a",
+                           fetched_at=123.0)
+    assert (row["status"], row["renews_at"], row["ends_at"]) == (
+        ours, renews, ends)
+    assert row["ls_updated_at"] == 123.0 and row["created_at"] == T0
+    assert row["portal_url"] is None and row["update_payment_url"] is None
+
+
+def test_sub_row_fields(monkeypatch):
+    monkeypatch.setenv("STRIPE_PRICE_PRO", "price_pro_1")
+    sub = _stripe_sub("active", livemode=False,
+                      customer={"id": "cus_9", "object": "customer"})
+    row = billing._sub_row(sub, "user_a")
+    assert row["variant_id"] == "price_pro_1" and row["plan"] == "pro"
+    assert row["test_mode"] == 1 and row["customer_id"] == "cus_9"
+    assert abs(row["ls_updated_at"] - time.time()) < 5
+    # Older API versions: the period end on the subscription itself.
+    del sub["items"]["data"][0]["current_period_end"]
+    sub["current_period_end"] = PEND + 1
+    assert billing._sub_row(sub, "user_a")["renews_at"] == PEND + 1
+
+
+@pytest.mark.parametrize("status,granting,blocks", [
+    ("active", True, True), ("trialing", True, True),
+    ("past_due", True, True), ("unpaid", False, True),
+    ("paused", False, True), ("incomplete", False, True),
+    ("canceled", False, False), ("incomplete_expired", False, False)])
+def test_mapped_statuses_grant_and_block(monkeypatch, status, granting,
+                                         blocks):
+    monkeypatch.setenv("STRIPE_PRICE_PRO", "price_pro_1")
+    accounts.upsert_subscription(billing._sub_row(
+        _stripe_sub(status, ended_at=T0), "user_a"))
+    assert (accounts.entitlement("user_a", now=T0 + 3600) is not None) \
+        == granting
+    assert (accounts.open_subscription("user_a", now=T0 + 3600)
+            is not None) == blocks
+
+
+@pytest.mark.parametrize("key,test_mode", [
+    ("sk_test_dummy", True), ("rk_test_dummy", True),
+    ("sk_live_dummy", False), ("rk_live_dummy", False), ("", False)])
+def test_test_mode_comes_from_the_key(monkeypatch, key, test_mode):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", key)
+    assert accounts.test_mode() is test_mode
+
+
+def test_status_reasons(client, billing_on, monkeypatch):
+    assert billing.status() == (True, None)
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "pk_live_dummy")
+    assert billing.status() == (
+        False, "invalid STRIPE_SECRET_KEY (sk_… or rk_…)")
+    monkeypatch.delenv("STRIPE_SECRET_KEY")
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET")
+    assert billing.status() == (
+        False, "missing STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "rk_live_dummy")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_x")
+    for plan in ("STARTER", "PRO", "STUDIO"):
+        monkeypatch.delenv(f"STRIPE_PRICE_{plan}")
+    assert billing.status() == (False, "missing STRIPE_PRICE_<PLAN>")
+    cfg = client.get("/billing/config").json()
+    assert cfg["enabled"] is False
+    assert cfg["reason"] == "missing STRIPE_PRICE_<PLAN>"
+
+
+def test_log_status_never_prints_keys(billing_on, monkeypatch, capsys):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_secretvalue")
+    billing.log_status()
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "pk_test_secretvalue")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "oops_secretvalue")
+    billing.log_status()
+    out = capsys.readouterr().out
+    assert "TEST MODE" in out and "WARNING: STRIPE_WEBHOOK_SECRET" in out
+    assert "secretvalue" not in out
+
+
+# ── Stripe HTTP ──────────────────────────────────────────────────────
+
+
+def test_form_encoding():
+    assert billing._form_encode({
+        "mode": "subscription", "managed_payments": {"enabled": True},
+        "line_items": [{"price": "price_1", "quantity": 1}],
+        "metadata": {"a b": "x&y=z"}, "skip": None, "off": False,
+    }) == ("mode=subscription&managed_payments%5Benabled%5D=true"
+           "&line_items%5B0%5D%5Bprice%5D=price_1"
+           "&line_items%5B0%5D%5Bquantity%5D=1"
+           "&metadata%5Ba+b%5D=x%26y%3Dz&off=false")
+
+
+def test_request_headers_and_idempotency(billing_on):
+    api = billing_on
+    billing._stripe_request("POST", "/v1/checkout/sessions", {"mode": "x"})
+    billing._stripe_request("POST", "/v1/checkout/sessions", {"mode": "x"})
+    billing._stripe_request("GET", "/v1/subscriptions", {"limit": 3})
+    p1, p2, g = api.calls
+    assert p1.headers["authorization"] == "Bearer sk_live_dummy"
+    assert p1.headers["stripe-version"] == billing.STRIPE_API_VERSION \
+        == "2026-11-18.endive"
+    assert p1.headers["content-type"] == "application/x-www-form-urlencoded"
+    assert p1.headers["idempotency-key"] != p2.headers["idempotency-key"]
+    assert len(p1.headers["idempotency-key"]) == 36  # uuid4
+    assert "idempotency-key" not in g.headers
+    assert g.headers["stripe-version"] == "2026-11-18.endive"
+    assert g.params == {"limit": "3"}
+
+
+@pytest.mark.parametrize("url", [
+    "https://api.stripe.com.evil.example/v1/x", "http://api.stripe.com/v1/x",
+    "https://evil.example/v1/x", "https://api.stripe.com/v2/x",
+    "https://user@api.stripe.com/v1/x"])
+def test_request_refuses_other_urls(billing_on, url):
+    with pytest.raises(billing.BillingProviderError) as e:
+        billing._stripe_request("GET", url)
+    assert e.value.status == 0
+    assert billing_on.calls == []
+
+
+def test_provider_errors_keep_status_and_hide_secrets(billing_on,
+                                                     monkeypatch):
+    def refuse(req, timeout):
+        import io
+        import urllib.error
+        body = ('{"error": {"type": "invalid_request_error", "code": '
+                '"email_invalid", "message": "Invalid email: '
+                'jane@example.com (key sk_live_abc123)"}}')
+        raise urllib.error.HTTPError(req.full_url, 400, "bad", {},
+                                     io.BytesIO(body.encode()))
+    monkeypatch.setattr(billing, "_send", refuse)
+    with pytest.raises(billing.BillingProviderError) as e:
+        billing._stripe_request("GET", "/v1/prices/price_1")
+    assert e.value.status == 400
+    assert "invalid_request_error/email_invalid" in str(e.value)
+    assert "jane@example.com" not in str(e.value)
+    assert "sk_live_abc123" not in str(e.value)
+    billing_on.offline = True
+    monkeypatch.setattr(billing, "_send", billing_on)
+    with pytest.raises(billing.BillingProviderError) as e:
+        billing._stripe_request("GET", "/v1/prices/price_1")
+    assert e.value.status == 0
+
+
 # ── checkout / portal ────────────────────────────────────────────────
+
+# Parameters Managed Payments refuses (Stripe decides them itself).
+_MP_FORBIDDEN = ("automatic_tax", "tax_id_collection", "payment_method_types",
+                 "payment_method_configuration", "customer_update",
+                 "shipping_address_collection", "shipping_options",
+                 "invoice_creation", "subscription_data[default_tax_rates]",
+                 "adaptive_pricing", "subscription_data[invoice_settings]",
+                 "subscription_data[application_fee_percent]")
 
 
 def test_checkout(client, billing_on, bearer, monkeypatch):
     monkeypatch.setenv("CLEO_APP_URL", "https://app.example/")
-    monkeypatch.setenv("LEMONSQUEEZY_TEST_MODE", "1")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
     monkeypatch.setenv("CLEO_BILLING_TESTERS", "user_a")
     r = client.post("/billing/checkout", headers=bearer(),
                     json={"plan": "starter", "email": "typed@example.com"})
     assert r.status_code == 200, r.text
     assert r.json() == {"url": billing_on.checkout_url}
-    method, path, body = billing_on.calls[-1]
-    assert (method, path) == ("POST", "/checkouts")
-    a = body["data"]["attributes"]
-    assert a["checkout_data"] == {
-        "custom": {"user_id": "user_a",
-                   "sig": billing.checkout_signature("user_a")},
-        "email": "typed@example.com"}
-    assert accounts.last_checkout_at("user_a") is not None
-    assert a["product_options"]["redirect_url"] == \
-        "https://app.example/app/account?billing=success"
-    assert a["product_options"]["enabled_variants"] == [111]
-    assert a["test_mode"] is True
-    rel = body["data"]["relationships"]
-    assert rel["variant"]["data"] == {"type": "variants", "id": "111"}
-    assert rel["store"]["data"]["id"] == "179021"
+    call = billing_on.calls[-1]
+    assert (call.method, call.path) == ("POST", "/v1/checkout/sessions")
+    sig = billing.checkout_signature("user_a")
+    assert call.params == {
+        "mode": "subscription",
+        "managed_payments[enabled]": "true",
+        "line_items[0][price]": "price_starter_1",
+        "line_items[0][quantity]": "1",
+        "client_reference_id": "user_a",
+        "metadata[user_id]": "user_a",
+        "metadata[sig]": sig,
+        "subscription_data[metadata][user_id]": "user_a",
+        "subscription_data[metadata][sig]": sig,
+        "success_url": "https://app.example/app/account?billing=success",
+        "cancel_url": "https://app.example/pricing",
+        "customer_email": "typed@example.com",
+    }
+    assert not [k for k in call.params
+                if k.startswith(_MP_FORBIDDEN)]
+
+
+def test_checkout_reuses_the_stripe_customer(client, billing_on, bearer):
+    """A returning customer checks out as the same Stripe customer
+    (customer and customer_email exclude each other)."""
+    add_sub("sub_old", status="expired", customer_id="cus_old")
+    add_sub("sub_sandbox", status="expired", customer_id="cus_sandbox",
+            test_mode=1, created_at=time.time())
+    accounts.ensure_user("user_a", "a@example.com")
+    r = client.post("/billing/checkout", headers=bearer(),
+                    json={"plan": "pro"})
+    assert r.status_code == 200
+    params = billing_on.last("/v1/checkout/sessions").params
+    assert params["customer"] == "cus_old"  # not the sandbox one
+    assert "customer_email" not in params
+    # No customer, no e-mail: neither is sent.
+    r = client.post("/billing/checkout", headers=bearer("user_new"),
+                    json={"plan": "pro"})
+    assert r.status_code == 200
+    params = billing_on.last("/v1/checkout/sessions").params
+    assert "customer" not in params and "customer_email" not in params
 
 
 def test_checkout_prefers_clerk_email(client, billing_on, bearer,
@@ -396,33 +611,41 @@ def test_checkout_prefers_clerk_email(client, billing_on, bearer,
     monkeypatch.setattr(billing, "clerk_email", lambda uid: "real@example.com")
     client.post("/billing/checkout", headers=bearer(),
                 json={"plan": "pro", "email": "typed@example.com"})
-    body = billing_on.calls[-1][2]
-    assert body["data"]["attributes"]["checkout_data"]["email"] == \
-        "real@example.com"
+    params = billing_on.last("/v1/checkout/sessions").params
+    assert params["customer_email"] == "real@example.com"
     assert accounts.get_user("user_a")["email"] == "real@example.com"
 
 
 def test_checkout_refused_when_subscribed(client, billing_on, bearer):
     add_sub("sub_1", plan="starter")
-    billing_on.sub("sub_1", variant="111")
+    r = client.post("/billing/checkout", headers=bearer(),
+                    json={"plan": "pro"})
+    assert r.status_code == 409
+    assert r.json()["detail"] == {
+        "code": "already_subscribed",
+        "portal_url": "https://billing.stripe.com/p/session/cus_1"}
+    assert "/v1/checkout/sessions" not in billing_on.paths()
+    # Portal session refused: still 409, the web then calls /billing/portal.
+    billing_on.portal_down = True
     r = client.post("/billing/checkout", headers=bearer(),
                     json={"plan": "pro"})
     assert r.status_code == 409
     assert r.json()["detail"] == {"code": "already_subscribed",
-                                  "portal_url": "https://portal.test/sub_1"}
-    assert not any(c[1] == "/checkouts" for c in billing_on.calls)
+                                  "portal_url": None}
+    assert "/v1/checkout/sessions" not in billing_on.paths()
 
 
 def test_test_mode_checkout_is_for_testers_only(client, billing_on, bearer,
                                                monkeypatch):
-    """With LEMONSQUEEZY_TEST_MODE on production, the public must not get
-    a plan for the public test card number."""
-    monkeypatch.setenv("LEMONSQUEEZY_TEST_MODE", "1")
+    """With a sandbox key, the public must not get a plan for the public
+    test card number."""
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
+    assert client.get("/billing/config").json()["test_mode"] is True
     r = client.post("/billing/checkout", headers=bearer("user_stranger"),
                     json={"plan": "pro"})
     assert r.status_code == 403
     assert r.json()["detail"] == {"code": "test_mode_testers_only"}
-    assert not any(c[1] == "/checkouts" for c in billing_on.calls)
+    assert "/v1/checkout/sessions" not in billing_on.paths()
     monkeypatch.setenv("CLEO_BILLING_TESTERS", "owner@example.com")
     accounts.ensure_user("user_owner", "owner@example.com")
     assert client.post("/billing/checkout", headers=bearer("user_owner"),
@@ -430,8 +653,8 @@ def test_test_mode_checkout_is_for_testers_only(client, billing_on, bearer,
     monkeypatch.setenv("CLEO_COMP_USERS", "user_friend")
     assert client.post("/billing/checkout", headers=bearer("user_friend"),
                        json={"plan": "pro"}).status_code == 200
-    # Live mode: everyone.
-    monkeypatch.delenv("LEMONSQUEEZY_TEST_MODE")
+    # Live key: everyone.
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "rk_live_dummy")
     assert client.post("/billing/checkout", headers=bearer("user_stranger"),
                        json={"plan": "pro"}).status_code == 200
 
@@ -440,13 +663,13 @@ def test_comp_user_with_subscription_cannot_buy_twice(client, billing_on,
                                                       bearer, monkeypatch):
     monkeypatch.setenv("CLEO_COMP_USERS", "user_a")
     add_sub("sub_1", plan="pro")
-    billing_on.sub("sub_1")
     r = client.post("/billing/checkout", headers=bearer(),
                     json={"plan": "starter"})
     assert r.status_code == 409
-    assert r.json()["detail"] == {"code": "already_subscribed",
-                                  "portal_url": "https://portal.test/sub_1"}
-    assert not any(c[1] == "/checkouts" for c in billing_on.calls)
+    assert r.json()["detail"] == {
+        "code": "already_subscribed",
+        "portal_url": "https://billing.stripe.com/p/session/cus_1"}
+    assert "/v1/checkout/sessions" not in billing_on.paths()
 
 
 @pytest.mark.parametrize("status,blocked", [
@@ -455,27 +678,31 @@ def test_paused_or_unpaid_subscription_blocks_checkout(client, billing_on,
                                                        bearer, status,
                                                        blocked):
     """Resuming / fixing the card goes through the portal — a second
-    checkout would bill twice once the old one comes back."""
-    add_sub("sub_old", plan="pro", status=status)
-    billing_on.sub("sub_old", status=status)
+    checkout would bill twice once the old one comes back. (Stripe's
+    incomplete is stored as unpaid.)"""
+    add_sub("sub_old", plan="pro", status=status, customer_id="cus_old")
     r = client.post("/billing/checkout", headers=bearer(),
                     json={"plan": "pro"})
     if blocked:
         assert r.status_code == 409
         assert r.json()["detail"]["portal_url"] == \
-            "https://portal.test/sub_old"
+            "https://billing.stripe.com/p/session/cus_old"
     else:
         assert r.status_code == 200
+        assert billing_on.last("/v1/checkout/sessions").params[
+            "customer"] == "cus_old"
 
 
-def test_checkout_errors(client, billing_on, bearer, monkeypatch):
+def test_checkout_errors(client, billing_on, bearer, monkeypatch, capsys):
     assert client.post("/billing/checkout", headers=bearer(),
                        json={"plan": "gold"}).status_code == 400
     assert client.post("/billing/checkout",
                        json={"plan": "pro"}).status_code == 401
     billing_on.down = True
-    assert client.post("/billing/checkout", headers=bearer(),
-                       json={"plan": "pro"}).status_code == 502
+    r = client.post("/billing/checkout", headers=bearer(),
+                    json={"plan": "pro", "email": "secret@example.com"})
+    assert r.status_code == 502 and r.json()["code"] == "checkout_failed"
+    assert "secret@example.com" not in capsys.readouterr().out
     # Comp users may still buy.
     billing_on.down = False
     monkeypatch.setenv("CLEO_COMP_USERS", "user_a")
@@ -483,12 +710,37 @@ def test_checkout_errors(client, billing_on, bearer, monkeypatch):
                        json={"plan": "pro"}).status_code == 200
 
 
-def test_portal(client, billing_on, bearer):
+def test_portal(client, billing_on, bearer, monkeypatch):
     assert client.get("/billing/portal", headers=bearer()).status_code == 404
-    add_sub("sub_1")
-    billing_on.sub("sub_1")
+    add_sub("sub_1", customer_id="cus_7")
     r = client.get("/billing/portal", headers=bearer())
-    assert r.json() == {"url": "https://portal.test/sub_1"}
+    assert r.json() == {"url": "https://billing.stripe.com/p/session/cus_7"}
+    call = billing_on.last("/v1/billing_portal/sessions")
+    assert call.method == "POST"
+    assert call.params == {"customer": "cus_7",
+                           "return_url": "https://cleocuts.com/app/account"}
+    monkeypatch.setenv("STRIPE_PORTAL_CONFIGURATION", "bpc_123")
+    client.get("/billing/portal", headers=bearer())
+    assert billing_on.last("/v1/billing_portal/sessions").params[
+        "configuration"] == "bpc_123"
+    # Stripe refuses / is down: a 5xx the web shows as "portal failed".
+    billing_on.portal_down = True
+    r = client.get("/billing/portal", headers=bearer())
+    assert r.status_code == 502 and r.json()["code"] == "bad_gateway"
+
+
+def test_portal_needs_a_stripe_customer(client, billing_on, bearer,
+                                        monkeypatch):
+    # A row without a Stripe customer (e.g. from Lemon Squeezy) or one
+    # of the other mode doesn't count.
+    add_sub("sub_ls", customer_id="42")
+    add_sub("sub_sandbox", customer_id="cus_sandbox", test_mode=1)
+    r = client.get("/billing/portal", headers=bearer())
+    assert r.status_code == 404 and r.json()["code"] == "no_subscription"
+    assert "/v1/billing_portal/sessions" not in billing_on.paths()
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
+    assert client.get("/billing/portal", headers=bearer()).json() == {
+        "url": "https://billing.stripe.com/p/session/cus_sandbox"}
 
 
 def test_billing_routes_off(client, auth_on, bearer):
@@ -500,47 +752,53 @@ def test_billing_routes_off(client, auth_on, bearer):
 # ── config ───────────────────────────────────────────────────────────
 
 
-def test_price_survives_a_failed_currency_lookup(client, billing_on,
-                                                monkeypatch):
-    """One failed /stores lookup must not blank the formatted prices for
-    the variants' full cache hour — only until the store is retried."""
-    billing_on.variants["795658"] = {"price": 1900, "interval": "month"}
-    real = billing._ls_request
-    fail = {"store": True}
-
-    def flaky(method, path, body=None, timeout=15.0):
-        if path.startswith("/stores/") and fail["store"]:
-            raise billing.LemonSqueezyError(503, "down")
-        return real(method, path, body, timeout)
-    monkeypatch.setattr(billing, "_ls_request", flaky)
+def test_price_lookup_cache(client, billing_on):
+    """Prices are cached for an hour; a failed lookup only for 5 min."""
+    api = billing_on
     pro = lambda: {p["id"]: p for p in
                    client.get("/billing/config").json()["plans"]}["pro"]
-    assert pro()["price_formatted"] is None
-    assert pro()["price"] == 1900
-    fail["store"] = False
-    # The failed store lookup is retried after 5 min …
-    key = f"store:{billing.store_id()}"
+    assert pro()["price_formatted"] is None  # 404: no such price
+    api.prices["price_pro_1"] = {"unit_amount": 1900, "currency": "eur",
+                                 "recurring": {"interval": "month"},
+                                 "tax_behavior": "inclusive"}
+    assert pro()["price_formatted"] is None  # still the cached failure
+    key = "price:price_pro_1"
     ts, value = billing._price_cache[key]
     billing._price_cache[key] = (ts - 301, value)
-    variant_calls = sum(c[1].startswith("/variants/") for c in billing_on.calls)
-    assert pro()["price_formatted"] == "$19.00"
-    # … without refetching the (cached) variant.
-    assert sum(c[1].startswith("/variants/") for c in billing_on.calls) == \
-        variant_calls
+    assert pro() == {"id": "pro", "name": "Pro", "minutes": 300.0,
+                     "retention_days": 30, "price_formatted": "€19.00",
+                     "price": 1900, "currency": "EUR",
+                     "interval": "month", "available": True}
+    n = api.paths().count("/v1/prices/price_pro_1")
+    ts, value = billing._price_cache[key]
+    billing._price_cache[key] = (ts - 3000, value)  # < 1 h: cached
+    pro()
+    assert api.paths().count("/v1/prices/price_pro_1") == n
+    billing._price_cache[key] = (ts - 3601, value)
+    pro()
+    assert api.paths().count("/v1/prices/price_pro_1") == n + 1
 
 
 def test_config(client, billing_on, monkeypatch):
-    monkeypatch.delenv("LEMONSQUEEZY_VARIANT_STUDIO")
-    billing_on.variants["111"] = {"price": 900, "interval": "month"}
+    monkeypatch.delenv("STRIPE_PRICE_STUDIO")
+    billing_on.prices["price_starter_1"] = {
+        "unit_amount": 900, "currency": "usd",
+        "recurring": {"interval": "month"}}
+    billing_on.prices["price_pro_1"] = {"unit_amount": None,
+                                        "currency": "eur"}  # not per unit
     cfg = client.get("/billing/config").json()
     assert cfg["enabled"] is True and cfg["enforce"] is False
+    assert cfg["test_mode"] is False and "reason" not in cfg
     plans = {p["id"]: p for p in cfg["plans"]}
     assert plans["starter"]["price_formatted"] == "$9.00"
+    assert plans["starter"]["currency"] == "USD"
     assert plans["starter"]["interval"] == "month"
     assert plans["starter"]["minutes"] == 90
     assert plans["starter"]["retention_days"] == 14
     assert plans["pro"]["price_formatted"] is None  # lookup failed
+    assert plans["pro"]["available"] is True
     assert plans["studio"]["available"] is False
+    assert set(plans["studio"]) == set(plans["starter"])
     n = len(billing_on.calls)
     client.get("/billing/config")
     assert len(billing_on.calls) == n  # cached
@@ -599,28 +857,29 @@ def test_me_with_subscription(client, billing_on, bearer, probe):
 
 def test_me_shows_lapsed_subscription(client, billing_on, bearer):
     add_sub("sub_1", status="expired")
-    billing_on.sub("sub_1", status="expired")
+    billing_on.sub("sub_1", status="canceled", ended_at=time.time() - 60)
     me = client.get("/me", headers=bearer()).json()
     assert me["plan"] is None and me["minutes"] is None
     assert me["subscription"]["status"] == "expired"
 
 
 def test_me_refreshes_stale_subscription(client, billing_on, bearer):
-    # Local: active, renewal date passed, last sync 2 h ago. LS: cancelled.
+    # Local: active, renewal date passed, last sync 2 h ago. Stripe:
+    # cancelled at a date that has passed too.
     add_sub("sub_1", renews_at=time.time() - 60)
     with accounts._lock:
         accounts._db().execute("UPDATE subscriptions SET updated_at = ?",
                                (accounts.ts(time.time() - 7200),))
-    billing_on.sub("sub_1", status="cancelled",
-                   ends_at="2000-01-01T00:00:00Z",
-                   updated_at="2099-01-01T00:00:00Z")
+    billing_on.sub("sub_1", status="active", cancel_at=946684800,
+                   period_end=946684800)  # 2000-01-01
     me = client.get("/me", headers=bearer()).json()
-    assert ("GET", "/subscriptions/sub_1", None) in billing_on.calls
+    assert "/v1/subscriptions/sub_1" in billing_on.paths("GET")
     assert me["plan"] is None
     assert me["subscription"]["status"] == "cancelled"
 
 
-def test_me_refresh_backs_off_while_ls_is_down(client, billing_on, bearer):
+def test_me_refresh_backs_off_while_stripe_is_down(client, billing_on,
+                                                  bearer):
     add_sub("sub_1", renews_at=time.time() - 60)
     add_sub("sub_2", plan="starter", renews_at=time.time() - 60)
     with accounts._lock:
@@ -629,31 +888,40 @@ def test_me_refresh_backs_off_while_ls_is_down(client, billing_on, bearer):
     billing_on.down = True
     for _ in range(3):
         assert client.get("/me", headers=bearer()).status_code == 200
-    fetches = [c for c in billing_on.calls if c[1].startswith("/subscriptions/")]
+    fetches = [p for p in billing_on.paths()
+               if p.startswith("/v1/subscriptions/")]
     # One attempt, and the outage stopped the loop before sub_2.
     assert len(fetches) == 1
     # Tried again once the back-off has passed.
     billing_on.down = False
+    billing_on.sub("sub_1")
+    billing_on.sub("sub_2", price="price_starter_1")
     billing.refresh_user("user_a", now=time.time() + 301)
-    fetches = [c for c in billing_on.calls if c[1].startswith("/subscriptions/")]
+    fetches = [p for p in billing_on.paths()
+               if p.startswith("/v1/subscriptions/")]
     assert len(fetches) >= 3
+    # A network failure (status 0) backs off the same way.
+    billing._refresh_tried.clear()
+    billing_on.offline = True
+    n = len(billing_on.calls)
+    for _ in range(2):
+        billing.refresh_user("user_a", now=time.time() + 4000)
+    assert len(billing_on.calls) == n + 1
 
 
 def test_latest_subscription_is_stable_across_resyncs(client, billing_on,
                                                       bearer):
-    """The subscription /me shows is the newest by LS time, not by local
-    sync time (every re-sync bumped that and flipped the order)."""
+    """The subscription /me shows is the newest by creation, not by
+    sync time (every re-sync bumps the local and the API-read time)."""
     t26, t25 = _ts("2026-03-01T00:00:00"), _ts("2025-06-01T00:00:00")
     add_sub("pro26", plan="pro", status="paused", created_at=t26,
             ls_updated_at=t26)
     add_sub("starter25", plan="starter", status="expired", created_at=t25,
             ls_updated_at=t25, ends_at=t25)
-    billing_on.sub("pro26", status="paused",
-                   created_at="2026-03-01T00:00:00Z",
-                   updated_at="2026-03-01T00:00:00Z")
-    billing_on.sub("starter25", status="expired", variant="111",
-                   created_at="2025-06-01T00:00:00Z",
-                   updated_at="2025-06-01T00:00:00Z")
+    # Listed oldest last, so the newer one is re-read first.
+    billing_on.sub("pro26", status="paused", created=t26)
+    billing_on.sub("starter25", status="canceled", price="price_starter_1",
+                   created=t25, ended_at=t25)
     for _ in range(3):
         billing.reconcile()
         assert accounts.latest_subscription("user_a")["id"] == "pro26"

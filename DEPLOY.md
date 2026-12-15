@@ -259,7 +259,7 @@ Für **Test-Phase mit <50 Usern** völlig safe.
 
 ---
 
-## 7. Accounts (Clerk) + Abos (Lemon Squeezy) — Backend-Env-Vars
+## 7. Accounts (Clerk) + Abos (Stripe Managed Payments) — Backend-Env-Vars
 
 Alles ist **aus**, solange die Variablen fehlen — dann läuft das Backend
 exakt wie bisher (anonym, Job-ID reicht). Vier Schalter, jeder setzt den
@@ -268,7 +268,7 @@ vorherigen voraus:
 | Schalter | Backend (Railway) | Wirkung |
 |---|---|---|
 | **AUTH** | `CLERK_ISSUER` | Clerk-Login Pflicht, Jobs gehören einem Account |
-| **BILLING** | AUTH + `LEMONSQUEEZY_API_KEY`, `_STORE_ID`, `_WEBHOOK_SECRET`, mind. eine `LEMONSQUEEZY_VARIANT_<PLAN>` | Checkout, Portal, Minuten-Anzeige — niemand wird blockiert |
+| **BILLING** | AUTH + `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, mind. eine `STRIPE_PRICE_<PLAN>` | Checkout, Portal, Minuten-Anzeige — niemand wird blockiert |
 | **ENFORCE** | `CLEO_BILLING_ENFORCE=1` | Upload nur mit aktivem Abo + genug Minuten (402) |
 | **Comp** | `CLEO_COMP_USERS` | diese Accounts bekommen Studio gratis |
 
@@ -289,7 +289,7 @@ vorherigen voraus:
    ordnet Jobs Accounts zu. Beta-Projekte (ohne Besitzer) übernimmt der
    erste eingeloggte User, der sie öffnet. `/app/edit/…`-Links
    funktionieren danach nur noch für den Besitzer.
-3. **Backend** Lemon-Squeezy-Variablen setzen → Billing an. Die
+3. **Backend** Stripe-Variablen setzen (7.2) → Billing an. Die
    Billing-UI (Preise, Konto-Seite, Minuten) ist seit Schritt 1 im
    Frontend und folgt `GET /billing/config` von selbst — dafür muss im
    Frontend nichts neu deployt werden.
@@ -359,35 +359,44 @@ Production-Clerk braucht DNS-Records in Cloudflare (**DNS only**, graue
 Wolke): `clerk` + `accounts` (CNAME) und die Mail-CNAMEs `clkmail`,
 `clk._domainkey`, `clk2._domainkey` — Werte zeigt Clerk an.
 
-**Lemon Squeezy (Backend)**
+**Stripe (Backend)** — Stripe ist mit *Managed Payments* der Verkäufer
+("Merchant of Record"): Stripe kassiert, berechnet und führt die
+Umsatzsteuer ab und schickt die Rechnungen (Absender "Link").
 
 ```
-LEMONSQUEEZY_API_KEY         = API-Key (Test- und Live-Keys sind getrennt!)
-LEMONSQUEEZY_STORE_ID        = numerische Store-ID
-LEMONSQUEEZY_WEBHOOK_SECRET  = Signing Secret des Webhooks
-LEMONSQUEEZY_VARIANT_STARTER = Variant-ID (nicht die "pending"-Default-Variante)
-LEMONSQUEEZY_VARIANT_PRO     = …
-LEMONSQUEEZY_VARIANT_STUDIO  = …
-                               Neue Variante (z.B. Preisänderung): die neue
-                               VORNE anhängen, die alte dahinter lassen:
-                               `900001,795658` — verkauft wird die erste,
-                               Bestandskunden der alten behalten ihren Plan.
-                               Eine Variante mit Abonnenten nie einfach
-                               entfernen: deren Abos gewähren dann keinen
-                               Plan mehr.
-LEMONSQUEEZY_TEST_MODE       = 1 → nur Test-Abos zählen, Checkouts im Test-
-                               Modus (zum Durchspielen auf Production mit
-                               Testkarte). Checkout dann NUR für
-                               CLEO_BILLING_TESTERS / CLEO_COMP_USERS (alle
-                               anderen: 403) — sonst bekäme jeder mit der
-                               öffentlichen Testkarte 4242… einen Plan.
-                               Nicht dauerhaft auf einer öffentlichen
-                               Seite lassen. Sonst zählen nur Live-Abos.
+STRIPE_SECRET_KEY            = sk_live_… (Developers → API keys → Secret key)
+                               oder ein Restricted Key rk_live_… (dann
+                               mindestens: Checkout Sessions und Customer
+                               Portal schreiben; Subscriptions, Invoices,
+                               Prices, Customers lesen). Ein Sandbox-Key
+                               (sk_test_… / rk_test_…) schaltet den
+                               Test-Modus ein (siehe unten).
+STRIPE_WEBHOOK_SECRET        = whsec_… — Signing Secret des Webhook-Ziels.
+                               Beim Wechsel des Secrets (Stripe lässt das
+                               alte bis zu 7 Tage gelten) beide, neues
+                               zuerst: `whsec_neu,whsec_alt`; danach das
+                               alte entfernen.
+STRIPE_PRICE_STARTER         = price_… (monatlicher EUR-Preis des Produkts)
+STRIPE_PRICE_PRO             = price_…
+STRIPE_PRICE_STUDIO          = price_…
+                               Neuer Preis (Preisänderung = in Stripe immer
+                               ein neuer Preis): die neue ID VORNE anhängen,
+                               die alte dahinter lassen:
+                               `price_neu,price_alt` — verkauft wird die
+                               erste, Bestandskunden des alten Preises
+                               behalten ihren Plan. Einen Preis mit
+                               Abonnenten nie einfach entfernen: deren Abos
+                               gewähren dann keinen Plan mehr.
+STRIPE_PORTAL_CONFIGURATION  = optional: bpc_… — eine eigene
+                               Kundenportal-Konfiguration statt der
+                               Standard-Einstellungen
 CLEO_BILLING_TESTERS         = user_2abc…,ich@example.com — dürfen im
                                Test-Modus kaufen (wie CLEO_COMP_USERS:
                                Clerk-IDs oder E-Mails)
-CLEO_APP_URL                 = https://cleocuts.com (Redirect nach dem Kauf:
-                               /app/account?billing=success)
+CLEO_APP_URL                 = https://cleocuts.com (nach dem Kauf:
+                               /app/account?billing=success, Abbruch:
+                               /pricing, zurück aus dem Portal:
+                               /app/account)
 CLEO_BILLING_ENFORCE         = 1 → Uploads brauchen Abo + Minuten
 CLEO_COMP_USERS              = user_2abc…,freund@example.com (Clerk-IDs
                                oder E-Mails → Studio gratis; E-Mails nur
@@ -395,18 +404,79 @@ CLEO_COMP_USERS              = user_2abc…,freund@example.com (Clerk-IDs
 CLEO_PLAN_MINUTES_STARTER    = optional, Default 90 (Pro 300, Studio 900)
 ```
 
-In Lemon Squeezy:
-- Starter/Pro/Studio als **Varianten eines Produkts** (monatlich), damit
-  Kunden im Customer Portal den Plan wechseln können.
-- **Keine License Keys** für diese Varianten aktivieren: `src/license.py`
-  (SmartCut Desktop) akzeptiert jeden gültigen Key aus dem Store, ohne
-  Produkt zu prüfen — ein CleoCuts-Key würde SmartCut freischalten.
-- Webhook: URL `https://api.cleocuts.com/billing/webhook`, Events
-  `subscription_created`, `_updated`, `_cancelled`, `_resumed`,
-  `_expired`, `_paused`, `_unpaused`, `subscription_payment_success`,
-  `_payment_failed`, `_payment_recovered`. Test- und Live-Modus brauchen
-  je einen eigenen Webhook (+ Secret), Variant-IDs unterscheiden sich
-  zwischen den Modi.
+Die `LEMONSQUEEZY_*`-Variablen liest das Backend nicht mehr — auf
+Railway löschen.
+
+> **Keys nur in Railway eintragen** (Backend-Service → Variables). Nie in
+> einen Chat, eine E-Mail, ein Ticket oder in den Code. Wer einen Key
+> gesehen hat, der nicht hätte sehen sollen: in Stripe sofort "Roll key"
+> und den neuen in Railway setzen.
+
+**Test-Modus = Sandbox-Keys.** Ein Stripe-Key sieht immer nur einen
+Modus. Mit den Keys einer Stripe-Sandbox (`sk_test_…`, dazu das
+Webhook-Secret und die Preis-IDs *aus der Sandbox*) läuft das
+Backend im Test-Modus: nur Sandbox-Abos zählen, kaufen dürfen nur
+`CLEO_BILLING_TESTERS` / `CLEO_COMP_USERS` (alle anderen: 403) — sonst
+bekäme jeder mit der öffentlichen Testkarte 4242 4242 4242 4242 einen
+Plan. Echte Abos sind in der Zeit unsichtbar, also nur vor dem Start
+oder auf Staging. `GET /billing/config` zeigt `"test_mode": true`, das
+Log beim Start `[billing] TEST MODE (sandbox key)`.
+
+**Einmal in Stripe einrichten** (Live und Sandbox getrennt — jede
+Einstellung gilt nur für den Modus, der gerade oben im Dashboard
+gewählt ist):
+
+1. **Managed Payments aktivieren:** Settings → Managed Payments →
+   Bedingungen und Preise lesen → "Get started" → den
+   Aktivierungsschritten folgen. Stripe prüft, ob das Konto passt
+   (Firmensitz Deutschland ist unterstützt).
+2. **Drei Produkte** anlegen: "CleoCuts Starter", "CleoCuts Pro",
+   "CleoCuts Studio". Jedes Produkt braucht einen Steuer-Code, der in
+   Stripe als *Eligible for Managed Payments* markiert ist. Vorschlag:
+   ein AI-as-a-Service-Code (z.B. `txcd_10105001` "AIaaS – Cloud Based –
+   Personal Use") oder ein SaaS-Code (z.B. `txcd_10103000` "SaaS –
+   personal use"). **Welcher Code passt, entscheidet der
+   Steuerberater.**
+3. **Je Produkt ein Preis:** monatlich, EUR, Steuerverhalten
+   **"inklusive"** (`tax_behavior = inclusive`), weil die Seite "Preise
+   inkl. MwSt." verspricht. Ohne diese Angabe schlägt Stripe die Steuer
+   *oben drauf*. Das Steuerverhalten lässt sich **später nicht mehr
+   ändern** — vor dem Anlegen prüfen. Preis ändern = neuen Preis
+   anlegen, seine ID vorne in `STRIPE_PRICE_<PLAN>` (siehe oben). Die
+   `price_…`-IDs stehen beim Produkt unter "Pricing".
+4. **Kundenportal** (Settings → Billing → Customer portal): Kündigen
+   erlauben, und zwar **zum Ende des Abrechnungszeitraums**; Wechsel
+   zwischen den drei Plänen erlauben (die drei Produkte mit ihrem
+   aktuellen Preis eintragen); Zahlungsmethode ändern erlauben.
+   Speichern. (Kunden können ihr Abo außerdem bei Link verwalten.)
+5. **Webhook:** Workbench → Webhooks → "Create an event destination" →
+   "Your account" → Payload-Format **Snapshot** (nicht "Thin") →
+   API-Version **2026-11-18.endive** → URL
+   `https://api.cleocuts.com/billing/webhook` → diese Events:
+   `checkout.session.completed`, `customer.subscription.created`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `customer.subscription.paused`, `customer.subscription.resumed`,
+   `invoice.paid`, `invoice.payment_failed`. Das angezeigte Signing
+   Secret (`whsec_…`) ist `STRIPE_WEBHOOK_SECRET`.
+6. **Support-E-Mail** unter Settings → Business details (Stripe/Link
+   leiten Kundenanfragen dorthin weiter und erwarten Antwort in 48 h),
+   und unter Settings → Checkout die Links zu AGB und Datenschutz.
+7. **Keys** (Developers → API keys) in Railway eintragen, dazu Secret
+   und Preis-IDs aus Schritt 3 und 5 → Billing ist an. Erst Checkout +
+   Webhook mit der Sandbox testen (7.1), dann Live.
+
+**Lemon Squeezy (alt):**
+
+- Über den **Migration Hub** wechseln (Lemon-Squeezy-Dashboard →
+  Migration → "Start migration"): Wer so umzieht, zahlt für Managed
+  Payments bis 1. Dezember 2027 **1,5 %** statt 3,5 % (plus die
+  normalen Stripe-Gebühren). Der Aktionspreis beginnt mit der
+  Installation des "Migration Toolkit". Ob ein Store ohne Verkäufe
+  dafür zählt, sagt keine Seite — beim Support nachfragen.
+- **Vor dem 31. März 2027 die Daten exportieren** (Bestellungen,
+  Kunden, Rechnungen): danach verarbeitet Lemon Squeezy nichts mehr.
+- Die Lizenzen der SmartCut-Desktop-App (`src/license.py`) laufen
+  weiter über Lemon Squeezy — eine getrennte Frage.
 
 ### 7.3 Betrieb
 
@@ -415,14 +485,17 @@ In Lemon Squeezy:
   Log beim Start: `[billing] !!! BILLING DISABLED: the job DB is on /tmp …`,
   `GET /billing/config` meldet `"reason": "db_not_persistent"`. Mit
   Postgres (Abschnitt 8) ist das erfüllt.
-- **Backup:** Abos lassen sich aus der LS-API neu aufbauen, das
+- **Backup:** Abos lassen sich aus der Stripe-API neu aufbauen (der
+  stündliche Abgleich ordnet sie über die signierten Metadaten wieder
+  den Accounts zu), das
   Minuten-Ledger (`usage`-Tabelle) nicht → mit Postgres: nächtliches
   Backup nach R2 + Railway-Backups (Abschnitt 8.4); ohne:
   Railway-Volume-Backups für `/data/cleo_jobs.db` einschalten.
 - **Verlorene Webhooks** (z.B. während eines Deploys): das Backend
-  gleicht stündlich alle Abos mit der LS-API ab und beim Aufruf von
-  `/me`, wenn ein Abo veraltet aussieht. Notfalls im LS-Dashboard
-  → Webhooks → "Resend".
+  gleicht stündlich alle Abos mit der Stripe-API ab und beim Aufruf von
+  `/me`, wenn ein Abo veraltet aussieht. Stripe wiederholt fehlgeschlagene
+  Zustellungen selbst bis zu 3 Tage lang; notfalls im Stripe-Dashboard
+  → Workbench → Webhooks → Event → "Resend".
 - **R2:** Lifecycle-Regel auf `uploads/` (9 Tage, 10.2) für hochgeladene,
   aber nie gestartete Dateien. Keys sind jetzt `uploads/<user-id>/…`.
 - Minuten werden **einmal beim Upload** abgebucht (Länge per ffprobe,
@@ -433,10 +506,15 @@ In Lemon Squeezy:
   als abgebucht (+5 s): die Länge im Datei-Header kann gefälscht sein.
   Rendern kostet nichts extra. Ein Downgrade ändert die Aufbewahrung
   bestehender Projekte nicht.
-- **Käufe ohne unseren Checkout** (gehostete Buy-Links, Dashboard)
-  werden keinem Account zugeordnet: die User-ID in den Custom Data muss
-  vom Backend signiert sein. Kauft jemand trotzdem so, im LS-Dashboard
-  erstatten.
+- **Käufe ohne unseren Checkout** (Payment Links, im Dashboard angelegte
+  Abos) werden keinem Account zugeordnet: die User-ID in den Metadaten
+  muss vom Backend signiert sein. Kauft jemand trotzdem so, im
+  Stripe-Dashboard erstatten.
+- **Status-Wörter:** Stripe sagt z.B. `canceled`, `trialing`,
+  `incomplete`; das Backend speichert die Wörter, die die Web-App kennt
+  (`expired`, `on_trial`, `unpaid` …, siehe `_sub_status` in
+  `backend/billing.py`). Ein zum Periodenende gekündigtes Abo heißt bei
+  Stripe weiter `active`, bei uns `cancelled` mit Enddatum.
 
 ### 7.4 Neue Endpoints (Kurzüberblick)
 
@@ -446,8 +524,8 @@ In Lemon Squeezy:
 | `GET /jobs` | alle Projekte des Users, neueste zuerst (intern in Seiten à 200 gelesen; AUTH aus: 404 `not_available`) |
 | `GET /billing/config` | öffentlich: Billing an?, Pläne + Preise |
 | `POST /billing/checkout` | `{plan}` → `{url}`; 409 `already_subscribed` → Portal |
-| `GET /billing/portal` | frische Customer-Portal-URL |
-| `POST /billing/webhook` | Lemon Squeezy (HMAC-signiert) |
+| `GET /billing/portal` | frische Stripe-Kundenportal-URL (502 `bad_gateway`, wenn Stripe nicht antwortet) |
+| `POST /billing/webhook` | Stripe (Header `Stripe-Signature`: HMAC mit Zeitstempel, max. 5 min alt) |
 
 Entfernt: `/uploads/multipart/*` und `/jobs/{id}/source-video` (vom
 Frontend nie benutzt).
@@ -734,7 +812,7 @@ löschen, `CLEO_DB_BACKEND` entfernen, deployen.
 - In Sentry je Projekt: *Settings → Security & Privacy* → "Prevent Storing
   of IP Addresses" und den serverseitigen "Data Scrubber" einschalten.
 - Gemeldet werden: unerwartete Fehler in Requests, fehlgeschlagene Analysen
-  und Renders (Tag `phase`, `job_id`) und fehlgeschlagene LS-Webhooks.
+  und Renders (Tag `phase`, `job_id`) und fehlgeschlagene Stripe-Webhooks.
   Tokens, E-Mails, Query-Strings und Request-Bodies werden vorher entfernt
   (`backend/observability.py`).
 
@@ -1364,7 +1442,7 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_FAULT_GROQ_429` | aus | nur Staging/Tests: `1` bzw. `0.2` = jede bzw. jede fünfte Analyse scheitert wie ein Groq-429 |
 
 Mit Queue laufen Aufräumen, Medien-GC, Waisen-Check, Backfill,
-Postgres-Backup und Lemon-Squeezy-Abgleich **im Leader** (nur ein
+Postgres-Backup und Stripe-Abgleich **im Leader** (nur ein
 Prozess). Die Boot-Scans (`mark_stuck_as_error` …) und der stündliche
 Waisen-Job-Sweep entfallen: der Leader nimmt Jobs ohne Task beim Start
 selbst auf (Upload noch da → Analyse läuft erneut; sonst Fehler +

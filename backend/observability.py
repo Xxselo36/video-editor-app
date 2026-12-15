@@ -23,8 +23,8 @@ dropped, never sent unscrubbed):
   - request bodies and cookies (they are also never read:
     max_request_body_size="never", send_default_pii=False);
   - the headers Authorization, Cookie, X-Admin-Token, X-Api-Key, every
-    header whose name contains token/secret/signature (Lemon Squeezy's
-    X-Signature, ...) and client-IP headers;
+    header whose name contains token/secret/signature (Stripe's
+    Stripe-Signature, ...) and client-IP headers;
   - query strings and fragments of every URL anywhere in the event
     (media ?t= tokens, presigned R2 X-Amz-Signature=...), URL userinfo
     (postgres://user:password@...), bearer tokens, JWTs, API keys;
@@ -338,7 +338,7 @@ def init_sentry(**overrides: Any) -> bool:
         max_request_body_size="never",
         include_local_variables=False,
         # No sentry-trace/baggage headers on calls to R2, Groq, Anthropic,
-        # Modal, Clerk, Lemon Squeezy.
+        # Modal, Clerk, Stripe.
         trace_propagation_targets=[],
         # Only the integrations listed here (plus the SDK defaults:
         # threads, excepthook, http.client, subprocess, ...) — not every

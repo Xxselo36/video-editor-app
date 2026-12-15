@@ -9,7 +9,7 @@ Loads repo-root .env on import so ANTHROPIC_API_KEY (and other secrets)
 are available to backend.llm without manual `export` per shell.
 
 Accounts (backend/auth.py, Clerk) and billing (backend/billing.py +
-backend/accounts.py, Lemon Squeezy) are off until their env vars are set;
+backend/accounts.py, Stripe) are off until their env vars are set;
 while off, every route works anonymously exactly as before. Those three
 modules are imported only here — the desktop app and the Modal image
 load backend.pipeline & co. without them (and without PyJWT).
@@ -1062,7 +1062,7 @@ async def lifespan(app_: FastAPI):
     if db.fell_back():
         threading.Thread(target=_cutover_watch, daemon=True).start()
     if queue:
-        # Retention, media GC, the Postgres backup and the Lemon Squeezy
+        # Retention, media GC, the Postgres backup and the Stripe
         # reconcile run under the leader (one process at a time).
         _LEADER = task_leader.Leader(_QueueOps()).start()
         print(f"[queue] task queue ON (CLEO_TASK_QUEUE=1): executors "
@@ -6276,12 +6276,13 @@ def billing_config():
 
 @app.post("/billing/checkout")
 def billing_checkout(payload: dict, user: User = Depends(require_user)):
-    """{plan} → {url} of a Lemon Squeezy checkout. 409 already_subscribed
-    (with a portal_url) when a subscription already grants access —
+    """{plan} → {url} of a Stripe Checkout session (Managed Payments).
+    409 already_subscribed (with a portal_url, null when no portal
+    session could be made) when a subscription already grants access —
     plan changes happen in the customer portal."""
     _require_billing()
     plan = str(payload.get("plan") or "").strip().lower()
-    if user.is_service or plan not in billing.variants():
+    if user.is_service or plan not in billing.prices():
         raise HTTPException(400, "unknown_plan")
     client_email = payload.get("email")
     client_email = (client_email.strip()[:254]
@@ -6293,9 +6294,9 @@ def billing_checkout(payload: dict, user: User = Depends(require_user)):
     except billing.AlreadySubscribed as e:
         raise HTTPException(409, {"code": "already_subscribed",
                                   "portal_url": e.portal_url})
-    except (billing.LemonSqueezyError, KeyError, TypeError) as e:
-        # (never the message: Lemon Squeezy's answer about a checkout
-        # that carried the customer's e-mail)
+    except (billing.BillingProviderError, KeyError, TypeError) as e:
+        # (never the message: Stripe's answer about a checkout that
+        # carried the customer's e-mail)
         print(f"[billing] checkout failed: {type(e).__name__} "
               f"status={getattr(e, 'status', None)}", flush=True)
         raise HTTPException(502, "checkout_failed")
@@ -6304,9 +6305,17 @@ def billing_checkout(payload: dict, user: User = Depends(require_user)):
 
 @app.get("/billing/portal")
 def billing_portal(user: User = Depends(require_user)):
-    """Fresh customer-portal URL (they are signed and expire)."""
+    """A fresh Stripe customer-portal session URL (they expire within
+    minutes, so none is stored). 404 no_subscription without a Stripe
+    customer; 502 bad_gateway when Stripe refuses or is down (the web
+    shows its "portal failed" message)."""
     _require_billing()
-    url = None if user.is_service else billing.portal_url(user.id)
+    try:
+        url = None if user.is_service else billing.portal_url(user.id)
+    except (billing.BillingProviderError, KeyError, TypeError) as e:
+        print(f"[billing] portal session failed: {type(e).__name__} "
+              f"status={getattr(e, 'status', None)}", flush=True)
+        raise HTTPException(502, "bad_gateway")
     if not url:
         raise HTTPException(404, "no_subscription")
     return {"url": url}
@@ -6314,12 +6323,13 @@ def billing_portal(user: User = Depends(require_user)):
 
 @app.post("/billing/webhook")
 async def billing_webhook(request: Request):
-    """Lemon Squeezy webhook. Signature over the raw body; 200 once
-    applied (or deliberately ignored), 400 bad signature, 500 when
-    processing failed so LS retries."""
+    """Stripe webhook (snapshot events). Stripe-Signature over the raw
+    body; 200 once applied (or deliberately ignored), 400 bad signature,
+    500 when processing failed so Stripe retries."""
     _require_billing()
     raw = await request.body()
-    if not billing.verify_signature(raw, request.headers.get("x-signature", "")):
+    if not billing.verify_signature(
+            raw, request.headers.get("stripe-signature", "")):
         raise HTTPException(400, "bad signature")
     try:
         payload = json.loads(raw)
@@ -6327,7 +6337,7 @@ async def billing_webhook(request: Request):
         raise HTTPException(400, "invalid json")
     if not isinstance(payload, dict):
         raise HTTPException(400, "invalid payload")
-    event = (payload.get("meta") or {}).get("event_name")
+    event = payload.get("type")
     try:
         result = await run_in_threadpool(billing.process_event, payload)
     except Exception as e:
