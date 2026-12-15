@@ -29,7 +29,10 @@ _sub_row maps Stripe's onto them). Every webhook re-reads the
 subscription from the API and stores the API's answer (Stripe doesn't
 deliver events in order, and the payload of a retried event can be days
 old); an hourly loop re-syncs everything, because webhooks sent while
-the backend redeploys can be lost for good.
+the backend redeploys can be lost for good. A full refund or a lost
+dispute of a subscription payment (charge.refunded,
+charge.dispute.closed) cancels the subscription in Stripe at once: a
+refund alone keeps it running.
 
 Only backend/main.py imports this module; calls block (urllib), so they
 run in FastAPI's threadpool.
@@ -69,6 +72,13 @@ SUBSCRIPTION_EVENTS = {
 }
 INVOICE_EVENTS = {"invoice.paid", "invoice.payment_failed"}
 CHECKOUT_EVENTS = {"checkout.session.completed"}
+# Money that comes back: a full refund (Link support approves "cooling
+# off period" refunds by default and may refund within 60 days whatever
+# our policy says) or a lost dispute ends the subscription at once; a
+# refund alone doesn't cancel it in Stripe. charge.dispute.created is
+# only logged (Stripe may still win it).
+RISK_EVENTS = {"charge.refunded", "charge.dispute.closed",
+               "charge.dispute.created"}
 # Invoices that start a new quota period: the first one and the renewals
 # (not subscription_update = proration after a plan switch).
 _PERIOD_REASONS = ("subscription_create", "subscription_cycle")
@@ -294,12 +304,13 @@ def _send(req: urllib.request.Request, timeout: float) -> bytes:
 
 
 def _error_detail(body: bytes) -> str:
-    """Stripe's error object, short: type/code: message (redacted by
-    BillingProviderError)."""
+    """Stripe's error object, short: "type/code: message (param p)"
+    (redacted by BillingProviderError)."""
     try:
         err = json.loads(body).get("error") or {}
+        param = f" (param {err['param']})" if err.get("param") else ""
         return (f"{err.get('type') or '?'}/{err.get('code') or '-'}: "
-                f"{err.get('message') or ''}")
+                f"{err.get('message') or ''}{param}")
     except (ValueError, AttributeError):
         return body[:300].decode(errors="replace")
 
@@ -397,9 +408,11 @@ def _sub_status(sub: dict[str, Any]) -> tuple[Any, float | None,
 
 
 def _sub_row(sub: dict[str, Any], user_id: str,
-             fetched_at: float | None = None) -> dict[str, Any]:
+             fetched_at: float) -> dict[str, Any]:
     """accounts.subscriptions row from a Stripe Subscription object (as
-    the API returned it)."""
+    the API returned it). fetched_at: when the read that returned `sub`
+    STARTED (time.time() taken before the request), never when it
+    answered — see ls_updated_at below."""
     status_, renews, ends = _sub_status(sub)
     price_id = _sub_price_id(sub)
     return {
@@ -418,10 +431,13 @@ def _sub_row(sub: dict[str, Any], user_id: str,
         "raw_json": accounts.dump_json(sub),
         "created_at": accounts.parse_ts(sub.get("created")),
         # Stripe subscriptions have no "updated" time: every row is
-        # written from a fresh API read, so the read time orders them
-        # (upsert_subscription_tx skips a write older than the stored
-        # one — a slow read can't overwrite a newer one).
-        "ls_updated_at": time.time() if fetched_at is None else fetched_at,
+        # written from a fresh API read, so the time that read started
+        # orders them (upsert_subscription_tx skips a write older than
+        # the stored one). The start, not the answer: of two overlapping
+        # reads, the one that started first may have seen the older
+        # state and still answer last — stamped with its answer time it
+        # would win. A row is never newer than the start of its read.
+        "ls_updated_at": fetched_at,
     }
 
 
@@ -516,7 +532,12 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
         outage = now - _refresh_tried.get(_REFRESH_OUTAGE, 0.0)
     if outage < _REFRESH_EVERY_S:
         return
+    mode = accounts.test_mode()
     for sub in accounts.subscriptions_for(user_id):
+        if bool(sub.get("test_mode")) != mode or str(sub["id"]).isdigit():
+            # A key sees one mode only, and Lemon Squeezy rows (numeric
+            # ids) aren't Stripe's: the read would 404 every time.
+            continue
         synced = now - (sub.get("updated_at") or 0)
         with _refresh_lock:
             tried = now - _refresh_tried.get(sub["id"], 0.0)
@@ -528,8 +549,9 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
         with _refresh_lock:
             _refresh_tried[sub["id"]] = now
         try:
+            started = time.time()
             row = _sub_row(fetch_subscription(
-                sub["id"], timeout=_REFRESH_TIMEOUT_S), user_id)
+                sub["id"], timeout=_REFRESH_TIMEOUT_S), user_id, started)
             _sync_known(row, sub)
             cur = accounts.get_subscription(sub["id"]) or sub
             if accounts.grants_access(cur, now) and _period_stale(cur, now):
@@ -562,8 +584,8 @@ def reconcile(now: float | None = None) -> int:
         params: dict[str, Any] = {"status": "all", "limit": 100}
         if after:
             params["starting_after"] = after
+        fetched = time.time()  # before the read (see _sub_row)
         resp = _stripe_request("GET", "/v1/subscriptions", params)
-        fetched = time.time()
         data = [d for d in resp.get("data") or [] if isinstance(d, dict)]
         for sub in data:
             sid = str(sub.get("id"))
@@ -620,7 +642,7 @@ def verify_signature(raw: bytes, header: str,
     secret (STRIPE_WEBHOOK_SECRET may list the old one while rolling) and
     any v1 may match. Timestamps more than 5 min off are refused
     (replays). Compared as bytes: compare_digest on str raises TypeError
-    for non-ASCII input."""
+    for non-ASCII input. Never raises: anyone can send this header."""
     secrets = _webhook_secrets()
     if not secrets or not header:
         return False
@@ -634,10 +656,15 @@ def verify_signature(raw: bytes, header: str,
             t = value.strip()
         elif key == "v1":
             v1.append(value.strip().encode("latin-1", "replace"))
-    if not (t.isascii() and t.isdigit()) or not v1:
+    # 12 digits cover Unix seconds for thousands of years; longer ones
+    # would make int() refuse (> 4300 digits) or the float math overflow.
+    if not (t.isascii() and t.isdigit()) or len(t) > 12 or not v1:
         return False
     now = time.time() if now is None else now
-    if abs(now - int(t)) > _SIGNATURE_TOLERANCE_S:
+    try:
+        if abs(now - int(t)) > _SIGNATURE_TOLERANCE_S:
+            return False
+    except (ValueError, OverflowError):
         return False
     signed = t.encode() + b"." + raw
     ok = False
@@ -676,6 +703,56 @@ def _signed_user_id(metadata: Any) -> str:
     return ""
 
 
+def _risk_revokes(etype: str, obj: dict[str, Any]) -> str:
+    """Why a risk event ends the subscription ("" = it doesn't): a fully
+    refunded charge, or a dispute closed as lost."""
+    if etype == "charge.refunded":
+        amount = obj.get("amount")
+        refunded = obj.get("amount_refunded")
+        full = obj.get("refunded") is True or (
+            isinstance(amount, int) and isinstance(refunded, int)
+            and amount > 0 and refunded >= amount)
+        return "refunded" if full else ""
+    if etype == "charge.dispute.closed":
+        return "dispute_lost" if obj.get("status") == "lost" else ""
+    return ""
+
+
+def fetch_invoice(invoice_id: str, timeout: float = 15.0) -> dict[str, Any]:
+    return _stripe_request(
+        "GET", f"/v1/invoices/{urllib.parse.quote(invoice_id, safe='')}",
+        timeout=timeout)
+
+
+def _charge_period_invoice(payment_intent: str) -> dict[str, Any] | None:
+    """The first / renewal invoice a payment paid, else None. On the
+    pinned API version a charge has no `invoice`: the invoice comes from
+    the invoice payments of its PaymentIntent."""
+    resp = _stripe_request("GET", "/v1/invoice_payments", {
+        "payment": {"type": "payment_intent",
+                    "payment_intent": payment_intent},
+        "limit": 10})
+    for pay in resp.get("data") or []:
+        if not isinstance(pay, dict):
+            continue
+        inv = pay.get("invoice")
+        if not isinstance(inv, dict):
+            inv_id = _obj_id(inv)
+            if not inv_id:
+                continue
+            inv = fetch_invoice(inv_id)
+        if _period_invoice(inv) and _invoice_subscription(inv):
+            return inv
+    return None
+
+
+def cancel_subscription(sub_id: str) -> dict[str, Any]:
+    """End a subscription now (no proration credit); returns the
+    canceled Subscription. Managed Payments allows this through the API."""
+    return _stripe_request(
+        "DELETE", f"/v1/subscriptions/{urllib.parse.quote(sub_id, safe='')}")
+
+
 def process_event(event: dict[str, Any]) -> dict[str, Any]:
     """Apply one verified Stripe event. Returns a small result for the
     log / response; raises when Stripe should retry (→ HTTP 500): also
@@ -684,11 +761,17 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
 
     Idempotent on event.id, recorded in the same transaction as the
     change (accounts.apply_event), so a failed write is retried in full.
+
+    Risk events (RISK_EVENTS): a full refund or a lost dispute of a
+    first / renewal payment cancels the subscription in Stripe at once
+    and stores the canceled state (no access). A partial refund, a won
+    dispute or a refunded proration payment changes nothing.
     """
     etype = str(event.get("type") or "")
     event_id = str(event.get("id") or "")
     obj = (event.get("data") or {}).get("object") or {}
-    if etype not in SUBSCRIPTION_EVENTS | INVOICE_EVENTS | CHECKOUT_EVENTS:
+    if etype not in (SUBSCRIPTION_EVENTS | INVOICE_EVENTS | CHECKOUT_EVENTS
+                     | RISK_EVENTS):
         return {"ignored": f"event {etype or '?'}"}
     if not event_id or not isinstance(obj, dict):
         return {"ignored": "invalid event"}
@@ -700,7 +783,30 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
         return {"ignored": "other mode"}
 
     signed = ""
-    if etype in CHECKOUT_EVENTS:
+    revoke = ""
+    if etype in RISK_EVENTS:
+        if etype == "charge.dispute.created":
+            print(f"[billing] dispute {_obj_id(obj)} opened on charge "
+                  f"{_obj_id(obj.get('charge'))} (reason "
+                  f"{obj.get('reason') or '?'}) — access ends only if it "
+                  "is lost", flush=True)
+            return {"ignored": "dispute opened (logged)"}
+        revoke = _risk_revokes(etype, obj)
+        if not revoke:
+            return {"ignored": "partial refund" if etype == "charge.refunded"
+                    else f"dispute {obj.get('status') or '?'}"}
+        if accounts.event_seen(event_id):
+            return {"duplicate": True}
+        pi = _obj_id(obj.get("payment_intent"))
+        inv = _charge_period_invoice(pi) if pi else None
+        if inv is None:
+            # A one-off payment, another product, or a proration payment
+            # (plan switch): the subscription itself stays.
+            print(f"[billing] {etype} {_obj_id(obj)}: no first / renewal "
+                  "invoice — nothing to revoke", flush=True)
+            return {"ignored": "no subscription payment"}
+        sub_id = _invoice_subscription(inv)
+    elif etype in CHECKOUT_EVENTS:
         sub_id = _obj_id(obj.get("subscription"))
         signed = _signed_user_id(obj.get("metadata"))
         ref = str(obj.get("client_reference_id") or "")
@@ -720,8 +826,9 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     existing = accounts.get_subscription(sub_id)
     # The API's answer, not the payload (events arrive out of order and
     # retries can be days old). A failed read raises → Stripe retries.
-    fresh = fetch_subscription(sub_id)
+    # Stamped with the time the read started (see _sub_row).
     fetched = time.time()
+    fresh = fetch_subscription(sub_id)
     if existing is not None:
         user_id = existing["user_id"]  # a subscription never changes owner
     else:
@@ -745,6 +852,18 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
               f"{row['variant_id']} is not mapped to a plan — it no longer "
               f"grants {existing.get('plan')}", flush=True)
 
+    if revoke and fresh.get("status") not in ("canceled",
+                                              "incomplete_expired"):
+        # The money went back: end the subscription now, or it keeps
+        # granting (and renewing) — a refund doesn't cancel it. A failed
+        # call raises → Stripe retries the event; the retry finds it
+        # canceled and only stores that.
+        fetched = time.time()
+        fresh = cancel_subscription(sub_id)
+        print(f"[billing] {etype}: subscription {sub_id} of {user_id} "
+              f"cancelled ({revoke})", flush=True)
+        row = _sub_row(fresh, user_id, fetched)
+
     period = None
     if etype == "invoice.paid" and _period_invoice(obj):
         period = _invoice_period_start(obj)
@@ -757,8 +876,11 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
             accounts.set_period_start_tx(conn, sub_id, period)
 
     applied = accounts.apply_event(event_id, _apply)
-    return {"applied": applied, "subscription": sub_id,
-            "status": row["status"]}
+    out = {"applied": applied, "subscription": sub_id,
+           "status": row["status"]}
+    if revoke:
+        out["revoked"] = revoke
+    return out
 
 
 # ── checkout / portal / config ───────────────────────────────────────
@@ -850,7 +972,30 @@ def create_checkout(user: User, plan: str,
         email = user_email(user, client_email)
         if email:
             params["customer_email"] = email
+    try:
+        return _stripe_request("POST", "/v1/checkout/sessions",
+                               params)["url"]
+    except BillingProviderError as e:
+        if not ("customer" in params and _customer_missing(e)):
+            raise
+    # The stored customer is gone (deleted in the Dashboard, or by a
+    # customer data-deletion request): check out as a new customer.
+    # Logged without Stripe's message, which quotes the id.
+    print("[billing] checkout: stored Stripe customer no longer exists — "
+          "retrying with the e-mail", flush=True)
+    del params["customer"]
+    email = user_email(user, client_email)
+    if email:
+        params["customer_email"] = email
     return _stripe_request("POST", "/v1/checkout/sessions", params)["url"]
+
+
+def _customer_missing(e: BillingProviderError) -> bool:
+    """Stripe refused the request because the customer doesn't exist."""
+    return (e.status in (400, 404)
+            and e.detail.startswith("invalid_request_error/resource_missing")
+            and ("(param customer)" in e.detail
+                 or "no such customer" in e.detail.lower()))
 
 
 _CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}

@@ -415,14 +415,17 @@ def test_sub_row_fields(monkeypatch):
     monkeypatch.setenv("STRIPE_PRICE_PRO", "price_pro_1")
     sub = _stripe_sub("active", livemode=False,
                       customer={"id": "cus_9", "object": "customer"})
-    row = billing._sub_row(sub, "user_a")
+    # fetched_at is required: the caller stamps when its read started.
+    with pytest.raises(TypeError):
+        billing._sub_row(sub, "user_a")
+    row = billing._sub_row(sub, "user_a", T0 + 7)
     assert row["variant_id"] == "price_pro_1" and row["plan"] == "pro"
     assert row["test_mode"] == 1 and row["customer_id"] == "cus_9"
-    assert abs(row["ls_updated_at"] - time.time()) < 5
+    assert row["ls_updated_at"] == T0 + 7
     # Older API versions: the period end on the subscription itself.
     del sub["items"]["data"][0]["current_period_end"]
     sub["current_period_end"] = PEND + 1
-    assert billing._sub_row(sub, "user_a")["renews_at"] == PEND + 1
+    assert billing._sub_row(sub, "user_a", T0)["renews_at"] == PEND + 1
 
 
 @pytest.mark.parametrize("status,granting,blocks", [
@@ -434,7 +437,7 @@ def test_mapped_statuses_grant_and_block(monkeypatch, status, granting,
                                          blocks):
     monkeypatch.setenv("STRIPE_PRICE_PRO", "price_pro_1")
     accounts.upsert_subscription(billing._sub_row(
-        _stripe_sub(status, ended_at=T0), "user_a"))
+        _stripe_sub(status, ended_at=T0), "user_a", time.time()))
     assert (accounts.entitlement("user_a", now=T0 + 3600) is not None) \
         == granting
     assert (accounts.open_subscription("user_a", now=T0 + 3600)
@@ -604,6 +607,54 @@ def test_checkout_reuses_the_stripe_customer(client, billing_on, bearer):
     assert r.status_code == 200
     params = billing_on.last("/v1/checkout/sessions").params
     assert "customer" not in params and "customer_email" not in params
+
+
+def test_checkout_survives_a_deleted_stripe_customer(client, billing_on,
+                                                     bearer, capsys):
+    """The stored customer was deleted (Dashboard clean-up, a customer
+    data-deletion request): Stripe says resource_missing, so the checkout
+    is made again once, as a new customer with the e-mail."""
+    add_sub("sub_old", status="expired", customer_id="cus_gone")
+    accounts.ensure_user("user_a", "a@example.com")
+    billing_on.deleted_customers.add("cus_gone")
+    r = client.post("/billing/checkout", headers=bearer(),
+                    json={"plan": "pro"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"url": billing_on.checkout_url}
+    posts = [c for c in billing_on.calls
+             if c.path == "/v1/checkout/sessions"]
+    assert len(posts) == 2
+    assert posts[0].params["customer"] == "cus_gone"
+    assert "customer" not in posts[1].params
+    assert posts[1].params["customer_email"] == "a@example.com"
+    assert posts[0].headers["idempotency-key"] != \
+        posts[1].headers["idempotency-key"]
+    out = capsys.readouterr().out
+    assert "no longer exists" in out and "cus_gone" not in out
+    # Any other refusal is not retried.
+    billing_on.deleted_customers.clear()
+    billing_on.down = True
+    n = len(billing_on.calls)
+    r = client.post("/billing/checkout", headers=bearer(),
+                    json={"plan": "pro"})
+    assert r.status_code == 502
+    assert len(billing_on.calls) == n + 1
+
+
+def test_only_a_missing_customer_triggers_the_fallback():
+    err = billing.BillingProviderError
+    assert billing._customer_missing(err(
+        400, "invalid_request_error/resource_missing: No such customer: "
+             "'cus_1' (param customer)"))
+    assert billing._customer_missing(err(
+        404, "invalid_request_error/resource_missing: No such customer: "
+             "'cus_1'"))
+    # A missing price is resource_missing too, but not the customer's.
+    assert not billing._customer_missing(err(
+        400, "invalid_request_error/resource_missing: No such price: "
+             "'price_1' (param line_items[0][price])"))
+    assert not billing._customer_missing(err(
+        500, "api_error/-: No such customer (param customer)"))
 
 
 def test_checkout_prefers_clerk_email(client, billing_on, bearer,
@@ -907,6 +958,36 @@ def test_me_refresh_backs_off_while_stripe_is_down(client, billing_on,
     for _ in range(2):
         billing.refresh_user("user_a", now=time.time() + 4000)
     assert len(billing_on.calls) == n + 1
+
+
+def test_me_refresh_skips_rows_stripe_cannot_return(client, billing_on,
+                                                     bearer, capsys,
+                                                     monkeypatch):
+    """A key sees one mode only: a sandbox row under a live key (or the
+    other way round) and a Lemon Squeezy row (numeric id) are never
+    re-read — each would 404 on every /me, forever."""
+    past = time.time() - 60
+    add_sub("sub_sandbox", renews_at=past, test_mode=1)
+    add_sub("4711", renews_at=past)                   # Lemon Squeezy
+    add_sub("sub_live", renews_at=past)
+    with accounts._lock:
+        accounts._db().execute("UPDATE subscriptions SET updated_at = ?",
+                               (accounts.ts(time.time() - 7200),))
+    billing_on.sub("sub_live")
+    assert client.get("/me", headers=bearer()).status_code == 200
+    fetches = [p for p in billing_on.paths("GET")
+               if p.startswith("/v1/subscriptions/")]
+    assert fetches == ["/v1/subscriptions/sub_live"]
+    assert "failed" not in capsys.readouterr().out
+    # Under a sandbox key it is the other way round.
+    billing._refresh_tried.clear()
+    billing_on.calls.clear()
+    billing_on.sub("sub_sandbox", livemode=False)
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
+    billing.refresh_user("user_a", now=time.time() + 400)
+    fetches = [p for p in billing_on.paths("GET")
+               if p.startswith("/v1/subscriptions/")]
+    assert fetches == ["/v1/subscriptions/sub_sandbox"]
 
 
 def test_latest_subscription_is_stable_across_resyncs(client, billing_on,

@@ -1,0 +1,53 @@
+{
+  "id": "evt_1QcleoChRefund0002",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "context": null,
+  "created": 1788602402,
+  "data": {
+    "object": {
+      "id": "ch_QcleoFixture0001",
+      "object": "charge",
+      "amount": 1900,
+      "amount_captured": 1900,
+      "amount_refunded": 500,
+      "captured": true,
+      "currency": "eur",
+      "customer": "cus_QcleoFixture01",
+      "created": 1788256802,
+      "disputed": false,
+      "livemode": true,
+      "metadata": {},
+      "paid": true,
+      "payment_intent": "pi_QcleoFixture0001",
+      "refunded": false,
+      "status": "succeeded",
+      "refunds": {
+        "object": "list",
+        "data": [
+          {
+            "id": "re_QcleoFixture0001",
+            "object": "refund",
+            "amount": 500,
+            "charge": "ch_QcleoFixture0001",
+            "currency": "eur",
+            "payment_intent": "pi_QcleoFixture0001",
+            "reason": "requested_by_customer",
+            "status": "succeeded",
+            "created": 1788602400
+          }
+        ],
+        "has_more": false,
+        "total_count": 1,
+        "url": "/v1/charges/ch_QcleoFixture0001/refunds"
+      }
+    }
+  },
+  "livemode": true,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "charge.refunded"
+}

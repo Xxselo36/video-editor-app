@@ -19,9 +19,11 @@ export const generateMetadata = pageMetadata({
  * NEXT_PUBLIC_BILLING_ENABLED) are drafts that a lawyer must review
  * before paid plans go live. Subscriptions are sold through Stripe
  * Managed Payments: Sold through Link, LLC (Link, a Stripe company) is
- * merchant of record and charges, remits VAT and invoices in its own name
- * as our undisclosed agent (Stripe Managed Payments Terms §§ 2.1(a),
- * 4(e)); it is "not the seller of record", so never call Link the seller
+ * merchant of record and charges, and in the countries Stripe covers for
+ * tax (docs.stripe.com/payments/managed-payments/tax-compliance) remits
+ * VAT and invoices in its own name, as our undisclosed agent (Stripe
+ * Managed Payments Terms §§ 2.1(a), 4(e)); elsewhere the invoice is in
+ * our name and the tax is ours; it is "not the seller of record", so never call Link the seller
  * here. We stay responsible for the product and for consumer law. Keep
  * the text consistent with Link's "Sold Through Link Terms"
  * (link.com/terms#sold-through-link-terms).
@@ -32,6 +34,15 @@ export const generateMetadata = pageMetadata({
  * them; until then these sections name only the routes that exist today
  * ("Abo verwalten" = Stripe customer portal, the Link account, e-mail
  * and Link support).
+ *
+ * Also before go-live: the express request to start before the withdrawal
+ * period ends (§ 357a Abs. 2 BGB) plus the Art. 246a EGBGB withdrawal
+ * information, collected before checkout on /pricing and stored with a
+ * timestamp against the user (Managed Payments Checkout carries no
+ * consent text); only then cite § 357a(2) in § 10 (Wertersatz for the
+ * part already provided), and only for purchases with that record —
+ * lawyer to confirm. Until then § 10 promises no Wertersatz: without that
+ * record the full fee is refunded on withdrawal.
  *
  * No voluntary money-back guarantee (owner decision 5): never promise
  * one here.
@@ -158,11 +169,16 @@ const German = (
         <H>8. Tarife und Zahlung</H>
         <Ul>
           <li>
+            {/* Explicit space: the compiler drops it before a multi-line
+                text with an entity in it ("LLC(Link"). */}
             Bezahlte Tarife sind Monatsabos. Kauf und Zahlung laufen über Stripe Managed Payments: Den Kauf
-            wickelt <b>Sold through Link, LLC</b> (Link, ein Unternehmen von Stripe, USA) als „Merchant of
-            Record“ in eigenem Namen ab („Sold through Link“). Link bucht den Betrag ab, führt die Umsatzsteuer
-            ab und stellt die Rechnungen in eigenem Namen aus; auf deinem Kontoauszug beginnt die Abbuchung mit
-            „LINK.COM*“. Für den Kauf gelten zusätzlich die{" "}
+            wickelt <b>Sold through Link, LLC</b>{" "}
+            (Link, ein Unternehmen von Stripe, USA) als „Merchant of
+            Record“ in eigenem Namen ab („Sold through Link“). Link bucht den Betrag ab und führt in den von
+            Stripe abgedeckten Ländern (u.&nbsp;a. EU, Vereinigtes Königreich, Schweiz, USA) die Umsatzsteuer ab
+            und stellt dort die Rechnungen in eigenem Namen aus. In anderen Ländern stellen wir die Rechnung in
+            unserem Namen aus und sind für die Steuer verantwortlich. Auf deinem Kontoauszug beginnt die
+            Abbuchung mit „LINK.COM*“. Für den Kauf gelten zusätzlich die{" "}
             <Ext href={LINK_TERMS}>Käuferbedingungen von Link („Sold Through Link Terms“)</Ext>. Für CleoCuts
             selbst – die Leistung, die du kaufst – sind wir verantwortlich.
           </li>
@@ -193,9 +209,7 @@ const German = (
           Widerrufsrecht von 14&nbsp;Tagen ab Vertragsschluss. Den Widerruf kannst du innerhalb der Frist per
           E-Mail an <Mail address={OPERATOR.email} />{" "}
           erklären oder beim Link-Support (support.link.com): Stelle dort eine Erstattungsanfrage und gib als Grund „cooling off period“ an. Erstattet wird auf das
-          Zahlungsmittel, mit dem du bezahlt hast. Hast du ausdrücklich verlangt, dass wir vor Ablauf der
-          Widerrufsfrist mit der Leistung beginnen, schuldest du bei einem Widerruf Wertersatz für den Teil der
-          Leistung, den wir bis dahin erbracht haben (§&nbsp;357a Abs.&nbsp;2 BGB).
+          Zahlungsmittel, mit dem du bezahlt hast.
         </p>
       </>
     ) : (
@@ -329,8 +343,9 @@ const English = (
             Paid plans are monthly subscriptions. Purchase and payment run through Stripe Managed Payments:{" "}
             <b>Sold through Link, LLC</b>{" "}
             (Link, a Stripe company, USA) handles the purchase in its own name as Merchant of Record (“Sold
-            through Link”). Link charges you, remits VAT and issues your invoices in its own name; the charge on
-            your statement starts with “LINK.COM*”. Link&apos;s{" "}
+            through Link”). Link charges you and, in the countries Stripe covers for tax (including the EU, UK,
+            Switzerland and the US), remits VAT and issues your invoices in its own name. Elsewhere the invoice is
+            issued in our name and we handle the tax. The charge on your statement starts with “LINK.COM*”. Link&apos;s{" "}
             <Ext href={LINK_TERMS}>buyer terms (“Sold Through Link Terms”)</Ext>{" "}
             also apply to the purchase. We are responsible for CleoCuts itself – the service you buy.
           </li>
@@ -361,8 +376,6 @@ const English = (
           of 14&nbsp;days from the conclusion of the contract. You can declare your withdrawal within that period by
           e-mail to <Mail address={OPERATOR.email} />{" "}
           or to Link support (support.link.com): open a refund request there and give “cooling off period” as the reason. The refund goes to the payment method you paid with.
-          If you expressly asked us to start the service before the withdrawal period ends, you owe compensation
-          for the part of the service provided until the withdrawal (§&nbsp;357a(2) of the German Civil Code).
         </p>
       </>
     ) : (

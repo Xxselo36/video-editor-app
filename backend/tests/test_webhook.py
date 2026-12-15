@@ -2,8 +2,11 @@
 refetch, user binding, periods; and the reconcile / refresh sync paths."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import time
+import urllib.parse
 
 import pytest
 
@@ -104,6 +107,24 @@ def test_signature_header_entries(billing_on):
     assert not billing.verify_signature(raw, f"t={t - 1},{good}")
 
 
+@pytest.mark.parametrize("digits", [13, 400, 5000])
+def test_overlong_signature_timestamp_is_refused(client, billing_on, digits):
+    """An unauthenticated header with a huge t is a clean False / 400:
+    not an OverflowError (float math, > ~309 digits) or a ValueError
+    (int() refuses > 4300 digits) escaping as a 500."""
+    raw = b'{"id": "evt_1", "type": "charge.succeeded", "data": {}}'
+    header = f"t={'1' * digits},v1={'0' * 64}"
+    assert billing.verify_signature(raw, header) is False
+    # Even with a valid HMAC over that timestamp.
+    t = "1" * digits
+    v1 = hmac.new(WEBHOOK_SECRET.encode(), t.encode() + b"." + raw,
+                  hashlib.sha256).hexdigest()
+    assert billing.verify_signature(raw, f"t={t},v1={v1}") is False
+    r = client.post("/billing/webhook", content=raw,
+                    headers={"Stripe-Signature": header})
+    assert r.status_code == 400
+
+
 def test_rotated_secret_list(client, billing_on, monkeypatch):
     """While a secret is rolled both are accepted; then only the new."""
     raw = b'{"id": "evt_1", "type": "charge.succeeded", "data": {}}'
@@ -177,6 +198,97 @@ def test_an_older_read_never_overwrites_a_newer_one(billing_on):
     assert accounts.upsert_subscription(newer) is True
     assert accounts.upsert_subscription(older) is False
     assert accounts.get_subscription(SUB)["status"] == "active"
+
+
+def test_late_older_event_stores_the_newer_api_state(client, billing_on):
+    """The API state changes between two deliveries, and the second one
+    is an OLDER event (event.created a day earlier). The rows are ordered
+    by when the API was read, never by event.created (Stripe says not to
+    rely on it): the late event still stores what the API says now."""
+    api = billing_on
+    api.sub(SUB, status="active", user="user_a")
+    newer = _sub_event(api, evt_id="evt_newer")
+    newer["created"] = int(time.time())
+    r = _post(client, newer)
+    assert r.json()["applied"] is True
+    assert accounts.get_subscription(SUB)["status"] == "active"
+    api.sub(SUB, status="canceled", user="user_a", ended_at=PERIOD_END)
+    older = _sub_event(api, "customer.subscription.created",
+                       evt_id="evt_older")
+    older["created"] = int(time.time()) - 86400
+    r = _post(client, older)
+    assert r.status_code == 200 and r.json()["applied"] is True
+    sub = accounts.get_subscription(SUB)
+    assert sub["status"] == "expired" and sub["ends_at"] == PERIOD_END
+    assert accounts.entitlement("user_a") is None
+    # Stamped with the time of the read, not the event's.
+    assert abs(sub["ls_updated_at"] - time.time()) < 60
+
+
+class _Clock:
+    """billing's time.time(): the real time, but strictly increasing
+    (+1 ms at least per call), so the order of the stamps always shows
+    which call came first."""
+
+    def __init__(self):
+        self.t = 0.0
+
+    def time(self):
+        self.t = max(time.time(), self.t + 0.001)
+        return self.t
+
+
+def _slow_first_read(monkeypatch, api, sid, during):
+    """The first GET of subscription `sid` answers with the state at its
+    start, after `during()` ran (another delivery / sync that saw the
+    newer state) — two overlapping reads, the older one answering last."""
+    state = {"first": True}
+
+    def send(req, timeout):
+        path = urllib.parse.urlsplit(req.full_url).path
+        if (state["first"] and req.get_method() == "GET"
+                and path in (f"/v1/subscriptions/{sid}", "/v1/subscriptions")):
+            state["first"] = False
+            old = api(req, timeout)  # the answer as of the start
+            during()
+            return old
+        return api(req, timeout)
+    monkeypatch.setattr(billing, "_send", send)
+
+
+@pytest.mark.parametrize("path", ["webhook", "reconcile", "refresh"])
+def test_a_slow_stale_read_never_overwrites_a_newer_one(
+        client, billing_on, monkeypatch, path):
+    """Read A starts before the cancellation and answers after read B,
+    which saw it and was stored: A is stamped with when it STARTED, so
+    B (started later) wins — on every sync path."""
+    api = billing_on
+    clock = _Clock()
+    monkeypatch.setattr(billing, "time", clock)
+    api.sub(SUB, status="active", user="user_a")
+    assert _post(client, _sub_event(api, evt_id="evt_0")).json()["applied"]
+    with accounts._lock:
+        accounts._db().execute("UPDATE subscriptions SET updated_at = ?",
+                               (accounts.ts(time.time() - 7200),))
+
+    def newer_delivery():
+        api.sub(SUB, status="canceled", user="user_a", ended_at=PERIOD_END)
+        assert _post(client, _sub_event(api, evt_id="evt_b")
+                     ).json()["applied"] is True
+        assert accounts.get_subscription(SUB)["status"] == "expired"
+
+    _slow_first_read(monkeypatch, api, SUB, newer_delivery)
+    if path == "webhook":
+        r = _post(client, _event("customer.subscription.updated",
+                                 {"id": SUB}, "evt_a"))
+        assert r.status_code == 200
+    elif path == "reconcile":
+        billing.reconcile()
+    else:
+        billing.refresh_user("user_a", now=time.time() + 4000)
+    sub = accounts.get_subscription(SUB)
+    assert sub["status"] == "expired" and sub["ends_at"] == PERIOD_END
+    assert accounts.entitlement("user_a") is None
 
 
 def test_refetch_failure_is_500_then_retry_applies(client, billing_on):
@@ -352,6 +464,181 @@ def test_payment_failed_moves_to_past_due(client, billing_on):
     assert accounts.entitlement("user_a").plan == "pro"  # grace, like LS
 
 
+def test_invoice_and_checkout_events_refetch_a_stored_subscription(
+        client, billing_on):
+    """Not only subscription events and first contact: an invoice or
+    checkout event for a subscription we already store re-reads it too
+    (its customer.subscription.updated may be lost)."""
+    api = billing_on
+    api.sub(SUB, status="active", user="user_a")
+    _post(client, event_payload("customer.subscription.created.json"))
+    assert accounts.get_subscription(SUB)["status"] == "active"
+    get = ("GET", f"/v1/subscriptions/{SUB}")
+
+    api.sub(SUB, status="past_due", user="user_a")
+    n = len(api.calls)
+    r = _post(client, event_payload("invoice.payment_failed.json"))
+    assert r.json()["status"] == "past_due"
+    assert accounts.get_subscription(SUB)["status"] == "past_due"
+    assert get in [(c.method, c.path) for c in api.calls[n:]]
+
+    api.sub(SUB, status="unpaid", user="user_a")
+    _post(client, _sub_event(api, evt_id="evt_unpaid"))
+    assert accounts.get_subscription(SUB)["status"] == "unpaid"
+    assert accounts.entitlement("user_a") is None
+    api.sub(SUB, status="active", user="user_a")
+    n = len(api.calls)
+    r = _post(client, event_payload("invoice.paid.json"))
+    assert r.json()["applied"] is True
+    assert accounts.get_subscription(SUB)["status"] == "active"
+    assert accounts.entitlement("user_a").plan == "pro"
+    assert get in [(c.method, c.path) for c in api.calls[n:]]
+
+    api.sub(SUB, status="paused", user="user_a")
+    n = len(api.calls)
+    p = event_payload("checkout.session.completed.json", "user_a")
+    p["id"] = "evt_checkout_again"
+    r = _post(client, p)
+    assert r.json()["applied"] is True and r.json()["status"] == "paused"
+    assert accounts.get_subscription(SUB)["status"] == "paused"
+    assert get in [(c.method, c.path) for c in api.calls[n:]]
+
+
+# ── refunds and disputes ─────────────────────────────────────────────
+
+PI = "pi_QcleoFixture0001"   # the charge fixtures' PaymentIntent
+
+
+def _subscribed(client, api, user="user_a"):
+    """user_a on Pro, its first invoice paid by the fixtures' charge."""
+    api.sub(SUB, status="active", user=user)
+    api.invoice(SUB, "subscription_create", period_start=CREATED,
+                payment_intent=PI)
+    assert _post(client, event_payload("customer.subscription.created.json")
+                 ).json()["applied"] is True
+    assert accounts.entitlement(user).plan == "pro"
+
+
+@pytest.mark.parametrize("name,revoked", [
+    ("charge.refunded.json", "refunded"),
+    ("charge.dispute.closed.json", "dispute_lost")])
+def test_full_refund_or_lost_dispute_ends_access(client, billing_on, name,
+                                                 revoked):
+    """The money went back (a "cooling off period" refund through Link
+    support, or a chargeback Stripe accepted / lost): the subscription is
+    cancelled in Stripe at once and the stored row stops granting —
+    once, however often the event comes."""
+    api = billing_on
+    _subscribed(client, api)
+    payload = event_payload(name)
+    r = _post(client, payload)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "applied": True, "subscription": SUB,
+                        "status": "expired", "revoked": revoked}
+    assert ("DELETE", f"/v1/subscriptions/{SUB}") in [
+        (c.method, c.path) for c in api.calls]
+    lookup = api.last("/v1/invoice_payments")
+    assert lookup.params == {"payment[type]": "payment_intent",
+                             "payment[payment_intent]": PI, "limit": "10"}
+    sub = accounts.get_subscription(SUB)
+    assert sub["status"] == "expired" and sub["ends_at"] is not None
+    assert api.subs[SUB]["status"] == "canceled"
+    assert accounts.entitlement("user_a") is None
+    # Idempotent: the same event again changes and calls nothing.
+    n = len(api.calls)
+    r = _post(client, payload)
+    assert r.json()["duplicate"] is True
+    assert len(api.calls) == n
+    # Another event about the same money (Stripe sends refund updates):
+    # the subscription is already canceled — stored, no second cancel.
+    payload["id"] = "evt_again"
+    r = _post(client, payload)
+    assert r.json()["applied"] is True and r.json()["status"] == "expired"
+    assert [c.method for c in api.calls].count("DELETE") == 1
+
+
+@pytest.mark.parametrize("name,why", [
+    ("charge.refunded.partial.json", "partial refund"),
+    ("charge.dispute.closed.won.json", "dispute won")])
+def test_partial_refund_or_won_dispute_keeps_access(client, billing_on,
+                                                    name, why):
+    api = billing_on
+    _subscribed(client, api)
+    n = len(api.calls)
+    r = _post(client, event_payload(name))
+    assert r.status_code == 200 and r.json()["ignored"] == why
+    assert len(api.calls) == n  # no lookup, no cancel
+    assert accounts.get_subscription(SUB)["status"] == "active"
+    assert accounts.entitlement("user_a").plan == "pro"
+
+
+def test_refund_by_amount_and_opened_dispute(client, billing_on):
+    """`amount_refunded` >= `amount` counts as full even without the
+    `refunded` flag; an opened dispute is only logged."""
+    api = billing_on
+    _subscribed(client, api)
+    opened = event_payload("charge.dispute.closed.json")
+    opened["id"], opened["type"] = "evt_dp_open", "charge.dispute.created"
+    opened["data"]["object"]["status"] = "needs_response"
+    assert _post(client, opened).json()["ignored"] == \
+        "dispute opened (logged)"
+    assert accounts.entitlement("user_a").plan == "pro"
+    p = event_payload("charge.refunded.json")
+    p["data"]["object"]["refunded"] = False
+    assert _post(client, p).json()["revoked"] == "refunded"
+    assert accounts.entitlement("user_a") is None
+
+
+def test_refund_of_other_payments_keeps_the_subscription(client,
+                                                         billing_on):
+    """A refunded proration payment (plan switch), a payment that isn't
+    an invoice's, or a subscription that isn't ours: nothing is
+    cancelled."""
+    api = billing_on
+    _subscribed(client, api)
+    api.invoice(SUB, "subscription_update", period_start=PERIOD_END,
+                payment_intent="pi_proration")
+    p = event_payload("charge.refunded.json")
+    p["id"], p["data"]["object"]["payment_intent"] = "evt_r1", "pi_proration"
+    assert _post(client, p).json()["ignored"] == "no subscription payment"
+    p["id"], p["data"]["object"]["payment_intent"] = "evt_r2", "pi_oneoff"
+    assert _post(client, p).json()["ignored"] == "no subscription payment"
+    p["id"], p["data"]["object"]["payment_intent"] = "evt_r3", None
+    assert _post(client, p).json()["ignored"] == "no subscription payment"
+    # Another product of the account (no signed user id, not stored).
+    api.sub("sub_other", status="active", price="price_other")
+    api.invoice("sub_other", "subscription_create", period_start=CREATED,
+                payment_intent="pi_other")
+    p["id"], p["data"]["object"]["payment_intent"] = "evt_r4", "pi_other"
+    assert _post(client, p).json()["ignored"] == "no user_id"
+    assert "DELETE" not in [c.method for c in api.calls]
+    assert api.subs["sub_other"]["status"] == "active"
+    assert accounts.entitlement("user_a").plan == "pro"
+
+
+def test_failed_cancel_is_500_and_the_retry_revokes(client, billing_on,
+                                                    monkeypatch):
+    """Stripe down during the cancel: 500, nothing recorded; Stripe's
+    retry cancels and stores it."""
+    api = billing_on
+    _subscribed(client, api)
+    real = api.__call__
+
+    def no_delete(req, timeout):
+        if req.get_method() == "DELETE":
+            raise api._error(req, 503, "api_error", "down")
+        return real(req, timeout)
+    monkeypatch.setattr(billing, "_send", no_delete)
+    payload = event_payload("charge.refunded.json")
+    assert _post(client, payload).status_code == 500
+    assert not accounts.event_seen(payload["id"])
+    assert accounts.entitlement("user_a").plan == "pro"
+    monkeypatch.setattr(billing, "_send", api)
+    r = _post(client, payload)
+    assert r.status_code == 200 and r.json()["revoked"] == "refunded"
+    assert accounts.entitlement("user_a") is None
+
+
 # ── periods ──────────────────────────────────────────────────────────
 
 
@@ -373,10 +660,13 @@ def test_period_only_from_create_and_cycle_invoices_forward_only(
     api = billing_on
     api.sub(SUB, user="user_a")
     _post(client, event_payload("invoice.paid.json"))
-    # Renewal: the period moves on (the proration line of the previous
-    # period on the same invoice doesn't count).
+    # Renewal: the period moves on; a proration line on the same invoice
+    # doesn't count. Its period starts AFTER the subscription line's, so
+    # the latest-start rule alone would pick it: only the proration skip
+    # (on parent.subscription_item_details.proration) keeps PERIOD_END.
     cycle = api.invoice(SUB, "subscription_cycle", period_start=PERIOD_END,
-                        proration_start=CREATED + 86400)
+                        proration_start=PERIOD_END + 3600,
+                        proration_end=PERIOD_END + 7200)
     _post(client, _event("invoice.paid", cycle))
     assert accounts.get_subscription(SUB)["period_start"] == PERIOD_END
     # A late, older invoice never moves the period back.
@@ -422,8 +712,11 @@ def test_refresh_period_uses_the_newest_period_invoice(billing_on):
     api = billing_on
     add_sub(SUB)
     api.invoice(SUB, "subscription_create", period_start=CREATED)
+    # The proration line starts later than the subscription line: only
+    # the proration skip keeps it out.
     api.invoice(SUB, "subscription_cycle", period_start=PERIOD_END,
-                proration_start=CREATED + 5)
+                proration_start=PERIOD_END + 3600,
+                proration_end=PERIOD_END + 7200)
     api.invoice(SUB, "subscription_update", period_start=PERIOD_END + 999)
     billing.refresh_period(SUB)
     assert accounts.get_subscription(SUB)["period_start"] == PERIOD_END
@@ -519,6 +812,17 @@ def test_reconcile(billing_on):
                for c in lists)
 
 
+def test_reconcile_binds_lost_subscription_on_retired_price(billing_on,
+                                                            monkeypatch):
+    """After a price change, a subscriber on the old price whose webhooks
+    were lost is still bound by reconcile."""
+    monkeypatch.setenv("STRIPE_PRICE_PRO", "price_pro_2, price_pro_1")
+    billing_on.sub("s9", status="active", price="price_pro_1", user="user_c")
+    assert billing.reconcile() == 1
+    s9 = accounts.get_subscription("s9")
+    assert s9["user_id"] == "user_c" and s9["plan"] == "pro"
+
+
 def test_reconcile_stops_at_the_page_cap(billing_on, monkeypatch):
     monkeypatch.setattr(billing, "_RECONCILE_PAGES", 2)
     billing_on.page_size = 1
@@ -531,9 +835,15 @@ def test_reconcile_stops_at_the_page_cap(billing_on, monkeypatch):
 @pytest.mark.parametrize("name", sorted(p.name for p in FIXTURES.glob("*.json")))
 def test_all_fixtures_process(client, billing_on, name):
     billing_on.sub(SUB, user="user_a")
+    billing_on.invoice(SUB, "subscription_create", period_start=CREATED,
+                       payment_intent=PI)
     p = event_payload(name, "user_a") if name.startswith("checkout") \
         else event_payload(name)
     r = _post(client, p)
     assert r.status_code == 200, r.text
+    if name.endswith((".partial.json", ".won.json")):  # no change
+        assert "ignored" in r.json()
+        assert accounts.get_subscription(SUB) is None
+        return
     assert r.json()["applied"] is True
     assert accounts.get_subscription(SUB)["user_id"] == "user_a"

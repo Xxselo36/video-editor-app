@@ -189,7 +189,8 @@ const German = (
       <p className="mt-2">
         <b>Zahlungen.</b> Bezahlte Tarife kaufst du über Stripe Managed Payments („Sold through Link“): Den Kauf
         wickelt Sold through Link, LLC (Link, ein Unternehmen von Stripe, USA) als „Merchant of Record“ ab;
-        Link bucht den Betrag ab, führt die Umsatzsteuer ab und stellt die Rechnungen in eigenem Namen aus.
+        Link bucht den Betrag ab und führt in den von Stripe abgedeckten Ländern die Umsatzsteuer ab und stellt
+        dort die Rechnungen in eigenem Namen aus (in anderen Ländern stellen wir die Rechnung aus).
         Deine Zahlungs- und Bestelldaten (Name, E-Mail-Adresse, Rechnungsanschrift, Zahlungsmittel,
         Steuerangaben) gibst du im Checkout direkt bei Stripe ein. Stripe verarbeitet sie als eigener
         Verantwortlicher nach der <Ext href={LINK_PRIVACY}>Datenschutzerklärung von Link</Ext>; für Personen in
@@ -385,8 +386,9 @@ const English = (
     {AUTH_ENABLED && (
       <p className="mt-2">
         <b>Payments.</b> You buy paid plans through Stripe Managed Payments (“Sold through Link”): Sold through
-        Link, LLC (Link, a Stripe company, USA) handles the purchase as Merchant of Record; Link charges you,
-        remits VAT and issues the invoices in its own name. You enter your payment and order data (name, e-mail
+        Link, LLC (Link, a Stripe company, USA) handles the purchase as Merchant of Record; Link charges you and,
+        in the countries Stripe covers for tax, remits VAT and issues the invoices in its own name (elsewhere we
+        issue the invoice). You enter your payment and order data (name, e-mail
         address, billing address, payment method, tax details) directly with Stripe at checkout. Stripe
         processes it as an independent controller under{" "}
         <Ext href={LINK_PRIVACY}>Link&apos;s privacy notice</Ext>; for people in the EU that is Stripe Technology

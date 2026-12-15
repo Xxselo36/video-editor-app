@@ -593,13 +593,17 @@ class FakeStripe:
     """Stands in for the network under billing._stripe_request (it
     replaces billing._send), so the request building — form encoding,
     headers, the URL guard — runs for real. Serves subscriptions,
-    invoices, prices, checkout and portal sessions from dicts and
-    records every request in `calls` (form-decoded). `down` makes every
-    call fail with 503, `offline` with a network error."""
+    invoices (also by id and through their invoice payments), prices,
+    checkout and portal sessions and cancels from dicts and records every
+    request in `calls` (form-decoded). `down` makes every call fail with
+    503, `offline` with a network error; customers in `deleted_customers`
+    make a checkout that names them fail like Stripe (resource_missing)."""
 
     def __init__(self):
         self.subs: dict[str, dict] = {}
         self.invoices: dict[str, list[dict]] = {}
+        self.payments: dict[str, str] = {}  # payment intent → invoice id
+        self.deleted_customers: set[str] = set()
         self.prices: dict[str, dict] = {}
         self.calls: list[StripeCall] = []
         self.down = False
@@ -644,12 +648,17 @@ class FakeStripe:
         return sub
 
     def invoice(self, sid, reason="subscription_cycle", status="paid",
-                period_start=None, created=None, proration_start=None):
-        """A paid invoice of subscription sid (newest first in lists)."""
+                period_start=None, created=None, proration_start=None,
+                proration_end=None, payment_intent=None):
+        """A paid invoice of subscription sid (newest first in lists).
+        payment_intent: the PaymentIntent that paid it (GET
+        /v1/invoice_payments finds the invoice by it)."""
         lines = []
         if proration_start is not None:
-            lines.append({"id": "il_p", "period": {"start": proration_start,
-                                                   "end": period_start},
+            lines.append({"id": "il_p", "period": {
+                              "start": proration_start,
+                              "end": (period_start if proration_end is None
+                                      else proration_end)},
                           "parent": {"subscription_item_details": {
                               "proration": True, "subscription": sid}}})
         if period_start is not None:
@@ -665,7 +674,16 @@ class FakeStripe:
                "parent": {"type": "subscription_details",
                           "subscription_details": {"subscription": sid}}}
         self.invoices.setdefault(sid, []).insert(0, inv)
+        if payment_intent:
+            self.payments[payment_intent] = inv["id"]
         return inv
+
+    def _invoice_by_id(self, inv_id):
+        for invs in self.invoices.values():
+            for inv in invs:
+                if inv["id"] == inv_id:
+                    return inv
+        return None
 
     # ── transport ──
 
@@ -695,6 +713,38 @@ class FakeStripe:
                 raise self._error(req, 404, "invalid_request_error",
                                   f"No such subscription: '{sid}'")
             return self._json(self.subs[sid])
+        if method == "DELETE" and path.startswith("/v1/subscriptions/"):
+            sid = urllib.parse.unquote(path.split("/")[3])
+            if sid not in self.subs:
+                raise self._error(req, 404, "invalid_request_error",
+                                  f"No such subscription: '{sid}'",
+                                  code="resource_missing", param="id")
+            sub = self.subs[sid]
+            if sub["status"] in ("canceled", "incomplete_expired"):
+                raise self._error(req, 400, "invalid_request_error",
+                                  "This subscription is already canceled.")
+            now = int(time.time())
+            sub.update(status="canceled", canceled_at=now, ended_at=now,
+                       cancel_at=None, cancel_at_period_end=False)
+            return self._json(sub)
+        if method == "GET" and path == "/v1/invoice_payments":
+            pi = params.get("payment[payment_intent]")
+            assert params.get("payment[type]") == "payment_intent", params
+            inv_id = self.payments.get(pi)
+            data = [{"id": f"inpay_{inv_id}", "object": "invoice_payment",
+                     "invoice": inv_id, "is_default": True,
+                     "payment": {"type": "payment_intent",
+                                 "payment_intent": pi},
+                     "status": "paid"}] if inv_id else []
+            return self._json({"object": "list", "data": data,
+                               "has_more": False})
+        if method == "GET" and path.startswith("/v1/invoices/"):
+            inv = self._invoice_by_id(urllib.parse.unquote(path.split("/")[3]))
+            if inv is None:
+                raise self._error(req, 404, "invalid_request_error",
+                                  "No such invoice", code="resource_missing",
+                                  param="id")
+            return self._json(inv)
         if method == "GET" and path == "/v1/subscriptions":
             subs = list(self.subs.values())
             after = params.get("starting_after")
@@ -719,6 +769,11 @@ class FakeStripe:
             return self._json({"id": pid, "object": "price",
                                **self.prices[pid]})
         if method == "POST" and path == "/v1/checkout/sessions":
+            if params.get("customer") in self.deleted_customers:
+                raise self._error(
+                    req, 400, "invalid_request_error",
+                    f"No such customer: '{params['customer']}'",
+                    code="resource_missing", param="customer")
             return self._json({"id": "cs_live_test",
                                "object": "checkout.session",
                                "url": self.checkout_url})
@@ -737,8 +792,13 @@ class FakeStripe:
         return json.dumps(obj).encode()
 
     @staticmethod
-    def _error(req, status, etype, message):
-        body = json.dumps({"error": {"type": etype, "message": message}})
+    def _error(req, status, etype, message, code=None, param=None):
+        err = {"type": etype, "message": message}
+        if code:
+            err["code"] = code
+        if param:
+            err["param"] = param
+        body = json.dumps({"error": err})
         return urllib.error.HTTPError(req.full_url, status, message, {},
                                       io.BytesIO(body.encode()))
 

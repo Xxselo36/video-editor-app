@@ -359,16 +359,24 @@ Production-Clerk braucht DNS-Records in Cloudflare (**DNS only**, graue
 Wolke): `clerk` + `accounts` (CNAME) und die Mail-CNAMEs `clkmail`,
 `clk._domainkey`, `clk2._domainkey` — Werte zeigt Clerk an.
 
-**Stripe (Backend)** — Stripe ist mit *Managed Payments* der Verkäufer
-("Merchant of Record"): Stripe kassiert, berechnet und führt die
-Umsatzsteuer ab und schickt die Rechnungen (Absender "Link").
+**Stripe (Backend)** — Mit *Managed Payments* wickelt Sold through
+Link, LLC ("Link", eine Stripe-Firma) den Verkauf als Merchant of Record
+in eigenem Namen ab, als unser verdeckter Vertreter, nicht als Verkäufer
+(SMP Terms §§ 2.1(a), 4(e)): Link kassiert und, in den Ländern, die
+Stripe für die Steuer abdeckt, berechnet und führt es die Umsatzsteuer
+ab und schickt die Rechnungen (Absender "Link"). Für das Produkt und
+das Verbraucherrecht bleiben wir verantwortlich. Nie "Verkäufer ist
+Stripe/Link" schreiben (Support, FAQ, Impressum).
 
 ```
 STRIPE_SECRET_KEY            = sk_live_… (Developers → API keys → Secret key)
                                oder ein Restricted Key rk_live_… (dann
-                               mindestens: Checkout Sessions und Customer
-                               Portal schreiben; Subscriptions, Invoices,
-                               Prices, Customers lesen). Ein Sandbox-Key
+                               mindestens: Checkout Sessions, Customer
+                               Portal und Subscriptions schreiben — das
+                               Backend kündigt nach voller Erstattung oder
+                               verlorener Rückbuchung —; Invoices (mit
+                               Invoice Payments), Prices, Customers
+                               lesen). Ein Sandbox-Key
                                (sk_test_… / rk_test_…) schaltet den
                                Test-Modus ein (siehe unten).
 STRIPE_WEBHOOK_SECRET        = whsec_… — Signing Secret des Webhook-Ziels.
@@ -426,6 +434,18 @@ Log beim Start `[billing] TEST MODE (sandbox key)`.
 Einstellung gilt nur für den Modus, der gerade oben im Dashboard
 gewählt ist):
 
+0. **Bis Mitte Januar 2027: Lemon-Squeezy-Migration starten**
+   (Lemon-Squeezy-Dashboard → Migration → "Start migration"; der Ablauf
+   kann bis zu 8 Wochen dauern, LS verarbeitet ab 31. März 2027 nichts
+   mehr, ohne Verlängerung). Darüber dieses Live-Stripe-Konto verbinden
+   und das "Lemon Squeezy Migration Toolkit" im Live-Modus installieren,
+   **bevor** der erste Live-Verkauf läuft: der 1,5 %-Aktionspreis (bis
+   1. Dez. 2027, plus die normalen Stripe-Gebühren) beginnt erst mit der
+   Installation, vorher gelten 3,5 %. Ob ein Store ohne Verkäufe dafür
+   zählt, sagt keine Seite — beim Support nachfragen. Die vom Hub in die
+   Sandbox kopierten Produkte/Preise **nicht** als `STRIPE_PRICE_*`
+   verwenden (ihr Steuerverhalten ist unbekannt); die drei Preise wie in
+   Schritt 2-3 mit `tax_behavior=inclusive` anlegen.
 1. **Managed Payments aktivieren:** Settings → Managed Payments →
    Bedingungen und Preise lesen → "Get started" → den
    Aktivierungsschritten folgen. Stripe prüft, ob das Konto passt
@@ -456,23 +476,45 @@ gewählt ist):
    `checkout.session.completed`, `customer.subscription.created`,
    `customer.subscription.updated`, `customer.subscription.deleted`,
    `customer.subscription.paused`, `customer.subscription.resumed`,
-   `invoice.paid`, `invoice.payment_failed`. Das angezeigte Signing
-   Secret (`whsec_…`) ist `STRIPE_WEBHOOK_SECRET`.
+   `invoice.paid`, `invoice.payment_failed`, `charge.refunded`,
+   `charge.dispute.closed`, `charge.dispute.created`. Die drei
+   `charge.*`-Events beenden den Zugang, wenn das Geld zurückgeht: voll
+   erstattet oder Rückbuchung verloren → das Backend kündigt das Abo
+   sofort (eine Erstattung allein kündigt es in Stripe nicht);
+   Teil-Erstattung, gewonnene Rückbuchung → nichts; eröffnete
+   Rückbuchung → nur Log. Das angezeigte Signing Secret (`whsec_…`) ist
+   `STRIPE_WEBHOOK_SECRET`.
 6. **Support-E-Mail** unter Settings → Business details (Stripe/Link
    leiten Kundenanfragen dorthin weiter und erwarten Antwort in 48 h),
    und unter Settings → Checkout die Links zu AGB und Datenschutz.
 7. **Keys** (Developers → API keys) in Railway eintragen, dazu Secret
    und Preis-IDs aus Schritt 3 und 5 → Billing ist an. Erst Checkout +
-   Webhook mit der Sandbox testen (7.1), dann Live.
+   Webhook mit der Sandbox testen (7.1), dann Live. Vorher alte
+   Lemon-Squeezy-Zeilen in der Tabelle `subscriptions` (IDs ohne
+   `sub_`, rein numerisch) löschen oder auf `expired` setzen: das
+   Backend liest sie nicht mehr bei Stripe nach, und eine als `active`
+   gespeicherte LS-Zeile gewährt ihren Plan sonst unbegrenzt weiter.
+
+**Vor dem Go-live klären:**
+
+- Bei Stripe / Link nachfragen, ob eine "cooling off period"-Erstattung
+  über den Link-Support das Abo **auch kündigt**. Das Backend kündigt
+  nach jeder vollen Erstattung ohnehin selbst; die Antwort gehört in
+  PR B, wo unser eigener Widerrufs-Button (§ 356a BGB) in einem Schritt
+  erstattet und kündigt.
+- **Steuer außerhalb der Stripe-Abdeckung:** Managed Payments
+  übernimmt die Steuer nur in den Ländern auf
+  https://docs.stripe.com/payments/managed-payments/tax-compliance
+  (rund 80, u.a. EU, UK, Schweiz, USA). Verkäufe in andere Länder sind
+  **unsere** Steuerpflicht, die Rechnung geht dort in unserem Namen
+  raus. Dafür ist nur Stripe Tax nutzbar; die Rechnungsangaben dafür
+  unter Dashboard → Settings → Billing → Invoices pflegen. Mit dem
+  Steuerberater klären, ob wir dorthin überhaupt verkaufen wollen.
 
 **Lemon Squeezy (alt):**
 
-- Über den **Migration Hub** wechseln (Lemon-Squeezy-Dashboard →
-  Migration → "Start migration"): Wer so umzieht, zahlt für Managed
-  Payments bis 1. Dezember 2027 **1,5 %** statt 3,5 % (plus die
-  normalen Stripe-Gebühren). Der Aktionspreis beginnt mit der
-  Installation des "Migration Toolkit". Ob ein Store ohne Verkäufe
-  dafür zählt, sagt keine Seite — beim Support nachfragen.
+- Migration Hub und 1,5 %-Aktionspreis: siehe **Schritt 0** oben — vor
+  dem ersten Live-Verkauf, Start bis Mitte Januar 2027.
 - **Vor dem 31. März 2027 die Daten exportieren** (Bestellungen,
   Kunden, Rechnungen): danach verarbeitet Lemon Squeezy nichts mehr.
 - Die Lizenzen der SmartCut-Desktop-App (`src/license.py`) laufen
@@ -515,6 +557,23 @@ gewählt ist):
   (`expired`, `on_trial`, `unpaid` …, siehe `_sub_status` in
   `backend/billing.py`). Ein zum Periodenende gekündigtes Abo heißt bei
   Stripe weiter `active`, bei uns `cancelled` mit Enddatum.
+- **Widerruf (AGB § 10):** Kommt ein Widerruf per E-Mail binnen 14 Tagen
+  nach dem Kauf, im Stripe-Dashboard → Subscriptions das Abo **sofort**
+  kündigen (nicht "zum Periodenende", wie es das Kundenportal macht).
+  Dann die Zahlung erstatten (Payments → Refund), spätestens 14 Tage
+  nach Eingang des Widerrufs (§ 357 Abs. 1 BGB), und den Eingang per
+  E-Mail bestätigen. Eine volle Erstattung allein kündigt das Abo in
+  Stripe nicht; das Backend kündigt es dann zwar selbst
+  (`charge.refunded`, siehe Schritt 5), aber nur, wenn der Webhook
+  ankommt — also trotzdem prüfen, dass es beendet ist. **Keinen
+  Wertersatz abziehen:** ohne einen gespeicherten ausdrücklichen Wunsch
+  nach sofortigem Beginn (§ 357a Abs. 2 BGB), den heute kein Ablauf
+  einholt, ist die volle Gebühr zu erstatten. Widerrufe über den
+  Link-Support mit dem Grund "cooling off period" genehmigt Stripe
+  standardmäßig selbst (Einstellung zur automatischen Freigabe von
+  Erstattungen in den Managed-Payments-Settings); solche Erstattungen
+  gehen zu unseren Lasten. Anfragen über den Link-Support binnen 48 h
+  beantworten, sonst erstattet Stripe unter Umständen ohne Rückfrage.
 
 ### 7.4 Neue Endpoints (Kurzüberblick)
 

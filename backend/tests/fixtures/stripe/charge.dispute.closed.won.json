@@ -1,0 +1,37 @@
+{
+  "id": "evt_1QcleoDpClosed0002",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "context": null,
+  "created": 1790416801,
+  "data": {
+    "object": {
+      "id": "dp_QcleoFixture0001",
+      "object": "dispute",
+      "amount": 1900,
+      "balance_transactions": [],
+      "charge": "ch_QcleoFixture0001",
+      "created": 1789466400,
+      "currency": "eur",
+      "evidence_details": {
+        "due_by": 1790330400,
+        "has_evidence": true,
+        "past_due": false,
+        "submission_count": 1
+      },
+      "is_charge_refundable": false,
+      "livemode": true,
+      "metadata": {},
+      "payment_intent": "pi_QcleoFixture0001",
+      "reason": "fraudulent",
+      "status": "won"
+    }
+  },
+  "livemode": true,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "charge.dispute.closed"
+}

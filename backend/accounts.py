@@ -18,8 +18,8 @@ Tables (all CREATE TABLE IF NOT EXISTS, so adding them is migration-safe):
     users(id, email, ...)                id = Clerk user id (JWT `sub`)
     subscriptions(id, user_id, ...)      one row per Stripe subscription
                                          (variant_id holds its price id,
-                                         ls_updated_at the time it was
-                                         read from the API; the names are
+                                         ls_updated_at the time the API
+                                         read of it started; the names are
                                          from the Lemon Squeezy days)
     usage(job_id, user_id, seconds_billed, ...)
                                          minutes ledger; outlives job
@@ -410,8 +410,9 @@ def upsert_subscription_tx(conn: Any, sub: dict[str, Any]) -> bool:
     """Insert or update one subscription inside the caller's transaction.
 
     Skips (returns False) when the stored row is newer than `sub`
-    (ls_updated_at: for Stripe the time the object was read from the
-    API), so a slower read of an older state can't roll the state back.
+    (ls_updated_at: for Stripe the time the API read that returned the
+    object STARTED, see billing._sub_row), so a slower read of an older
+    state can't roll the state back.
     period_start is only ever set by set_period_start_tx.
     """
     now = time.time()
