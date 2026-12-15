@@ -1,7 +1,8 @@
 /**
  * Account + billing state for the UI: GET /me (plan, minutes, media
  * token), GET /billing/config (public plans/prices), the server-side
- * project list, and the checkout / portal hand-offs to Lemon Squeezy.
+ * project list, and the checkout / portal hand-offs to Stripe (Managed
+ * Payments: Stripe-hosted Checkout and the Stripe customer portal).
  *
  * All of it is inert with auth off: nothing is fetched, the hooks return
  * their "off" values and the app behaves like the anonymous beta.
@@ -58,7 +59,7 @@ export type Me = {
   user?: { id: string; email: string | null };
   billing?: { enabled: boolean; enforce: boolean };
   plan?: PlanId | null;
-  /** Plan granted by CLEO_COMP_USERS, not by a Lemon Squeezy subscription. */
+  /** Plan granted by CLEO_COMP_USERS, not by a Stripe subscription. */
   comp?: boolean;
   subscription?: {
     status: string;
@@ -217,8 +218,9 @@ export function useBillingEnabled(): boolean {
 }
 
 // ── Checkout / portal ─────────────────────────────────────────────────
-/** Lemon Squeezy checkout. Already subscribed (409) → the customer
- *  portal, where plans are switched. Navigates away on success. */
+/** Stripe-hosted Checkout (Managed Payments). Already subscribed (409)
+ *  → the Stripe customer portal, where plans are switched. Navigates
+ *  away on success. */
 export async function startCheckout(plan: PlanId, email?: string | null): Promise<void> {
   track("checkout_started", { plan });
   const r = await apiFetch("/billing/checkout", {

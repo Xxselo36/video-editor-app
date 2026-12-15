@@ -22,7 +22,7 @@ Voice commands spoken during the recording steer the edit. “Cleo start” open
 
 - Recording happens in the phone's camera app, not in CleoCuts. The commands are recognised afterwards, on the server (Whisper), not live.
 - The web app at `/app`: upload (resumable, up to 30 min and 10 GB by default) in two steps: the video, then the caption style (More options: captions only, remove fillers, format, spoken language); processing, then a browser editor (fix caption text, restore any cut, caption style and size) and a done view (download, share on phones, AI post text with hashtags, SRT/VTT, edit again without re-uploading).
-- Accounts (Clerk) and paid plans (Lemon Squeezy) exist in code behind switches. The site is in an open beta with no users yet.
+- Accounts (Clerk) and paid plans (Stripe Managed Payments; Link, a Stripe company, is merchant of record) exist in code behind switches. The site is in an open beta with no users yet.
 
 ## Capabilities and Constraints
 
@@ -33,7 +33,7 @@ Voice commands spoken during the recording steer the edit. “Cleo start” open
 - AI caption cleanup fixes misheard words and brand names; it decides no cuts.
 - Bonus clips: when the recording and the finished (edited) video both run 90 s or more, up to 3 clips of 20 to 60 s; they are offered while the timeline is untouched since analysis.
 - 14 interface languages; 97 spoken languages plus auto-detect.
-- Plans (when billing is on): Starter / Pro / Studio with monthly minutes; prices come only from Lemon Squeezy at runtime and are never hardcoded.
+- Plans (when billing is on): Starter / Pro / Studio with monthly minutes; prices come only from Stripe at runtime and are never hardcoded.
 - Undecided or unmeasured: processing time (never measured), any comparison with other editors.
 
 ## Brand Commitments

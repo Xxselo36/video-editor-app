@@ -146,7 +146,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "{used} dari {limit} menit terpakai",
   "app.account.resetsOn": "Direset pada {date}",
   "app.account.manage": "Kelola langganan",
-  "app.account.manageHint": "Faktur, metode pembayaran, dan pembatalan diurus di portal pelanggan Lemon Squeezy.",
+  "app.account.manageHint": "Faktur, metode pembayaran, dan pembatalan: lewat “Kelola langganan” atau di akun Link-mu di link.com.",
   "app.account.changePlan": "Ganti paket",
   "app.account.choosePlan": "Pilih paket",
   "app.account.portalFailed": "Portal tagihan tidak bisa dibuka. Coba lagi sebentar lagi.",

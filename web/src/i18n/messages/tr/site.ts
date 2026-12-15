@@ -39,7 +39,7 @@ export const trSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.minutesHint":
     "Dakikalar, yüklediğin videoların uzunluğuna göre sayılır. Kullanılmayan dakikalar sonraki aya devretmez.",
   "site.pricing.vatNote":
-    "Fiyatlara KDV dahildir. Ödemeler, satıcı kaydımız (Merchant of Record) Lemon Squeezy üzerinden yapılır — ücreti onlar tahsil eder ve faturalarını onlar gönderir.",
+    "Fiyatlara KDV dahildir. Merchant of Record'umuz Link'tir (bir Stripe şirketi): ücreti tahsil eder, KDV'yi öder ve faturalarını gönderir.",
   "site.pricing.testMode": "Test modu — gerçek ödeme yok",
   "site.pricing.testersOnly": "Planlar henüz satın alınamıyor — ödeme test modunda, yalnızca davetli test kullanıcıları için.",
   "site.pricing.betaTitle": "Açık beta boyunca ücretsiz",

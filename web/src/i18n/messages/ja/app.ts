@@ -143,7 +143,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "{limit}分中 {used}分を使用",
   "app.account.resetsOn": "{date}にリセット",
   "app.account.manage": "サブスクリプションを管理",
-  "app.account.manageHint": "請求書、お支払い方法、解約はLemon Squeezyのカスタマーポータルで管理できます。",
+  "app.account.manageHint": "請求書、お支払い方法、解約は「サブスクリプションを管理」から、またはlink.comのLinkアカウントで管理できます。",
   "app.account.changePlan": "プランを変更",
   "app.account.choosePlan": "プランを選ぶ",
   "app.account.portalFailed": "請求ポータルを開けませんでした。少し時間をおいて、もう一度お試しください。",

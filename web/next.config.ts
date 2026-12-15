@@ -121,10 +121,12 @@ const sentryIngest = originOf(process.env.NEXT_PUBLIC_SENTRY_DSN);
 const analyticsProvider = (process.env.NEXT_PUBLIC_ANALYTICS_PROVIDER ?? "").trim().toLowerCase();
 const analyticsScripts = analyticsProvider === "vercel" ? ["https://va.vercel-scripts.com"] : [];
 
-// Checkout / customer portal (Lemon Squeezy) are top-level navigations
-// (window.location.assign in lib/account.ts): no script, frame or form
-// of theirs runs on our pages, so no CSP entry is needed. An overlay
-// checkout (lemon.js) would need script-src/frame-src + payment=.
+// Stripe-hosted Checkout and the Stripe customer portal (Managed
+// Payments) are top-level navigations (window.location.assign in
+// lib/account.ts): no script, frame or form of Stripe's runs on our
+// pages, so no CSP entry is needed. Embedded Checkout or Stripe.js would
+// need js.stripe.com / checkout.stripe.com in script-src, frame-src and
+// connect-src (and payment=).
 
 const csp = [
   "default-src 'self'",

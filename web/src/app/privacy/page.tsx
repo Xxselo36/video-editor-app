@@ -21,9 +21,23 @@ export const generateMetadata = pageMetadata({
   description: "How CleoCuts processes your videos and data: purposes, service providers, storage periods and your rights.",
 });
 
+/*
+ * DRAFT — the payment parts ("Tarif und Nutzung" / "Plan and usage",
+ * "Zahlungen" / "Payments" and the checkout cookies) are drafts that a
+ * lawyer must review before paid plans go live: Stripe's role (independent
+ * controller vs. partly our processor under the Stripe DPA), the
+ * controlling Stripe entity for EU buyers, the transfers to the USA and
+ * India, and which order data the backend really stores (check a live
+ * webhook). Stripe/Link is an independent controller, so it stays out of
+ * the Art. 28 processor list (PROCESSORS in lib/legal.ts).
+ * A follow-up adds our own cancellation (§ 312k BGB) and withdrawal
+ * (§ 356a BGB) buttons; then the terms' §§ 9/10 must be updated, and
+ * this page if those flows process more data.
+ */
+
 // Build-time switches (NEXT_PUBLIC_*): the policy describes only what is
-// switched on — accounts (Clerk), paid plans (Lemon Squeezy), error
-// reports (Sentry), cookieless analytics.
+// switched on — accounts (Clerk), paid plans (Stripe Managed Payments,
+// sold through Link), error reports (Sentry), cookieless analytics.
 const ON: Record<ProcessorWhen, boolean> = {
   always: true,
   accounts: AUTH_ENABLED,
@@ -32,6 +46,17 @@ const ON: Record<ProcessorWhen, boolean> = {
 };
 const processors = PROCESSORS.filter((p) => ON[p.when]);
 const PLANS_LIVE = BILLING_COPY;
+
+/** External link in the legal text (Link's privacy notice). */
+function Ext({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} className="underline underline-offset-2">
+      {children}
+    </a>
+  );
+}
+
+const LINK_PRIVACY = "https://link.com/privacy";
 
 function Controller({ lang }: { lang: "de" | "en" }) {
   const o = OPERATOR;
@@ -132,9 +157,9 @@ const German = (
             deinem Konto auf unserem Server.
           </li>
           <li>
-            <b>Tarif und Nutzung</b>: Wenn du einen Tarif kaufst, der Tarif, der Abostatus und der
-            Abrechnungszeitraum, die wir von Lemon Squeezy erhalten, und wie viele Videominuten du je Zeitraum
-            hochgeladen hast.
+            <b>Tarif und Nutzung</b>: Wenn du einen Tarif kaufst, die Kontakt- und Bestelldaten, die wir von
+            Stripe (Link) erhalten – darunter Tarif, Abostatus und Abrechnungszeitraum –, und wie viele
+            Videominuten du je Zeitraum hochgeladen hast.
           </li>
         </>
       )}
@@ -162,11 +187,19 @@ const German = (
     </p>
     {AUTH_ENABLED && (
       <p className="mt-2">
-        <b>Zahlungen.</b> Bezahlte Tarife verkauft Lemon Squeezy (Lemon Squeezy LLC, USA) als „Merchant of
-        Record“: Lemon Squeezy ist der Verkäufer deines Abos und verarbeitet deine Zahlungs- und
-        Rechnungsdaten (Name, Anschrift, Zahlungsmittel, Steuerangaben) als eigener Verantwortlicher nach seiner
-        eigenen Datenschutzerklärung. Wir erhalten deine E-Mail-Adresse, den Tarif und den Abostatus — nie deine
-        Kartendaten.
+        <b>Zahlungen.</b> Bezahlte Tarife kaufst du über Stripe Managed Payments („Sold through Link“): Den Kauf
+        wickelt Sold through Link, LLC (Link, ein Unternehmen von Stripe, USA) als „Merchant of Record“ ab;
+        Link bucht den Betrag ab, führt die Umsatzsteuer ab und stellt die Rechnungen in eigenem Namen aus.
+        Deine Zahlungs- und Bestelldaten (Name, E-Mail-Adresse, Rechnungsanschrift, Zahlungsmittel,
+        Steuerangaben) gibst du im Checkout direkt bei Stripe ein. Stripe verarbeitet sie als eigener
+        Verantwortlicher nach der <Ext href={LINK_PRIVACY}>Datenschutzerklärung von Link</Ext>; für Personen in
+        der EU ist das die Stripe Technology Company Limited, Dublin, Irland. Damit Stripe den Kauf deinem
+        Konto zuordnen kann, übermitteln wir Stripe beim Start des Checkouts deine E-Mail-Adresse und eine
+        interne Kennung deines Kontos (Art. 6 Abs. 1 lit. b DSGVO). Von Stripe erhalten wir die Kontakt- und
+        Bestelldaten deines Kaufs (etwa E-Mail-Adresse, Name, Rechnungsanschrift, Tarif und Abostatus) – nie
+        deine vollständigen Kartendaten. Stripe verarbeitet Daten auch in den USA und in Indien und stützt die
+        Übermittlung auf die EU-Standardvertragsklauseln (Art. 46 Abs. 2 lit. c DSGVO) sowie, für Stripe, LLC,
+        auf das EU-US Data Privacy Framework (Art. 45 DSGVO).
       </p>
     )}
 
@@ -222,7 +255,8 @@ const German = (
       <p className="mt-2">
         Die Anmeldung setzt technisch notwendige Cookies unseres Anmeldedienstes Clerk (etwa{" "}
         <code>__session</code> und <code>__client_uat</code>), die dich angemeldet halten. Sie werden nicht zum
-        Tracking verwendet. Checkout und Kundenportal von Lemon Squeezy setzen beim Öffnen eigene Cookies.
+        Tracking verwendet. Der Checkout und das Kundenportal von Stripe sowie dein Link-Konto auf link.com
+        setzen beim Öffnen eigene Cookies nach den Regeln von Stripe.
       </p>
     )}
 
@@ -320,8 +354,9 @@ const English = (
             account on our server.
           </li>
           <li>
-            <b>Plan and usage</b>: if you buy a plan, the plan, subscription status and billing period we receive
-            from Lemon Squeezy, and how many minutes of video you uploaded in each period.
+            <b>Plan and usage</b>: if you buy a plan, the contact and order data we receive from Stripe (Link) –
+            including the plan, subscription status and billing period – and how many minutes of video you
+            uploaded in each period.
           </li>
         </>
       )}
@@ -349,10 +384,18 @@ const English = (
     </p>
     {AUTH_ENABLED && (
       <p className="mt-2">
-        <b>Payments.</b> Paid plans are sold by Lemon Squeezy (Lemon Squeezy LLC, USA) as Merchant of Record:
-        Lemon Squeezy is the seller of your subscription and processes your payment and billing data (name,
-        address, payment method, tax details) as an independent controller under its own privacy policy. We
-        receive your e-mail address, the plan and the subscription status — never your card details.
+        <b>Payments.</b> You buy paid plans through Stripe Managed Payments (“Sold through Link”): Sold through
+        Link, LLC (Link, a Stripe company, USA) handles the purchase as Merchant of Record; Link charges you,
+        remits VAT and issues the invoices in its own name. You enter your payment and order data (name, e-mail
+        address, billing address, payment method, tax details) directly with Stripe at checkout. Stripe
+        processes it as an independent controller under{" "}
+        <Ext href={LINK_PRIVACY}>Link&apos;s privacy notice</Ext>; for people in the EU that is Stripe Technology
+        Company Limited, Dublin, Ireland. So that Stripe can match the purchase to your account, we send Stripe
+        your e-mail address and an internal account ID when checkout starts (Art. 6(1)(b) GDPR). From Stripe we
+        receive the contact and order data of your purchase (such as e-mail address, name, billing address,
+        plan and subscription status) – never your full card details. Stripe also processes data in the USA
+        and India and bases the transfer on the EU Standard Contractual Clauses (Art. 46(2)(c) GDPR) and, for
+        Stripe, LLC, the EU-US Data Privacy Framework (Art. 45 GDPR).
       </p>
     )}
 
@@ -405,8 +448,9 @@ const English = (
     {AUTH_ENABLED && (
       <p className="mt-2">
         Signing in sets strictly necessary cookies of our sign-in provider Clerk (such as <code>__session</code>{" "}
-        and <code>__client_uat</code>) that keep you signed in. They are not used for tracking. The Lemon Squeezy
-        checkout and customer portal set their own cookies when you open them.
+        and <code>__client_uat</code>) that keep you signed in. They are not used for tracking. Stripe&apos;s
+        checkout and customer portal and your Link account at link.com set their own cookies under Stripe&apos;s
+        rules when you open them.
       </p>
     )}
 

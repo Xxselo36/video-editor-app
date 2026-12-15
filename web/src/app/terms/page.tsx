@@ -13,11 +13,40 @@ export const generateMetadata = pageMetadata({
 /*
  * Beta terms. TODO(owner/lawyer): review before selling plans (consumer
  * law, the right of withdrawal for digital services, liability, minimum
- * age) and keep them consistent with Lemon Squeezy's buyer terms — Lemon
- * Squeezy is the seller (Merchant of Record) of every subscription.
+ * age).
+ *
+ * DRAFT — the paid-plan sections (§§ 8–10, shown only with
+ * NEXT_PUBLIC_BILLING_ENABLED) are drafts that a lawyer must review
+ * before paid plans go live. Subscriptions are sold through Stripe
+ * Managed Payments: Sold through Link, LLC (Link, a Stripe company) is
+ * merchant of record and charges, remits VAT and invoices in its own name
+ * as our undisclosed agent (Stripe Managed Payments Terms §§ 2.1(a),
+ * 4(e)); it is "not the seller of record", so never call Link the seller
+ * here. We stay responsible for the product and for consumer law. Keep
+ * the text consistent with Link's "Sold Through Link Terms"
+ * (link.com/terms#sold-through-link-terms).
+ *
+ * Follow-up before go-live: our own cancellation button (§ 312k BGB,
+ * "Verträge hier kündigen") and withdrawal function (§ 356a BGB,
+ * "Vertrag widerrufen"). Once they exist, update §§ 9 and 10 to name
+ * them; until then these sections name only the routes that exist today
+ * ("Abo verwalten" = Stripe customer portal, the Link account, e-mail
+ * and Link support).
+ *
  * No voluntary money-back guarantee (owner decision 5): never promise
  * one here.
  */
+
+/** External link in the legal text (Link's buyer terms, link.com). */
+function Ext({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} className="underline underline-offset-2">
+      {children}
+    </a>
+  );
+}
+
+const LINK_TERMS = "https://link.com/terms#sold-through-link-terms";
 
 // Build-time switches, as on the privacy page: the terms describe only
 // what is switched on — accounts (§ 3, the reasons in § 6) and paid plans
@@ -129,9 +158,13 @@ const German = (
         <H>8. Tarife und Zahlung</H>
         <Ul>
           <li>
-            Bezahlte Tarife sind Monatsabos, die <b>Lemon Squeezy</b> als „Merchant of Record“ verkauft: Lemon
-            Squeezy ist der Verkäufer, bucht den Betrag ab, führt die Steuern ab und stellt die Rechnungen aus. Für
-            den Kauf gelten zusätzlich die Käuferbedingungen von Lemon Squeezy.
+            Bezahlte Tarife sind Monatsabos. Kauf und Zahlung laufen über Stripe Managed Payments: Den Kauf
+            wickelt <b>Sold through Link, LLC</b> (Link, ein Unternehmen von Stripe, USA) als „Merchant of
+            Record“ in eigenem Namen ab („Sold through Link“). Link bucht den Betrag ab, führt die Umsatzsteuer
+            ab und stellt die Rechnungen in eigenem Namen aus; auf deinem Kontoauszug beginnt die Abbuchung mit
+            „LINK.COM*“. Für den Kauf gelten zusätzlich die{" "}
+            <Ext href={LINK_TERMS}>Käuferbedingungen von Link („Sold Through Link Terms“)</Ext>. Für CleoCuts
+            selbst – die Leistung, die du kaufst – sind wir verantwortlich.
           </li>
           <li>
             Jeder Tarif enthält Videominuten pro Abrechnungsmonat, gezählt nach der Länge der hochgeladenen Videos.
@@ -147,8 +180,8 @@ const German = (
 
         <H>9. Kündigung</H>
         <p>
-          Du kannst dein Abo jederzeit im Kundenportal von Lemon Squeezy (erreichbar über dein Konto) kündigen.
-          Die Kündigung wird zum Ende des bezahlten Abrechnungszeitraums wirksam; bis dahin kannst du CleoCuts
+          Du kannst dein Abo jederzeit kündigen: in deinem Konto über „Abo verwalten“ (das Kundenportal von
+          Stripe) oder in deinem Link-Konto auf link.com. Die Kündigung wird zum Ende des bezahlten Abrechnungszeitraums wirksam; bis dahin kannst du CleoCuts
           weiter nutzen. Die Nutzung ohne Abo kannst du jederzeit beenden und deine Projekte löschen. Wir können
           die Nutzung mit einer Frist von 30&nbsp;Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6
           auch fristlos.
@@ -156,12 +189,13 @@ const German = (
 
         <H>10. Widerrufsrecht und Erstattungen</H>
         <p>
-          Eine freiwillige Geld-zurück-Garantie bieten wir nicht an. Als Verbraucher hast du gegebenenfalls ein
-          gesetzliches Widerrufsrecht. Da Lemon Squeezy der Verkäufer ist, informiert dich Lemon Squeezy beim Kauf
-          über dieses Recht und wickelt einen Widerruf ab; maßgeblich sind die dort bereitgestellten Informationen
-          und die Käuferbedingungen von Lemon Squeezy. Bei digitalen Leistungen kann das Widerrufsrecht vorzeitig
-          erlöschen, wenn du ausdrücklich zustimmst, dass die Leistung vor Ablauf der Widerrufsfrist beginnt, und
-          bestätigst, dass du dein Widerrufsrecht damit verlierst (§ 356 Abs. 4 und 5 BGB).
+          Eine freiwillige Geld-zurück-Garantie bieten wir nicht an. Als Verbraucher hast du ein gesetzliches
+          Widerrufsrecht von 14&nbsp;Tagen ab Vertragsschluss. Den Widerruf kannst du innerhalb der Frist per
+          E-Mail an <Mail address={OPERATOR.email} />{" "}
+          erklären oder beim Link-Support (support.link.com): Stelle dort eine Erstattungsanfrage und gib als Grund „cooling off period“ an. Erstattet wird auf das
+          Zahlungsmittel, mit dem du bezahlt hast. Hast du ausdrücklich verlangt, dass wir vor Ablauf der
+          Widerrufsfrist mit der Leistung beginnen, schuldest du bei einem Widerruf Wertersatz für den Teil der
+          Leistung, den wir bis dahin erbracht haben (§&nbsp;357a Abs.&nbsp;2 BGB).
         </p>
       </>
     ) : (
@@ -290,11 +324,15 @@ const English = (
         <H>8. Plans and payment</H>
         <Ul>
           <li>
-            {/* Explicit space: the compiler drops it before a multi-line text
-                with an entity in it ("Lemon Squeezyas"). */}
-            Paid plans are monthly subscriptions sold by <b>Lemon Squeezy</b>{" "}
-            as Merchant of Record: Lemon Squeezy is the seller, charges you, handles taxes and issues your
-            invoices. Lemon Squeezy&apos;s buyer terms also apply to the purchase.
+            {/* Explicit spaces: the compiler drops them before a multi-line
+                text with an entity in it ("LLC(Link"). */}
+            Paid plans are monthly subscriptions. Purchase and payment run through Stripe Managed Payments:{" "}
+            <b>Sold through Link, LLC</b>{" "}
+            (Link, a Stripe company, USA) handles the purchase in its own name as Merchant of Record (“Sold
+            through Link”). Link charges you, remits VAT and issues your invoices in its own name; the charge on
+            your statement starts with “LINK.COM*”. Link&apos;s{" "}
+            <Ext href={LINK_TERMS}>buyer terms (“Sold Through Link Terms”)</Ext>{" "}
+            also apply to the purchase. We are responsible for CleoCuts itself – the service you buy.
           </li>
           <li>
             Each plan includes minutes of video per billing month, counted by the length of the videos you upload.
@@ -310,8 +348,8 @@ const English = (
 
         <H>9. Cancellation</H>
         <p>
-          You can cancel your subscription at any time in the Lemon Squeezy customer portal (reachable from your
-          account). The cancellation takes effect at the end of the paid billing period; until then you can keep
+          You can cancel your subscription at any time: in your account under “Manage subscription” (Stripe&apos;s
+          customer portal) or in your Link account at link.com. The cancellation takes effect at the end of the paid billing period; until then you can keep
           using CleoCuts. Without a subscription you can stop using the service and delete your projects at any
           time. We may end your use with 30&nbsp;days&apos; notice, or without notice for serious violations of
           sections 5 or 6.
@@ -319,12 +357,12 @@ const English = (
 
         <H>10. Right of withdrawal and refunds</H>
         <p>
-          We do not offer a voluntary money-back guarantee. As a consumer you may have a statutory right of
-          withdrawal. Because Lemon Squeezy is the seller, Lemon Squeezy informs you about this right at checkout
-          and handles a withdrawal; the information provided there and Lemon Squeezy&apos;s buyer terms apply. For
-          digital services the right of withdrawal can expire early if you expressly agree that the service starts
-          before the withdrawal period ends and acknowledge that you thereby lose your right of withdrawal
-          (§ 356(4) and (5) of the German Civil Code).
+          We do not offer a voluntary money-back guarantee. As a consumer you have a statutory right of withdrawal
+          of 14&nbsp;days from the conclusion of the contract. You can declare your withdrawal within that period by
+          e-mail to <Mail address={OPERATOR.email} />{" "}
+          or to Link support (support.link.com): open a refund request there and give “cooling off period” as the reason. The refund goes to the payment method you paid with.
+          If you expressly asked us to start the service before the withdrawal period ends, you owe compensation
+          for the part of the service provided until the withdrawal (§&nbsp;357a(2) of the German Civil Code).
         </p>
       </>
     ) : (

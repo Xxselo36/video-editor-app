@@ -143,7 +143,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "{limit}분 중 {used}분 사용",
   "app.account.resetsOn": "{date}에 초기화돼요",
   "app.account.manage": "구독 관리",
-  "app.account.manageHint": "청구서, 결제 수단, 해지는 Lemon Squeezy 고객 포털에서 관리해요.",
+  "app.account.manageHint": "청구서, 결제 수단, 해지는 “구독 관리”나 link.com의 Link 계정에서 관리해요.",
   "app.account.changePlan": "요금제 변경",
   "app.account.choosePlan": "요금제 선택",
   "app.account.portalFailed": "결제 포털을 열 수 없어요. 잠시 후 다시 시도해 주세요.",

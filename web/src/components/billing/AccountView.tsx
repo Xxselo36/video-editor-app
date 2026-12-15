@@ -53,7 +53,7 @@ function statusLine(me: Me, t: TFn, lang: string): { text: string; warn: boolean
 
 /**
  * /app/account — plan, status, minutes used this period, and the ways
- * to Lemon Squeezy (portal) and /pricing. Back from checkout with
+ * to the Stripe customer portal and /pricing. Back from checkout with
  * ?billing=success: wait for the webhook to land (poll /me, ~30 s).
  */
 export function AccountView() {
@@ -74,7 +74,7 @@ export function AccountView() {
     if (url.searchParams.get("billing") !== "success") return;
     url.searchParams.delete("billing");
     window.history.replaceState(window.history.state, "", url);
-    // Lemon Squeezy sends buyers here only after a completed payment.
+    // Stripe Checkout sends buyers here only after a completed payment.
     track("checkout_done");
     setBanner("pending");
     let stopped = false;

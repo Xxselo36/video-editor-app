@@ -38,7 +38,7 @@ export const plSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.minutesHint":
     "Minuty to łączna długość wgrywanych filmów. Niewykorzystane minuty nie przechodzą na kolejny miesiąc.",
   "site.pricing.vatNote":
-    "Ceny zawierają VAT. Płatności obsługuje Lemon Squeezy, nasz Merchant of Record — pobiera opłaty i wysyła ci faktury.",
+    "Ceny zawierają VAT. Link (firma Stripe) jest naszym Merchant of Record: pobiera opłaty, rozlicza VAT i wysyła ci faktury.",
   "site.pricing.testMode": "Tryb testowy — bez prawdziwych płatności",
   "site.pricing.testersOnly": "Planów nie można jeszcze kupić — płatność działa w trybie testowym, tylko dla zaproszonych testerów.",
   "site.pricing.betaTitle": "Bezpłatnie w czasie otwartej bety",

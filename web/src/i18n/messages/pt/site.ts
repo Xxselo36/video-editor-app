@@ -39,7 +39,7 @@ export const ptSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.minutesHint":
     "Os minutos contam a duração dos vídeos que você envia. Minutos não usados não passam para o mês seguinte.",
   "site.pricing.vatNote":
-    "Os preços já incluem impostos. Os pagamentos são processados pela Lemon Squeezy, nossa revendedora oficial (Merchant of Record) — ela faz a cobrança e envia suas faturas.",
+    "Os preços já incluem impostos. A Link (uma empresa da Stripe) é nossa Merchant of Record: ela faz a cobrança, cuida dos impostos e envia suas faturas.",
   "site.pricing.testMode": "Modo de teste — sem pagamentos reais",
   "site.pricing.testersOnly": "Ainda não é possível comprar planos — o checkout está em modo de teste, só para testadores convidados.",
   "site.pricing.betaTitle": "Gratuito durante o beta aberto",

@@ -39,7 +39,7 @@ export const esSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.minutesHint":
     "Los minutos cuentan la duración de los videos que subes. Los minutos que no uses no se acumulan para el mes siguiente.",
   "site.pricing.vatNote":
-    "Los precios incluyen IVA. Los pagos los gestiona Lemon Squeezy, nuestro comerciante registrado (Merchant of Record) — ellos te cobran y te envían las facturas.",
+    "Los precios incluyen IVA. Link (una empresa de Stripe) es nuestro Merchant of Record: Link te cobra, se encarga del IVA y te envía las facturas.",
   "site.pricing.testMode": "Modo de prueba — sin pagos reales",
   "site.pricing.testersOnly": "Aún no se pueden comprar planes: el pago está en modo de prueba, solo para testers invitados.",
   "site.pricing.betaTitle": "Gratis durante la beta abierta",
