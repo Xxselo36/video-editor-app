@@ -146,7 +146,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "Wykorzystano {used} z {limit} min",
   "app.account.resetsOn": "Limit odnawia się {date}",
   "app.account.manage": "Zarządzaj subskrypcją",
-  "app.account.manageHint": "Faktury, metodę płatności i anulowanie obsłużysz w portalu klienta Lemon Squeezy.",
+  "app.account.manageHint": "Faktury, metodę płatności i anulowanie obsłużysz przez „Zarządzaj subskrypcją” albo na swoim koncie Link w serwisie link.com.",
   "app.account.changePlan": "Zmień plan",
   "app.account.choosePlan": "Wybierz plan",
   "app.account.portalFailed": "Nie udało się otworzyć portalu płatności. Spróbuj ponownie za chwilę.",

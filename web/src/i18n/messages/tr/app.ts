@@ -147,7 +147,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.account.resetsOn": "{date} tarihinde sıfırlanır",
   "app.account.manage": "Aboneliği yönet",
   "app.account.manageHint":
-    "Faturalar, ödeme yöntemi ve iptal işlemleri Lemon Squeezy müşteri portalında yönetilir.",
+    "Faturaları, ödeme yöntemini ve iptali “Aboneliği yönet” üzerinden ya da link.com'daki Link hesabından yönetebilirsin.",
   "app.account.changePlan": "Planı değiştir",
   "app.account.choosePlan": "Bir plan seç",
   "app.account.portalFailed": "Ödeme portalı açılamadı. Lütfen birazdan tekrar dene.",

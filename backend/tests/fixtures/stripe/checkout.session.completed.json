@@ -1,0 +1,62 @@
+{
+  "id": "evt_1QcleoCheckout001",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "context": null,
+  "created": 1788256804,
+  "data": {
+    "object": {
+      "id": "cs_live_QcleoFixture0001",
+      "object": "checkout.session",
+      "adaptive_pricing": {
+        "enabled": true
+      },
+      "amount_subtotal": 1900,
+      "amount_total": 1900,
+      "billing_address_collection": null,
+      "cancel_url": "https://cleocuts.com/pricing",
+      "client_reference_id": null,
+      "created": 1788256740,
+      "currency": "eur",
+      "customer": "cus_QcleoFixture01",
+      "customer_creation": "always",
+      "customer_details": {
+        "address": {
+          "city": null,
+          "country": "DE",
+          "line1": null,
+          "line2": null,
+          "postal_code": null,
+          "state": null
+        },
+        "email": "jenny.rosen@example.com",
+        "name": "Jenny Rosen",
+        "phone": null,
+        "tax_exempt": "none",
+        "tax_ids": []
+      },
+      "customer_email": "jenny.rosen@example.com",
+      "expires_at": 1788343140,
+      "invoice": "in_QcleoFixture0001",
+      "livemode": true,
+      "locale": null,
+      "managed_payments": {
+        "enabled": true
+      },
+      "metadata": {},
+      "mode": "subscription",
+      "payment_status": "paid",
+      "success_url": "https://cleocuts.com/app/account?billing=success",
+      "status": "complete",
+      "subscription": "sub_1QcleoFixture0001",
+      "url": null
+    }
+  },
+  "livemode": true,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "checkout.session.completed"
+}

@@ -147,7 +147,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.account.resetsOn": "Réinitialisation le {date}",
   "app.account.manage": "Gérer l'abonnement",
   "app.account.manageHint":
-    "Les factures, le moyen de paiement et la résiliation se gèrent dans le portail client Lemon Squeezy.",
+    "Factures, moyen de paiement et résiliation\u00a0: via «\u00a0Gérer l'abonnement\u00a0» ou dans ton compte Link sur link.com.",
   "app.account.changePlan": "Changer d'offre",
   "app.account.choosePlan": "Choisir une offre",
   "app.account.portalFailed": "Impossible d'ouvrir le portail de facturation. Réessaie dans un instant.",

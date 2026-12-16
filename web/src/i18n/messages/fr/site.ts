@@ -39,7 +39,7 @@ export const frSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.minutesHint":
     "Les minutes correspondent à la durée des vidéos que tu envoies. Les minutes non utilisées ne sont pas reportées au mois suivant.",
   "site.pricing.vatNote":
-    "Prix TTC. Les paiements sont gérés par Lemon Squeezy, notre revendeur officiel (Merchant of Record) — c'est lui qui encaisse tes paiements et t'envoie tes factures.",
+    "Prix TTC. Link (une société Stripe) est notre Merchant of Record\u00a0: c'est Link qui encaisse tes paiements, gère la TVA et t'envoie tes factures.",
   "site.pricing.testMode": "Mode test — aucun paiement réel",
   "site.pricing.testersOnly": "Les forfaits ne sont pas encore en vente — le paiement est en mode test, réservé aux testeurs invités.",
   "site.pricing.betaTitle": "Gratuit pendant la bêta ouverte",

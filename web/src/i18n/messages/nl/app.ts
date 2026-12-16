@@ -146,7 +146,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "{used} van {limit} min gebruikt",
   "app.account.resetsOn": "Wordt aangevuld op {date}",
   "app.account.manage": "Abonnement beheren",
-  "app.account.manageHint": "Facturen, betaalmethode en opzeggen regel je in het klantenportaal van Lemon Squeezy.",
+  "app.account.manageHint": "Facturen, betaalmethode en opzeggen regel je via „Abonnement beheren” of in je Link-account op link.com.",
   "app.account.changePlan": "Abonnement wijzigen",
   "app.account.choosePlan": "Kies een abonnement",
   "app.account.portalFailed": "Het betaalportaal kon niet worden geopend. Probeer het straks nog eens.",

@@ -454,3 +454,24 @@ def test_r2_stub_takes_bytes_without_a_container_for_a_video(tmp_path):
         key = _r2_upload(api, silent, "silent.mp4")
         status, _, raw = _post_job(api, key, "silent.mp4")
         assert status == 400 and json.loads(raw)["code"] == "no_audio", raw[:300]
+
+
+def test_prepare_env_scrubs_billing_keys(tmp_path):
+    """A developer's Stripe keys (shell or .env) must not switch billing
+    on in the e2e stub."""
+    import argparse
+
+    import stub_server
+    saved = dict(os.environ)
+    try:
+        os.environ.update({"STRIPE_SECRET_KEY": "sk_test_dummy",
+                           "STRIPE_WEBHOOK_SECRET": "whsec_dummy",
+                           "STRIPE_PRICE_PRO": "price_dummy",
+                           "CLEO_BILLING_ENFORCE": "1"})
+        stub_server._prepare_env(argparse.Namespace(
+            web_origin="http://localhost:3501", auth=False), tmp_path)
+        assert not [k for k in os.environ if k.startswith("STRIPE_")]
+        assert "CLEO_BILLING_ENFORCE" not in os.environ
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)

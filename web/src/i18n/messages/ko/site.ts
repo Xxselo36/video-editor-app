@@ -38,7 +38,7 @@ export const koSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.minutesHint":
     "이용 시간은 업로드한 영상의 길이로 계산돼요. 사용하지 않은 시간은 다음 달로 이월되지 않아요.",
   "site.pricing.vatNote":
-    "가격에는 부가세가 포함돼 있어요. 결제는 판매 대행사(Merchant of Record)인 Lemon Squeezy가 처리해요 — 요금 청구와 청구서 발송도 Lemon Squeezy가 맡아요.",
+    "가격에는 부가세가 포함돼 있어요. 결제는 저희 Merchant of Record인 Link(Stripe 계열사)가 처리해요 — 요금 청구, 부가세 처리, 청구서 발송도 Link가 맡아요.",
   "site.pricing.testMode": "테스트 모드 — 실제 결제 없음",
   "site.pricing.testersOnly": "아직 플랜을 구매할 수 없습니다. 결제가 테스트 모드이며 초대된 테스터만 이용할 수 있습니다.",
   "site.pricing.betaTitle": "오픈 베타 기간 무료",

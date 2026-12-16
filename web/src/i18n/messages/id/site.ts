@@ -39,7 +39,7 @@ export const idSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.minutesHint":
     "Menit dihitung dari durasi video yang kamu unggah. Menit yang tidak terpakai tidak terbawa ke bulan berikutnya.",
   "site.pricing.vatNote":
-    "Harga sudah termasuk PPN. Pembayaran diurus oleh Lemon Squeezy, Merchant of Record kami — mereka yang menagihmu dan mengirim fakturmu.",
+    "Harga sudah termasuk PPN. Link (perusahaan Stripe) adalah Merchant of Record kami: Link yang menagihmu, mengurus PPN, dan mengirim fakturmu.",
   "site.pricing.testMode": "Mode tes — tanpa pembayaran sungguhan",
   "site.pricing.testersOnly": "Paket belum bisa dibeli — checkout masih dalam mode tes, khusus penguji undangan.",
   "site.pricing.betaTitle": "Gratis selama beta terbuka",

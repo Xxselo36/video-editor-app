@@ -25,8 +25,8 @@ import { SubpageHeader } from "./SubpageHeader";
 /**
  * /pricing — plans and prices come from GET /billing/config (never
  * hard-coded). Signed out: sign up first, then back here to continue
- * (?checkout=<plan>). Signed in: Lemon Squeezy checkout; already
- * subscribed → the customer portal, where plans are switched.
+ * (?checkout=<plan>). Signed in: Stripe-hosted Checkout; already
+ * subscribed → the Stripe customer portal, where plans are switched.
  */
 export function PricingView() {
   const t = useT();
@@ -39,7 +39,7 @@ export function PricingView() {
   const [busy, setBusy] = useState<PlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // A plan subscribed via Lemon Squeezy (comp accounts have a plan but
+  // A plan subscribed via Stripe (comp accounts have a plan but
   // usually no subscription behind it and may still buy one; if they do
   // have one — or a paused / unpaid one — the backend answers 409 and
   // startCheckout opens the portal instead).

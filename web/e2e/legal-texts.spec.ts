@@ -4,10 +4,17 @@
  * either language's id —, the terms without accounts and paid plans, the
  * privacy policy's transfer basis per provider, SmartCam and contact by
  * e-mail. German and English: each page carries both, one shown.
+ *
+ * Paid plans are off here, so neither page may name the payment provider
+ * (Stripe Managed Payments, sold through Link; Lemon Squeezy before it)
+ * or its customer portal.
  */
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { WEB } from "./support/env";
+
+/** The payment provider's names: on no legal page while plans are off. */
+const PROVIDER = ["Lemon Squeezy", "Stripe", "Sold through Link", "link.com", "LINK.COM", "Merchant of Record"];
 
 const report = (page: Page) => page.getByRole("heading", { name: "Report illegal content (Art. 16 DSA)" });
 const melden = (page: Page) => page.getByRole("heading", { name: "Rechtswidrige Inhalte melden (Art. 16 DSA)" });
@@ -51,7 +58,7 @@ test.describe("English", () => {
     await expect(text).toContainText("The contract for using CleoCuts is concluded when you upload a video");
     await expect(text).toContainText("a person reviews every notice");
     await expect(text).toContainText("we announce it on the website");
-    for (const gone of ["Lemon Squeezy", "customer portal", "withdrawal", "by e-mail)"]) {
+    for (const gone of [...PROVIDER, "customer portal", "withdrawal", "by e-mail)"]) {
       await expect(text).not.toContainText(gone);
     }
     // In English it is the text itself: no language note.
@@ -80,6 +87,9 @@ test.describe("English", () => {
     await expect(text).toContainText("after 90 days at the latest");
     await expect(text.getByRole("heading", { name: "6. Contact by e-mail" })).toBeVisible();
     await expect(text.getByRole("heading", { level: 2 }).last()).toHaveText("10. Changes");
+    for (const gone of [...PROVIDER, "customer portal"]) {
+      await expect(text).not.toContainText(gone);
+    }
   });
 });
 
@@ -107,7 +117,7 @@ test.describe("German", () => {
     await expect(text).toContainText("Ein Konto brauchst du nicht.");
     await expect(text).toContainText("Während der offenen Beta ist CleoCuts kostenlos.");
     await expect(text).toContainText("jede Meldung prüft ein Mensch");
-    for (const gone of ["Lemon Squeezy", "Kundenportal", "Widerruf", "per E-Mail)"]) {
+    for (const gone of [...PROVIDER, "Kundenportal", "Widerruf", "per E-Mail)"]) {
       await expect(text).not.toContainText(gone);
     }
     await expect(page.getByTestId("legal-lang-note")).toHaveCount(0);
@@ -129,6 +139,9 @@ test.describe("German", () => {
     await expect(text).toContainText("Dabei wird niemand identifiziert");
     await expect(text).toContainText("spätestens nach 90 Tagen");
     await expect(text.getByRole("heading", { name: "6. Kontakt per E-Mail" })).toBeVisible();
+    for (const gone of [...PROVIDER, "Kundenportal"]) {
+      await expect(text).not.toContainText(gone);
+    }
   });
 });
 

@@ -146,7 +146,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "{used} von {limit} Min. genutzt",
   "app.account.resetsOn": "Wird am {date} zurückgesetzt",
   "app.account.manage": "Abo verwalten",
-  "app.account.manageHint": "Rechnungen, Zahlungsmethode und Kündigung verwaltest du im Kundenportal von Lemon Squeezy.",
+  "app.account.manageHint": "Rechnungen, Zahlungsmethode und Kündigung: über „Abo verwalten“ oder in deinem Link-Konto auf link.com.",
   "app.account.changePlan": "Tarif wechseln",
   "app.account.choosePlan": "Tarif wählen",
   "app.account.portalFailed": "Das Abrechnungsportal konnte nicht geöffnet werden. Bitte versuch's gleich noch mal.",

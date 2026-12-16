@@ -146,7 +146,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "{used} di {limit} min usati",
   "app.account.resetsOn": "Si rinnova il {date}",
   "app.account.manage": "Gestisci abbonamento",
-  "app.account.manageHint": "Fatture, metodo di pagamento e disdetta si gestiscono nel portale clienti di Lemon Squeezy.",
+  "app.account.manageHint": "Fatture, metodo di pagamento e disdetta: da “Gestisci abbonamento” o nel tuo account Link su link.com.",
   "app.account.changePlan": "Cambia piano",
   "app.account.choosePlan": "Scegli un piano",
   "app.account.portalFailed": "Impossibile aprire il portale di fatturazione. Riprova tra un momento.",

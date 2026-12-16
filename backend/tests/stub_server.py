@@ -203,7 +203,10 @@ def _parse_args() -> argparse.Namespace:
 def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
     """Environment of a throwaway deployment — before backend.* is imported."""
     for k in list(os.environ):
-        if (k.startswith(("R2_", "MODAL_", "ANTHROPIC", "GROQ", "CLERK_", "LEMONSQUEEZY_"))
+        # STRIPE_*: a developer's own keys (or .env) must not switch
+        # billing on in the e2e runs.
+        if (k.startswith(("R2_", "MODAL_", "ANTHROPIC", "GROQ", "CLERK_",
+                          "STRIPE_", "LEMONSQUEEZY_"))
                 or k in ("DATABASE_URL", "CLEO_DB_BACKEND", "CLEO_MEDIA_BACKEND",
                          "CLEO_UPLOAD_MODE", "CLEO_MEDIA_ROOT", "CLEO_ENV",
                          "CLEO_ADMIN_TOKEN", "CLEO_BILLING_ENFORCE", "CLEO_COMP_USERS")):

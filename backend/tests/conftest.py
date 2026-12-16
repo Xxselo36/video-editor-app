@@ -47,13 +47,17 @@ from __future__ import annotations
 import atexit
 import hashlib
 import hmac
+import io
 import json
 import os
 import shutil
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -278,15 +282,21 @@ REAL_RUN_ANALYZE = M._run_analyze
 # tests call this with a fake urlopen).
 REAL_KEY_PROBE = provider_keys.probe
 
-# Real test-mode webhook captures (see fixtures/lemon_squeezy/NOTICE).
-FIXTURES = Path(__file__).parent / "fixtures" / "lemon_squeezy"
+# Hand-built Stripe events (see fixtures/stripe/README.md).
+FIXTURES = Path(__file__).parent / "fixtures" / "stripe"
 
 ISSUER = "https://clerk.test.example"
 AZP = "http://localhost:3000"
 KID = "test-key-1"
-STORE_ID = "179021"          # store_id in the LS fixtures
-VARIANTS = {"starter": "111", "pro": "795658", "studio": "333"}
+# Stripe price per plan (the fixtures' subscription is on the Pro one).
+PRICES = {"starter": "price_starter_1", "pro": "price_pro_1",
+          "studio": "price_studio_1"}
+# Live-shaped dummy key (not a real key): the test deployment runs in live
+# mode, so checkouts are open to everyone; tests of test mode set a
+# sk_test_ one.
+STRIPE_KEY = "sk_live_dummy"
 WEBHOOK_SECRET = "whsec_test"
+FIXTURE_SUB = "sub_1QcleoFixture0001"   # the subscription in the fixtures
 
 _FEATURE_ENV = (
     "CLERK_ISSUER", "CLERK_JWT_KEY", "CLERK_AUTHORIZED_PARTIES",
@@ -295,10 +305,9 @@ _FEATURE_ENV = (
     "RAILWAY_ENVIRONMENT",
     "CLEO_BILLING_ENFORCE", "CLEO_COMP_USERS", "CLEO_BILLING_TESTERS",
     "CLEO_APP_URL",
-    "LEMONSQUEEZY_API_KEY", "LEMONSQUEEZY_STORE_ID",
-    "LEMONSQUEEZY_WEBHOOK_SECRET", "LEMONSQUEEZY_TEST_MODE",
-    "LEMONSQUEEZY_VARIANT_STARTER", "LEMONSQUEEZY_VARIANT_PRO",
-    "LEMONSQUEEZY_VARIANT_STUDIO", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID",
+    "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_STARTER",
+    "STRIPE_PRICE_PRO", "STRIPE_PRICE_STUDIO", "STRIPE_PORTAL_CONFIGURATION",
+    "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID",
     "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
 )
 
@@ -580,76 +589,242 @@ def bearer(make_token):
 # ── billing ──────────────────────────────────────────────────────────
 
 
-class FakeLS:
-    """Stands in for billing._ls_request: subscriptions / invoices /
-    variants served from dicts; `down` makes every call fail."""
+class FakeStripe:
+    """Stands in for the network under billing._stripe_request (it
+    replaces billing._send), so the request building — form encoding,
+    headers, the URL guard — runs for real. Serves subscriptions,
+    invoices (also by id and through their invoice payments), prices,
+    checkout and portal sessions and cancels from dicts and records every
+    request in `calls` (form-decoded). `down` makes every call fail with
+    503, `offline` with a network error; customers in `deleted_customers`
+    make a checkout that names them fail like Stripe (resource_missing)."""
 
     def __init__(self):
         self.subs: dict[str, dict] = {}
         self.invoices: dict[str, list[dict]] = {}
-        self.variants: dict[str, dict] = {}
-        self.currency = "USD"
-        self.calls: list[tuple[str, str, dict | None]] = []
+        self.payments: dict[str, str] = {}  # payment intent → invoice id
+        self.deleted_customers: set[str] = set()
+        self.prices: dict[str, dict] = {}
+        self.calls: list[StripeCall] = []
         self.down = False
-        self.checkout_url = "https://store.lemonsqueezy.com/checkout/custom/abc"
+        self.offline = False
+        self.portal_down = False
+        self.page_size = 100  # subscriptions per list page
+        self.checkout_url = "https://checkout.stripe.com/c/pay/cs_live_test"
 
-    def sub(self, sid, status="active", variant="795658", **attrs):
-        a = {"store_id": int(STORE_ID), "variant_id": int(variant),
-             "status": status, "test_mode": False, "customer_id": 42,
-             "renews_at": "2099-01-01T00:00:00.000000Z", "ends_at": None,
-             "created_at": "2026-09-01T10:00:00.000000Z",
-             "updated_at": "2026-09-01T10:00:05.000000Z",
-             "user_email": "a@example.com",
-             "urls": {"customer_portal": f"https://portal.test/{sid}",
-                      "update_payment_method": f"https://pay.test/{sid}"}}
-        a.update(attrs)
-        self.subs[str(sid)] = {"type": "subscriptions", "id": str(sid),
-                               "attributes": a}
-        return self.subs[str(sid)]
+    # ── objects ──
 
-    def __call__(self, method, path, body=None, timeout=15.0):
-        self.calls.append((method, path, body))
+    def sub(self, sid, status="active", price=None, *, user=None,
+            signed=True, period_end=None, customer="cus_1", livemode=True,
+            **fields):
+        """A Subscription object as GET /v1/subscriptions/{id} returns it
+        (API version 2026-11-18.endive). user: our signed metadata."""
+        price = price or PRICES["pro"]
+        created = fields.pop("created", 1788256800)  # 2026-09-01 10:00 UTC
+        metadata = {}
+        if user is not None:
+            metadata["user_id"] = user
+            if signed:
+                metadata["sig"] = billing.checkout_signature(user)
+        sub = {
+            "id": sid, "object": "subscription", "livemode": livemode,
+            "status": status, "customer": customer, "created": created,
+            "start_date": created, "cancel_at": None,
+            "cancel_at_period_end": False, "canceled_at": None,
+            "ended_at": None, "trial_end": None, "metadata": metadata,
+            "managed_payments": {"enabled": True},
+            "items": {"object": "list", "has_more": False, "data": [{
+                "id": f"si_{sid}", "object": "subscription_item",
+                "price": {"id": price, "object": "price",
+                          "currency": "eur", "unit_amount": 1900,
+                          "recurring": {"interval": "month"}},
+                "quantity": 1, "current_period_start": created,
+                "current_period_end": (4070908800 if period_end is None
+                                       else period_end),  # 2099-01-01
+            }]},
+        }
+        sub.update(fields)
+        self.subs[sid] = sub
+        return sub
+
+    def invoice(self, sid, reason="subscription_cycle", status="paid",
+                period_start=None, created=None, proration_start=None,
+                proration_end=None, payment_intent=None):
+        """A paid invoice of subscription sid (newest first in lists).
+        payment_intent: the PaymentIntent that paid it (GET
+        /v1/invoice_payments finds the invoice by it)."""
+        lines = []
+        if proration_start is not None:
+            lines.append({"id": "il_p", "period": {
+                              "start": proration_start,
+                              "end": (period_start if proration_end is None
+                                      else proration_end)},
+                          "parent": {"subscription_item_details": {
+                              "proration": True, "subscription": sid}}})
+        if period_start is not None:
+            lines.append({"id": "il_s", "period": {"start": period_start,
+                                                   "end": period_start + 1},
+                          "parent": {"subscription_item_details": {
+                              "proration": False, "subscription": sid}}})
+        inv = {"id": f"in_{len(self.invoices.get(sid, []))}_{sid}",
+               "object": "invoice", "billing_reason": reason,
+               "status": status, "livemode": True,
+               "created": created or period_start or 1788256800,
+               "lines": {"object": "list", "data": lines},
+               "parent": {"type": "subscription_details",
+                          "subscription_details": {"subscription": sid}}}
+        self.invoices.setdefault(sid, []).insert(0, inv)
+        if payment_intent:
+            self.payments[payment_intent] = inv["id"]
+        return inv
+
+    def _invoice_by_id(self, inv_id):
+        for invs in self.invoices.values():
+            for inv in invs:
+                if inv["id"] == inv_id:
+                    return inv
+        return None
+
+    # ── transport ──
+
+    def paths(self, method=None):
+        return [c.path for c in self.calls
+                if method is None or c.method == method]
+
+    def last(self, path):
+        """The last request to `path`."""
+        return [c for c in self.calls if c.path == path][-1]
+
+    def __call__(self, req, timeout):
+        url = urllib.parse.urlsplit(req.full_url)
+        method = req.get_method()
+        body = req.data.decode() if req.data else url.query
+        params = dict(urllib.parse.parse_qsl(body, keep_blank_values=True))
+        headers = {k.lower(): v for k, v in req.header_items()}
+        self.calls.append(StripeCall(method, url.path, params, headers))
+        if self.offline:
+            raise urllib.error.URLError("connection refused")
         if self.down:
-            raise billing.LemonSqueezyError(503, "down")
-        path = path.replace(billing.API_BASE, "")
-        if path.startswith("/subscriptions/"):
-            sid = path.split("/")[2]
+            raise self._error(req, 503, "api_error", "down")
+        path = url.path
+        if method == "GET" and path.startswith("/v1/subscriptions/"):
+            sid = urllib.parse.unquote(path.split("/")[3])
             if sid not in self.subs:
-                raise billing.LemonSqueezyError(404, "not found")
-            return {"data": self.subs[sid]}
-        if path.startswith("/subscriptions?"):
-            return {"data": list(self.subs.values()), "links": {"next": None}}
-        if path.startswith("/subscription-invoices?"):
-            sid = path.split("subscription_id%5D=")[1].split("&")[0]
-            return {"data": self.invoices.get(sid, [])}
-        if path == "/checkouts":
-            return {"data": {"attributes": {"url": self.checkout_url}}}
-        if path.startswith("/variants/"):
-            vid = path.split("/")[2]
-            if vid not in self.variants:
-                raise billing.LemonSqueezyError(404, "not found")
-            return {"data": {"attributes": self.variants[vid]}}
-        if path.startswith("/stores/"):
-            return {"data": {"attributes": {"currency": self.currency}}}
-        raise billing.LemonSqueezyError(404, f"unexpected {method} {path}")
+                raise self._error(req, 404, "invalid_request_error",
+                                  f"No such subscription: '{sid}'")
+            return self._json(self.subs[sid])
+        if method == "DELETE" and path.startswith("/v1/subscriptions/"):
+            sid = urllib.parse.unquote(path.split("/")[3])
+            if sid not in self.subs:
+                raise self._error(req, 404, "invalid_request_error",
+                                  f"No such subscription: '{sid}'",
+                                  code="resource_missing", param="id")
+            sub = self.subs[sid]
+            if sub["status"] in ("canceled", "incomplete_expired"):
+                raise self._error(req, 400, "invalid_request_error",
+                                  "This subscription is already canceled.")
+            now = int(time.time())
+            sub.update(status="canceled", canceled_at=now, ended_at=now,
+                       cancel_at=None, cancel_at_period_end=False)
+            return self._json(sub)
+        if method == "GET" and path == "/v1/invoice_payments":
+            pi = params.get("payment[payment_intent]")
+            assert params.get("payment[type]") == "payment_intent", params
+            inv_id = self.payments.get(pi)
+            data = [{"id": f"inpay_{inv_id}", "object": "invoice_payment",
+                     "invoice": inv_id, "is_default": True,
+                     "payment": {"type": "payment_intent",
+                                 "payment_intent": pi},
+                     "status": "paid"}] if inv_id else []
+            return self._json({"object": "list", "data": data,
+                               "has_more": False})
+        if method == "GET" and path.startswith("/v1/invoices/"):
+            inv = self._invoice_by_id(urllib.parse.unquote(path.split("/")[3]))
+            if inv is None:
+                raise self._error(req, 404, "invalid_request_error",
+                                  "No such invoice", code="resource_missing",
+                                  param="id")
+            return self._json(inv)
+        if method == "GET" and path == "/v1/subscriptions":
+            subs = list(self.subs.values())
+            after = params.get("starting_after")
+            if after:
+                ids = [s["id"] for s in subs]
+                subs = subs[ids.index(after) + 1:]
+            limit = min(int(params.get("limit", 10)), self.page_size)
+            return self._json({"object": "list", "data": subs[:limit],
+                               "has_more": len(subs) > limit,
+                               "url": "/v1/subscriptions"})
+        if method == "GET" and path == "/v1/invoices":
+            invs = [i for i in self.invoices.get(params.get("subscription"), [])
+                    if i["status"] == params.get("status", i["status"])]
+            return self._json({"object": "list",
+                               "data": invs[:int(params.get("limit", 10))],
+                               "has_more": False})
+        if method == "GET" and path.startswith("/v1/prices/"):
+            pid = path.split("/")[3]
+            if pid not in self.prices:
+                raise self._error(req, 404, "invalid_request_error",
+                                  f"No such price: '{pid}'")
+            return self._json({"id": pid, "object": "price",
+                               **self.prices[pid]})
+        if method == "POST" and path == "/v1/checkout/sessions":
+            if params.get("customer") in self.deleted_customers:
+                raise self._error(
+                    req, 400, "invalid_request_error",
+                    f"No such customer: '{params['customer']}'",
+                    code="resource_missing", param="customer")
+            return self._json({"id": "cs_live_test",
+                               "object": "checkout.session",
+                               "url": self.checkout_url})
+        if method == "POST" and path == "/v1/billing_portal/sessions":
+            if self.portal_down:
+                raise self._error(req, 500, "api_error", "portal down")
+            return self._json({
+                "id": "bps_test", "object": "billing_portal.session",
+                "url": f"https://billing.stripe.com/p/session/"
+                       f"{params['customer']}"})
+        raise self._error(req, 404, "invalid_request_error",
+                          f"Unrecognized request URL ({method}: {path})")
+
+    @staticmethod
+    def _json(obj) -> bytes:
+        return json.dumps(obj).encode()
+
+    @staticmethod
+    def _error(req, status, etype, message, code=None, param=None):
+        err = {"type": etype, "message": message}
+        if code:
+            err["code"] = code
+        if param:
+            err["param"] = param
+        body = json.dumps({"error": err})
+        return urllib.error.HTTPError(req.full_url, status, message, {},
+                                      io.BytesIO(body.encode()))
+
+
+class StripeCall(NamedTuple):
+    method: str
+    path: str
+    params: dict      # form-decoded body (POST) or query (GET)
+    headers: dict     # lower-case names
 
 
 @pytest.fixture
-def ls(monkeypatch):
-    fake = FakeLS()
-    monkeypatch.setattr(billing, "_ls_request", fake)
+def stripe_api(monkeypatch):
+    fake = FakeStripe()
+    monkeypatch.setattr(billing, "_send", fake)
     monkeypatch.setattr(billing, "clerk_email", lambda uid: None)
     return fake
 
 
 @pytest.fixture
-def billing_on(monkeypatch, auth_on, ls):
-    monkeypatch.setenv("LEMONSQUEEZY_API_KEY", "test_key")
-    monkeypatch.setenv("LEMONSQUEEZY_STORE_ID", STORE_ID)
-    monkeypatch.setenv("LEMONSQUEEZY_WEBHOOK_SECRET", WEBHOOK_SECRET)
-    for plan, vid in VARIANTS.items():
-        monkeypatch.setenv(f"LEMONSQUEEZY_VARIANT_{plan.upper()}", vid)
-    return ls
+def billing_on(monkeypatch, auth_on, stripe_api):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", STRIPE_KEY)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET)
+    for plan, pid in PRICES.items():
+        monkeypatch.setenv(f"STRIPE_PRICE_{plan.upper()}", pid)
+    return stripe_api
 
 
 @pytest.fixture
@@ -676,35 +851,44 @@ def analysis_result(output_dir, duration: float = 1.0, segments=None,
     return res
 
 
-def sign(raw: bytes, secret: str = WEBHOOK_SECRET) -> str:
-    return hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+def stripe_signature(raw: bytes, secret: str = WEBHOOK_SECRET,
+                     t: int | None = None, extra: str = "") -> str:
+    """A valid Stripe-Signature header for raw (signed at t, default
+    now). `extra` is appended as is (more v1 / v0 entries)."""
+    t = int(time.time()) if t is None else t
+    v1 = hmac.new(secret.encode(), f"{t}.".encode() + raw,
+                  hashlib.sha256).hexdigest()
+    return f"t={t},v1={v1}" + (f",{extra}" if extra else "")
 
 
-def fixture_payload(name: str, user_id: str | None = None,
-                    signed: bool = True) -> dict:
-    """A captured webhook, as if from one of our checkouts for user_id
-    (custom data signed like billing.create_checkout does)."""
+def event_payload(name: str, user_id: str | None = None,
+                  signed: bool = True) -> dict:
+    """A fixture event; for user_id, the checkout session's metadata and
+    client_reference_id are set like billing.create_checkout does
+    (signed unless signed=False)."""
     payload = json.loads((FIXTURES / name).read_text())
     if user_id is not None:
-        custom = payload["meta"]["custom_data"]
-        custom["user_id"] = user_id
+        obj = payload["data"]["object"]
+        obj["metadata"] = {"user_id": user_id}
         if signed:
-            custom["sig"] = billing.checkout_signature(user_id)
+            obj["metadata"]["sig"] = billing.checkout_signature(user_id)
+        if obj.get("object") == "checkout.session":
+            obj["client_reference_id"] = user_id
     return payload
 
 
 def add_sub(sid="sub_1", user_id="user_a", plan="pro", status="active",
             **fields):
     """Insert a subscription row directly (entitlement / quota tests)."""
-    row = {"id": sid, "user_id": user_id, "variant_id": VARIANTS[plan],
+    row = {"id": sid, "user_id": user_id, "variant_id": PRICES[plan],
            "plan": plan, "status": status, "test_mode": 0,
-           "customer_id": "42", "renews_at": time.time() + 20 * 86400,
+           "customer_id": "cus_1", "renews_at": time.time() + 20 * 86400,
            "ends_at": None, "portal_url": None, "update_payment_url": None,
            "raw_json": "{}", "created_at": time.time() - 10 * 86400,
            "ls_updated_at": time.time() - 10 * 86400}
     period_start = fields.pop("period_start", None)
     row.update(fields)
     accounts.upsert_subscription(row)
-    if period_start:  # like a subscription_payment_success webhook
+    if period_start:  # like an invoice.paid webhook
         accounts.set_period_start(sid, period_start)
     return row

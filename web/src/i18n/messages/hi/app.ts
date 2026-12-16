@@ -146,7 +146,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "{limit} में से {used} मिनट इस्तेमाल हुए",
   "app.account.resetsOn": "{date} को रीसेट होगा",
   "app.account.manage": "सब्सक्रिप्शन मैनेज करें",
-  "app.account.manageHint": "इनवॉइस, पेमेंट मेथड और कैंसिलेशन Lemon Squeezy कस्टमर पोर्टल में मैनेज होते हैं।",
+  "app.account.manageHint": "इनवॉइस, पेमेंट मेथड और कैंसिलेशन: “सब्सक्रिप्शन मैनेज करें” में या link.com पर अपने Link अकाउंट में।",
   "app.account.changePlan": "प्लान बदलें",
   "app.account.choosePlan": "प्लान चुनें",
   "app.account.portalFailed": "बिलिंग पोर्टल नहीं खुल पाया। कृपया थोड़ी देर में फिर कोशिश करें।",

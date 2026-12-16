@@ -147,7 +147,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.account.resetsOn": "Se reinicia el {date}",
   "app.account.manage": "Gestionar suscripción",
   "app.account.manageHint":
-    "Las facturas, el método de pago y la cancelación se gestionan en el portal de clientes de Lemon Squeezy.",
+    "Facturas, método de pago y cancelación: en “Gestionar suscripción” o en tu cuenta de Link en link.com.",
   "app.account.changePlan": "Cambiar plan",
   "app.account.choosePlan": "Elegir un plan",
   "app.account.portalFailed": "No pudimos abrir el portal de facturación. Inténtalo de nuevo en un momento.",

@@ -38,7 +38,7 @@ export const hiSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.minutesHint":
     "मिनट आपके अपलोड किए गए वीडियो की लंबाई के हिसाब से गिने जाते हैं। बचे हुए मिनट अगले महीने में नहीं जुड़ते।",
   "site.pricing.vatNote":
-    "कीमतों में VAT शामिल है। पेमेंट Lemon Squeezy संभालता है, जो हमारा Merchant of Record है — वही आपसे पेमेंट लेता है और आपको इनवॉइस भेजता है।",
+    "कीमतों में VAT शामिल है। Link (Stripe की एक कंपनी) हमारा Merchant of Record है — वही आपसे पेमेंट लेता है, VAT संभालता है और आपको इनवॉइस भेजता है।",
   "site.pricing.testMode": "टेस्ट मोड — कोई असली पेमेंट नहीं",
   "site.pricing.testersOnly": "प्लान अभी खरीदे नहीं जा सकते — चेकआउट टेस्ट मोड में है, सिर्फ़ आमंत्रित टेस्टर्स के लिए।",
   "site.pricing.betaTitle": "ओपन बीटा के दौरान फ़्री",

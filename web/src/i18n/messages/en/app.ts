@@ -150,7 +150,7 @@ export const enApp = {
   "app.account.usageOf": "{used} of {limit} min used",
   "app.account.resetsOn": "Resets on {date}",
   "app.account.manage": "Manage subscription",
-  "app.account.manageHint": "Invoices, payment method and cancellation are handled in the Lemon Squeezy customer portal.",
+  "app.account.manageHint": "Invoices, payment method and cancellation: under “Manage subscription” or in your Link account at link.com.",
   "app.account.changePlan": "Change plan",
   "app.account.choosePlan": "Choose a plan",
   "app.account.portalFailed": "Couldn't open the billing portal. Please try again in a moment.",

@@ -1,0 +1,103 @@
+{
+  "id": "evt_1QcleoInvFailed01",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "context": null,
+  "created": 1790852500,
+  "data": {
+    "object": {
+      "id": "in_QcleoFixture0002",
+      "object": "invoice",
+      "account_country": "DE",
+      "account_name": "CleoCuts",
+      "amount_due": 1900,
+      "amount_paid": 0,
+      "amount_remaining": 1900,
+      "attempt_count": 1,
+      "attempted": true,
+      "auto_advance": true,
+      "billing_reason": "subscription_cycle",
+      "collection_method": "charge_automatically",
+      "created": 1790852400,
+      "currency": "eur",
+      "customer": "cus_QcleoFixture01",
+      "customer_email": "jenny.rosen@example.com",
+      "customer_name": null,
+      "lines": {
+        "object": "list",
+        "data": [
+          {
+            "id": "il_QcleoFixture0002",
+            "object": "line_item",
+            "amount": 1900,
+            "currency": "eur",
+            "description": "1 \u00d7 CleoCuts Pro (at \u20ac19.00 / month)",
+            "discountable": true,
+            "discounts": [],
+            "invoice": "in_QcleoFixture0002",
+            "livemode": true,
+            "metadata": {},
+            "parent": {
+              "type": "subscription_item_details",
+              "invoice_item_details": null,
+              "subscription_item_details": {
+                "invoice_item": null,
+                "proration": false,
+                "proration_details": {
+                  "credited_items": null
+                },
+                "subscription": "sub_1QcleoFixture0001",
+                "subscription_item": "si_QcleoFixture01"
+              }
+            },
+            "period": {
+              "end": 1793527200,
+              "start": 1790848800
+            },
+            "pricing": {
+              "price_details": {
+                "price": "price_pro_1",
+                "product": "prod_QcleoPro0001"
+              },
+              "type": "price_details",
+              "unit_amount_decimal": "1900"
+            },
+            "quantity": 1,
+            "taxes": []
+          }
+        ],
+        "has_more": false,
+        "total_count": 1,
+        "url": "/v1/invoices/in_QcleoFixture0002/lines"
+      },
+      "livemode": true,
+      "metadata": {},
+      "parent": {
+        "type": "subscription_details",
+        "quote_details": null,
+        "subscription_details": {
+          "metadata": {},
+          "subscription": "sub_1QcleoFixture0001"
+        }
+      },
+      "period_end": 1790852400,
+      "period_start": 1790852400,
+      "status": "open",
+      "status_transitions": {
+        "finalized_at": 1790852400,
+        "marked_uncollectible_at": null,
+        "paid_at": null,
+        "voided_at": null
+      },
+      "subtotal": 1900,
+      "total": 1900
+    }
+  },
+  "livemode": true,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "invoice.payment_failed"
+}

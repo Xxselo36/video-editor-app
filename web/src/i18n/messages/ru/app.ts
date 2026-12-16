@@ -145,7 +145,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.account.usageOf": "Использовано {used} из {limit} мин",
   "app.account.resetsOn": "Сброс {date}",
   "app.account.manage": "Управление подпиской",
-  "app.account.manageHint": "Счета, способ оплаты и отмена подписки — в клиентском портале Lemon Squeezy.",
+  "app.account.manageHint": "Счета, способ оплаты и отмена подписки — через «Управление подпиской» или в твоём аккаунте Link на link.com.",
   "app.account.changePlan": "Сменить тариф",
   "app.account.choosePlan": "Выбрать тариф",
   "app.account.portalFailed": "Не удалось открыть портал оплаты. Попробуй ещё раз через минуту.",

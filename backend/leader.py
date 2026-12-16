@@ -26,7 +26,7 @@ the others:
               (LeaderOps, backend/main.py), then finalized_at — the event
               in the same transaction, so exactly once.
   periodic    the maintenance jobs of LeaderOps (retention, media GC,
-              orphan sweep, backfill, Postgres backup, Lemon Squeezy
+              orphan sweep, backfill, Postgres backup, Stripe
               reconcile) on their schedules.
 
 stdlib only (psycopg lives in backend/pg_tasks.py).
