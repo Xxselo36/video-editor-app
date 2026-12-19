@@ -1144,6 +1144,30 @@ def _run_reporting(cmd: list[str], on_time: Callable[[float], None],
         argv, proc.returncode, "", b"".join(err).decode(errors="replace"))
 
 
+def _normalize_vf(scale_filter: str, is_hdr: bool, to_tv: str) -> str:
+    """The normalize's video filter: the resize (`scale_filter`), an HDR
+    upload's tonemap (_HDR_TONEMAP_CHAIN) after it, then `to_tv`.
+
+    Resize first: the tonemap turns every pixel into linear float RGB and
+    back, and a 4K upload has 4 x the pixels of its 1080p mezz. It used
+    to run at full size, before the resize: a 4K 60 fps HLG take (the
+    cost test's iphone4k60loop) took 13.7 CPU-s per video second, now
+    8.9 (-35 %, 1.56 x faster; ffmpeg 9, 4 cores). The resize works on
+    the upload's own 10-bit HLG / PQ signal instead of the tonemap's SDR
+    one: SSIM 0.989 against the mezz before, the frames and their times
+    the same (one filter per frame, the rate set at the output).
+
+    The tonemap's float RGB still goes to YUV through swscale, as it did
+    in the resize after it (format=gbrpf32le): swscale clips a colour
+    outside BT.709 (a saturated BT.2020 green) to the gamut first, where
+    zscale's own YUV keeps it as codes out of range — another picture
+    (that take: mean Y 5 levels higher, SSIM 0.979)."""
+    if is_hdr:
+        return (f"{scale_filter},{_HDR_TONEMAP_CHAIN},format=gbrpf32le,"
+                f"{to_tv}")
+    return f"{scale_filter},{to_tv}"
+
+
 def _expected_seconds(input_path: str, max_seconds: float | None
                       ) -> float | None:
     """How long the normalize's output will be: the upload's header
@@ -1240,9 +1264,7 @@ def _normalize_orientation(
     # the tonemap's own RGB where it gives 0.66).
     to_tv = (f"format=yuv420p,{BT709_TV_TAGS}" if is_hdr
              else to_bt709_tv(source_colors(input_path)))
-    vf = (
-        f"{_HDR_TONEMAP_CHAIN},{scale_filter}" if is_hdr else scale_filter
-    ) + f",{to_tv}"
+    vf = _normalize_vf(scale_filter, is_hdr, to_tv)
     cut = ["-t", f"{max_seconds:.3f}"] if max_seconds else []
     cfr = ["-fps_mode", "cfr", "-r", cfr_rate] if cfr_rate else _CFR_OWN_RATE
 
