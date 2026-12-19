@@ -25,7 +25,18 @@ Tables (all CREATE TABLE IF NOT EXISTS, so adding them is migration-safe):
                                          minutes ledger; outlives job
                                          deletion so deleting a project
                                          doesn't give minutes back
+                                         (beta_seconds / grant_id: the
+                                         part charged to a beta grant)
     billing_events(key, created_at)      webhook idempotency
+    beta_emails(email_norm, grant_id, …) the closed beta's allowlist
+                                         (see "closed beta" below)
+
+users also caches the Clerk lookup of the primary address
+(email_verified, email_checked_at) and when the account was last seen.
+Columns added after a table's first release are in _ADDED_COLUMNS: a
+SQLite file from before them gets them when it is opened
+(_migrate_sqlite); Postgres gets them from its migrations
+(backend/pg.py, v6).
 
 All timestamps are Unix seconds (REAL; timestamptz in Postgres,
 converted at the adapter boundary).
@@ -48,6 +59,7 @@ from typing import Any, Callable
 
 from backend import db, jobs
 from backend.db import ts
+from backend.identity import normalize_email
 
 # Minutes of video per billing period (one calendar month). Override per
 # plan with e.g. CLEO_PLAN_MINUTES_PRO=400. Retention per plan stays in
@@ -86,7 +98,10 @@ CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     email TEXT,
     created_at REAL,
-    updated_at REAL
+    updated_at REAL,
+    email_verified INTEGER,
+    email_checked_at REAL,
+    last_seen_at REAL
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
     id TEXT PRIMARY KEY,
@@ -115,14 +130,45 @@ CREATE TABLE IF NOT EXISTS usage (
     created_at REAL NOT NULL,
     period_start REAL,
     refunded INTEGER DEFAULT 0,
-    note TEXT
+    note TEXT,
+    beta_seconds REAL,
+    grant_id TEXT
 );
 CREATE INDEX IF NOT EXISTS usage_user ON usage(user_id, created_at);
 CREATE TABLE IF NOT EXISTS billing_events (
     key TEXT PRIMARY KEY,
     created_at REAL
 );
+CREATE TABLE IF NOT EXISTS beta_emails (
+    email_norm TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    grant_id TEXT NOT NULL UNIQUE,
+    added_at REAL NOT NULL,
+    activated_at REAL,
+    removed_at REAL,
+    note TEXT,
+    added_by TEXT,
+    user_id TEXT,
+    first_seen_at REAL,
+    last_seen_at REAL,
+    updated_at REAL NOT NULL
+);
 """
+
+# Columns added to tables after their first release (phase 2; Postgres:
+# migration v6 in backend/pg.py). _SCHEMA has them for a new file; a
+# file from before gets them from _migrate_sqlite — SQLite has no schema
+# version, so _db() compares the columns on every first open.
+_ADDED_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
+    "users": (("email_verified", "INTEGER"), ("email_checked_at", "REAL"),
+              ("last_seen_at", "REAL")),
+    "usage": (("beta_seconds", "REAL"), ("grant_id", "TEXT")),
+}
+# Indexes on added columns: made after the ALTERs (inside _SCHEMA they
+# would fail on a file from before the columns).
+_AFTER_COLUMNS = (
+    "CREATE INDEX IF NOT EXISTS usage_grant ON usage(grant_id, created_at)",
+)
 
 
 class QuotaExceeded(Exception):
@@ -181,9 +227,42 @@ def _db() -> Any:
                                    timeout=30, isolation_level=None)
             conn.row_factory = sqlite3.Row
             jobs.tune_connection(conn)  # WAL + busy_timeout
-            conn.executescript(_SCHEMA)
+            try:
+                conn.executescript(_SCHEMA)
+                added = _migrate_sqlite(conn)
+            except BaseException:
+                conn.close()
+                raise
+            if added:
+                print(f"[accounts] SQLite schema: added {', '.join(added)}",
+                      flush=True)
             _conn = conn
         return _conn
+
+
+def _migrate_sqlite(conn: Any) -> list[str]:
+    """Add the _ADDED_COLUMNS a SQLite file lacks, then the indexes on
+    them (_AFTER_COLUMNS). The connection is in autocommit mode: each
+    ALTER commits on its own. A column another process added since we
+    looked ("duplicate column name") is no error; anything else is
+    raised. Returns "table.column" for each column added — nothing on
+    every open after the first."""
+    added: list[str] = []
+    for table, columns in _ADDED_COLUMNS.items():
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for name, decl in columns:
+            if name in have:
+                continue
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+            except sqlite3.OperationalError as e:
+                if "duplicate column name" not in str(e).lower():
+                    raise
+                continue
+            added.append(f"{table}.{name}")
+    for ddl in _AFTER_COLUMNS:
+        conn.execute(ddl)
+    return added
 
 
 def _is_sqlite(conn: Any) -> bool:
@@ -367,9 +446,94 @@ def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
     return _tx(_do, lock_key=f"user:{user_id}")
 
 
+def _user_row(row: Any) -> dict[str, Any]:
+    """A users row as a dict, email_verified as True / False / None
+    (SQLite stores 1 / 0)."""
+    d = dict(row)
+    if d.get("email_verified") is not None:
+        d["email_verified"] = bool(d["email_verified"])
+    return d
+
+
 def get_user(user_id: str) -> dict[str, Any] | None:
     rows = _read("SELECT * FROM users WHERE id = ?", (user_id,))
-    return dict(rows[0]) if rows else None
+    return _user_row(rows[0]) if rows else None
+
+
+# Seen-at times (users.last_seen_at, beta_emails.first_seen_at /
+# last_seen_at) are written at most this often: GET /me comes with every
+# app start, a write lock each time would be wasted.
+SEEN_EVERY_S = 3600.0
+
+
+def set_identity(user_id: str, email: str | None, verified: bool,
+                 now: float | None = None) -> dict[str, Any]:
+    """Cache what the Clerk Backend API said about the user's primary
+    address (backend/identity.py): the address (None: there is none),
+    whether it is verified, and when that was asked (email_checked_at).
+    Overwrites what was cached; creates the row on first sight. A
+    lookup that failed doesn't come here — it keeps the cache."""
+    now = time.time() if now is None else float(now)
+
+    def _do(conn):
+        row = conn.execute("SELECT id FROM users WHERE id = ?",
+                           (user_id,)).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO users (id, email, email_verified, "
+                "email_checked_at, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, email, bool(verified), ts(now), ts(now), ts(now)))
+        else:
+            conn.execute(
+                "UPDATE users SET email = ?, email_verified = ?, "
+                "email_checked_at = ?, updated_at = ? WHERE id = ?",
+                (email, bool(verified), ts(now), ts(now), user_id))
+        return _user_row(conn.execute("SELECT * FROM users WHERE id = ?",
+                                      (user_id,)).fetchone())
+    return _tx(_do, lock_key=f"user:{user_id}")
+
+
+def touch_last_seen(user_id: str, now: float | None = None) -> bool:
+    """users.last_seen_at = now (GET /me), at most every SEEN_EVERY_S;
+    the row is created on first sight. True when it wrote."""
+    now = time.time() if now is None else float(now)
+
+    def due(last: Any) -> bool:
+        return last is None or now - float(last) >= SEEN_EVERY_S
+
+    rows = _read("SELECT last_seen_at FROM users WHERE id = ?", (user_id,))
+    if rows and not due(rows[0]["last_seen_at"]):
+        return False  # the common case: no write lock taken
+
+    def _do(conn):
+        row = conn.execute("SELECT last_seen_at FROM users WHERE id = ?",
+                           (user_id,)).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO users (id, created_at, updated_at, "
+                "last_seen_at) VALUES (?, ?, ?, ?)",
+                (user_id, ts(now), ts(now), ts(now)))
+            return True
+        if not due(row["last_seen_at"]):
+            return False
+        conn.execute("UPDATE users SET last_seen_at = ? WHERE id = ?",
+                     (ts(now), user_id))
+        return True
+    return _tx(_do, lock_key=f"user:{user_id}")
+
+
+def list_users(limit: int | None = None,
+               offset: int = 0) -> list[dict[str, Any]]:
+    """User rows, newest account first (rows without a creation time
+    last), then by id; `limit` / `offset` page through them."""
+    sql = ("SELECT * FROM users "
+           "ORDER BY (created_at IS NULL), created_at DESC, id")
+    offset = max(0, int(offset or 0))
+    if limit is None:
+        return [_user_row(r) for r in _read(sql)][offset:]
+    return [_user_row(r) for r in _read(sql + " LIMIT ? OFFSET ?",
+                                        (max(0, int(limit)), offset))]
 
 
 def users_by_email(email: str) -> list[dict[str, Any]]:
@@ -723,8 +887,15 @@ def charge(job_id: str, user_id: str, seconds: float, *,
 
 
 def get_usage(job_id: str) -> dict[str, Any] | None:
+    """The job's ledger row. beta_seconds — the part charged to a beta
+    grant — reads 0 when the row has none (rows from before the beta,
+    charges without a grant)."""
     rows = _read("SELECT * FROM usage WHERE job_id = ?", (job_id,))
-    return dict(rows[0]) if rows else None
+    if not rows:
+        return None
+    d = dict(rows[0])
+    d["beta_seconds"] = float(d.get("beta_seconds") or 0.0)
+    return d
 
 
 def true_up(job_id: str, actual_seconds: float) -> float:
@@ -778,6 +949,236 @@ def minutes_summary(user_id: str, ent: Entitlement,
         "period_start": iso(start),
         "period_end": iso(end),
     }
+
+
+# ── closed beta: the allowlist ───────────────────────────────────────
+# beta_emails: one row per approved address, keyed by its matching key
+# (backend/identity.py normalize_email); usage rows point at the row's
+# grant_id, never at the address. A grant runs CLEO_BETA_MONTHS months
+# from its activation — the first sign-in with that (verified) address,
+# beta_touch — not from the day it was added; until then it is
+# "pending" and grants nothing. Removing an address stops it at once;
+# adding it again (also after its months ran out) starts a new window
+# from the next sign-in, under the same grant id. Who may process and
+# how many minutes are left is the access policy's (backend/access.py);
+# here only the rows. Writes take the "beta" lock. Nothing here logs:
+# the rows hold e-mail addresses.
+
+BETA_NOTE_MAX = 200
+_BETA_ADDED_BY_MAX = 200
+# What is kept of the address as typed (display only; a valid one is at
+# most identity.MAX_EMAIL_LEN characters once normalized).
+_BETA_EMAIL_MAX = 320
+
+
+def beta_minutes() -> float:
+    """Minutes per grant month: CLEO_BETA_MINUTES (default 300; not a
+    number → 300, below 0 → 0)."""
+    raw = os.environ.get("CLEO_BETA_MINUTES", "").strip()
+    try:
+        value = float(raw) if raw else 300.0
+    except ValueError:
+        return 300.0
+    if not math.isfinite(value):
+        return 300.0
+    return max(0.0, value)
+
+
+def beta_months() -> int:
+    """Months a grant runs from its activation: CLEO_BETA_MONTHS (default
+    12; not a whole number → 12, at least 1)."""
+    raw = os.environ.get("CLEO_BETA_MONTHS", "").strip()
+    try:
+        value = int(raw) if raw else 12
+    except ValueError:
+        return 12
+    return max(1, value)
+
+
+def beta_until(row: dict[str, Any]) -> float | None:
+    """When the row's grant ends: its activation + beta_months() whole
+    months (accounts.add_months); None while it isn't activated."""
+    activated = row.get("activated_at")
+    if activated is None:
+        return None
+    return add_months(float(activated), beta_months())
+
+
+def beta_status(row: dict[str, Any], now: float | None = None) -> str:
+    """"removed", "pending" (approved, not signed in with it yet),
+    "active" or "expired" (its months are over)."""
+    now = time.time() if now is None else now
+    if row.get("removed_at") is not None:
+        return "removed"
+    until = beta_until(row)
+    if until is None:
+        return "pending"
+    return "active" if now < until else "expired"
+
+
+def _clip(value: Any, limit: int) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()[:limit]
+    return text or None
+
+
+def beta_get(email_norm: str | None) -> dict[str, Any] | None:
+    """The row of the matching key `email_norm` (as normalize_email gives
+    it), or None."""
+    if not email_norm:
+        return None
+    rows = _read("SELECT * FROM beta_emails WHERE email_norm = ?",
+                 (email_norm,))
+    return dict(rows[0]) if rows else None
+
+
+def beta_list() -> list[dict[str, Any]]:
+    """Every row — removed and expired ones too — the newest added
+    first."""
+    return [dict(r) for r in _read(
+        "SELECT * FROM beta_emails ORDER BY added_at DESC, email_norm")]
+
+
+def beta_upsert(emails: Any, note: str | None = None,
+                added_by: str | None = None,
+                now: float | None = None) -> dict[str, list[int]]:
+    """Approve addresses. Returns the positions in `emails` per outcome:
+    "added" (new row: a new random grant id, added now, not activated),
+    "reactivated" (the row was removed or its months were over: added
+    now, not activated, same grant id, the new note if one is given),
+    "already" (on the list and not over — signed in or not; also a
+    second spelling of an address earlier in the same call: nothing
+    changes) and "invalid" (not an e-mail address). `note` (at most
+    BETA_NOTE_MAX characters) and `added_by` (the owner's account id or
+    "svc:admin") apply to the rows written."""
+    now = time.time() if now is None else float(now)
+    emails = list(emails)
+    note = _clip(note, BETA_NOTE_MAX)
+    added_by = _clip(added_by, _BETA_ADDED_BY_MAX)
+    keys = [normalize_email(raw) for raw in emails]
+    out: dict[str, list[int]] = {"added": [], "reactivated": [],
+                                 "already": [],
+                                 "invalid": [i for i, k in enumerate(keys)
+                                             if k is None]}
+    if len(out["invalid"]) == len(keys):
+        return out
+
+    def _do(conn):
+        done = {"added": [], "reactivated": [], "already": []}
+        for i, key in enumerate(keys):
+            if key is None:
+                continue
+            shown = str(emails[i]).strip()[:_BETA_EMAIL_MAX]
+            row = conn.execute("SELECT * FROM beta_emails WHERE "
+                               "email_norm = ?", (key,)).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO beta_emails (email_norm, email, grant_id, "
+                    "added_at, note, added_by, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (key, shown, secrets.token_hex(16), ts(now), note,
+                     added_by, ts(now)))
+                done["added"].append(i)
+            elif beta_status(dict(row), now) in ("removed", "expired"):
+                conn.execute(
+                    "UPDATE beta_emails SET email = ?, added_at = ?, "
+                    "activated_at = NULL, removed_at = NULL, "
+                    "note = COALESCE(?, note), "
+                    "added_by = COALESCE(?, added_by), updated_at = ? "
+                    "WHERE email_norm = ?",
+                    (shown, ts(now), note, added_by, ts(now), key))
+                done["reactivated"].append(i)
+            else:
+                done["already"].append(i)
+        return done
+    out.update(_tx(_do, lock_key="beta"))
+    return out
+
+
+def beta_remove(emails: Any, forget: bool = False,
+                now: float | None = None) -> dict[str, list[int]]:
+    """Take addresses off the list. Returns the positions in `emails`
+    per outcome: "removed" (removed_at = now; an address removed before
+    keeps its first removal time), "forgotten" (`forget`: the row is
+    deleted, whatever its state — a deletion request; its usage rows
+    keep the bare grant id) and "not_found" (not on the list, or not an
+    address)."""
+    now = time.time() if now is None else float(now)
+    emails = list(emails)
+    keys = [normalize_email(raw) for raw in emails]
+
+    def _do(conn):
+        out: dict[str, list[int]] = {"removed": [], "forgotten": [],
+                                     "not_found": []}
+        for i, key in enumerate(keys):
+            row = None if key is None else conn.execute(
+                "SELECT removed_at FROM beta_emails WHERE email_norm = ?",
+                (key,)).fetchone()
+            if row is None:
+                out["not_found"].append(i)
+            elif forget:
+                conn.execute("DELETE FROM beta_emails WHERE email_norm = ?",
+                             (key,))
+                out["forgotten"].append(i)
+            else:
+                if row["removed_at"] is None:
+                    conn.execute(
+                        "UPDATE beta_emails SET removed_at = ?, "
+                        "updated_at = ? WHERE email_norm = ?",
+                        (ts(now), ts(now), key))
+                out["removed"].append(i)
+        return out
+    if all(k is None for k in keys):
+        return {"removed": [], "forgotten": [],
+                "not_found": list(range(len(keys)))}
+    return _tx(_do, lock_key="beta")
+
+
+def beta_touch(email_norm: str, user_id: str | None,
+               now: float | None = None, *,
+               activate: bool = True) -> dict[str, Any] | None:
+    """A sign-in with the verified address whose matching key is
+    `email_norm`, by the account `user_id` (GET /me): the first and last
+    time it was seen (the last at most every SEEN_EVERY_S), the account
+    and — with `activate` — the grant's activation on its first sign-in
+    (its months start now). A removed address is left as it is. Returns
+    the row as stored afterwards; None when the address isn't on the
+    list."""
+    now = time.time() if now is None else float(now)
+
+    def due(row: dict[str, Any]) -> bool:
+        if row["removed_at"] is not None:
+            return False
+        last = row["last_seen_at"]
+        return (row["first_seen_at"] is None or last is None
+                or now - float(last) >= SEEN_EVERY_S
+                or (user_id is not None and row["user_id"] != user_id)
+                or (activate and row["activated_at"] is None))
+
+    row = beta_get(email_norm)
+    if row is None or not due(row):
+        return row  # the common case: no write lock taken
+
+    def _do(conn):
+        found = conn.execute("SELECT * FROM beta_emails WHERE "
+                             "email_norm = ?", (email_norm,)).fetchone()
+        if found is None:
+            return None
+        if not due(dict(found)):
+            return dict(found)
+        sets = ["first_seen_at = COALESCE(first_seen_at, ?)",
+                "last_seen_at = ?", "user_id = COALESCE(?, user_id)"]
+        args: list[Any] = [ts(now), ts(now), user_id]
+        if activate:
+            sets.append("activated_at = COALESCE(activated_at, ?)")
+            args.append(ts(now))
+        conn.execute(f"UPDATE beta_emails SET {', '.join(sets)}, "
+                     "updated_at = ? WHERE email_norm = ?",
+                     (*args, ts(now), email_norm))
+        return dict(conn.execute("SELECT * FROM beta_emails WHERE "
+                                 "email_norm = ?", (email_norm,)).fetchone())
+    return _tx(_do, lock_key="beta")
 
 
 # ── time helpers ─────────────────────────────────────────────────────

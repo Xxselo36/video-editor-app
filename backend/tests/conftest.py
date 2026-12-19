@@ -309,7 +309,29 @@ _FEATURE_ENV = (
     "STRIPE_PRICE_PRO", "STRIPE_PRICE_STUDIO", "STRIPE_PORTAL_CONFIGURATION",
     "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID",
     "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
+    # Phase 2 (closed beta): the access gate, the owner list, the beta
+    # grants, the identity cache, the anonymous-claim window, the
+    # per-account cost guard and its breaker. Unset: production today.
+    "CLEO_ACCESS_GATE", "CLEO_OWNER_EMAILS", "CLEO_BETA_MINUTES",
+    "CLEO_BETA_MONTHS", "CLEO_IDENTITY_TTL_S", "CLEO_ANON_CLAIM_UNTIL",
+    "CLEO_COST_GUARD", "CLEO_GUARD_USD_PER_MIN", "CLEO_GUARD_DAY_FACTOR",
+    "CLEO_GUARD_MONTH_FACTOR", "CLEO_BREAKER_USD_PER_DAY",
 )
+
+# Phase 2 modules that keep state in the process (identity lookups and
+# their back-off, the owner list, the breaker's cached sum, …): clean_state
+# calls their _reset_for_tests() before every test — each module that is
+# loaded and has one, so a module adds its reset without touching this
+# file.
+_RESETTABLE = ("backend.identity", "backend.access", "backend.guard",
+               "backend.admin_api")
+
+
+def _reset_phase2_modules() -> None:
+    for name in _RESETTABLE:
+        reset = getattr(sys.modules.get(name), "_reset_for_tests", None)
+        if callable(reset):
+            reset()
 
 
 def pytest_configure(config):
@@ -370,6 +392,7 @@ def clean_state(monkeypatch):
         monkeypatch.setenv("CLEO_MEDIA_BACKEND", "r2")
     store._truncate_gc_for_tests()
     store._truncate_events_for_tests()
+    store._truncate_spend_for_tests()
     shutil.rmtree(M._WORK_ROOT / "media", ignore_errors=True)
     shutil.rmtree(M._TMP_ROOT / "proxy-cache", ignore_errors=True)
     auth._jwks = None
@@ -387,6 +410,7 @@ def clean_state(monkeypatch):
     # pass their own check).
     provider_keys._reset_for_tests()
     monkeypatch.setattr(provider_keys, "probe", lambda provider, key: "error")
+    _reset_phase2_modules()
     store.tasks._truncate_for_tests()
     if db.active() == "postgres":
         store._truncate_for_tests()
@@ -400,7 +424,7 @@ def clean_state(monkeypatch):
         conn = accounts._db()
         with accounts._lock:
             for table in ("meta", "users", "subscriptions", "usage",
-                          "billing_events"):
+                          "billing_events", "beta_emails"):
                 conn.execute(f"DELETE FROM {table}")
     # Never start real analysis threads from POST /jobs.
     started: list[str] = []
@@ -831,6 +855,115 @@ def billing_on(monkeypatch, auth_on, stripe_api):
 def enforce(monkeypatch, billing_on):
     monkeypatch.setenv("CLEO_BILLING_ENFORCE", "1")
     return billing_on
+
+
+# ── phase 2: closed beta, owner, cost guard ─────────────────────────
+
+# The owner's placeholder address (fixture owner_email). Never a real one.
+OWNER_EMAIL = "owner@example.com"
+
+
+@pytest.fixture
+def gate(monkeypatch):
+    """gate(mode="on"): CLEO_ACCESS_GATE (off | shadow | on) for this
+    test; returns the mode."""
+    def _set(mode: str = "on") -> str:
+        monkeypatch.setenv("CLEO_ACCESS_GATE", mode)
+        return mode
+    return _set
+
+
+@pytest.fixture
+def guard(monkeypatch):
+    """guard(mode="on"): CLEO_COST_GUARD (off | shadow | on) for this
+    test; returns the mode."""
+    def _set(mode: str = "on") -> str:
+        monkeypatch.setenv("CLEO_COST_GUARD", mode)
+        return mode
+    return _set
+
+
+@pytest.fixture
+def owner_email(monkeypatch):
+    """CLEO_OWNER_EMAILS = the placeholder OWNER_EMAIL; returns it."""
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", OWNER_EMAIL)
+    return OWNER_EMAIL
+
+
+class FakeClerk:
+    """Stands in for the Clerk Backend API behind identity.lookup
+    (fixture fake_clerk): user id → (primary address, verified). An
+    unknown id has no address — (None, False); `down` makes every lookup
+    fail (None, as a timeout or a 5xx would); `calls` lists the ids
+    asked for (background paths must not ask)."""
+
+    def __init__(self) -> None:
+        self.users: dict[str, tuple[str | None, bool]] = {}
+        self.calls: list[str] = []
+        self.down = False
+
+    def set(self, user_id: str, email: str | None,
+            verified: bool = True) -> None:
+        self.users[user_id] = (email, verified)
+
+    def lookup(self, user_id: str) -> tuple[str | None, bool] | None:
+        self.calls.append(user_id)
+        if self.down:
+            return None
+        return self.users.get(user_id, (None, False))
+
+
+@pytest.fixture
+def fake_clerk(monkeypatch):
+    """identity.lookup answered by a FakeClerk (returned), with a
+    placeholder CLERK_SECRET_KEY set (the lookup needs one).
+    billing.clerk_email is left alone: it reaches the fake once it
+    delegates to identity.lookup (backend plan §5.1) — patching it here
+    would hide a delegation that doesn't."""
+    from backend import identity
+    fake = FakeClerk()
+    monkeypatch.setenv("CLERK_SECRET_KEY", "clerk-test-key")
+    monkeypatch.setattr(identity, "lookup", fake.lookup, raising=False)
+    return fake
+
+
+@pytest.fixture
+def beta_add():
+    """beta_add(addr, *, now=None, activated_at=None, user_id="user_beta",
+    note=None): approve `addr` (accounts.beta_upsert, as the admin API
+    does); with `activated_at`, also its first sign-in then (the grant's
+    months start). Returns the beta row."""
+    from backend import identity
+
+    def _add(addr: str, *, now: float | None = None,
+             activated_at: float | None = None,
+             user_id: str = "user_beta", note: str | None = None) -> dict:
+        got = accounts.beta_upsert([addr], note=note, added_by="svc:admin",
+                                   now=now)
+        assert not got["invalid"], "beta_add: not an e-mail address"
+        key = identity.normalize_email(addr)
+        if activated_at is not None:
+            accounts.beta_touch(key, user_id, now=activated_at)
+        return accounts.beta_get(key)
+    return _add
+
+
+@pytest.fixture
+def spent():
+    """spent(owner, usd, ago=0, stage="analyze", test=False, *,
+    railway=0.0, job_id=None): book `usd` of provider spend for account
+    `owner` (None: anonymous) `ago` seconds ago in the spend ledger, as a
+    stage would (costs.tracking). Returns the row."""
+    def _spent(owner: str | None, usd: float, ago: float = 0.0,
+               stage: str = "analyze", test: bool = False, *,
+               railway: float = 0.0, job_id: str | None = None) -> dict:
+        row_id = store.record_spend({
+            "at": time.time() - ago, "owner_id": owner, "job_id": job_id,
+            "stage": stage, "usd_providers": usd, "usd_railway": railway,
+            "test": test})
+        return next(r for r in store.spend_rows(0, include_tests=True)
+                    if r["id"] == row_id)
+    return _spent
 
 
 def analysis_result(output_dir, duration: float = 1.0, segments=None,
