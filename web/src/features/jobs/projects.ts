@@ -548,7 +548,7 @@ export function daysLeft(expiresAt: number | null, now: number): number | null {
 // (4K60 below 2 minutes was never measured, and these runs are from
 // before the HDR resize moved ahead of the tonemap: recalibrate after a
 // cost test with it.) The same tests' 1080p30 clips (16 Mbit/s with
-// noise) ran 1.4-2.2 times the estimate — 1.09 min 60-89 s, 3.11 min
+// noise) ran 1.1-2.2 times the estimate — 1.09 min 60-89 s, 3.11 min
 // 80-112 s, 10 min 280-281 s; 1080p HDR 2.07 min 84 s — while the live
 // runs ran at it: which of the two the 1080p line follows is the
 // owner's call. Rather a little long than short — the percent
