@@ -164,6 +164,22 @@ def test_no_reading_at_all_is_no_picture():
     assert length_cap.picture_from(None, None, None) is None
 
 
+# A JSON integer too large for a float: float() raises OverflowError on it
+# (its text, "1e400", reads as inf instead).
+HUGE = int("9" * 400)
+
+
+@pytest.mark.parametrize("value", [HUGE, -HUGE], ids=["huge", "-huge"])
+def test_a_number_too_large_for_a_float_is_junk(value):
+    """Junk, like any other unusable value: unknown for the picture,
+    0.0 for the upload start's size and duration."""
+    assert length_cap._num(value, 1000) is None
+    assert length_cap.picture_from(value, 1920, 30) == length_cap.Picture(None, 30)
+    assert length_cap.picture_from(1080, 1920, value) == length_cap.Picture(1080, None)
+    assert M._to_float(value) == 0.0
+    assert task_worker._to_float(value) == 0.0
+
+
 def test_the_caps_follow_the_environment(monkeypatch):
     monkeypatch.delenv("CLEO_MAX_MINUTES", raising=False)
     monkeypatch.delenv("CLEO_MAX_MINUTES_LIGHT", raising=False)
@@ -345,6 +361,29 @@ def test_upload_start_holds_others_to_the_heavy_cap(client, start_route,
     assert (r.status_code, r.json()) == (413, _too_long(30))
     r = _start(client, start_route, 29 * 60, **reading)
     assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("field", ["width", "height", "fps"])
+def test_upload_start_takes_a_huge_reading_for_junk(client, start_route,
+                                                    field):
+    """A picture field too large for a float is junk, never a 500: the
+    picture isn't known, the heavy cap applies."""
+    reading = {**LIGHT_READING, field: HUGE}
+    r = _start(client, start_route, 45 * 60, **reading)
+    assert (r.status_code, r.json()) == (413, _too_long(30))
+    r = _start(client, start_route, 29 * 60, **reading)
+    assert r.status_code == 200, r.text
+
+
+def test_upload_start_takes_a_huge_duration_or_size_for_junk(client,
+                                                             start_route):
+    """The same for the length and the size (0: not known / no file)."""
+    r = _start(client, start_route, HUGE, **LIGHT_READING)
+    assert r.status_code == 200, r.text
+    r = client.post(start_route, json={
+        "filename": "IMG_0001.MOV", "content_type": "video/quicktime",
+        "size": HUGE, "duration": 60, **LIGHT_READING})
+    assert (r.status_code, r.json()["detail"]) == (400, "empty_file")
 
 
 def test_upload_start_without_the_light_variable_changes_nothing(

@@ -1840,9 +1840,11 @@ def _bills(user: User | None) -> bool:
 
 
 def _to_float(value: str) -> float:
+    """A number, or 0.0 for junk: not a number, NaN, or an integer too
+    large for a float (a JSON body's size or duration of 400 digits)."""
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
     return v if v == v else 0.0  # NaN
 

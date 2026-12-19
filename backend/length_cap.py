@@ -132,12 +132,13 @@ def is_light(picture: Picture | None) -> bool:
 
 
 def _num(value: Any, limit: float) -> float | None:
-    """A positive finite number up to `limit`, or None (a bool, junk)."""
+    """A positive finite number up to `limit`, or None (a bool, junk —
+    also a JSON integer too large for a float)."""
     if isinstance(value, bool) or value is None:
         return None
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return v if math.isfinite(v) and 0 < v <= limit else None
 

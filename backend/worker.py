@@ -125,9 +125,11 @@ def _pipeline() -> Any:
 
 
 def _to_float(value: Any) -> float:
+    """backend/main.py _to_float: 0.0 for junk (also an integer too large
+    for a float)."""
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
     return v if v == v else 0.0
 
