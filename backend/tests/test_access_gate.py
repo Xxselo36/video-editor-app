@@ -149,6 +149,35 @@ def test_off_changes_nothing(client, people, auth_on, bearer, probe,
     assert _shadow_events() == [] and people.calls == []
 
 
+def test_anonymous_production_never_opens_the_accounts_database(
+        client, probe, r2, monkeypatch, capsys):
+    """Every switch at its default and accounts off (production today):
+    the paid-work paths ask nothing of the accounts database — no
+    identity, no grant, no entitlement — and answer as before."""
+    def no_db():
+        raise AssertionError("the accounts database was opened")
+    monkeypatch.setattr(accounts, "_db", no_db)
+    assert client.get("/me").json() == {"auth_enabled": False}
+    assert _presign(client).status_code == 200
+    r = _upload(client)
+    assert r.status_code == 200, r.text
+    job = _review_job()
+    monkeypatch.setattr(M, "_promote_spec", lambda *a: False)
+    assert access.config_problem() is None
+    assert M._spec_allowed(None) in (True, False)
+    assert client.get(f"/jobs/{job.id}").status_code == 200
+    access.check(None, "render")
+    access.upload_soft_check(None, 60.0)
+    assert not access.limits_exempt(None) and not access.is_owner(None)
+    access.log_status()
+    # the startup line of a gate switched without accounts: no beta counts
+    monkeypatch.setenv("CLEO_ACCESS_GATE", "shadow")
+    capsys.readouterr()
+    access.log_status()
+    out = capsys.readouterr().out
+    assert out.startswith("[access] gate=shadow") and "beta" not in out
+
+
 # ── shadow: metered, nobody refused, would-be refusals recorded ─────
 
 
