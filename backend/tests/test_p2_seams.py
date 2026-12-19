@@ -213,6 +213,21 @@ def test_entitlement_plan_and_allowance(monkeypatch):
     assert access.describe("user_a")["sources"] == []
 
 
+@pytest.mark.parametrize("value", [None, "", "120", " 18 ", "0", "-3",
+                                   "lots", "2.5", "inf"])
+def test_the_allowance_reads_the_grant_size_as_the_grants_do(monkeypatch,
+                                                              value):
+    """CLEO_BETA_MINUTES is read in one place, accounts.beta_minutes (the
+    size of a grant month): the cost guard's M of an account without a
+    plan while the gate is not on is that same number — a value below 0
+    is 0 minutes for both, not 0 for the grants and 300 for the budget."""
+    if value is None:
+        monkeypatch.delenv("CLEO_BETA_MINUTES", raising=False)
+    else:
+        monkeypatch.setenv("CLEO_BETA_MINUTES", value)
+    assert access.allowance_minutes("user_a") == accounts.beta_minutes()
+
+
 def test_the_guards_refusals_carry_their_numbers():
     e = guard.UsageLimit("month", RESETS, 90.0)
     assert (e.scope, e.resets_at, e.retry_after_s) == ("month", RESETS, 90.0)

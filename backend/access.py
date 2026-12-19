@@ -43,7 +43,6 @@ auth).
 from __future__ import annotations
 
 import math
-import os
 from typing import Any
 
 from fastapi import HTTPException
@@ -184,28 +183,21 @@ def job_plan(ent: Any) -> str:
     return DEFAULT_PLAN
 
 
-def _beta_minutes() -> float:
-    """Minutes per beta grant month (CLEO_BETA_MINUTES, default 300)."""
-    try:
-        minutes = float(os.environ.get("CLEO_BETA_MINUTES", "") or 300)
-    except ValueError:
-        return 300.0
-    return minutes if math.isfinite(minutes) and minutes >= 0 else 300.0
-
-
 def allowance_minutes(user_id: str) -> float | None:
     """M of the cost guard (D6): the minutes a month this account may
     use: its plan's (plus its beta grant's while that runs, WP1). None =
     unlimited: the owner, the service user's id. With the gate on, 0
     when nothing grants access; while it is not on, an account without a
-    plan is budgeted like a beta user (CLEO_BETA_MINUTES, default 300).
-    Cached data only, never the network (background paths ask)."""
+    plan is budgeted like a beta user: a grant month's minutes, read
+    where the grants read them (accounts.beta_minutes: CLEO_BETA_MINUTES,
+    default 300). Cached data only, never the network (background paths
+    ask)."""
     if user_id == SERVICE_USER.id or is_owner_id(user_id):
         return None
     ent = accounts.entitlement(user_id)
     if ent is not None:
         return float(accounts.PLAN_MINUTES.get(ent.plan, 0.0))
-    return 0.0 if gate() == "on" else _beta_minutes()
+    return 0.0 if gate() == "on" else accounts.beta_minutes()
 
 
 def me_fields(user: User) -> dict[str, Any]:
