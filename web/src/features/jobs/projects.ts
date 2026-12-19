@@ -527,25 +527,33 @@ export function daysLeft(expiresAt: number | null, now: number): number | null {
 }
 
 // ── how long the analysis takes ──────────────────────────────────────
-// Production runs on Modal (cost tests, .github/scripts/cost_test.py,
-// Nov 30 and Dec 17 2026): seconds from the analysis' start to ready —
-// the span the time left counts — by the source's format and length:
-//   1080p30, 10.0 min                280 s, 281 s     estimate 283
-//   4K30 HDR (iPhone), 10.0 min      626 s            estimate 651
-//   4K60 HDR (iPhone), 2.07 min      393 s            estimate 403
-//   4K60 HDR (iPhone), 5.05 min      666 s            estimate 680
-// 1080p30: 25 s plus 0.43 s per second of video (25.8 s per raw minute);
-// 4K60 HDR: 210 s plus 1.55 s per second (93 s per raw minute; the two
-// runs give 91.6 s and 203 s). Other formats lie on the line through
-// these two by their pixels per second (workRate: 1 for 1080p30 and
-// less, 4 for 4K30, 8 for 4K60): 4K30 HDR comes out 4 % above its run.
-// A source this device didn't read (another device's upload, a WebM):
-// 1080p30, the common case. Earlier live runs of short 1080p videos were
-// quicker (30 s of video took 31 s, 60 s 38 s, 180 s 47 s, 601 s 161 s
-// three at once): rather a little long than short — the percent
+// Seconds from the analysis' start to ready (the span the time left
+// counts), by the source's work rate r — its pixels per second against
+// 1080p30 (workRate: 1 for 1080p30, every smaller format and a picture
+// not read here; 4 for 4K30, 8 for 4K60):
+//   25 s + 5 s × (r − 1) + 0.25 s × r per second of video.
+// At r = 1 that is 25 s plus a quarter of the length: the estimate
+// production shows today, fitted to the owner's live runs of 1080p
+// videos (Dec 2026; "Los": from the tap, "start": from the analysis'
+// start): 30 s took 31 (Los), 60 s 38 (Los), 180 s 47 (start), 601 s
+// 161 (Los, three at once).
+// A heavier format costs per second of video in step with its pixels;
+// its fixed part grows only a little. The cost tests on Modal
+// (.github/scripts/cost_test.py; synthetic clips with sensor noise):
+//   4K30 SDR H.264, 1.09 min    115 s     estimate 105
+//   4K30 HDR, 2.07 min          125 s     estimate 164
+//   4K30 HDR, 10.0 min          626 s     estimate 641
+//   4K60 HDR, 2.07 min          393 s     estimate 308
+//   4K60 HDR, 5.05 min          666 s     estimate 666
+// (4K60 below 2 minutes was never measured, and these runs are from
+// before the HDR resize moved ahead of the tonemap: recalibrate after a
+// cost test with it.) The same tests' 1080p30 clips (16 Mbit/s with
+// noise) ran 1.4-2.2 times the estimate — 1.09 min 60-89 s, 3.11 min
+// 80-112 s, 10 min 280-281 s; 1080p HDR 2.07 min 84 s — while the live
+// runs ran at it: which of the two the 1080p line follows is the
+// owner's call. Rather a little long than short — the percent
 // (workProgress.ts timeLeft) cuts it short near the end.
-const BASE_ETA = { fixed: 25, perSecond: 0.43 };
-const HEAVY_ETA = { rate: 8, fixed: 210, perSecond: 1.55 };
+const ETA = { fixed: 25, fixedPerRate: 5, perSecond: 0.25 };
 /** Pixels per second beyond this many 1080p30s count no further (junk,
  *  or a format far beyond the runs: 4K120 is 16). */
 export const MAX_WORK_RATE = 16;
@@ -560,14 +568,12 @@ export function workRate(picture: VideoPicture | null | undefined): number {
 }
 
 /** Seconds of analysis we expect for a video of `duration` s whose
- *  picture is `picture` (null: 1080p30), from the production runs above:
- *  never shorter for a longer video or a heavier format. */
+ *  picture is `picture` (null: 1080p30), from the runs above: never
+ *  shorter for a longer video or a heavier format. */
 export function analysisEta(duration: number | null, picture?: VideoPicture | null): number | null {
   if (!duration || duration <= 0) return null;
-  const share = (workRate(picture) - 1) / (HEAVY_ETA.rate - 1);
-  const fixed = BASE_ETA.fixed + (HEAVY_ETA.fixed - BASE_ETA.fixed) * share;
-  const perSecond = BASE_ETA.perSecond + (HEAVY_ETA.perSecond - BASE_ETA.perSecond) * share;
-  return Math.round(fixed + perSecond * duration);
+  const r = workRate(picture);
+  return Math.round(ETA.fixed + ETA.fixedPerRate * (r - 1) + ETA.perSecond * r * duration);
 }
 
 /** m:ss (h:mm:ss over an hour). */

@@ -335,7 +335,7 @@ for (const [lang, want] of [
 ] as const) {
   test(`a row Cleo works on (${lang}): the percent on its frame, the time left in its status line, never lower; its Vorschau goes on from it`, { tag: "@editor-v2" }, async ({ page, stub }, info) => {
     const busy = await stub.seed("review");
-    // The job as the server reports it: analysed, 5:49 of video, its
+    // The job as the server reports it: analysed, 10 min of video, its
     // analysis begun 10 s before each answer (≈ 175 s of analysis: about
     // 3 min left).
     const state = { progress: 42 };
@@ -344,7 +344,7 @@ for (const [lang, want] of [
       stage: "analyze.transcribe",
       message: "…",
       progress: state.progress,
-      duration: 349,
+      duration: 600,
       analysis_started_at: Date.now() / 1000 - 10,
     });
     let served = 0;
@@ -437,7 +437,7 @@ const statusLine = (row: Locator) =>
 test("a row's status line on a phone: the dot beside its first line, a long line wraps under itself, the row keeps its height as the line changes", { tag: ["@editor-v2", "@safari"] }, async ({ page, stub }) => {
   const busy = await stub.seed("review");
   const below = await stub.seed("done");
-  // 5:49 of video (≈ 175 s of analysis), begun 200 s before each
+  // 10 min of video (≈ 175 s of analysis), begun 200 s before each
   // answer: the estimate used up — "takes longer" under 85 %, "almost
   // done" from there.
   const server = { progress: 42 };
@@ -454,7 +454,7 @@ test("a row's status line on a phone: the dot beside its first line, a long line
         stage: "analyze.transcribe",
         message: "…",
         progress: server.progress,
-        duration: 349,
+        duration: 600,
         analysis_started_at: Date.now() / 1000 - 200,
       });
     }

@@ -194,41 +194,20 @@ describe("page helpers", () => {
     expect(daysLeft(NOW - 1, NOW)).toBe(0);
     expect(analysisEta(null)).toBeNull();
     expect(analysisEta(0)).toBeNull();
-    // 25 s plus 0.43 s per second of video (1080p30, or a picture not
-    // known here).
-    expect(analysisEta(5)).toBe(27);
-    expect(analysisEta(60)).toBe(51);
-    expect(analysisEta(180)).toBe(102);
-    expect(analysisEta(1800)).toBe(799);
-    expect(analysisEta(1800, null)).toBe(799);
-    expect(analysisEta(1800, { width: 1080, height: 1920, fps: 30 })).toBe(799);
+    // 25 s plus a quarter of the video's length (1080p30, every smaller
+    // format, or a picture not known here): what production says today.
+    expect(analysisEta(5)).toBe(26);
+    expect(analysisEta(60)).toBe(40);
+    expect(analysisEta(180)).toBe(70);
+    expect(analysisEta(1800)).toBe(475);
+    expect(analysisEta(1800, null)).toBe(475);
+    expect(analysisEta(1800, { width: 1080, height: 1920, fps: 30 })).toBe(475);
   });
 
-  it("the analysis estimate fits production: a little longer than each cost-test run, never 3× the quicker live runs", () => {
-    const p1080 = { width: 1080, height: 1920, fps: 30 };
-    // iPhone 4K HDR, filmed upright (stored 3840 × 2160, turned 90°).
-    const uhd30 = { width: 2160, height: 3840, fps: 30 };
-    const uhd60 = { width: 2160, height: 3840, fps: 59.94 };
-    // The cost tests on Modal (Nov 30 and Dec 17 2026): video length ->
-    // seconds from the analysis' start to ready, the span the estimate
-    // counts.
-    const costTests = [
-      { video: 601.2, picture: p1080, took: 281 },
-      { video: 600.6, picture: p1080, took: 280 },
-      { video: 601.2, picture: uhd30, took: 626 },
-      { video: 124.2, picture: uhd60, took: 393 },
-      { video: 303, picture: uhd60, took: 666 },
-    ];
-    for (const run of costTests) {
-      const eta = analysisEta(run.video, run.picture)!;
-      expect(eta, `${run.video} s at ${run.picture.width}×${run.picture.height}@${run.picture.fps}`).toBeGreaterThanOrEqual(run.took);
-      expect(eta, `${run.video} s at ${run.picture.width}×${run.picture.height}@${run.picture.fps}`).toBeLessThanOrEqual(1.05 * run.took);
-    }
-    // The live runs of short videos (Dec 2026, their format unrecorded:
-    // the estimate of a picture not known). "Los": from the tap, with a
-    // short wait in line and the upload's tail; "start": from the
-    // analysis' start. Quicker than the cost tests' videos: never
-    // shorter than them, never 3× either.
+  it("the analysis estimate fits production: a little longer than each run, never 3–4× off", () => {
+    // Video length -> seconds until ready (Dec 2026). "Los": from the
+    // tap, with a short wait in line and the upload's tail; "start": from
+    // the analysis' start (what the estimate counts from).
     const alone = [
       { video: 30, took: 31, from: "Los" },
       { video: 60, took: 38, from: "Los" },
@@ -237,35 +216,63 @@ describe("page helpers", () => {
     for (const run of alone) {
       const eta = analysisEta(run.video)!;
       expect(eta, `${run.video} s`).toBeGreaterThanOrEqual(run.took);
-      expect(eta, `${run.video} s`).toBeLessThan(2.5 * run.took);
+      expect(eta, `${run.video} s`).toBeLessThanOrEqual(1.5 * run.took);
     }
     // Three at once, from "Los": a 10-minute video is still covered.
     expect(analysisEta(601)!).toBeGreaterThanOrEqual(161);
   });
 
-  it("long 1080p jobs: 25.8 s per minute of video (about 13 min for 30 min, 26 min for an hour)", () => {
-    const p1080 = { width: 1920, height: 1080, fps: 29.97 };
-    expect(analysisEta(600, p1080)).toBe(283);
-    expect(analysisEta(1800, p1080)).toBe(799);
-    expect(analysisEta(2700, p1080)).toBe(1186);
-    expect(analysisEta(3600, p1080)).toBe(1573);
-    expect(analysisEta(7200, p1080)).toBe(3121);
-    // Formats smaller than 1080p30 aren't quicker than it.
-    expect(analysisEta(3600, { width: 720, height: 1280, fps: 30 })).toBe(1573);
-    expect(analysisEta(3600, { width: 1080, height: 1080, fps: 25 })).toBe(1573);
+  it("the estimate of a heavier format fits every cost-test run of it, short clips too", () => {
+    // iPhone 4K, filmed upright (stored 3840 × 2160, turned 90°).
+    const uhd30 = { width: 2160, height: 3840, fps: 30 };
+    const uhd60 = { width: 2160, height: 3840, fps: 59.94 };
+    // The cost tests on Modal (.github/scripts/cost_test.py): video
+    // length -> seconds from the analysis' start to ready, the span the
+    // estimate counts. 4K30 SDR H.264 (Nov 30), 4K30 HDR (Oct 19, Dec 17),
+    // 4K60 HDR (Dec 17).
+    const costTests = [
+      { video: 65.4, picture: uhd30, took: 115 },
+      { video: 124.2, picture: uhd30, took: 125 },
+      { video: 601.2, picture: uhd30, took: 626 },
+      { video: 124.2, picture: uhd60, took: 393 },
+      { video: 303, picture: uhd60, took: 666 },
+    ];
+    for (const run of costTests) {
+      const eta = analysisEta(run.video, run.picture)!;
+      const label = `${run.video} s at ${run.picture.width}×${run.picture.height}@${run.picture.fps}`;
+      expect(eta / run.took, label).toBeGreaterThanOrEqual(0.75);
+      expect(eta / run.took, label).toBeLessThanOrEqual(1.35);
+    }
+    // A short 4K clip is mostly the per-second work, not a big fixed part
+    // (the 4K30 HDR runs cost about a second per second of video at 2 and
+    // at 10 minutes): 30 s of 4K30 about a minute, of 4K60 two.
+    expect(analysisEta(30, uhd30)).toBe(70);
+    expect(analysisEta(30, { width: 2160, height: 3840, fps: 60 })).toBe(120);
   });
 
-  it("4K60 jobs: about 93 s per minute of video plus 210 s (5 min: 11 min, 30 min: 50 min)", () => {
+  it("long 1080p jobs: a quarter of the video's length plus 25 s (about 8 min for 30 min, 16 min for an hour)", () => {
+    const p1080 = { width: 1920, height: 1080, fps: 29.97 };
+    expect(analysisEta(600, p1080)).toBe(175);
+    expect(analysisEta(1800, p1080)).toBe(475);
+    expect(analysisEta(2700, p1080)).toBe(700);
+    expect(analysisEta(3600, p1080)).toBe(925);
+    expect(analysisEta(7200, p1080)).toBe(1825);
+    // Formats smaller than 1080p30 aren't quicker than it.
+    expect(analysisEta(3600, { width: 720, height: 1280, fps: 30 })).toBe(925);
+    expect(analysisEta(3600, { width: 1080, height: 1080, fps: 25 })).toBe(925);
+  });
+
+  it("4K60 jobs: 2 s per second of video plus 60 s (5 min: 11 min, 30 min: 61 min)", () => {
     const uhd60 = { width: 3840, height: 2160, fps: 60 };
-    expect(analysisEta(124.2, uhd60)).toBe(403);
-    expect(analysisEta(300, uhd60)).toBe(675);
-    expect(analysisEta(600, uhd60)).toBe(1140);
-    expect(analysisEta(1800, uhd60)).toBe(3000);
+    expect(analysisEta(124.2, uhd60)).toBe(308);
+    expect(analysisEta(300, uhd60)).toBe(660);
+    expect(analysisEta(600, uhd60)).toBe(1260);
+    expect(analysisEta(1800, uhd60)).toBe(3660);
     // The NTSC rate of an iPhone (59.94) a hair under it.
-    expect(analysisEta(1800, { width: 2160, height: 3840, fps: 59.94 })).toBe(2997);
-    // Between: 4K30 and 1080p60 on the line by their pixels per second.
-    expect(analysisEta(600, { width: 3840, height: 2160, fps: 30 })).toBe(650);
-    expect(analysisEta(600, { width: 1920, height: 1080, fps: 60 })).toBe(405);
+    expect(analysisEta(1800, { width: 2160, height: 3840, fps: 59.94 })).toBe(3656);
+    // Between: 4K30 and 1080p60 by their pixels per second.
+    expect(analysisEta(600, { width: 3840, height: 2160, fps: 30 })).toBe(640);
+    expect(analysisEta(600, { width: 1920, height: 1080, fps: 60 })).toBe(330);
   });
 
   it("never shorter for a longer video or a heavier format", () => {

@@ -92,7 +92,7 @@ async function inside(inner: ReturnType<Page["getByTestId"]>, outer: ReturnType<
 test("its frame with the percent and the time left, never a lower percent, no steps; the video takes over in place when it is ready, said once", { tag: "@editor-v2" }, async ({ page, stub }) => {
   // (Its exports fail: a failed one says nothing of "ready" again.)
   const job = await stub.seed("review", { render: "fail", render_seconds: 1 });
-  // The job as the page sees it: analysed (5:49 of video, its analysis
+  // The job as the page sees it: analysed (10 min of video, its analysis
   // begun 10 s ago) at `progress` until `review`.
   const state = { progress: 42, review: false };
   const started = ago(10);
@@ -104,7 +104,7 @@ test("its frame with the percent and the time left, never a lower percent, no st
           stage: "analyze.transcribe",
           message: "…",
           progress: state.progress,
-          duration: 349,
+          duration: 600,
           analysis_started_at: started,
         },
   );
@@ -120,7 +120,7 @@ test("its frame with the percent and the time left, never a lower percent, no st
   const view = page.getByTestId("processing");
   await expect(view).toHaveAttribute("data-phase", "analyzing");
   // Its frame, where the video will play; the percent on it, the time
-  // left under it (5:49 of video ≈ 175 s of analysis, 10 s in).
+  // left under it (10 min of video ≈ 175 s of analysis, 10 s in).
   const frame = page.getByTestId("processing-frame");
   const pct = page.getByTestId("processing-pct");
   const eta = page.getByTestId("processing-eta");
@@ -216,13 +216,13 @@ test("the time left from the analysis' start; the estimate used up: 'almost done
   // Uploaded 20 minutes ago (it waited in line), its analysis begun 10 s ago.
   const server = { started: ago(10), progress: 62 };
   await serve(page, job.id, () => ({
-    duration: 349,
+    duration: 600,
     created_at: ago(1200),
     analysis_started_at: server.started,
     progress: server.progress,
   }));
   await openWithStorage(page, `/app/p/${job.id}`);
-  // 5:49 of video ≈ 175 s of analysis; 10 s in: "About 3 min left".
+  // 10 min of video ≈ 175 s of analysis; 10 s in: "About 3 min left".
   const eta = page.getByTestId("processing-eta");
   await expect(eta).toHaveAttribute("data-kind", "minutes");
   await expect(eta).toHaveText("About 3 min left");
@@ -257,14 +257,14 @@ test("the time left counts down and the percent goes on while the server's perce
   const busy = await stub.seed("review");
   // The page's clock (its timers too) is the test's: time passes in jumps.
   await page.clock.install();
-  // Analysed at 42 % all along: 5:49 of video (≈ 175 s), begun 10 s ago.
+  // Analysed at 42 % all along: 10 min of video (≈ 175 s), begun 10 s ago.
   const started = ago(10);
   await serve(page, busy.id, () => ({
     status: "processing",
     stage: "analyze.transcribe",
     message: "…",
     progress: 42,
-    duration: 349,
+    duration: 600,
     analysis_started_at: started,
   }));
   await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(busy.id, "Uhr.mp4", 5_000)] });
@@ -290,8 +290,8 @@ test("the time left counts down and the percent goes on while the server's perce
 test("a 4K60 video picked on this device: the time left by its picture, on the row and in the Vorschau", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   const busy = await stub.seed("review");
   // 5 min of 4K60 from an iPhone, its picture read at the pick (this
-  // device's list keeps it), its analysis begun 30 s ago: about 674 s of
-  // analysis, 11 min left — where 5 min of 1080p (154 s) says 3.
+  // device's list keeps it), its analysis begun 30 s ago: about 659 s of
+  // analysis, 11 min left — where 5 min of 1080p (100 s) says 2.
   const started = ago(30);
   await serve(page, busy.id, () => ({
     status: "processing",
@@ -314,8 +314,8 @@ test("a 4K60 video picked on this device: the time left by its picture, on the r
 
 test("the real flow: the length the server measured gives the time left, on the row and in the Vorschau; a reload during the cleanup shows no lower percent", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   // Nothing laid over the server's answers: the stub's POST /jobs and
-  // analysis are the backend's own (the grid clip: 30 s at 320 × 180,
-  // ≈ 38 s of analysis: less than a minute from its start). The stub's analysis
+  // analysis are the backend's own (the grid clip: 30 s, ≈ 33 s of
+  // analysis: less than a minute from its start). The stub's analysis
   // runs as the real one: its passes end at 90, then its cleanup reports
   // 85 (60 s here: the cleanup at about 46–53 s, then 95 until 60 s).
   test.slow();
@@ -403,8 +403,8 @@ test("waiting in line: its place in line on its row and in its Vorschau alike, n
   // time left counts from when the page saw it leave the line.
   await serve(page, job.id, () =>
     state.queued
-      ? { duration: 349, created_at: ago(600) }
-      : { duration: 349, created_at: ago(600), stage: "analyze.normalize", message: "…", queue_position: null, progress: 3 },
+      ? { duration: 600, created_at: ago(600) }
+      : { duration: 600, created_at: ago(600), stage: "analyze.normalize", message: "…", queue_position: null, progress: 3 },
   );
   await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(job.id, "Warteschlange.mp4", 60_000)] });
   // Its row: the place in line where the time left will be (nothing runs
@@ -432,7 +432,7 @@ test("waiting in line: its place in line on its row and in its Vorschau alike, n
   await expect(vorschau(page).getByText("In der Warteschlange (#3)")).toHaveCount(1);
   await expect(page.getByTestId("processing-close")).toHaveText("Du kannst die Seite schließen. Dein Video wartet in den Projekten.");
   // Its turn: the first percent (from 3 %, as the time goes on), the time
-  // left (5:49 of video ≈ 175 s, from now: not from the upload 10
+  // left (10 min of video ≈ 175 s, from now: not from the upload 10
   // minutes ago).
   state.queued = false;
   await expect(page.getByTestId("processing-pct")).toHaveText(/^[3-9]\s%$/, { timeout: 10_000 });
@@ -447,9 +447,9 @@ test("waiting in line: its place in line on its row and in its Vorschau alike, n
 
 test("phones: the percent and the time left sit on the frame, on Projekte and in the Vorschau, nothing sideways", { tag: ["@editor-v2", "@safari"] }, async ({ page, stub }, info) => {
   const busy = await stub.seed("analyzing");
-  // 11:38 of video (≈ 325 s of analysis), begun a minute ago: about 5 min left.
+  // 20 min of video (≈ 325 s of analysis), begun a minute ago: about 5 min left.
   const started = ago(60);
-  await serve(page, busy.id, () => ({ duration: 698, analysis_started_at: started }));
+  await serve(page, busy.id, () => ({ duration: 1200, analysis_started_at: started }));
   await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(busy.id, "Morgenroutine.mp4", 60_000)] });
   const row = page.getByTestId("job-card").filter({ hasText: "Morgenroutine" });
   await expect(row).toHaveAttribute("data-state", "processing");
