@@ -15,6 +15,7 @@ import { cardError, tEn, toCoded, type CodedError } from "@/lib/errors";
 import { getLibrary } from "@/lib/library";
 import { readChoice } from "@/features/editor/v2/flag";
 import type { LocalJob, UploadRecord } from "@/features/jobs/projects";
+import type { VideoPicture } from "@/lib/mp4Header";
 import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import { runningUploads } from "@/lib/uploadLock";
 type Store = typeof import("@/features/jobs/jobsStore");
@@ -225,11 +226,13 @@ if (typeof window !== "undefined") {
   }
 }
 
-/** POST /jobs created the job: the record becomes the project. */
+/** POST /jobs created the job: the record becomes the project (v2: with
+ *  the source's picture read at the pick, for the time its analysis
+ *  takes). */
 export function recordJobCreated(
   tempId: string,
   jobId: string,
-  info: Omit<UploadInfo, "settings"> & { captionPreset: string },
+  info: Omit<UploadInfo, "settings"> & { captionPreset: string; picture?: VideoPicture | null },
   opts: { cancelTooLate?: boolean } = {},
 ): void {
   if (projectsV2()) {

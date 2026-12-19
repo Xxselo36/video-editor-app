@@ -30,6 +30,9 @@ export type StoredJob = {
     lastUsed?: Record<string, unknown>;
     awaitingGo?: boolean;
   };
+  /** Picked here: the source's picture as read from its header (the
+   *  time its analysis takes). */
+  picture?: { width: number; height: number; fps: number };
 };
 
 /** A project as the jobs store keeps it. */

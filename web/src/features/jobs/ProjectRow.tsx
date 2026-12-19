@@ -235,6 +235,7 @@ export function ProjectRow({
   // estimate, whichever is higher, never lower than before.
   const { shown: workPct, server: serverPct } = usePercent(p.id, busy ? p.progress : null, {
     duration: p.duration,
+    picture: p.picture,
     startedAt: workStart,
     now,
   });
@@ -345,7 +346,7 @@ export function ProjectRow({
           word: workPct === null ? undefined : formatPct(workPct, lang),
           text: queued
             ? queueLine(p.queuePosition, t)
-            : workLine(timeLeft({ duration: p.duration, startedAt: workStart, now, percent: serverPct }), t, lang, "row"),
+            : workLine(timeLeft({ duration: p.duration, picture: p.picture, startedAt: workStart, now, percent: serverPct }), t, lang, "row"),
         };
       case "exporting":
         return { dot: "export", text: t("app.projects.badge.exporting") };

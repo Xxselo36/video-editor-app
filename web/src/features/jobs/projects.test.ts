@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { legacyCardCode } from "@/lib/errors";
 import {
   analysisEta,
+  MAX_WORK_RATE,
+  workRate,
   buildProject,
   emptyListAction,
   capLocal,
@@ -67,6 +69,22 @@ describe("the export's generation (the ⋯ menu's download link)", () => {
     expect(row({ status: "done", has_output: true }).rendersOk).toBe(0);
     expect(buildProject("j1", local("j1"), row({ status: "done", has_output: true, renders_ok: 2 }), { now: NOW }).rendersOk).toBe(2);
     expect(buildProject("j1", local("j1"), undefined, { now: NOW }).rendersOk).toBe(0);
+  });
+});
+
+describe("the source's picture (the time its analysis takes)", () => {
+  it("is this device's reading at the pick (LocalJob); none from the server, none when the stored one is junk", () => {
+    const picture = { width: 2160, height: 3840, fps: 59.94 };
+    const busy = row({ status: "processing", duration: 300 });
+    expect(buildProject("j1", local("j1", { picture }), busy, { now: NOW }).picture).toEqual(picture);
+    expect(buildProject("j1", local("j1"), busy, { now: NOW }).picture).toBeNull();
+    expect(buildProject("j1", undefined, busy, { now: NOW }).picture).toBeNull();
+    for (const junk of [{ width: 2160, height: 3840 }, { width: "2160", height: 3840, fps: 60 }, { width: -1, height: 3840, fps: 60 }, "4k", 7]) {
+      expect(buildProject("j1", local("j1", { picture: junk as never }), busy, { now: NOW }).picture).toBeNull();
+    }
+    // A stored list keeps it (parseLocal leaves unknown fields be).
+    const [back] = parseLocal(JSON.stringify([local("j1", { picture })]));
+    expect(buildProject("j1", back, busy, { now: NOW }).picture).toEqual(picture);
   });
 });
 
@@ -176,17 +194,41 @@ describe("page helpers", () => {
     expect(daysLeft(NOW - 1, NOW)).toBe(0);
     expect(analysisEta(null)).toBeNull();
     expect(analysisEta(0)).toBeNull();
-    // 25 s plus a quarter of the video's length.
-    expect(analysisEta(5)).toBe(26);
-    expect(analysisEta(60)).toBe(40);
-    expect(analysisEta(180)).toBe(70);
-    expect(analysisEta(1800)).toBe(475);
+    // 25 s plus 0.43 s per second of video (1080p30, or a picture not
+    // known here).
+    expect(analysisEta(5)).toBe(27);
+    expect(analysisEta(60)).toBe(51);
+    expect(analysisEta(180)).toBe(102);
+    expect(analysisEta(1800)).toBe(799);
+    expect(analysisEta(1800, null)).toBe(799);
+    expect(analysisEta(1800, { width: 1080, height: 1920, fps: 30 })).toBe(799);
   });
 
-  it("the analysis estimate fits production: a little longer than each run, never 3–4× off", () => {
-    // Video length -> seconds until ready (Dec 2026). "Los": from the
-    // tap, with a short wait in line and the upload's tail; "start": from
-    // the analysis' start (what the estimate counts from).
+  it("the analysis estimate fits production: a little longer than each cost-test run, never 3× the quicker live runs", () => {
+    const p1080 = { width: 1080, height: 1920, fps: 30 };
+    // iPhone 4K HDR, filmed upright (stored 3840 × 2160, turned 90°).
+    const uhd30 = { width: 2160, height: 3840, fps: 30 };
+    const uhd60 = { width: 2160, height: 3840, fps: 59.94 };
+    // The cost tests on Modal (Nov 30 and Dec 17 2026): video length ->
+    // seconds from the analysis' start to ready, the span the estimate
+    // counts.
+    const costTests = [
+      { video: 601.2, picture: p1080, took: 281 },
+      { video: 600.6, picture: p1080, took: 280 },
+      { video: 601.2, picture: uhd30, took: 626 },
+      { video: 124.2, picture: uhd60, took: 393 },
+      { video: 303, picture: uhd60, took: 666 },
+    ];
+    for (const run of costTests) {
+      const eta = analysisEta(run.video, run.picture)!;
+      expect(eta, `${run.video} s at ${run.picture.width}×${run.picture.height}@${run.picture.fps}`).toBeGreaterThanOrEqual(run.took);
+      expect(eta, `${run.video} s at ${run.picture.width}×${run.picture.height}@${run.picture.fps}`).toBeLessThanOrEqual(1.05 * run.took);
+    }
+    // The live runs of short videos (Dec 2026, their format unrecorded:
+    // the estimate of a picture not known). "Los": from the tap, with a
+    // short wait in line and the upload's tail; "start": from the
+    // analysis' start. Quicker than the cost tests' videos: never
+    // shorter than them, never 3× either.
     const alone = [
       { video: 30, took: 31, from: "Los" },
       { video: 60, took: 38, from: "Los" },
@@ -195,10 +237,66 @@ describe("page helpers", () => {
     for (const run of alone) {
       const eta = analysisEta(run.video)!;
       expect(eta, `${run.video} s`).toBeGreaterThanOrEqual(run.took);
-      expect(eta, `${run.video} s`).toBeLessThanOrEqual(1.5 * run.took);
+      expect(eta, `${run.video} s`).toBeLessThan(2.5 * run.took);
     }
     // Three at once, from "Los": a 10-minute video is still covered.
     expect(analysisEta(601)!).toBeGreaterThanOrEqual(161);
+  });
+
+  it("long 1080p jobs: 25.8 s per minute of video (about 13 min for 30 min, 26 min for an hour)", () => {
+    const p1080 = { width: 1920, height: 1080, fps: 29.97 };
+    expect(analysisEta(600, p1080)).toBe(283);
+    expect(analysisEta(1800, p1080)).toBe(799);
+    expect(analysisEta(2700, p1080)).toBe(1186);
+    expect(analysisEta(3600, p1080)).toBe(1573);
+    expect(analysisEta(7200, p1080)).toBe(3121);
+    // Formats smaller than 1080p30 aren't quicker than it.
+    expect(analysisEta(3600, { width: 720, height: 1280, fps: 30 })).toBe(1573);
+    expect(analysisEta(3600, { width: 1080, height: 1080, fps: 25 })).toBe(1573);
+  });
+
+  it("4K60 jobs: about 93 s per minute of video plus 210 s (5 min: 11 min, 30 min: 50 min)", () => {
+    const uhd60 = { width: 3840, height: 2160, fps: 60 };
+    expect(analysisEta(124.2, uhd60)).toBe(403);
+    expect(analysisEta(300, uhd60)).toBe(675);
+    expect(analysisEta(600, uhd60)).toBe(1140);
+    expect(analysisEta(1800, uhd60)).toBe(3000);
+    // The NTSC rate of an iPhone (59.94) a hair under it.
+    expect(analysisEta(1800, { width: 2160, height: 3840, fps: 59.94 })).toBe(2997);
+    // Between: 4K30 and 1080p60 on the line by their pixels per second.
+    expect(analysisEta(600, { width: 3840, height: 2160, fps: 30 })).toBe(650);
+    expect(analysisEta(600, { width: 1920, height: 1080, fps: 60 })).toBe(405);
+  });
+
+  it("never shorter for a longer video or a heavier format", () => {
+    const formats = [
+      null,
+      { width: 1920, height: 1080, fps: 30 },
+      { width: 2560, height: 1440, fps: 30 },
+      { width: 1920, height: 1080, fps: 60 },
+      { width: 3840, height: 2160, fps: 30 },
+      { width: 3840, height: 2160, fps: 60 },
+      { width: 3840, height: 2160, fps: 120 },
+    ];
+    for (let d = 1; d <= 7200; d += 7) {
+      const etas = formats.map((f) => analysisEta(d, f)!);
+      expect([...etas].sort((a, b) => a - b), `${d} s`).toEqual(etas);
+      for (const f of formats) expect(analysisEta(d + 7, f)!, `${d} s`).toBeGreaterThanOrEqual(analysisEta(d, f)!);
+    }
+  });
+
+  it("workRate: the source's pixels per second against 1080p30, 1 when not known, at most MAX_WORK_RATE", () => {
+    expect(workRate({ width: 1920, height: 1080, fps: 30 })).toBe(1);
+    expect(workRate({ width: 1280, height: 720, fps: 30 })).toBe(1);
+    expect(workRate({ width: 1920, height: 1080, fps: 60 })).toBe(2);
+    expect(workRate({ width: 3840, height: 2160, fps: 30 })).toBe(4);
+    expect(workRate({ width: 2160, height: 3840, fps: 60 })).toBe(8);
+    expect(workRate({ width: 7680, height: 4320, fps: 60 })).toBe(MAX_WORK_RATE);
+    expect(workRate(null)).toBe(1);
+    expect(workRate(undefined)).toBe(1);
+    for (const junk of [{ width: 0, height: 1080, fps: 30 }, { width: 1920, height: 1080, fps: Number.NaN }, { width: "3840", height: 2160, fps: 60 }]) {
+      expect(workRate(junk as never)).toBe(1);
+    }
   });
 
   it("displayName drops a video file's extension, never a title's dots", () => {

@@ -11,6 +11,7 @@ type Cb = {
   signal?: AbortSignal;
   ready?: Promise<void>;
   duration?: number | null;
+  picture?: { width: number; height: number; fps: number } | null;
   onCreated: (id: string) => void;
   onFailed?: (unhold: () => void) => void;
   onStarting?: () => void;
@@ -142,6 +143,24 @@ describe("startUpload with a gate", () => {
     expect(unknown.cb.duration).toBeNull();
     end(unknown.id, "created");
     await unknown.run;
+  });
+
+  it("hands the picture read at the pick to the upload, and keeps it for its tile's Try again", async () => {
+    const picture = { width: 2160, height: 3840, fps: 59.94 };
+    const gate = createGate();
+    gate.open();
+    const first = await start({ gate, duration: 300, picture });
+    expect(first.cb).toMatchObject({ duration: 300, picture });
+    end(first.id, "failed");
+    await first.run;
+    const { retryUpload } = await import("./uploadControls");
+    const { getLiveUpload } = await import("./uploadManager");
+    expect(retryUpload(first.id)).toBe(true);
+    await vi.waitFor(() => expect(runs.at(-1)?.tempId).not.toBe(first.id));
+    const again = runs.at(-1)!;
+    expect(again).toMatchObject({ duration: 300, picture });
+    end(again.tempId, "created");
+    await vi.waitFor(() => expect(getLiveUpload(again.tempId)).toBeNull());
   });
 
   it("the start screen's frame is the tile's thumbnail (no grab of its own); it follows the job", async () => {

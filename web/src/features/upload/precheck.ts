@@ -8,23 +8,27 @@
 import type { Me, Paywall } from "@/lib/account";
 import { uploadLimitHit } from "@/lib/chunkedUpload";
 import { getConfig, type Limits } from "@/lib/config";
+import type { VideoPicture } from "@/lib/mp4Header";
 import type { VideoProbe } from "@/features/start/probe";
 
 /** A code with its params (lib/errors words it), or the plan dialog. */
 export type Refusal = { code: string; params: Record<string, number> } | { paywall: Paywall };
 
 /** Why this video can't go up, or null. `duration` null: the browser
- *  can't read it (the server probes); `billing` null: off or not known. */
+ *  can't read it (the server probes); `picture`: its size and frame rate
+ *  from the header (the length cap of its format; none: the heavy cap);
+ *  `billing` null: off or not known. */
 export function uploadRefusal(i: {
   size: number;
   type: string;
   duration: number | null;
+  picture?: VideoPicture | null;
   limits: Limits;
   billing: { enforce: boolean; plan: string | null; remainingSeconds: number | null } | null;
 }): Refusal | null {
   // (The server answers no_video once it probed the file.)
   if (i.type.startsWith("audio/")) return { code: "no_video", params: {} };
-  const limit = uploadLimitHit(i.size, i.duration, i.limits);
+  const limit = uploadLimitHit(i.size, i.duration, i.limits, i.picture);
   if (limit) return { code: limit.code, params: limit.params };
   const b = i.billing;
   if (!b?.enforce) return null;
@@ -40,8 +44,8 @@ export function uploadRefusal(i: {
 }
 
 /** uploadRefusal with the deployment's limits (GET /config), the probe's
- *  length and the account's plan and minutes (GET /me; `billingOn`: the
- *  billing config says billing is on). */
+ *  length and picture and the account's plan and minutes (GET /me;
+ *  `billingOn`: the billing config says billing is on). */
 export async function precheckUpload(
   file: File,
   probe: VideoProbe | null,
@@ -54,6 +58,7 @@ export async function precheckUpload(
     size: file.size,
     type: file.type,
     duration: probe?.duration ?? null,
+    picture: probe?.picture ?? null,
     limits,
     billing:
       billingOn && me?.billing?.enabled

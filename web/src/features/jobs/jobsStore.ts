@@ -34,6 +34,7 @@ import { track } from "@/lib/analytics";
 import { apiFetch } from "@/lib/api";
 import { AUTH_ENABLED, getAuthState, storageScope, subscribeAuth } from "@/lib/auth";
 import { legacyCardCode, type CodedError } from "@/lib/errors";
+import type { VideoPicture } from "@/lib/mp4Header";
 import { JobStatusPoller, STATUS_BATCH_MAX } from "@/lib/jobStatus";
 import { LIBRARY_KEY } from "@/lib/library";
 import { notificationsGranted, notifyIfHidden } from "@/lib/notify";
@@ -331,7 +332,14 @@ export function uploadFailed(tempId: string, e: CodedError): void {
 export function uploadCreated(
   tempId: string,
   jobId: string,
-  info: { filename: string; fileSize?: number; presetId?: string | null; presetLabel?: string | null },
+  info: {
+    filename: string;
+    fileSize?: number;
+    presetId?: string | null;
+    presetLabel?: string | null;
+    /** The source's picture read at the pick (LocalJob.picture). */
+    picture?: VideoPicture | null;
+  },
   { cancelTooLate = false }: { cancelTooLate?: boolean } = {},
 ): void {
   ensureLoaded();
@@ -348,6 +356,7 @@ export function uploadCreated(
     timestamp: cur?.timestamp || Date.now(),
     startedAt: Date.now(),
     ...(cancelTooLate ? { note: "cancel_too_late" } : {}),
+    ...(info.picture ? { picture: info.picture } : {}),
   };
   remotes.set(jobId, pendingRemote(jobId));
   setLocals([entry, ...locals.filter((j) => j.jobId !== tempId && j.jobId !== jobId)]);

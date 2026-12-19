@@ -9,6 +9,7 @@
  */
 import type { ErrorParams } from "@/lib/errors";
 import type { JobStatusRow } from "@/lib/jobStatus";
+import type { VideoPicture } from "@/lib/mp4Header";
 import type { UploadSettings } from "@/features/upload/uploadJob";
 import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import { VIDEO_EXT } from "@/features/start/videoPicker";
@@ -65,6 +66,10 @@ export type LocalJob = {
   /** "cancel_too_late": cancelled after POST /jobs had created the job,
    *  which was already running (the tile says so). */
   note?: string;
+  /** Picked here: the source's picture as this device read it from the
+   *  file's header (lib/mp4Header: size as shown, average frame rate) —
+   *  the time its analysis takes (analysisEta). */
+  picture?: VideoPicture;
 };
 
 /** What the server says about a project (GET /jobs?fields=summary, the
@@ -135,6 +140,9 @@ export type Project = {
   /** When the server began the analysis (ms; null: not yet, or a server
    *  from before it): its time left counts from it (workProgress). */
   analysisStartedAt: number | null;
+  /** The source's picture as this device read it at the pick (LocalJob);
+   *  null: not known here. With `duration`, the time its analysis takes. */
+  picture: VideoPicture | null;
   presetId: string | null;
   presetLabel: string | null;
   progress: number;
@@ -168,6 +176,17 @@ const num = (v: unknown): number | null => (typeof v === "number" && isFinite(v)
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const obj = (v: unknown): ErrorParams | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as ErrorParams) : null;
+
+/** A stored picture, when it is one (positive numbers; the list is this
+ *  device's storage: anything else is no picture). */
+function storedPicture(v: unknown): VideoPicture | null {
+  const p = v as Partial<VideoPicture> | null | undefined;
+  if (!p || typeof p !== "object") return null;
+  const { width, height, fps } = p;
+  return [width, height, fps].every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)
+    ? { width: width as number, height: height as number, fps: fps as number }
+    : null;
+}
 
 /** Unix seconds or ms → ms. */
 export function toMsTime(v: unknown): number | null {
@@ -268,6 +287,7 @@ export function buildProject(
     startedAt: local?.startedAt ?? null,
     duration: r?.duration ?? null,
     analysisStartedAt: r?.analysisStartedAt ?? null,
+    picture: storedPicture(local?.picture),
     presetId: local?.presetId ?? r?.presetId ?? null,
     presetLabel: local?.presetLabel ?? r?.presetLabel ?? null,
     progress: local?.upload?.pct ?? r?.progress ?? 0,
@@ -506,19 +526,48 @@ export function daysLeft(expiresAt: number | null, now: number): number | null {
   return Math.max(0, Math.ceil((expiresAt - now) / 86_400_000));
 }
 
-/** Seconds of analysis we expect for a video of `duration` s: 25 s plus
- *  a quarter of its length, a little more than it took on production
- *  (Dec 2026; video length -> seconds until ready, alone unless marked;
- *  "from Los" also holds a short wait in line and the upload's tail):
- *    30 s -> 31 (from Los)            estimate 33
- *    60 s -> 38 (from Los)            estimate 40
- *    180 s -> 47 (from its start)     estimate 70
- *    601 s -> 161 (from Los, 3 at once) estimate 175
- *  Rather a little long than short; the percent (workProgress.ts
- *  timeLeft) cuts it short near the end. */
-export function analysisEta(duration: number | null): number | null {
+// ── how long the analysis takes ──────────────────────────────────────
+// Production runs on Modal (cost tests, .github/scripts/cost_test.py,
+// Nov 30 and Dec 17 2026): seconds from the analysis' start to ready —
+// the span the time left counts — by the source's format and length:
+//   1080p30, 10.0 min                280 s, 281 s     estimate 283
+//   4K30 HDR (iPhone), 10.0 min      626 s            estimate 651
+//   4K60 HDR (iPhone), 2.07 min      393 s            estimate 403
+//   4K60 HDR (iPhone), 5.05 min      666 s            estimate 680
+// 1080p30: 25 s plus 0.43 s per second of video (25.8 s per raw minute);
+// 4K60 HDR: 210 s plus 1.55 s per second (93 s per raw minute; the two
+// runs give 91.6 s and 203 s). Other formats lie on the line through
+// these two by their pixels per second (workRate: 1 for 1080p30 and
+// less, 4 for 4K30, 8 for 4K60): 4K30 HDR comes out 4 % above its run.
+// A source this device didn't read (another device's upload, a WebM):
+// 1080p30, the common case. Earlier live runs of short 1080p videos were
+// quicker (30 s of video took 31 s, 60 s 38 s, 180 s 47 s, 601 s 161 s
+// three at once): rather a little long than short — the percent
+// (workProgress.ts timeLeft) cuts it short near the end.
+const BASE_ETA = { fixed: 25, perSecond: 0.43 };
+const HEAVY_ETA = { rate: 8, fixed: 210, perSecond: 1.55 };
+/** Pixels per second beyond this many 1080p30s count no further (junk,
+ *  or a format far beyond the runs: 4K120 is 16). */
+export const MAX_WORK_RATE = 16;
+
+/** A source's pixels per second against 1080p30 (1920 × 1080 × 30): 1
+ *  for 1080p30 and every smaller format, 4 for 4K30, 8 for 4K60; 1 when
+ *  the picture isn't known; at most MAX_WORK_RATE. */
+export function workRate(picture: VideoPicture | null | undefined): number {
+  const p = storedPicture(picture);
+  if (!p) return 1;
+  return Math.min(MAX_WORK_RATE, Math.max(1, (p.width * p.height * p.fps) / (1920 * 1080 * 30)));
+}
+
+/** Seconds of analysis we expect for a video of `duration` s whose
+ *  picture is `picture` (null: 1080p30), from the production runs above:
+ *  never shorter for a longer video or a heavier format. */
+export function analysisEta(duration: number | null, picture?: VideoPicture | null): number | null {
   if (!duration || duration <= 0) return null;
-  return Math.round(25 + duration / 4);
+  const share = (workRate(picture) - 1) / (HEAVY_ETA.rate - 1);
+  const fixed = BASE_ETA.fixed + (HEAVY_ETA.fixed - BASE_ETA.fixed) * share;
+  const perSecond = BASE_ETA.perSecond + (HEAVY_ETA.perSecond - BASE_ETA.perSecond) * share;
+  return Math.round(fixed + perSecond * duration);
 }
 
 /** m:ss (h:mm:ss over an hour). */

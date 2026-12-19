@@ -27,6 +27,7 @@
  * Projects shows with a way back to the start screen.
  */
 import { tEn } from "@/lib/errors";
+import type { VideoPicture } from "@/lib/mp4Header";
 import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import type { Gate } from "./gate";
 import {
@@ -88,6 +89,9 @@ export type StartOpts = {
   /** The length as read when the file was picked (null: the browser
    *  couldn't); read again when not given. */
   duration?: number | null;
+  /** The picture read at the pick (size and frame rate, lib/mp4Header;
+   *  null: not known): the length cap of the video's format. */
+  picture?: VideoPicture | null;
   /** The start screen's choices as wanted, for an upload of its video
    *  that goes on without the screen (the Projects tile's "Try again"
    *  after a reload): kept with the record, and remembered as "Zuletzt
@@ -253,7 +257,7 @@ export async function startUpload(
   file: File,
   settings: SettingsSource,
   preset: PresetId | null,
-  { source, gate, thumb, duration, lastUsed, onCard, onSettingsRead, onStarting, onCreated, onEnd }: StartOpts = {},
+  { source, gate, thumb, duration, picture, lastUsed, onCard, onSettingsRead, onStarting, onCreated, onEnd }: StartOpts = {},
 ): Promise<void> {
   const fk = fileKey(file);
   if (running.has(fk)) return;
@@ -289,7 +293,7 @@ export async function startUpload(
     settings,
     preset,
     ...(source ? { source } : {}),
-    ...(gate ? { start: { gate, duration, onCard, onSettingsRead, onStarting, onCreated, onEnd } } : {}),
+    ...(gate ? { start: { gate, duration, picture, onCard, onSettingsRead, onStarting, onCreated, onEnd } } : {}),
     ...(lastUsed ? { lastUsed } : {}),
     ...(release ? { release } : {}),
   });
@@ -327,6 +331,7 @@ export async function startUpload(
     source,
     ready: gate?.promise,
     duration,
+    picture,
     onPaywall: (pw) => {
       setPaywall(pw);
     },

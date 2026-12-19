@@ -42,7 +42,7 @@ import {
   recordPct,
   type UploadRecord,
 } from "@/lib/uploadResume";
-import { abortResumable, keepParts, resumableProgress, uploadResumable } from "@/lib/chunkedUpload";
+import { abortResumable, keepParts, resumableProgress, uploadResumable, uploadSingle } from "@/lib/chunkedUpload";
 import { stoppedTileShowsError } from "@/features/upload/useResumable";
 import { movie, noise } from "./__tests__/mp4Fixtures";
 
@@ -498,6 +498,40 @@ describe("uploadResumable", () => {
       const want = Buffer.from(bytes.subarray((n - 1) * part, Math.min(size, n * part)));
       expect(Buffer.from(byPart.get(n)!).equals(want)).toBe(true);
     }
+  });
+
+  it("the upload start says the browser's reading: length, and the picture (width, height, fps) when the header gave one", async () => {
+    const bytes = content(size, 12);
+    answer = (path) => {
+      if (path === "/uploads/multipart/init") {
+        return json({ ticket: "tk", storage_key: "uploads/k.mov", part_size: part, parts_total: total, parts: [] });
+      }
+      if (path === "/uploads/presign") return json({ upload_url: "https://r2/single", storage_key: "uploads/s.mov" });
+      return json({}, 500);
+    };
+    const picture = { width: 1080, height: 1920, fps: 29.97 };
+    const ctl = new AbortController();
+    const origSend = FakeXhr.prototype.send;
+    FakeXhr.prototype.send = () => {}; // the parts never answer: the upload stops there
+    try {
+      const up = uploadResumable({ file: fileOf(bytes, "IMG_2.MOV", 1), signal: ctl.signal, duration: 2700, picture });
+      up.catch(() => {});
+      await vi.waitFor(() => expect(calls.some((c) => c.path === "/uploads/multipart/init")).toBe(true));
+      ctl.abort();
+      await up.catch(() => {});
+    } finally {
+      FakeXhr.prototype.send = origSend;
+    }
+    const init = calls.find((c) => c.path === "/uploads/multipart/init")!;
+    expect(init.body).toMatchObject({ size, duration: 2700, width: 1080, height: 1920, fps: 29.97 });
+    // The single PUT's presign says the same; without a picture only the length.
+    await uploadSingle({ file: fileOf(bytes, "IMG_3.MOV", 1), duration: 2700, picture });
+    await uploadSingle({ file: fileOf(bytes, "IMG_4.MOV", 1), duration: 2700, picture: null });
+    const [withPicture, without] = calls.filter((c) => c.path === "/uploads/presign");
+    expect(withPicture.body).toMatchObject({ size, duration: 2700, width: 1080, height: 1920, fps: 29.97 });
+    expect(without.body).toMatchObject({ size, duration: 2700 });
+    expect(Object.keys(without.body)).not.toContain("width");
+    expect(Object.keys(without.body)).not.toContain("fps");
   });
 
   it("keeps the picker the file came from (Pick anyway) on the record and in the list", async () => {

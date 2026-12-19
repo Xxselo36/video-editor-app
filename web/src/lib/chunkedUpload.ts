@@ -37,7 +37,8 @@
  */
 import { ApiError, apiError, apiFetch } from "@/lib/api";
 import { CAPACITY_CODES } from "@/lib/errors";
-import type { Limits } from "@/lib/config";
+import type { LightRule, Limits } from "@/lib/config";
+import { pictureOf, readVideoHeaderWithin, type VideoPicture } from "@/lib/mp4Header";
 import {
   discardResumable,
   doneBytes,
@@ -78,16 +79,52 @@ export type UploadLimitHit = {
 
 const plain = (n: number) => Math.round(n * 100) / 100;
 
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** GET /config's light rule, when it is one (a backend from before it
+ *  sends none; anything malformed counts as none). */
+function lightRule(limits: Limits): LightRule | null {
+  const r = limits.light as Partial<LightRule> | null | undefined;
+  if (!r || typeof r !== "object" || !num(r.max_short_side) || !num(r.max_fps)) return null;
+  const max = r.max_seconds === null ? null : num(r.max_seconds) ? r.max_seconds : undefined;
+  if (max === undefined) return null;
+  return { max_seconds: max, max_short_side: r.max_short_side, max_fps: r.max_fps };
+}
+
+/** Is `picture` within the light rule (backend/length_cap.py Picture.light:
+ *  the short side and the frame rate rounded to a whole number, both
+ *  known)? */
+export function isLight(picture: VideoPicture | null | undefined, rule: LightRule): boolean {
+  if (!picture || !(picture.width > 0) || !(picture.height > 0) || !(picture.fps > 0)) return false;
+  return Math.min(picture.width, picture.height) <= rule.max_short_side && Math.floor(picture.fps + 0.5) <= rule.max_fps;
+}
+
+/** The length cap (seconds; null: none) of a source with this picture:
+ *  the light one when GET /config has the rule and the picture is
+ *  within it, else max_seconds — also for every picture the browser
+ *  couldn't read (the server's rule: unknown is heavy). */
+export function lengthCap(limits: Limits, picture?: VideoPicture | null): number | null {
+  const light = lightRule(limits);
+  return light && isLight(picture, light) ? light.max_seconds : limits.max_seconds;
+}
+
 /** Which limit a file breaks, if any (same rules as the backend: decimal
  *  GB; one second of slack for how containers round a length, 0.1 s
- *  under the minimum). `duration` null = the browser couldn't read it;
- *  the server probes. */
-export function uploadLimitHit(size: number, duration: number | null, limits: Limits): UploadLimitHit | null {
+ *  under the minimum; the length cap of the source's format,
+ *  lengthCap). `duration` null = the browser couldn't read it; the
+ *  server probes. */
+export function uploadLimitHit(
+  size: number,
+  duration: number | null,
+  limits: Limits,
+  picture?: VideoPicture | null,
+): UploadLimitHit | null {
   if (size > limits.max_upload_bytes) {
     return { code: "file_too_large", params: { max_gb: plain(limits.max_upload_bytes / 1e9) } };
   }
-  if (duration !== null && limits.max_seconds !== null && duration > limits.max_seconds + 1) {
-    return { code: "video_too_long", params: { max_minutes: plain(limits.max_seconds / 60) } };
+  const cap = lengthCap(limits, picture);
+  if (duration !== null && cap !== null && duration > cap + 1) {
+    return { code: "video_too_long", params: { max_minutes: plain(cap / 60) } };
   }
   if (duration !== null && limits.min_seconds > 0 && duration < limits.min_seconds - 0.1) {
     return { code: "video_too_short", params: { min_seconds: limits.min_seconds } };
@@ -104,6 +141,11 @@ export type UploadOptions = {
    *  that is too long (or longer than the minutes left) before any bytes
    *  are uploaded. */
   duration?: number | null;
+  /** The picture as the browser read it from the header (readVideoMeta):
+   *  sent with the upload start (width, height, fps), so the backend
+   *  judges the length by the cap of the source's format; without it the
+   *  heavy cap applies until POST /jobs probes the upload. */
+  picture?: VideoPicture | null;
   /** The upload waits for the connection (true) / bytes flow again. */
   onPaused?: (paused: boolean) => void;
   /** "any": picked with the unfiltered iOS input (UploadRecord.source). */
@@ -516,8 +558,17 @@ function only(m: Record<number, string> | undefined, parts: number[]): Record<nu
 
 // ── the resumable upload ─────────────────────────────────────────────
 
+/** What the upload start (multipart init, presign) says of the video
+ *  besides its size: the browser's reading of its length and picture. */
+function videoFields(duration: number | null | undefined, picture: VideoPicture | null | undefined): Record<string, number> {
+  return {
+    ...(duration ? { duration } : {}),
+    ...(picture ? { width: picture.width, height: picture.height, fps: picture.fps } : {}),
+  };
+}
+
 export async function uploadResumable(opts: UploadOptions): Promise<UploadResult> {
-  const { file, onProgress, duration } = opts;
+  const { file, onProgress, duration, picture } = opts;
   const outer = opts.signal;
   if (outer?.aborted) throw abortError();
   // Our own controller: a part that fails for good stops the others.
@@ -682,7 +733,7 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
           // Size cap, queue / per-user limits and disk space are checked
           // against this before any part goes up.
           size: file.size,
-          ...(duration ? { duration } : {}),
+          ...videoFields(duration, picture),
         },
         // Its 503 is an answer (capacity, or no R2 here). Not
         // idempotent (each makes an R2 upload): a long deadline, no kick.
@@ -995,7 +1046,7 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
 
 /** The single presigned PUT (≤ 5 GiB; no resume). */
 export async function uploadSingle(opts: UploadOptions): Promise<UploadResult> {
-  const { file, onProgress, signal, duration } = opts;
+  const { file, onProgress, signal, duration, picture } = opts;
   const presignRes = await apiFetch("/uploads/presign", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1005,7 +1056,7 @@ export async function uploadSingle(opts: UploadOptions): Promise<UploadResult> {
       // Size cap, queue / per-user limits and disk space are checked
       // against this before the PUT starts.
       size: file.size,
-      ...(duration ? { duration } : {}),
+      ...videoFields(duration, picture),
     }),
     signal,
   });
@@ -1069,8 +1120,26 @@ export async function uploadSingle(opts: UploadOptions): Promise<UploadResult> {
   return { storage_key: presign.storage_key };
 }
 
-/** Video length from the file's metadata (no upload), or null when the
- *  browser can't tell quickly — the backend measures it anyway. */
+/** What the pre-upload checks know of a video: its length (seconds) and
+ *  picture (size and frame rate); null each when not known. */
+export type VideoMeta = { duration: number | null; picture: VideoPicture | null };
+
+/** A video's length and picture before any upload: from the MP4 / MOV
+ *  header (lib/mp4Header: a few small reads, also when the <video>
+ *  element can't decode the file), else the length as the <video>
+ *  element reads it (readVideoDuration; no picture then). Within
+ *  `timeoutMs` each; nulls when neither can tell — the backend measures
+ *  it anyway. */
+export async function readVideoMeta(file: File, timeoutMs = 4000): Promise<VideoMeta> {
+  const header = await readVideoHeaderWithin(file, timeoutMs);
+  const picture = pictureOf(header);
+  if (header?.duration) return { duration: header.duration, picture };
+  return { duration: await readVideoDuration(file, timeoutMs), picture };
+}
+
+/** Video length as the <video> element reads it from the file's metadata
+ *  (no upload), or null when the browser can't tell quickly — the
+ *  backend measures it anyway. */
 export function readVideoDuration(file: File, timeoutMs = 4000): Promise<number | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);

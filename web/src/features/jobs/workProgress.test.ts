@@ -21,6 +21,7 @@ import {
   workLine,
 } from "./workProgress";
 
+type Picture = { width: number; height: number; fps: number };
 const tEn: TFn = (key, vars) => translate("en", key, vars);
 const tDe: TFn = (key, vars) => translate("de", key, vars);
 
@@ -100,8 +101,9 @@ describe("the highest percent seen of each job", () => {
 describe("the percent shown while the analysis runs: the server's or the time's, whichever is higher", () => {
   beforeEach(() => _resetWork());
   const T0 = Date.UTC(2026, 11, 8, 10, 0, 0);
-  // A 3-minute video: its analysis should take round(25 + 180 / 4) = 70 s.
-  const est = (seconds: number, duration: number | null = 180) =>
+  // A video of 1:45 (1080p, or a picture not known): its analysis should
+  // take round(25 + 0.43 × 105) = 70 s.
+  const est = (seconds: number, duration: number | null = 105) =>
     estimatePercent({ duration, startedAt: T0, now: T0 + seconds * 1000 });
 
   it("begins at 3 % when the analysis starts", () => {
@@ -133,6 +135,17 @@ describe("the percent shown while the analysis runs: the server's or the time's,
     expect(est(30, null)).toBeNull();
     expect(est(30, 0)).toBeNull();
     expect(estimatePercent({ duration: 180, startedAt: null, now: T0 })).toBeNull();
+  });
+
+  it("a heavier picture moves slower: 5 min of 4K60 (about 675 s) against 5 min of 1080p (about 154 s)", () => {
+    const at = (seconds: number, picture: { width: number; height: number; fps: number } | null) =>
+      estimatePercent({ duration: 300, picture, startedAt: T0, now: T0 + seconds * 1000 })!;
+    const uhd60 = { width: 3840, height: 2160, fps: 60 };
+    // Half of each one's estimate: the same percent.
+    expect(at(77, null)).toBe(50);
+    expect(at(337.5, uhd60)).toBe(50);
+    expect(at(77, uhd60)).toBeLessThan(at(77, null));
+    expect(at(77, { width: 1080, height: 1920, fps: 30 })).toBe(at(77, null));
   });
 
   it("the server's own percent once it is ahead of the estimate", () => {
@@ -169,19 +182,54 @@ describe("the percent shown while the analysis runs: the server's or the time's,
 describe("the time left", () => {
   const T0 = Date.UTC(2026, 11, 5, 10, 0, 0);
   /** `seconds` after the analysis began, the percent shown `percent`. */
-  const at = (duration: number | null, seconds: number, percent: number | null = 40) =>
-    timeLeft({ duration, startedAt: T0, now: T0 + seconds * 1000, percent });
+  const at = (duration: number | null, seconds: number, percent: number | null = 40, picture: Picture | null = null) =>
+    timeLeft({ duration, picture, startedAt: T0, now: T0 + seconds * 1000, percent });
   const kinds = (l: ReturnType<typeof timeLeft>[]) => l.map((x) => (x?.kind === "minutes" ? x.n : x?.kind));
+  // A video of 5:49 (1080p, or a picture not known): its analysis should
+  // take round(25 + 0.43 × 349) = 175 s.
+  const V175 = 349;
 
-  it("from the video's length: a 10-minute video takes about 175 s", () => {
-    expect(at(600, 10)).toEqual({ kind: "minutes", n: 3 });
-    expect(at(600, 60)).toEqual({ kind: "minutes", n: 2 });
-    expect(at(600, 120)).toEqual({ kind: "underMinute" });
+  it("from the video's length: 5:49 of video takes about 175 s", () => {
+    expect(at(V175, 10)).toEqual({ kind: "minutes", n: 3 });
+    expect(at(V175, 60)).toEqual({ kind: "minutes", n: 2 });
+    expect(at(V175, 120)).toEqual({ kind: "underMinute" });
+  });
+
+  it("a 10-minute 1080p video takes about 283 s (production: 280 and 281 s)", () => {
+    expect(at(600, 10)).toEqual({ kind: "minutes", n: 5 });
+    expect(at(600, 60)).toEqual({ kind: "minutes", n: 4 });
+    expect(at(600, 222)).toEqual({ kind: "minutes", n: 2 });
+    expect(at(600, 223)).toEqual({ kind: "underMinute" });
+    expect(at(600, 283, 90)).toEqual({ kind: "almost" });
+  });
+
+  it("long 1080p jobs: 30 min of video about 13 min, an hour about 26 min", () => {
+    const p1080 = { width: 1080, height: 1920, fps: 30 };
+    expect(at(1800, 0, 3, p1080)).toEqual({ kind: "minutes", n: 14 });
+    expect(at(1800, 400, 40, p1080)).toEqual({ kind: "minutes", n: 7 });
+    expect(at(1800, 799, 90, p1080)).toEqual({ kind: "almost" });
+    expect(at(3600, 0, 3, p1080)).toEqual({ kind: "minutes", n: 27 });
+    // Unknown here (another device's upload): the same.
+    expect(at(3600, 0, 3)).toEqual({ kind: "minutes", n: 27 });
+  });
+
+  it("4K60 jobs (the picture read at the pick): about 93 s per minute of video plus 210 s", () => {
+    const uhd60 = { width: 2160, height: 3840, fps: 60 };
+    // 5 min: 675 s, not the 154 s of 5 min of 1080p.
+    expect(at(300, 10, 3, uhd60)).toEqual({ kind: "minutes", n: 12 });
+    expect(at(300, 10, 3)).toEqual({ kind: "minutes", n: 3 });
+    // Where 1080p would say it takes longer than usual, 4K60 still counts down.
+    expect(at(300, 200, 40)).toEqual({ kind: "slow" });
+    expect(at(300, 200, 40, uhd60)).toEqual({ kind: "minutes", n: 8 });
+    // 30 min: 3000 s, 50 min.
+    expect(at(1800, 0, 3, uhd60)).toEqual({ kind: "minutes", n: 50 });
+    expect(at(1800, 2990, 90, uhd60)).toEqual({ kind: "underMinute" });
+    expect(at(1800, 3000, 90, uhd60)).toEqual({ kind: "almost" });
   });
 
   it("whole minutes while more than one is left, under a minute down to 5 s", () => {
     // 175 s: 61 s left at 114 s (2 min), exactly 60 s left at 115 s.
-    expect(kinds([at(600, 60), at(600, 114), at(600, 115), at(600, 169), at(600, 170)])).toEqual([
+    expect(kinds([at(V175, 60), at(V175, 114), at(V175, 115), at(V175, 169), at(V175, 170)])).toEqual([
       2,
       2,
       "underMinute",
@@ -191,19 +239,19 @@ describe("the time left", () => {
   });
 
   it("counts down while the percent stands still: only the clock moves", () => {
-    const seen = [0, 30, 60, 90, 120, 170].map((s) => at(600, s, 40));
+    const seen = [0, 30, 60, 90, 120, 170].map((s) => at(V175, s, 40));
     expect(kinds(seen)).toEqual([3, 3, 2, 2, "underMinute", "slow"]);
   });
 
   it("from 85 % never minutes: under a minute until the estimate is used up", () => {
     // 10 s in, 165 s of the estimate left: minutes below 85 %, not from it.
-    expect(at(600, 10, 84)).toEqual({ kind: "minutes", n: 3 });
-    for (const pct of [85, 90, 95, 98, 99]) expect(at(600, 10, pct), `${pct} %`).toEqual({ kind: "underMinute" });
+    expect(at(V175, 10, 84)).toEqual({ kind: "minutes", n: 3 });
+    for (const pct of [85, 90, 95, 98, 99]) expect(at(V175, 10, pct), `${pct} %`).toEqual({ kind: "underMinute" });
     // A high percent right at the start (a reload during the cleanup).
-    expect(at(600, 0, 95)).toEqual({ kind: "underMinute" });
+    expect(at(V175, 0, 95)).toEqual({ kind: "underMinute" });
     // The percent stands still near the end: the same line until the
     // estimate is used up, then "almost done" as before.
-    expect(kinds([0, 60, 120, 169, 170].map((s) => at(600, s, 90)))).toEqual([
+    expect(kinds([0, 60, 120, 169, 170].map((s) => at(V175, s, 90)))).toEqual([
       "underMinute",
       "underMinute",
       "underMinute",
@@ -213,35 +261,37 @@ describe("the time left", () => {
   });
 
   it("the live run (a 3-minute clip, ready after 47 s): never minutes next to 95 %", () => {
-    // It said "3 %, Noch etwa 4 Min.", then "95 %, Noch etwa 3 Min.".
+    // It said "3 %, Noch etwa 4 Min.", then "95 %, Noch etwa 3 Min.". (Its
+    // estimate is 102 s now, by the cost tests; that clip was quicker.)
     expect(at(180, 0, 3)).toEqual({ kind: "minutes", n: 2 });
-    expect(at(180, 15, 40)).toEqual({ kind: "underMinute" });
+    expect(at(180, 15, 40)).toEqual({ kind: "minutes", n: 2 });
     expect(at(180, 30, 95)).toEqual({ kind: "underMinute" });
     expect(at(180, 40, 98)).toEqual({ kind: "underMinute" });
-    // (Ready at 47 s; had it gone on: "almost done" from 65 s at 98 %.)
-    expect(at(180, 65, 98)).toEqual({ kind: "almost" });
+    // (Ready at 47 s; had it gone on: "almost done" from 97 s at 98 %.)
+    expect(at(180, 65, 98)).toEqual({ kind: "underMinute" });
+    expect(at(180, 97, 98)).toEqual({ kind: "almost" });
   });
 
   it("the estimate used up: 'almost done' only at 85 % or more and under twice the estimate, else 'takes longer'", () => {
-    // A 2-minute video: 55 s.
-    expect(at(120, 60, 85)).toEqual({ kind: "almost" });
-    expect(at(120, 109, 99)).toEqual({ kind: "almost" });
+    // A video of 70 s: 55 s.
+    expect(at(70, 60, 85)).toEqual({ kind: "almost" });
+    expect(at(70, 109, 99)).toEqual({ kind: "almost" });
     // Twice the estimate (110 s): longer than usual, whatever the percent.
-    expect(at(120, 110, 99)).toEqual({ kind: "slow" });
+    expect(at(70, 110, 99)).toEqual({ kind: "slow" });
     // A low percent says it takes longer, at once (not minutes of
     // "almost done" next to 35 %).
-    expect(at(120, 60, 84)).toEqual({ kind: "slow" });
-    expect(at(120, 200, 35)).toEqual({ kind: "slow" });
-    expect(at(120, 60, null)).toEqual({ kind: "slow" });
+    expect(at(70, 60, 84)).toEqual({ kind: "slow" });
+    expect(at(70, 200, 35)).toEqual({ kind: "slow" });
+    expect(at(70, 60, null)).toEqual({ kind: "slow" });
     expect(at(60, 3600, 99)).toEqual({ kind: "slow" });
   });
 
   it("no estimate without the length or the start", () => {
     expect(at(null, 10)).toBeNull();
     expect(at(0, 10)).toBeNull();
-    expect(timeLeft({ duration: 600, startedAt: null, now: T0, percent: 40 })).toBeNull();
+    expect(timeLeft({ duration: V175, startedAt: null, now: T0, percent: 40 })).toBeNull();
     // (A clock behind the server's: never more than the whole estimate.)
-    expect(timeLeft({ duration: 600, startedAt: T0 + 60_000, now: T0, percent: 40 })).toEqual({ kind: "minutes", n: 3 });
+    expect(timeLeft({ duration: V175, startedAt: T0 + 60_000, now: T0, percent: 40 })).toEqual({ kind: "minutes", n: 3 });
   });
 
   it("the line: the time left in the UI language, else that it is being worked on", () => {

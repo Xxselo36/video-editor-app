@@ -13,7 +13,7 @@ import { ApiError, apiErrorFromText, authHeaders, backendUrl, notifyAuthRequired
 import { AUTH_ENABLED } from "@/lib/auth";
 import {
   abortResumable,
-  readVideoDuration,
+  readVideoMeta,
   resumableProgress,
   uploadLimitHit,
   uploadResumable,
@@ -23,6 +23,7 @@ import {
 } from "@/lib/chunkedUpload";
 import { getConfig } from "@/lib/config";
 import { CAPACITY_CODES, REFUSAL_CODES, tEn } from "@/lib/errors";
+import type { VideoPicture } from "@/lib/mp4Header";
 import { requestNotificationPermission } from "@/lib/notify";
 import { fingerprint, heldElsewhere, markUploadActive } from "@/lib/uploadResume";
 import type { JobStatus } from "@/features/jobs/types";
@@ -255,6 +256,7 @@ export async function uploadJob(
     source,
     ready,
     duration: pickedDuration,
+    picture: pickedPicture,
     onPaywall,
     onCreated,
     onFailed,
@@ -278,6 +280,9 @@ export async function uploadJob(
     /** The length as read when the file was picked (null: the browser
      *  couldn't); read here when not given. */
     duration?: number | null;
+    /** The picture read at the pick (lib/mp4Header: size and frame rate;
+     *  null: not known), with `duration`: the length cap of its format. */
+    picture?: VideoPicture | null;
     /** Billing refused the upload (402): the dialog with a way to a plan. */
     onPaywall: (pw: Paywall) => void;
     /** The job exists (its project replaced the upload record). */
@@ -457,13 +462,16 @@ export async function uploadJob(
     if (targetFile.type.startsWith("audio/")) {
       throw new ApiError(400, "no_video", { detail: "no_video", code: "no_video", params: {} });
     }
-    // Over the size / length limits (the deployment's, GET /config): say
-    // so now instead of after the upload (the server would refuse it).
-    // The length is read from the file's metadata (once: the start screen
-    // read it at the pick); when the browser can't, the server probes.
-    const duration = pickedDuration !== undefined ? pickedDuration : await readVideoDuration(targetFile);
+    // Over the size / length limits (the deployment's, GET /config; the
+    // length cap of the video's format): say so now instead of after the
+    // upload (the server would refuse it). The length and picture are
+    // read from the file's header, else its metadata (once: the start
+    // screen read them at the pick); when the browser can't, the server
+    // probes.
+    const { duration, picture } =
+      pickedDuration !== undefined ? { duration: pickedDuration, picture: pickedPicture ?? null } : await readVideoMeta(targetFile);
     const { limits } = await getConfig();
-    const limit = uploadLimitHit(targetFile.size, duration, limits);
+    const limit = uploadLimitHit(targetFile.size, duration, limits, picture);
     if (limit) {
       throw new ApiError(limit.code === "video_too_short" ? 400 : 413, limit.code, {
         detail: limit.code,
@@ -472,13 +480,15 @@ export async function uploadJob(
         params: limit.params,
       });
     }
-    // The project's record once the job exists.
+    // The project's record once the job exists (the picture: the time
+    // its analysis takes, features/jobs/projects analysisEta).
     const jobInfo = () => ({
       filename: targetFile.name,
       fileSize: targetFile.size,
       presetId: selectedPreset,
       presetLabel: presetInfo ? tEn(presetInfo.labelKey) : null,
       captionPreset: readSettings(settings).caption_preset ?? "",
+      ...(picture ? { picture } : {}),
     });
     // Stored with the job so the server-side project list has names.
     const appendJobFields = (form: FormData) => {
@@ -508,6 +518,7 @@ export async function uploadJob(
         },
         signal,
         duration,
+        picture,
         source,
       });
       storageKey = up.storage_key;

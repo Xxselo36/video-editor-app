@@ -25,7 +25,7 @@ const uploadResumable = vi.fn();
 vi.mock("@/lib/chunkedUpload", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/chunkedUpload")>()),
   abortResumable: (o: { file: File }) => abortResumable(o),
-  readVideoDuration: async () => 20,
+  readVideoMeta: async () => ({ duration: 20, picture: null }),
   resumableProgress: async () => null,
   uploadResumable: (o: unknown) => uploadResumable(o),
 }));
@@ -107,7 +107,11 @@ afterEach(() => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sentSettings = (x: FakeXhr) => JSON.parse(String(x.body?.get("settings")));
-const probe = { width: 1080, height: 1920, duration: 20 };
+const probe: { width: number; height: number; duration: number; picture?: { width: number; height: number; fps: number } } = {
+  width: 1080,
+  height: 1920,
+  duration: 20,
+};
 const first = () => initialChoices({ saved: null, standard: null, lastStyle: null, live: undefined });
 const POWER: StyleChoice = { presetId: "power", overrides: {} };
 const NEON: StyleChoice = { presetId: "neon", overrides: {} };
@@ -117,9 +121,9 @@ let n = 0;
 const video = () => new File([new Uint8Array(8)], `clip-${++n}.mp4`, { type: "video/mp4", lastModified: n });
 
 /** "Neues Video" took `file`: its upload runs, "Untertitel wählen" shows it. */
-async function pick(file = video(), frame: Promise<string | null> = Promise.resolve(null)) {
+async function pick(file = video(), frame: Promise<string | null> = Promise.resolve(null), read: typeof probe = probe) {
   const ps = await import("./pendingStart");
-  expect(ps.beginStart(file, { probe, frame, choices: first() })).toBe(true);
+  expect(ps.beginStart(file, { probe: read, frame, choices: first() })).toBe(true);
   return { ps, file, tempId: ps.getPendingStart()!.tempId };
 }
 
@@ -237,6 +241,19 @@ describe("the pending start with the upload code", () => {
     await vi.waitFor(() => expect(manager.getLiveUpload(again)?.uploaded).toBe(true));
     ps.restoreStart();
     expect(ps.getPendingStart()?.tempId).toBe(again);
+    ps.cancelStart();
+  });
+
+  it("the length and picture read at the pick go to the upload start, and again with Try again", async () => {
+    const picture = { width: 1080, height: 1920, fps: 29.97 };
+    uploadResumable.mockRejectedValueOnce(new Error("Network error"));
+    const { ps } = await pick(video(), Promise.resolve(null), { ...probe, picture });
+    await vi.waitFor(() => expect(ps.getPendingStart()!.failed).toBe(true));
+    expect(uploadResumable.mock.calls[0][0]).toMatchObject({ duration: 20, picture });
+    uploadResumable.mockResolvedValue({ storage_key: "uploads/k", release: async () => {} });
+    expect(ps.retryStart()).toBe(true);
+    await vi.waitFor(() => expect(uploadResumable).toHaveBeenCalledTimes(2));
+    expect(uploadResumable.mock.calls[1][0]).toMatchObject({ duration: 20, picture });
     ps.cancelStart();
   });
 

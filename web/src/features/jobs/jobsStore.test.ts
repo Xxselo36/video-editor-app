@@ -120,6 +120,18 @@ describe("uploads", () => {
     expect(storage.getItem(V2)).not.toMatch(/status|phase|"error"/);
   });
 
+  it("the job keeps the picture read at the pick (the time its analysis takes), none when there was none", async () => {
+    const s = await import("./jobsStore");
+    const picture = { width: 1080, height: 1920, fps: 29.97 };
+    s.addUpload("upl-p", { filename: "p.mov" }, {});
+    s.uploadCreated("upl-p", "jobP", { filename: "p.mov", picture });
+    expect(s.getLocalJob("jobP")?.picture).toEqual(picture);
+    expect(JSON.parse(storage.getItem(V2)!)[0]).toMatchObject({ jobId: "jobP", picture });
+    s.addUpload("upl-q", { filename: "q.webm" }, {});
+    s.uploadCreated("upl-q", "jobQ", { filename: "q.webm", picture: null });
+    expect(s.getLocalJob("jobQ")).not.toHaveProperty("picture");
+  });
+
   it("a failed upload keeps its code; a dead one is marked interrupted", async () => {
     const s = await import("./jobsStore");
     s.addUpload("upl-a", { filename: "a.mp4" }, {});
