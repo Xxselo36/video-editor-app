@@ -407,6 +407,8 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts baru saja diperbarui. Muat ulang halaman dan unggah videonya lagi.",
   "app.errors.emptyFile": "File ini kosong. Pilih file video.",
   "app.errors.betaFullToday": "Versi beta sudah penuh untuk hari ini. Coba lagi besok.",
+  "app.errors.noAccess": "CleoCuts saat ini masih beta tertutup. Hanya akun yang disetujui yang bisa mengunggah dan mengekspor video.",
+  "app.errors.usageLimit": "Akunmu sudah memakai banyak daya pemrosesan. Kamu bisa mengunggah dan mengekspor video lagi mulai {time}. Mengedit dan mengunduh tetap bisa dilakukan.",
   "app.warnings.scriptUnsupported": "Teks untuk aksara bahasa ini belum tersedia.",
   "app.warnings.smartcamFailed": "Pelacakan pembicara tidak berhasil untuk video ini, jadi video dipotong di bagian tengah.",
   "app.audio.silent": "Audio tampak senyap — periksa apakah mikrofon menyala dan tidak dibisukan.",

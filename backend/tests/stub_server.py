@@ -200,16 +200,29 @@ def _parse_args() -> argparse.Namespace:
     return ap.parse_args()
 
 
+# Phase 2 (backend/access.py, backend/guard.py): the access gate, the cost
+# guard, the owner's addresses and their tuning. Dropped from the
+# developer's environment: the e2e suites start with every one off and set
+# what they test themselves.
+_PHASE2_ENV = frozenset({
+    "CLEO_ACCESS_GATE", "CLEO_COST_GUARD", "CLEO_OWNER_EMAILS",
+    "CLEO_ANON_CLAIM_UNTIL", "CLEO_BETA_MINUTES", "CLEO_BETA_MONTHS",
+    "CLEO_IDENTITY_TTL_S", "CLEO_GUARD_USD_PER_MIN", "CLEO_GUARD_DAY_FACTOR",
+    "CLEO_GUARD_MONTH_FACTOR", "CLEO_BREAKER_USD_PER_DAY"})
+
+
 def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
     """Environment of a throwaway deployment — before backend.* is imported."""
     for k in list(os.environ):
         # STRIPE_*: a developer's own keys (or .env) must not switch
-        # billing on in the e2e runs.
+        # billing on in the e2e runs; _PHASE2_ENV: nor the access gate,
+        # the cost guard or an owner.
         if (k.startswith(("R2_", "MODAL_", "ANTHROPIC", "GROQ", "CLERK_",
                           "STRIPE_", "LEMONSQUEEZY_"))
                 or k in ("DATABASE_URL", "CLEO_DB_BACKEND", "CLEO_MEDIA_BACKEND",
                          "CLEO_UPLOAD_MODE", "CLEO_MEDIA_ROOT", "CLEO_ENV",
-                         "CLEO_ADMIN_TOKEN", "CLEO_BILLING_ENFORCE", "CLEO_COMP_USERS")):
+                         "CLEO_ADMIN_TOKEN", "CLEO_BILLING_ENFORCE", "CLEO_COMP_USERS")
+                or k in _PHASE2_ENV):
             del os.environ[k]
     origins = {args.web_origin, args.web_origin.replace("://localhost", "://127.0.0.1")}
     os.environ.update({

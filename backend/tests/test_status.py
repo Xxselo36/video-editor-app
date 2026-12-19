@@ -298,6 +298,49 @@ def test_a_hung_check_answers_status_error(client, monkeypatch):
     assert client.get("/status").json() == {"status": "ALL_OK", "alerts": []}
 
 
+# ── phase 2: the access settings, the cost guard's numbers ───────────
+
+
+def test_access_config_is_an_alert_never_with_the_defaults(client, keys_ok,
+                                                           monkeypatch):
+    """access_config: the access settings can't work as set (WP1 says
+    why, backend/access.py config_problem); with every switch off it
+    never shows. A check that breaks is status_error, as every check."""
+    from backend import access
+    assert "access_config" in M.STATUS_CODES
+    assert access.config_problem() is None
+    assert _status(client) == []
+    monkeypatch.setattr(access, "config_problem",
+                        lambda: "gate_without_identity")
+    assert _status(client) == ["access_config"]
+
+    def broken():
+        raise RuntimeError("no identity")
+    monkeypatch.setattr(access, "config_problem", broken)
+    assert _status(client) == ["status_error"]
+
+
+def test_spend_alerts_follow_the_guard_when_it_is_on(client, keys_ok,
+                                                     monkeypatch):
+    """CLEO_COST_GUARD=on: spend_high from the guard's 24 h sum (provider
+    spend, the owner's included, the cost tests' not) and spend_cap from
+    its breaker — no longer the daily cap's ledger sum."""
+    from backend import guard
+    monkeypatch.setenv("CLEO_SPEND_ALERT_USD_PER_DAY", "50")
+    monkeypatch.setenv("CLEO_SPEND_CAP_USD_PER_DAY", "5")
+    _spent(80.0)                                   # the old sum: over both
+    assert _status(client) == ["spend_high", "spend_cap"]
+    box = {"usd": 10.0, "state": "open"}
+    monkeypatch.setattr(guard, "mode", lambda: "on")
+    monkeypatch.setattr(guard, "status_usd", lambda: box["usd"])
+    monkeypatch.setattr(guard, "breaker_state", lambda: box["state"])
+    assert _status(client) == []
+    box.update(usd=50.0, state="uploads")
+    assert _status(client) == ["spend_high", "spend_cap"]
+    box.update(usd=None, state="all")             # not known yet
+    assert _status(client) == ["spend_cap"]
+
+
 # ── the provider keys (backend/provider_keys.py) ─────────────────────
 
 

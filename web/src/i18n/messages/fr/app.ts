@@ -408,6 +408,8 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts vient d'être mis à jour. Recharge la page et importe à nouveau la vidéo.",
   "app.errors.emptyFile": "Ce fichier est vide. Choisis un fichier vidéo.",
   "app.errors.betaFullToday": "La bêta est complète pour aujourd'hui. Réessaie demain.",
+  "app.errors.noAccess": "CleoCuts est en bêta fermée pour le moment. Seuls les comptes approuvés peuvent importer et exporter des vidéos.",
+  "app.errors.usageLimit": "Ton compte a utilisé beaucoup de puissance de calcul. Tu pourras de nouveau importer et exporter des vidéos à partir de {time}. Modifier et télécharger restent possibles.",
   "app.warnings.scriptUnsupported": "Les sous-titres ne sont pas encore disponibles pour l'écriture de cette langue.",
   "app.warnings.smartcamFailed": "Le suivi de l'intervenant n'a pas fonctionné pour cette vidéo, elle a donc été recadrée au centre.",
   "app.audio.silent": "Le son semble muet — vérifie que ton micro est allumé et non coupé.",
