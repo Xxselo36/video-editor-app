@@ -324,3 +324,14 @@ describe("a stopped upload is one no page runs, marked or not", () => {
   });
 });
 
+
+describe("the job made of an upload (v2)", () => {
+  it("keeps the source's picture read at the pick, for the time its analysis takes", async () => {
+    const r = await running("upl-pic");
+    const picture = { width: 1080, height: 1920, fps: 30 };
+    r.recordJobCreated("upl-pic", "job-pic", { ...info, captionPreset: "", picture });
+    const store = await import("@/features/jobs/jobsStore");
+    await vi.waitFor(() => expect(store.getLocalJob("job-pic")).toMatchObject({ filename: "lauf.mov", picture }));
+    expect(store.getLocalJob("upl-pic")).toBeNull();
+  });
+});

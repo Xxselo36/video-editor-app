@@ -250,6 +250,26 @@ describe("the gate in uploadJob", () => {
     await done;
   });
 
+  it("the job's record keeps the picture read at the pick (the time its analysis takes); none read, none kept", async () => {
+    uploadResumable.mockResolvedValue({ storage_key: "uploads/k5", release: async () => {} });
+    const picture = { width: 2160, height: 3840, fps: 59.94 };
+    const first = await run({ duration: 300, picture });
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
+    FakeXhr.sent[0].answer(200, '{"id":"j5"}');
+    await first.done;
+    const created = vi.mocked(first.records.recordJobCreated).mock.calls;
+    expect(created.at(-1)?.slice(0, 2)).toEqual(["upl-1", "j5"]);
+    expect(created.at(-1)?.[2]).toMatchObject({ filename: "clip.mp4", picture });
+    // Read here, without a picture (a WebM): none.
+    readVideoMeta.mockResolvedValueOnce({ duration: 30, picture: null });
+    const second = await run();
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(2));
+    FakeXhr.sent[1].answer(200, '{"id":"j6"}');
+    await second.done;
+    expect(created.at(-1)?.[1]).toBe("j6");
+    expect(created.at(-1)?.[2]).not.toHaveProperty("picture");
+  });
+
   it("read here (no length from the pick): the header's length refuses a too-long video before any byte goes up", async () => {
     // 45 minutes by the file's header, the <video> element nowhere in
     // sight: refused with the deployment's cap, nothing uploaded.

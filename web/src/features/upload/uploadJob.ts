@@ -480,13 +480,15 @@ export async function uploadJob(
         params: limit.params,
       });
     }
-    // The project's record once the job exists.
+    // The project's record once the job exists (the picture: the time
+    // its analysis takes, features/jobs/projects analysisEta).
     const jobInfo = () => ({
       filename: targetFile.name,
       fileSize: targetFile.size,
       presetId: selectedPreset,
       presetLabel: presetInfo ? tEn(presetInfo.labelKey) : null,
       captionPreset: readSettings(settings).caption_preset ?? "",
+      ...(picture ? { picture } : {}),
     });
     // Stored with the job so the server-side project list has names.
     const appendJobFields = (form: FormData) => {
