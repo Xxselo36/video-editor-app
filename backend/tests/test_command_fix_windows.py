@@ -2,12 +2,15 @@
 long transcripts. It sent every word in one call with a 30 s timeout and
 max_tokens 800: on a 60-minute take (~9,000 words) the call timed out or
 its answer was cut, and every "Cleo cut / keep" correction was lost
-without a word. Now a transcript of more than _COMMAND_FIX_WINDOW words
-goes out in overlapping windows, each correction counted once (by the
-window that owns its first word), a failing window costing only its own
-words, at most _COMMAND_FIX_MAX_WINDOWS calls and nothing started after
-_COMMAND_FIX_BUDGET_S. A transcript of one window is the very request it
-always was, with the same result (proved against the code before)."""
+without a word. Now a transcript of more than _COMMAND_FIX_SINGLE words
+(longer than any take the 30-minute cap admits: only once a cap is
+raised) goes out in overlapping windows of at most _COMMAND_FIX_WINDOW
+words, each correction counted once (by the window that owns its first
+word), a failing window costing only its own words, at most
+_COMMAND_FIX_MAX_WINDOWS calls and nothing started after
+_COMMAND_FIX_BUDGET_S. Up to _COMMAND_FIX_SINGLE words it is the very
+request it always was, with the same result (proved against the code
+before)."""
 from __future__ import annotations
 
 import copy
@@ -22,6 +25,7 @@ import pytest
 from backend import costs, llm
 
 N60 = 9000            # words of a 60-minute take (8,900 measured)
+N30_FAST = 6000       # 30 minutes at 200 words a minute: still one call
 
 
 class _Resp:
@@ -119,11 +123,17 @@ def _run(model, words, **kw):
 
 
 @pytest.mark.parametrize("n,windows", [
-    (1, 1), (1500, 1), (1501, 2), (3000, 2), (3001, 3), (N60, 6),
+    # every take the 30-minute cap admits (production): one call
+    (1, 1), (1500, 1), (1501, 1), (3000, 1), (4500, 1), (N30_FAST, 1),
+    # longer ones: windows of at most _COMMAND_FIX_WINDOW words
+    (N30_FAST + 1, 5), (7500, 5), (7501, 6), (N60, 6),
     (24_000, 16), (24_001, 16), (40_000, 16)])
 def test_the_window_plan(n, windows):
     plan = llm._command_windows(n)
     assert len(plan) == windows
+    if windows == 1:
+        assert plan == [llm._Window(0, n, 0, n)]
+        return
     # the own parts tile the transcript from 0 (up to the window cap),
     # none larger than a window; every window sees the overlap around
     # its part and never more than a window + both overlaps
@@ -139,9 +149,24 @@ def test_the_window_plan(n, windows):
         assert w.hi - w.lo <= llm._COMMAND_FIX_WINDOW + 2 * llm._COMMAND_FIX_OVERLAP
     if n <= llm._COMMAND_FIX_WINDOW * 16:
         # equal parts (a full window and a scrap would leave the scrap
-        # little to read): 1,501 words are 751 + 750, not 1,500 + 1
+        # little to read): 7,501 words are 6 × 1,251 (the last 1,246),
+        # not 5 × 1,500 + 1
         sizes = [w.own_hi - w.own_lo for w in plan]
         assert max(sizes) - min(sizes) < len(plan)
+
+
+@pytest.mark.parametrize("n", [1501, 3000, 4500, N30_FAST])
+def test_every_take_the_30_minute_cap_admits_is_one_call(model, n):
+    """Ten to thirty minutes of speech (production's cap): the one call
+    with every word it always was, no part note, no window."""
+    words = _long(n, [10, n // 2, n - 2])
+    tr = _run(model, words)
+    [call] = model.calls
+    assert [t["i"] for t in call["tokens"]] == list(range(n))
+    assert call["system"] == llm._command_fix_system("Cleo", "de")
+    assert "this part holds" not in call["system"]
+    assert sorted(c["range"][0] for c in tr["_command_corrections"]) == [
+        10, n // 2, n - 2]
 
 
 def test_a_60_minute_take_goes_out_in_windows(model):
@@ -191,9 +216,9 @@ def test_a_seam_command_counts_for_the_window_that_owns_its_first_word(
     one's correction of it (other boundaries, other words) never lands
     on tokens the first one corrected, and a window's answer about
     words it doesn't own or didn't see is ignored."""
-    plan = llm._command_windows(3001)
+    plan = llm._command_windows(7501)
     seam = plan[0].own_hi
-    words = _long(3001, [seam - 1])
+    words = _long(7501, [seam - 1])
     model.plan = plan
 
     def second(tokens):
@@ -525,9 +550,10 @@ def _random_answer(rng, n):
 
 
 def test_a_short_transcript_ends_as_it_always_did(monkeypatch, capsys):
-    """400 short transcripts (up to one window, 1,500 words) and model
-    answers of every shape: the new code leaves exactly the transcript
-    and the log line the code before windows did."""
+    """400 transcripts of up to one call (_COMMAND_FIX_SINGLE, 6,000
+    words: every take the 30-minute cap admits) and model answers of
+    every shape: the new code leaves exactly the transcript and the log
+    line the code before windows did."""
     rng = random.Random(20261219)
     answer = {}
 
@@ -536,7 +562,8 @@ def test_a_short_transcript_ends_as_it_always_did(monkeypatch, capsys):
             return _Resp(answer["text"])
     monkeypatch.setattr(llm, "_client",
                         lambda: types.SimpleNamespace(messages=Messages()))
-    sizes = [1, 2, 3, 1500, 1499] + [rng.randrange(1, 1501) for _ in range(395)]
+    sizes = ([1, 2, 3, 1500, 1499, 1501, N30_FAST - 1, N30_FAST]
+             + [rng.randrange(1, N30_FAST + 1) for _ in range(392)])
     for n in sizes:
         words = [rng.choice(["clear", "finish.", "Klio", "kip.", "Hallo",
                              "wir", "gehen", "los", "Kaffee", "äh"])

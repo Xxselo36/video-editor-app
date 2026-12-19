@@ -48,16 +48,19 @@ _CLEANUP_CHUNK = 100
 _CLEANUP_PARALLEL = 4
 _MAX_TOKENS_COMMAND_FIX = 800
 _MAX_TOKENS_SOCIAL = 800
-# The voice-command fix sends every word with its index. One call holds
-# about ten minutes of speech; a 60-minute take (~9,000 words) ran into
-# the 30 s timeout or _MAX_TOKENS_COMMAND_FIX, and its "Cleo cut / keep"
-# corrections were lost without a word. A transcript of more than
-# _COMMAND_FIX_WINDOW words goes out in windows of at most that many
-# (each its own call, _COMMAND_FIX_PARALLEL at a time), every window
-# also seeing _COMMAND_FIX_OVERLAP words on each side: a command said
-# across a seam is whole in the window that owns its first word, and
-# only that window's correction of it counts. Up to one window: the very
-# request it always was.
+# The voice-command fix sends every word with its index, in one call
+# for every take production's 30-minute cap admits: up to
+# _COMMAND_FIX_SINGLE words (30 minutes at 200 words a minute; speech
+# runs about 150) it is the very request it always was. A 60-minute take
+# (~9,000 words) ran into the 30 s timeout or _MAX_TOKENS_COMMAND_FIX,
+# and its "Cleo cut / keep" corrections were lost without a word. So a
+# longer transcript (only once a length cap is raised) goes out in
+# windows of at most _COMMAND_FIX_WINDOW words, about ten minutes of
+# speech (each its own call, _COMMAND_FIX_PARALLEL at a time), every
+# window also seeing _COMMAND_FIX_OVERLAP words on each side: a command
+# said across a seam is whole in the window that owns its first word,
+# and only that window's correction of it counts.
+_COMMAND_FIX_SINGLE = 6000
 _COMMAND_FIX_WINDOW = 1500
 _COMMAND_FIX_OVERLAP = 40
 _COMMAND_FIX_PARALLEL = 4
@@ -349,10 +352,10 @@ class _Window(NamedTuple):
 
 def _command_windows(n: int) -> list[_Window]:
     """The calls for a transcript of `n` tokens: one up to
-    _COMMAND_FIX_WINDOW; else equal parts of at most that many (at most
-    _COMMAND_FIX_MAX_WINDOWS of them — tokens after those go nowhere),
-    each seeing _COMMAND_FIX_OVERLAP tokens on either side."""
-    if n <= _COMMAND_FIX_WINDOW:
+    _COMMAND_FIX_SINGLE; else equal parts of at most _COMMAND_FIX_WINDOW
+    (at most _COMMAND_FIX_MAX_WINDOWS of them — tokens after those go
+    nowhere), each seeing _COMMAND_FIX_OVERLAP tokens on either side."""
+    if n <= _COMMAND_FIX_SINGLE:
         return [_Window(0, n, 0, n)]
     k = math.ceil(n / _COMMAND_FIX_WINDOW)
     size = (math.ceil(n / k) if k <= _COMMAND_FIX_MAX_WINDOWS
@@ -490,8 +493,9 @@ def correct_voice_commands(
     word tokens IN PLACE so downstream voice-trigger / scene-trigger
     detection sees clean command phrases.
 
-    A transcript of up to _COMMAND_FIX_WINDOW tokens is one call, as it
-    always was; a longer one goes out in overlapping windows
+    A transcript of up to _COMMAND_FIX_SINGLE tokens (every take the
+    30-minute cap admits) is one call, as it always was; a longer one
+    goes out in overlapping windows
     (_command_windows, _command_fix_answers): a window's correction
     counts only when its first token is in the window's own part and
     its last within what the window saw, and none touches tokens an
