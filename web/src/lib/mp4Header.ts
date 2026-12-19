@@ -9,10 +9,17 @@
  * The same readings as the server's probe (ffprobe; backend/length_cap.py
  * decides the class from them):
  *   - length: mvhd's duration / timescale (ffprobe's format duration);
- *   - size: each video track's stored picture — its sample entry in stsd
- *     (what ffprobe calls width / height), else tkhd's width / height —
- *     turned by tkhd's display matrix: at 90 / 270 degrees (a phone held
- *     upright) width and height swap; the short side stays;
+ *   - size: each video track's stored picture — its sample entry in stsd,
+ *     else tkhd's width / height — turned by tkhd's display matrix: at
+ *     90 / 270 degrees (a phone held upright) width and height swap; the
+ *     short side stays. Not quite ffprobe's width / height: for H.264 and
+ *     HEVC ffprobe takes the size from the stream itself (its SPS, after
+ *     cropping), which the entry only repeats. Where the two differ — an
+ *     entry of 1920 × 1088 for a stream cropped to 1080 — this reads 1088
+ *     (heavy, held to that cap before the upload) where POST /jobs reads
+ *     1080 (light); the other way round (an entry of 1080 for an uncropped
+ *     1088 stream) it would be refused only after the upload. Every phone
+ *     and ffmpeg file tried agreed; the SPS isn't read here;
  *   - frame rate: the average one, the samples over their duration (stts,
  *     in mdhd's timescale: ffprobe's avg_frame_rate). The server judges a
  *     bursty VFR source (a screen recording: its average far from its
@@ -275,7 +282,8 @@ async function readTrak(r: Reader, trak: Box, budget: { left: number }): Promise
   const stsd = parseStsd(await payload(r, inStbl?.find((b) => b.type === "stsd"), 44));
   const fps = stts && stts.size - stts.header <= MAX_STTS_BYTES ? parseStts(await payload(r, stts, MAX_STTS_BYTES), timescale) : null;
 
-  // The stored size: the sample entry's (what the server's probe reads),
+  // The stored size: the sample entry's (what the server's probe reads
+  // for most files; see the top of this file for H.264 / HEVC cropping),
   // else tkhd's presentation size.
   const stored = stsd ?? (tkhd && sane(tkhd.width) && sane(tkhd.height) ? { width: Math.round(tkhd.width), height: Math.round(tkhd.height) } : null);
   const rotation = tkhd?.rotation ?? 0;
