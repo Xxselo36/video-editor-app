@@ -89,7 +89,15 @@ describe("retryUpload", () => {
   it("from a tile (no options), an upload the start screen started: its gate and callbacks go on, and the thumbnail along", async () => {
     const gate = createGate();
     gate.open();
-    const start: StartPart = { gate, duration: 7, onCard: vi.fn(), onSettingsRead: vi.fn(), onStarting: vi.fn(), onEnd: vi.fn() };
+    const start: StartPart = {
+      gate,
+      duration: 7,
+      picture: { width: 1080, height: 1920, fps: 30 },
+      onCard: vi.fn(),
+      onSettingsRead: vi.fn(),
+      onStarting: vi.fn(),
+      onEnd: vi.fn(),
+    };
     const s = await failed("upl-e", "blob:start", start);
     const { retryUpload } = await import("./uploadControls");
     expect(retryUpload("upl-e")).toBe(true);

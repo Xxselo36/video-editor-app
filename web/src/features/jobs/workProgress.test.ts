@@ -21,6 +21,7 @@ import {
   workLine,
 } from "./workProgress";
 
+type Picture = { width: number; height: number; fps: number };
 const tEn: TFn = (key, vars) => translate("en", key, vars);
 const tDe: TFn = (key, vars) => translate("de", key, vars);
 
@@ -135,6 +136,17 @@ describe("the percent shown while the analysis runs: the server's or the time's,
     expect(estimatePercent({ duration: 180, startedAt: null, now: T0 })).toBeNull();
   });
 
+  it("a heavier picture moves slower: 5 min of 4K60 (660 s) against 5 min of 1080p (100 s)", () => {
+    const at = (seconds: number, picture: { width: number; height: number; fps: number } | null) =>
+      estimatePercent({ duration: 300, picture, startedAt: T0, now: T0 + seconds * 1000 })!;
+    const uhd60 = { width: 3840, height: 2160, fps: 60 };
+    // Half of each one's estimate: the same percent.
+    expect(at(50, null)).toBe(50);
+    expect(at(330, uhd60)).toBe(50);
+    expect(at(50, uhd60)).toBeLessThan(at(50, null));
+    expect(at(50, { width: 1080, height: 1920, fps: 30 })).toBe(at(50, null));
+  });
+
   it("the server's own percent once it is ahead of the estimate", () => {
     expect(shownPercent(null, 1, est(30))).toBe(est(30));
     expect(shownPercent(null, 95.4, est(30))).toBe(95);
@@ -169,14 +181,38 @@ describe("the percent shown while the analysis runs: the server's or the time's,
 describe("the time left", () => {
   const T0 = Date.UTC(2026, 11, 5, 10, 0, 0);
   /** `seconds` after the analysis began, the percent shown `percent`. */
-  const at = (duration: number | null, seconds: number, percent: number | null = 40) =>
-    timeLeft({ duration, startedAt: T0, now: T0 + seconds * 1000, percent });
+  const at = (duration: number | null, seconds: number, percent: number | null = 40, picture: Picture | null = null) =>
+    timeLeft({ duration, picture, startedAt: T0, now: T0 + seconds * 1000, percent });
   const kinds = (l: ReturnType<typeof timeLeft>[]) => l.map((x) => (x?.kind === "minutes" ? x.n : x?.kind));
 
   it("from the video's length: a 10-minute video takes about 175 s", () => {
     expect(at(600, 10)).toEqual({ kind: "minutes", n: 3 });
     expect(at(600, 60)).toEqual({ kind: "minutes", n: 2 });
     expect(at(600, 120)).toEqual({ kind: "underMinute" });
+  });
+
+  it("long 1080p jobs: 30 min of video about 8 min, an hour about 16 min", () => {
+    const p1080 = { width: 1080, height: 1920, fps: 30 };
+    expect(at(1800, 0, 3, p1080)).toEqual({ kind: "minutes", n: 8 });
+    expect(at(1800, 200, 40, p1080)).toEqual({ kind: "minutes", n: 5 });
+    expect(at(1800, 475, 90, p1080)).toEqual({ kind: "almost" });
+    expect(at(3600, 0, 3, p1080)).toEqual({ kind: "minutes", n: 16 });
+    // Unknown here (another device's upload): the same.
+    expect(at(3600, 0, 3)).toEqual({ kind: "minutes", n: 16 });
+  });
+
+  it("4K60 jobs (the picture read at the pick): 2 s per second of video plus 60 s", () => {
+    const uhd60 = { width: 2160, height: 3840, fps: 60 };
+    // 5 min: 660 s, not the 100 s of 5 min of 1080p.
+    expect(at(300, 10, 3, uhd60)).toEqual({ kind: "minutes", n: 11 });
+    expect(at(300, 10, 3)).toEqual({ kind: "minutes", n: 2 });
+    // Where 1080p would say it takes longer than usual, 4K60 still counts down.
+    expect(at(300, 200, 40)).toEqual({ kind: "slow" });
+    expect(at(300, 200, 40, uhd60)).toEqual({ kind: "minutes", n: 8 });
+    // 30 min: 3660 s, 61 min.
+    expect(at(1800, 0, 3, uhd60)).toEqual({ kind: "minutes", n: 61 });
+    expect(at(1800, 3650, 90, uhd60)).toEqual({ kind: "underMinute" });
+    expect(at(1800, 3660, 90, uhd60)).toEqual({ kind: "almost" });
   });
 
   it("whole minutes while more than one is left, under a minute down to 5 s", () => {

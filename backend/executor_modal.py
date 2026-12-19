@@ -423,7 +423,8 @@ class _Channel:
         return v if isinstance(v, dict) else None
 
     def read_gate(self) -> dict | None:
-        """The container's measured length, once it is there."""
+        """The container's measured length (and the streams of its copy),
+        once it is there."""
         if self.d is None:
             return None
         try:
@@ -465,7 +466,7 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
             size: float | None,
             progress: Callable[[Any, float], None] | None = None,
             cancel_check: Callable[[], bool] | None = None,
-            gate: Callable[[float | None], dict[str, Any]] | None = None,
+            gate: Callable[..., dict[str, Any]] | None = None,
             on_spawned: Callable[[str], None] | None = None
             ) -> dict[str, Any]:
     """One analysis on Modal: spawn analyze_r2, wait (bounded), copy its
@@ -474,11 +475,13 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
     Raises InterruptedError when cancel_check says so (the call is
     cancelled), ModalIngestError when Modal couldn't deliver.
 
-    `gate` (an upload of unknown length): the container measures its
-    copy and waits; gate(seconds) runs the API's length gate and returns
-    the settings to analyse with — what it raises (a refusal) is raised
-    here, the call cancelled. `on_spawned(call_id)` stores the call's id
-    on the task (orphan cleanup)."""
+    `gate` (an upload of unknown length or class): the container
+    measures its copy and waits; gate(seconds, streams) — streams:
+    ffprobe's of the copy, None from a container that sent none — runs
+    the API's length gate and returns the settings to analyse with —
+    what it raises (a refusal) is raised here, the call cancelled.
+    `on_spawned(call_id)` stores the call's id on the task (orphan
+    cleanup)."""
     from backend import pipeline
     pipeline._bound_modal_throttling()
     try:
@@ -590,7 +593,8 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
                 if asked is not None:
                     gated = True
                     try:
-                        verdict = gate(asked.get("seconds"))
+                        verdict = gate(asked.get("seconds"),
+                                       asked.get("streams"))
                     except BaseException as e:
                         gate_exc = e
                         try:

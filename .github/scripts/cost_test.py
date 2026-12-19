@@ -19,6 +19,9 @@ Profiles (PROFILES below):
   iphone4kloop iphone4khdr at 28 Mbit/s with a 30 s picture looped (built
                in minutes: 10 min ≈ 2.1 GB) — the big-upload case
                (iphone4kloop:10), e.g. for the Modal analysis
+  iphone4k60loop 4K 60p HEVC 10-bit HLG ~100 Mbit/s, looped like
+               iphone4kloop: what new iPhones record by default (about
+               750 MB a minute; 5 min ≈ 3.8 GB, under the single-PUT limit)
 Presets mirror web/src/features/start/presets.legacy.ts PRESETS (default: tiktok).
 A bare number means "synthetic". Files over 90 MB go straight to R2
 like in the web app. Jobs are tagged _cost_test so /admin/costs can
@@ -94,6 +97,11 @@ PROFILES: dict[str, dict] = {
     "iphone4kloop": {"w": 2160, "h": 3840, "fps": 30, "vb": "28M", "noise": 6,
                      "codec": _HLG, "preset": "superfast", "rotate": True,
                      "audio": _PHONE_AUDIO, "loop_s": 30},
+    # New iPhones' default (4K 60 fps HDR, about 100 Mbit/s): the source
+    # whose analysis costs the most per minute.
+    "iphone4k60loop": {"w": 2160, "h": 3840, "fps": 60, "vb": "100M",
+                       "noise": 6, "codec": _HLG, "preset": "superfast",
+                       "rotate": True, "audio": _PHONE_AUDIO, "loop_s": 30},
 }
 
 # web/src/features/start/presets.legacy.ts PRESETS[*].settings, as sent by

@@ -36,8 +36,10 @@ export function ProcessingFrame({ job, project, wide }: { job: JobStatus; projec
   const now = useNow(5_000);
   const queued = isQueued(job);
   const started = useWorkStart(job.id, toMsTime(job.analysis_started_at), !queued, now);
-  const { shown: pct, server } = usePercent(job.id, job.progress, { duration: job.duration, startedAt: started, now });
-  const left = timeLeft({ duration: job.duration, startedAt: started, now, percent: server });
+  // (The picture: this device's reading at the pick, as on its row.)
+  const { picture } = project;
+  const { shown: pct, server } = usePercent(job.id, job.progress, { duration: job.duration, picture, startedAt: started, now });
+  const left = timeLeft({ duration: job.duration, picture, startedAt: started, now, percent: server });
   const line = queued ? queueLine(job.queue_position, t) : workLine(left, t, lang);
   return (
     <div className={ps.player} data-shape={wide ? "wide" : "tall"} data-testid="processing" data-phase="analyzing">

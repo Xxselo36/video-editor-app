@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, NamedTuple
 
 from backend import costs, errors
 
@@ -46,6 +48,29 @@ _CLEANUP_CHUNK = 100
 _CLEANUP_PARALLEL = 4
 _MAX_TOKENS_COMMAND_FIX = 800
 _MAX_TOKENS_SOCIAL = 800
+# The voice-command fix sends every word with its index, in one call
+# for every take production's 30-minute cap admits: up to
+# _COMMAND_FIX_SINGLE words (30 minutes at 200 words a minute; speech
+# runs about 150) it is the very request it always was. A 60-minute take
+# (~9,000 words) ran into the 30 s timeout or _MAX_TOKENS_COMMAND_FIX,
+# and its "Cleo cut / keep" corrections were lost without a word. So a
+# longer transcript (only once a length cap is raised) goes out in
+# windows of at most _COMMAND_FIX_WINDOW words, about ten minutes of
+# speech (each its own call, _COMMAND_FIX_PARALLEL at a time), every
+# window also seeing _COMMAND_FIX_OVERLAP words on each side: a command
+# said across a seam is whole in the window that owns its first word,
+# and only that window's correction of it counts.
+_COMMAND_FIX_SINGLE = 6000
+_COMMAND_FIX_WINDOW = 1500
+_COMMAND_FIX_OVERLAP = 40
+_COMMAND_FIX_PARALLEL = 4
+# Bounded cost: at most this many windows (24,000 words, more than two
+# hours of speech); words after them keep what Whisper heard.
+_COMMAND_FIX_MAX_WINDOWS = 16
+# Bounded time: a window that hasn't started this long after the step
+# began is left out (each call is bounded by _TIMEOUT_S and one retry).
+_COMMAND_FIX_BUDGET_S = 150.0
+_clock = time.monotonic
 
 # Every call here is a soft step (the pipeline goes on without it), and
 # they run inside analysis / render slots: the SDK defaults (10 min
@@ -252,59 +277,10 @@ def _extract_json(text: str) -> Any | None:
         return None
 
 
-def correct_voice_commands(
-    transcription: dict[str, Any],
-    language: str | None = None,
-    brand: str = "Cleo",
-) -> dict[str, Any]:
-    """Post-process Whisper transcription to fix misheard voice commands.
-
-    Whisper often mangles 'Cleo <cmd>' in mixed-language audio:
-    'Cleo restart' → 'Cleo is what', 'Cleo finish' → 'Clear finish',
-    'Cleo start' → 'Cleo ist ab'. Hand-coding every variant is
-    whack-a-mole; the LLM sees full context and can identify likely
-    commands even in novel mishearings.
-
-    Runs on the raw whisper transcription (segments with per-word
-    timestamps). For each identified correction, mutates the affected
-    word tokens IN PLACE so downstream voice-trigger / scene-trigger
-    detection sees clean command phrases.
-
-    Args:
-        transcription: Whisper output {segments: [{words: [...]}]}.
-        language: ISO code hint for the LLM.
-        brand: canonical wake word.
-
-    Returns:
-        The transcription (same object, mutated) plus a debug list of
-        corrections applied under key '_command_corrections'.
-
-    Soft-fails on no key / model error — returns transcription unchanged.
-    """
-    if not transcription:
-        return transcription
-    if _skip("command_fix"):
-        return transcription
-    client = _client()
-    if client is None:
-        return transcription
-
-    # Flatten all words with global index
-    all_words: list[dict[str, Any]] = []
-    for seg in transcription.get("segments") or []:
-        for w in seg.get("words") or []:
-            all_words.append(w)
-    if not all_words:
-        return transcription
-
-    # Build a compact indexed transcript for the LLM
-    indexed = [
-        {"i": i, "w": (w.get("word", "") or "").strip()}
-        for i, w in enumerate(all_words)
-    ]
+def _command_fix_system(brand: str, language: str | None) -> str:
+    """The command fix's system prompt (the same for every window)."""
     lang_hint = f"Spoken language: {language}." if language else ""
-
-    system = f"""You correct misheard voice commands in a video transcript.
+    return f"""You correct misheard voice commands in a video transcript.
 
 The user records short videos with these voice commands to control
 editing at recording time:
@@ -352,8 +328,75 @@ Respond with ONLY a JSON object:
 Empty corrections list is a valid answer.
 """
 
-    user_msg = json.dumps({"tokens": indexed}, ensure_ascii=False)
 
+def _command_fix_part(lo: int, hi: int, n: int) -> str:
+    """What a window's call is told about its place in a long transcript
+    (appended to the system prompt; a transcript of one window gets
+    nothing)."""
+    return (f"\nThis transcript is long, so it comes in parts: this part "
+            f"holds tokens {lo} to {hi - 1} of {n}. Use the indices as "
+            f"given. The video starts at token 0 and ends at token {n - 1}; "
+            f"a part that begins or ends elsewhere begins or ends in the "
+            f"middle of the video.\n")
+
+
+class _Window(NamedTuple):
+    """Tokens [lo, hi) go out in one call; the window owns the
+    corrections whose first token is in [own_lo, own_hi) (its own part:
+    the rest is the overlap it sees of its neighbours)."""
+    lo: int
+    hi: int
+    own_lo: int
+    own_hi: int
+
+
+def _command_windows(n: int) -> list[_Window]:
+    """The calls for a transcript of `n` tokens: one up to
+    _COMMAND_FIX_SINGLE; else equal parts of at most _COMMAND_FIX_WINDOW
+    (at most _COMMAND_FIX_MAX_WINDOWS of them — tokens after those go
+    nowhere), each seeing _COMMAND_FIX_OVERLAP tokens on either side."""
+    if n <= _COMMAND_FIX_SINGLE:
+        return [_Window(0, n, 0, n)]
+    k = math.ceil(n / _COMMAND_FIX_WINDOW)
+    size = (math.ceil(n / k) if k <= _COMMAND_FIX_MAX_WINDOWS
+            else _COMMAND_FIX_WINDOW)
+    out: list[_Window] = []
+    for j in range(min(k, _COMMAND_FIX_MAX_WINDOWS)):
+        own_lo, own_hi = j * size, min(n, (j + 1) * size)
+        if own_lo >= own_hi:
+            break
+        out.append(_Window(max(0, own_lo - _COMMAND_FIX_OVERLAP),
+                           min(n, own_hi + _COMMAND_FIX_OVERLAP),
+                           own_lo, own_hi))
+    return out
+
+
+def _salvage_corrections(text: str) -> list[Any]:
+    """The complete entries of an answer's "corrections" list that was
+    cut short (max_tokens): those before the cut, in order."""
+    m = re.search(r'"corrections"\s*:\s*\[', text or "")
+    if not m:
+        return []
+    decoder = json.JSONDecoder()
+    out: list[Any] = []
+    pos = m.end()
+    while True:
+        while pos < len(text) and text[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= len(text) or text[pos] != "{":
+            return out
+        try:
+            entry, pos = decoder.raw_decode(text, pos)
+        except json.JSONDecodeError:
+            return out
+        out.append(entry)
+
+
+def _command_fix_call(client, system: str, tokens: list[dict]) -> list[Any]:
+    """One command-fix call on `tokens`: the corrections it answered, in
+    its order ([] when it fails or finds none). An answer cut at
+    max_tokens keeps its complete corrections."""
+    user_msg = json.dumps({"tokens": tokens}, ensure_ascii=False)
     try:
         resp = client.messages.create(
             model=_MODEL_COMMAND_FIX,
@@ -369,14 +412,141 @@ Empty corrections list is a valid answer.
     except Exception as e:
         print(f"[llm] command-fix call failed: {_failure(e)}", flush=True)
         _note_failure("command_fix", e)
-        return transcription
+        return []
 
     parsed = _extract_json(text)
-    if not isinstance(parsed, dict):
+    corrections = (parsed.get("corrections") or []
+                   if isinstance(parsed, dict) else [])
+    if not isinstance(corrections, list):
+        corrections = []
+    if getattr(resp, "stop_reason", None) == "max_tokens":
+        if not isinstance(parsed, dict):
+            corrections = _salvage_corrections(text)
+        print(f"[llm] command-fix answer cut at max_tokens ({len(tokens)} "
+              f"tokens): {len(corrections)} complete correction(s) kept",
+              flush=True)
+        costs.record_event("llm_truncated:command_fix")
+    return corrections
+
+
+def _command_fix_answers(client, system: str, indexed: list[dict],
+                         windows: list[_Window]) -> list[list[Any]]:
+    """Each window's corrections, in window order: one call for one
+    window (the request it always was); else up to _COMMAND_FIX_PARALLEL
+    at a time, each its own call and timeout, reporting to the caller's
+    observer and cost bucket — a window not started within
+    _COMMAND_FIX_BUDGET_S of the first is left out."""
+    if len(windows) == 1:
+        w = windows[0]
+        return [_command_fix_call(client, system, indexed[w.lo:w.hi])]
+    from concurrent.futures import ThreadPoolExecutor
+    n = len(indexed)
+    obs = _observer()
+    started = _clock()
+    late: list[int] = []
+
+    def run(k: int) -> tuple[list[Any], dict[str, float]]:
+        w = windows[k]
+        if _clock() - started > _COMMAND_FIX_BUDGET_S:
+            late.append(k)
+            return [], {}
+        part = system + _command_fix_part(w.lo, w.hi, n)
+        usage: dict[str, float] = {}
+        with costs.collecting(usage):
+            if obs is None:
+                return _command_fix_call(client, part,
+                                         indexed[w.lo:w.hi]), usage
+            with observing(obs):
+                return _command_fix_call(client, part,
+                                         indexed[w.lo:w.hi]), usage
+
+    with ThreadPoolExecutor(
+            max_workers=min(_COMMAND_FIX_PARALLEL, len(windows)),
+            thread_name_prefix="llm-cmdfix") as pool:
+        results = list(pool.map(run, range(len(windows))))
+    for _answer, usage in results:
+        costs.merge(usage)
+    if late:
+        print(f"[cmd-fix] {len(late)} of {len(windows)} windows left out: "
+              f"not started within {_COMMAND_FIX_BUDGET_S:.0f} s", flush=True)
+        costs.record_event("llm_partial:command_fix")
+        if obs is not None:
+            obs.skipped.append("command_fix")
+    return [answer for answer, _usage in results]
+
+
+def correct_voice_commands(
+    transcription: dict[str, Any],
+    language: str | None = None,
+    brand: str = "Cleo",
+) -> dict[str, Any]:
+    """Post-process Whisper transcription to fix misheard voice commands.
+
+    Whisper often mangles 'Cleo <cmd>' in mixed-language audio:
+    'Cleo restart' → 'Cleo is what', 'Cleo finish' → 'Clear finish',
+    'Cleo start' → 'Cleo ist ab'. Hand-coding every variant is
+    whack-a-mole; the LLM sees full context and can identify likely
+    commands even in novel mishearings.
+
+    Runs on the raw whisper transcription (segments with per-word
+    timestamps). For each identified correction, mutates the affected
+    word tokens IN PLACE so downstream voice-trigger / scene-trigger
+    detection sees clean command phrases.
+
+    A transcript of up to _COMMAND_FIX_SINGLE tokens (every take the
+    30-minute cap admits) is one call, as it always was; a longer one
+    goes out in overlapping windows
+    (_command_windows, _command_fix_answers): a window's correction
+    counts only when its first token is in the window's own part and
+    its last within what the window saw, and none touches tokens an
+    earlier window corrected. A window that fails (timeout, an error, an
+    answer that isn't JSON) leaves its tokens as transcribed — the
+    others still count; one cut at max_tokens keeps its complete
+    corrections.
+
+    Args:
+        transcription: Whisper output {segments: [{words: [...]}]}.
+        language: ISO code hint for the LLM.
+        brand: canonical wake word.
+
+    Returns:
+        The transcription (same object, mutated) plus a debug list of
+        corrections applied under key '_command_corrections'.
+
+    Soft-fails on no key / model error — returns transcription unchanged.
+    """
+    if not transcription:
+        return transcription
+    if _skip("command_fix"):
+        return transcription
+    client = _client()
+    if client is None:
         return transcription
 
-    corrections = parsed.get("corrections") or []
-    if not corrections:
+    # Flatten all words with global index
+    all_words: list[dict[str, Any]] = []
+    for seg in transcription.get("segments") or []:
+        for w in seg.get("words") or []:
+            all_words.append(w)
+    if not all_words:
+        return transcription
+
+    # Build a compact indexed transcript for the LLM
+    indexed = [
+        {"i": i, "w": (w.get("word", "") or "").strip()}
+        for i, w in enumerate(all_words)
+    ]
+    system = _command_fix_system(brand, language)
+    windows = _command_windows(len(indexed))
+    if len(windows) > 1:
+        print(f"[cmd-fix] {len(indexed)} tokens in {len(windows)} windows",
+              flush=True)
+        if windows[-1].own_hi < len(indexed):
+            print(f"[cmd-fix] tokens {windows[-1].own_hi} to "
+                  f"{len(indexed) - 1} left out: more than "
+                  f"{_COMMAND_FIX_MAX_WINDOWS} windows", flush=True)
+    answers = _command_fix_answers(client, system, indexed, windows)
+    if not any(answers):
         return transcription
 
     # Apply corrections IN PLACE: replace the text of the token range
@@ -386,46 +556,64 @@ Empty corrections list is a valid answer.
     # (src/command_gate.py), and reads a crammed "cleo keep" as two
     # words (split_tokens).
     applied: list[dict[str, Any]] = []
-    for c in corrections:
-        try:
-            s_i = int(c.get("start_index"))
-            e_i = int(c.get("end_index"))
-            corrected = str(c.get("corrected_to", "")).strip()
-        except (TypeError, ValueError):
-            continue
-        if not corrected or s_i < 0 or e_i >= len(all_words) or e_i < s_i:
-            continue
+    # tokens an earlier window corrected (a command seen across a seam)
+    taken: set[int] = set()
+    dropped = 0
+    for win, corrections in zip(windows, answers):
+        mine: set[int] = set()
+        for c in corrections:
+            if not isinstance(c, dict):
+                continue
+            try:
+                s_i = int(c.get("start_index"))
+                e_i = int(c.get("end_index"))
+                corrected = str(c.get("corrected_to", "")).strip()
+            except (TypeError, ValueError):
+                continue
+            if not corrected or s_i < 0 or e_i >= len(all_words) or e_i < s_i:
+                continue
+            # The window's own command, and all of it in what it saw.
+            if not (win.own_lo <= s_i < win.own_hi and e_i < win.hi):
+                continue
+            if taken.intersection(range(s_i, e_i + 1)):
+                dropped += 1
+                continue
 
-        corr_tokens = corrected.split()
-        span = e_i - s_i + 1
-        # If the corrected phrase has the same token count as the
-        # span, do a 1:1 replace. Otherwise map best-effort: distribute
-        # tokens across the span, padding/joining as needed.
-        if len(corr_tokens) == span:
-            for offset, tok in enumerate(corr_tokens):
-                all_words[s_i + offset]["word"] = tok
-        elif len(corr_tokens) < span:
-            # Fewer corrected tokens than span → put them in the first
-            # slots, mark the rest as empty (they'll be stripped later)
-            for offset, tok in enumerate(corr_tokens):
-                all_words[s_i + offset]["word"] = tok
-            for offset in range(len(corr_tokens), span):
-                all_words[s_i + offset]["word"] = ""
-        else:
-            # More corrected tokens than span → cram the extras into
-            # the last slot as a single joined word.
-            for offset in range(span - 1):
-                all_words[s_i + offset]["word"] = corr_tokens[offset]
-            all_words[s_i + span - 1]["word"] = " ".join(corr_tokens[span - 1:])
+            corr_tokens = corrected.split()
+            span = e_i - s_i + 1
+            # If the corrected phrase has the same token count as the
+            # span, do a 1:1 replace. Otherwise map best-effort: distribute
+            # tokens across the span, padding/joining as needed.
+            if len(corr_tokens) == span:
+                for offset, tok in enumerate(corr_tokens):
+                    all_words[s_i + offset]["word"] = tok
+            elif len(corr_tokens) < span:
+                # Fewer corrected tokens than span → put them in the first
+                # slots, mark the rest as empty (they'll be stripped later)
+                for offset, tok in enumerate(corr_tokens):
+                    all_words[s_i + offset]["word"] = tok
+                for offset in range(len(corr_tokens), span):
+                    all_words[s_i + offset]["word"] = ""
+            else:
+                # More corrected tokens than span → cram the extras into
+                # the last slot as a single joined word.
+                for offset in range(span - 1):
+                    all_words[s_i + offset]["word"] = corr_tokens[offset]
+                all_words[s_i + span - 1]["word"] = " ".join(corr_tokens[span - 1:])
 
-        for offset in range(span):
-            all_words[s_i + offset]["cmd_fix"] = True
-        applied.append({
-            "range": [s_i, e_i],
-            "from": c.get("original", ""),
-            "to": corrected,
-        })
+            for offset in range(span):
+                all_words[s_i + offset]["cmd_fix"] = True
+            mine.update(range(s_i, e_i + 1))
+            applied.append({
+                "range": [s_i, e_i],
+                "from": c.get("original", ""),
+                "to": corrected,
+            })
+        taken |= mine
 
+    if dropped:
+        print(f"[cmd-fix] {dropped} correction(s) at a seam left to the "
+              "window before", flush=True)
     if applied:
         # where, never what: the corrections quote the transcript
         print(f"[cmd-fix] applied {len(applied)} correction(s) at token "

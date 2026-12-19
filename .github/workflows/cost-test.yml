@@ -14,7 +14,8 @@ on:
         description: >-
           profile:minutes[:preset], comma-separated. Profiles: synthetic,
           phone1080, phone4k, iphone1080hdr, iphone4khdr, iphone4kloop (4K
-          HEVC, ~2 GB at 10 min: iphone4kloop:10). Presets: tiktok
+          HEVC, ~2 GB at 10 min: iphone4kloop:10), iphone4k60loop (4K 60p
+          HDR ~100 Mbit/s, new iPhones' default; at most 5 min). Presets: tiktok
           (default), podcast, vlog, captions. See .github/scripts/cost_test.py
         required: false
         default: 'phone1080:2,phone1080:10,phone4k:3,iphone4khdr:3'

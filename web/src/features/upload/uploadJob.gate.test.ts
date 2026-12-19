@@ -18,12 +18,13 @@ vi.mock("@/lib/config", () => ({
   getConfig: async () => ({ limits: { max_upload_bytes: 10e9, max_seconds: 1800, min_seconds: 3 } }),
 }));
 const abortResumable = vi.fn<(o: { file: File }) => Promise<void>>(async () => {});
-const readVideoDuration = vi.fn(async () => 20);
+type Meta = { duration: number | null; picture: { width: number; height: number; fps: number } | null };
+const readVideoMeta = vi.fn(async (): Promise<Meta> => ({ duration: 20, picture: null }));
 const uploadResumable = vi.fn();
 vi.mock("@/lib/chunkedUpload", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/chunkedUpload")>()),
   abortResumable: (o: { file: File }) => abortResumable(o),
-  readVideoDuration: () => readVideoDuration(),
+  readVideoMeta: () => readVideoMeta(),
   resumableProgress: async () => null,
   uploadResumable: (o: unknown) => uploadResumable(o),
 }));
@@ -77,7 +78,7 @@ beforeEach(() => {
   hold.at = 0;
   onDocument.clear();
   abortResumable.mockClear();
-  readVideoDuration.mockClear();
+  readVideoMeta.mockClear();
   uploadResumable.mockReset();
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
   vi.stubGlobal("document", {
@@ -121,7 +122,15 @@ const SETTINGS = {
 /** The start screen's choice: the hint and the whole style (D7). */
 const NEON = { caption_style_hint: "neon", caption_style: { presetId: "neon", overrides: {} } };
 
-async function run(opts: { ready?: Promise<void>; duration?: number | null; size?: number; file?: File } = {}) {
+async function run(
+  opts: {
+    ready?: Promise<void>;
+    duration?: number | null;
+    picture?: { width: number; height: number; fps: number } | null;
+    size?: number;
+    file?: File;
+  } = {},
+) {
   const { uploadJob } = await import("./uploadJob");
   const records = await import("./records");
   const ctl = new AbortController();
@@ -133,6 +142,7 @@ async function run(opts: { ready?: Promise<void>; duration?: number | null; size
     signal: ctl.signal,
     ready: opts.ready,
     duration: opts.duration,
+    picture: opts.picture,
     onPaywall: () => {},
     onCreated: (id) => seen.created.push(id),
     onFailed: () => seen.failed++,
@@ -156,7 +166,7 @@ describe("the gate in uploadJob", () => {
     expect(settings).not.toHaveBeenCalled();
     expect(seen.starting).toBe(0);
     // The length read at the pick went along; it isn't read again.
-    expect(readVideoDuration).not.toHaveBeenCalled();
+    expect(readVideoMeta).not.toHaveBeenCalled();
     expect(uploadResumable.mock.calls[0][0]).toMatchObject({ duration: 20 });
     // No wake lock while it waits, also when the page comes back.
     expect(wake).toEqual({ requests: 1, releases: 1 });
@@ -229,11 +239,58 @@ describe("the gate in uploadJob", () => {
     expect(seen).toMatchObject({ starting: 0, created: [], failed: 0 });
   });
 
+  it("the picture read at the pick goes to the upload start with the length", async () => {
+    uploadResumable.mockResolvedValue({ storage_key: "uploads/k4", release: async () => {} });
+    const picture = { width: 1080, height: 1920, fps: 30 };
+    const { done } = await run({ duration: 20, picture });
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
+    expect(readVideoMeta).not.toHaveBeenCalled();
+    expect(uploadResumable.mock.calls[0][0]).toMatchObject({ duration: 20, picture });
+    FakeXhr.sent[0].answer(200, '{"id":"j4"}');
+    await done;
+  });
+
+  it("the job's record keeps the picture read at the pick (the time its analysis takes); none read, none kept", async () => {
+    uploadResumable.mockResolvedValue({ storage_key: "uploads/k5", release: async () => {} });
+    const picture = { width: 2160, height: 3840, fps: 59.94 };
+    const first = await run({ duration: 300, picture });
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
+    FakeXhr.sent[0].answer(200, '{"id":"j5"}');
+    await first.done;
+    const created = vi.mocked(first.records.recordJobCreated).mock.calls;
+    expect(created.at(-1)?.slice(0, 2)).toEqual(["upl-1", "j5"]);
+    expect(created.at(-1)?.[2]).toMatchObject({ filename: "clip.mp4", picture });
+    // Read here, without a picture (a WebM): none.
+    readVideoMeta.mockResolvedValueOnce({ duration: 30, picture: null });
+    const second = await run();
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(2));
+    FakeXhr.sent[1].answer(200, '{"id":"j6"}');
+    await second.done;
+    expect(created.at(-1)?.[1]).toBe("j6");
+    expect(created.at(-1)?.[2]).not.toHaveProperty("picture");
+  });
+
+  it("read here (no length from the pick): the header's length refuses a too-long video before any byte goes up", async () => {
+    // 45 minutes by the file's header, the <video> element nowhere in
+    // sight: refused with the deployment's cap, nothing uploaded.
+    readVideoMeta.mockResolvedValueOnce({ duration: 45 * 60, picture: { width: 1080, height: 1920, fps: 30 } });
+    const { done, seen, records } = await run();
+    await done;
+    expect(readVideoMeta).toHaveBeenCalledTimes(1);
+    expect(uploadResumable).not.toHaveBeenCalled();
+    expect(FakeXhr.sent).toHaveLength(0);
+    expect(seen.failed).toBe(1);
+    const [id, e] = vi.mocked(records.recordUploadFailed).mock.calls.at(-1)!;
+    expect(id).toBe("upl-1");
+    expect(e).toBeInstanceOf(ApiError);
+    expect([(e as ApiError).status, (e as ApiError).code, (e as ApiError).num("max_minutes")]).toEqual([413, "video_too_long", 30]);
+  });
+
   it("without a gate POST /jobs goes as soon as the bytes are up (and the length is read here)", async () => {
     uploadResumable.mockResolvedValue({ storage_key: "uploads/k3", release: async () => {} });
     const { done, seen } = await run();
     await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
-    expect(readVideoDuration).toHaveBeenCalledTimes(1);
+    expect(readVideoMeta).toHaveBeenCalledTimes(1);
     expect(wake).toEqual({ requests: 1, releases: 0 });
     FakeXhr.sent[0].answer(200, '{"id":"j3"}');
     await done;

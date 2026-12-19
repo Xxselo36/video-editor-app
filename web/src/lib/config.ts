@@ -14,10 +14,23 @@ import { apiFetch } from "@/lib/api";
 
 export type Limits = {
   max_upload_bytes: number;
-  /** null: no length cap. */
+  /** null: no length cap. The cap of every source outside `light`, and
+   *  of every one whose picture isn't known. */
   max_seconds: number | null;
   min_seconds: number;
+  /** The length cap by the source's format (backend/length_cap.py, web
+   *  launch P1): a source whose short side is at most max_short_side px
+   *  and whose average frame rate, rounded to a whole number, is at most
+   *  max_fps has max_seconds (null: no cap) instead. (POST /jobs judges a
+   *  bursty VFR source — a screen recording averaging 28 fps on a 90 Hz
+   *  grid — by the rate its mezz keeps, which the browser can't read: it
+   *  can find heavy what the average called light, never the other
+   *  way.) Missing from a backend from before it: one cap for all
+   *  (lib/chunkedUpload lengthCap). */
+  light?: LightRule;
 };
+
+export type LightRule = { max_seconds: number | null; max_short_side: number; max_fps: number };
 
 export type AppConfig = {
   limits: Limits;

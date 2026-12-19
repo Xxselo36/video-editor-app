@@ -166,6 +166,7 @@ export function beginStart(
     source: init.source,
     thumb: init.frame,
     duration: init.probe?.duration ?? null,
+    picture: init.probe?.picture ?? null,
     ...callbacks(slot),
   });
   // The upload's card goes up before startUpload awaits anything; it
@@ -232,7 +233,8 @@ export function cancelStart(): void {
 export function retryStart(): boolean {
   const slot = current;
   if (!slot?.state.failed) return false;
-  const opts = { gate: slot.state.gate, duration: slot.state.probe?.duration ?? null, ...callbacks(slot) };
+  const { probe } = slot.state;
+  const opts = { gate: slot.state.gate, duration: probe?.duration ?? null, picture: probe?.picture ?? null, ...callbacks(slot) };
   if (retryUpload(slot.state.tempId, opts)) return true;
   release(slot);
   return false;

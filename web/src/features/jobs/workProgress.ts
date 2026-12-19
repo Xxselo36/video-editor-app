@@ -27,7 +27,8 @@
  *
  * The time left is the estimate of the analysis (projects.ts
  * analysisEta: from the video's length, which the server knows from the
- * upload on), counted from when the analysis began: the server says when
+ * upload on, and its picture — size and frame rate — as this device read
+ * it at the pick), counted from when the analysis began: the server says when
  * (analysis_started_at); a server that doesn't, from the moment this page
  * first saw it running (a wait in line is no analysis). It goes on
  * counting down while the percent stands still. From 85 % it never says
@@ -42,6 +43,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { TFn } from "@/i18n";
 import { plural } from "@/lib/i18n/plural";
+import type { VideoPicture } from "@/lib/mp4Header";
 import { analysisEta } from "./projects";
 
 // Row and Vorschau share what this page saw of each job (one store each,
@@ -97,16 +99,19 @@ const EASE = 1.6;
  *  video's length or the start unknown, or waiting in line). */
 export function estimatePercent({
   duration,
+  picture,
   startedAt,
   now,
 }: {
   /** Of the video, seconds. */
   duration: number | null | undefined;
+  /** Of the video, as read at its pick (null: not known here). */
+  picture?: VideoPicture | null;
   /** When the analysis began (ms; null: not running). */
   startedAt: number | null;
   now: number;
 }): number | null {
-  const eta = analysisEta(duration ?? null);
+  const eta = analysisEta(duration ?? null, picture);
   if (eta === null || startedAt === null) return null;
   const share = Math.max(0, (now - startedAt) / 1000) / eta;
   const eased = 1 - Math.exp(-EASE * share);
@@ -154,13 +159,13 @@ export function noteShown(id: string, percent: number | null): void {
 /** The percents of job `id` while Cleo works on it. `shown`: the one to
  *  show, the highest of the server's `progress` (null when it isn't the
  *  analysis'), the estimate from the time its analysis has run (`work`:
- *  the video's length, when it began, null while it waits in line; the
- *  clock) and what was shown before. `server`: the highest the server
- *  reported (for the time left). */
+ *  the video's length and picture, when it began, null while it waits in
+ *  line; the clock) and what was shown before. `server`: the highest the
+ *  server reported (for the time left). */
 export function usePercent(
   id: string,
   progress: number | null,
-  work: { duration: number | null | undefined; startedAt: number | null; now: number },
+  work: { duration: number | null | undefined; picture?: VideoPicture | null; startedAt: number | null; now: number },
 ): { shown: number | null; server: number | null } {
   const seen = useSyncExternalStore(highest.subscribe, () => seenPercent(id), () => null);
   const before = useSyncExternalStore(shownStore.subscribe, () => seenShown(id), () => null);
@@ -220,27 +225,31 @@ export const NEAR_DONE = 85;
 
 export type TimeLeft = { kind: "minutes"; n: number } | { kind: "underMinute" | "almost" | "slow" };
 
-/** The time left of the analysis at `now` (ms): null without an estimate
- *  (its length or start unknown). More than a minute: whole minutes
+/** The time left of the analysis at `now` (ms; the estimate from the
+ *  video's length and picture, projects.ts analysisEta): null without an
+ *  estimate (its length or start unknown). More than a minute: whole minutes
  *  (rounded up), unless `percent` is 85 or more (NEAR_DONE): then under a
  *  minute, as with more than 5 s left; then the estimate is used up:
  *  "almost" while `percent` is NEAR_DONE or more and it runs less than
  *  twice the estimate, else "slow". */
 export function timeLeft({
   duration,
+  picture,
   startedAt,
   now,
   percent,
 }: {
   /** Of the video, seconds. */
   duration: number | null | undefined;
+  /** Of the video, as read at its pick (null: not known here). */
+  picture?: VideoPicture | null;
   /** When the analysis began (ms). */
   startedAt: number | null;
   now: number;
   /** The highest percent the server reported (null: none yet). */
   percent: number | null;
 }): TimeLeft | null {
-  const eta = analysisEta(duration ?? null);
+  const eta = analysisEta(duration ?? null, picture);
   if (eta === null || startedAt === null) return null;
   const elapsed = Math.max(0, (now - startedAt) / 1000);
   const left = eta - elapsed;

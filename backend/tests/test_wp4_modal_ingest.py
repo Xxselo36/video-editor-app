@@ -31,6 +31,8 @@ from backend import (accounts, costs, executor_modal, jobs, leader as
 from backend import doc as edit_doc
 from backend.jobs import store
 from conftest import REPO
+from test_analysis_doc import _clip, fake_transcription  # noqa: F401 (fixture)
+from test_normalize_progress import NORMALIZE, _realtime_ffmpeg, _script
 
 pytestmark = pytest.mark.no_task_leader
 
@@ -312,9 +314,10 @@ def modal_on(monkeypatch, r2, fake_modal):
     return fake_modal
 
 
-def _r2_upload_job(r2, owner=None, seconds=None, settings=None, size=0.0):
+def _r2_upload_job(r2, owner=None, seconds=None, settings=None, size=0.0,
+                   body=b"upload-bytes"):
     key = f"uploads/{os.urandom(16).hex()}.mp4"
-    r2.put_object(Bucket=storage.bucket(), Key=key, Body=b"upload-bytes")
+    r2.put_object(Bucket=storage.bucket(), Key=key, Body=body)
     job = store.create(None, settings or {}, owner_id=owner, source_key=key,
                        media_store="r2")
     if owner and seconds:
@@ -893,6 +896,80 @@ def test_stuck_limit_defaults(monkeypatch):
     assert executor_modal.stuck_limit(7500.0) == 0.0       # off
 
 
+# ── a long normalize: its progress (the real analysis in the container) ──
+
+
+@pytest.fixture
+def real_analysis(monkeypatch, tmp_path, fake_transcription):  # noqa: F811
+    """pipeline.analyze_only itself in the "container" (transcription and
+    the LLM stubbed), on a real upload; its progress reports quicker."""
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
+    # (modal_analyze.run sets it for the container's process: kept here)
+    monkeypatch.setenv("CLEO_FFMPEG_THREADS", "2")
+    monkeypatch.setattr(pipeline, "_PROGRESS_EVERY_S", 0.25)
+    return tmp_path
+
+
+def test_a_long_normalize_that_moves_on_is_not_stuck(
+        leader, modal_on, r2, monkeypatch, real_analysis):
+    """The normalize runs far longer than the stuck limit (7 s, read at
+    real time, against 3 s) and reports its progress as it goes: the
+    heartbeat's idle stays low and the attempt is not given up, and the
+    percent moved during it (3 to 9). Before, it said nothing until it
+    ended: a 60-min 4K 60 fps HDR take (over an hour of normalize, the
+    stuck limit 3,750 s) was given up as stuck on every attempt."""
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "3.0")
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path",
+                        lambda: _realtime_ffmpeg(real_analysis))
+    clip = _clip(real_analysis / "in.mp4", 7.0)
+    job, tid = _r2_upload_job(r2, body=clip.read_bytes())
+    t0 = time.monotonic()
+    _settle(leader, timeout=120)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("succeeded", 1), t.last_error
+    assert modal_on.cancelled == 0 and len(modal_on.spawns) == 1
+    # The normalize really ran at real time. -re reads about the first
+    # 0.5 s at once (ffmpeg's initial read burst): the 7 s clip takes
+    # about 6.5 s on its own, still twice the 3 s stuck limit.
+    assert time.monotonic() - t0 >= 6.0
+    got = store.get(job.id)
+    assert got.status == "awaiting_review" and got.mezz_key and got.proxy_key
+    norm = [v["pct"] for v in modal_on.progress_seen
+            if v.get("code") == "analyze.normalize" and v["pct"] > 3]
+    assert len(norm) >= 3 and norm == sorted(norm) and norm[-1] <= 9, norm
+
+
+def test_a_normalize_that_hangs_is_still_stuck(leader, modal_on, r2,
+                                              monkeypatch, real_analysis):
+    """An encode whose output stands still while ffmpeg goes on printing
+    its report (a hung decoder) reports nothing: the stuck rule gives the
+    attempt up as before — progress is no blanket sign of life."""
+    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "1.5")
+    hung = _script(real_analysis, "ffmpeg-hung", (
+        f"real = {pipeline.get_ffmpeg_path()!r}\n"
+        f"if {NORMALIZE!r} in ' ' + ' '.join(args) + ' ':\n"
+        "    for _ in range(80):            # 4 s at the same time\n"
+        "        block(0.4)\n"
+        "        time.sleep(0.05)\n"
+        "    sys.exit(1)\n"
+        "os.execv(real, [real, *args])\n"))
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: hung)
+    clip = _clip(real_analysis / "in.mp4", 3.0)
+    job, tid = _r2_upload_job(r2, body=clip.read_bytes())
+    try:
+        _settle(leader, timeout=60)
+        t = ts().get(tid)
+        assert t.state == "dead" and "analyze_stalled" in t.last_error
+        assert "is stuck" in t.last_error
+        assert modal_on.cancelled_ids[:1] == ["fc-fake0"]
+    finally:
+        th = modal_on.calls["fc-fake0"].thread
+        th.join(30)
+        assert not th.is_alive()
+
+
 def test_the_media_goes_first_when_the_run_is_cancelled_at_its_end(
         analysis, r2, fake_modal, monkeypatch):
     """Modal cancels an input by raising in the run's thread: one landing
@@ -1207,6 +1284,89 @@ def test_length_measured_in_the_container_then_analysed(
     [s] = analysis["settings"]
     assert "_measure_length" not in s and "_charge" not in s
     assert accounts.get_usage(job.id)["seconds_billed"] >= 25.0
+
+
+@pytest.mark.parametrize("light,outcome", [
+    (True, "analysed"), (False, ("video_too_long", {"max_minutes": 30}))])
+def test_length_measured_in_the_container_by_the_class_cap(
+        leader, analysis, modal_on, r2, monkeypatch, light, outcome):
+    """Web launch P1: 45 minutes measured on Modal pass for a source POST
+    /jobs found light (CLEO_MAX_MINUTES_LIGHT=60), and are refused with
+    the heavy cap otherwise — the Modal call is sent with the class's
+    cap and the gate's verdict keeps it."""
+    monkeypatch.setenv("CLEO_MAX_MINUTES", "30")
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
+    monkeypatch.setattr(modal_analyze, "measure_s", lambda p: 45 * 60.0)
+    settings = {"_measure_length": True, **({"_light": True} if light else {})}
+    job, tid = _r2_upload_job(r2, settings=settings)
+    _settle(leader)
+    got = store.get(job.id)
+    assert modal_on.spawns[0]["settings"]["_max_seconds"] == (
+        3601 if light else 1801)
+    if outcome == "analysed":
+        assert ts().get(tid).state == "succeeded"
+        assert got.status == "awaiting_review"
+        assert analysis["settings"] == [
+            {"_light": True, "_max_seconds": 2700 + accounts.TRUE_UP_TOLERANCE_S}]
+    else:
+        assert (got.status, got.error_code, got.error_params) == (
+            "error", *outcome)
+        assert analysis["calls"] == 0
+
+
+@pytest.mark.parametrize("picture,outcome", [
+    ("light", "analysed"),
+    ("heavy", ("video_too_long", {"max_minutes": 30})),
+    # a container that reports no picture (none read, or a build from
+    # before): heavy, as the class always was without one
+    (None, ("video_too_long", {"max_minutes": 30}))])
+@pytest.mark.parametrize("measure", [False, True], ids=["known", "measured"])
+def test_an_undecided_class_is_read_in_the_container(
+        leader, analysis, modal_on, r2, monkeypatch, picture, outcome,
+        measure):
+    """Web launch P1: POST /jobs's header probe read nothing, so it left
+    the class open (CLEO_MAX_MINUTES_LIGHT=60). The container measures
+    its copy and reports its picture with the length; the gate decides
+    the class from it. The call goes out with the looser cap, and the
+    verdict keeps the class's."""
+    from backend import length_cap
+    monkeypatch.setenv("CLEO_MAX_MINUTES", "30")
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
+    monkeypatch.setattr(modal_analyze, "measure_s", lambda p: 45 * 60.0)
+    probed = []
+    streams = {"light": [{"codec_type": "video", "width": 1080,
+                          "height": 1920, "avg_frame_rate": "30/1",
+                          "r_frame_rate": "30/1", "disposition": {}}],
+               "heavy": [{"codec_type": "video", "width": 2160,
+                          "height": 3840, "avg_frame_rate": "60/1",
+                          "r_frame_rate": "60/1", "disposition": {}}],
+               None: None}[picture]
+    monkeypatch.setattr(length_cap, "probe_streams",
+                        lambda p: probed.append(p) or streams)
+    monkeypatch.setattr(M, "_probe_streams", lambda p: pytest.fail(
+        "probed on the API box"))
+    tol = accounts.TRUE_UP_TOLERANCE_S
+    settings = {length_cap.UNDECIDED_KEY: True,
+                **({"_measure_length": True} if measure
+                   else {"_max_seconds": 2700 + tol})}
+    job, tid = _r2_upload_job(r2, settings=settings)
+    _settle(leader)
+    got = store.get(job.id)
+    assert probed and modal_on.spawns[0]["gate"] is True
+    sent = modal_on.spawns[0]["settings"]
+    assert length_cap.UNDECIDED_KEY not in sent
+    assert sent["_max_seconds"] == (3601 if measure else 2700 + tol)
+    if outcome == "analysed":
+        assert ts().get(tid).state == "succeeded"
+        assert got.status == "awaiting_review"
+        assert analysis["settings"] == [
+            {"_light": True, "_max_seconds": 2700 + tol}]
+        assert got.settings["_light"] is True
+        assert length_cap.UNDECIDED_KEY not in got.settings
+    else:
+        assert (got.status, got.error_code, got.error_params) == (
+            "error", *outcome)
+        assert analysis["calls"] == 0
 
 
 def test_slow_length_probe_is_ours_never_unreadable(leader, analysis,

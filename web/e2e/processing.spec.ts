@@ -287,6 +287,31 @@ test("the time left counts down and the percent goes on while the server's perce
   await expect(page.getByTestId("processing-pct")).toHaveText(/^6\d\s%$/);
 });
 
+test("a 4K60 video picked on this device: the time left by its picture, on the row and in the Vorschau", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
+  const busy = await stub.seed("review");
+  // 5 min of 4K60 from an iPhone, its picture read at the pick (this
+  // device's list keeps it), its analysis begun 30 s ago: about 659 s of
+  // analysis, 11 min left — where 5 min of 1080p (100 s) says 2.
+  const started = ago(30);
+  await serve(page, busy.id, () => ({
+    status: "processing",
+    stage: "analyze.transcribe",
+    message: "…",
+    progress: 3,
+    duration: 300,
+    analysis_started_at: started,
+  }));
+  const picture = { width: 2160, height: 3840, fps: 59.94 };
+  await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(busy.id, "Berge.mov", 5_000, { picture })] });
+  const row = jobCard(page, "Berge");
+  await expect(row).toHaveAttribute("data-state", "processing");
+  await expect(row.getByTestId("job-card-meta")).toHaveText(/^\d+\s%, Noch etwa 11 Min\.$/);
+  // Its Vorschau says the same.
+  await openTab(page, Boolean(info.project.use.isMobile));
+  await expect(page).toHaveURL(`${WEB}/app/p/${busy.id}`);
+  await expect(page.getByTestId("processing-eta")).toHaveText("Noch etwa 11 Min.");
+});
+
 test("the real flow: the length the server measured gives the time left, on the row and in the Vorschau; a reload during the cleanup shows no lower percent", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   // Nothing laid over the server's answers: the stub's POST /jobs and
   // analysis are the backend's own (the grid clip: 30 s, ≈ 33 s of
