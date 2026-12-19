@@ -9,8 +9,16 @@ db.ts(...) and read back as Unix floats, booleans as True/False. Writes
 run in _tx(fn, lock_key): SQLite BEGIN IMMEDIATE (one writer at a time),
 Postgres BEGIN + pg_advisory_xact_lock(hashtext(lock_key)), so a
 read-check-write (the quota charge) is atomic across processes too.
-Only backend/main.py, backend/auth.py and backend/billing.py import this
-module; the desktop app and the Modal image never load it.
+Only the API process imports this module (backend/main.py, auth.py,
+billing.py, access.py, identity.py inside its functions, and the task
+queue worker's length gate there); the desktop app and the Modal image
+never load it.
+
+Who may start paid work (entitlement): the owner, a plan (test auth's,
+CLEO_COMP_USERS, Stripe) and the closed beta's grants, matched by the
+verified address cached on the users row (backend/identity.py). Minutes
+are charged in two buckets — the beta grant's month first, then the
+plan's period — in one usage row per job (charge, minutes_summary).
 
 Tables (all CREATE TABLE IF NOT EXISTS, so adding them is migration-safe):
 
@@ -57,7 +65,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from backend import db, jobs
+from backend import db, identity, jobs
 from backend.db import ts
 from backend.identity import normalize_email
 
@@ -172,21 +180,89 @@ _AFTER_COLUMNS = (
 
 
 class QuotaExceeded(Exception):
-    def __init__(self, remaining_seconds: float, needed_seconds: float):
+    """Too few minutes left: remaining_seconds (all buckets together),
+    needed_seconds, and resets_at — when new minutes come (Unix seconds:
+    the next grant month or plan period, whichever is first), None when
+    none will (the grant's last month, no plan)."""
+
+    def __init__(self, remaining_seconds: float, needed_seconds: float,
+                 resets_at: float | None = None):
         super().__init__("quota_exceeded")
         self.remaining_seconds = remaining_seconds
         self.needed_seconds = needed_seconds
+        self.resets_at = resets_at
 
 
 class SubscriptionRequired(Exception):
-    pass
+    """Nothing lets the user start paid work (no owner, no plan, no
+    active beta grant). backend/access.py words it: 403 no_access, or the
+    paywall's 402 subscription_required with billing on."""
+
+
+@dataclass(frozen=True)
+class BetaGrant:
+    """An active beta grant (closed beta, decision D1 as changed by the
+    owner): CLEO_BETA_MINUTES minutes in every grant month, for
+    CLEO_BETA_MONTHS months from its activation — the first sign-in with
+    the approved, verified address. Grant month k runs from
+    add_months(activated_at, k) to add_months(activated_at, k + 1); the
+    grant ends at `until` = add_months(activated_at, months).
+
+    id: the row's grant_id (usage rows point at it, never at the
+    address); keyed by the address, so a re-created account with the
+    same address reaches the same grant and its used minutes."""
+    id: str
+    email_norm: str
+    activated_at: float
+    until: float
+    minutes: float
+
+    @classmethod
+    def from_row(cls, row: dict[str, Any]) -> BetaGrant | None:
+        """The grant of a beta_emails row that was activated (whatever
+        its state now); None before its first sign-in."""
+        if row.get("activated_at") is None:
+            return None
+        activated = float(row["activated_at"])
+        return cls(id=row["grant_id"], email_norm=row["email_norm"],
+                   activated_at=activated,
+                   until=add_months(activated, beta_months()),
+                   minutes=beta_minutes())
+
+    def month(self, now: float | None = None) -> tuple[float, float]:
+        """(start, end) of the grant month `now` is in (the first one
+        before the activation, the last one from `until` on)."""
+        now = time.time() if now is None else now
+        last = max(0, _whole_months(self.activated_at, self.until) - 1)
+        k = min(_whole_months(self.activated_at, now), last)
+        start = (self.activated_at if k == 0
+                 else add_months(self.activated_at, k))
+        return start, min(add_months(self.activated_at, k + 1), self.until)
+
+    def renews_at(self, now: float | None = None) -> float | None:
+        """When the next grant month starts (new minutes); None in the
+        last one (the grant ends instead)."""
+        end = self.month(now)[1]
+        return end if end < self.until else None
 
 
 @dataclass
 class Entitlement:
-    plan: str
-    source: str  # "comp" | "subscription" | "test"
+    """What lets a user start paid work (accounts.entitlement). The field
+    order is kept: Entitlement("pro", "subscription", {...}).
+
+    plan:         the paid / comp / test plan; None for the owner and for
+                  a beta grant alone
+    source:       "owner" | "test" | "comp" | "subscription" | "beta" (no
+                  plan, the grant alone)
+    subscription: the Stripe subscription row behind a "subscription"
+    beta:         the active beta grant, also on top of a plan
+    unlimited:    the owner: minutes recorded, never refused (D8)"""
+    plan: str | None
+    source: str
     subscription: dict[str, Any] | None = None
+    beta: BetaGrant | None = None
+    unlimited: bool = False
 
 
 # ── connection ───────────────────────────────────────────────────────
@@ -428,7 +504,10 @@ def last_checkout_at(user_id: str) -> float | None:
 
 
 def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
-    """Create the user row on first sight; fill in / update the email."""
+    """Create the user row on first sight; fill in / update the email.
+    A changed address drops the cached verification (email_verified,
+    email_checked_at): it belonged to the old address — the next
+    identity.resolve asks Clerk again."""
     now = time.time()
 
     def _do(conn):
@@ -439,7 +518,8 @@ def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
                 "INSERT INTO users (id, email, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?)", (user_id, email, ts(now), ts(now)))
         elif email and row["email"] != email:
-            conn.execute("UPDATE users SET email = ?, updated_at = ? "
+            conn.execute("UPDATE users SET email = ?, email_verified = NULL, "
+                         "email_checked_at = NULL, updated_at = ? "
                          "WHERE id = ?", (email, ts(now), user_id))
         return dict(conn.execute("SELECT * FROM users WHERE id = ?",
                                  (user_id,)).fetchone())
@@ -521,6 +601,13 @@ def touch_last_seen(user_id: str, now: float | None = None) -> bool:
                      (ts(now), user_id))
         return True
     return _tx(_do, lock_key=f"user:{user_id}")
+
+
+def verified_users() -> list[dict[str, Any]]:
+    """{id, email} of the users whose cached primary address is verified
+    (backend/access.py owner_ids: the accounts that are the owner)."""
+    return [dict(r) for r in _read(
+        "SELECT id, email FROM users WHERE email_verified = ?", (True,))]
 
 
 def list_users(limit: int | None = None,
@@ -673,34 +760,43 @@ def test_mode() -> bool:
     return key.startswith(("sk_test_", "rk_test_"))
 
 
-def _listed(env: str, user_id: str, email: str | None) -> bool:
-    """Is the user in the comma list of Clerk user ids / emails in `env`?
-    Emails match the token's email or the stored one — which is only
-    known with CLERK_SECRET_KEY set (session tokens carry none)."""
+def _listed(env: str, user_id: str,
+            ident: identity.Identity | None = None) -> bool:
+    """Is the user in the comma list of Clerk user ids / e-mail addresses
+    in `env`? An id matches as listed (any case). An address matches only
+    the user's verified primary address (identity.cached: what the Clerk
+    Backend API said, or test auth's), compared as matching keys
+    (identity.normalize_email) — never a session-token claim nor an
+    unverified stored address: with the access gate a comp entry grants
+    processing. `ident`: the identity when the caller has it already."""
     raw = os.environ.get(env, "")
-    entries = {e.strip().lower() for e in raw.split(",") if e.strip()}
+    entries = [e.strip() for e in raw.split(",") if e.strip()]
     if not entries:
         return False
-    if user_id.lower() in entries:
+    if user_id.lower() in {e.lower() for e in entries}:
         return True
-    if email is None:
-        u = get_user(user_id)
-        email = u["email"] if u else None
-    return bool(email) and email.lower() in entries
+    keys = {normalize_email(e) for e in entries if "@" in e} - {None}
+    if not keys:
+        return False
+    ident = identity.cached(user_id) if ident is None else ident
+    return ident.verified and ident.email_norm in keys
 
 
-def is_comp(user_id: str, email: str | None = None) -> bool:
-    """CLEO_COMP_USERS: comma list of Clerk user ids or emails that get
-    Studio without paying (testers, friends, grandfathered beta users)."""
-    return _listed("CLEO_COMP_USERS", user_id, email)
+def is_comp(user_id: str, email: str | None = None, *,
+            ident: identity.Identity | None = None) -> bool:
+    """CLEO_COMP_USERS: comma list of Clerk user ids or e-mail addresses
+    that get Studio without paying (testers, friends, grandfathered beta
+    users). An address entry needs the user's verified address (_listed);
+    `email` is not used for matching any more (kept for the callers)."""
+    return _listed("CLEO_COMP_USERS", user_id, ident)
 
 
 def is_billing_tester(user_id: str, email: str | None = None) -> bool:
     """May check out in test mode (a sandbox key): CLEO_BILLING_TESTERS
     (same format as CLEO_COMP_USERS) and the comp users. Everyone else
     would get a plan for a public test card number."""
-    return (_listed("CLEO_BILLING_TESTERS", user_id, email)
-            or is_comp(user_id, email))
+    return (_listed("CLEO_BILLING_TESTERS", user_id)
+            or is_comp(user_id))
 
 
 def grants_access(sub: dict[str, Any], now: float | None = None) -> bool:
@@ -729,13 +825,44 @@ def set_test_plan(user_id: str, plan: str | None) -> None:
 
 def entitlement(user_id: str, email: str | None = None,
                 now: float | None = None) -> Entitlement | None:
-    """Best plan the user currently has, or None."""
+    """What lets the user start paid work now, or None: no owner, no
+    plan, no active beta grant.
+
+    The owner first (CLEO_OWNER_EMAILS matches the verified address:
+    unlimited, D8). Then the plan: test auth's (`X-Test-User …;plan=`;
+    "none" = no plan), CLEO_COMP_USERS (Studio), the best Stripe
+    subscription. Then the active beta grant of the verified address
+    (accounts.beta_grant), on top of a plan or alone (source "beta").
+
+    Addresses come from the identity cached on the users row only
+    (identity.cached), never from the network and never from `email`
+    (kept for the callers: a session-token claim or an unverified stored
+    address grants nothing). The request paths resolve the identity
+    first (backend/access.py); the background paths read what was
+    cached."""
+    now = time.time() if now is None else now
+    ident = identity.cached(user_id)
+    if identity.is_owner_identity(ident):
+        return Entitlement(plan=None, source="owner", unlimited=True)
+    ent = _plan_entitlement(user_id, ident, now)
+    grant = beta_grant(ident.email_norm, now)
+    if grant is None:
+        return ent
+    if ent is None:
+        return Entitlement(plan=None, source="beta", beta=grant)
+    ent.beta = grant
+    return ent
+
+
+def _plan_entitlement(user_id: str, ident: identity.Identity,
+                      now: float | None) -> Entitlement | None:
+    """The best plan the user has (test auth's, comp, Stripe), or None."""
     test_plan = _TEST_PLANS.get(user_id)
     if test_plan is not None:
         if test_plan in PLAN_ORDER:
             return Entitlement(plan=test_plan, source="test")
         return None
-    if is_comp(user_id, email):
+    if is_comp(user_id, ident=ident):
         return Entitlement(plan="studio", source="comp")
     mode = test_mode()
     best: dict[str, Any] | None = None
@@ -794,17 +921,25 @@ def add_months(ts: float, months: int) -> float:
     return d.replace(year=year, month=month, day=day).timestamp()
 
 
-def _months_advanced(start: float, now: float) -> float:
-    """`start` advanced by whole calendar months to the last point <= now
-    (computed from `start` each time, so day clamping doesn't drift)."""
+def _whole_months(start: float, now: float) -> int:
+    """How many whole calendar months from `start` fit up to `now`: the
+    largest n >= 0 with add_months(start, n) <= now (0 before `start`)."""
     if start > now:
-        return start
+        return 0
     d0 = datetime.fromtimestamp(start, tz=timezone.utc)
     d1 = datetime.fromtimestamp(now, tz=timezone.utc)
     n = (d1.year - d0.year) * 12 + (d1.month - d0.month)
     while n > 0 and add_months(start, n) > now:
         n -= 1
-    return add_months(start, max(n, 0))
+    return max(n, 0)
+
+
+def _months_advanced(start: float, now: float) -> float:
+    """`start` advanced by whole calendar months to the last point <= now
+    (computed from `start` each time, so day clamping doesn't drift)."""
+    if start > now:
+        return start
+    return add_months(start, _whole_months(start, now))
 
 
 def period_for(ent: Entitlement, now: float | None = None
@@ -836,52 +971,132 @@ def limit_seconds(plan: str) -> float:
 
 
 # ── usage ledger ─────────────────────────────────────────────────────
+# Two buckets in one row per job (decision D5): seconds_billed is the
+# whole charge, beta_seconds the part a beta grant paid (grant_id; NULL
+# reads 0: rows from before the beta, charges without a grant), the rest
+# is the plan's. One row keeps the refund (the `refunded` flag gives
+# both parts back), the true-up and the idempotency (job_id) as before.
 
 
 def _used_tx(conn: Any, user_id: str, period_start: float) -> float:
+    """The plan's part of the user's charges since `period_start` (not
+    refunded): seconds_billed without the beta part."""
     row = conn.execute(
-        "SELECT COALESCE(SUM(seconds_billed), 0) AS s FROM usage "
+        "SELECT COALESCE(SUM(seconds_billed - COALESCE(beta_seconds, 0)), 0)"
+        " AS s FROM usage "
         "WHERE user_id = ? AND refunded = ? AND created_at >= ?",
         (user_id, False, ts(period_start))).fetchone()
     return float(row["s"] or 0)
 
 
 def used_seconds(user_id: str, period_start: float) -> float:
+    """The plan's part of the user's charges since `period_start`."""
     conn = _db()
     with _local_lock(conn):
         return _used_tx(conn, user_id, period_start)
 
 
+def _beta_used_tx(conn: Any, grant_id: str, since: float) -> float:
+    row = conn.execute(
+        "SELECT COALESCE(SUM(beta_seconds), 0) AS s FROM usage "
+        "WHERE grant_id = ? AND refunded = ? AND created_at >= ?",
+        (grant_id, False, ts(since))).fetchone()
+    return float(row["s"] or 0)
+
+
+def beta_used_seconds(grant_id: str, since: float) -> float:
+    """What beta grant `grant_id` paid since `since` (a grant month's
+    start; not refunded) — for every account it was charged for."""
+    conn = _db()
+    with _local_lock(conn):
+        return _beta_used_tx(conn, grant_id, since)
+
+
+def _all_used_tx(conn: Any, user_id: str, since: float) -> float:
+    row = conn.execute(
+        "SELECT COALESCE(SUM(seconds_billed), 0) AS s FROM usage "
+        "WHERE user_id = ? AND refunded = ? AND created_at >= ?",
+        (user_id, False, ts(since))).fetchone()
+    return float(row["s"] or 0)
+
+
+def renews_at(ent: Entitlement, now: float | None = None) -> float | None:
+    """When the user gets new minutes next: the next grant month or plan
+    period, whichever comes first. None for the owner (unlimited) and
+    when nothing renews (the grant's last month and no plan)."""
+    if ent.unlimited:
+        return None
+    times: list[float] = []
+    if ent.beta is not None:
+        nxt = ent.beta.renews_at(now)
+        if nxt is not None:
+            times.append(nxt)
+    if ent.plan:
+        times.append(period_for(ent, now)[1])
+    return min(times) if times else None
+
+
 def charge(job_id: str, user_id: str, seconds: float, *,
            email: str | None = None, enforce: bool = True,
            now: float | None = None) -> Entitlement | None:
-    """Check the quota and record `seconds` for job_id — atomically, so
-    two parallel uploads can't both spend the last minutes: the sum and
-    the insert run in one transaction under the user's lock (SQLite: the
-    write lock; Postgres: advisory lock 'user:<id>', across processes).
+    """Check the minutes left and record `seconds` for job_id —
+    atomically, so two parallel uploads can't both spend the last
+    minutes: the sums and the insert run in one transaction under the
+    user's lock and, when a beta grant applies, the grant's too (lock
+    order user → grant, everywhere; SQLite: the write lock; Postgres:
+    advisory locks 'user:<id>' and 'grant:<id>', across processes — two
+    accounts with one address share a grant).
 
+    Two buckets (D5): the beta grant's minutes of its current grant
+    month first, then the plan's of its period. With `enforce` a charge
+    more than both have left together is refused (QuotaExceeded: what is
+    left, what was needed, resets_at); the owner (unlimited) never is.
     enforce=False records the usage (the account page shows it) but
-    never refuses. Raises SubscriptionRequired / QuotaExceeded. Returns
-    the entitlement the charge ran under (None = no plan, not enforced).
-    """
+    never refuses: what doesn't fit goes on the plan, or on the grant
+    when there is no plan. Raises SubscriptionRequired (nothing grants
+    access) only with `enforce`. Returns the entitlement the charge ran
+    under (None: nothing grants access, not enforced). `email` is not
+    used for access (accounts.entitlement)."""
     now = time.time() if now is None else now
     seconds = float(math.ceil(max(0.0, seconds)))
     with _local_lock(_db()):
         ent = entitlement(user_id, email, now)
         if ent is None and enforce:
             raise SubscriptionRequired()
-        period_start = period_for(ent, now)[0] if ent else None
+        limited = ent is not None and not ent.unlimited
+        grant = ent.beta if limited else None
+        plan = ent.plan if limited else None
+        plan_start = period_for(ent, now)[0] if plan else None
+        beta_start = grant.month(now)[0] if grant is not None else None
 
         def _do(conn):
-            if ent is not None and enforce:
-                used = _used_tx(conn, user_id, period_start)
-                remaining = max(0.0, limit_seconds(ent.plan) - used)
-                if seconds > remaining:
-                    raise QuotaExceeded(remaining, seconds)
+            if grant is not None:
+                _xact_lock(conn, f"grant:{grant.id}")
+            beta_left = (max(0.0, grant.minutes * 60
+                             - _beta_used_tx(conn, grant.id, beta_start))
+                         if grant is not None else 0.0)
+            plan_left = (max(0.0, limit_seconds(plan)
+                             - _used_tx(conn, user_id, plan_start))
+                         if plan else 0.0)
+            if enforce and limited and seconds > beta_left + plan_left:
+                raise QuotaExceeded(beta_left + plan_left, seconds,
+                                    renews_at(ent, now))
+            beta_part = 0.0
+            if grant is not None:
+                beta_part = seconds if plan is None else min(seconds,
+                                                              beta_left)
+            # The grant's row also when nothing is known yet (0 s, the
+            # length comes later): a true-up then lands on the grant.
+            on_grant = grant is not None and (
+                beta_part > 0
+                or (seconds == 0 and (plan is None or beta_left > 0)))
             conn.execute(
                 "INSERT INTO usage (job_id, user_id, seconds_billed, "
-                "created_at, period_start) VALUES (?, ?, ?, ?, ?)",
-                (job_id, user_id, seconds, ts(now), ts(period_start)))
+                "created_at, period_start, beta_seconds, grant_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (job_id, user_id, seconds, ts(now),
+                 ts(plan_start if plan else beta_start), beta_part,
+                 grant.id if on_grant else None))
         _tx(_do, lock_key=f"user:{user_id}")
         return ent
 
@@ -901,27 +1116,38 @@ def get_usage(job_id: str) -> dict[str, Any] | None:
 def true_up(job_id: str, actual_seconds: float) -> float:
     """After analysis: record the real length and charge the difference
     if it is longer than billed + tolerance. May push the user slightly
-    over quota — the job is never failed for it. Returns the extra
-    seconds charged (0 if none / no ledger row)."""
+    over quota — the job is never failed for it. The difference lands in
+    the row's bucket: on the beta grant when the grant paid all of the
+    row, else on the plan. Returns the extra seconds charged (0 if none
+    / no ledger row)."""
     def _do(conn):
-        row = conn.execute("SELECT seconds_billed, refunded FROM usage "
-                           "WHERE job_id = ?", (job_id,)).fetchone()
+        row = conn.execute("SELECT seconds_billed, refunded, beta_seconds, "
+                           "grant_id FROM usage WHERE job_id = ?",
+                           (job_id,)).fetchone()
         if row is None:
             return 0.0
         billed = float(row["seconds_billed"] or 0)
         extra = 0.0
         if actual_seconds > billed + TRUE_UP_TOLERANCE_S and not row["refunded"]:
             extra = float(math.ceil(actual_seconds)) - billed
-        conn.execute(
-            "UPDATE usage SET seconds_actual = ?, seconds_billed = ? "
-            "WHERE job_id = ?", (actual_seconds, billed + extra, job_id))
+        beta = float(row["beta_seconds"] or 0)
+        if extra and row["grant_id"] is not None and beta >= billed:
+            conn.execute(
+                "UPDATE usage SET seconds_actual = ?, seconds_billed = ?, "
+                "beta_seconds = ? WHERE job_id = ?",
+                (actual_seconds, billed + extra, beta + extra, job_id))
+        else:
+            conn.execute(
+                "UPDATE usage SET seconds_actual = ?, seconds_billed = ? "
+                "WHERE job_id = ?", (actual_seconds, billed + extra, job_id))
         return extra
     return _tx(_do)
 
 
 def refund(job_id: str, note: str = "") -> bool:
-    """Give a job's minutes back (infrastructure failures only).
-    Idempotent; returns True if something was refunded."""
+    """Give a job's minutes back (infrastructure failures only) — both
+    buckets: the row stops counting. Idempotent; returns True if
+    something was refunded."""
     def _do(conn):
         cur = conn.execute(
             "UPDATE usage SET refunded = ?, note = ? "
@@ -931,14 +1157,56 @@ def refund(job_id: str, note: str = "") -> bool:
     return _tx(_do)
 
 
+def _bucket(kind: str, limit: float, used: float, start: float,
+            end: float) -> dict[str, Any]:
+    return {"kind": kind, "limit_seconds": limit, "used_seconds": used,
+            "remaining_seconds": max(0.0, limit - used),
+            "period_start": iso(start), "period_end": iso(end)}
+
+
 def minutes_summary(user_id: str, ent: Entitlement,
                     now: float | None = None) -> dict[str, Any]:
     """Quota numbers for GET /me. Minutes are shown with one decimal;
-    the raw seconds are included for exact comparisons."""
-    start, end = period_for(ent, now)
-    limit = limit_seconds(ent.plan)
-    used = used_seconds(user_id, start)
-    remaining = max(0.0, limit - used)
+    the raw seconds are included for exact comparisons.
+
+    The sums of the buckets — `buckets`: the beta grant's month first
+    (kind "beta"; its use counts for every account with the grant's
+    address), then the plan's period ("plan") — with the period of the
+    one that renews first (the grant's last month renews nothing: then
+    the plan's, else that month — it ends with the grant). The owner:
+    `unlimited`, the minutes used this UTC calendar month, no limits
+    (None)."""
+    now = time.time() if now is None else now
+    if ent.unlimited:
+        d = datetime.fromtimestamp(now, tz=timezone.utc)
+        start = datetime(d.year, d.month, 1, tzinfo=timezone.utc).timestamp()
+        conn = _db()
+        with _local_lock(conn):
+            used = _all_used_tx(conn, user_id, start)
+        return {"limit": None, "used": round(used / 60, 1),
+                "remaining": None, "limit_seconds": None,
+                "used_seconds": used, "remaining_seconds": None,
+                "period_start": iso(start),
+                "period_end": iso(add_months(start, 1)),
+                "unlimited": True, "buckets": []}
+    parts: list[tuple[str, float, float, float, float]] = []
+    renewing: list[tuple[str, float, float, float, float]] = []
+    if ent.beta is not None:
+        start, end = ent.beta.month(now)
+        parts.append(("beta", ent.beta.minutes * 60,
+                      beta_used_seconds(ent.beta.id, start), start, end))
+        if ent.beta.renews_at(now) is not None:
+            renewing.append(parts[-1])
+    if ent.plan:
+        start, end = period_for(ent, now)
+        parts.append(("plan", limit_seconds(ent.plan),
+                      used_seconds(user_id, start), start, end))
+        renewing.append(parts[-1])
+    buckets = [_bucket(*p) for p in parts]
+    limit = sum(p[1] for p in parts)
+    used = sum(p[2] for p in parts)
+    remaining = sum(b["remaining_seconds"] for b in buckets)
+    first = min(renewing or parts, key=lambda p: p[4], default=None)
     return {
         "limit": round(limit / 60, 1),
         "used": round(used / 60, 1),
@@ -946,8 +1214,10 @@ def minutes_summary(user_id: str, ent: Entitlement,
         "limit_seconds": limit,
         "used_seconds": used,
         "remaining_seconds": remaining,
-        "period_start": iso(start),
-        "period_end": iso(end),
+        "period_start": iso(first[3]) if first else None,
+        "period_end": iso(first[4]) if first else None,
+        "unlimited": False,
+        "buckets": buckets,
     }
 
 
@@ -1014,6 +1284,24 @@ def beta_status(row: dict[str, Any], now: float | None = None) -> str:
     if until is None:
         return "pending"
     return "active" if now < until else "expired"
+
+
+def beta_grant(email_norm: str | None,
+               now: float | None = None) -> BetaGrant | None:
+    """The active grant of the matching key `email_norm` (a verified
+    address's): on the list, not removed, activated by its first sign-in
+    and within its months. None otherwise — a pending grant counts
+    nothing yet, a removed or expired one nothing any more."""
+    row = beta_get(email_norm)
+    if row is None:
+        return None
+    now = time.time() if now is None else now
+    if beta_status(row, now) != "active":
+        return None
+    grant = BetaGrant.from_row(row)
+    if grant is None or grant.activated_at > now:
+        return None
+    return grant
 
 
 def _clip(value: Any, limit: int) -> str | None:

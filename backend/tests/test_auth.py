@@ -483,3 +483,52 @@ def test_access_log_redacts_media_tokens():
     assert "format=primary" in rec.getMessage()
     assert any(isinstance(x, auth.RedactMediaTokens)
                for x in logging.getLogger("uvicorn.access").filters)
+
+
+# ── test auth's address (phase 2: X-Test-User …;email=) ─────────────
+
+
+def _test_header_user(header: str):
+    from starlette.requests import Request
+    return auth._test_user(Request({
+        "type": "http", "headers": [(b"x-test-user", header.encode())]}))
+
+
+def test_the_test_header_names_a_verified_address(monkeypatch):
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    user = _test_header_user("user_t; plan=pro ;email= Tester@Example.com ")
+    assert user == auth.User(id="user_t", email="Tester@Example.com",
+                             email_verified=True)
+    assert _test_header_user("user_t;plan=pro") == auth.User(id="user_t")
+    assert _test_header_user("user_t;email=") == auth.User(id="user_t")
+    # not under test auth: the header is nobody
+    monkeypatch.delenv("CLEO_AUTH_TEST")
+    assert _test_header_user("user_t;email=tester@example.com") is None
+
+
+@pytest.mark.parametrize("header", [
+    "user_t;email=not-an-address", "user_t;email=a@b",
+    "user_t;email=@example.com", "user_t;email=x@@example.com",
+    "user_t;email=x y@example.com", "bad id;email=tester@example.com"])
+def test_a_malformed_test_address_is_refused(client, monkeypatch, header):
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    r = client.get("/me", headers={"X-Test-User": header})
+    assert (r.status_code, r.json()["code"]) == (401, "auth_required")
+
+
+def test_the_test_address_reaches_the_beta_list(client, monkeypatch,
+                                                beta_add, gate):
+    """The e2e suites' way in: the gate on, an approved placeholder
+    address in the header — access, the grant started; another address
+    in the same header shape — no access."""
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    gate("on")
+    beta_add("e2e-beta@example.com")
+    me = client.get("/me", headers={
+        "X-Test-User": "user_e2e;email=e2e-beta@example.com"}).json()
+    assert me["user"]["email_verified"] is True
+    assert me["access"]["can_process"] is True
+    assert me["access"]["sources"] == ["beta"]
+    other = client.get("/me", headers={
+        "X-Test-User": "user_other;email=e2e-other@example.com"}).json()
+    assert other["access"]["can_process"] is False

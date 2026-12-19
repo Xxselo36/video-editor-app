@@ -230,7 +230,10 @@ def test_cutover_copies_verifies_and_marks(pg_server, tmp_path, monkeypatch):
             m.setattr(accounts, "_conn", adb)
             m.delenv("CLEO_MEDIA_SECRET", raising=False)
             assert accounts.media_secret() == built["secret"]
-            assert accounts.used_seconds("user_a", 0) == 62.0
+            # Two buckets (WP1): used_seconds is the plan's part — of j1's
+            # 62 s, 40 were the beta grant's (beta_used_seconds).
+            assert accounts.used_seconds("user_a", 0) == 22.0
+            assert accounts.beta_used_seconds("c" * 32, 0) == 40.0
             assert accounts.used_seconds("user_b", 0) == 20.0
             user = accounts.get_user("user_a")
             assert (user["email_verified"], user["last_seen_at"]) == (
