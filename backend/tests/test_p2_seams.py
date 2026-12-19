@@ -227,22 +227,30 @@ def test_the_guards_refusals_carry_their_numbers():
 
 
 def test_init_and_presign_ask_for_access_before_anything_else(
-        client, deny, monkeypatch):
-    """The access check is the first one (where the paywall was): before
-    the size checks and before any R2 call — a refused caller sends no
-    byte. Recorded like every upload refusal."""
+        client, monkeypatch):
+    """access.upload_soft_check is the first check (where the paywall
+    was), with the length the browser read: before the size checks and
+    before any R2 call — a refused caller sends no byte. Recorded like
+    every upload refusal."""
     monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
+    asked: list[float] = []
+
+    def soft_check(user, duration):
+        asked.append(duration)
+        raise access.no_access_error()
+    monkeypatch.setattr(access, "upload_soft_check", soft_check)
     r2_calls: list[str] = []
     monkeypatch.setattr(storage, "mpu_create",
                         lambda *a, **k: r2_calls.append("init"))
     monkeypatch.setattr(storage, "presign_upload",
                         lambda **k: r2_calls.append("presign"))
     # no size at all (400 size_required otherwise), 0 bytes (empty_file)
-    r = client.post("/uploads/multipart/init", json={"filename": "a.mp4"})
+    r = client.post("/uploads/multipart/init",
+                    json={"filename": "a.mp4", "duration": 61.5})
     assert _answer(r) == (403, "no_access", None, {})
     r = client.post("/uploads/presign", json={"filename": "a.mp4", "size": 0})
     assert _answer(r) == (403, "no_access", None, {})
-    assert deny == ["upload", "upload"] and r2_calls == []
+    assert asked == [61.5, 0.0] and r2_calls == []
     assert [e["data"]["code"] for e in store.events(
         0, kinds=("upload_refused",))] == ["no_access"] * 2
 
