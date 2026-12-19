@@ -258,7 +258,9 @@ def test_one_error_line_per_change_numbers_only(guard, spent, every_read,
     monkeypatch.setenv("CLEO_BREAKER_USD_PER_DAY", "100")
     G.breaker_state()
     assert len(lines()) == 3
-    assert capsys.readouterr().out.startswith(
+    printed = [line for line in capsys.readouterr().out.splitlines()
+               if line.startswith("[guard]")]
+    assert len(printed) == 1 and printed[0].startswith(
         "[guard] (shadow: nobody is refused) BREAKER AT TWICE ITS LEVEL")
 
 
