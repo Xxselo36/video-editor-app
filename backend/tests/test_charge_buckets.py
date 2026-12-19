@@ -172,6 +172,30 @@ def test_the_summary_shows_both_buckets(both):
     assert accounts.renews_at(ent, T) == _ts("2026-04-01T00:00:00")
 
 
+def test_in_the_grants_last_month_the_summary_points_at_the_renewal(both):
+    """The grant's last month renews nothing (the grant ends): the period
+    shown is the plan's, whose minutes do come back; without a plan the
+    last month, which ends with the grant (GET /me: access.beta.until)."""
+    last = _ts("2027-02-20T00:00:00")       # in month 11: Feb 10 → Mar 10
+    ent = accounts.entitlement("user_a", now=last)
+    s = accounts.minutes_summary("user_a", ent, now=last)
+    assert [b["period_end"] for b in s["buckets"]] == [
+        "2027-03-10T08:00:00Z", "2027-03-01T00:00:00Z"]
+    assert s["period_end"] == "2027-03-01T00:00:00Z"
+    later = _ts("2027-03-02T00:00:00")      # the plan renewed meanwhile
+    s = accounts.minutes_summary("user_a", ent, now=later)
+    assert (s["period_start"], s["period_end"]) == (
+        "2027-03-01T00:00:00Z", "2027-04-01T00:00:00Z")
+    assert accounts.renews_at(ent, later) == _ts("2027-04-01T00:00:00")
+    accounts.set_test_plan("user_a", "none")
+    ent = accounts.entitlement("user_a", now=later)
+    s = accounts.minutes_summary("user_a", ent, now=later)
+    assert (s["period_start"], s["period_end"]) == (
+        "2027-02-10T08:00:00Z", "2027-03-10T08:00:00Z")
+    assert ent.beta.until == _ts("2027-03-10T08:00:00")
+    assert accounts.renews_at(ent, later) is None
+
+
 def test_a_plan_alone_reads_as_before(monkeypatch):
     accounts.set_test_plan("user_p", "pro")
     accounts.charge("j", "user_p", 90, enforce=True, now=T)

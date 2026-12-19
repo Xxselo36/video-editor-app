@@ -1172,8 +1172,10 @@ def minutes_summary(user_id: str, ent: Entitlement,
     The sums of the buckets — `buckets`: the beta grant's month first
     (kind "beta"; its use counts for every account with the grant's
     address), then the plan's period ("plan") — with the period of the
-    one that ends first. The owner: `unlimited`, the minutes used this
-    UTC calendar month, no limits (None)."""
+    one that renews first (the grant's last month renews nothing: then
+    the plan's, else that month — it ends with the grant). The owner:
+    `unlimited`, the minutes used this UTC calendar month, no limits
+    (None)."""
     now = time.time() if now is None else now
     if ent.unlimited:
         d = datetime.fromtimestamp(now, tz=timezone.utc)
@@ -1188,19 +1190,23 @@ def minutes_summary(user_id: str, ent: Entitlement,
                 "period_end": iso(add_months(start, 1)),
                 "unlimited": True, "buckets": []}
     parts: list[tuple[str, float, float, float, float]] = []
+    renewing: list[tuple[str, float, float, float, float]] = []
     if ent.beta is not None:
         start, end = ent.beta.month(now)
         parts.append(("beta", ent.beta.minutes * 60,
                       beta_used_seconds(ent.beta.id, start), start, end))
+        if ent.beta.renews_at(now) is not None:
+            renewing.append(parts[-1])
     if ent.plan:
         start, end = period_for(ent, now)
         parts.append(("plan", limit_seconds(ent.plan),
                       used_seconds(user_id, start), start, end))
+        renewing.append(parts[-1])
     buckets = [_bucket(*p) for p in parts]
     limit = sum(p[1] for p in parts)
     used = sum(p[2] for p in parts)
     remaining = sum(b["remaining_seconds"] for b in buckets)
-    first = min(parts, key=lambda p: p[4], default=None)
+    first = min(renewing or parts, key=lambda p: p[4], default=None)
     return {
         "limit": round(limit / 60, 1),
         "used": round(used / 60, 1),
