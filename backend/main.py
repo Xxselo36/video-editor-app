@@ -6346,7 +6346,17 @@ def job_filmstrip(job_id: str, meta: int = 0,
 @app.get("/me")
 def me(user: User | None = Depends(current_user)):
     """Who is signed in, their plan and minutes, and the media token for
-    <video>/<img> URLs (`?t=`). {"auth_enabled": false} with auth off."""
+    <video>/<img> URLs (`?t=`). {"auth_enabled": false} with auth off.
+
+    Phase 2 (backend/access.py, plan §5.8), additive: `access` {gate,
+    can_process, sources, owner, beta {active, activated_at, until,
+    minutes_per_month} | null}, `admin` (the owner), and `minutes`
+    (with `unlimited` and the beta / plan `buckets`) whenever the
+    uploads are metered — billing on, or the access gate not off — and
+    something grants access. While the gate or the owner list needs it,
+    the e-mail is the Clerk-verified identity (`user.email_verified`),
+    looked up once CLEO_IDENTITY_TTL_S has passed; the first sign-in
+    with an approved address starts its beta grant."""
     if user is None:
         return {"auth_enabled": False}
     on, reason = billing.status()
@@ -6364,19 +6374,24 @@ def me(user: User | None = Depends(current_user)):
         out["billing"]["reason"] = reason
     if user.is_service:
         return out
-    email = billing.user_email(user)
+    ident = access.sign_in(user)
+    if ident is None:
+        email = billing.user_email(user)
+    else:
+        email = ident.email
+        out["user"]["email_verified"] = ident.verified
     out["user"]["email"] = email
-    if not on:
-        return out
-    billing.refresh_user(user.id)
+    if on:
+        billing.refresh_user(user.id)
     ent = accounts.entitlement(user.id, email)
-    sub = (ent.subscription if ent and ent.subscription
-           else accounts.latest_subscription(user.id))
-    out["plan"] = ent.plan if ent else None
-    out["subscription"] = accounts.subscription_public(sub)
-    if ent is not None:
-        out["minutes"] = accounts.minutes_summary(user.id, ent)
-        out["comp"] = ent.source == "comp"
+    if on:
+        sub = (ent.subscription if ent and ent.subscription
+               else accounts.latest_subscription(user.id))
+        out["plan"] = ent.plan if ent else None
+        out["subscription"] = accounts.subscription_public(sub)
+        if ent is not None:
+            out["comp"] = ent.source == "comp"
+    out.update(access.me_fields(user, ent))
     return out
 
 

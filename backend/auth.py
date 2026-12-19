@@ -33,14 +33,24 @@ PyJWT is imported lazily: with auth off the backend runs without it.
 Only backend/main.py imports this module.
 
 Test auth (CLEO_AUTH_TEST=1, for the e2e suites and staging only):
-`X-Test-User: <id>[;plan=<plan>]` signs a request in as that user —
-the same User a Clerk token gives, without Clerk; `plan` (starter, pro,
-studio or none) overrides the user's entitlement. It turns accounts on
-like CLERK_ISSUER does. Anyone could sign in as anyone with it, so it
-is refused where that matters: with CLEO_ENV=production, in Railway's
-production environment, or next to a live Clerk secret (sk_live_…) the
-API does not start (check_test_auth in main.lifespan) and the header is
-ignored.
+`X-Test-User: <id>[;plan=<plan>][;email=<address>]` signs a request in
+as that user — the same User a Clerk token gives, without Clerk; `plan`
+(starter, pro, studio or none) overrides the user's plan; `email` is
+the account's primary address, taken as verified (backend/identity.py:
+it can match the owner list and the beta list, as a Clerk-verified
+address would). A malformed header (bad id, unknown plan, an `email`
+that isn't an address) is a 401. It turns accounts on like CLERK_ISSUER
+does. Anyone could sign in as anyone with it, so it is refused where
+that matters: with CLEO_ENV=production, in Railway's production
+environment, or next to a live Clerk secret (sk_live_…) the API does not
+start (check_test_auth in main.lifespan) and the header is ignored.
+
+Projects of the anonymous open beta (no owner) are claimed by the first
+signed-in user who opens them, until CLEO_ANON_CLAIM_UNTIL (an ISO date
+or date and time, UTC unless it says otherwise, or Unix seconds; unset =
+forever): after it they are missing to everyone but the service user
+(anon_claims_open). A value that can't be read closes the window (and
+GET /status says access_config).
 """
 from __future__ import annotations
 
@@ -48,18 +58,21 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import math
 import os
 import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from backend import accounts
+from backend.identity import normalize_email
 from backend.jobs import Job, store
 
 DEFAULT_AUTHORIZED_PARTIES = (
@@ -80,9 +93,15 @@ _JWKS_STALE_S = 6 * 3600
 
 @dataclass(frozen=True)
 class User:
+    """A signed-in caller. `email`: what the credential says — a Clerk
+    token's claim (normally absent; never trusted for access) or test
+    auth's `email=`. `email_verified`: True only for test auth's address
+    (backend/identity.py takes it as the verified one); None otherwise —
+    the access decisions read the Clerk Backend API's answer instead."""
     id: str
     email: str | None = None
     is_service: bool = False
+    email_verified: bool | None = None
 
 
 SERVICE_USER = User(id="svc:admin", is_service=True)
@@ -157,18 +176,25 @@ def check_test_auth() -> None:
 
 
 def _test_user(request: Request) -> User | None:
-    """The user an `X-Test-User: <id>[;plan=<plan>]` header names (test
-    auth only; else None). A malformed header is a 401."""
+    """The user an `X-Test-User: <id>[;plan=<plan>][;email=<address>]`
+    header names (test auth only; else None): `email` as the verified
+    primary address (backend/identity.py). A malformed header — a bad
+    id, an unknown plan, an `email` that isn't an address — is a 401."""
     raw = request.headers.get(TEST_USER_HEADER, "").strip()
     if not raw or not test_auth_enabled():
         return None
     user_id, *params = [p.strip() for p in raw.split(";")]
-    opts = dict(p.split("=", 1) for p in params if "=" in p)
-    plan = opts.get("plan", "").strip().lower() or None
-    if not _TEST_USER_ID.match(user_id) or (plan and plan not in TEST_PLANS):
+    opts = {k: v.strip() for k, v in
+            (p.split("=", 1) for p in params if "=" in p)}
+    plan = opts.get("plan", "").lower() or None
+    email = opts.get("email") or None
+    if (not _TEST_USER_ID.match(user_id)
+            or (plan and plan not in TEST_PLANS)
+            or (email is not None and normalize_email(email) is None)):
         raise _auth_required()
     accounts.set_test_plan(user_id, plan)
-    return User(id=user_id)
+    return User(id=user_id, email=email,
+                email_verified=True if email else None)
 
 
 def authorized_parties() -> set[str]:
@@ -490,13 +516,43 @@ def _media_token_user(request: Request) -> User | None:
 # ── job ownership ────────────────────────────────────────────────────
 
 
-def anon_claims_open() -> bool:
+def anon_claim_until() -> tuple[float | None, bool]:
+    """CLEO_ANON_CLAIM_UNTIL as (Unix seconds, readable): (None, True)
+    when unset or empty (claims stay open), (None, False) when it can't
+    be read. An ISO date ("2027-01-02": its midnight) or date and time,
+    UTC unless it carries an offset ("Z", "+01:00"), or Unix seconds."""
+    raw = os.environ.get("CLEO_ANON_CLAIM_UNTIL", "").strip()
+    if not raw:
+        return None, True
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = None
+    if seconds is not None:
+        return (seconds, True) if math.isfinite(seconds) else (None, False)
+    try:
+        at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None, False
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at.timestamp(), True
+
+
+def anon_claims_open(now: float | None = None) -> bool:
     """May a signed-in user still claim a job without an owner (a project
     of the anonymous open beta: get_owned_job, GET /jobs/status, POST
-    /me/claim in backend/main.py)? Once CLEO_ANON_CLAIM_UNTIL has passed
-    (phase 2, WP1) such jobs are missing to everyone but the service
-    user. Until then: always."""
-    return True
+    /me/claim in backend/main.py)? Until CLEO_ANON_CLAIM_UNTIL (unset:
+    always); from then on such jobs are missing to everyone but the
+    service user. A value that can't be read closes the window (fail
+    closed; GET /status access_config says so). Claiming never grants
+    paid work (backend/access.py)."""
+    until, readable = anon_claim_until()
+    if not readable:
+        return False
+    if until is None:
+        return True
+    return (time.time() if now is None else now) < until
 
 
 def get_owned_job(job_id: str, user: User | None) -> Job:
