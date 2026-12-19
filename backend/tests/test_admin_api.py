@@ -666,9 +666,11 @@ def test_an_empty_ledger(client, monkeypatch):
 def test_the_overview_as_the_dashboard_reads_it(client, monkeypatch,
                                                 owner, beta_add):
     """Every block of the first screen, with the switches as production
-    has them (every phase 2 switch off)."""
+    has them (every phase 2 switch off) and the owner listed: the owner's
+    account holds access by its verified address (access.describe)."""
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@example.com")
     now = time.time()
-    _user(OWNER, "owner@example.com", seen=now - 60)
+    _user(OWNER, "owner@example.com", seen=now - 60, checked=now - 60)
     _user("user_a", "a@example.com", seen=now - 8 * DAY)
     _spend("user_a", 1.5, now - 60)
     beta_add("pending@example.com")
@@ -691,14 +693,18 @@ def test_the_overview_as_the_dashboard_reads_it(client, monkeypatch,
     assert body["tz_offset_min"] == 60
     assert body["switches"] == {"auth": "test", "access_gate": "off",
                                 "cost_guard": "off", "billing": "off"}
-    assert body["identity"] == {"source": "test", "owner_configured": False,
+    assert body["identity"] == {"source": "test", "owner_configured": True,
                                 "lookup_failures_1h": 0}
     assert body["costs"]["last_24h"]["providers"] == 1.5
+    # The guard measures while it is off too (nobody is refused): the
+    # breaker's sum and level, user_a's 1.5 USD far below half of the
+    # 22.50 USD a day an account without access is budgeted at while
+    # the gate is not on.
     assert body["guard"] == {
-        "mode": "off", "breaker": {"state": "open", "usd_24h": None,
-                                   "level_usd": None},
-        "users_over_half": None, "users_at_limit": None,
-        "shadow_refusals_24h": None}
+        "mode": "off", "breaker": {"state": "open", "usd_24h": 1.5,
+                                   "level_usd": 100.0},
+        "users_over_half": 0, "users_at_limit": 0,
+        "shadow_refusals_24h": 0}
     assert body["access"] == {"gate": "off", "shadow_refusals_24h": 1,
                               "shadow_by_code_24h": [{"code": "no_access",
                                                       "count": 1}]}
