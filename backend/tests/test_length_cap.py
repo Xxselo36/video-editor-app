@@ -590,6 +590,28 @@ def test_the_undecided_key():
     assert length_cap.UNDECIDED_KEY == UNDECIDED
 
 
+@pytest.mark.parametrize("heavy,light,loose,differ", [
+    ("30", None, 1801, False),      # one cap (production today)
+    ("30", "60", 3601, True),       # the plan
+    # a light cap below the heavy one: unknown (heavy) is the looser
+    ("30", "12.5", 1801, False),
+    ("30", "0", None, True),        # no cap for light sources
+    ("0", "60", None, False),       # none for heavy ones: nothing to lose
+], ids=["one-cap", "light-60", "light-below", "light-none", "heavy-none"])
+def test_the_looser_cap(monkeypatch, heavy, light, loose, differ):
+    """Only a light class that admits more than the heavy one leaves an
+    unread class open; until it is read the looser cap holds."""
+    monkeypatch.setenv("CLEO_MAX_MINUTES", heavy)
+    if light is None:
+        monkeypatch.delenv("CLEO_MAX_MINUTES_LIGHT")
+    else:
+        monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", light)
+    assert length_cap.loose_cap_s() == loose
+    assert length_cap.classes_differ() is differ
+    assert length_cap.cap_settings({UNDECIDED: True}).get(
+        "_max_seconds") == loose
+
+
 @pytest.fixture
 def unprobed(upload, monkeypatch):
     monkeypatch.setattr(M, "_probe_remote", lambda url: NOTHING)
