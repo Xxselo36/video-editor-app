@@ -576,6 +576,254 @@ def test_post_jobs_charges_a_long_light_upload(client, enforce, bearer,
     assert job.settings[length_cap.LIGHT_KEY] is True
 
 
+# ── POST /jobs: a header probe that read nothing ─────────────────────
+# (A timeout or a network fault.) The upload's class isn't known there —
+# not heavy: it is decided on the analysis' own copy of the file, and
+# until then the looser cap holds. Never refused, and its upload never
+# deleted, for a picture nobody read.
+
+UNDECIDED = "_class_undecided"
+NOTHING = M._Probed((None, None, None))
+
+
+def test_the_undecided_key():
+    assert length_cap.UNDECIDED_KEY == UNDECIDED
+
+
+@pytest.fixture
+def unprobed(upload, monkeypatch):
+    monkeypatch.setattr(M, "_probe_remote", lambda url: NOTHING)
+    return upload
+
+
+def test_a_light_upload_whose_probe_read_nothing_is_kept(client, r2,
+                                                         unprobed):
+    """The review's case: the browser read 45 minutes of 1080p30 (the
+    light cap admits it at the upload start), POST /jobs's probe reads
+    nothing — accepted with the browser's length, the class left to the
+    analysis, the upload kept; it used to be refused with the heavy cap
+    and deleted after an upload of hours."""
+    r = _start(client, "/uploads/presign", 45 * 60, **LIGHT_READING)
+    assert r.status_code == 200, r.text
+    key = r.json()["storage_key"]
+    r2.put_object(Bucket=storage.bucket(), Key=key, Body=b"v" * 10)
+    r = _post(client, key=key, duration=str(45 * 60))
+    assert r.status_code == 200, r.text
+    assert storage.head(key) == 10
+    settings = store.get(r.json()["job_id"]).settings
+    assert settings[UNDECIDED] is True
+    assert length_cap.LIGHT_KEY not in settings
+    assert settings["_max_seconds"] == 2700 + accounts.TRUE_UP_TOLERANCE_S
+
+
+@pytest.mark.parametrize("minutes", [10, 45])
+def test_an_unprobed_upload_is_held_to_the_looser_cap(client, unprobed,
+                                                      minutes):
+    r = _post(client, duration=str(minutes * 60))
+    assert r.status_code == 200, r.text
+    settings = store.get(r.json()["job_id"]).settings
+    assert settings[UNDECIDED] is True
+    assert settings["_max_seconds"] == (minutes * 60
+                                        + accounts.TRUE_UP_TOLERANCE_S)
+
+
+def test_an_unprobed_upload_too_long_for_either_class_goes(client, unprobed):
+    r = _post(client, duration=str(61 * 60))
+    assert (r.status_code, r.json()) == (413, _too_long(30))
+    assert storage.head(ANON_KEY) is None
+    assert store.list_all() == []
+
+
+def test_an_unprobed_upload_of_unknown_length(client, unprobed,
+                                              monkeypatch):
+    """Neither the probe nor the browser knows the length: measured on
+    the analysis' copy, as before — and its class read there too; the
+    queue's task carries the looser cap until then."""
+    monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
+    r = _post(client)
+    assert r.status_code == 200, r.text
+    job = store.get(r.json()["job_id"])
+    assert job.settings["_measure_length"] is True
+    assert job.settings[UNDECIDED] is True
+    assert job.settings["_max_seconds"] == 3601
+    payload = M._tasks().active_task(job.id, "ingest").payload
+    assert payload["max_seconds"] == 3601
+    assert payload["est_audio_s"] == taskq.est_audio_s(3601)
+
+
+def test_with_one_cap_an_unprobed_upload_is_as_before(client, unprobed,
+                                                      monkeypatch):
+    """CLEO_MAX_MINUTES_LIGHT unset (production today): the class can't
+    matter, nothing is left undecided — refused over the cap (the upload
+    goes) and accepted under it, exactly as before."""
+    monkeypatch.delenv("CLEO_MAX_MINUTES_LIGHT")
+    r = _post(client, duration=str(31 * 60))
+    assert (r.status_code, r.json()) == (413, _too_long(30))
+    assert storage.head(ANON_KEY) is None
+    r = _post(client, key=KEY, duration=str(29 * 60))
+    assert r.status_code == 200, r.text
+    settings = store.get(r.json()["job_id"]).settings
+    assert UNDECIDED not in settings
+    assert settings["_max_seconds"] == 29 * 60 + accounts.TRUE_UP_TOLERANCE_S
+
+
+@pytest.mark.parametrize("picture", [LIGHT, HEAVY, None],
+                         ids=["light", "heavy", "no-picture"])
+def test_a_probe_that_read_the_file_decides_at_once(client, upload, picture):
+    """Only a probe that read nothing leaves the class open — one that
+    read no picture (an audio-less clip's header, say) is heavy."""
+    upload.seconds, upload.picture = 10 * 60.0, picture
+    r = _post(client)
+    assert r.status_code == 200, r.text
+    assert UNDECIDED not in store.get(r.json()["job_id"]).settings
+
+
+def test_the_client_cannot_leave_the_class_open(client, upload):
+    upload.seconds, upload.picture = 45 * 60.0, HEAVY
+    r = client.post("/jobs", data={"settings": '{"%s": true}' % UNDECIDED,
+                                   "storage_key": ANON_KEY})
+    assert (r.status_code, r.json()) == (413, _too_long(30))
+
+
+def _undecided_job(monkeypatch, seconds, picture, measure=False,
+                   duration=0.0):
+    """A job POST /jobs left undecided, its local copy `seconds` long
+    with this picture (the WP1 and the worker's probes)."""
+    settings = {UNDECIDED: True, **({"_measure_length": True}
+                                    if measure else {})}
+    job = store.create(None, settings, source_key=ANON_KEY,
+                       duration=duration)
+    monkeypatch.setattr(M, "_probe_duration", lambda p: seconds)
+    monkeypatch.setattr(M, "_probe_streams", lambda p: M._Streams(
+        (True, True), picture=picture))
+    return job
+
+
+def _streams_of(picture):
+    """ffprobe's stream list of a file with this picture (what the
+    Modal container reports with the length it measured)."""
+    if picture is None:
+        return [AUDIO]
+    return [_video(1920, picture.short_side,
+                   f"{picture.fps}/1", f"{picture.fps}/1"), AUDIO]
+
+
+def _undecided_gates(job, seconds, picture, monkeypatch):
+    """The WP1 gate, the queue worker's on a local copy, and on a length
+    and picture measured on Modal: each one's settings, or its
+    refusal."""
+    real_get = task_worker._get
+    monkeypatch.setattr(task_worker, "_get", lambda name: (
+        (lambda p: seconds) if name == "probe_duration" else real_get(name)))
+    out = []
+    for gate in (lambda: M._length_gate(job, "in.mov", lambda *a: None),
+                 lambda: task_worker._length_gate(None, job, "in.mov",
+                                                  lambda *a: None),
+                 lambda: task_worker._length_gate(
+                     None, job, "", lambda *a: None,
+                     measured=(seconds, _streams_of(picture)))):
+        try:
+            out.append(gate())
+        except (M.AnalysisRefused, task_worker.AnalysisRefused) as e:
+            out.append((e.code, e.params))
+    return out
+
+
+@pytest.mark.parametrize("measure", [False, True], ids=["known", "measured"])
+def test_the_gate_decides_an_undecided_class_light(monkeypatch, measure):
+    job = _undecided_job(monkeypatch, 45 * 60.0, LIGHT, measure,
+                         duration=0.0 if measure else 45 * 60.0)
+    for got in _undecided_gates(job, 45 * 60.0, LIGHT, monkeypatch):
+        assert got[length_cap.LIGHT_KEY] is True
+        assert UNDECIDED not in got
+        assert got["_max_seconds"] == (2700 + accounts.TRUE_UP_TOLERANCE_S
+                                       if measure else 3601)
+
+
+@pytest.mark.parametrize("picture,seconds,minutes", [
+    (HEAVY, 45 * 60.0, 30), (None, 45 * 60.0, 30), (LIGHT, 61 * 60.0, 60)],
+    ids=["heavy", "no-picture", "light-too-long"])
+@pytest.mark.parametrize("measure", [False, True], ids=["known", "measured"])
+def test_the_gate_refuses_an_undecided_upload_by_its_class(
+        monkeypatch, picture, seconds, minutes, measure):
+    job = _undecided_job(monkeypatch, seconds, picture, measure,
+                         duration=0.0 if measure else seconds)
+    assert _undecided_gates(job, seconds, picture, monkeypatch) == [
+        ("video_too_long", {"max_minutes": minutes})] * 3
+
+
+def test_the_gate_takes_the_admitted_length_when_it_cant_measure(
+        monkeypatch):
+    """The local copy's length can't be read: the length POST /jobs
+    admitted (the browser's) is judged by the class instead."""
+    job = _undecided_job(monkeypatch, None, HEAVY, duration=45 * 60.0)
+    with pytest.raises(M.AnalysisRefused) as e:
+        M._length_gate(job, "in.mov", lambda *a: None)
+    assert e.value.params == {"max_minutes": 30}
+    real_get = task_worker._get
+    monkeypatch.setattr(task_worker, "_get", lambda name: (
+        (lambda p: None) if name == "probe_duration" else real_get(name)))
+    with pytest.raises(task_worker.AnalysisRefused) as e:
+        task_worker._length_gate(None, job, "in.mov", lambda *a: None)
+    assert e.value.params == {"max_minutes": 30}
+
+
+def test_wp1_analysis_of_an_unprobed_light_upload(client, unprobed, r2,
+                                                  monkeypatch):
+    """End to end on the WP1 path: POST /jobs's probe reads nothing, the
+    browser said 45 minutes; the analysis reads a light picture on its
+    copy and analyses it all."""
+    r = _post(client, duration=str(45 * 60))
+    job_id = r.json()["job_id"]
+    monkeypatch.setattr(M, "_probe_duration", lambda p: 45 * 60.0)
+    monkeypatch.setattr(M, "_probe_streams", lambda p: M._Streams(
+        (True, True), picture=LIGHT))
+    analysed = []
+
+    def analyze(input_path, output_dir, settings, **kw):
+        analysed.append(dict(settings))
+        return analysis_result(output_dir, 30.0)
+    monkeypatch.setattr(M, "analyze_only", analyze)
+    monkeypatch.setattr(M.media, "get_file",
+                        lambda key, path, **kw: Path(path).write_bytes(b"v"))
+    M._run_analyze_inner(job_id)
+    assert store.get(job_id).status == "awaiting_review"
+    assert analysed == [{length_cap.LIGHT_KEY: True,
+                         "_max_seconds": 2700 + accounts.TRUE_UP_TOLERANCE_S}]
+    assert store.get(job_id).settings[length_cap.LIGHT_KEY] is True
+
+
+def test_wp1_refuses_an_unprobed_heavy_upload_after_reading_it(
+        client, unprobed, r2, monkeypatch):
+    r = _post(client, duration=str(45 * 60))
+    job_id = r.json()["job_id"]
+    monkeypatch.setattr(M, "_probe_duration", lambda p: 45 * 60.0)
+    monkeypatch.setattr(M, "_probe_streams", lambda p: M._Streams(
+        (True, True), picture=HEAVY))
+    monkeypatch.setattr(M, "analyze_only", lambda **kw: pytest.fail(
+        "analysed"))
+    monkeypatch.setattr(M.media, "get_file",
+                        lambda key, path, **kw: Path(path).write_bytes(b"v"))
+    M._run_analyze_inner(job_id)
+    job = store.get(job_id)
+    assert (job.status, job.error_code, job.error_params) == (
+        "error", "video_too_long", {"max_minutes": 30})
+
+
+def test_the_container_reports_the_picture_of_its_copy(tmp_path):
+    """What the Modal container hands the gate with the length:
+    ffprobe's streams of its copy, read like the header probe's."""
+    if not _ffmpeg() or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    clip = _clip(tmp_path / "clip.mp4", 1920, 1080, 30, 90)
+    pic = length_cap.picture_of(length_cap.probe_streams(str(clip)))
+    assert (pic.short_side, pic.fps) == pytest.approx((1080, 30))
+    assert length_cap.probe_streams(str(tmp_path / "gone.mp4")) is None
+    junk = tmp_path / "junk.mp4"
+    junk.write_bytes(b"not a video")
+    assert length_cap.picture_of(length_cap.probe_streams(str(junk))) is None
+
+
 # ── POST /jobs: a body upload (probed here) ──────────────────────────
 
 

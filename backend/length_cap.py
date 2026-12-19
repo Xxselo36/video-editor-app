@@ -33,6 +33,17 @@ there. Before the upload, /uploads/presign and /uploads/multipart/init
 judge by what the browser read (`width`, `height`, `fps`, next to
 `duration`); missing → heavy, and POST /jobs checks again in any case.
 GET /config tells the web app both caps and the rule.
+
+When POST /jobs's header probe of an upload in R2 read nothing at all (a
+timeout, a network fault) while the classes' caps differ, the class is
+not known there — which is not heavy: an upload the browser found light
+would be refused, and deleted, after an upload of hours. It is left open
+(UNDECIDED_KEY, also never taken from a client): POST /jobs refuses only
+what is too long for either class and holds the job to the looser cap
+(loose_cap_s); the analysis' length gate reads the picture of its own
+copy of the file (probe_streams: on the API box, or in the Modal
+container, which reports it with the length it measured) and applies
+that class's cap.
 """
 from __future__ import annotations
 
@@ -45,6 +56,9 @@ LIGHT_MAX_SHORT_SIDE = 1080
 LIGHT_MAX_FPS = 30
 # The job settings key POST /jobs sets for a light source.
 LIGHT_KEY = "_light"
+# ... and for a source whose class its header probe couldn't read (the
+# analysis' length gate decides it, see the module doc).
+UNDECIDED_KEY = "_class_undecided"
 # r_frame_rate above this is a timebase artefact (phones report 600 or
 # 90000), not a frame rate (as backend/pipeline.py _MAX_REAL_FPS).
 _MAX_REAL_FPS = 120.0
@@ -108,15 +122,36 @@ def cap_s(light: bool = False) -> float | None:
     return cap * 60 + 1 if cap > 0 else None
 
 
+def loose_cap_s() -> float | None:
+    """cap_s of the class with the larger cap: the most a source of
+    either class may be (None: one of them has no cap)."""
+    light, heavy = cap_s(True), cap_s(False)
+    return None if light is None or heavy is None else max(light, heavy)
+
+
+def classes_differ() -> bool:
+    """Does the light class admit more than the heavy one? Only then
+    can a picture nobody read cost an upload (see UNDECIDED_KEY)."""
+    return cap_s(False) is not None and loose_cap_s() != cap_s(False)
+
+
 def job_is_light(settings: Any) -> bool:
     """Did POST /jobs find this job's source light (LIGHT_KEY)?"""
     return isinstance(settings, dict) and settings.get(LIGHT_KEY) is True
 
 
+def job_is_undecided(settings: Any) -> bool:
+    """Did POST /jobs leave this job's class to the analysis
+    (UNDECIDED_KEY)?"""
+    return isinstance(settings, dict) and settings.get(UNDECIDED_KEY) is True
+
+
 def cap_settings(settings: dict) -> dict:
     """settings["_max_seconds"] no higher than the cap of the job's class
-    (job_is_light); a lower one stays."""
-    cap = cap_s(job_is_light(settings))
+    (job_is_light) — the looser cap while it is undecided; a lower one
+    stays."""
+    cap = (loose_cap_s() if job_is_undecided(settings)
+           else cap_s(job_is_light(settings)))
     if cap is None:
         return settings
     try:
@@ -218,6 +253,29 @@ def picture_of(streams: Any) -> Picture | None:
         return None
     return Picture(None if None in sides else max(s for s in sides if s),
                    None if None in rates else max(r for r in rates if r))
+
+
+def probe_streams(path: str, timeout: float = 30) -> list | None:
+    """ffprobe's stream list (STREAM_FIELDS, DISPOSITION_FIELDS) of a
+    local file, for picture_of: the analysis' length gate reads the class
+    of an undecided upload from its own copy (backend/main.py, the
+    queue's worker, the Modal container). None when ffprobe can't read
+    it. Never raises."""
+    import json
+    import subprocess
+    try:
+        from src.ffmpeg_utils import get_ffprobe_path
+        r = subprocess.run(
+            [get_ffprobe_path(), "-v", "error", "-show_entries",
+             f"stream={STREAM_FIELDS}:stream_disposition={DISPOSITION_FIELDS}",
+             "-of", "json", path],
+            capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0:
+            return None
+        streams = json.loads(r.stdout or "{}").get("streams")
+    except Exception:
+        return None
+    return streams if isinstance(streams, list) else None
 
 
 def picture_from(width: Any, height: Any, fps: Any) -> Picture | None:

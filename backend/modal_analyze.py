@@ -303,16 +303,19 @@ class Channel:
         return self._fenced
 
     def ask_gate(self, seconds: float | None,
-                 wait_s: float | None = None) -> dict[str, Any]:
-        """Hand the measured length to the API, wait for its verdict:
-        {"settings": {...}} (analyse with these) — raises Refused, Fenced
-        or GateError."""
+                 wait_s: float | None = None,
+                 streams: list | None = None) -> dict[str, Any]:
+        """Hand the measured length (and ffprobe's streams of the copy:
+        the class of an upload POST /jobs couldn't read) to the API, wait
+        for its verdict: {"settings": {...}} (analyse with these) —
+        raises Refused, Fenced or GateError."""
         if self.d is None:
             raise GateError("length gate: no channel to the API")
         wait_s = GATE_WAIT_S if wait_s is None else wait_s
         try:
             self.d.put(gate_key(self.job_id, self.token),
-                       {"seconds": seconds, "t": time.time()})
+                       {"seconds": seconds, "streams": streams,
+                        "t": time.time()})
         except Exception as e:
             raise GateError(f"length gate: {type(e).__name__}: {e}") from e
         end = time.monotonic() + wait_s
@@ -471,6 +474,7 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
     classifies them exactly like the local path; Modal's own failures
     (timeout, a killed container) reach the API as exceptions."""
     from backend import costs, errors, llm, media, pipeline, storage
+    from backend import length_cap
     from backend import uploads as upl
 
     os.environ.setdefault("CLEO_FFMPEG_THREADS", "0")
@@ -526,12 +530,16 @@ def run(job_id: str, source_key: str, settings: dict[str, Any], *,
                 if ch.fenced(force=True):
                     raise Fenced("Cancelled")
                 if gate:
-                    # Measured here, judged (and charged) by the API.
+                    # Measured here — the length, and the picture for a
+                    # class POST /jobs couldn't read (length_cap) —
+                    # judged (and charged) by the API.
                     progress(errors.stage_message("analyze.normalize",
                                                   "Checking the video…"), 1)
                     t = time.monotonic()
                     try:
-                        verdict = ch.ask_gate(measure_s(src))
+                        verdict = ch.ask_gate(
+                            measure_s(src),
+                            streams=length_cap.probe_streams(str(src)))
                     finally:
                         ch.drop_gate()
                     capped = _min_cap(settings, verdict["settings"])

@@ -2879,21 +2879,30 @@ def _length_gate(job: Job, input_path: str,
     (the one POST /jobs's probe found, backend/length_cap.py: heavy when
     it found none) → video_too_long; billed (_charge) → charged here,
     refused quota_exceeded / subscription_required / unreadable_video
-    (enforced) exactly like POST /jobs would have. _max_seconds is capped
-    at that cap for every job. Raises AnalysisRefused; the flags leave
-    the stored settings (with the plan of the charge)."""
+    (enforced) exactly like POST /jobs would have. A class POST /jobs
+    left open (its probe read nothing: UNDECIDED_KEY) is read from the
+    local copy, whose length (else the one admitted) then meets that
+    class's cap. _max_seconds is capped at the cap for every job. Raises
+    AnalysisRefused; the flags leave the stored settings (with the plan
+    of the charge and the class)."""
     settings = dict(job.settings or {})
     measure = bool(settings.pop("_measure_length", False))
     charge = settings.pop("_charge", None)
+    undecided = bool(settings.pop(length_cap.UNDECIDED_KEY, False))
+    if undecided and length_cap.is_light(_picture(_probe_streams(input_path))):
+        settings[length_cap.LIGHT_KEY] = True
     light = length_cap.job_is_light(settings)
     changed: dict[str, Any] = {}
-    if measure:
+    seconds: float | None = None
+    if measure or undecided:
         progress(errors.stage_message("analyze.normalize",
                                       "Checking the video…"), 1)
         seconds = _probe_duration(input_path)
-        if _too_long(seconds, light):
+        judged = seconds if seconds or measure else (job.duration or None)
+        if _too_long(judged, light):
             raise AnalysisRefused("video_too_long",
                                   max_minutes=_plain(_max_minutes(light)))
+    if measure:
         if charge in ("enforce", "record") and job.owner_id:
             enforce = charge == "enforce"
             if seconds is None and enforce:
@@ -3541,6 +3550,8 @@ def _backfill_mezz(job: Job, progress: Callable[[str, float], None],
 # up per call, so they are the ones the WP1 path uses).
 task_worker.bind(analyze_only=lambda: analyze_only,
                  probe_duration=lambda: _probe_duration,
+                 probe_picture=lambda: lambda path: _picture(
+                     _probe_streams(path)),
                  tmp_root=lambda: _TMP_ROOT)
 
 _LEADER: task_leader.Leader | None = None
@@ -5037,11 +5048,21 @@ async def _accept_upload(
             raise ApiRefusal(400, "unreadable_video")
         # The length cap of the upload's class, from what the probe read
         # of its picture (unknown: heavy) — kept with the job for every
-        # later check (the analysis' length gate, _max_seconds).
+        # later check (the analysis' length gate, _max_seconds). A header
+        # probe that read nothing at all (a timeout, a network fault)
+        # leaves it open while the classes' caps differ: the analysis
+        # reads it from its copy (_length_gate), and until then the looser
+        # cap holds — never refused, and deleted, for a picture nobody
+        # read (backend/length_cap.py UNDECIDED_KEY).
         light = length_cap.is_light(picture)
+        undecided = (unprobed and bool(storage_key) and not light
+                     and length_cap.classes_differ())
         if light:
             parsed[length_cap.LIGHT_KEY] = True
-        if _too_long(seconds, light):
+        elif undecided:
+            parsed[length_cap.UNDECIDED_KEY] = True
+        if (_too_long(seconds, True) and _too_long(seconds, False)
+                if undecided else _too_long(seconds, light)):
             await run_in_threadpool(_discard_upload, input_path, storage_key)
             input_path = None
             raise _video_too_long(light)

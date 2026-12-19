@@ -1380,7 +1380,17 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   dem, was der Browser gelesen hat (`width`, `height`, `fps` neben
   `duration`); fehlt das, gilt die schwere Grenze. Die Ablehnung bleibt
   `video_too_long`, `max_minutes` ist die Grenze, die galt.
-  `GET /admin/capacity` zeigt beide Werte.
+  `GET /admin/capacity` zeigt beide Werte. Als Bildrate zählt die, die
+  der Mezz der Analyse bekommt: bei stoßweisem VFR (etwa eine
+  Bildschirmaufnahme auf einem 90-Hz-Display, im Schnitt 28 Bilder/s)
+  die echte Rate (90), nicht der Durchschnitt — `POST /jobs` kann dann
+  strenger urteilen als der Browser, nie umgekehrt. Liest der
+  Header-Probe von `POST /jobs` gar nichts (Timeout, Netzfehler) und
+  unterscheiden sich die Grenzen, bleibt die Klasse offen: abgelehnt
+  (und gelöscht) wird nur, was für beide Grenzen zu lang ist, bis dahin
+  gilt die größere; die Analyse liest das Bild an ihrer eigenen Kopie
+  (auf Railway oder im Modal-Container, der es mit der gemessenen Länge
+  meldet) und wendet die Grenze der Klasse an.
 - **Grenzen fürs Web (UX5)**: das Frontend liest `CLEO_MAX_UPLOAD_GB`
   (Standard 10), `CLEO_MAX_MINUTES` (Standard 30; `limits.max_seconds`),
   `CLEO_MAX_MINUTES_LIGHT` mit der Regel (`limits.light`: `max_seconds`,

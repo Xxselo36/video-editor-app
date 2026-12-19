@@ -99,9 +99,16 @@ def probe_duration(path: str) -> float | None:
     return dur if dur > 0 else None
 
 
+def probe_picture(path: str) -> "length_cap.Picture | None":
+    """The picture of a local file (backend/length_cap.py picture_of of
+    its ffprobe streams): the class of an upload POST /jobs left open."""
+    return length_cap.picture_of(length_cap.probe_streams(path))
+
+
 _resolvers: dict[str, Callable[[], Any]] = {
     "analyze_only": _default_analyze_only,
     "probe_duration": lambda: probe_duration,
+    "probe_picture": lambda: probe_picture,
     "tmp_root": default_tmp_root,
 }
 
@@ -743,26 +750,41 @@ def _fault_groq() -> None:
 
 def _length_gate(ctx: Attempt, job: Any, input_path: str,
                  progress: Callable[[str, float], None],
-                 measured: tuple[float | None] | None = None) -> dict:
+                 measured: tuple[Any, ...] | None = None) -> dict:
     """backend/main.py _length_gate, retry-safe: an upload POST /jobs
     couldn't measure is measured here (too long → refused), billed ones
-    charged — once: an earlier attempt's charge (the usage row) counts.
-    `measured`: the length as measured elsewhere (the Modal container,
-    on its copy) instead of probing `input_path`."""
+    charged — once: an earlier attempt's charge (the usage row) counts;
+    a class POST /jobs left open is read from the copy. `measured`: the
+    length — and ffprobe's streams, for the class — as measured
+    elsewhere (the Modal container, on its copy) instead of probing
+    `input_path`."""
     settings = dict(job.settings or {})
     measure = bool(settings.pop("_measure_length", False))
     charge = settings.pop("_charge", None)
-    # The class POST /jobs's probe found (heavy when it found none).
+    undecided = bool(settings.pop(length_cap.UNDECIDED_KEY, False))
+    if undecided:
+        picture = (length_cap.picture_of(measured[1] if len(measured) > 1
+                                         else None)
+                   if measured is not None
+                   else _get("probe_picture")(input_path))
+        if length_cap.is_light(picture):
+            settings[length_cap.LIGHT_KEY] = True
+    # The class POST /jobs's probe found (heavy when it found none), or
+    # the one just read.
     light = length_cap.job_is_light(settings)
     changed: dict[str, Any] = {}
-    if measure:
+    seconds: float | None = None
+    if measure or undecided:
         progress(errors.stage_message("analyze.normalize",
                                       "Checking the video…"), 1)
         seconds = (measured[0] if measured is not None
                    else _get("probe_duration")(input_path))
-        if _too_long(seconds, light):
+        judged = (seconds if seconds or measure
+                  else _to_float(getattr(job, "duration", None)) or None)
+        if _too_long(judged, light):
             raise AnalysisRefused("video_too_long",
                                   max_minutes=_plain(_max_minutes(light)))
+    if measure:
         if charge in ("enforce", "record") and job.owner_id:
             from backend import accounts
             enforce = charge == "enforce"
@@ -1049,18 +1071,23 @@ def _analyze_remote(ctx: Attempt, job: Any, source_key: str, where: str,
     t = ctx.task
     payload = t.payload or {}
     gate = None
-    if (job.settings or {}).get("_measure_length"):
-        # An upload POST /jobs couldn't measure: the container measures
-        # its own copy before the heavy work and waits for this gate
-        # (refusal, the charge) — the upload never comes here.
-        # (The admitted length cap rides along; the gate's verdict can
-        # only lower it — modal_analyze keeps the smaller.)
-        settings = _cap_settings({k: v for k, v in (job.settings or {}).items()
+    js = job.settings or {}
+    if js.get("_measure_length") or length_cap.job_is_undecided(js):
+        # An upload POST /jobs couldn't measure, or whose class it
+        # couldn't read: the container measures its own copy (and reads
+        # its picture) before the heavy work and waits for this gate
+        # (refusal, the charge, the class) — the upload never comes here.
+        # (The admitted length cap rides along — the looser one while the
+        # class is open; the gate's verdict can only lower it —
+        # modal_analyze keeps the smaller.)
+        settings = _cap_settings({k: v for k, v in js.items()
                                   if k not in ("_measure_length", "_charge")})
+        settings.pop(length_cap.UNDECIDED_KEY, None)
 
-        def gate(seconds: float | None) -> dict:
+        def gate(seconds: float | None, streams: Any = None) -> dict:
             return _length_gate(ctx, job, "", progress,
-                                measured=(_to_float(seconds) or None,))
+                                measured=(_to_float(seconds) or None,
+                                          streams))
     else:
         settings = _length_gate(ctx, job, "", progress)
     seconds = (_to_float(payload.get("charged_s"))

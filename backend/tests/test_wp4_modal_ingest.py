@@ -1311,6 +1311,61 @@ def test_length_measured_in_the_container_by_the_class_cap(
         assert analysis["calls"] == 0
 
 
+@pytest.mark.parametrize("picture,outcome", [
+    ("light", "analysed"),
+    ("heavy", ("video_too_long", {"max_minutes": 30})),
+    # a container that reports no picture (none read, or a build from
+    # before): heavy, as the class always was without one
+    (None, ("video_too_long", {"max_minutes": 30}))])
+@pytest.mark.parametrize("measure", [False, True], ids=["known", "measured"])
+def test_an_undecided_class_is_read_in_the_container(
+        leader, analysis, modal_on, r2, monkeypatch, picture, outcome,
+        measure):
+    """Web launch P1: POST /jobs's header probe read nothing, so it left
+    the class open (CLEO_MAX_MINUTES_LIGHT=60). The container measures
+    its copy and reports its picture with the length; the gate decides
+    the class from it. The call goes out with the looser cap, and the
+    verdict keeps the class's."""
+    from backend import length_cap
+    monkeypatch.setenv("CLEO_MAX_MINUTES", "30")
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
+    monkeypatch.setattr(modal_analyze, "measure_s", lambda p: 45 * 60.0)
+    probed = []
+    streams = {"light": [{"codec_type": "video", "width": 1080,
+                          "height": 1920, "avg_frame_rate": "30/1",
+                          "r_frame_rate": "30/1", "disposition": {}}],
+               "heavy": [{"codec_type": "video", "width": 2160,
+                          "height": 3840, "avg_frame_rate": "60/1",
+                          "r_frame_rate": "60/1", "disposition": {}}],
+               None: None}[picture]
+    monkeypatch.setattr(length_cap, "probe_streams",
+                        lambda p: probed.append(p) or streams)
+    monkeypatch.setattr(M, "_probe_streams", lambda p: pytest.fail(
+        "probed on the API box"))
+    tol = accounts.TRUE_UP_TOLERANCE_S
+    settings = {length_cap.UNDECIDED_KEY: True,
+                **({"_measure_length": True} if measure
+                   else {"_max_seconds": 2700 + tol})}
+    job, tid = _r2_upload_job(r2, settings=settings)
+    _settle(leader)
+    got = store.get(job.id)
+    assert probed and modal_on.spawns[0]["gate"] is True
+    sent = modal_on.spawns[0]["settings"]
+    assert length_cap.UNDECIDED_KEY not in sent
+    assert sent["_max_seconds"] == (3601 if measure else 2700 + tol)
+    if outcome == "analysed":
+        assert ts().get(tid).state == "succeeded"
+        assert got.status == "awaiting_review"
+        assert analysis["settings"] == [
+            {"_light": True, "_max_seconds": 2700 + tol}]
+        assert got.settings["_light"] is True
+        assert length_cap.UNDECIDED_KEY not in got.settings
+    else:
+        assert (got.status, got.error_code, got.error_params) == (
+            "error", *outcome)
+        assert analysis["calls"] == 0
+
+
 def test_slow_length_probe_is_ours_never_unreadable(leader, analysis,
                                                     modal_on, r2,
                                                     monkeypatch):
