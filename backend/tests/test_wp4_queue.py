@@ -1020,6 +1020,32 @@ def test_refused_upload_is_an_analysis_refused_event(leader, analysis,
     assert analysis["calls"] == 0
 
 
+@pytest.mark.parametrize("light,outcome", [
+    (True, "awaiting_review"), (False, "error")])
+def test_the_workers_gate_measures_by_the_class_cap(leader, analysis,
+                                                    monkeypatch, light,
+                                                    outcome):
+    """Web launch P1: 45 minutes measured by the local worker pass for a
+    source POST /jobs found light (CLEO_MAX_MINUTES_LIGHT=60) and are
+    refused with the heavy cap (30) otherwise."""
+    monkeypatch.setenv("CLEO_MAX_MINUTES", "30")
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
+    job, _tid = _upload_job(settings={
+        "_measure_length": True, **({"_light": True} if light else {})})
+    monkeypatch.setattr(M, "_probe_duration", lambda p: 45 * 60.0)
+    _settle(leader)
+    got = store.get(job.id)
+    assert got.status == outcome
+    if light:
+        assert analysis["calls"] == 1
+        assert got.settings == {"_light": True,
+                                "_max_seconds": 2700 + accounts.TRUE_UP_TOLERANCE_S}
+    else:
+        assert (got.error_code, got.error_params) == (
+            "video_too_long", {"max_minutes": 30})
+        assert analysis["calls"] == 0
+
+
 @pytest.mark.parametrize("exc,code", [
     (RuntimeError("Render produced no output clips."), "render_failed"),
     (pipeline.RenderUnavailableError("gave up", code="render_timeout"),

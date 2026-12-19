@@ -1209,6 +1209,34 @@ def test_length_measured_in_the_container_then_analysed(
     assert accounts.get_usage(job.id)["seconds_billed"] >= 25.0
 
 
+@pytest.mark.parametrize("light,outcome", [
+    (True, "analysed"), (False, ("video_too_long", {"max_minutes": 30}))])
+def test_length_measured_in_the_container_by_the_class_cap(
+        leader, analysis, modal_on, r2, monkeypatch, light, outcome):
+    """Web launch P1: 45 minutes measured on Modal pass for a source POST
+    /jobs found light (CLEO_MAX_MINUTES_LIGHT=60), and are refused with
+    the heavy cap otherwise — the Modal call is sent with the class's
+    cap and the gate's verdict keeps it."""
+    monkeypatch.setenv("CLEO_MAX_MINUTES", "30")
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
+    monkeypatch.setattr(modal_analyze, "measure_s", lambda p: 45 * 60.0)
+    settings = {"_measure_length": True, **({"_light": True} if light else {})}
+    job, tid = _r2_upload_job(r2, settings=settings)
+    _settle(leader)
+    got = store.get(job.id)
+    assert modal_on.spawns[0]["settings"]["_max_seconds"] == (
+        3601 if light else 1801)
+    if outcome == "analysed":
+        assert ts().get(tid).state == "succeeded"
+        assert got.status == "awaiting_review"
+        assert analysis["settings"] == [
+            {"_light": True, "_max_seconds": 2700 + accounts.TRUE_UP_TOLERANCE_S}]
+    else:
+        assert (got.status, got.error_code, got.error_params) == (
+            "error", *outcome)
+        assert analysis["calls"] == 0
+
+
 def test_slow_length_probe_is_ours_never_unreadable(leader, analysis,
                                                     modal_on, r2,
                                                     monkeypatch):

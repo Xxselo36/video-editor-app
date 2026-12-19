@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from backend import costs, db, errors, exports, jobs, llm, media, taskq
+from backend import length_cap
 from backend import doc as edit_doc
 from backend import uploads as upl
 
@@ -142,14 +143,15 @@ def _plain(n: float) -> float | int:
     return int(n) if float(n).is_integer() else n
 
 
-def _max_minutes() -> float:
-    return _env_float("CLEO_MAX_MINUTES", 30)
+def _max_minutes(light: bool = False) -> float:
+    """backend/main.py _max_minutes: the cap of the class
+    (backend/length_cap.py)."""
+    return length_cap.minutes(light)
 
 
-def _too_long(seconds: float | None) -> bool:
-    """backend/main.py _too_long: CLEO_MAX_MINUTES <= 0 means no cap."""
-    return (seconds is not None and _max_minutes() > 0
-            and seconds > _max_minutes() * 60 + 1)
+def _too_long(seconds: float | None, light: bool = False) -> bool:
+    """backend/main.py _too_long: a cap <= 0 means no cap."""
+    return length_cap.too_long(seconds, light)
 
 
 def limit_to_length(settings: dict, seconds: float) -> dict:
@@ -172,16 +174,9 @@ def limit_to_length(settings: dict, seconds: float) -> dict:
 
 
 def _cap_settings(settings: dict) -> dict:
-    minutes = _max_minutes()
-    cap = minutes * 60 + 1 if minutes > 0 else None
-    if cap is None:
-        return settings
-    try:
-        cur = float(settings.get("_max_seconds") or 0) or None
-    except (TypeError, ValueError):
-        cur = None
-    settings["_max_seconds"] = cap if cur is None else min(cur, cap)
-    return settings
+    """backend/main.py _cap_settings: _max_seconds no higher than the cap
+    of the job's class."""
+    return length_cap.cap_settings(settings)
 
 
 def _accepts(fn: Callable, name: str) -> bool:
@@ -755,15 +750,17 @@ def _length_gate(ctx: Attempt, job: Any, input_path: str,
     settings = dict(job.settings or {})
     measure = bool(settings.pop("_measure_length", False))
     charge = settings.pop("_charge", None)
+    # The class POST /jobs's probe found (heavy when it found none).
+    light = length_cap.job_is_light(settings)
     changed: dict[str, Any] = {}
     if measure:
         progress(errors.stage_message("analyze.normalize",
                                       "Checking the video…"), 1)
         seconds = (measured[0] if measured is not None
                    else _get("probe_duration")(input_path))
-        if _too_long(seconds):
+        if _too_long(seconds, light):
             raise AnalysisRefused("video_too_long",
-                                  max_minutes=_plain(_max_minutes()))
+                                  max_minutes=_plain(_max_minutes(light)))
         if charge in ("enforce", "record") and job.owner_id:
             from backend import accounts
             enforce = charge == "enforce"

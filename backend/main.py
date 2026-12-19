@@ -101,6 +101,7 @@ from backend import captions_v2  # noqa: E402
 from backend import font_subset  # noqa: E402
 from backend import errors  # noqa: E402
 from backend import exports  # noqa: E402
+from backend import length_cap  # noqa: E402
 from backend import storage
 from backend import taskq  # noqa: E402
 from backend import leader as task_leader  # noqa: E402
@@ -250,19 +251,21 @@ def _web_upload_cap_gb() -> float:
     return _upload_cap_gb(single_put=_upload_mode() != "multipart")
 
 
-def _max_minutes() -> float:
-    return _env_float("CLEO_MAX_MINUTES", 30)
+def _max_minutes(light: bool = False) -> float:
+    """The length cap of a source of this class (backend/length_cap.py):
+    CLEO_MAX_MINUTES for heavy and unknown ones, CLEO_MAX_MINUTES_LIGHT
+    for light ones."""
+    return length_cap.minutes(light)
 
 
 def _too_big(size: float | None, single_put: bool = False) -> bool:
     return size is not None and size > _upload_cap_gb(single_put) * 1e9
 
 
-def _too_long(seconds: float | None) -> bool:
+def _too_long(seconds: float | None, light: bool = False) -> bool:
     # +1 s: container durations and the browser's reading round a bit.
-    # CLEO_MAX_MINUTES <= 0: no cap (like _analysis_cap_s and GET /config).
-    return (seconds is not None and _max_minutes() > 0
-            and seconds > _max_minutes() * 60 + 1)
+    # A cap <= 0: no cap (like _cap_settings and GET /config).
+    return length_cap.too_long(seconds, light)
 
 
 def _min_seconds() -> float:
@@ -283,28 +286,23 @@ def _file_too_large(single_put: bool = False) -> ApiRefusal:
                       max_gb=_plain(_upload_cap_gb(single_put)))
 
 
-def _video_too_long() -> ApiRefusal:
-    return ApiRefusal(413, "video_too_long", max_minutes=_plain(_max_minutes()))
-
-
-def _analysis_cap_s() -> float | None:
-    """The most of any upload that is analysed (CLEO_MAX_MINUTES, with
-    _too_long's second of slack); None when the cap is off (<= 0)."""
-    minutes = _max_minutes()
-    return minutes * 60 + 1 if minutes > 0 else None
+def _video_too_long(light: bool = False) -> ApiRefusal:
+    """413 video_too_long naming the cap that applied (the class's)."""
+    return ApiRefusal(413, "video_too_long",
+                      max_minutes=_plain(_max_minutes(light)))
 
 
 def _cap_settings(settings: dict) -> dict:
-    """settings["_max_seconds"] no higher than _analysis_cap_s()."""
-    cap = _analysis_cap_s()
-    if cap is None:
-        return settings
-    try:
-        cur = float(settings.get("_max_seconds") or 0) or None
-    except (TypeError, ValueError):
-        cur = None
-    settings["_max_seconds"] = cap if cur is None else min(cur, cap)
-    return settings
+    """settings["_max_seconds"] no higher than the cap of the job's class
+    (settings[length_cap.LIGHT_KEY], set by POST /jobs)."""
+    return length_cap.cap_settings(settings)
+
+
+def _client_picture(payload: dict) -> length_cap.Picture | None:
+    """The picture as the browser read it (presign / multipart init:
+    `width`, `height`, `fps` next to `duration`); None when not sent."""
+    return length_cap.picture_from(payload.get("width"),
+                                   payload.get("height"), payload.get("fps"))
 
 
 def _server_busy() -> ApiRefusal:
@@ -2447,14 +2445,31 @@ def public_config() -> dict[str, Any]:
     """Body of GET /config: what the web app needs to know about this
     deployment before it sends anything (it used to be baked into the
     build as NEXT_PUBLIC_MAX_*)."""
-    max_minutes = _max_minutes()
+
+    def cap(minutes: float) -> float | int | None:
+        # None: no length cap (<= 0).
+        return _plain(minutes * 60) if minutes > 0 else None
+
     return {
         "limits": {
             # The single-PUT cap (5 GB) unless uploads are multipart.
             "max_upload_bytes": int(_web_upload_cap_gb() * 1e9),
-            # None: no length cap (CLEO_MAX_MINUTES <= 0).
-            "max_seconds": _plain(max_minutes * 60) if max_minutes > 0 else None,
+            # The heavy cap (CLEO_MAX_MINUTES): every source outside the
+            # light rule below, and every one whose picture the browser
+            # can't read — what this always was.
+            "max_seconds": cap(_max_minutes(light=False)),
             "min_seconds": _plain(_min_seconds()),
+            # Sources within this rule (backend/length_cap.py): the short
+            # side at most max_short_side px, the frame rate rounded to a
+            # whole number at most max_fps; their cap
+            # (CLEO_MAX_MINUTES_LIGHT, by default the heavy one). Send the
+            # reading with the upload start (width, height, fps), or the
+            # server judges the upload heavy before POST /jobs probes it.
+            "light": {
+                "max_seconds": cap(_max_minutes(light=True)),
+                "max_short_side": length_cap.LIGHT_MAX_SHORT_SIDE,
+                "max_fps": length_cap.LIGHT_MAX_FPS,
+            },
         },
         "formats": list(EXPORT_FORMATS),
         # v1 engine presets (the configure screen's picker). `scripts`:
@@ -2858,23 +2873,25 @@ def _length_gate(job: Job, input_path: str,
                  progress: Callable[[str, float], None]) -> dict:
     """Before the analysis: the settings to analyse with. For an upload
     accepted without a known length (POST /jobs: _measure_length) the
-    local copy is measured (packet scan) — over CLEO_MAX_MINUTES →
-    video_too_long; billed (_charge) → charged here, refused
-    quota_exceeded / subscription_required / unreadable_video (enforced)
-    exactly like POST /jobs would have. _max_seconds is capped at
-    CLEO_MAX_MINUTES for every job. Raises AnalysisRefused; the flags
-    leave the stored settings (with the plan of the charge)."""
+    local copy is measured (packet scan) — over the cap of its class
+    (the one POST /jobs's probe found, backend/length_cap.py: heavy when
+    it found none) → video_too_long; billed (_charge) → charged here,
+    refused quota_exceeded / subscription_required / unreadable_video
+    (enforced) exactly like POST /jobs would have. _max_seconds is capped
+    at that cap for every job. Raises AnalysisRefused; the flags leave
+    the stored settings (with the plan of the charge)."""
     settings = dict(job.settings or {})
     measure = bool(settings.pop("_measure_length", False))
     charge = settings.pop("_charge", None)
+    light = length_cap.job_is_light(settings)
     changed: dict[str, Any] = {}
     if measure:
         progress(errors.stage_message("analyze.normalize",
                                       "Checking the video…"), 1)
         seconds = _probe_duration(input_path)
-        if _too_long(seconds):
+        if _too_long(seconds, light):
             raise AnalysisRefused("video_too_long",
-                                  max_minutes=_plain(_max_minutes()))
+                                  max_minutes=_plain(_max_minutes(light)))
         if charge in ("enforce", "record") and job.owner_id:
             enforce = charge == "enforce"
             if seconds is None and enforce:
@@ -4271,15 +4288,15 @@ def _refusals(where: str, user: User | None, size: Any = None,
 def multipart_init(payload: dict, request: Request,
                    user: User | None = Depends(current_user)):
     """Start a resumable upload: {filename, content_type, size, duration?,
-    resolution?} → {ticket, storage_key, part_size, parts_total,
-    expires_at, parts: [{part_number, url}] (the first up to 8)}. Refuses
-    like /uploads/presign, in the same order: 402, 400 size_required /
-    empty_file (size 0), 413, 503 beta_full_today (the daily spend cap),
-    429 / 503 server_busy, 507, 503 without R2; then 429
-    too_many_uploads (+ Retry-After) past CLEO_UPLOAD_INITS_PER_HOUR (an
-    init that fails after it doesn't count); 409 use_single_put unless
-    CLEO_UPLOAD_MODE=multipart. A resume never inits again (/parts with
-    the saved ticket)."""
+    width?, height?, fps?, resolution?} → {ticket, storage_key,
+    part_size, parts_total, expires_at, parts: [{part_number, url}] (the
+    first up to 8)}. Refuses like /uploads/presign, in the same order:
+    402, 400 size_required / empty_file (size 0), 413, 503
+    beta_full_today (the daily spend cap), 429 / 503 server_busy, 507,
+    503 without R2; then 429 too_many_uploads (+ Retry-After) past
+    CLEO_UPLOAD_INITS_PER_HOUR (an init that fails after it doesn't
+    count); 409 use_single_put unless CLEO_UPLOAD_MODE=multipart. A
+    resume never inits again (/parts with the saved ticket)."""
     with _refusals("init", user, payload.get("size"), payload.get("duration")):
         return _multipart_init(payload, request, user)
 
@@ -4301,8 +4318,9 @@ def _multipart_init(payload: dict, request: Request, user: User | None):
         raise _empty_file()
     if _too_big(size):
         raise _file_too_large()
-    if _too_long(duration):
-        raise _video_too_long()
+    light = length_cap.is_light(_client_picture(payload))
+    if _too_long(duration, light):
+        raise _video_too_long(light)
     _check_spend_cap()
     if taskq.enabled():
         _queue_soft_check(user)
@@ -4606,15 +4624,18 @@ def presign_upload_endpoint(
     /jobs only accepts the caller's own). With billing enforced this
     refuses early when there is no plan / no minutes left — UX only, the
     binding check is at POST /jobs. An optional `duration` (seconds, as
-    the browser reads it) is compared with the minutes left.
+    the browser reads it) is compared with the minutes left; optional
+    `width`, `height` (pixels) and `fps` (the average frame rate), as
+    the browser reads them, tell the length cap of a light source
+    (backend/length_cap.py) — without them the heavy cap applies.
 
     Before any bytes are sent it also refuses what POST /jobs would:
     an empty file (400 empty_file: `size` 0), `size` (bytes) /
     `duration` over the caps (413 file_too_large + max_gb /
-    video_too_long + max_minutes), the daily spend cap (503
-    beta_full_today + Retry-After), too many jobs of this user in flight
-    (429 too_many_active_jobs), a full queue (503 server_busy +
-    Retry-After) and too little disk for `size` (507). The 503 of a
+    video_too_long + max_minutes: the cap that applied), the daily spend
+    cap (503 beta_full_today + Retry-After), too many jobs of this user
+    in flight (429 too_many_active_jobs), a full queue (503 server_busy
+    + Retry-After) and too little disk for `size` (507). The 503 of a
     deployment without R2 has a different detail (not "server_busy").
     Then a URL only with `size` (400 size_required; it is signed into
     the URL) and within the hourly upload starts of this caller (429
@@ -4640,8 +4661,9 @@ def _presign_upload(payload: dict, user: User | None,
     # One PUT: R2 refuses more than 5 GiB, so this cap is never above 5 GB.
     if _too_big(size, single_put=True):
         raise _file_too_large(single_put=True)
-    if _too_long(duration):
-        raise _video_too_long()
+    light = length_cap.is_light(_client_picture(payload))
+    if _too_long(duration, light):
+        raise _video_too_long(light)
     _check_spend_cap()
     if taskq.enabled():
         _queue_soft_check(user)
@@ -4719,7 +4741,9 @@ async def create_job(
     analysis worker measures its copy first and refuses it there
     (error video_too_long / quota_exceeded / unreadable_video, the
     upload deleted, nothing charged) or charges it then. Every analysis
-    stops at CLEO_MAX_MINUTES (settings._max_seconds).
+    stops at the length cap of its class (settings._max_seconds:
+    CLEO_MAX_MINUTES, or CLEO_MAX_MINUTES_LIGHT for a source the probe
+    found light — backend/length_cap.py).
 
     Refusals (see presign): 400 empty_file, 413 file_too_large /
     video_too_long, 400 no_audio (the probe read the streams and none is
@@ -4941,6 +4965,7 @@ async def _accept_upload(
                 raise _file_too_large()
             probed = await _probe_upload(storage_key)
             seconds, has_audio, has_video = probed
+            picture = _picture(probed)
             unreadable = (bool(getattr(probed, "unreadable", False))
                           and _refuse_unreadable())
             # The header probe read nothing at all (the worker's own
@@ -4991,8 +5016,9 @@ async def _accept_upload(
             await run_in_threadpool(_copy_upload, file, input_path)
             seconds = await run_in_threadpool(_probe_duration, input_path)
             disk_seconds = seconds  # measured (packet scan): the cut too
-            has_audio, has_video = await run_in_threadpool(_probe_streams,
-                                                           input_path)
+            streams = await run_in_threadpool(_probe_streams, input_path)
+            has_audio, has_video = streams
+            picture = _picture(streams)
             # The legacy body keeps its answer (accepted, the analysis
             # tells): the certain refusal is the header probe's, for an
             # upload in R2 (the web app's path).
@@ -5007,10 +5033,16 @@ async def _accept_upload(
             await run_in_threadpool(_discard_upload, input_path, storage_key)
             input_path = None
             raise ApiRefusal(400, "unreadable_video")
-        if _too_long(seconds):
+        # The length cap of the upload's class, from what the probe read
+        # of its picture (unknown: heavy) — kept with the job for every
+        # later check (the analysis' length gate, _max_seconds).
+        light = length_cap.is_light(picture)
+        if light:
+            parsed[length_cap.LIGHT_KEY] = True
+        if _too_long(seconds, light):
             await run_in_threadpool(_discard_upload, input_path, storage_key)
             input_path = None
-            raise _video_too_long()
+            raise _video_too_long(light)
         # Content the analysis can't use, refused before the claim and the
         # charge — 0 minutes, and the upload goes (a retry can't help):
         # an audio file (no_video), a video without a sound track
@@ -5118,8 +5150,8 @@ async def _accept_upload(
                 # (_disk_need), the uploader's claim — the analysis
                 # (mezz, proxy, transcript) stops there.
                 task_worker.limit_to_length(parsed, disk_seconds)
-            # Never more than CLEO_MAX_MINUTES, billed or not: the length
-            # this was accepted with may be the uploader's claim.
+            # Never more than the cap of its class, billed or not: the
+            # length this was accepted with may be the uploader's claim.
             _cap_settings(parsed)
             # Accepted: the claim becomes the job.
             if queue:
@@ -5249,42 +5281,70 @@ def _video_verdict(streams: Any) -> bool | None:
     return False
 
 
-# One ffprobe run tells length, sound and picture.
-_PROBE_ENTRIES = "stream=codec_type:stream_disposition=attached_pic"
+# One ffprobe run tells length, sound and picture — and the size and
+# frame rates the length cap's class is read from (backend/length_cap.py).
+_PROBE_ENTRIES = (f"stream={length_cap.STREAM_FIELDS}"
+                  f":stream_disposition={length_cap.DISPOSITION_FIELDS}")
+
+
+class _Streams(tuple):
+    """A probe's plain tuple, as it always was, plus `picture`: what it
+    read of the video's size and frame rate (length_cap.Picture; None
+    when it read none — the length cap of a heavy source applies)."""
+
+    picture: length_cap.Picture | None
+
+    def __new__(cls, values: tuple,
+                picture: length_cap.Picture | None = None) -> "_Streams":
+        obj = super().__new__(cls, values)
+        obj.picture = picture
+        return obj
 
 
 def _probe_streams(path: str) -> tuple[bool | None, bool | None]:
     """(has a sound track, has a picture) of a local upload
-    (_audio_verdict, _video_verdict)."""
+    (_audio_verdict, _video_verdict); `.picture` (_Streams) its size and
+    frame rate."""
     from src.ffmpeg_utils import get_ffprobe_path
+    nothing = _Streams((None, None))
     try:
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-show_entries",
              _PROBE_ENTRIES, "-of", "json", path],
             capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
-        return None, None
+        return nothing
     if r.returncode != 0:
-        return None, None
+        return nothing
     try:
         streams = json.loads(r.stdout or "{}").get("streams")
     except (ValueError, AttributeError):
-        return None, None
-    return _audio_verdict(streams), _video_verdict(streams)
+        return nothing
+    return _Streams((_audio_verdict(streams), _video_verdict(streams)),
+                    picture=length_cap.picture_of(streams))
 
 
-class _Probed(tuple):
+class _Probed(_Streams):
     """_probe_remote's answer — the plain (length, sound, picture) tuple
     it always was — plus `unreadable`: ffprobe said for certain that the
     object is no audio or video file at all (_no_media); POST /jobs
-    then refuses it with 400 unreadable_video before a job exists."""
+    then refuses it with 400 unreadable_video before a job exists — and
+    `picture` (_Streams)."""
 
     unreadable: bool
 
-    def __new__(cls, values: tuple, unreadable: bool = False) -> "_Probed":
-        obj = super().__new__(cls, values)
+    def __new__(cls, values: tuple, unreadable: bool = False,
+                picture: length_cap.Picture | None = None) -> "_Probed":
+        obj = super().__new__(cls, values, picture)
         obj.unreadable = unreadable
         return obj
+
+
+def _picture(probed: Any) -> length_cap.Picture | None:
+    """`.picture` of a probe's answer (a plain tuple — a stand-in — has
+    none: unknown)."""
+    pic = getattr(probed, "picture", None)
+    return pic if isinstance(pic, length_cap.Picture) else None
 
 
 # ffprobe's own line when opening the input fails with AVERROR_INVALIDDATA.
@@ -5329,7 +5389,9 @@ def _probe_remote(url: str) -> tuple[float | None, bool | None, bool | None]:
     WebM), the verdicts as _audio_verdict / _video_verdict; all None if
     nothing can be read within 20 s — and `.unreadable` (_Probed) when
     ffprobe said twice in a row that no format matches the data
-    (_no_media): a one-off fault can't refuse a good video."""
+    (_no_media): a one-off fault can't refuse a good video. `.picture`:
+    the video's size and frame rate (length_cap.picture_of; None when
+    unknown), from the same run."""
     from src.ffmpeg_utils import get_ffprobe_path
     nothing = _Probed((None, None, None))
     for attempt in (1, 2):
@@ -5357,7 +5419,8 @@ def _probe_remote(url: str) -> tuple[float | None, bool | None, bool | None]:
     dur = _to_float(str(fmt.get("duration") or 0))
     streams = data.get("streams")
     return _Probed(((dur if dur > 0 else None), _audio_verdict(streams),
-                    _video_verdict(streams)))
+                    _video_verdict(streams)),
+                   picture=length_cap.picture_of(streams))
 
 
 async def _probe_upload(key: str
@@ -6641,7 +6704,8 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_DISK_PREVIEW_MBPS": _disk_preview_mbps,
     "CLEO_MIN_FREE_GB": lambda: _MIN_FREE_BYTES / 1e9,
     "CLEO_MAX_UPLOAD_GB": _max_upload_gb,
-    "CLEO_MAX_MINUTES": _max_minutes,
+    "CLEO_MAX_MINUTES": lambda: _max_minutes(light=False),
+    "CLEO_MAX_MINUTES_LIGHT": lambda: _max_minutes(light=True),
     # With the task queue its own cap (taskq.max_queue: 200 with the
     # Modal executor), not the WP1 default.
     "CLEO_MAX_QUEUE": lambda: (taskq.max_queue() if taskq.enabled()
@@ -7809,11 +7873,15 @@ def _max_edit_segments() -> int:
     return max(1, _env_int("CLEO_MAX_EDIT_SEGMENTS", 2000))
 
 
-def _check_timeline_length(segments, duration: float) -> None:
+def _check_timeline_length(segments, duration: float,
+                           settings: dict | None = None) -> None:
     """A timeline may repeat parts of the source (trimmed clips can
     overlap), but not balloon: at most twice the source (+ 1 min) — the
-    preview rebuild encodes all of it. 400 timeline_too_long."""
-    source = duration if duration > 0 else _max_minutes() * 60
+    preview rebuild encodes all of it. A source of unknown length counts
+    as long as the length cap of the job's class (`settings`, the job's:
+    backend/length_cap.py). 400 timeline_too_long."""
+    source = (duration if duration > 0 else
+              _max_minutes(length_cap.job_is_light(settings)) * 60)
     limit = 2 * source + 60
     if sum(float(e) - float(s) for s, e in segments) > limit:
         raise ApiRefusal(400, "timeline_too_long",
@@ -7877,7 +7945,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
         })
     if not cleaned:
         raise HTTPException(400, "no valid segments after cleaning")
-    _check_timeline_length(cleaned, dur)
+    _check_timeline_length(cleaned, dur, job.settings)
 
     stale: dict[str, float] = {}
     stored: dict[str, float] = {}
