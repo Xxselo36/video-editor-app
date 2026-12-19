@@ -123,14 +123,17 @@ def test_an_unverified_address_neither_matches_nor_activates(
 
 def test_a_gmail_variant_reaches_the_grant(fake_clerk, auth_on, gate,
                                            beta_add):
-    """The owner approved "First.Last@gmail.com"; the person signs in as
-    firstlast+news@googlemail.com — the same mailbox, the same key."""
+    """The owner approved "Cleo.Placeholder_Beta@gmail.com"; the person
+    signs in as cleoplaceholder_beta+news@googlemail.com — the same
+    mailbox, the same key. (An "_" can't be in a real Gmail address: a
+    placeholder that is nobody's.)"""
     gate("on")
-    beta_add("First.Last@gmail.com")
-    fake_clerk.set("user_a", "firstlast+news@googlemail.com")
+    beta_add("Cleo.Placeholder_Beta@gmail.com")
+    fake_clerk.set("user_a", "cleoplaceholder_beta+news@googlemail.com")
     access.sign_in(User(id="user_a"), now=A)
     assert accounts.entitlement("user_a", now=A).source == "beta"
-    assert accounts.beta_get("firstlast@gmail.com")["user_id"] == "user_a"
+    assert accounts.beta_get("cleoplaceholder_beta@gmail.com")[
+        "user_id"] == "user_a"
 
 
 # ── minutes per grant month ──────────────────────────────────────────

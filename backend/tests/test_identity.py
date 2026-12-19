@@ -332,10 +332,10 @@ def test_billing_clerk_email_delegates_to_the_lookup(fake_clerk):
 
 def test_the_owner_list_is_read_as_matching_keys(monkeypatch):
     monkeypatch.setenv("CLEO_OWNER_EMAILS",
-                       " Owner@Example.com , second.owner+x@gmail.com,,"
+                       " Owner@Example.com , cleo.owner_two+x@gmail.com,,"
                        "not-an-address")
     assert identity.owner_emails() == frozenset(
-        {"owner@example.com", "secondowner@gmail.com"})
+        {"owner@example.com", "cleoowner_two@gmail.com"})
     assert identity.owner_entries_invalid() == 1
     monkeypatch.delenv("CLEO_OWNER_EMAILS")
     assert identity.owner_emails() == frozenset()
