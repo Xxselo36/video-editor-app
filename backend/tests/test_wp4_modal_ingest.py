@@ -929,7 +929,10 @@ def test_a_long_normalize_that_moves_on_is_not_stuck(
     t = ts().get(tid)
     assert (t.state, t.attempts) == ("succeeded", 1), t.last_error
     assert modal_on.cancelled == 0 and len(modal_on.spawns) == 1
-    assert time.monotonic() - t0 >= 7.0      # the normalize took that long
+    # The normalize really ran at real time. -re reads about the first
+    # 0.5 s at once (ffmpeg's initial read burst): the 7 s clip takes
+    # about 6.5 s on its own, still twice the 3 s stuck limit.
+    assert time.monotonic() - t0 >= 6.0
     got = store.get(job.id)
     assert got.status == "awaiting_review" and got.mezz_key and got.proxy_key
     norm = [v["pct"] for v in modal_on.progress_seen
