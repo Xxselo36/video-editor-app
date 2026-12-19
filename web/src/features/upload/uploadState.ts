@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type { Paywall } from "@/lib/account";
+import type { VideoPicture } from "@/lib/mp4Header";
 import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import type { PresetId } from "@/features/start/presets.legacy";
 import type { Gate } from "./gate";
@@ -18,10 +19,11 @@ import type { SettingsSource } from "./settings";
 export type EndHow = "created" | "failed" | "cancelled";
 
 /** The start screen's part of an upload (uploadManager StartOpts): its
- *  gate, the length read at the pick and its callbacks. */
+ *  gate, the length and picture read at the pick and its callbacks. */
 export type StartPart = {
   gate: Gate;
   duration?: number | null;
+  picture?: VideoPicture | null;
   onCard?(tempId: string): void;
   onSettingsRead?(): void;
   onStarting?(): void;

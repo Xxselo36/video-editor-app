@@ -37,16 +37,17 @@ export type TopBox = {
 /** What's in a box this needs: a plain readable blob (File is one). */
 type Readable = Pick<Blob, "size" | "slice">;
 
-const printable = (b: Uint8Array, at: number) => {
+/** The four bytes at `at` are a box type (printable ASCII). */
+export const printable = (b: Uint8Array, at: number) => {
   for (let i = at; i < at + 4; i++) if (b[i] < 0x20 || b[i] > 0x7e) return false;
   return true;
 };
-const typeAt = (b: Uint8Array, at: number) => String.fromCharCode(b[at], b[at + 1], b[at + 2], b[at + 3]);
+export const typeAt = (b: Uint8Array, at: number) => String.fromCharCode(b[at], b[at + 1], b[at + 2], b[at + 3]);
 
 /** A box's size from its header at `at` in `dv` (32-bit, or the 64-bit
  *  largesize after size 1; 0 → `rest`, the bytes left in its parent),
  *  and the header length; null when it can't be read. */
-function boxSize(dv: DataView, at: number, rest: number): { size: number; header: number } | null {
+export function boxSize(dv: DataView, at: number, rest: number): { size: number; header: number } | null {
   const s32 = dv.getUint32(at);
   if (s32 === 1) {
     if (at + 16 > dv.byteLength) return null;
