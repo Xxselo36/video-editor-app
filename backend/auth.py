@@ -490,17 +490,28 @@ def _media_token_user(request: Request) -> User | None:
 # ── job ownership ────────────────────────────────────────────────────
 
 
+def anon_claims_open() -> bool:
+    """May a signed-in user still claim a job without an owner (a project
+    of the anonymous open beta: get_owned_job, GET /jobs/status, POST
+    /me/claim in backend/main.py)? Once CLEO_ANON_CLAIM_UNTIL has passed
+    (phase 2, WP1) such jobs are missing to everyone but the service
+    user. Until then: always."""
+    return True
+
+
 def get_owned_job(job_id: str, user: User | None) -> Job:
     """The job if `user` may see it, else 404 (same as a missing job, so
     ids of other people's projects don't leak). Beta jobs without an
     owner are claimed by the first signed-in user who opens them — the
-    job id was the only key to them until now."""
+    job id was the only key to them until now — while anon_claims_open()."""
     job = store.get(job_id)
     if job is None:
         raise HTTPException(404, "job not found")
     if user is None or user.is_service:
         return job
     if job.owner_id is None:
+        if not anon_claims_open():
+            raise HTTPException(404, "job not found")
         owner = store.claim(job_id, user.id)
         if owner == user.id:
             job.owner_id = owner

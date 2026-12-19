@@ -752,7 +752,7 @@ def _length_gate(ctx: Attempt, job: Any, input_path: str,
                  progress: Callable[[str, float], None],
                  measured: tuple[Any, ...] | None = None) -> dict:
     """backend/main.py _length_gate, retry-safe: an upload POST /jobs
-    couldn't measure is measured here (too long → refused), billed ones
+    couldn't measure is measured here (too long → refused), metered ones
     charged — once: an earlier attempt's charge (the usage row) counts;
     a class POST /jobs left open is read from the copy. `measured`: the
     length — and ffprobe's streams, for the class — as measured
@@ -786,7 +786,9 @@ def _length_gate(ctx: Attempt, job: Any, input_path: str,
                                   max_minutes=_plain(_max_minutes(light)))
     if measure:
         if charge in ("enforce", "record") and job.owner_id:
-            from backend import accounts
+            # The API process only (the length gate runs there): the
+            # Modal image never loads accounts / access.
+            from backend import access, accounts
             enforce = charge == "enforce"
             if seconds is None and enforce:
                 raise AnalysisRefused("unreadable_video")
@@ -804,14 +806,17 @@ def _length_gate(ctx: Attempt, job: Any, input_path: str,
                     ent = accounts.charge(job.id, job.owner_id, seconds or 0.0,
                                           email=email, enforce=enforce)
                 except accounts.SubscriptionRequired:
-                    raise AnalysisRefused("subscription_required")
+                    # no_access (subscription_required with billing on)
+                    raise AnalysisRefused(access.no_access_code())
                 except accounts.QuotaExceeded as e:
                     raise AnalysisRefused(
                         "quota_exceeded",
                         remaining_seconds=round(e.remaining_seconds),
-                        needed_seconds=round(e.needed_seconds))
+                        needed_seconds=round(e.needed_seconds),
+                        **errors.resets_at_param(
+                            getattr(e, "resets_at", None)))
                 if ent is not None:
-                    changed["plan"] = ent.plan
+                    changed["plan"] = access.job_plan(ent)
             if enforce:
                 limit_to_length(settings, seconds or 0.0)
         if seconds:

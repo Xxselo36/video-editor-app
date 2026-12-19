@@ -404,6 +404,8 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts가 방금 업데이트되었어요. 페이지를 새로고침하고 동영상을 다시 업로드해 주세요.",
   "app.errors.emptyFile": "빈 파일이에요. 동영상 파일을 선택하세요.",
   "app.errors.betaFullToday": "오늘은 베타가 가득 찼어요. 내일 다시 시도해 주세요.",
+  "app.errors.noAccess": "CleoCuts는 지금 비공개 베타예요. 승인된 계정만 동영상을 업로드하고 내보낼 수 있어요.",
+  "app.errors.usageLimit": "이 계정이 처리 용량을 많이 사용했어요. {time}부터 다시 업로드하고 내보낼 수 있어요. 편집과 다운로드는 계속 이용할 수 있어요.",
   "app.warnings.scriptUnsupported": "이 언어의 문자에는 아직 자막을 사용할 수 없어요.",
   "app.warnings.smartcamFailed": "이 동영상에서는 화자 추적이 되지 않아 가운데를 기준으로 잘랐어요.",
   "app.audio.silent": "소리가 없는 것 같아요. 마이크가 켜져 있고 음소거되지 않았는지 확인하세요.",

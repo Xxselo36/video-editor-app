@@ -405,6 +405,8 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "O CleoCuts acabou de ser atualizado. Recarregue a página e envie o vídeo novamente.",
   "app.errors.emptyFile": "Este arquivo está vazio. Escolha um arquivo de vídeo.",
   "app.errors.betaFullToday": "A versão beta está cheia por hoje. Tente novamente amanhã.",
+  "app.errors.noAccess": "No momento, o CleoCuts é um beta fechado. Só contas aprovadas podem enviar e exportar vídeos.",
+  "app.errors.usageLimit": "Sua conta usou muita capacidade de processamento. Você poderá enviar e exportar vídeos novamente a partir de {time}. Editar e baixar continuam funcionando.",
   "app.warnings.scriptUnsupported": "Ainda não há legendas para a escrita deste idioma.",
   "app.warnings.smartcamFailed": "O rastreamento de quem fala não funcionou neste vídeo, então ele foi cortado pelo centro.",
   "app.audio.silent": "O áudio parece mudo — verifique se o microfone está ligado e não silenciado.",

@@ -22,6 +22,9 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   file_too_large: "app.errors.fileTooLarge",
   media_expired: "app.errors.expired",
   media_unavailable: "app.errors.mediaUnavailable",
+  // Closed beta: signed in, but the account isn't approved (403; with
+  // billing on the backend answers subscription_required instead).
+  no_access: "app.errors.noAccess",
   no_audio: "app.errors.noAudioTrack",
   no_speech: "app.errors.noSpeech",
   no_video: "app.errors.noVideoTrack",
@@ -42,6 +45,8 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   too_many_renders: "app.errors.tooManyRenders",
   transcription_unavailable: "app.errors.serverBusy",
   unreadable_video: "app.errors.unreadableVideo",
+  // The account's fair-use limit for now (429, params scope, resets_at).
+  usage_limit: "app.errors.usageLimit",
   video_too_long: "app.errors.videoTooLong",
   video_too_short: "app.errors.videoTooShort",
 };

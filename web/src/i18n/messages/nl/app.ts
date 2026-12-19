@@ -407,6 +407,8 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts is net bijgewerkt. Herlaad de pagina en upload de video opnieuw.",
   "app.errors.emptyFile": "Dit bestand is leeg. Kies een videobestand.",
   "app.errors.betaFullToday": "De bèta is vandaag vol. Probeer het morgen opnieuw.",
+  "app.errors.noAccess": "CleoCuts is op dit moment een gesloten bèta. Alleen goedgekeurde accounts kunnen video's uploaden en exporteren.",
+  "app.errors.usageLimit": "Je account heeft veel rekenkracht gebruikt. Vanaf {time} kun je weer video's uploaden en exporteren. Bewerken en downloaden werken gewoon.",
   "app.warnings.scriptUnsupported": "Ondertitels zijn nog niet beschikbaar voor het schrift van deze taal.",
   "app.warnings.smartcamFailed": "Het volgen van de spreker werkte niet voor deze video, dus is hij in het midden bijgesneden.",
   "app.audio.silent": "Het geluid lijkt stil — controleer of je microfoon aan staat en niet gedempt is.",

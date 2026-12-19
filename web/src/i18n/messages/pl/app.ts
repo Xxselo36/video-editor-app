@@ -407,6 +407,8 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts właśnie został zaktualizowany. Odśwież stronę i prześlij wideo ponownie.",
   "app.errors.emptyFile": "Ten plik jest pusty. Wybierz plik wideo.",
   "app.errors.betaFullToday": "Wersja beta jest na dziś pełna. Spróbuj ponownie jutro.",
+  "app.errors.noAccess": "CleoCuts jest teraz w zamkniętej becie. Tylko zatwierdzone konta mogą przesyłać i eksportować filmy.",
+  "app.errors.usageLimit": "Twoje konto zużyło dużo mocy obliczeniowej. Przesyłanie i eksport filmów znów zadziałają od {time}. Edycja i pobieranie nadal działają.",
   "app.warnings.scriptUnsupported": "Napisy nie są jeszcze dostępne dla pisma tego języka.",
   "app.warnings.smartcamFailed": "Śledzenie mówiącego nie zadziałało w tym wideo, więc zostało ono przycięte do środka.",
   "app.audio.silent": "Dźwięk wydaje się wyciszony — sprawdź, czy mikrofon jest włączony i niewyciszony.",

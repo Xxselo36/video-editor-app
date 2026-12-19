@@ -46,7 +46,10 @@ def test_catalogue_shape():
                  "quota_exceeded", "subscription_required", "file_too_large",
                  "video_too_long", "server_busy", "too_many_renders",
                  "render_limit", "stale_rev", "doc_not_ready",
-                 "already_rendering"):
+                 "already_rendering",
+                 # phase 2 (backend plan D3): the closed beta, the
+                 # per-account cost guard
+                 "no_access", "usage_limit"):
         assert code in cat["errors"], code
     assert cat["warnings"] == ["script_unsupported", "smartcam_failed"]
     assert cat["audio_warnings"] == ["audio_clipping", "audio_quiet", "audio_silent"]
@@ -312,6 +315,35 @@ def test_refusal_body_keeps_the_fields_next_to_detail():
     assert errors.http_body(413, "file_too_large", {"max_gb": 4}) == {
         "detail": "file_too_large", "max_gb": 4, "code": "file_too_large",
         "params": {"max_gb": 4}}
+
+
+def test_the_closed_betas_refusals():
+    """Phase 2 (backend plan D3): 403 no_access, 429 usage_limit with
+    scope and resets_at — codes of the catalogue, with the "Please … ."
+    text an old client shows as it is."""
+    assert errors.http_body(403, "no_access") == {
+        "detail": "no_access", "code": "no_access", "params": {}}
+    extra = {"scope": "day", "resets_at": "2026-12-23T04:26:40Z"}
+    assert errors.http_body(429, "usage_limit", extra) == {
+        "detail": "usage_limit", **extra, "code": "usage_limit",
+        "params": extra}
+    for code in ("no_access", "usage_limit"):
+        text = errors.JOB_ERRORS[code]
+        assert errors.public_text(code) == text
+        assert "Please" in text and text.endswith("."), text
+
+
+def test_resets_at_is_an_utc_time():
+    """When a refusal ends (usage_limit; quota_exceeded once the charge
+    knows the renewal): Unix seconds worded like GET /me's dates, an ISO
+    time kept, nothing usable → no param."""
+    want = {"resets_at": "2026-12-23T04:26:40Z"}
+    assert errors.resets_at_param(1798000000) == want
+    assert errors.resets_at_param(1798000000.9) == want
+    assert errors.resets_at_param("2026-12-23T04:26:40Z") == want
+    for nothing in (None, 0, -5, float("nan"), float("inf"), 1e30, True,
+                    "", [1798000000]):
+        assert errors.resets_at_param(nothing) == {}, nothing
 
 
 # ── GET /config ──────────────────────────────────────────────────────

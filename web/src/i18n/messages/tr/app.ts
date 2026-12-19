@@ -408,6 +408,8 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts az önce güncellendi. Sayfayı yenile ve videoyu tekrar yükle.",
   "app.errors.emptyFile": "Bu dosya boş. Bir video dosyası seç.",
   "app.errors.betaFullToday": "Beta bugün için dolu. Lütfen yarın tekrar dene.",
+  "app.errors.noAccess": "CleoCuts şu anda kapalı beta aşamasında. Yalnızca onaylı hesaplar video yükleyip dışa aktarabilir.",
+  "app.errors.usageLimit": "Hesabın çok fazla işlem gücü kullandı. {time} itibarıyla yeniden video yükleyip dışa aktarabilirsin. Düzenleme ve indirme çalışmaya devam ediyor.",
   "app.warnings.scriptUnsupported": "Bu dilin yazı sistemi için altyazılar henüz kullanılamıyor.",
   "app.warnings.smartcamFailed": "Konuşmacı takibi bu videoda çalışmadı, bu yüzden video ortadan kırpıldı.",
   "app.audio.silent": "Ses sessiz görünüyor — mikrofonunun açık olduğunu ve sessize alınmadığını kontrol et.",

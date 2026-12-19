@@ -407,6 +407,8 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts wurde gerade aktualisiert. Lade die Seite neu und lade das Video erneut hoch.",
   "app.errors.emptyFile": "Diese Datei ist leer. Wähle eine Videodatei.",
   "app.errors.betaFullToday": "Die Beta ist für heute voll. Versuch es morgen noch einmal.",
+  "app.errors.noAccess": "CleoCuts ist gerade eine geschlossene Beta. Nur freigeschaltete Konten können Videos hochladen und exportieren.",
+  "app.errors.usageLimit": "Dein Konto hat viel Rechenleistung genutzt. Neue Uploads und Exporte gehen ab {time} wieder. Bearbeiten und Herunterladen funktionieren weiter.",
   "app.warnings.scriptUnsupported": "Untertitel sind für die Schrift dieser Sprache noch nicht verfügbar.",
   "app.warnings.smartcamFailed": "Die Sprecher-Verfolgung hat bei diesem Video nicht funktioniert, daher wurde es mittig zugeschnitten.",
   "app.audio.silent": "Der Ton scheint stumm zu sein – prüf, ob dein Mikrofon an und nicht stummgeschaltet ist.",
