@@ -114,6 +114,24 @@ COVER = _video(600, 600, "0/0", "90000/1",
     ([_video(1920, 1080, "18000/601", "30/1")], (1080, 18000 / 601)),
     ([_video(1920, 1080, "0/0", "30/1")], (1080, 30)),
     ([_video(1920, 1080, "0/0", "90000/1")], (1080, None)),
+    # ... unless the analysis' mezz keeps the source's own timing
+    # (backend/pipeline.py cfr_rate_of): bursty VFR, the average more
+    # than 20 % off the real rate — a phone's screen recording on a 90 Hz
+    # display averaging 28.4 — gets a mezz at the real rate ...
+    ([_video(1080, 2400, "540/19", "90/1")], (1080, 90)),
+    ([_video(1920, 1080, "3000/113", "60/1")], (1080, 60)),
+    # ... and so does an average under 20 fps (never snapped up): ffmpeg
+    # writes the real rate, 144 too (it only takes the average for a
+    # real rate above 210 next to an average under 70)
+    ([_video(1920, 1080, "180/11", "144/1")], (1080, 144)),
+    ([_video(1920, 1080, "15/1", "90000/1")], (1080, 15)),
+    ([_video(1920, 1080, "4176/281", "72/5")], (1080, 4176 / 281)),
+    # within 20 % the average is snapped (29.97, 30, 25 …): it decides
+    ([_video(1920, 1080, "27/1", "30/1")], (1080, 27)),
+    ([_video(1920, 1080, "30/1", "36/1")], (1080, 30)),        # 16.7 % off
+    ([_video(1920, 1080, "28/1", "36/1")], (1080, 36)),        # 22.2 % off
+    ([_video(1920, 1080, "49/2", "30/1")], (1080, 24.5)),      # 18.3 % off
+    ([_video(1920, 1080, "47/2", "30/1")], (1080, 30)),        # 21.7 % off
     ([_video(1920, 1080)], (1080, None)),
     ([_video(None, None, "30/1", "30/1")], (None, 30)),
     ([_video(1920, 0, "30/1", "30/1")], (None, 30)),
@@ -278,6 +296,55 @@ def test_the_probes_read_size_and_rate(tmp_path, w, h, fps, rotation, light):
         assert pic.short_side == min(w, h)
         assert pic.fps == pytest.approx(fps)
         assert length_cap.is_light(pic) is light
+
+
+def test_the_rate_rule_follows_the_normalize():
+    """length_cap mirrors when backend/pipeline.py cfr_rate_of keeps a
+    source's own timing (it can't import the pipeline)."""
+    from backend import pipeline
+    assert length_cap._RATE_SPREAD == pipeline._RATE_SPREAD
+    assert length_cap._CFR_MIN_FPS == pipeline.CFR_MIN_FPS
+    assert length_cap._MAX_REAL_FPS == pipeline._MAX_REAL_FPS
+
+
+def _bursty_clip(path: Path, grid: int, keep: int, every: int) -> Path:
+    """A VFR clip as a screen recording writes it: frames on a `grid`
+    fps grid, `keep` of every `every` of them kept (bursts, then gaps),
+    360 × 640 (light by its size)."""
+    subprocess.run([_ffmpeg(), "-y", "-v", "error",
+                    "-f", "lavfi", "-i",
+                    f"testsrc2=size=360x640:rate={grid}:duration=1.5",
+                    "-f", "lavfi", "-i", "sine=duration=1.5",
+                    "-vf", f"select='lt(mod(n\\,{every})\\,{keep})'",
+                    "-fps_mode", "vfr", "-c:v", "libx264",
+                    "-preset", "ultrafast", "-crf", "45",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+                    str(path)], check=True)
+    return path
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("grid,keep,every", [
+    (90, 3, 10), (60, 5, 12), (144, 3, 29)],
+    ids=["90Hz-avg27", "60Hz-avg25", "144Hz-avg15"])
+def test_a_bursty_source_is_judged_by_the_rate_of_its_mezz(
+        tmp_path, grid, keep, every):
+    """Light by its average (what a browser reads), but its mezz keeps
+    the grid's rate — 2 to 5 times the frames to encode, and the
+    editor's high-frame-rate path: heavy."""
+    from backend import pipeline
+    clip = _bursty_clip(tmp_path / "rec.mp4", grid, keep, every)
+    avg, _real = pipeline._video_rates(str(clip))
+    assert avg < 30
+    assert pipeline.cfr_rate_of(str(clip)) is None
+    mezz = tmp_path / "mezz.mp4"
+    pipeline._normalize_orientation(str(clip), str(mezz), max_side=1920,
+                                    cfr_rate=None)
+    assert pipeline._video_rates(str(mezz))[0] == pytest.approx(grid, rel=0.02)
+    for probed in (M._probe_remote(str(clip)), M._probe_streams(str(clip))):
+        pic = M._picture(probed)
+        assert pic.fps == pytest.approx(grid, rel=0.01)
+        assert length_cap.is_light(pic) is False
 
 
 def test_a_stand_in_probe_has_no_picture():

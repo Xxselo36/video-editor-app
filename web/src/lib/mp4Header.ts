@@ -14,7 +14,11 @@
  *     turned by tkhd's display matrix: at 90 / 270 degrees (a phone held
  *     upright) width and height swap; the short side stays;
  *   - frame rate: the average one, the samples over their duration (stts,
- *     in mdhd's timescale: ffprobe's avg_frame_rate);
+ *     in mdhd's timescale: ffprobe's avg_frame_rate). The server judges a
+ *     bursty VFR source (a screen recording: its average far from its
+ *     real rate) by the rate its mezz keeps, which ffprobe's r_frame_rate
+ *     tells and this doesn't: POST /jobs can find heavy what this average
+ *     calls light, never the other way;
  *   - several video tracks: the largest short side and the highest rate
  *     decide, and one track without a size (or a rate) leaves that field
  *     unknown.

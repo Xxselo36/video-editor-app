@@ -6,9 +6,15 @@ Two classes of source, by what the analysis costs per minute:
          at most LIGHT_MAX_FPS (30) frames a second: a 1080p30 phone
          video, portrait or landscape. A 90° rotation (a phone held
          upright) swaps width and height; the short side stays, so the
-         rotation needs no reading. The frame rate is the average one
-         (frames / length, what a browser can work out too), rounded to
-         a whole number: 29.97 and a phone's 30.02 are 30.
+         rotation needs no reading. The frame rate is the one the
+         analysis' mezz gets (backend/pipeline.py cfr_rate_of), rounded
+         to a whole number: 29.97 and a phone's 30.02 are 30. That is
+         the average rate (frames / length, what a browser can work out
+         too), unless the mezz keeps the source's own timing — bursty
+         VFR like a phone's screen recording on a 90 Hz display, which
+         averages 28 but gets a 90 fps mezz: then that rate, which a
+         browser can't read (POST /jobs can find heavy what the
+         browser's average called light, never the other way).
   heavy  everything else (4K, 1440p, 50 / 60 fps and up), and every
          source whose size or frame rate isn't known.
 
@@ -42,6 +48,17 @@ LIGHT_KEY = "_light"
 # r_frame_rate above this is a timebase artefact (phones report 600 or
 # 90000), not a frame rate (as backend/pipeline.py _MAX_REAL_FPS).
 _MAX_REAL_FPS = 120.0
+# When the normalize keeps a source's own timing instead of snapping its
+# average to a common rate (as backend/pipeline.py cfr_rate_of, which
+# this module can't import): an average further than this from the real
+# rate (bursty VFR), or an average under _CFR_MIN_FPS.
+_RATE_SPREAD = 0.2
+_CFR_MIN_FPS = 20.0
+# ffmpeg writes such a source at its real rate — unless that is above
+# this next to an average under _GUESS_AVG_BELOW (av_guess_frame_rate):
+# then at the average.
+_GUESS_REAL_ABOVE = 210.0
+_GUESS_AVG_BELOW = 70.0
 # Sizes and rates beyond these are junk, not a video (a client's claim).
 _MAX_SIDE = 65_536
 _MAX_FPS = 1_000.0
@@ -154,13 +171,26 @@ def _rate(value: Any) -> float | None:
 
 
 def _stream_fps(stream: dict) -> float | None:
-    """The average frame rate; without one the real rate, unless that is
-    a timebase artefact."""
+    """The rate of the mezz the analysis makes of this stream
+    (backend/pipeline.py cfr_rate_of): the average rate, which the
+    normalize snaps to the nearest common one — without an average the
+    real rate, unless that is a timebase artefact. When the normalize
+    keeps the source's own timing instead (an average more than
+    _RATE_SPREAD off the real rate, or under _CFR_MIN_FPS), ffmpeg writes
+    the real rate (av_guess_frame_rate): the higher of that and the
+    average decides."""
     avg = _rate(stream.get("avg_frame_rate"))
-    if avg is not None:
+    raw = _rate(stream.get("r_frame_rate"))
+    real = raw if raw is not None and raw <= _MAX_REAL_FPS else None
+    if avg is None:
+        return real
+    bursty = real is not None and abs(avg - real) / real > _RATE_SPREAD
+    if not bursty and avg >= _CFR_MIN_FPS:
         return avg
-    real = _rate(stream.get("r_frame_rate"))
-    return real if real is not None and real <= _MAX_REAL_FPS else None
+    own = raw
+    if own is not None and own > _GUESS_REAL_ABOVE and avg < _GUESS_AVG_BELOW:
+        own = avg
+    return avg if own is None else max(avg, own)
 
 
 def picture_of(streams: Any) -> Picture | None:
