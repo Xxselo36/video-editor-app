@@ -1048,6 +1048,115 @@ def _audio_args(codec: str | None, rate: int, keep: frozenset[str],
     return [*aac, "-ac", str(channels if channels <= 8 else 2)]
 
 
+# ── the normalize's progress ─────────────────────────────────────────
+# The normalize is the longest step of a big upload (a 60-min 4K 60 fps
+# HDR take: over an hour of encoding) and used to run without a word:
+# the percent stood at 3, and on Modal the stuck rule (executor_modal.
+# stuck_limit: nothing reported for half the deadline) gave a long but
+# healthy normalize up. Run with -progress, ffmpeg says how far its
+# output got (a block every 0.5 s); that time is passed on at most every
+# _PROGRESS_EVERY_S — its readers write at most once a second each
+# (worker.ProgressWriter, modal_analyze.Channel) — and only when it moved
+# on: an encode that hangs still reports nothing, and the stuck rule
+# still sees it.
+_PROGRESS_EVERY_S = 1.0
+# "out_time=00:01:02.500000" (N/A before the first frame; a negative
+# time is never matched)
+_OUT_TIME = re.compile(r"^(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)$")
+
+
+def _progress_seconds(line: str) -> float | None:
+    """The output time of one line of ffmpeg's -progress report, in
+    seconds: out_time_us, out_time_ms (microseconds as well, an old
+    misnomer) or out_time; None for any other line, N/A, or a time
+    before the start."""
+    key, sep, value = line.strip().partition("=")
+    if not sep:
+        return None
+    value = value.strip()
+    if key in ("out_time_us", "out_time_ms"):
+        try:
+            us = int(value)
+        except ValueError:
+            return None
+        return us / 1e6 if us >= 0 else None
+    if key == "out_time":
+        m = _OUT_TIME.match(value)
+        if m:
+            return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
+    return None
+
+
+def _run_reporting(cmd: list[str], on_time: Callable[[float], None],
+                   every_s: float | None = None
+                   ) -> subprocess.CompletedProcess:
+    """subprocess.run(cmd, capture_output=True, text=True) for an ffmpeg
+    call that writes its media to files, reporting its progress: run
+    with `-progress pipe:1`, on_time(seconds of output written) is called
+    from this thread every `every_s` (_PROGRESS_EVERY_S) while that time
+    moved on since the last call — never for a time no later than the
+    one before. Its pipes are read by threads of their own, so a slow
+    on_time never holds ffmpeg up. Whatever on_time raises (the disk
+    guard's stop) and anything raised here meanwhile (Modal cancelling
+    the call) kills ffmpeg, then passes on — as subprocess.run does."""
+    every = _PROGRESS_EVERY_S if every_s is None else max(0.01, every_s)
+    argv = [cmd[0], "-progress", "pipe:1", *cmd[1:]]
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    latest = [-1.0]
+    err: list[bytes] = []
+
+    def read_progress() -> None:
+        for raw in proc.stdout:
+            t = _progress_seconds(raw.decode("ascii", "replace"))
+            if t is not None and t > latest[0]:
+                latest[0] = t
+
+    readers = [threading.Thread(target=read_progress, daemon=True,
+                                name="ffmpeg-progress"),
+               threading.Thread(target=lambda: err.append(proc.stderr.read()),
+                                daemon=True, name="ffmpeg-stderr")]
+    for r in readers:
+        r.start()
+    try:
+        told = -1.0
+        while True:
+            try:
+                proc.wait(timeout=every)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            t = latest[0]
+            if t > told:
+                told = t
+                on_time(t)
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        for r in readers:
+            r.join(timeout=10)
+        for pipe in (proc.stdout, proc.stderr):
+            with contextlib.suppress(Exception):
+                pipe.close()
+    return subprocess.CompletedProcess(
+        argv, proc.returncode, "", b"".join(err).decode(errors="replace"))
+
+
+def _expected_seconds(input_path: str, max_seconds: float | None
+                      ) -> float | None:
+    """How long the normalize's output will be: the upload's header
+    duration, at most `max_seconds`; None when that is unknown."""
+    try:
+        seconds = _media_duration(input_path)
+    except Exception:
+        seconds = 0.0
+    if max_seconds:
+        seconds = min(seconds, max_seconds) if seconds > 0 else max_seconds
+    return seconds if seconds > 0 else None
+
+
 def _normalize_orientation(
     input_path: str,
     output_path: str,
@@ -1056,10 +1165,17 @@ def _normalize_orientation(
     proxy_path: str | None = None,
     cfr_rate: str | None = None,
     streams: _Picked | None = None,
+    progress: Callable[[float | None], None] | None = None,
 ) -> bool:
     """Re-encode the upload with rotation baked in; its AAC (and every
     audio the MP4 holds as it is) copied bit for bit, any other audio as
     AAC.
+
+    `progress`: called with the share of the output written so far
+    (0..1; None when the upload's length is unknown) at most every
+    _PROGRESS_EVERY_S while the encode moves on (_run_reporting). What it
+    raises stops the encode and passes on. A pass that failed and runs
+    again (the plain one after normalize+proxy) counts from 0 again.
 
     `max_seconds` cuts the output there (everything downstream works on
     this file); see _max_seconds in analyze_only.
@@ -1129,6 +1245,18 @@ def _normalize_orientation(
     ) + f",{to_tv}"
     cut = ["-t", f"{max_seconds:.3f}"] if max_seconds else []
     cfr = ["-fps_mode", "cfr", "-r", cfr_rate] if cfr_rate else _CFR_OWN_RATE
+
+    if progress is None:
+        def run(cmd: list[str]) -> subprocess.CompletedProcess:
+            return subprocess.run(cmd, capture_output=True, text=True)
+    else:
+        total = _expected_seconds(input_path, max_seconds)
+
+        def on_time(t: float) -> None:
+            progress(min(1.0, t / total) if total else None)
+
+        def run(cmd: list[str]) -> subprocess.CompletedProcess:
+            return _run_reporting(cmd, on_time)
 
     if streams.probed:
         v_in = streams.video
@@ -1200,7 +1328,7 @@ def _normalize_orientation(
             "-movflags", "+faststart",
             tmp_proxy,
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = run(cmd)
         if result.returncode == 0 and Path(tmp_proxy).is_file():
             os.replace(tmp_proxy, proxy_path)
             return True
@@ -1215,7 +1343,7 @@ def _normalize_orientation(
               f"{ffmpeg_cause(result.stderr)}", flush=True)
 
     cmd = [*head, "-map", v_in, *a_map, "-vf", vf, *main_out]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = run(cmd)
     if result.returncode != 0:
         tail = result.stderr[-800:] if result.stderr else "(no stderr)"
         raise RuntimeError(
@@ -2505,11 +2633,22 @@ def analyze_only(
     # snaps cuts to its frame grid, and a VFR phone clip drifts.
     cfr = cfr_rate_of(input_path)
     cfr_rate, cfr_fps = cfr if cfr else (None, None)
+    # The normalize's own progress (the share of its output written): 3 %
+    # on towards 9 — 6 with SmartCam, whose passes report from 6 — and
+    # never lower within it (a combined pass that failed starts over).
+    norm_to = 6.0 if smartcam else 9.0
+    norm_done = [0.0]
+
+    def _normalize_progress(share: float | None) -> None:
+        if share is not None:
+            norm_done[0] = max(norm_done[0], min(1.0, max(0.0, share)))
+        _stage("analyze.normalize", round(3 + (norm_to - 3) * norm_done[0], 1))
+
     has_proxy = _normalize_orientation(
         input_path, normalized_path, max_side=_max_side,
         max_seconds=max_seconds,
         proxy_path=None if smartcam else proxy_path,
-        cfr_rate=cfr_rate, streams=streams,
+        cfr_rate=cfr_rate, streams=streams, progress=_normalize_progress,
     )
     if not smartcam and not has_proxy:
         _make_proxy(normalized_path, proxy_path)

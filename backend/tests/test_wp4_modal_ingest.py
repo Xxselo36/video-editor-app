@@ -31,6 +31,8 @@ from backend import (accounts, costs, executor_modal, jobs, leader as
 from backend import doc as edit_doc
 from backend.jobs import store
 from conftest import REPO
+from test_analysis_doc import _clip, fake_transcription  # noqa: F401 (fixture)
+from test_normalize_progress import NORMALIZE, _realtime_ffmpeg, _script
 
 pytestmark = pytest.mark.no_task_leader
 
@@ -312,9 +314,10 @@ def modal_on(monkeypatch, r2, fake_modal):
     return fake_modal
 
 
-def _r2_upload_job(r2, owner=None, seconds=None, settings=None, size=0.0):
+def _r2_upload_job(r2, owner=None, seconds=None, settings=None, size=0.0,
+                   body=b"upload-bytes"):
     key = f"uploads/{os.urandom(16).hex()}.mp4"
-    r2.put_object(Bucket=storage.bucket(), Key=key, Body=b"upload-bytes")
+    r2.put_object(Bucket=storage.bucket(), Key=key, Body=body)
     job = store.create(None, settings or {}, owner_id=owner, source_key=key,
                        media_store="r2")
     if owner and seconds:
@@ -891,6 +894,77 @@ def test_stuck_limit_defaults(monkeypatch):
     assert executor_modal.stuck_limit(7500.0) == 3750.0    # the longest
     monkeypatch.setenv("CLEO_MODAL_STUCK_S", "0")
     assert executor_modal.stuck_limit(7500.0) == 0.0       # off
+
+
+# ── a long normalize: its progress (the real analysis in the container) ──
+
+
+@pytest.fixture
+def real_analysis(monkeypatch, tmp_path, fake_transcription):  # noqa: F811
+    """pipeline.analyze_only itself in the "container" (transcription and
+    the LLM stubbed), on a real upload; its progress reports quicker."""
+    monkeypatch.setenv("CLEO_MODAL_ALIVE_EVERY_S", "0.05")
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "0.05")
+    # (modal_analyze.run sets it for the container's process: kept here)
+    monkeypatch.setenv("CLEO_FFMPEG_THREADS", "2")
+    monkeypatch.setattr(pipeline, "_PROGRESS_EVERY_S", 0.25)
+    return tmp_path
+
+
+def test_a_long_normalize_that_moves_on_is_not_stuck(
+        leader, modal_on, r2, monkeypatch, real_analysis):
+    """The normalize runs far longer than the stuck limit (7 s, read at
+    real time, against 3 s) and reports its progress as it goes: the
+    heartbeat's idle stays low and the attempt is not given up, and the
+    percent moved during it (3 to 9). Before, it said nothing until it
+    ended: a 60-min 4K 60 fps HDR take (over an hour of normalize, the
+    stuck limit 3,750 s) was given up as stuck on every attempt."""
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "3.0")
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path",
+                        lambda: _realtime_ffmpeg(real_analysis))
+    clip = _clip(real_analysis / "in.mp4", 7.0)
+    job, tid = _r2_upload_job(r2, body=clip.read_bytes())
+    t0 = time.monotonic()
+    _settle(leader, timeout=120)
+    t = ts().get(tid)
+    assert (t.state, t.attempts) == ("succeeded", 1), t.last_error
+    assert modal_on.cancelled == 0 and len(modal_on.spawns) == 1
+    assert time.monotonic() - t0 >= 7.0      # the normalize took that long
+    got = store.get(job.id)
+    assert got.status == "awaiting_review" and got.mezz_key and got.proxy_key
+    norm = [v["pct"] for v in modal_on.progress_seen
+            if v.get("code") == "analyze.normalize" and v["pct"] > 3]
+    assert len(norm) >= 3 and norm == sorted(norm) and norm[-1] <= 9, norm
+
+
+def test_a_normalize_that_hangs_is_still_stuck(leader, modal_on, r2,
+                                              monkeypatch, real_analysis):
+    """An encode whose output stands still while ffmpeg goes on printing
+    its report (a hung decoder) reports nothing: the stuck rule gives the
+    attempt up as before — progress is no blanket sign of life."""
+    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("CLEO_MODAL_STUCK_S", "1.5")
+    hung = _script(real_analysis, "ffmpeg-hung", (
+        f"real = {pipeline.get_ffmpeg_path()!r}\n"
+        f"if {NORMALIZE!r} in ' ' + ' '.join(args) + ' ':\n"
+        "    for _ in range(80):            # 4 s at the same time\n"
+        "        block(0.4)\n"
+        "        time.sleep(0.05)\n"
+        "    sys.exit(1)\n"
+        "os.execv(real, [real, *args])\n"))
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: hung)
+    clip = _clip(real_analysis / "in.mp4", 3.0)
+    job, tid = _r2_upload_job(r2, body=clip.read_bytes())
+    try:
+        _settle(leader, timeout=60)
+        t = ts().get(tid)
+        assert t.state == "dead" and "analyze_stalled" in t.last_error
+        assert "is stuck" in t.last_error
+        assert modal_on.cancelled_ids[:1] == ["fc-fake0"]
+    finally:
+        th = modal_on.calls["fc-fake0"].thread
+        th.join(30)
+        assert not th.is_alive()
 
 
 def test_the_media_goes_first_when_the_run_is_cancelled_at_its_end(
