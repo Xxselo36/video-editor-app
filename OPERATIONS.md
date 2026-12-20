@@ -502,13 +502,24 @@ anderer Adressen merken nichts. Mit einem neuen Freigabe-Monat beginnt auch ein
 neues Budget: was im Vormonat verbraucht wurde, zählt für die 24 h
 nicht mehr, für die 30 Tage höchstens der Vormonat — wer am letzten Tag
 eines Monats alle Minuten nutzt, kann am ersten des nächsten weiter
-machen. Ein ehrliches Konto erreicht seine Minutengrenze
+machen. Damit daraus kein doppeltes Budget wird, gelten über den
+Wechsel hinweg Obergrenzen: rund um einen Monatswechsel kann eine
+Adresse bis zu 31,50 USD in 24 h und 51,75 USD in 30 Tagen
+verursachen (`CLEO_GUARD_DAY_CEILING` 1,4 × Tagesbudget,
+`CLEO_GUARD_MONTH_CEILING` 1,15 × Monatsbudget). Das Konto von eben
+bleibt darunter: bei intensiver, ehrlicher Nutzung (1,52 USD je
+30 Minuten) sind seine zweimal 300 Minuten 30,40 USD. An einer
+Obergrenze kommt dasselbe 429 (`scope` `day` oder `month`), auch wenn
+das Dashboard beim Budget unter 100 % zeigt: die Prozente gelten dem
+Budget, gezählt wie oben, nicht der Obergrenze. Ein
+ehrliches Konto erreicht seine Minutengrenze
 lange vorher — trifft es jemanden, im Dashboard → Konten nachsehen
 (Kosten 24 h / 30 Tage, Budget in %, Videos): Endlosschleife,
 Missbrauch, oder sind die Budgets zu knapp? Dann
 `CLEO_GUARD_DAY_FACTOR` / `CLEO_GUARD_MONTH_FACTOR` anheben (gilt für
-alle). Warnungen im Dashboard: `user_near_limit` (ab 50 % eines
-Budgets), `user_at_limit`.
+alle; die Obergrenzen wachsen mit). Warnungen im Dashboard:
+`user_near_limit` (ab 50 % eines Budgets oder einer Obergrenze),
+`user_at_limit`.
 
 ### 503 `beta_full_today` mit der Kostenbremse an (Notbremse)
 
@@ -523,8 +534,13 @@ Dashboard zeigt die Bremse unter Kosten. Sie löst sich von selbst,
 sobald die Summe der letzten 24 h darunter fällt. Bei 100 USD am Tag
 ist das keine einzelne Freigabe, auch nicht mit mehreren Konten (alle
 Konten einer Adresse teilen sich ein Budget, die Kostenbremse greift
-viel früher): Dashboard → Kosten und Konten ansehen — viele neue Konten auf
-einmal? Ein Fehler, der Kosten erzeugt (Modal-Schleife)? Ist es echtes
+viel früher). Rund um einen Monatswechsel kann eine Adresse bis
+31,50 USD in 24 h verursachen: drei Adressen an ihrer Obergrenze an
+einem gemeinsamen Wechseltag (am selben Monatstag zum ersten Mal
+angemeldet) bleiben mit 94,50 USD plus Laufendem darunter, vier könnten
+die Notbremse auslösen. Dashboard → Kosten und Konten ansehen — viele
+neue Konten auf einmal? Mehrere Adressen mit demselben Wechseltag? Ein
+Fehler, der Kosten erzeugt (Modal-Schleife)? Ist es echtes
 Wachstum: `CLEO_BREAKER_USD_PER_DAY` anheben. Die harte Grenze bleiben
 die Spend-Limits bei Modal, Anthropic und Groq.
 
