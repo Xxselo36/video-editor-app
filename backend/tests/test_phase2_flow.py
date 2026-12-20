@@ -570,7 +570,7 @@ def test_an_account_at_its_budget_gets_429_usage_limit(
     row = spent("user_person", 22.5, ago=3600)
     spent("user_other", 12.0, ago=3600)
     spent("user_owner", 900.0, ago=3600)
-    resets = math.ceil(row["at"] + DAY)
+    resets = math.floor(row["at"] + DAY) + 1      # it has left the 24 h
     want = {"scope": "day", **errors.resets_at_param(resets)}
     for r in (_presign(client, PERSON_H), _upload(client, PERSON_H),
               _export(client, _review_job("user_person").id, PERSON_H)):

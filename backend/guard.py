@@ -323,9 +323,11 @@ def _resets_at(rows: list[dict[str, Any]], now: float, span: float,
                budget: float) -> float | None:
     """None while the window of `span` seconds up to `now` is under
     `budget`; else when it is under it again — the bookings leave the
-    window oldest first, each `span` after its time — in whole seconds,
-    rounded up. Only what is booked now is counted (nothing new while
-    the account is refused)."""
+    window oldest first, each at the first whole second after its time
+    plus `span` (the window includes its start: a booking on a whole
+    second still counts `span` later, at that very second). Only what
+    is booked now is counted (nothing new while the account is
+    refused)."""
     inside = sorted((r for r in rows if float(r["at"]) >= now - span),
                     key=lambda r: float(r["at"]))
     left = sum(float(r.get("usd_providers") or 0.0) for r in inside)
@@ -334,8 +336,8 @@ def _resets_at(rows: list[dict[str, Any]], now: float, span: float,
     for r in inside:
         left -= float(r.get("usd_providers") or 0.0)
         if not _reached(left, budget):
-            return float(math.ceil(float(r["at"]) + span))
-    return float(math.ceil(float(inside[-1]["at"]) + span))
+            return float(math.floor(float(r["at"]) + span) + 1)
+    return float(math.floor(float(inside[-1]["at"]) + span) + 1)
 
 
 # A budget's window bound: when, at a time, its window starts at the

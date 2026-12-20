@@ -192,6 +192,32 @@ def test_resets_at_is_when_the_last_window_frees(beta_add):
     assert _ask(uid, ceiling_frees).budget_usd == B1
 
 
+def test_a_booking_on_a_whole_second_frees_a_ceiling_the_second_after(
+        beta_add):
+    """1.00 USD booked on a whole second 5 h before a renewal, 21.50
+    more before it and 9.00 after it: the plain 24 h hold the day
+    ceiling (31.50), the bounded windows are under their budgets. The
+    24 h include their start, so the 1.00 still counts 24 h after its
+    time: the account is free one second later, and resets_at says
+    so."""
+    now = time.time()
+    renewal = float(math.floor(now - 2 * HOUR))
+    uid = "user_ws"
+    _approved(uid, "whole_second@example.com",
+              _grant_month_starting_at(renewal), beta_add)
+    first = renewal - 5 * HOUR                      # a whole second
+    _book(uid, "render", 1.0, first)
+    for k in range(43):
+        _book(uid, "render", 0.5, first + MINUTE + k * 5 * MINUTE + 0.5)
+    for k in range(18):
+        _book(uid, "render", 0.5, renewal + MINUTE + k * 5 * MINUTE + 0.5)
+    e = _ask(uid, now)
+    assert (e.scope, e.usd, e.budget_usd) == ("day", C1, pytest.approx(C1))
+    assert e.resets_at == first + DAY + 1
+    assert _ask(uid, e.resets_at - 1).resets_at == e.resets_at
+    assert _ask(uid, e.resets_at) is None
+
+
 def test_three_addresses_renewing_together_stay_under_the_breaker(
         client, r2, guard, gate, beta_add, monkeypatch):
     """Three addresses first signed in on one day renew on one day. Each

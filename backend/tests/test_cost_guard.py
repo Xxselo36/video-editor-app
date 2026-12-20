@@ -114,6 +114,12 @@ def _usage_limit(scope, resets_at):
             {"scope": scope, **errors.resets_at_param(resets_at)})
 
 
+def _leaves(at, span):
+    """When a booking at `at` has left a window of `span` seconds: the
+    first whole second after at + span (a window includes its start)."""
+    return math.floor(at + span) + 1
+
+
 def _check(user_id, export=False):
     """guard.check for `user_id`: None, or the refusal it raised."""
     try:
@@ -225,7 +231,7 @@ def test_at_its_day_budget_an_account_meets_usage_limit_everywhere(
     a, b = signed_in("user_a"), signed_in("user_b")
     row = spent("user_a", 22.5, ago=3600)
     spent("user_b", 22.49, ago=3600)
-    resets = math.ceil(row["at"] + DAY)
+    resets = _leaves(row["at"], DAY)
     want = _usage_limit("day", resets)
     for r in (_presign(client, a), _init(client, a)):
         assert _answer(r) == want
@@ -269,7 +275,7 @@ def test_the_30_day_budget_answers_month(client, r2, signed_in, guard,
     spent("user_a", 0.01, ago=1.5 * DAY)
     r = _presign(client, a)
     assert _answer(r) == _usage_limit("month",
-                                      math.ceil(rows[0]["at"] + 30 * DAY))
+                                      _leaves(rows[0]["at"], 30 * DAY))
     assert r.headers["Retry-After"] == "86400"
 
 
@@ -282,9 +288,27 @@ def test_resets_at_is_when_enough_of_the_oldest_bookings_left(spent):
             spent("user_a", 8.0, ago=3600)]
     e = _check("user_a")
     assert isinstance(e, G.UsageLimit) and e.scope == "day"
-    assert e.resets_at == math.ceil(rows[1]["at"] + DAY)
+    assert e.resets_at == _leaves(rows[1]["at"], DAY)
     assert e.retry_after_s == pytest.approx(e.resets_at - time.time(), abs=2)
     assert (e.usd, e.budget_usd) == (pytest.approx(25.0), pytest.approx(22.5))
+
+
+def test_a_booking_on_a_whole_second_leaves_the_second_after():
+    """A window includes its start: a booking at `at` counts up to and
+    including at + 24 h. Booked on a whole second (the clock's times
+    rarely are), it still holds the account at its budget at that
+    second, so resets_at is the second after: a check at resets_at
+    passes, one a second earlier gets the same answer."""
+    at = float(math.floor(time.time())) - 3600
+    store.record_spend({"at": at, "owner_id": "user_a", "stage": "render",
+                        "usd_providers": 22.5})
+
+    def ask(t):
+        return G._refusal(User(id="user_a"), export=False, now=t)
+    e = ask(at + 3600)
+    assert (e.scope, e.resets_at) == ("day", at + DAY + 1)
+    assert ask(e.resets_at - 1).resets_at == e.resets_at
+    assert ask(e.resets_at) is None
 
 
 def test_over_both_budgets_the_later_reset_is_answered(spent):
@@ -294,7 +318,7 @@ def test_over_both_budgets_the_later_reset_is_answered(spent):
     old = spent("user_a", 20.0, ago=10 * DAY)
     spent("user_a", 25.0, ago=3600)
     e = _check("user_a")
-    assert (e.scope, e.resets_at) == ("month", math.ceil(old["at"] + 30 * DAY))
+    assert (e.scope, e.resets_at) == ("month", _leaves(old["at"], 30 * DAY))
 
 
 @pytest.mark.parametrize("plan", [None, "starter", "pro", "studio"])
@@ -586,7 +610,7 @@ def test_user_spend_for_the_admin_rows(spent, owner):
     spent("user_a", 18.0, ago=60)
     got = G.user_spend("user_a")
     assert (got["day_pct"], got["month_pct"]) == (100.0, 110.0)
-    assert got["limited_until"] == math.ceil(old["at"] + 30 * DAY)
+    assert got["limited_until"] == _leaves(old["at"], 30 * DAY)
     assert G.user_spend(OWNER) == {
         "usd_24h": 0.0, "usd_7d": 0.0, "usd_30d": 0.0,
         "day_budget_usd": None, "month_budget_usd": None, "day_pct": None,
@@ -807,7 +831,7 @@ def test_within_a_grant_month_the_day_budget_holds(spent, beta_add):
     row = spent("user_heavy", 22.5, ago=HOUR)
     e = _check("user_heavy")
     assert (e.scope, e.usd) == ("day", pytest.approx(22.5))
-    assert e.resets_at == math.ceil(row["at"] + DAY)
+    assert e.resets_at == _leaves(row["at"], DAY)
     # 2 h before the next grant month: that frees it, not the 24 h
     nxt = accounts.add_months(act, 2 if accounts.add_months(
         act, 1) == boundary else 3)
