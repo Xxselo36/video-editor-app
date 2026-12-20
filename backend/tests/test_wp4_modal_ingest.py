@@ -920,8 +920,8 @@ def test_a_long_normalize_that_moves_on_is_not_stuck(
     ended: a 60-min 4K 60 fps HDR take (over an hour of normalize, the
     stuck limit 3,750 s) was given up as stuck on every attempt."""
     monkeypatch.setenv("CLEO_MODAL_STUCK_S", "3.0")
-    monkeypatch.setattr(pipeline, "get_ffmpeg_path",
-                        lambda: _realtime_ffmpeg(real_analysis))
+    rt = _realtime_ffmpeg(real_analysis)  # written once (see there)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: rt)
     clip = _clip(real_analysis / "in.mp4", 7.0)
     job, tid = _r2_upload_job(r2, body=clip.read_bytes())
     t0 = time.monotonic()

@@ -64,7 +64,11 @@ NORMALIZE = " -preset fast -crf 18 "
 def _realtime_ffmpeg(tmp: Path) -> str:
     """The real ffmpeg, its normalize runs (NORMALIZE) reading their
     input at real time (-re): a 4 s clip takes 4 s, with or without
-    progress reports."""
+    progress reports.
+
+    Write it once per test, before anything runs it, and hand out the
+    path: rewriting the script on every get_ffmpeg_path() call while
+    another thread starts it fails with "Text file busy" (ETXTBSY)."""
     exe = tmp / "ffmpeg-rt"
     exe.write_text("#!/bin/sh\ncase \" $* \" in\n"
                    f"  *'{NORMALIZE}'*) exec '{FF}' -re \"$@\" ;;\nesac\n"
@@ -226,8 +230,8 @@ def test_the_normalize_reports_its_share_and_writes_the_same_files(
     plain.mkdir()
     assert pipeline._normalize_orientation(
         str(src), str(plain / "n.mp4"), proxy_path=str(plain / "p.mp4"))
-    monkeypatch.setattr(pipeline, "get_ffmpeg_path",
-                        lambda: _realtime_ffmpeg(tmp_path))
+    rt = _realtime_ffmpeg(tmp_path)  # written once (see there)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: rt)
     shares: list[float | None] = []
     assert pipeline._normalize_orientation(
         str(src), str(tmp_path / "n.mp4"), proxy_path=str(tmp_path / "p.mp4"),
@@ -245,8 +249,8 @@ def test_an_unknown_length_still_reports(tmp_path, monkeypatch):
     """No duration in the header: the share is None, the reports (the
     stuck rule's sign of life) come all the same."""
     src = _clip(tmp_path / "in.mp4", 3.0)
-    monkeypatch.setattr(pipeline, "get_ffmpeg_path",
-                        lambda: _realtime_ffmpeg(tmp_path))
+    rt = _realtime_ffmpeg(tmp_path)  # written once (see there)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: rt)
     monkeypatch.setattr(pipeline, "_media_duration", lambda p: 0.0)
     shares: list[float | None] = []
     pipeline._normalize_orientation(str(src), str(tmp_path / "n.mp4"),
@@ -289,8 +293,8 @@ def test_the_disk_guards_stop_ends_the_normalize_at_once(tmp_path,
     disk is full or the job is gone): the normalize stops there — no
     second, plain pass after the combined one."""
     src = _clip(tmp_path / "in.mp4", 4.0)
-    monkeypatch.setattr(pipeline, "get_ffmpeg_path",
-                        lambda: _realtime_ffmpeg(tmp_path))
+    rt = _realtime_ffmpeg(tmp_path)  # written once (see there)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: rt)
     runs: list[list[str]] = []
     real = pipeline._run_reporting
 
@@ -329,8 +333,8 @@ def _analyze(tmp_path, settings, seconds=4.0):
 
 def test_analysis_percent_moves_while_it_normalizes(
         tmp_path, monkeypatch, fake_transcription):  # noqa: F811
-    monkeypatch.setattr(pipeline, "get_ffmpeg_path",
-                        lambda: _realtime_ffmpeg(tmp_path))
+    rt = _realtime_ffmpeg(tmp_path)  # written once (see there)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: rt)
     res, stages = _analyze(tmp_path, {"smartcam_enabled": False})
     assert Path(res["normalized_path"]).is_file()
     norm = [p for c, p in stages if c == "analyze.normalize"]
@@ -349,8 +353,8 @@ def test_with_smartcam_the_normalize_stops_at_six(
         tmp_path, monkeypatch, fake_transcription):  # noqa: F811
     """SmartCam's own passes report from 6: the normalize before them
     counts from 3 to 6 at most."""
-    monkeypatch.setattr(pipeline, "get_ffmpeg_path",
-                        lambda: _realtime_ffmpeg(tmp_path))
+    rt = _realtime_ffmpeg(tmp_path)  # written once (see there)
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: rt)
     monkeypatch.setattr(pipeline, "_run_smartcam_preprocess",
                         lambda **kw: None)        # reframe gives nothing
     _res, stages = _analyze(tmp_path, {"smartcam_enabled": True})
