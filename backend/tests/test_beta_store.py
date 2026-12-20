@@ -501,3 +501,32 @@ def test_beta_rows_are_gone_in_the_next_test_1():
 
 def test_beta_rows_are_gone_in_the_next_test_2():
     assert accounts.beta_list() == []
+
+
+def test_only_a_changed_identity_counts_as_a_change():
+    """accounts.identity_stamp moves when a cached identity really
+    changes — a new account, another address, the verification — not on
+    every lookup that finds the same (every CLEO_IDENTITY_TTL_S per
+    signed-in account): what is derived from the verified addresses
+    (access.key_accounts) is rebuilt only then."""
+    start = accounts.identity_stamp()
+    accounts.set_identity("user_a", "person@example.com", True, now=T0)
+    first = accounts.identity_stamp()
+    assert first > start                                  # new account
+    accounts.set_identity("user_a", "person@example.com", True,
+                          now=T0 + DAY)
+    assert accounts.identity_stamp() == first             # the same again
+    assert accounts.get_user("user_a")["email_checked_at"] == \
+        pytest.approx(T0 + DAY)                           # still written
+    accounts.set_identity("user_a", "person@example.com", False,
+                          now=T0 + 2 * DAY)
+    second = accounts.identity_stamp()
+    assert second > first                                 # unverified
+    accounts.set_identity("user_a", "other@example.com", False,
+                          now=T0 + 3 * DAY)
+    assert accounts.identity_stamp() > second             # another address
+    third = accounts.identity_stamp()
+    accounts.ensure_user("user_a", "other@example.com")
+    assert accounts.identity_stamp() == third
+    accounts.ensure_user("user_a", "third@example.com")
+    assert accounts.identity_stamp() > third

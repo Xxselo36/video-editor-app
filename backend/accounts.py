@@ -681,19 +681,26 @@ def set_identity(user_id: str, email: str | None, verified: bool,
     address (backend/identity.py): the address (None: there is none),
     whether it is verified, and when that was asked (email_checked_at).
     Overwrites what was cached; creates the row on first sight. A
-    lookup that failed doesn't come here — it keeps the cache."""
+    lookup that failed doesn't come here — it keeps the cache. Counts as
+    a change (identity_stamp) only when the address or its verification
+    differs from what was cached."""
     now = time.time() if now is None else float(now)
+    changed = []
 
     def _do(conn):
-        row = conn.execute("SELECT id FROM users WHERE id = ?",
-                           (user_id,)).fetchone()
+        row = conn.execute("SELECT email, email_verified FROM users "
+                           "WHERE id = ?", (user_id,)).fetchone()
         if row is None:
             conn.execute(
                 "INSERT INTO users (id, email, email_verified, "
                 "email_checked_at, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (user_id, email, bool(verified), ts(now), ts(now), ts(now)))
+            changed.append(True)
         else:
+            if (row["email"] != email or row["email_verified"] is None
+                    or bool(row["email_verified"]) != bool(verified)):
+                changed.append(True)
             conn.execute(
                 "UPDATE users SET email = ?, email_verified = ?, "
                 "email_checked_at = ?, updated_at = ? WHERE id = ?",
@@ -701,7 +708,8 @@ def set_identity(user_id: str, email: str | None, verified: bool,
         return _user_row(conn.execute("SELECT * FROM users WHERE id = ?",
                                       (user_id,)).fetchone())
     out = _tx(_do, lock_key=f"user:{user_id}")
-    _identity_changed()
+    if changed:
+        _identity_changed()
     return out
 
 
