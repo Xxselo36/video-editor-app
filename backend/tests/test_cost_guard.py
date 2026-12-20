@@ -841,3 +841,41 @@ def test_three_grant_months_in_30_days_are_two(beta_add, monkeypatch):
                         "stage": "render", "usd_providers": 30.0})
     e = G._refusal(User(id="user_heavy"), export=False, now=now)
     assert e.scope == "month"
+
+
+def test_spend_before_the_activation_counts_in_the_first_month_only(
+        beta_add):
+    """Spend from before the activation (the open beta, the shadow
+    phase, an address removed and added again) counts in the grant's
+    first month, not in the second's 30 days: after a 28-day first month
+    those would reach back before the activation and hold three months'
+    use. The heavy-but-honest account used 300 minutes the day before
+    its activation, the first month's 300 on its last day and 290 of the
+    second's: 10 minutes are left, and it isn't refused (D6) — 45.09 USD
+    in 30 days, but only 29.89 since the month before the current one
+    began."""
+    act = datetime(2026, 1, 31, 12, tzinfo=timezone.utc).timestamp()
+    m1 = accounts.add_months(act, 1)
+    assert m1 - act == 28 * DAY                  # Jan 31 → Feb 28
+    _heavy_account(beta_add, act)
+    store.record_spend({"at": act - 18 * HOUR, "owner_id": "user_heavy",
+                        "stage": "analyze", "usd_providers": 300 * PER_MIN})
+    for job_id, at, minutes in (("job_m0", m1 - DAY, 300),
+                                ("job_m1", m1 + 20 * HOUR, 290)):
+        accounts.charge(job_id, "user_heavy", minutes * 60, now=at)
+        store.record_spend({"at": at, "owner_id": "user_heavy",
+                            "stage": "analyze",
+                            "usd_providers": minutes * PER_MIN})
+    now = m1 + 22 * HOUR                         # Mar 1, 10:00
+    assert now - 30 * DAY < act - 18 * HOUR      # 30 days hold all three
+    ent = accounts.entitlement("user_heavy", None, now)
+    assert accounts.minutes_summary("user_heavy", ent, now)[
+        "remaining_seconds"] == 10 * 60
+    assert G._refusal(User(id="user_heavy"), export=False, now=now) is None
+    # in the first month, the spend from before the activation counts
+    store._truncate_spend_for_tests()
+    for at, usd in ((act - 3 * DAY, 30.0), (act + DAY, 15.0)):
+        store.record_spend({"at": at, "owner_id": "user_heavy",
+                            "stage": "analyze", "usd_providers": usd})
+    e = G._refusal(User(id="user_heavy"), export=False, now=act + 2 * DAY)
+    assert (e.scope, e.usd) == ("month", pytest.approx(45.0))

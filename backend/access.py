@@ -475,14 +475,14 @@ class BudgetScope:
 
     def month_from(self, t: float) -> float | None:
         """The 30-day budget's window never reaches back before this:
-        the start of the grant month before `t`'s, from the third month
-        on — at most two grant months count (a 28-day month would let 30
-        days hold three). None before and without a grant."""
+        the start of the grant month before `t`'s, from the second month
+        on (there: the activation) — at most two grant months count (a
+        28-day month would let 30 days hold three; spend from before the
+        activation counts in the first month only). None in the first
+        month and without a grant."""
         if self.grant is None:
             return None
-        _, before = self._starts(t)
-        return (before if before is not None
-                and before > self.grant.activated_at else None)
+        return self._starts(t)[1]
 
     def renewals(self, now: float, until: float) -> list[float]:
         """The grant's month starts after `now`, up to `until` (the
