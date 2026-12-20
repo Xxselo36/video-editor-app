@@ -262,3 +262,36 @@ def test_the_owner_stays_the_owner_while_clerk_is_down(client, owner,
     assert access.limits_exempt(User(id="user_o"))
     assert client.get("/me", headers=h).json()["admin"] is True
     assert owner.calls.count("user_o") == 2              # asked, failed
+
+
+def test_the_ss_twin_of_the_owners_domain_is_not_the_owner(
+        client, fake_clerk, auth_on, gate, bearer, monkeypatch):
+    """CLEO_OWNER_EMAILS names owner@strasse.example; another person's
+    verified address on straße.example — a different domain under
+    IDNA 2008 (xn--strae-oqa.example) — is not the owner: no admin, no
+    dashboard, no access."""
+    gate("on")
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@strasse.example")
+    fake_clerk.set("user_twin", "owner@straße.example")
+    fake_clerk.set("user_o", "owner@STRASSE.example")
+    h = bearer("user_twin")
+    me = client.get("/me", headers=h).json()
+    assert me["admin"] is False and me["access"]["owner"] is False
+    assert me["access"]["can_process"] is False
+    assert client.get("/admin/overview", headers=h).status_code == 404
+    assert not access.is_owner_id("user_twin")
+    assert client.get("/me", headers=bearer("user_o")).json()["admin"] is True
+
+
+def test_the_owners_domain_in_punycode_or_unicode_is_one(
+        client, fake_clerk, auth_on, gate, bearer, monkeypatch):
+    """The owner's address written with its domain in Unicode on
+    Railway, Clerk holding it in punycode (or the other way round): the
+    same mailbox, the owner."""
+    gate("on")
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@straße.example")
+    fake_clerk.set("user_o", "owner@xn--strae-oqa.example")
+    assert client.get("/me", headers=bearer("user_o")).json()["admin"] is True
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@XN--STRAE-OQA.example")
+    fake_clerk.set("user_p", "Owner@Straße.example")
+    assert client.get("/me", headers=bearer("user_p")).json()["admin"] is True

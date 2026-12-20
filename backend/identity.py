@@ -6,7 +6,8 @@ normalize_email gives the matching key of the beta list
 The same address typed in another case, with spaces around it, in
 full-width characters, with Unicode or punycode in its domain, or as a
 Gmail variant gives the same key, so the owner's list and the address a
-person signs in with meet.
+person signs in with meet. Two domains that are two registrable domains
+never share a key (IDNA 2008: straße.example is not strasse.example).
 
 An account's identity is the primary address the Clerk Backend API holds
 for it (CLERK_SECRET_KEY) and whether that address is verified. Session
@@ -76,6 +77,35 @@ def _bad_char(ch: str) -> bool:
     return ch.isspace() or unicodedata.category(ch).startswith("C")
 
 
+def _label_key(label: str) -> str | None:
+    """One domain label as the matching key has it — lower-case ASCII,
+    an internationalized label as its A-label — or None when it is no
+    host name label.
+
+    IDNA 2008 with the UTS #46 mapping, non-transitional (the `idna`
+    package), as registries, browsers and mail servers read a domain
+    today: case and width are folded, but "ß" and the final "ς" are
+    letters of their own — straße is xn--strae-oqa, a domain apart from
+    strasse, which IDNA 2003 (Python's "idna" codec) folded it into. A
+    label typed as an A-label ("xn--…") must decode to a valid label and
+    be its canonical spelling, so a domain written in punycode and in
+    Unicode gives one key. Plain ASCII labels are only lower-cased."""
+    import idna  # the backend's dependency (requirements.txt); lazily
+    try:
+        if not label.isascii():
+            label = idna.uts46_remap(label, std3_rules=True)
+        if not label.isascii():
+            label = idna.alabel(label).decode("ascii")
+        else:
+            label = label.lower()
+            if label.startswith("xn--") and idna.alabel(
+                    idna.ulabel(label)).decode("ascii") != label:
+                return None
+    except (UnicodeError, ValueError, IndexError):  # idna.IDNAError too
+        return None
+    return label if _LABEL.fullmatch(label) else None
+
+
 def normalize_email(raw: Any) -> str | None:
     """The matching key of an e-mail address, or None when `raw` is not
     one.
@@ -83,13 +113,14 @@ def normalize_email(raw: Any) -> str | None:
     NFKC (full-width "＠" and letters become plain ones), surrounding
     whitespace stripped; then exactly one "@", nothing empty, no
     whitespace or control characters anywhere, at most MAX_EMAIL_LEN
-    characters (as typed and as normalized). The domain is lower-cased,
-    a trailing dot removed, every label converted to ASCII with IDNA
-    (punycode; Python's codec, IDNA 2003 — deterministic everywhere, no
-    extra dependency) and checked as a host name label; at least two
-    labels, the last one not all digits. The local part is lower-cased;
-    for gmail.com / googlemail.com its dots and a "+suffix" are dropped
-    and the domain becomes gmail.com. Other domains keep "+" and dots.
+    characters (as typed and as normalized). The domain loses a trailing
+    dot; every label becomes its matching form (_label_key: IDNA 2008,
+    UTS #46 non-transitional — straße.example and strasse.example stay
+    two keys, a punycode and a Unicode spelling of one domain are one)
+    and must be a host name label; at least two labels, the last one not
+    all digits. The local part is lower-cased; for gmail.com /
+    googlemail.com its dots and a "+suffix" are dropped and the domain
+    becomes gmail.com. Other domains keep "+" and dots.
 
     Never logs (the value is an e-mail address)."""
     if not isinstance(raw, str):
@@ -105,8 +136,10 @@ def normalize_email(raw: Any) -> str | None:
     if not local or not domain:
         return None
     # U+3002 is a label separator in IDNA (NFKC already turned the
-    # full-width and half-width ones into "." / U+3002).
-    domain = domain.lower().replace("\u3002", ".")
+    # full-width and half-width ones into "." / U+3002). No lower() on
+    # the whole domain: str.lower() makes a word-final capital Σ a final
+    # ς, UTS #46 a σ (_label_key folds the case).
+    domain = domain.replace("\u3002", ".")
     if domain.endswith("."):
         domain = domain[:-1]
     labels = domain.split(".")
@@ -114,15 +147,10 @@ def normalize_email(raw: Any) -> str | None:
         return None
     ascii_labels = []
     for label in labels:
-        if not label:
+        key = _label_key(label) if label else None
+        if key is None:
             return None
-        try:
-            label = label.encode("idna").decode("ascii").lower()
-        except (UnicodeError, ValueError):
-            return None
-        if not _LABEL.fullmatch(label):
-            return None
-        ascii_labels.append(label)
+        ascii_labels.append(key)
     if ascii_labels[-1].isdigit():
         return None  # an IP address, not a domain
     domain = ".".join(ascii_labels)

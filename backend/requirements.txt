@@ -11,6 +11,12 @@ python-dotenv==1.2.2
 # Only backend/auth.py imports it, lazily — the desktop app and the
 # Modal image don't need it.
 PyJWT[crypto]==2.15.0
+# The e-mail matching key of the owner and beta lists
+# (backend/identity.py): internationalized domains by IDNA 2008 / UTS #46,
+# as registries read them. httpx (anthropic, openai) installs it anyway;
+# named because the backend imports it itself, lazily. 3.7 fixed a
+# denial of service on crafted input.
+idna>=3.7
 
 # ── Postgres (source of truth when DATABASE_URL is set; see backend/db.py) ──
 # Only backend/pg*.py import them, lazily — SQLite deployments, the

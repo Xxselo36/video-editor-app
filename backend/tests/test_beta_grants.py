@@ -290,3 +290,22 @@ def test_the_admin_can_read_a_grant_month(beta_add):
     assert accounts.BetaGrant.from_row(
         beta_add("pending@example.com")) is None
     assert identity.normalize_email(row["email"]) == row["email_norm"]
+
+
+def test_the_ss_twin_of_an_approved_domain_gets_nothing(
+        fake_clerk, auth_on, gate, beta_add, client, bearer):
+    """Approved: friend@strasse.example. A verified address on
+    straße.example (IDNA 2008: xn--strae-oqa.example, another domain)
+    neither matches nor activates the grant; the approved spelling in
+    punycode or Unicode does."""
+    gate("on")
+    beta_add("friend@strasse.example")
+    fake_clerk.set("user_twin", "friend@straße.example")
+    me = client.get("/me", headers=bearer("user_twin")).json()
+    assert me["access"]["can_process"] is False
+    assert me["access"]["sources"] == [] and me["access"]["beta"] is None
+    assert accounts.beta_get("friend@strasse.example")["activated_at"] is None
+    beta_add("pal@straße.example")
+    fake_clerk.set("user_pal", "pal@xn--strae-oqa.example")
+    me = client.get("/me", headers=bearer("user_pal")).json()
+    assert me["access"]["sources"] == ["beta"]

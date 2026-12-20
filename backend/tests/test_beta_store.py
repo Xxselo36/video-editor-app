@@ -44,6 +44,18 @@ DAY = 86400.0
     ("ali@XN--BCHER-KVA.EXAMPLE", "ali@xn--bcher-kva.example"),
     ("ali@bücher。example", "ali@xn--bcher-kva.example"),  # ideographic stop
     ("ali@例え.テスト", "ali@xn--r8jz45g.xn--zckzah"),  # IANA's IDN test TLD
+    # IDNA 2008 (UTS #46, non-transitional), as registries and mail
+    # servers read a domain: "ß" and the final "ς" are letters of their
+    # own — straße.example is xn--strae-oqa.example, another domain than
+    # strasse.example — and a domain's punycode and Unicode spellings
+    # are one key.
+    ("owner@straße.example", "owner@xn--strae-oqa.example"),
+    ("Owner@STRAẞE.EXAMPLE", "owner@xn--strae-oqa.example"),  # capital ẞ
+    ("owner@XN--STRAE-OQA.Example", "owner@xn--strae-oqa.example"),
+    ("owner@strasse.example", "owner@strasse.example"),
+    ("ali@λογος.example", "ali@xn--oxapmbp.example"),     # final sigma
+    ("ali@λογοσ.example", "ali@xn--oxapmbu.example"),
+    ("ali@ΛΟΓΟΣ.example", "ali@xn--oxapmbu.example"),     # capital Σ is σ
     ("Jöran@Example.com", "jöran@example.com"),       # Unicode local part
     # Gmail: dots and "+suffix" don't matter, googlemail.com is gmail.com.
     # (Local parts with "_": Gmail never gives those out — no real
@@ -79,9 +91,29 @@ def test_normalize_email(raw, key):
     "person@1.2.3.4", "person@[1.2.3.4]",
     "person@" + "a" * 64 + ".com",                # label > 63
     "+news@gmail.com", "...@gmail.com", ".+x@googlemail.com",
+    # not a domain under IDNA 2008: a symbol, an A-label that decodes to
+    # nothing valid, an empty or a malformed one
+    "person@☃.example", "person@xn--n3h.example",
+    "person@xn--abc.example", "person@xn--.example", "person@xn--a-.example",
 ])
 def test_normalize_email_refuses_what_is_not_an_address(raw):
     assert normalize_email(raw) is None
+
+
+def test_ss_and_sharp_s_domains_are_two_keys():
+    """strasse.example and straße.example are two registrable domains
+    (IDNA 2008): an address on one never gets the key of the other — the
+    owner list and the beta list compare these keys. IDNA 2003 (Python's
+    "idna" codec) folded both to strasse."""
+    sharp = {normalize_email(a) for a in (
+        "owner@straße.example", "owner@xn--strae-oqa.example",
+        "OWNER@STRAẞE.example", "owner@Straße.Example.")}
+    plain = {normalize_email(a) for a in (
+        "owner@strasse.example", "owner@STRASSE.example")}
+    assert sharp == {"owner@xn--strae-oqa.example"}
+    assert plain == {"owner@strasse.example"}
+    assert normalize_email("ali@λογος.example") != \
+        normalize_email("ali@λογοσ.example")
 
 
 def test_normalize_email_length_limit():
