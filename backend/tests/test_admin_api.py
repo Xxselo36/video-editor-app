@@ -27,6 +27,7 @@ import pytest
 import backend.main as M
 from backend import access, accounts, admin_api, errors, identity, pg_backup
 from backend import guard as guard_mod
+from backend.auth import User
 from backend.db import ts
 from backend.jobs import store
 from conftest import add_sub
@@ -1341,3 +1342,50 @@ def test_the_bulk_read_changes_no_answer(monkeypatch):
     monkeypatch.setattr(accounts, "preloaded",
                         lambda *a, **k: contextlib.nullcontext())
     assert answers() == bulk
+
+
+def test_a_sign_in_while_the_bulk_read_runs_is_seen_at_once(monkeypatch,
+                                                           beta_add):
+    """What the guard keeps for the whole process is read from the
+    database, never from a dashboard request's bulk read: the accounts
+    verified with one address (access.key_accounts, rebuilt at once
+    when a cached identity changes) and the owner's accounts
+    (access.owner_ids). A re-created account signs in with the approved
+    address while GET /admin/overview runs — another request, after the
+    overview's bulk read, before its guard numbers: right after it, both
+    accounts are in the grant's budget (22.50 USD the new one booked
+    for projects it took over refuses the old one too), and the owner's
+    new account is the owner's."""
+    import threading
+    monkeypatch.setenv("CLEO_COST_GUARD", "on")
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@example.com")
+    now = time.time()
+    addr = "beta_person@example.com"
+    key = identity.normalize_email(addr)
+    _user(OWNER, "owner@example.com", checked=now - DAY)
+    _user("user_a", addr, checked=now - DAY)
+    beta_add(addr, now=now - 2 * DAY, activated_at=now - DAY,
+             user_id="user_a")
+    accounts.charge("j_a", "user_a", 60, enforce=True, now=now - 7200)
+    _spend("user_a", 1.0, now - 3600)
+    assert access.key_accounts(key) == ("user_a",)
+    real = admin_api.switches
+
+    def switches_while_others_sign_in():
+        def sign_ins():                     # GET /me of other requests
+            accounts.set_identity("user_b", addr, True)
+            accounts.set_identity("user_owner2", "owner@example.com", True)
+        t = threading.Thread(target=sign_ins)
+        t.start()
+        t.join()
+        return real()
+    monkeypatch.setattr(admin_api, "switches", switches_while_others_sign_in)
+    assert admin_api.overview(time.time(), 0)["unavailable"] == []
+    monkeypatch.setattr(admin_api, "switches", real)
+    assert access.key_accounts(key) == ("user_a", "user_b")
+    assert access.budget_scope("user_a").accounts == ("user_a", "user_b")
+    assert access.owner_ids() == {OWNER, "user_owner2"}
+    _spend("user_b", 22.5, time.time() - 600, stage="render")
+    with pytest.raises(guard_mod.UsageLimit) as refused:
+        guard_mod.check(User(id="user_a"), action="upload", export=False)
+    assert refused.value.scope == "day"

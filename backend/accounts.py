@@ -425,16 +425,17 @@ _SUBS_ORDER = ("ORDER BY COALESCE(created_at, ls_updated_at, updated_at) "
 
 @contextmanager
 def preloaded(now: float | None = None) -> Iterator[None]:
-    """Within the block, get_user, verified_users, subscriptions_for,
-    beta_get, grant_accounts and the minutes used (used_seconds,
+    """Within the block, get_user, subscriptions_for, beta_get,
+    grant_accounts and the minutes used (used_seconds,
     beta_used_seconds, all_used_seconds — for periods that start in the
     last USAGE_PRELOAD_DAYS days) are answered from one read of each
     table made here, not a query each. For reads of many accounts in
     one request — never around a write: what is written inside the
     block is not seen. Per context (thread, task): nothing is shared
-    between requests. Nested: the outer read serves. A read that fails
-    leaves the block to the per-account reads (one line: the
-    exception's class)."""
+    between requests (verified_users is never answered from it: what it
+    says is kept for the whole process). Nested: the outer read serves.
+    A read that fails leaves the block to the per-account reads (one
+    line: the exception's class)."""
     if _PRELOAD.get() is not None:
         yield
         return
@@ -744,12 +745,12 @@ def touch_last_seen(user_id: str, now: float | None = None) -> bool:
 
 def verified_users() -> list[dict[str, Any]]:
     """{id, email} of the users whose cached primary address is verified
-    (backend/access.py owner_ids: the accounts that are the owner)."""
-    pre = _PRELOAD.get()
-    if pre is not None:
-        return [{"id": u["id"], "email": u.get("email")}
-                for u in pre.users.values()
-                if u.get("email_verified") is True]
+    (backend/access.py: owner_ids, the accounts that are the owner;
+    key_accounts, the accounts of one address). Always read from the
+    database, also inside preloaded(): both keep the answer for the
+    whole process, and a request's bulk read can be older than a sign-in
+    that already moved identity_stamp — key_accounts would keep the
+    older list under the newer stamp."""
     return [dict(r) for r in _read(
         "SELECT id, email FROM users WHERE email_verified = ?", (True,))]
 
