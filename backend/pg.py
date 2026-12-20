@@ -1102,7 +1102,9 @@ class PgJobStore:
 
     def spend_rows(self, since: float, owner_id: str | None = None,
                    include_tests: bool = False,
-                   limit: int | None = None) -> list[dict[str, Any]]:
+                   limit: int | None = None,
+                   owner_ids: Iterable[str] | None = None
+                   ) -> list[dict[str, Any]]:
         from backend.jobs import spend_row
         sql = ("SELECT id, extract(epoch FROM at), owner_id, job_id, "
                "stage, usd_providers, usd_railway, test FROM spend "
@@ -1114,6 +1116,12 @@ class PgJobStore:
                 return []
             sql += " AND owner_id = %s"
             args.append(owner_id)
+        if owner_ids is not None:
+            wanted = sorted({o for o in owner_ids if o and _is_id(o)})
+            if not wanted:
+                return []
+            sql += " AND owner_id = ANY(%s)"
+            args.append(wanted)
         if not include_tests:
             sql += " AND NOT test"
         sql += " ORDER BY at, id"

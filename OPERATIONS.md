@@ -491,7 +491,11 @@ Du selbst hast keine Minutengrenze.
 
 Nur mit `CLEO_COST_GUARD=on`. Ein Konto hat in 24 h mindestens sein
 Tagesbudget (Beta: 22,50 USD) oder in 30 Tagen sein Monatsbudget
-(45 USD) an Provider-Kosten verursacht. Neue Uploads, Exporte und
+(45 USD) an Provider-Kosten verursacht. Die Konten einer freigegebenen
+Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes
+Konto) zählen zusammen: sie teilen sich die Minuten der Freigabe und
+ein Budget — darum kann auch ein Konto ohne eigene Kosten betroffen
+sein (Dashboard → Konten: dieselbe Adresse). Neue Uploads, Exporte und
 Nachtranskriptionen dieses Kontos warten bis `resets_at` (die Web-App
 nennt die Uhrzeit); Bearbeiten und Herunterladen gehen weiter, andere
 Konten merken nichts. Ein ehrliches Konto erreicht seine Minutengrenze
@@ -513,8 +517,9 @@ keine Exporte. Laufendes läuft zu Ende; **dich hält sie nie auf**.
 Zustandswechsel eine ERROR-Zeile `[guard] BREAKER: …` (nur Zahlen), das
 Dashboard zeigt die Bremse unter Kosten. Sie löst sich von selbst,
 sobald die Summe der letzten 24 h darunter fällt. Bei 100 USD am Tag
-ist das kein einzelnes Konto (die Kostenbremse pro Konto greift viel
-früher): Dashboard → Kosten und Konten ansehen — viele neue Konten auf
+ist das keine einzelne Freigabe, auch nicht mit mehreren Konten (alle
+Konten einer Adresse teilen sich ein Budget, die Kostenbremse greift
+viel früher): Dashboard → Kosten und Konten ansehen — viele neue Konten auf
 einmal? Ein Fehler, der Kosten erzeugt (Modal-Schleife)? Ist es echtes
 Wachstum: `CLEO_BREAKER_USD_PER_DAY` anheben. Die harte Grenze bleiben
 die Spend-Limits bei Modal, Anthropic und Groq.

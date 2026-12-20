@@ -503,12 +503,30 @@ def last_checkout_at(user_id: str) -> float | None:
 # ── users ────────────────────────────────────────────────────────────
 
 
+# Bumped whenever this process changes a cached identity (set_identity,
+# ensure_user with another address): backend/access.py rebuilds what it
+# derived from the verified addresses (key_accounts) on its next read.
+_identity_stamp = 0
+
+
+def identity_stamp() -> int:
+    """How often this process changed a cached identity so far."""
+    return _identity_stamp
+
+
+def _identity_changed() -> None:
+    global _identity_stamp
+    with _lock:
+        _identity_stamp += 1
+
+
 def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
     """Create the user row on first sight; fill in / update the email.
     A changed address drops the cached verification (email_verified,
     email_checked_at): it belonged to the old address — the next
     identity.resolve asks Clerk again."""
     now = time.time()
+    changed = []
 
     def _do(conn):
         row = conn.execute("SELECT * FROM users WHERE id = ?",
@@ -521,9 +539,13 @@ def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
             conn.execute("UPDATE users SET email = ?, email_verified = NULL, "
                          "email_checked_at = NULL, updated_at = ? "
                          "WHERE id = ?", (email, ts(now), user_id))
+            changed.append(True)
         return dict(conn.execute("SELECT * FROM users WHERE id = ?",
                                  (user_id,)).fetchone())
-    return _tx(_do, lock_key=f"user:{user_id}")
+    out = _tx(_do, lock_key=f"user:{user_id}")
+    if changed:
+        _identity_changed()
+    return out
 
 
 def _user_row(row: Any) -> dict[str, Any]:
@@ -571,7 +593,9 @@ def set_identity(user_id: str, email: str | None, verified: bool,
                 (email, bool(verified), ts(now), ts(now), user_id))
         return _user_row(conn.execute("SELECT * FROM users WHERE id = ?",
                                       (user_id,)).fetchone())
-    return _tx(_do, lock_key=f"user:{user_id}")
+    out = _tx(_do, lock_key=f"user:{user_id}")
+    _identity_changed()
+    return out
 
 
 def touch_last_seen(user_id: str, now: float | None = None) -> bool:
@@ -1010,6 +1034,19 @@ def beta_used_seconds(grant_id: str, since: float) -> float:
     conn = _db()
     with _local_lock(conn):
         return _beta_used_tx(conn, grant_id, since)
+
+
+def grant_accounts(grant_id: str | None) -> list[str]:
+    """The accounts that drew minutes on beta grant `grant_id`, ever
+    (usage rows pointing at it, refunded ones too): the accounts of one
+    approved address — its Gmail variants, an account made again — that
+    share the grant's minutes and with them its cost budget
+    (backend/access.py budget_scope). Sorted ids; [] for no grant."""
+    if not grant_id:
+        return []
+    rows = _read("SELECT DISTINCT user_id FROM usage WHERE grant_id = ?",
+                 (grant_id,))
+    return sorted(r["user_id"] for r in rows if r["user_id"])
 
 
 def _all_used_tx(conn: Any, user_id: str, since: float) -> float:

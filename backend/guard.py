@@ -37,10 +37,14 @@ account without either is budgeted like a beta user). Within any 24 h it
 may cause at most B1 = CLEO_GUARD_DAY_FACTOR (0.75) × M ×
 CLEO_GUARD_USD_PER_MIN (0.10) USD of provider spend, within any 30 days
 B30 = CLEO_GUARD_MONTH_FACTOR (1.5) × M × 0.10 — a beta account 22.50
-and 45 USD. At a budget new paid work is refused (429 usage_limit) until
-the window's sum is under it again: `resets_at` is when enough of its
-oldest bookings have left the window. An honest account meets its
-visible minutes long before either (backend plan D6).
+and 45 USD. What counts is the spend of the account's budget scope
+(access.budget_scope): with a beta grant, every account on that grant —
+one approved address's Gmail variants or a re-created account share the
+grant's minutes, and so one budget, not one each. At a budget new paid
+work is refused (429 usage_limit) until the window's sum is under it
+again: `resets_at` is when enough of its oldest bookings have left the
+window. An honest account meets its visible minutes long before either
+(backend plan D6).
 
 The breaker (D7, the last resort for everyone): the provider spend of
 the last 24 h — anonymous jobs' included, the owner's and the cost
@@ -249,12 +253,16 @@ def _resets_at(rows: list[dict[str, Any]], now: float, span: float,
 
 
 def _budget_refusal(user_id: str, minutes: float | None, now: float,
-                    rows: list[dict[str, Any]] | None = None
+                    rows: list[dict[str, Any]] | None = None,
+                    counted: access.BudgetScope | None = None
                     ) -> UsageLimit | None:
-    """UsageLimit when the account's provider spend has reached one of
-    its budgets (an allowance of `minutes`), else None. Over both: the
-    one that frees later (until then nothing may start anyway). Reads the
-    ledger unless `rows` (its bookings of the last 30 days) are given;
+    """UsageLimit when the provider spend that counts against the
+    account's budgets (an allowance of `minutes`) has reached one of
+    them, else None. What counts: the spend of every account in its
+    budget scope (access.budget_scope — the accounts of one beta grant
+    share one budget). Over both: the one that frees later (until then
+    nothing may start anyway). Reads the scope and the ledger unless
+    given (`counted`; `rows`: the scope's bookings of the last 30 days);
     a read that fails raises."""
     day, month = budgets(minutes)
     windows = [(scope, span, budget) for scope, span, budget in (
@@ -262,8 +270,10 @@ def _budget_refusal(user_id: str, minutes: float | None, now: float,
     if not windows:
         return None
     if rows is None:
+        if counted is None:
+            counted = access.budget_scope(user_id, now)
         rows = store.spend_rows(now - max(span for _, span, _ in windows),
-                                owner_id=user_id)
+                                owner_ids=counted.accounts)
     over: list[tuple[float, str, float, float]] = []
     for scope, span, budget in windows:
         at = _resets_at(rows, now, span, budget)
@@ -513,28 +523,35 @@ def _pct(usd: float, budget: float | None) -> float | None:
 def user_spend(user_id: str, now: float | None = None, *,
                rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """One account's spend for the admin rows (§5.9 users[].usd and
-    .budget): the provider USD of the rolling 24 h, 7 and 30 days
+    .budget): its own provider USD of the rolling 24 h, 7 and 30 days
     (cost tests left out), its budgets (None: no such limit), how much
-    of them is used (percent, 100 = at the budget) and, while it is at
-    one, until when (`limited_until`, Unix seconds). `unlimited`: the
-    owner or the service user. `rows`: the account's bookings of the
-    last 30 days when the caller has them already (one query for a page
-    of accounts); else read here. Reads raise."""
+    of them is used (percent, 100 = at the budget: what counts against
+    them, the spend of the whole budget scope — the accounts of one beta
+    grant share one budget) and, while it is at one, until when
+    (`limited_until`, Unix seconds). `unlimited`: the owner or the
+    service user. `rows`: bookings of the last 30 days when the caller
+    has them already (one query for a page of accounts; the scope's
+    are picked); else read here. Reads raise."""
     now = time.time() if now is None else float(now)
-    if rows is None:
-        rows = store.spend_rows(now - MONTH_S, owner_id=user_id)
-    else:
-        rows = [r for r in rows
-                if r.get("owner_id") == user_id and not r.get("test")]
     minutes = access.allowance_minutes(user_id)
     day, month = budgets(minutes)
-    usd_24h, usd_30d = _total(rows, now - DAY_S), _total(rows, now - MONTH_S)
-    limit = _budget_refusal(user_id, minutes, now, rows=rows)
-    return {"usd_24h": _usd(usd_24h),
-            "usd_7d": _usd(_total(rows, now - WEEK_S)),
-            "usd_30d": _usd(usd_30d),
+    counted = (access.budget_scope(user_id, now)
+               if day is not None or month is not None
+               else access.BudgetScope((user_id,)))
+    if rows is None:
+        rows = store.spend_rows(now - MONTH_S, owner_ids=counted.accounts)
+    else:
+        rows = [r for r in rows if r.get("owner_id") in counted.accounts
+                and not r.get("test")]
+    own = [r for r in rows if r.get("owner_id") == user_id]
+    limit = _budget_refusal(user_id, minutes, now, rows=rows,
+                            counted=counted)
+    return {"usd_24h": _usd(_total(own, now - DAY_S)),
+            "usd_7d": _usd(_total(own, now - WEEK_S)),
+            "usd_30d": _usd(_total(own, now - MONTH_S)),
             "day_budget_usd": _usd(day), "month_budget_usd": _usd(month),
-            "day_pct": _pct(usd_24h, day), "month_pct": _pct(usd_30d, month),
+            "day_pct": _pct(_total(rows, now - DAY_S), day),
+            "month_pct": _pct(_total(rows, now - MONTH_S), month),
             "limited_until": limit.resets_at if limit is not None else None,
             "unlimited": minutes is None, "allowance_minutes": minutes}
 
@@ -569,9 +586,21 @@ def snapshot(now: float | None = None) -> dict[str, Any]:
         for row in store.spend_rows(now - MONTH_S):
             if row["owner_id"] and row["owner_id"] != SERVICE_USER.id:
                 by_owner[row["owner_id"]].append(row)
+        # The accounts with spend, and those sharing a budget with one
+        # of them (one beta grant): refused alike, spent or not.
+        scopes: dict[str, access.BudgetScope] = {}
+        for owner_id in list(by_owner):
+            scopes[owner_id] = access.budget_scope(owner_id, now)
+        accounts_ = set(by_owner).union(
+            *(s.accounts for s in scopes.values()))
         half = full = 0
-        for owner_id, rows in by_owner.items():
+        for owner_id in sorted(accounts_):
             day, month = budgets(access.allowance_minutes(owner_id))
+            if day is None and month is None:
+                continue
+            counted = scopes.get(owner_id) or access.budget_scope(
+                owner_id, now)
+            rows = [r for a in counted.accounts for r in by_owner.get(a, ())]
             sums = [(_total(rows, now - span), budget) for span, budget in (
                 (DAY_S, day), (MONTH_S, month)) if budget is not None]
             if any(_reached(usd, budget / 2) for usd, budget in sums):

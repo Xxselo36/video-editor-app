@@ -197,6 +197,10 @@ def _scenario(st) -> dict:
         "a_30d": ids(st.spend_rows(NOW - 30 * DAY, owner_id="user_a")),
         "a_30d_tests": ids(st.spend_rows(NOW - 30 * DAY, owner_id="user_a",
                                          include_tests=True)),
+        "ab_30d": ids(st.spend_rows(NOW - 30 * DAY,
+                                    owner_ids=["user_b", "user_a", "", None,
+                                               "user_x"])),
+        "no_owners": ids(st.spend_rows(0, owner_ids=[])),
         "all": st.spend_rows(0, include_tests=True),
         "first": ids(st.spend_rows(0, include_tests=True, limit=1)),
         "day_first_two": ids(st.spend_rows(NOW - DAY, include_tests=True,
@@ -223,6 +227,8 @@ def _check(got: dict) -> None:
     assert got["day"] == ["s2", "s3", "s4", "s6"]       # oldest first
     assert got["a_30d"] == ["s1", "s2"]
     assert got["a_30d_tests"] == ["s1", "s2", "s5"]
+    assert got["ab_30d"] == ["s1", "s2", "s3"]           # several accounts
+    assert got["no_owners"] == []                         # none: nothing
     assert got["first"] == ["s0"]
     assert got["day_first_two"] == ["s2", "s3"]          # limit: oldest
     # Providers only (Railway is an estimate, never a limit); tests out

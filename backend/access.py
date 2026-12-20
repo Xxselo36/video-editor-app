@@ -51,6 +51,9 @@ backend/admin_api.py code against:
   no_access_error(), no_access_code()
                                "signed in, no access" (D3)
   allowance_minutes(user_id)   the cost guard's monthly minutes M (D6)
+  budget_scope(user_id)        whose spend those budgets count (the
+                               accounts of one beta grant share them)
+  key_accounts(email_norm)     the accounts verified with one address
   sign_in(user)                GET /me: the identity, seen times, the
                                beta grant's activation
   me_fields(user, ent)         what GET /me adds (§5.8)
@@ -82,6 +85,7 @@ import os
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException
@@ -434,6 +438,69 @@ def allowance_minutes(user_id: str) -> float | None:
     return 0.0 if gate() == "on" else accounts.beta_minutes()
 
 
+@dataclass(frozen=True)
+class BudgetScope:
+    """What an account's fair-use budgets (backend/guard.py, D6) count.
+
+    accounts: whose provider spend — the account first, then every
+              other account on its beta grant (budget_scope). The
+              accounts of one approved address (its Gmail "+…" and dot
+              variants, all verified through one mailbox; an account
+              deleted and made again) share the grant's minutes, so they
+              share the budget those minutes stand for: one person, one
+              budget, however many accounts."""
+    accounts: tuple[str, ...]
+
+
+def budget_scope(user_id: str, now: float | None = None) -> BudgetScope:
+    """The scope of `user_id`'s budgets (BudgetScope): with a running
+    beta grant, the account and the others on that grant — those that
+    drew minutes on it (accounts.grant_accounts) and those whose cached,
+    verified address has its key now (key_accounts: also before their
+    first upload, e.g. with projects taken over from the open beta); else
+    the account alone. Cached data only, never the network."""
+    ent = accounts.entitlement(user_id, None, now)
+    shared: set[str] = set()
+    if ent is not None and ent.beta is not None and not ent.unlimited:
+        shared.update(accounts.grant_accounts(ent.beta.id))
+        shared.update(key_accounts(ent.beta.email_norm))
+    shared.discard(user_id)
+    return BudgetScope((user_id, *sorted(shared)))
+
+
+# key_accounts(): the verified addresses' keys → their accounts, as this
+# process last read them; rebuilt after KEY_ACCOUNTS_TTL_S, or at once
+# when this process changed a cached identity (accounts.identity_stamp).
+KEY_ACCOUNTS_TTL_S = 60.0
+_keys_lock = threading.Lock()
+_keys: dict[str, Any] = {"at": float("-inf"), "stamp": None, "map": {}}
+
+
+def key_accounts(email_norm: str | None) -> tuple[str, ...]:
+    """The accounts whose cached primary address is verified and has the
+    matching key `email_norm` (identity.normalize_email): one mailbox's
+    accounts — an address's Gmail variants, an account made again. One
+    read of the verified users at most every KEY_ACCOUNTS_TTL_S per
+    process (another process's new sign-in shows within that); sorted
+    ids. Never logs."""
+    if not email_norm:
+        return ()
+    stamp, mono = accounts.identity_stamp(), time.monotonic()
+    with _keys_lock:
+        if (_keys["stamp"] == stamp
+                and mono - _keys["at"] < KEY_ACCOUNTS_TTL_S):
+            return tuple(_keys["map"].get(email_norm, ()))
+    by_key: dict[str, list[str]] = {}
+    for u in accounts.verified_users():
+        key = identity.normalize_email(u.get("email"))
+        if key and u.get("id"):
+            by_key.setdefault(key, []).append(u["id"])
+    built = {k: tuple(sorted(v)) for k, v in by_key.items()}
+    with _keys_lock:
+        _keys.update(at=mono, stamp=stamp, map=built)
+    return built.get(email_norm, ())
+
+
 def _sources(ent: Entitlement | None) -> list[str]:
     """What grants access: ["owner"], or "plan" and / or "beta"."""
     if ent is None:
@@ -625,3 +692,5 @@ def _reset_for_tests() -> None:
         _shadow_times.clear()
     with _owner_ids_lock:
         _owner_ids.update(at=float("-inf"), key=None, ids=frozenset())
+    with _keys_lock:
+        _keys.update(at=float("-inf"), stamp=None, map={})

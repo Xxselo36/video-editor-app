@@ -1402,16 +1402,26 @@ class JobStore:
 
     def spend_rows(self, since: float, owner_id: str | None = None,
                    include_tests: bool = False,
-                   limit: int | None = None) -> list[dict[str, Any]]:
+                   limit: int | None = None,
+                   owner_ids: Iterable[str] | None = None
+                   ) -> list[dict[str, Any]]:
         """Bookings at or after `since`, oldest first (by time, then
-        id): one account's (`owner_id`) or everyone's; the cost tests'
-        only with `include_tests`; the first `limit` of them."""
+        id): one account's (`owner_id`), those of several (`owner_ids`:
+        none for an empty list) or everyone's; the cost tests' only with
+        `include_tests`; the first `limit` of them."""
         sql = ("SELECT id, at, owner_id, job_id, stage, usd_providers, "
                "usd_railway, test FROM spend WHERE at >= ?")
         args: list[Any] = [float(since)]
         if owner_id is not None:
             sql += " AND owner_id = ?"
             args.append(owner_id)
+        if owner_ids is not None:
+            wanted = sorted({o for o in owner_ids if o})
+            if not wanted:
+                return []
+            sql += (" AND owner_id IN ("
+                    + ", ".join("?" for _ in wanted) + ")")
+            args += wanted
         if not include_tests:
             sql += " AND test = 0"
         sql += " ORDER BY at, id"

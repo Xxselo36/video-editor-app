@@ -591,3 +591,145 @@ def test_user_spend_for_the_admin_rows(spent, owner):
         "day_budget_usd": None, "month_budget_usd": None, "day_pct": None,
         "month_pct": None, "limited_until": None, "unlimited": True,
         "allowance_minutes": None}
+
+
+# ── one approved address, several accounts: one budget ──────────────
+
+# A Gmail placeholder ("_" is never in a real Gmail name): its "+…" and
+# dot variants are other Clerk accounts, verified through one mailbox,
+# and fold onto the approved address's grant (identity.normalize_email).
+APPROVED = "cleo_review@gmail.com"
+ALIASES = {"user_alias1": "cleo_review+1@gmail.com",
+           "user_alias2": "cleo_review+2@gmail.com",
+           "user_alias3": "cleo_review+3@gmail.com",
+           "user_dots": "c.leo_review@gmail.com"}
+
+
+def _as(user_id, address):
+    """Test auth with a verified address (X-Test-User …;email=)."""
+    return {"X-Test-User": f"{user_id};email={address}"}
+
+
+def _beta_accounts(client, beta_add, monkeypatch, gate):
+    """APPROVED on the beta list, the gate on; each alias signs in (its
+    grant: the approved address's) and uploads a minute (a charge on the
+    grant, as POST /jobs makes it)."""
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    gate("on")
+    beta_add(APPROVED)
+    for uid, addr in ALIASES.items():
+        me = client.get("/me", headers=_as(uid, addr)).json()
+        assert me["access"]["sources"] == ["beta"], me["access"]
+        accounts.charge(f"job_{uid}", uid, 60, enforce=True)
+    grant = accounts.beta_get(APPROVED)["grant_id"]
+    assert accounts.get_usage("job_user_dots")["grant_id"] == grant
+
+
+def test_the_accounts_of_one_approved_address_share_its_budget(
+        client, r2, guard, gate, beta_add, spent, render, monkeypatch):
+    """The accounts on one beta grant share its minutes, so they share
+    the budget the minutes stand for: 22.50 USD a day for all of them
+    together, not each. At it, every one of them meets usage_limit at an
+    upload and an export — also one that spent nothing itself; another
+    approved person goes on."""
+    _beta_accounts(client, beta_add, monkeypatch, gate)
+    guard("on")
+    beta_add("someone_else@example.com")
+    other = _as("user_other", "someone_else@example.com")
+    client.get("/me", headers=other)
+    for uid in ("user_alias1", "user_alias2"):
+        spent(uid, 7.5, ago=3600)
+    for uid, addr in ALIASES.items():                   # 15 USD: under
+        assert _presign(client, _as(uid, addr)).status_code == 200
+    first = spent("user_alias3", 7.5, ago=1800)          # 22.50 together
+    for uid, addr in ALIASES.items():
+        status, code, params = _answer(_presign(client, _as(uid, addr)))
+        assert (status, code, params["scope"]) == (429, "usage_limit", "day")
+    job = _review_job("user_dots")
+    assert _answer(_render(client, job.id, _as(
+        "user_dots", ALIASES["user_dots"])))[:2] == (429, "usage_limit")
+    assert render.calls == []
+    assert _presign(client, other).status_code == 200
+    # the budget frees when the first of the shared bookings leave
+    e = _check("user_dots")
+    assert e.scope == "day" and e.usd == pytest.approx(22.5)
+    assert e.resets_at > first["at"]
+
+
+def test_five_accounts_of_one_address_cant_trip_the_breaker(
+        client, r2, guard, gate, beta_add, spent, monkeypatch):
+    """The breaker's margin (D7) holds per approved address: after one
+    budget's worth, none of the address's accounts may start paid work,
+    so they can't push the provider spend towards 100 USD for everyone
+    else."""
+    _beta_accounts(client, beta_add, monkeypatch, gate)
+    guard("on")
+    total = 0.0
+    for uid, addr in ALIASES.items():
+        if _presign(client, _as(uid, addr)).status_code != 200:
+            continue
+        spent(uid, 7.5, ago=600)
+        total += 7.5
+    assert total == pytest.approx(22.5)                  # three, not four
+
+
+def test_a_re_created_account_meets_the_budget_its_address_used(
+        spent, beta_add):
+    """Deleted in Clerk and made again with the same address (a new id):
+    the grant is the same, so is its budget — a new account doesn't
+    bring a fresh one."""
+    now = time.time()
+    accounts.set_identity("user_old", APPROVED, True, now=now - DAY)
+    beta_add(APPROVED, now=now - 2 * DAY, activated_at=now - DAY,
+             user_id="user_old")
+    accounts.charge("j_old", "user_old", 60, enforce=True, now=now - 7200)
+    spent("user_old", 22.5, ago=3600)
+    accounts.set_identity("user_new", APPROVED, True, now=now)
+    assert _check("user_new").scope == "day"
+    assert G.allows("user_new", "spec_render") is False
+    assert G.user_spend("user_new")["day_pct"] == 100.0
+    assert G.user_spend("user_new")["usd_24h"] == 0.0     # its own spend
+    # an account without the grant keeps its own budget
+    assert _check("user_b") is None
+
+
+def test_the_overview_counts_the_accounts_a_shared_budget_holds(
+        spent, beta_add):
+    """users_at_limit: every account the guard would refuse — the
+    address's accounts at its shared budget, also one that spent
+    nothing itself."""
+    now = time.time()
+    beta_add(APPROVED, now=now - 2 * DAY, activated_at=now - DAY,
+             user_id="user_a")
+    for uid in ("user_a", "user_b"):
+        accounts.set_identity(uid, APPROVED, True, now=now - DAY)
+        accounts.charge(f"j_{uid}", uid, 60, enforce=True, now=now - 7200)
+    spent("user_a", 22.5, ago=3600)
+    snap = G.snapshot(now)
+    assert (snap["users_at_limit"], snap["users_over_half"]) == (2, 2)
+
+
+def test_accounts_of_the_address_share_it_before_drawing_on_the_grant(
+        client, r2, guard, gate, beta_add, spent, monkeypatch):
+    """Accounts verified with the approved address's key count together
+    even before they drew minutes on the grant (spend from projects they
+    took over from the open beta, say): the reviewer's case — five
+    accounts, 22.50 USD booked on one — leaves none of them a fresh
+    budget, and their spend together trips no breaker for others."""
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    gate("on")
+    guard("on")
+    beta_add(APPROVED)
+    for uid, addr in ALIASES.items():
+        assert client.get("/me", headers=_as(uid, addr)).json()[
+            "access"]["sources"] == ["beta"]
+    spent("user_alias1", 22.5, ago=3600)
+    for uid, addr in ALIASES.items():
+        status, code, _ = _answer(_presign(client, _as(uid, addr)))
+        assert (status, code) == (429, "usage_limit"), uid
+    assert sorted(access.budget_scope("user_alias2").accounts) == sorted(
+        ALIASES)
+    # an account whose verified address changed away from the key is
+    # out of it (until it drew on the grant: then it stays in)
+    accounts.set_identity("user_dots", "elsewhere@example.com", True)
+    assert "user_dots" not in access.budget_scope("user_alias2").accounts
