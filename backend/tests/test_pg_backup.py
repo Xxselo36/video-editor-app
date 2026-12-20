@@ -1,7 +1,9 @@
 """Nightly Postgres backup (backend/pg_backup.py): the dump restores into
 a second database with identical contents (Python restore and plain
-psql), and the R2 run happens once per 24 h, in one process, keeping 14
-days. Runs in both suite modes on databases of its own.
+psql) — the closed beta's tables (beta_emails, the spend ledger) and
+columns (users' identity cache, usage's beta part) included — and the
+R2 run happens once per 24 h, in one process, keeping 14 days. Runs in
+both suite modes on databases of its own.
 """
 from __future__ import annotations
 
@@ -54,6 +56,45 @@ def _fill(database) -> None:
                     False, "x\ty"))
         tx.execute("INSERT INTO billing_events (key, created_at) "
                    "VALUES (?, ?)", ("evt", db.ts(1_790_000_000.0)))
+        # Phase 2: the identity cache, a usage row with a beta part, the
+        # beta list (an activated grant, a removed one with an awkward
+        # note).
+        tx.execute("INSERT INTO users (id, email, created_at, updated_at, "
+                   "email_verified, email_checked_at, last_seen_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   ("user_1", "Person@Example.com", db.ts(1_790_000_000.5),
+                    db.ts(1_790_000_001.0), True, db.ts(1_790_000_002.25),
+                    db.ts(1_790_000_003.75)))
+        tx.execute("INSERT INTO usage (job_id, user_id, seconds_billed, "
+                   "created_at, refunded, beta_seconds, grant_id) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   ("j2", "user_1", 120.0, db.ts(1_790_000_004.0), False,
+                    90.5, "a" * 32))
+        tx.execute("INSERT INTO beta_emails (email_norm, email, grant_id, "
+                   "added_at, activated_at, note, added_by, user_id, "
+                   "first_seen_at, last_seen_at, updated_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   ("person@example.com", "Person@Example.com", "a" * 32,
+                    db.ts(1_789_000_000.0), db.ts(1_789_500_000.5),
+                    "meetup", "user_owner", "user_1",
+                    db.ts(1_789_500_000.5), db.ts(1_790_000_003.75),
+                    db.ts(1_790_000_003.75)))
+        tx.execute("INSERT INTO beta_emails (email_norm, email, grant_id, "
+                   "added_at, removed_at, note, added_by, updated_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   ("ali@xn--bcher-kva.example", "ali@bücher.example",
+                    "b" * 32,
+                    db.ts(1_789_000_000.0), db.ts(1_789_100_000.0),
+                    "tab\there\nline\\ ☃", "svc:admin",
+                    db.ts(1_789_100_000.0)))
+    # The spend ledger: an account's, an anonymous one, a cost test's.
+    for i, (owner, test) in enumerate((("user_1", False), (None, False),
+                                       ("user_1", True))):
+        st.record_spend({"id": f"s{i}", "at": 1_790_000_000.125 + i,
+                         "owner_id": owner, "job_id": f"job{i}",
+                         "stage": ("analyze", "render", "spec_render")[i],
+                         "usd_providers": 0.25 * (i + 1),
+                         "usd_railway": 0.001, "test": test})
 
 
 def _fingerprint(database) -> dict[str, tuple[int, str]]:
@@ -81,9 +122,9 @@ def test_export_restores_identically(two_dbs, tmp_path):
     src, dst_url = two_dbs
     dump = tmp_path / "b.sql.gz"
     counts = pg_backup.export(src, str(dump))
-    assert counts == {"meta": 1, "users": 1, "subscriptions": 1,
-                      "usage": 1, "billing_events": 1, "jobs": 25,
-                      "media_gc": 3}
+    assert counts == {"meta": 1, "users": 2, "subscriptions": 1,
+                      "usage": 2, "billing_events": 1, "jobs": 25,
+                      "media_gc": 3, "beta_emails": 2, "spend": 3}
     text = gzip.open(dump, "rt", encoding="utf-8").read()
     assert text.startswith("-- CleoCuts Postgres backup")
     assert "COPY jobs (id, owner_id" in text and text.rstrip().endswith(
@@ -102,6 +143,24 @@ def test_export_restores_identically(two_dbs, tmp_path):
         assert gc == {("jobs/0123456789ab/r1/", "r2"): 1_790_000_000.5,
                       ("jobs/0123456789ab/", "local"): 1_790_000_100.0,
                       ("jobs/0123456789ab/", None): 1_790_000_200.0}
+        # The closed beta's rows, as the app reads them.
+        assert pg.PgJobStore(dst).spend_rows(0, include_tests=True) == \
+            pg.PgJobStore(src).spend_rows(0, include_tests=True)
+        assert [(r["owner_id"], r["test"]) for r in pg.PgJobStore(
+            dst).spend_rows(0, include_tests=True)] == [
+                ("user_1", False), (None, False), ("user_1", True)]
+        read = pg.AccountsDB(dst).read
+        [user] = read("SELECT * FROM users WHERE id = 'user_1'")
+        assert (user["email_verified"], user["email_checked_at"],
+                user["last_seen_at"]) == (True, 1_790_000_002.25,
+                                          1_790_000_003.75)
+        [usage] = read("SELECT * FROM usage WHERE job_id = 'j2'")
+        assert (usage["beta_seconds"], usage["grant_id"]) == (90.5, "a" * 32)
+        beta = {r["email_norm"]: r for r in read("SELECT * FROM beta_emails")}
+        assert beta["person@example.com"]["activated_at"] == 1_789_500_000.5
+        removed = beta["ali@xn--bcher-kva.example"]
+        assert removed["note"] == "tab\there\nline\\ ☃"
+        assert removed["removed_at"] == 1_789_100_000.0
         with pytest.raises(RuntimeError, match="not empty"):
             pg_backup.restore(dst_url, str(dump))
     finally:
@@ -301,5 +360,65 @@ def test_restored_database_is_not_the_media_owner(two_dbs, tmp_path):
         ident = "SELECT (SELECT oid FROM pg_database WHERE datname = " \
                 "current_database())::text AS o"
         assert pg.AccountsDB(dst).read(ident) != adb.read(ident)
+    finally:
+        dst.close()
+
+
+# The release before phase 2 (schema v5): pg as it has it — no closed
+# beta tables (v6) and none of v6's columns.
+_V6_TABLES = ("beta_emails", "spend")
+_V6_COLUMNS = {"users": ("email_verified", "email_checked_at",
+                         "last_seen_at"),
+               "usage": ("beta_seconds", "grant_id")}
+
+
+def _as_the_release_before_phase_2(m) -> None:
+    """pg_backup.export, called after this, runs as that release's."""
+    m.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:5])
+    m.setattr(pg, "TABLES", tuple(t for t in pg.TABLES
+                                  if t not in _V6_TABLES))
+    m.setattr(pg, "COLUMNS", {
+        t: tuple(c for c in cols if c not in _V6_COLUMNS.get(t, ()))
+        for t, cols in pg.COLUMNS.items() if t not in _V6_TABLES})
+
+
+def test_a_dump_records_only_the_schema_versions_it_holds(
+        two_dbs, tmp_path, monkeypatch, capsys):
+    """Code older than its database (a code rollback, DEPLOY.md 7.8)
+    dumps the tables and columns it knows only, so it records only the
+    schema versions it knows: restored, the database says what it has,
+    and newer code applies its migrations on it again. Here the release
+    before phase 2 (v5) backs up a v6 database and phase 2 boots on the
+    restored dump: v6 is applied, its tables and columns are there —
+    not a database that says v6 without them."""
+    src, dst_url = two_dbs
+    dump = tmp_path / "older.sql.gz"
+    with monkeypatch.context() as m:
+        _as_the_release_before_phase_2(m)
+        counts = pg_backup.export(src, str(dump))
+    assert set(counts).isdisjoint(_V6_TABLES)
+    assert "database schema v6 is newer than this code (v5)" in \
+        capsys.readouterr().out
+    text = gzip.open(dump, "rt", encoding="utf-8").read()
+    assert "CREATE TABLE IF NOT EXISTS spend" not in text
+    assert "-- schema_version: 5\n" in text
+    assert [line.split("VALUES (")[1].split(",")[0]
+            for line in text.splitlines()
+            if line.startswith("INSERT INTO schema_migrations")] == [
+                "1", "2", "3", "4", "5"]
+    assert pg_backup.restore(dst_url, str(dump)) == counts
+    dst = pg.Database(dst_url, max_size=2)
+    try:
+        assert dst.schema_version() == 5
+        assert dst.apply_schema() == [6]
+        st = pg.PgJobStore(dst)
+        st.record_spend({"stage": "analyze", "owner_id": "user_1",
+                         "usd_providers": 0.5})
+        assert st.spend_sum(0) == 0.5
+        read = pg.AccountsDB(dst).read
+        [user] = read("SELECT * FROM users WHERE id = 'user_1'")
+        assert user["email"] == "Person@Example.com"
+        assert user["email_verified"] is None       # not in that dump
+        assert read("SELECT count(*) AS n FROM beta_emails") == [{"n": 0}]
     finally:
         dst.close()

@@ -405,6 +405,8 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts が更新されました。ページを再読み込みして、動画をもう一度アップロードしてください。",
   "app.errors.emptyFile": "このファイルは空です。動画ファイルを選んでください。",
   "app.errors.betaFullToday": "本日のベータ版の受け付けは上限に達しました。明日もう一度お試しください。",
+  "app.errors.noAccess": "CleoCuts は現在クローズドベータです。動画のアップロードと書き出しは、承認されたアカウントのみ利用できます。",
+  "app.errors.usageLimit": "このアカウントは処理能力を多く使用しました。新しいアップロードと書き出しは {time} から再び利用できます。編集とダウンロードは引き続き利用できます。",
   "app.warnings.scriptUnsupported": "この言語の文字では、字幕はまだ利用できません。",
   "app.warnings.smartcamFailed": "この動画では話者の追跡がうまくいかなかったため、中央でトリミングしました。",
   "app.audio.silent": "音声が無音のようです。マイクがオンで、ミュートになっていないか確認してください。",

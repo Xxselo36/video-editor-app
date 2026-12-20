@@ -90,7 +90,8 @@ def pool_max() -> int:
 
 # ── schema ───────────────────────────────────────────────────────────
 # Append new versions; never edit an applied one. Each runs once, in the
-# boot transaction that holds the schema advisory lock.
+# boot transaction that holds the schema advisory lock (and again where a
+# restore recorded it without its tables: _REAPPLY_IF_MISSING).
 
 _SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -270,12 +271,57 @@ DO $$ BEGIN
 END $$;
 """
 
+# Phase 2 (closed beta): the beta allowlist (backend/accounts.py beta_*;
+# a grant's months run from activated_at, its first sign-in), the
+# identity cache and last sign-in on users, the beta part of a usage row
+# (beta_seconds / grant_id) and the spend ledger by account
+# (backend/jobs.py _SPEND_DDL). Additive only: code from before it runs
+# on a v6 database (apply_schema only warns). Part of TABLES. No grant
+# to cleo_worker: the API process writes the spend rows. All IF NOT
+# EXISTS: it may run again (_REAPPLY_IF_MISSING).
+_SCHEMA_V6 = """
+CREATE TABLE IF NOT EXISTS beta_emails (
+    email_norm text COLLATE "C" PRIMARY KEY,
+    email text NOT NULL,
+    grant_id text COLLATE "C" NOT NULL UNIQUE,
+    added_at timestamptz NOT NULL,
+    activated_at timestamptz,
+    removed_at timestamptz,
+    note text,
+    added_by text,
+    user_id text COLLATE "C",
+    first_seen_at timestamptz,
+    last_seen_at timestamptz,
+    updated_at timestamptz NOT NULL
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified boolean;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_checked_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+ALTER TABLE usage ADD COLUMN IF NOT EXISTS beta_seconds double precision;
+ALTER TABLE usage ADD COLUMN IF NOT EXISTS grant_id text COLLATE "C";
+CREATE INDEX IF NOT EXISTS usage_grant ON usage (grant_id, created_at)
+    WHERE grant_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS spend (
+    id text COLLATE "C" PRIMARY KEY,
+    at timestamptz NOT NULL,
+    owner_id text COLLATE "C",
+    job_id text COLLATE "C",
+    stage text NOT NULL,
+    usd_providers double precision NOT NULL DEFAULT 0,
+    usd_railway double precision NOT NULL DEFAULT 0,
+    test boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS spend_owner_at ON spend (owner_id, at);
+CREATE INDEX IF NOT EXISTS spend_at ON spend (at);
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, _SCHEMA_V1),
     (2, _SCHEMA_V2),
     (3, _SCHEMA_V3),
     (4, _SCHEMA_V4),
     (5, _SCHEMA_V5),
+    (6, _SCHEMA_V6),
 ]
 
 _SCHEMA_MIGRATIONS_DDL = (
@@ -284,35 +330,74 @@ _SCHEMA_MIGRATIONS_DDL = (
     "applied_at timestamptz NOT NULL DEFAULT now())"
 )
 
+# Migrations apply_schema runs again where the database records them
+# but lacks what they make (their DDL is all IF NOT EXISTS): tables and
+# indexes ("name"), columns ("table.column"). A restored dump of older
+# code is such a database: pg_backup.export before phase 2 recorded
+# every version the database had, but wrote only the DDL it knew — its
+# dump of a v6 database restores as v6 without v6's tables and columns.
+_REAPPLY_IF_MISSING: dict[int, tuple[str, ...]] = {
+    6: ("beta_emails", "spend", "spend_owner_at", "spend_at", "usage_grant",
+        "users.email_verified", "users.email_checked_at",
+        "users.last_seen_at", "usage.beta_seconds", "usage.grant_id"),
+}
+
+
+def _lacks(conn: psycopg.Connection, names: tuple[str, ...]) -> bool:
+    """Is one of `names` (_REAPPLY_IF_MISSING) missing from the
+    database?"""
+    relations = [n for n in names if "." not in n]
+    columns = [n for n in names if "." in n]
+    found = conn.execute(
+        "SELECT (SELECT count(*) FROM unnest(%s::text[]) AS r(name) "
+        "        WHERE to_regclass(r.name) IS NOT NULL), "
+        "       (SELECT count(*) FROM information_schema.columns "
+        "        WHERE table_schema = current_schema() "
+        "          AND table_name || '.' || column_name = ANY(%s))",
+        (relations, columns)).fetchone()
+    return (int(found[0]), int(found[1])) != (len(relations), len(columns))
+
+
 # Data tables, in restore order (backend/pg_backup.py, pg_cutover.py).
 TABLES = ("meta", "users", "subscriptions", "usage", "billing_events",
-          "jobs", "media_gc")
+          "jobs", "media_gc", "beta_emails", "spend")
 
 # Column lists (and which are timestamps / booleans / JSON), for copies
-# in and out.
+# in and out. A SQLite file from before a column (the cutover) gives
+# NULL for it.
 COLUMNS: dict[str, tuple[str, ...]] = {
     "meta": ("key", "value"),
-    "users": ("id", "email", "created_at", "updated_at"),
+    "users": ("id", "email", "created_at", "updated_at", "email_verified",
+              "email_checked_at", "last_seen_at"),
     "subscriptions": (
         "id", "user_id", "variant_id", "plan", "status", "test_mode",
         "customer_id", "renews_at", "ends_at", "period_start", "portal_url",
         "update_payment_url", "raw_json", "updated_at", "created_at",
         "ls_updated_at"),
     "usage": ("job_id", "user_id", "seconds_billed", "seconds_actual",
-              "created_at", "period_start", "refunded", "note"),
+              "created_at", "period_start", "refunded", "note",
+              "beta_seconds", "grant_id"),
     "billing_events": ("key", "created_at"),
     "jobs": ("id", "owner_id", "status", "plan", "created_at", "updated_at",
              "idempotency_key", "data"),
     "media_gc": ("prefix", "store", "not_before", "attempts", "last_error",
                  "created_at"),
+    "beta_emails": ("email_norm", "email", "grant_id", "added_at",
+                    "activated_at", "removed_at", "note", "added_by",
+                    "user_id", "first_seen_at", "last_seen_at", "updated_at"),
+    "spend": ("id", "at", "owner_id", "job_id", "stage", "usd_providers",
+              "usd_railway", "test"),
 }
 TIME_COLUMNS = {"created_at", "updated_at", "renews_at", "ends_at",
-                "period_start", "ls_updated_at", "not_before"}
-BOOL_COLUMNS = {"test_mode", "refunded"}
+                "period_start", "ls_updated_at", "not_before",
+                "email_checked_at", "last_seen_at", "added_at",
+                "activated_at", "removed_at", "first_seen_at", "at"}
+BOOL_COLUMNS = {"test_mode", "refunded", "email_verified", "test"}
 JSON_COLUMNS = {"raw_json", "data"}
 PRIMARY_KEYS = {"meta": "key", "users": "id", "subscriptions": "id",
                 "usage": "job_id", "billing_events": "key", "jobs": "id",
-                "media_gc": "prefix, store"}
+                "media_gc": "prefix, store", "beta_emails": "email_norm",
+                "spend": "id"}
 
 
 def _configure(conn: psycopg.Connection) -> None:
@@ -360,8 +445,11 @@ class Database:
 
     def apply_schema(self) -> list[int]:
         """Apply the migrations this database lacks, under an advisory
-        lock (one process at a time). Returns the versions applied."""
+        lock (one process at a time) — also one it records whose tables
+        or columns are missing (_REAPPLY_IF_MISSING). Returns the
+        versions applied."""
         applied: list[int] = []
+        again: list[int] = []
         with self.connection() as conn:
             conn.execute("SET LOCAL statement_timeout = 0")  # big indexes
             conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
@@ -371,15 +459,24 @@ class Database:
                 "SELECT version FROM schema_migrations")}
             for version, sql in MIGRATIONS:
                 if version in done:
-                    continue
+                    if not (version in _REAPPLY_IF_MISSING and _lacks(
+                            conn, _REAPPLY_IF_MISSING[version])):
+                        continue
+                    again.append(version)
                 conn.execute(sql)
-                conn.execute("INSERT INTO schema_migrations (version) "
-                             "VALUES (%s)", (version,))
+                if version not in done:
+                    conn.execute("INSERT INTO schema_migrations (version) "
+                                 "VALUES (%s)", (version,))
                 applied.append(version)
             newest = max(done | set(applied), default=0)
         if newest > MIGRATIONS[-1][0]:
             print(f"[db] WARNING: the database schema (v{newest}) is newer "
                   f"than this code (v{MIGRATIONS[-1][0]})", flush=True)
+        for version in again:
+            print(f"[db] WARNING: schema v{version} is recorded, but its "
+                  "tables or columns are missing (a restored dump of older "
+                  "code?): applied it again, what they hold starts empty",
+                  flush=True)
         if applied:
             print(f"[db] applied schema migration(s) {applied}", flush=True)
         return applied
@@ -1018,12 +1115,85 @@ class PgJobStore:
 
     def prune_events(self, before: float) -> int:
         with self._db.connection() as conn:
-            return conn.execute("DELETE FROM job_events WHERE at < %s",
-                                (_dt(before),)).rowcount
+            n = conn.execute("DELETE FROM job_events WHERE at < %s",
+                             (_dt(before),)).rowcount
+            n += conn.execute("DELETE FROM spend WHERE at < %s",
+                              (_dt(before),)).rowcount
+            return n
 
     def _truncate_events_for_tests(self) -> None:
         with self._db.connection() as conn:
             conn.execute("TRUNCATE job_events")
+
+    # ── spend (backend.jobs.JobStore has the same methods) ──
+
+    def record_spend(self, row: dict[str, Any]) -> str:
+        from backend.jobs import spend_values
+        (row_id, at, owner_id, job_id, stage, providers, railway,
+         test) = spend_values(row)
+        with self._db.connection() as conn:
+            conn.execute(
+                "INSERT INTO spend (id, at, owner_id, job_id, stage, "
+                "usd_providers, usd_railway, test) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (clean_text(row_id),
+                 _dt(at) or datetime.fromtimestamp(0, tz=timezone.utc),
+                 _text(owner_id), _text(job_id), clean_text(stage),
+                 providers, railway, test))
+        return row_id
+
+    def spend_rows(self, since: float, owner_id: str | None = None,
+                   include_tests: bool = False,
+                   limit: int | None = None,
+                   owner_ids: Iterable[str] | None = None
+                   ) -> list[dict[str, Any]]:
+        from backend.jobs import spend_row
+        sql = ("SELECT id, extract(epoch FROM at), owner_id, job_id, "
+               "stage, usd_providers, usd_railway, test FROM spend "
+               "WHERE at >= %s")
+        args: list[Any] = [_dt(since)
+                           or datetime.fromtimestamp(0, tz=timezone.utc)]
+        if owner_id is not None:
+            if not _is_id(owner_id):
+                return []
+            sql += " AND owner_id = %s"
+            args.append(owner_id)
+        if owner_ids is not None:
+            wanted = sorted({o for o in owner_ids if o and _is_id(o)})
+            if not wanted:
+                return []
+            sql += " AND owner_id = ANY(%s)"
+            args.append(wanted)
+        if not include_tests:
+            sql += " AND NOT test"
+        sql += " ORDER BY at, id"
+        if limit is not None:
+            sql += " LIMIT %s"
+            args.append(max(0, int(limit)))
+        with self._db.connection() as conn:
+            rows = conn.execute(sql, args).fetchall()
+        return [spend_row(r[0], float(r[1]), *r[2:]) for r in rows]
+
+    def spend_sum(self, since: float, exclude_owner_ids: Iterable[str] = (),
+                  include_tests: bool = False) -> float:
+        sql = ("SELECT COALESCE(SUM(usd_providers), 0) FROM spend "
+               "WHERE at >= %s")
+        args: list[Any] = [_dt(since)
+                           or datetime.fromtimestamp(0, tz=timezone.utc)]
+        skip = sorted({clean_text(o) for o in exclude_owner_ids if o})
+        if skip:
+            # (NOT IN / <> ALL alone would drop the anonymous rows too.)
+            sql += " AND (owner_id IS NULL OR owner_id <> ALL(%s))"
+            args.append(skip)
+        if not include_tests:
+            sql += " AND NOT test"
+        with self._db.connection() as conn:
+            row = conn.execute(sql, args).fetchone()
+        return float(row[0] or 0.0)
+
+    def _truncate_spend_for_tests(self) -> None:
+        with self._db.connection() as conn:
+            conn.execute("TRUNCATE spend")
 
     def list_all(self) -> list[Job]:
         return self._jobs("SELECT id, data FROM jobs")
@@ -1267,4 +1437,4 @@ class AccountsDB:
     def truncate_for_tests(self) -> None:
         with self._db.connection() as conn:
             conn.execute("TRUNCATE meta, users, subscriptions, usage, "
-                         "billing_events")
+                         "billing_events, beta_emails")

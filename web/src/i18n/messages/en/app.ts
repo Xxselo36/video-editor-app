@@ -429,6 +429,8 @@ export const enApp = {
   "app.errors.appUpdated": "CleoCuts was just updated. Please reload the page and upload the video again.",
   "app.errors.emptyFile": "This file is empty. Please choose a video file.",
   "app.errors.betaFullToday": "The beta is full for today. Please try again tomorrow.",
+  "app.errors.noAccess": "CleoCuts is a closed beta right now. Only approved accounts can upload and export videos.",
+  "app.errors.usageLimit": "Your account has used a lot of processing power. New uploads and exports work again from {time}. Editing and downloads still work.",
   "app.warnings.scriptUnsupported": "Captions aren't available for this language's script yet.",
   "app.warnings.smartcamFailed": "Speaker tracking didn't work for this video, so it was centre-cropped.",
   "app.audio.silent": "Audio looks silent — check that your microphone is on and not muted.",

@@ -25,7 +25,9 @@ test): the worker (backend/worker.py) imports it on Modal too.
 """
 from __future__ import annotations
 
+import math
 import re
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 # ── job errors (job.error_code) ──────────────────────────────────────
@@ -79,6 +81,14 @@ JOB_ERRORS: dict[str, str] = {
                          "Please upload it again.",
     "quota_exceeded": "Not enough minutes left. Please choose a plan.",
     "subscription_required": "A plan is required. Please choose one.",
+    # The closed beta (backend/access.py): signed in, but nothing grants
+    # access (403; with billing on subscription_required instead), and an
+    # account's fair-use budget of the cost guard (backend/guard.py: 429
+    # with scope, resets_at and Retry-After).
+    "no_access": "CleoCuts is a closed beta right now. "
+                 "Please sign in with an approved email address.",
+    "usage_limit": "Your account has used a lot of processing power. "
+                   "Please try again later.",
     # Refusals of the editor / export API (HTTP only today).
     "too_many_active_jobs": "Too many videos in progress. "
                             "Please wait until one is done.",
@@ -326,6 +336,24 @@ def refusal_body(code: str, **params: Any) -> dict[str, Any]:
     limit middleware)."""
     return http_body(413 if code in ("file_too_large", "request_too_large")
                      else 400, code, params)
+
+
+def resets_at_param(when: Any) -> dict[str, str]:
+    """{"resets_at": "2026-12-19T10:00:00Z"} for a refusal that knows when
+    it ends (usage_limit; quota_exceeded once the charge says when the
+    minutes renew): `when` as Unix seconds or an ISO time already, in
+    UTC like GET /me's dates. {} without one."""
+    if isinstance(when, str):
+        return {"resets_at": when} if when else {}
+    if isinstance(when, bool) or not isinstance(when, (int, float)):
+        return {}
+    if not math.isfinite(when) or when <= 0:
+        return {}
+    try:
+        at = datetime.fromtimestamp(when, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return {}
+    return {"resets_at": at.strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
 # ── classification (backend/main.py WP1 path + backend/worker.py) ────

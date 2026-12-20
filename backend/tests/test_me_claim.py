@@ -1,9 +1,13 @@
 """UX12: POST /me/claim (anonymous beta projects → the signed-in
 account), GET /jobs?fields=summary, PATCH /jobs/{id} {title}, the
-Projects fields of the status rows and the empty-body thumbnail 404."""
+Projects fields of the status rows and the empty-body thumbnail 404.
+Phase 2: the claim window (CLEO_ANON_CLAIM_UNTIL, backend/auth.py
+anon_claims_open)."""
 from __future__ import annotations
 
 import time
+
+import pytest
 
 import backend.main as M
 from backend.jobs import store
@@ -194,3 +198,74 @@ def test_thumbnail_without_one_has_an_empty_body(client):
     r = client.get(f"/jobs/{job.id}/thumbnail")
     assert r.status_code == 409
     assert r.content == b""
+
+
+# ── the claim window (CLEO_ANON_CLAIM_UNTIL, phase 2) ────────────────
+
+
+@pytest.mark.parametrize("until", [
+    "2020-01-01", "2020-01-01T10:00:00Z", "2020-01-01T11:00:00+01:00",
+    "1577872800", " 1577872800.5 "])
+def test_a_closed_claim_window_leaves_anonymous_projects_missing(
+        client, auth_on, bearer, monkeypatch, until):
+    """After CLEO_ANON_CLAIM_UNTIL a project of the anonymous open beta
+    is missing to every account — GET /jobs/{id}, /jobs/status, POST
+    /me/claim — and stays unclaimed; the account's own projects answer
+    as before; the service user still sees it."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    monkeypatch.setenv("CLEO_ANON_CLAIM_UNTIL", until)
+    anon, mine = _job(owner=None), _job(owner="user_a")
+    h = bearer("user_a")
+    assert client.get(f"/jobs/{anon.id}", headers=h).status_code == 404
+    rows = client.get(f"/jobs/status?ids={anon.id},{mine.id}",
+                      headers=h).json()
+    assert rows["missing"] == [anon.id]
+    assert [r["id"] for r in rows["jobs"]] == [mine.id]
+    r = _claim(client, h, [anon.id, mine.id])
+    assert r.json() == {"claimed": [mine.id], "owned_elsewhere": [],
+                        "missing": [anon.id]}
+    assert store.get(anon.id).owner_id is None
+    assert client.get(f"/jobs/{anon.id}",
+                      headers={"X-Admin-Token": "s3cret"}).status_code == 200
+
+
+@pytest.mark.parametrize("until", [None, "", "2999-01-01",
+                                   "2999-01-01T00:00:00Z", "32503680000"])
+def test_an_open_claim_window_claims_as_before(client, auth_on, bearer,
+                                               monkeypatch, until):
+    if until is None:
+        monkeypatch.delenv("CLEO_ANON_CLAIM_UNTIL", raising=False)
+    else:
+        monkeypatch.setenv("CLEO_ANON_CLAIM_UNTIL", until)
+    a, b = _job(owner=None), _job(owner=None)
+    h = bearer("user_a")
+    assert client.get(f"/jobs/{a.id}", headers=h).status_code == 200
+    assert _claim(client, h, [b.id]).json()["claimed"] == [b.id]
+    assert {store.get(a.id).owner_id, store.get(b.id).owner_id} == {"user_a"}
+
+
+def test_an_unreadable_claim_window_is_closed(client, auth_on, bearer,
+                                              monkeypatch):
+    """Fail closed: a value that can't be read closes the window (GET
+    /status: access_config claim_until_invalid)."""
+    from backend import access, auth
+    for bad in ("next tuesday", "2020-13-01", "inf", "nan"):
+        monkeypatch.setenv("CLEO_ANON_CLAIM_UNTIL", bad)
+        assert auth.anon_claim_until() == (None, False), bad
+        assert auth.anon_claims_open() is False
+        assert access.config_problem() == "claim_until_invalid"
+    anon = _job(owner=None)
+    h = bearer("user_a")
+    assert client.get(f"/jobs/{anon.id}", headers=h).status_code == 404
+    assert _claim(client, h, [anon.id]).json()["missing"] == [anon.id]
+
+
+def test_the_claim_window_moves_with_the_clock(monkeypatch):
+    from backend import auth
+    monkeypatch.setenv("CLEO_ANON_CLAIM_UNTIL", "2027-01-02")
+    until = 1798848000.0                       # 2027-01-02T00:00:00Z
+    assert auth.anon_claim_until() == (until, True)
+    assert auth.anon_claims_open(now=until - 1) is True
+    assert auth.anon_claims_open(now=until) is False
+    monkeypatch.setenv("CLEO_ANON_CLAIM_UNTIL", "2027-01-02T01:00:00+01:00")
+    assert auth.anon_claim_until() == (until, True)

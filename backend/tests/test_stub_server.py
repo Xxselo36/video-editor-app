@@ -475,3 +475,175 @@ def test_prepare_env_scrubs_billing_keys(tmp_path):
     finally:
         os.environ.clear()
         os.environ.update(saved)
+
+
+# ── phase 2 at run time (POST /_test/config) ─────────────────────────
+
+
+@pytest.fixture
+def saved_env():
+    """The process environment as it was, back after the test (the
+    stub's config writes os.environ itself)."""
+    saved = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(saved)
+
+
+def test_phase2_config_sets_only_the_phase2_switches(saved_env):
+    """env: only _PHASE2_ENV's names (never a secret, an auth or billing
+    switch), strings or numbers or null (null and "" remove one), the
+    owner's entries placeholders only; a refused body changes nothing,
+    the rest of it included."""
+    import stub_server
+    from backend import access, guard, identity
+    got = stub_server.phase2_config({"env": {
+        "CLEO_ACCESS_GATE": "on", "CLEO_COST_GUARD": "shadow",
+        "CLEO_OWNER_EMAILS": "e2e-owner@example.com, boss@team.test",
+        "CLEO_BETA_MINUTES": 30}})
+    assert (access.gate(), guard.mode(), os.environ["CLEO_BETA_MINUTES"]) == (
+        "on", "shadow", "30")
+    assert identity.owner_emails() == {"e2e-owner@example.com", "boss@team.test"}
+    assert got["env"]["CLEO_ACCESS_GATE"] == "on"
+    assert stub_server.phase2_info() == {"access_gate": "on", "cost_guard": "shadow",
+                                         "owner_configured": True}
+    for bad in ({"env": {"CLEO_ADMIN_TOKEN": "x"}}, {"env": {"CLERK_SECRET_KEY": "x"}},
+                {"env": {"CLEO_AUTH_TEST": "1"}}, {"env": {"CLEO_BILLING_ENFORCE": "1"}},
+                {"env": {"CLEO_OWNER_EMAILS": "some_one@gmail.com"}},
+                {"env": {"CLEO_OWNER_EMAILS": "e2e-owner@example.com,not an address"}},
+                {"env": {"CLEO_ACCESS_GATE": ["on"]}}, {"env": ["CLEO_ACCESS_GATE"]},
+                {"env": {"CLEO_ACCESS_GATE": "off"}, "beta": [{"email": "a_b@gmail.com"}]},
+                {"env": {"CLEO_ACCESS_GATE": "off"}, "clear": ["jobs"]}):
+        with pytest.raises(stub_server.ConfigError):
+            stub_server.phase2_config(bad)
+        assert access.gate() == "on"
+    got = stub_server.phase2_config({"env": {"CLEO_ACCESS_GATE": None,
+                                             "CLEO_OWNER_EMAILS": ""}})
+    assert (access.gate(), identity.owner_emails()) == ("off", frozenset())
+    assert "CLEO_ACCESS_GATE" not in got["env"]
+    assert stub_server.phase2_config({}) == {
+        "cleared": [], "seeded": {"users": 0, "beta": 0, "spend": 0},
+        "env": {"CLEO_BETA_MINUTES": "30", "CLEO_COST_GUARD": "shadow"}}
+
+
+def test_placeholder_addresses():
+    import stub_server
+    for ok in ("a@example.com", "a@mail.example.org", "a@team.test", "a@x.invalid",
+               "a@box.localhost", "a@corp.example", "A@EXAMPLE.NET."):
+        assert stub_server.placeholder_address(ok), ok
+    # real domains with local parts no Gmail mailbox can have (an underscore)
+    for bad in ("a_b@gmail.com", "a_b@example.com.gmail.com", "a_b@team.testing",
+                "example.com", "@example.com", "a@b@example.com", None, 7):
+        assert not stub_server.placeholder_address(bad), bad
+
+
+def test_phase2_seeding_is_what_the_backend_reads(saved_env, capsys):
+    """users, beta and spend seeded as the real paths leave them: GET
+    /me's minutes and the owner's lists read them back; clear empties
+    them again. The log says counts, never an address."""
+    import stub_server
+    from backend import access, accounts, admin_api
+    from backend.auth import User
+    from backend.jobs import store
+    os.environ["CLEO_AUTH_TEST"] = "1"
+    now = time.time()
+    got = stub_server.phase2_config({
+        "env": {"CLEO_ACCESS_GATE": "on", "CLEO_OWNER_EMAILS": "e2e-owner@example.com"},
+        "users": [{"id": "e2e_none", "email": "e2e-none@example.com",
+                   "seen_ago_s": 3 * 86400, "created_ago_s": 9 * 86400},
+                  {"id": "e2e_beta", "email": "e2e-beta@example.com"}],
+        "beta": [{"email": "e2e-beta@example.com", "note": "wave 1",
+                  "activated_ago_s": 40 * 86400, "user_id": "e2e_beta",
+                  "used_seconds": 600},
+                 {"email": "e2e-pending@example.com", "added_ago_s": 2 * 86400},
+                 {"email": "e2e-gone@example.com", "removed": True}],
+        "spend": [{"owner": "e2e_beta", "usd": 2.5, "ago_s": 60},
+                  {"owner": None, "usd": 1.0, "ago_s": 3600, "stage": "render",
+                   "railway": 0.25},
+                  {"owner": "e2e_beta", "usd": 9.0, "test": True}]})
+    assert got["seeded"] == {"users": 2, "beta": 3, "spend": 3}
+    ent = accounts.entitlement("e2e_beta")
+    assert ent.source == "beta"
+    act = accounts.beta_get("e2e-beta@example.com")["activated_at"]
+    assert abs(act - (now - 40 * 86400)) < 60
+    minutes = accounts.minutes_summary("e2e_beta", ent)
+    assert (minutes["used_seconds"], minutes["remaining_seconds"]) == (600, 17400)
+    assert minutes["period_start"] == accounts.iso(accounts.add_months(act, 1))
+    report = admin_api.beta_report(time.time())
+    assert report["counts"] == {"active": 1, "pending": 1, "expired": 0, "removed": 1}
+    row = next(r for r in report["emails"] if r["email"] == "e2e-beta@example.com")
+    assert (row["note"], row["month"]["used_seconds"]) == ("wave 1", 600)
+    assert access.describe("e2e_none") == {"sources": [], "beta_until": None}
+    user = accounts.get_user("e2e_none")
+    assert user["email_verified"] is True
+    assert abs(user["last_seen_at"] - (now - 3 * 86400)) < 60
+    assert abs(user["created_at"] - (now - 9 * 86400)) < 60
+    assert store.spend_sum(now - 86400) == pytest.approx(3.5)
+    assert admin_api.costs_block(time.time(), 0)["last_24h"] == {
+        "providers": 12.5, "railway_est": 0.25, "owner": 0.0, "tests": 9.0}
+    assert access.is_owner(User(id="e2e_owner", email="e2e-owner@example.com",
+                                email_verified=True))
+    with pytest.raises(stub_server.ConfigError):
+        stub_server.phase2_config({"beta": [{"email": "e2e-x@example.com",
+                                             "used_seconds": 60}]})
+    # the process's caches go with a change: the breaker's sum, read and
+    # kept for a minute, is read again at once
+    from backend import guard
+    assert guard.breaker_state() == "open"
+    stub_server.phase2_config({"spend": [{"owner": None, "usd": 150.0}]})
+    assert guard.breaker_state() == "uploads"
+    got = stub_server.phase2_config({"clear": ["beta", "spend", "users"]})
+    assert got["cleared"] == ["beta", "spend", "users"]
+    assert (accounts.beta_list(), accounts.list_users(), store.spend_rows(0, include_tests=True)) \
+        == ([], [], [])
+    assert accounts._read("SELECT job_id FROM usage") == []
+    assert "@" not in capsys.readouterr().out
+
+
+def test_phase2_config_over_http(tmp_path):
+    """The stub with test auth, as the closed-beta suites run it: the
+    owner's placeholder and the gate set at run time, an approved
+    address seeded with used minutes, an account without access, spend
+    — GET /me, the owner's admin API and the refusals answer from them;
+    a refused body (a real-looking address) changes nothing; the stub's
+    log carries no address."""
+    with _running_stub(tmp_path, "--auth") as api:
+        assert api.json("GET", "/_test/info")["phase2"] == {
+            "access_gate": "off", "cost_guard": "off", "owner_configured": False}
+        body = api.json("POST", "/_test/config", {
+            "env": {"CLEO_ACCESS_GATE": "on", "CLEO_COST_GUARD": "on",
+                    "CLEO_OWNER_EMAILS": "e2e-owner@example.com"},
+            "users": [{"id": "e2e_none", "email": "e2e-none@example.com"}],
+            "beta": [{"email": "e2e-beta@example.com", "activated_ago_s": 3600,
+                      "user_id": "e2e_beta", "used_seconds": 600}],
+            "spend": [{"owner": "e2e_beta", "usd": 2.5, "ago_s": 60}]})
+        assert body["phase2"]["seeded"] == {"users": 1, "beta": 1, "spend": 1}
+        assert body["analysis_seconds"] == 0.3            # the old keys stay
+        owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+        beta = {"X-Test-User": "e2e_beta;email=e2e-beta@example.com"}
+        none = {"X-Test-User": "e2e_none;email=e2e-none@example.com"}
+        me = api.json("GET", "/me", headers=owner)
+        assert (me["admin"], me["access"]["owner"]) == (True, True)
+        me = api.json("GET", "/me", headers=beta)
+        assert me["access"]["sources"] == ["beta"]
+        assert (me["minutes"]["used_seconds"], me["minutes"]["remaining_seconds"]) == (
+            600, 17400)
+        assert api.json("GET", "/me", headers=none)["access"]["can_process"] is False
+        status, _, raw = api.call("POST", "/uploads/presign", {"filename": "a.mp4", "size": 10},
+                                  headers=none)
+        assert (status, json.loads(raw)["code"]) == (403, "no_access")
+        users = {u["id"]: u for u in api.json("GET", "/admin/users", headers=owner)["users"]}
+        assert users["e2e_beta"]["usd"]["last_24h"] == 2.5
+        assert users["e2e_none"]["access"]["sources"] == []
+        overview = api.json("GET", "/admin/overview", headers=owner)
+        assert overview["switches"]["access_gate"] == "on"
+        assert overview["beta"]["active"] == 1
+        status, _, raw = api.call("POST", "/_test/config", {
+            "env": {"CLEO_ACCESS_GATE": "off"}, "beta": [{"email": "some_one@gmail.com"}]})
+        assert status == 400 and b"placeholder" in raw
+        assert api.json("GET", "/_test/info")["phase2"]["access_gate"] == "on"
+        api.json("POST", "/_test/config", {"env": {"CLEO_ACCESS_GATE": None},
+                                           "clear": ["beta", "spend", "users"]})
+        assert api.json("GET", "/_test/info")["phase2"]["access_gate"] == "off"
+        log = (tmp_path / "stub.log").read_text()
+        assert "[stub] phase 2:" in log and "@" not in log

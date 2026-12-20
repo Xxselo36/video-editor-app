@@ -52,7 +52,7 @@ import urllib.request
 import uuid
 from typing import Any
 
-from backend import accounts
+from backend import accounts, identity
 from backend.accounts import PLAN_MINUTES, PLAN_ORDER
 from backend.auth import User, auth_enabled
 from backend.jobs import retention_days
@@ -62,7 +62,6 @@ API_BASE = "https://api.stripe.com"
 # dates on the subscription items, the invoice's `parent`). The webhook
 # destination is set to the same version (DEPLOY.md §7.2).
 STRIPE_API_VERSION = "2026-11-18.endive"
-CLERK_API = "https://api.clerk.com/v1"
 PLAN_NAMES = {"starter": "Starter", "pro": "Pro", "studio": "Studio"}
 
 SUBSCRIPTION_EVENTS = {
@@ -194,15 +193,18 @@ def enforce() -> bool:
 
 def log_status() -> None:
     """Called at startup. Loud when keys are set but billing is refused.
-    Never prints a key."""
+    Never prints a key. Then the access settings' line (backend/access.py
+    log_status: numbers only, silent while all of it is off)."""
     on, reason = status()
     if auth_enabled() and not _env("CLERK_SECRET_KEY") and any(
             "@" in _env(k) for k in ("CLEO_COMP_USERS",
                                      "CLEO_BILLING_TESTERS")):
         print("[billing] WARNING: CLEO_COMP_USERS / CLEO_BILLING_TESTERS "
-              "list emails, but CLERK_SECRET_KEY is not set — session "
-              "tokens carry no email, so those entries never match. Set "
-              "CLERK_SECRET_KEY or list Clerk user ids.", flush=True)
+              "list emails, but CLERK_SECRET_KEY is not set — only a "
+              "verified address read from Clerk matches one, so those "
+              "entries never match. Set CLERK_SECRET_KEY or list Clerk "
+              "user ids.", flush=True)
+    _log_access()
     if any(not s.startswith("whsec_") for s in _webhook_secrets()):
         print("[billing] WARNING: STRIPE_WEBHOOK_SECRET should be the "
               "destination's signing secret (whsec_…) — webhooks will be "
@@ -222,6 +224,17 @@ def log_status() -> None:
               "CLEO_JOB_DB to a persistent path. !!!", flush=True)
     elif _env("STRIPE_SECRET_KEY"):
         print(f"[billing] disabled: {reason}", flush=True)
+
+
+def _log_access() -> None:
+    """The access settings' startup line (backend/access.py imports this
+    module, so it is imported here, at call time). Never fails the
+    start."""
+    try:
+        from backend import access
+        access.log_status()
+    except Exception as e:
+        print(f"[access] status not logged: {type(e).__name__}", flush=True)
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────
@@ -316,26 +329,12 @@ def _error_detail(body: bytes) -> str:
 
 
 def clerk_email(user_id: str) -> str | None:
-    """Primary email from the Clerk Backend API (needs CLERK_SECRET_KEY);
-    session tokens don't carry one."""
-    key = _env("CLERK_SECRET_KEY")
-    if not key:
-        return None
-    req = urllib.request.Request(
-        f"{CLERK_API}/users/{urllib.parse.quote(user_id, safe='')}",
-        headers={"Authorization": f"Bearer {key}"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            d = json.loads(r.read() or b"{}")
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        print(f"[billing] clerk user lookup failed: {e}", flush=True)
-        return None
-    primary = d.get("primary_email_address_id")
-    for e in d.get("email_addresses") or []:
-        if e.get("id") == primary:
-            return e.get("email_address")
-    return None
+    """Primary email from the Clerk Backend API (backend/identity.py
+    lookup; needs CLERK_SECRET_KEY) — verified or not: the checkout's
+    prefill and the stored address. Session tokens don't carry one.
+    Access never reads this (identity.resolve does, verified only)."""
+    got = identity.lookup(user_id)
+    return got[0] if got is not None else None
 
 
 def user_email(user: User, client_email: str | None = None) -> str | None:
@@ -939,7 +938,9 @@ def create_checkout(user: User, plan: str,
     and adaptive_pricing: Stripe decides those itself."""
     price = prices()[plan]
     if accounts.test_mode():
-        user_email(user)  # stores the Clerk email tester entries may list
+        # Tester entries that are addresses match the verified primary
+        # address only (accounts._listed): looked up now when stale.
+        identity.resolve(user)
         if not accounts.is_billing_tester(user.id, user.email):
             raise TestersOnly()
     sub = accounts.open_subscription(user.id)

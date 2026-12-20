@@ -10,9 +10,13 @@ are available to backend.llm without manual `export` per shell.
 
 Accounts (backend/auth.py, Clerk) and billing (backend/billing.py +
 backend/accounts.py, Stripe) are off until their env vars are set;
-while off, every route works anonymously exactly as before. Those three
-modules are imported only here — the desktop app and the Modal image
-load backend.pipeline & co. without them (and without PyJWT).
+while off, every route works anonymously exactly as before. So do the
+access gate and the cost guard (backend/access.py, backend/guard.py:
+CLEO_ACCESS_GATE, CLEO_COST_GUARD) and the owner's admin API
+(backend/admin_api.py). Those modules are imported only here (and
+access by the task queue worker's length gate, in this process) — the
+desktop app and the Modal image load backend.pipeline & co. without
+them (and without PyJWT).
 
 Run dev server:
     ./venv313/bin/uvicorn backend.main:app --reload --port 8000
@@ -96,6 +100,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import backend.pipeline as pipeline
 from backend import accounts, auth, billing, costs, db, media, observability
+# Phase 2 (backend plan §5): who may start paid work, the per-account
+# cost guard, the owner's admin API.
+from backend import access, admin_api, guard  # noqa: E402
 from backend import doc as edit_doc  # noqa: E402
 from backend import captions_v2  # noqa: E402
 from backend import font_subset  # noqa: E402
@@ -408,6 +415,57 @@ def _check_spend_cap(export: bool = False) -> None:
     if state == "all" or (state == "uploads" and not export):
         raise ApiRefusal(503, "beta_full_today",
                          headers={"Retry-After": "3600"})
+
+
+# ── The cost gate: the daily cap, or the per-account guard ──────────
+# Phase 2 (backend/guard.py, CLEO_COST_GUARD): with the guard on, a
+# signed-in caller meets an account's fair-use budget and the global
+# breaker instead of the daily cap above; anonymous callers (accounts
+# off) keep the cap. Off (the default) and in shadow the cap holds for
+# everyone as before; shadow records what the guard would refuse.
+
+
+def _retry_after(seconds: Any) -> str:
+    """Retry-After of a usage_limit: whole seconds, 60 s to a day."""
+    try:
+        s = math.ceil(float(seconds))
+    except (TypeError, ValueError, OverflowError):
+        s = 3600
+    return str(min(86400, max(60, s)))
+
+
+def _cost_gate(user: User | None, export: bool = False,
+               action: str = "upload") -> None:
+    """Where paid work starts — a new upload (multipart init, presign,
+    POST /jobs) or, `export`, a new export / span re-transcription (from
+    twice the daily cap, as before): the cost limits. An anonymous
+    caller, or anyone while the guard is off, meets the daily spend cap
+    (_check_spend_cap); in shadow the guard only records what it would
+    refuse, then the cap holds. On: 429 usage_limit (+ scope, resets_at,
+    Retry-After) when the account's budget is used up, 503
+    beta_full_today (+ Retry-After 3600) when the breaker holds `action`
+    back. Blocking (the guard reads the spend ledger)."""
+    mode = guard.mode() if user is not None else "off"
+    if mode == "on":
+        try:
+            guard.check(user, action=action, export=export)
+        except guard.UsageLimit as e:
+            raise ApiRefusal(429, "usage_limit",
+                             headers={"Retry-After": _retry_after(
+                                 e.retry_after_s)},
+                             scope=e.scope,
+                             **errors.resets_at_param(e.resets_at))
+        except guard.BreakerOpen:
+            raise ApiRefusal(503, "beta_full_today",
+                             headers={"Retry-After": "3600"})
+        return
+    if mode == "shadow":
+        try:
+            guard.shadow(user, action=action, export=export)
+        except Exception as e:   # recording must never refuse anybody
+            print(f"[guard] shadow check failed: {type(e).__name__}",
+                  flush=True)
+    _check_spend_cap(export)
 
 
 class _SlotQueue:
@@ -736,9 +794,9 @@ class _Inflight:
         return {"owner": owner, "kind": kind, "thread": None, "need": 0.0,
                 "upload": None, "job_id": None, "at": time.monotonic()}
 
-    def _check(self, user: User | None) -> None:
+    def _check(self, user: User | None, exempt: bool = False) -> None:
         live = self._live()
-        if user is not None and not user.is_service:
+        if user is not None and not user.is_service and not exempt:
             limit = _env_int("CLEO_MAX_ACTIVE_PER_USER", 2)
             if limit > 0 and sum(e["owner"] == user.id for e in live) >= limit:
                 raise ApiRefusal(429, "too_many_active_jobs")
@@ -747,17 +805,20 @@ class _Inflight:
         if waiting > _env_int("CLEO_MAX_QUEUE", 20):
             raise _server_busy()
 
-    def check(self, user: User | None) -> None:
+    def check(self, user: User | None, exempt: bool = False) -> None:
         """Would one more upload be admitted? (presign: say no before the
-        bytes are sent). Raises ApiRefusal 429 / 503."""
+        bytes are sent). Raises ApiRefusal 429 / 503. `exempt`: the
+        caller's per-account limit doesn't apply (access.limits_exempt,
+        asked outside the lock); the queue's does."""
         with self._lock:
-            self._check(user)
+            self._check(user, exempt)
 
-    def admit(self, user: User | None) -> str:
+    def admit(self, user: User | None, exempt: bool = False) -> str:
         """Hold a place for one upload (POST /jobs) or refuse it (429 /
-        503). Returns the token for reserve_disk / attach / release."""
+        503). Returns the token for reserve_disk / attach / release.
+        `exempt` as for check."""
         with self._lock:
-            self._check(user)
+            self._check(user, exempt)
             token = f"upload:{uuid.uuid4().hex}"
             self._entries[token] = self._entry(user.id if user else None,
                                                "upload")
@@ -1834,8 +1895,11 @@ def _retention_loop() -> None:
 
 
 def _bills(user: User | None) -> bool:
-    """Does this caller's upload count against a minutes quota? Not with
-    auth off, not for the service user, not while billing is off."""
+    """Does billing count this caller's exports (the fair-use share,
+    _charge_render / _export_fields)? Not with auth off, not for the
+    service user, not while billing is off. Whether an upload's minutes
+    count: access.metered / access.enforced (the access gate or
+    billing)."""
     return user is not None and not user.is_service and billing.enabled()
 
 
@@ -2541,7 +2605,7 @@ app.add_api_route("/ready", ready, methods=["HEAD"], include_in_schema=False)
 # most once an hour (backend/provider_keys.py).
 STATUS_CODES = ("spend_high", "spend_cap", "analyses_failing",
                 "breaker_open", "backup_stale", "anthropic_key", "groq_key",
-                "status_error")
+                "access_config", "status_error")
 _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
 _STATUS_TIMEOUT_S = 20.0
@@ -2602,11 +2666,21 @@ def status_alerts(now: float | None = None) -> list[str]:
             if "status_error" not in alerts:
                 alerts.append("status_error")
 
-    usd = _spend_24h()
     alert_usd = _spend_alert_usd()
-    check("spend_high", lambda: (usd is not None and alert_usd > 0
-                                 and usd >= alert_usd))
-    check("spend_cap", lambda: _spend_state(usd) != "open")
+    if guard.mode() == "on":
+        # The guard's numbers: the provider spend of the last 24 h (the
+        # owner's included, the cost tests' not) and its breaker instead
+        # of the daily cap.
+        def high() -> bool:
+            spent = guard.status_usd()
+            return spent is not None and alert_usd > 0 and spent >= alert_usd
+        check("spend_high", high)
+        check("spend_cap", lambda: guard.breaker_state() != "open")
+    else:
+        usd = _spend_24h()
+        check("spend_high", lambda: (usd is not None and alert_usd > 0
+                                     and usd >= alert_usd))
+        check("spend_cap", lambda: _spend_state(usd) != "open")
     check("analyses_failing", lambda: _analyses_failing(now))
     check("breaker_open", lambda: _breaker_open(now))
 
@@ -2622,6 +2696,9 @@ def status_alerts(now: float | None = None) -> list[str]:
     for provider in provider_keys.PROVIDERS:
         check(f"{provider}_key",
               lambda p=provider: provider_keys.bad(keys.get(p, "")))
+    # The access settings can't work as set (e.g. the gate on without a
+    # way to read verified e-mail addresses): nobody would get in.
+    check("access_config", lambda: access.config_problem() is not None)
     if _SPEND["error"] and "status_error" not in alerts:
         alerts.append("status_error")   # the spend ledger can't be read
     return sorted(alerts, key=STATUS_CODES.index)
@@ -2877,12 +2954,13 @@ def _length_gate(job: Job, input_path: str,
     accepted without a known length (POST /jobs: _measure_length) the
     local copy is measured (packet scan) — over the cap of its class
     (the one POST /jobs's probe found, backend/length_cap.py: heavy when
-    it found none) → video_too_long; billed (_charge) → charged here,
-    refused quota_exceeded / subscription_required / unreadable_video
-    (enforced) exactly like POST /jobs would have. A class POST /jobs
-    left open (its probe read nothing: UNDECIDED_KEY) is read from the
-    local copy, whose length (else the one admitted) then meets that
-    class's cap. _max_seconds is capped at the cap for every job. Raises
+    it found none) → video_too_long; metered (_charge) → charged here,
+    refused quota_exceeded / no_access (subscription_required with
+    billing on) / unreadable_video (enforced) exactly like POST /jobs
+    would have. A class POST /jobs left open (its probe read nothing:
+    UNDECIDED_KEY) is read from the local copy, whose length (else the
+    one admitted) then meets that class's cap. _max_seconds is capped
+    at the cap for every job. Raises
     AnalysisRefused; the flags leave the stored settings (with the plan
     of the charge and the class)."""
     settings = dict(job.settings or {})
@@ -2920,14 +2998,16 @@ def _length_gate(job: Job, input_path: str,
                 ent = accounts.charge(job.id, job.owner_id, seconds or 0.0,
                                       email=email, enforce=enforce)
             except accounts.SubscriptionRequired:
-                raise AnalysisRefused("subscription_required")
+                # no_access (subscription_required with billing on)
+                raise AnalysisRefused(access.no_access_code())
             except accounts.QuotaExceeded as e:
                 raise AnalysisRefused(
                     "quota_exceeded",
                     remaining_seconds=round(e.remaining_seconds),
-                    needed_seconds=round(e.needed_seconds))
+                    needed_seconds=round(e.needed_seconds),
+                    **errors.resets_at_param(getattr(e, "resets_at", None)))
             if ent is not None:
-                changed["plan"] = ent.plan
+                changed["plan"] = access.job_plan(ent)
             if enforce:
                 task_worker.limit_to_length(settings, seconds or 0.0)
         if seconds:
@@ -3565,12 +3645,14 @@ def _tasks():
 def _queue_soft_check(user: User | None) -> None:
     """Queue mode, before any bytes move (presign, multipart init, POST
     /jobs): the WP1 refusals from the database, without a lock — 429
-    too_many_active_jobs, 503 server_busy. POST /jobs checks again,
-    binding, in the enqueue transaction."""
+    too_many_active_jobs (not for the owner: access.limits_exempt), 503
+    server_busy. POST /jobs checks again, binding, in the enqueue
+    transaction."""
     owner = user.id if (user is not None and not user.is_service) else None
     n_user, queued, active = _tasks().admission_counts(owner)
     limit = taskq.max_active_per_user()
-    if owner and limit > 0 and n_user >= limit:
+    if (owner and limit > 0 and n_user >= limit
+            and not access.limits_exempt(user)):
         raise ApiRefusal(429, "too_many_active_jobs")
     if queued + active + 1 - taskq.running_limit("ingest") > taskq.max_queue():
         raise _server_busy()
@@ -3630,7 +3712,9 @@ def _queue_admit(job_id: str, user: User | None, parsed: dict, plan: str,
                   **errors.stage("queued"), progress=0.0, queue_position=None)
     return _tasks().admit_ingest(
         job_id, owner_id=user.id if user else None,
-        count_user=bool(user is not None and not service),
+        # The per-account limit: not for the service user nor the owner.
+        count_user=bool(user is not None and not service
+                        and not access.limits_exempt(user)),
         user_limit=taskq.max_active_per_user(),
         queue_cap=taskq.max_queue(),
         running_limit=taskq.running_limit("ingest"),
@@ -4028,22 +4112,6 @@ def _queue_stats_log() -> None:
           flush=True)
 
 
-def _paywall_soft_check(user: User | None, duration: float) -> None:
-    """Before any bytes are sent: with billing enforced, 402 when there
-    is no plan or not enough minutes left for `duration` (the binding
-    check is the charge at POST /jobs)."""
-    if _bills(user) and billing.enforce():
-        ent = accounts.entitlement(user.id, user.email)
-        if ent is None:
-            raise _quota_error("subscription_required")
-        remaining = accounts.minutes_summary(user.id, ent)["remaining_seconds"]
-        needed = math.ceil(duration)
-        if remaining <= 0 or needed > remaining:
-            raise _quota_error("quota_exceeded",
-                               remaining_seconds=round(remaining),
-                               needed_seconds=needed or None)
-
-
 def _no_direct_upload() -> HTTPException:
     """503 of a deployment without R2 — not "server_busy", so the web app
     falls back to the legacy upload."""
@@ -4200,19 +4268,22 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def _check_init_rate(user: User | None, request: Request) -> str | None:
+def _check_init_rate(user: User | None, request: Request,
+                     exempt: bool = False) -> str | None:
     """Count one upload start of this caller — a multipart init, a
     single presigned PUT or a POST /jobs form upload (429
     too_many_uploads past the limit). Returns the key it was counted
     under (None: no limit), for _INIT_RATE.refund when the start then
-    fails."""
+    fails. `exempt`: the caller is the owner (access.limits_exempt,
+    asked by the route): not counted."""
     limit = _init_limit()
     if limit <= 0:
         return None
-    if (user is not None and user.is_service) or auth.admin_request(request):
+    if ((user is not None and user.is_service) or auth.admin_request(request)
+            or exempt):
         # The operator's own tools (X-Admin-Token: the cost test, the load
         # test's bursts of form uploads) are no visitor; the daily spend
-        # cap still holds them.
+        # cap still holds them. Nor is the owner (D8).
         return None
     _INIT_RATE.limit = limit
     who = (f"u:{user.id}" if user is not None
@@ -4304,12 +4375,14 @@ def multipart_init(payload: dict, request: Request,
     width?, height?, fps?, resolution?} → {ticket, storage_key,
     part_size, parts_total, expires_at, parts: [{part_number, url}] (the
     first up to 8)}. Refuses like /uploads/presign, in the same order:
-    402, 400 size_required / empty_file (size 0), 413, 503
-    beta_full_today (the daily spend cap), 429 / 503 server_busy, 507,
-    503 without R2; then 429 too_many_uploads (+ Retry-After) past
-    CLEO_UPLOAD_INITS_PER_HOUR (an init that fails after it doesn't
-    count); 409 use_single_put unless CLEO_UPLOAD_MODE=multipart. A
-    resume never inits again (/parts with the saved ticket)."""
+    401 / 403 no_access (the access gate) / 402, 400 size_required /
+    empty_file (size 0), 413, 429 usage_limit / 503 beta_full_today
+    (the cost gate: the daily spend cap, or the per-account guard), 429 /
+    503 server_busy, 507, 503 without R2; then 429 too_many_uploads (+
+    Retry-After) past CLEO_UPLOAD_INITS_PER_HOUR (an init that fails
+    after it doesn't count); 409 use_single_put unless
+    CLEO_UPLOAD_MODE=multipart. A resume never inits again (/parts with
+    the saved ticket)."""
     with _refusals("init", user, payload.get("size"), payload.get("duration")):
         return _multipart_init(payload, request, user)
 
@@ -4323,7 +4396,8 @@ def _multipart_init(payload: dict, request: Request, user: User | None):
     from backend import storage
     _require_multipart()
     duration = _to_float(payload.get("duration") or 0)
-    _paywall_soft_check(user, duration)
+    # Access and minutes first (the gate's 401 / 403, billing's 402).
+    access.upload_soft_check(user, duration)
     if payload.get("size") is None:
         raise ApiRefusal(400, "size_required")
     size = _to_float(payload.get("size") or 0)
@@ -4334,17 +4408,18 @@ def _multipart_init(payload: dict, request: Request, user: User | None):
     light = length_cap.is_light(_client_picture(payload))
     if _too_long(duration, light):
         raise _video_too_long(light)
-    _check_spend_cap()
+    _cost_gate(user)
+    exempt = access.limits_exempt(user)
     if taskq.enabled():
         _queue_soft_check(user)
         _queue_disk_check(size, duration or None, payload.get("resolution"))
     else:
-        _INFLIGHT.check(user)
+        _INFLIGHT.check(user, exempt=exempt)
         _INFLIGHT.reserve_disk(None, size, seconds=duration or None,
                                resolution=payload.get("resolution"))
     if not storage.r2_available():
         raise _no_direct_upload()
-    counted = _check_init_rate(user, request)
+    counted = _check_init_rate(user, request, exempt=exempt)
     size = int(size)
     ps, n = upl.part_plan(size)
     key = (auth.upload_prefix(user) + uuid.uuid4().hex
@@ -4634,19 +4709,22 @@ def presign_upload_endpoint(
     storage_key. Falls back with 503 if R2 isn't configured.
 
     With accounts on, keys are namespaced `uploads/<user id>/…` (POST
-    /jobs only accepts the caller's own). With billing enforced this
-    refuses early when there is no plan / no minutes left — UX only, the
-    binding check is at POST /jobs. An optional `duration` (seconds, as
-    the browser reads it) is compared with the minutes left; optional
-    `width`, `height` (pixels) and `fps` (the average frame rate), as
-    the browser reads them, tell the length cap of a light source
-    (backend/length_cap.py) — without them the heavy cap applies.
+    /jobs only accepts the caller's own). First the access gate (401
+    without a sign-in, 403 no_access: backend/access.py) and, with the
+    minutes enforced, the paywall: no plan / no minutes left (402) —
+    UX only, the binding check is at POST /jobs. An optional `duration`
+    (seconds, as the browser reads it) is compared with the minutes
+    left; optional `width`, `height` (pixels) and `fps` (the average
+    frame rate), as the browser reads them, tell the length cap of a
+    light source (backend/length_cap.py) — without them the heavy cap
+    applies.
 
     Before any bytes are sent it also refuses what POST /jobs would:
     an empty file (400 empty_file: `size` 0), `size` (bytes) /
     `duration` over the caps (413 file_too_large + max_gb /
-    video_too_long + max_minutes: the cap that applied), the daily spend
-    cap (503 beta_full_today + Retry-After), too many jobs of this user
+    video_too_long + max_minutes: the cap that applied), the cost gate
+    (the daily spend cap: 503 beta_full_today + Retry-After; with the
+    per-account guard on also 429 usage_limit), too many jobs of this user
     in flight (429 too_many_active_jobs), a full queue (503 server_busy
     + Retry-After) and too little disk for `size` (507). The 503 of a
     deployment without R2 has a different detail (not "server_busy").
@@ -4662,11 +4740,11 @@ def presign_upload_endpoint(
 def _presign_upload(payload: dict, user: User | None,
                     request: Request | None = None):
     from backend.storage import r2_available, presign_upload
-    # Paywall first, also without R2: the frontend falls back to the
-    # legacy upload on 503, which would send the whole file before
-    # POST /jobs could say "no plan".
+    # Access and paywall first, also without R2: the frontend falls back
+    # to the legacy upload on 503, which would send the whole file before
+    # POST /jobs could say "no access" / "no plan".
     duration = _to_float(payload.get("duration") or 0)
-    _paywall_soft_check(user, duration)
+    access.upload_soft_check(user, duration)
     size = _to_float(payload.get("size") or 0)
     # A file of 0 bytes (no size at all: size_required below).
     if payload.get("size") is not None and size <= 0:
@@ -4677,13 +4755,14 @@ def _presign_upload(payload: dict, user: User | None,
     light = length_cap.is_light(_client_picture(payload))
     if _too_long(duration, light):
         raise _video_too_long(light)
-    _check_spend_cap()
+    _cost_gate(user)
+    exempt = access.limits_exempt(user)
     if taskq.enabled():
         _queue_soft_check(user)
         if size > 0:
             _queue_disk_check(size, duration or None, payload.get("resolution"))
     else:
-        _INFLIGHT.check(user)
+        _INFLIGHT.check(user, exempt=exempt)
         if size > 0:
             _INFLIGHT.reserve_disk(None, size, seconds=duration or None,
                                    resolution=payload.get("resolution"))
@@ -4695,7 +4774,8 @@ def _presign_upload(payload: dict, user: User | None,
     if size <= 0:
         raise ApiRefusal(400, "size_required")
     # An upload start like a multipart init (the same hourly limit).
-    counted = _check_init_rate(user, request) if request is not None else None
+    counted = (_check_init_rate(user, request, exempt=exempt)
+               if request is not None else None)
     filename = str(payload.get("filename") or "upload.mp4").strip()
     content_type = str(
         payload.get("content_type") or "video/mp4"
@@ -4746,10 +4826,13 @@ async def create_job(
        created — 200, same body — instead of a second job and charge.
 
     `filename`, `preset_id`, `preset_label` are stored for the Library.
-    With billing on, the upload's length is probed and charged against
-    the caller's minutes here, once (402 subscription_required /
-    quota_exceeded when enforced; 400 unreadable_video for a body upload
-    without a readable length). An R2 upload whose length neither its
+    First the access gate (backend/access.py: 401 without a sign-in, 403
+    no_access; the upload is deleted). With the minutes metered (the
+    gate not off, or billing on) the upload's length is probed and
+    charged against the caller's minutes here, once (enforced: 403
+    no_access / 402 subscription_required with billing on /
+    quota_exceeded; 400 unreadable_video for a body upload without a
+    readable length). An R2 upload whose length neither its
     header nor the client knows (streamed WebM) is accepted; the
     analysis worker measures its copy first and refuses it there
     (error video_too_long / quota_exceeded / unreadable_video, the
@@ -4762,10 +4845,12 @@ async def create_job(
     video_too_long, 400 no_audio (the probe read the streams and none is
     audio — before any charge), 400 unreadable_video (the probe says for
     certain the file is no video at all), 503 beta_full_today (the daily
-    spend cap) + Retry-After, 429 too_many_active_jobs, 503 server_busy
-    + Retry-After, 507 server_storage_full; a form upload also counts as
-    an upload start (429 too_many_uploads, as presign). The upload is
-    thrown away only when retrying can't help (402, 400, 413). When the
+    spend cap, or the breaker) + Retry-After, 429 usage_limit (the
+    per-account cost guard) + Retry-After, 429 too_many_active_jobs,
+    503 server_busy + Retry-After, 507 server_storage_full; a form
+    upload also counts as an upload start (429 too_many_uploads, as
+    presign). The upload is thrown away only when retrying can't help
+    (401 / 403 of the access gate, 402, 400, 413). When the
     analysis has to wait for a slot the job comes back as status
     "processing", message "queued" with its queue_position.
     """
@@ -4908,6 +4993,20 @@ async def _claim_upload(
     raise HTTPException(409, "upload_already_used")
 
 
+def _upload_access(user: User | None, enforce: bool) -> bool:
+    """POST /jobs, before anything of the upload is read: may `user`
+    start its paid work (access.check: the gate's 401 / 403), and — its
+    minutes enforced — does something grant it (else
+    access.no_access_error(): 402 subscription_required with billing on,
+    as before)? Raises the refusal; returns whether the per-account
+    limits exempt the caller (access.limits_exempt: the owner). Blocking
+    (identity, entitlement): run_in_threadpool."""
+    access.check(user, "upload")
+    if enforce and not access.entitled(user):
+        raise access.no_access_error()
+    return access.limits_exempt(user)
+
+
 async def _accept_upload(
     parsed: dict,
     file: UploadFile | None,
@@ -4932,12 +5031,17 @@ async def _accept_upload(
     is stored as jobs/{id}/source{ext} and nothing stays here, otherwise
     it stays in the work root (input_path) for the worker. It counts as
     an upload start of the caller (_check_init_rate, with `request`)."""
-    bills = _bills(user)
-    enforce = bills and billing.enforce()
-    if enforce and await run_in_threadpool(
-            accounts.entitlement, user.id, user.email) is None:
+    # Metered: the upload's minutes count (the usage ledger); enforced:
+    # binding (refused without access or minutes) — the access gate or
+    # billing (backend/access.py).
+    bills = access.metered(user)
+    enforce = access.enforced(user)
+    try:
+        exempt = await run_in_threadpool(_upload_access, user, enforce)
+    except (ApiRefusal, HTTPException):
+        # No access: retrying can't help — the upload goes too.
         await run_in_threadpool(_discard_upload, None, storage_key)
-        raise _quota_error("subscription_required")
+        raise
 
     ctx = {} if ctx is None else ctx
     refusal: str | None = None
@@ -4951,13 +5055,13 @@ async def _accept_upload(
     # when we fail it, not when it is refused).
     counted: str | None = None
     # 503 / 429 before anything moves; the upload is kept for a retry.
-    await run_in_threadpool(_check_spend_cap)
+    await run_in_threadpool(_cost_gate, user)
     queue = taskq.enabled()
     token: str | None = None
     if queue:
         await run_in_threadpool(_queue_soft_check, user)
     else:
-        token = _INFLIGHT.admit(user)
+        token = _INFLIGHT.admit(user, exempt=exempt)
     # Nothing between admit and this try: its finally releases the token.
     try:
         if storage_key:
@@ -5009,7 +5113,7 @@ async def _accept_upload(
                 raise _file_too_large()
             # An upload start like a multipart init or a presigned PUT
             # (the same hourly limit per caller).
-            counted = (_check_init_rate(user, request)
+            counted = (_check_init_rate(user, request, exempt=exempt)
                        if request is not None else None)
             r2_media = media.is_r2()
             job_input_dir = (_TMP_ROOT if r2_media else _WORK_ROOT) / "uploads"
@@ -5152,15 +5256,18 @@ async def _accept_upload(
                         accounts.charge, job_id, user.id, seconds,
                         email=user.email, enforce=enforce))
                 except accounts.SubscriptionRequired:
-                    raise _quota_error("subscription_required")
+                    raise access.no_access_error()
                 except accounts.QuotaExceeded as e:
                     raise _quota_error(
                         "quota_exceeded",
                         remaining_seconds=round(e.remaining_seconds),
-                        needed_seconds=round(e.needed_seconds))
+                        needed_seconds=round(e.needed_seconds),
+                        **errors.resets_at_param(
+                            getattr(e, "resets_at", None)))
                 charged = True
                 if ent is not None:
-                    plan = ent.plan  # fixed per job: a downgrade never shortens retention
+                    # fixed per job: a downgrade never shortens retention
+                    plan = access.job_plan(ent)
                 if enforce:
                     # The charge trusts the container's duration header
                     # (or the client's reading), which the uploader
@@ -5198,7 +5305,8 @@ async def _accept_upload(
                 raise RuntimeError(f"job {job_id} vanished while its upload "
                                    "was being accepted")
         except HTTPException:
-            # Refused (402): retrying can't help — the upload goes too.
+            # Refused (402, 403 no_access): retrying can't help — the
+            # upload goes too.
             await run_in_threadpool(_abandon_claim, job_id, input_path,
                                     source_key, None)
             input_path = own_key = None
@@ -5568,15 +5676,17 @@ def _as_seconds(value: Any) -> float | None:
 
 def _status_rows(ids: list[str], user: User | None) -> dict:
     """Body of GET /jobs/status. Same visibility as GET /jobs/{id}
-    (get_owned_job, including claiming beta jobs); jobs the caller can't
-    see — or that are gone — are listed under "missing"."""
+    (get_owned_job, including claiming beta jobs while
+    auth.anon_claims_open()); jobs the caller can't see — or that are
+    gone — are listed under "missing"."""
     rows = store.status_many(ids)
+    claims_open = auth.anon_claims_open()
     jobs, missing = [], []
     for job_id in ids:
         row = rows.get(job_id)
         if row is not None and user is not None and not user.is_service:
             owner = row["owner_id"]
-            if owner is None:
+            if owner is None and claims_open:
                 owner = store.claim(job_id, user.id)
             if owner != user.id:
                 row = None
@@ -5850,11 +5960,14 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     off for it (no minutes, no credits). Paid by us, so bounded: per
     video at most its own length in Groq's billed seconds (409
     span_limit), and none from twice the daily spend cap (503
-    beta_full_today, like an export)."""
+    beta_full_today, like an export; with the per-account cost guard on
+    also 429 usage_limit). Paid work, so it needs access when it starts
+    (the access gate: 403 no_access, backend/access.py)."""
     job = get_owned_job(job_id, user)
     refusal = _doc_state_refusal(job)
     if refusal is not None:
         raise refusal
+    access.check(user, "span")
     try:
         span = span_tx.parse(payload, job.duration)
     except span_tx.SpanError as e:
@@ -5884,7 +5997,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         used = float((job.costs or {}).get("span_audio_s") or 0.0)
         if used + cost > budget:
             raise ApiRefusal(409, "span_limit", limit_s=round(budget))
-        _check_spend_cap(export=True)
+        _cost_gate(user, export=True, action="span")
         key = job.proxy_key or job.mezz_key
         if not key:
             raise ApiRefusal(409, "media_expired")
@@ -6233,7 +6346,17 @@ def job_filmstrip(job_id: str, meta: int = 0,
 @app.get("/me")
 def me(user: User | None = Depends(current_user)):
     """Who is signed in, their plan and minutes, and the media token for
-    <video>/<img> URLs (`?t=`). {"auth_enabled": false} with auth off."""
+    <video>/<img> URLs (`?t=`). {"auth_enabled": false} with auth off.
+
+    Phase 2 (backend/access.py, plan §5.8), additive: `access` {gate,
+    can_process, sources, owner, beta {active, activated_at, until,
+    minutes_per_month} | null}, `admin` (the owner), and `minutes`
+    (with `unlimited` and the beta / plan `buckets`) whenever the
+    uploads are metered — billing on, or the access gate not off — and
+    something grants access. While the gate or the owner list needs it,
+    the e-mail is the Clerk-verified identity (`user.email_verified`),
+    looked up once CLEO_IDENTITY_TTL_S has passed; the first sign-in
+    with an approved address starts its beta grant."""
     if user is None:
         return {"auth_enabled": False}
     on, reason = billing.status()
@@ -6251,19 +6374,24 @@ def me(user: User | None = Depends(current_user)):
         out["billing"]["reason"] = reason
     if user.is_service:
         return out
-    email = billing.user_email(user)
+    ident = access.sign_in(user)
+    if ident is None:
+        email = billing.user_email(user)
+    else:
+        email = ident.email
+        out["user"]["email_verified"] = ident.verified
     out["user"]["email"] = email
-    if not on:
-        return out
-    billing.refresh_user(user.id)
+    if on:
+        billing.refresh_user(user.id)
     ent = accounts.entitlement(user.id, email)
-    sub = (ent.subscription if ent and ent.subscription
-           else accounts.latest_subscription(user.id))
-    out["plan"] = ent.plan if ent else None
-    out["subscription"] = accounts.subscription_public(sub)
-    if ent is not None:
-        out["minutes"] = accounts.minutes_summary(user.id, ent)
-        out["comp"] = ent.source == "comp"
+    if on:
+        sub = (ent.subscription if ent and ent.subscription
+               else accounts.latest_subscription(user.id))
+        out["plan"] = ent.plan if ent else None
+        out["subscription"] = accounts.subscription_public(sub)
+        if ent is not None:
+            out["comp"] = ent.source == "comp"
+    out.update(access.me_fields(user, ent))
     return out
 
 
@@ -6314,7 +6442,8 @@ def claim_jobs(payload: dict, user: User = Depends(require_user)):
 
     A job without an owner is claimed (store.claim, the same step every
     /jobs/{id} request of a signed-in user takes — the job id is the only
-    key to an anonymous job); the caller's own jobs count as claimed; a
+    key to an anonymous job) while auth.anon_claims_open(), else it is
+    missing; the caller's own jobs count as claimed; a
     job of another account is left alone and listed under
     owned_elsewhere; unknown ids under missing. The web drops the ids of
     the last two from its list. Idempotent; 10 calls a minute per user
@@ -6332,9 +6461,20 @@ def claim_jobs(payload: dict, user: User = Depends(require_user)):
     claimed: list[str] = []
     elsewhere: list[str] = []
     missing: list[str] = []
-    for job_id in dict.fromkeys(i.strip() for i in ids):
-        owner = (store.claim(job_id, user.id)
-                 if _id_like(job_id) else None)
+    wanted = list(dict.fromkeys(i.strip() for i in ids))
+    # Once the window for claiming the anonymous beta's projects has
+    # closed (auth.anon_claims_open), nothing is claimed: one without an
+    # owner is missing, as for GET /jobs/{id}.
+    claims_open = auth.anon_claims_open()
+    rows = ({} if claims_open else
+            store.status_many([i for i in wanted if _id_like(i)]))
+    for job_id in wanted:
+        if not _id_like(job_id):
+            owner = None
+        elif claims_open:
+            owner = store.claim(job_id, user.id)
+        else:
+            owner = (rows.get(job_id) or {}).get("owner_id")
         if owner is None:
             missing.append(job_id)
         elif owner == user.id:
@@ -6438,11 +6578,14 @@ async def billing_webhook(request: Request):
 
 def _require_admin(x_admin_token: str) -> None:
     """The /admin/* routes: CLEO_ADMIN_TOKEN sent as X-Admin-Token; 404
-    while that env var is unset, 401 for a wrong token."""
+    while that env var is unset, 401 for a wrong token. Compared as bytes
+    (as auth._admin_user): a header with characters beyond ASCII is a
+    wrong token too, not a TypeError (500)."""
     token = os.environ.get("CLEO_ADMIN_TOKEN", "")
     if not token:
         raise HTTPException(404, "not found")
-    if not hmac.compare_digest(x_admin_token, token):
+    if not hmac.compare_digest(x_admin_token.encode("latin-1", "replace"),
+                               token.encode()):
         raise HTTPException(401, "bad admin token")
 
 
@@ -6877,6 +7020,11 @@ def admin_sentry_test(x_admin_token: str = Header(default="")):
             RuntimeError("CleoCuts test error (POST /admin/sentry-test)"),
             phase="sentry_test")
     return {"sentry": on, "release": observability.release()}
+
+
+# The owner's admin API (backend/admin_api.py: the dashboard's overview,
+# beta list, users, videos), behind the owner's sign-in or the token.
+app.include_router(admin_api.router)
 
 
 @app.delete("/jobs/{job_id}")
@@ -8397,20 +8545,24 @@ def _render_backlog() -> int:
 
 def _render_caps(job: Job, user: User | None) -> None:
     """The abuse guards of POST /render (never a paywall): 429
-    render_limit, 429 too_many_renders, 503 server_busy, 503
-    beta_full_today (from twice the daily spend cap: below it a project
-    already analysed can still be finished)."""
+    render_limit, 429 too_many_renders (the owner is exempt from both,
+    D8), 503 server_busy, then the cost gate: 503 beta_full_today (from
+    twice the daily spend cap: below it a project already analysed can
+    still be finished), with the per-account guard on also 429
+    usage_limit."""
     day = exports.max_renders_per_job_day()
-    if day and len(exports.recent_renders(job.render_times)) >= day:
+    if (day and len(exports.recent_renders(job.render_times)) >= day
+            and not access.is_owner(user)):
         raise ApiRefusal(429, "render_limit", limit=day)
     per_user = exports.max_renders_per_user()
     if (per_user and user is not None and not user.is_service
-            and _running_renders_of(user.id, job.id) >= per_user):
+            and _running_renders_of(user.id, job.id) >= per_user
+            and not access.limits_exempt(user)):
         raise ApiRefusal(429, "too_many_renders", limit=per_user)
     queue_cap = exports.max_render_queue()
     if queue_cap and _render_backlog() >= queue_cap:
         raise _server_busy()
-    _check_spend_cap(export=True)
+    _cost_gate(user, export=True, action="render")
 
 
 def _render_start_fields(cur: Job, v2: bool = False,
@@ -8603,18 +8755,34 @@ def _spec_current(job: Job | None, gen: int) -> bool:
                 and spec.get("status") == "running")
 
 
+def _spec_allowed(owner_id: str | None) -> bool:
+    """May a render on a guess (paid work nobody asked for) start for a
+    job of `owner_id`? Asked quietly — nothing is refused or recorded.
+    With the access gate on, only for an owner something grants paid
+    work (D9: access.describe, from the cached identity; the service
+    user's jobs always, an anonymous job never). Then the cost limits:
+    the guard's quiet check (guard.allows) while it is on and the job
+    has an owner, else none while the daily spend cap holds new uploads
+    back (the export asked for still may, up to twice it)."""
+    if (access.gate() == "on" and owner_id != auth.SERVICE_USER.id
+            and (owner_id is None
+                 or not access.describe(owner_id).get("sources"))):
+        return False
+    if owner_id is not None and guard.mode() == "on":
+        return guard.allows(owner_id, "spec_render")
+    return _spend_state(_spend_24h()) == "open"
+
+
 def _maybe_speculate(job_id: str) -> bool:
     """Start the speculative render of a job just analysed, if it is due
-    one. True when started."""
+    one (and _spec_allowed for its owner). True when started."""
     if not exports.speculative_enabled():
-        return False
-    if _spend_state(_spend_24h()) != "open":
-        # A render on a guess: none while the daily spend cap holds new
-        # uploads back (the export asked for still may, up to twice it).
         return False
     job = store.get(job_id)
     if (job is None or job.status != "awaiting_review" or not job.mezz_key
             or job.spec is not None or job.output_keys or job.renders_ok):
+        return False
+    if not _spec_allowed(job.owner_id):
         return False
     try:
         engine, _why = captions_v2.decide(job)
@@ -8830,9 +8998,12 @@ def post_render(job_id: str, payload: dict,
     it; the others get 409. When all render slots are taken the job
     waits in line (message "queued", queue_position).
 
-    UX11: a finished project is exported again after POST /reopen. The
-    caps answer 429 render_limit / too_many_renders and 503 server_busy
-    / beta_full_today (twice the daily spend cap, _render_caps);
+    UX11: a finished project is exported again after POST /reopen. Every
+    export needs access when it starts (the access gate: 403 no_access,
+    before anything else, the instant one too). The caps answer 429
+    render_limit / too_many_renders and 503 server_busy / beta_full_today
+    (twice the daily spend cap or the breaker; 429 usage_limit with the
+    per-account guard on: _render_caps);
     the minutes were charged at upload, and after CLEO_FREE_RENDERS
     successful exports each one records its fair-use share (never
     blocking). A matching speculative render is taken at once: the job
@@ -8849,6 +9020,10 @@ def post_render(job_id: str, payload: dict,
     job = get_owned_job(job_id, user)
     if job.status != "awaiting_review":
         raise HTTPException(409, f"job not in review state (status={job.status})")
+    # Paid work needs access when it starts (D9): every export, the
+    # instant one of a speculative render too (the access gate: 403
+    # no_access, backend/access.py).
+    access.check(user, "render")
     # UX11 rules only for the v2 export sheet; without the marker the
     # export behaves as before UX11 — the abuse caps (_render_caps) aside,
     # which hold for every export.

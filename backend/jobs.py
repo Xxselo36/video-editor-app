@@ -15,6 +15,7 @@ Railway that's a mounted persistent volume; locally it defaults to /tmp.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import re
@@ -644,8 +645,9 @@ GC_BACKOFF_MAX_S = 6 * 3600.0
 # Job lifecycle events (analysis / render outcomes, backend/main.py
 # _record_event) for the reliability numbers of GET /admin/metrics, and
 # the spend ledger (kind "spend", costs.tracking: GET /admin/costs
-# spend_last_24h_usd). A log of their own, so the numbers survive the
-# jobs' deletion; pruned after EVENTS_KEEP_DAYS. Not part of backups or the Postgres cutover
+# spend_last_24h_usd; by account: the spend table, _SPEND_DDL). A log of
+# their own, so the numbers survive the jobs' deletion; pruned after
+# EVENTS_KEEP_DAYS. Not part of backups or the Postgres cutover
 # (backend/pg.py TABLES): statistics only, rebuilt by new events.
 _EVENTS_DDL = (
     "CREATE TABLE IF NOT EXISTS job_events ("
@@ -654,6 +656,65 @@ _EVENTS_DDL = (
     "CREATE INDEX IF NOT EXISTS job_events_kind_at ON job_events(kind, at)",
 )
 EVENTS_KEEP_DAYS = 90.0
+
+
+# The spend ledger by account (costs.tracking books one row per paid
+# stage when it ends): the per-account cost guard (backend/guard.py) and
+# the owner's dashboard read it, by owner and time. Next to job_events'
+# "spend" rows, which GET /admin/costs and the daily spend cap read.
+# Providers (Groq + Claude + Modal) apart from the Railway estimate,
+# which never counts towards a limit. Text ids (uuid4 hex): a backup or
+# the Postgres cutover copies the rows as they are (a serial would leave
+# its sequence behind). Part of backups and the cutover (backend/pg.py
+# TABLES); pruned with the events after EVENTS_KEEP_DAYS (prune_events).
+_SPEND_DDL = (
+    "CREATE TABLE IF NOT EXISTS spend ("
+    "id TEXT PRIMARY KEY, at REAL NOT NULL, owner_id TEXT, job_id TEXT, "
+    "stage TEXT NOT NULL, usd_providers REAL NOT NULL DEFAULT 0, "
+    "usd_railway REAL NOT NULL DEFAULT 0, test INTEGER NOT NULL DEFAULT 0)",
+    "CREATE INDEX IF NOT EXISTS spend_owner_at ON spend(owner_id, at)",
+    "CREATE INDEX IF NOT EXISTS spend_at ON spend(at)",
+)
+
+
+def _spend_usd(value: Any) -> float:
+    try:
+        usd = float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return usd if math.isfinite(usd) and usd > 0 else 0.0
+
+
+def spend_values(row: dict[str, Any]) -> tuple:
+    """A record_spend row as (id, at, owner_id, job_id, stage,
+    usd_providers, usd_railway, test): a new uuid4 hex id, now and $0
+    where it has none; USD that is not a finite number above 0 as 0 (a
+    bookkeeping slip must not fail the booking). A row without a stage
+    is refused (ValueError)."""
+    stage = str(row.get("stage") or "").strip()
+    if not stage:
+        raise ValueError("a spend row needs a stage")
+    try:
+        at = float(row["at"])
+    except (KeyError, TypeError, ValueError):
+        at = time.time()
+    if not math.isfinite(at):
+        at = time.time()
+    return (str(row.get("id") or uuid.uuid4().hex), at,
+            row.get("owner_id") or None, row.get("job_id") or None, stage,
+            _spend_usd(row.get("usd_providers")),
+            _spend_usd(row.get("usd_railway")), bool(row.get("test")))
+
+
+def spend_row(row_id: str, at: float, owner_id: str | None,
+              job_id: str | None, stage: str, usd_providers: float,
+              usd_railway: float, test: Any) -> dict[str, Any]:
+    """A spend_rows() row: {id, at, owner_id, job_id, stage,
+    usd_providers, usd_railway, test} with floats and a bool."""
+    return {"id": row_id, "at": float(at), "owner_id": owner_id,
+            "job_id": job_id, "stage": stage,
+            "usd_providers": float(usd_providers or 0.0),
+            "usd_railway": float(usd_railway or 0.0), "test": bool(test)}
 
 
 def event_field(field: str) -> str:
@@ -851,6 +912,8 @@ class JobStore:
             self._gc_migrate()
             self._conn.execute(_MEDIA_GC_DDL)
             for ddl in _EVENTS_DDL:
+                self._conn.execute(ddl)
+            for ddl in _SPEND_DDL:
                 self._conn.execute(ddl)
             for ddl in _TASKS_DDL:
                 self._conn.execute(ddl)
@@ -1297,16 +1360,101 @@ class JobStore:
         return {str(r["v"]): int(r["n"]) for r in rows}
 
     def prune_events(self, before: float) -> int:
-        """Delete events older than `before`; returns how many."""
+        """Delete events and spend bookings older than `before` (the
+        ledger keeps as long as the events); returns how many rows
+        went."""
         with self._lock:
-            cur = self._conn.execute("DELETE FROM job_events WHERE at < ?",
-                                     (float(before),))
-            self._conn.commit()
-            return cur.rowcount
+            try:
+                n = self._conn.execute("DELETE FROM job_events WHERE at < ?",
+                                       (float(before),)).rowcount
+                n += self._conn.execute("DELETE FROM spend WHERE at < ?",
+                                        (float(before),)).rowcount
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+            return n
 
     def _truncate_events_for_tests(self) -> None:
         with self._lock:
             self._conn.execute("DELETE FROM job_events")
+            self._conn.commit()
+
+    # ── spend: the ledger by account (see _SPEND_DDL) ──
+
+    def record_spend(self, row: dict[str, Any]) -> str:
+        """Book one stage's spend: {stage, owner_id, job_id,
+        usd_providers, usd_railway, test, at, id} (see spend_values).
+        Returns the row's id."""
+        values = spend_values(row)
+        with self._lock:
+            try:
+                self._conn.execute(
+                    "INSERT INTO spend (id, at, owner_id, job_id, stage, "
+                    "usd_providers, usd_railway, test) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    values[:7] + (int(values[7]),))
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+        return values[0]
+
+    def spend_rows(self, since: float, owner_id: str | None = None,
+                   include_tests: bool = False,
+                   limit: int | None = None,
+                   owner_ids: Iterable[str] | None = None
+                   ) -> list[dict[str, Any]]:
+        """Bookings at or after `since`, oldest first (by time, then
+        id): one account's (`owner_id`), those of several (`owner_ids`:
+        none for an empty list) or everyone's; the cost tests' only with
+        `include_tests`; the first `limit` of them."""
+        sql = ("SELECT id, at, owner_id, job_id, stage, usd_providers, "
+               "usd_railway, test FROM spend WHERE at >= ?")
+        args: list[Any] = [float(since)]
+        if owner_id is not None:
+            sql += " AND owner_id = ?"
+            args.append(owner_id)
+        if owner_ids is not None:
+            wanted = sorted({o for o in owner_ids if o})
+            if not wanted:
+                return []
+            sql += (" AND owner_id IN ("
+                    + ", ".join("?" for _ in wanted) + ")")
+            args += wanted
+        if not include_tests:
+            sql += " AND test = 0"
+        sql += " ORDER BY at, id"
+        if limit is not None:
+            sql += " LIMIT ?"
+            args.append(max(0, int(limit)))
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        return [spend_row(*r) for r in rows]
+
+    def spend_sum(self, since: float, exclude_owner_ids: Iterable[str] = (),
+                  include_tests: bool = False) -> float:
+        """The providers' USD (Groq + Claude + Modal — never the Railway
+        estimate) booked at or after `since`: without the accounts in
+        `exclude_owner_ids` (anonymous bookings always count) and,
+        unless `include_tests`, without the cost tests'."""
+        sql = ("SELECT COALESCE(SUM(usd_providers), 0) FROM spend "
+               "WHERE at >= ?")
+        args: list[Any] = [float(since)]
+        skip = sorted({o for o in exclude_owner_ids if o})
+        if skip:
+            sql += (" AND (owner_id IS NULL OR owner_id NOT IN ("
+                    + ", ".join("?" for _ in skip) + "))")
+            args += skip
+        if not include_tests:
+            sql += " AND test = 0"
+        with self._lock:
+            row = self._conn.execute(sql, args).fetchone()
+        return float(row[0] or 0.0)
+
+    def _truncate_spend_for_tests(self) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM spend")
             self._conn.commit()
 
     def list_all(self) -> list[Job]:

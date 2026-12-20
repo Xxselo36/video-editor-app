@@ -10,7 +10,11 @@ Usage is summed into Job.costs (raw units + USD), so GET /admin/costs
 can report cost per job and per video minute — the basis for pricing.
 Each stage also books what it cost when it ends (a "spend" job event:
 GET /admin/costs spend_last_24h_usd, the daily cost guard), so a job
-deleted afterwards, or while the stage ran, still counts.
+deleted afterwards, or while the stage ran, still counts — and, by
+account, a row of the spend ledger (store.record_spend: the job's owner
+when the stage started, the providers' USD apart from the Railway
+estimate; the per-account cost guard and the owner's dashboard read
+it).
 
 All rates are ESTIMATES in USD and can be overridden without a deploy
 via CLEO_COST_RATES='{"railway_vcpu_s": 0.0000077, ...}'. Check them
@@ -199,13 +203,15 @@ def tracking(job_id: str, stage: str):
     """
     from backend.jobs import store
 
-    # A cost test's job (GET /admin/costs exclude_tests) — known before
-    # the stage in case its row is gone by the end.
+    # A cost test's job (GET /admin/costs exclude_tests) and whose work
+    # this is (the spend ledger's owner; None: an anonymous job) — known
+    # before the stage in case its row is gone by the end.
     try:
         job = store.get(job_id)
         test = bool(job and (job.settings or {}).get("_cost_test"))
+        owner_id = (job.owner_id or None) if job else None
     except Exception:
-        test = False
+        test, owner_id = False, None
     bucket: dict[str, float] = {}
     _local.bucket = bucket
     cpu0, t0 = _cpu_seconds(), time.monotonic()
@@ -255,3 +261,19 @@ def tracking(job_id: str, stage: str):
             except Exception as e:
                 print(f"[costs] booking the spend of {job_id} failed: "
                       f"{type(e).__name__}", flush=True)
+            # By account: the providers (Groq, Claude, Modal) apart from
+            # Railway's estimate (a share of the process's CPU, never
+            # counted towards a limit).
+            providers = sum(v for k, v in bucket.items()
+                            if k.startswith("usd_")
+                            and k not in ("usd_total", "usd_railway"))
+            try:
+                store.record_spend({
+                    "at": time.time(), "owner_id": owner_id,
+                    "job_id": job_id, "stage": stage,
+                    "usd_providers": providers,
+                    "usd_railway": bucket.get("usd_railway", 0.0),
+                    "test": test})
+            except Exception as e:
+                print(f"[costs] booking the spend of {job_id} in the ledger "
+                      f"failed: {type(e).__name__}", flush=True)

@@ -408,6 +408,8 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.errors.appUpdated": "CleoCuts se acaba de actualizar. Recarga la página y vuelve a subir el vídeo.",
   "app.errors.emptyFile": "Este archivo está vacío. Elige un archivo de video.",
   "app.errors.betaFullToday": "La beta está llena por hoy. Vuelve a intentarlo mañana.",
+  "app.errors.noAccess": "CleoCuts es una beta cerrada por ahora. Solo las cuentas aprobadas pueden subir y exportar videos.",
+  "app.errors.usageLimit": "Tu cuenta usó mucha capacidad de procesamiento. Podrás volver a subir y exportar videos a partir de {time}. Editar y descargar sigue funcionando.",
   "app.warnings.scriptUnsupported": "Los subtítulos aún no están disponibles para la escritura de este idioma.",
   "app.warnings.smartcamFailed": "El seguimiento del hablante no funcionó en este vídeo, así que se recortó por el centro.",
   "app.audio.silent": "El audio parece estar en silencio: comprueba que el micrófono esté encendido y no silenciado.",

@@ -62,7 +62,9 @@ def isolated(monkeypatch):
 def build_sqlite(path: Path, monkeypatch, corrupt: bool = False) -> dict:
     """A SQLite DB written by the real SQLite code paths: jobs with keys,
     a legacy row, users, subscriptions, usage (with a refund), billing
-    events, meta secrets. Returns the expected row counts."""
+    events, meta secrets, the closed beta's rows (the identity cache, a
+    usage row's beta part, the beta list, the spend ledger). Returns the
+    expected row counts."""
     monkeypatch.setenv("CLEO_JOB_DB", str(path))
     st = jobs.JobStore()
     conn = sqlite3.connect(str(path), check_same_thread=False, timeout=30,
@@ -70,6 +72,7 @@ def build_sqlite(path: Path, monkeypatch, corrupt: bool = False) -> dict:
     conn.row_factory = sqlite3.Row
     jobs.tune_connection(conn)
     conn.executescript(accounts._SCHEMA)
+    accounts._migrate_sqlite(conn)
     with monkeypatch.context() as m:
         m.setattr(accounts, "_conn", conn)
         accounts.ensure_user("user_a", "a@example.com")
@@ -85,6 +88,17 @@ def build_sqlite(path: Path, monkeypatch, corrupt: bool = False) -> dict:
         accounts.charge("j3", "user_b", 10, enforce=False)
         accounts.true_up("j3", 20.0)
         accounts.apply_event("evt-1", lambda c: None)
+        # Phase 2: the identity cache and last sign-in, a beta part.
+        accounts.set_identity("user_a", "a@example.com", True,
+                              now=1_790_000_000.25)
+        accounts.touch_last_seen("user_a", now=1_790_000_001.5)
+        conn.execute("UPDATE usage SET beta_seconds = ?, grant_id = ? "
+                     "WHERE job_id = 'j1'", (40.0, "c" * 32))
+        accounts.beta_upsert(["a@example.com", "Gone@Example.com",
+                              "later@example.com"], note="tab\there ☃",
+                             added_by="svc:admin", now=1_789_000_000.0)
+        accounts.beta_touch("a@example.com", "user_a", now=1_789_000_100.5)
+        accounts.beta_remove(["gone@example.com"], now=1_789_000_200.0)
     conn.close()
     j1 = st.create("/in1.mp4", {"caption_preset": "clipper"}, job_id="j1",
                    idempotency_key="uploads/user_a/v1.mp4", owner_id="user_a",
@@ -112,11 +126,18 @@ def build_sqlite(path: Path, monkeypatch, corrupt: bool = False) -> dict:
     # Queued media deletes move over too (with their store).
     st.gc_add(["jobs/0123456789ab/r1/"], 1_790_000_000.5, store="r2")
     st.gc_add(["jobs/0123456789ab/"], 1_790_000_100.0)
+    # The spend ledger: an account's, an anonymous one, a cost test's.
+    for i, (owner, test) in enumerate((("user_a", False), (None, False),
+                                       ("user_b", True))):
+        st.record_spend({"id": f"s{i}", "at": 1_790_000_000.125 + i,
+                         "owner_id": owner, "job_id": f"j{i + 1}",
+                         "stage": "analyze", "usd_providers": 0.5 + i,
+                         "usd_railway": 0.002, "test": test})
     st._conn.close()
     return {"secret": secret, "counts": {
         "meta": 2, "users": 2, "subscriptions": 2, "usage": 3,
         "billing_events": 1, "jobs": 4 + corrupt, "job_keys": 2,
-        "media_gc": 2}}
+        "media_gc": 2, "beta_emails": 3, "spend": 3}}
 
 
 def _sha(path: Path) -> str:
@@ -161,6 +182,7 @@ def test_cutover_copies_verifies_and_marks(pg_server, tmp_path, monkeypatch):
         new = pg.PgJobStore(database)
         try:
             src_jobs = {j.id: j for j in old.list_all()}
+            src_spend = old.spend_rows(0, include_tests=True)
         finally:
             old._conn.close()
         assert set(src_jobs) == {"j1", "j2", "j3", "oldjob"}
@@ -173,11 +195,18 @@ def test_cutover_copies_verifies_and_marks(pg_server, tmp_path, monkeypatch):
             ["j2", "j1"]
         assert [j.id for j in new.list_by_status(
             "error", error="container_restart")] == ["j2"]
+        # the spend ledger, as the stores read it
+        dst_spend = new.spend_rows(0, include_tests=True)
+        assert [r["id"] for r in dst_spend] == ["s0", "s1", "s2"]
+        for a, b in zip(src_spend, dst_spend):
+            assert b == {**a, "at": pytest.approx(a["at"], abs=1e-6)}
+        assert [(r["owner_id"], r["test"]) for r in dst_spend] == [
+            ("user_a", False), (None, False), ("user_b", True)]
 
         # accounts: row by row, timestamps as floats again
         adb = pg.AccountsDB(database)
         for table in ("meta", "users", "subscriptions", "usage",
-                      "billing_events"):
+                      "billing_events", "beta_emails"):
             key = pg.PRIMARY_KEYS[table]
             src = {r[key]: r for r in _sqlite_rows(path, table)}
             dst = {r[key]: r for r in adb.read(f"SELECT * FROM {table}")}
@@ -201,8 +230,22 @@ def test_cutover_copies_verifies_and_marks(pg_server, tmp_path, monkeypatch):
             m.setattr(accounts, "_conn", adb)
             m.delenv("CLEO_MEDIA_SECRET", raising=False)
             assert accounts.media_secret() == built["secret"]
-            assert accounts.used_seconds("user_a", 0) == 62.0
+            # Two buckets (WP1): used_seconds is the plan's part — of j1's
+            # 62 s, 40 were the beta grant's (beta_used_seconds).
+            assert accounts.used_seconds("user_a", 0) == 22.0
+            assert accounts.beta_used_seconds("c" * 32, 0) == 40.0
             assert accounts.used_seconds("user_b", 0) == 20.0
+            user = accounts.get_user("user_a")
+            assert (user["email_verified"], user["last_seen_at"]) == (
+                True, pytest.approx(1_790_000_001.5))
+            assert accounts.get_user("user_b")["email_verified"] is None
+            assert accounts.get_usage("j1")["beta_seconds"] == 40.0
+            assert accounts.get_usage("j3")["beta_seconds"] == 0.0
+            beta = accounts.beta_get("a@example.com")
+            assert beta["activated_at"] == pytest.approx(1_789_000_100.5)
+            assert beta["note"] == "tab\there ☃"
+            assert accounts.beta_status(accounts.beta_get(
+                "gone@example.com")) == "removed"
 
         # idempotent: the second boot sees the marker
         again = pg_cutover.migrate_if_needed(database, str(path))
@@ -210,6 +253,56 @@ def test_cutover_copies_verifies_and_marks(pg_server, tmp_path, monkeypatch):
         with database.connection() as conn:
             assert conn.execute("SELECT count(*) FROM jobs"
                                 ).fetchone()[0] == 4
+    finally:
+        database.close()
+
+
+def test_a_file_from_before_the_closed_beta_cuts_over(pg_server, tmp_path,
+                                                      monkeypatch):
+    """A SQLite file without the phase-2 tables and columns (the
+    accounts tables as production had them; a job store from before the
+    spend ledger): the cutover copies what there is — the new tables
+    stay empty, the new columns NULL — and verifies the counts."""
+    from test_schema_v6 import _PRE_V6_ACCOUNTS
+    path = tmp_path / "cleo_jobs.db"
+    monkeypatch.setenv("CLEO_JOB_DB", str(path))
+    st = jobs.JobStore()
+    st.create("/in1.mp4", {}, job_id="j1", owner_id="user_a",
+              idempotency_key="uploads/user_a/v1.mp4")
+    st._conn.execute("DROP TABLE spend")
+    st._conn.commit()
+    st._conn.close()
+    conn = sqlite3.connect(str(path))
+    conn.executescript(_PRE_V6_ACCOUNTS)
+    conn.execute("INSERT INTO users (id, email, created_at, updated_at) "
+                 "VALUES ('user_a', 'a@example.com', 1.5, 2.5)")
+    conn.execute("INSERT INTO usage (job_id, user_id, seconds_billed, "
+                 "created_at, refunded) VALUES ('j1', 'user_a', 61, 3.0, 0)")
+    conn.commit()
+    conn.close()
+    database = pg.Database(pg_server.fresh(), max_size=2)
+    try:
+        database.apply_schema()
+        result = pg_cutover.migrate_if_needed(database, str(path))
+        assert result.status == "migrated"
+        assert result.counts == {
+            "meta": 0, "users": 1, "subscriptions": 0, "usage": 1,
+            "billing_events": 0, "jobs": 1, "job_keys": 1, "media_gc": 0,
+            "beta_emails": 0, "spend": 0}
+        adb = pg.AccountsDB(database)
+        [user] = adb.read("SELECT * FROM users")
+        assert (user["email"], user["email_verified"],
+                user["email_checked_at"], user["last_seen_at"]) == (
+            "a@example.com", None, None, None)
+        [usage] = adb.read("SELECT * FROM usage")
+        assert (usage["beta_seconds"], usage["grant_id"]) == (None, None)
+        with monkeypatch.context() as m:
+            m.setattr(accounts, "_conn", adb)
+            assert accounts.get_usage("j1")["beta_seconds"] == 0.0
+            assert accounts.used_seconds("user_a", 0) == 61.0
+            assert accounts.beta_list() == []
+        assert pg.PgJobStore(database).spend_rows(0, include_tests=True) \
+            == []
     finally:
         database.close()
 

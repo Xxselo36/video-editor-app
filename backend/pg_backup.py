@@ -64,7 +64,10 @@ def keep_days() -> float:
 
 def export(database: pg.Database, path: str) -> dict[str, int]:
     """Write a restorable dump of every table to `path` (gzip'd SQL).
-    Returns the rows per table."""
+    Returns the rows per table. It records the schema versions whose
+    tables it holds only: code older than its database (a rollback)
+    dumps what it knows, and newer code applies the rest again on a
+    restore of it."""
     counts: dict[str, int] = {}
     with database.connection() as conn, gzip.open(path, "wb",
                                                   compresslevel=6) as gz:
@@ -79,7 +82,9 @@ def export(database: pg.Database, path: str) -> dict[str, int]:
         if version > known:
             print(f"[backup] WARNING: database schema v{version} is newer "
                   f"than this code (v{known}); the dump has the v{known} "
-                  "tables and columns only", flush=True)
+                  f"tables and columns only, and says v{known}", flush=True)
+            applied = [(v, at) for v, at in applied if v <= known]
+            version = known
 
         def w(text: str) -> None:
             gz.write(text.encode("utf-8"))

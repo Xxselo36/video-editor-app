@@ -268,11 +268,16 @@ vorherigen voraus:
 | Schalter | Backend (Railway) | Wirkung |
 |---|---|---|
 | **AUTH** | `CLERK_ISSUER` | Clerk-Login Pflicht, Jobs gehören einem Account |
+| **Geschlossene Beta** | `CLEO_ACCESS_GATE`, `CLEO_OWNER_EMAILS`, `CLEO_COST_GUARD` (7.5) | nur freigegebene Konten verarbeiten Videos, der Owner ohne Grenzen, Kostenbremse pro Konto — Reihenfolge 7.7, Rollback 7.8 |
 | **BILLING** | AUTH + `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, mind. eine `STRIPE_PRICE_<PLAN>` | Checkout, Portal, Minuten-Anzeige — niemand wird blockiert |
 | **ENFORCE** | `CLEO_BILLING_ENFORCE=1` | Upload nur mit aktivem Abo + genug Minuten (402) |
 | **Comp** | `CLEO_COMP_USERS` | diese Accounts bekommen Studio gratis |
 
 ### 7.1 Reihenfolge beim Einschalten
+
+Mit Phase 2 (geschlossene Beta) gilt die Reihenfolge in **7.7**; sie
+enthält die Schritte 0-2 hier. Billing (Schritte 3-5) kommt erst in
+Phase 3.
 
 0. **Clerk-Production-Instanz fertig:** Domain in Clerk angelegt, die
    DNS-Records (siehe 7.2) in Cloudflare gesetzt und in Clerk als
@@ -304,6 +309,9 @@ Umgekehrte Reihenfolge = User bekommen 401/402 ohne UI dafür.
 
 Genau andersherum, damit niemand 401 ohne Login-UI bekommt:
 
+0. Mit Phase 2 zuerst `CLEO_ACCESS_GATE` und `CLEO_COST_GUARD` auf
+   `off` (7.8): das Gate auf `on` ohne `CLERK_ISSUER` sperrt jede
+   Verarbeitung.
 1. `CLEO_BILLING_ENFORCE` entfernen (niemand wird mehr blockiert).
 2. **Backend** `CLERK_ISSUER` entfernen → Backend wieder anonym (Job-ID
    reicht, wie in der Beta).
@@ -588,6 +596,193 @@ gewählt ist):
 
 Entfernt: `/uploads/multipart/*` und `/jobs/{id}/source-video` (vom
 Frontend nie benutzt).
+
+### 7.5 Geschlossene Beta (Phase 2): die Schalter
+
+Phase 2 macht aus der offenen Beta eine geschlossene: Videos verarbeiten
+nur noch freigegebene Konten, du (der Owner) ohne Grenzen, und eine
+Kostenbremse pro Konto plus eine globale Notbremse schützen das Budget.
+**Jeder neue Schalter steht auf "aus"**: ohne die Variablen unten läuft
+die Produktion exakt wie heute (anonym, Tagesdeckel 25 USD). Alle werden
+bei jeder Anfrage gelesen — Variable auf Railway ändern, neu deployen,
+fertig.
+
+| Variable (Railway → Backend-Service) | Standard | Wirkung |
+|---|---|---|
+| `CLEO_ACCESS_GATE` | `off` | `off`: wie heute. `shadow`: angemeldete Uploads zählen Minuten, **niemand** wird abgewiesen; was `on` ablehnen würde, zählt das Dashboard (Warnung `shadow_refusals`). `on`: Upload, Export und Nachtranskription nur mit Anmeldung **und** Owner, Abo oder aktiver Beta-Freigabe; die Minuten gelten. Ohne Anmeldung 401, angemeldet ohne Freigabe 403 `no_access`, Minuten leer 402 `quota_exceeded`. Ansehen, Bearbeiten und Herunterladen fertiger Videos bleiben für alle Besitzer offen. Ein Tippfehler (ein Wert, den das Backend nicht kennt) zählt als `on` — im Zweifel zu —, und `/status` meldet `access_config` (`gate_invalid`); `0`/`false`/`no` gelten als `off`, `1`/`true`/`yes` als `on` |
+| `CLEO_OWNER_EMAILS` | leer | deine Adresse(n), komma-getrennt: die **verifizierte primäre** Adresse deines Clerk-Kontos (Groß-/Kleinschreibung, bei Gmail Punkte und `+…` egal). Nur auf Railway eintragen — nie ins Repo, in GitHub oder eine `NEXT_PUBLIC_*`-Variable; das Log nennt nur die Anzahl. Der Owner hat keine Minuten- und Kostengrenze und darf ins Dashboard (`/app/admin`); die technischen Grenzen (Dateigröße, Videolänge) gelten auch für ihn |
+| `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat |
+| `CLEO_BETA_MONTHS` | `12` | Laufzeit einer Freigabe. Sie beginnt mit der **ersten Anmeldung** mit der freigegebenen Adresse, nicht mit dem Hinzufügen: Monat k läuft vom Anmeldetag + k Monate bis zum Anmeldetag + k + 1 Monate (z. B. 3. Dez → 3. Jan → 3. Feb …; nach einer Anmeldung am 31. wechselt der Monat in kürzeren Monaten am Monatsletzten). Bis dahin steht die Adresse als „noch nicht angemeldet“ im Dashboard und zählt nichts. Entfernen stoppt neue Uploads und Exporte sofort; was läuft, läuft zu Ende |
+| `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu |
+| `CLEO_ANON_CLAIM_UNTIL` | leer | Datum (`2027-01-15`, ISO) oder Unix-Sekunden: danach kann niemand mehr Projekte der offenen Beta (ohne Besitzer) übernehmen. Leer = wie heute. Empfehlung: Tag der Umstellung + 14 Tage |
+| `CLEO_COST_GUARD` | `off` | `off`: der alte Tagesdeckel (`CLEO_SPEND_CAP_USD_PER_DAY`) für alle, wie heute. `shadow`: weiter der alte Deckel; was die Kostenbremse ablehnen würde, zählt das Dashboard. `on`: für angemeldete Konten ein Budget aus ihren Minuten (Beta: 22,50 USD in 24 h, 45 USD in 30 Tagen; dann 429 `usage_limit` mit Uhrzeit, wann es weitergeht) und die Notbremse (503 `beta_full_today`); Anonyme (Accounts aus) behalten den alten Deckel. Alle Konten einer freigegebenen Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes Konto) teilen sich die Minuten und **ein** Budget, nicht je eins. Mit einem neuen Freigabe-Monat beginnt auch ein neues Budget: die 24 h zählen nur ab seinem Beginn, die 30 Tage höchstens ab dem Vormonat; damit daraus kein doppeltes Budget wird, gelten über den Wechsel hinweg Obergrenzen: höchstens 31,50 USD in beliebigen 24 h und 51,75 USD in 30 Tagen. Andere Werte = `off` |
+| `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
+| `CLEO_GUARD_USD_PER_MIN` / `CLEO_GUARD_DAY_FACTOR` / `CLEO_GUARD_MONTH_FACTOR` / `CLEO_GUARD_DAY_CEILING` / `CLEO_GUARD_MONTH_CEILING` | `0.10` / `0.75` / `1.5` / `1.4` / `1.15` | die Budgets: 24 h = Tagesfaktor × Minuten × Satz, 30 Tage = Monatsfaktor × Minuten × Satz (Minuten = Abo + Beta-Freigabe). Die Obergrenzen gelten auch über den Wechsel eines Freigabe-Monats hinweg: in beliebigen 24 h höchstens `CLEO_GUARD_DAY_CEILING` × 24-h-Budget, in beliebigen 30 Tagen `CLEO_GUARD_MONTH_CEILING` × 30-Tage-Budget (Beta: 31,50 / 51,75 USD); `0` (oder weniger) schaltet eine aus, Werte zwischen 0 und 1 zählen als 1 |
+| `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | `/status spend_high`; mit Guard `on` auf `50` |
+| GitHub-Secret `COST_ALERT_USD_PER_DAY` | `10` | Ops watch; mit Guard `on` auf `50` |
+
+Dazu die bestehenden Clerk-Variablen (7.2), jetzt mit Pflichten:
+`CLERK_SECRET_KEY` muss auf Railway stehen, sonst kann das Backend
+keine bestätigte Adresse lesen — dann erkennt es weder dich noch eine
+Beta-Adresse (`/status` → `access_config`, Detail
+`identity_unavailable`). `CLERK_AUTHORIZED_PARTIES` ausdrücklich auf
+`https://cleocuts.com,https://www.cleocuts.com` setzen (der Standard
+enthält zusätzlich `http://localhost:3000`). `CLEO_AUTH_TEST` nie auf
+Produktion (das Backend startet damit dort gar nicht).
+
+Neue Antworten an die Web-App: 403 `no_access`, 429 `usage_limit`
+(`scope`, `resets_at`, `Retry-After`), 402 `quota_exceeded` mit
+`resets_at`; `beta_full_today` (503) heißt mit Guard `on` „Notbremse“.
+`GET /me` trägt zusätzlich `access`, `admin` und — auch ohne Billing —
+`minutes`.
+
+### 7.6 Clerk einrichten — Checkliste für den Owner
+
+Einmal im Clerk-Dashboard, bevor in 7.7 irgendein Schalter umgelegt
+wird (Menünamen können sich bei Clerk ändern; gemeint ist jeweils die
+genannte Einstellung):
+
+- [ ] Eine **Production-Instanz** für `cleocuts.com` (nicht die
+      Development-Instanz).
+- [ ] Domain eintragen und die angezeigten DNS-Records in Cloudflare
+      anlegen, alle **DNS only** (graue Wolke): `clerk` und `accounts`
+      (CNAME), die Mail-Records `clkmail`, `clk._domainkey`,
+      `clk2._domainkey`. Warten, bis Clerk alle als verifiziert zeigt
+      (samt Zertifikat).
+- [ ] **E-Mail-Adresse:** Pflicht bei der Registrierung, **„Verify at
+      sign-up“ an** (Code oder Link). Ohne bestätigte Adresse erkennt
+      das Backend niemanden: es vergleicht nur bestätigte primäre
+      Adressen.
+- [ ] Anmeldewege nach Wahl: E-Mail (Code oder Passwort), optional
+      Google (Google-Adressen kommen bestätigt an).
+- [ ] **Bot-Schutz** bei der Registrierung an (Attack protection → bot
+      sign-up protection).
+- [ ] Registrierung **offen lassen**: keine Allowlist und kein
+      „Restricted“-Modus in Clerk. Freigegebene haben oft noch kein
+      Konto; wer frei ist, entscheidet die Beta-Liste im Dashboard.
+- [ ] Das Session-Token **nicht** um eine E-Mail erweitern: das Backend
+      liest Adressen nur über die Clerk-API (Secret Key), nie aus dem
+      Token.
+- [ ] Unter API Keys ablesen und eintragen:
+      Publishable key (`pk_live_…`) → Vercel
+      `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`;
+      Secret key (`sk_live_…`) → Vercel `CLERK_SECRET_KEY` **und**
+      Railway `CLERK_SECRET_KEY`;
+      „Frontend API URL“ → Railway `CLERK_ISSUER`;
+      „JWT public key“ (PEM) → Railway `CLERK_JWT_KEY`.
+      Keys nur dort eintragen — nie in Chat, Mail, Ticket oder Code.
+- [ ] Dein Konto anlegen (Registrierung mit der Adresse, die in
+      `CLEO_OWNER_EMAILS` kommt) und die Bestätigung abschließen; im
+      Dashboard unter Users prüfen: Adresse **primary** und
+      **verified**.
+- [ ] Ein Testkonto mit einer zweiten eigenen Adresse anlegen (für den
+      Rauchtest in 7.7 Schritt 9).
+
+### 7.7 Reihenfolge beim Einschalten (Phase 2)
+
+Löst 7.1 ab, sobald Phase 2 deployt ist. Modal, Railway und Vercel
+deployen wie immer von `main`; die Reihenfolge machen die Schalter,
+nicht der Deploy-Zeitpunkt.
+
+**A. Dunkel ausliefern (alles aus)**
+
+1. Mergen; Modal, Railway und Vercel deployen (Vercel noch ohne
+   Clerk-Keys). Railway legt beim Start die neuen Tabellen und Spalten
+   an (Postgres: Schema v6), das Kosten-Ledger (`spend`) füllt sich ab
+   jetzt.
+2. Prüfen: `GET /me` = `{"auth_enabled": false}`, `/status` = `ALL_OK`,
+   Ops inspect zeigt Schema v6. Das Ledger mindestens einen Tag laufen
+   lassen.
+
+**B. Accounts an, Gate und Bremse im Schattenbetrieb**
+
+3. Checkliste 7.6 erledigt.
+4. Railway (noch ohne sichtbare Wirkung): `CLERK_SECRET_KEY`,
+   `CLERK_JWT_KEY`,
+   `CLERK_AUTHORIZED_PARTIES=https://cleocuts.com,https://www.cleocuts.com`,
+   `CLEO_OWNER_EMAILS=<deine Adresse>`,
+   `CLEO_ANON_CLAIM_UNTIL=<Umstellungstag + 14 Tage>`.
+5. Vercel: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` + `CLERK_SECRET_KEY` →
+   Redeploy. `/app` geht ab jetzt nur mit Login; die API ignoriert die
+   Tokens noch.
+6. Railway in **einer** Änderung: `CLERK_ISSUER`,
+   `CLEO_ACCESS_GATE=shadow`, `CLEO_COST_GUARD=shadow`. Zu einer ruhigen
+   Zeit (Ops inspect → keine Uploads in flight): ein Upload, der gerade
+   läuft, gehört danach keinem Konto (POST /jobs 403); der Nutzer wählt
+   das Video neu.
+7. Selbst anmelden. Prüfen: `GET /me` zeigt `"access": {"owner": true,
+   …}` und `"admin": true` (in der Web-App stehen die Einstellungen dann
+   mit „Admin“ ganz oben); im Dashboard (`/app/admin`) unter Übersicht
+   Identität „clerk“, keine Warnung `access_config`. Dann die Beta-Adressen hinzufügen (Dashboard →
+   Beta-Liste). Früh hinzufügen kostet nichts: die 12 Monate einer
+   Adresse beginnen erst mit deren erster Anmeldung. CleoCuts schreibt
+   niemandem — sag den Leuten selbst Bescheid. Notweg ohne Dashboard:
+   ```bash
+   curl -s -X POST https://api.cleocuts.com/admin/beta \
+     -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" -H "Content-Type: application/json" \
+     -d '{"emails": ["person@example.com"]}'
+   ```
+   (Adressen nur im JSON-Body, nie in der URL: Railway loggt URLs.)
+8. Ein paar Tage beobachten: Warnung `shadow_refusals` (erwartet: nur
+   Anmeldungen ohne Freigabe), Konten nahe ihrem Budget
+   (`user_near_limit`).
+
+**C. Durchsetzen**
+
+9. Railway `CLEO_ACCESS_GATE=on` → kein Video ohne Freigabe. Rauchtest
+   mit dem Testkonto: ohne Freigabe zeigt „Neues Video“ den
+   Beta-Hinweis, ein Upload per API bekommt 403 `no_access`; die
+   Adresse freigeben, neu laden → Upload geht, die Beta-Minuten sinken.
+10. Nach 2–7 Tagen Schattenbetrieb der Bremse ohne Treffer bei
+    ehrlichen Nutzern: `CLEO_COST_GUARD=on`,
+    `CLEO_SPEND_ALERT_USD_PER_DAY=50`, GitHub-Secret
+    `COST_ALERT_USD_PER_DAY=50`.
+
+**Nie:** das Gate auf `on`, bevor Schritt 7 dich als Owner zeigt;
+`CLERK_ISSUER` setzen, bevor das Frontend Clerk hat (Nutzer bekämen 401
+ohne Login-Seite).
+
+### 7.8 Rollback (Phase 2)
+
+- **Pro Schalter**, jederzeit, in jeder Reihenfolge, die Nutzer bedient
+  lässt: `CLEO_COST_GUARD=off` → sofort wieder der alte Tagesdeckel
+  (die Kostenbuchungen dafür laufen weiter mit). `CLEO_ACCESS_GATE=shadow`
+  oder `off` → niemand wird mehr wegen fehlender Freigabe abgewiesen;
+  Login bleibt Pflicht, solange `CLERK_ISSUER` gesetzt ist.
+- **Accounts ganz aus** (7.1b, erweitert): **zuerst** Gate `off` und
+  Guard `off`, **dann** `CLERK_ISSUER` entfernen, dann die Clerk-Keys
+  auf Vercel + Redeploy. Gate `on` ohne `CLERK_ISSUER` sperrt jede
+  Verarbeitung für alle (401, gewollt: ohne Login darf es nie wieder
+  gratis Videos geben) — darum diese Reihenfolge.
+- **Code:** den vorigen Commit deployen. Schema v6 bleibt (nur
+  hinzugefügt; älterer Code warnt nur „schema newer“); Beta-Liste,
+  Minuten und Kosten-Ledger bleiben für ein neues Deploy erhalten. Kein
+  Zurück-Migrieren. **Achtung:** der Code vor Phase 2 kennt
+  `CLEO_ACCESS_GATE`, `CLEO_COST_GUARD`, `CLEO_OWNER_EMAILS` und
+  `CLEO_ANON_CLAIM_UNTIL` nicht. Ist `CLERK_ISSUER` gesetzt (Phase B
+  oder C), kann damit **jedes** Clerk-Konto wieder Videos hochladen und
+  exportieren — die Registrierung ist offen (7.6) —, und an Kosten hält
+  nur der alte Tagesdeckel `CLEO_SPEND_CAP_USD_PER_DAY` (25 USD, für
+  alle, auch für dich); die Beta-Liste gilt dann nicht. Vor einem
+  Code-Rollback darum entweder das bewusst in Kauf nehmen, den Deckel
+  senken, oder für die Dauer die Registrierung in Clerk einschränken
+  (Restrictions: Allowlist oder „Restricted“ — das hält neue Konten
+  auf, nicht die schon angelegten).
+- **Daten:** Beta-Liste, Minuten und Kosten-Ledger sind in den Backups,
+  die der Phase-2-Code macht (8.4); ein Restore eines solchen Backups
+  behält Freigaben und Minuten. Die nächtlichen Backups des älteren
+  Codes nach einem Code-Rollback enthalten sie **nicht** — er kennt
+  weder die Beta-Liste noch den Kosten-Ledger noch den Beta-Anteil der
+  Minuten. Darum **vor** dem Code-Rollback ein Backup machen und
+  behalten (`python -m backend.pg_backup run`, dann `download`, 8.4 —
+  die nächtlichen Dumps werden nach 14 Tagen gelöscht) und für einen
+  Restore ein Backup aus der Phase-2-Zeit nehmen. Wird doch ein Backup
+  des älteren Codes eingespielt, legt der Phase-2-Code beim nächsten
+  Start die fehlenden Tabellen und Spalten leer an (Log: `[db] WARNING:
+  schema v6 is recorded, but its tables or columns are missing …`): die
+  Beta-Liste ist dann leer (Adressen neu eintragen; jede Freigabe
+  beginnt mit der nächsten Anmeldung neu), der Kosten-Ledger fängt von
+  vorn an.
 
 ---
 

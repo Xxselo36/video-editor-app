@@ -76,7 +76,13 @@ def test_best_plan_wins_and_test_mode_filters(monkeypatch):
 def test_comp_users(monkeypatch):
     monkeypatch.setenv("CLEO_COMP_USERS", "user_x, Friend@Example.com")
     assert accounts.entitlement("user_x").plan == "studio"
-    accounts.ensure_user("user_y", "friend@example.com")
+    # An address entry matches the verified primary address only (the
+    # Clerk lookup cached on the users row, backend/identity.py) — with
+    # the access gate comp grants processing. An unverified stored one
+    # (a token claim, an old row) doesn't.
+    accounts.ensure_user("user_w", "friend@example.com")
+    assert accounts.entitlement("user_w") is None
+    accounts.set_identity("user_y", "friend@example.com", True)
     ent = accounts.entitlement("user_y")
     assert ent.plan == "studio" and ent.source == "comp"
     assert accounts.entitlement("user_z") is None
@@ -156,7 +162,8 @@ def test_enforced_upload_needs_subscription(client, enforce, bearer, probe):
 def test_enforced_upload_charges_and_refuses_over_quota(
         client, enforce, bearer, probe, clean_state, monkeypatch):
     monkeypatch.setenv("CLEO_MAX_MINUTES", "120")  # above the 30 min cap
-    add_sub(plan="starter", period_start=time.time() - 60)  # 5400 s
+    start = float(int(time.time()) - 60)
+    add_sub(plan="starter", period_start=start)  # 5400 s
     probe["seconds"] = 5000.2
     r = _upload(client, bearer())
     assert r.status_code == 200, r.text
@@ -170,9 +177,11 @@ def test_enforced_upload_charges_and_refuses_over_quota(
     probe["seconds"] = 600
     r = _upload(client, bearer())
     assert r.status_code == 402
-    assert r.json()["detail"] == {"code": "quota_exceeded",
-                                  "remaining_seconds": 399,
-                                  "needed_seconds": 600}
+    # resets_at: when the plan's next period brings new minutes.
+    assert r.json()["detail"] == {
+        "code": "quota_exceeded", "remaining_seconds": 399,
+        "needed_seconds": 600,
+        "resets_at": accounts.iso(accounts.add_months(start, 1))}
     assert len(store.list_all()) == 1
     probe["seconds"] = 399
     assert _upload(client, bearer()).status_code == 200
@@ -687,7 +696,7 @@ def test_checkout_refused_when_subscribed(client, billing_on, bearer):
 
 
 def test_test_mode_checkout_is_for_testers_only(client, billing_on, bearer,
-                                               monkeypatch):
+                                               fake_clerk, monkeypatch):
     """With a sandbox key, the public must not get a plan for the public
     test card number."""
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
@@ -698,7 +707,13 @@ def test_test_mode_checkout_is_for_testers_only(client, billing_on, bearer,
     assert r.json()["detail"] == {"code": "test_mode_testers_only"}
     assert "/v1/checkout/sessions" not in billing_on.paths()
     monkeypatch.setenv("CLEO_BILLING_TESTERS", "owner@example.com")
-    accounts.ensure_user("user_owner", "owner@example.com")
+    # An address entry matches the verified primary address only, read
+    # from Clerk at the checkout (backend/identity.py) — not an
+    # unverified one.
+    fake_clerk.set("user_unverified", "owner@example.com", verified=False)
+    assert client.post("/billing/checkout", headers=bearer("user_unverified"),
+                       json={"plan": "pro"}).status_code == 403
+    fake_clerk.set("user_owner", "owner@example.com")
     assert client.post("/billing/checkout", headers=bearer("user_owner"),
                        json={"plan": "pro"}).status_code == 200
     monkeypatch.setenv("CLEO_COMP_USERS", "user_friend")

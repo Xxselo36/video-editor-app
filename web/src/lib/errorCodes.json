@@ -9,6 +9,7 @@
     "file_too_large",
     "media_expired",
     "media_unavailable",
+    "no_access",
     "no_audio",
     "no_speech",
     "no_video",
@@ -28,6 +29,7 @@
     "too_many_renders",
     "transcription_unavailable",
     "unreadable_video",
+    "usage_limit",
     "video_too_long",
     "video_too_short"
   ],
