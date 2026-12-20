@@ -768,8 +768,21 @@ ohne Login-Seite).
   senken, oder für die Dauer die Registrierung in Clerk einschränken
   (Restrictions: Allowlist oder „Restricted“ — das hält neue Konten
   auf, nicht die schon angelegten).
-- **Daten:** Beta-Liste, Minuten und Kosten-Ledger sind in den Backups
-  (8.4); ein Restore behält Freigaben und Minuten.
+- **Daten:** Beta-Liste, Minuten und Kosten-Ledger sind in den Backups,
+  die der Phase-2-Code macht (8.4); ein Restore eines solchen Backups
+  behält Freigaben und Minuten. Die nächtlichen Backups des älteren
+  Codes nach einem Code-Rollback enthalten sie **nicht** — er kennt
+  weder die Beta-Liste noch den Kosten-Ledger noch den Beta-Anteil der
+  Minuten. Darum **vor** dem Code-Rollback ein Backup machen und
+  behalten (`python -m backend.pg_backup run`, dann `download`, 8.4 —
+  die nächtlichen Dumps werden nach 14 Tagen gelöscht) und für einen
+  Restore ein Backup aus der Phase-2-Zeit nehmen. Wird doch ein Backup
+  des älteren Codes eingespielt, legt der Phase-2-Code beim nächsten
+  Start die fehlenden Tabellen und Spalten leer an (Log: `[db] WARNING:
+  schema v6 is recorded, but its tables or columns are missing …`): die
+  Beta-Liste ist dann leer (Adressen neu eintragen; jede Freigabe
+  beginnt mit der nächsten Anmeldung neu), der Kosten-Ledger fängt von
+  vorn an.
 
 ---
 

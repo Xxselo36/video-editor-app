@@ -340,6 +340,68 @@ def test_postgres_adds_v6_once_on_top_of_v5(pg_server, monkeypatch, capsys):
         database.close()
 
 
+def test_postgres_applies_v6_again_where_it_is_recorded_but_missing(
+        pg_server, monkeypatch, capsys, tmp_path):
+    """The release before phase 2, rolled back onto a v6 database
+    (DEPLOY.md 7.8), dumps every recorded version but only the v1-v5
+    tables and columns it knows; restored (8.4), the database says v6
+    without having it. The phase 2 code booting on it applies v6 again
+    (all IF NOT EXISTS) and says so — the ledger, the nightly backup,
+    the events' pruning and the accounts' new columns work — and keeps
+    the rows; the next boot finds nothing to do."""
+    pg = pytest.importorskip("backend.pg")
+    from backend import pg_backup
+    url = pg_server.fresh()
+    with monkeypatch.context() as m:              # what that restore gives
+        m.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:5])
+        old = pg.Database(url, max_size=2)
+        try:
+            assert old.apply_schema() == [1, 2, 3, 4, 5]
+            with pg.AccountsDB(old).transaction() as tx:
+                tx.execute("INSERT INTO users (id, email, created_at) "
+                           "VALUES (?, ?, ?)",
+                           ("user_a", "person@example.com", db.ts(1.5)))
+                tx.execute("INSERT INTO usage (job_id, user_id, "
+                           "seconds_billed, created_at) VALUES (?, ?, ?, ?)",
+                           ("j1", "user_a", 60.0, db.ts(3.0)))
+                tx.execute("INSERT INTO schema_migrations (version) "
+                           "VALUES (6)")
+        finally:
+            old.close()
+    capsys.readouterr()
+    database = pg.Database(url, max_size=4)
+    try:
+        assert database.apply_schema() == [6]
+        out = capsys.readouterr().out
+        assert "schema v6 is recorded, but its tables or columns are " \
+            "missing" in out
+        assert set(_pg_columns(database, "beta_emails")) == set(BETA_COLUMNS)
+        assert set(_pg_columns(database, "spend")) == set(SPEND_COLUMNS)
+        assert {"email_verified", "email_checked_at", "last_seen_at"} <= \
+            set(_pg_columns(database, "users"))
+        assert {"beta_seconds", "grant_id"} <= set(_pg_columns(database,
+                                                               "usage"))
+        st = pg.PgJobStore(database)
+        st.record_event("probe", None, {"n": 1})
+        st.prune_events(st.events(0)[-1]["at"] + 60)
+        assert st.events(0, kinds=("probe",)) == []
+        st.record_spend({"stage": "analyze", "owner_id": "user_a",
+                         "usd_providers": 0.25})
+        assert st.spend_sum(0) == 0.25
+        counts = pg_backup.export(database, str(tmp_path / "b.sql.gz"))
+        assert (counts["users"], counts["usage"], counts["spend"]) == (1, 1, 1)
+        with monkeypatch.context() as m:
+            m.setattr(accounts, "_conn", pg.AccountsDB(database))
+            assert accounts.get_user("user_a")["email_verified"] is None
+            assert accounts.used_seconds("user_a", 0) == 60.0
+            assert accounts.beta_get("person@example.com") is None
+        assert database.apply_schema() == []
+        assert "missing" not in capsys.readouterr().out
+        assert database.schema_version() == 6
+    finally:
+        database.close()
+
+
 def test_the_backup_metadata_matches_the_postgres_tables(pg_server):
     """Backups and the cutover copy pg.TABLES by pg.COLUMNS, converting by
     TIME / BOOL / JSON_COLUMNS: every column of every table, each with

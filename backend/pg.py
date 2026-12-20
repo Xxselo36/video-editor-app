@@ -90,7 +90,8 @@ def pool_max() -> int:
 
 # ── schema ───────────────────────────────────────────────────────────
 # Append new versions; never edit an applied one. Each runs once, in the
-# boot transaction that holds the schema advisory lock.
+# boot transaction that holds the schema advisory lock (and again where a
+# restore recorded it without its tables: _REAPPLY_IF_MISSING).
 
 _SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -276,7 +277,8 @@ END $$;
 # (beta_seconds / grant_id) and the spend ledger by account
 # (backend/jobs.py _SPEND_DDL). Additive only: code from before it runs
 # on a v6 database (apply_schema only warns). Part of TABLES. No grant
-# to cleo_worker: the API process writes the spend rows.
+# to cleo_worker: the API process writes the spend rows. All IF NOT
+# EXISTS: it may run again (_REAPPLY_IF_MISSING).
 _SCHEMA_V6 = """
 CREATE TABLE IF NOT EXISTS beta_emails (
     email_norm text COLLATE "C" PRIMARY KEY,
@@ -327,6 +329,34 @@ _SCHEMA_MIGRATIONS_DDL = (
     "version integer PRIMARY KEY, "
     "applied_at timestamptz NOT NULL DEFAULT now())"
 )
+
+# Migrations apply_schema runs again where the database records them
+# but lacks what they make (their DDL is all IF NOT EXISTS): tables and
+# indexes ("name"), columns ("table.column"). A restored dump of older
+# code is such a database: pg_backup.export before phase 2 recorded
+# every version the database had, but wrote only the DDL it knew — its
+# dump of a v6 database restores as v6 without v6's tables and columns.
+_REAPPLY_IF_MISSING: dict[int, tuple[str, ...]] = {
+    6: ("beta_emails", "spend", "spend_owner_at", "spend_at", "usage_grant",
+        "users.email_verified", "users.email_checked_at",
+        "users.last_seen_at", "usage.beta_seconds", "usage.grant_id"),
+}
+
+
+def _lacks(conn: psycopg.Connection, names: tuple[str, ...]) -> bool:
+    """Is one of `names` (_REAPPLY_IF_MISSING) missing from the
+    database?"""
+    relations = [n for n in names if "." not in n]
+    columns = [n for n in names if "." in n]
+    found = conn.execute(
+        "SELECT (SELECT count(*) FROM unnest(%s::text[]) AS r(name) "
+        "        WHERE to_regclass(r.name) IS NOT NULL), "
+        "       (SELECT count(*) FROM information_schema.columns "
+        "        WHERE table_schema = current_schema() "
+        "          AND table_name || '.' || column_name = ANY(%s))",
+        (relations, columns)).fetchone()
+    return (int(found[0]), int(found[1])) != (len(relations), len(columns))
+
 
 # Data tables, in restore order (backend/pg_backup.py, pg_cutover.py).
 TABLES = ("meta", "users", "subscriptions", "usage", "billing_events",
@@ -415,8 +445,11 @@ class Database:
 
     def apply_schema(self) -> list[int]:
         """Apply the migrations this database lacks, under an advisory
-        lock (one process at a time). Returns the versions applied."""
+        lock (one process at a time) — also one it records whose tables
+        or columns are missing (_REAPPLY_IF_MISSING). Returns the
+        versions applied."""
         applied: list[int] = []
+        again: list[int] = []
         with self.connection() as conn:
             conn.execute("SET LOCAL statement_timeout = 0")  # big indexes
             conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
@@ -426,15 +459,24 @@ class Database:
                 "SELECT version FROM schema_migrations")}
             for version, sql in MIGRATIONS:
                 if version in done:
-                    continue
+                    if not (version in _REAPPLY_IF_MISSING and _lacks(
+                            conn, _REAPPLY_IF_MISSING[version])):
+                        continue
+                    again.append(version)
                 conn.execute(sql)
-                conn.execute("INSERT INTO schema_migrations (version) "
-                             "VALUES (%s)", (version,))
+                if version not in done:
+                    conn.execute("INSERT INTO schema_migrations (version) "
+                                 "VALUES (%s)", (version,))
                 applied.append(version)
             newest = max(done | set(applied), default=0)
         if newest > MIGRATIONS[-1][0]:
             print(f"[db] WARNING: the database schema (v{newest}) is newer "
                   f"than this code (v{MIGRATIONS[-1][0]})", flush=True)
+        for version in again:
+            print(f"[db] WARNING: schema v{version} is recorded, but its "
+                  "tables or columns are missing (a restored dump of older "
+                  "code?): applied it again, what they hold starts empty",
+                  flush=True)
         if applied:
             print(f"[db] applied schema migration(s) {applied}", flush=True)
         return applied

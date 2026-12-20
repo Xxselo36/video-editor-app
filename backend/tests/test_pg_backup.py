@@ -362,3 +362,63 @@ def test_restored_database_is_not_the_media_owner(two_dbs, tmp_path):
         assert pg.AccountsDB(dst).read(ident) != adb.read(ident)
     finally:
         dst.close()
+
+
+# The release before phase 2 (schema v5): pg as it has it — no closed
+# beta tables (v6) and none of v6's columns.
+_V6_TABLES = ("beta_emails", "spend")
+_V6_COLUMNS = {"users": ("email_verified", "email_checked_at",
+                         "last_seen_at"),
+               "usage": ("beta_seconds", "grant_id")}
+
+
+def _as_the_release_before_phase_2(m) -> None:
+    """pg_backup.export, called after this, runs as that release's."""
+    m.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:5])
+    m.setattr(pg, "TABLES", tuple(t for t in pg.TABLES
+                                  if t not in _V6_TABLES))
+    m.setattr(pg, "COLUMNS", {
+        t: tuple(c for c in cols if c not in _V6_COLUMNS.get(t, ()))
+        for t, cols in pg.COLUMNS.items() if t not in _V6_TABLES})
+
+
+def test_a_dump_records_only_the_schema_versions_it_holds(
+        two_dbs, tmp_path, monkeypatch, capsys):
+    """Code older than its database (a code rollback, DEPLOY.md 7.8)
+    dumps the tables and columns it knows only, so it records only the
+    schema versions it knows: restored, the database says what it has,
+    and newer code applies its migrations on it again. Here the release
+    before phase 2 (v5) backs up a v6 database and phase 2 boots on the
+    restored dump: v6 is applied, its tables and columns are there —
+    not a database that says v6 without them."""
+    src, dst_url = two_dbs
+    dump = tmp_path / "older.sql.gz"
+    with monkeypatch.context() as m:
+        _as_the_release_before_phase_2(m)
+        counts = pg_backup.export(src, str(dump))
+    assert set(counts).isdisjoint(_V6_TABLES)
+    assert "database schema v6 is newer than this code (v5)" in \
+        capsys.readouterr().out
+    text = gzip.open(dump, "rt", encoding="utf-8").read()
+    assert "CREATE TABLE IF NOT EXISTS spend" not in text
+    assert "-- schema_version: 5\n" in text
+    assert [line.split("VALUES (")[1].split(",")[0]
+            for line in text.splitlines()
+            if line.startswith("INSERT INTO schema_migrations")] == [
+                "1", "2", "3", "4", "5"]
+    assert pg_backup.restore(dst_url, str(dump)) == counts
+    dst = pg.Database(dst_url, max_size=2)
+    try:
+        assert dst.schema_version() == 5
+        assert dst.apply_schema() == [6]
+        st = pg.PgJobStore(dst)
+        st.record_spend({"stage": "analyze", "owner_id": "user_1",
+                         "usd_providers": 0.5})
+        assert st.spend_sum(0) == 0.5
+        read = pg.AccountsDB(dst).read
+        [user] = read("SELECT * FROM users WHERE id = 'user_1'")
+        assert user["email"] == "Person@Example.com"
+        assert user["email_verified"] is None       # not in that dump
+        assert read("SELECT count(*) AS n FROM beta_emails") == [{"n": 0}]
+    finally:
+        dst.close()
