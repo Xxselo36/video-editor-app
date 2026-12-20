@@ -448,8 +448,55 @@ class BudgetScope:
               variants, all verified through one mailbox; an account
               deleted and made again) share the grant's minutes, so they
               share the budget those minutes stand for: one person, one
-              budget, however many accounts."""
+              budget, however many accounts.
+    grant:    the running beta grant, if any: its months bound the
+              budgets' windows (day_from, month_from)."""
     accounts: tuple[str, ...]
+    grant: BetaGrant | None = None
+
+    def _starts(self, t: float) -> tuple[float, float | None]:
+        """(start of the grant month `t` is in, start of the one before
+        it — None in the first)."""
+        g = self.grant
+        start = g.month(t)[0]
+        return start, (g.month(start - 1)[0] if start > g.activated_at
+                       else None)
+
+    def day_from(self, t: float) -> float | None:
+        """The 24 h budget's window never reaches back before this at
+        time `t`: the start of the grant month `t` is in, once the grant
+        has renewed (new minutes, a new day: an honest account that used
+        a whole month on its last day uses the next one's at once). None
+        in the grant's first month and without a grant."""
+        if self.grant is None:
+            return None
+        start, _ = self._starts(t)
+        return start if start > self.grant.activated_at else None
+
+    def month_from(self, t: float) -> float | None:
+        """The 30-day budget's window never reaches back before this:
+        the start of the grant month before `t`'s, from the third month
+        on — at most two grant months count (a 28-day month would let 30
+        days hold three). None before and without a grant."""
+        if self.grant is None:
+            return None
+        _, before = self._starts(t)
+        return (before if before is not None
+                and before > self.grant.activated_at else None)
+
+    def renewals(self, now: float, until: float) -> list[float]:
+        """The grant's month starts after `now`, up to `until` (the
+        windows' starts move there: guard's resets_at)."""
+        out: list[float] = []
+        if self.grant is None:
+            return out
+        t = now
+        while True:
+            end = self.grant.month(t)[1]
+            if end <= t or end > until or end >= self.grant.until:
+                return out
+            out.append(end)
+            t = end
 
 
 def budget_scope(user_id: str, now: float | None = None) -> BudgetScope:
@@ -457,15 +504,18 @@ def budget_scope(user_id: str, now: float | None = None) -> BudgetScope:
     beta grant, the account and the others on that grant — those that
     drew minutes on it (accounts.grant_accounts) and those whose cached,
     verified address has its key now (key_accounts: also before their
-    first upload, e.g. with projects taken over from the open beta); else
-    the account alone. Cached data only, never the network."""
+    first upload, e.g. with projects taken over from the open beta) —
+    and the grant, whose months bound the windows; else the account
+    alone. Cached data only, never the network."""
     ent = accounts.entitlement(user_id, None, now)
     shared: set[str] = set()
+    grant = None
     if ent is not None and ent.beta is not None and not ent.unlimited:
-        shared.update(accounts.grant_accounts(ent.beta.id))
-        shared.update(key_accounts(ent.beta.email_norm))
+        grant = ent.beta
+        shared.update(accounts.grant_accounts(grant.id))
+        shared.update(key_accounts(grant.email_norm))
     shared.discard(user_id)
-    return BudgetScope((user_id, *sorted(shared)))
+    return BudgetScope((user_id, *sorted(shared)), grant)
 
 
 # key_accounts(): the verified addresses' keys → their accounts, as this

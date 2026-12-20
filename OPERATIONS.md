@@ -497,8 +497,12 @@ Konto) zählen zusammen: sie teilen sich die Minuten der Freigabe und
 ein Budget — darum kann auch ein Konto ohne eigene Kosten betroffen
 sein (Dashboard → Konten: dieselbe Adresse). Neue Uploads, Exporte und
 Nachtranskriptionen dieses Kontos warten bis `resets_at` (die Web-App
-nennt die Uhrzeit); Bearbeiten und Herunterladen gehen weiter, andere
-Konten merken nichts. Ein ehrliches Konto erreicht seine Minutengrenze
+nennt die Uhrzeit); Bearbeiten und Herunterladen gehen weiter, Konten
+anderer Adressen merken nichts. Mit einem neuen Freigabe-Monat beginnt auch ein
+neues Budget: was im Vormonat verbraucht wurde, zählt für die 24 h
+nicht mehr, für die 30 Tage höchstens der Vormonat — wer am letzten Tag
+eines Monats alle Minuten nutzt, kann am ersten des nächsten weiter
+machen. Ein ehrliches Konto erreicht seine Minutengrenze
 lange vorher — trifft es jemanden, im Dashboard → Konten nachsehen
 (Kosten 24 h / 30 Tage, Budget in %, Videos): Endlosschleife,
 Missbrauch, oder sind die Budgets zu knapp? Dann

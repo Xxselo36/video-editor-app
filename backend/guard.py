@@ -40,11 +40,17 @@ B30 = CLEO_GUARD_MONTH_FACTOR (1.5) × M × 0.10 — a beta account 22.50
 and 45 USD. What counts is the spend of the account's budget scope
 (access.budget_scope): with a beta grant, every account on that grant —
 one approved address's Gmail variants or a re-created account share the
-grant's minutes, and so one budget, not one each. At a budget new paid
-work is refused (429 usage_limit) until the window's sum is under it
-again: `resets_at` is when enough of its oldest bookings have left the
-window. An honest account meets its visible minutes long before either
-(backend plan D6).
+grant's minutes, and so one budget, not one each. A grant's months
+bound the windows (access.BudgetScope): new minutes, a new budget — the
+24 h never reach back before the current grant month once the grant
+has renewed, the 30 days never before the month before it (B1 is sized
+for one grant month's minutes, B30 for two; without the bound a heavy
+honest account that used a month's minutes on its last day met B1
+after 144 of the next month's 300). At a budget new paid work is
+refused (429 usage_limit) until the window's sum is under it again:
+`resets_at` is when enough of its oldest bookings have left the window,
+or the next grant month, whichever is first. An honest account meets
+its visible minutes long before either (backend plan D6).
 
 The breaker (D7, the last resort for everyone): the provider spend of
 the last 24 h — anonymous jobs' included, the owner's and the cost
@@ -78,7 +84,7 @@ import sys
 import threading
 import time
 from collections import defaultdict
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from backend import access
 from backend.auth import SERVICE_USER, User
@@ -252,6 +258,48 @@ def _resets_at(rows: list[dict[str, Any]], now: float, span: float,
     return float(math.ceil(float(inside[-1]["at"]) + span))
 
 
+# A budget's window bound: when, at a time, its window starts at the
+# earliest (access.BudgetScope.day_from / month_from), or None.
+_Bound = Callable[[float], "float | None"]
+
+
+def _bounds(counted: access.BudgetScope | None
+            ) -> dict[str, _Bound | None]:
+    """Each window's bound: the grant's months keep earlier grant
+    months' spend out (access.BudgetScope)."""
+    if counted is None:
+        return {"day": None, "month": None}
+    return {"day": counted.day_from, "month": counted.month_from}
+
+
+def _window_start(t: float, span: float, bound: _Bound | None) -> float:
+    """Where a window of `span` seconds up to `t` starts: `span` back,
+    or later where its bound says so."""
+    start = t - span
+    at = bound(t) if bound is not None else None
+    return start if at is None else max(start, at)
+
+
+def _free_at(rows: list[dict[str, Any]], now: float, span: float,
+             budget: float, bound: _Bound | None,
+             jumps: list[float]) -> float | None:
+    """None while the window of `span` up to `now` (from its bound on)
+    is under `budget`; else when it is under again: its bookings leave
+    it `span` after their time, oldest first (_resets_at), and all that
+    is before its bound when the bound moves (`jumps`: the times it
+    does, a new grant month) — whichever frees it first."""
+    times = [now, *sorted(j for j in jumps if now < j <= now + span)]
+    for i, t in enumerate(times):
+        start = _window_start(t, span, bound)
+        inside = [r for r in rows if float(r["at"]) >= start]
+        at = _resets_at(inside, t, span, budget)
+        if at is None:
+            return None if i == 0 else float(math.ceil(t))
+        if i + 1 == len(times) or at <= times[i + 1]:
+            return at
+    return None
+
+
 def _budget_refusal(user_id: str, minutes: float | None, now: float,
                     rows: list[dict[str, Any]] | None = None,
                     counted: access.BudgetScope | None = None
@@ -260,25 +308,30 @@ def _budget_refusal(user_id: str, minutes: float | None, now: float,
     account's budgets (an allowance of `minutes`) has reached one of
     them, else None. What counts: the spend of every account in its
     budget scope (access.budget_scope — the accounts of one beta grant
-    share one budget). Over both: the one that frees later (until then
-    nothing may start anyway). Reads the scope and the ledger unless
-    given (`counted`; `rows`: the scope's bookings of the last 30 days);
-    a read that fails raises."""
+    share one budget) within each window, which never reaches back into
+    an earlier grant month than its bound allows (new minutes, a new
+    budget: BudgetScope.day_from / month_from). Over both: the one that
+    frees later (until then nothing may start anyway). Reads the scope
+    and the ledger unless given (`counted`; `rows`: the scope's bookings
+    of the last 30 days); a read that fails raises."""
     day, month = budgets(minutes)
     windows = [(scope, span, budget) for scope, span, budget in (
         ("day", DAY_S, day), ("month", MONTH_S, month)) if budget is not None]
     if not windows:
         return None
+    if counted is None:
+        counted = access.budget_scope(user_id, now)
     if rows is None:
-        if counted is None:
-            counted = access.budget_scope(user_id, now)
         rows = store.spend_rows(now - max(span for _, span, _ in windows),
                                 owner_ids=counted.accounts)
+    bounds = _bounds(counted)
+    jumps = counted.renewals(now, now + MONTH_S)
     over: list[tuple[float, str, float, float]] = []
     for scope, span, budget in windows:
-        at = _resets_at(rows, now, span, budget)
+        at = _free_at(rows, now, span, budget, bounds[scope], jumps)
         if at is not None:
-            over.append((at, scope, _total(rows, now - span), budget))
+            over.append((at, scope, _total(rows, _window_start(
+                now, span, bounds[scope])), budget))
     if not over:
         return None
     at, scope, usd, budget = max(over, key=lambda o: o[0])
@@ -546,12 +599,15 @@ def user_spend(user_id: str, now: float | None = None, *,
     own = [r for r in rows if r.get("owner_id") == user_id]
     limit = _budget_refusal(user_id, minutes, now, rows=rows,
                             counted=counted)
+    bounds = _bounds(counted)
     return {"usd_24h": _usd(_total(own, now - DAY_S)),
             "usd_7d": _usd(_total(own, now - WEEK_S)),
             "usd_30d": _usd(_total(own, now - MONTH_S)),
             "day_budget_usd": _usd(day), "month_budget_usd": _usd(month),
-            "day_pct": _pct(_total(rows, now - DAY_S), day),
-            "month_pct": _pct(_total(rows, now - MONTH_S), month),
+            "day_pct": _pct(_total(rows, _window_start(
+                now, DAY_S, bounds["day"])), day),
+            "month_pct": _pct(_total(rows, _window_start(
+                now, MONTH_S, bounds["month"])), month),
             "limited_until": limit.resets_at if limit is not None else None,
             "unlimited": minutes is None, "allowance_minutes": minutes}
 
@@ -601,8 +657,11 @@ def snapshot(now: float | None = None) -> dict[str, Any]:
             counted = scopes.get(owner_id) or access.budget_scope(
                 owner_id, now)
             rows = [r for a in counted.accounts for r in by_owner.get(a, ())]
-            sums = [(_total(rows, now - span), budget) for span, budget in (
-                (DAY_S, day), (MONTH_S, month)) if budget is not None]
+            bounds = _bounds(counted)
+            sums = [(_total(rows, _window_start(now, span, bounds[name])),
+                     budget) for name, span, budget in (
+                ("day", DAY_S, day), ("month", MONTH_S, month))
+                if budget is not None]
             if any(_reached(usd, budget / 2) for usd, budget in sums):
                 half += 1
             if any(_reached(usd, budget) for usd, budget in sums):

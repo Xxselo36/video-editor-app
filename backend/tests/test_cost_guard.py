@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -733,3 +734,110 @@ def test_accounts_of_the_address_share_it_before_drawing_on_the_grant(
     # out of it (until it drew on the grant: then it stays in)
     accounts.set_identity("user_dots", "elsewhere@example.com", True)
     assert "user_dots" not in access.budget_scope("user_alias2").accounts
+
+
+# ── grant months: new minutes, a new budget ─────────────────────────
+
+# The heavy-but-honest profile the budgets were sized for (D6): a
+# 30-minute video with three full exports and its whole span budget,
+# 1.52 USD — per source minute:
+PER_MIN = 1.52 / 30
+HOUR = 3600.0
+HEAVY = "heavy@example.com"
+
+
+def _grant_month_starting_at(boundary: float) -> float:
+    """An activation time from which a grant month starts exactly at
+    `boundary` (one or two months back: a month start on the 29th-31st
+    may need a longer month to count from)."""
+    for k in (1, 2):
+        act = accounts.add_months(boundary, -k)
+        if accounts.add_months(act, k) == boundary:
+            return act
+    raise AssertionError("no activation found")
+
+
+def _heavy_account(beta_add, act, uid="user_heavy"):
+    accounts.set_identity(uid, HEAVY, True, now=act)
+    beta_add(HEAVY, now=act - 60, activated_at=act, user_id=uid)
+
+
+def test_an_honest_account_uses_a_new_grant_month_at_once(
+        client, r2, guard, gate, beta_add, monkeypatch):
+    """The reviewer's case: a grant month began 2 h ago. The last one's
+    300 minutes were used 20 h ago (15.20 USD at the heavy-but-honest
+    rate), 150 of the new month's an hour ago (7.60 USD): 22.80 USD in
+    24 h — over 22.50, but the spend of an earlier grant month is not
+    this month's. GET /me shows 150 minutes left, and a 10-minute
+    upload goes through (D6: an honest account meets its minutes
+    first)."""
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    gate("on")
+    guard("on")
+    now = time.time()
+    boundary = float(math.floor(now - 2 * HOUR))
+    _heavy_account(beta_add, _grant_month_starting_at(boundary))
+    h = _as("user_heavy", HEAVY)
+    accounts.charge("job_k", "user_heavy", 300 * 60, now=now - 20 * HOUR)
+    store.record_spend({"at": now - 20 * HOUR, "owner_id": "user_heavy",
+                        "stage": "analyze", "usd_providers": 300 * PER_MIN})
+    accounts.charge("job_k1", "user_heavy", 150 * 60, now=now - HOUR)
+    store.record_spend({"at": now - HOUR, "owner_id": "user_heavy",
+                        "stage": "analyze", "usd_providers": 150 * PER_MIN})
+    me = client.get("/me", headers=h).json()
+    assert me["minutes"]["remaining_seconds"] == 150 * 60
+    r = client.post("/uploads/presign", headers=h,
+                    json={"filename": "a.mp4", "size": 1234,
+                          "duration": 600})
+    assert r.status_code == 200, r.json()
+    spend = G.user_spend("user_heavy")
+    assert spend["day_pct"] == round(100 * 150 * PER_MIN / 22.5, 1)
+    assert spend["usd_24h"] == pytest.approx(450 * PER_MIN, abs=1e-4)
+    assert G.snapshot()["users_at_limit"] == 0
+
+
+def test_within_a_grant_month_the_day_budget_holds(spent, beta_add):
+    """The new month's own spend still meets the 24 h budget: 22.50 USD
+    since its start is refused, and free again when the bookings leave
+    the 24 h — or at the next grant month, if that comes first."""
+    now = time.time()
+    boundary = float(math.floor(now - 2 * HOUR))
+    act = _grant_month_starting_at(boundary)
+    _heavy_account(beta_add, act)
+    row = spent("user_heavy", 22.5, ago=HOUR)
+    e = _check("user_heavy")
+    assert (e.scope, e.usd) == ("day", pytest.approx(22.5))
+    assert e.resets_at == math.ceil(row["at"] + DAY)
+    # 2 h before the next grant month: that frees it, not the 24 h
+    nxt = accounts.add_months(act, 2 if accounts.add_months(
+        act, 1) == boundary else 3)
+    t = nxt - 2 * HOUR
+    store._truncate_spend_for_tests()
+    store.record_spend({"at": t - HOUR, "owner_id": "user_heavy",
+                        "stage": "render", "usd_providers": 22.5})
+    e = G._refusal(User(id="user_heavy"), export=False, now=t)
+    assert e.scope == "day" and e.resets_at == math.ceil(nxt)
+
+
+def test_three_grant_months_in_30_days_are_two(beta_add, monkeypatch):
+    """A 28-day grant month lets a 30-day window hold three of them: 300
+    minutes at the end of the first, all of the short one, 300 at the
+    start of the third — 45.60 USD at the heavy-but-honest rate, over
+    45. The 30 days never reach back before the month before the
+    current one, so the honest account isn't refused; a heavy month in
+    the current and the last still counts."""
+    act = datetime(2026, 1, 28, 12, tzinfo=timezone.utc).timestamp()
+    m1, m2 = accounts.add_months(act, 1), accounts.add_months(act, 2)
+    assert m2 - m1 == 28 * DAY                   # Feb 28 → Mar 28
+    _heavy_account(beta_add, act)
+    month = 300 * PER_MIN
+    for at in (m1 - 6 * HOUR, m1 + 10 * DAY, m2 + HOUR):
+        store.record_spend({"at": at, "owner_id": "user_heavy",
+                            "stage": "analyze", "usd_providers": month})
+    now = m2 + 2 * HOUR                          # 30 days hold all three
+    assert now - (m1 - 6 * HOUR) < 30 * DAY
+    assert G._refusal(User(id="user_heavy"), export=False, now=now) is None
+    store.record_spend({"at": m1 + 20 * DAY, "owner_id": "user_heavy",
+                        "stage": "render", "usd_providers": 30.0})
+    e = G._refusal(User(id="user_heavy"), export=False, now=now)
+    assert e.scope == "month"
