@@ -185,13 +185,14 @@ Redeploy).
 
 | Code | Bedeutung | Tun |
 |---|---|---|
-| `spend_high` | Die Verarbeitung der letzten 24 h hat mindestens `CLEO_SPEND_ALERT_USD_PER_DAY` gekostet (Railway-Variable, Standard **10 USD**; Kosten-Tests nicht mitgezählt) | wie „Spend above COST_ALERT_USD_PER_DAY“ unten: `/admin/costs` **lokal** ansehen. Erwartetes Wachstum: Variable anheben (dann neu deployen) |
-| `spend_cap` | Der Tagesdeckel ist erreicht (siehe **„Tagesdeckel für Ausgaben“** unten): neue Uploads bekommen 503 `beta_full_today` („Die Beta ist für heute voll“), ab dem doppelten Deckel auch neue Exporte. Was schon läuft, läuft zu Ende | `/admin/costs` lokal ansehen: Missbrauch (ein Absender, viele Uploads) oder echtes Wachstum? Der Deckel löst sich von selbst, sobald die Ausgaben der letzten 24 h darunter fallen. Ist er zu knapp: `CLEO_SPEND_CAP_USD_PER_DAY` auf Railway anheben und neu deployen (`0` schaltet ihn aus, nur im Notfall) |
+| `spend_high` | Die Verarbeitung der letzten 24 h hat mindestens `CLEO_SPEND_ALERT_USD_PER_DAY` gekostet (Railway-Variable, Standard **10 USD**; Kosten-Tests nicht mitgezählt). Mit `CLEO_COST_GUARD=on`: die Provider-Kosten (Groq, Claude, Modal; deine eigenen mitgezählt, die Railway-Schätzung nicht) — dann die Variable auf **50** | wie „Spend above COST_ALERT_USD_PER_DAY“ unten: `/admin/costs` **lokal** ansehen. Erwartetes Wachstum: Variable anheben (dann neu deployen) |
+| `spend_cap` | Der Tagesdeckel ist erreicht (siehe **„Tagesdeckel für Ausgaben“** unten): neue Uploads bekommen 503 `beta_full_today` („Die Beta ist für heute voll“), ab dem doppelten Deckel auch neue Exporte. Was schon läuft, läuft zu Ende. Mit `CLEO_COST_GUARD=on` heißt der Code: die **Notbremse** hat ausgelöst (siehe „Geschlossene Beta (Phase 2)“ unten) | `/admin/costs` lokal ansehen: Missbrauch (ein Absender, viele Uploads) oder echtes Wachstum? Der Deckel löst sich von selbst, sobald die Ausgaben der letzten 24 h darunter fallen. Ist er zu knapp: `CLEO_SPEND_CAP_USD_PER_DAY` auf Railway anheben und neu deployen (`0` schaltet ihn aus, nur im Notfall) |
 | `analyses_failing` | In den letzten 24 h sind mindestens 3 Analysen aus **unseren** Gründen gescheitert, und das sind mehr als 20 % der beendeten (nicht mitgezählt: Kosten-Tests und Dateien, die nichts taugen: `no_audio`, `no_video`, `no_speech`, `unreadable_video`, zu kurz/zu lang; scheitert ffmpeg aus **unseren** Gründen, heißt das auch `unreadable_video` und zählt mit) | **Ops inspect** starten: „analyses and renders“ zeigt die Fehlercodes. `analyze_unavailable` / `modal_failed` → Modal (siehe die Modal-Alarme unten, `modal app logs cleocuts-render` **lokal**), `transcription_unavailable` → Groq, `processing_interrupted` → Neustarts / `→ dead` im Railway-Log. Kam es nach einem Deploy: den letzten guten Stand wieder deployen |
 | `breaker_open` | Ein Provider-Breaker der Warteschlange ist offen: Groq lehnt ab, Anthropics Ausgabenlimit ist erreicht oder Modal nimmt nichts an. Analysen warten (Anthropic: danach ohne LLM-Schritte), Renders ohne Hooks/Post-Text | **Ops inspect** → „task queue now“ zeigt, welcher; dann die passende Zeile unter „Task-Warteschlange“ unten (Groq-Kontingent, Anthropic Console → Limits, Modal → „Modal spend limit reached“) |
 | `backup_stale` | Nur mit Postgres: seit 36 h kein nächtlicher Dump in R2 (oder noch nie, oder R2 fehlt) | Railway-Log nach `[backup] Postgres backup FAILED` durchsuchen (ERROR, nennt den Grund); in der Railway-Shell `python -m backend.pg_backup run`; R2-Zugang/Bucket prüfen (DEPLOY.md 8.4) |
 | `anthropic_key` | `ANTHROPIC_API_KEY` fehlt auf Railway oder Anthropic lehnt ihn ab (401/403): **jeder Export kommt ohne Post-Text und Hashtags**, keine Bonus-Clips | Anthropic Console → API Keys → neuen Key anlegen, auf Railway eintragen, neu deployen. Denselben Key im Modal-Secret `cleocuts-ai` erneuern (die Analyse auf Modal nutzt ihn für die Text-Bereinigung; dieser Check sieht das Secret nicht) |
 | `groq_key` | `GROQ_API_KEY` fehlt auf Railway oder Groq lehnt ihn ab: die Nachtranskription im Editor und Analysen auf Railway (Rückfall, wenn Modal fehlt) scheitern | Groq-Konsole → neuen Key, auf Railway und im Modal-Secret `cleocuts-ai` eintragen, neu deployen |
+| `access_config` | Die Zugangs-Schalter der geschlossenen Beta passen so nicht zusammen — meist kommt **niemand** an die Verarbeitung (auch du nicht). Den Grund nennt das Dashboard (Warnung `access_config` mit Detail) und die Startzeile im Railway-Log `[access] WARNING: access_config <detail>`: `identity_unavailable` (Gate oder Owner-Liste an, aber `CLERK_SECRET_KEY` fehlt: keine Adresse kann bestätigt werden), `auth_off` (Gate `on`, aber `CLERK_ISSUER` fehlt: alle bekommen 401), `gate_invalid` (Tippfehler in `CLEO_ACCESS_GATE`, gilt als `on`), `owner_invalid` (ein Eintrag in `CLEO_OWNER_EMAILS` ist keine Adresse), `claim_until_invalid` (`CLEO_ANON_CLAIM_UNTIL` unlesbar: Übernehmen alter Projekte gesperrt) | die genannte Variable auf Railway richtigstellen und neu deployen; eilt es, `CLEO_ACCESS_GATE=shadow` (niemand wird abgewiesen) und dann in Ruhe suchen. Siehe **„Geschlossene Beta (Phase 2): was tun?“** unten |
 | `status_error` | Eine Prüfung konnte nicht laufen (meist die Datenbank) | `/ready` ansehen (Monitor „API bereit“); Railway-Log nach `[status]` durchsuchen (nennt die Prüfung und die Fehlerklasse) |
 
 Die Key-Zustände zeigt auch **Ops inspect** („provider keys“: ok,
@@ -396,12 +397,157 @@ mit dem Secret `CLEO_ADMIN_TOKEN`; das Log zeigt nur Zahlen und Codes).
 | `DISK: … server_storage_full`, `ROOM: … does not fit` | das Volume (`CLEO_TMP_ROOT`) ist für das Video zu klein | Railway-Volume vergrößern, oder `CLEO_TMP_ROOT` auf die Container-Platte legen (DEPLOY.md 10.6) |
 | `RATE: … too_many_uploads` | `CLEO_UPLOAD_INITS_PER_HOUR` erreicht (Standard 20 Upload-Starts pro Stunde und Besucher: multipart init, presign und `POST /jobs` mit Datei) | gehäuft von wenigen Absendern: Missbrauch, nichts tun; sonst Limit anheben |
 | `QUEUE: … server_busy` | mehr als `CLEO_MAX_QUEUE` Analysen warten (mit Warteschlange: der Wert unter „limits in effect“, mit Modal standardmäßig 200) | `CLEO_MAX_RUNNING_INGEST` / Queue prüfen |
-| `SPEND CAP: … beta_full_today` | der Tagesdeckel `CLEO_SPEND_CAP_USD_PER_DAY` ist erreicht | siehe „Tagesdeckel für Ausgaben“ und `/status` `spend_cap` |
+| `SPEND CAP: … beta_full_today` | der Tagesdeckel `CLEO_SPEND_CAP_USD_PER_DAY` ist erreicht — mit `CLEO_COST_GUARD=on` die Notbremse `CLEO_BREAKER_USD_PER_DAY` | siehe „Tagesdeckel für Ausgaben“, „Geschlossene Beta (Phase 2)“ und `/status` `spend_cap` |
 | `LEAK?: …` | Upload-Plätze ohne Worker, älter als 10 min | verfallen nach `CLEO_UPLOAD_ENTRY_TTL_S` (2 h) von selbst |
+
+Mit der geschlossenen Beta stehen in den Ablehnungen auch `no_access`
+(angemeldet ohne Freigabe), `quota_exceeded` (Minuten leer) und
+`usage_limit` (Kostenbremse des Kontos) — gewollte Antworten, kein
+Defekt; wer betroffen ist, zeigt das Dashboard (siehe unten).
 
 Eine Analyse, während der das Volume unter `CLEO_MIN_FREE_GB` fällt,
 bricht ab (ihr ffmpeg wird beendet) und endet als `server_storage_full`
 mit Rückerstattung — im Log `disk guard: … under the … GB floor`.
+
+## Geschlossene Beta (Phase 2): was tun?
+
+Schalter, Reihenfolge und Rollback: DEPLOY.md 7.5–7.8. Hier das
+Tagesgeschäft. Dein Werkzeug ist das Dashboard (`/app/admin`, nur für
+dich): Warnungen, Beta-Liste, Kosten, Videos, Konten. Notweg ohne
+Dashboard: dieselben Routen mit dem Admin-Token, **lokal** im Terminal
+(nie in einem Workflow — das Log ist öffentlich), Adressen nur im
+JSON-Body, nie in der URL:
+
+```bash
+export CLEO_ADMIN_TOKEN=…   # derselbe Wert wie auf Railway
+A=https://api.cleocuts.com
+curl -s -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" $A/admin/overview | python3 -m json.tool | less
+curl -s -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" $A/admin/beta | python3 -m json.tool | less
+curl -s -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" "$A/admin/users?sort=usd_30d" | python3 -m json.tool | less
+curl -s -X POST -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"emails": ["person@example.com"]}' $A/admin/beta          # freigeben
+curl -s -X POST -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"emails": ["person@example.com"]}' $A/admin/beta/remove   # entfernen
+```
+
+Das Backend schreibt nie Adressen ins Log, in Events oder nach Sentry —
+nur Zahlen und Codes. Darum steht dort auch nicht, *wer* betroffen ist:
+das zeigt nur das Dashboard.
+
+### „Ich bin freigegeben, bekomme aber keinen Zugang“
+
+Die Web-App zeigt dann „Dieses Konto ist nicht in der Beta“, die API
+antwortet 403 `no_access`. Der Reihe nach:
+
+1. **Dashboard → Beta-Liste:** steht die Adresse da, und mit welchem
+   Zustand? *Entfernt* oder *abgelaufen* (12 Monate ab der ersten
+   Anmeldung vorbei): neu hinzufügen — die nächste Anmeldung startet
+   12 neue Monate, mit derselben Freigabe. *Fehlt*: hinzufügen.
+2. **Dashboard → Konten:** mit welcher Adresse ist die Person
+   angemeldet? Oft eine andere als die freigegebene (zweite
+   Google-Adresse, Firmen- statt Privatadresse). Dann entweder diese
+   Adresse freigeben oder die Person meldet sich mit der freigegebenen
+   neu an („Mit einer anderen E-Mail anmelden“). Groß-/Kleinschreibung
+   ist egal, bei Gmail auch Punkte und `+…`.
+3. **Bestätigt?** Nur eine bestätigte, primäre Adresse zählt. In Clerk
+   → Users die Person öffnen: steht die Adresse auf *unverified*, muss
+   sie den Bestätigungslink/-code abschließen (oder neu registrieren).
+4. **Gerade erst geändert?** Das Backend fragt die Adresse höchstens
+   alle 6 h neu bei Clerk ab (`CLEO_IDENTITY_TTL_S`). Hat die Person die
+   primäre Adresse in Clerk gewechselt, gilt die neue spätestens nach
+   6 h — schneller: abmelden und neu anmelden hilft nicht, nur warten
+   oder die Variable vorübergehend senken.
+5. **Betrifft es alle?** Dann ist es die Einrichtung: `/status` zeigt
+   `access_config` (siehe die Tabelle oben) oder das Dashboard
+   `identity_lookup_failing` (siehe unten).
+
+Eine freigegebene Adresse zählt vor der ersten Anmeldung **nichts**
+(Zustand „noch nicht angemeldet“): ihre 12 Monate beginnen erst dann.
+
+### Du wirst nicht als Owner erkannt
+
+Nach dem Anmelden fehlt „Admin“ in den Einstellungen, `GET /me` zeigt
+`"owner": false`, das Dashboard antwortet 404. Prüfen: steht in
+`CLEO_OWNER_EMAILS` genau die **primäre, bestätigte** Adresse deines
+Clerk-Kontos (Tippfehler? `/status` meldet `owner_invalid`, wenn ein
+Eintrag keine Adresse ist)? Ist `CLERK_SECRET_KEY` auf Railway gesetzt
+(sonst `access_config identity_unavailable`)? Bis es geht:
+`CLEO_ACCESS_GATE=shadow` (niemand wird abgewiesen, auch du nicht), die
+Beta-Liste über den Notweg mit dem Admin-Token pflegen.
+
+### Minuten aufgebraucht (402 `quota_exceeded`)
+
+Die Person hat in ihrem Freigabe-Monat ihre 300 Minuten hochgeladen.
+Die Antwort nennt `resets_at`: dann beginnt ihr nächster Monat mit
+neuen Minuten (im letzten der 12 Monate fehlt `resets_at`: es kommen
+keine mehr). Gezählt wird nur die Länge hochgeladener Videos;
+Bearbeiten und Exportieren kosten keine Minuten. Mehr für alle:
+`CLEO_BETA_MINUTES` anheben. Für eine einzelne Person gibt es keinen
+Hebel außer Entfernen und neu Hinzufügen — ihre nächste Anmeldung
+startet dann neue 12 Monate mit vollen Minuten; nur bewusst einsetzen.
+Du selbst hast keine Minutengrenze.
+
+### 429 `usage_limit` (Kostenbremse eines Kontos)
+
+Nur mit `CLEO_COST_GUARD=on`. Ein Konto hat in 24 h mindestens sein
+Tagesbudget (Beta: 22,50 USD) oder in 30 Tagen sein Monatsbudget
+(45 USD) an Provider-Kosten verursacht. Neue Uploads, Exporte und
+Nachtranskriptionen dieses Kontos warten bis `resets_at` (die Web-App
+nennt die Uhrzeit); Bearbeiten und Herunterladen gehen weiter, andere
+Konten merken nichts. Ein ehrliches Konto erreicht seine Minutengrenze
+lange vorher — trifft es jemanden, im Dashboard → Konten nachsehen
+(Kosten 24 h / 30 Tage, Budget in %, Videos): Endlosschleife,
+Missbrauch, oder sind die Budgets zu knapp? Dann
+`CLEO_GUARD_DAY_FACTOR` / `CLEO_GUARD_MONTH_FACTOR` anheben (gilt für
+alle). Warnungen im Dashboard: `user_near_limit` (ab 50 % eines
+Budgets), `user_at_limit`.
+
+### 503 `beta_full_today` mit der Kostenbremse an (Notbremse)
+
+Mit `CLEO_COST_GUARD=on` ist das die globale Notbremse: die
+Provider-Kosten der letzten 24 h aller Konten (anonyme Jobs mitgezählt,
+deine eigenen und Kosten-Tests nicht) haben `CLEO_BREAKER_USD_PER_DAY`
+(100 USD) erreicht — keine neuen Uploads mehr, ab dem Doppelten auch
+keine Exporte. Laufendes läuft zu Ende; **dich hält sie nie auf**.
+`/status` meldet `spend_cap`, im Railway-Log steht einmal pro
+Zustandswechsel eine ERROR-Zeile `[guard] BREAKER: …` (nur Zahlen), das
+Dashboard zeigt die Bremse unter Kosten. Sie löst sich von selbst,
+sobald die Summe der letzten 24 h darunter fällt. Bei 100 USD am Tag
+ist das kein einzelnes Konto (die Kostenbremse pro Konto greift viel
+früher): Dashboard → Kosten und Konten ansehen — viele neue Konten auf
+einmal? Ein Fehler, der Kosten erzeugt (Modal-Schleife)? Ist es echtes
+Wachstum: `CLEO_BREAKER_USD_PER_DAY` anheben. Die harte Grenze bleiben
+die Spend-Limits bei Modal, Anthropic und Groq.
+
+### Schattenbetrieb auswerten (`shadow_refusals`)
+
+Mit `CLEO_ACCESS_GATE=shadow` und/oder `CLEO_COST_GUARD=shadow` wird
+niemand abgewiesen; das Dashboard zählt, was `on` abgelehnt hätte
+(Warnung `shadow_refusals`, in der Übersicht nach Code). Erwartet:
+`no_access` von Anmeldungen ohne Freigabe. Unerwartet: `no_access` von
+Leuten, die freigegeben sein sollten (→ „Ich bin freigegeben …“ oben),
+`quota_exceeded` bei normaler Nutzung, Treffer der Kostenbremse bei
+ehrlichen Konten. Erst wenn das ruhig ist, den Schalter auf `on`.
+
+### `identity_lookup_failing` (Clerk antwortet nicht)
+
+Das Backend konnte für Konten, die in der letzten Stunde aktiv waren,
+die Adresse bei Clerk nicht nachschlagen. Wer schon einmal erkannt
+wurde, behält seinen Zugang (die gespeicherte Adresse gilt weiter);
+neue Konten warten, bis Clerk wieder antwortet. Prüfen: Clerk-Status,
+`CLERK_SECRET_KEY` auf Railway (abgelaufen, gerollt, falsche Instanz?),
+im Railway-Log `[identity] Clerk user lookup failed: HTTP …` (nur
+Status oder Fehlerklasse).
+
+### Adresse entfernen oder ganz löschen
+
+Entfernen (Dashboard oder `/admin/beta/remove`) stoppt neue Uploads
+und Exporte sofort; Laufendes läuft zu Ende, Projekte bleiben ansehbar.
+Die Zeile bleibt als „entfernt“ stehen. **Löschen** (Löschanfrage nach
+DSGVO): `/admin/beta/remove` mit `"forget": true` — die Zeile mit der
+Adresse verschwindet, die Minuten-Buchungen behalten nur eine
+anonyme Freigabe-ID. Ein Konto der Person (falls es eins gibt) ist
+davon nicht berührt.
 
 ## Task-Warteschlange (WP4, nur mit `CLEO_TASK_QUEUE=1`)
 

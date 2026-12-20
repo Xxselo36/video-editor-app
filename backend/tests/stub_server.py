@@ -101,6 +101,22 @@ Test API (only this script registers it; never part of the backend):
                             while its proxy mode is "on" / "real", as with
                             CLEO_PROXY_VIDEO=1 — first_preview: true makes
                             one anyway)
+                            Phase 2 (the closed beta; phase2_config below):
+                            {"env": {CLEO_ACCESS_GATE / CLEO_COST_GUARD /
+                                     CLEO_OWNER_EMAILS / … : value | null},
+                             "clear": ["beta", "spend", "users"],
+                             "users": [{id, email, verified, seen_ago_s,
+                                        created_ago_s}],
+                             "beta": [{email, note, added_ago_s,
+                                       activated_ago_s, user_id,
+                                       used_seconds, removed}],
+                             "spend": [{owner, usd, ago_s, stage, test,
+                                        railway}]}
+                            → also {"phase2": {env, cleared, seeded}};
+                            placeholder addresses only (example.com, .test,
+                            …), 400 for anything else (nothing applied).
+                            For the whole process: a suite that changes
+                            these runs alone.
   GET  /_test/job/{id}      the job with internals (keys, owner, sizes)
   GET  /_test/media/{name}  a stub clip for uploads: grid.mp4,
                             speech.mp4, speech_land.mp4, long.webm (31 min),
@@ -109,7 +125,8 @@ Test API (only this script registers it; never part of the backend):
                             and ones POST /jobs refuses: audio.m4a
                             (no_video), silent.mp4 (no_audio), short.mp4
                             (video_too_short)
-  GET  /_test/info          mode, R2 endpoint, seeds
+  GET  /_test/info          mode, R2 endpoint, seeds, phase2 {access_gate,
+                            cost_guard, owner_configured}
   GET  /_test/uploads       (R2 mode) open multipart uploads + objects
 
 Run from the repo root (web: NEXT_PUBLIC_BACKEND_URL=http://localhost:8501):
@@ -258,6 +275,238 @@ def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
         os.environ["CLEO_AUTH_TEST"] = "1"
     else:
         os.environ.pop("CLEO_AUTH_TEST", None)
+
+
+# ── phase 2 at run time (POST /_test/config) ─────────────────────────
+# The closed-beta suites (web/e2e: access, admin) switch the phase 2
+# settings of this process and seed what the owner's dashboard shows:
+# settings (the names of _PHASE2_ENV only), approved addresses, accounts
+# and provider spend. They hold for the whole process — a suite that
+# changes them runs alone (serial, or a project with a stub of its own).
+# Addresses must be placeholders: the suites live in a public repository.
+
+PLACEHOLDER_DOMAINS = ("example.com", "example.net", "example.org")
+PLACEHOLDER_TLDS = ("example", "test", "invalid", "localhost")
+_SEED_STAGES = ("analyze", "render", "span", "spec_render")
+_CLEARABLE = ("beta", "spend", "users")
+
+
+class ConfigError(ValueError):
+    """A POST /_test/config body the stub refuses (400; nothing applied)."""
+
+
+def placeholder_address(raw: Any) -> bool:
+    """An e-mail address on a domain reserved for examples and tests
+    (RFC 2606 / 6761): example.com / .net / .org and their subdomains,
+    *.example, *.test, *.invalid, *.localhost."""
+    if not isinstance(raw, str) or raw.count("@") != 1:
+        return False
+    local, domain = raw.strip().split("@")
+    domain = domain.lower().rstrip(".")
+    if not local or "." not in domain:
+        return False
+    return (domain in PLACEHOLDER_DOMAINS
+            or domain.endswith(tuple("." + d for d in PLACEHOLDER_DOMAINS))
+            or domain.rsplit(".", 1)[1] in PLACEHOLDER_TLDS)
+
+
+def _number(entry: dict, name: str, default: float | None = None) -> float | None:
+    value = entry.get(name, default)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        raise ConfigError(f"{name} must be a number >= 0")
+    return float(value)
+
+
+def _entries(values: dict, name: str) -> list[dict]:
+    items = values.get(name) or []
+    if not isinstance(items, list) or not all(isinstance(e, dict) for e in items):
+        raise ConfigError(f"{name} must be a list of objects")
+    return items
+
+
+def _account_id(raw: Any, what: str) -> str:
+    from backend import auth
+    if not isinstance(raw, str) or not auth._TEST_USER_ID.match(raw):
+        raise ConfigError(f"{what} must be an account id as X-Test-User names one")
+    return raw
+
+
+def _address(raw: Any, what: str) -> str:
+    from backend import identity
+    if not placeholder_address(raw) or identity.normalize_email(raw) is None:
+        raise ConfigError(f"{what} must be a placeholder address (example.com, .test, …)")
+    return raw.strip()
+
+
+def _check_phase2(values: dict) -> dict[str, list]:
+    """The phase 2 parts of a POST /_test/config body, checked: env
+    {name: value}, clear, users, beta, spend. Raises ConfigError."""
+    env = values.get("env") or {}
+    if not isinstance(env, dict):
+        raise ConfigError("env must be an object")
+    changes: list[tuple[str, str | None]] = []
+    for name, value in env.items():
+        if name not in _PHASE2_ENV:
+            raise ConfigError(f"env {name!r} is not a phase 2 setting the suites may set")
+        if value is not None and (isinstance(value, bool)
+                                  or not isinstance(value, (str, int, float))):
+            raise ConfigError(f"env {name}: a string, a number or null")
+        text = None if value is None or str(value).strip() == "" else str(value).strip()
+        if name == "CLEO_OWNER_EMAILS" and text is not None:
+            for part in (p for p in text.split(",") if p.strip()):
+                _address(part, "every CLEO_OWNER_EMAILS entry")
+        changes.append((name, text))
+    clear = values.get("clear") or []
+    if not isinstance(clear, list) or any(c not in _CLEARABLE for c in clear):
+        raise ConfigError(f"clear: a list of {', '.join(_CLEARABLE)}")
+    users = []
+    for e in _entries(values, "users"):
+        email = e.get("email")
+        users.append({"id": _account_id(e.get("id"), "users[].id"),
+                      "email": None if email is None else _address(email, "users[].email"),
+                      "verified": e.get("verified", True) is not False,
+                      "seen_ago_s": _number(e, "seen_ago_s"),
+                      "created_ago_s": _number(e, "created_ago_s")})
+    beta = []
+    for e in _entries(values, "beta"):
+        note = e.get("note")
+        if note is not None and not isinstance(note, str):
+            raise ConfigError("beta[].note must be a string")
+        item = {"email": _address(e.get("email"), "beta[].email"), "note": note,
+                "user_id": (None if e.get("user_id") is None
+                            else _account_id(e["user_id"], "beta[].user_id")),
+                "added_ago_s": _number(e, "added_ago_s"),
+                "activated_ago_s": _number(e, "activated_ago_s"),
+                "used_seconds": _number(e, "used_seconds"),
+                "removed": e.get("removed") is True}
+        if item["used_seconds"] and item["activated_ago_s"] is None:
+            raise ConfigError("beta[].used_seconds needs activated_ago_s (a grant "
+                              "counts minutes from its first sign-in)")
+        beta.append(item)
+    spend = []
+    for e in _entries(values, "spend"):
+        owner = e.get("owner")
+        stage = e.get("stage", "analyze")
+        if stage not in _SEED_STAGES:
+            raise ConfigError(f"spend[].stage: one of {', '.join(_SEED_STAGES)}")
+        spend.append({"owner_id": None if owner is None else _account_id(owner, "spend[].owner"),
+                      "usd_providers": _number(e, "usd", 0.0),
+                      "usd_railway": _number(e, "railway", 0.0),
+                      "ago_s": _number(e, "ago_s", 0.0), "stage": stage,
+                      "test": e.get("test") is True})
+    return {"env": changes, "clear": list(dict.fromkeys(clear)), "users": users,
+            "beta": beta, "spend": spend}
+
+
+def phase2_config(values: dict) -> dict[str, Any]:
+    """Apply the phase 2 parts of a POST /_test/config body, in this
+    order, and say what was done:
+
+      env    {name: value | null}: the access gate, the cost guard, the
+             owner's placeholder addresses, the grants' size, the guard's
+             tuning (_PHASE2_ENV); null or "" removes one
+      clear  ["beta", "spend", "users"]: empty the beta list, the spend
+             ledger, the accounts (with their minutes)
+      users  [{id, email?, verified?: true, seen_ago_s?, created_ago_s?}]:
+             accounts as a sign-in with test auth leaves them
+      beta   [{email, note?, added_ago_s?, activated_ago_s?, user_id?,
+             used_seconds?, removed?}]: approved addresses, as POST
+             /admin/beta adds them; activated_ago_s: its first sign-in
+             (the grant's months start then), by user_id; used_seconds:
+             charged to the grant in its current month (needs
+             activated_ago_s); removed: taken off the list again
+      spend  [{owner (an account id, null: anonymous), usd, ago_s?: 0,
+             stage?: "analyze", test?: false, railway?: 0}]: provider
+             spend in the ledger, as a finished stage books it
+
+    Everything is checked first (ConfigError: nothing applied). The
+    process's caches (the owner's accounts, the breaker's sum, the daily
+    cap's, GET /status's checks) are dropped, so the next request sees
+    the change. Returns {"env": the phase 2 settings now, "cleared",
+    "seeded": counts}. Logs counts only."""
+    plan = _check_phase2(values)
+    out: dict[str, Any] = {"cleared": plan["clear"],
+                           "seeded": {k: len(plan[k]) for k in ("users", "beta", "spend")}}
+    if any(plan[k] for k in ("env", "clear", "users", "beta", "spend")):
+        _apply_phase2(plan)
+        print(f"[stub] phase 2: {len(plan['env'])} setting(s), cleared "
+              f"{len(plan['clear'])}, seeded {out['seeded']}", flush=True)
+    out["env"] = {k: os.environ[k] for k in sorted(_PHASE2_ENV) if k in os.environ}
+    return out
+
+
+def _apply_phase2(plan: dict[str, list]) -> None:
+    import uuid
+
+    import backend.main as M
+    from backend import access, accounts, guard, identity
+    from backend.db import ts
+    from backend.jobs import store
+
+    for name, text in plan["env"]:
+        if text is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = text
+    now = time.time()
+    tables = {"beta": ("beta_emails",), "users": ("usage", "users")}
+    for what in plan["clear"]:
+        if what == "spend":
+            store._truncate_spend_for_tests()
+            continue
+        for table in tables[what]:
+            accounts._tx(lambda conn, t=table: conn.execute(f"DELETE FROM {t}"))
+    for u in plan["users"]:
+        if u["email"] is not None:
+            accounts.set_identity(u["id"], u["email"], u["verified"], now=now)
+        else:
+            accounts.ensure_user(u["id"])
+        for column, ago in (("last_seen_at", u["seen_ago_s"]),
+                            ("created_at", u["created_ago_s"])):
+            if ago is not None:
+                accounts._tx(lambda conn, c=column, at=now - ago: conn.execute(
+                    f"UPDATE users SET {c} = ? WHERE id = ?", (ts(at), u["id"])))
+    for b in plan["beta"]:
+        key = identity.normalize_email(b["email"])
+        accounts.beta_upsert([b["email"]], note=b["note"], added_by="svc:stub", now=now)
+        if b["added_ago_s"] is not None:
+            accounts._tx(lambda conn, at=now - b["added_ago_s"]: conn.execute(
+                "UPDATE beta_emails SET added_at = ? WHERE email_norm = ?", (ts(at), key)))
+        if b["activated_ago_s"] is not None:
+            at = now - b["activated_ago_s"]
+            accounts._tx(lambda conn: conn.execute(
+                "UPDATE beta_emails SET activated_at = ?, first_seen_at = ?, "
+                "last_seen_at = ?, user_id = COALESCE(?, user_id) WHERE email_norm = ?",
+                (ts(at), ts(at), ts(at), b["user_id"], key)))
+        if b["used_seconds"]:
+            grant = accounts.BetaGrant.from_row(accounts.beta_get(key))
+            start = grant.month(now)[0]
+            accounts._tx(lambda conn: conn.execute(
+                "INSERT INTO usage (job_id, user_id, seconds_billed, created_at, "
+                "period_start, beta_seconds, grant_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"stub_seed_{uuid.uuid4().hex[:12]}", b["user_id"] or "stub_seed",
+                 b["used_seconds"], ts(max(now, start)), ts(start), b["used_seconds"],
+                 grant.id)))
+        if b["removed"]:
+            accounts.beta_remove([b["email"]], now=now)
+    for s in plan["spend"]:
+        store.record_spend({"at": now - s["ago_s"], "owner_id": s["owner_id"],
+                            "job_id": None, "stage": s["stage"],
+                            "usd_providers": s["usd_providers"],
+                            "usd_railway": s["usd_railway"], "test": s["test"]})
+    for module in (access, guard, identity):
+        module._reset_for_tests()
+    M._SPEND.update(at=float("-inf"), usd=None, error=False, state="open")
+    M._STATUS.update(at=float("-inf"), alerts=None)
+
+
+def phase2_info() -> dict[str, Any]:
+    """GET /_test/info's phase 2 block: the switches as they hold now."""
+    from backend import access, guard, identity
+    return {"access_gate": access.gate(), "cost_guard": guard.mode(),
+            "owner_configured": bool(identity.owner_emails())}
 
 
 def _start_moto(web_origins: list[str]) -> tuple[Any, str, Any]:
@@ -984,11 +1233,16 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
 
     @app.post("/_test/config")
     def _test_config(values: dict = Body(default={})):
+        values = values or {}
+        try:
+            phase2 = phase2_config(values)   # checked whole first: nothing on a 400
+        except ConfigError as e:
+            raise HTTPException(400, f"stub: {e}")
         if "analysis_seconds" in values:
             CONFIG["analysis_seconds"] = float(values["analysis_seconds"])
         for fname, v in (values.get("by_filename") or {}).items():
             CONFIG["by_filename"][fname] = dict(v or {})
-        return CONFIG
+        return {**CONFIG, "phase2": phase2}
 
     @app.get("/_test/job/{job_id}")
     def _test_job(job_id: str):
@@ -1027,7 +1281,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
     @app.get("/_test/info")
     def _test_info():
         return {"auth_test": args.auth, "r2": args.r2, "r2_endpoint": r2_endpoint,
-                "web_origins": web_origins, "speech": speech_state["ok"], "seeds": SEED_NAMES}
+                "web_origins": web_origins, "speech": speech_state["ok"], "seeds": SEED_NAMES,
+                "phase2": phase2_info()}
 
     if args.r2:
         @app.get("/_test/uploads")
