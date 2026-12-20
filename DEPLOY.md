@@ -757,7 +757,17 @@ ohne Login-Seite).
 - **Code:** den vorigen Commit deployen. Schema v6 bleibt (nur
   hinzugefügt; älterer Code warnt nur „schema newer“); Beta-Liste,
   Minuten und Kosten-Ledger bleiben für ein neues Deploy erhalten. Kein
-  Zurück-Migrieren.
+  Zurück-Migrieren. **Achtung:** der Code vor Phase 2 kennt
+  `CLEO_ACCESS_GATE`, `CLEO_COST_GUARD`, `CLEO_OWNER_EMAILS` und
+  `CLEO_ANON_CLAIM_UNTIL` nicht. Ist `CLERK_ISSUER` gesetzt (Phase B
+  oder C), kann damit **jedes** Clerk-Konto wieder Videos hochladen und
+  exportieren — die Registrierung ist offen (7.6) —, und an Kosten hält
+  nur der alte Tagesdeckel `CLEO_SPEND_CAP_USD_PER_DAY` (25 USD, für
+  alle, auch für dich); die Beta-Liste gilt dann nicht. Vor einem
+  Code-Rollback darum entweder das bewusst in Kauf nehmen, den Deckel
+  senken, oder für die Dauer die Registrierung in Clerk einschränken
+  (Restrictions: Allowlist oder „Restricted“ — das hält neue Konten
+  auf, nicht die schon angelegten).
 - **Daten:** Beta-Liste, Minuten und Kosten-Ledger sind in den Backups
   (8.4); ein Restore behält Freigaben und Minuten.
 
