@@ -1204,3 +1204,140 @@ def test_the_switches_stay_as_production_has_them():
     assert math.isclose(admin_api._local_midnight(NOW, 0), NOW - 10 * 3600)
     assert identity.normalize_email("Owner@Example.com") == \
         "owner@example.com"
+
+
+# ── the dashboard's reads don't grow with the accounts ──────────────
+
+
+@pytest.fixture
+def statements(monkeypatch):
+    """Counts the SQL statements sent to the suite's database (the jobs
+    store's and the accounts'): {"n": count}."""
+    from backend import db
+    box = {"n": 0}
+    if db.active() == "postgres":
+        import psycopg
+        for cls in (psycopg.Connection, psycopg.Cursor):
+            def counted(self, *a, _orig=cls.execute, **k):
+                box["n"] += 1
+                return _orig(self, *a, **k)
+            monkeypatch.setattr(cls, "execute", counted)
+        yield box
+        return
+    conns = [accounts._db(), store._conn]
+
+    def trace(_sql):
+        box["n"] += 1
+    for conn in conns:
+        conn.set_trace_callback(trace)
+    try:
+        yield box
+    finally:
+        for conn in conns:
+            conn.set_trace_callback(None)
+
+
+def _population(first: int, n: int, now: float) -> None:
+    """n accounts, as the closed beta has them: verified addresses, every
+    third on an activated beta grant, every third with a plan, spend
+    and a charged upload each; one more account on each grant (a Gmail
+    variant's, say)."""
+    for i in range(first, first + n):
+        uid, addr = f"user_{i:03d}", f"p{i}@example.com"
+        _user(uid, addr, created=now - (40 - i % 30) * DAY,
+              seen=now - i * 60, checked=now - 60)
+        if i % 3 == 0:
+            accounts.beta_upsert([addr], added_by="svc:admin",
+                                 now=now - 9 * DAY)
+            accounts.beta_touch(identity.normalize_email(addr), uid,
+                                now=now - 8 * DAY)
+            _user(f"user_{i:03d}_b", addr, checked=now - 60)
+        elif i % 3 == 1:
+            add_sub(f"sub_{i}", user_id=uid, plan="starter")
+        _spend(uid, 0.5 + i % 4, now - 3600 * (1 + i % 20))
+        accounts.charge(f"job_{i}", uid, 60 * (1 + i % 5), enforce=False,
+                        now=now - 7200)
+
+
+@pytest.mark.parametrize("path", [
+    "/admin/overview", "/admin/users?limit=2",
+    "/admin/users?limit=2&sort=minutes", "/admin/users?limit=2&access=beta",
+    "/admin/jobs?view=failed", "/admin/jobs?view=running"])
+def test_the_dashboards_reads_dont_grow_with_the_accounts(
+        client, monkeypatch, statements, path):
+    """GET /admin/overview, /admin/users (a page) and /admin/jobs read
+    every table once, not once per account: with 4 times as many
+    accounts they send the same number of statements (a page of the
+    users list reads per row of the page only)."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", TOKEN)
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    monkeypatch.setenv("CLEO_ACCESS_GATE", "on")
+    monkeypatch.setenv("CLEO_COST_GUARD", "on")
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@example.com")
+    now = time.time()
+    _user(OWNER, "owner@example.com", checked=now - 60)
+    _population(0, 6, now)
+
+    def measured() -> int:
+        assert client.get(path, headers=ADMIN).status_code == 200  # warm
+        statements["n"] = 0
+        assert client.get(path, headers=ADMIN).status_code == 200
+        return statements["n"]
+    few = measured()
+    _population(6, 18, now)
+    many = measured()
+    assert many == few, (few, many)
+
+
+def test_the_bulk_read_changes_no_answer(monkeypatch):
+    """The dashboard's answers are the same whether every account is
+    read on its own or all at once (accounts.preloaded): the overview,
+    every page and sort of the users list, the running and failed
+    videos — usage at a grant month's start included."""
+    import contextlib
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    monkeypatch.setenv("CLEO_ACCESS_GATE", "on")
+    monkeypatch.setenv("CLEO_COST_GUARD", "on")
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@example.com")
+    now = time.time()
+    _user(OWNER, "owner@example.com", checked=now - 60)
+    accounts.charge("job_owner", OWNER, 120, enforce=False, now=now - 60)
+    _population(0, 9, now)
+    grant = accounts.beta_get("p0@example.com")
+    start = accounts.BetaGrant.from_row(grant).month(now)[0]
+    accounts.charge("job_edge", "user_000", 30, enforce=False, now=start)
+    accounts.refund("job_3")
+    _job("user_001", status="error")
+    # Before each period's start (and inside what the bulk read reads):
+    # not this period's minutes.
+    _usage("old_grant", "user_000", 600, now - 20 * DAY,
+           grant=grant["grant_id"], beta=600)
+    _usage("old_plan", "user_001", 900, now - 15 * DAY)
+    _usage("owner_before", OWNER, 300, now - 40 * DAY)
+    # Two subscriptions of one plan: the newer one's period counts.
+    add_sub("sub_1b", user_id="user_001", plan="starter",
+            created_at=now - 3 * DAY, ls_updated_at=now - 3 * DAY)
+    _usage("between", "user_001", 120, now - 5 * DAY)
+    # Drew on the grant, then changed its address: in the grant's budget
+    # by its usage rows only.
+    _user("user_moved", "elsewhere@example.com", checked=now - 60)
+    _usage("moved_away", "user_moved", 60, now - 3600,
+           grant=grant["grant_id"], beta=60)
+    _spend("user_moved", 9.0, now - 1800)
+
+    def answers() -> str:
+        out = {"overview": admin_api.overview(now, 60),
+               "running": admin_api.running_report(now),
+               "failed": admin_api.failed_report(now)}
+        for sort in admin_api.USER_SORTS:
+            for which in admin_api.ACCESS_FILTERS:
+                out[f"{sort}/{which}"] = admin_api.users_report(
+                    now, limit=4, offset=1, sort=sort, access_filter=which,
+                    tz=60)
+        for key in ("overview", "running", "failed"):
+            out[key].pop("as_of", None)
+        return json.dumps(out, sort_keys=True, default=str)
+    bulk = answers()
+    monkeypatch.setattr(accounts, "preloaded",
+                        lambda *a, **k: contextlib.nullcontext())
+    assert answers() == bulk

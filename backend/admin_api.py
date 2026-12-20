@@ -42,6 +42,9 @@ backend/access.py (describe, owner_ids, config_problem); the beta rows,
 accounts and minutes from backend/accounts.py; failures from the
 job_events log (kept EVENTS_KEEP_DAYS, so deleted videos count); GET
 /status's codes from backend/main.py (status_report, cached a minute).
+The overview and the lists read each accounts table once per request
+(accounts.preloaded), however many accounts there are; a page of the
+users list reads the ledger once more per row on it (its budget).
 """
 from __future__ import annotations
 
@@ -514,7 +517,13 @@ def _owner_ids() -> set[str]:
 
 
 def overview(now: float, tz: int = 0) -> dict[str, Any]:
-    """GET /admin/overview's body (see the route)."""
+    """GET /admin/overview's body (see the route). The accounts' tables
+    are read once for all of it (accounts.preloaded), not per account."""
+    with accounts.preloaded(now):
+        return _overview(now, tz)
+
+
+def _overview(now: float, tz: int) -> dict[str, Any]:
     out: dict[str, Any] = {
         "as_of": _iso(now), "tz_offset_min": tz,
         "today_start": _iso(_local_midnight(now, tz)),
@@ -1108,7 +1117,16 @@ def users_report(now: float, *, limit: int = 100, offset: int = 0,
     last seen, access {sources, beta_until}, minutes (minutes_of), usd
     {today, last_24h, last_7d, last_30d}, budget (budget_of), jobs
     (job_counts). `total`: the accounts that match; `counts`: all
-    accounts per access source ("none": without access)."""
+    accounts per access source ("none": without access). The accounts'
+    tables are read once (accounts.preloaded); the ledger once, and once
+    more per row of the page (its budget)."""
+    with accounts.preloaded(now):
+        return _users_report(now, limit=limit, offset=offset, sort=sort,
+                             access_filter=access_filter, tz=tz)
+
+
+def _users_report(now: float, *, limit: int, offset: int, sort: str,
+                  access_filter: str, tz: int) -> dict[str, Any]:
     users = _real_users(accounts.list_users())
     spend = spend_by_owner(now, tz)
     described = {u["id"]: _guarded_row(
@@ -1223,7 +1241,8 @@ def running_report(now: float, limit: int = 50) -> dict[str, Any]:
     jobs = store.list_by_status(*RUNNING_STATUSES)
     positions = {i: r.get("queue_position") for i, r in
                  store.status_many([j.id for j in jobs]).items()}
-    emails = _emails_of({j.owner_id for j in jobs if j.owner_id})
+    with accounts.preloaded(now):
+        emails = _emails_of({j.owner_id for j in jobs if j.owner_id})
     rows = []
     for job in jobs:
         kind = _running_kind(job)
@@ -1269,7 +1288,8 @@ def failed_report(now: float, limit: int = 50) -> dict[str, Any]:
     since = now - 7 * DAY
     fails = _failures(since)
     owners, live = _owners_of([f["job_id"] for f in fails], since - DAY)
-    emails = _emails_of({o for o in owners.values() if o})
+    with accounts.preloaded(now):
+        emails = _emails_of({o for o in owners.values() if o})
     rows = []
     for f in fails:
         rows.append({

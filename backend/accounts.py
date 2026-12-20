@@ -52,6 +52,7 @@ converted at the adapter boundary).
 from __future__ import annotations
 
 import calendar
+import contextvars
 import json
 import math
 import os
@@ -59,11 +60,11 @@ import secrets
 import sqlite3
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from backend import db, identity, jobs
 from backend.db import ts
@@ -390,6 +391,108 @@ def _read(sql: str, args: tuple = ()) -> list[Any]:
         return conn.execute(sql, args).fetchall()
 
 
+# ── one read per table for a whole request ───────────────────────────
+# The admin dashboard (backend/admin_api.py, reloaded every minute) and
+# guard.snapshot look at every account: entitlement, identity, grant,
+# minutes. Asked one account at a time that is a few queries each — a
+# few thousand round trips per page with a thousand accounts. Inside
+# preloaded() the per-account reads below are answered from one read of
+# each table instead; outside nothing changes.
+
+
+@dataclass
+class _Preload:
+    users: dict[str, dict[str, Any]]           # id → users row
+    subs: dict[str, list[dict[str, Any]]]      # user_id → subscriptions_for
+    beta: dict[str, dict[str, Any]]            # email_norm → beta_emails row
+    members: dict[str, list[str]]              # grant_id → grant_accounts
+    usage: list[dict[str, Any]]                # not refunded, since usage_since
+    usage_since: float
+    pg: bool                                   # Postgres: times in microseconds
+
+
+_PRELOAD: contextvars.ContextVar[_Preload | None] = contextvars.ContextVar(
+    "accounts_preload", default=None)
+
+# How far back preloaded() reads the usage ledger: a grant month or plan
+# period starts at most a month back (an older start — a past-due
+# subscription's — is asked of the database).
+USAGE_PRELOAD_DAYS = 70.0
+
+_SUBS_ORDER = ("ORDER BY COALESCE(created_at, ls_updated_at, updated_at) "
+               "DESC, id DESC")
+
+
+@contextmanager
+def preloaded(now: float | None = None) -> Iterator[None]:
+    """Within the block, get_user, verified_users, subscriptions_for,
+    beta_get, grant_accounts and the minutes used (used_seconds,
+    beta_used_seconds, all_used_seconds — for periods that start in the
+    last USAGE_PRELOAD_DAYS days) are answered from one read of each
+    table made here, not a query each. For reads of many accounts in
+    one request — never around a write: what is written inside the
+    block is not seen. Per context (thread, task): nothing is shared
+    between requests. Nested: the outer read serves. A read that fails
+    leaves the block to the per-account reads (one line: the
+    exception's class)."""
+    if _PRELOAD.get() is not None:
+        yield
+        return
+    try:
+        data = _read_all(time.time() if now is None else float(now))
+    except Exception as e:
+        print(f"[accounts] the bulk read failed ({type(e).__name__}): "
+              "account by account", flush=True)
+        data = None
+    if data is None:
+        yield
+        return
+    token = _PRELOAD.set(data)
+    try:
+        yield
+    finally:
+        _PRELOAD.reset(token)
+
+
+def _read_all(now: float) -> _Preload:
+    """preloaded()'s reads: each table once."""
+    since = now - USAGE_PRELOAD_DAYS * 86400.0
+    users = {r["id"]: _user_row(r) for r in _read("SELECT * FROM users")}
+    subs: dict[str, list[dict[str, Any]]] = {}
+    for r in _read(f"SELECT * FROM subscriptions {_SUBS_ORDER}"):
+        subs.setdefault(r["user_id"], []).append(dict(r))
+    beta = {r["email_norm"]: dict(r)
+            for r in _read("SELECT * FROM beta_emails")}
+    members: dict[str, set[str]] = {}
+    for r in _read("SELECT DISTINCT grant_id, user_id FROM usage "
+                   "WHERE grant_id IS NOT NULL"):
+        if r["user_id"]:
+            members.setdefault(r["grant_id"], set()).add(r["user_id"])
+    usage = [dict(r) for r in _read(
+        "SELECT user_id, grant_id, created_at, seconds_billed, beta_seconds "
+        "FROM usage WHERE refunded = ? AND created_at >= ?",
+        (False, ts(since)))]
+    return _Preload(users=users, subs=subs, beta=beta,
+                    members={g: sorted(u) for g, u in members.items()},
+                    usage=usage, usage_since=since,
+                    pg=not _is_sqlite(_db()))
+
+
+def _usage_preload(since: float) -> _Preload | None:
+    """The preloaded usage when it reaches back to `since`, else None."""
+    pre = _PRELOAD.get()
+    return pre if pre is not None and since >= pre.usage_since else None
+
+
+def _at_or_after(pre: _Preload, at: Any, since: float) -> bool:
+    """`created_at >= since` as the database compares it: SQLite the
+    floats, Postgres whole microseconds (a timestamptz parameter)."""
+    if pre.pg:
+        return (datetime.fromtimestamp(float(at), tz=timezone.utc)
+                >= datetime.fromtimestamp(float(since), tz=timezone.utc))
+    return float(at) >= float(since)
+
+
 # ── meta ─────────────────────────────────────────────────────────────
 
 
@@ -558,6 +661,10 @@ def _user_row(row: Any) -> dict[str, Any]:
 
 
 def get_user(user_id: str) -> dict[str, Any] | None:
+    pre = _PRELOAD.get()
+    if pre is not None:
+        row = pre.users.get(user_id)
+        return dict(row) if row is not None else None
     rows = _read("SELECT * FROM users WHERE id = ?", (user_id,))
     return _user_row(rows[0]) if rows else None
 
@@ -630,6 +737,11 @@ def touch_last_seen(user_id: str, now: float | None = None) -> bool:
 def verified_users() -> list[dict[str, Any]]:
     """{id, email} of the users whose cached primary address is verified
     (backend/access.py owner_ids: the accounts that are the owner)."""
+    pre = _PRELOAD.get()
+    if pre is not None:
+        return [{"id": u["id"], "email": u.get("email")}
+                for u in pre.users.values()
+                if u.get("email_verified") is True]
     return [dict(r) for r in _read(
         "SELECT id, email FROM users WHERE email_verified = ?", (True,))]
 
@@ -740,9 +852,11 @@ def subscriptions_for(user_id: str) -> list[dict[str, Any]]:
     `updated_at` or `ls_updated_at`: those are bumped by every re-sync
     (with Stripe ls_updated_at is the API read time), so the order (and
     the subscription GET /me shows) would flip with each refresh."""
+    pre = _PRELOAD.get()
+    if pre is not None:
+        return [dict(r) for r in pre.subs.get(user_id, ())]
     rows = _read("SELECT * FROM subscriptions WHERE user_id = ? "
-                 "ORDER BY COALESCE(created_at, ls_updated_at, updated_at) "
-                 "DESC, id DESC", (user_id,))
+                 f"{_SUBS_ORDER}", (user_id,))
     return [dict(r) for r in rows]
 
 
@@ -1015,6 +1129,12 @@ def _used_tx(conn: Any, user_id: str, period_start: float) -> float:
 
 def used_seconds(user_id: str, period_start: float) -> float:
     """The plan's part of the user's charges since `period_start`."""
+    pre = _usage_preload(period_start)
+    if pre is not None:
+        return float(sum(
+            float(r["seconds_billed"] or 0) - float(r["beta_seconds"] or 0)
+            for r in pre.usage if r["user_id"] == user_id
+            and _at_or_after(pre, r["created_at"], period_start)))
     conn = _db()
     with _local_lock(conn):
         return _used_tx(conn, user_id, period_start)
@@ -1031,6 +1151,12 @@ def _beta_used_tx(conn: Any, grant_id: str, since: float) -> float:
 def beta_used_seconds(grant_id: str, since: float) -> float:
     """What beta grant `grant_id` paid since `since` (a grant month's
     start; not refunded) — for every account it was charged for."""
+    pre = _usage_preload(since)
+    if pre is not None:
+        return float(sum(
+            float(r["beta_seconds"] or 0) for r in pre.usage
+            if r["grant_id"] == grant_id
+            and _at_or_after(pre, r["created_at"], since)))
     conn = _db()
     with _local_lock(conn):
         return _beta_used_tx(conn, grant_id, since)
@@ -1044,6 +1170,9 @@ def grant_accounts(grant_id: str | None) -> list[str]:
     (backend/access.py budget_scope). Sorted ids; [] for no grant."""
     if not grant_id:
         return []
+    pre = _PRELOAD.get()
+    if pre is not None:
+        return list(pre.members.get(grant_id, ()))
     rows = _read("SELECT DISTINCT user_id FROM usage WHERE grant_id = ?",
                  (grant_id,))
     return sorted(r["user_id"] for r in rows if r["user_id"])
@@ -1055,6 +1184,20 @@ def _all_used_tx(conn: Any, user_id: str, since: float) -> float:
         "WHERE user_id = ? AND refunded = ? AND created_at >= ?",
         (user_id, False, ts(since))).fetchone()
     return float(row["s"] or 0)
+
+
+def all_used_seconds(user_id: str, since: float) -> float:
+    """All of the user's charges since `since` (not refunded), both
+    buckets: what the owner (unlimited) used."""
+    pre = _usage_preload(since)
+    if pre is not None:
+        return float(sum(
+            float(r["seconds_billed"] or 0) for r in pre.usage
+            if r["user_id"] == user_id
+            and _at_or_after(pre, r["created_at"], since)))
+    conn = _db()
+    with _local_lock(conn):
+        return _all_used_tx(conn, user_id, since)
 
 
 def renews_at(ent: Entitlement, now: float | None = None) -> float | None:
@@ -1217,9 +1360,7 @@ def minutes_summary(user_id: str, ent: Entitlement,
     if ent.unlimited:
         d = datetime.fromtimestamp(now, tz=timezone.utc)
         start = datetime(d.year, d.month, 1, tzinfo=timezone.utc).timestamp()
-        conn = _db()
-        with _local_lock(conn):
-            used = _all_used_tx(conn, user_id, start)
+        used = all_used_seconds(user_id, start)
         return {"limit": None, "used": round(used / 60, 1),
                 "remaining": None, "limit_seconds": None,
                 "used_seconds": used, "remaining_seconds": None,
@@ -1353,6 +1494,10 @@ def beta_get(email_norm: str | None) -> dict[str, Any] | None:
     it), or None."""
     if not email_norm:
         return None
+    pre = _PRELOAD.get()
+    if pre is not None:
+        row = pre.beta.get(email_norm)
+        return dict(row) if row is not None else None
     rows = _read("SELECT * FROM beta_emails WHERE email_norm = ?",
                  (email_norm,))
     return dict(rows[0]) if rows else None

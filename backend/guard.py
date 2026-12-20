@@ -86,7 +86,7 @@ import time
 from collections import defaultdict
 from typing import Any, Callable, Iterable
 
-from backend import access
+from backend import access, accounts
 from backend.auth import SERVICE_USER, User
 from backend.jobs import store
 from backend.uploads import RateLimit
@@ -620,8 +620,14 @@ def snapshot(now: float | None = None) -> dict[str, Any]:
     (users_at_limit) — the owner and the service user have none; the
     guard_shadow events of the last 24 h and how many callers they name.
     Read now, not from the breaker's cache. A part that can't be read is
-    None (printed, never raised)."""
+    None (printed, never raised). The accounts' tables are read once for
+    all accounts (accounts.preloaded)."""
     now = time.time() if now is None else float(now)
+    with accounts.preloaded(now):
+        return _snapshot(now)
+
+
+def _snapshot(now: float) -> dict[str, Any]:
     level = breaker_level_usd()
     out: dict[str, Any] = {
         "mode": mode(),
