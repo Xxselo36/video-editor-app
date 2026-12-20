@@ -16,6 +16,7 @@ owner's admin API (backend/admin_api.py) for its numbers:
   user_spend(user_id, now)          an account's spend and budgets
   snapshot(now)                     the admin overview's guard block
   budgets(minutes)                  the two budgets of an allowance
+  ceilings(minutes)                 and their two ceilings
   UsageLimit, BreakerOpen
 
 `action` as in backend/access.py ("upload", "render", "span",
@@ -46,11 +47,25 @@ bound the windows (access.BudgetScope): new minutes, a new budget — the
 has renewed, the 30 days never before the month before it (B1 is sized
 for one grant month's minutes, B30 for two; without the bound a heavy
 honest account that used a month's minutes on its last day met B1
-after 144 of the next month's 300). At a budget new paid work is
-refused (429 usage_limit) until the window's sum is under it again:
-`resets_at` is when enough of its oldest bookings have left the window,
-or the next grant month, whichever is first. An honest account meets
-its visible minutes long before either (backend plan D6).
+after 144 of the next month's 300). The bounds alone would let one
+address cause 2 × B1 within 24 h around each renewal and about 1.5 ×
+B30 within 30 days across a 28-day grant month, so two ceilings hold
+the plain rolling windows, which nothing bounds: at most
+CLEO_GUARD_DAY_CEILING (1.4) × B1 in any 24 h and
+CLEO_GUARD_MONTH_CEILING (1.15) × B30 in any 30 days — 31.50 and 51.75
+USD for a beta account (0 or below: that ceiling off; between 0 and 1:
+1). At the heavy-but-honest rate (1.52 USD per 30 minutes) a grant
+month's 300 minutes on its last day and the next one's on its first are
+30.40 USD, three grant months within 30 days 45.60 USD: under the
+ceilings. Three addresses at their day ceiling on a shared renewal day
+cause 94.50 USD (and what they have in flight), under the breaker; four
+could reach it. Without a grant nothing bounds the windows, so the
+budgets come first and the ceilings never bind. At a budget or a
+ceiling new paid work is refused (429 usage_limit) until every window's
+sum is under its limit again: `resets_at` is when the last of them is —
+each when enough of its oldest bookings have left it or, a budget's, at
+the next grant month, whichever is first. An honest account meets its
+visible minutes long before either (backend plan D6).
 
 The breaker (D7, the last resort for everyone): the provider spend of
 the last 24 h — anonymous jobs' included, the owner's and the cost
@@ -97,10 +112,13 @@ DAY_S = 86400.0
 WEEK_S = 7 * DAY_S
 MONTH_S = 30 * DAY_S
 
-# The defaults of the budgets (D6) and of the breaker (D7).
+# The defaults of the budgets (D6), of their ceilings (multiples of B1
+# and B30) and of the breaker (D7).
 USD_PER_MIN = 0.10
 DAY_FACTOR = 0.75
 MONTH_FACTOR = 1.5
+DAY_CEILING = 1.4
+MONTH_CEILING = 1.15
 BREAKER_USD_PER_DAY = 100.0
 
 # What the breaker holds back only from twice its level (with `export`):
@@ -114,14 +132,16 @@ _EPS = 1e-9
 
 
 class UsageLimit(Exception):
-    """An account's fair-use budget is used up (D6). backend/main.py
-    answers 429 usage_limit with `scope`, `resets_at` and Retry-After.
+    """An account's fair-use budget, or one of its ceilings, is used up
+    (D6). backend/main.py answers 429 usage_limit with `scope`,
+    `resets_at` and Retry-After.
 
-    scope: "day" (the rolling 24 h) or "month" (the rolling 30 days);
-    resets_at: Unix seconds, when the window's sum drops below the
-    budget again; retry_after_s: the seconds until then. usd /
-    budget_usd: the window's sum and its budget (guard_shadow events,
-    never the caller's answer)."""
+    scope: "day" (the rolling 24 h) or "month" (the rolling 30 days) of
+    the window that frees last; resets_at: Unix seconds (whole), when
+    every window's sum is under its limit again; retry_after_s: the
+    seconds until then. usd / budget_usd: that window's sum and its
+    limit, a budget or a ceiling (guard_shadow events, never the
+    caller's answer)."""
 
     def __init__(self, scope: str, resets_at: float, retry_after_s: float,
                  *, usd: float | None = None,
@@ -198,6 +218,28 @@ def month_factor() -> float:
     return _env_number("CLEO_GUARD_MONTH_FACTOR", MONTH_FACTOR)
 
 
+def _multiple(name: str, default: float) -> float:
+    """A ceiling's multiple of its budget (_env_number): 0 or below
+    switches the ceiling off (0.0); between 0 and 1 it counts as 1 — a
+    ceiling never undercuts its budget."""
+    value = _env_number(name, default)
+    return 0.0 if value <= 0 else max(1.0, value)
+
+
+def day_ceiling() -> float:
+    """The plain rolling 24 h — no grant month bounds them — may hold at
+    most this × B1 (CLEO_GUARD_DAY_CEILING, default 1.4; 0 or below: no
+    ceiling; between 0 and 1: 1)."""
+    return _multiple("CLEO_GUARD_DAY_CEILING", DAY_CEILING)
+
+
+def month_ceiling() -> float:
+    """The plain rolling 30 days may hold at most this × B30
+    (CLEO_GUARD_MONTH_CEILING, default 1.15; 0 or below: no ceiling;
+    between 0 and 1: 1)."""
+    return _multiple("CLEO_GUARD_MONTH_CEILING", MONTH_CEILING)
+
+
 def breaker_level_usd() -> float:
     """The breaker's level in USD per 24 h (CLEO_BREAKER_USD_PER_DAY,
     default 100); 0 or below switches it off."""
@@ -224,6 +266,44 @@ def budgets(minutes: float | None) -> tuple[float | None, float | None]:
     def one(factor: float) -> float | None:
         return factor * m * rate if factor > 0 else None
     return one(day_factor()), one(month_factor())
+
+
+def ceilings(minutes: float | None) -> tuple[float | None, float | None]:
+    """(C1, C30): the USD an allowance of `minutes` may cause in any
+    plain rolling 24 h and 30 days, whatever the grant months —
+    day_ceiling() × B1 and month_ceiling() × B30 (a beta account 31.50
+    and 51.75 USD). None where there is no such budget (budgets()) or
+    the ceiling is off."""
+    return _ceilings_of(*budgets(minutes))
+
+
+def _ceilings_of(day: float | None, month: float | None
+                 ) -> tuple[float | None, float | None]:
+    def one(budget: float | None, multiple: float) -> float | None:
+        if budget is None or multiple <= 0:
+            return None
+        return multiple * budget
+    return one(day, day_ceiling()), one(month, month_ceiling())
+
+
+# One limit of a budget scope's spend: (scope, span, usd, bounded) —
+# "day" or "month", its window in seconds, the limit, and whether the
+# window starts no earlier than the grant months' bound (a budget) or is
+# the plain rolling one (a ceiling).
+_Limit = tuple[str, float, float, bool]
+
+
+def _limits(minutes: float | None) -> list[_Limit]:
+    """What the spend of an allowance of `minutes` is held to: the
+    budgets B1 and B30 in their bounded windows, then the ceilings in
+    the plain rolling ones (of a budget and a ceiling that free at the
+    same time, the budget is answered). Empty: no limit at all."""
+    day, month = budgets(minutes)
+    day_c, month_c = _ceilings_of(day, month)
+    return [(scope, span, usd, bounded) for scope, span, usd, bounded in (
+        ("day", DAY_S, day, True), ("month", MONTH_S, month, True),
+        ("day", DAY_S, day_c, False), ("month", MONTH_S, month_c, False))
+        if usd is not None]
 
 
 def _reached(usd: float, limit: float) -> bool:
@@ -306,37 +386,40 @@ def _budget_refusal(user_id: str, minutes: float | None, now: float,
                     ) -> UsageLimit | None:
     """UsageLimit when the provider spend that counts against the
     account's budgets (an allowance of `minutes`) has reached one of
-    them, else None. What counts: the spend of every account in its
-    budget scope (access.budget_scope — the accounts of one beta grant
-    share one budget) within each window, which never reaches back into
-    an earlier grant month than its bound allows (new minutes, a new
-    budget: BudgetScope.day_from / month_from). Over both: the one that
-    frees later (until then nothing may start anyway). Reads the scope
-    and the ledger unless given (`counted`; `rows`: the scope's bookings
-    of the last 30 days); a read that fails raises."""
-    day, month = budgets(minutes)
-    windows = [(scope, span, budget) for scope, span, budget in (
-        ("day", DAY_S, day), ("month", MONTH_S, month)) if budget is not None]
-    if not windows:
+    them or one of their ceilings (_limits), else None. What counts: the
+    spend of every account in its budget scope (access.budget_scope —
+    the accounts of one beta grant share one budget) within each window:
+    a budget's never reaches back into an earlier grant month than its
+    bound allows (new minutes, a new budget: BudgetScope.day_from /
+    month_from), a ceiling's is the plain rolling 24 h or 30 days. Over
+    several: the one that frees last — the answer is when every window
+    is under again (until then nothing may start anyway); its scope,
+    its sum and its limit (`budget_usd`). Reads the scope and the ledger
+    unless given (`counted`; `rows`: the scope's bookings of the last
+    30 days); a read that fails raises."""
+    limits = _limits(minutes)
+    if not limits:
         return None
     if counted is None:
         counted = access.budget_scope(user_id, now)
     if rows is None:
-        rows = store.spend_rows(now - max(span for _, span, _ in windows),
+        rows = store.spend_rows(now - max(lim[1] for lim in limits),
                                 owner_ids=counted.accounts)
     bounds = _bounds(counted)
     jumps = counted.renewals(now, now + MONTH_S)
     over: list[tuple[float, str, float, float]] = []
-    for scope, span, budget in windows:
-        at = _free_at(rows, now, span, budget, bounds[scope], jumps)
+    for scope, span, limit, bounded in limits:
+        bound = bounds[scope] if bounded else None
+        at = _free_at(rows, now, span, limit, bound,
+                      jumps if bounded else [])
         if at is not None:
             over.append((at, scope, _total(rows, _window_start(
-                now, span, bounds[scope])), budget))
+                now, span, bound)), limit))
     if not over:
         return None
-    at, scope, usd, budget = max(over, key=lambda o: o[0])
+    at, scope, usd, limit = max(over, key=lambda o: o[0])
     return UsageLimit(scope, at, max(0.0, at - now), usd=usd,
-                      budget_usd=budget)
+                      budget_usd=limit)
 
 
 def _is_owner(user: User) -> bool:
@@ -377,13 +460,14 @@ def _refusal(user: User | None, *, export: bool,
 
 def check(user: User | None, *, action: str, export: bool,
           now: float | None = None) -> None:
-    """Raises UsageLimit when the account is at a budget (the rolling
-    24 h or 30 days), BreakerOpen when the breaker holds this work back
-    (`export`: an export or a span re-transcription, from twice its
-    level). The owner passes; the service user meets the breaker only;
-    nobody without a sign-in (`user` None) is asked here. A failed read
-    refuses nobody. Blocking (the ledger, the accounts database).
-    `action` names the work ("upload", "render", "span") for shadow()."""
+    """Raises UsageLimit when the account is at a budget or a ceiling
+    (the rolling 24 h or 30 days), BreakerOpen when the breaker holds
+    this work back (`export`: an export or a span re-transcription, from
+    twice its level). The owner passes; the service user meets the
+    breaker only; nobody without a sign-in (`user` None) is asked here.
+    A failed read refuses nobody. Blocking (the ledger, the accounts
+    database). `action` names the work ("upload", "render", "span") for
+    shadow()."""
     refusal = _refusal(user, export=export, now=now)
     if refusal is not None:
         raise refusal
@@ -578,10 +662,11 @@ def user_spend(user_id: str, now: float | None = None, *,
     """One account's spend for the admin rows (§5.9 users[].usd and
     .budget): its own provider USD of the rolling 24 h, 7 and 30 days
     (cost tests left out), its budgets (None: no such limit), how much
-    of them is used (percent, 100 = at the budget: what counts against
-    them, the spend of the whole budget scope — the accounts of one beta
-    grant share one budget) and, while it is at one, until when
-    (`limited_until`, Unix seconds). `unlimited`: the owner or the
+    of them is used (percent of B1 / B30 in their bounded windows, 100 =
+    at the budget: what counts against them, the spend of the whole
+    budget scope — the accounts of one beta grant share one budget)
+    and, while the guard refuses it — at a budget or a ceiling — until
+    when (`limited_until`, Unix seconds). `unlimited`: the owner or the
     service user. `rows`: bookings of the last 30 days when the caller
     has them already (one query for a page of accounts; the scope's
     are picked); else read here. Reads raise."""
@@ -615,10 +700,11 @@ def user_spend(user_id: str, now: float | None = None, *,
 def snapshot(now: float | None = None) -> dict[str, Any]:
     """The admin overview's guard block (§5.9): the mode; the breaker
     {state (what its sum says now), usd_24h (its sum), level_usd (None:
-    off), enforced (the guard on)}; the accounts at half a budget or
-    more (users_over_half, those at a budget included) and at a budget
-    (users_at_limit) — the owner and the service user have none; the
-    guard_shadow events of the last 24 h and how many callers they name.
+    off), enforced (the guard on)}; the accounts at half a budget or of
+    a ceiling or more (users_over_half, those at one included) and at
+    one (users_at_limit: those the guard refuses) — the owner and the
+    service user have none; the guard_shadow events of the last 24 h and
+    how many callers they name.
     Read now, not from the breaker's cache. A part that can't be read is
     None (printed, never raised). The accounts' tables are read once for
     all accounts (accounts.preloaded)."""
@@ -657,20 +743,19 @@ def _snapshot(now: float) -> dict[str, Any]:
             *(s.accounts for s in scopes.values()))
         half = full = 0
         for owner_id in sorted(accounts_):
-            day, month = budgets(access.allowance_minutes(owner_id))
-            if day is None and month is None:
+            limits = _limits(access.allowance_minutes(owner_id))
+            if not limits:
                 continue
             counted = scopes.get(owner_id) or access.budget_scope(
                 owner_id, now)
             rows = [r for a in counted.accounts for r in by_owner.get(a, ())]
             bounds = _bounds(counted)
-            sums = [(_total(rows, _window_start(now, span, bounds[name])),
-                     budget) for name, span, budget in (
-                ("day", DAY_S, day), ("month", MONTH_S, month))
-                if budget is not None]
-            if any(_reached(usd, budget / 2) for usd, budget in sums):
+            sums = [(_total(rows, _window_start(
+                now, span, bounds[scope] if bounded else None)), limit)
+                for scope, span, limit, bounded in limits]
+            if any(_reached(usd, limit / 2) for usd, limit in sums):
                 half += 1
-            if any(_reached(usd, budget) for usd, budget in sums):
+            if any(_reached(usd, limit) for usd, limit in sums):
                 full += 1
         out.update(users_over_half=half, users_at_limit=full)
     except Exception as e:

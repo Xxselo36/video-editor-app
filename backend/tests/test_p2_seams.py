@@ -700,6 +700,7 @@ def test_the_e2e_stub_drops_the_phase_2_switches(tmp_path):
              "CLEO_ANON_CLAIM_UNTIL", "CLEO_BETA_MINUTES", "CLEO_BETA_MONTHS",
              "CLEO_IDENTITY_TTL_S", "CLEO_GUARD_USD_PER_MIN",
              "CLEO_GUARD_DAY_FACTOR", "CLEO_GUARD_MONTH_FACTOR",
+             "CLEO_GUARD_DAY_CEILING", "CLEO_GUARD_MONTH_CEILING",
              "CLEO_BREAKER_USD_PER_DAY")
     saved = dict(os.environ)
     try:
