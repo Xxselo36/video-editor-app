@@ -351,7 +351,8 @@ def _spend_cap_usd() -> float:
 
 def _spend_alert_usd() -> float:
     """GET /status spend_high from this (CLEO_SPEND_ALERT_USD_PER_DAY,
-    default 10 as the cost guard's COST_ALERT_USD_PER_DAY; <= 0: off)."""
+    default 10; <= 0: off). The daily cost guard on GitHub reads it from
+    GET /admin/costs (.github/scripts/cost_guard.py)."""
     return _env_float("CLEO_SPEND_ALERT_USD_PER_DAY", 10)
 
 
@@ -6992,6 +6993,8 @@ def admin_costs(x_admin_token: str = Header(default=""),
     with neither). Until then the guard also looks at
     active_last_24h_usd: usd_all_in of the jobs created or updated in
     the last 24 h (the guard's number before the ledger).
+    alert_usd_per_day: CLEO_SPEND_ALERT_USD_PER_DAY, the guard's limit too
+    unless the repo has a secret of its own for it.
     """
     _require_admin(x_admin_token)
     day_ago = time.time() - 86400
@@ -7096,6 +7099,7 @@ def admin_costs(x_admin_token: str = Header(default=""),
         "spend_last_24h_usd": round(spent_24h, 4),
         "spend_ledger_complete": bool(oldest) and oldest[0]["at"] <= day_ago,
         "active_last_24h_usd": round(active_24h, 4),
+        "alert_usd_per_day": _spend_alert_usd(),
         "jobs": len(rows),
         "video_minutes": round(minutes, 2),
         "usd_total": round(spent, 4),
@@ -9407,13 +9411,25 @@ def _refuse_past_editing(job: Job) -> None:
     """410 media_expired for reopening or exporting a project whose time
     for editing is over: the storage rule's edit_until has passed, or its
     recording is gone (Job.edit_ended_at). While it is being analysed or
-    exported, and after a failed analysis, the routes' own refusals."""
+    exported, and after a failed analysis, the routes' own refusals. An
+    export that began in time and broke off may start again until the
+    sweep comes, STORAGE_GRACE_S later: the video is paid for, and its
+    recording still there."""
     if job.status not in ("awaiting_review", "done"):
         return
     until = (job.storage_dates().edit_until if storage_rule() != "off"
              else None)
-    if job.edit_ended_at or (until is not None and until <= time.time()):
+    if job.edit_ended_at or (until is not None and until <= time.time()
+                             and not _export_broke_off(job, until)):
         raise ApiRefusal(410, "media_expired")
+
+
+def _export_broke_off(job: Job, before: float) -> bool:
+    """Did an export that began before `before` end without a video, and
+    none succeed since?"""
+    return bool(job.status == "awaiting_review" and job.error_code
+                and any((job.exported_at or 0.0) < t < before
+                        for t in job.render_times or ()))
 
 
 def _refuse_ended(job_id: str) -> None:

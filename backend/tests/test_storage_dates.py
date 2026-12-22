@@ -559,6 +559,41 @@ def test_export_until_the_date_410_from_it_on(client, rule, clock, started,
     assert _refusal(client.post(f"/jobs/{in_time.id}/reopen")) == (409, "busy")
 
 
+@pytest.mark.wp1_only("the render thread is stubbed")
+@pytest.mark.parametrize("mode", RULES)
+def test_an_export_that_broke_off_may_start_again(client, rule, clock,
+                                                  started, mode):
+    """Begun in time, ended without a video (a restart of ours): it starts
+    again until the sweep comes, 36 hours after the date. Only that one:
+    not a project nobody exported in time, nor one whose export succeeded
+    since."""
+    rule(mode)
+    made = clock.now
+    body = {"client": "v2", "source": "stored"}
+
+    def post(job):
+        return client.post(f"/jobs/{job.id}/render", json=body)
+
+    def breaks_off(job):
+        store.update(job.id, status="awaiting_review",
+                     error="container_restart",
+                     error_code="container_restart")
+    job, late = analysed(files=False), analysed(files=False)
+    clock.set(made + 30 * DAY - 60)
+    assert post(job).status_code == 200
+    breaks_off(job)
+    for hour in (1, 35):
+        clock.set(made + 30 * DAY + hour * 3600)
+        assert post(job).status_code == 200, hour
+        breaks_off(job)
+        breaks_off(late)        # an error, but no export in time
+        assert _refusal(post(late)) == (410, "media_expired")
+    # The last one succeeded: finished, and over.
+    done = export(job.id, files=False)
+    reopen(done.id)
+    assert _refusal(post(job)) == (410, "media_expired")
+
+
 def test_an_open_editor_saves_until_the_end(client, rule, clock):
     """Between the date and the sweep an edit is still stored (the web's
     autosave of an open tab): only a new export and reopening are over."""

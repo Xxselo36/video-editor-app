@@ -279,6 +279,33 @@ def test_the_cost_guard_reads_the_ledger():
     assert asked == ["/admin/costs"] * 6
 
 
+def test_the_cost_guards_limit_is_the_backends(client, monkeypatch):
+    """One place to set it, CLEO_SPEND_ALERT_USD_PER_DAY; a repo secret of
+    the check's own still wins. Off or missing there: 10 USD."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    assert _costs(client)["alert_usd_per_day"] == 10
+    monkeypatch.setenv("CLEO_SPEND_ALERT_USD_PER_DAY", "50")
+    body = _costs(client)
+    assert body["alert_usd_per_day"] == 50
+    guard = _guard()
+
+    def ok(spent, own, limit=None):
+        return guard.check("t", limit, time.time(), fetch=lambda path, token: (
+            200, {**body, "spend_last_24h_usd": spent, "alert_usd_per_day":
+                  own, "spend_ledger_complete": True}))
+    assert ok(49, 50) and not ok(51, 50)
+    assert ok(9, 0) and not ok(11, 0) and not ok(11, None)
+    assert not ok(49, 50, limit=25.0)
+    # The secret, read by main(): none is the backend's.
+    seen = []
+    monkeypatch.setattr(guard, "check",
+                        lambda token, limit, now: bool(seen.append(limit)) or True)
+    for value in ("", "25"):
+        monkeypatch.setenv("COST_ALERT_USD_PER_DAY", value)
+        assert guard.main() == 0
+    assert seen == [None, 25.0]
+
+
 def test_the_cost_guard_on_an_api_from_before_the_ledger():
     """No spend_last_24h_usd (e.g. after a rollback): the rows of the last
     24 h as before — rows without times, GET /jobs 404 (accounts off),

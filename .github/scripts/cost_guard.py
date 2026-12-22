@@ -24,10 +24,13 @@ from GET /jobs/status (anonymous while accounts are off, 50 ids per
 request). Only when that fails too does the guard fail and say so
 instead of guessing.
 
+The limit: the backend's own (CLEO_SPEND_ALERT_USD_PER_DAY on Railway,
+in the answer as alert_usd_per_day), so that there is one place to set it.
+
 Env: CLEO_ADMIN_TOKEN (required), CLEO_API (default
-https://api.cleocuts.com), COST_ALERT_USD_PER_DAY (default 10; set
-from a repo *secret*, because the runner prints every non-secret step
-env value in the public log).
+https://api.cleocuts.com), COST_ALERT_USD_PER_DAY (optional: a limit of
+this check's own; from a repo *secret*, because the runner prints every
+non-secret step env value in the public log).
 
 Logs are public: prints OK / ABOVE THRESHOLD and what to do — never
 dollar amounts, job ids or response bodies. Exit 1 on ABOVE THRESHOLD
@@ -44,7 +47,7 @@ import urllib.parse
 import urllib.request
 
 WINDOW_S = 24 * 3600
-DEFAULT_LIMIT = 10.0
+DEFAULT_LIMIT = 10.0    # the backend's is off, or it names none
 RETRY_WAIT_S = 30
 STATUS_BATCH = 50  # GET /jobs/status takes at most 50 ids
 
@@ -139,9 +142,10 @@ def window_spend(costs: dict, job_times: dict[str, tuple] | None,
     return total
 
 
-def check(token: str, limit: float, now: float, *, fetch=get_json) -> bool:
-    """True if the last 24 h are at or under `limit` (raises CheckError
-    when that can't be told)."""
+def check(token: str, limit: float | None, now: float, *,
+          fetch=get_json) -> bool:
+    """True if the last 24 h are at or under `limit` (None: the backend's
+    own) — raises CheckError when that can't be told."""
     status, costs = fetch("/admin/costs", token)
     if status == 401:
         raise CheckError(
@@ -155,6 +159,9 @@ def check(token: str, limit: float, now: float, *, fetch=get_json) -> bool:
     if status != 200 or not isinstance(costs, dict):
         raise CheckError(f"/admin/costs answered HTTP {status}")
 
+    if limit is None:
+        own = costs.get("alert_usd_per_day")
+        limit = float(own) if _number(own) and own > 0 else DEFAULT_LIMIT
     booked = costs.get("spend_last_24h_usd")
     if _number(booked):
         if float(booked) > limit:
@@ -224,8 +231,8 @@ def main() -> int:
         return 1
     raw = os.environ.get("COST_ALERT_USD_PER_DAY", "").strip()
     try:
-        limit = float(raw) if raw else DEFAULT_LIMIT
-        if not limit > 0:
+        limit = float(raw) if raw else None
+        if limit is not None and not limit > 0:
             raise ValueError
     except ValueError:
         annotate("error", "Cost guard misconfigured",
@@ -249,8 +256,9 @@ def main() -> int:
              "Processing spend in the last 24 h is above the limit. Look "
              "at GET /admin/costs (see OPERATIONS.md → Spend above "
              "COST_ALERT_USD_PER_DAY) for the spend and the jobs behind "
-             "it; raise the COST_ALERT_USD_PER_DAY repo secret if the "
-             "spend is expected.")
+             "it. Is the spend expected: raise "
+             "CLEO_SPEND_ALERT_USD_PER_DAY on Railway (or the "
+             "COST_ALERT_USD_PER_DAY repo secret, where there is one).")
     summary("Cost guard: ABOVE THRESHOLD")
     return 1
 

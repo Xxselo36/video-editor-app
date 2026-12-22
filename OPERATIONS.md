@@ -49,7 +49,7 @@ eines Schritts im Klartext ins Log, maskiert werden nur Secrets.
 |---|---|---|---|
 | **Uptime** (`.github/workflows/uptime.yml`) | geplant alle 10 Min, tatsächlich 2–4-mal am Tag | `GET https://api.cleocuts.com/ready` (Backend **und** Datenbank) und die Startseite `https://cleocuts.com/` | eine der beiden URLs zweimal im Abstand von 30 s keinen 2xx liefert (Timeout 20 s pro Versuch) |
 | **Ops watch** → Job *Modal can render* (`.github/workflows/ops-watch.yml`, `.github/scripts/modal_probe.py`) | geplant alle 6 h (00:17, 06:17, 12:17, 18:17 UTC), tatsächlich etwa 2-mal am Tag | ob Modal einen Render-Aufruf überhaupt noch ausführt | Spend-Limit erreicht, Token ungültig, App nicht deployt, keine Antwort in 180 s |
-| **Ops watch** → Job *Spend in the last 24 h* (`.github/scripts/cost_guard.py`) | wie *Modal can render* | Verarbeitungskosten der letzten 24 h laut `/admin/costs` | Summe > Repo-Secret `COST_ALERT_USD_PER_DAY` (Standard **10 USD**), oder der Check kann nicht laufen |
+| **Ops watch** → Job *Spend in the last 24 h* (`.github/scripts/cost_guard.py`) | wie *Modal can render* | Verarbeitungskosten der letzten 24 h laut `/admin/costs` | Summe > `CLEO_SPEND_ALERT_USD_PER_DAY` von Railway (Standard **10 USD**; ein Repo-Secret `COST_ALERT_USD_PER_DAY` geht vor), oder der Check kann nicht laufen |
 | **Deploy Modal render**, *diagnose* angehakt (`.github/workflows/modal-deploy.yml`) | nur manuell | App-Status, Fehlerzeilen aus den Modal-Logs (Job-IDs darin als `<id>` maskiert), dann derselbe Probe wie oben | Probe schlägt fehl |
 
 Alle drei kannst du jederzeit von Hand starten: **Actions → Workflow
@@ -360,13 +360,12 @@ aber nicht: Die teuren Projekte wurden schon gelöscht.
   `CLEO_SPEND_CAP_USD_PER_DAY` nimmt das Backend selbst keine neuen
   Uploads mehr an („Tagesdeckel für Ausgaben“ oben); die harte
   Kostengrenze für Modal bleibt das Modal-Spend-Limit.
-- Erwartetes Wachstum: Limit anheben unter **Settings → Secrets and
-  variables → Actions → Secrets → New repository secret** (bzw. das
-  vorhandene aktualisieren): `COST_ALERT_USD_PER_DAY`, Zahl in USD,
-  z. B. `25`. Ohne Secret gilt 10. **Keine Repo-Variable** nehmen: deren
-  Wert stünde bei jedem Run im öffentlichen Log. Nebenwirkung des
-  Secrets: GitHub zeigt dieselbe Zahl überall im Log dieses Jobs als
-  `***`. Das ist harmlos.
+- Erwartetes Wachstum: `CLEO_SPEND_ALERT_USD_PER_DAY` auf Railway
+  anheben, z. B. `50`: die Schwelle gilt für `/status` und für diesen
+  Check. Steht im Repo ein Secret `COST_ALERT_USD_PER_DAY`, gilt hier
+  dessen Zahl: löschen oder mit anheben (**Settings → Secrets and
+  variables → Actions**). **Keine Repo-Variable** nehmen: deren Wert
+  stünde bei jedem Run im öffentlichen Log.
 
 ### Cost guard could not run
 

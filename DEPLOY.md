@@ -629,7 +629,7 @@ fertig.
 | `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
 | `CLEO_GUARD_USD_PER_MIN` / `CLEO_GUARD_DAY_FACTOR` / `CLEO_GUARD_MONTH_FACTOR` / `CLEO_GUARD_DAY_CEILING` / `CLEO_GUARD_MONTH_CEILING` | `0.10` / `0.75` / `1.5` / `1.4` / `1.15` | die Budgets: 24 h = Tagesfaktor × Minuten × Satz, 30 Tage = Monatsfaktor × Minuten × Satz (Minuten = Abo + Beta-Freigabe). Die Obergrenzen gelten auch über den Wechsel eines Freigabe-Monats hinweg: in beliebigen 24 h höchstens `CLEO_GUARD_DAY_CEILING` × 24-h-Budget, in beliebigen 30 Tagen `CLEO_GUARD_MONTH_CEILING` × 30-Tage-Budget (Beta: 31,50 / 51,75 USD); `0` (oder weniger) schaltet eine aus, Werte zwischen 0 und 1 zählen als 1 |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | `/status spend_high`; mit Guard `on` auf `50` |
-| GitHub-Secret `COST_ALERT_USD_PER_DAY` | `10` | Ops watch; mit Guard `on` auf `50` |
+| GitHub-Secret `COST_ALERT_USD_PER_DAY` | leer | nur für eine eigene Schwelle von Ops watch; ohne das Secret gilt dort `CLEO_SPEND_ALERT_USD_PER_DAY` |
 
 Dazu die bestehenden Clerk-Variablen (7.2), jetzt mit Pflichten:
 `CLERK_SECRET_KEY` muss auf Railway stehen, sonst kann das Backend
@@ -759,8 +759,7 @@ nicht der Deploy-Zeitpunkt.
    (409 `export_limit`), der letzte Export bleibt herunterladbar.
 10. Nach 2–7 Tagen Schattenbetrieb der Bremse ohne Treffer bei
     ehrlichen Nutzern: `CLEO_COST_GUARD=on`,
-    `CLEO_SPEND_ALERT_USD_PER_DAY=50`, GitHub-Secret
-    `COST_ALERT_USD_PER_DAY=50`.
+    `CLEO_SPEND_ALERT_USD_PER_DAY=50`.
 
 **Nie:** `CLERK_ISSUER` setzen, bevor das Frontend Clerk hat (Nutzer
 bekämen 401 ohne Login-Seite); und solange es Nutzer gibt, das Gate auf
@@ -782,7 +781,6 @@ brauchst du dann nicht.
    `sk_live_…`), `CLEO_OWNER_EMAILS` (deine Adresse), `CLERK_ISSUER`,
    `CLEO_ACCESS_GATE=on`, `CLEO_COST_GUARD=on`,
    `CLEO_SPEND_ALERT_USD_PER_DAY=50`. Deployen und warten, bis es läuft.
-   Dazu das GitHub-Secret `COST_ALERT_USD_PER_DAY=50`.
 4. Auf cleocuts.com „Anmelden“: deine Adresse, dann der Code aus der
    Mail. Das Konto entsteht dabei von selbst.
 5. Einstellungen: ganz oben steht „Admin“. Tipp darauf. Bei den Warnungen
@@ -1167,7 +1165,7 @@ kann später erneut rendern. Überwachung und Alarme: `OPERATIONS.md`.
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
 | `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
-| `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high` (wie das Repo-Secret `COST_ALERT_USD_PER_DAY` des GitHub-Kosten-Checks). `0` = aus |
+| `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high`, und der GitHub-Kosten-Check nimmt dieselbe Schwelle (außer das Repo-Secret `COST_ALERT_USD_PER_DAY` nennt eine eigene). `0` = aus (der GitHub-Check prüft dann gegen 10) |
 | `CLEO_ENV` | leer | `production`: zählt als Produktion, auch wenn die Railway-Umgebung anders heißt (sonst: `RAILWAY_ENVIRONMENT_NAME=production`, setzt Railway selbst). Empfohlen, auf Railway setzen |
 
 - **`GET /status`** (öffentlich, für den externen Monitor):
@@ -2257,7 +2255,9 @@ Für alle Pläne gleich:
   Änderung + 14/30/90 Tage je Plan) und dem neuen.
 - **Gelöscht wird erst 36 Stunden nach dem Datum.** Dann ist der gezeigte
   Tag überall auf der Welt vorbei. Wiederöffnen und Exportieren lehnt der
-  Server ab dem Datum selbst ab (410 `media_expired`).
+  Server ab dem Datum selbst ab (410 `media_expired`). Nur ein Export, der
+  vorher begann und abbrach (Fehler, Neustart), darf bis zum Löschen
+  nochmal starten.
 - Läuft gerade eine Analyse oder ein Export, wartet der Lauf, bis sie
   fertig sind. Ein zum Bearbeiten geöffnetes Projekt mit früherem Export
   wird wieder „fertig“ mit diesem Export.
