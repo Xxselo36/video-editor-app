@@ -35,7 +35,6 @@ export const hiLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "कोई कमांड नहीं चाहिए। CleoCuts पूरे वीडियो से ठहराव और {um} जैसे फ़िलर शब्द हटाता है। वीडियो पहले से एडिट है? अपलोड करते समय {none} चुनें।",
   "site.auto.sample": "तो {um} बेहतर हुक्स के लिए {pause} ये रहे {um} तीन टिप्स।",
   "site.auto.pause": "ठहराव",
-  "site.auto.cleanup": "CleoCuts आपके कैप्शन में ग़लत सुने गए शब्द भी ठीक करता है।",
   "site.captions.title": "सबसे वायरल कैप्शन स्टाइल।",
   "site.captions.body": "एडिटर में ढेरों स्टाइल, हमेशा लेटेस्ट।",
   "site.captions.line1": "ये कोई नहीं [बताता]",

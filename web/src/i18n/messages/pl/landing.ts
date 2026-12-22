@@ -35,7 +35,6 @@ export const plLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "Bez żadnej komendy. CleoCuts usuwa pauzy i wtrącenia typu {um} z całego filmu. Film jest już zmontowany? Przy przesyłaniu wybierz {none}.",
   "site.auto.sample": "No to {um} trzy sposoby {pause} na lepsze {um} hooki.",
   "site.auto.pause": "pauza",
-  "site.auto.cleanup": "CleoCuts poprawia też źle rozpoznane słowa w Twoich napisach.",
   "site.captions.title": "Najbardziej viralowe style napisów.",
   "site.captions.body": "Mnóstwo stylów w edytorze, zawsze tych najnowszych.",
   "site.captions.line1": "Nikt o tym nie [mówi]",

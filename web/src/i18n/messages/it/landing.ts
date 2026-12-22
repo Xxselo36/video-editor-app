@@ -35,7 +35,6 @@ export const itLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "Non serve nessun comando. CleoCuts toglie pause e intercalari come {um} da tutto il video. Video già montato? Scegli {none} quando lo carichi.",
   "site.auto.sample": "Allora {um} tre consigli {pause} per {um} hook migliori.",
   "site.auto.pause": "pausa",
-  "site.auto.cleanup": "CleoCuts corregge anche le parole capite male nei tuoi sottotitoli.",
   "site.captions.title": "Gli stili di sottotitoli più virali.",
   "site.captions.body": "Tanti stili nell'editor, sempre i più recenti.",
   "site.captions.line1": "Nessuno ne [parla]",
