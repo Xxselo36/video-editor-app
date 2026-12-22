@@ -258,6 +258,12 @@ test.describe("what stands there", () => {
     await refresh(page);
     await expect(page.getByTestId("admin-quiet")).toHaveCount(0);
     await expect(page.getByTestId("admin-warning").filter({ hasText: "über der Hälfte" })).toContainText("weil die Kostenbremse nicht an ist");
+    // The gate in its trial run refuses nobody: removing one says so.
+    await stub.config({ env: { CLEO_ACCESS_GATE: "shadow" } });
+    await refresh(page);
+    await expect(page.getByTestId("admin-switches")).toContainText("Zugang nur mit Freigabe: Probelauf");
+    await betaRow(page, "lena").getByTestId("admin-beta-remove").click();
+    await expect(page.getByTestId("admin-beta-question")).toContainText("Noch stoppt dadurch nichts, weil der Zugang nur mit Freigabe nicht an ist.");
   });
 
   test("an account the cost brake holds back: until when, once the server says so", TAG, async ({ page }) => {
@@ -492,6 +498,13 @@ test.describe("the users", () => {
     await expect(row).toContainText("Beta");
     await expect(row).toContainText("0 / 300");
     await expect(betaRow(page, "jonas")).toContainText("Aktiv seit");
+    // Taken off the list again, the account is as before: without access,
+    // and the button is back.
+    await betaRow(page, "jonas").getByTestId("admin-beta-remove").click();
+    await page.getByTestId("admin-beta-question").getByRole("button", { name: "Entfernen" }).click();
+    await expect(row).toContainText("Kein Zugang");
+    await expect(approve).toBeVisible();
+    expect(await canProcess()).toBe(false);
   });
 
   test("one that didn't work says so at the account", TAG, async ({ page }) => {

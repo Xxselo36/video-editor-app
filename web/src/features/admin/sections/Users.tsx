@@ -20,7 +20,7 @@ import type { AdminKey, Say } from "../messages";
 import { Facts, Load, Section, ShowAll, TINT_BUTTON, useDashboard, useSnapshot, useStrings } from "../parts";
 import { SkeletonRows } from "../Skeleton";
 import { partOf, USERS_FIRST } from "../store";
-import type { UserFilter, UserRow, Users as List } from "../types";
+import type { BetaList, UserFilter, UserRow, Users as List } from "../types";
 import { useApprovedText } from "./BetaList";
 
 const WIDE = "(min-width: 1280px)";
@@ -50,24 +50,28 @@ type Approving = {
   approve: (user: UserRow) => void;
 };
 
+type BetaData = BetaList | null;
+
 function useApproving(): (user: UserRow) => Approving {
   const { store, tell } = useDashboard();
   const approvedText = useApprovedText();
   const beta = useSnapshot(store.beta).data;
-  const [states, setStates] = useState<Record<string, "busy" | "failed" | "done">>({});
+  // A list: approved just now, so it isn't on this one yet (the next one
+  // says how the address stands).
+  const [states, setStates] = useState<Record<string, "busy" | "failed" | BetaData>>({});
   const busy = useRef(new Set<string>());
   const pending = useMemo(() => new Set(beta?.emails.filter((e) => e.status === "pending").map((e) => e.email.toLowerCase())), [beta]);
   const approve = useCallback(
     async (user: UserRow) => {
       if (!user.email || busy.current.has(user.id)) return;
       busy.current.add(user.id);
-      const set = (state: "busy" | "failed" | "done") => setStates((all) => ({ ...all, [user.id]: state }));
+      const set = (state: "busy" | "failed" | BetaData) => setStates((all) => ({ ...all, [user.id]: state }));
       set("busy");
       try {
         const results = await approveEmails([user.email]);
         if (results[0] === "invalid") throw new Error("not taken");
         tell(approvedText(results));
-        set("done");
+        set(store.beta.get().data);
         store.betaChanged();
         // The button is gone: the focus to the account it was for.
         requestAnimationFrame(() => document.getElementById(`admin-user-${user.id}`)?.focus({ preventScroll: true }));
@@ -82,8 +86,8 @@ function useApproving(): (user: UserRow) => Approving {
   return (user) => {
     const state = states[user.id];
     return {
-      waits: state === "done" || (user.email !== null && pending.has(user.email.toLowerCase())),
-      state: state === "done" ? undefined : state,
+      waits: (state !== undefined && state === beta) || (user.email !== null && pending.has(user.email.toLowerCase())),
+      state: state === "busy" || state === "failed" ? state : undefined,
       approve,
     };
   };

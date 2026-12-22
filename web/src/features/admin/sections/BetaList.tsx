@@ -21,7 +21,7 @@ import type { AdminKey, Say } from "../messages";
 import { MAX_EMAILS, parseEmails } from "../parseEmails";
 import { Facts, focusSection, Load, More, numberOf, Section, ShowAll, SMALL_BUTTON, TINT_BUTTON, useDashboard, useSnapshot, useStrings } from "../parts";
 import { SkeletonRows } from "../Skeleton";
-import { partOf } from "../store";
+import { blockOf, partOf } from "../store";
 import type { ApproveResult, BetaEmail, BetaList as List } from "../types";
 
 /** Rows before "Show all": the newest. */
@@ -133,13 +133,17 @@ function stateFacts(e: BetaEmail, t: Say, lang: DashLang): string[] {
   }
 }
 
-/** The row as the question: Cancel first (Escape does it too). */
+/** The row as the question, and what a yes means: for somebody who is in,
+ *  for an address nobody has signed in with, or for nobody at all as long as
+ *  the gate refuses no one. Cancel first (Escape does it too). */
 function Question({ email, pending, onCancel, onRemoved }: { email: string; pending: boolean; onCancel: () => void; onRemoved: () => void }) {
   const { t } = useStrings();
+  const { store } = useDashboard();
+  const gate = blockOf(useSnapshot(store.overview), "switches").data?.access_gate ?? "on";
   const cancel = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<"ask" | "busy" | "failed">("ask");
   useEffect(() => cancel.current?.focus({ preventScroll: true }), []);
-  const [before, after = ""] = t(pending ? "beta.question.pending" : "beta.question").split("{email}");
+  const [before, after = ""] = t(gate !== "on" ? "beta.question.idle" : pending ? "beta.question.pending" : "beta.question").split("{email}");
   const id = `admin-ask-${numberOf(email)}`;
   const remove = async () => {
     if (state === "busy") return;
