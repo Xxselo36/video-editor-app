@@ -1,14 +1,16 @@
 // The closed beta's screens and the owner's dashboard (accounts on, today's
 // app), in German as the owner reads them, on a phone (the pixel7 project,
 // 390 px) and a desktop: the landing, signing in, an account nobody
-// approved, one with its minutes, one that has none left, Einstellungen and
-// the dashboard with people in it. Screenshots only (UX18 adds baselines).
+// approved, one with its minutes, one that has none left, Einstellungen, its
+// videos (exports left, dates) and the dashboard with people in it.
+// Screenshots only (UX18 adds baselines).
 // Needs E2E_MODE=auth E2E_EDITOR_V2=1 (one test at a time: the settings are
 // the whole stub's).
 import type { Page } from "@playwright/test";
 import { chooseFile, horizontalOverflow, LANG_KEY } from "../support/app";
 import { API } from "../support/env";
 import { expect, OWNER, signedIn, test, testAccount, type Stub, type StubConfig } from "../support/fixtures";
+import { TOUR_DONE } from "../support/vorschau";
 import { shot } from "./shot";
 
 const TAG = { tag: ["@auth", "@editor-v2", "@visual", "@nightly"] };
@@ -127,6 +129,38 @@ test("the closed beta: too few minutes, and none left", TAG, async ({ page, stub
   await page.goto("/app/account");
   await expect(page.getByTestId("account-minutes")).toBeVisible({ timeout: 30_000 });
   await snap(page, "25-konto-aufgebraucht");
+});
+
+test("the closed beta: how often a video can be exported, and how long it stays", TAG, async ({ page, stub }) => {
+  await stub.closedBeta({ CLEO_STORAGE_RULE: "on" });
+  await asLena(page, stub, 85.6);
+  await page.evaluate((kv) => Object.entries(kv).forEach(([k, v]) => localStorage.setItem(k, v)), TOUR_DONE);
+  const own = { owner: testAccount(LENA.id) };
+  const left = await stub.seed("review_speech", { ...own, filename: "Morgenroutine.mp4", age_s: 9 * DAY });
+  const last = await stub.seed("edited", { ...own, filename: "Buchtipp.mp4", age_s: 25 * DAY, renders_ok: 2 });
+  const none = await stub.seed("edited", { ...own, filename: "Packliste.mp4", age_s: 12 * DAY, renders_ok: 3 });
+  const done = await stub.seed("done", { ...own, filename: "Drei Tipps.mp4", age_s: 2 * DAY });
+  const over = await stub.seed("done", { ...own, filename: "Fragerunde.mp4", age_s: 50 * DAY, exported_ago_s: 47 * DAY, sweep: true });
+  await stub.seed("review_speech", { ...own, filename: "Küchenhacks.mp4", age_s: 28 * DAY });
+  await page.goto("/app");
+  await expect(page.getByTestId("job-card-date")).toHaveCount(6, { timeout: 30_000 });
+  await snap(page, "50-projekte-daten");
+  for (const [job, state, name] of [
+    [left, "ready", "51-vorschau-noch-drei"],
+    [last, "edited", "52-vorschau-letzter-export"],
+    [none, "edited", "53-vorschau-alle-genutzt"],
+    [done, "done", "54-exportiert"],
+    [over, "done", "55-exportiert-bearbeiten-vorbei"],
+  ] as const) {
+    await page.goto(`/app/p/${job.id}`);
+    await expect(page.getByTestId("preview")).toHaveAttribute("data-state", state, { timeout: 45_000 });
+    await snap(page, name);
+  }
+  await page.goto(`/app/edit/${last.id}`);
+  await expect(page.getByTestId("ed-timeline").getByTestId(/^clip-\d+$/).first()).toBeVisible({ timeout: 45_000 });
+  await page.getByTestId("ed-export").click();
+  await expect(page.getByTestId("exports-note")).toHaveAttribute("data-kind", "last");
+  await shot(page, "56-export-fenster-letzter", { settleMs: 700 });
 });
 
 /** Who is on the list: minutes used, US dollars in 30 days, days since the
