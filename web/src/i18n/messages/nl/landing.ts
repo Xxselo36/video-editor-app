@@ -3,7 +3,6 @@ import type { LandingKey } from "../en";
 export const nlLanding: Partial<Record<LandingKey, string>> = {
   "site.quote": "„{text}”",
   "site.skipToContent": "Naar de inhoud",
-  "site.cta.signupFree": "Gratis account maken",
   "site.cta.signup": "Account maken",
   "site.cta.start": "Gratis starten",
   "site.cta.openEditor": "Editor openen",
@@ -65,10 +64,12 @@ export const nlLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.languages.a": "CleoCuts verstaat 97 gesproken talen en herkent zelf welke jij spreekt. Ondertitels werken in de meeste talen met Latijnse of cyrillische letters, en in het Hindi, Chinees, Japans en Koreaans. Arabisch, Hebreeuws, Thai, Grieks en enkele andere schriften worden nog niet ondersteund.",
   "site.faq.price.q": "Wat kost het?",
   "site.faq.price.beta": "Niets tijdens de open beta.",
+  "site.faq.price.closedBeta": "CleoCuts is op dit moment een gesloten bèta en er zijn nog geen abonnementen te koop. Uploaden kan alleen met een goedgekeurd e\u2011mailadres.",
   "site.faq.price.plans": "Maandabonnementen, elk met een vast aantal videominuten. Alle details staan op de prijzenpagina.",
   "site.faq.price.link": "Prijzen bekijken",
   "site.faq.delete.q": "Kan ik mijn video's verwijderen?",
   "site.faq.delete.a": "Ja. Verwijder het project wanneer je wilt, ook terwijl Cleo er nog mee bezig is: de video en je bewerkingen worden meteen van onze servers verwijderd, en de projectgegevens verdwijnen binnen 15\u00a0dagen uit de back-ups van onze database (daar staan geen video's in). De details staan in het privacybeleid.",
   "site.final.title": "Film je volgende video met Cleo.",
   "site.final.beta": "Gratis tijdens de open beta.",
+  "site.final.closedBeta": "Gesloten bèta: alleen voor goedgekeurde e\u2011mailadressen.",
 };

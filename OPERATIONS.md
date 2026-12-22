@@ -413,10 +413,23 @@ mit Rückerstattung — im Log `disk guard: … under the … GB floor`.
 
 Schalter, Reihenfolge und Rollback: DEPLOY.md 7.5–7.8. Hier das
 Tagesgeschäft. Dein Werkzeug ist das Dashboard (`/app/admin`, nur für
-dich): Warnungen, Beta-Liste, Kosten, Videos, Konten. Notweg ohne
-Dashboard: dieselben Routen mit dem Admin-Token, **lokal** im Terminal
-(nie in einem Workflow — das Log ist öffentlich), Adressen nur im
-JSON-Body, nie in der URL:
+dich; der Weg dorthin: Einstellungen → „Admin“, ganz oben): Warnungen,
+Beta-Liste, Kosten, Videos, Nutzer und später der Umsatz. Es lädt jede
+Minute neu, solange es offen ist. Seine Warnungen stehen dort in Worten
+und sagen, was zu tun ist; die Codes in diesem Dokument heißen dort:
+
+| Code | im Dashboard |
+|---|---|
+| `access_config` | „Die Einstellungen für den Zugang passen nicht“ |
+| `user_near_limit`, `user_at_limit` | „1 Konto über der Hälfte seines Kostenlimits“, „1 Konto hat sein Kostenlimit erreicht“ |
+| `spend_cap` | „Die Notbremse ist gezogen“ (mit `CLEO_COST_GUARD=on`), sonst „Das Tageslimit für Kosten ist erreicht“ |
+| `shadow_refusals` | „Im Probelauf …-mal abgelehnt“ |
+| `identity_lookup_failing` | „Clerk antwortet nicht“ |
+| `guard_off` | „Kein Kostenlimit pro Konto“ |
+
+Notweg ohne Dashboard: dieselben Routen mit dem Admin-Token, **lokal**
+im Terminal (nie in einem Workflow — das Log ist öffentlich), Adressen
+nur im JSON-Body, nie in der URL:
 
 ```bash
 export CLEO_ADMIN_TOKEN=…   # derselbe Wert wie auf Railway
@@ -434,24 +447,29 @@ Das Backend schreibt nie Adressen ins Log, in Events oder nach Sentry —
 nur Zahlen und Codes. Darum steht dort auch nicht, *wer* betroffen ist:
 das zeigt nur das Dashboard.
 
-### „Ich bin freigegeben, bekomme aber keinen Zugang“
+### „Ich bin freigeschaltet, bekomme aber keinen Zugang“
 
-Die Web-App zeigt dann „Dieses Konto ist nicht in der Beta“, die API
-antwortet 403 `no_access`. Der Reihe nach:
+Die Web-App zeigt dann „Dieses Konto ist nicht in der Beta“ und darunter
+die Adresse, mit der die Person angemeldet ist; die API antwortet 403
+`no_access`. Der Reihe nach:
 
-1. **Dashboard → Beta-Liste:** steht die Adresse da, und mit welchem
-   Zustand? *Entfernt* oder *abgelaufen* (12 Monate ab der ersten
-   Anmeldung vorbei): neu hinzufügen — die nächste Anmeldung startet
-   12 neue Monate, mit derselben Freigabe. *Fehlt*: hinzufügen.
-2. **Dashboard → Konten:** mit welcher Adresse ist die Person
-   angemeldet? Oft eine andere als die freigegebene (zweite
+1. **Dashboard → Beta-Liste:** steht die Adresse da? *Fehlt* sie:
+   hinzufügen. Steht sie unten bei „Entfernt oder abgelaufen“
+   (abgelaufen: 12 Monate ab der ersten Anmeldung vorbei): dort
+   „Freischalten“ — die nächste Anmeldung startet 12 neue Monate, mit
+   derselben Freigabe.
+2. **Dashboard → Nutzer:** mit welcher Adresse ist die Person
+   angemeldet? Oft eine andere als die freigeschaltete (zweite
    Google-Adresse, Firmen- statt Privatadresse). Dann entweder diese
-   Adresse freigeben oder die Person meldet sich mit der freigegebenen
-   neu an („Mit einer anderen E-Mail anmelden“). Groß-/Kleinschreibung
-   ist egal, bei Gmail auch Punkte und `+…`.
-3. **Bestätigt?** Nur eine bestätigte, primäre Adresse zählt. In Clerk
-   → Users die Person öffnen: steht die Adresse auf *unverified*, muss
-   sie den Bestätigungslink/-code abschließen (oder neu registrieren).
+   Adresse freischalten (Knopf in ihrer Zeile) oder die Person meldet
+   sich mit der richtigen neu an („Mit anderer E-Mail anmelden“ auf
+   derselben Seite). Groß-/Kleinschreibung ist egal, bei Gmail auch
+   Punkte und `+…`. Freischalten gilt, sobald die Person CleoCuts das
+   nächste Mal öffnet.
+3. **Bestätigt?** Nur eine bestätigte, primäre Adresse zählt; fehlt das,
+   steht in ihrer Zeile „E-Mail noch nicht bestätigt“. Dann muss sie den
+   Bestätigungslink/-code abschließen (oder neu registrieren); in Clerk
+   → Users steht die Adresse solange auf *unverified*.
 4. **Gerade erst geändert?** Das Backend fragt die Adresse höchstens
    alle 6 h neu bei Clerk ab (`CLEO_IDENTITY_TTL_S`). Hat die Person die
    primäre Adresse in Clerk gewechselt, gilt die neue spätestens nach
@@ -495,7 +513,7 @@ Tagesbudget (Beta: 22,50 USD) oder in 30 Tagen sein Monatsbudget
 Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes
 Konto) zählen zusammen: sie teilen sich die Minuten der Freigabe und
 ein Budget — darum kann auch ein Konto ohne eigene Kosten betroffen
-sein (Dashboard → Konten: dieselbe Adresse). Neue Uploads, Exporte und
+sein (Dashboard → Nutzer: dieselbe Adresse). Neue Uploads, Exporte und
 Nachtranskriptionen dieses Kontos warten bis `resets_at` (die Web-App
 nennt die Uhrzeit); Bearbeiten und Herunterladen gehen weiter, Konten
 anderer Adressen merken nichts. Mit einem neuen Freigabe-Monat beginnt auch ein
@@ -510,11 +528,11 @@ verursachen (`CLEO_GUARD_DAY_CEILING` 1,4 × Tagesbudget,
 bleibt darunter: bei intensiver, ehrlicher Nutzung (1,52 USD je
 30 Minuten) sind seine zweimal 300 Minuten 30,40 USD. An einer
 Obergrenze kommt dasselbe 429 (`scope` `day` oder `month`), auch wenn
-das Dashboard beim Budget unter 100 % zeigt: die Prozente gelten dem
-Budget, gezählt wie oben, nicht der Obergrenze. Ein
+das Dashboard das Kostenlimit noch nicht als erreicht zeigt: es misst am
+Budget, gezählt wie oben, nicht an der Obergrenze. Ein
 ehrliches Konto erreicht seine Minutengrenze
-lange vorher — trifft es jemanden, im Dashboard → Konten nachsehen
-(Kosten 24 h / 30 Tage, Budget in %, Videos): Endlosschleife,
+lange vorher — trifft es jemanden, im Dashboard → Nutzer nachsehen
+(Kosten heute, 7 und 30 Tage gegen das Limit, Videos): Endlosschleife,
 Missbrauch, oder sind die Budgets zu knapp? Dann
 `CLEO_GUARD_DAY_FACTOR` / `CLEO_GUARD_MONTH_FACTOR` anheben (gilt für
 alle; die Obergrenzen wachsen mit). Warnungen im Dashboard:
@@ -538,7 +556,7 @@ viel früher). Rund um einen Monatswechsel kann eine Adresse bis
 31,50 USD in 24 h verursachen: drei Adressen an ihrer Obergrenze an
 einem gemeinsamen Wechseltag (am selben Monatstag zum ersten Mal
 angemeldet) bleiben mit 94,50 USD plus Laufendem darunter, vier könnten
-die Notbremse auslösen. Dashboard → Kosten und Konten ansehen — viele
+die Notbremse auslösen. Dashboard → Kosten und Nutzer ansehen — viele
 neue Konten auf einmal? Mehrere Adressen mit demselben Wechseltag? Ein
 Fehler, der Kosten erzeugt (Modal-Schleife)? Ist es echtes
 Wachstum: `CLEO_BREAKER_USD_PER_DAY` anheben. Die harte Grenze bleiben
@@ -548,9 +566,9 @@ die Spend-Limits bei Modal, Anthropic und Groq.
 
 Mit `CLEO_ACCESS_GATE=shadow` und/oder `CLEO_COST_GUARD=shadow` wird
 niemand abgewiesen; das Dashboard zählt, was `on` abgelehnt hätte
-(Warnung `shadow_refusals`, in der Übersicht nach Code). Erwartet:
+(Warnung `shadow_refusals`, darin nach Grund). Erwartet:
 `no_access` von Anmeldungen ohne Freigabe. Unerwartet: `no_access` von
-Leuten, die freigegeben sein sollten (→ „Ich bin freigegeben …“ oben),
+Leuten, die freigeschaltet sein sollten (→ „Ich bin freigeschaltet …“ oben),
 `quota_exceeded` bei normaler Nutzung, Treffer der Kostenbremse bei
 ehrlichen Konten. Erst wenn das ruhig ist, den Schalter auf `on`.
 
@@ -566,13 +584,17 @@ Status oder Fehlerklasse).
 
 ### Adresse entfernen oder ganz löschen
 
-Entfernen (Dashboard oder `/admin/beta/remove`) stoppt neue Uploads
-und Exporte sofort; Laufendes läuft zu Ende, Projekte bleiben ansehbar.
-Die Zeile bleibt als „entfernt“ stehen. **Löschen** (Löschanfrage nach
-DSGVO): `/admin/beta/remove` mit `"forget": true` — die Zeile mit der
-Adresse verschwindet, die Minuten-Buchungen behalten nur eine
-anonyme Freigabe-ID. Ein Konto der Person (falls es eins gibt) ist
-davon nicht berührt.
+Entfernen (das ✕ in der Beta-Liste oder `/admin/beta/remove`) stoppt
+neue Uploads und Exporte sofort; Laufendes läuft zu Ende, Projekte
+bleiben ansehbar. Die Adresse steht danach unten bei „Entfernt oder
+abgelaufen“. **Löschen** (Löschanfrage nach DSGVO; die
+Datenschutzerklärung verspricht es umgehend): dort „Löschen“, oder
+`/admin/beta/remove` mit `"forget": true` — die Zeile mit der Adresse
+verschwindet, die Minuten-Buchungen behalten nur eine anonyme
+Freigabe-ID. Ein Konto der Person (falls es eins gibt) ist davon nicht
+berührt: löscht sie es in Clerk, bleiben ihre Zeile bei den Nutzern
+(mit der Adresse) und die gezählten Minuten stehen — das löscht noch
+kein Code, nur jemand in der Datenbank (Tabellen `users`, `usage`).
 
 ## Task-Warteschlange (WP4, nur mit `CLEO_TASK_QUEUE=1`)
 

@@ -126,10 +126,19 @@ a.row:active {
   background: color-mix(in srgb, var(--cmd-stopgo) 14%, transparent);
   color: var(--cmd-stopgo);
 }
+/* The way into the owner's dashboard (features/admin/OwnerRow). */
+.tile[data-tone="brand"] {
+  background: var(--brand-tint);
+  color: var(--brand-hover);
+}
 /* Deleting: the danger red, never violet. */
 .tile[data-tone="danger"] {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger);
+}
+.tile[data-tone="warn"] {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
 }
 .tile[data-tone="done"] {
   background: color-mix(in srgb, var(--success) 14%, transparent);

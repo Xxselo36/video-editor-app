@@ -42,8 +42,8 @@ export const itSite: Partial<Record<SiteKey, string>> = {
     "I prezzi includono l'IVA. Link (una società di Stripe) è il nostro Merchant of Record: Link ti addebita l'importo, gestisce l'IVA e ti invia le fatture.",
   "site.pricing.testMode": "Modalità test — nessun pagamento reale",
   "site.pricing.testersOnly": "I piani non si possono ancora acquistare: il checkout è in modalità test, solo per i tester invitati.",
-  "site.pricing.betaTitle": "Gratis durante la beta aperta",
-  "site.pricing.betaBody": "CleoCuts è gratis finché siamo in beta. I piani a pagamento con più minuti arriveranno presto.",
+  "site.pricing.betaTitle": "Beta chiusa",
+  "site.pricing.betaBody": "Non ci sono ancora piani da acquistare.",
 
   // ── Library: header ── */
   "library.header.homeAria": "Editor di CleoCuts",

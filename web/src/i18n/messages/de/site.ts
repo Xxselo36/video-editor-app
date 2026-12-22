@@ -42,8 +42,8 @@ export const deSite: Partial<Record<SiteKey, string>> = {
     "Preise inkl. MwSt. Link (ein Unternehmen von Stripe) ist unser Merchant of Record: Link bucht den Betrag ab, kümmert sich um die MwSt. und schickt dir die Rechnungen.",
   "site.pricing.testMode": "Testmodus — keine echten Zahlungen",
   "site.pricing.testersOnly": "Pläne können noch nicht gekauft werden — der Checkout ist im Testmodus und nur für eingeladene Tester.",
-  "site.pricing.betaTitle": "Kostenlos während der offenen Beta",
-  "site.pricing.betaBody": "CleoCuts ist kostenlos, solange wir in der Beta sind. Bezahlte Tarife mit mehr Minuten kommen bald.",
+  "site.pricing.betaTitle": "Geschlossene Beta",
+  "site.pricing.betaBody": "Tarife zum Kaufen gibt es noch nicht.",
 
   "library.header.homeAria": "CleoCuts Editor",
   "library.header.title": "Bibliothek",

@@ -3,7 +3,6 @@ import type { LandingKey } from "../en";
 export const itLanding: Partial<Record<LandingKey, string>> = {
   "site.quote": "“{text}”",
   "site.skipToContent": "Vai al contenuto",
-  "site.cta.signupFree": "Crea account gratis",
   "site.cta.signup": "Crea account",
   "site.cta.start": "Inizia gratis",
   "site.cta.openEditor": "Apri l'editor",
@@ -65,10 +64,12 @@ export const itLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.languages.a": "CleoCuts capisce 97 lingue parlate e riconosce da solo la tua. I sottotitoli funzionano nella maggior parte delle lingue con alfabeto latino o cirillico, e in hindi, cinese, giapponese e coreano. Arabo, ebraico, thailandese, greco e alcuni altri sistemi di scrittura non sono ancora supportati.",
   "site.faq.price.q": "Quanto costa?",
   "site.faq.price.beta": "Niente, durante la beta aperta.",
+  "site.faq.price.closedBeta": "Al momento CleoCuts è una beta chiusa e non ci sono ancora piani da acquistare. Puoi caricare video solo con un indirizzo email approvato.",
   "site.faq.price.plans": "Piani mensili, ognuno con un numero fisso di minuti di video. Tutti i dettagli sono nella pagina dei prezzi.",
   "site.faq.price.link": "Vedi i prezzi",
   "site.faq.delete.q": "Posso eliminare i miei video?",
   "site.faq.delete.a": "Sì. Elimina il progetto quando vuoi, anche mentre Cleo ci sta ancora lavorando: il video e le modifiche vengono cancellati subito dai nostri server, e i dati del progetto spariscono dai backup del nostro database (che non contengono video) entro 15\u00a0giorni. Trovi i dettagli nell'informativa sulla privacy.",
   "site.final.title": "Gira il tuo prossimo video con Cleo.",
   "site.final.beta": "Gratis durante la beta aperta.",
+  "site.final.closedBeta": "Beta chiusa: solo per indirizzi email approvati.",
 };

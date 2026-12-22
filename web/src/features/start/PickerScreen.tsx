@@ -9,6 +9,7 @@ import { IconArrowRight, IconSliders } from "@/components/Icons";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
 import { getActiveJobs } from "@/lib/activeJobs";
+import { AUTH_ENABLED } from "@/lib/auth";
 import { getLibrary } from "@/lib/library";
 import { readChoice } from "@/features/editor/v2/flag";
 import { readLocalJobs } from "@/features/jobs/localJobs";
@@ -16,11 +17,11 @@ import { VoiceTeaser } from "@/features/voice-test/VoiceTeaser";
 import { VoiceTestDialog } from "@/features/voice-test/VoiceTestDialog";
 import { getPresetChips, PRESET_ACCENTS, PRESET_ICONS, PRESETS, type PresetId } from "./presets.legacy";
 import { TermsNotice } from "./TermsNotice";
-import { useBillingHint } from "./useBillingHint";
+import { useMinutesHint } from "./useMinutesHint";
 
 export function PickerScreen({ onPick }: { onPick: (id: PresetId) => void }) {
   const t = useT();
-  const billingHint = useBillingHint();
+  const minutesHint = useMinutesHint();
   const featured: PresetId[] = ["tiktok", "podcast", "vlog", "captions"];
   const [showVoiceOnboarding, setShowVoiceOnboarding] = useState(false);
   // "← Dashboard" only when there is a dashboard to go back to (cards or
@@ -65,11 +66,11 @@ export function PickerScreen({ onPick }: { onPick: (id: PresetId) => void }) {
 
       {/* Hero */}
       <div className="mb-10">
-        {billingHint ? (
-          // Paid plans live: minutes left (or the way to a plan) instead
-          // of "Free during beta".
+        {minutesHint ? (
+          // Minutes left (or the way to a plan) instead of "Free during
+          // beta", which only the open beta (accounts off) says.
           <Link
-            href={billingHint.href}
+            href={minutesHint.href}
             className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium transition-opacity hover:opacity-80"
             style={{
               background: "var(--surface-2)",
@@ -81,9 +82,9 @@ export function PickerScreen({ onPick }: { onPick: (id: PresetId) => void }) {
               className="inline-block h-1.5 w-1.5 rounded-full"
               style={{ background: "var(--brand)" }}
             />
-            {billingHint.text}
+            {minutesHint.text}
           </Link>
-        ) : (
+        ) : AUTH_ENABLED ? null : (
           <div
             className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium"
             style={{

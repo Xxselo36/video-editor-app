@@ -6,7 +6,7 @@ import { IconPhone } from "@/components/Icons";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
 import { TermsNotice } from "./TermsNotice";
-import { useBillingHint } from "./useBillingHint";
+import { useMinutesHint } from "./useMinutesHint";
 
 export function IdleScreen({
   onPick,
@@ -18,7 +18,7 @@ export function IdleScreen({
   onBack: () => void;
 }) {
   const t = useT();
-  const billingHint = useBillingHint();
+  const minutesHint = useMinutesHint();
   return (
     <div className="relative z-10 flex flex-col">
       <button
@@ -46,13 +46,13 @@ export function IdleScreen({
           {t("app.upload.privacyLink")}
         </Link>
       </p>
-      {billingHint && (
+      {minutesHint && (
         <Link
-          href={billingHint.href}
+          href={minutesHint.href}
           className="-mt-5 mb-6 w-fit text-xs font-medium transition-opacity hover:opacity-80"
           style={{ color: "var(--brand-strong)" }}
         >
-          {billingHint.text} <Icon icon={ArrowRight} />
+          {minutesHint.text} <Icon icon={ArrowRight} />
         </Link>
       )}
 

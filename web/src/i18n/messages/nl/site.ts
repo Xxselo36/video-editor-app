@@ -42,8 +42,8 @@ export const nlSite: Partial<Record<SiteKey, string>> = {
     "Prijzen zijn inclusief btw. Link (een bedrijf van Stripe) is onze Merchant of Record: Link brengt de kosten in rekening, regelt de btw en stuurt je facturen.",
   "site.pricing.testMode": "Testmodus — geen echte betalingen",
   "site.pricing.testersOnly": "Abonnementen zijn nog niet te koop — de checkout staat in testmodus, alleen voor uitgenodigde testers.",
-  "site.pricing.betaTitle": "Gratis tijdens de open beta",
-  "site.pricing.betaBody": "CleoCuts is gratis zolang we in beta zijn. Betaalde abonnementen met meer minuten komen binnenkort.",
+  "site.pricing.betaTitle": "Gesloten bèta",
+  "site.pricing.betaBody": "Er zijn nog geen abonnementen te koop.",
 
   "library.header.homeAria": "CleoCuts editor",
   "library.header.title": "Bibliotheek",

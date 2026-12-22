@@ -522,7 +522,7 @@ def test_phase2_config_sets_only_the_phase2_switches(saved_env):
     assert (access.gate(), identity.owner_emails()) == ("off", frozenset())
     assert "CLEO_ACCESS_GATE" not in got["env"]
     assert stub_server.phase2_config({}) == {
-        "cleared": [], "seeded": {"users": 0, "beta": 0, "spend": 0},
+        "cleared": [], "seeded": {"users": 0, "beta": 0, "spend": 0, "failures": 0},
         "env": {"CLEO_BETA_MINUTES": "30", "CLEO_COST_GUARD": "shadow"}}
 
 
@@ -561,7 +561,7 @@ def test_phase2_seeding_is_what_the_backend_reads(saved_env, capsys):
                   {"owner": None, "usd": 1.0, "ago_s": 3600, "stage": "render",
                    "railway": 0.25},
                   {"owner": "e2e_beta", "usd": 9.0, "test": True}]})
-    assert got["seeded"] == {"users": 2, "beta": 3, "spend": 3}
+    assert got["seeded"] == {"users": 2, "beta": 3, "spend": 3, "failures": 0}
     ent = accounts.entitlement("e2e_beta")
     assert ent.source == "beta"
     act = accounts.beta_get("e2e-beta@example.com")["activated_at"]
@@ -600,13 +600,112 @@ def test_phase2_seeding_is_what_the_backend_reads(saved_env, capsys):
     assert "@" not in capsys.readouterr().out
 
 
+def test_phase2_failures_are_what_the_owner_sees(saved_env, capsys):
+    """failures: the events a failed video leaves, as the owner's videos
+    read them (admin_api.failed_report): whose fault, whose video — a
+    deleted one's owner from its booking —, by code within 24 hours; the
+    accounts count theirs. A cost test's counts nowhere. A body with an
+    unknown kind, no code or no account id is refused whole; a reset
+    clears them."""
+    import stub_server
+    from backend import admin_api
+    from backend.jobs import store
+    got = stub_server.phase2_config({
+        "users": [{"id": "e2e_a", "email": "e2e-a@example.com"}],
+        "failures": [
+            {"owner": "e2e_a", "code": "transcription_unavailable", "ours": True, "ago_s": 60},
+            {"owner": "e2e_a", "code": "transcription_unavailable", "ours": True, "ago_s": 3600},
+            {"owner": "e2e_a", "code": "unreadable_video", "ago_s": 7200},
+            {"owner": None, "code": "render_timeout", "kind": "render", "ago_s": 7300},
+            {"owner": "e2e_a", "code": "quota_exceeded", "kind": "refused", "ago_s": 3 * 86400},
+            {"owner": "e2e_a", "code": "no_speech", "test": True}]})
+    assert got["seeded"]["failures"] == 6
+    now = time.time()
+    report = admin_api.failed_report(now)
+    assert report["counts"]["24h"] == {"total": 4, "ours": 3, "file": 1, "account": 0}
+    assert report["counts"]["7d"] == {"total": 5, "ours": 3, "file": 1, "account": 1}
+    top = report["groups_24h"][0]
+    assert (top["code"], top["kind"], top["fault"], top["count"]) == (
+        "transcription_unavailable", "analysis", "ours", 2)
+    assert top["last_owner"] == {"id": "e2e_a", "email": "e2e-a@example.com"}
+    assert all(f["deleted"] for f in report["failures"])
+    assert admin_api.job_counts(["e2e_a"], now)["e2e_a"] == {
+        "total": 0, "running": 0, "failed_7d": 4}
+    assert store.spend_sum(now - 86400) == 0.0
+    for bad in ({"owner": None, "code": "no_speech", "kind": "upload"}, {"owner": None},
+                {"owner": None, "code": " "}, {"owner": "not an id", "code": "no_speech"}):
+        with pytest.raises(stub_server.ConfigError):
+            stub_server.phase2_config({"failures": [bad]})
+    assert "@" not in capsys.readouterr().out
+    stub_server.phase2_config({"reset": True})
+    assert admin_api.failed_report(time.time())["total"] == 0
+
+
+def test_phase2_reset_is_the_stub_as_it_started(saved_env):
+    """reset: every phase 2 setting unset and nothing left of what the
+    owner's dashboard counts (accounts and their minutes, the beta list,
+    spend, projects, events); the rest of the body comes on top of that.
+    Anything but true or false is refused and changes nothing."""
+    import stub_server
+    from backend import access, accounts, admin_api, guard, identity
+    from backend.jobs import store
+
+    def fill() -> None:
+        stub_server.phase2_config({
+            "env": {"CLEO_ACCESS_GATE": "on", "CLEO_COST_GUARD": "on",
+                    "CLEO_BETA_MINUTES": 30,
+                    "CLEO_OWNER_EMAILS": "e2e-owner@example.com"},
+            "users": [{"id": "e2e_none", "email": "e2e-none@example.com"}],
+            "beta": [{"email": "e2e-beta@example.com", "activated_ago_s": 3600,
+                      "user_id": "e2e_beta", "used_seconds": 60}],
+            "spend": [{"owner": "e2e_beta", "usd": 2.5, "ago_s": 60}]})
+        job = store.create(None, {}, owner_id="e2e_beta")
+        store.update(job.id, status="processing")
+        store.record_event("access_shadow", None, {"code": "no_access"})
+        store.record_event("analysis_failed", job.id, {"code": "server_error"})
+
+    def counted() -> dict:
+        o = admin_api.overview(time.time())
+        return {"beta": o["beta"]["active"], "users": o["users"]["total"],
+                "usd": o["costs"]["last_30d"]["providers"],
+                "running": o["jobs"]["running"] + o["jobs"]["queued"],
+                "failed": o["jobs"]["failed_24h"],
+                "refused": o["access"]["shadow_refusals_24h"]}
+
+    fill()
+    assert counted() == {"beta": 1, "users": 1, "usd": 2.5, "running": 1,
+                         "failed": 1, "refused": 1}
+    for bad in ("yes", 1, None, ["beta"]):
+        with pytest.raises(stub_server.ConfigError):
+            stub_server.phase2_config({"reset": bad})
+    assert access.gate() == "on" and counted()["running"] == 1
+    assert stub_server.phase2_config({"reset": False})["cleared"] == []
+    assert counted()["running"] == 1
+
+    got = stub_server.phase2_config({"reset": True})
+    assert (got["env"], got["cleared"]) == ({}, ["beta", "spend", "users"])
+    assert (access.gate(), guard.mode(), identity.owner_emails()) == (
+        "off", "off", frozenset())
+    assert counted() == dict.fromkeys(counted(), 0)
+    assert accounts._read("SELECT job_id FROM usage") == []
+
+    # a clean slate first, then the rest of the same body
+    fill()
+    got = stub_server.phase2_config({
+        "reset": True, "env": {"CLEO_ACCESS_GATE": "shadow"},
+        "users": [{"id": "e2e_a"}, {"id": "e2e_b"}]})
+    assert got["env"] == {"CLEO_ACCESS_GATE": "shadow"}
+    assert counted() == {**dict.fromkeys(counted(), 0), "users": 2}
+
+
 def test_phase2_config_over_http(tmp_path):
     """The stub with test auth, as the closed-beta suites run it: the
     owner's placeholder and the gate set at run time, an approved
     address seeded with used minutes, an account without access, spend
     — GET /me, the owner's admin API and the refusals answer from them;
-    a refused body (a real-looking address) changes nothing; the stub's
-    log carries no address."""
+    a refused body (a real-looking address) changes nothing; a reset
+    puts the running stub back to its start; its log carries no
+    address."""
     with _running_stub(tmp_path, "--auth") as api:
         assert api.json("GET", "/_test/info")["phase2"] == {
             "access_gate": "off", "cost_guard": "off", "owner_configured": False}
@@ -617,7 +716,8 @@ def test_phase2_config_over_http(tmp_path):
             "beta": [{"email": "e2e-beta@example.com", "activated_ago_s": 3600,
                       "user_id": "e2e_beta", "used_seconds": 600}],
             "spend": [{"owner": "e2e_beta", "usd": 2.5, "ago_s": 60}]})
-        assert body["phase2"]["seeded"] == {"users": 1, "beta": 1, "spend": 1}
+        assert body["phase2"]["seeded"] == {"users": 1, "beta": 1, "spend": 1,
+                                            "failures": 0}
         assert body["analysis_seconds"] == 0.3            # the old keys stay
         owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
         beta = {"X-Test-User": "e2e_beta;email=e2e-beta@example.com"}
@@ -645,5 +745,18 @@ def test_phase2_config_over_http(tmp_path):
         api.json("POST", "/_test/config", {"env": {"CLEO_ACCESS_GATE": None},
                                            "clear": ["beta", "spend", "users"]})
         assert api.json("GET", "/_test/info")["phase2"]["access_gate"] == "off"
+        # The dashboard's way to approve an address, then the clean slate.
+        assert api.json("POST", "/admin/beta", {"emails": ["e2e-beta@example.com"]},
+                        headers=owner)["added"] == 1
+        job = api.json("POST", "/_test/seed/analyzing", {"owner": "e2e_beta"})["id"]
+        assert api.json("GET", "/admin/jobs?view=running", headers=owner)["total"] == 1
+        api.json("POST", "/_test/config", {"reset": True})
+        assert api.json("GET", "/_test/info")["phase2"] == {
+            "access_gate": "off", "cost_guard": "off", "owner_configured": False}
+        assert api.call("GET", f"/_test/job/{job}")[0] == 404
+        assert api.call("GET", "/admin/beta", headers=owner)[0] == 404
+        api.json("POST", "/_test/config",
+                 {"env": {"CLEO_OWNER_EMAILS": "e2e-owner@example.com"}})
+        assert api.json("GET", "/admin/beta", headers=owner)["emails"] == []
         log = (tmp_path / "stub.log").read_text()
         assert "[stub] phase 2:" in log and "@" not in log

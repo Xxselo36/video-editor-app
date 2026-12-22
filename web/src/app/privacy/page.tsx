@@ -36,8 +36,15 @@ export const generateMetadata = pageMetadata({
  */
 
 // Build-time switches (NEXT_PUBLIC_*): the policy describes only what is
-// switched on — accounts (Clerk), paid plans (Stripe Managed Payments,
-// sold through Link), error reports (Sentry), cookieless analytics.
+// switched on — accounts (Clerk) with the closed beta's list, paid plans
+// (Stripe Managed Payments, sold through Link; so the web needs
+// NEXT_PUBLIC_BILLING_ENABLED before the backend sells any, DEPLOY.md
+// 7.1), error reports (Sentry), cookieless analytics.
+//
+// The closed beta's list (backend/accounts.py beta_emails) also holds
+// addresses of people without an account yet. TODO(owner/lawyer): say
+// where they come from (Art. 14(2)(f) GDPR), and delete the list when the
+// closed beta ends: nothing does that by itself.
 const ON: Record<ProcessorWhen, boolean> = {
   always: true,
   accounts: AUTH_ENABLED,
@@ -157,16 +164,31 @@ const German = (
             deinem Konto auf unserem Server.
           </li>
           <li>
-            <b>Tarif und Nutzung</b>: Wenn du einen Tarif kaufst, die Kontakt- und Bestelldaten, die wir von
-            Stripe (Link) erhalten – darunter Tarif, Abostatus und Abrechnungszeitraum –, und wie viele
-            Videominuten du je Zeitraum hochgeladen hast.
+            <b>Nutzung deines Kontos</b>: wie viele Videominuten du je Monat hochlädst und was die Verarbeitung
+            deiner Videos bei unseren Dienstleistern kostet. Damit zählen wir deine Minuten und verhindern, dass ein
+            einzelnes Konto den Dienst für alle ausbremst.
           </li>
+          <li>
+            <b>Beta-Liste</b>: Für die geschlossene Beta führen wir in unserer Datenbank eine Liste der E-Mail-Adressen,
+            die wir freigeschaltet haben – auch von Personen, die noch kein Konto haben. Zu jeder Adresse speichern
+            wir, wann wir sie eingetragen haben, gegebenenfalls eine kurze Notiz von uns und, sobald sich jemand damit
+            anmeldet, das Konto und den Tag der ersten und der letzten Anmeldung. Wir brauchen die Liste, um zu
+            prüfen, wer Videos hochladen darf, und um die Beta-Minuten zu zählen. Rechtsgrundlage ist unser
+            berechtigtes Interesse, die Beta auf freigeschaltete Personen zu begrenzen (Art. 6 Abs. 1 lit. f DSGVO).
+            Wie lange eine Adresse darauf steht und wie du dich streichen lässt, steht in Abschnitt 4.
+          </li>
+          {PLANS_LIVE && (
+            <li>
+              <b>Tarif</b>: Wenn du einen Tarif kaufst, die Kontakt- und Bestelldaten, die wir von Stripe (Link)
+              erhalten, darunter Tarif, Abostatus und Abrechnungszeitraum.
+            </li>
+          )}
         </>
       )}
     </Ul>
     <p className="mt-2">
       Rechtsgrundlagen: die Erbringung des von dir angeforderten Dienstes (Art. 6 Abs. 1 lit. b DSGVO)
-      {AUTH_ENABLED && ", unsere gesetzlichen Aufbewahrungspflichten für Abrechnungsdaten (Art. 6 Abs. 1 lit. c DSGVO)"}{" "}
+      {PLANS_LIVE && ", unsere gesetzlichen Aufbewahrungspflichten für Abrechnungsdaten (Art. 6 Abs. 1 lit. c DSGVO)"}{" "}
       und unser berechtigtes Interesse an einem sicheren, zuverlässigen Betrieb
       {(ERROR_REPORTING_ENABLED || ANALYTICS_ENABLED) && ", an der Fehleranalyse und an einer datensparsamen Reichweitenmessung"}{" "}
       sowie daran, den Dienst mit deinen freiwilligen Antworten zu verbessern (Art. 6 Abs. 1 lit. f DSGVO).
@@ -185,7 +207,7 @@ const German = (
       2021/914 der Kommission) als Teil des Auftragsverarbeitungsvertrags mit dem Anbieter. Eine Kopie der
       Standardvertragsklauseln erhältst du auf Anfrage an <Mail address={OPERATOR.email} />.
     </p>
-    {AUTH_ENABLED && (
+    {PLANS_LIVE && (
       <p className="mt-2">
         <b>Zahlungen.</b> Bezahlte Tarife kaufst du über Stripe Managed Payments („Sold through Link“): Den Kauf
         wickelt Sold through Link, LLC (Link, ein Unternehmen von Stripe, USA) als „Merchant of Record“ ab;
@@ -211,14 +233,26 @@ const German = (
         : `Während der Beta werden hochgeladene Videos, Vorschauen, fertige Videos und Transkripte samt den übrigen Projektdaten (Dateiname, Projektname, Bearbeitungen, Post-Text) ${BETA_RETENTION_DAYS} Tage nach der letzten Änderung an einem Projekt automatisch gelöscht.`}{" "}
       Du kannst ein Projekt jederzeit selbst löschen; es wird dann sofort von unseren Servern entfernt.{" "}
       {AUTH_ENABLED
-        ? "Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. Kontodaten bleiben gespeichert, bis du dein Konto löschst; Abo- und Nutzungsdaten, solange sie für die Abrechnung und die gesetzlichen Aufbewahrungsfristen nötig sind."
+        ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. ${
+            PLANS_LIVE
+              ? "Kontodaten bleiben gespeichert, bis du dein Konto löschst; Abo- und Nutzungsdaten, solange sie für die Abrechnung und die gesetzlichen Aufbewahrungsfristen nötig sind."
+              : "Kontodaten und die gezählten Videominuten bleiben gespeichert, solange dein Konto besteht; danach löschen wir sie."
+          }`
         : "Welche Projekte deine sind, merkt sich nur dein Browser (lokaler Speicher); löschst du die Websitedaten, ist diese Liste weg – die Projekte selbst bleiben auf unserem Server, bis sie wie oben beschrieben gelöscht werden."}{" "}
-      Die Verarbeitungsstatistik und deine Antworten auf die Frage nach dem Export werden nach {EVENTS_KEEP_DAYS}{" "}
+      Die Verarbeitungsstatistik{AUTH_ENABLED && ", die Verarbeitungskosten je Konto"} und deine Antworten auf die Frage nach dem Export werden nach {EVENTS_KEEP_DAYS}{" "}
       Tagen gelöscht, auch wenn du das Projekt vorher löschst; Server-Logs löschen unsere Hosting-Anbieter
       automatisch, spätestens nach {SERVER_LOG_KEEP_DAYS} Tagen. Unsere Datenbank sichern wir jede Nacht. Was
       wir aus ihr löschen, steht noch bis zu {BACKUP_KEEP_DAYS} Tage in diesen Sicherungskopien und wird dann
       auch dort gelöscht; Videos sind darin nicht enthalten.
     </p>
+    {AUTH_ENABLED && (
+      <p className="mt-2">
+        <b>Beta-Liste.</b> Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet
+        oder du dich streichen lässt. Schreib uns dafür an <Mail address={OPERATOR.email} />: Wir löschen den Eintrag
+        dann umgehend. Mit der Adresse gehen danach keine neuen Uploads und Exporte mehr; deine Projekte bleiben, bis
+        sie wie oben beschrieben gelöscht werden.
+      </p>
+    )}
 
     <H>5. Stimmtest</H>
     <p>
@@ -256,8 +290,9 @@ const German = (
       <p className="mt-2">
         Die Anmeldung setzt technisch notwendige Cookies unseres Anmeldedienstes Clerk (etwa{" "}
         <code>__session</code> und <code>__client_uat</code>), die dich angemeldet halten. Sie werden nicht zum
-        Tracking verwendet. Der Checkout und das Kundenportal von Stripe sowie dein Link-Konto auf link.com
-        setzen beim Öffnen eigene Cookies nach den Regeln von Stripe.
+        Tracking verwendet.
+        {PLANS_LIVE &&
+          " Der Checkout und das Kundenportal von Stripe sowie dein Link-Konto auf link.com setzen beim Öffnen eigene Cookies nach den Regeln von Stripe."}
       </p>
     )}
 
@@ -355,16 +390,30 @@ const English = (
             account on our server.
           </li>
           <li>
-            <b>Plan and usage</b>: if you buy a plan, the contact and order data we receive from Stripe (Link) –
-            including the plan, subscription status and billing period – and how many minutes of video you
-            uploaded in each period.
+            <b>Use of your account</b>: how many minutes of video you upload each month and what processing your
+            videos costs at our service providers. We use this to count your minutes and to keep a single account
+            from slowing the service down for everyone.
           </li>
+          <li>
+            <b>Beta list</b>: for the closed beta we keep, in our database, a list of the e-mail addresses we have
+            approved — including those of people who have no account yet. With each address we store when we added
+            it, a short note of ours if there is one and, once someone signs in with it, the account and the day of
+            the first and the last sign-in. We need the list to check who may upload videos and to count the beta
+            minutes. The legal basis is our legitimate interest in limiting the beta to approved people (Art.
+            6(1)(f) GDPR). Section 4 says how long an address stays on it and how to be taken off.
+          </li>
+          {PLANS_LIVE && (
+            <li>
+              <b>Plan</b>: if you buy a plan, the contact and order data we receive from Stripe (Link), including
+              the plan, subscription status and billing period.
+            </li>
+          )}
         </>
       )}
     </Ul>
     <p className="mt-2">
       Legal bases: performance of the service you request (Art. 6(1)(b) GDPR)
-      {AUTH_ENABLED && ", our legal obligations to keep billing records (Art. 6(1)(c) GDPR)"} and our legitimate
+      {PLANS_LIVE && ", our legal obligations to keep billing records (Art. 6(1)(c) GDPR)"} and our legitimate
       interest in operating it securely and reliably
       {(ERROR_REPORTING_ENABLED || ANALYTICS_ENABLED) && ", in analysing errors and in privacy-friendly usage statistics"}{" "}
       as well as in improving the service with the answers you choose to give (Art. 6(1)(f) GDPR).
@@ -383,7 +432,7 @@ const English = (
       of the data processing agreement with the provider. You can get a copy of the Standard Contractual Clauses
       on request at <Mail address={OPERATOR.email} />.
     </p>
-    {AUTH_ENABLED && (
+    {PLANS_LIVE && (
       <p className="mt-2">
         <b>Payments.</b> You buy paid plans through Stripe Managed Payments (“Sold through Link”): Sold through
         Link, LLC (Link, a Stripe company, USA) handles the purchase as Merchant of Record; Link charges you and,
@@ -408,14 +457,26 @@ const English = (
         : `During the beta, uploaded videos, previews, finished videos and transcripts, together with the other project data (file name, project name, edits, post text), are deleted automatically ${BETA_RETENTION_DAYS} days after the last change to a project.`}{" "}
       You can delete a project yourself at any time; it is then removed from our servers immediately.{" "}
       {AUTH_ENABLED
-        ? "Your list of projects is stored with your account and removed together with each project. Account data is kept until you delete your account; records of subscriptions and usage are kept as long as needed for billing and the statutory retention periods."
+        ? `Your list of projects is stored with your account and removed together with each project. ${
+            PLANS_LIVE
+              ? "Account data is kept until you delete your account; records of subscriptions and usage are kept as long as needed for billing and the statutory retention periods."
+              : "Account data and the counted minutes of video are kept as long as your account exists; after that we delete them."
+          }`
         : "Which projects are yours is kept only in your browser (local storage); clearing the site data removes that list, but the projects themselves stay on our server until they are deleted as described above."}{" "}
-      The processing statistics and your answers to the question after an export are deleted after{" "}
+      The processing statistics{AUTH_ENABLED && ", the processing costs per account"} and your answers to the question after an export are deleted after{" "}
       {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project before; our hosting providers delete server
       logs automatically, after {SERVER_LOG_KEEP_DAYS} days at the latest. We back up our database every night.
       Whatever we delete from it stays in these backups for up to {BACKUP_KEEP_DAYS} days and is then deleted
       there too; they contain no videos.
     </p>
+    {AUTH_ENABLED && (
+      <p className="mt-2">
+        <b>Beta list.</b> An approved e-mail address stays on the list until the closed beta ends or you ask us to
+        take it off. For that, write to <Mail address={OPERATOR.email} />: we then delete the entry without delay. The
+        address can&apos;t be used for new uploads and exports after that; your projects stay until they are deleted
+        as described above.
+      </p>
+    )}
 
     <H>5. Voice test</H>
     <p>
@@ -450,9 +511,9 @@ const English = (
     {AUTH_ENABLED && (
       <p className="mt-2">
         Signing in sets strictly necessary cookies of our sign-in provider Clerk (such as <code>__session</code>{" "}
-        and <code>__client_uat</code>) that keep you signed in. They are not used for tracking. Stripe&apos;s
-        checkout and customer portal and your Link account at link.com set their own cookies under Stripe&apos;s
-        rules when you open them.
+        and <code>__client_uat</code>) that keep you signed in. They are not used for tracking.
+        {PLANS_LIVE &&
+          " Stripe's checkout and customer portal and your Link account at link.com set their own cookies under Stripe's rules when you open them."}
       </p>
     )}
 

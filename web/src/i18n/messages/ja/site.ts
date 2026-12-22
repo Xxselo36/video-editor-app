@@ -41,8 +41,8 @@ export const jaSite: Partial<Record<SiteKey, string>> = {
     "価格はVAT(付加価値税)込みです。お支払いは、当社のMerchant of RecordであるLink(Stripeのグループ会社)が処理し、請求、VATの処理、請求書の発行を行います。",
   "site.pricing.testMode": "テストモード — 実際の請求は発生しません",
   "site.pricing.testersOnly": "プランはまだ購入できません。チェックアウトはテストモードで、招待されたテスターのみ利用できます。",
-  "site.pricing.betaTitle": "オープンベータ期間中は無料",
-  "site.pricing.betaBody": "ベータ期間中、CleoCutsは無料でご利用いただけます。より多くの分数を含む有料プランを近日公開予定です。",
+  "site.pricing.betaTitle": "クローズドベータ",
+  "site.pricing.betaBody": "購入できるプランはまだありません。",
 
   "library.header.homeAria": "CleoCuts エディタ",
   "library.header.title": "ライブラリ",

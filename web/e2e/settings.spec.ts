@@ -341,6 +341,44 @@ test("Delete all my projects: the count; Cancel and Escape keep everything; a pa
   await expect(page.getByTestId("projects-empty")).toBeVisible();
 });
 
+test("Delete all, on a busy phone (the next frame is there before the dialog has gone): the focus still ends on the group's title; asked again, Cancel gives it back to the row", TAG, async ({ page, stub }) => {
+  const [one, two] = [await stub.seed("done", { filename: "Eins.mp4" }), await stub.seed("done", { filename: "Zwei.mp4" })];
+  const list = (s: { id: string; filename: string }) => [job(s.id, s.filename, 60_000)];
+  await openWithStorage(page, "/app/settings", { [JOBS]: list(one), [LANG_KEY]: "en", ...TOUR_DONE });
+  const row = page.getByTestId("settings-delete-all");
+  const dialog = page.getByTestId("dialog-delete-all");
+  await expect(row).toBeEnabled();
+  await row.click();
+  await expect(dialog).toBeVisible();
+  // A frame asked for from now on comes at once (one asked for within it as usual).
+  await page.evaluate(() => {
+    const next = window.requestAnimationFrame.bind(window);
+    let within = false;
+    window.requestAnimationFrame = (callback) => {
+      if (within) return next(callback);
+      within = true;
+      callback(performance.now());
+      within = false;
+      return 0;
+    };
+  });
+  await page.getByTestId("delete-all-confirm").click();
+  await expect(dialog).toHaveCount(0);
+  await settled(page, "All projects deleted.");
+  await expect(page.getByRole("heading", { level: 2, name: "Your data" })).toBeFocused();
+
+  // Another tab makes a project: the row is back, and its question too.
+  const tab = await page.context().newPage();
+  await tab.goto("/robots.txt");
+  await tab.evaluate(([k, v]) => localStorage.setItem(k, v), [JOBS, JSON.stringify(list(two))]);
+  await expect(row).toBeEnabled();
+  await row.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toBeFocused();
+  expect(await stub.job(two.id)).not.toBeNull();
+});
+
 test("Delete all my projects: a video waiting for “Let's go” is cancelled, an interrupted upload is given up, the language stays", TAG, async ({ page, stub }, info) => {
   const mobile = Boolean(info.project.use.isMobile);
   // The stub has no R2: the upload stays at its first request, so the

@@ -132,6 +132,21 @@ def test_authorized_parties_env(client, auth_on, monkeypatch, bearer):
     assert client.get("/me", headers=ok).status_code == 200
 
 
+@pytest.mark.parametrize("name, value", [
+    ("CLEO_ENV", "production"), ("RAILWAY_ENVIRONMENT_NAME", "production")])
+def test_a_local_web_app_counts_outside_production_only(
+        client, auth_on, monkeypatch, bearer, name, value):
+    """Without CLERK_AUTHORIZED_PARTIES: the live site's origins, and
+    http://localhost:3000 unless this is the production deployment."""
+    monkeypatch.delenv("CLERK_AUTHORIZED_PARTIES", raising=False)
+    local, live = bearer(), bearer(azp="https://cleocuts.com")
+    for token in (local, live):
+        assert client.get("/me", headers=token).status_code == 200
+    monkeypatch.setenv(name, value)
+    assert client.get("/me", headers=local).status_code == 401
+    assert client.get("/me", headers=live).status_code == 200
+
+
 def test_jwks_outage_is_401(client, monkeypatch, bearer):
     monkeypatch.setenv("CLERK_ISSUER", ISSUER)
 

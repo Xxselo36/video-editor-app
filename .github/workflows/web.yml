@@ -3,8 +3,8 @@ name: Web
 # Checks of the web app (web/) on every change to it (UX1, PLAN_TECH §3):
 #   checks  npm ci → typecheck → lint → vitest → i18n check
 #   caption-fonts  scripts/build-caption-fonts.py --check → font-coverage.py
-#   e2e     next build → bundle budget (desktop, editor-v2) → Playwright against
-#           the stub backend (backend/tests/stub_server.py), in parallel:
+#   e2e     next build → bundle budget (desktop, editor-v2, auth-v2) → Playwright
+#           against the stub backend (backend/tests/stub_server.py), in parallel:
 #             desktop  Chromium 1440×900, anonymous beta
 #             pixel7   mobile emulation, anonymous beta
 #             auth     test auth (NEXT_PUBLIC_AUTH_TEST / CLEO_AUTH_TEST),
@@ -16,6 +16,12 @@ name: Web
 #                      shell layout) on desktop + pixel7
 #             editor-v2-r2  the same build against the stub with R2 (moto):
 #                      the suites tagged @editor-v2 and @r2 (upload resume)
+#             auth-v2  the default build with accounts on (test auth): the
+#                      suites tagged @auth and @editor-v2 on desktop +
+#                      pixel7, one test at a time (the closed-beta suites
+#                      change settings of the whole stub)
+#             auth-iphone  the same on WebKit as an iPhone: those that are
+#                      tagged @safari too
 # Nightly (and "Run workflow" with nightly ticked):
 #             webkit   the anonymous suites on WebKit (required for release
 #                      from UX18)
@@ -25,6 +31,8 @@ name: Web
 #                      an artifact
 #             visual-v2  the v2 screens on the default build (s7 editor
 #                      shell, s8 start flow, s9 Vorschau), kept the same way
+#             visual-auth-v2  that build with accounts on: the closed beta's
+#                      screens and the owner's dashboard (s11)
 #
 # Locally: see web/playwright.config.ts (npm run test:e2e).
 
@@ -36,6 +44,10 @@ on:
       - 'backend/tests/stub_server.py'
       - 'backend/tests/stub_media.py'
       - 'backend/errors.py'
+      # what the closed beta's screens and the owner's dashboard read (GET
+      # /me, the /admin routes); unit tests hold their codes against ours
+      - 'backend/access.py'
+      - 'backend/admin_api.py'
       # the job CJK subset the caption parity suite makes (UT4)
       - 'backend/font_subset.py'
       - 'backend/font_metrics.py'
@@ -54,6 +66,10 @@ on:
       - 'backend/tests/stub_server.py'
       - 'backend/tests/stub_media.py'
       - 'backend/errors.py'
+      # what the closed beta's screens and the owner's dashboard read (GET
+      # /me, the /admin routes); unit tests hold their codes against ours
+      - 'backend/access.py'
+      - 'backend/admin_api.py'
       # the job CJK subset the caption parity suite makes (UT4)
       - 'backend/font_subset.py'
       - 'backend/font_metrics.py'
@@ -209,6 +225,19 @@ jobs:
             projects: --project=iphone
             editor_v2: '1'
             browsers: webkit
+          # Accounts on in today's app (the default build with test auth):
+          # the suites tagged @auth and @editor-v2 (the closed beta's).
+          # playwright.config.ts gives this run one worker.
+          - name: auth-v2
+            mode: auth
+            projects: --project=desktop --project=pixel7
+            editor_v2: '1'
+          # … and those of them tagged @safari on WebKit as an iPhone
+          - name: auth-iphone
+            mode: auth
+            projects: --project=iphone-auth
+            editor_v2: '1'
+            browsers: webkit
     env:
       E2E_MODE: ${{ matrix.mode }}
       E2E_WEB: start
@@ -229,10 +258,10 @@ jobs:
       - name: Build (next build)
         run: npm run build
       # First-load JS per route, gzipped (scripts/bundle-budget.mjs; /app
-      # ≤ 200 KB). Once per build flavour: the v1 (optin) build and the
-      # default (v2) build.
+      # ≤ 200 KB). Once per build flavour: the v1 (optin) build, the
+      # default (v2) build, and that one with accounts on.
       - name: Bundle budget
-        if: matrix.name == 'desktop' || matrix.name == 'editor-v2'
+        if: matrix.name == 'desktop' || matrix.name == 'editor-v2' || matrix.name == 'auth-v2'
         run: npm run bundle:budget
       - name: Playwright
         run: npx playwright test ${{ matrix.projects }}
@@ -286,6 +315,12 @@ jobs:
             mode: anon
             browsers: chromium
             args: e2e/visual/s7-editor-v2.spec.ts e2e/visual/s8-start-flow.spec.ts e2e/visual/s9-vorschau.spec.ts e2e/visual/s10-shell.spec.ts --project=desktop --project=pixel7
+            editor_v2: '1'
+          # … and with accounts on (one worker, as auth-v2)
+          - name: visual-auth-v2
+            mode: auth
+            browsers: chromium
+            args: e2e/visual/s11-closed-beta.spec.ts --project=desktop --project=pixel7
             editor_v2: '1'
     env:
       E2E_MODE: ${{ matrix.mode }}

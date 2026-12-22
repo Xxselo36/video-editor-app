@@ -42,8 +42,8 @@ export const frSite: Partial<Record<SiteKey, string>> = {
     "Prix TTC. Link (une société Stripe) est notre Merchant of Record\u00a0: c'est Link qui encaisse tes paiements, gère la TVA et t'envoie tes factures.",
   "site.pricing.testMode": "Mode test — aucun paiement réel",
   "site.pricing.testersOnly": "Les forfaits ne sont pas encore en vente — le paiement est en mode test, réservé aux testeurs invités.",
-  "site.pricing.betaTitle": "Gratuit pendant la bêta ouverte",
-  "site.pricing.betaBody": "CleoCuts est gratuit pendant la bêta. Des offres payantes avec plus de minutes arrivent bientôt.",
+  "site.pricing.betaTitle": "Bêta fermée",
+  "site.pricing.betaBody": "Aucune offre n’est en vente pour l’instant.",
 
   // ── Library: header ── //
   "library.header.homeAria": "Éditeur CleoCuts",

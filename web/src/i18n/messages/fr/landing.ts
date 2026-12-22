@@ -3,7 +3,6 @@ import type { LandingKey } from "../en";
 export const frLanding: Partial<Record<LandingKey, string>> = {
   "site.quote": "« {text} »",
   "site.skipToContent": "Aller au contenu",
-  "site.cta.signupFree": "Inscription gratuite",
   "site.cta.signup": "Créer un compte",
   "site.cta.start": "Commencer gratuitement",
   "site.cta.openEditor": "Ouvrir l'éditeur",
@@ -65,10 +64,12 @@ export const frLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.languages.a": "CleoCuts comprend 97 langues parlées et détecte automatiquement la tienne. Les sous-titres fonctionnent dans la plupart des langues qui utilisent l'alphabet latin ou cyrillique, ainsi qu'en hindi, en chinois, en japonais et en coréen. Les écritures arabe, hébraïque, thaïe, grecque et quelques autres ne sont pas encore prises en charge.",
   "site.faq.price.q": "Combien ça coûte ?",
   "site.faq.price.beta": "Rien pendant la bêta ouverte.",
+  "site.faq.price.closedBeta": "CleoCuts est en bêta fermée pour le moment et aucune offre n’est encore en vente. Pour importer des vidéos, il faut une adresse e\u2011mail approuvée.",
   "site.faq.price.plans": "Des offres mensuelles, chacune avec un nombre défini de minutes de vidéo. Tous les détails sont sur la page des tarifs.",
   "site.faq.price.link": "Voir les tarifs",
   "site.faq.delete.q": "Je peux supprimer mes vidéos ?",
   "site.faq.delete.a": "Oui. Supprime le projet d'une vidéo quand tu veux, même pendant que Cleo travaille encore dessus : la vidéo et tes modifications sont aussitôt effacées de nos serveurs, et les données du projet disparaissent des sauvegardes de notre base de données (qui ne contiennent aucune vidéo) sous 15\u00a0jours. Tous les détails sont dans la politique de confidentialité.",
   "site.final.title": "Filme ta prochaine vidéo avec Cleo.",
   "site.final.beta": "Gratuit pendant la bêta ouverte.",
+  "site.final.closedBeta": "Bêta fermée\u00a0: réservée aux adresses e\u2011mail approuvées.",
 };

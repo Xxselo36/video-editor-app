@@ -4,12 +4,12 @@
  * ClerkShell in the e2e suites and on staging. Loaded lazily by
  * AuthProvider, and only in test-auth builds.
  *
- * The "session" is a test user in localStorage ({id, plan}); API calls
- * carry it as `X-Test-User: <id>[;plan=<plan>]` (the backend trusts it
- * with CLEO_AUTH_TEST=1 only, and never in production). Like ClerkShell
- * it mirrors the state into lib/auth + lib/account, so the app runs
- * exactly as with accounts on. The e2e fixture signedIn() writes the
- * same storage key.
+ * The "session" is a test user in localStorage ({id, plan, email}); API
+ * calls carry it as `X-Test-User: <id>[;plan=<plan>][;email=<address>]`
+ * (./testUser; the backend trusts it with CLEO_AUTH_TEST=1 only, and
+ * never in production). Like ClerkShell it mirrors the state into
+ * lib/auth + lib/account, so the app runs exactly as with accounts on.
+ * The e2e fixture signedIn() writes the same session.
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -17,25 +17,21 @@ import {
   getAuthState,
   getAuthToken,
   publishAuthState,
+  registerSignOut,
   registerTokenGetter,
   signInHref,
 } from "@/lib/auth";
 import { AUTH_REQUIRED_EVENT } from "@/lib/api";
 import { adoptLegacyLocalData, clearMe, refreshMe } from "@/lib/account";
+import { isTestUser, TEST_PLANS, TEST_USER_KEY, testUserHeader, type TestUser } from "./testUser";
 
-export const TEST_USER_KEY = "cleocuts.testUser.v1";
 const EVENT = "cleocuts.testUser.change";
-export const TEST_PLANS = ["starter", "pro", "studio"] as const;
-
-export type TestUser = { id: string; plan?: string | null; email?: string | null };
-
-const ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 export function readTestUser(): TestUser | null {
   try {
     const raw = localStorage.getItem(TEST_USER_KEY);
-    const u = raw ? (JSON.parse(raw) as TestUser) : null;
-    return u && typeof u.id === "string" && ID.test(u.id) ? u : null;
+    const u: unknown = raw ? JSON.parse(raw) : null;
+    return isTestUser(u) ? u : null;
   } catch {
     return null;
   }
@@ -51,8 +47,12 @@ export function setTestUser(u: TestUser | null, { silent = false } = {}): void {
   if (!silent) window.dispatchEvent(new Event(EVENT));
 }
 
-/** The X-Test-User header value. */
-const headerFor = (u: TestUser) => (u.plan ? `${u.id};plan=${u.plan}` : u.id);
+/** Like Clerk's sign-out: a fresh page at `to`, signed out (a state change
+ *  first would send /app's gate to sign-in). */
+function signOutTo(to: string): void {
+  setTestUser(null, { silent: true });
+  window.location.assign(to);
+}
 
 /** Where to go after signing in: ?redirect_url= when it is ours, else /app. */
 function returnTo(): string {
@@ -76,7 +76,7 @@ export default function MockAuthProvider({ children }: { children: React.ReactNo
       // Switched users without signing out: drop the previous user's /me.
       if (lastUser !== null && lastUser !== (u?.id ?? null)) clearMe();
       lastUser = u?.id ?? null;
-      registerTokenGetter(u ? async () => headerFor(u) : null);
+      registerTokenGetter(u ? async () => testUserHeader(u) : null);
       publishAuthState({
         loaded: true,
         failed: false,
@@ -100,6 +100,7 @@ export default function MockAuthProvider({ children }: { children: React.ReactNo
     const onAuthRequired = () => {
       if (!getAuthState().signedIn) window.location.assign(signInHref());
     };
+    registerSignOut(signOutTo);
     window.addEventListener(EVENT, sync);
     window.addEventListener("storage", onStorage);
     window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
@@ -108,6 +109,7 @@ export default function MockAuthProvider({ children }: { children: React.ReactNo
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
       registerTokenGetter(null);
+      registerSignOut(null);
     };
   }, []);
   return <>{children}</>;
@@ -124,6 +126,7 @@ export function MockSignIn({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
   const [id, setId] = useState("test_user");
   const [plan, setPlan] = useState("");
+  const [email, setEmail] = useState("");
   const signIn = (u: TestUser) => {
     setTestUser(u);
     router.replace(returnTo());
@@ -150,7 +153,8 @@ export function MockSignIn({ mode }: { mode: "sign-in" | "sign-up" }) {
         className="flex flex-col gap-2 pt-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ID.test(id)) signIn({ id, plan: plan || null });
+          const u = { id, plan: plan || null, email: email.trim() || null };
+          if (isTestUser(u)) signIn(u);
         }}
       >
         <label className="flex flex-col gap-1 text-xs">
@@ -181,6 +185,20 @@ export function MockSignIn({ mode }: { mode: "sign-in" | "sign-up" }) {
             ))}
           </select>
         </label>
+        <label className="flex flex-col gap-1 text-xs">
+          Email (optional, taken as verified)
+          <input
+            data-testid="mock-user-email"
+            type="email"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="rounded-lg px-3 py-2 text-base sm:text-sm"
+            style={box}
+          />
+        </label>
         <button
           type="submit"
           data-testid="mock-sign-in-submit"
@@ -204,12 +222,8 @@ export function MockUserButton({ large = false }: { large?: boolean }) {
       </span>
       <button
         data-testid="mock-sign-out"
-        onClick={() => {
-          // Like Clerk's afterSignOutUrl: a fresh landing page, signed out
-          // (a state change first would send /app's gate to sign-in).
-          setTestUser(null, { silent: true });
-          window.location.assign("/");
-        }}
+        // (Clerk's afterSignOutUrl.)
+        onClick={() => signOutTo("/")}
         className={large ? "min-h-11 rounded-full px-3" : "rounded-full px-2 py-1"}
         style={{ ...box, background: "var(--surface-2)" }}
       >

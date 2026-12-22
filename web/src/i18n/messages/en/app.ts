@@ -25,6 +25,7 @@ export const enApp = {
   "app.settings.voiceTry": "Try “Cleo cut”",
   "app.settings.legal": "Legal",
   "app.settings.beta": "You're using the CleoCuts beta.",
+  "app.settings.closedBeta": "CleoCuts is a closed beta right now.",
   "app.settings.cmd": "“{cmd}”",
   "app.settings.help": "Help",
   "app.settings.tour": "Show the editor tour again",
@@ -118,6 +119,15 @@ export const enApp = {
   "app.auth.signInToContinue": "Sign in to open your projects.",
   "app.auth.loadFailed":
     "Couldn't load sign-in. Check your connection (or allow this site in your content blocker) and try again.",
+  // The closed beta: above the sign-in form, and /app/new of an account
+  // that isn't approved
+  "app.auth.closedBetaTitle": "Closed beta.",
+  "app.auth.closedBeta": "{title} Uploading only works with an approved email address. Sign in with that address.",
+  "app.access.title": "This account isn't in the beta",
+  "app.access.body": "CleoCuts is a closed beta right now. Only approved email addresses can upload videos.",
+  "app.access.signedIn": "Signed in",
+  "app.access.otherEmail": "Approved with a different address?",
+  "app.access.switch": "Sign in with another email",
 
   // ── Billing: upload blocked (402) + minutes left ────────────────────
   "app.paywall.subscriptionTitle": "Choose a plan to upload",
@@ -130,6 +140,7 @@ export const enApp = {
   "app.paywall.upgrade": "Upgrade plan",
   "app.paywall.close": "Not now",
   "app.billing.minutesLeft": "{n} min left this period",
+  "app.billing.betaMinutesLeft": "{left} of {total} beta minutes left",
   "app.billing.choosePlan": "Choose a plan to upload",
 
   // ── Account page (/app/account) ─────────────────────────────────────
@@ -137,7 +148,12 @@ export const enApp = {
   "app.account.signedInAs": "Signed in as {email}",
   "app.account.plan": "Plan",
   "app.account.noPlan": "No plan yet",
-  "app.account.freeBeta": "CleoCuts is free during the open beta — no plan needed.",
+  "app.account.owner": "Full access, no minute limit",
+  "app.account.betaAccess": "Beta access",
+  "app.account.betaMonthly": "{n}\u00a0min every month",
+  "app.account.betaUntil": "Until {date}",
+  "app.account.betaNext": "New minutes on {date}",
+  "app.account.betaNote": "What counts is the length of the videos you upload. Editing and exporting cost no minutes.",
   "app.account.status.active": "Active · renews on {date}",
   "app.account.status.activeNoDate": "Active",
   "app.account.status.trial": "Trial · first payment on {date}",
@@ -272,6 +288,10 @@ export const enApp = {
   "app.start.languageAuto": "Cleo detects it",
   "app.start.uploading": "Upload progress",
   "app.start.usesMinutes": "This video uses {used} of your {left} min.",
+  "app.start.betaShortOne": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minute left.",
+  "app.start.betaShortOther": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minutes left.",
+  "app.start.betaUsedUp": "You have used up your beta minutes.",
+  "app.start.betaRenews": "You get {total} new ones on {date}.",
   "app.start.keepOpen": "Keep this page open until your video has uploaded.",
   // {pct}: formatted for the language, percent sign included ("53%", "53 %")
   "app.start.resumeCard": "Upload of {name} stopped at {pct}. Choose the same video to continue.",

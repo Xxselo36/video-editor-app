@@ -41,8 +41,8 @@ export const hiSite: Partial<Record<SiteKey, string>> = {
     "कीमतों में VAT शामिल है। Link (Stripe की एक कंपनी) हमारा Merchant of Record है — वही आपसे पेमेंट लेता है, VAT संभालता है और आपको इनवॉइस भेजता है।",
   "site.pricing.testMode": "टेस्ट मोड — कोई असली पेमेंट नहीं",
   "site.pricing.testersOnly": "प्लान अभी खरीदे नहीं जा सकते — चेकआउट टेस्ट मोड में है, सिर्फ़ आमंत्रित टेस्टर्स के लिए।",
-  "site.pricing.betaTitle": "ओपन बीटा के दौरान फ़्री",
-  "site.pricing.betaBody": "बीटा के दौरान CleoCuts फ़्री है। ज़्यादा मिनटों वाले पेड प्लान जल्द आ रहे हैं।",
+  "site.pricing.betaTitle": "क्लोज़्ड बीटा",
+  "site.pricing.betaBody": "अभी ख़रीदने के लिए कोई प्लान नहीं है।",
 
   "library.header.homeAria": "CleoCuts एडिटर",
   "library.header.title": "लाइब्रेरी",

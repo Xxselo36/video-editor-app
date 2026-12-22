@@ -3,7 +3,6 @@ import type { LandingKey } from "../en";
 export const koLanding: Partial<Record<LandingKey, string>> = {
   "site.quote": "“{text}”",
   "site.skipToContent": "본문으로 건너뛰기",
-  "site.cta.signupFree": "무료 계정 만들기",
   "site.cta.signup": "계정 만들기",
   "site.cta.start": "무료로 시작하기",
   "site.cta.openEditor": "편집기 열기",
@@ -65,10 +64,12 @@ export const koLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.languages.a": "CleoCuts는 97개 언어의 음성을 알아듣고, 어떤 언어로 말하는지 알아서 감지해요. 자막은 라틴 문자나 키릴 문자를 쓰는 대부분의 언어와 힌디어, 중국어, 일본어, 한국어에서 쓸 수 있어요. 아랍어, 히브리어, 태국어, 그리스어 등 일부 언어의 문자는 아직 지원하지 않아요.",
   "site.faq.price.q": "요금은 얼마인가요?",
   "site.faq.price.beta": "오픈 베타 기간에는 무료예요.",
+  "site.faq.price.closedBeta": "CleoCuts는 지금 비공개 베타이고, 아직 구매할 수 있는 요금제가 없어요. 승인된 이메일 주소로만 동영상을 업로드할 수 있어요.",
   "site.faq.price.plans": "월간 요금제마다 정해진 영상 이용 시간(분)이 있어요. 자세한 내용은 요금제 페이지에서 확인하세요.",
   "site.faq.price.link": "요금제 보기",
   "site.faq.delete.q": "내 영상을 삭제할 수 있나요?",
   "site.faq.delete.a": "네. 프로젝트는 언제든 삭제할 수 있어요. Cleo가 아직 작업 중이어도 괜찮아요. 삭제하면 영상과 편집 내용이 서버에서 바로 지워지고, 프로젝트 데이터도 15일 안에 데이터베이스 백업(영상은 들어 있지 않아요)에서 사라져요. 자세한 내용은 개인정보 처리방침에 있어요.",
   "site.final.title": "다음 영상은 Cleo와 함께 찍어 보세요.",
   "site.final.beta": "오픈 베타 기간에는 무료예요.",
+  "site.final.closedBeta": "비공개 베타: 승인된 이메일 주소만 이용할 수 있어요.",
 };

@@ -42,8 +42,8 @@ export const idSite: Partial<Record<SiteKey, string>> = {
     "Harga sudah termasuk PPN. Link (perusahaan Stripe) adalah Merchant of Record kami: Link yang menagihmu, mengurus PPN, dan mengirim fakturmu.",
   "site.pricing.testMode": "Mode tes — tanpa pembayaran sungguhan",
   "site.pricing.testersOnly": "Paket belum bisa dibeli — checkout masih dalam mode tes, khusus penguji undangan.",
-  "site.pricing.betaTitle": "Gratis selama beta terbuka",
-  "site.pricing.betaBody": "CleoCuts gratis selama masih beta. Paket berbayar dengan lebih banyak menit segera hadir.",
+  "site.pricing.betaTitle": "Beta tertutup",
+  "site.pricing.betaBody": "Belum ada paket yang bisa dibeli.",
 
   "library.header.homeAria": "Editor CleoCuts",
   "library.header.title": "Perpustakaan",

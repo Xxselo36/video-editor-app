@@ -22,6 +22,8 @@
  * goes unnoticed on the page.
  */
 
+import { AUTH_ENABLED } from "@/lib/auth";
+
 export const OPERATOR = {
   /** Natural person, or the company with its legal form ("… UG (haftungsbeschränkt)"). */
   name: "Selim Alcibuga",
@@ -52,11 +54,14 @@ export type LegalDoc = "imprint" | "privacy" | "terms";
 export const LEGAL_DRAFT: Readonly<Record<LegalDoc, boolean>> = { imprint: false, privacy: true, terms: true };
 
 /** "Stand" / "Last updated" of each legal text: the day what it says last
- *  changed. */
+ *  changed. With accounts on the privacy policy and the terms are texts of
+ *  their own (the closed beta), with a day of their own. */
+const NOV_30 = { de: "30. November 2026", en: "30 November 2026" };
+const DEC_22 = { de: "22. Dezember 2026", en: "22 December 2026" };
 export const LEGAL_UPDATED: Readonly<Record<LegalDoc, { de: string; en: string }>> = {
-  imprint: { de: "30. November 2026", en: "30 November 2026" },
-  privacy: { de: "30. November 2026", en: "30 November 2026" },
-  terms: { de: "30. November 2026", en: "30 November 2026" },
+  imprint: NOV_30,
+  privacy: AUTH_ENABLED ? DEC_22 : NOV_30,
+  terms: AUTH_ENABLED ? DEC_22 : NOV_30,
 };
 
 export const COPYRIGHT = "© 2026 CleoCuts";
@@ -69,7 +74,14 @@ export const COPYRIGHT = "© 2026 CleoCuts";
 export const RETENTION_DAYS = { Starter: 14, Pro: 30, Studio: 90 } as const;
 export const BETA_RETENTION_DAYS = RETENTION_DAYS.Starter;
 
-/** Days the backend keeps its processing statistics (backend/jobs.py EVENTS_KEEP_DAYS). */
+/** What an approved address gets in the closed beta: minutes every month,
+ *  for so many months from its first sign-in. Must match CLEO_BETA_MINUTES
+ *  and CLEO_BETA_MONTHS (their defaults: backend/accounts.py). The app
+ *  itself shows what GET /me says. */
+export const BETA_GRANT = { minutes: 300, months: 12 } as const;
+
+/** Days the backend keeps its processing statistics and what each account's
+ *  processing cost (backend/jobs.py EVENTS_KEEP_DAYS, prune_events). */
 export const EVENTS_KEEP_DAYS = 90;
 
 /**

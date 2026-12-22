@@ -42,8 +42,8 @@ export const ruSite: Partial<Record<SiteKey, string>> = {
     "Цены указаны с НДС. Платежи обрабатывает Link (компания Stripe) — наш Merchant of Record: он списывает оплату, уплачивает НДС и присылает тебе счета.",
   "site.pricing.testMode": "Тестовый режим — без реальных платежей",
   "site.pricing.testersOnly": "Тарифы пока нельзя купить — оплата в тестовом режиме, только для приглашённых тестировщиков.",
-  "site.pricing.betaTitle": "Бесплатно во время открытой беты",
-  "site.pricing.betaBody": "CleoCuts бесплатен, пока мы в бете. Скоро появятся платные тарифы с большим количеством минут.",
+  "site.pricing.betaTitle": "Закрытая бета",
+  "site.pricing.betaBody": "Тарифов в продаже пока нет.",
 
   "library.header.homeAria": "Редактор CleoCuts",
   "library.header.title": "Библиотека",

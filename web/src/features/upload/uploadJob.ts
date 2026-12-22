@@ -22,7 +22,7 @@ import {
   waitRetry,
 } from "@/lib/chunkedUpload";
 import { getConfig } from "@/lib/config";
-import { CAPACITY_CODES, REFUSAL_CODES, tEn } from "@/lib/errors";
+import { CAPACITY_CODES, errorFromApi, REFUSAL_CODES, tEn } from "@/lib/errors";
 import type { VideoPicture } from "@/lib/mp4Header";
 import { requestNotificationPermission } from "@/lib/notify";
 import { fingerprint, heldElsewhere, markUploadActive } from "@/lib/uploadResume";
@@ -707,9 +707,9 @@ export async function uploadJob(
       }
     }
     if (createdJobId === null && res && res.status >= 400) {
-      // 401 / 402 (plan, minutes) and the refusals (413 too big / too
-      // long, 429 too many jobs, 503 busy, 507 full) get their own
-      // handling below.
+      // 401 / 402 (plan, minutes) and the refusals (403 no access, 413 too
+      // big / too long, 429 too many jobs, 503 busy, 507 full) get their
+      // own handling below.
       const e = apiErrorFromText(res.status, res.responseText);
       if (res.status === 401 || res.status === 402 || REFUSAL_CODES.has(e.code ?? "")) throw e;
       throw new Error(`Upload failed: ${res.responseText}`);
@@ -765,8 +765,10 @@ export async function uploadJob(
       const pw = paywallFrom(err.status, err.detail);
       if (pw) {
         onPaywall(pw);
-        failure = { code: pw.code };
+        failure = { code: pw.code, params: errorFromApi(err).params };
       }
+      // What this page knew of the account's access or minutes was old.
+      if (AUTH_ENABLED && (pw || err.code === "no_access")) void refreshMe();
     }
     recordUploadFailed(tempId, failure);
     if (onFailed) {

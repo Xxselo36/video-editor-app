@@ -46,29 +46,36 @@ export function DeleteAllRow() {
   // All deleted here: the row says so until projects come again.
   const [cleared, setCleared] = useState(false);
   const empty = state === "none";
+  const rowRef = useRef<HTMLButtonElement>(null);
 
+  const ask = () => {
+    setCleared(false);
+    setOpen(true);
+  };
   const close = (deleted: boolean) => {
     setOpen(false);
-    if (!deleted) return;
-    setCleared(true);
-    // The row is disabled now: the focus to the group's title, not lost
-    // to the page (the dialog gives it back to the row first, which
-    // can't take it).
-    requestAnimationFrame(() => {
-      const at = document.activeElement;
-      if (at && at !== document.body) return;
-      document.getElementById(DATA_TITLE_ID)?.focus({ preventScroll: true });
-    });
+    if (deleted) setCleared(true);
   };
+  // All deleted: the row is disabled now (or about to be), so the focus
+  // goes to the group's title, not lost to the page. Once the dialog is
+  // gone and has given it back to the row, which can't keep it: an effect,
+  // as the next frame can come before that on a busy phone.
+  useEffect(() => {
+    if (open || !cleared) return;
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== rowRef.current) return;
+    document.getElementById(DATA_TITLE_ID)?.focus({ preventScroll: true });
+  }, [open, cleared]);
 
   return (
     <>
       <button
+        ref={rowRef}
         type="button"
         className={s.row}
         data-tone="danger"
         disabled={state !== "ready"}
-        onClick={() => setOpen(true)}
+        onClick={ask}
         data-testid="settings-delete-all"
       >
         <span className={s.tile} data-tone="danger" aria-hidden="true">
