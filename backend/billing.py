@@ -288,6 +288,7 @@ def _stripe_request(method: str, path: str,
         "Authorization": f"Bearer {_env('STRIPE_SECRET_KEY')}",
         "Stripe-Version": STRIPE_API_VERSION,
         "Accept": "application/json",
+        "User-Agent": identity.USER_AGENT,
     }
     data = None
     if method == "POST":
