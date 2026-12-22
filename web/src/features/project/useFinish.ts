@@ -18,7 +18,10 @@
  *              finished): the job as it is now; 422 needs_editor
  *              (sentence edits without an edit document: only the
  *              editor's export has them) → `needsEditor`; a refusal
- *              (429 caps, 503 busy) or offline: the error
+ *              (429 caps, 503 busy) or offline: the error. None of its
+ *              exports left, or its time to edit over (another tab or
+ *              device exported it, refusals.ts refusedAsStale): the error,
+ *              and the job as it is now, which says so
  *
  * From the tap until the render runs or didn't start, `busy`: the
  * Vorschau offers no Feinschliff meanwhile. Leaving the page before the
@@ -28,15 +31,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n";
 import { track } from "@/lib/analytics";
-import { ApiError, apiFetch } from "@/lib/api";
-import { describeError } from "@/lib/errors";
+import { ApiError } from "@/lib/api";
 import { hasPendingSaves, waitForSaves } from "@/lib/pendingSaves";
 import { readCaptionsV2 } from "@/features/captions-ui/flag";
 import { setExportHint } from "@/features/jobs/localJobs";
 import type { JobStatus } from "@/features/jobs/types";
 import { runFinish, type FinishStep } from "./finish";
-import { finishJob } from "./projectApi";
+import { finishJob, readJob } from "./projectApi";
 import type { Quality } from "./quality/quality";
+import { exportRefusal, refusedAsStale } from "./refusals";
 
 export type Finish = {
   /** Waiting for this job's last saves ("Änderungen werden gespeichert…"). */
@@ -120,12 +123,14 @@ export function useFinish(
         void import("@/features/jobs/jobsStore").then((m) => m.noteExporting(id));
         if (outcome === "started")
           track("export_started", { from: "preview", instant: Boolean(answer?.instant), ...(quality ? { quality } : {}) });
-        const now = answer ?? (await currentJob(id));
+        const now = answer ?? (await readJob(id));
         if (now) setJob(now);
         else setError({ text: t("app.notice.loadFailed") });
       } catch (e) {
         if (e instanceof ApiError && e.code === "needs_editor") setNeedsEditor(true);
-        else setError({ text: describeError(e, t) });
+        else setError({ text: exportRefusal(e, t) });
+        const now = refusedAsStale(e) ? await readJob(id) : null;
+        if (now && mounted.current) setJob(now);
       } finally {
         busy.current = false;
         setPhase("idle");
@@ -143,14 +148,4 @@ export function useFinish(
     error: error && !stale ? error.text : null,
     finish,
   };
-}
-
-/** GET /jobs/{id} once; null when it can't be read now. */
-async function currentJob(jobId: string): Promise<JobStatus | null> {
-  try {
-    const r = await apiFetch(`/jobs/${jobId}`);
-    return r.ok ? ((await r.json()) as JobStatus) : null;
-  } catch {
-    return null;
-  }
 }

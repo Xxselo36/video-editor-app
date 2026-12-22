@@ -144,10 +144,16 @@ test.describe("the Vorschau's frame", TAG, () => {
   test("while the page loads: the frame's placeholder, as large as the frame", async ({ page, stub }) => {
     const job = await stub.seed("review_speech");
     const held = await holdRequests(page, `${API}/jobs/${job.id}`, "GET");
-    await page.goto(`/app/p/${job.id}`);
+    // (Its captions in the preview, as in production: without them a note
+    // stands under the frame, which gives up its height.)
+    await page.goto(`/app/p/${job.id}?captions=v2`);
     await held.held;
-    const placeholder = page.getByTestId("project-loading").locator("[data-shape] > div:first-child > div");
+    const loading = page.getByTestId("project-loading");
+    const placeholder = loading.locator("[data-shape] > div:first-child > div");
     await expect(placeholder).toBeVisible();
+    // GET /config has said that projects have no dates here (the storage
+    // rule is off): no room kept for them.
+    await expect(loading).not.toHaveAttribute("data-dates", /.*/);
     const p = await box(placeholder);
     expect(p.width, `placeholder ${p.width} x ${p.height}`).toBeGreaterThan(100);
     expect(Math.abs(p.width / p.height - 9 / 16)).toBeLessThan(0.02);

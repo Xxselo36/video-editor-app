@@ -383,6 +383,14 @@
   text-align: center;
   text-wrap: balance;
 }
+/* Phones: across the column, not the narrow frame (one line, whose room
+ * the frame leaves: preview.module.css --note). */
+@media (max-width: 959.98px) {
+  .note {
+    width: auto;
+    min-width: 0;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .play {

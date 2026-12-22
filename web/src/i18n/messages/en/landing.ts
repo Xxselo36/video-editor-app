@@ -45,7 +45,6 @@ export const enLanding = {
   "site.auto.body": "No command needed. CleoCuts removes pauses and filler words like {um} from the whole video. Already cut? Pick {none} when you upload.",
   "site.auto.sample": "So {um} three tips {pause} for better {um} hooks.",
   "site.auto.pause": "pause",
-  "site.auto.cleanup": "CleoCuts also fixes misheard words in your captions.",
   "site.captions.title": "The most viral caption styles.",
   "site.captions.body": "Lots of styles in the editor, always the latest.",
   "site.captions.line1": "Nobody talks about [this]",

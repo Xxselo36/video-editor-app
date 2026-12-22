@@ -1,0 +1,47 @@
+/* How often a video can still be exported (ExportsNote): the same line
+ * and the same box on the Vorschau and in the editor's export sheet. */
+.line {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+.line b {
+  font-weight: 650;
+  color: var(--text-strong);
+}
+.line[data-kind="last"] b {
+  color: var(--warn);
+}
+
+/* None left: in place of the button. */
+.box {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--border));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--warn) 7%, var(--surface-1));
+  text-align: start;
+}
+.boxIcon {
+  margin-top: 1px;
+  color: var(--warn);
+}
+.boxTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.boxText {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-body);
+  text-wrap: pretty;
+}

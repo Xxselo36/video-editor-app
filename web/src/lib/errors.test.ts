@@ -1,6 +1,6 @@
 // Error text by code (lib/errors, UX5) and counts (lib/i18n/plural).
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { loadLang, translate, type TFn } from "@/i18n";
+import { LANGS, loadLang, translate, type Lang, type TFn } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   ACCOUNT_REFUSAL_CODES,
@@ -14,7 +14,6 @@ import {
   errorFromApi,
   errorKey,
   jobErrorText,
-  legacyCardCode,
   REFUSAL_CODES,
   refusesVideo,
   renderFailedNote,
@@ -23,6 +22,7 @@ import {
 } from "@/lib/errors";
 import { CLIENT_ERROR_KEYS } from "@/lib/errorKeys";
 import { plural, pluralCategory } from "@/lib/i18n/plural";
+import { legacyCardCode } from "@/lib/legacyCards";
 
 const tEn: TFn = (key, vars) => translate("en", key, vars);
 const tDe: TFn = (key, vars) => translate("de", key, vars);
@@ -50,6 +50,24 @@ describe("errorFromApi", () => {
 });
 
 describe("describeError", () => {
+  it("none of a video's exports left: how many there were", () => {
+    const e = new ApiError(409, "export_limit", { detail: "export_limit", limit: 3, code: "export_limit", params: { limit: 3 } });
+    expect(describeError(e, tDe)).toBe("Alle 3 Exporte für dieses Video sind genutzt.");
+    expect(describeError(e, tEn)).toBe("All 3 exports for this video are used.");
+    // (an answer without the number: no sentence with a hole in it)
+    expect(describeError(new ApiError(409, "export_limit", { detail: "export_limit", code: "export_limit", params: {} }), tEn)).toBe(
+      tEn("app.errors.generic"),
+    );
+  });
+
+  it("too long to export: the longest that goes, as the server says it, never rounded up", () => {
+    const e = (max_seconds: unknown) =>
+      new ApiError(400, "timeline_too_long", { detail: "timeline_too_long", code: "timeline_too_long", params: { max_seconds } });
+    expect(describeError(e(4000), tDe)).toBe("Dein Video ist zu lang für den Export. Es gehen bis zu 1:06:40. Kürze es und exportiere noch einmal.");
+    expect(describeError(e(179.98), tEn)).toBe("Your video is too long to export. The limit is 2:59. Shorten it and export again.");
+    expect(describeError(e(undefined), tEn)).toBe(tEn("app.errors.generic"));
+  });
+
   it("words a code in the viewer's language, with its numbers", () => {
     const e = new ApiError(400, "video_too_short", {
       detail: "video_too_short", code: "video_too_short", params: { min_seconds: 3 },
@@ -57,7 +75,7 @@ describe("describeError", () => {
     expect(describeError(e, tDe)).toBe(tDe("app.errors.videoTooShort", { min: 3 }));
     expect(describeError(e, tDe)).toContain("3");
     expect(describeError({ code: "file_too_large", params: { max_gb: 2 } }, tEn)).toBe(
-      tEn("app.errors.fileTooLarge", { max: 2 }),
+      tEn("app.errors.fileTooLargeMax", { max: 2 }),
     );
   });
 
@@ -95,11 +113,11 @@ describe("job cards", () => {
   it("translate the English sentences cards stored before UX5 (findings 8, 11)", () => {
     expect(cardErrorText({ error: tEn("app.errors.expired") }, tDe)).toBe(tDe("app.errors.expired"));
     // Filled-in templates keep their numbers.
-    expect(cardErrorText({ error: tEn("app.errors.fileTooLarge", { max: 4 }) }, tDe)).toBe(
-      tDe("app.errors.fileTooLarge", { max: 4 }),
+    expect(cardErrorText({ error: tEn("app.errors.fileTooLargeMax", { max: 4 }) }, tDe)).toBe(
+      tDe("app.errors.fileTooLargeMax", { max: 4 }),
     );
     expect(cardErrorText({ error: tEn("app.errors.noSpeechRefunded") }, tDe)).toBe(tDe("app.errors.noSpeechRefunded"));
-    expect(legacyCardCode(tEn("app.errors.videoTooLong", { max: 30 }))).toEqual({
+    expect(legacyCardCode(tEn("app.errors.videoTooLongMax", { max: 30 }))).toEqual({
       code: "video_too_long",
       params: { max_minutes: 30 },
     });
@@ -304,5 +322,63 @@ describe("lazy languages", () => {
     expect(translate("fr", "app.errors.generic")).toBe(tEn("app.errors.generic"));
     expect(await loadLang("fr")).toBe(true);
     expect(translate("fr", "app.errors.generic")).not.toBe(tEn("app.errors.generic"));
+  });
+});
+
+// (Last: it loads every language, which “lazy languages” above must not find.)
+describe("a video over a limit: its own length or size, and what goes instead", () => {
+  const de = (e: object) => describeError(e, tDe, { v2: true, lang: "de" });
+  const en = (e: object) => describeError(e, tEn, { v2: true, lang: "en" });
+
+  it("too long where 1080p at 30 fps may be longer", () => {
+    const e = { code: "video_too_long", params: { max_minutes: 30, length_seconds: 2520, light_minutes: 60 } };
+    expect(de(e)).toBe("Dieses Video ist 42\u00a0Min. lang. Bis 60\u00a0Min. gehen nur in 1080p mit 30\u00a0fps, sonst bis\u00a030. Kürze es oder teil es auf.");
+    expect(en(e)).toBe("This video is 42\u00a0min long. Up to 60\u00a0min only works in 1080p at 30\u00a0fps, otherwise up to\u00a030. Shorten or split it.");
+  });
+
+  it("too long for the one limit, or for the longer of two", () => {
+    const e = { code: "video_too_long", params: { max_minutes: 60, length_seconds: 72 * 60 } };
+    expect(de(e)).toBe("Dieses Video ist 72\u00a0Min. lang. Es gehen bis zu\u00a060. Kürze es oder teil es auf.");
+    expect(en(e)).toBe("This video is 72\u00a0min long. The limit is\u00a060. Shorten or split it.");
+  });
+
+  it("never names a length that reads like the limit itself", () => {
+    const at = (length_seconds: number) => de({ code: "video_too_long", params: { max_minutes: 30, length_seconds } });
+    expect(at(30 * 60 + 20)).toContain("ist 30,4\u00a0Min. lang");
+    expect(at(30 * 60 + 40)).toContain("ist 31\u00a0Min. lang");
+    expect(at(30 * 60 + 2)).toContain("ist 30,1\u00a0Min. lang");
+  });
+
+  it("too large, with the 1080p hint only where it helps", () => {
+    const params = { max_gb: 10, size_bytes: 14.2e9 };
+    const why = "Dieses Video ist 14,2\u00a0GB groß. Es gehen bis zu 10\u00a0GB. Kürze es oder exportiere es kleiner.";
+    expect(de({ code: "file_too_large", params })).toBe(why);
+    expect(de({ code: "file_too_large", params: { ...params, hour_fits: true } })).toBe(`${why} In 1080p mit 30\u00a0fps passt eine ganze Stunde.`);
+    expect(en({ code: "file_too_large", params: { ...params, size_bytes: 10.04e9 } })).toBe(
+      "This video is 10.1\u00a0GB. The limit is 10\u00a0GB. Shorten it or export it smaller.",
+    );
+  });
+
+  it("only the limit is known (a job's failure, a card from before): the sentence that names it alone", () => {
+    expect(de({ code: "video_too_long", params: { max_minutes: 30 } })).toBe(tDe("app.errors.videoTooLongMax", { max: 30 }));
+    expect(de({ code: "file_too_large", params: { max_gb: 0.5 } })).toBe(tDe("app.errors.fileTooLargeMax", { max: "0,5" }));
+  });
+
+  it("every language: whole sentences, every number in them, none twice in a row", async () => {
+    for (const lang of Object.keys(LANGS) as Lang[]) {
+      expect(await loadLang(lang)).toBe(true);
+      const t: TFn = (key, vars) => translate(lang, key, vars);
+      const say = (code: string, params: object) => describeError({ code, params: params as never }, t, { v2: true, lang });
+      const said = [
+        [say("video_too_long", { max_minutes: 30, length_seconds: 2520, light_minutes: 60 }), ["42", "60", "1080p", "30"]],
+        [say("video_too_long", { max_minutes: 60, length_seconds: 4320 }), ["72", "60"]],
+        [say("file_too_large", { max_gb: 10, size_bytes: 14e9, hour_fits: true }), ["14", "10", "1080p"]],
+      ] as const;
+      for (const [text, numbers] of said) {
+        for (const n of numbers) expect(text, `${lang}: ${text}`).toContain(n);
+        expect(text, `${lang}: ${text}`).toMatch(lang === "ja" ? /。$/ : lang === "hi" ? /।$/ : /[^.]\.$/);
+        expect(text, `${lang}: ${text}`).not.toMatch(/[{}]| {2}/);
+      }
+    }
   });
 });

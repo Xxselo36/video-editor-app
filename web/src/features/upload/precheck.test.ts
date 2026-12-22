@@ -36,10 +36,13 @@ describe("uploadRefusal", () => {
     expect(uploadRefusal({ ...base, type: "audio/mpeg" })).toEqual({ code: "no_video", params: {} });
   });
 
-  it("the size and length limits, with their params", async () => {
+  it("the size and length limits, with their params and what the video itself is", async () => {
     const { uploadRefusal } = await import("./precheck");
-    expect(uploadRefusal({ ...base, size: 11e9 })).toEqual({ code: "file_too_large", params: { max_gb: 10 } });
-    expect(uploadRefusal({ ...base, duration: 31 * 60 })).toEqual({ code: "video_too_long", params: { max_minutes: 30 } });
+    expect(uploadRefusal({ ...base, size: 11e9 })).toEqual({ code: "file_too_large", params: { max_gb: 10, size_bytes: 11e9 } });
+    expect(uploadRefusal({ ...base, duration: 31 * 60 })).toEqual({
+      code: "video_too_long",
+      params: { max_minutes: 30, length_seconds: 31 * 60 },
+    });
     expect(uploadRefusal({ ...base, duration: 1 })).toEqual({ code: "video_too_short", params: { min_seconds: 3 } });
     expect(uploadRefusal(base)).toBeNull();
   });
@@ -50,17 +53,36 @@ describe("uploadRefusal", () => {
     const phone = { width: 1080, height: 1920, fps: 30 };
     const long = { ...base, duration: 45 * 60, limits: light };
     expect(uploadRefusal({ ...long, picture: phone })).toBeNull();
-    expect(uploadRefusal({ ...long, duration: 61 * 60, picture: phone })).toEqual({ code: "video_too_long", params: { max_minutes: 60 } });
-    // 60 fps, 4K, or no picture (the header unread): the heavy cap.
-    expect(uploadRefusal({ ...long, picture: { ...phone, fps: 60 } })).toEqual({ code: "video_too_long", params: { max_minutes: 30 } });
-    expect(uploadRefusal({ ...long, picture: { width: 2160, height: 3840, fps: 30 } })).toEqual({
+    expect(uploadRefusal({ ...long, duration: 61 * 60, picture: phone })).toEqual({
       code: "video_too_long",
-      params: { max_minutes: 30 },
+      params: { max_minutes: 60, length_seconds: 61 * 60 },
     });
-    expect(uploadRefusal({ ...long, picture: null })).toEqual({ code: "video_too_long", params: { max_minutes: 30 } });
-    expect(uploadRefusal({ ...long })).toEqual({ code: "video_too_long", params: { max_minutes: 30 } });
+    // 60 fps, 4K, or no picture (the header unread): the heavy cap, and that
+    // 1080p at 30 fps would have an hour.
+    const heavy = { code: "video_too_long", params: { max_minutes: 30, length_seconds: 45 * 60, light_minutes: 60 } };
+    expect(uploadRefusal({ ...long, picture: { ...phone, fps: 60 } })).toEqual(heavy);
+    expect(uploadRefusal({ ...long, picture: { width: 2160, height: 3840, fps: 30 } })).toEqual(heavy);
+    expect(uploadRefusal({ ...long, picture: null })).toEqual(heavy);
+    expect(uploadRefusal({ ...long })).toEqual(heavy);
     // A backend without the rule: one cap for all, as before.
-    expect(uploadRefusal({ ...long, limits: LIMITS, picture: phone })).toEqual({ code: "video_too_long", params: { max_minutes: 30 } });
+    expect(uploadRefusal({ ...long, limits: LIMITS, picture: phone })).toEqual({
+      code: "video_too_long",
+      params: { max_minutes: 30, length_seconds: 45 * 60 },
+    });
+  });
+
+  it("too large in 4K: that an hour of 1080p at 30 fps fits, where an hour is allowed", async () => {
+    const { uploadRefusal } = await import("./precheck");
+    const limits = { ...LIMITS, light: { max_seconds: 60 * 60, max_short_side: 1080, max_fps: 30 } };
+    const big = { ...base, size: 14.2e9, duration: 17 * 60, limits };
+    expect(uploadRefusal({ ...big, picture: { width: 2160, height: 3840, fps: 60 } })).toEqual({
+      code: "file_too_large",
+      params: { max_gb: 10, size_bytes: 14.2e9, hour_fits: true },
+    });
+    const plain = { code: "file_too_large", params: { max_gb: 10, size_bytes: 14.2e9 } };
+    // Such a video already, or a picture the browser couldn't read.
+    expect(uploadRefusal({ ...big, picture: { width: 1080, height: 1920, fps: 30 } })).toEqual(plain);
+    expect(uploadRefusal({ ...big, picture: null })).toEqual(plain);
   });
 
   it("billing enforced without a plan: the plan dialog", async () => {
@@ -99,6 +121,33 @@ describe("uploadRefusal", () => {
     expect(uploadRefusal({ ...base, duration: 31 * 60, account: beta(240) })).toMatchObject({ code: "video_too_long" });
   });
 
+  it("every video uses at least the deployment's minimum: a short one is held to it, as the server does", async () => {
+    const { uploadRefusal } = await import("./precheck");
+    const limits = { ...LIMITS, min_charge_seconds: 60 };
+    const short = (leftSeconds: number) => uploadRefusal({ ...base, duration: 12, limits, account: beta(leftSeconds) });
+    expect(short(60)).toBeNull();
+    expect(short(59)).toEqual({
+      code: "quota_exceeded",
+      params: { remaining_seconds: 59, needed_seconds: 60, resets_at: "2027-01-03T10:00:00Z" },
+    });
+    // With a plan: the dialog, with the same number.
+    expect(uploadRefusal({ ...base, duration: 12, limits, account: billed("starter", 30) })).toEqual({
+      paywall: { code: "quota_exceeded", remainingSeconds: 30, neededSeconds: 60, resetsAt: null },
+    });
+    // A longer one: its own length.
+    expect(uploadRefusal({ ...base, duration: 60.2, limits, account: beta(60) })).toMatchObject({ params: { needed_seconds: 61 } });
+    // A length the browser can't read needs the minimum as well.
+    expect(uploadRefusal({ ...base, duration: null, limits, account: beta(60) })).toBeNull();
+    expect(uploadRefusal({ ...base, duration: null, limits, account: beta(59) })).toMatchObject({ params: { needed_seconds: 60 } });
+    // Minutes not known, or nothing holds the account: no refusal.
+    expect(uploadRefusal({ ...base, duration: 12, limits, account: beta(null) })).toBeNull();
+    expect(uploadRefusal({ ...base, duration: 12, limits, account: null })).toBeNull();
+    // Switched off, or a backend from before the rule: just its length.
+    for (const min_charge_seconds of [0, undefined]) {
+      expect(uploadRefusal({ ...base, duration: 12, limits: { ...LIMITS, min_charge_seconds }, account: beta(12) })).toBeNull();
+    }
+  });
+
   it("nothing holds the account, a length the browser can't read, minutes not known: no refusal", async () => {
     const { uploadRefusal } = await import("./precheck");
     expect(uploadRefusal({ ...base, duration: 3600, limits: { ...LIMITS, max_seconds: null }, account: null })).toBeNull();
@@ -130,7 +179,10 @@ describe("precheckUpload", () => {
   it("passes the probe's picture on: a light cap for a 1080p30 video when the deployment has one", async () => {
     const { precheckUpload } = await import("./precheck");
     const phone = { ...probe(45 * 60), picture: { width: 1080, height: 1920, fps: 30 } };
-    await expect(precheckUpload(file(MB), phone, null, false)).resolves.toEqual({ code: "video_too_long", params: { max_minutes: 30 } });
+    await expect(precheckUpload(file(MB), phone, null, false)).resolves.toEqual({
+      code: "video_too_long",
+      params: { max_minutes: 30, length_seconds: 45 * 60 },
+    });
     LIMITS_NOW.light = { max_seconds: 60 * 60, max_short_side: 1080, max_fps: 30 };
     try {
       await expect(precheckUpload(file(MB), phone, null, false)).resolves.toBeNull();

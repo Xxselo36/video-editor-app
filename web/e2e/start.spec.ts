@@ -32,6 +32,7 @@ import {
   readStorage,
   startGo,
   storedJobs,
+  TIP_SEEN,
   watchJobPosts,
 } from "./support/app";
 
@@ -472,7 +473,7 @@ test("a video over the limits is refused on New video: nothing uploads, nothing 
   // 31 minutes: over the 30-minute cap.
   await chooseFile(page, { name: "lang.webm", mimeType: "video/webm", buffer: await stub.media("long.webm") });
   const error = page.getByTestId("start-pick-error");
-  await expect(error).toHaveText("This video is longer than 30 minutes. Please trim it or split it into parts.");
+  await expect(error).toHaveText("This video is 31\u00a0min long. The limit is\u00a030. Shorten or split it.");
   await expect(error).toHaveAttribute("role", "alert");
   await expect(screen(page)).toHaveAttribute("data-screen", "pick");
   await page.waitForTimeout(1000);
@@ -485,9 +486,10 @@ test("a file over the size cap is refused on New video with the cap, which the c
   // page has this config before the pick.
   await page.route(`${API}/config`, async (route) => {
     const r = await route.fetch();
-    const body = (await r.json()) as { limits: { max_upload_bytes: number; max_seconds: number | null } };
+    const body = (await r.json()) as { limits: { max_upload_bytes: number; max_seconds: number | null; light: { max_seconds: number } } };
     body.limits.max_upload_bytes = 10_000_000;
-    body.limits.max_seconds = 60;
+    // (One limit for every format: two are upload-hints.spec's.)
+    body.limits.max_seconds = body.limits.light.max_seconds = 60;
     await route.fulfill({ response: r, json: body });
   });
   await openWithStorage(page, "/app/new");
@@ -499,7 +501,7 @@ test("a file over the size cap is refused on New video with the cap, which the c
   });
   await chooseFile(page, { name: "gross.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(10_500_000) });
   const error = page.getByTestId("start-pick-error");
-  await expect(error).toHaveText("This file is larger than 0.01 GB. Please trim the video or export it smaller.");
+  await expect(error).toHaveText("This video is 0.1\u00a0GB. The limit is 0.01\u00a0GB. Shorten it or export it smaller.");
   await expect(screen(page)).toHaveAttribute("data-screen", "pick");
   expect(sent).toEqual([]);
 });
@@ -508,13 +510,17 @@ test("a refusal on New video follows a switch of the language @editor-v2", async
   await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
   await chooseFile(page, { name: "lang.webm", mimeType: "video/webm", buffer: await stub.media("long.webm") });
   const error = page.getByTestId("start-pick-error");
-  await expect(error).toHaveText("Dieses Video ist länger als 30 Minuten. Kürze es oder teile es in mehrere Teile auf.");
-  // English picked in Settings, in another tab: this one follows.
+  await expect(error).toHaveText("Dieses Video ist 31\u00a0Min. lang. Es gehen bis zu\u00a030. Kürze es oder teil es auf.");
+  // English picked in Settings, in another tab: this one follows. (Its
+  // choice says German once the page has read what is stored; the server's
+  // HTML says English, and picking that again would change nothing.)
   const other = await page.context().newPage();
   await other.goto("/app/settings");
-  await other.getByTestId("language-switcher").selectOption("en");
+  const languages = other.getByTestId("language-switcher");
+  await expect(languages).toHaveValue("de");
+  await languages.selectOption("en");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("New video");
-  await expect(error).toHaveText("This video is longer than 30 minutes. Please trim it or split it into parts.");
+  await expect(error).toHaveText("This video is 31\u00a0min long. The limit is\u00a030. Shorten or split it.");
   await other.close();
 });
 
@@ -698,16 +704,19 @@ test("New video's quiet links take a tap a little beyond their words (24 px or m
 test("New video's one caption: the length limit (none without one), on desktop after or drop it here @editor-v2", async ({ page, isMobile }) => {
   await openWithStorage(page, "/app/new");
   const caption = page.getByTestId("start-caption");
-  // What it shows ("·" between its parts; its spaces plain).
-  const shown = () =>
-    caption.evaluate((el) =>
-      (el as HTMLElement).innerText
-        .replace(/\s+/g, " ")
-        .replace(/\s*·\s*/g, " · ")
-        .trim(),
+  // What it shows (its spaces plain), and how many dots between its parts:
+  // each is drawn on a space of its own.
+  const shown = () => caption.evaluate((el) => (el as HTMLElement).innerText.replace(/\s+/g, " ").trim());
+  const dots = () =>
+    caption.evaluate(
+      (el) =>
+        [...el.querySelectorAll("span")].filter(
+          (s) => s.textContent === " " && s.getBoundingClientRect().width > 8 && getComputedStyle(s).backgroundImage !== "none",
+        ).length,
     );
   await expect(page.getByTestId("start-limits")).toHaveText("up to 30 min");
-  expect(await shown()).toBe(isMobile ? "up to 30 min" : "or drop it here · up to 30 min");
+  expect(await shown()).toBe(isMobile ? "up to 30 min" : "or drop it here up to 30 min");
+  expect(await dots()).toBe(isMobile ? 0 : 1);
   // No length limit: no caption on a phone, "or drop it here" on desktop;
   // the card's button is still described by the terms.
   await page.route(`${API}/config`, async (route) => {
@@ -722,18 +731,23 @@ test("New video's one caption: the length limit (none without one), on desktop a
   // (Polled: the screen can show the limit it knew before the reload until
   // the new config is in.)
   if (isMobile) await expect(caption).toBeHidden();
-  else await expect.poll(shown).toBe("or drop it here");
+  else {
+    await expect.poll(shown).toBe("or drop it here");
+    expect(await dots()).toBe(0);
+  }
   // (Playwright's model: a space before the full stop, see above.)
   await expect(page.locator("#start-choose")).toHaveAccessibleDescription(/^By uploading, you accept the Terms ?\.$/);
 });
 
 test("with an interrupted upload offered too, New video's terms and the card's foot stay above a phone's tab bar @editor-v2", async ({ page, isMobile }) => {
   test.skip(!isMobile, "a phone's tab bar");
-  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
+  // (Nor does the filming tip join it: this device has picked a video.)
+  await openWithStorage(page, "/app/new", { "cleocuts.lang": "de", [TIP_SEEN]: null });
   await seedResume(page, "Interview_Folge_12_final.MOV");
   await page.waitForLoadState("networkidle");
   await page.reload();
   await expect(page.getByTestId("start-resume")).toContainText("Interview_Folge_12_final.MOV");
+  await expect(page.getByTestId("film-tip")).toHaveCount(0);
   // This phone, tall ones narrower than it, and the ones the review found
   // the card's foot (and on the shortest the legal line) under the bar:
   // an iPhone 13/14 and 15 in Safari, a 360 × 780 Android, a 4.7-inch
@@ -795,7 +809,7 @@ test("New video's legal line stays above a phone's tab bar while the card says s
   // Refused at the pick (31 minutes: over the limit, which it names).
   await page.setViewportSize({ width: 412, height: 839 });
   await chooseFile(page, { name: "lang.webm", mimeType: "video/webm", buffer: await stub.media("long.webm") });
-  await expect(page.getByTestId("start-pick-error")).toContainText("30 Minuten");
+  await expect(page.getByTestId("start-pick-error")).toContainText("Es gehen bis zu\u00a030.");
   for (const [width, height] of [
     [412, 839],
     [390, 664],
@@ -1662,9 +1676,9 @@ test.describe("on an iPhone", () => {
     // caption names no size since Dec 2026).
     await page.route(`${API}/config`, async (route) => {
       const r = await route.fetch();
-      const body = (await r.json()) as { limits: { max_upload_bytes: number; max_seconds: number | null } };
+      const body = (await r.json()) as { limits: { max_upload_bytes: number; max_seconds: number | null; light: { max_seconds: number } } };
       body.limits.max_upload_bytes = 1000;
-      body.limits.max_seconds = 120;
+      body.limits.max_seconds = body.limits.light.max_seconds = 120;
       await route.fulfill({ response: r, json: body });
     });
     await openWithStorage(page, "/app/new");
@@ -1840,6 +1854,8 @@ test("phones: while New video's own code loads, its skeleton stands where the ca
     await held;
     await route.continue().catch(() => {});
   });
+  // (A device that has read the filming tip; with it: upload-hints.spec.)
+  await page.addInitScript((key) => localStorage.setItem(key, "1"), TIP_SEEN);
   await page.goto("/app/new", { waitUntil: "commit" });
   const skeleton = page.getByTestId("start-loading");
   await expect(skeleton).toBeVisible();

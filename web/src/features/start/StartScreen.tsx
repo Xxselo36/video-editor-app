@@ -57,6 +57,7 @@ import { DROP_ID, PickScreen, type PickStatus } from "./PickScreen";
 import { STALL_MS, usePickWatch } from "./pickWatch";
 import { probeVideo } from "./probe";
 import { StyleScreen, TITLE_ID } from "./StyleScreen";
+import { endTip } from "./tipDue";
 import { usePreparing } from "./usePreparing";
 import { usePrefs } from "./usePrefs";
 import { originalTooBig, overLimitGb, pickedKind, useIsIOS, useVideoAccept } from "./videoPicker";
@@ -69,6 +70,10 @@ const CANCEL_WAIT_MS = 15_000;
 
 /** A message in the UI language of the moment. */
 type Wording = (t: TFn, lang: string) => string;
+
+/** A file came from a chooser or was dropped: the filming tip has done its
+ *  part (./tipDue), for good once it is a video. */
+const picked = (f: File) => endTip(f.size > 0 && pickedKind(f) === "video");
 
 export function StartScreen() {
   const t = useT();
@@ -173,6 +178,7 @@ export function StartScreen() {
     if (!f || busy.current || !mounted.current) return;
     // (A slow export that arrives after all: the hint goes.)
     watch.arrived();
+    picked(f);
     setPickError(null);
     setTooBig(null);
     setRefusal(null);
@@ -268,6 +274,7 @@ export function StartScreen() {
     if (f && !busy.current && originalTooBig(f.size, limits.max_upload_bytes, { ios, original: true })) {
       donePreparing();
       watch.arrived();
+      picked(f);
       setPickError(null);
       const size = overLimitGb(f.size);
       const max = limits.max_upload_bytes / 1e9;
@@ -284,6 +291,7 @@ export function StartScreen() {
     if (kind !== "video") {
       donePreparing();
       watch.closed();
+      picked(f);
       setPickError(() => (tt: TFn) => tt(kind === "audio" ? "app.errors.noVideoTrack" : "app.start.notVideo"));
       return;
     }
@@ -387,8 +395,8 @@ export function StartScreen() {
   const tags = useMemo(() => styleTags({ standard, lastStyle, live }), [standard, lastStyle, live]);
   const languages = config.spoken_languages;
   const view = useMemo<StartView | null>(
-    () => (start ? { start, tiles, tags, standard, languages } : null),
-    [start, tiles, tags, standard, languages],
+    () => (start ? { start, tiles, tags, standard, languages, limits } : null),
+    [start, tiles, tags, standard, languages, limits],
   );
 
   const status: PickStatus = {

@@ -2175,7 +2175,10 @@ lädt es neu hoch.
 - **Was die Web-App sieht:** `exports_limit` und `exports_left` in
   `GET /jobs/{id}` und den Antworten von `render` und `reopen` (beide
   `null`, wo keine Grenze gilt), `exports_per_video` in `GET /config`
-  (`null` ohne Konten).
+  (`null` ohne Konten). Die App zeigt diese Zahlen; die
+  Nutzungsbedingungen der Beta (§ 8) nennen sie selbst: wer
+  `CLEO_EXPORTS_PER_VIDEO` oder `CLEO_MIN_CHARGE_SECONDS` ändert, ändert
+  auch `VIDEO_RULES` in `web/src/lib/legal.ts`.
 - **Ein gescheiterter Export zählt nicht,** darum soll keiner absichtlich
   scheitern können: mit Konten lehnt der Server vorher ab, was nie ein
   Video würde (400: Untertitel ohne brauchbare Zeiten, `disabled_cuts`,
@@ -2283,10 +2286,13 @@ Jede geänderte Variable startet das Backend neu (10.1): am besten nachts.
    jetzt merkt sich jedes Projekt, wann sein letzter Export fertig war.
    Einen Tag warten und prüfen, dass das nächtliche Backup da ist (Log
    `[backup] Postgres backup uploaded to R2: …`, 8.4).
-2. **Website:** die Version deployen, die beide Daten zeigt, und die Texte
-   anpassen — Preise, Einstellungen, Projektliste, AGB und
-   Datenschutzerklärung nennen heute 14/30/90 Tage nach der letzten
-   Änderung (`web/src/lib/legal.ts`).
+2. **Website:** die Version deployen, die beide Daten zeigt, am selben Tag
+   wie Schritt 3. Projektliste, Vorschau und Einstellungen richten sich
+   nach dem Backend (`GET /config`, `storage`): bis Schritt 3 sagen sie,
+   was sie heute sagen. AGB (§ 7) und Datenschutzerklärung (§ 4) nennen
+   dagegen sofort die neue Regel, 30 und 90 Tage (`STORAGE_DAYS` in
+   `web/src/lib/legal.ts`; wer `CLEO_EDIT_DAYS` oder `CLEO_KEEP_DAYS`
+   ändert, ändert sie mit).
 3. **`CLEO_STORAGE_RULE=report`** (nicht im selben Schritt wie der Code:
    der alte Container, der noch kurz weiterläuft, kennt die Regel nicht).
    Direkt nach dem Start und dann stündlich steht im Log eine Zeile:
@@ -2304,8 +2310,8 @@ Jede geänderte Variable startet das Backend neu (10.1): am besten nachts.
    das, was die letzte `report`-Zeile nannte. Log:
    `[retention] storage rule on: deleted …` (gleiche Form; nur wenn etwas
    ging). Danach ein exportiertes Projekt prüfen, dessen 30 Tage vorbei
-   sind: Ansehen, Download und Untertitel-Dateien gehen, „Nochmal
-   bearbeiten“ sagt, dass es abgelaufen ist.
+   sind: Ansehen, Download und Untertitel-Dateien gehen, „Weiter
+   bearbeiten“ ist grau und sagt „Ging bis …“.
 
 ### 14.2 So wird gelöscht
 

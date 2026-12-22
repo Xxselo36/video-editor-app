@@ -35,7 +35,6 @@ export const jaLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "コマンドは不要です。CleoCutsが{um}などのフィラーワードと間を、動画全体から取り除きます。編集済みの動画なら、アップロード時に「{none}」を選んでください。",
   "site.auto.sample": "じゃあ{um}、良いフックを{pause}作る{um}3つのコツです。",
   "site.auto.pause": "間",
-  "site.auto.cleanup": "字幕の聞き取りミスも、CleoCutsが直します。",
   "site.captions.title": "いちばんバズる字幕スタイル。",
   "site.captions.body": "エディタには、いつも最新のスタイルがたくさんそろっています。",
   "site.captions.line1": "誰も言わない[本音]",

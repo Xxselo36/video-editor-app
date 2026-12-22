@@ -17,10 +17,12 @@
 import { cx } from "@/components/ui/cx";
 import { useLang, useT } from "@/i18n";
 import { formatPct } from "@/lib/percent";
+import { useNow } from "@/lib/useNow";
 import { ProjectThumb } from "@/features/jobs/ProjectThumb";
-import { toMsTime, type Project } from "@/features/jobs/projects";
+import { toMsTime } from "@/features/jobs/days";
+import type { Project } from "@/features/jobs/projects";
 import type { JobStatus } from "@/features/jobs/types";
-import { queueLine, timeLeft, useNow, usePercent, useWorkStart, workLine } from "@/features/jobs/workProgress";
+import { queueLine, timeLeft, usePercent, useWorkStart, workLine } from "@/features/jobs/workProgress";
 import ps from "./player.module.css";
 import s from "./preview.module.css";
 

@@ -174,7 +174,7 @@ export default function PreviewVideo({
       }
       note={
         captions === "after" ? (
-          <p className={s.note} data-testid="preview-captions-after">
+          <p className={s.note} data-note data-testid="preview-captions-after">
             {t("app.preview.captionsAfter")}
           </p>
         ) : null

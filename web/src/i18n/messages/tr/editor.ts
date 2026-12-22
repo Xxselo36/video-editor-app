@@ -311,6 +311,6 @@ export const trEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "Başlayalım",
   "editor.loading": "Düzenleyici açılıyor…",
   "editor.expired.title": "Bu proje artık yok",
-  "editor.expired.text": "Projeler 14 gün sonra silinir. Düzenlemek için videoyu yeniden yükle.",
+  "editor.expired.text": "Projeler {days} gün sonra silinir. Düzenlemek için videoyu yeniden yükle.",
   "editor.expired.back": "Projelere dön",
 };

@@ -8,9 +8,10 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import type { Me } from "../src/lib/account";
-import { chooseFile, horizontalOverflow, jobCard } from "./support/app";
+import { chooseFile, horizontalOverflow, jobCard, startGo } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail, type Stub, type TestUser } from "./support/fixtures";
+import { mov, recording } from "./support/recording";
 import { TOUR_DONE } from "./support/vorschau";
 
 const TAG = { tag: ["@auth", "@editor-v2"] };
@@ -54,7 +55,9 @@ function uploads(page: Page): string[] {
   return out;
 }
 
+/** The stub's 30-second clip. */
 const mp4 = async (stub: Stub, name = "video.mp4") => ({ name, mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
+
 
 /** At least 44 px tall (measured: a hair less is rounding). */
 const tappable = async (control: Locator) => expect(Math.round((await control.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
@@ -215,7 +218,11 @@ test.describe("the closed beta: an approved account's minutes", () => {
     await expect(minutes).toContainText("86 of 300 min used");
     await expect(minutes).toContainText(`New minutes on ${await long(page, me.minutes!.period_end)}`);
     await expect(minutes.getByRole("progressbar", { name: "Minutes this period" })).toHaveAttribute("aria-valuenow", "29");
-    await expect(access).toContainText("Editing and exporting cost no minutes.");
+    // What counts, and the other rule of the closed beta (the server's numbers).
+    await expect(access.getByTestId("account-access-note")).toHaveText(
+      "What counts is the length of the videos you upload, at least 1 minute per video. " +
+        "Editing and exporting cost no minutes. You can export each video 3 times.",
+    );
     // Nothing is sold: no way to plans.
     await expect(page.locator('main a[href="/pricing"]')).toHaveCount(0);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
@@ -224,6 +231,47 @@ test.describe("the closed beta: an approved account's minutes", () => {
     await expect(page.getByTestId("settings-account-info")).toContainText("214 of 300 beta minutes left", { timeout: 30_000 });
     await expect(page.getByTestId("settings-account")).toHaveText("Beta access");
     await onlyAsText(page.locator("body"), user.email!);
+  });
+
+  for (const [holds, env, text] of [
+    [
+      "neither rule holds",
+      { CLEO_MIN_CHARGE_SECONDS: 0, CLEO_EXPORTS_PER_VIDEO: 0 },
+      "What counts is the length of the videos you upload. Editing and exporting cost no minutes.",
+    ],
+    [
+      "other numbers",
+      { CLEO_MIN_CHARGE_SECONDS: 90, CLEO_EXPORTS_PER_VIDEO: 5 },
+      "What counts is the length of the videos you upload, at least 1.5 minutes per video. " +
+        "Editing and exporting cost no minutes. You can export each video 5 times.",
+    ],
+  ] as const) {
+    test(`the account page says what the server holds: ${holds}`, TAG, async ({ page, stub }) => {
+      await stub.closedBeta(env);
+      await approved(page, stub);
+      await page.goto("/app/account");
+      await expect(page.getByTestId("account-access-note")).toHaveText(text, { timeout: 30_000 });
+    });
+  }
+
+  test("beside the filming tip of a first visit: button, minutes and terms above a phone's tab bar", PHONE, async ({ page, stub, isMobile }) => {
+    test.skip(!isMobile, "a phone's tab bar");
+    await approved(page, stub, { used: 86 * 60 });
+    await page.goto("/app/new");
+    await expect(page.getByTestId("film-tip")).toBeVisible({ timeout: 30_000 });
+    for (const [width, height] of [
+      [390, 664],
+      [375, 548],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const el of [card(page).locator("[data-variant]"), page.getByTestId("start-minutes"), page.getByTestId("upload-terms")]) {
+        await expect
+          .poll(async () => (await page.getByTestId("tabbar").boundingBox())!.y - ((b) => b!.y + b!.height)(await el.boundingBox()), {
+            message: `${await el.innerText()}, ${width} × ${height}`,
+          })
+          .toBeGreaterThanOrEqual(0);
+      }
+    }
   });
 
   test("the grant's last month: until when, and no new minutes promised", TAG, async ({ page, stub }) => {
@@ -236,22 +284,55 @@ test.describe("the closed beta: an approved account's minutes", () => {
   });
 
   test("a video longer than the minutes left is refused on the card, before a byte goes up", PHONE, async ({ page, stub }) => {
-    // 12 seconds left; the clip has 30.
-    const user = await approved(page, stub, { used: MONTH_S - 12 });
+    // 4 minutes left; the video has 12.
+    const user = await approved(page, stub, { used: MONTH_S - 240 });
     const next = await short(page, (await meOf(stub, user)).minutes!.period_end);
     const sent = uploads(page);
     await page.goto("/app/new");
-    await expect(page.getByTestId("start-minutes")).toHaveText("0.2 of 300 beta minutes left", { timeout: 30_000 });
-    await chooseFile(page, await mp4(stub));
+    await expect(page.getByTestId("start-minutes")).toHaveText("4 of 300 beta minutes left", { timeout: 30_000 });
+    await chooseFile(page, mov("lang.mov", recording(12)));
     const refusal = page.getByTestId("start-pick-error");
     await expect(refusal).toHaveText(
-      `This video is 0.5 min long and you have 0.2 beta minutes left. You get 300 new ones on ${next}.`,
+      `This video is 12 min long and you have 4 beta minutes left. You get 300 new ones on ${next}.`,
       { timeout: 15_000 },
     );
     await expect(refusal).toHaveRole("alert");
     // On the card itself: no dialog over it, the card stays to pick again.
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(card(page)).toBeVisible();
+    expect(sent).toEqual([]);
+  });
+
+  test("a video under a minute counts as one: said beside its upload, and what the server then takes", PHONE, async ({ page, stub }) => {
+    const user = await approved(page, stub);
+    await page.goto("/app/new");
+    await expect(page.getByTestId("start-minutes")).toHaveText("300 of 300 beta minutes left", { timeout: 30_000 });
+    // The clip has 30 seconds.
+    await chooseFile(page, await mp4(stub, "kurz.mp4"));
+    await expect(page.getByTestId("start-uses")).toHaveText(
+      "This video uses 1:00 of your 300 min. Every video counts as at least 1\u00a0min.",
+      { timeout: 30_000 },
+    );
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await startGo(page);
+    await expect(page).toHaveURL(`${WEB}/app`, { timeout: 30_000 });
+    await expect.poll(async () => (await meOf(stub, user)).minutes!.remaining).toBe(299);
+    await page.goto("/app/new");
+    await expect(page.getByTestId("start-minutes")).toHaveText("299 of 300 beta minutes left", { timeout: 30_000 });
+  });
+
+  test("less than that minute left: refused with that reason, before a byte goes up", TAG, async ({ page, stub }) => {
+    // 45 seconds left, more than the clip's 30.
+    const user = await approved(page, stub, { used: MONTH_S - 45 });
+    const next = await short(page, (await meOf(stub, user)).minutes!.period_end);
+    const sent = uploads(page);
+    await page.goto("/app/new");
+    await expect(page.getByTestId("start-minutes")).toHaveText("0.8 of 300 beta minutes left", { timeout: 30_000 });
+    await chooseFile(page, await mp4(stub));
+    await expect(page.getByTestId("start-pick-error")).toHaveText(
+      `Every video counts as at least 1\u00a0min, more than you have left. You get 300 new ones on ${next}.`,
+      { timeout: 15_000 },
+    );
     expect(sent).toEqual([]);
   });
 
@@ -336,8 +417,12 @@ test.describe("the closed beta: fair use reached (the cost guard's 429)", () => 
     await act();
     const body = (await (await answered).json()) as { code: string; params: { resets_at: string } };
     expect(body.code).toBe("usage_limit");
-    // (30 dollars an hour ago hold the day's budget until tomorrow.)
-    const time = await said(page, body.params.resets_at, { ...DAY_MONTH, hour: "numeric", minute: "2-digit" });
+    // (30 dollars an hour ago hold the day's budget for 23 hours more:
+    // until tomorrow, said with its date. In the hour after midnight that
+    // is still today, and the time alone says it.)
+    const at = body.params.resets_at;
+    const today = await page.evaluate((v) => new Date(v).toDateString() === new Date().toDateString(), at);
+    const time = await said(page, at, { ...(today ? {} : DAY_MONTH), hour: "numeric", minute: "2-digit" });
     return `Your account has used a lot of processing power. New uploads and exports work again from ${time}. Editing and downloads still work.`;
   };
 
@@ -503,10 +588,15 @@ test.describe("the closed beta on the pages around the app", () => {
       "en",
       ["CleoCuts is in a closed beta: only accounts whose e-mail address we have approved can upload and export videos.",
         "An approved e-mail address gets 300 minutes every month for 12 months, counted from the first sign-in with that address.",
+        "What counts is the length of the videos you upload, at least 1 minute per video; editing and exporting cost no minutes.",
+        "You can export each video 3 times. Failed and cancelled exports don't count.",
+        "For a new version you upload the video again; its length then counts again.",
         "We may withdraw an approval at any time."],
       ["Beta list: for the closed beta we keep, in our database, a list of the e-mail addresses we have approved",
         "including those of people who have no account yet",
         "An approved e-mail address stays on the list until the closed beta ends or you ask us to take it off.",
+        // The exports are counted per account, so the policy says so.
+        "how many minutes of video you upload each month, how often you export a video",
         // Nothing deletes an account's data by itself: only what is done is promised.
         "Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted",
         "loads that check (Turnstile) from Cloudflare"],
@@ -515,10 +605,14 @@ test.describe("the closed beta on the pages around the app", () => {
       "de",
       ["CleoCuts befindet sich in einer geschlossenen Beta: Videos hochladen und exportieren können nur Konten, deren E-Mail-Adresse wir freigeschaltet haben.",
         "Eine freigeschaltete E-Mail-Adresse bekommt 12 Monate lang jeden Monat 300 Minuten, gerechnet ab der ersten Anmeldung mit dieser Adresse.",
+        "Gezählt wird die Länge der hochgeladenen Videos, mindestens 1 Minute pro Video; Bearbeiten und Exportieren kosten keine Minuten.",
+        "Jedes Video kannst du 3-mal exportieren. Fehlgeschlagene und abgebrochene Exporte zählen nicht.",
+        "Für eine neue Version lädst du das Video noch einmal hoch; seine Länge zählt dann erneut.",
         "Wir können eine Freischaltung jederzeit zurücknehmen."],
       ["Beta-Liste: Für die geschlossene Beta führen wir in unserer Datenbank eine Liste der E-Mail-Adressen",
         "auch von Personen, die noch kein Konto haben",
         "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet oder du dich streichen lässt.",
+        "wie viele Videominuten du je Monat hochlädst, wie oft du ein Video exportierst",
         "Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen",
         "lädt diese Prüfung (Turnstile) von Cloudflare"],
     ],

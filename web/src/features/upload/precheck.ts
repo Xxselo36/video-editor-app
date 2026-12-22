@@ -8,10 +8,11 @@
  */
 import { accessOf, minutesOf } from "@/lib/access";
 import { refreshMe, type Me, type Paywall } from "@/lib/account";
-import { uploadLimitHit } from "@/lib/chunkedUpload";
 import { getConfig, type Limits } from "@/lib/config";
 import type { ErrorParams } from "@/lib/errors";
+import { chargedSeconds } from "@/lib/minutes";
 import type { VideoPicture } from "@/lib/mp4Header";
+import { refusalParams, uploadLimitHit } from "@/lib/uploadLimits";
 import type { VideoProbe } from "@/features/start/probe";
 
 /** A code with its params (lib/errors words it), or the plan dialog. */
@@ -45,14 +46,15 @@ export function uploadRefusal(i: {
   // (The server answers no_video once it probed the file.)
   if (i.type.startsWith("audio/")) return { code: "no_video", params: {} };
   const limit = uploadLimitHit(i.size, i.duration, i.limits, i.picture);
-  if (limit) return { code: limit.code, params: limit.params };
+  if (limit) return { code: limit.code, params: refusalParams(limit.code, limit.params, i, i.limits) };
   const a = i.account;
   if (!a) return null;
   if (!a.granted) return a.plans ? { paywall: { code: "subscription_required" } } : { code: "no_access", params: {} };
   if (a.leftSeconds === null) return null;
-  // As backend access._minutes_refusal: whole seconds needed, and no
-  // minutes left refuses a video of unknown length too.
-  const needed = i.duration === null ? 0 : Math.ceil(i.duration);
+  // As backend access._minutes_refusal: what the upload would be charged
+  // (whole seconds, at least the minimum: also for a length the browser
+  // couldn't read), and no minutes left refuses any video.
+  const needed = chargedSeconds(i.duration, i.limits);
   if (a.leftSeconds > 0 && needed <= a.leftSeconds) return null;
   const left = Math.round(a.leftSeconds);
   const resetsAt = a.resetsAt ?? null;

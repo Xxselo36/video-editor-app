@@ -72,14 +72,17 @@ test("the owner approves somebody, who gets 300 minutes and uploads; taken off t
   const minutes = person.getByTestId("start-minutes");
   await expect(minutes).toHaveText("Noch 300 von 300 Beta-Minuten", { timeout: 30_000 });
   await chooseFile(person, { name: "kaffee.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
-  await expect(person.getByTestId("start-uses")).toHaveText("Dieses Video nutzt 0:30 deiner 300 Min.", { timeout: 30_000 });
+  await expect(person.getByTestId("start-uses")).toHaveText(
+    "Dieses Video nutzt 1:00 deiner 300 Min. Jedes Video zählt mindestens 1\u00a0Min.",
+    { timeout: 30_000 },
+  );
   await startGo(person);
   await expect(person).toHaveURL(`${WEB}/app`, { timeout: 30_000 });
   await expect(jobCard(person, "kaffee")).toHaveAttribute("data-state", "ready", { timeout: 60_000 });
   await person.goto("/app/new");
-  await expect(minutes).toHaveText("Noch 299,5 von 300 Beta-Minuten", { timeout: 30_000 });
+  await expect(minutes).toHaveText("Noch 299 von 300 Beta-Minuten", { timeout: 30_000 });
   await minutes.click();
-  await expect(person.getByTestId("account-minutes")).toContainText("0,5 von 300 Min. genutzt", { timeout: 30_000 });
+  await expect(person.getByTestId("account-minutes")).toContainText("1 von 300 Min. genutzt", { timeout: 30_000 });
   const until = dayAfter("Bis", await person.getByTestId("account-beta").innerText());
 
   // The owner's page says the same: the minutes, and until when.
@@ -87,7 +90,7 @@ test("the owner approves somebody, who gets 300 minutes and uploads; taken off t
   await expect(entry).toContainText("Aktiv seit");
   expect(dayAfter("bis", await entry.innerText())).toBe(until);
   await expect(account).toContainText("Beta");
-  await expect(account).toContainText("0,5 / 300");
+  await expect(account).toContainText("1 / 300");
   const stored = owner.viewportSize()!.width < 1280 ? "1 Projekt gespeichert" : /\D1\s*in der letzten Stunde/;
   await expect(account).toContainText(stored);
 

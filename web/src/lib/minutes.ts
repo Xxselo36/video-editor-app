@@ -1,5 +1,6 @@
 /**
- * Minutes and times in words where the server says "not now": a video
+ * What a video uses of the account's minutes (chargedSeconds), and
+ * minutes and times in words where the server says "not now": a video
  * that needs more minutes than are left (tooFewText) and when something
  * works again (fmtWhen). One wording for every place that says it: the
  * upload card (features/start), the dialog of an upload the server
@@ -8,7 +9,23 @@
  */
 import type { TFn } from "@/i18n";
 import { fmtMinutes, plansOffered, toMs, type ApiTime, type Me, type TooFewMinutes } from "@/lib/account";
+import { currentConfig, type Limits } from "@/lib/config";
 import { plural } from "@/lib/i18n/plural";
+import { sentences } from "@/lib/i18n/sentences";
+
+/** The least an upload uses where minutes are counted, whole seconds (GET
+ *  /config, CLEO_MIN_CHARGE_SECONDS; 0: just its length, also for a
+ *  backend from before the rule). */
+export function minimumCharge({ min_charge_seconds: min }: Limits): number {
+  return typeof min === "number" && min > 0 && isFinite(min) ? Math.ceil(min) : 0;
+}
+
+/** What an upload of this length uses of the account's minutes, in seconds
+ *  (backend/accounts.py charged_seconds): whole ones, rounded up, at least
+ *  minimumCharge. `duration` null: not known, so at least that. */
+export function chargedSeconds(duration: number | null, limits: Limits): number {
+  return Math.max(Math.ceil(Math.max(0, duration ?? 0)), minimumCharge(limits));
+}
 
 /** Seconds as minutes with one decimal: what a video needs rounds up,
  *  what is left rounds down, so "needs" never reads smaller than it is. */
@@ -35,9 +52,11 @@ export const fmtWhen = (v: ApiTime, lang: string): string =>
   inWords(v, lang, (at) => (at.toDateString() === new Date().toDateString() ? CLOCK : { ...DAY, ...CLOCK }));
 
 /** Why the video doesn't fit the minutes left. The closed beta's: how
- *  long it is, what is left, and when new minutes come. An account with a
- *  plan, or where plans are sold (the dialog leads to them), hears of its
- *  period's minutes. */
+ *  long it is, what is left, and when new minutes come; a video that needs
+ *  no more than every one does (GET /config min_charge_seconds) hears that
+ *  instead of a length it doesn't have. An account with a plan, or where
+ *  plans are sold (the dialog leads to them), hears of its period's
+ *  minutes. */
 export function tooFewText(short: TooFewMinutes, me: Me | null, t: TFn, lang: string): string {
   const { remainingSeconds, neededSeconds } = short;
   if (remainingSeconds === null) return t("app.paywall.quotaBodyUnknown");
@@ -46,14 +65,14 @@ export function tooFewText(short: TooFewMinutes, me: Me | null, t: TFn, lang: st
   if (me?.access?.sources?.includes("plan") || plansOffered(me)) {
     return t(neededSeconds === null ? "app.paywall.quotaBodyUnknown" : "app.paywall.quotaBody", vars);
   }
-  const why = left
-    ? neededSeconds === null
-      ? t("app.paywall.quotaBodyUnknown")
-      : t(plural(lang, left, { one: "app.start.betaShortOne", other: "app.start.betaShortOther" }), vars)
-    : t("app.start.betaUsedUp");
+  const min = minimumCharge(currentConfig().limits);
+  let why: string;
+  if (!left) why = t("app.start.betaUsedUp");
+  else if (neededSeconds === null) why = t("app.paywall.quotaBodyUnknown");
+  else if (neededSeconds <= min) why = t("app.start.betaMinimum", { minutes: fmtMinutes(min / 60, lang) });
+  else why = t(plural(lang, left, { one: "app.start.betaShortOne", other: "app.start.betaShortOther" }), vars);
   const day = fmtDay(short.resetsAt, lang);
   const total = me?.access?.beta?.minutes_per_month;
   if (!day || !total) return why;
-  // (Japanese puts no space between two sentences.)
-  return why + (lang === "ja" ? "" : " ") + t("app.start.betaRenews", { total: fmtMinutes(total, lang), date: day });
+  return sentences(lang, why, t("app.start.betaRenews", { total: fmtMinutes(total, lang), date: day }));
 }

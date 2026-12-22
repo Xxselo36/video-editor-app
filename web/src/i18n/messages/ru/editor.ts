@@ -311,6 +311,6 @@ export const ruEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "Начнём",
   "editor.loading": "Открываем редактор…",
   "editor.expired.title": "Этого проекта больше нет",
-  "editor.expired.text": "Проекты удаляются через 14 дней. Загрузите видео снова, чтобы его отредактировать.",
+  "editor.expired.text": "Проекты удаляются через {days} дней. Загрузите видео снова, чтобы его отредактировать.",
   "editor.expired.back": "К проектам",
 };

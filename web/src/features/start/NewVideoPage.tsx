@@ -25,6 +25,7 @@ import { AppPage } from "@/components/AppPage";
 import { useStartKey } from "@/components/shell/startKey";
 import { EDITOR_V2, readChoice } from "@/features/editor/v2/flag";
 import { AUTH_ENABLED } from "@/lib/auth";
+import { getConfig } from "@/lib/config";
 import { FRONT_SIZES, FRONT_STILL, still, stillSrcSet } from "./exampleStills";
 import { useStartGate } from "./useStartGate";
 
@@ -63,8 +64,12 @@ export function NewVideoPage() {
   const gate = useStartGate();
   useEffect(() => {
     // After mount: the server render has no storage.
+    const choice = readChoice();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setV2(readChoice());
+    setV2(choice);
+    // The limits beside the screen's chunk, not after it: its card and the
+    // filming tip name them, and a first visit has none stored.
+    if (choice) void getConfig();
   }, []);
   // The screen's code while /me is on its way: most accounts get it.
   const waiting = gate === "wait";

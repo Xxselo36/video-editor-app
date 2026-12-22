@@ -98,6 +98,15 @@ export type JobStatus = {
   created_at?: number | null;
   /** Last changed (Unix seconds): any write of the job. */
   updated_at?: number | null;
+  /** When the whole project goes (Unix seconds; null: no such date). */
+  expires_at?: number | null;
+  /** The storage rule's dates (Unix seconds, ./deadlines): the end of
+   *  editing (the server then answers 410 to an export and a reopen,
+   *  whatever exports_left says), and of the finished video (null: never
+   *  exported). Missing while the rule is off, and from a server from
+   *  before it. */
+  edit_until?: number | null;
+  keep_until?: number | null;
   /** "Nur Untertitel": the analysis cuts nothing (the Vorschau hides its
    *  cutting step). Missing on servers before PR2. */
   no_cuts?: boolean;
@@ -114,6 +123,12 @@ export type JobStatus = {
 export type ExportFields = {
   /** Successful exports (instant ones not counted). */
   renders_ok?: number;
+  /** How often this video can be exported, and how often still (backend/
+   *  exports.py; features/project/exportsInfo words it). null: no limit
+   *  holds for this viewer (accounts off, the owner); missing from a
+   *  server from before the rule. */
+  exports_limit?: number | null;
+  exports_left?: number | null;
   /** One per distinct rendered file (aliases of the primary left out). */
   downloads?: { format: string; bytes: number | null }[];
   /** The download's file name per format ({slug}_cleocuts_{aspect}.mp4). */
@@ -125,11 +140,6 @@ export type ExportFields = {
   spec_status?: string | null;
   /** A finished speculative render matches: the export is instant. */
   spec_ready?: boolean;
-  /** billed false: exports cost nothing for this viewer (billing off). */
-  fair_use?: { billed: boolean; free_total: number; pct: number; basis_seconds: number };
-  /** null when not billed. */
-  free_renders_left?: number | null;
-  next_render_cost_seconds?: number;
   /** The export's quality (backend/exports.py): the ones it offers, up
    *  to the video's own ("720", "1080", "2160" = 4K; none from a server
    *  before the choice), the one picked unless the user picks another,
@@ -142,7 +152,6 @@ export type ExportFields = {
   render_started_at?: number | null;
   /** POST /render's answer. */
   instant?: boolean;
-  cost_seconds?: number;
   gen?: number;
 };
 

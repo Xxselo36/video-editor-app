@@ -12,6 +12,12 @@
  * editor's onApply. Leaving while it renders is fine: the project page
  * and its card show the rest.
  *
+ * Every opening reads the job again: how often this video can still be
+ * exported (exportsInfo exportLine). A start the server refuses for good
+ * (none left, too long, its time to edit over) is failed too, without
+ * Try again (`final`); one that says this tab's numbers are out of date
+ * reads the job once more, and the sheet shows what is true now.
+ *
  * Done hands over to the Vorschau's "Exportiert" screen (one design for
  * the moment, PreviewScreen): the job is marked (nav.ts
  * markJustExported: the Vorschau fetches the file ahead, says "Dein
@@ -23,13 +29,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT, type TFn } from "@/i18n";
-import { refreshMe } from "@/lib/account";
-import { apiFetch } from "@/lib/api";
-import { describeError, jobErrorText } from "@/lib/errors";
+import { jobErrorText } from "@/lib/errors";
 import type { JobStatus } from "@/features/jobs/types";
 import { useWatchWhileHidden } from "@/features/jobs/watchWhileHidden";
 import { markJustExported } from "@/features/project/nav";
+import { readJob } from "@/features/project/projectApi";
 import { chosenQuality, type Quality } from "@/features/project/quality/quality";
+import { exportRefusal, refusedAsStale, refusedForGood } from "@/features/project/refusals";
 
 export type ExportPhase = "closed" | "confirm" | "saving" | "rendering" | "done" | "failed";
 
@@ -40,10 +46,14 @@ type Wording = (t: TFn) => string;
 
 export type ExportFlow = {
   phase: ExportPhase;
-  /** The job as last read (cost numbers, stage). */
+  /** The job as last read (its exports left, stage). */
   job: JobStatus | null;
+  /** Read since the sheet opened (or it couldn't be). */
+  checked: boolean;
   /** Why it failed (failed), mapped from the code. */
   error: string | null;
+  /** Failed, and another try changes nothing (refusals.ts refusedForGood). */
+  final: boolean;
   /** Render failures in a row (2: "failed again"). */
   failures: number;
   /** Saving or rendering: the editor's Export shows "Exporting…". */
@@ -78,9 +88,11 @@ export function useExportFlow({
   const t = useT();
   const [phase, setPhase] = useState<ExportPhase>("closed");
   const [job, setJob] = useState<JobStatus | null>(null);
+  const [checked, setChecked] = useState(false);
   // Why it didn't go: worded at
   // render, so a language switch in the header rewords it.
   const [error, setError] = useState<Wording | null>(null);
+  const [final, setFinal] = useState(false);
   const [failures, setFailures] = useState(0);
   const [picked, setPicked] = useState<Quality | null>(null);
   // The quality as the sheet shows it, for start() (a retry too).
@@ -119,15 +131,7 @@ export function useExportFlow({
     exportedRef.current();
   }, [jobId]);
 
-  const load = useCallback(async (): Promise<JobStatus | null> => {
-    try {
-      const r = await apiFetch(`/jobs/${jobId}`);
-      if (!r.ok) return null;
-      return (await r.json()) as JobStatus;
-    } catch {
-      return null;
-    }
-  }, [jobId]);
+  const load = useCallback(() => readJob(jobId), [jobId]);
 
   // ── polling while it renders ──────────────────────────────────────
   useEffect(() => {
@@ -170,12 +174,13 @@ export function useExportFlow({
     (a: { save: () => Promise<void>; reset: () => void }) => {
       actions.current = a;
       setError(null);
+      setFinal(false);
       setFailures(0);
+      setChecked(false);
       setPhase("confirm");
       void load().then((j) => {
-        if (!j) return;
-        setJob(j);
-        if (j.fair_use?.billed) void refreshMe();
+        if (j) setJob(j);
+        setChecked(true);
       });
     },
     [load],
@@ -198,13 +203,16 @@ export function useExportFlow({
         // not_in_review: already exporting (another tab) or done — the
         // poll shows which.
       })
-      .catch((e: unknown) => {
-        // Not started (a cap, offline): nothing failed on the server.
-        setError(() => (tt: TFn) => describeError(e, tt));
+      .catch(async (e: unknown) => {
+        // Not started (a cap, none left, offline): nothing failed on the server.
+        setError(() => (tt: TFn) => exportRefusal(e, tt));
+        setFinal(refusedForGood(e));
         setPhase("failed");
         actions.current?.reset();
+        const j = refusedAsStale(e) ? await load() : null;
+        if (j) setJob(j);
       });
-  }, [handOver]);
+  }, [handOver, load]);
 
   const confirm = useCallback(() => {
     const a = actions.current;
@@ -255,7 +263,9 @@ export function useExportFlow({
   return {
     phase,
     job,
+    checked,
     error: error?.(t) ?? null,
+    final,
     failures,
     busy: phase === "saving" || phase === "rendering",
     quality,

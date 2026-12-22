@@ -104,6 +104,7 @@ export function DoneView({
           {hashtagLine && (
             <div className="mt-2 text-xs text-[var(--brand-hover)]">{hashtagLine}</div>
           )}
+          <p className="mt-2 text-xs text-[var(--text-muted)]">{t("app.done.aiText")}</p>
         </div>
       )}
 

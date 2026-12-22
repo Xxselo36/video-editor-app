@@ -35,7 +35,6 @@ export const ptLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "Não precisa de comando. A CleoCuts remove pausas e vícios de linguagem como {um} em todo o vídeo. Já editou o vídeo? Escolha {none} ao enviar.",
   "site.auto.sample": "Então {um} três dicas {pause} pra melhorar {um} seus ganchos.",
   "site.auto.pause": "pausa",
-  "site.auto.cleanup": "Nas suas legendas, a CleoCuts também corrige palavras que ouviu errado.",
   "site.captions.title": "Os estilos de legenda mais virais.",
   "site.captions.body": "Vários estilos no editor, sempre os mais novos.",
   "site.captions.line1": "Ninguém fala sobre [isso]",

@@ -7,6 +7,8 @@
 // an interrupted upload to continue, the folded Mehr Optionen summary with
 // Hochkant, a failed upload, waiting for the connection, the Projekte tile
 // waiting for "Los geht’s", and the iPhone's "Video wird vorbereitet…".
+// The first visit's filming tip with both length limits at every size, on
+// the iPhone with its own way through the settings.
 // Screenshots only (UX18 adds baselines). Needs E2E_EDITOR_V2=1.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
@@ -15,7 +17,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { API } from "../support/env";
-import { chooseFile, LANG_KEY, openWithStorage, startGo } from "../support/app";
+import { chooseFile, LANG_KEY, openWithStorage, startGo, TIP_SEEN } from "../support/app";
 import { shot } from "./shot";
 
 const TAG = { tag: ["@editor-v2", "@visual", "@nightly"] };
@@ -66,6 +68,22 @@ async function open(page: Page, size: Size, storage: Record<string, unknown> = {
   await page.setViewportSize(size);
   await openWithStorage(page, "/app/new", { [LANG_KEY]: "de", ...storage });
   await expect(page.getByTestId("upload-dropzone")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** "Neues Video" on a first visit (the filming tip), where a video in
+ *  1080p at 30 fps may be 60 minutes long (CLEO_MAX_MINUTES_LIGHT). */
+async function openFirst(page: Page, size: Size) {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.setViewportSize(size);
+  await page.route(`${API}/config`, async (route) => {
+    const r = await route.fetch();
+    const body = (await r.json()) as { limits: { light: { max_seconds: number } } };
+    body.limits.light.max_seconds = 3600;
+    await route.fulfill({ response: r, json: body });
+  });
+  await openWithStorage(page, "/app/new", { [LANG_KEY]: "de", [TIP_SEEN]: null });
+  await expect(page.getByTestId("film-tip")).toContainText("darf 60 statt 30 Minuten lang sein");
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -126,6 +144,8 @@ async function pickVideo(page: Page, landscape = false) {
 for (const size of [...PHONES, ...DESKTOPS]) {
   test(`start flow ${size.width}×${size.height}`, TAG, async ({ page }, info) => {
     skipUnlessOwnProject(size, info.project.name);
+    await openFirst(page, size);
+    await snap(page, size, "1-tipp");
     // A returning user, as in the mockups: Power was used last.
     await open(page, size, { "cleocuts.prefs.v1": { caption_style_last: "power" } });
     await snap(page, size, "1-neues-video");
@@ -251,6 +271,8 @@ test.describe("on an iPhone", () => {
   test.use({ userAgent: IPHONE_UA });
   test(`Neues Video ${PHONE.width}×${PHONE.height}`, TAG, async ({ page }, info) => {
     skipUnlessOwnProject(PHONE, info.project.name);
+    await openFirst(page, PHONE);
+    await snap(page, PHONE, "1-iphone-tipp");
     await open(page, PHONE);
     await snap(page, PHONE, "1-iphone");
     // The chooser closed, iOS prepares the video.

@@ -2,7 +2,7 @@
 // device's list with the server's, and the migration of the lists of
 // before UX12.
 import { describe, expect, it } from "vitest";
-import { legacyCardCode } from "@/lib/errors";
+import { legacyCardCode } from "@/lib/legacyCards";
 import {
   analysisEta,
   MAX_WORK_RATE,
@@ -12,7 +12,6 @@ import {
   capLocal,
   daysLeft,
   displayName,
-  formatDuration,
   MAX_LOCAL,
   mergeLocal,
   mergeProjects,
@@ -60,6 +59,48 @@ describe("stateOf", () => {
     const r = row({ status: "awaiting_review", error_code: "render_failed" });
     expect(r.renderFailed).toBe(true);
     expect(row({ status: "awaiting_review" }).renderFailed).toBe(false);
+  });
+});
+
+describe("the storage rule's dates", () => {
+  const H = 3_600_000;
+  const DAY = 24 * H;
+  const s = (ms: number) => ms / 1000;
+  const stateAt = (o: Record<string, unknown>, now = NOW) => stateOf(local("j1"), row(o), { now });
+
+  it("come through in ms; left out (the rule off) stays undefined, null stays null", () => {
+    const r = row({ status: "awaiting_review", expires_at: s(NOW + DAY), edit_until: s(NOW + DAY), keep_until: null });
+    expect(r).toMatchObject({ editUntil: NOW + DAY, keepUntil: null });
+    const p = buildProject("j1", local("j1"), r, { now: NOW });
+    expect(p).toMatchObject({ editUntil: NOW + DAY, keepUntil: null });
+    const off = row({ status: "awaiting_review", expires_at: s(NOW + DAY) });
+    expect([off.editUntil, off.keepUntil]).toEqual([undefined, undefined]);
+    expect(buildProject("j1", local("j1"), off, { now: NOW }).editUntil).toBeUndefined();
+    expect(buildProject("j1", local("j1"), undefined, { now: NOW }).editUntil).toBeUndefined();
+  });
+
+  it("opened again and its time to edit over: it is its finished video", () => {
+    const open = { status: "awaiting_review", has_output: true, keep_until: s(NOW + 60 * DAY), expires_at: s(NOW + 60 * DAY) };
+    expect(stateAt({ ...open, edit_until: s(NOW + H) })).toBe("edited");
+    expect(stateAt({ ...open, edit_until: s(NOW - H) })).toBe("exported");
+    // (also where that video is missing: the server keeps the project)
+    expect(stateAt({ ...open, has_output: false, edit_until: s(NOW + H) })).toBe("ready");
+    expect(stateAt({ ...open, has_output: false, edit_until: s(NOW - H) })).toBe("exported");
+  });
+
+  it("never exported and its time to edit over: gone", () => {
+    const never = { status: "awaiting_review", keep_until: null };
+    expect(stateAt({ ...never, edit_until: s(NOW + H), expires_at: s(NOW + H) })).toBe("ready");
+    expect(stateAt({ ...never, edit_until: s(NOW - H), expires_at: s(NOW - H) })).toBe("expired");
+  });
+
+  it("a finished video stays until its day is over, not to the minute", () => {
+    const now = new Date(2026, 11, 22, 14).getTime();
+    const done = (at: number) => ({ status: "done", has_output: true, edit_until: s(now - 60 * DAY), keep_until: s(at), expires_at: s(at) });
+    expect(stateAt(done(new Date(2026, 11, 22, 9).getTime()), now)).toBe("exported");
+    expect(stateAt(done(new Date(2026, 11, 21, 23, 59).getTime()), now)).toBe("expired");
+    // (with the rule off, to the minute as ever)
+    expect(stateAt({ status: "done", has_output: true, expires_at: s(now - H) }, now)).toBe("expired");
   });
 });
 
@@ -346,13 +387,6 @@ describe("what a row shows", () => {
     expect(row({}).hasPoster).toBe(false);
     const p = mergeProjects([local("a")], new Map([["a", row({ id: "a", has_poster: true })]]), null, { now: NOW })[0];
     expect(p.hasPoster).toBe(true);
-  });
-
-  it("formatDuration: m:ss, h:mm:ss over an hour", () => {
-    expect(formatDuration(0)).toBe("0:00");
-    expect(formatDuration(104.4)).toBe("1:44");
-    expect(formatDuration(59.6)).toBe("1:00");
-    expect(formatDuration(3725)).toBe("1:02:05");
   });
 
   it("relativeTime: short, in the language; just now under a minute", () => {

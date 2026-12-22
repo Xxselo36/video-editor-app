@@ -55,6 +55,11 @@ export const enApp = {
   "app.settings.data.accountSub": "Your projects are kept in your account. You see them on every device you're signed in on.",
   "app.settings.data.retention": "Deleted after {days} days",
   "app.settings.data.retentionSub": "A project that isn't changed for {days} days is deleted automatically, videos included. Every change starts the {days} days again.",
+  // The same with the storage rule: two rows, their days from GET /config.
+  "app.settings.data.edit": "{days} days to edit",
+  "app.settings.data.editSub": "From the upload. Then we delete the recording and everything you haven't exported.",
+  "app.settings.data.videos": "Finished videos: {days} days",
+  "app.settings.data.videosSub": "From the last export. Until then you can download them.",
   "app.settings.deleteAll": "Delete all my projects",
   "app.settings.deleteAll.none": "No projects to delete.",
   "app.settings.deleteAll.done": "All projects deleted.",
@@ -103,14 +108,18 @@ export const enApp = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "Your session has ended. Please sign in again and retry.",
   "app.errors.subscriptionRequired": "Uploading needs a plan. Please choose one on the pricing page.",
-  "app.errors.quotaExceeded":
-    "Not enough minutes left this period for this video. Please upgrade your plan or wait for the reset.",
+  "app.errors.quotaExceeded": "You don't have enough minutes left for this video.",
   "app.errors.unreadableVideo":
     "We couldn't read this video file. Please export it again as MP4 or MOV and upload it.",
-  // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  // Upload limits (413 / 429 from the backend, also checked before uploading).
+  // …Max: only the limit is known (a job's failure). {light}: minutes in 1080p at 30 fps
+  "app.errors.fileTooLarge": "This video is {size}\u00a0GB. The limit is {max}\u00a0GB. Shorten it or export it smaller.",
+  "app.errors.fileTooLargeHint": "In 1080p at 30\u00a0fps a whole hour fits.",
+  "app.errors.fileTooLargeMax":
     "This file is larger than {max}\u00a0GB. Please trim the video or export it smaller.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "This video is {length}\u00a0min long. Up to {light}\u00a0min only works in 1080p at 30\u00a0fps, otherwise up to\u00a0{max}. Shorten or split it.",
+  "app.errors.videoTooLongLight": "This video is {length}\u00a0min long. The limit is\u00a0{max}. Shorten or split it.",
+  "app.errors.videoTooLongMax":
     "This video is longer than {max}\u00a0minutes. Please trim it or split it into parts.",
   "app.errors.tooManyJobs":
     "You already have the maximum number of videos processing. Please wait until one is ready, then try again.",
@@ -154,6 +163,9 @@ export const enApp = {
   "app.account.betaUntil": "Until {date}",
   "app.account.betaNext": "New minutes on {date}",
   "app.account.betaNote": "What counts is the length of the videos you upload. Editing and exporting cost no minutes.",
+  // … with a least charge per video, {min}: "1 minute"; then how often a video can be exported.
+  "app.account.betaNoteMin": "What counts is the length of the videos you upload, at least {min} per video. Editing and exporting cost no minutes.",
+  "app.account.betaNoteExports": "You can export each video {n} times.",
   "app.account.status.active": "Active · renews on {date}",
   "app.account.status.activeNoDate": "Active",
   "app.account.status.trial": "Trial · first payment on {date}",
@@ -263,6 +275,18 @@ export const enApp = {
   // The length limit, the one caption under "Choose video" (features/start/PickScreen;
   // formats and the size cap aren't listed: a file over a limit is refused with it)
   "app.start.maxLength": "up to {minutes}\u00a0min",
+  // Where a video in 1080p at 30 fps may be longer than any other: both limits instead
+  "app.start.maxLengthLight": "1080p at 30\u00a0fps: up to {minutes}\u00a0min",
+  "app.start.maxLengthOther": "otherwise up to {minutes}\u00a0min",
+  // The filming tip above the card, once per device (features/start/FilmTip). {light}, {max}: minutes; the short
+  // text where one limit holds for all. The path: Apple's own names in this language, a chevron between its steps;
+  // on a computer "iPhone:" stands before it
+  "app.start.tip.title": "Film in 1080p at 30\u00a0fps",
+  "app.start.tip.text": "Your video uploads much faster and can be {light}\u00a0minutes long instead of {max}. Exports are 1080p at most.",
+  "app.start.tip.textShort": "Your video uploads much faster. Exports are 1080p at most.",
+  "app.start.tip.path": "Settings › Camera › Record Video › 1080p at 30\u00a0fps",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Got it",
   "app.start.preparing": "Preparing video…",
   "app.start.iosHint": "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
   "app.start.preparingSlow": "Still preparing the video. Please wait and keep this page open.",
@@ -288,8 +312,11 @@ export const enApp = {
   "app.start.languageAuto": "Cleo detects it",
   "app.start.uploading": "Upload progress",
   "app.start.usesMinutes": "This video uses {used} of your {left} min.",
+  // A video under a minute (GET /config min_charge_seconds)
+  "app.start.countsAtLeast": "Every video counts as at least {minutes}\u00a0min.",
   "app.start.betaShortOne": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minute left.",
   "app.start.betaShortOther": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minutes left.",
+  "app.start.betaMinimum": "Every video counts as at least {minutes}\u00a0min, more than you have left.",
   "app.start.betaUsedUp": "You have used up your beta minutes.",
   "app.start.betaRenews": "You get {total} new ones on {date}.",
   "app.start.keepOpen": "Keep this page open until your video has uploaded.",
@@ -318,6 +345,10 @@ export const enApp = {
   "app.start.goWaiting": "Starts after the upload",
   // {pct}: formatted for the language, percent sign included
   "app.start.uploadingPct": "Uploading · {pct}",
+  // The upload's time left (features/upload/uploadSpeed): when it is done, never "… left" (that reads like the minutes)
+  "app.start.uploadLeftOne": "Uploaded in about {n}\u00a0min",
+  "app.start.uploadLeftOther": "Uploaded in about {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Almost uploaded",
   "app.start.cancelUpload": "Cancel upload",
   "app.start.uploadedNote": "Your video has uploaded.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -442,6 +473,9 @@ export const enApp = {
   "app.errors.mediaUnavailable": "The original video is no longer available, so this project can't be edited again.",
   "app.errors.tooManyRenders": "Too many exports are running. Please wait until one has finished.",
   "app.errors.renderLimit": "This video has reached its export limit for today. Please try again tomorrow.",
+  // {limit}: how often one video can be exported (3). {max}: the longest export, "1:06:40".
+  "app.errors.exportLimit": "All {limit} exports for this video are used.",
+  "app.errors.timelineTooLong": "Your video is too long to export. The limit is {max}. Shorten it and export again.",
   "app.errors.staleRev": "This project was changed in another tab. Reload to see the latest version.",
   "app.errors.docNotReady": "This project isn't ready yet. Please try again in a moment.",
   "app.errors.refunded": "The minutes were credited back.",
@@ -488,6 +522,10 @@ export const enApp = {
   "app.projects.expiredNote": "Projects are deleted {days} days after their last change, files included.",
   "app.projects.allExpired.title": "Your projects were deleted after {days} days",
   "app.projects.allExpired.body": "Projects are kept for {days} days after their last change. Upload a video to start a new one.",
+  // The storage rule (GET /config storage): the recording {edit} days after the upload, the finished video {keep} days after the last export.
+  // Also under an expired project of the editor. Without the rule: the lines above.
+  "app.projects.allExpired.titleStorage": "Your projects were deleted",
+  "app.projects.storageNote": "We delete the recording {edit} days after the upload and the finished video {keep} days after the last export.",
   "app.projects.badge.uploadFailed": "Upload stopped",
   "app.projects.badge.checking": "Checking…",
   "app.projects.badge.processing": "Processing",
@@ -500,6 +538,17 @@ export const enApp = {
   "app.projects.badge.expiresToday": "Expires today",
   "app.projects.badge.expiresOne": "Expires in {n} day",
   "app.projects.badge.expiresOther": "Expires in {n} days",
+  // Under a project's name while the storage rule holds: until when it can be edited, then until when its finished video
+  // can be downloaded. {date}: day and month ("January 21"). In the last 7 days how many are left, in orange.
+  "app.projects.date.edit": "Edit until {date}",
+  "app.projects.date.editDaysOne": "{n} day left to edit",
+  "app.projects.date.editDaysOther": "{n} days left to edit",
+  "app.projects.date.editToday": "Last day to edit",
+  "app.projects.date.goneOne": "Will be deleted in {n} day.",
+  "app.projects.date.goneOther": "Will be deleted in {n} days.",
+  "app.projects.date.goneToday": "Will be deleted today.",
+  "app.projects.date.notExported": "Not exported yet.",
+  "app.projects.date.download": "Download until {date}",
   "app.projects.uploadKeepOpen": "Keep this tab open until the upload is done.",
   "app.projects.uploadKeepOpenPhone": "Keep this tab open. If you leave, the upload continues when you come back; if it stopped, pick the same file again to resume.",
   "app.projects.openAria": "Open {name}",
@@ -553,16 +602,13 @@ export const enApp = {
   "app.export.saving": "Saving your edit…",
   "app.export.starting": "Starting the export…",
   "app.export.leave": "Leave (the export continues)",
-  "app.export.costLoading": "Checking…",
-  "app.export.costHelpLabel": "How free exports count",
-  "app.export.costHelp": "Each video includes {free} free exports. After that, every export uses {pct} % of the video's length from your minutes. Failed exports never count.",
-  "app.export.costFree": "Free",
-  "app.export.costInstant": "Free · ready instantly",
-  "app.export.costFreeLeftOne": "Free · {left} of {total} free export left for this video",
-  "app.export.costFreeLeftOther": "Free · {left} of {total} free exports left for this video",
-  "app.export.costPaid": "Uses {cost} of your minutes ({pct} % of the {length} video)",
-  "app.export.costRemaining": "{left} left afterwards",
-  "app.export.costOverQuota": "Your minutes are used up – this export still runs.",
+  // Under Export: a video can be exported 3 times, then never again. "last" and its hint stand together, so do "none" and its text.
+  "app.export.left": "{left} of {total} exports left",
+  "app.export.last": "Last export for this video.",
+  "app.export.lastHint": "Watch it all the way through first.",
+  "app.export.none": "All {total} exports used",
+  "app.export.noneText": "Upload the video again to make a new version.",
+  "app.export.lastVersion": "Download the last version",
   "app.export.previousStays": "Your previous export stays available until this one is done.",
   "app.export.cancel": "Cancel",
   "app.export.exportNow": "Export now",
@@ -586,6 +632,8 @@ export const enApp = {
   "app.done.shareFailed": "Couldn't get the video ready to share. Download it instead.",
   "app.done.video": "Video",
   "app.done.postText": "Text for your post",
+  // A quiet label under that text, never in what is copied (EU AI Act, Art. 50).
+  "app.done.aiText": "Written by AI",
   "app.done.copyText": "Copy",
   "app.done.copied": "Copied",
   // A phone's button under Share: copies the post text (caption and hashtags) for the app it is shared to.
@@ -599,9 +647,10 @@ export const enApp = {
   "app.done.captionFiles": "Caption files",
   "app.done.editAgain": "Edit again",
   "app.done.newVideo": "New video",
-  "app.done.freeLeftOne": "{left} of {total} free export left for this video",
-  "app.done.freeLeftOther": "{left} of {total} free exports left for this video",
-  "app.done.nextCosts": "The next export uses {cost} of your minutes",
+  // Under "Edit again", greyed out: the time to edit is over. Under the title: until when the finished video stays.
+  "app.done.editEnded": "Was possible until {date}",
+  "app.done.videoUntil": "Finished video until {date}",
+  "app.done.videoMissing": "The finished video is no longer available.",
   "app.done.cleoCutTip": "Tip: say “Cleo cut” while recording to throw away a botched take. CleoCuts removes it for you.",
   "app.done.dismiss": "Dismiss",
   "app.done.surveyQuestion": "Did you have to edit this video anywhere else?",

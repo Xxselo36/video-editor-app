@@ -1,5 +1,5 @@
-// What Neues Video says about the limits, and the legal line at its card's
-// foot. The card used to carry a limits line ("MP4 · MOV · WebM · bis 30
+// What Neues Video says about the limits (and, once per device, how best to
+// film), and the legal line at its card's foot. The card used to carry a limits line ("MP4 · MOV · WebM · bis 30
 // Min. und 5 GB") and a three-line terms sentence; the owner found it too
 // much text (Dec 2026). Now one caption names the length limit ("bis 30
 // Min."), the refusals name whichever limit a video breaks (the size cap
@@ -89,6 +89,75 @@ describe("the caption under the button", () => {
   }
 });
 
+describe("the caption where a video in 1080p at 30 fps may be longer", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: both limits, short, their numbers kept with their units`, () => {
+      const light = app["app.start.maxLengthLight"]!;
+      const other = app["app.start.maxLengthOther"]!;
+      expect(light).toMatch(/1080p/);
+      expect(light).toMatch(/30/);
+      for (const v of [light, other]) {
+        expect(v).toContain("{minutes}");
+        expect(v.match(/(\{minutes\}|30) /g), v).toBeNull();
+      }
+      // Each stays on one line (start.module.css .limit), also on a narrow
+      // phone, and both together on most.
+      const length = (v: string) => v.replace("{minutes}", "60").length;
+      expect(length(light), light).toBeLessThanOrEqual(34);
+      expect(length(light) + length(other), `${light} · ${other}`).toBeLessThanOrEqual(56);
+    });
+  }
+});
+
+describe("the filming tip", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: 1080p at 30 fps, the longer limit only where there is one, four steps on the iPhone`, () => {
+      const title = app["app.start.tip.title"]!;
+      const text = app["app.start.tip.text"]!;
+      const short = app["app.start.tip.textShort"]!;
+      const path = app["app.start.tip.path"]!;
+      for (const v of [title, path]) {
+        expect(v).toMatch(/1080p/);
+        // "30 fps" is one word to the line.
+        expect(v.match(/30 /g), v).toBeNull();
+      }
+      expect(text).toContain("{light}");
+      expect(text).toContain("{max}");
+      expect(short, short).not.toMatch(/[{}]|60/);
+      // Both name what comes out in the end.
+      for (const v of [text, short]) expect(v).toMatch(/1080p/);
+      const steps = path.split("›").map((s) => s.trim());
+      expect(steps, path).toHaveLength(4);
+      for (const step of steps) expect(step).not.toBe("");
+      expect(steps[3]).toMatch(/1080p/);
+      // A phone's line holds the longest step (FilmTip wraps between them).
+      expect(Math.max(...steps.map((s) => s.length)), path).toBeLessThanOrEqual(26);
+      expect(app["app.start.tip.iphone"]).toMatch(/iPhone/);
+      expect(app["app.start.tip.ok"]!.length).toBeLessThanOrEqual(14);
+    });
+  }
+});
+
+describe("the time an upload still takes", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: says it is about the upload, one line, no sentence`, () => {
+      const about = [app["app.start.uploadLeftOne"]!, app["app.start.uploadLeftOther"]!];
+      for (const v of about) {
+        expect(v).toContain("{n}");
+        expect(v.match(/\{n\} /g), v).toBeNull();
+      }
+      const soon = app["app.start.uploadLeftSoon"]!;
+      expect(soon).not.toMatch(/[{}]/);
+      // It stands above the line with the account's minutes: never its words.
+      const minutes = app["app.start.usesMinutes"]!;
+      for (const v of [...about, soon]) {
+        expect(v.length, v).toBeLessThanOrEqual(44);
+        expect(minutes.startsWith(v.slice(0, 8)), v).toBe(false);
+      }
+    });
+  }
+});
+
 describe("the legal line", () => {
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: one short sentence with the terms link, the privacy link a word of its own after it`, () => {
@@ -137,24 +206,39 @@ describe("the terms' key points where the terms aren't in the reader's language"
 describe("a refusal names the limit it hit", () => {
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: too long, too large and (iOS) an original over the cap`, () => {
-      expect(app["app.errors.videoTooLong"]).toContain("{max}");
-      expect(app["app.errors.fileTooLarge"]).toContain("{max}");
+      for (const key of ["videoTooLong", "videoTooLongLight", "videoTooLongMax", "fileTooLarge", "fileTooLargeMax"] as const) {
+        expect(app[`app.errors.${key}`], key).toContain("{max}");
+      }
       expect(app["app.start.pickTooBig"]).toContain("{max}");
+      // … and what the video is, wherever this browser knows.
+      expect(app["app.errors.videoTooLong"]).toMatch(/\{length\}.*\{light\}/);
+      expect(app["app.errors.videoTooLongLight"]).toContain("{length}");
+      expect(app["app.errors.fileTooLarge"]).toContain("{size}");
+      expect(app["app.start.pickTooBig"]).toContain("{size}");
     });
   }
 });
 
 describe("a limit's number and its unit", () => {
-  const KEYS = ["app.errors.videoTooShort", "app.errors.videoTooLong", "app.errors.fileTooLarge"] as const;
+  const KEYS = [
+    "app.errors.videoTooShort",
+    "app.errors.videoTooLong",
+    "app.errors.videoTooLongLight",
+    "app.errors.videoTooLongMax",
+    "app.errors.fileTooLarge",
+    "app.errors.fileTooLargeMax",
+    "app.start.countsAtLeast",
+    "app.start.betaMinimum",
+  ] as const;
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: never a plain space between them`, () => {
       for (const key of KEYS) {
         const v = app[key];
-        expect(v, key).toMatch(/\{(min|max)\}/);
+        expect(v, key).toMatch(/\{(min|max|minutes)\}/);
         // A no-break space, or none (Korean writes the unit on).
-        expect(v!.match(/\{(min|max)\} /g), `${key}: ${v}`).toBeNull();
+        expect(v!.match(/\{(min|max|minutes|length|size|light)\} /g), `${key}: ${v}`).toBeNull();
         // Japanese sets no space around a number in its sentence.
-        if (lang === "ja") expect(v!.match(/ \{(min|max)\}/g), `${key}: ${v}`).toBeNull();
+        if (lang === "ja") expect(v!.match(/ \{(min|max|minutes|length|size|light)\}/g), `${key}: ${v}`).toBeNull();
       }
     });
   }

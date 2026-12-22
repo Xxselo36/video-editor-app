@@ -15,12 +15,12 @@ vi.mock("./uploadJob", () => ({
         tempId: string;
         onCreated: (id: string) => void;
         onEnd?: (id: string) => void;
-        onProgress?: (id: string, pct: number, resuming: boolean) => void;
+        onProgress?: (id: string, pct: number, resuming: boolean, bytes?: { sent: number; total: number }) => void;
       },
     ) => {
       calls.push(file.name);
       sources.push(s);
-      cb.onProgress?.(cb.tempId, 40, false);
+      cb.onProgress?.(cb.tempId, 40, false, { sent: 4e6, total: 10e6 });
       await new Promise<void>((resolve) => pending.push(resolve));
       if (file.name.startsWith("ok-")) cb.onCreated(`job-${file.name}`);
       cb.onEnd?.(cb.tempId);
@@ -101,6 +101,7 @@ describe("startUpload", () => {
     calls.length = 0;
     const { startUpload, getLiveUpload, getLiveUploads } = await import("./uploadManager");
     const { liveUploads } = await import("./records");
+    const { sentBytes } = await import("./uploadState");
     let tempId = "";
     // The start screen hands over and goes (Projects opens): nothing of
     // the upload is left with it.
@@ -112,8 +113,13 @@ describe("startUpload", () => {
     expect(getLiveUpload(tempId)).toMatchObject({ pct: 40, resuming: false });
     expect(getLiveUploads().map((u) => u.id)).toContain(tempId);
     expect(liveUploads.has(tempId)).toBe(true);
+    // The bytes (the time left reads them) are kept apart: no reader of the
+    // progress draws anew for each of their reports.
+    expect(sentBytes(tempId)).toEqual({ sent: 4e6, total: 10e6 });
+    expect(getLiveUpload(tempId)).not.toHaveProperty("sent");
     finish();
     await run;
     expect(getLiveUpload(tempId)).toBeNull();
+    expect(sentBytes(tempId)).toBeNull();
   });
 });

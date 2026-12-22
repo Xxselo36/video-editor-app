@@ -35,7 +35,6 @@ export const idLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "Tidak perlu perintah. CleoCuts menghapus jeda dan kata pengisi seperti {um} dari seluruh video. Videomu sudah diedit? Pilih {none} saat mengunggah.",
   "site.auto.sample": "Jadi {um} tiga tips {pause} bikin hook {um} lebih nendang.",
   "site.auto.pause": "jeda",
-  "site.auto.cleanup": "CleoCuts juga memperbaiki kata yang salah didengar di teksmu.",
   "site.captions.title": "Gaya teks paling viral.",
   "site.captions.body": "Banyak gaya di editor, selalu yang terbaru.",
   "site.captions.line1": "Jarang yang bahas [ini]",

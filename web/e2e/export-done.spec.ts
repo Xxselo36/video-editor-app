@@ -13,7 +13,7 @@
  * saved, Share on a phone whose browser can share the file (an iPhone, an
  * Android phone within 50 MiB; else Download), the survey from the 2nd
  * export seen in a tab (page memory only) — Edit again → export again with the previous export
- * downloadable meanwhile; the editor's export (cost, localized stage)
+ * downloadable meanwhile; the editor's export (localized stage)
  * hands over to the Vorschau's "Exportiert" screen once done (announced,
  * Teilen / Herunterladen focused; Teilen on a phone fetched ahead and
  * shared once); failures stay in the sheet; the instant export hands
@@ -308,14 +308,33 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
 // longer has a Done view of its own; once done the editor hands over to
 // the Vorschau's "Exportiert" screen, so these tests follow it there.
 test.describe("export sheet (editor v2)", V2, () => {
-  test("Export: cost, stage, then the Exportiert screen in the editor's place; Edit again from there", async ({ page, stub }) => {
+  test("one video, one length: its row on Projects, the Vorschau, the export window", async ({ page, stub }) => {
+    // 28.6 s of clips: the seconds rounded down, wherever the length stands.
+    const { id } = await stub.seed("review_speech");
+    await openWithStorage(page, "/app", { ...TOUR_DONE, [JOBS]: [job(id, "laenge.mp4")] });
+    await expect(jobCard(page, "laenge").getByTestId("job-card-meta")).toContainText("0:28", { timeout: 30_000 });
+    await page.goto(`/app/p/${id}`);
+    await expect(page.getByTestId("preview-length")).toHaveText("0:28", { timeout: 45_000 });
+    await page.getByTestId("preview-refine").click();
+    await expect(page.getByTestId("ed-timeline").getByTestId(/^clip-\d+$/).first()).toBeVisible({ timeout: 45_000 });
+    await page.getByTestId("ed-export").click();
+    await expect(page.getByTestId("export-summary")).toHaveText("9:16 · 0:28");
+    // (The Vorschau's quality choice looks the same in the editor, whose
+    // buttons are aligned as the text around them.)
+    await expect(page.getByTestId("export-quality-720")).toHaveCSS("text-align", "center");
+  });
+
+  test("Export: no line where no limit holds, the stage, then the Exportiert screen in the editor's place; Edit again from there", async ({ page, stub }) => {
     const job = await stub.seed("review_speech", { render_seconds: 4 });
     await openV2(page, job.id);
     await page.getByTestId("ed-export").click();
     const sheet = page.getByTestId("export-sheet");
     await expect(sheet).toHaveAttribute("data-phase", "confirm");
-    await expect(page.getByTestId("export-cost")).toHaveText("Free"); // billing off: no counter
-    await expect(page.getByTestId("export-summary")).toContainText(/\d:\d\d/);
+    await expect(page.getByTestId("export-summary")).toHaveText("9:16 · 0:28");
+    // Accounts off: no limit, so no line about exports and no waiting for one.
+    await expect(page.getByTestId("export-confirm")).toBeEnabled();
+    await expect(page.getByTestId("exports-note")).toHaveCount(0);
+    await expect(page.getByTestId("export-checking")).toHaveCount(0);
     await page.getByTestId("export-confirm").click();
     await expect(page.getByTestId("export-stage")).toContainText(/Saving|Starting|Preparing|Exporting|Finishing/, {
       timeout: 20_000,
@@ -381,7 +400,8 @@ test.describe("export sheet (editor v2)", V2, () => {
     const job = await stub.seed("review_speech", { spec: "ready" });
     await openV2(page, job.id);
     await page.getByTestId("ed-export").click();
-    await expect(page.getByTestId("export-cost")).toHaveText("Free · ready instantly");
+    await expect(page.getByTestId("export-sheet")).toHaveAttribute("data-phase", "confirm");
+    await expect(page.getByTestId("exports-note")).toHaveCount(0); // (accounts off: no limit)
     await page.getByTestId("export-confirm").click();
     // Instant: the same hand-off, at once.
     await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 15_000 });
