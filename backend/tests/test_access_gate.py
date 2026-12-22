@@ -372,7 +372,7 @@ def _gate_of(which, job):
         return M._length_gate(store.get(job.id), "in.mov", lambda *a: None)
     ctx = types.SimpleNamespace(fence_ok=lambda: True)
     return task_worker._length_gate(ctx, store.get(job.id), "in.mov",
-                                    lambda *a: None, measured=(30.0,))
+                                    lambda *a: None, measured=(90.0,))
 
 
 @pytest.mark.parametrize("which", ["api", "worker"])
@@ -382,7 +382,7 @@ def test_a_deferred_charge_is_refused_as_a_job_error(which, people, auth_on,
     worker): no access → the job's error no_access; too few minutes →
     quota_exceeded with resets_at; with access the plan is the job's."""
     gate("on")
-    monkeypatch.setattr(M, "_probe_duration", lambda path: 30.0)
+    monkeypatch.setattr(M, "_probe_duration", lambda path: 90.0)
 
     def deferred(owner):
         return store.create(None, {"_measure_length": True,
@@ -397,13 +397,13 @@ def test_a_deferred_charge_is_refused_as_a_job_error(which, people, auth_on,
         _gate_of(which, deferred("user_b"))
     grant = accounts.beta_grant(BETA)
     assert (e.value.code, e.value.params) == ("quota_exceeded", {
-        "remaining_seconds": 15, "needed_seconds": 30,
+        "remaining_seconds": 15, "needed_seconds": 90,
         "resets_at": accounts.iso(grant.month()[1])})
     monkeypatch.setenv("CLEO_BETA_MINUTES", "300")
     job = deferred("user_b")
     _gate_of(which, job)
     assert store.get(job.id).plan == DEFAULT_PLAN
-    assert accounts.get_usage(job.id)["beta_seconds"] == 30.0
+    assert accounts.get_usage(job.id)["beta_seconds"] == 90.0
 
 
 # ── the switch ───────────────────────────────────────────────────────
