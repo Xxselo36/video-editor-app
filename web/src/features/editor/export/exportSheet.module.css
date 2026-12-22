@@ -112,17 +112,9 @@
   font-weight: 500;
   margin: 0;
 }
-/* The quality choice between what is exported and its cost. */
+/* The quality choice between what is exported and how often it still can be. */
 .quality {
   margin: 4px 0;
-}
-.cost {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--ed-text-2, #b4b4be);
 }
 .muted {
   font-size: 12px;
@@ -132,15 +124,6 @@
 }
 .warn {
   color: var(--ed-warn, #f5a524);
-}
-.help {
-  margin: 4px 0 0;
-  padding: 8px 10px;
-  border-radius: var(--ed-r-control, 6px);
-  background: var(--ed-bg, #0d0d10);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--ed-text-2, #b4b4be);
 }
 
 .actions {
@@ -166,6 +149,7 @@
   font: inherit;
   font-size: 13px;
   font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
 }
 .scrim[data-phone="true"] .ghost,

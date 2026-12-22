@@ -1,21 +1,22 @@
 /**
- * UX11: what the export sheet and the Done view say about an export —
- * pure, so the wording rules are unit-tested (exportsInfo.test.ts).
+ * UX11: what the Vorschau, the editor's export sheet and the screen after
+ * an export say about a video's exports: pure, so the wording rules are
+ * unit-tested (exportsInfo.test.ts).
  *
- * Honest minutes (owner decision): with billing off — or for a viewer the
- * backend doesn't bill — an export is simply "Free", with no counter that
- * would hint at a later charge. When billed: the free exports left for
- * this video, else exactly what this export records ("0:45 of your
- * minutes, 25 % of the 3:00 video") and what is left; over the quota it
- * still runs and says so. An instant export (speculative render) is free.
+ * The rule (owner, Dec 2026): a video can be exported so many times (3),
+ * then never again, and no export costs anything; one that failed or was
+ * cancelled doesn't count. The server counts (backend/exports.py) and says
+ * what is left: exports_left of exports_limit. No numbers, no line: no
+ * limit holds for the owner or while accounts are off.
  */
 import type { TFn } from "@/i18n";
-import { plural } from "@/lib/i18n/plural";
+import { fmtCount } from "@/lib/i18n/plural";
+import { editingOver } from "@/features/jobs/days";
+import { dayText } from "@/features/jobs/deadlines";
 import type { ExportFields } from "@/features/jobs/types";
 import { qualityLabel, type Quality } from "./quality/quality";
 
-/** m:ss (h:mm:ss from an hour), rounding seconds up — a cost is never
- *  shown smaller than it is. */
+/** m:ss (h:mm:ss from an hour), the seconds rounded up. */
 export function clock(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds - 1e-9));
   const h = Math.floor(s / 3600);
@@ -24,86 +25,70 @@ export function clock(seconds: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
-/** Whole minutes in the viewer's language ("70 min", "70 Min.", "70分"),
- *  rounded down — what is left is never shown bigger than it is. */
-export function minutesText(lang: string, seconds: number): string {
-  const m = Math.max(0, Math.floor(seconds / 60));
-  try {
-    return new Intl.NumberFormat(lang, { style: "unit", unit: "minute", unitDisplay: "short" }).format(m);
-  } catch {
-    return `${m} min`;
-  }
+export type ExportsLeft = { left: number; total: number };
+
+/** The video's exports still to come, null where no limit holds. */
+export function exportsLeftOf(job: Pick<ExportFields, "exports_limit" | "exports_left">): ExportsLeft | null {
+  const { exports_limit: total, exports_left: left } = job;
+  if (typeof total !== "number" || typeof left !== "number") return null;
+  return { left: Math.max(0, left), total };
 }
 
-export type CostLine = {
-  /** The main line ("Free · 2 of 3 free exports left for this video"). */
+export type ExportLine = {
+  /** "left": so many; "last": this one is the last; "none": all used. */
+  kind: "left" | "last" | "none";
   text: string;
-  /** A second line when billed and paid: what's left, or over quota. */
-  note: string | null;
-  /** The export records minutes. */
-  paid: boolean;
+  /** What to do about it, a sentence of its own. */
+  hint: string | null;
 };
 
+/** The line where one exports: under Exportieren, in the export sheet. */
+export function exportLine(job: ExportFields, t: TFn, lang: string): ExportLine | null {
+  const e = exportsLeftOf(job);
+  if (!e) return null;
+  if (e.left === 0) return { kind: "none", text: usedUpText(e, t, lang), hint: t("app.export.noneText") };
+  if (e.left === 1) return { kind: "last", text: t("app.export.last"), hint: t("app.export.lastHint") };
+  return { kind: "left", text: leftText(e, t, lang), hint: null };
+}
+
+const leftText = (e: ExportsLeft, t: TFn, lang: string) =>
+  t("app.export.left", { left: fmtCount(e.left, lang), total: fmtCount(e.total, lang) });
+
+const usedUpText = (e: ExportsLeft, t: TFn, lang: string) => t("app.export.none", { total: fmtCount(e.total, lang) });
+
 /**
- * The cost of the next export. `remainingSeconds`: the viewer's minutes
- * left this period (GET /me), when known.
+ * A line around its figures, to set them off: ["", "Noch 2 von 3",
+ * " Exporten"], ["Exports restants : ", "2 sur 3", ""]. They run from
+ * the first figure to the last with what is written onto it ("3回"), and
+ * take the word in front along when it is the only one ("Noch", "Nog").
  */
-export function costLine(
+export function aroundFigures(text: string): [before: string, figures: string, after: string] {
+  const m = /^(\S+\s(?=\d))?(\D*)(\d(?:.*\d)?\S*)(.*)$/u.exec(text);
+  return m ? [m[2], (m[1] ?? "") + m[3], m[4]] : [text, "", ""];
+}
+
+export type EditAgain = {
+  /** false: the server reopens it no more, the note says why. */
+  possible: boolean;
+  /** Under "Weiter bearbeiten"; null: nothing to say. */
+  note: string | null;
+};
+
+/** "Weiter bearbeiten" on the screen after an export: until its time to
+ *  edit is over (from the date alone, whatever is left), and only with an
+ *  export left: nobody edits for nothing. */
+export function editAgain(
   job: ExportFields,
+  { editUntil, now }: { editUntil?: number | null; now: number },
   t: TFn,
   lang: string,
-  remainingSeconds: number | null = null,
-): CostLine {
-  if (job.spec_ready) return { text: t("app.export.costInstant"), note: null, paid: false };
-  const fu = job.fair_use;
-  const left = job.free_renders_left;
-  if (!fu?.billed || left === null || left === undefined) {
-    return { text: t("app.export.costFree"), note: null, paid: false };
+): EditAgain {
+  if (typeof editUntil === "number" && editingOver({ editUntil }, now)) {
+    return { possible: false, note: t("app.done.editEnded", { date: dayText(editUntil, lang) }) };
   }
-  if (left > 0) {
-    const key = plural(lang, fu.free_total, {
-      one: "app.export.costFreeLeftOne",
-      other: "app.export.costFreeLeftOther",
-    } as const);
-    return { text: t(key, { left, total: fu.free_total }), note: null, paid: false };
-  }
-  const cost = job.next_render_cost_seconds ?? 0;
-  if (cost <= 0) return { text: t("app.export.costFree"), note: null, paid: false };
-  const text = t("app.export.costPaid", {
-    cost: clock(cost),
-    pct: Math.round(fu.pct),
-    length: clock(fu.basis_seconds),
-  });
-  let note: string | null = null;
-  if (remainingSeconds !== null) {
-    note =
-      remainingSeconds < cost
-        ? t("app.export.costOverQuota")
-        : t("app.export.costRemaining", { left: minutesText(lang, remainingSeconds - cost) });
-  }
-  return { text, note, paid: true };
-}
-
-/** "How free exports count" — only meaningful when billed. */
-export function costHelp(job: ExportFields, t: TFn): string | null {
-  const fu = job.fair_use;
-  if (!fu?.billed) return null;
-  return t("app.export.costHelp", { free: fu.free_total, pct: Math.round(fu.pct) });
-}
-
-/** The counter next to "Edit again" (Done view), billed viewers only. */
-export function editAgainNote(job: ExportFields, t: TFn, lang: string): string | null {
-  const fu = job.fair_use;
-  const left = job.free_renders_left;
-  if (!fu?.billed || left === null || left === undefined) return null;
-  if (left > 0) {
-    const key = plural(lang, fu.free_total, {
-      one: "app.done.freeLeftOne",
-      other: "app.done.freeLeftOther",
-    } as const);
-    return t(key, { left, total: fu.free_total });
-  }
-  return t("app.done.nextCosts", { cost: clock(job.next_render_cost_seconds ?? 0) });
+  const e = exportsLeftOf(job);
+  if (!e) return { possible: true, note: null };
+  return e.left === 0 ? { possible: false, note: usedUpText(e, t, lang) } : { possible: true, note: leftText(e, t, lang) };
 }
 
 /** "9:16 · 12 MB" for a download; the primary keeps the job's aspect. */

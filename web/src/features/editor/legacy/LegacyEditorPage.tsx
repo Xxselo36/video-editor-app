@@ -34,10 +34,12 @@ import { updateActiveJob } from "@/lib/activeJobs";
 import { track } from "@/lib/analytics";
 import { apiFetch, whenMediaReady } from "@/lib/api";
 import { AUTH_ENABLED } from "@/lib/auth";
-import { audioWarningText, cardError, describeError, warningText } from "@/lib/errors";
+import { audioWarningText, cardError, warningText } from "@/lib/errors";
 import { waitForSaves } from "@/lib/pendingSaves";
+import { editingOver, toMsTime } from "@/features/jobs/days";
 import type { JobStatus } from "@/features/jobs/types";
 import { ErrorView } from "@/features/project/ErrorView";
+import { exportRefusal } from "@/features/project/refusals";
 import { takeRefine } from "@/features/project/nav";
 import { useCaptionsV2 } from "@/features/captions-ui/flag";
 import { applyRender, startRender } from "./applyRender";
@@ -150,8 +152,11 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         }
         const s: JobStatus = await r.json();
         if (cancelled) return;
-        if (s.status !== "awaiting_review") {
-          // Analysing, exporting, done or failed: its project view.
+        // Analysing, exporting, done or failed: its project view. (Its time
+        // to edit over: there too, the server exports it no more. v1's
+        // sends a project in review right back here.)
+        const over = v2 && editingOver({ editUntil: toMsTime(s.edit_until) }, Date.now());
+        if (s.status !== "awaiting_review" || over) {
           router.replace(`/app/p/${jobId}`);
           return;
         }
@@ -185,7 +190,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
     return () => {
       cancelled = true;
     };
-  }, [jobId, router, attempt]);
+  }, [jobId, router, attempt, v2]);
 
   // Leaving the route (back, a link): the last edit goes now.
   useEffect(() => () => flushRef.current(), []);
@@ -215,7 +220,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
       // Back to the dashboard — the card shows the export.
       else router.push("/app");
     } catch (err) {
-      setLoad({ state: "error", message: (tt) => describeError(err, tt) });
+      setLoad({ state: "error", message: (tt) => exportRefusal(err, tt) });
     }
   };
 

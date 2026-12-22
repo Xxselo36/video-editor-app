@@ -4,30 +4,36 @@
  * "Handy-Export"): a modal on desktop, a bottom sheet on the phone.
  *
  *   confirm    what is exported ("9:16 · 0:28"), its quality (720p,
- *              1080p, 4K: up to the video's own) and what it costs —
- *              exportsInfo.costLine: "Free", the free exports left, or
- *              the minutes it records; "ready instantly" when nothing
- *              changed since the analysis (speculative render)
+ *              1080p: up to the video's own) and how often this video can
+ *              still be exported (ExportsNote, the Vorschau's own line;
+ *              none where no limit holds). With accounts on the export
+ *              waits for that answer: nobody uses the last one unasked.
+ *              None left: the box that says so and the last version's
+ *              download, no Export
  *   saving /   progress with the stage; "You can leave" (the project
  *   rendering  page and its card show the rest)
  *   done       only its title ("Exportiert", the success check) for the
  *              moment the editor leaves to the Vorschau, whose
  *              "Exportiert" screen has the rest (useExportFlow hands
  *              over); × goes there too
- *   failed     the cause, Try again; the edit is intact. The 2nd failure
- *              in a row says so ("We've been notified": the backend
- *              reports every render failure to Sentry)
+ *   failed     the cause, Try again (not where that changes nothing); the
+ *              edit is intact. The 2nd failure in a row says so ("We've
+ *              been notified": the backend reports every render failure
+ *              to Sentry). Refused because none is left (exported in
+ *              another tab meanwhile): that, then the box above
  */
-import { CircleCheck, CircleHelp, Download, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { CircleCheck, Download, X } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
 import { useLang, useT } from "@/i18n";
-import { minutesOf } from "@/lib/access";
-import { useMe } from "@/lib/account";
+import { useMediaReady } from "@/lib/api";
+import { AUTH_ENABLED } from "@/lib/auth";
 import { stageText } from "@/lib/errors";
 import { formatPct } from "@/lib/percent";
 import { workLine } from "@/features/jobs/workProgress";
+import { downloadHref } from "@/features/project/done/useShareFile";
 import { useExportProgress } from "@/features/project/exportProgress";
-import { clock, costHelp, costLine } from "@/features/project/exportsInfo";
+import { clock, exportLine } from "@/features/project/exportsInfo";
+import { ExportsNote } from "@/features/project/ExportsNote";
 import { QualityPicker } from "@/features/project/quality/QualityPicker";
 import { qualitiesOf } from "@/features/project/quality/quality";
 import type { ExportFlow } from "./useExportFlow";
@@ -53,13 +59,16 @@ export function ExportSheet({
 }) {
   const t = useT();
   const lang = useLang();
-  const me = useMe().me;
+  const mediaReady = useMediaReady();
   const titleId = useId();
+  const noteId = useId();
   const box = useRef<HTMLDivElement>(null);
-  const [help, setHelp] = useState(false);
+  const lastVersion = useRef<HTMLAnchorElement>(null);
   const { phase, job } = flow;
   // While it renders: the percent and the time left (exportProgress.ts).
   const run = useExportProgress(phase === "rendering" ? job : null, flow.quality);
+  const line = job ? exportLine(job, t, lang) : null;
+  const usedUp = line?.kind === "none" && (phase === "confirm" || phase === "failed");
 
   const closeRef = useRef(flow.close);
   useEffect(() => {
@@ -84,21 +93,30 @@ export function ExportSheet({
     // once per opening, not per phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase === "closed"]);
+  // Refused because none is left: "Export now" went away with the focus,
+  // on to what the box offers instead (read with the box's own words).
+  const refused = usedUp && phase === "failed";
+  useEffect(() => {
+    if (!refused) return;
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== box.current) return;
+    lastVersion.current?.focus({ preventScroll: true });
+  }, [refused]);
 
   if (phase === "closed") return null;
 
-  const cost = job ? costLine(job, t, lang, minutesOf(me)?.leftSeconds ?? null) : null;
-  const helpText = job ? costHelp(job, t) : null;
+  // With accounts on it may be the last one: the button waits for the answer.
+  const waiting = AUTH_ENABLED && !flow.checked;
   const frame = aspect ?? job?.output_aspect ?? null;
   const summary = [frame && frame !== "original" ? frame : null, clock(seconds)].filter(Boolean).join(" · ");
 
   const title =
     phase === "done"
       ? t("app.done.title")
-      : phase === "failed"
-        ? t("app.export.failedTitle")
-        : phase === "confirm"
-          ? t("app.export.title")
+      : phase === "confirm" || usedUp
+        ? t("app.export.title")
+        : phase === "failed"
+          ? t("app.export.failedTitle")
           : t("app.export.exportingTitle");
   const canClose = phase !== "saving";
   const progress = phase === "rendering" ? run.pct : null;
@@ -155,35 +173,44 @@ export function ExportSheet({
           )}
         </div>
 
-        {phase === "confirm" && (
+        {usedUp && line && (
+          <>
+            <ExportsNote line={line} id={noteId} />
+            <div className={s.actions}>
+              <button type="button" className={s.ghost} onClick={flow.close} data-testid="export-cancel">
+                {t("editor.close")}
+              </button>
+              {job?.has_output && (
+                <a
+                  ref={lastVersion}
+                  className={s.primary}
+                  href={mediaReady ? downloadHref(job, "primary") : undefined}
+                  download={job.download_names?.primary ?? true}
+                  aria-describedby={noteId}
+                  data-testid="export-last-version"
+                >
+                  <Download size={16} strokeWidth={1.75} aria-hidden />
+                  {t("app.export.lastVersion")}
+                </a>
+              )}
+            </div>
+          </>
+        )}
+
+        {phase === "confirm" && !usedUp && (
           <>
             <div className={s.summary}>
               <p className={s.line} style={{ fontVariantNumeric: "tabular-nums" }} data-testid="export-summary">
                 {summary}
               </p>
               <QualityPicker offered={qualitiesOf(job)} value={flow.quality} onChange={flow.pickQuality} className={s.quality} />
-              <div className={s.cost} data-testid="export-cost">
-                <span>{cost ? cost.text : t("app.export.costLoading")}</span>
-                {helpText && (
-                  <button
-                    type="button"
-                    className={s.icon}
-                    style={{ width: 22, height: 22, marginTop: -2 }}
-                    aria-label={t("app.export.costHelpLabel")}
-                    title={t("app.export.costHelpLabel")}
-                    aria-expanded={help}
-                    onClick={() => setHelp((v) => !v)}
-                  >
-                    <CircleHelp size={14} strokeWidth={1.75} aria-hidden />
-                  </button>
-                )}
-              </div>
-              {cost?.note && (
-                <p className={`${s.muted} ${cost.note === t("app.export.costOverQuota") ? s.warn : ""}`} data-testid="export-cost-note">
-                  {cost.note}
+              {line ? (
+                <ExportsNote line={line} id={noteId} />
+              ) : waiting ? (
+                <p className={s.muted} data-testid="export-checking">
+                  {t("app.projects.badge.checking")}
                 </p>
-              )}
-              {help && helpText && <p className={s.help}>{helpText}</p>}
+              ) : null}
               {reexport && <p className={s.muted}>{t("app.export.previousStays")}</p>}
               {offline && <p className={`${s.muted} ${s.warn}`}>{t("editor.exportOffline")}</p>}
             </div>
@@ -195,7 +222,8 @@ export function ExportSheet({
                 type="button"
                 className={s.primary}
                 onClick={flow.confirm}
-                disabled={offline}
+                disabled={offline || waiting}
+                aria-describedby={line ? noteId : undefined}
                 data-testid="export-confirm"
               >
                 <Download size={16} strokeWidth={1.75} aria-hidden />
@@ -233,13 +261,13 @@ export function ExportSheet({
           </div>
         )}
 
-        {phase === "failed" && (
+        {phase === "failed" && !usedUp && (
           <>
             <p className={s.error} role="alert" data-testid="export-error">
               {/* the real reason first (a 429 / 503 says what to do) */}
               {flow.error ?? (flow.failures >= 2 ? t("app.export.failedAgain") : t("app.export.editsSafe"))}
             </p>
-            {(flow.failures >= 2 || flow.error) && (
+            {(flow.failures >= 2 || flow.error) && !flow.final && (
               <p className={s.muted} style={{ marginTop: 8 }}>
                 {t("app.export.editsSafe")}
               </p>
@@ -248,9 +276,11 @@ export function ExportSheet({
               <button type="button" className={s.ghost} onClick={flow.close}>
                 {t("editor.close")}
               </button>
-              <button type="button" className={s.primary} onClick={flow.retry} disabled={offline} data-testid="export-retry">
-                {t("app.export.tryAgain")}
-              </button>
+              {!flow.final && (
+                <button type="button" className={s.primary} onClick={flow.retry} disabled={offline} data-testid="export-retry">
+                  {t("app.export.tryAgain")}
+                </button>
+              )}
             </div>
           </>
         )}
