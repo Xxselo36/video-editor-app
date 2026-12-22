@@ -155,9 +155,13 @@ test("the editor's error screen speaks the viewer's language, also after a switc
   );
   await expect(screen).toContainText("Etwas ist schiefgelaufen");
   // English picked in Settings, in another tab: the whole screen follows.
+  // (Its choice says German once that page has read what is stored; the
+  // server's HTML says English, and picking that again would change nothing.)
   const other = await page.context().newPage();
   await other.goto("/app/settings");
-  await other.getByTestId("language-switcher").selectOption("en");
+  const languages = other.getByTestId("language-switcher");
+  await expect(languages).toHaveValue("de");
+  await languages.selectOption("en");
   await expect(message).toHaveText(
     "This project no longer exists on the server (expired or server update). Please upload the video again.",
   );
