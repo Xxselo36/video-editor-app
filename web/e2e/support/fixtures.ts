@@ -83,6 +83,13 @@ export type SeedOptions = {
   /** UX11 (review seeds): a finished speculative render — an export
    *  without changes is instant. */
   spec?: "ready";
+  /** done, done_land, edited: the last export was this many seconds ago. */
+  exported_ago_s?: number;
+  /** false (done seeds): exported, but its finished video is missing. */
+  video?: false;
+  /** The storage rule's own sweep runs once after this seed
+   *  (CLEO_STORAGE_RULE "on"): what is due of the stub's projects goes. */
+  sweep?: true;
   /** Backlog #20: what POST /jobs/{id}/transcribe-span "hears" — text
    *  spread over the span (default: nothing), the first `fail` calls
    *  fail, each call takes `seconds`. */
@@ -126,6 +133,9 @@ export type StubJob = {
   /** When its analysis began (Unix seconds; null before). */
   analysis_started_at?: number | null;
   expires_at?: number;
+  /** The storage rule's dates (Unix seconds), only while it holds. */
+  edit_until?: number | null;
+  keep_until?: number | null;
   source_key: string | null;
   owner_id: string | null;
   size: number | null;
@@ -171,8 +181,9 @@ export type StubConfig = {
    *  spend, projects or events — the stub as it started. */
   reset?: boolean;
   /** The backend's switches (null: unset), e.g. CLEO_ACCESS_GATE "off" |
-   *  "shadow" | "on", CLEO_COST_GUARD, CLEO_OWNER_EMAILS, CLEO_BETA_MINUTES
-   *  (all: stub_server.py _PHASE2_ENV). */
+   *  "shadow" | "on", CLEO_COST_GUARD, CLEO_OWNER_EMAILS, CLEO_BETA_MINUTES,
+   *  CLEO_EXPORTS_PER_VIDEO, CLEO_STORAGE_RULE (all: stub_server.py
+   *  _PHASE2_ENV). */
   env?: Partial<Record<`CLEO_${string}`, string | number | null>>;
   clear?: ("beta" | "spend" | "users")[];
   /** Accounts as a sign-in leaves them. */
