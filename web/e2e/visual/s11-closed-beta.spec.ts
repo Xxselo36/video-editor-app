@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
 import { chooseFile, horizontalOverflow, LANG_KEY } from "../support/app";
 import { API } from "../support/env";
 import { expect, OWNER, signedIn, test, testAccount, type Stub, type StubConfig } from "../support/fixtures";
+import { mov, recording } from "../support/recording";
 import { shot } from "./shot";
 
 const TAG = { tag: ["@auth", "@editor-v2", "@visual", "@nightly"] };
@@ -110,13 +111,21 @@ test("the closed beta: an approved account and its minutes", TAG, async ({ page,
 
 test("the closed beta: too few minutes, and none left", TAG, async ({ page, stub }) => {
   const video = { name: "video.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") };
-  // 12 seconds left; the clip has 30.
-  await asLena(page, stub, 299.8);
+  // 4 minutes left; the video has 12.
+  await asLena(page, stub, 296);
+  await page.goto("/app/new");
+  await expect(page.getByTestId("start-minutes")).toBeVisible({ timeout: 30_000 });
+  await chooseFile(page, mov("lang.mov", recording(12)));
+  await expect(page.getByTestId("start-pick-error")).toContainText("Dieses Video ist", { timeout: 15_000 });
+  await snap(page, "23-minuten-reichen-nicht");
+  // 45 seconds left, and a clip of 30: every video counts as a minute.
+  await stub.config({ clear: ["beta", "users"] });
+  await asLena(page, stub, 299.25);
   await page.goto("/app/new");
   await expect(page.getByTestId("start-minutes")).toBeVisible({ timeout: 30_000 });
   await chooseFile(page, video);
-  await expect(page.getByTestId("start-pick-error")).toContainText("Dieses Video ist", { timeout: 15_000 });
-  await snap(page, "23-minuten-reichen-nicht");
+  await expect(page.getByTestId("start-pick-error")).toContainText("Jedes Video zählt mindestens", { timeout: 15_000 });
+  await snap(page, "23b-unter-einer-minute");
   await stub.config({ clear: ["beta", "users"] });
   await asLena(page, stub, 300);
   await page.goto("/app/new");

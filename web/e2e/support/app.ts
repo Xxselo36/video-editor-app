@@ -88,18 +88,26 @@ export function libEntry(jobId: string, filename: string, ageMs = 60_000, extra:
   };
 }
 
+/** The filming tip above New video's card has been read on this device
+ *  (features/start/tipDue). */
+export const TIP_SEEN = "cleocuts.start.filmTip.v1";
+
 /**
  * Replace localStorage from a light page of the app's origin, then open
- * `path`.
+ * `path`. The filming tip counts as read, so New video shows its card
+ * alone; `{ [TIP_SEEN]: null }` is a device that never picked a video
+ * (e2e/upload-hints.spec.ts).
  */
 export async function openWithStorage(page: Page, path: string, storage: Record<string, unknown> = {}) {
   await page.goto("/imprint");
   await page.evaluate(
     (kv) => {
       localStorage.clear();
-      for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+      for (const [k, v] of Object.entries(kv)) {
+        if (v !== null) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+      }
     },
-    storage,
+    { [TIP_SEEN]: "1", ...storage },
   );
   await page.goto(path);
 }

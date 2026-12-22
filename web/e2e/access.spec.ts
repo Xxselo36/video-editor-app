@@ -8,9 +8,10 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import type { Me } from "../src/lib/account";
-import { chooseFile, horizontalOverflow, jobCard } from "./support/app";
+import { chooseFile, horizontalOverflow, jobCard, startGo } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail, type Stub, type TestUser } from "./support/fixtures";
+import { mov, recording } from "./support/recording";
 import { TOUR_DONE } from "./support/vorschau";
 
 const TAG = { tag: ["@auth", "@editor-v2"] };
@@ -54,7 +55,9 @@ function uploads(page: Page): string[] {
   return out;
 }
 
+/** The stub's 30-second clip. */
 const mp4 = async (stub: Stub, name = "video.mp4") => ({ name, mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
+
 
 /** At least 44 px tall (measured: a hair less is rounding). */
 const tappable = async (control: Locator) => expect(Math.round((await control.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
@@ -226,6 +229,26 @@ test.describe("the closed beta: an approved account's minutes", () => {
     await onlyAsText(page.locator("body"), user.email!);
   });
 
+  test("beside the filming tip of a first visit: button, minutes and terms above a phone's tab bar", PHONE, async ({ page, stub, isMobile }) => {
+    test.skip(!isMobile, "a phone's tab bar");
+    await approved(page, stub, { used: 86 * 60 });
+    await page.goto("/app/new");
+    await expect(page.getByTestId("film-tip")).toBeVisible({ timeout: 30_000 });
+    for (const [width, height] of [
+      [390, 664],
+      [375, 548],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const el of [card(page).locator("[data-variant]"), page.getByTestId("start-minutes"), page.getByTestId("upload-terms")]) {
+        await expect
+          .poll(async () => (await page.getByTestId("tabbar").boundingBox())!.y - ((b) => b!.y + b!.height)(await el.boundingBox()), {
+            message: `${await el.innerText()}, ${width} × ${height}`,
+          })
+          .toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
   test("the grant's last month: until when, and no new minutes promised", TAG, async ({ page, stub }) => {
     const user = await approved(page, stub, { ago: 350 * DAY, used: 60 });
     const until = (await meOf(stub, user)).access!.beta!.until;
@@ -236,22 +259,55 @@ test.describe("the closed beta: an approved account's minutes", () => {
   });
 
   test("a video longer than the minutes left is refused on the card, before a byte goes up", PHONE, async ({ page, stub }) => {
-    // 12 seconds left; the clip has 30.
-    const user = await approved(page, stub, { used: MONTH_S - 12 });
+    // 4 minutes left; the video has 12.
+    const user = await approved(page, stub, { used: MONTH_S - 240 });
     const next = await short(page, (await meOf(stub, user)).minutes!.period_end);
     const sent = uploads(page);
     await page.goto("/app/new");
-    await expect(page.getByTestId("start-minutes")).toHaveText("0.2 of 300 beta minutes left", { timeout: 30_000 });
-    await chooseFile(page, await mp4(stub));
+    await expect(page.getByTestId("start-minutes")).toHaveText("4 of 300 beta minutes left", { timeout: 30_000 });
+    await chooseFile(page, mov("lang.mov", recording(12)));
     const refusal = page.getByTestId("start-pick-error");
     await expect(refusal).toHaveText(
-      `This video is 0.5 min long and you have 0.2 beta minutes left. You get 300 new ones on ${next}.`,
+      `This video is 12 min long and you have 4 beta minutes left. You get 300 new ones on ${next}.`,
       { timeout: 15_000 },
     );
     await expect(refusal).toHaveRole("alert");
     // On the card itself: no dialog over it, the card stays to pick again.
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(card(page)).toBeVisible();
+    expect(sent).toEqual([]);
+  });
+
+  test("a video under a minute counts as one: said beside its upload, and what the server then takes", PHONE, async ({ page, stub }) => {
+    const user = await approved(page, stub);
+    await page.goto("/app/new");
+    await expect(page.getByTestId("start-minutes")).toHaveText("300 of 300 beta minutes left", { timeout: 30_000 });
+    // The clip has 30 seconds.
+    await chooseFile(page, await mp4(stub, "kurz.mp4"));
+    await expect(page.getByTestId("start-uses")).toHaveText(
+      "This video uses 1:00 of your 300 min. Every video counts as at least 1\u00a0min.",
+      { timeout: 30_000 },
+    );
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await startGo(page);
+    await expect(page).toHaveURL(`${WEB}/app`, { timeout: 30_000 });
+    await expect.poll(async () => (await meOf(stub, user)).minutes!.remaining).toBe(299);
+    await page.goto("/app/new");
+    await expect(page.getByTestId("start-minutes")).toHaveText("299 of 300 beta minutes left", { timeout: 30_000 });
+  });
+
+  test("less than that minute left: refused with that reason, before a byte goes up", TAG, async ({ page, stub }) => {
+    // 45 seconds left, more than the clip's 30.
+    const user = await approved(page, stub, { used: MONTH_S - 45 });
+    const next = await short(page, (await meOf(stub, user)).minutes!.period_end);
+    const sent = uploads(page);
+    await page.goto("/app/new");
+    await expect(page.getByTestId("start-minutes")).toHaveText("0.8 of 300 beta minutes left", { timeout: 30_000 });
+    await chooseFile(page, await mp4(stub));
+    await expect(page.getByTestId("start-pick-error")).toHaveText(
+      `Every video counts as at least 1\u00a0min, more than you have left. You get 300 new ones on ${next}.`,
+      { timeout: 15_000 },
+    );
     expect(sent).toEqual([]);
   });
 
