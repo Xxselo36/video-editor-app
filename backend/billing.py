@@ -55,7 +55,7 @@ from typing import Any
 from backend import accounts, identity
 from backend.accounts import PLAN_MINUTES, PLAN_ORDER
 from backend.auth import User, auth_enabled
-from backend.jobs import retention_days
+from backend.jobs import edit_days, keep_days, retention_days, storage_rule
 
 API_BASE = "https://api.stripe.com"
 # Pinned so the objects keep the shape this module reads (e.g. the period
@@ -1046,6 +1046,12 @@ def config() -> dict[str, Any]:
     """GET /billing/config (public): whether billing is on and the plans."""
     on, reason = status()
     configured = prices()
+    # The storage rule keeps every plan's projects alike. retention_days
+    # (older web apps show it) is what holds for each of them: one never
+    # exported goes after the edit days.
+    kept = ({} if storage_rule() == "off" else
+            {"retention_days": edit_days(), "edit_days": edit_days(),
+             "keep_days": keep_days()})
     plans = []
     for plan in PLAN_ORDER:
         pid = configured.get(plan)
@@ -1055,6 +1061,7 @@ def config() -> dict[str, Any]:
             "name": PLAN_NAMES[plan],
             "minutes": PLAN_MINUTES[plan],
             "retention_days": retention_days(plan),
+            **kept,
             "price_formatted": price.get("price_formatted"),
             "price": price.get("price"),
             "currency": price.get("currency"),

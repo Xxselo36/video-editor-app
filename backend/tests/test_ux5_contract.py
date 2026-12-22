@@ -357,7 +357,8 @@ def test_config(client, monkeypatch):
     c = r.json()
     assert sorted(c) == ["billing", "caption_presets", "caption_styles_live",
                          "formats", "free_renders", "incident", "limits",
-                         "spoken_languages"]
+                         "spoken_languages", "storage"]
+    assert c["storage"] is None     # (the rule on: test_storage_dates.py)
     # CLEO_UPLOAD_MODE unset: single PUTs, so 5 GB (R2 takes at most
     # 5 GiB in one PUT), not the 10 GB default. The light sources' cap
     # is the heavy one until CLEO_MAX_MINUTES_LIGHT is set.

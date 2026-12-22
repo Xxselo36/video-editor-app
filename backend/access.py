@@ -96,8 +96,8 @@ from backend.auth import (SERVICE_USER, User, anon_claim_until,
                           anon_claims_open, auth_enabled)
 from backend.jobs import DEFAULT_PLAN, store
 
-# The plan the owner's jobs get (90-day retention, the best queue
-# priority; D8).
+# The plan the owner's jobs get (the best queue priority, 90-day
+# retention while the storage rule is off; D8).
 _OWNER_PLAN = "studio"
 
 GATE_MODES = ("off", "shadow", "on")
@@ -406,9 +406,9 @@ def limits_exempt(user: User | None) -> bool:
 
 def job_plan(ent: Any) -> str:
     """The plan a job gets from the entitlement its charge ran under
-    (fixed per job: retention, queue priority): its plan; the owner's
-    jobs studio (D8); a beta grant alone the default plan (starter:
-    the beta's 14-day retention)."""
+    (fixed per job: queue priority and, while the storage rule is off,
+    retention): its plan; the owner's jobs studio (D8); a beta grant
+    alone the default plan (starter: the beta's 14 days then)."""
     plan = getattr(ent, "plan", None)
     if plan:
         return plan

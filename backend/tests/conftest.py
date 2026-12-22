@@ -317,6 +317,10 @@ _FEATURE_ENV = (
     "CLEO_COST_GUARD", "CLEO_GUARD_USD_PER_MIN", "CLEO_GUARD_DAY_FACTOR",
     "CLEO_GUARD_DAY_CEILING", "CLEO_GUARD_MONTH_FACTOR",
     "CLEO_GUARD_MONTH_CEILING", "CLEO_BREAKER_USD_PER_DAY",
+    # How long a project is kept: the plan rule unless a test switches the
+    # storage rule on.
+    "CLEO_STORAGE_RULE", "CLEO_EDIT_DAYS", "CLEO_KEEP_DAYS",
+    "CLEO_RETENTION_DAYS",
 )
 
 # Phase 2 modules that keep state in the process (identity lookups and
@@ -483,6 +487,33 @@ def task_leader(request, clean_state):
 def client():
     # Not a context manager: no lifespan, so no background loops.
     return TestClient(M.app)
+
+
+class Clock:
+    """time.time() of a test (fixture clock): it stands still until the
+    test sets it or moves it on."""
+
+    def __init__(self, now: float) -> None:
+        self.now = float(now)
+
+    def __call__(self) -> float:
+        return self.now
+
+    def set(self, now: float) -> None:
+        self.now = float(now)
+
+    def forward(self, seconds: float = 0.0, *, days: float = 0.0) -> None:
+        self.now += seconds + days * 86400
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """time.time() under the test's control (Clock), from the real time
+    on: dates weeks ahead need no waiting. Threads and timeouts run on
+    time.monotonic(), which stays real."""
+    fake = Clock(time.time())
+    monkeypatch.setattr(time, "time", fake)
+    return fake
 
 
 @pytest.fixture
