@@ -302,6 +302,9 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "スタート",
   "app.start.goWaiting": "アップロード後に開始",
   "app.start.uploadingPct": "アップロード中 · {pct}",
+  "app.start.uploadLeftOne": "アップロード完了まで約{n}分",
+  "app.start.uploadLeftOther": "アップロード完了まで約{n}分",
+  "app.start.uploadLeftSoon": "まもなくアップロード完了",
   "app.start.cancelUpload": "アップロードをキャンセル",
   "app.start.uploadedNote": "動画のアップロードが完了しました。",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

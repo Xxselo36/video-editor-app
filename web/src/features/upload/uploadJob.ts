@@ -19,6 +19,7 @@ import {
   UPLOAD_STALL_MS,
   UPLOAD_STALLED_MSG,
   waitRetry,
+  type SentBytes,
 } from "@/lib/chunkedUpload";
 import { getConfig, type Limits } from "@/lib/config";
 import { CAPACITY_CODES, errorFromApi, REFUSAL_CODES, tEn } from "@/lib/errors";
@@ -302,8 +303,9 @@ export async function uploadJob(
     onStarting?: () => void;
     /** The bytes are stored in R2 (before the gate). */
     onUploaded?: (tempId: string) => void;
-    /** Live progress of the upload card (memory only: uploadManager). */
-    onProgress?: (tempId: string, pct: number, resuming: boolean) => void;
+    /** Live progress of the upload card (memory only: uploadManager), with
+     *  the bytes behind it once some are on their way. */
+    onProgress?: (tempId: string, pct: number, resuming: boolean, bytes?: SentBytes) => void;
     /** Waiting for the connection (it continues by itself) / going again. */
     onPaused?: (tempId: string, paused: boolean) => void;
     /** The upload is over (job created or failed). */
@@ -343,14 +345,14 @@ export async function uploadJob(
     uploadProgress(tempId, { pct: lastPct, lastProgressAt: lastBeat, resuming: resumingFrom !== null });
   }, UPLOAD_HEARTBEAT_MS / 2);
   const setPaused = (paused: boolean) => onPaused?.(tempId, paused);
-  const setPct = (pct: number) => {
+  const setPct = (pct: number, bytes: SentBytes) => {
     lastPct = pct;
     const now = Date.now();
     if (now - lastUiUpdate > 200 || pct >= 100) {
       lastUiUpdate = now;
       const startedOver = resumingFrom !== null && pct + 1 < resumingFrom;
       if (startedOver) resumingFrom = null;
-      onProgress?.(tempId, pct, resumingFrom !== null);
+      onProgress?.(tempId, pct, resumingFrom !== null, bytes);
       if (startedOver || now - lastBeat >= UPLOAD_HEARTBEAT_MS) {
         lastBeat = now;
         uploadProgress(tempId, {
@@ -514,7 +516,7 @@ export async function uploadJob(
     try {
       const up = await uploadResumable({
         file: targetFile,
-        onProgress: (pct) => setPct(pct),
+        onProgress: setPct,
         onPaused: (paused) => {
           setPaused(paused);
           lastBeat = Date.now();
@@ -662,7 +664,7 @@ export async function uploadJob(
         xhr.upload.onprogress = (ev) => {
           armStall();
           if (ev.lengthComputable) {
-            setPct(Math.round((ev.loaded / ev.total) * 100));
+            setPct(Math.round((ev.loaded / ev.total) * 100), { sent: ev.loaded, total: ev.total });
           }
         };
         xhr.upload.onload = () => {

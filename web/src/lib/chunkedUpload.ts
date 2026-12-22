@@ -66,10 +66,15 @@ export const UPLOAD_STALLED_MSG =
 export const UPLOAD_NETWORK_MSG =
   "Upload failed — network error. Check your connection and try again.";
 
+/** Bytes stored or on their way (a part's bytes count while it goes up;
+ *  they are taken off again when it fails), of how many. */
+export type SentBytes = { sent: number; total: number };
+
 export type UploadOptions = {
   file: File;
-  /** 0–100. */
-  onProgress?: (pct: number) => void;
+  /** 0–100, and the bytes behind it (features/upload/uploadSpeed: a percent
+   *  of a big file is too coarse for the time left). */
+  onProgress?: (pct: number, bytes: SentBytes) => void;
   signal?: AbortSignal;
   /** Seconds as the browser reads them: lets the backend refuse a video
    *  that is too long (or longer than the minutes left) before any bytes
@@ -595,7 +600,7 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
       const { ok, kept } = await wholeAgain(cur, Array.from({ length: cur.parts_total }, (_, i) => i + 1));
       if (ok) {
         const fp = cur.fp;
-        onProgress?.(100);
+        onProgress?.(100, { sent: file.size, total: file.size });
         return {
           storage_key: cur.storage_key,
           release: async () => {
@@ -733,7 +738,7 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
       lastReport = now;
       let sum = doneTotal;
       inflight.forEach((v) => (sum += v));
-      onProgress(Math.min(100, Math.floor((sum / size) * 100)));
+      onProgress(Math.min(100, Math.floor((sum / size) * 100)), { sent: Math.min(size, sum), total: size });
     };
     report(true);
 
@@ -954,7 +959,7 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
       throw e;
     }
     report(true);
-    onProgress?.(100);
+    onProgress?.(100, { sent: size, total: size });
     // Kept until POST /jobs has the job (release): picking the file
     // again after a failed POST resumes at "complete" — no re-upload.
     if (state.fp) {
@@ -1025,7 +1030,7 @@ export async function uploadSingle(opts: UploadOptions): Promise<UploadResult> {
     xhr.upload.onprogress = (ev) => {
       armStall();
       if (ev.lengthComputable && onProgress) {
-        onProgress(Math.round((ev.loaded / ev.total) * 100));
+        onProgress(Math.round((ev.loaded / ev.total) * 100), { sent: ev.loaded, total: ev.total });
       }
     };
     xhr.upload.onload = () => clearTimeout(stallTimer);

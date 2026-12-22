@@ -660,18 +660,35 @@
   transform: scaleX(var(--p, 0));
   transition: transform 0.35s var(--ease-out);
 }
-.line {
+/* When it is done (or that it waits, or resumes), and what it uses of the
+ * minutes: two things, so the first is strong and the second quiet. The
+ * first has its line from the start, under the other while it is empty:
+ * the strip keeps its height when the time comes in after a few seconds
+ * and when it goes, and a style or "Los geht's" never moves under a
+ * finger. */
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin-top: 8px;
   font-size: 12.5px;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--text-muted);
   text-wrap: pretty;
 }
+.when {
+  min-height: 1.45em;
+}
+.when:empty {
+  order: 1;
+}
+.left {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
 .warn {
   color: var(--warn);
-}
-.uses {
-  color: var(--text-body);
 }
 .reason {
   margin-top: 4px;

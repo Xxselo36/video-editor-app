@@ -302,6 +302,9 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Vamos lá",
   "app.start.goWaiting": "Começa depois do envio",
   "app.start.uploadingPct": "Enviando · {pct}",
+  "app.start.uploadLeftOne": "Envio concluído em cerca de {n}\u00a0min",
+  "app.start.uploadLeftOther": "Envio concluído em cerca de {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Envio quase concluído",
   "app.start.cancelUpload": "Cancelar envio",
   "app.start.uploadedNote": "Seu vídeo foi enviado.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

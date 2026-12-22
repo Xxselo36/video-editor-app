@@ -305,6 +305,9 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "¡Vamos!",
   "app.start.goWaiting": "Empieza al terminar la subida",
   "app.start.uploadingPct": "Subiendo · {pct}",
+  "app.start.uploadLeftOne": "La subida termina en aprox. {n}\u00a0min",
+  "app.start.uploadLeftOther": "La subida termina en aprox. {n}\u00a0min",
+  "app.start.uploadLeftSoon": "La subida ya casi termina",
   "app.start.cancelUpload": "Cancelar subida",
   "app.start.uploadedNote": "Tu video ya se subió.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

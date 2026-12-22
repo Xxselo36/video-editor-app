@@ -304,6 +304,9 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Andiamo",
   "app.start.goWaiting": "Parte dopo il caricamento",
   "app.start.uploadingPct": "Caricamento · {pct}",
+  "app.start.uploadLeftOne": "Caricamento finito tra circa {n}\u00a0min",
+  "app.start.uploadLeftOther": "Caricamento finito tra circa {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Caricamento quasi finito",
   "app.start.cancelUpload": "Annulla caricamento",
   "app.start.uploadedNote": "Il tuo video è stato caricato.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

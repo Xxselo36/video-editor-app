@@ -47,6 +47,7 @@ import {
   emit,
   live,
   moveThumb,
+  noteBytes,
   retries,
   setAwaitingGo,
   setPaywall,
@@ -365,7 +366,8 @@ export async function startUpload(
       if (!kept) unhold();
       retries.set(tempId, retry(kept ? () => (unhold(), unlock()) : undefined));
     },
-    onProgress: (id, pct, resuming) => {
+    onProgress: (id, pct, resuming, bytes) => {
+      if (bytes) noteBytes(id, bytes);
       const cur = live.get(id);
       if (cur && cur.pct === pct && cur.resuming === resuming) return;
       live.set(id, { ...cur, id, pct, resuming });
@@ -388,6 +390,7 @@ export async function startUpload(
       guardUnload();
       if (!kept) unlock();
       controllers.delete(id);
+      noteBytes(id, null);
       if (live.delete(id)) emit();
       onEnd?.(created, created !== null ? "created" : failed ? "failed" : "cancelled");
     },

@@ -304,6 +304,9 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Aan de slag",
   "app.start.goWaiting": "Start na het uploaden",
   "app.start.uploadingPct": "Uploaden · {pct}",
+  "app.start.uploadLeftOne": "Upload klaar over ongeveer {n}\u00a0min",
+  "app.start.uploadLeftOther": "Upload klaar over ongeveer {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Upload bijna klaar",
   "app.start.cancelUpload": "Upload annuleren",
   "app.start.uploadedNote": "Je video is geüpload.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

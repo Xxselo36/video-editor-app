@@ -89,6 +89,26 @@ describe("the caption under the button", () => {
   }
 });
 
+describe("the time an upload still takes", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: says it is about the upload, one line, no sentence`, () => {
+      const about = [app["app.start.uploadLeftOne"]!, app["app.start.uploadLeftOther"]!];
+      for (const v of about) {
+        expect(v).toContain("{n}");
+        expect(v.match(/\{n\} /g), v).toBeNull();
+      }
+      const soon = app["app.start.uploadLeftSoon"]!;
+      expect(soon).not.toMatch(/[{}]/);
+      // It stands above the line with the account's minutes: never its words.
+      const minutes = app["app.start.usesMinutes"]!;
+      for (const v of [...about, soon]) {
+        expect(v.length, v).toBeLessThanOrEqual(44);
+        expect(minutes.startsWith(v.slice(0, 8)), v).toBe(false);
+      }
+    });
+  }
+});
+
 describe("the legal line", () => {
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: one short sentence with the terms link, the privacy link a word of its own after it`, () => {

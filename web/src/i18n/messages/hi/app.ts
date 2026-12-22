@@ -304,6 +304,9 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "चलिए शुरू करें",
   "app.start.goWaiting": "अपलोड के बाद शुरू होगा",
   "app.start.uploadingPct": "अपलोड हो रहा है · {pct}",
+  "app.start.uploadLeftOne": "लगभग {n}\u00a0मिनट में अपलोड पूरा होगा",
+  "app.start.uploadLeftOther": "लगभग {n}\u00a0मिनट में अपलोड पूरा होगा",
+  "app.start.uploadLeftSoon": "अपलोड बस पूरा होने वाला है",
   "app.start.cancelUpload": "अपलोड रद्द करें",
   "app.start.uploadedNote": "आपका वीडियो अपलोड हो गया।",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

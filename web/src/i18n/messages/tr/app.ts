@@ -305,6 +305,9 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Başlayalım",
   "app.start.goWaiting": "Yüklemeden sonra başlar",
   "app.start.uploadingPct": "Yükleniyor · {pct}",
+  "app.start.uploadLeftOne": "Yükleme yaklaşık {n}\u00a0dk içinde bitecek",
+  "app.start.uploadLeftOther": "Yükleme yaklaşık {n}\u00a0dk içinde bitecek",
+  "app.start.uploadLeftSoon": "Yükleme bitmek üzere",
   "app.start.cancelUpload": "Yüklemeyi iptal et",
   "app.start.uploadedNote": "Videon yüklendi.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

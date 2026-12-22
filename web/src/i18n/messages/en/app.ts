@@ -323,6 +323,10 @@ export const enApp = {
   "app.start.goWaiting": "Starts after the upload",
   // {pct}: formatted for the language, percent sign included
   "app.start.uploadingPct": "Uploading · {pct}",
+  // The upload's time left (features/upload/uploadSpeed): when it is done, never "… left" (that reads like the minutes)
+  "app.start.uploadLeftOne": "Uploaded in about {n}\u00a0min",
+  "app.start.uploadLeftOther": "Uploaded in about {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Almost uploaded",
   "app.start.cancelUpload": "Cancel upload",
   "app.start.uploadedNote": "Your video has uploaded.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

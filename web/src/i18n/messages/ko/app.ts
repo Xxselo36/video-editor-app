@@ -301,6 +301,9 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "시작하기",
   "app.start.goWaiting": "업로드 후 시작",
   "app.start.uploadingPct": "업로드 중 · {pct}",
+  "app.start.uploadLeftOne": "약 {n}분 뒤 업로드 완료",
+  "app.start.uploadLeftOther": "약 {n}분 뒤 업로드 완료",
+  "app.start.uploadLeftSoon": "곧 업로드가 끝나요",
   "app.start.cancelUpload": "업로드 취소",
   "app.start.uploadedNote": "동영상이 업로드됐어요.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
