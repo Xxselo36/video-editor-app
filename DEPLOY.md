@@ -2225,7 +2225,9 @@ Jede geänderte Variable startet das Backend neu (10.1): am besten nachts.
    Direkt nach dem Start und dann stündlich steht im Log eine Zeile:
    `[retention] storage rule report: would delete never_exported 3 project(s) 5123456789 bytes, editing_over 5 project(s) 9123456789 bytes, video_over 0 project(s) 0 bytes`
    — nie exportierte Projekte, die ganz gehen; exportierte, deren Aufnahme
-   geht; Projekte, deren fertiges Video geht.
+   geht; Projekte, deren fertiges Video geht. Dieselben Zahlen druckt der
+   Workflow „Ops inspect“ (Actions) unter „storage rule“, ohne Blick ins
+   Log.
 4. **Zwei, drei Tage beobachten**, nicht länger: solange löscht keine
    Regel, der Speicher wächst. Die Zahlen sollen zu dem passen, was du
    erwartest (Projekte, deren Datum mehr als 36 Stunden vorbei ist), und

@@ -1512,6 +1512,11 @@ def _storage_due(job: Job, now: float) -> str | None:
     return None
 
 
+# What the last storage sweep of this process did or, in report mode,
+# would do (sweep_storage): GET /admin/capacity, ops-inspect prints it.
+_LAST_STORAGE_SWEEP: dict[str, Any] = {}
+
+
 class FinishedVideoMissing(RuntimeError):
     """A project's editing is over, but its finished video isn't where its
     row says."""
@@ -1590,7 +1595,24 @@ def sweep_storage(now: float | None = None) -> dict[str, list[int]] | None:
         _log_error(f"[retention] storage rule: {len(failed)} project(s) "
                    f"failed ({', '.join(sorted(set(failed)))}), tried again "
                    "at the next sweep")
+    _LAST_STORAGE_SWEEP.clear()
+    _LAST_STORAGE_SWEEP.update(
+        at=now, rule=rule, failed=len(failed),
+        **{why: {"projects": n, "gb": _gb(size)}
+           for why, (n, size) in out.items()})
     return out
+
+
+def _storage_rule_report(now: float) -> dict[str, Any]:
+    """GET /admin/capacity "storage_rule": the rule in force, its days and
+    the last sweep (None: none since this process started, or the rule is
+    off)."""
+    last = dict(_LAST_STORAGE_SWEEP)
+    if last:
+        last["age_s"] = round(now - last.pop("at"))
+    return {"rule": storage_rule(), "edit_days": _plain(edit_days()),
+            "keep_days": _plain(keep_days()),
+            "last_sweep": last if last and storage_rule() != "off" else None}
 
 
 def _end_editing(job: Job, now: float) -> bool:
@@ -7310,6 +7332,7 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         "limit_scope": dict(_LIMIT_SCOPE),
         "refusals": {"by_code": by_code, "recent": recent},
         "database": _database_report(now),
+        "storage_rule": _storage_rule_report(now),
         # The providers' API keys of this process: ok / missing /
         # rejected / error / unchecked (backend/provider_keys.py).
         "keys": provider_keys.states(),

@@ -264,6 +264,7 @@ def report(c: dict) -> list[str]:
     for r in recent:
         lines.append("  " + " | ".join(safe(r.get(k)) for k in REFUSAL_COLUMNS))
     lines.extend(database(c.get("database")))
+    lines.extend(storage_rule(c.get("storage_rule")))
     lines.append("== diagnosis ==")
     lines.extend(diagnose(c))
     return lines
@@ -323,6 +324,31 @@ def database(d) -> list[str]:
                 lines.append(f"  {k}: {exc(b.get(k))}")
     if d.get("backend") == "postgres":  # on SQLite the file is the database
         lines.append(sqlite_copy(d.get("sqlite_copy")))
+    return lines
+
+
+def storage_rule(r) -> list[str]:
+    """The storage rule (DEPLOY.md 14) and what its last sweep deleted or,
+    in report mode, would delete."""
+    lines = ["== storage rule =="]
+    if not isinstance(r, dict):
+        return lines + ["  not reported (a backend older than this check)"]
+    lines.append(f"  CLEO_STORAGE_RULE = {safe(r.get('rule'))}: "
+                 f"{safe(r.get('edit_days'))} days to edit, finished videos "
+                 f"{safe(r.get('keep_days'))} days")
+    last = r.get("last_sweep")
+    if not isinstance(last, dict):
+        return lines + ["  no sweep yet since the backend started, or the "
+                        "rule is off"]
+    does = "deleted" if last.get("rule") == "on" else "would delete"
+    lines.append(f"  last sweep {safe(last.get('age_s'))} s ago {does}:")
+    for why, text in (("never_exported", "never exported"),
+                      ("editing_over", "recordings of exported projects"),
+                      ("video_over", "finished videos")):
+        one = last.get(why) or {}
+        lines.append(f"    {text}: {safe(one.get('projects'))} project(s), "
+                     f"{safe(one.get('gb'))} GB")
+    lines.append(f"    failed: {safe(last.get('failed'))}")
     return lines
 
 

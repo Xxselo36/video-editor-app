@@ -482,6 +482,32 @@ def test_report_with_nothing_due_says_so_too(clock, monkeypatch, capsys):
     assert capsys.readouterr().out.count("[retention] storage rule report") == 1
 
 
+def test_the_live_numbers_have_the_last_sweep(clock, monkeypatch):
+    """GET /admin/capacity (ops-inspect prints it): what the last sweep
+    did, so nobody has to read the server's log for it."""
+    M._LAST_STORAGE_SWEEP.clear()
+    monkeypatch.setenv("CLEO_STORAGE_RULE", "report")
+
+    def shown():
+        return M.capacity_report()["storage_rule"]
+    rule = {"rule": "report", "edit_days": 30, "keep_days": 90}
+    assert shown() == {**rule, "last_sweep": None}
+    export(analysed().id)
+    analysed()
+    clock.forward(EDIT + GRACE)
+    M.sweep_storage()
+    clock.forward(600)
+    gb = round(EDIT_BYTES / 1e9, 3)
+    assert shown() == {**rule, "last_sweep": {
+        "rule": "report", "age_s": 600, "failed": 0,
+        "never_exported": {"projects": 1, "gb": gb},
+        "editing_over": {"projects": 1, "gb": gb},
+        "video_over": {"projects": 0, "gb": 0.0}}}
+    # Switched off: its old numbers say nothing any more.
+    monkeypatch.setenv("CLEO_STORAGE_RULE", "off")
+    assert shown() == {**rule, "rule": "off", "last_sweep": None}
+
+
 def test_report_only_notes_the_promise_of_an_older_project(clock,
                                                            monkeypatch):
     """What the switch does to a project from before it: its row gets the
