@@ -276,6 +276,8 @@ def lookup(user_id: str) -> tuple[str | None, bool] | None:
     except urllib.error.HTTPError as e:
         print(f"[identity] Clerk user lookup failed: HTTP {e.code}",
               flush=True)
+        if e.code in (401, 403):
+            _note_refusal(True)
         return None
     except (urllib.error.URLError, OSError, ValueError) as e:
         print(f"[identity] Clerk user lookup failed: {type(e).__name__}",
@@ -289,6 +291,7 @@ def lookup(user_id: str) -> tuple[str | None, bool] | None:
         print("[identity] Clerk user lookup failed: not the user object",
               flush=True)
         return None
+    _note_refusal(False)
     return _primary_address(data)
 
 
@@ -313,6 +316,24 @@ def _primary_address(data: dict[str, Any]) -> tuple[str | None, bool]:
 _lock = threading.Lock()
 _failed_at: dict[str, float] = {}
 _failures: deque[float] = deque()
+# Clerk's refusals (401, 403) in a row since it last named an account.
+_REFUSED_AFTER = 2
+_refusals = 0
+
+
+def _note_refusal(refused_: bool) -> None:
+    global _refusals
+    with _lock:
+        _refusals = _refusals + 1 if refused_ else 0
+
+
+def refused() -> bool:
+    """Clerk refuses this server: its last answers were all 401 or 403.
+    Not a hiccup (a timeout or a 5xx neither counts nor ends it) but the
+    key, or the way we ask. Until it is put right no account that isn't
+    known yet gets in, the owner's neither (access.config_problem)."""
+    with _lock:
+        return _refusals >= _REFUSED_AFTER
 
 
 def _backing_off(user_id: str, mono: float) -> bool:
@@ -449,6 +470,8 @@ def summary(now: float | None = None) -> dict[str, Any]:
 
 
 def _reset_for_tests() -> None:
+    global _refusals
     with _lock:
         _failed_at.clear()
         _failures.clear()
+        _refusals = 0

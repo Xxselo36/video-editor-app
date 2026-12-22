@@ -7,14 +7,16 @@ without access, before any byte moves, at every way paid work starts.
 Placeholder addresses only."""
 from __future__ import annotations
 
+import json
 import re
 import time
 import types
+import urllib.error
 
 import pytest
 
 import backend.main as M
-from backend import access, accounts, exports, storage
+from backend import access, accounts, exports, identity, storage
 from backend import doc as D
 from backend import worker as task_worker
 from backend.auth import User
@@ -462,6 +464,34 @@ def test_a_config_problem_is_a_status_alert(monkeypatch, gate):
     gate("on")                                   # accounts off: auth_off
     assert "access_config" in M.status_alerts()
     monkeypatch.setenv("CLEO_ACCESS_GATE", "off")
+    assert "access_config" not in M.status_alerts()
+
+
+def test_a_refused_clerk_key_is_a_config_problem(monkeypatch, gate, auth_on):
+    """A wrong key looks like nothing at all from outside: people sign in
+    and are told the servers are busy. GET /status says so, once Clerk has
+    refused twice; an answer of Clerk ends it."""
+    gate("on")
+    monkeypatch.setenv("CLERK_SECRET_KEY", "clerk-test-key")
+    assert access.config_problem() is None
+    answer = {"status": 401}
+
+    def clerk(req, timeout):
+        if answer["status"] != 200:
+            raise urllib.error.HTTPError(req.full_url, answer["status"],
+                                         "no", {}, None)
+        return json.dumps({"object": "user", "id": "user_a",
+                           "email_addresses": []}).encode()
+    monkeypatch.setattr(identity, "_send", clerk)
+    identity.lookup("user_a")
+    assert access.config_problem() is None
+    identity.lookup("user_a")
+    assert access.config_problem() == "identity_refused"
+    assert "identity_refused" in access.CONFIG_PROBLEMS
+    assert "access_config" in M.status_alerts()
+    answer["status"] = 200
+    identity.lookup("user_a")
+    assert access.config_problem() is None
     assert "access_config" not in M.status_alerts()
 
 

@@ -714,6 +714,9 @@ CONFIG_PROBLEMS = {
     "identity_unavailable": "no way to read verified addresses "
                             "(CLERK_SECRET_KEY unset): no owner and no "
                             "beta address can match",
+    "identity_refused": "Clerk refuses the server's requests (a wrong or "
+                        "revoked CLERK_SECRET_KEY): no account that isn't "
+                        "known yet can match",
 }
 
 
@@ -723,8 +726,8 @@ def config_problem() -> str | None:
     that is none of the modes, an owner entry that isn't an address, an
     unreadable claim window, the gate on without sign-in, or — the gate
     not off or an owner listed, sign-in on — no way to read verified
-    addresses. A code (CONFIG_PROBLEMS), never an address. None with
-    every switch off."""
+    addresses: no key, or Clerk refuses it. A code (CONFIG_PROBLEMS),
+    never an address. None with every switch off."""
     raw = _gate_raw()
     if raw not in _GATE_OFF and raw not in _GATE_ON and raw != "shadow":
         return "gate_invalid"
@@ -739,6 +742,8 @@ def config_problem() -> str | None:
         return "auth_off" if mode == "on" else None
     if not identity.configured():
         return "identity_unavailable"
+    if identity.refused():
+        return "identity_refused"
     return None
 
 
