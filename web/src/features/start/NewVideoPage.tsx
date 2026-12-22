@@ -43,7 +43,10 @@ const StartSkeleton = () => (
   </div>
 );
 
-const StartScreen = dynamic(() => import("./StartScreen").then((m) => m.StartScreen), {
+// One import() for the screen and for fetching it ahead (below): a second
+// one is a chunk of its own to the bundler, fetched for nothing.
+const loadStartScreen = () => import("./StartScreen").then((m) => m.StartScreen);
+const StartScreen = dynamic(loadStartScreen, {
   ssr: false,
   loading: StartSkeleton,
 });
@@ -66,7 +69,7 @@ export function NewVideoPage() {
   // The screen's code while /me is on its way: most accounts get it.
   const waiting = gate === "wait";
   useEffect(() => {
-    if (waiting) void (readChoice() ? import("./StartScreen") : import("./LegacyNewVideoPage")).catch(() => {});
+    if (waiting && readChoice()) loadStartScreen().catch(() => {});
   }, [waiting]);
 
   if (gate === "none" && NoAccessPanel) {

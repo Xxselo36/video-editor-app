@@ -8,14 +8,14 @@ import { useEffect } from "react";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { dismissPaywall, usePaywall } from "./uploadState";
 
-const PaywallDialog = dynamic(() => import("@/components/billing/PaywallDialog").then((m) => m.PaywallDialog), {
-  ssr: false,
-});
+// (One import() for both: a second one is a chunk of its own to the bundler.)
+const load = () => import("@/components/billing/PaywallDialog").then((m) => m.PaywallDialog);
+const PaywallDialog = dynamic(load, { ssr: false });
 
 export function UploadPaywall() {
   const paywall = usePaywall();
   useEffect(() => {
-    if (AUTH_ENABLED) void import("@/components/billing/PaywallDialog").catch(() => {});
+    if (AUTH_ENABLED) load().catch(() => {});
   }, []);
   return paywall ? <PaywallDialog paywall={paywall} onClose={dismissPaywall} /> : null;
 }
