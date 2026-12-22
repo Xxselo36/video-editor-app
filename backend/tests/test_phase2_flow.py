@@ -592,7 +592,8 @@ def test_an_account_at_its_budget_gets_429_usage_limit(
             _admin(client, "GET", "/admin/users")["users"]}
     assert rows["user_person"]["budget"] == {
         "day_usd": 22.5, "month_usd": 45.0, "day_pct": 100.0,
-        "month_pct": 50.0}
+        "month_pct": 50.0, "limited_until": want["resets_at"]}
+    assert rows["user_other"]["budget"]["limited_until"] is None
     assert rows["user_other"]["budget"]["day_pct"] == round(
         100 * 12.0 / 22.5, 1)
     assert rows["user_owner"]["budget"]["day_usd"] is None

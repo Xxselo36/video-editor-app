@@ -88,8 +88,8 @@ test("the owner approves somebody, who gets 300 minutes and uploads; taken off t
   expect(dayAfter("bis", await entry.innerText())).toBe(until);
   await expect(account).toContainText("Beta");
   await expect(account).toContainText("0,5 / 300");
-  const videos = owner.viewportSize()!.width < 1280 ? "1 Video" : /\D1\s*in der letzten Stunde/;
-  await expect(account).toContainText(videos);
+  const stored = owner.viewportSize()!.width < 1280 ? "1 Projekt gespeichert" : /\D1\s*in der letzten Stunde/;
+  await expect(account).toContainText(stored);
 
   // Off the list again. Her page doesn't know yet: the next video is
   // refused before anything of it is sent, and the panel is back.

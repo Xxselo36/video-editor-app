@@ -23,6 +23,7 @@ import {
 import { AUTH_REQUIRED_EVENT } from "@/lib/api";
 import { adoptLegacyLocalData, clearMe, refreshMe } from "@/lib/account";
 import { track } from "@/lib/analytics";
+import { clerkWords } from "./clerkWords";
 
 // One lazily-loaded chunk per language (English = Clerk's built-in).
 const LOADERS: Partial<Record<Lang, () => Promise<LocalizationResource>>> = {
@@ -49,7 +50,7 @@ function useClerkLocalization(lang: Lang): LocalizationResource | undefined {
     let alive = true;
     load()
       .then((res) => {
-        if (alive) setLoc({ lang, res });
+        if (alive) setLoc({ lang, res: clerkWords(lang, res) });
       })
       .catch(() => {});
     return () => {
@@ -76,6 +77,7 @@ const APPEARANCE = {
     colorBackground: "#131217",
     colorForeground: "#f5f3fa",
     colorMutedForeground: "#8b869a",
+    colorDanger: "#ef6b57",
     colorInput: "#1b1a22",
     colorInputForeground: "#f5f3fa",
     colorNeutral: "#f5f3fa",
@@ -200,7 +202,7 @@ function AuthBridge() {
   useEffect(() => {
     const onAuthRequired = () => {
       if (getAuthState().signedIn) void getAuthToken({ skipCache: true });
-      else clerk.openSignIn({});
+      else clerk.openSignIn({ withSignUp: true }); // (as ./ClerkAuthForm)
     };
     window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
     return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);

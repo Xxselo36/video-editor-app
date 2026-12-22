@@ -3,8 +3,9 @@
  * /app/admin, for the owner alone (GET /me `admin`): everyone else finds no
  * such page, as the server answers them on every owner route — that is the
  * guard, this only spares them an empty dashboard. While /me isn't known the
- * page keeps its place; if /me fails it says so, and never "not found": it
- * may be the owner, offline.
+ * page keeps its place; if /me fails, or the server can't tell yet who it is
+ * (Clerk didn't answer it), it says so, and never "not found": it may be the
+ * owner.
  *
  * The dashboard and its words are a chunk of their own, on its way while /me
  * is asked.
@@ -16,11 +17,11 @@ import { AppPage } from "@/components/AppPage";
 import { EmptyState, EMPTY_TINT } from "@/components/EmptyState";
 import { PageTitle } from "@/components/PageTitle";
 import { cx } from "@/components/ui/cx";
-import { useT } from "@/i18n";
-import { isOwner } from "@/lib/access";
+import { useLang, useT } from "@/i18n";
+import { isOwner, whoUnknown } from "@/lib/access";
 import { refreshMe, useMe } from "@/lib/account";
 import s from "./admin.module.css";
-import { ADMIN_TITLE } from "./entry";
+import { ADMIN_TITLE, dashLang, WHO_UNKNOWN } from "./entry";
 import { SkeletonPage } from "./Skeleton";
 
 const load = () => import("./Dashboard").then((m) => m.Dashboard);
@@ -44,20 +45,22 @@ function Waiting() {
 
 export function AdminPage() {
   const t = useT();
+  const lang = dashLang(useLang());
   const { status, me } = useMe();
   useEffect(() => {
     void load().catch(() => {});
   }, []);
   const owner = isOwner(me);
-  if (me && !owner) notFound();
+  const unknown = !owner && whoUnknown(me);
+  if (me && !owner && !unknown) notFound();
   return (
     <AppPage width="6xl">
       {owner ? (
         <Dashboard me={me} />
-      ) : status === "error" ? (
+      ) : unknown || status === "error" ? (
         <>
           <PageTitle bar={ADMIN_TITLE}>{ADMIN_TITLE}</PageTitle>
-          <EmptyState testId="admin-unreachable" title={t("app.notice.offline")} alert>
+          <EmptyState testId="admin-unreachable" title={unknown ? WHO_UNKNOWN[lang] : t("app.notice.offline")} alert>
             <button type="button" className={EMPTY_TINT} onClick={() => void refreshMe()}>
               {t("app.errors.tryAgain")}
             </button>

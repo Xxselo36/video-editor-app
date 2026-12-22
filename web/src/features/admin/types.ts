@@ -142,7 +142,8 @@ export type UserRow = {
     month_usd: number | null;
     day_pct: number | null;
     month_pct: number | null;
-    /** Until when the cost brake holds the account back, once the API says so. */
+    /** Until when the cost brake holds the account back (at a budget or a
+     *  ceiling, so under 100 % too); null: it doesn't. */
     limited_until?: string | number | null;
   };
   jobs: { total: number | null; running: number | null; failed_7d: number | null };

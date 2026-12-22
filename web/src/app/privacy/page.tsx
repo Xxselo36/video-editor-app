@@ -161,7 +161,8 @@ const German = (
           <li>
             <b>Dein Konto</b>: E-Mail-Adresse, Anmeldemethode und Sitzungsdaten, damit du dich anmelden und deine
             Projekte auf jedem Gerät finden kannst; deine Projektliste (Dateiname, Einstellungen, Daten) liegt mit
-            deinem Konto auf unserem Server.
+            deinem Konto auf unserem Server, ebenso deine zuletzt gewählten Upload-Einstellungen, deine
+            Untertitelstile und wann du CleoCuts zuletzt genutzt hast.
           </li>
           <li>
             <b>Nutzung deines Kontos</b>: wie viele Videominuten du je Monat hochlädst und was die Verarbeitung
@@ -172,7 +173,7 @@ const German = (
             <b>Beta-Liste</b>: Für die geschlossene Beta führen wir in unserer Datenbank eine Liste der E-Mail-Adressen,
             die wir freigeschaltet haben – auch von Personen, die noch kein Konto haben. Zu jeder Adresse speichern
             wir, wann wir sie eingetragen haben, gegebenenfalls eine kurze Notiz von uns und, sobald sich jemand damit
-            anmeldet, das Konto und den Tag der ersten und der letzten Anmeldung. Wir brauchen die Liste, um zu
+            anmeldet, das Konto und wann es CleoCuts zum ersten und zum letzten Mal genutzt hat. Wir brauchen die Liste, um zu
             prüfen, wer Videos hochladen darf, und um die Beta-Minuten zu zählen. Rechtsgrundlage ist unser
             berechtigtes Interesse, die Beta auf freigeschaltete Personen zu begrenzen (Art. 6 Abs. 1 lit. f DSGVO).
             Wie lange eine Adresse darauf steht und wie du dich streichen lässt, steht in Abschnitt 4.
@@ -236,7 +237,7 @@ const German = (
         ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. ${
             PLANS_LIVE
               ? "Kontodaten bleiben gespeichert, bis du dein Konto löschst; Abo- und Nutzungsdaten, solange sie für die Abrechnung und die gesetzlichen Aufbewahrungsfristen nötig sind."
-              : "Kontodaten und die gezählten Videominuten bleiben gespeichert, solange dein Konto besteht; danach löschen wir sie."
+              : `Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen (${OPERATOR.email}): Wir löschen sie dann umgehend, auch wenn du dein Konto schon selbst gelöscht hast.`
           }`
         : "Welche Projekte deine sind, merkt sich nur dein Browser (lokaler Speicher); löschst du die Websitedaten, ist diese Liste weg – die Projekte selbst bleiben auf unserem Server, bis sie wie oben beschrieben gelöscht werden."}{" "}
       Die Verarbeitungsstatistik{AUTH_ENABLED && ", die Verarbeitungskosten je Konto"} und deine Antworten auf die Frage nach dem Export werden nach {EVENTS_KEEP_DAYS}{" "}
@@ -290,7 +291,8 @@ const German = (
       <p className="mt-2">
         Die Anmeldung setzt technisch notwendige Cookies unseres Anmeldedienstes Clerk (etwa{" "}
         <code>__session</code> und <code>__client_uat</code>), die dich angemeldet halten. Sie werden nicht zum
-        Tracking verwendet.
+        Tracking verwendet. Legst du ein Konto an, kann Clerk prüfen, ob ein Mensch davorsitzt; dein Browser lädt
+        diese Prüfung (Turnstile) von Cloudflare.
         {PLANS_LIVE &&
           " Der Checkout und das Kundenportal von Stripe sowie dein Link-Konto auf link.com setzen beim Öffnen eigene Cookies nach den Regeln von Stripe."}
       </p>
@@ -387,7 +389,8 @@ const English = (
           <li>
             <b>Your account</b>: e-mail address, sign-in method and session data, so you can sign in and find your
             projects on every device; your list of projects (file name, settings, dates) is stored with your
-            account on our server.
+            account on our server, and so are the upload settings you chose last, your caption styles and when you
+            last used CleoCuts.
           </li>
           <li>
             <b>Use of your account</b>: how many minutes of video you upload each month and what processing your
@@ -397,8 +400,8 @@ const English = (
           <li>
             <b>Beta list</b>: for the closed beta we keep, in our database, a list of the e-mail addresses we have
             approved — including those of people who have no account yet. With each address we store when we added
-            it, a short note of ours if there is one and, once someone signs in with it, the account and the day of
-            the first and the last sign-in. We need the list to check who may upload videos and to count the beta
+            it, a short note of ours if there is one and, once someone signs in with it, the account and when it
+            first and last used CleoCuts. We need the list to check who may upload videos and to count the beta
             minutes. The legal basis is our legitimate interest in limiting the beta to approved people (Art.
             6(1)(f) GDPR). Section 4 says how long an address stays on it and how to be taken off.
           </li>
@@ -460,7 +463,7 @@ const English = (
         ? `Your list of projects is stored with your account and removed together with each project. ${
             PLANS_LIVE
               ? "Account data is kept until you delete your account; records of subscriptions and usage are kept as long as needed for billing and the statutory retention periods."
-              : "Account data and the counted minutes of video are kept as long as your account exists; after that we delete them."
+              : `Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted (${OPERATOR.email}): we then delete them without delay, even if you have already deleted your account yourself.`
           }`
         : "Which projects are yours is kept only in your browser (local storage); clearing the site data removes that list, but the projects themselves stay on our server until they are deleted as described above."}{" "}
       The processing statistics{AUTH_ENABLED && ", the processing costs per account"} and your answers to the question after an export are deleted after{" "}
@@ -512,6 +515,8 @@ const English = (
       <p className="mt-2">
         Signing in sets strictly necessary cookies of our sign-in provider Clerk (such as <code>__session</code>{" "}
         and <code>__client_uat</code>) that keep you signed in. They are not used for tracking.
+        When you make an account, Clerk may check that you are a person; your browser loads that check (Turnstile)
+        from Cloudflare.
         {PLANS_LIVE &&
           " Stripe's checkout and customer portal and your Link account at link.com set their own cookies under Stripe's rules when you open them."}
       </p>

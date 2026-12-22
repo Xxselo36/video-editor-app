@@ -5003,7 +5003,7 @@ def _upload_access(user: User | None, enforce: bool) -> bool:
     (identity, entitlement): run_in_threadpool."""
     access.check(user, "upload")
     if enforce and not access.entitled(user):
-        raise access.no_access_error()
+        raise access.no_access_error(user)
     return access.limits_exempt(user)
 
 
@@ -5038,9 +5038,11 @@ async def _accept_upload(
     enforce = access.enforced(user)
     try:
         exempt = await run_in_threadpool(_upload_access, user, enforce)
-    except (ApiRefusal, HTTPException):
-        # No access: retrying can't help — the upload goes too.
-        await run_in_threadpool(_discard_upload, None, storage_key)
+    except (ApiRefusal, HTTPException) as e:
+        # No access: retrying can't help — the upload goes too. (503: who
+        # it is isn't known yet; the upload is kept for a retry.)
+        if getattr(e, "status_code", None) != 503:
+            await run_in_threadpool(_discard_upload, None, storage_key)
         raise
 
     ctx = {} if ctx is None else ctx
