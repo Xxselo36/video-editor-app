@@ -198,6 +198,16 @@ export type StubConfig = {
     test?: boolean;
     railway?: number;
   }[];
+  /** Videos that failed and are deleted since: the event each one leaves
+   *  (`ours`: the worker says it was us; `refused`: before the analysis). */
+  failures?: {
+    owner: string | null;
+    code: string;
+    kind?: "analysis" | "refused" | "render";
+    ours?: boolean;
+    ago_s?: number;
+    test?: boolean;
+  }[];
 };
 
 /** GET /_test/info. */
@@ -210,7 +220,7 @@ export type StubInfo = {
 };
 
 /** StubConfig's parts that hold for the whole stub. */
-const SHARED = ["reset", "env", "clear", "users", "beta", "spend"] as const satisfies readonly (keyof StubConfig)[];
+const SHARED = ["reset", "env", "clear", "users", "beta", "spend", "failures"] as const satisfies readonly (keyof StubConfig)[];
 
 /** The owner of the closed beta (Stub.closedBeta): signedIn(page, OWNER). */
 export const OWNER = { id: "owner", email: "e2e-owner@example.com" } as const;

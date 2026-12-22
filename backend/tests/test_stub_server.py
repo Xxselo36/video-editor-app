@@ -522,7 +522,7 @@ def test_phase2_config_sets_only_the_phase2_switches(saved_env):
     assert (access.gate(), identity.owner_emails()) == ("off", frozenset())
     assert "CLEO_ACCESS_GATE" not in got["env"]
     assert stub_server.phase2_config({}) == {
-        "cleared": [], "seeded": {"users": 0, "beta": 0, "spend": 0},
+        "cleared": [], "seeded": {"users": 0, "beta": 0, "spend": 0, "failures": 0},
         "env": {"CLEO_BETA_MINUTES": "30", "CLEO_COST_GUARD": "shadow"}}
 
 
@@ -561,7 +561,7 @@ def test_phase2_seeding_is_what_the_backend_reads(saved_env, capsys):
                   {"owner": None, "usd": 1.0, "ago_s": 3600, "stage": "render",
                    "railway": 0.25},
                   {"owner": "e2e_beta", "usd": 9.0, "test": True}]})
-    assert got["seeded"] == {"users": 2, "beta": 3, "spend": 3}
+    assert got["seeded"] == {"users": 2, "beta": 3, "spend": 3, "failures": 0}
     ent = accounts.entitlement("e2e_beta")
     assert ent.source == "beta"
     act = accounts.beta_get("e2e-beta@example.com")["activated_at"]
@@ -598,6 +598,47 @@ def test_phase2_seeding_is_what_the_backend_reads(saved_env, capsys):
         == ([], [], [])
     assert accounts._read("SELECT job_id FROM usage") == []
     assert "@" not in capsys.readouterr().out
+
+
+def test_phase2_failures_are_what_the_owner_sees(saved_env, capsys):
+    """failures: the events a failed video leaves, as the owner's videos
+    read them (admin_api.failed_report): whose fault, whose video — a
+    deleted one's owner from its booking —, by code within 24 hours; the
+    accounts count theirs. A cost test's counts nowhere. A body with an
+    unknown kind, no code or no account id is refused whole; a reset
+    clears them."""
+    import stub_server
+    from backend import admin_api
+    from backend.jobs import store
+    got = stub_server.phase2_config({
+        "users": [{"id": "e2e_a", "email": "e2e-a@example.com"}],
+        "failures": [
+            {"owner": "e2e_a", "code": "transcription_unavailable", "ours": True, "ago_s": 60},
+            {"owner": "e2e_a", "code": "transcription_unavailable", "ours": True, "ago_s": 3600},
+            {"owner": "e2e_a", "code": "unreadable_video", "ago_s": 7200},
+            {"owner": None, "code": "render_timeout", "kind": "render", "ago_s": 7300},
+            {"owner": "e2e_a", "code": "quota_exceeded", "kind": "refused", "ago_s": 3 * 86400},
+            {"owner": "e2e_a", "code": "no_speech", "test": True}]})
+    assert got["seeded"]["failures"] == 6
+    now = time.time()
+    report = admin_api.failed_report(now)
+    assert report["counts"]["24h"] == {"total": 4, "ours": 3, "file": 1, "account": 0}
+    assert report["counts"]["7d"] == {"total": 5, "ours": 3, "file": 1, "account": 1}
+    top = report["groups_24h"][0]
+    assert (top["code"], top["kind"], top["fault"], top["count"]) == (
+        "transcription_unavailable", "analysis", "ours", 2)
+    assert top["last_owner"] == {"id": "e2e_a", "email": "e2e-a@example.com"}
+    assert all(f["deleted"] for f in report["failures"])
+    assert admin_api.job_counts(["e2e_a"], now)["e2e_a"] == {
+        "total": 0, "running": 0, "failed_7d": 4}
+    assert store.spend_sum(now - 86400) == 0.0
+    for bad in ({"owner": None, "code": "no_speech", "kind": "upload"}, {"owner": None},
+                {"owner": None, "code": " "}, {"owner": "not an id", "code": "no_speech"}):
+        with pytest.raises(stub_server.ConfigError):
+            stub_server.phase2_config({"failures": [bad]})
+    assert "@" not in capsys.readouterr().out
+    stub_server.phase2_config({"reset": True})
+    assert admin_api.failed_report(time.time())["total"] == 0
 
 
 def test_phase2_reset_is_the_stub_as_it_started(saved_env):
@@ -675,7 +716,8 @@ def test_phase2_config_over_http(tmp_path):
             "beta": [{"email": "e2e-beta@example.com", "activated_ago_s": 3600,
                       "user_id": "e2e_beta", "used_seconds": 600}],
             "spend": [{"owner": "e2e_beta", "usd": 2.5, "ago_s": 60}]})
-        assert body["phase2"]["seeded"] == {"users": 1, "beta": 1, "spend": 1}
+        assert body["phase2"]["seeded"] == {"users": 1, "beta": 1, "spend": 1,
+                                            "failures": 0}
         assert body["analysis_seconds"] == 0.3            # the old keys stay
         owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
         beta = {"X-Test-User": "e2e_beta;email=e2e-beta@example.com"}
