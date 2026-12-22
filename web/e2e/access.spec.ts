@@ -417,8 +417,12 @@ test.describe("the closed beta: fair use reached (the cost guard's 429)", () => 
     await act();
     const body = (await (await answered).json()) as { code: string; params: { resets_at: string } };
     expect(body.code).toBe("usage_limit");
-    // (30 dollars an hour ago hold the day's budget until tomorrow.)
-    const time = await said(page, body.params.resets_at, { ...DAY_MONTH, hour: "numeric", minute: "2-digit" });
+    // (30 dollars an hour ago hold the day's budget for 23 hours more:
+    // until tomorrow, said with its date. In the hour after midnight that
+    // is still today, and the time alone says it.)
+    const at = body.params.resets_at;
+    const today = await page.evaluate((v) => new Date(v).toDateString() === new Date().toDateString(), at);
+    const time = await said(page, at, { ...(today ? {} : DAY_MONTH), hour: "numeric", minute: "2-digit" });
     return `Your account has used a lot of processing power. New uploads and exports work again from ${time}. Editing and downloads still work.`;
   };
 
