@@ -102,7 +102,10 @@ Test API (only this script registers it; never part of the backend):
                             CLEO_PROXY_VIDEO=1 — first_preview: true makes
                             one anyway)
                             Phase 2 (the closed beta; phase2_config below):
-                            {"env": {CLEO_ACCESS_GATE / CLEO_COST_GUARD /
+                            {"reset": true (first: every phase 2 setting
+                                     unset, no accounts, beta list, spend,
+                                     projects or events, as at the start),
+                             "env": {CLEO_ACCESS_GATE / CLEO_COST_GUARD /
                                      CLEO_OWNER_EMAILS / … : value | null},
                              "clear": ["beta", "spend", "users"],
                              "users": [{id, email, verified, seen_ago_s,
@@ -116,7 +119,8 @@ Test API (only this script registers it; never part of the backend):
                             placeholder addresses only (example.com, .test,
                             …), 400 for anything else (nothing applied).
                             For the whole process: a suite that changes
-                            these runs alone.
+                            these runs alone (web/e2e/support/fixtures.ts
+                            sees to it, and resets them after each test).
   GET  /_test/job/{id}      the job with internals (keys, owner, sizes)
   GET  /_test/media/{name}  a stub clip for uploads: grid.mp4,
                             speech.mp4, speech_land.mp4, long.webm (31 min),
@@ -283,7 +287,8 @@ def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
 # settings of this process and seed what the owner's dashboard shows:
 # settings (the names of _PHASE2_ENV only), approved addresses, accounts
 # and provider spend. They hold for the whole process — a suite that
-# changes them runs alone (serial, or a project with a stub of its own).
+# changes them runs alone (web/playwright.config.ts: one worker for the
+# auth run of the v2 editor) and resets them after each test.
 # Addresses must be placeholders: the suites live in a public repository.
 
 PLACEHOLDER_DOMAINS = ("example.com", "example.net", "example.org")
@@ -341,9 +346,12 @@ def _address(raw: Any, what: str) -> str:
     return raw.strip()
 
 
-def _check_phase2(values: dict) -> dict[str, list]:
-    """The phase 2 parts of a POST /_test/config body, checked: env
+def _check_phase2(values: dict) -> dict[str, Any]:
+    """The phase 2 parts of a POST /_test/config body, checked: reset, env
     {name: value}, clear, users, beta, spend. Raises ConfigError."""
+    reset = values.get("reset", False)
+    if not isinstance(reset, bool):
+        raise ConfigError("reset must be true or false")
     env = values.get("env") or {}
     if not isinstance(env, dict):
         raise ConfigError("env must be an object")
@@ -362,6 +370,11 @@ def _check_phase2(values: dict) -> dict[str, list]:
     clear = values.get("clear") or []
     if not isinstance(clear, list) or any(c not in _CLEARABLE for c in clear):
         raise ConfigError(f"clear: a list of {', '.join(_CLEARABLE)}")
+    if reset:
+        # Unset first (_prepare_env starts the stub with none of them), so
+        # the body's own values stand.
+        changes = [(name, None) for name in sorted(_PHASE2_ENV)] + changes
+        clear = list(_CLEARABLE)
     users = []
     for e in _entries(values, "users"):
         email = e.get("email")
@@ -397,14 +410,18 @@ def _check_phase2(values: dict) -> dict[str, list]:
                       "usd_railway": _number(e, "railway", 0.0),
                       "ago_s": _number(e, "ago_s", 0.0), "stage": stage,
                       "test": e.get("test") is True})
-    return {"env": changes, "clear": list(dict.fromkeys(clear)), "users": users,
-            "beta": beta, "spend": spend}
+    return {"reset": reset, "env": changes, "clear": list(dict.fromkeys(clear)),
+            "users": users, "beta": beta, "spend": spend}
 
 
 def phase2_config(values: dict) -> dict[str, Any]:
     """Apply the phase 2 parts of a POST /_test/config body, in this
     order, and say what was done:
 
+      reset  true: the stub as it started — every setting of _PHASE2_ENV
+             unset, no accounts, beta list, spend, projects or events
+             (what the owner's dashboard counts); the rest of the body
+             comes on top
       env    {name: value | null}: the access gate, the cost guard, the
              owner's placeholder addresses, the grants' size, the guard's
              tuning (_PHASE2_ENV); null or "" removes one
@@ -430,7 +447,7 @@ def phase2_config(values: dict) -> dict[str, Any]:
     plan = _check_phase2(values)
     out: dict[str, Any] = {"cleared": plan["clear"],
                            "seeded": {k: len(plan[k]) for k in ("users", "beta", "spend")}}
-    if any(plan[k] for k in ("env", "clear", "users", "beta", "spend")):
+    if any(plan.values()):
         _apply_phase2(plan)
         print(f"[stub] phase 2: {len(plan['env'])} setting(s), cleared "
               f"{len(plan['clear'])}, seeded {out['seeded']}", flush=True)
@@ -438,7 +455,7 @@ def phase2_config(values: dict) -> dict[str, Any]:
     return out
 
 
-def _apply_phase2(plan: dict[str, list]) -> None:
+def _apply_phase2(plan: dict[str, Any]) -> None:
     import uuid
 
     import backend.main as M
@@ -451,6 +468,11 @@ def _apply_phase2(plan: dict[str, list]) -> None:
             os.environ.pop(name, None)
         else:
             os.environ[name] = text
+    if plan["reset"]:
+        # (Work still running on one stops by itself: test_delete_running.)
+        for job in store.list_all():
+            store.delete(job.id)
+        store._truncate_events_for_tests()
     now = time.time()
     tables = {"beta": ("beta_emails",), "users": ("usage", "users")}
     for what in plan["clear"]:

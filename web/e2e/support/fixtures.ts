@@ -1,15 +1,19 @@
 /**
  * Test fixtures for the e2e suites:
- *   stub        the stub backend's test API (seed jobs, read server state)
+ *   stub        the stub backend's test API (seed jobs, read server state,
+ *               the closed beta's settings: stub.closedBeta())
  *   pageErrors  collects uncaught page errors; a test fails if any occurred
  *               (every scratchpad suite ended with "no page errors")
  *
  * Seeds are per test (POST /_test/seed/{name}), so tests never share a job
- * and run in parallel. See backend/tests/stub_server.py for the seeds and
- * their options.
+ * and run in parallel. The closed beta's settings are the stub's, not a
+ * test's: a test that changes them runs alone and leaves none behind
+ * (Stub.config). See backend/tests/stub_server.py for the seeds, their
+ * options and the settings.
  */
 import { test as base, expect, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
-import { API, WEB } from "./env";
+import { TEST_USER_KEY, testUserHeader } from "../../src/components/auth/testUser";
+import { API, MODE, WEB } from "./env";
 
 export type SeedName =
   | "review"
@@ -157,7 +161,64 @@ export type StubDoc = {
   read_only: boolean;
 };
 
+/** POST /_test/config. The first two concern uploads by file name (tests
+ *  use names of their own); all the others are the closed beta's, hold for
+ *  the whole stub and are put back after the test (Stub.config). */
+export type StubConfig = {
+  analysis_seconds?: number;
+  by_filename?: Record<string, Record<string, unknown>>;
+  /** First of all: every switch below off, no accounts, approved addresses,
+   *  spend, projects or events — the stub as it started. */
+  reset?: boolean;
+  /** The backend's switches (null: unset), e.g. CLEO_ACCESS_GATE "off" |
+   *  "shadow" | "on", CLEO_COST_GUARD, CLEO_OWNER_EMAILS, CLEO_BETA_MINUTES
+   *  (all: stub_server.py _PHASE2_ENV). */
+  env?: Partial<Record<`CLEO_${string}`, string | number | null>>;
+  clear?: ("beta" | "spend" | "users")[];
+  /** Accounts as a sign-in leaves them. */
+  users?: { id: string; email?: string; verified?: boolean; seen_ago_s?: number; created_ago_s?: number }[];
+  /** Approved addresses with a past the admin API can't give them: signed in
+   *  first `activated_ago_s` ago (by `user_id`), minutes used this month. A
+   *  plain approval: Stub.approve. */
+  beta?: {
+    email: string;
+    note?: string;
+    added_ago_s?: number;
+    activated_ago_s?: number;
+    user_id?: string;
+    used_seconds?: number;
+    removed?: boolean;
+  }[];
+  /** Bookings of the cost ledger (`owner`: an account id, null anonymous). */
+  spend?: {
+    owner: string | null;
+    usd: number;
+    ago_s?: number;
+    stage?: "analyze" | "render" | "span" | "spec_render";
+    test?: boolean;
+    railway?: number;
+  }[];
+};
+
+/** GET /_test/info. */
+export type StubInfo = {
+  auth_test: boolean;
+  r2: boolean;
+  r2_endpoint: string | null;
+  /** The closed beta's switches as they are now. */
+  phase2: { access_gate: string; cost_guard: string; owner_configured: boolean };
+};
+
+/** StubConfig's parts that hold for the whole stub. */
+const SHARED = ["reset", "env", "clear", "users", "beta", "spend"] as const satisfies readonly (keyof StubConfig)[];
+
+/** The owner of the closed beta (Stub.closedBeta): signedIn(page, OWNER). */
+export const OWNER = { id: "owner", email: "e2e-owner@example.com" } as const;
+
 export class Stub {
+  /** The test changed what holds for the whole stub. */
+  private changed = false;
+
   constructor(readonly api: APIRequestContext) {}
 
   async seed(name: SeedName, opts: SeedOptions = {}): Promise<Seeded> {
@@ -187,12 +248,64 @@ export class Stub {
     return r.json();
   }
 
-  async config(values: {
-    analysis_seconds?: number;
-    by_filename?: Record<string, Record<string, unknown>>;
-  }): Promise<void> {
+  /**
+   * Settings of the stub. The closed beta's (everything but the uploads')
+   * hold for every test on it, so such a test needs the run for itself:
+   * the auth run of the v2 editor has one worker (playwright.config.ts);
+   * any other run is refused here, before a test beside this one finds the
+   * gate shut. The stub fixture resets them when the test ends (so set them
+   * in the test or a beforeEach: after a beforeAll they are gone again).
+   */
+  async config(values: StubConfig): Promise<void> {
+    if (SHARED.some((k) => values[k] !== undefined)) {
+      const { workers } = base.info().config;
+      if (MODE !== "auth" || workers !== 1) {
+        throw new Error(
+          `The closed beta's settings hold for the whole stub; this run (E2E_MODE=${MODE}, ${workers} workers) has tests ` +
+            "that rely on the defaults beside this one. Tag the suite @auth and @editor-v2 and run it with " +
+            "E2E_MODE=auth E2E_EDITOR_V2=1 (one worker).",
+        );
+      }
+      this.changed = true;
+    }
     const r = await this.api.post("/_test/config", { data: values });
-    expect(r.ok()).toBeTruthy();
+    expect(r.ok(), `config: ${r.status()} ${await r.text()}`).toBeTruthy();
+  }
+
+  /**
+   * The closed beta for this test, as it will run in production: the access
+   * gate and the cost guard on, OWNER its owner, and nobody and nothing else
+   * on the stub (call it before seeding). `env` changes a switch or adds one:
+   * closedBeta({ CLEO_ACCESS_GATE: "shadow" }), closedBeta({ CLEO_BETA_MINUTES: 4 }).
+   */
+  async closedBeta(env: StubConfig["env"] = {}): Promise<void> {
+    await this.config({
+      reset: true,
+      env: { CLEO_ACCESS_GATE: "on", CLEO_COST_GUARD: "on", CLEO_OWNER_EMAILS: OWNER.email, ...env },
+    });
+  }
+
+  /** The owner's admin API as the owner's own sign-in gets it (closedBeta()
+   *  first): GET, or POST with a body. */
+  async admin<T = unknown>(path: `/admin/${string}`, body?: unknown): Promise<T> {
+    const headers = { "X-Test-User": testUserHeader({ id: testAccount(OWNER.id), email: OWNER.email }) };
+    const r = await (body === undefined ? this.api.get(path, { headers }) : this.api.post(path, { headers, data: body }));
+    expect(r.ok(), `${path}: ${r.status()} ${await r.text()}`).toBeTruthy();
+    return r.json();
+  }
+
+  /** Approve addresses as the dashboard does (POST /admin/beta). Each one's
+   *  months start when an account with it signs in for the first time. */
+  async approve(...emails: string[]): Promise<void> {
+    const { invalid } = await this.admin<{ invalid: { index: number }[] }>("/admin/beta", { emails });
+    expect(invalid, "addresses the server didn't take").toEqual([]);
+  }
+
+  /** After the test (the stub fixture): what it changed for the whole stub
+   *  is as the stub started. */
+  async putBack(): Promise<void> {
+    if (this.changed) await this.config({ reset: true });
+    this.changed = false;
   }
 
   /** A stub clip to upload: grid.mp4, speech.mp4, speech_land.mp4, long.webm,
@@ -215,17 +328,14 @@ export class Stub {
     return r.body();
   }
 
-  async info(): Promise<{ auth_test: boolean; r2: boolean; r2_endpoint: string | null }> {
+  async info(): Promise<StubInfo> {
     return (await this.api.get("/_test/info")).json();
   }
 }
 
 // ── test auth (E2E_MODE=auth, @auth suites) ─────────────────────────
 
-/** localStorage key of the test-auth "session" (MockAuthProvider). */
-export const TEST_USER_KEY = "cleocuts.testUser.v1";
-
-export type TestUser = { id: string; plan: string | null; header: string };
+export type TestUser = { id: string; plan: string | null; email: string | null; header: string };
 
 /** What every account of this attempt ends with (testAccount). */
 const attemptSuffix = (info: TestInfo) => `_r${info.retry}_x${info.repeatEachIndex}`;
@@ -243,57 +353,82 @@ export function testAccount(name?: string, info: TestInfo = base.info()): string
   return `e2e_${info.project.name}_${own}${attemptSuffix(info)}`;
 }
 
+/** A placeholder address of this test's account `name` alone (testAccount). */
+export const testEmail = (name?: string): string => `${testAccount(name)}@example.com`;
+
 /**
  * Sign `page` in with test auth (NEXT_PUBLIC_AUTH_TEST / CLEO_AUTH_TEST):
  * an account of its own per test, project and attempt (testAccount);
  * `id` names one of several in a test, and gets the same suffix — the id
  * of an account this attempt has signed in already (`user.id`: another
  * device of it) is taken as it is. `plan` overrides the user's
- * entitlement. Returns the user and the X-Test-User value the app sends.
+ * entitlement; `email` is its verified address (testEmail(), or OWNER for
+ * the owner), without one it has none. Returns the user and the
+ * X-Test-User value the app sends from the next URL on. (Stored from
+ * /robots.txt: our origin without the app. A page of the app signs in too
+ * once its scripts run, and the test's next URL cut its GET /me.)
  */
 export async function signedIn(
   page: Page,
-  opts: { plan?: "starter" | "pro" | "studio" | "none"; id?: string } = {},
+  opts: { plan?: "starter" | "pro" | "studio" | "none"; id?: string; email?: string } = {},
 ): Promise<TestUser> {
   const info = base.info();
   const own = opts.id?.startsWith(`e2e_${info.project.name}_`) && opts.id.endsWith(attemptSuffix(info));
-  const id = own ? opts.id! : testAccount(opts.id, info);
-  const plan = opts.plan ?? null;
-  await page.goto("/imprint");
-  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [TEST_USER_KEY, JSON.stringify({ id, plan })]);
-  return { id, plan, header: plan ? `${id};plan=${plan}` : id };
+  const user = { id: own ? opts.id! : testAccount(opts.id, info), plan: opts.plan ?? null, email: opts.email ?? null };
+  await page.goto("/robots.txt");
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [TEST_USER_KEY, JSON.stringify(user)]);
+  return { ...user, header: testUserHeader(user) };
 }
 
 /**
- * WebKit logs a fetch that a page being left still runs ("Fetch API
+ * WebKit logs a fetch that a page being left still starts ("Fetch API
  * cannot load <url> due to access control checks.") as a console error,
  * and Playwright's WebKit reports that as a page error: Next's
  * prefetches of the links in view when a test navigates away (from
- * /imprint in openWithStorage, timing-dependent). Chromium drops them
- * silently, and the page's own error listeners never see them. Our
- * origin's RSC requests only: a real CORS failure still counts.
+ * /imprint in openWithStorage, timing-dependent), and the first requests
+ * of a page left early (accounts on: GET /me, /billing/config). Chromium
+ * drops them silently, and the page's own error listeners never see them.
+ * A request that really failed (refused by CORS, no connection) reads the
+ * same but has a requestfailed event with the reason: it still counts
+ * (pageErrors below). The URL such an error names, without its scheme
+ * (Playwright cuts a line without a stack at its first colon), else null.
  */
-function prefetchCut(e: Error): boolean {
-  const first = (e.stack ?? e.message).split("\n")[0];
-  return first.startsWith(`Fetch API cannot load ${WEB}/`) && /[?&]_rsc=/.test(first) && first.endsWith("due to access control checks.");
+function unansweredFetch(e: Error): string | null {
+  const first = (e.stack || e.message).split("\n")[0];
+  return /(\/[^\s/]+\/\S*) due to access control checks\.$/.exec(first)?.[1] ?? null;
 }
+
+const withoutScheme = (url: string) => url.replace(/^https?:\//, "");
+
+/** Next's prefetch of a link of ours (an RSC request). */
+const isPrefetch = (url: string) => url.startsWith(`${withoutScheme(WEB)}/`) && /[?&]_rsc=/.test(url);
 
 type Fixtures = { stub: Stub; pageErrors: string[] };
 
 export const test = base.extend<Fixtures>({
   stub: async ({ playwright }, use) => {
     const api = await playwright.request.newContext({ baseURL: API });
-    await use(new Stub(api));
+    const stub = new Stub(api);
+    await use(stub);
+    await stub.putBack();
     await api.dispose();
   },
   pageErrors: [
     async ({ page }, use) => {
       const errors: string[] = [];
+      const unanswered: string[] = [];
+      const failed = new Set<string>();
       page.on("pageerror", (e) => {
-        if (prefetchCut(e)) return;
-        errors.push(e.message);
+        const url = unansweredFetch(e);
+        if (url === null) errors.push(e.message);
+        else if (!isPrefetch(url)) unanswered.push(url);
+      });
+      page.on("requestfailed", (r) => {
+        if (!r.failure()?.errorText.includes("cancelled")) failed.add(withoutScheme(r.url()));
       });
       await use(errors);
+      // (Judged now: the reason comes after the error.)
+      errors.push(...unanswered.filter((url) => failed.has(url)).map((url) => `${url}: the request failed`));
       expect(errors, "uncaught errors on the page").toEqual([]);
     },
     { auto: true },
