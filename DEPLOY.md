@@ -418,8 +418,9 @@ CLEO_COMP_USERS              = user_2abc…,freund@example.com (Clerk-IDs
                                oder E-Mails → Studio gratis; E-Mails nur
                                mit CLERK_SECRET_KEY)
 CLEO_PLAN_MINUTES_STARTER    = optional, Default 90 (Pro 240, Studio 630)
-CLEO_MIN_CHARGE_SECONDS      = optional, Default 0 (aus): so viele Sekunden
-                               kostet jeder Upload mindestens, z.B. 60
+CLEO_MIN_CHARGE_SECONDS      = optional, Default 60: so viele Sekunden
+                               kostet jeder Upload mindestens (0 = nur
+                               seine Länge)
 ```
 
 Die `LEMONSQUEEZY_*`-Variablen liest das Backend nicht mehr — auf
@@ -551,11 +552,10 @@ gewählt ist):
 - **R2:** Lifecycle-Regel auf `uploads/` (9 Tage, 10.2) für hochgeladene,
   aber nie gestartete Dateien. Keys sind jetzt `uploads/<user-id>/…`.
 - Minuten werden **einmal beim Upload** abgebucht (Länge per ffprobe,
-  sekundengenau, mindestens `CLEO_MIN_CHARGE_SECONDS`), nach der Analyse
-  nachberechnet, wenn das Video länger
-  war (auch wenn die Analyse danach scheitert, z.B. "No speech
-  detected"), und nur bei Serverfehlern (voller Speicher, Neustart,
-  ffmpeg) erstattet. Mit `CLEO_BILLING_ENFORCE` wird nie mehr analysiert
+  sekundengenau, aber mindestens eine Minute, `CLEO_MIN_CHARGE_SECONDS`),
+  nach der Analyse nachberechnet, wenn das Video länger war (auch wenn
+  die Analyse danach scheitert, z.B. "No speech detected"), und nur bei
+  Serverfehlern (voller Speicher, Neustart, ffmpeg) erstattet. Mit `CLEO_BILLING_ENFORCE` wird nie mehr analysiert
   als abgebucht (+5 s): die Länge im Datei-Header kann gefälscht sein.
   Exporte kosten nie Minuten, dafür ist ihre Zahl pro Video begrenzt
   (Abschnitt 13). Ein Downgrade ändert die Aufbewahrung bestehender

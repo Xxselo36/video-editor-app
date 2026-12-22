@@ -94,9 +94,11 @@ _REACTIVATABLE = {"paused", "unpaid"}
 # seconds the difference is charged afterwards.
 TRUE_UP_TOLERANCE_S = 5.0
 
-# The least an upload is charged, in seconds (CLEO_MIN_CHARGE_SECONDS);
-# 0: just its length.
-MIN_CHARGE_S = 0
+# The least an upload is charged, in seconds (CLEO_MIN_CHARGE_SECONDS):
+# a minute (the owner's rule of Dec 2026: what a video costs us to start,
+# its analysis, its exports and the AI calls, doesn't shrink with its
+# length). 0: just its length.
+MIN_CHARGE_S = 60
 
 
 def min_charge_seconds() -> int:

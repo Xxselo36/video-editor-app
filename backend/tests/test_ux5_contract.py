@@ -365,7 +365,7 @@ def test_config(client, monkeypatch):
     # 5 GiB in one PUT), not the 10 GB default. The light sources' cap
     # is the heavy one until CLEO_MAX_MINUTES_LIGHT is set.
     assert c["limits"] == {"max_upload_bytes": 5_000_000_000, "max_seconds": 1800,
-                           "min_seconds": 3, "min_charge_seconds": 0,
+                           "min_seconds": 3, "min_charge_seconds": 60,
                            "light": {"max_seconds": 1800, "max_short_side": 1080,
                                      "max_fps": 30}}
     assert c["formats"] == ["9:16", "1:1", "16:9"]
@@ -392,7 +392,7 @@ def test_config(client, monkeypatch):
     monkeypatch.setenv("CLEO_MIN_SECONDS", "0")
     assert client.get("/config").json()["limits"] == {
         "max_upload_bytes": 500_000_000, "max_seconds": None, "min_seconds": 0,
-        "min_charge_seconds": 0,
+        "min_charge_seconds": 60,
         "light": {"max_seconds": None, "max_short_side": 1080, "max_fps": 30}}
 
 

@@ -77,7 +77,8 @@ _OPT_IN_ENV = ("CLEO_MEDIA_BACKEND", "CLEO_UPLOAD_MODE", "CLEO_MODAL_RENDER_FN",
                "CLEO_SPECULATIVE_RENDER", "CLEO_EXPORTS_PER_VIDEO",
                "CLEO_MAX_RENDERS_PER_USER", "CLEO_MAX_RENDER_QUEUE",
                "CLEO_MAX_RENDERS_PER_JOB_DAY",
-               # The least an upload is charged: none unless a test sets it.
+               # The least an upload is charged: the default (a minute)
+               # unless a test sets it.
                "CLEO_MIN_CHARGE_SECONDS",
                # The daily spend cap and GET /status's spend alert.
                "CLEO_SPEND_CAP_USD_PER_DAY", "CLEO_SPEND_ALERT_USD_PER_DAY")

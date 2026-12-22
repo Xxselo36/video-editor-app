@@ -1,4 +1,4 @@
-"""The least an upload is charged (CLEO_MIN_CHARGE_SECONDS, off by
+"""The least an upload is charged (CLEO_MIN_CHARGE_SECONDS, a minute by
 default) and the length one is charged in all (accounts.charged_seconds):
 the check before the upload, the charge, its correction by the real
 length, the numbers of a refusal and GET /config all say the same.
@@ -16,7 +16,7 @@ from backend.jobs import store
 from test_export_limit import (  # noqa: F401  (fixtures)
     _accounts_on, _shadow_events, left, who)
 
-MINUTE = "60"
+MINUTE, NONE = "60", "0"
 
 
 @pytest.fixture
@@ -42,8 +42,8 @@ def _left(client, h) -> float:
 
 
 @pytest.mark.parametrize("value,minimum", [
-    (None, 0), ("", 0), ("0", 0), ("60", 60), (" 60 ", 60), ("59.2", 60),
-    ("-5", 0), ("a minute", 0), ("inf", 0), ("nan", 0)])
+    (None, 60), ("", 60), ("0", 0), ("60", 60), (" 60 ", 60), ("29.2", 30),
+    ("-5", 60), ("a minute", 60), ("inf", 60), ("nan", 60)])
 def test_the_setting(client, monkeypatch, value, minimum):
     if value is not None:
         monkeypatch.setenv("CLEO_MIN_CHARGE_SECONDS", value)
@@ -56,26 +56,17 @@ def test_the_setting(client, monkeypatch, value, minimum):
     (0, 0, 60), (0.2, 1, 60), (59.2, 60, 60), (60, 60, 60), (60.1, 61, 61),
     (3600.0, 3600, 3600), (-3, 0, 60)])
 def test_the_length_an_upload_is_charged(monkeypatch, seconds, off, on):
-    assert accounts.charged_seconds(seconds) == off
-    monkeypatch.setenv("CLEO_MIN_CHARGE_SECONDS", MINUTE)
     assert accounts.charged_seconds(seconds) == on
+    monkeypatch.setenv("CLEO_MIN_CHARGE_SECONDS", NONE)
+    assert accounts.charged_seconds(seconds) == off
 
 
-def test_only_the_default_has_to_change(client, monkeypatch, gate, left,
-                                        probe):
-    """The owner may decide 60: accounts.MIN_CHARGE_S, and nothing else."""
-    monkeypatch.setattr(accounts, "MIN_CHARGE_S", 60)
-    gate("on")
-    h = left(beta=100)
-    assert client.get("/config").json()["limits"]["min_charge_seconds"] == 60
-    assert _billed(_upload(client, h).json()["job_id"]) == 60
-
-
-@pytest.mark.parametrize("minimum,charged", [(None, 10), (MINUTE, 60)])
+@pytest.mark.parametrize("minimum,charged", [(NONE, 10), (None, 60),
+                                             (MINUTE, 60)])
 def test_a_short_upload(client, gate, left, probe, monkeypatch, minimum,
                         charged):
-    """10 s: with the minimum on, a minute is gone; a refund gives all of
-    it back."""
+    """10 s: a minute is gone, without the minimum 10 s; a refund gives
+    all of it back."""
     if minimum:
         monkeypatch.setenv("CLEO_MIN_CHARGE_SECONDS", minimum)
     gate("on")
@@ -146,8 +137,9 @@ def test_the_real_length_corrects_it(left, monkeypatch, real, extra):
 
 
 def test_the_correction_goes_by_the_same_rule(left, monkeypatch):
-    """An upload charged before the minimum was switched on: its
-    correction charges what an upload costs by then."""
+    """An upload charged before there was a minimum: its correction
+    charges what an upload costs by then."""
+    monkeypatch.setenv("CLEO_MIN_CHARGE_SECONDS", NONE)
     left(beta=1000)
     accounts.charge("job", "user_a", 10.0)
     monkeypatch.setenv("CLEO_MIN_CHARGE_SECONDS", MINUTE)

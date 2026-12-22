@@ -235,7 +235,8 @@ def test_enforced_upload_caps_the_analysis(client, enforce, bearer, probe,
     r = _upload(client, bearer())
     assert r.status_code == 200
     job = store.get(r.json()["job_id"])
-    assert accounts.get_usage(job.id)["seconds_billed"] == 4
+    # Charged a minute, the least there is — analysed is what it claims.
+    assert accounts.get_usage(job.id)["seconds_billed"] == 60
     assert job.settings["_max_seconds"] == 4 + accounts.TRUE_UP_TOLERANCE_S
     # Clients can't set it themselves.
     r = _upload(client, bearer(), settings='{"_max_seconds": 99999}')
