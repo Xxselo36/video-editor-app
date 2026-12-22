@@ -3,10 +3,13 @@
  * (backend/tests/stub_server.py): `npm run test:e2e`.
  *
  * Projects: desktop (Chromium 1440×900) and pixel7 (mobile emulation) on
- * every PR, and iphone (WebKit as an iPhone 15, the @safari suite only);
- * webkit nightly (required for release from UX18).
+ * every PR, and iphone / iphone-auth (WebKit as an iPhone 15, the @safari
+ * suite only; the second with accounts on); webkit nightly (required for
+ * release from UX18).
  * E2E_MODE (e2e/support/env.ts) picks the backend flavour of the run:
  *   anon (default) · auth (@auth suites, test auth) · r2 (@r2 suites, moto).
+ * E2E_MODE=auth with E2E_EDITOR_V2=1 is the app with accounts on: the
+ * suites tagged @auth and @editor-v2, one test at a time (`workers` below).
  * @nightly suites (R2 uploads, the visual screens) need E2E_NIGHTLY=1.
  *
  * Servers (reused when already running, except on CI):
@@ -77,7 +80,12 @@ const config: PlaywrightTestConfig = {
   fullyParallel: true,
   forbidOnly: CI,
   retries: CI ? 1 : 0,
-  workers: CI ? 2 : 3,
+  // One worker for the auth run of the v2 editor: its closed-beta suites
+  // change settings of the whole stub (the access gate, the cost guard, who
+  // the owner is, the beta list), so no other test may run meanwhile, in
+  // no project. Stub.config (e2e/support/fixtures.ts) refuses them in a run
+  // with more, and resets them after each test.
+  workers: MODE === "auth" && EDITOR_V2 ? 1 : CI ? 2 : 3,
   reporter: CI ? [["list"], ["html", { open: "never" }], ["github"]] : [["list"]],
   grep,
   grepInvert: grepInvert.length ? grepInvert : undefined,
@@ -115,6 +123,14 @@ const config: PlaywrightTestConfig = {
       // frame 0 px wide there, 2026-11).
       name: "iphone",
       grep: /@safari\b/,
+      use: { ...devices["iPhone 15"] },
+    },
+    {
+      // The same with accounts on (CI: the auth-iphone entry; E2E_MODE=auth
+      // E2E_EDITOR_V2=1). A project's grep replaces the run's, so it names
+      // all three tags.
+      name: "iphone-auth",
+      grep: /^(?=.*@auth\b)(?=.*@editor-v2\b)(?=.*@safari\b)/,
       use: { ...devices["iPhone 15"] },
     },
   ],
