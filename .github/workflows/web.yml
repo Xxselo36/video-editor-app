@@ -31,6 +31,8 @@ name: Web
 #                      an artifact
 #             visual-v2  the v2 screens on the default build (s7 editor
 #                      shell, s8 start flow, s9 Vorschau), kept the same way
+#             visual-auth-v2  that build with accounts on: the closed beta's
+#                      screens and the owner's dashboard (s11)
 #
 # Locally: see web/playwright.config.ts (npm run test:e2e).
 
@@ -42,6 +44,10 @@ on:
       - 'backend/tests/stub_server.py'
       - 'backend/tests/stub_media.py'
       - 'backend/errors.py'
+      # what the closed beta's screens and the owner's dashboard read (GET
+      # /me, the /admin routes); unit tests hold their codes against ours
+      - 'backend/access.py'
+      - 'backend/admin_api.py'
       # the job CJK subset the caption parity suite makes (UT4)
       - 'backend/font_subset.py'
       - 'backend/font_metrics.py'
@@ -60,6 +66,10 @@ on:
       - 'backend/tests/stub_server.py'
       - 'backend/tests/stub_media.py'
       - 'backend/errors.py'
+      # what the closed beta's screens and the owner's dashboard read (GET
+      # /me, the /admin routes); unit tests hold their codes against ours
+      - 'backend/access.py'
+      - 'backend/admin_api.py'
       # the job CJK subset the caption parity suite makes (UT4)
       - 'backend/font_subset.py'
       - 'backend/font_metrics.py'
@@ -305,6 +315,12 @@ jobs:
             mode: anon
             browsers: chromium
             args: e2e/visual/s7-editor-v2.spec.ts e2e/visual/s8-start-flow.spec.ts e2e/visual/s9-vorschau.spec.ts e2e/visual/s10-shell.spec.ts --project=desktop --project=pixel7
+            editor_v2: '1'
+          # … and with accounts on (one worker, as auth-v2)
+          - name: visual-auth-v2
+            mode: auth
+            browsers: chromium
+            args: e2e/visual/s11-closed-beta.spec.ts --project=desktop --project=pixel7
             editor_v2: '1'
     env:
       E2E_MODE: ${{ matrix.mode }}
