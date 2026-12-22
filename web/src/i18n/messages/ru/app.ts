@@ -103,8 +103,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "Твоя сессия завершилась. Войди снова и повтори попытку.",
   "app.errors.subscriptionRequired": "Для загрузки нужен тариф. Выбери его на странице с ценами.",
-  "app.errors.quotaExceeded":
-    "В этом периоде не хватает минут для этого видео. Повысь тариф или дождись сброса.",
+  "app.errors.quotaExceeded": "Для этого видео не хватает минут.",
   "app.errors.unreadableVideo":
     "Не удалось прочитать этот видеофайл. Экспортируй его заново в MP4 или MOV и загрузи снова.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -151,6 +150,8 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "До {date}",
   "app.account.betaNext": "Новые минуты: {date}",
   "app.account.betaNote": "Считается длина видео, которые ты загружаешь. Редактирование и экспорт минуты не тратят.",
+  "app.account.betaNoteMin": "Считается длина видео, которые ты загружаешь, минимум {min} за видео. Редактирование и экспорт минуты не тратят.",
+  "app.account.betaNoteExports": "Каждое видео можно экспортировать до {n} раз.",
   "app.account.status.active": "Активен · продление {date}",
   "app.account.status.activeNoDate": "Активен",
   "app.account.status.trial": "Пробный период · первый платёж {date}",

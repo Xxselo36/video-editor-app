@@ -103,8 +103,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an und versuch's noch mal.",
   "app.errors.subscriptionRequired": "Zum Hochladen brauchst du einen Tarif. Wähl einen auf der Preisseite aus.",
-  "app.errors.quotaExceeded":
-    "Für dieses Video reichen deine restlichen Minuten in diesem Zeitraum nicht. Upgrade deinen Tarif oder warte, bis sie zurückgesetzt werden.",
+  "app.errors.quotaExceeded": "Für dieses Video reichen deine Minuten nicht.",
   "app.errors.unreadableVideo":
     "Diese Videodatei konnten wir nicht lesen. Wandle sie bitte in MP4 oder MOV um und lade sie noch einmal hoch.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -152,6 +151,8 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "Bis {date}",
   "app.account.betaNext": "Neue Minuten am {date}",
   "app.account.betaNote": "Gezählt wird die Länge der Videos, die du hochlädst. Bearbeiten und Exportieren kosten keine Minuten.",
+  "app.account.betaNoteMin": "Gezählt wird die Länge der Videos, die du hochlädst, mindestens {min} pro Video. Bearbeiten und Exportieren kosten keine Minuten.",
+  "app.account.betaNoteExports": "Jedes Video kannst du {n}-mal exportieren.",
   "app.account.status.active": "Aktiv · verlängert sich am {date}",
   "app.account.status.activeNoDate": "Aktiv",
   "app.account.status.trial": "Testphase · erste Zahlung am {date}",

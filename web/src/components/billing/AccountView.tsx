@@ -14,8 +14,12 @@ import {
   type Me,
   type MeAccess,
 } from "@/lib/account";
-import { accessOf, isClosedOut, minutesOf, type MinutesLeft } from "@/lib/access";
+import { accessOf, exportsPerVideo, isClosedOut, minutesOf, type MinutesLeft } from "@/lib/access";
 import { track } from "@/lib/analytics";
+import { useConfig } from "@/lib/config";
+import { inMinutes } from "@/lib/i18n/inMinutes";
+import { fmtCount } from "@/lib/i18n/plural";
+import { sentences } from "@/lib/i18n/sentences";
 import { AppPage } from "@/components/AppPage";
 import { PageTitle } from "@/components/PageTitle";
 import { useInShell } from "@/components/shell/useShell";
@@ -134,6 +138,8 @@ function MinutesBlock({
  *  here. */
 function AccessCard({ me }: { me: Me }) {
   const t = useT();
+  const lang = useLang();
+  const config = useConfig();
   const who = accessOf(me);
   if (who === "owner") {
     // (No minutes to run out of, no plan to miss.)
@@ -155,13 +161,24 @@ function AccessCard({ me }: { me: Me }) {
   }
   const beta = me.access?.beta?.active ? me.access.beta : null;
   const minutes = minutesOf(me);
+  // What counts, and how often a video can be exported: each only where
+  // the server says it holds.
+  const least = config.limits.min_charge_seconds ?? 0;
+  const exports = exportsPerVideo(me, config);
+  const note = sentences(
+    lang,
+    least > 0 ? t("app.account.betaNoteMin", { min: inMinutes(least, lang) }) : t("app.account.betaNote"),
+    exports === null ? null : t("app.account.betaNoteExports", { n: fmtCount(exports, lang) }),
+  );
   return (
     <div className={CARD} data-testid="account-access" data-access={who}>
       {beta && <BetaBlock beta={beta} />}
       {minutes ? (
         <>
           <MinutesBlock minutes={minutes} renews="app.account.betaNext" />
-          <p className="text-pretty text-xs leading-normal text-[var(--text-muted)]">{t("app.account.betaNote")}</p>
+          <p className="text-pretty text-xs leading-normal text-[var(--text-muted)]" data-testid="account-access-note">
+            {note}
+          </p>
         </>
       ) : (
         !beta && <p className="text-sm text-[var(--text-body)]">{t("app.settings.closedBeta")}</p>

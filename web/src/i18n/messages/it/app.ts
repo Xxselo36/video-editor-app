@@ -103,8 +103,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "La tua sessione è scaduta. Accedi di nuovo e riprova.",
   "app.errors.subscriptionRequired": "Per caricare video serve un piano. Scegline uno nella pagina dei prezzi.",
-  "app.errors.quotaExceeded":
-    "Non ti restano abbastanza minuti in questo periodo per questo video. Passa a un piano superiore o aspetta il rinnovo dei minuti.",
+  "app.errors.quotaExceeded": "Non ti restano abbastanza minuti per questo video.",
   "app.errors.unreadableVideo":
     "Non riusciamo a leggere questo file video. Esportalo di nuovo come MP4 o MOV e ricaricalo.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -152,6 +151,8 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "Fino al {date}",
   "app.account.betaNext": "Nuovi minuti il {date}",
   "app.account.betaNote": "Conta la durata dei video che carichi. Modificare ed esportare non costa minuti.",
+  "app.account.betaNoteMin": "Conta la durata dei video che carichi, almeno {min} per video. Modificare ed esportare non costa minuti.",
+  "app.account.betaNoteExports": "Puoi esportare ogni video {n} volte.",
   "app.account.status.active": "Attivo · si rinnova il {date}",
   "app.account.status.activeNoDate": "Attivo",
   "app.account.status.trial": "Prova · primo pagamento il {date}",

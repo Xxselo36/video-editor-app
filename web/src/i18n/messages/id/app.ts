@@ -103,8 +103,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "Sesimu sudah berakhir. Silakan masuk lagi dan coba ulang.",
   "app.errors.subscriptionRequired": "Untuk mengunggah, kamu perlu paket. Pilih salah satu di halaman harga.",
-  "app.errors.quotaExceeded":
-    "Sisa menitmu di periode ini tidak cukup untuk video ini. Upgrade paketmu atau tunggu sampai kuotanya direset.",
+  "app.errors.quotaExceeded": "Sisa menitmu tidak cukup untuk video ini.",
   "app.errors.unreadableVideo":
     "Kami tidak bisa membaca file video ini. Ekspor ulang sebagai MP4 atau MOV, lalu unggah lagi.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -152,6 +151,8 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "Hingga {date}",
   "app.account.betaNext": "Menit baru pada {date}",
   "app.account.betaNote": "Yang dihitung adalah durasi video yang kamu unggah. Mengedit dan mengekspor tidak memakai menit.",
+  "app.account.betaNoteMin": "Yang dihitung adalah durasi video yang kamu unggah, minimal {min} per video. Mengedit dan mengekspor tidak memakai menit.",
+  "app.account.betaNoteExports": "Setiap video bisa kamu ekspor {n} kali.",
   "app.account.status.active": "Aktif · diperpanjang pada {date}",
   "app.account.status.activeNoDate": "Aktif",
   "app.account.status.trial": "Uji coba · pembayaran pertama pada {date}",

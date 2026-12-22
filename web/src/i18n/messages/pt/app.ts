@@ -100,8 +100,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.errors.saveEditsFailed": "Não foi possível salvar suas edições — verifique sua conexão e tente novamente.",
   "app.errors.signInRequired": "Sua sessão expirou. Faça login de novo e tente novamente.",
   "app.errors.subscriptionRequired": "Para enviar vídeos, você precisa de um plano. Escolha um na página de preços.",
-  "app.errors.quotaExceeded":
-    "Não há minutos suficientes neste período para este vídeo. Faça upgrade do seu plano ou aguarde a renovação.",
+  "app.errors.quotaExceeded": "Você não tem minutos suficientes para este vídeo.",
   "app.errors.unreadableVideo":
     "Não conseguimos ler este arquivo de vídeo. Exporte-o novamente como MP4 ou MOV e envie de novo.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -150,6 +149,8 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "Até {date}",
   "app.account.betaNext": "Novos minutos em {date}",
   "app.account.betaNote": "Conta a duração dos vídeos que você envia. Editar e exportar não gastam minutos.",
+  "app.account.betaNoteMin": "Conta a duração dos vídeos que você envia, no mínimo {min} por vídeo. Editar e exportar não gastam minutos.",
+  "app.account.betaNoteExports": "Você pode exportar cada vídeo {n} vezes.",
   "app.account.status.active": "Ativo · renova em {date}",
   "app.account.status.activeNoDate": "Ativo",
   "app.account.status.trial": "Período de teste · primeiro pagamento em {date}",

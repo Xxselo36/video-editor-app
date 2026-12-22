@@ -103,8 +103,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "आपका सेशन खत्म हो गया है। कृपया फिर से साइन इन करें और दोबारा कोशिश करें।",
   "app.errors.subscriptionRequired": "अपलोड करने के लिए प्लान चाहिए। कृपया प्राइसिंग पेज पर कोई प्लान चुनें।",
-  "app.errors.quotaExceeded":
-    "इस अवधि में इस वीडियो के लिए काफ़ी मिनट नहीं बचे हैं। कृपया अपना प्लान अपग्रेड करें या रीसेट होने तक इंतज़ार करें।",
+  "app.errors.quotaExceeded": "इस वीडियो के लिए आपके पास काफ़ी मिनट नहीं बचे हैं।",
   "app.errors.unreadableVideo":
     "हम यह वीडियो फ़ाइल पढ़ नहीं पाए। कृपया इसे MP4 या MOV में फिर से एक्सपोर्ट करके अपलोड करें।",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -152,6 +151,8 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "{date} तक",
   "app.account.betaNext": "नए मिनट {date} को",
   "app.account.betaNote": "आप जो वीडियो अपलोड करते हैं, उनकी लंबाई गिनी जाती है। एडिट और एक्सपोर्ट करने में मिनट ख़र्च नहीं होते।",
+  "app.account.betaNoteMin": "आप जो वीडियो अपलोड करते हैं, उनकी लंबाई गिनी जाती है, हर वीडियो के लिए कम से कम {min}। एडिट और एक्सपोर्ट करने में मिनट ख़र्च नहीं होते।",
+  "app.account.betaNoteExports": "हर वीडियो आप {n} बार एक्सपोर्ट कर सकते हैं।",
   "app.account.status.active": "एक्टिव · {date} को रिन्यू होगा",
   "app.account.status.activeNoDate": "एक्टिव",
   "app.account.status.trial": "ट्रायल · पहला पेमेंट {date} को",

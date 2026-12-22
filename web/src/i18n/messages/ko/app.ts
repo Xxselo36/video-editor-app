@@ -103,8 +103,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "세션이 만료됐어요. 다시 로그인한 후 시도해 주세요.",
   "app.errors.subscriptionRequired": "업로드하려면 요금제가 필요해요. 요금제 페이지에서 선택해 주세요.",
-  "app.errors.quotaExceeded":
-    "이번 기간에 남은 이용 시간이 이 영상에는 부족해요. 요금제를 업그레이드하거나 초기화될 때까지 기다려 주세요.",
+  "app.errors.quotaExceeded": "이 영상에는 남은 이용 시간이 부족해요.",
   "app.errors.unreadableVideo":
     "이 영상 파일을 읽을 수 없어요. MP4 또는 MOV로 다시 내보낸 후 업로드해 주세요.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -149,6 +148,8 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "{date}까지",
   "app.account.betaNext": "{date}에 새 이용 시간 제공",
   "app.account.betaNote": "업로드한 동영상의 길이만큼 차감돼요. 편집과 내보내기에는 차감되지 않아요.",
+  "app.account.betaNoteMin": "업로드한 동영상의 길이만큼 차감돼요(영상당 최소 {min}). 편집과 내보내기에는 차감되지 않아요.",
+  "app.account.betaNoteExports": "영상마다 {n}번 내보낼 수 있어요.",
   "app.account.status.active": "이용 중 · {date}에 갱신",
   "app.account.status.activeNoDate": "이용 중",
   "app.account.status.trial": "무료 체험 · {date}에 첫 결제",

@@ -103,8 +103,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "Twoja sesja wygasła. Zaloguj się ponownie i spróbuj jeszcze raz.",
   "app.errors.subscriptionRequired": "Do przesyłania potrzebujesz planu. Wybierz go na stronie z cennikiem.",
-  "app.errors.quotaExceeded":
-    "Za mało minut w tym okresie na ten film. Ulepsz plan albo poczekaj na odnowienie limitu.",
+  "app.errors.quotaExceeded": "Masz za mało minut na ten film.",
   "app.errors.unreadableVideo":
     "Nie udało się odczytać tego pliku wideo. Wyeksportuj go ponownie jako MP4 lub MOV i wgraj jeszcze raz.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -152,6 +151,8 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "Do {date}",
   "app.account.betaNext": "Nowe minuty: {date}",
   "app.account.betaNote": "Liczy się długość filmów, które przesyłasz. Edycja i eksport nie zużywają minut.",
+  "app.account.betaNoteMin": "Liczy się długość filmów, które przesyłasz, minimum {min} na film. Edycja i eksport nie zużywają minut.",
+  "app.account.betaNoteExports": "Każdy film możesz wyeksportować {n} razy.",
   "app.account.status.active": "Aktywny · odnawia się {date}",
   "app.account.status.activeNoDate": "Aktywny",
   "app.account.status.trial": "Okres próbny · pierwsza płatność {date}",

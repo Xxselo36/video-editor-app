@@ -108,8 +108,7 @@ export const enApp = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "Your session has ended. Please sign in again and retry.",
   "app.errors.subscriptionRequired": "Uploading needs a plan. Please choose one on the pricing page.",
-  "app.errors.quotaExceeded":
-    "Not enough minutes left this period for this video. Please upgrade your plan or wait for the reset.",
+  "app.errors.quotaExceeded": "You don't have enough minutes left for this video.",
   "app.errors.unreadableVideo":
     "We couldn't read this video file. Please export it again as MP4 or MOV and upload it.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -159,6 +158,9 @@ export const enApp = {
   "app.account.betaUntil": "Until {date}",
   "app.account.betaNext": "New minutes on {date}",
   "app.account.betaNote": "What counts is the length of the videos you upload. Editing and exporting cost no minutes.",
+  // … with a least charge per video, {min}: "1 minute"; then how often a video can be exported.
+  "app.account.betaNoteMin": "What counts is the length of the videos you upload, at least {min} per video. Editing and exporting cost no minutes.",
+  "app.account.betaNoteExports": "You can export each video {n} times.",
   "app.account.status.active": "Active · renews on {date}",
   "app.account.status.activeNoDate": "Active",
   "app.account.status.trial": "Trial · first payment on {date}",

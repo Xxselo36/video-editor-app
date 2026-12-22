@@ -104,8 +104,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.signInRequired": "Oturumun sona erdi. Lütfen tekrar giriş yap ve yeniden dene.",
   "app.errors.subscriptionRequired":
     "Yükleme için bir plan gerekiyor. Lütfen fiyatlandırma sayfasından bir plan seç.",
-  "app.errors.quotaExceeded":
-    "Bu dönem bu video için yeterli dakikan kalmadı. Lütfen planını yükselt veya sıfırlanmayı bekle.",
+  "app.errors.quotaExceeded": "Bu video için yeterli dakikan kalmadı.",
   "app.errors.unreadableVideo":
     "Bu video dosyasını okuyamadık. Lütfen MP4 veya MOV olarak yeniden dışa aktarıp yükle.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -152,6 +151,8 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "{date} tarihine kadar",
   "app.account.betaNext": "Yeni dakikalar: {date}",
   "app.account.betaNote": "Yüklediğin videoların süresi sayılır. Düzenlemek ve dışa aktarmak dakika harcamaz.",
+  "app.account.betaNoteMin": "Yüklediğin videoların süresi sayılır, video başına en az {min}. Düzenlemek ve dışa aktarmak dakika harcamaz.",
+  "app.account.betaNoteExports": "Her videoyu {n} kez dışa aktarabilirsin.",
   "app.account.status.active": "Aktif · {date} tarihinde yenilenir",
   "app.account.status.activeNoDate": "Aktif",
   "app.account.status.trial": "Deneme · ilk ödeme {date} tarihinde",

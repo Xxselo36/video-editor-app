@@ -103,8 +103,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
 
   "app.errors.signInRequired": "セッションが終了しました。もう一度サインインしてから、再度お試しください。",
   "app.errors.subscriptionRequired": "アップロードにはプランが必要です。料金ページでプランをお選びください。",
-  "app.errors.quotaExceeded":
-    "今期間の残り時間では、この動画を処理できません。プランをアップグレードするか、リセットまでお待ちください。",
+  "app.errors.quotaExceeded": "残りの利用時間では、この動画を処理できません。",
   "app.errors.unreadableVideo":
     "この動画ファイルを読み込めませんでした。MP4またはMOV形式で書き出し直してから、アップロードしてください。",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -149,6 +148,8 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "{date}まで",
   "app.account.betaNext": "{date}に新しい時間が追加",
   "app.account.betaNote": "カウントされるのは、アップロードした動画の長さです。編集と書き出しでは時間は減りません。",
+  "app.account.betaNoteMin": "カウントされるのは、アップロードした動画の長さです（1本につき最低{min}）。編集と書き出しでは時間は減りません。",
+  "app.account.betaNoteExports": "動画は1本につき{n}回書き出せます。",
   "app.account.status.active": "有効 · {date}に更新",
   "app.account.status.activeNoDate": "有効",
   "app.account.status.trial": "トライアル中 · {date}に初回のお支払い",

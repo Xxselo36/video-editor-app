@@ -103,8 +103,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (alleen bereikbaar als die zijn ingeschakeld)
   "app.errors.signInRequired": "Je sessie is verlopen. Log opnieuw in en probeer het nog eens.",
   "app.errors.subscriptionRequired": "Voor uploaden heb je een abonnement nodig. Kies er een op de prijzenpagina.",
-  "app.errors.quotaExceeded":
-    "Je hebt deze periode niet genoeg minuten meer voor deze video. Upgrade je abonnement of wacht tot je minuten weer worden aangevuld.",
+  "app.errors.quotaExceeded": "Je hebt niet genoeg minuten meer voor deze video.",
   "app.errors.unreadableVideo":
     "We konden dit videobestand niet lezen. Exporteer het opnieuw als MP4 of MOV en upload het nog een keer.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -152,6 +151,8 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "Tot {date}",
   "app.account.betaNext": "Nieuwe minuten op {date}",
   "app.account.betaNote": "De lengte van de video's die je uploadt telt. Bewerken en exporteren kosten geen minuten.",
+  "app.account.betaNoteMin": "De lengte van de video's die je uploadt telt, minstens {min} per video. Bewerken en exporteren kosten geen minuten.",
+  "app.account.betaNoteExports": "Je kunt elke video {n} keer exporteren.",
   "app.account.status.active": "Actief · wordt verlengd op {date}",
   "app.account.status.activeNoDate": "Actief",
   "app.account.status.trial": "Proefperiode · eerste betaling op {date}",

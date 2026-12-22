@@ -103,8 +103,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   // Accounts + billing (only reachable when they are switched on)
   "app.errors.signInRequired": "Ta session a expiré. Reconnecte-toi et réessaie.",
   "app.errors.subscriptionRequired": "L'envoi nécessite une offre. Choisis-en une sur la page des tarifs.",
-  "app.errors.quotaExceeded":
-    "Il ne te reste pas assez de minutes sur cette période pour cette vidéo. Passe à une offre supérieure ou attends la réinitialisation.",
+  "app.errors.quotaExceeded": "Il ne te reste pas assez de minutes pour cette vidéo.",
   "app.errors.unreadableVideo":
     "Impossible de lire ce fichier vidéo. Exporte-le à nouveau en MP4 ou MOV, puis renvoie-le.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
@@ -152,6 +151,8 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.account.betaUntil": "Jusqu’au {date}",
   "app.account.betaNext": "Nouvelles minutes le {date}",
   "app.account.betaNote": "C’est la durée des vidéos que tu importes qui compte. Modifier et exporter ne coûtent aucune minute.",
+  "app.account.betaNoteMin": "C’est la durée des vidéos que tu importes qui compte, au moins {min} par vidéo. Modifier et exporter ne coûtent aucune minute.",
+  "app.account.betaNoteExports": "Tu peux exporter chaque vidéo {n} fois.",
   "app.account.status.active": "Active · renouvellement le {date}",
   "app.account.status.activeNoDate": "Active",
   "app.account.status.trial": "Essai · premier paiement le {date}",
