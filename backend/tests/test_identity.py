@@ -6,9 +6,12 @@ backing off, the background paths reading the cache only, test auth's
 Placeholder addresses only."""
 from __future__ import annotations
 
+import http.server
 import io
 import json
+import pathlib
 import socket
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -101,6 +104,56 @@ def test_a_lookup_that_cant_say_is_none_and_logs_no_address(
     out = capsys.readouterr().out
     assert "[identity] Clerk user lookup failed" in out
     assert "@" not in out and "user_a" not in out
+
+
+class _CloudflareLike(http.server.BaseHTTPRequestHandler):
+    """Answers as the network in front of Clerk's API does: a client that
+    calls itself Python-urllib is refused (403, error 1010), whatever its
+    key; anybody else gets the user."""
+
+    def do_GET(self):
+        refused = "python-urllib" in self.headers.get("User-Agent", "").lower()
+        body = (b'{"error_code":1010}' if refused else json.dumps(
+            _clerk_user(urllib.parse.unquote(self.path.rsplit("/", 1)[-1]))
+        ).encode())
+        self.send_response(403 if refused else 200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def test_the_real_request_is_not_refused_for_its_client_name(monkeypatch):
+    """Over a real connection: Clerk's API refuses Python's default
+    client name, so no address was ever read and nobody had access."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
+                                             _CloudflareLike)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.setenv("CLERK_SECRET_KEY", "clerk-test-key")
+        monkeypatch.setenv("no_proxy", "127.0.0.1")
+        monkeypatch.setattr(identity, "CLERK_API",
+                            f"http://127.0.0.1:{server.server_port}/v1")
+        assert identity.lookup("user_a") == (ADDR, True)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
+
+
+def test_every_request_of_the_server_names_its_client():
+    """No module of the server sends a request under Python's default
+    name. (r2_setup.py is run by hand; Cloudflare's own API takes it.)"""
+    here = pathlib.Path(identity.__file__).parent
+    asks = {p.name for p in here.glob("*.py")
+            if "urllib.request.Request(" in p.read_text()}
+    assert {"billing.py", "identity.py", "provider_keys.py"} <= asks
+    assert [name for name in sorted(asks - {"r2_setup.py"})
+            if '"User-Agent"' not in (here / name).read_text()] == []
 
 
 def test_without_a_key_nothing_is_asked(clerk_http, monkeypatch):

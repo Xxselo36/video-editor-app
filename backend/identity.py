@@ -169,6 +169,10 @@ def normalize_email(raw: Any) -> str | None:
 # ── an account's identity ────────────────────────────────────────────
 
 CLERK_API = "https://api.clerk.com/v1"
+# What this server calls itself in a request. Never Python's default:
+# Cloudflare refuses "Python-urllib" for many services (403, error 1010)
+# — Clerk's API, Groq and Resend among them.
+USER_AGENT = "cleocuts-backend"
 # The Clerk Backend API call: its timeout, and after a failed one no new
 # call for that account for LOOKUP_BACKOFF_S (per process) — the cached
 # identity serves, and GET /me stays fast while Clerk is down.
@@ -265,7 +269,8 @@ def lookup(user_id: str) -> tuple[str | None, bool] | None:
     req = urllib.request.Request(
         f"{CLERK_API}/users/{urllib.parse.quote(user_id, safe='')}",
         headers={"Authorization": f"Bearer {key}",
-                 "Accept": "application/json"})
+                 "Accept": "application/json",
+                 "User-Agent": USER_AGENT})
     try:
         body = _send(req, LOOKUP_TIMEOUT_S)
     except urllib.error.HTTPError as e:
