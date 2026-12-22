@@ -18,7 +18,7 @@ describe("why a video failed", () => {
     // The codes a request is refused with before there is a video, or that
     // say nothing failed (backend/errors.py): never in the list.
     const elsewhere = new Set([
-      "already_rendering", "auth_required", "beta_full_today", "doc_not_ready", "not_in_review", "render_limit", "stale_rev", "too_many_active_jobs", "too_many_renders",
+      "already_rendering", "auth_required", "beta_full_today", "doc_not_ready", "export_limit", "not_in_review", "render_limit", "stale_rev", "too_many_active_jobs", "too_many_renders",
     ]);
     // What failed is all these say.
     const plain = new Set(["processing_failed", "render_failed"]);

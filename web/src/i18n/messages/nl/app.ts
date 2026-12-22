@@ -418,6 +418,8 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.mediaUnavailable": "De originele video is niet meer beschikbaar, dus dit project kan niet opnieuw bewerkt worden.",
   "app.errors.tooManyRenders": "Er lopen te veel exports. Wacht tot er een klaar is.",
   "app.errors.renderLimit": "Deze video heeft de exportlimiet voor vandaag bereikt. Probeer het morgen opnieuw.",
+  "app.errors.exportLimit": "Alle {limit} exports voor deze video zijn gebruikt.",
+  "app.errors.timelineTooLong": "Je video is te lang om te exporteren. Het maximum is {max}. Kort hem in en exporteer opnieuw.",
   "app.errors.staleRev": "Dit project is in een ander tabblad gewijzigd. Herlaad om de nieuwste versie te zien.",
   "app.errors.docNotReady": "Dit project is nog niet klaar. Probeer het zo meteen opnieuw.",
   "app.errors.refunded": "De minuten zijn teruggestort.",

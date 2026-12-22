@@ -442,6 +442,9 @@ export const enApp = {
   "app.errors.mediaUnavailable": "The original video is no longer available, so this project can't be edited again.",
   "app.errors.tooManyRenders": "Too many exports are running. Please wait until one has finished.",
   "app.errors.renderLimit": "This video has reached its export limit for today. Please try again tomorrow.",
+  // {limit}: how often one video can be exported (3). {max}: the longest export, "1:06:40".
+  "app.errors.exportLimit": "All {limit} exports for this video are used.",
+  "app.errors.timelineTooLong": "Your video is too long to export. The limit is {max}. Shorten it and export again.",
   "app.errors.staleRev": "This project was changed in another tab. Reload to see the latest version.",
   "app.errors.docNotReady": "This project isn't ready yet. Please try again in a moment.",
   "app.errors.refunded": "The minutes were credited back.",

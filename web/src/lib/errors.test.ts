@@ -50,6 +50,24 @@ describe("errorFromApi", () => {
 });
 
 describe("describeError", () => {
+  it("none of a video's exports left: how many there were", () => {
+    const e = new ApiError(409, "export_limit", { detail: "export_limit", limit: 3, code: "export_limit", params: { limit: 3 } });
+    expect(describeError(e, tDe)).toBe("Alle 3 Exporte für dieses Video sind genutzt.");
+    expect(describeError(e, tEn)).toBe("All 3 exports for this video are used.");
+    // (an answer without the number: no sentence with a hole in it)
+    expect(describeError(new ApiError(409, "export_limit", { detail: "export_limit", code: "export_limit", params: {} }), tEn)).toBe(
+      tEn("app.errors.generic"),
+    );
+  });
+
+  it("too long to export: the longest that goes, as the server says it, never rounded up", () => {
+    const e = (max_seconds: unknown) =>
+      new ApiError(400, "timeline_too_long", { detail: "timeline_too_long", code: "timeline_too_long", params: { max_seconds } });
+    expect(describeError(e(4000), tDe)).toBe("Dein Video ist zu lang für den Export. Es gehen bis zu 1:06:40. Kürze es und exportiere noch einmal.");
+    expect(describeError(e(179.98), tEn)).toBe("Your video is too long to export. The limit is 2:59. Shorten it and export again.");
+    expect(describeError(e(undefined), tEn)).toBe(tEn("app.errors.generic"));
+  });
+
   it("words a code in the viewer's language, with its numbers", () => {
     const e = new ApiError(400, "video_too_short", {
       detail: "video_too_short", code: "video_too_short", params: { min_seconds: 3 },

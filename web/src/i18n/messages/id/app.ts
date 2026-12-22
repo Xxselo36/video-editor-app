@@ -418,6 +418,8 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.errors.mediaUnavailable": "Video asli sudah tidak tersedia, jadi proyek ini tidak bisa diedit lagi.",
   "app.errors.tooManyRenders": "Terlalu banyak ekspor yang berjalan. Tunggu sampai salah satunya selesai.",
   "app.errors.renderLimit": "Video ini sudah mencapai batas ekspor hari ini. Coba lagi besok.",
+  "app.errors.exportLimit": "Semua {limit} ekspor untuk video ini sudah dipakai.",
+  "app.errors.timelineTooLong": "Videomu terlalu panjang untuk diekspor. Maksimalnya {max}. Persingkat, lalu ekspor lagi.",
   "app.errors.staleRev": "Proyek ini diubah di tab lain. Muat ulang untuk melihat versi terbaru.",
   "app.errors.docNotReady": "Proyek ini belum siap. Coba lagi sebentar lagi.",
   "app.errors.refunded": "Menitnya sudah dikembalikan.",

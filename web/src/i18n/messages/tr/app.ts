@@ -419,6 +419,8 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.mediaUnavailable": "Orijinal video artık mevcut değil, bu yüzden bu proje tekrar düzenlenemez.",
   "app.errors.tooManyRenders": "Çok fazla dışa aktarma sürüyor. Lütfen birinin bitmesini bekle.",
   "app.errors.renderLimit": "Bu video bugünkü dışa aktarma sınırına ulaştı. Lütfen yarın tekrar dene.",
+  "app.errors.exportLimit": "Bu video için {limit} dışa aktarmanın tümü kullanıldı.",
+  "app.errors.timelineTooLong": "Videon dışa aktarmak için çok uzun. En fazla {max} olabilir. Kısalt ve yeniden dışa aktar.",
   "app.errors.staleRev": "Bu proje başka bir sekmede değiştirildi. En son sürümü görmek için sayfayı yenile.",
   "app.errors.docNotReady": "Bu proje henüz hazır değil. Lütfen birazdan tekrar dene.",
   "app.errors.refunded": "Dakikalar hesabına geri yüklendi.",

@@ -419,6 +419,8 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.errors.mediaUnavailable": "La vidéo d'origine n'est plus disponible, ce projet ne peut donc plus être modifié.",
   "app.errors.tooManyRenders": "Trop d'exports sont en cours. Attends qu'un export soit terminé.",
   "app.errors.renderLimit": "Cette vidéo a atteint sa limite d'exports pour aujourd'hui. Réessaie demain.",
+  "app.errors.exportLimit": "Les {limit} exports de cette vidéo ont été utilisés.",
+  "app.errors.timelineTooLong": "Ta vidéo est trop longue pour l’export. Le maximum est de {max}. Raccourcis-la et exporte à nouveau.",
   "app.errors.staleRev": "Ce projet a été modifié dans un autre onglet. Recharge pour voir la dernière version.",
   "app.errors.docNotReady": "Ce projet n'est pas encore prêt. Réessaie dans un instant.",
   "app.errors.refunded": "Les minutes t'ont été recréditées.",

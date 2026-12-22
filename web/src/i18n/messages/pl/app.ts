@@ -418,6 +418,8 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.errors.mediaUnavailable": "Oryginalne wideo nie jest już dostępne, więc tego projektu nie można ponownie edytować.",
   "app.errors.tooManyRenders": "Trwa zbyt wiele eksportów. Poczekaj, aż jeden się zakończy.",
   "app.errors.renderLimit": "To wideo osiągnęło dzisiejszy limit eksportów. Spróbuj ponownie jutro.",
+  "app.errors.exportLimit": "Eksporty tego filmu są już wykorzystane: {limit} z {limit}.",
+  "app.errors.timelineTooLong": "Twój film jest za długi na eksport. Maksimum to {max}. Skróć go i wyeksportuj ponownie.",
   "app.errors.staleRev": "Ten projekt został zmieniony w innej karcie. Odśwież, aby zobaczyć najnowszą wersję.",
   "app.errors.docNotReady": "Ten projekt nie jest jeszcze gotowy. Spróbuj ponownie za chwilę.",
   "app.errors.refunded": "Minuty zostały zwrócone.",
