@@ -527,10 +527,12 @@ class _SlotQueue:
         """Take `job_id`'s place in line now, from the request handler,
         for `worker` (a thread about to start and call acquire(), which
         takes the place over). Returns the real position — concurrent
-        requests can't compute the same one — or None: a slot is free."""
+        requests can't compute the same one — or None: a slot is free.
+        Also for a job whose last worker still holds its slot (an export
+        tried again the moment the failed one is back in review, while
+        that one's thread clears up): this one waits for it."""
         with self._cond:
-            if (self._closed or job_id in self._running
-                    or job_id in self._waiting):
+            if self._closed or job_id in self._waiting:
                 return None
             self._waiting.append(job_id)
             self._owners[job_id] = worker
@@ -545,10 +547,12 @@ class _SlotQueue:
         """Block until `job_id` may run. on_wait(position) is called
         (without the lock) whenever its place in line changes; on_start()
         once it got a slot, before the others in line publish their new
-        places (_may_publish: two jobs never both show #1). False, with
-        nothing acquired, for a job that is already queued or running
-        (unless enqueue()d for this thread), and once the queue is
-        closed (shutdown)."""
+        places (_may_publish: two jobs never both show #1). A job has one
+        slot at a time: a worker enqueue()d while the job's last one
+        still holds it starts once that has let go (release) — they share
+        a workspace. False, with nothing acquired, for a job that is
+        already queued or running (unless enqueue()d for this thread),
+        and once the queue is closed (shutdown)."""
         with self._cond:
             if job_id in self._withdrawn:
                 self._withdrawn.discard(job_id)
@@ -571,12 +575,13 @@ class _SlotQueue:
                             self._withdrawn.discard(job_id)
                             return False
                         pos = self._position(job_id)
-                        if pos is None:
+                        if pos is None and job_id not in self._running:
                             self._waiting.remove(job_id)
                             self._running.add(job_id)
                             self._starting += 1
                             break
-                        if pos != reported and self._may_publish(job_id):
+                        if (pos is not None and pos != reported
+                                and self._may_publish(job_id)):
                             break
                         self._cond.wait()
                 if pos is None:
@@ -692,23 +697,20 @@ def _bytes_on_disk(entry: dict) -> int:
 
 # What the analysis of an R2 upload writes into its workspace
 # (_run_analyze_inner + pipeline.analyze_only): the downloaded source
-# (S); normalized.mp4, the mezz (M: libx264 crf 18 "fast" at the job's
-# resolution, 1080p by default — its size follows the length and the
-# resolution, not the upload); the 720p proxy (same pass) and the cut
-# preview. The source is deleted right after the normalize
+# (S); normalized.mp4, the mezz (M: libx264 crf 18 "fast" at 1080p — its
+# size follows the length, not the upload); the 720p proxy (same pass)
+# and the cut preview. The source is deleted right after the normalize
 # (on_normalized), so the peak is S + M (normalizing) or M + M' (SmartCam
 # writing its reframed copy next to the mezz), plus proxy + preview:
 # max(S, M) + M + small (S + M + small without SmartCam).
-# Measured (10 s clips through _normalize_orientation, 1080p mezz):
+# Measured (10 s clips through _normalize_orientation):
 # 4K30 / 4K60 HEVC phone clips (46 / 56 Mbit/s) → 9–11 Mbit/s mezz (0.2×
 # the upload); 1080p30 H.264 16 Mbit/s → 15; 1080p60 HEVC 18 → 16; a
 # pathological 1080p60 of pure sensor noise 33 → 45; proxy ≤ 0.6.
-# CLEO_DISK_MEZZ_MBPS (40) is M's ceiling at 1080p (scaled by pixel area
-# for 1440p / 4K jobs), CLEO_DISK_PREVIEW_MBPS (10) that of proxy +
-# preview together. Without a known length (a legacy body upload, a
-# streamed WebM) the need stays the old CLEO_DISK_FACTOR × S, and it is
-# never more than that either.
-_RES_SIDE = {"1080": 1920, "1440": 2560, "2160": 3840, "4k": 3840}
+# CLEO_DISK_MEZZ_MBPS (40) is M's ceiling, CLEO_DISK_PREVIEW_MBPS (10)
+# that of proxy + preview together. Without a known length (a legacy body
+# upload, a streamed WebM) the need stays the old CLEO_DISK_FACTOR × S,
+# and it is never more than that either.
 
 
 def _disk_factor() -> float:
@@ -724,7 +726,7 @@ def _disk_preview_mbps() -> float:
 
 
 def _disk_need(size: float | None, seconds: float | None = None,
-               resolution: Any = None, smartcam: bool = True) -> float:
+               smartcam: bool = True) -> float:
     """Bytes the analysis of an upload of `size` bytes and `seconds`
     length writes at its peak (see above); `smartcam` False (the job's
     settings ask for no reframe): no second mezz, S + M + small."""
@@ -736,9 +738,7 @@ def _disk_need(size: float | None, seconds: float | None = None,
         secs = 0.0
     if not (secs > 0 and math.isfinite(secs)):
         return legacy
-    side = _RES_SIDE.get(str(resolution or "1080").strip().lower(), 1920)
-    mezz = (secs * _disk_mezz_mbps() * 1e6 / 8
-            * (side / 1920) ** 2)
+    mezz = secs * _disk_mezz_mbps() * 1e6 / 8
     small = secs * _disk_preview_mbps() * 1e6 / 8
     peak = (max(size, mezz) + mezz) if smartcam else size + mezz
     return min(legacy, peak + small)
@@ -827,18 +827,17 @@ class _Inflight:
     def reserve_disk(self, token: str | None, size: float,
                      upload_path: str | None = None,
                      seconds: float | None = None,
-                     resolution: Any = None,
                      smartcam: bool = True) -> None:
         """Size-aware free-space check: what the upload's analysis will
-        write (_disk_need: from its length and resolution when known,
-        else CLEO_DISK_FACTOR (3.5) × the upload) must fit beside what
-        the other jobs in flight will still write, plus the
+        write (_disk_need: from its length when known, else
+        CLEO_DISK_FACTOR (3.5) × the upload) must fit beside what the
+        other jobs in flight will still write, plus the
         CLEO_MIN_FREE_GB floor — so parallel uploads can't all pass the
         same check. The editor's proxy cache (on the same disk) is
         emptied first when that makes it fit. Recorded under `token`
         (None = only check, for presign / multipart init). Raises 507
         server_storage_full (DiskRefusal)."""
-        need = _disk_need(size, seconds, resolution, smartcam)
+        need = _disk_need(size, seconds, smartcam)
         for attempt in (1, 2):
             # The filesystem is scanned WITHOUT the lock: the event loop
             # takes it too (admit / attach / release), and a scan per
@@ -929,9 +928,15 @@ class _Inflight:
             entry.update(job_id=job_id, thread=thread)
             self._entries[job_id] = entry
 
-    def release(self, key: str) -> None:
+    def release(self, key: str,
+                worker: threading.Thread | None = None) -> None:
+        """`worker`: only while the entry is this thread's (track) — the
+        job's next run has one of its own under the same key."""
         with self._lock:
-            self._entries.pop(key, None)
+            entry = self._entries.get(key)
+            if entry is not None and (worker is None
+                                      or entry["thread"] is worker):
+                del self._entries[key]
 
     def job_ids(self) -> set[str]:
         """Jobs with a live worker thread (analysis or render, also
@@ -1110,7 +1115,7 @@ async def lifespan(app_: FastAPI):
         # with the process. Surface it as a real error so the frontend
         # can show a retry button instead of polling forever, refund it
         # and free its files.
-        stuck = _mark_stuck_and_refund()
+        stuck = _mark_stuck()
         if stuck:
             print(f"[startup] marked {stuck} stuck job(s) as error "
                   f"(container restart)", flush=True)
@@ -1826,15 +1831,7 @@ def _hourly() -> None:
     except Exception as e:
         print(f"[claims] sweep failed: {e}", flush=True)
     _exports_maintenance()
-    try:
-        # With the task queue the reaper settles lost work (leases);
-        # this sweep would fail jobs that are only waiting in line.
-        n = 0 if taskq.enabled() else _sweep_orphaned_jobs()
-        if n:
-            print(f"[jobs] settled {n} running job(s) whose worker is "
-                  "gone", flush=True)
-    except Exception as e:
-        print(f"[jobs] orphaned-job sweep failed: {e}", flush=True)
+    _settle_lost_jobs()
     try:
         _backup_tick()
     except Exception as e:
@@ -1873,15 +1870,33 @@ def _hourly() -> None:
         _log_error(f"[events] pruning failed: {e}")
 
 
+def _settle_lost_jobs() -> None:
+    """_sweep_orphaned_jobs without the task queue (with it the reaper
+    settles lost work by its leases; the sweep would fail jobs that only
+    wait in line). Never raises."""
+    if taskq.enabled():
+        return
+    try:
+        n = _sweep_orphaned_jobs()
+        if n:
+            print(f"[jobs] settled {n} running job(s) whose worker is "
+                  "gone", flush=True)
+    except Exception as e:
+        print(f"[jobs] orphaned-job sweep failed: {e}", flush=True)
+
+
 def _retention_loop() -> None:
     """Hourly: retention, stale claims, orphaned jobs, the Postgres
     backup, the Modal volume sweep, the weekly media orphan sweep and
-    the backfill. Every _GC_TICK_S (5 min): the media GC."""
+    the backfill. Every _GC_TICK_S (5 min): the media GC and, with
+    accounts on, orphaned jobs too (the exports a boot left alone)."""
     last_hourly = float("-inf")
     while True:
         if time.monotonic() - last_hourly >= 3600:
             last_hourly = time.monotonic()
             _hourly()
+        elif auth.auth_enabled():
+            _settle_lost_jobs()
         try:
             run_media_gc()
         except Exception as e:
@@ -1892,15 +1907,6 @@ def _retention_loop() -> None:
 # ── Minutes quota (backend/accounts.py) ──────────────────────────────
 # Charged once, at POST /jobs, from the probed length of the upload;
 # trued up after analysis; refunded only when WE failed.
-
-
-def _bills(user: User | None) -> bool:
-    """Does billing count this caller's exports (the fair-use share,
-    _charge_render / _export_fields)? Not with auth off, not for the
-    service user, not while billing is off. Whether an upload's minutes
-    count: access.metered / access.enforced (the access gate or
-    billing)."""
-    return user is not None and not user.is_service and billing.enabled()
 
 
 def _to_float(value: str) -> float:
@@ -2163,6 +2169,15 @@ def _sweep_stale_claims(now: float | None = None) -> int:
 _ORPHAN_STALE_S = 600.0
 
 
+def _mark_stuck() -> int:
+    """WP1 boot: store.mark_stuck_as_error. With accounts on, an export
+    written to a moment ago is left alone: while a deploy overlaps, the
+    process before this one may still render it. The sweep settles it
+    once nothing has written to it for _ORPHAN_STALE_S."""
+    return store.mark_stuck_as_error(
+        exports_idle_s=_ORPHAN_STALE_S if auth.auth_enabled() else 0.0)
+
+
 def _sweep_orphaned_jobs(now: float | None = None) -> int:
     """Settle running jobs whose worker is gone (see _ORPHAN_STALE_S)
     instead of leaving them 'processing' until the next deploy (DELETE
@@ -2184,7 +2199,6 @@ def _sweep_orphaned_jobs(now: float | None = None) -> int:
                                error="container_restart",
                                error_code="render_failed",
                                queue_position=None):
-                _refund_render(job.id, job.render_gen)
                 settled += 1
             continue
         if not _refund(job.id, "container_restart"):
@@ -2253,8 +2267,10 @@ def _clean_interrupted() -> None:
               flush=True)
 
 
-# Values backend.pipeline understands; anything else falls back to its
-# defaults. 1080 is what the web app sends; 4K stays opt-in.
+# Every video is analysed and exported at 1080p at most (backend/
+# pipeline.py). 1080 is what the web app sends; who asks for more (a page
+# or a script from before Dec 2026) gets that too, not an error. Anything
+# else is dropped.
 _RESOLUTIONS = ("1080", "1440", "2160", "4k")
 _SMARTCAM_FORMATS = ("portrait", "landscape")
 
@@ -2307,7 +2323,7 @@ def _clean_settings(parsed: dict, user: User | None,
     resolution = parsed.get("resolution")
     if (isinstance(resolution, (str, int)) and not isinstance(resolution, bool)
             and str(resolution).strip().lower() in _RESOLUTIONS):
-        out["resolution"] = str(resolution).strip().lower()
+        out["resolution"] = "1080"
     formats = parsed.get("output_formats")
     if isinstance(formats, list):
         out["output_formats"] = list(dict.fromkeys(
@@ -2536,6 +2552,9 @@ def public_config() -> dict[str, Any]:
                 "max_short_side": length_cap.LIGHT_MAX_SHORT_SIDE,
                 "max_fps": length_cap.LIGHT_MAX_FPS,
             },
+            # Where minutes count, an upload is charged at least this many
+            # seconds (accounts.charged_seconds). 0: just its length.
+            "min_charge_seconds": accounts.min_charge_seconds(),
         },
         "formats": list(EXPORT_FORMATS),
         # v1 engine presets (the configure screen's picker). `scripts`:
@@ -2552,8 +2571,11 @@ def public_config() -> dict[str, Any]:
         # What the upload may name as its spoken language (UX6); "auto"
         # = Whisper detects it.
         "spoken_languages": ["auto", *SPOKEN_LANGUAGES],
-        # Renders are free today: no fair-use count (UX11).
-        "free_renders": None,
+        # How often a video can be exported (backend/exports.py). None:
+        # no limit (accounts off, or it is switched off). Whether one
+        # holds for a caller: exports_limit of GET /jobs/{id}.
+        "exports_per_video": (exports.exports_per_video() or None
+                              if auth.auth_enabled() else None),
         "billing": {"enabled": billing.enabled()},
         # Incident banner (UX20: admin-editable).
         "incident": None,
@@ -3055,14 +3077,14 @@ def _analysis_refused(job_id: str, job_dir: Path, exc: AnalysisRefused,
                   store_=None if deleted else where)
 
 
-def _render_failed(job_id: str, exc: Exception, gen: int | None = None,
+def _render_failed(job_id: str, exc: Exception, gen: int,
                    started_at: float | None = None) -> None:
-    """A render failed (or its result couldn't be saved): back to review
-    instead of a dead 'error' — the user's edits and the source are
-    still on disk, so they can open the editor and render again without
-    re-uploading. Raises when that can't be written (the sweep settles
-    the job later). `gen` / `started_at` (time.time() of the request)
-    only go into the render_failed event. A job deleted meanwhile
+    """Export `gen` failed (or its result couldn't be saved): back to
+    review instead of a dead 'error' — the user's edits and the source
+    are still on disk, so they can open the editor and render again
+    without re-uploading. Raises when that can't be written (the sweep
+    settles the job later). `started_at` (time.time() of the request)
+    only goes into the render_failed event. A job deleted meanwhile
     (_note_deleted) has nothing to settle."""
     if _deleted_meanwhile(job_id):
         print(f"[job {job_id}] render stopped: the job was deleted",
@@ -3074,11 +3096,10 @@ def _render_failed(job_id: str, exc: Exception, gen: int | None = None,
           f"{errors.failure_frames(exc)}", flush=True)
     observability.capture(exc, job_id=job_id, phase="render")
     # message "render_failed": what clients before UX5 look for.
-    _db_retry(job_id, "saving the failure", store.update, job_id,
-              status="awaiting_review", progress=100.0,
-              message="render_failed", error=str(exc)[:500],
-              error_code=code, error_params={})
-    _refund_render(job_id, gen)
+    _write_export(job_id, gen, "saving the failure",
+                  status="awaiting_review", progress=100.0,
+                  message="render_failed", error=str(exc)[:500],
+                  error_code=code, error_params={})
     _record_event("render_failed", job_id, code=code, gen=gen,
                   wall_s=_since(started_at))
 
@@ -3354,8 +3375,10 @@ def _run_render(
     job_id: str,
     edited_subtitles: list,
     disabled_cuts: list[int] | None = None,
+    gen: int | None = None,
 ) -> None:
-    """Worker thread: wait in line for a render slot, then render."""
+    """Worker thread: wait in line for a render slot, then render export
+    `gen` (the generation POST /render gave it)."""
     requested_at = time.time()  # the thread starts with POST /render
     try:
         if not _RENDER_SLOTS.acquire(
@@ -3367,11 +3390,11 @@ def _run_render(
         try:
             with costs.tracking(job_id, "render"):
                 _run_render_inner(job_id, edited_subtitles, disabled_cuts,
-                                  requested_at=requested_at)
+                                  requested_at=requested_at, gen=gen)
         finally:
             _RENDER_SLOTS.release(job_id)
     finally:
-        _INFLIGHT.release(job_id)
+        _INFLIGHT.release(job_id, threading.current_thread())
 
 
 # The post caption + hashtags (one LLM call: up to its timeout × (1 +
@@ -3408,14 +3431,16 @@ def _social_caption(subtitles: list, language: str | None
     return social, usage
 
 
-def _social_result(job_id: str, future) -> dict:
+def _social_result(job: Job, future) -> dict:
     """The caption of `future` (_social_caption), its usage merged into
-    this thread's costs — or none if it isn't there in _SOCIAL_WAIT_S."""
+    this thread's costs — or none if it isn't there in _SOCIAL_WAIT_S
+    (what it used is booked once it ends)."""
     try:
         social, usage = future.result(timeout=_SOCIAL_WAIT_S)
     except Exception as e:
-        print(f"[job {job_id}] social-caption skipped: "
+        print(f"[job {job.id}] social-caption skipped: "
               f"{type(e).__name__}: {e}", flush=True)
+        costs.book_helper(job, "render", future)
         return dict(_NO_SOCIAL)
     costs.merge(usage)
     return social if isinstance(social, dict) else dict(_NO_SOCIAL)
@@ -3426,28 +3451,35 @@ def _run_render_inner(
     edited_subtitles: list,
     disabled_cuts: list[int] | None = None,
     requested_at: float | None = None,
+    gen: int | None = None,
 ) -> None:
     """Worker: render + concat into final MP4. Its state writes ride out
     a short database outage (_db_retry); if they still fail the thread
     ends, and _sweep_orphaned_jobs sends the job back to review later.
     `requested_at` (time.time() of POST /render, else now) is where the
-    render events measure the wait from."""
+    render events measure the wait from; `gen` the export's generation
+    (else the job's)."""
     requested_at = requested_at or time.time()
     _register_active(job_id)
     progress: _ProgressWriter | None = None
     ws = _workspace(job_id, "render")
     out_prefix: str | None = None
+    social_future = None
     try:
         job = _db_retry(job_id, "reading the job", store.get, job_id)
         if job is None:
             return
+        gen = gen or max(1, int(job.render_gen or 0))
+        if not _write_export(job_id, gen, "starting the render",
+                             status="processing", **errors.stage_fields(
+                                 errors.stage_message("render.prepare",
+                                                      "Rendering…")),
+                             progress=1.0, queue_position=None,
+                             render_started_at=time.time()):
+            print(f"[job {job_id}] export r{gen} was settled while it "
+                  "waited — not rendered", flush=True)
+            return
         progress = _ProgressWriter(job_id)
-        _db_retry(job_id, "starting the render", store.update, job_id,
-                  status="processing", **errors.stage_fields(
-                      errors.stage_message("render.prepare", "Rendering…")),
-                  progress=1.0, queue_position=None,
-                  render_started_at=time.time())
-        gen = max(1, int(job.render_gen or 0))
         out_prefix = f"{media.job_prefix(job_id)}r{gen}/"
         where = media.store_of(job)
         work_started = time.time()
@@ -3455,17 +3487,21 @@ def _run_render_inner(
         try:
             if not job.has_mezz():
                 raise FileNotFoundError("the render source is gone")
-            # The post text, as before; a v2 export keeps one made from
-            # the same transcript and cut (exports.keep_social).
-            social_future = (None if exports.keep_social(job, edited_subtitles)
-                             else _SOCIAL_POOL.submit(_social_caption,
-                                                      edited_subtitles,
-                                                      job.language))
             mezz_key = job.mezz_key or _backfill_mezz(job, progress, where)
             # UT4: pins the job's caption engine at its first render;
             # a v2 spec only when captions_v2.decide() says so.
             captions = captions_v2.prepare_render(store, job_id, job,
                                                   edited_subtitles)
+            # A timeline the render can't read fails here: before the
+            # LLM calls (the post text, the hook moments) are paid for.
+            pipeline._prepare_render(job.segments, job.settings,
+                                     job.cut_ranges, disabled_cuts,
+                                     job.duration)
+            # The post text, as before; a v2 export keeps one made from
+            # the same transcript and cut (exports.keep_social).
+            if not exports.keep_social(job, edited_subtitles):
+                social_future = _SOCIAL_POOL.submit(
+                    _social_caption, edited_subtitles, job.language)
             # Deleted meanwhile: it stops (a call on Modal is cancelled).
             stop = ({"cancel_check": lambda: _deleted_meanwhile(job_id)}
                     if _accepts(pipeline.render_to_keys, "cancel_check")
@@ -3492,6 +3528,8 @@ def _run_render_inner(
             )
         except Exception as e:
             progress.close()
+            # Paid for, though nobody uses it now: booked by itself.
+            costs.book_helper(job, "render", social_future)
             # Partial outputs of this generation — not before a Modal
             # call that wasn't really stopped (_cancel_modal_call doesn't
             # kill its container) can't write there any more.
@@ -3500,7 +3538,7 @@ def _run_render_inner(
             return
         # Social caption / hashtags from the (possibly edited)
         # transcript, written meanwhile. Soft-fails to none.
-        social = (_social_result(job_id, social_future)
+        social = (_social_result(job, social_future)
                   if social_future is not None else None)
         progress.close()
         try:
@@ -3512,12 +3550,19 @@ def _run_render_inner(
                 return
             done, superseded = _render_commit(cur, result, out_prefix, social,
                                               edited_subtitles)
-            _db_retry(job_id, "saving the render", store.update, job_id,
-                      **done)
+            if not _write_export(job_id, gen, "saving the render", **done):
+                print(f"[job {job_id}] export r{gen} finished, but was "
+                      "settled meanwhile — not saved, its files queued for "
+                      "deletion", flush=True)
+                _gc_later([out_prefix], _render_gc_delay_s(), store_=where)
+                return
         except Exception as e:
-            _gc_later([out_prefix], _render_gc_delay_s(), store_=where)
-            _render_failed(job_id, e, gen, requested_at)
-            return
+            saved = _export_saved(job_id, out_prefix)
+            if saved is False:
+                _gc_later([out_prefix], _render_gc_delay_s(), store_=where)
+            if not saved:
+                _render_failed(job_id, e, gen, requested_at)
+                return
         _record_event("render_done", job_id, gen=gen,
                       wall_s=_since(requested_at),
                       work_s=_since(work_started),
@@ -3530,6 +3575,56 @@ def _run_render_inner(
             progress.close()
         _drop_workspace(ws)
         _release_active(job_id)
+
+
+def _write_export(job_id: str, gen: int, what: str, **fields: Any) -> bool:
+    """A write of export `gen`'s worker to its job: its start, its
+    result, its failure. With accounts on only while that export is the
+    one the job runs: another process may have taken it for interrupted
+    and sent the project back to review — it doesn't count then, so its
+    video isn't kept and it ends no later export either. False when the
+    write came too late (or the job is gone); True also when a try before
+    got through and only its answer was lost. Accounts off: written
+    whatever became of the export, as ever."""
+    if not auth.auth_enabled():
+        _db_retry(job_id, what, store.update, job_id, **fields)
+        return True
+    prefix = f"{media.job_prefix(job_id)}r{gen}/"
+    saved = False
+
+    def change(cur: Job) -> dict | None:
+        nonlocal saved
+        saved = _has_export(cur, prefix)
+        return fields if _runs_export(cur, gen) else None
+    return (_db_retry(job_id, what, store.modify, job_id, change) is not None
+            or saved)
+
+
+def _runs_export(job: Job, gen: int | None) -> bool:
+    """Is export `gen` (None: whichever) the one the job is rendering?
+    Accounts off: whichever it renders, as ever."""
+    return job.status == "processing" and (
+        gen is None or not auth.auth_enabled()
+        or max(1, int(job.render_gen or 0)) == gen)
+
+
+def _has_export(job: Job, prefix: str) -> bool:
+    """Does the job have the video of the export under `prefix`?"""
+    return any(k.startswith(prefix) for k in (job.output_keys or {}).values())
+
+
+def _export_saved(job_id: str, prefix: str) -> bool | None:
+    """The write that saves an export raised in the end: is it saved all
+    the same, and only the answer never came? Then it counts, so its files
+    must stay. None: can't tell (the job can't be read). Accounts off: no,
+    as ever."""
+    if not auth.auth_enabled():
+        return False
+    try:
+        job = store.get(job_id)
+    except Exception:
+        return None
+    return job is not None and _has_export(job, prefix)
 
 
 def _render_commit(cur: Job, result: dict, out_prefix: str,
@@ -3555,8 +3650,8 @@ def _render_commit(cur: Job, result: dict, out_prefix: str,
         thumb_key=thumb["key"] if thumb else None,
         hook_clips=hook_clips,
         media_bytes=media_bytes,
-        # UX11: a successful user export (the fair-use counter) and what
-        # its SRT / VTT files are made of.
+        # UX11: one more export that ended with a video (exports_done)
+        # and what its SRT / VTT files are made of.
         renders_ok=int(cur.renders_ok or 0) + 1,
         export_captions=exports.export_captions(
             subtitles, cur, exports.doc_offset_ms(cur)),
@@ -3659,14 +3754,14 @@ def _queue_soft_check(user: User | None) -> None:
 
 
 def _queue_disk_check(size: float | None, seconds: float | None = None,
-                      resolution: Any = None, smartcam: bool = True) -> None:
+                      smartcam: bool = True) -> None:
     """Queue mode with the local ingest executor: could this upload's
     analysis (_disk_need + CLEO_MIN_FREE_GB) fit on this box at all? 507
     otherwise. Each analysis also waits for room before it is dispatched
     (_QueueOps.local_room). Nothing with Modal."""
     if taskq.executor("ingest") != "local":
         return
-    need = _disk_need(size, seconds, resolution, smartcam)
+    need = _disk_need(size, seconds, smartcam)
     free = shutil.disk_usage(_TMP_ROOT).free
     if free < need + _MIN_FREE_BYTES:
         print(f"[jobs] refusing upload: {free / 1e9:.1f} GB free, "
@@ -3705,7 +3800,6 @@ def _queue_admit(job_id: str, user: User | None, parsed: dict, plan: str,
                "size": float(size or 0.0),
                # What _disk_need sized the admission by (local_room
                # dispatches by the same formula).
-               "resolution": parsed.get("resolution"),
                "smartcam": bool(pipeline.smartcam_plan(parsed)[0]),
                **({"unprobed": True} if unprobed else {})}
     fields = dict(settings=parsed, plan=plan, status="processing",
@@ -3728,46 +3822,22 @@ _RENDER_STARTED = errors.stage_fields(
     errors.stage_message("render.prepare", "Rendering…"))
 
 
-def _queue_start_render(job_id: str, edited: list | None, disabled_cuts: list,
-                        owner_id: str | None, plan: str | None,
-                        before: dict | None = None,
-                        v2: bool = False,
-                        units_of: Callable[[Job], list | None] | None = None,
-                        quality: str | None = None,
-                        ) -> int | None:
-    """POST /render: the compare-and-set to processing and the render
-    task, in one transaction. None: not in review (409), or `units_of`
-    declined. `before` gets the job as it was ("job"). `units_of(job)`:
-    the render's captions taken from the job the compare-and-set reads,
-    instead of `edited` (the stored source); None leaves the job as it
-    is."""
-    sent: dict[str, Any] = {"subtitles": edited}
-
-    def _start(cur: Job) -> dict | None:
-        if cur.status != "awaiting_review":
-            return None
-        if units_of is not None:
-            units = units_of(cur)
-            if units is None:
-                return None
-            sent["subtitles"] = units
-        if before is not None:
-            before["job"] = copy.deepcopy(cur)
-        return dict(status="processing", **_RENDER_STARTED, progress=1.0,
-                    **errors.no_error(), queue_position=None,
-                    render_gen=int(cur.render_gen or 0) + 1,
-                    **_render_start_fields(cur, v2, quality))
-
+def _queue_start_render(job: Job, start: Callable[[Job], dict | None],
+                        sent: dict[str, Any]) -> int | None:
+    """POST /render: its compare-and-set (`start`) and the render task, in
+    one transaction. The task gets what `sent` holds by then (subtitles,
+    disabled_cuts) and the generation `start` gave the export. None:
+    `start` declined, or a render task of the job is active."""
     def _payload(written: dict | None) -> dict:
-        return {"v": taskq.WORKER_PROTOCOL, "job_id": job_id,
+        return {"v": taskq.WORKER_PROTOCOL, "job_id": job.id,
                 "gen": int((written or {}).get("render_gen") or 1),
                 "subtitles": sent["subtitles"],
-                "disabled_cuts": disabled_cuts}
+                "disabled_cuts": sent["disabled_cuts"]}
     try:
         task_id, written = _tasks().enqueue(
-            job_id, "render", _payload, owner_id=owner_id, plan=plan,
-            sort_offset_s=taskq.priority_offset_s(plan),
-            max_attempts=taskq.max_attempts(), job_change=_start)
+            job.id, "render", _payload, owner_id=job.owner_id, plan=job.plan,
+            sort_offset_s=taskq.priority_offset_s(job.plan),
+            max_attempts=taskq.max_attempts(), job_change=start)
     except taskq.TaskActive:
         return None
     return task_id if written is not None else None
@@ -3816,7 +3886,6 @@ class _QueueOps:
                                    error="container_restart",
                                    error_code="render_failed",
                                    queue_position=None):
-                    _refund_render(job.id, job.render_gen)
                     moved += 1
                 continue
             where = media.store_of(job)
@@ -4017,11 +4086,12 @@ class _QueueOps:
                                   job_id=job.id, phase="render")
         else:
             code, error = r["job_code"], str(r.get("error") or t.last_error)
-        if store.update_if(job.id, "processing", status="awaiting_review",
-                           progress=100.0, message="render_failed",
-                           error=error[:500], error_code=code,
-                           error_params={}):
-            _refund_render(job.id, gen)
+        # (Settled before this leader took over, the project may render its
+        # next export already: that one goes on.)
+        store.modify(job.id, lambda cur: dict(
+            status="awaiting_review", progress=100.0, message="render_failed",
+            error=error[:500], error_code=code, error_params={})
+            if _runs_export(cur, gen) else None)
         return ("render_failed", job.id, {
             "code": code, "gen": gen, "wall_s": _wall_s(t),
             "test": bool((job.settings or {}).get("_cost_test"))})
@@ -4044,7 +4114,7 @@ class _QueueOps:
         for t in tasks:
             p = t.payload or {}
             need = _disk_need(float(p.get("size") or 0.0), p.get("charged_s"),
-                              p.get("resolution"), p.get("smartcam", True))
+                              p.get("smartcam", True))
             if free - need < _MIN_FREE_BYTES:
                 break
             free -= need
@@ -4372,9 +4442,9 @@ def _refusals(where: str, user: User | None, size: Any = None,
 def multipart_init(payload: dict, request: Request,
                    user: User | None = Depends(current_user)):
     """Start a resumable upload: {filename, content_type, size, duration?,
-    width?, height?, fps?, resolution?} → {ticket, storage_key,
-    part_size, parts_total, expires_at, parts: [{part_number, url}] (the
-    first up to 8)}. Refuses like /uploads/presign, in the same order:
+    width?, height?, fps?} → {ticket, storage_key, part_size,
+    parts_total, expires_at, parts: [{part_number, url}] (the first up to
+    8)}. Refuses like /uploads/presign, in the same order:
     401 / 403 no_access (the access gate) / 402, 400 size_required /
     empty_file (size 0), 413, 429 usage_limit / 503 beta_full_today
     (the cost gate: the daily spend cap, or the per-account guard), 429 /
@@ -4412,11 +4482,10 @@ def _multipart_init(payload: dict, request: Request, user: User | None):
     exempt = access.limits_exempt(user)
     if taskq.enabled():
         _queue_soft_check(user)
-        _queue_disk_check(size, duration or None, payload.get("resolution"))
+        _queue_disk_check(size, duration or None)
     else:
         _INFLIGHT.check(user, exempt=exempt)
-        _INFLIGHT.reserve_disk(None, size, seconds=duration or None,
-                               resolution=payload.get("resolution"))
+        _INFLIGHT.reserve_disk(None, size, seconds=duration or None)
     if not storage.r2_available():
         raise _no_direct_upload()
     counted = _check_init_rate(user, request, exempt=exempt)
@@ -4760,12 +4829,11 @@ def _presign_upload(payload: dict, user: User | None,
     if taskq.enabled():
         _queue_soft_check(user)
         if size > 0:
-            _queue_disk_check(size, duration or None, payload.get("resolution"))
+            _queue_disk_check(size, duration or None)
     else:
         _INFLIGHT.check(user, exempt=exempt)
         if size > 0:
-            _INFLIGHT.reserve_disk(None, size, seconds=duration or None,
-                                   resolution=payload.get("resolution"))
+            _INFLIGHT.reserve_disk(None, size, seconds=duration or None)
     if not r2_available():
         raise _no_direct_upload()
     # A URL only with the size, signed into it (R2 refuses another
@@ -5096,7 +5164,7 @@ async def _accept_upload(
             # sized by its length when known (_disk_need), so after the
             # header probe; the upload stays for a retry on 507.
             disk_seconds = seconds
-            disk = dict(seconds=seconds, resolution=parsed.get("resolution"),
+            disk = dict(seconds=seconds,
                         smartcam=pipeline.smartcam_plan(parsed)[0])
             if queue:
                 await run_in_threadpool(functools.partial(
@@ -8044,19 +8112,37 @@ def _max_edit_segments() -> int:
     return max(1, _env_int("CLEO_MAX_EDIT_SEGMENTS", 2000))
 
 
-def _check_timeline_length(segments, duration: float,
-                           settings: dict | None = None) -> None:
-    """A timeline may repeat parts of the source (trimmed clips can
-    overlap), but not balloon: at most twice the source (+ 1 min) — the
-    preview rebuild encodes all of it. A source of unknown length counts
-    as long as the length cap of the job's class (`settings`, the job's:
-    backend/length_cap.py). 400 timeline_too_long."""
+def _timeline_limit(duration: float, settings: dict | None = None) -> float:
+    """The most seconds a timeline may have: it may repeat parts of the
+    source (trimmed clips can overlap), but not balloon — twice the source
+    (+ 1 min). A source of unknown length counts as long as the length cap
+    of the job's class (`settings`, the job's: backend/length_cap.py)."""
     source = (duration if duration > 0 else
               _max_minutes(length_cap.job_is_light(settings)) * 60)
-    limit = 2 * source + 60
+    return 2 * source + 60
+
+
+def _check_timeline_length(segments, duration: float,
+                           settings: dict | None = None) -> None:
+    """400 timeline_too_long for a timeline save over _timeline_limit, in
+    source seconds: the preview rebuild encodes all of them, whatever the
+    clips' speed. How long its export plays is looked at when one starts
+    (_ExportRules.too_long)."""
+    limit = _timeline_limit(duration, settings)
     if sum(float(e) - float(s) for s, e in segments) > limit:
         raise ApiRefusal(400, "timeline_too_long",
                          max_seconds=_plain(round(limit, 3)))
+
+
+def _refuse_overtaken(cur: Job) -> None:
+    """Under a timeline save's row lock: 409 when an export started since
+    the save read the project (a double tap, another tab), as for one that
+    comes a moment later — the export renders the timeline it was checked
+    with (_ExportRules). Accounts off: the save lands in the running
+    export, as ever."""
+    if auth.auth_enabled() and cur.status != "awaiting_review":
+        raise HTTPException(
+            409, f"job not in review state (status={cur.status})")
 
 
 class _SavedTimeline:
@@ -8124,6 +8210,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
     def _save(cur: Job) -> dict | None:
         # On the stored job, under its row lock: settings merged into
         # what is there now, not into what we read above.
+        _refuse_overtaken(cur)
         cur_rev = float(cur.edit_rev or 0)
         if revs is not None and (revs[0] != cur_rev or revs[1] <= cur_rev):
             stale["rev"] = cur_rev
@@ -8417,6 +8504,7 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         # On the stored job, under its row lock (store.modify): the new
         # scene cuts go next to the cut_ranges stored now, and settings
         # are merged into the stored ones.
+        _refuse_overtaken(cur)
         old_cut_ranges = list(cur.cut_ranges or [])
         next_id = (max((c.get("id", 0) for c in old_cut_ranges),
                        default=-1)) + 1
@@ -8452,8 +8540,8 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
 
 
 # ── UX11: exports after the first one (backend/exports.py) ──────────
-# Re-edit (POST /reopen), fair use, the caps, the instant export of a
-# speculative render, and what the Done view needs (post text, SRT /
+# Re-edit (POST /reopen), the export limit, the caps, the instant export
+# of a speculative render, and what the Done view needs (post text, SRT /
 # VTT, download names). Caption engine: the job keeps the engine its
 # FIRST render pinned (UT4, review F11) through every re-edit and
 # re-export — a project exported before UT4 (no pin, outputs present:
@@ -8461,51 +8549,84 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
 # again. The speculative render is a job's first render and pins it.
 
 
-def _mark_stuck_and_refund() -> int:
-    """WP1 boot: store.mark_stuck_as_error, and the fair-use charge of
-    every export it sent back to review is refunded (by its ledger key,
-    idempotent) — an interrupted export never counts."""
-    renders = [(j.id, int(j.render_gen or 0))
-               for j in store.list_by_status(*RUNNING_STATUSES)
-               if j.segments and j.has_mezz()]
-    stuck = store.mark_stuck_as_error()
-    for job_id, gen in renders:
-        _refund_render(job_id, gen)
-    return stuck
+def _export_clips(job: Job, disabled_cuts: list) -> list[dict[str, Any]]:
+    """The clips an export of `job` plays: its saved timeline — with the
+    request's `disabled_cuts` (_check_export) the one the render makes of
+    them (those cuts' parts are in it again)."""
+    if not disabled_cuts:
+        return job.edit_segments()
+    segments, effects = pipeline._prepare_render(
+        job.segments, job.settings, job.cut_ranges, disabled_cuts,
+        job.duration)
+    return [{**fx, "start": a, "end": b}
+            for (a, b), fx in zip(segments, effects)]
 
 
-def _render_basis_seconds(job: Job) -> float:
-    """The length fair use takes its share of: what the upload was
-    charged (its ledger row, after the true-up), else the analysed
-    length. (Owner decision pending: source vs output length, PLAN 2.6.)"""
-    if auth.auth_enabled():
-        try:
-            row = accounts.get_usage(job.id)
-        except Exception:
-            row = None
-        if row and float(row.get("seconds_billed") or 0) > 0:
-            return float(row["seconds_billed"])
-    return float(math.ceil(max(0.0, float(job.duration or 0.0))))
+class _ExportRules:
+    """What an export of this caller's has to meet when it starts (the
+    rules: backend/exports.py). The caller is looked up here
+    (access.exports_limited), so make it before the compare-and-set that
+    starts the export and ask it again in there, on the job as stored.
+
+    limit    exports per video; None: no limit holds for this caller
+    binding  the rules refuse (access.enforced), else they are recorded
+             while the gate is in shadow"""
+
+    def __init__(self, user: User | None) -> None:
+        self._user = user
+        self._hold = access.exports_limited(user)
+        self.limit = (exports.exports_per_video() or None if self._hold
+                      else None)
+        self.binding = self._hold and access.enforced(user)
+
+    def none_left(self, job: Job) -> ApiRefusal | None:
+        """409 export_limit: the video has had all its exports."""
+        if self.limit is None or exports.exports_done(job) < self.limit:
+            return None
+        return ApiRefusal(409, "export_limit", limit=self.limit)
+
+    def too_long(self, job: Job, disabled_cuts: list) -> ApiRefusal | None:
+        """400 timeline_too_long: the finished video would play longer
+        than a timeline may be (_timeline_limit) — a save holds only the
+        source seconds to it, and clips slowed down play up to four times
+        as long."""
+        if not self._hold:
+            return None
+        limit = round(_timeline_limit(float(job.duration or 0.0),
+                                      job.settings), 3)
+        plays = round(timeline_seconds(_export_clips(job, disabled_cuts)), 3)
+        if plays <= limit:
+            return None
+        return ApiRefusal(400, "timeline_too_long", max_seconds=_plain(limit))
+
+    def meet(self, refusal: ApiRefusal | None,
+             action: str | None = None) -> None:
+        """Raises `refusal` (of the two above; None: met) where the rules
+        bind. Where they don't it is recorded as `action`'s, if one is
+        named: before anything starts, not in the compare-and-set."""
+        if refusal is None:
+            return
+        if self.binding:
+            raise refusal
+        if action is not None:
+            access.record_shadow(self._user, action, refusal.status,
+                                 refusal.detail)
 
 
 def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
-    """The fair-use numbers of the next export for `user` — honest: with
-    billing off (or for the service user) exports cost nothing and no
-    counter is shown (free_renders_left None)."""
-    billed = _bills(user)
-    basis = _render_basis_seconds(job) if billed else float(
-        math.ceil(max(0.0, float(job.duration or 0.0))))
+    """What GET /jobs/{id} and the answers of render and reopen say of the
+    job's exports: how many a video of the caller's gets and how many this
+    one has left (both None when no limit holds for the caller: accounts
+    off, the owner, …), and what the export sheet needs."""
+    limit = _ExportRules(user).limit
     try:
         ready = exports.spec_ready(job, captions_v2.style_for(job))
     except Exception:
         ready = False
     return {
-        "fair_use": {"billed": billed, "free_total": exports.free_renders(),
-                     "pct": exports.fairuse_pct(), "basis_seconds": basis},
-        "free_renders_left": (exports.free_renders_left(job.renders_ok)
-                              if billed else None),
-        "next_render_cost_seconds": (exports.next_render_cost(
-            job.renders_ok, basis) if billed else 0),
+        "exports_limit": limit,
+        "exports_left": (None if limit is None
+                         else max(0, limit - exports.exports_done(job))),
         "spec_ready": bool(ready and job.status == "awaiting_review"),
         # The primary's frame ("9:16", "16:9" or "original").
         "output_aspect": _output_aspect(job),
@@ -8544,13 +8665,15 @@ def _render_backlog() -> int:
 
 
 def _render_caps(job: Job, user: User | None) -> None:
-    """The abuse guards of POST /render (never a paywall): 429
-    render_limit, 429 too_many_renders (the owner is exempt from both,
-    D8), 503 server_busy, then the cost gate: 503 beta_full_today (from
-    twice the daily spend cap: below it a project already analysed can
-    still be finished), with the per-account guard on also 429
-    usage_limit."""
-    day = exports.max_renders_per_job_day()
+    """The abuse guards of POST /render: 429 render_limit (where the
+    export limit binds, only exports that fail get there), 429
+    too_many_renders (the owner is exempt from both, D8), 503 server_busy,
+    then the cost gate: 503 beta_full_today (from twice the daily spend
+    cap: below it a project already analysed can still be finished), with
+    the per-account guard on also 429 usage_limit."""
+    rules = _ExportRules(user)
+    day = exports.max_renders_per_job_day(rules.limit if rules.binding
+                                          else None)
     if (day and len(exports.recent_renders(job.render_times)) >= day
             and not access.is_owner(user)):
         raise ApiRefusal(429, "render_limit", limit=day)
@@ -8592,96 +8715,43 @@ def _drop_stale_spec(before: Job) -> None:
                   store_=media.store_of(before))
 
 
-def _charge_render(job_id: str, user: User | None, gen: int,
-                   renders_ok_before: int) -> int:
-    """Fair use (PLAN 2.6 B): after the free exports, record this one's
-    share of the video's minutes under its own key — enforce=False, so
-    it never blocks (over the quota it runs anyway; the account page
-    shows the overage). Bookkeeping never fails an export. Returns the
-    seconds recorded."""
-    if not _bills(user) or exports.free_renders_left(renders_ok_before) > 0:
-        return 0
-    job = store.get(job_id)
-    if job is None:
-        return 0
-    seconds = exports.render_cost_seconds(_render_basis_seconds(job))
-    if seconds <= 0:
-        return 0
-    key = exports.usage_key(job_id, gen)
-    try:
-        if accounts.get_usage(key) is None:
-            accounts.charge(key, user.id, seconds, email=user.email,
-                            enforce=False)
-            print(f"[job {job_id}] export r{gen}: {seconds}s of minutes "
-                  "recorded (fair use)", flush=True)
-    except Exception as e:  # never fail an export over bookkeeping
-        print(f"[job {job_id}] fair-use charge failed: {e}", flush=True)
-        return 0
-    # The render may have failed before this charge landed (its refund
-    # found no row then): refund now — whatever the order, a failed
-    # export keeps no charge (refund is idempotent per key).
-    cur = store.get(job_id)
-    if (cur is not None and int(cur.render_gen or 0) == gen
-            and cur.status != "processing"
-            and not (cur.status == "done" and cur.output_keys)):
-        _refund_render(job_id, gen)
-        return 0
-    return seconds
-
-
-def _refund_render(job_id: str, gen: int | None) -> bool:
-    """A failed export gives its fair-use minutes back (failed exports
-    never count). Idempotent by its ledger key; nothing to do without a
-    ledger row. True when settled (refunded, or nothing to refund). A
-    refund that fails (the database) is recorded as a refund_pending job
-    event; _retry_pending_refunds (boot, hourly) settles it later."""
+def _check_export(job: Job, units: list | None,
+                  disabled_cuts: list) -> list | None:
+    """Accounts on: an export's request looked at before anything starts.
+    An export that ends without a video doesn't count, so none may start
+    whose own request is bound to fail it — some of them only once the
+    video is made and its save reads the request: 400 invalid_payload for
+    caption units no editor sends (exports.request_units) and for
+    `disabled_cuts` that are no cuts of this video, 400 invalid_segments
+    for a stored timeline with nothing to play, or a clip without a length
+    (a NaN a save let through). Returns the units as the render gets them
+    (None: the stored source's, _stored_units). Accounts off: the request
+    as it came; it starts and fails as ever."""
     if not auth.auth_enabled():
-        return True
-    key = None
+        return units
+    ids = {c.get("id") for c in job.cut_ranges or [] if isinstance(c, dict)}
+    if any(isinstance(i, bool) or not isinstance(i, int) or i not in ids
+           for i in disabled_cuts):
+        raise HTTPException(400, "payload.disabled_cuts must be ids of the "
+                                 "video's cuts")
+    clips = _export_clips(job, disabled_cuts)
+    if (not all(math.isfinite(c[edge]) for c in clips
+                for edge in ("start", "end"))
+            or not timeline_seconds(clips) > 0):
+        raise HTTPException(400, "no valid segments in the saved timeline")
+    if units is None:
+        return None
     try:
-        if gen is None:
-            cur = store.get(job_id)
-            gen = int(cur.render_gen or 0) if cur else 0
-        if not gen:
-            return True
-        key = exports.usage_key(job_id, gen)
-        if accounts.refund(key, "render_failed"):
-            print(f"[job {job_id}] export r{gen} failed: fair-use minutes "
-                  "refunded", flush=True)
-        return True
-    except Exception as e:
-        print(f"[job {job_id}] fair-use refund failed (retried later): {e}",
-              flush=True)
-        if key:
-            _record_event("refund_pending", job_id, key=key, gen=gen)
-        return False
+        return exports.request_units(units)
+    except ValueError as e:
+        raise HTTPException(400, f"payload.subtitles: {e}")
 
 
-def _retry_pending_refunds(since_days: float = 30.0) -> int:
-    """Settle the refunds recorded as refund_pending: by ledger key,
-    idempotent (an already refunded or missing row is done). Returns how
-    many were refunded now."""
-    if not auth.auth_enabled():
-        return 0
-    done = 0
-    seen: set[str] = set()
-    for ev in store.events(time.time() - since_days * 86400.0,
-                           ["refund_pending"]):
-        key = (ev.get("data") or {}).get("key")
-        if not isinstance(key, str) or key in seen:
-            continue
-        seen.add(key)
-        try:
-            row = accounts.get_usage(key)
-            if row is None or row.get("refunded"):
-                continue
-            if accounts.refund(key, "render_failed"):
-                done += 1
-                print(f"[fair-use] pending refund {key} settled", flush=True)
-        except Exception as e:
-            print(f"[fair-use] pending refund {key} still failing: {e}",
-                  flush=True)
-    return done
+def _stored_units(job: Job) -> list[dict]:
+    """The stored source's caption units (exports.stored_units), with
+    accounts on as an export can save them (exports.clean_units)."""
+    units = exports.stored_units(job)
+    return exports.clean_units(units) if auth.auth_enabled() else units
 
 
 def _settle_stale_specs(older_than_s: float | None = None) -> int:
@@ -8712,12 +8782,7 @@ def _settle_stale_specs(older_than_s: float | None = None) -> int:
 
 
 def _exports_maintenance(boot: bool = False) -> None:
-    """Boot and hourly: pending fair-use refunds, cut-off speculative
-    renders. Never raises."""
-    try:
-        _retry_pending_refunds()
-    except Exception as e:
-        print(f"[fair-use] pending-refund retry failed: {e}", flush=True)
+    """Boot and hourly: cut-off speculative renders. Never raises."""
     try:
         # WP1 is one process: at its boot no speculative thread survived.
         n = _settle_stale_specs(0.0 if boot and not taskq.enabled() else None)
@@ -8736,8 +8801,8 @@ def _exports_maintenance(boot: bool = False) -> None:
 # next render generation (jobs/{id}/r{g}/, the layout render_r2 checks)
 # and pins its caption engine (it IS the first render); the job stays in
 # review. POST /render of the same state and captions then takes its
-# files (instant, free, not counted). Any edit makes it stale; a stale
-# or unused one is deleted when the next export starts.
+# files (the instant export). Any edit makes it stale; a stale or unused
+# one is deleted when the next export starts.
 
 _SPEC_POOL = ThreadPoolExecutor(
     max_workers=max(1, _env_int("CLEO_SPEC_WORKERS", 1)),
@@ -8923,16 +8988,19 @@ def _spec_failed(job_id: str, gen: int) -> None:
               f"failed: {e}", flush=True)
 
 
-def _promote_spec(job_id: str, units_digest: str,
-                  quality: str | None = None) -> bool:
+def _promote_spec(job_id: str, units_digest: str, quality: str | None,
+                  rules: _ExportRules) -> bool:
     """POST /render of exactly what the finished speculative render
-    shows: its files become the job's export — instant, free, not
-    counted (renders_ok, fair use, the daily cap)."""
+    shows: its files become the job's export, at once. It is one of the
+    video's exports (exports.exports_done) and doesn't start when none is
+    left (`rules`); nothing is rendered, so renders_ok and the daily cap
+    don't count it."""
     info: dict[str, Any] = {}
 
     def change(cur: Job) -> dict | None:
         spec = cur.spec if isinstance(cur.spec, dict) else None
-        if cur.status != "awaiting_review" or spec is None:
+        if (cur.status != "awaiting_review" or spec is None
+                or rules.binding and rules.none_left(cur)):
             return None
         if not exports.spec_ready(cur, captions_v2.style_for(cur)):
             info["miss"] = "the project changed since"
@@ -9000,15 +9068,21 @@ def post_render(job_id: str, payload: dict,
 
     UX11: a finished project is exported again after POST /reopen. Every
     export needs access when it starts (the access gate: 403 no_access,
-    before anything else, the instant one too). The caps answer 429
-    render_limit / too_many_renders and 503 server_busy / beta_full_today
-    (twice the daily spend cap or the breaker; 429 usage_limit with the
-    per-account guard on: _render_caps);
-    the minutes were charged at upload, and after CLEO_FREE_RENDERS
-    successful exports each one records its fair-use share (never
-    blocking). A matching speculative render is taken at once: the job
-    comes back done with "instant": true. The answer carries "gen" and
-    "cost_seconds" (minutes recorded for this export).
+    before anything else, the instant one too), and one of the video's
+    exports to be left: 409 export_limit {limit} after
+    CLEO_EXPORTS_PER_VIDEO finished ones (_ExportRules: accounts whose
+    uploads are metered, not the owner), looked at again in the
+    compare-and-set that starts it. The caps answer 429 render_limit /
+    too_many_renders and 503 server_busy / beta_full_today (twice the
+    daily spend cap or the breaker; 429 usage_limit with the per-account
+    guard on: _render_caps). A matching speculative render is taken at
+    once: the job comes back done with "instant": true. The answer
+    carries "gen", the export's generation.
+
+    With accounts on a request the render or its save can't use answers
+    400 instead of starting and failing (_check_export), and so does a
+    video that would play longer than a timeline may be (slowed clips):
+    timeline_too_long {max_seconds}.
 
     {"client": "v2", "source": "stored"} without subtitles: the export of
     the job as stored, with the captions the editor would send
@@ -9024,9 +9098,11 @@ def post_render(job_id: str, payload: dict,
     # instant one of a speculative render too (the access gate: 403
     # no_access, backend/access.py).
     access.check(user, "render")
+    rules = _ExportRules(user)
+    rules.meet(rules.none_left(job), "render")
     # UX11 rules only for the v2 export sheet; without the marker the
-    # export behaves as before UX11 — the abuse caps (_render_caps) aside,
-    # which hold for every export.
+    # export behaves as before UX11 — the export limit and the abuse caps
+    # (_render_caps) aside, which hold for every export.
     v2 = payload.get("client") == "v2"
 
     edited = payload.get("subtitles")
@@ -9046,6 +9122,9 @@ def post_render(job_id: str, payload: dict,
         raise HTTPException(400, "payload.quality must be one of "
                                  + ", ".join(exports.QUALITIES))
 
+    edited = _check_export(job, None if stored else edited, disabled_cuts)
+    rules.meet(rules.too_long(job, disabled_cuts), "render")
+
     # The instant export compares the captions with the speculative
     # render's (its own compare-and-set re-checks every revision). The
     # speculative render has the mezz's size: not for a quality below it.
@@ -9053,9 +9132,9 @@ def post_render(job_id: str, payload: dict,
             and not disabled_cuts
             and exports.out_short_side(job, quality) is None
             and _promote_spec(job_id, exports.units_hash(
-                exports.stored_units(job) if stored else edited), quality)):
+                _stored_units(job) if stored else edited), quality, rules)):
         out = _job_out(store.get(job_id), user)
-        out.update(instant=True, cost_seconds=0, gen=job.spec.get("gen"))
+        out.update(instant=True, gen=job.spec.get("gen"))
         return out
 
     # The abuse guards hold for every export (a request without
@@ -9071,71 +9150,59 @@ def post_render(job_id: str, payload: dict,
         store.modify(job_id, lambda cur: captions_v2.optin_fields(cur, requested)
                      if cur.status == "awaiting_review" else None)
     before: dict[str, Job] = {}
-    # The stored source's captions come from the job as the compare-and-
-    # set reads it: a save another tab or device made since the read
-    # above is in them (from then on the job takes no saves).
-    refused: list[str] = []
+    sent: dict[str, Any] = {"subtitles": edited, "disabled_cuts": disabled_cuts}
 
-    def units_of(cur: Job) -> list | None:
-        if exports.needs_editor(cur):
-            refused.append("needs_editor")
+    def start(cur: Job) -> dict | None:
+        """The compare-and-set that starts the export: only one request
+        gets to, and only with an export left. The job is processing (and
+        a previous render error gone) from here on, so a poll between
+        this response and the worker's start can't see the old
+        'awaiting_review + error'; the same write takes the render's
+        generation (its outputs go under jobs/{id}/r{gen}/)."""
+        if cur.status != "awaiting_review":
             return None
-        return exports.stored_units(cur)
+        rules.meet(rules.none_left(cur) or rules.too_long(cur, disabled_cuts))
+        if stored:
+            # The stored source's captions come from the job as it is now:
+            # a save another tab or device made since the read above is in
+            # them (from here on the job takes no saves).
+            if exports.needs_editor(cur):
+                raise ApiRefusal(422, "needs_editor")
+            sent["subtitles"] = _stored_units(cur)
+        before["job"] = copy.deepcopy(cur)
+        return dict(status="processing", **_RENDER_STARTED, progress=1.0,
+                    **errors.no_error(), queue_position=None,
+                    render_gen=int(cur.render_gen or 0) + 1,
+                    **_render_start_fields(cur, v2, quality))
+
+    def not_in_review() -> HTTPException:
+        cur = store.get(job_id)
+        return HTTPException(
+            409, f"job not in review state (status={cur.status if cur else None})")
 
     if taskq.enabled():
         # The compare-and-set and the render task in one transaction
         # (the unique active-task index guards it too, across replicas).
-        task_id = _queue_start_render(job_id, edited, disabled_cuts,
-                                      job.owner_id, job.plan, before, v2,
-                                      units_of if stored else None,
-                                      quality)
+        task_id = _queue_start_render(job, start, sent)
         if task_id is None:
-            if refused:
-                raise ApiRefusal(422, "needs_editor")
-            cur = store.get(job_id)
-            raise HTTPException(
-                409, "job not in review state "
-                     f"(status={cur.status if cur else None})")
+            raise not_in_review()
         pos = _queue_position_now(task_id, "render")
         if pos is not None:
             t = _tasks().get(task_id)
             if t is not None and t.state == "queued":
                 store.patch_status(job_id, "processing",
                                    **errors.stage("queued"))
-        out = _render_started(job_id, user, before, v2)
+        out = _render_started(job_id, user, before)
         if pos is not None:
             out["queue_position"] = pos
         return out
 
-    # Flip to processing right away (and clear a previous render error)
-    # so a poll between this response and the worker start can't see
-    # the old 'awaiting_review + error' state — as a compare-and-set, so
-    # only one request gets to start the render. The same write takes
-    # the render's generation (its outputs go under jobs/{id}/r{gen}/).
-    sent: dict[str, Any] = {"subtitles": edited}
-
-    def _start(cur: Job) -> dict | None:
-        if cur.status != "awaiting_review":
-            return None
-        if stored:
-            units = units_of(cur)
-            if units is None:
-                return None
-            sent["subtitles"] = units
-        before["job"] = copy.deepcopy(cur)
-        return dict(status="processing", **_RENDER_STARTED, progress=1.0,
-                    **errors.no_error(), queue_position=None,
-                    render_gen=int(cur.render_gen or 0) + 1,
-                    **_render_start_fields(cur, v2, quality))
-    if not store.modify(job_id, _start):
-        if refused:
-            raise ApiRefusal(422, "needs_editor")
-        cur = store.get(job_id)
-        raise HTTPException(
-            409, f"job not in review state (status={cur.status if cur else None})")
+    started = store.modify(job_id, start)
+    if not started:
+        raise not_in_review()
     thread = threading.Thread(
         target=_run_render,
-        args=(job_id, sent["subtitles"], disabled_cuts),
+        args=(job_id, sent["subtitles"], disabled_cuts, started["render_gen"]),
         daemon=True,
     )
     # Only the winner of the compare-and-set takes a place in line.
@@ -9149,23 +9216,19 @@ def post_render(job_id: str, payload: dict,
         _RENDER_SLOTS.cancel(job_id)
         raise
     _INFLIGHT.track(job_id, job.owner_id, "render", thread)
-    return _render_started(job_id, user, before, v2)
+    return _render_started(job_id, user, before)
 
 
 def _render_started(job_id: str, user: User | None,
-                    before: dict[str, Job], v2: bool = False) -> dict[str, Any]:
-    """POST /render's answer once the export started: the job, its
-    generation and the fair-use seconds it recorded."""
+                    before: dict[str, Job]) -> dict[str, Any]:
+    """POST /render's answer once the export started: the job and its
+    export's generation."""
     prev = before.get("job")
-    cur = store.get(job_id)
-    gen = int(cur.render_gen or 0) if cur else 0
-    cost = 0
     if prev is not None:
         _drop_stale_spec(prev)
-        if v2:   # fair use: v2 exports only
-            cost = _charge_render(job_id, user, gen, int(prev.renders_ok or 0))
-    out = _job_out(store.get(job_id) or cur, user)
-    out.update(gen=gen, cost_seconds=cost, instant=False)
+    cur = store.get(job_id)
+    out = _job_out(cur, user)
+    out.update(gen=int(cur.render_gen or 0), instant=False)
     return out
 
 
@@ -9178,7 +9241,8 @@ def reopen_job(job_id: str, user: User | None = Depends(current_user)):
     (expires_at follows updated_at). Already in review: the job as it is.
     409 busy while it runs, 409 media_unavailable without its source,
     410 media_expired past its retention, 409 not_editable after a
-    failed analysis."""
+    failed analysis, and 409 export_limit when the video has no export
+    left (_ExportRules, as POST /render): nobody edits for nothing."""
     job = get_owned_job(job_id, user)
     if job.status == "awaiting_review":
         return _job_out(job, user)
@@ -9191,12 +9255,15 @@ def reopen_job(job_id: str, user: User | None = Depends(current_user)):
         raise ApiRefusal(410, "media_expired")
     if not job.has_mezz() or not job.segments:
         raise ApiRefusal(409, "media_unavailable")
+    rules = _ExportRules(user)
+    rules.meet(rules.none_left(job), "reopen")
     refused: list[str] = []
 
     def change(cur: Job) -> dict | None:
         if cur.status != "done":
             refused.append(cur.status)
             return None
+        rules.meet(rules.none_left(cur))
         return dict(status="awaiting_review",
                     **errors.stage_fields(errors.stage_message(
                         "analyze.done", "Ready for review")),

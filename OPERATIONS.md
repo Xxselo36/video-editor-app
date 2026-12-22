@@ -487,6 +487,28 @@ Hebel außer Entfernen und neu Hinzufügen — ihre nächste Anmeldung
 startet dann neue 12 Monate mit vollen Minuten; nur bewusst einsetzen.
 Du selbst hast keine Minutengrenze.
 
+### Keine Exporte mehr (409 `export_limit`)
+
+Ein Video lässt sich dreimal exportieren (`CLEO_EXPORTS_PER_VIDEO`,
+DEPLOY.md 13), danach weder nochmal öffnen noch exportieren — auch mit
+vielen Minuten übrig. Der letzte Export bleibt herunterladbar, bis das
+Projekt gelöscht wird. Gewollt, kein Defekt: wer das Video noch anders
+will, lädt es neu hoch (kostet wieder seine Minuten). Gescheiterte Exporte
+zählen nicht; schreibt jemand „ich habe es nur einmal exportiert“, steht
+die Zahl der fertigen Exporte am Projekt (`renders_ok`, ein Sofort-Export
+kommt dazu). Lag es an uns, hilf einmalig selbst: mit dem Admin-Token gilt
+die Grenze nicht. Damit das Projekt öffnen (die Person bearbeitet es, ihr
+Export-Knopf bleibt zu) und exportieren:
+
+```bash
+curl -s -X POST -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" $A/jobs/<id>/reopen
+curl -s -X POST -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"client": "v2", "source": "stored"}' $A/jobs/<id>/render
+```
+
+Für alle mehr: die Variable anheben (gilt sofort, auch für Videos, die
+schon am Ende sind); `0` schaltet die Grenze ab. Für dich gilt sie nicht.
+
 ### 429 `usage_limit` (Kostenbremse eines Kontos)
 
 Nur mit `CLEO_COST_GUARD=on`. Ein Konto hat in 24 h mindestens sein
@@ -549,7 +571,9 @@ die Spend-Limits bei Modal, Anthropic und Groq.
 Mit `CLEO_ACCESS_GATE=shadow` und/oder `CLEO_COST_GUARD=shadow` wird
 niemand abgewiesen; das Dashboard zählt, was `on` abgelehnt hätte
 (Warnung `shadow_refusals`, in der Übersicht nach Code). Erwartet:
-`no_access` von Anmeldungen ohne Freigabe. Unerwartet: `no_access` von
+`no_access` von Anmeldungen ohne Freigabe, `export_limit` für Videos, die
+öfter als dreimal exportiert oder danach nochmal geöffnet wurden.
+Unerwartet: `no_access` von
 Leuten, die freigegeben sein sollten (→ „Ich bin freigegeben …“ oben),
 `quota_exceeded` bei normaler Nutzung, Treffer der Kostenbremse bei
 ehrlichen Konten. Erst wenn das ruhig ist, den Schalter auf `on`.

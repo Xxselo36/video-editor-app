@@ -201,7 +201,7 @@ def test_a_plan_alone_reads_as_before(monkeypatch):
     accounts.charge("j", "user_p", 90, enforce=True, now=T)
     ent = accounts.entitlement("user_p", now=T)
     s = accounts.minutes_summary("user_p", ent, now=T)
-    assert (s["limit"], s["used"], s["remaining"]) == (300.0, 1.5, 298.5)
+    assert (s["limit"], s["used"], s["remaining"]) == (240.0, 1.5, 238.5)
     assert [b["kind"] for b in s["buckets"]] == ["plan"]
     assert (s["period_start"], s["period_end"]) == (
         "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z")

@@ -1,7 +1,8 @@
-"""UX11: exports after the first one — re-edit (POST /reopen), the
-fair-use ledger (charge after the free exports, refund on failure), the
-caps, the instant export of a speculative render, the bonus-clip gate,
-the post text, SRT / VTT and download names, the survey.
+"""UX11: exports after the first one — re-edit (POST /reopen), the caps,
+the instant export of a speculative render, the bonus-clip gate, the post
+text, SRT / VTT and download names, the survey. (How many exports an
+account's video gets: test_export_limit.py; what one may cost us:
+test_export_edges.py.)
 
 Renders are faked at pipeline.render_to_keys; they run the real render
 paths around it — the WP1 thread, or the task queue's worker with
@@ -14,7 +15,7 @@ import time
 import pytest
 
 import backend.main as M
-from backend import accounts, captions_v2, exports, llm, pipeline
+from backend import captions_v2, exports, llm, pipeline
 from backend.jobs import store
 from conftest import TEST_QUEUE, add_sub
 
@@ -54,9 +55,9 @@ def _settled(job_id: str, status: str, timeout=15.0) -> bool:
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
-    for k in ("CLEO_FREE_RENDERS", "CLEO_RENDER_FAIRUSE_PCT",
-              "CLEO_MAX_RENDERS_PER_USER", "CLEO_MAX_RENDER_QUEUE",
-              "CLEO_MAX_RENDERS_PER_JOB_DAY", "CLEO_SPECULATIVE_RENDER"):
+    for k in ("CLEO_EXPORTS_PER_VIDEO", "CLEO_MAX_RENDERS_PER_USER",
+              "CLEO_MAX_RENDER_QUEUE", "CLEO_MAX_RENDERS_PER_JOB_DAY",
+              "CLEO_SPECULATIVE_RENDER"):
         monkeypatch.delenv(k, raising=False)
     # No LLM: a fixed post text (it shows whether the render made one).
     monkeypatch.setattr(llm, "generate_social_caption",
@@ -137,7 +138,7 @@ def _reopen(client, job_id, headers=None):
 def test_reopen_keeps_the_export_and_a_rerender_replaces_it(client, render):
     job = _review_job()
     first = _export(client, job.id)
-    assert first["gen"] == 1 and first["cost_seconds"] == 0
+    assert first["gen"] == 1 and first["instant"] is False
     done = store.get(job.id)
     assert done.renders_ok == 1 and done.export_captions
     old_keys = dict(done.output_keys)
@@ -148,9 +149,8 @@ def test_reopen_keeps_the_export_and_a_rerender_replaces_it(client, render):
     assert body["renders_ok"] == 1 and body["has_captions_file"] is True
     assert body["download_names"]["primary"] == "mein_take_cleocuts.mp4"
     assert body["output_aspect"] == "original"
-    # Billing off: no counter, nothing to pay.
-    assert body["free_renders_left"] is None
-    assert body["next_render_cost_seconds"] == 0
+    # Accounts off: no limit, no counter.
+    assert (body["exports_limit"], body["exports_left"]) == (None, None)
 
     reopened = _reopen(client, job.id)
     assert reopened["status"] == "awaiting_review"
@@ -238,96 +238,11 @@ def test_caption_engine_stays_pinned_through_reedit(client, render):
     assert captions_v2.decide(store.get(job.id)) == ("v1", "pinned")
 
 
-# ── fair use ─────────────────────────────────────────────────────────
-
-
 @pytest.fixture
 def paying(billing_on, bearer):
+    """An account with a plan, billing on (not enforced)."""
     add_sub(user_id="user_a", plan="pro")
     return bearer
-
-
-def _fairuse_job(seconds=120):
-    job = _review_job(owner="user_a", duration=float(seconds))
-    accounts.charge(job.id, "user_a", seconds, enforce=False)  # the upload
-    return job
-
-
-def _usage_rows(job_id):
-    return {k: accounts.get_usage(k) for k in
-            (exports.usage_key(job_id, g) for g in range(1, 8))
-            if accounts.get_usage(k)}
-
-
-def test_three_free_then_25_percent_once_per_export(client, render, paying):
-    h = paying()
-    job = _fairuse_job(120)
-    seen = []
-    for n in range(1, 5):
-        before = client.get(f"/jobs/{job.id}", headers=h).json()
-        seen.append((before["free_renders_left"],
-                     before["next_render_cost_seconds"]))
-        out = _export(client, job.id, headers=h)
-        assert out["cost_seconds"] == (30 if n == 4 else 0)
-        _reopen(client, job.id, headers=h)
-    assert seen == [(3, 0), (2, 0), (1, 0), (0, 30)]
-    rows = _usage_rows(job.id)
-    assert list(rows) == [f"{job.id}#r4"]
-    assert rows[f"{job.id}#r4"]["seconds_billed"] == 30
-    assert rows[f"{job.id}#r4"]["user_id"] == "user_a"
-    body = client.get(f"/jobs/{job.id}", headers=h).json()
-    assert body["fair_use"] == {"billed": True, "free_total": 3, "pct": 25.0,
-                                "basis_seconds": 120.0}
-
-
-def test_failed_paid_export_is_refunded(client, render, paying):
-    h = paying()
-    job = _fairuse_job(60)
-    store.update(job.id, renders_ok=3)
-    render.fail = True
-    out = _export(client, job.id, headers=h, status="awaiting_review")
-    # 15 if the charge landed before the failure, 0 if the failure won
-    # the race (the charge refunds itself then): refunded either way.
-    assert out["cost_seconds"] in (0, 15)
-    row = accounts.get_usage(exports.usage_key(job.id, out["gen"]))
-    assert row["refunded"]
-    # The next (successful) export charges its own key once.
-    render.fail = False
-    out2 = _export(client, job.id, headers=h)
-    assert out2["gen"] == out["gen"] + 1 and out2["cost_seconds"] == 15
-    assert not accounts.get_usage(exports.usage_key(job.id, out2["gen"]))["refunded"]
-
-
-def test_fair_use_never_blocks_over_quota(client, render, paying):
-    h = paying()
-    job = _fairuse_job(60)
-    accounts.charge("other", "user_a", 10 ** 7, enforce=False)   # all used up
-    store.update(job.id, renders_ok=5)
-    out = _export(client, job.id, headers=h)
-    assert out["cost_seconds"] == 15 and store.get(job.id).status == "done"
-
-
-def test_billing_off_and_service_user_are_free(client, render, monkeypatch,
-                                               billing_on):
-    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
-    job = _review_job(owner="user_a", renders_ok=7)
-    out = _export(client, job.id, headers={"X-Admin-Token": "s3cret"})
-    assert out["cost_seconds"] == 0 and out["free_renders_left"] is None
-    assert _usage_rows(job.id) == {}
-
-
-def test_charge_is_a_noop_without_billing(client, render):
-    job = _review_job(renders_ok=9)
-    assert _export(client, job.id)["cost_seconds"] == 0
-    assert _usage_rows(job.id) == {}
-
-
-def test_cost_rounds_up_and_pct_is_configurable(monkeypatch):
-    monkeypatch.setenv("CLEO_RENDER_FAIRUSE_PCT", "25")
-    assert exports.render_cost_seconds(181) == 46       # ceil(45.25)
-    monkeypatch.setenv("CLEO_FREE_RENDERS", "1")
-    assert exports.next_render_cost(0, 100) == 0
-    assert exports.next_render_cost(1, 100) == 25
 
 
 # ── caps ─────────────────────────────────────────────────────────────
@@ -395,27 +310,21 @@ def _spec_done(job_id):
                      in ("done", "failed"))
 
 
-def test_instant_export_when_nothing_changed(client, render, spec_on, paying,
-                                            monkeypatch):
-    monkeypatch.setenv("CLEO_FREE_RENDERS", "0")      # an export would cost
-    h = paying()
-    job = _fairuse_job(60)
-    assert client.get(f"/jobs/{job.id}", headers=h).json()[
-        "next_render_cost_seconds"] == 15
+def test_instant_export_when_nothing_changed(client, render, spec_on):
+    job = _review_job()
     assert M._maybe_speculate(job.id)
     assert _spec_done(job.id)
     cur = store.get(job.id)
     assert cur.status == "awaiting_review" and cur.spec["status"] == "done"
     assert cur.caption_engine == "v2" and cur.render_gen == 1
-    assert client.get(f"/jobs/{job.id}", headers=h).json()["spec_ready"] is True
+    assert client.get(f"/jobs/{job.id}").json()["spec_ready"] is True
     r = client.post(f"/jobs/{job.id}/render",
-                    json={"subtitles": exports.analysis_units(cur), "client": "v2"},
-                    headers=h)
+                    json={"subtitles": exports.analysis_units(cur), "client": "v2"})
     body = r.json()
     assert r.status_code == 200 and body["instant"] is True
-    assert body["status"] == "done" and body["cost_seconds"] == 0
+    assert (body["status"], body["gen"]) == ("done", 1)
     cur = store.get(job.id)
-    assert cur.renders_ok == 0 and _usage_rows(job.id) == {}
+    assert cur.renders_ok == 0                           # nothing rendered
     assert cur.output_keys["primary"] == f"jobs/{job.id}/r1/primary.mp4"
     assert cur.export_captions and cur.spec["status"] == "promoted"
     assert len(render.calls) == 1                        # no second render
@@ -724,20 +633,21 @@ def test_instant_export_takes_the_words_that_play(client, render, spec_on):
     assert _export(client, job.id, subtitles=payload)["instant"] is True
 
 
-# ── review fixes: v1 parity, restart refund, charge race ───────────
+# ── review fixes: v1 parity, a restart's leftovers ──────────────────
 
 
 def test_v1_export_is_unchanged(client, render, paying, monkeypatch):
     """Review A: without {"client": "v2"} an export behaves as before
-    UX11 — no bonus-clip gate, no fair-use charge, the post text made
-    every time, the old file name. (The abuse caps hold for it too since
-    2026-11-30: test_every_export_has_the_abuse_caps.)"""
+    UX11 — no bonus-clip gate, the post text made every time, the old file
+    name. (The abuse caps hold for it too since 2026-11-30:
+    test_every_export_has_the_abuse_caps; an account's export limit:
+    test_export_limit.py.)"""
     h = paying()
     monkeypatch.setenv("CLEO_MAX_RENDERS_PER_USER", "0")
     now = time.time()
-    a = _fairuse_job(60)
-    store.update(a.id, renders_ok=9, render_times=[now - 10, now - 5],
-                 segments=[(0.0, 50.0)])            # an edited cut, 50 s
+    a = _review_job(owner="user_a", duration=60.0, renders_ok=9,
+                    render_times=[now - 10, now - 5],
+                    segments=[(0.0, 50.0)])         # an edited cut, 50 s
     b = _review_job(owner="user_a")
     render.gate = threading.Event()
     assert client.post(f"/jobs/{a.id}/render", json={"subtitles": UNITS},
@@ -749,7 +659,6 @@ def test_v1_export_is_unchanged(client, render, paying, monkeypatch):
     first = next(c for c in render.calls if c["job_id"] == a.id)
     assert first["settings"] == store.get(a.id).settings     # as stored
     assert "hook_clips_enabled" not in first["settings"]
-    assert _usage_rows(a.id) == {}                           # no charge
     assert store.get(a.id).export_client is None
     # its request time is kept, as a v2 export's (the daily cap)
     assert store.get(a.id).render_times[:2] == [now - 10, now - 5]
@@ -801,61 +710,6 @@ def test_v1_export_never_takes_a_speculative_render(client, render, spec_on):
     out = _export(client, job.id, subtitles=exports.analysis_units(store.get(job.id)),
                   client_marker=None)
     assert out["instant"] is False and len(render.calls) == 2
-
-
-def test_restart_refunds_an_interrupted_paid_export(paying):
-    """Review D: the WP1 boot sends an interrupted export back to review
-    and refunds its fair-use charge (idempotent by its ledger key)."""
-    job = _fairuse_job(60)
-    store.update(job.id, status="processing", render_gen=4)
-    key = exports.usage_key(job.id, 4)
-    accounts.charge(key, "user_a", 15, enforce=False)
-    assert M._mark_stuck_and_refund() == 1
-    assert store.get(job.id).status == "awaiting_review"
-    assert accounts.get_usage(key)["refunded"]
-    assert accounts.get_usage(job.id)["refunded"] in (False, 0, None)
-    M._refund_render(job.id, 4)                    # again: no change
-    assert accounts.get_usage(key)["refunded"]
-
-
-def test_a_charge_after_a_fast_failure_refunds_itself(paying, bearer):
-    """Review E: the render failed before the charge landed — the charge
-    sees it and refunds itself."""
-    job = _fairuse_job(60)
-    store.update(job.id, renders_ok=5, render_gen=3, status="awaiting_review",
-                 error_code="render_failed")
-    user = M.auth.User(id="user_a")
-    assert M._charge_render(job.id, user, 3, 5) == 0
-    assert accounts.get_usage(exports.usage_key(job.id, 3))["refunded"]
-    # still rendering: the charge stays
-    store.update(job.id, status="processing", render_gen=4)
-    assert M._charge_render(job.id, user, 4, 5) == 15
-    assert not accounts.get_usage(exports.usage_key(job.id, 4))["refunded"]
-
-
-def test_a_failed_refund_is_retried_by_its_ledger_key(paying, monkeypatch):
-    """Re-review 2: a refund the database refused is recorded as
-    refund_pending; the boot / hourly retry settles it once."""
-    job = _fairuse_job(60)
-    key = exports.usage_key(job.id, 2)
-    accounts.charge(key, "user_a", 15, enforce=False)
-    real = accounts.refund
-
-    def down(*a, **k):
-        raise RuntimeError("database down")
-    monkeypatch.setattr(accounts, "refund", down)
-    assert M._refund_render(job.id, 2) is False
-    assert not accounts.get_usage(key)["refunded"]
-    pending = store.events(0, ["refund_pending"])
-    assert [e["data"]["key"] for e in pending] == [key]
-    assert M._retry_pending_refunds() == 0           # still down: kept
-    assert not accounts.get_usage(key)["refunded"]
-    monkeypatch.setattr(accounts, "refund", real)
-    M._exports_maintenance()                         # the hourly / boot hook
-    assert accounts.get_usage(key)["refunded"]
-    assert M._retry_pending_refunds() == 0           # idempotent
-    assert M._refund_render(job.id, 2) is True
-    assert M._refund_render(job.id, 0) is True       # nothing to refund
 
 
 def test_a_speculative_render_cut_off_by_a_restart_is_settled(spec_on):

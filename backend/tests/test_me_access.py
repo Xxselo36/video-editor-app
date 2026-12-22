@@ -138,7 +138,7 @@ def test_a_plan_and_a_grant(client, people, bearer, gate):
     assert me["access"]["sources"] == ["plan", "beta"]
     m = me["minutes"]
     assert [b["kind"] for b in m["buckets"]] == ["beta", "plan"]
-    assert (m["limit"], m["limit_seconds"]) == (600.0, 36000.0)
+    assert (m["limit"], m["limit_seconds"]) == (540.0, 32400.0)
     # the period of the bucket that ends first
     ends = sorted(b["period_end"] for b in m["buckets"])
     assert m["period_end"] == ends[0]
@@ -181,7 +181,7 @@ def test_billing_on_keeps_its_fields_and_adds_the_buckets(client, people,
     accounts.set_test_plan("user_p", "studio")
     me = _me(client, bearer, "user_p")
     assert me["plan"] == "studio" and me["billing"]["enabled"] is True
-    assert me["minutes"]["limit"] == 900.0
+    assert me["minutes"]["limit"] == 630.0
     assert [b["kind"] for b in me["minutes"]["buckets"]] == ["plan"]
     assert me["access"]["sources"] == ["plan"]
 

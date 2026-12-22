@@ -3,17 +3,28 @@
 Pure helpers — stdlib only, the task queue's worker imports this on
 Modal too — for:
 
-- **Fair use** (owner-approved, ROADMAP §6a / PLAN 2.6 B): the first
-  CLEO_FREE_RENDERS (3) successful exports of a video are free; every
-  further one records CLEO_RENDER_FAIRUSE_PCT (25) % of the video's
-  charged length in the minutes ledger under its own key
-  `{job_id}#r{gen}` (accounts.usage is keyed by job id), with
-  enforce=False: it never blocks, and a failed export gives it back.
-  Only with billing on and for a real (non-service) user; the instant
-  export of a speculative render is never charged and never counted.
-- **Caps** (abuse guards, never a paywall): CLEO_MAX_RENDERS_PER_USER
-  exports of one account at once (429 too_many_renders),
-  CLEO_MAX_RENDERS_PER_JOB_DAY per video per 24 h (429 render_limit),
+- **The export limit** (the owner's rule of Dec 2026; the fair-use share
+  of UX11 before it): a video can be exported CLEO_EXPORTS_PER_VIDEO (3)
+  times. After that none starts, whatever the minutes say, and none can
+  be bought; no export ever costs minutes. Every export that ended with
+  a finished video counts (exports_done), the instant one of a
+  speculative render too; one that failed, was cancelled or interrupted
+  doesn't. Whose videos have it: access.exports_limited (everyone whose
+  uploads are metered, but the owner). It refuses where uploads are
+  refused (access.enforced): 409 export_limit, looked at in the
+  compare-and-set that starts the export (main._ExportRules), so that
+  two at once never get one more. Reopening a finished project is
+  refused the same way: nobody edits for nothing.
+- **What an account's export may cost us**: it plays no longer than a
+  timeline may be, twice the upload and a minute (main._timeline_limit),
+  counted as the finished video plays — a clip slowed to a quarter
+  counts four times; and its request (request_units) carries caption
+  units the render and its save can use: a failed export doesn't count,
+  so none may start whose own request is bound to fail it.
+- **Caps** (abuse guards): CLEO_MAX_RENDERS_PER_USER exports of one
+  account at once (429 too_many_renders), CLEO_MAX_RENDERS_PER_JOB_DAY
+  starts per video per 24 h (429 render_limit; under an export limit
+  that and 5 more: only exports that fail get there),
   CLEO_MAX_RENDER_QUEUE waiting exports (503 server_busy). 0 = off.
 - **Instant export** (speculative render, CLEO_SPECULATIVE_RENDER=1):
   what a render of the job as analysed would get — its fingerprint —
@@ -53,15 +64,12 @@ def _env_num(name: str, default: float) -> float:
     return v if math.isfinite(v) else float(default)
 
 
-def free_renders() -> int:
-    """CLEO_FREE_RENDERS: successful exports per video that cost nothing."""
-    return max(0, int(_env_num("CLEO_FREE_RENDERS", 3)))
-
-
-def fairuse_pct() -> float:
-    """CLEO_RENDER_FAIRUSE_PCT: % of the video's charged length every
-    export after the free ones records (0–100)."""
-    return min(100.0, max(0.0, _env_num("CLEO_RENDER_FAIRUSE_PCT", 25)))
+def exports_per_video() -> int:
+    """CLEO_EXPORTS_PER_VIDEO: how often a video can be exported (default
+    3, 0 = no limit). Only a 0 switches the limit off: a value that is no
+    such number reads as the default."""
+    n = _env_num("CLEO_EXPORTS_PER_VIDEO", 3)
+    return int(n) if n == 0 or n >= 1 else 3
 
 
 def max_renders_per_user() -> int:
@@ -75,9 +83,19 @@ def max_render_queue() -> int:
     return max(0, int(_env_num("CLEO_MAX_RENDER_QUEUE", 50)))
 
 
-def max_renders_per_job_day() -> int:
-    """CLEO_MAX_RENDERS_PER_JOB_DAY (default 20, 0 = no cap)."""
-    return max(0, int(_env_num("CLEO_MAX_RENDERS_PER_JOB_DAY", 20)))
+# Starts per video in 24 h beyond the ones its export limit allows.
+_STARTS_BEYOND_LIMIT = 5
+
+
+def max_renders_per_job_day(limit: int | None = None) -> int:
+    """CLEO_MAX_RENDERS_PER_JOB_DAY: starts of a video's exports in 24 h
+    (default 20, 0 = no cap). Where an export `limit` binds: that many
+    and 5 more, so that only exports which fail get there; a lower
+    setting holds."""
+    if not limit:
+        return max(0, int(_env_num("CLEO_MAX_RENDERS_PER_JOB_DAY", 20)))
+    cap = limit + _STARTS_BEYOND_LIMIT
+    return min(cap, max(0, int(_env_num("CLEO_MAX_RENDERS_PER_JOB_DAY", cap))))
 
 
 def speculative_enabled() -> bool:
@@ -86,30 +104,16 @@ def speculative_enabled() -> bool:
     return (os.environ.get("CLEO_SPECULATIVE_RENDER") or "").strip() == "1"
 
 
-# ── fair use ─────────────────────────────────────────────────────────
+# ── the export limit ─────────────────────────────────────────────────
 
 
-def render_cost_seconds(basis_seconds: float | None) -> int:
-    """Seconds one paid export records: ceil(pct % of the basis)."""
-    basis = max(0.0, float(basis_seconds or 0.0))
-    return int(math.ceil(fairuse_pct() / 100.0 * basis - 1e-9))
-
-
-def free_renders_left(renders_ok: int | None) -> int:
-    return max(0, free_renders() - int(renders_ok or 0))
-
-
-def next_render_cost(renders_ok: int | None, basis_seconds: float | None) -> int:
-    """What the next export records: 0 while free ones are left."""
-    if free_renders_left(renders_ok) > 0:
-        return 0
-    return render_cost_seconds(basis_seconds)
-
-
-def usage_key(job_id: str, gen: int) -> str:
-    """The ledger row of one paid export (accounts.usage is keyed by job
-    id; the job's own row is its upload)."""
-    return f"{job_id}#r{int(gen)}"
+def exports_done(job: Any) -> int:
+    """The video's exports that ended with a finished video: the renders
+    (renders_ok) and the instant one. A job has at most one speculative
+    render, and once taken it stays "promoted" (main._promote_spec)."""
+    spec = getattr(job, "spec", None)
+    instant = isinstance(spec, dict) and spec.get("status") == "promoted"
+    return int(job.renders_ok or 0) + instant
 
 
 def recent_renders(times: Iterable[Any] | None, now: float | None = None) -> list[float]:
@@ -124,6 +128,59 @@ def recent_renders(times: Iterable[Any] | None, now: float | None = None) -> lis
         if now - DAY_S < f <= now + 60:
             out.append(f)
     return out
+
+
+# ── what an export request carries ───────────────────────────────────
+
+# The times a caption unit may have, in seconds: a day either way — far
+# past any video, far from where milliseconds stop being numbers.
+MAX_UNIT_TIME_S = DAY_S
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _usable_time(value: Any) -> bool:
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and abs(value) <= MAX_UNIT_TIME_S)      # (never true of NaN)
+
+
+def storable_text(text: str) -> str:
+    """`text` without what can't be stored or sent on: NUL characters,
+    and the half of an emoji a browser leaves when it cuts a text in the
+    middle of one (a lone UTF-16 surrogate)."""
+    if "\x00" in text:
+        text = text.replace("\x00", "")
+    if _SURROGATE.search(text):
+        text = text.encode("utf-16-le", "surrogatepass").decode(
+            "utf-16-le", "ignore")
+    return text
+
+
+def clean_units(units: Iterable[dict]) -> list[dict]:
+    """The caption units with their storable_text: one half emoji would
+    fail the export once its video is made (_digest)."""
+    return [{**u, "text": storable_text(str(u.get("text") or ""))}
+            for u in units]
+
+
+def request_units(units: Iterable[Any]) -> list[dict]:
+    """The caption units of an export request as the render and its save
+    can use them (clean_units). ValueError for any no editor sends: not
+    an object, a `text` that is no string, a time (`start` and `end`,
+    `original_start` and `original_end`, or both) that is no number
+    within MAX_UNIT_TIME_S. Such a unit fails the export, some of them
+    only once the video is made: a time without milliseconds, in the
+    caption files saved with it."""
+    units = list(units)
+    for u in units:
+        if not isinstance(u, dict):
+            raise ValueError("a caption unit is no object")
+        if not isinstance(u.get("text"), (str, type(None))):
+            raise ValueError("a caption unit's text is no string")
+        for edge in ("start", "end"):
+            times = [u[k] for k in (f"original_{edge}", edge) if k in u]
+            if not times or not all(map(_usable_time, times)):
+                raise ValueError(f"a caption unit's {edge} is no time")
+    return clean_units(units)
 
 
 # ── fingerprints ─────────────────────────────────────────────────────
@@ -687,23 +744,23 @@ def _vtt_safe(line: str) -> str:
     return line.replace("&", "&amp;").replace("<", "&lt;").replace("-->", "→")
 
 
-# ── The export's quality (owner, Dec 2026: "720p, 1080p oder 4K, nur
-# bis zur Qualität des Originals") ─────────────────────────────────────
+# ── The export's quality (owner, Dec 2026: 720p or 1080p, no 4K, and only
+# up to the original's own) ─────────────────────────────────────────────
 # A quality is the short side of the export in px. Every render is made
 # from the job's mezz (pipeline.analyze_only: the upload, its longest
-# side at most 1920 today, never scaled up), so the mezz's size is the
-# ceiling: 4K is offered only for a mezz of about 2160 px and more,
-# which no upload makes yet. A quality below the mezz's scales the
-# export down in the render (out_short_side).
-QUALITIES: dict[str, int] = {"720": 720, "1080": 1080, "2160": 2160}
+# side at most 1920, never scaled up), so the mezz's size is the ceiling.
+# A quality below the mezz's scales the export down in the render
+# (out_short_side).
+QUALITIES: dict[str, int] = {"720": 720, "1080": 1080}
 DEFAULT_QUALITY = "1080"
 # A video a little under a quality still offers it (a 1072 px phone
 # frame is 1080p).
 _QUALITY_SLACK = 0.9
 # A job analysed before video_size: its mezz is at most 1080p.
 _UNKNOWN_SHORT = 1080
-_QUALITY_ALIASES = {"4k": "2160", "2160p": "2160", "1080p": "1080",
-                    "720p": "720"}
+# 4K was a quality for a while: a page from then gets 1080p, not an error.
+_QUALITY_ALIASES = {"720p": "720", "1080p": "1080", "2160": "1080",
+                    "2160p": "1080", "4k": "1080"}
 
 
 def video_short_side(job: Any) -> int | None:

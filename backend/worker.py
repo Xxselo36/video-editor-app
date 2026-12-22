@@ -636,8 +636,7 @@ class Attempt:
             return _db_retry(t.job_id, "committing", attempt)
         except Exception as e:
             _log_error(f"[worker] task {t.id}: commit failed: "
-                       f"{errors.failure_summary(e)} — the reaper retries "
-                       "it")
+                       f"{errors.failure_summary(e)}")
             raise
 
 
@@ -1317,12 +1316,13 @@ def _social_caption(subtitles: list, language: str | None, skip: bool
     return social, usage, obs
 
 
-def _social_result(job_id: str, future: Any) -> tuple[dict, llm.Observer]:
+def _social_result(job: Any, future: Any) -> tuple[dict, llm.Observer]:
     try:
         social, usage, obs = future.result(timeout=_SOCIAL_WAIT_S)
     except Exception as e:
-        _log(f"[job {job_id}] social-caption skipped: "
+        _log(f"[job {job.id}] social-caption skipped: "
              f"{errors.failure_summary(e)}")
+        costs.book_helper(job, "render", future)
         return dict(_NO_SOCIAL), llm.Observer()
     costs.merge(usage)
     return (social if isinstance(social, dict) else dict(_NO_SOCIAL)), obs
@@ -1367,8 +1367,8 @@ def render_commit(cur: Any, result: dict, out_prefix: str,
         thumb_key=thumb["key"] if thumb else None,
         hook_clips=hook_clips,
         media_bytes=media_bytes,
-        # UX11: a successful user export (the fair-use counter) and what
-        # its SRT / VTT files are made of.
+        # UX11: one more export that ended with a video (exports_done)
+        # and what its SRT / VTT files are made of.
         renders_ok=int(getattr(cur, "renders_ok", 0) or 0) + 1,
         export_captions=exports.export_captions(
             subtitles, cur, exports.doc_offset_ms(cur)),
@@ -1468,16 +1468,12 @@ def _render(ctx: Attempt) -> dict[str, Any]:
     degraded = llm_degraded(ctx, render=True)
     obs = llm.Observer(skip=degraded)
     work_started = time.time()
+    social_future = None
     try:
         with costs.tracking(job_id, "render"):
             try:
                 if not job.has_mezz():
                     raise _SourceGone("the render source is gone")
-                # The post text, as before; a v2 export keeps one made
-                # from the same transcript and cut (exports.keep_social).
-                social_future = (None if exports.keep_social(job, subtitles) else
-                                 _SOCIAL_POOL.submit(_social_caption, subtitles,
-                                                     job.language, degraded))
                 mezz_key = job.mezz_key or _backfill_mezz(ctx, job, progress,
                                                           where)
                 render_fn = pipeline.render_to_keys
@@ -1495,6 +1491,16 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                 short = exports.out_short_side(job, job.render_quality)
                 if short and _accepts(render_fn, "out_short"):
                     extra["out_short"] = short
+                # A timeline the render can't read fails here: before the
+                # LLM calls (the post text, the hook moments) are paid.
+                pipeline._prepare_render(job.segments, job.settings,
+                                         job.cut_ranges, disabled_cuts,
+                                         job.duration)
+                # The post text, as before; a v2 export keeps one made
+                # from the same transcript and cut (exports.keep_social).
+                if not exports.keep_social(job, subtitles):
+                    social_future = _SOCIAL_POOL.submit(
+                        _social_caption, subtitles, job.language, degraded)
                 with llm.observing(obs):
                     result = render_fn(
                         job_id=job_id, gen=gen, mezz_key=mezz_key,
@@ -1516,10 +1522,12 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                     raise InterruptedError("Cancelled")
             except Exception as e:
                 progress.close()
+                # Paid for, though nobody uses it now: booked by itself.
+                costs.book_helper(job, "render", social_future)
                 return _render_failure(ctx, e, gen, out_prefix, where)
             social: dict | None = None
             if social_future is not None:
-                social, social_obs = _social_result(job_id, social_future)
+                social, social_obs = _social_result(job, social_future)
                 obs.merge(social_obs)
             progress.close()
             if obs.spend_limit:
@@ -1561,7 +1569,17 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                         "test": info.get("test", False),
                         "work_s": round(time.time() - work_started, 3),
                         "worker": ctx.call_id, "warnings": warnings}
-            outcome = ctx.commit(result_fn, ("processing",), change)
+            try:
+                outcome = ctx.commit(result_fn, ("processing",), change)
+            except Exception as e:
+                if db.is_database_error(e):
+                    raise           # the next attempt may save its video
+                # It can't be saved, however often it is rendered.
+                _capture(e, job_id=job_id, phase="render")
+                return ctx.fail(
+                    taskq.INFRA, "saving the result failed: "
+                    f"{type(e).__name__}: {e}", False,
+                    {"gen": gen, "out_prefix": out_prefix, "where": where})
         if outcome == "ok":
             return {"committed": True}
         if outcome == "job_changed":

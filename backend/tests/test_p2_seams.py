@@ -155,8 +155,7 @@ def test_metering_follows_billing_while_the_gate_is_off(request,
                                                          monkeypatch):
     """metered / enforced: an upload's minutes count with the gate not
     off or billing on, bind with the gate on or billing enforced — never
-    for the service user, never without a sign-in (what main._bills and
-    billing.enforce() decided before)."""
+    for the service user, never without a sign-in."""
     user, svc = User(id="user_a"), auth.SERVICE_USER
 
     def both(u):
@@ -391,7 +390,7 @@ def test_exports_and_span_need_access(client, auth_on, bearer, deny,
     before anything else."""
     promoted: list[str] = []
 
-    def promote(job_id, units_hash, quality):
+    def promote(job_id, units_hash, quality, rules):
         promoted.append(job_id)
         return True
     monkeypatch.setattr(M, "_promote_spec", promote)

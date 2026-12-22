@@ -76,7 +76,7 @@ from backend.identity import normalize_email
 PLAN_ORDER = ("starter", "pro", "studio")
 PLAN_MINUTES: dict[str, float] = {
     plan: float(os.environ.get(f"CLEO_PLAN_MINUTES_{plan.upper()}", minutes))
-    for plan, minutes in (("starter", 90), ("pro", 300), ("studio", 900))
+    for plan, minutes in (("starter", 90), ("pro", 240), ("studio", 630))
 }
 
 # Statuses that keep access (billing._sub_row maps Stripe's onto these
@@ -93,6 +93,30 @@ _REACTIVATABLE = {"paused", "unpaid"}
 # (container durations can be wrong or crafted); beyond this many
 # seconds the difference is charged afterwards.
 TRUE_UP_TOLERANCE_S = 5.0
+
+# The least an upload is charged, in seconds (CLEO_MIN_CHARGE_SECONDS);
+# 0: just its length.
+MIN_CHARGE_S = 0
+
+
+def min_charge_seconds() -> int:
+    """CLEO_MIN_CHARGE_SECONDS (read per call; whole seconds; not a number
+    or below 0 → MIN_CHARGE_S)."""
+    raw = os.environ.get("CLEO_MIN_CHARGE_SECONDS", "").strip()
+    try:
+        return math.ceil(float(raw)) if float(raw) >= 0 else MIN_CHARGE_S
+    except (ValueError, OverflowError):
+        return MIN_CHARGE_S
+
+
+def charged_seconds(seconds: float) -> int:
+    """What an upload of this length costs, in seconds of minutes: whole
+    ones, rounded up, at least min_charge_seconds(). The one place that
+    says so: the check before the upload (access.upload_soft_check), the
+    charge, its correction by the real length (true_up) and with them
+    every refusal's needed_seconds ask it; GET /config tells the web app
+    the minimum."""
+    return max(math.ceil(max(0.0, seconds)), min_charge_seconds())
 
 _lock = threading.RLock()
 # sqlite3.Connection, or backend.pg.AccountsDB while Postgres is active.
@@ -1228,13 +1252,13 @@ def renews_at(ent: Entitlement, now: float | None = None) -> float | None:
 def charge(job_id: str, user_id: str, seconds: float, *,
            email: str | None = None, enforce: bool = True,
            now: float | None = None) -> Entitlement | None:
-    """Check the minutes left and record `seconds` for job_id —
-    atomically, so two parallel uploads can't both spend the last
-    minutes: the sums and the insert run in one transaction under the
-    user's lock and, when a beta grant applies, the grant's too (lock
-    order user → grant, everywhere; SQLite: the write lock; Postgres:
-    advisory locks 'user:<id>' and 'grant:<id>', across processes — two
-    accounts with one address share a grant).
+    """Check the minutes left and record an upload of `seconds` for
+    job_id (what it costs: charged_seconds) — atomically, so two parallel
+    uploads can't both spend the last minutes: the sums and the insert run
+    in one transaction under the user's lock and, when a beta grant
+    applies, the grant's too (lock order user → grant, everywhere; SQLite:
+    the write lock; Postgres: advisory locks 'user:<id>' and 'grant:<id>',
+    across processes — two accounts with one address share a grant).
 
     Two buckets (D5): the beta grant's minutes of its current grant
     month first, then the plan's of its period. With `enforce` a charge
@@ -1247,7 +1271,7 @@ def charge(job_id: str, user_id: str, seconds: float, *,
     under (None: nothing grants access, not enforced). `email` is not
     used for access (accounts.entitlement)."""
     now = time.time() if now is None else now
-    seconds = float(math.ceil(max(0.0, seconds)))
+    seconds = float(charged_seconds(seconds))
     with _local_lock(_db()):
         ent = entitlement(user_id, email, now)
         if ent is None and enforce:
@@ -1304,11 +1328,11 @@ def get_usage(job_id: str) -> dict[str, Any] | None:
 
 def true_up(job_id: str, actual_seconds: float) -> float:
     """After analysis: record the real length and charge the difference
-    if it is longer than billed + tolerance. May push the user slightly
-    over quota — the job is never failed for it. The difference lands in
-    the row's bucket: on the beta grant when the grant paid all of the
-    row, else on the plan. Returns the extra seconds charged (0 if none
-    / no ledger row)."""
+    if it costs more (charged_seconds) than billed + tolerance. May push
+    the user slightly over quota — the job is never failed for it. The
+    difference lands in the row's bucket: on the beta grant when the grant
+    paid all of the row, else on the plan. Returns the extra seconds
+    charged (0 if none / no ledger row)."""
     def _do(conn):
         row = conn.execute("SELECT seconds_billed, refunded, beta_seconds, "
                            "grant_id FROM usage WHERE job_id = ?",
@@ -1316,9 +1340,9 @@ def true_up(job_id: str, actual_seconds: float) -> float:
         if row is None:
             return 0.0
         billed = float(row["seconds_billed"] or 0)
-        extra = 0.0
-        if actual_seconds > billed + TRUE_UP_TOLERANCE_S and not row["refunded"]:
-            extra = float(math.ceil(actual_seconds)) - billed
+        extra, due = 0.0, charged_seconds(actual_seconds)
+        if due > billed + TRUE_UP_TOLERANCE_S and not row["refunded"]:
+            extra = due - billed
         beta = float(row["beta_seconds"] or 0)
         if extra and row["grant_id"] is not None and beta >= billed:
             conn.execute(

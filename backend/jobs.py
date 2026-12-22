@@ -261,8 +261,9 @@ class Job:
     # words). None for v1 renders.
     render_doc: dict[str, Any] | None = None
     # ── UX11: exports after the first one (backend/exports.py) ──
-    # Successful user exports (render_gen also counts failed ones and
-    # speculative renders): the fair-use counter.
+    # Rendered user exports that ended with a video (render_gen also
+    # counts failed ones and speculative renders). With the instant one:
+    # what the export limit counts (exports.exports_done).
     renders_ok: int = 0
     # Times of the user's export requests (the last 24 h are kept): the
     # per-video daily cap.
@@ -280,9 +281,10 @@ class Job:
     # What the latest export drew, for its SRT / VTT files
     # (exports.export_captions): {v, units, clips, offset_ms}.
     export_captions: dict[str, Any] | None = None
-    # The quality of the latest export request ("720", "1080", "2160",
-    # exports.QUALITIES): written by POST /render, so a done job's export
-    # has it. None: an export from before the choice (the mezz's size).
+    # The quality of the latest export request ("720", "1080",
+    # exports.QUALITIES; "2160" from before Dec 2026): written by POST
+    # /render, so a done job's export has it. None: an export from before
+    # the choice (the mezz's size).
     render_quality: str | None = None
     # "v2" when the latest export came from the v2 export sheet (POST
     # /render {"client": "v2"}); None = a v1 export, which behaves exactly
@@ -450,8 +452,8 @@ class Job:
             "duration": self.duration,
             "analysis_started_at": self.analysis_started_at,
             "render_started_at": self.render_started_at,
-            # The latest export request's quality ("720", "1080", "2160";
-            # None: from before the choice).
+            # The latest export request's quality ("720", "1080"; None:
+            # from before the choice).
             "render_quality": self.render_quality,
             "cut_ranges": self.cut_ranges,
             "scene_events": self.scene_events,
@@ -487,8 +489,8 @@ class Job:
             # list leaves them out): no cuts, no captions.
             "no_cuts": self._no_cuts(),
             "captions_off": self._captions_off(),
-            # UX11: exports. The fair-use numbers that depend on who
-            # asks (billing) are added by the API (main._export_fields).
+            # UX11: exports. The limit and how many are left, which depend
+            # on who asks, are added by the API (main._export_fields).
             "renders_ok": int(self.renders_ok or 0),
             "downloads": self._downloads(),
             "social_caption_edited": self.social_caption_edited,
@@ -544,6 +546,16 @@ def output_seconds_of(job: Job) -> float | None:
     if not clips:
         return None
     return round(timeline_seconds(clips), 3)
+
+
+def still_exporting(job: Job, idle_s: float) -> bool:
+    """Might another process still render this job's export: a running one
+    (a job with a timeline) written to within the last `idle_s` seconds?
+    A render writes its progress as it goes, and at least every 5 minutes
+    while Modal says nothing (backend/pipeline.py, CLEO_MODAL_HEARTBEAT_S).
+    Never with 0."""
+    return bool(idle_s > 0 and job.segments and job.has_mezz()
+                and (job.updated_at or 0.0) > time.time() - idle_s)
 
 
 # What Job.output_seconds is derived from: the segments, and the settings
@@ -1516,6 +1528,7 @@ class JobStore:
         self,
         message: str = "Processing was interrupted. "
                        "Please upload the video again.",
+        exports_idle_s: float = 0.0,
     ) -> int:
         """Mark jobs that were mid-processing during shutdown as failed.
 
@@ -1523,6 +1536,9 @@ class JobStore:
         thread died with the previous process (status='processing' or
         'pending') is unrecoverable — surface the error so the user
         can retry instead of watching an infinite spinner.
+        `exports_idle_s`: an export written to within that time is left
+        as it is, that process may still be there and render it
+        (still_exporting).
 
         Returns the number of jobs that got marked.
         """
@@ -1530,6 +1546,8 @@ class JobStore:
         for job in self.list_all():
             src_ok = job.has_mezz()
             if job.status in ("processing", "pending"):
+                if still_exporting(job, exports_idle_s):
+                    continue
                 if src_ok and job.segments:
                     # Died while RENDERING (or waiting for a render
                     # slot): analysis + edits are intact, send it back

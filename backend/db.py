@@ -164,6 +164,15 @@ def is_transient(exc: BaseException) -> bool:
     return error is not None and isinstance(exc, error)
 
 
+def is_database_error(exc: BaseException) -> bool:
+    """Is `exc` the database's own trouble (an error of its driver, outage
+    or not), so that the same write may get through later — rather than
+    one of the code, or of what it was given to write (DataError)?"""
+    drivers = (sys.modules.get(name) for name in ("psycopg", "sqlite3"))
+    return any(isinstance(exc, m.Error) and not isinstance(exc, m.DataError)
+               for m in drivers if m is not None)
+
+
 def _sqlite_path() -> str:
     from backend import jobs
     return jobs._db_path()

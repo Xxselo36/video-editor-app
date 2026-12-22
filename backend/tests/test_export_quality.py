@@ -1,5 +1,6 @@
-"""The export's quality (owner, Dec 2026): 720p, 1080p or 4K, offered
-only up to the video's own; 1080p unless the video is smaller.
+"""The export's quality (owner, Dec 2026): 720p or 1080p, offered only up
+to the video's own; 1080p unless the video is smaller. No 4K: who still
+asks for it (an old tab) gets a 1080p export.
 
   - exports.py: which qualities a job offers (its mezz's size,
     video_size; a job without one: 720p and 1080p), the default, how a
@@ -15,6 +16,7 @@ Renders are faked at pipeline.render_to_keys (test_ux11_exports'
 FakeRender), except the real ffmpeg pass at the end."""
 from __future__ import annotations
 
+import inspect
 import json
 import subprocess
 import time
@@ -40,7 +42,7 @@ def _job(size):
 @pytest.mark.parametrize("size, offered, default", [
     ([1080, 1920], ["720", "1080"], "1080"),         # a phone's 1080p
     ([1920, 1080], ["720", "1080"], "1080"),
-    ([2160, 3840], ["720", "1080", "2160"], "1080"),  # a 4K mezz
+    ([2160, 3840], ["720", "1080"], "1080"),         # a 4K mezz of before
     ([1072, 1906], ["720", "1080"], "1080"),         # a little under 1080
     ([720, 1280], ["720"], "720"),                   # a 720p original
     ([360, 640], ["720"], "720"),                    # smaller: its own size
@@ -57,13 +59,24 @@ def test_a_request_is_capped_at_the_videos_own():
     phone = _job([1080, 1920])
     assert exports.pick_quality(phone, None) == "1080"
     assert exports.pick_quality(phone, "720") == "720"
-    assert exports.pick_quality(phone, "2160") == "1080"   # never scaled up
-    assert exports.pick_quality(phone, "4K") == "1080"
     assert exports.pick_quality(_job([720, 1280]), "1080") == "720"
-    assert exports.pick_quality(_job([2160, 3840]), "4k") == "2160"
     for bad in ("480", "", "max", 1080.5):
         with pytest.raises(ValueError):
             exports.pick_quality(phone, bad)
+
+
+@pytest.mark.parametrize("asked", ["2160", 2160, "2160p", "4k", " 4K "])
+def test_4k_is_a_1080p_export(asked):
+    """No quality any more, and no error for a page that still offers it:
+    1080p, also from a 4K mezz (scaled down) — or the video's own."""
+    assert "2160" not in exports.QUALITIES
+    for size, quality, short in (([1080, 1920], "1080", None),
+                                 ([2160, 3840], "1080", 1080),
+                                 ([720, 1280], "720", None),
+                                 (None, "1080", None)):
+        job = _job(size)
+        assert exports.pick_quality(job, asked) == quality
+        assert exports.out_short_side(job, quality) == short
 
 
 def test_the_render_scales_only_below_the_mezz():
@@ -124,7 +137,7 @@ def test_1080p_and_above_render_at_the_mezz_size(client, render, quality):
     assert _settled(job.id, "done")
     [call] = render.calls
     assert "out_short" not in call
-    assert store.get(job.id).render_quality == "1080"     # 4K capped
+    assert store.get(job.id).render_quality == "1080"     # no 4K
 
 
 def test_an_unknown_quality_is_refused(client, render):
@@ -168,6 +181,32 @@ def test_the_analysis_fields_carry_the_sizes():
     res = {"mezz_fps": 30.0, "source_size": [3840, 2160], "video_size": [1920, 1080]}
     out = pipeline.analysis_fields(res)
     assert out["source_size"] == [3840, 2160] and out["video_size"] == [1920, 1080]
+
+
+def test_a_job_that_asked_for_4k_is_analysed_at_1080p(tmp_path,
+                                                      monkeypatch):
+    """POST /jobs stores 1080 whatever was asked for (test_wp1_api.py);
+    one stored before that gets a 1080p mezz too."""
+    biggest = inspect.signature(
+        pipeline._normalize_orientation).parameters["max_side"].default
+    asked: list[int] = []
+
+    class Enough(Exception):
+        pass
+
+    def normalize(src, dst, max_side=biggest, **kw):
+        asked.append(max_side)
+        raise Enough
+    monkeypatch.setattr(pipeline, "_streams_for",
+                        lambda p: SimpleNamespace(audio=None))
+    monkeypatch.setattr(pipeline, "_precheck_audio", lambda *a, **k: {})
+    monkeypatch.setattr(pipeline, "cfr_rate_of", lambda p: None)
+    monkeypatch.setattr(pipeline, "_normalize_orientation", normalize)
+    for resolution in ("1080", "2160", "4k", None):
+        with pytest.raises(Enough):
+            pipeline.analyze_only("in.mp4", str(tmp_path),
+                                  {"resolution": resolution})
+    assert asked == [1920] * 4
 
 
 def _clip(path, size="320x180", seconds=2.0):

@@ -1242,9 +1242,8 @@ def _normalize_orientation(
     # entirely means the burn step is the ONLY lossy AAC pass, and at
     # 320k that's transparent for speech. Audio the MP4 can't hold (AMR,
     # A-law, WMA, …) is AAC 320k here: copied, it failed the normalize.
-    # Cap longest side at `max_side`. Default 1920 (1080p) for the
-    # Railway fast path; caller passes 3840 for 4K when user opts in.
-    # Aspect ratio preserved. Even/odd-safe via -2.
+    # Cap longest side at `max_side`: 1920, 1080p (no upload is analysed
+    # larger). Aspect ratio preserved. Even/odd-safe via -2.
     scale_filter = (
         f"scale='if(gt(iw,ih),min({max_side},iw),-2)':"
         f"'if(gt(ih,iw),min({max_side},ih),-2)'"
@@ -2619,14 +2618,6 @@ def analyze_only(
 
     _stage("analyze.normalize", 3)
     normalized_path = str(Path(output_dir) / "normalized.mp4")
-    # Resolution: 'resolution' setting is a string like '1080', '1440',
-    # '2160'. Map to max longest side. Default 1080p to preserve the
-    # Railway budget for casual users; 4K opt-in for creators.
-    _res_str = str(settings.get("resolution", "1080"))
-    _res_map = {"1080": 1920, "1440": 2560, "2160": 3840, "4k": 3840}
-    _max_side = _res_map.get(_res_str.lower(), 1920)
-    print(f"[render] resolution setting='{_res_str}' → "
-          f"longest-side max={_max_side}", flush=True)
     smartcam, sc_format = smartcam_plan(settings)
     sc_zoom: float | None = None
     # Set when the reframe failed and the video was centre-cropped
@@ -2667,8 +2658,7 @@ def analyze_only(
         _stage("analyze.normalize", round(3 + (norm_to - 3) * norm_done[0], 1))
 
     has_proxy = _normalize_orientation(
-        input_path, normalized_path, max_side=_max_side,
-        max_seconds=max_seconds,
+        input_path, normalized_path, max_seconds=max_seconds,
         proxy_path=None if smartcam else proxy_path,
         cfr_rate=cfr_rate, streams=streams, progress=_normalize_progress,
     )
@@ -2686,7 +2676,6 @@ def analyze_only(
     # user selected. Other multi-format outputs derive from the rendered
     # primary via simple letterbox-pad in the render step.
     if smartcam:
-        sc_resolution = settings.get("resolution", "1080")
         _stage("analyze.smartcam", 6,
                f"SmartCam tracking faces ({sc_format})…", format=sc_format)
         # Written straight into this job's folder (job-scoped name; the
@@ -2704,7 +2693,7 @@ def analyze_only(
             # ffmpeg to kill there, and SmartCam swallows the progress
             # callback's interrupt.
             sc_out = _smartcam_reframe(
-                normalized_path, sc_dest, sc_format, sc_resolution,
+                normalized_path, sc_dest, sc_format, "1080",
                 progress_cb=progress_cb, cancel_check=cancel_check,
                 same_aspect_zoom=sc_zoom,
             )
@@ -4095,6 +4084,28 @@ def _transcript_lines(subtitles: list, max_words: int = 10,
     return lines
 
 
+# How much transcript the hook search reads per second of the video, in
+# characters with the JSON around each line (_HOOK_LINE_CHARS): real
+# speech makes 35 to 75, and a timeline may play every part twice. The
+# text comes with the export request and the LLM is paid by its length.
+_HOOK_CHARS_PER_S = 150.0
+_HOOK_LINE_CHARS = 60
+
+
+def _hook_lines(subtitles: list, duration: float) -> list[dict[str, Any]]:
+    """The transcript lines the hook search reads: from the start, as
+    many as _HOOK_CHARS_PER_S allows."""
+    room = duration * _HOOK_CHARS_PER_S
+    lines = _transcript_lines(subtitles)
+    for n, line in enumerate(lines):
+        room -= len(line["text"]) + _HOOK_LINE_CHARS
+        if room < 0:
+            print(f"[hooks] {n} of {len(lines)} transcript lines read: more "
+                  f"text than {duration:.0f}s of video hold", flush=True)
+            return lines[:n]
+    return lines
+
+
 def detect_hooks(
     subtitles: list,
     settings: dict[str, Any],
@@ -4105,13 +4116,14 @@ def detect_hooks(
     """Short-form hook moments (LLM) in the edited subtitles — output
     time, so independent of the encode. [] when off, too short (< 90 s,
     < 4 lines) or the LLM fails (soft)."""
-    lines = _transcript_lines(subtitles)
     if not (
         (settings or {}).get("hook_clips_enabled", True)
-        and len(lines) >= 4
         and duration is not None
         and duration >= 90.0
     ):
+        return []
+    lines = _hook_lines(subtitles, duration)
+    if len(lines) < 4:
         return []
     try:
         from backend.llm import detect_hook_moments

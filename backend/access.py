@@ -23,6 +23,11 @@ unset): removing sign-in never reopens free processing (D4, fail
 closed). Signed in without access: 403 no_access, or the paywall's 402
 subscription_required with billing on (D3).
 
+The accounts whose uploads are metered also have a number of exports per
+video (exports_limited; the rule: backend/exports.py) — but not the
+owner. It refuses in the same modes as the minutes do, and in shadow is
+recorded like them.
+
 What grants access (accounts.entitlement): the owner — a verified
 primary address on CLEO_OWNER_EMAILS: unlimited, exempt from the
 per-account limits (D8) — a plan (paid, comp, test) or an active beta
@@ -41,10 +46,13 @@ backend/admin_api.py code against:
   gate()                       "off" | "shadow" | "on"
   metered(user)                does this caller's upload count minutes?
   enforced(user)               ... and is that count binding?
+  exports_limited(user)        do the export rules hold for its videos?
   entitled(user)               holds something that grants paid work
   upload_soft_check(user, duration)
                                multipart init / presign, the first check
   check(user, action)          may paid work `action` start now (D9)?
+  record_shadow(user, action, status, code)
+                               in shadow: another refusal of "on"
   is_owner(user), is_owner_id(user_id), owner_ids()
   limits_exempt(user)          the per-account limits don't apply (D8)
   job_plan(ent)                the plan a job gets from its charge
@@ -62,7 +70,8 @@ backend/admin_api.py code against:
   log_status()                 the startup line (numbers only)
 
 Actions (check's `action`, the access_shadow events): "upload", "render"
-(the instant export included), "span". The speculative render, a
+(the instant export included), "span"; "reopen" only in the events (the
+export limit: record_shadow). The speculative render, a
 background path, asks gate() and describe() from the cached identity
 (main._spec_allowed), never check().
 
@@ -80,7 +89,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import math
 import os
 import threading
 import time
@@ -143,6 +151,15 @@ def enforced(user: User | None) -> bool:
     minutes are used up? With the gate on, or billing enforced
     (CLEO_BILLING_ENFORCE)."""
     return metered(user) and (gate() == "on" or billing.enforce())
+
+
+def exports_limited(user: User | None) -> bool:
+    """Do the rules for an account's exports (backend/exports.py: so many
+    per video, none of them endless) hold for this caller's? For everyone
+    whose uploads are metered, but not for the owner. Whether they refuse
+    or are only recorded: enforced(). Blocking like is_owner: the caller
+    is looked up before the rules are applied to it."""
+    return metered(user) and not is_owner(user)
 
 
 def identity_wanted() -> bool:
@@ -236,14 +253,26 @@ def check(user: User | None, action: str) -> None:
     if refusal is None:
         return
     if mode == "shadow":
-        _record_shadow(user, action, refusal)
+        _record_shadow(user, action, refusal.status_code, _code_of(refusal))
         return
     raise refusal
 
 
+def record_shadow(user: User | None, action: str, status: int,
+                  code: str) -> None:
+    """A refusal of paid work beyond check() (the export rules,
+    backend/main.py _ExportRules), while the gate is in shadow: recorded
+    as check() records its own — not on top of it, "on" would have
+    refused a caller without access before. Nothing in the other modes.
+    Blocking like check()."""
+    if gate() == "shadow" and entitled(user):
+        _record_shadow(user, action, status, code)
+
+
 def _minutes_refusal(user: User, duration: float) -> HTTPException | None:
-    """No access (no_access_error()), or fewer minutes left than
-    `duration` needs (402 quota_exceeded: remaining_seconds,
+    """No access (no_access_error()), or fewer minutes left than an upload
+    of `duration` seconds (0: not known) will be charged
+    (accounts.charged_seconds; 402 quota_exceeded: remaining_seconds,
     needed_seconds, resets_at when new minutes come), or None."""
     ent = _entitlement_of(user)
     if ent is None:
@@ -253,7 +282,7 @@ def _minutes_refusal(user: User, duration: float) -> HTTPException | None:
     now = time.time()
     remaining = accounts.minutes_summary(user.id, ent, now)[
         "remaining_seconds"]
-    needed = math.ceil(duration)
+    needed = accounts.charged_seconds(duration)
     if remaining <= 0 or needed > remaining:
         return _quota_error("quota_exceeded",
                             remaining_seconds=round(remaining),
@@ -283,7 +312,7 @@ def upload_soft_check(user: User | None, duration: float) -> None:
     if binding:
         raise refusal
     if _code_of(refusal) != no_access_code():  # check() recorded that one
-        _record_shadow(user, "upload", refusal)
+        _record_shadow(user, "upload", refusal.status_code, _code_of(refusal))
 
 
 # ── access_shadow events ─────────────────────────────────────────────
@@ -327,17 +356,16 @@ def _who(user: User | None) -> str:
                     hashlib.sha256).hexdigest()[:12]
 
 
-def _record_shadow(user: User | None, action: str,
-                   refusal: HTTPException) -> None:
+def _record_shadow(user: User | None, action: str, status: int,
+                   code: str) -> None:
     """One access_shadow event: what the gate would have refused. Never
     raises (statistics must not fail an upload)."""
     try:
         if not _shadow_allowed(time.monotonic()):
             return
         store.record_event("access_shadow", None, {
-            "action": action, "code": _code_of(refusal),
-            "status": int(refusal.status_code), "who": _who(user),
-            "test": False})
+            "action": action, "code": code, "status": int(status),
+            "who": _who(user), "test": False})
     except Exception as e:
         print(f"[access] access_shadow not recorded: {type(e).__name__}",
               flush=True)

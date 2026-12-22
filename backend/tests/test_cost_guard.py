@@ -324,7 +324,7 @@ def test_over_both_budgets_the_later_reset_is_answered(spent):
 @pytest.mark.parametrize("plan", [None, "starter", "pro", "studio"])
 def test_the_budgets_follow_the_plan(spent, plan):
     """M is the account's allowance: a plan's minutes (starter 90, pro
-    300, studio 900 by default), and without a plan — while the access
+    240, studio 630 by default), and without a plan — while the access
     gate is not on — a beta grant month's 300 minutes."""
     accounts.set_test_plan("user_a", plan)
     minutes = accounts.PLAN_MINUTES[plan] if plan else 300.0
@@ -423,7 +423,7 @@ def test_the_instant_export_is_never_refused(client, signed_in, guard, spent,
     a = signed_in("user_a")
     spent("user_a", 1000.0, ago=60)
     monkeypatch.setattr(M, "_promote_spec",
-                        lambda job_id, units_hash, quality: True)
+                        lambda *a: True)
     monkeypatch.setattr(exports, "out_short_side", lambda job, quality: None)
     job = _review_job("user_a", spec={"gen": 1, "status": "done",
                                       "at": time.time()})

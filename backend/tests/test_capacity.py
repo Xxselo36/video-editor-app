@@ -90,7 +90,7 @@ def test_disk_need_without_a_length_is_the_old_factor():
     assert M._disk_need(2 * GB, float("nan")) == pytest.approx(7 * GB)
 
 
-def test_disk_need_from_length_and_resolution(monkeypatch):
+def test_disk_need_from_the_length(monkeypatch):
     ten_min = 600
     mezz = 600 * 40e6 / 8            # 3 GB: the 1080p mezz ceiling
     small = 600 * 10e6 / 8           # 0.75 GB: proxy + preview
@@ -107,9 +107,6 @@ def test_disk_need_from_length_and_resolution(monkeypatch):
         3 * GB + mezz + small)
     # Never more than the old estimate (small low-bitrate uploads).
     assert M._disk_need(0.2 * GB, ten_min) == pytest.approx(0.7 * GB)
-    # A 4K job keeps a 4K mezz: four times the pixels.
-    assert M._disk_need(4 * GB, ten_min, "2160", smartcam=False) == \
-        pytest.approx(min(14 * GB, 4 * GB + 4 * mezz + small))
     # Tunable; CLEO_DISK_FACTOR=0 still turns the check off.
     monkeypatch.setenv("CLEO_DISK_MEZZ_MBPS", "20")
     assert M._disk_need(4 * GB, ten_min, smartcam=False) == pytest.approx(
@@ -234,15 +231,21 @@ def test_post_jobs_reserves_by_the_probed_length(client, fake_r2,
     r = client.post("/jobs", data={"settings": "{}",
                                    "storage_key": "uploads/a.mov"})
     assert r.status_code == 200, r.text
-    # 4K requested: a 4K mezz doesn't fit — 507, and it is recorded.
+    # 4K requested: analysed at 1080p, so it fits like any other.
     r = client.post("/jobs", data={"settings": '{"resolution": "2160"}',
                                    "storage_key": "uploads/b.mov"})
+    assert r.status_code == 200, r.text
+    assert store.get(r.json()["job_id"]).settings["resolution"] == "1080"
+    # Three times as long: no room — 507, and it is recorded.
+    fake_r2["seconds"] = 1800.0
+    r = client.post("/jobs", data={"settings": "{}",
+                                   "storage_key": "uploads/c.mov"})
     assert r.status_code == 507
     assert r.json() == {"detail": "server_storage_full",
                         "code": "server_storage_full", "params": {}}
     [ev] = _events()
     assert ev["where"] == "jobs" and ev["code"] == "server_storage_full"
-    assert (ev["size_gb"], ev["seconds"], ev["free_gb"]) == (4.0, 600.0, 9.5)
+    assert (ev["size_gb"], ev["seconds"], ev["free_gb"]) == (4.0, 1800.0, 9.5)
     assert ev["need_gb"] > 9
 
 
@@ -823,9 +826,9 @@ def test_a_full_disk_mid_analysis_fails_the_job_as_storage_full(
     assert not M._workspace(job.id).exists()
 
 
-def test_queue_dispatch_sizes_by_resolution_and_smartcam(monkeypatch):
-    """local_room uses the admission's formula: a 4K job needs a 4K mezz
-    (the 1080p ceiling would let it in), no SmartCam no second mezz."""
+def test_queue_dispatch_sizes_by_length_and_smartcam(monkeypatch):
+    """local_room uses the admission's formula: a longer video needs more
+    room, no SmartCam no second mezz."""
     import types
     FakeDisk(monkeypatch, total=10 * GB, free=10 * GB)
     ops = M._QueueOps(periodic=False)
@@ -833,19 +836,19 @@ def test_queue_dispatch_sizes_by_resolution_and_smartcam(monkeypatch):
     def task(**p):
         return types.SimpleNamespace(payload={"size": 4 * GB,
                                               "charged_s": 600, **p})
-    hd = task(resolution="1080", smartcam=True)
-    uhd = task(resolution="2160", smartcam=False)
-    assert M._disk_need(4 * GB, 600, "2160", False) > 9 * GB
-    assert ops.local_room([hd, hd]) == 1      # 7.75 + 1 floor each
-    assert ops.local_room([uhd]) == 0
-    assert ops.local_room([task()]) == 1      # old payloads: 1080p
+    ten = task(smartcam=True)
+    half_an_hour = task(charged_s=1800, smartcam=False)
+    assert M._disk_need(4 * GB, 1800, False) > 9 * GB
+    assert ops.local_room([ten, ten]) == 1    # 7.75 + 1 floor each
+    assert ops.local_room([half_an_hour]) == 0
+    assert ops.local_room([task()]) == 1      # old payloads: SmartCam
+    # One queued before Dec 2026 may name a resolution: 1080p all the same.
+    assert ops.local_room([task(resolution="2160", smartcam=False)]) == 1
     # _queue_admit writes those inputs into the task.
     job = store.create(None, {}, source_key="uploads/q.mov")
-    parsed = {"resolution": "2160", "target_aspect": "16:9",
-              "_max_seconds": 605}
-    assert M._queue_admit(job.id, None, parsed, "free", 600.0, 4 * GB,
+    parsed = {"target_aspect": "16:9", "_max_seconds": 1805}
+    assert M._queue_admit(job.id, None, parsed, "free", 1800.0, 4 * GB,
                           "uploads/q.mov") == "ok"
     p = M._tasks().active_task(job.id, "ingest").payload
-    assert (p["resolution"], p["smartcam"], p["charged_s"]) == (
-        "2160", False, 600.0)
+    assert (p["smartcam"], p["charged_s"]) == (False, 1800.0)
     assert ops.local_room([types.SimpleNamespace(payload=p)]) == 0

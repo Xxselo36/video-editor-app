@@ -66,7 +66,7 @@ from backend import db
 from backend.jobs import (
     RUNNING_STATUSES, DuplicateKey, Job, _JSON_FIELDS, _STATUS_FIELDS,
     derive_fields, gc_backoff_s, gc_clean_entries, gc_store, job_from_dict,
-    job_to_dict, new_job_id, status_defaults,
+    job_to_dict, new_job_id, status_defaults, still_exporting,
 )
 
 STATEMENT_TIMEOUT_MS = 15_000
@@ -1261,12 +1261,15 @@ class PgJobStore:
         self,
         message: str = "Processing was interrupted. "
                        "Please upload the video again.",
+        exports_idle_s: float = 0.0,
     ) -> int:
         """backend.jobs.JobStore.mark_stuck_as_error with indexed queries
         (running jobs via the partial status index; review jobs by their
         normalized_path only)."""
         marked = 0
         for job in self.list_by_status(*RUNNING_STATUSES):
+            if still_exporting(job, exports_idle_s):
+                continue
             src_ok = job.has_mezz()
             if src_ok and job.segments:
                 fields_ = dict(status="awaiting_review", progress=100.0,
