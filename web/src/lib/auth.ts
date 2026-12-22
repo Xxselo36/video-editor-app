@@ -31,6 +31,13 @@ export const BILLING_COPY =
   AUTH_ENABLED &&
   ["1", "true"].includes((process.env.NEXT_PUBLIC_BILLING_ENABLED ?? "").toLowerCase());
 
+/** The closed beta: accounts on, no paid plans advertised. What the
+ *  landing, the sign-in and pricing pages, Einstellungen and the legal
+ *  texts say then; with accounts off they keep the open beta's words.
+ *  Copy only — who may process videos is the server's answer (GET /me,
+ *  lib/access). */
+export const CLOSED_BETA = AUTH_ENABLED && !BILLING_COPY;
+
 export type AuthState = {
   /** Clerk finished loading (always true when auth is off). */
   loaded: boolean;
@@ -132,6 +139,21 @@ export function cachedAuthToken(): string | null {
 export function storageScope(): string {
   if (!AUTH_ENABLED) return "";
   return `:${state.userId ?? "anon"}`;
+}
+
+type SignOut = (to: string) => void | Promise<void>;
+let signOut: SignOut | null = null;
+
+/** Called by the Clerk shell only. */
+export function registerSignOut(f: SignOut | null): void {
+  signOut = f;
+}
+
+/** Sign out and go on to `to` ("Mit anderer E-Mail anmelden": the sign-in
+ *  page). Rejects when it couldn't (offline, no sign-in code). */
+export async function signOutTo(to: string): Promise<void> {
+  if (!signOut) throw new Error("sign-out: not ready");
+  await signOut(to);
 }
 
 /** Clerk's sign-in page, coming back to `returnTo` (default: here). */

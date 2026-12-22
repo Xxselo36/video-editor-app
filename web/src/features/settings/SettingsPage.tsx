@@ -48,9 +48,9 @@ import { AvatarButton } from "@/components/auth/AccountMenu";
 import { Icon } from "@/components/ui/Icon";
 import { LANGS, setLang, useLang, useT, type Lang } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
-import { minutesOf } from "@/lib/access";
+import { accessOf, minutesOf } from "@/lib/access";
 import { fmtMinutes, planName, useAuthState, useBillingConfig, useMe } from "@/lib/account";
-import { AUTH_ENABLED } from "@/lib/auth";
+import { AUTH_ENABLED, CLOSED_BETA } from "@/lib/auth";
 import { BETA_RETENTION_DAYS, OPERATOR, mailto } from "@/lib/legal";
 import { isFirstOpen, resetTour } from "@/features/editor/v2/tour/firstRun";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
@@ -265,26 +265,29 @@ function AccountRows() {
   if (!auth.signedIn) return null;
   const email = auth.email ?? me?.user?.email ?? null;
   const minutes = minutesOf(me);
-  const billing = Boolean(me?.billing?.enabled);
-  const plan = billing && me?.plan ? planName(me.plan, config) : null;
-  const usage =
-    billing && minutes
-      ? t("app.account.usageOf", { used: fmtMinutes(minutes.used, lang), limit: fmtMinutes(minutes.total, lang) })
-      : null;
+  const who = accessOf(me);
+  const total = minutes && fmtMinutes(minutes.total, lang);
+  const plan = me?.billing?.enabled && me.plan ? planName(me.plan, config) : null;
+  const usage = minutes && total ? t("app.account.usageOf", { used: fmtMinutes(minutes.used, lang), limit: total }) : null;
+  // The closed beta: what is left of its minutes; the owner has no limit.
+  const sub =
+    who === "owner"
+      ? t("app.account.owner")
+      : who === "beta" && minutes && total
+        ? t("app.billing.betaMinutesLeft", { left: fmtMinutes(minutes.left, lang), total })
+        : [plan, usage].filter(Boolean).join(" · ") || undefined;
   return (
     <Group id="settings-account-h" title={t("app.account.title")}>
       <div className={s.row} data-testid="settings-account-info">
         <span className={s.tile} aria-hidden="true">
           <Icon icon={UserRound} />
         </span>
-        <Label
-          name={email ?? t("app.account.title")}
-          sub={[plan, usage].filter(Boolean).join(" · ") || undefined}
-        />
+        <Label name={email ?? t("app.account.title")} sub={sub} />
         <AvatarButton large />
       </div>
       <Link href="/app/account" className={s.row} data-testid="settings-account">
-        <Label name={t("app.settings.manageAccount")} />
+        {/* (No plans in the closed beta: that page is the beta access.) */}
+        <Label name={t(me?.billing?.enabled || !CLOSED_BETA ? "app.settings.manageAccount" : "app.account.betaAccess")} />
         <Icon icon={ChevronRight} className={s.chev} />
       </Link>
     </Group>
@@ -353,7 +356,11 @@ export function SettingsPage() {
         {AUTH_ENABLED && <AccountRows />}
 
         <p className={s.note}>
-          {billing ? <Link href="/pricing">{t("common.auth.pricing")}</Link> : t("app.settings.beta")}
+          {billing ? (
+            <Link href="/pricing">{t("common.auth.pricing")}</Link>
+          ) : (
+            t(CLOSED_BETA ? "app.settings.closedBeta" : "app.settings.beta")
+          )}
         </p>
       </div>
       {voice && <VoiceTestDialog onClose={closeVoice} />}

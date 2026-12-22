@@ -1,8 +1,9 @@
 /**
  * What the signed-in account may do, read from GET /me (the closed beta,
  * backend/access.py me_fields): who it is to the upload card, the account
- * card and Settings (accessOf), whether it is the owner (isOwner: the
- * dashboard), and the minutes it has left (minutesOf).
+ * card and Settings (accessOf), whether the closed beta turns it away
+ * (isClosedOut), whether it is the owner (isOwner: the dashboard), and
+ * the minutes it has left (minutesOf).
  *
  * Nobody is locked out by mistake: only the server's own
  * `access.can_process === false` reads "none". No answer yet, a failed
@@ -32,6 +33,13 @@ export function accessOf(me: Me | null | undefined): Access {
   if (access.sources?.includes("plan")) return "plan";
   if (access.sources?.includes("beta")) return "beta";
   return "unknown";
+}
+
+/** The closed beta's own no (the server's 403 no_access): no access, and
+ *  no plan to get it with. With billing on the server asks for a plan
+ *  instead (402 subscription_required), and so does the app. */
+export function isClosedOut(me: Me | null | undefined): boolean {
+  return accessOf(me) === "none" && !me?.billing?.enabled;
 }
 
 /** The owner, whom the server's /admin routes answer. */

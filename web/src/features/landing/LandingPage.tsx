@@ -30,8 +30,9 @@ import { useDocumentTitle } from "@/components/DocumentTitle";
 import { LanguageSwitcher, registerEnglish, setLang, useRouteLang, useT, type Lang } from "@/i18n";
 import { landingPath } from "@/i18n/langs";
 import { enLanding } from "@/i18n/messages/en/landing";
-import { useBillingEnabled } from "@/lib/account";
+import { useAuthState, useBillingEnabled } from "@/lib/account";
 import { track } from "@/lib/analytics";
+import { CLOSED_BETA } from "@/lib/auth";
 import { COPYRIGHT } from "@/lib/legal";
 import { AccountMenu, PricingLink } from "@/components/auth/AccountMenu";
 import { cx } from "@/components/ui/cx";
@@ -124,6 +125,10 @@ export function LandingPage() {
   // The tab title in the language shown (the server's is English on /).
   useDocumentTitle(t("site.meta.title"));
   const billingOn = useBillingEnabled();
+  // In the closed beta the page's main button is "Sign in" (useCta): the
+  // header has no second one beside it, only the avatar.
+  const { signedIn } = useAuthState();
+  const accountMenu = signedIn || billingOn || !CLOSED_BETA;
   // The hero's button counts as on screen until measured, and as gone
   // once it is under the sticky header (4rem + its border). The closing
   // button counts once it is clear of the bottom edge (the phone bar
@@ -175,7 +180,7 @@ export function LandingPage() {
               <PricingLink className="mr-2 hidden sm:inline" />
               <LanguageSwitcher ref={switcherRef} onPick={pickLang} />
               {/* Accounts on: "Sign in" (stays visible on phones) or the avatar. */}
-              <AccountMenu returnHere={false} />
+              {accountMenu && <AccountMenu returnHere={false} />}
             </div>
             {/* Out of the flow at the right edge; hidden (visibility)
                 while another button is on screen. */}

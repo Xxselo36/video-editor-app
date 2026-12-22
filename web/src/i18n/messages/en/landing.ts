@@ -12,7 +12,6 @@
 export const enLanding = {
   "site.quote": "“{text}”",
   "site.skipToContent": "Skip to content",
-  "site.cta.signupFree": "Create free account",
   "site.cta.signup": "Create account",
   "site.cta.start": "Start free",
   "site.cta.openEditor": "Open editor",
@@ -75,10 +74,12 @@ export const enLanding = {
   "site.faq.languages.a": "CleoCuts understands 97 spoken languages and detects yours by itself. Captions work in most languages that use Latin or Cyrillic letters, and in Hindi, Chinese, Japanese and Korean. Arabic, Hebrew, Thai, Greek and some other scripts aren't supported yet.",
   "site.faq.price.q": "What does it cost?",
   "site.faq.price.beta": "Nothing during the open beta.",
+  "site.faq.price.closedBeta": "CleoCuts is a closed beta right now, and there are no plans to buy yet. Uploading only works with an approved email address.",
   "site.faq.price.plans": "Monthly plans, each with a set number of video minutes. All details are on the pricing page.",
   "site.faq.price.link": "See pricing",
   "site.faq.delete.q": "Can I delete my videos?",
   "site.faq.delete.a": "Yes. Delete a video's project at any time, even while Cleo is still working on it: the video and its edits are deleted from our servers right away, and the project's data leaves our database backups (which hold no videos) within 15\u00a0days. Details are in the privacy policy.",
   "site.final.title": "Film your next video with Cleo.",
   "site.final.beta": "Free during the open beta.",
+  "site.final.closedBeta": "Closed beta: only for approved email addresses.",
 };

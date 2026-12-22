@@ -294,14 +294,18 @@ Phase 3.
    ordnet Jobs Accounts zu. Beta-Projekte (ohne Besitzer) übernimmt der
    erste eingeloggte User, der sie öffnet. `/app/edit/…`-Links
    funktionieren danach nur noch für den Besitzer.
-3. **Backend** Stripe-Variablen setzen (7.2) → Billing an. Die
+3. **Frontend** `NEXT_PUBLIC_BILLING_ENABLED=1` auf Vercel + Redeploy,
+   **direkt vor 4**, nicht weglassen: Erst damit beschreiben die
+   Nutzungsbedingungen (§§ 8-10) Tarife, Kündigung und Widerruf und die
+   Datenschutzerklärung die Zahlungen über Stripe, und die Landing-Page
+   verlinkt die Preise. Ohne die Variable sagt die Website überall
+   „geschlossene Beta“ und „noch keine Tarife“ (`CLOSED_BETA` in
+   `web/src/lib/auth.ts`).
+4. **Backend** Stripe-Variablen setzen (7.2) → Billing an. Die
    Billing-UI (Preise, Konto-Seite, Minuten) ist seit Schritt 1 im
    Frontend und folgt `GET /billing/config` von selbst — dafür muss im
    Frontend nichts neu deployt werden.
-4. Erst wenn Checkout + Webhook getestet sind: `CLEO_BILLING_ENFORCE=1`.
-5. Optional, erst nach 3: `NEXT_PUBLIC_BILLING_ENABLED=1` auf Vercel +
-   Redeploy. Ändert nur die Landing-Page (Badge "Open beta · free" →
-   Link zu den Preisen).
+5. Erst wenn Checkout + Webhook getestet sind: `CLEO_BILLING_ENFORCE=1`.
 
 Umgekehrte Reihenfolge = User bekommen 401/402 ohne UI dafür.
 

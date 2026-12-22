@@ -9,11 +9,13 @@
  * What gets stored (job cards in localStorage) is the code, never a
  * translated sentence: the card is worded when it renders.
  */
-import { translate, type TFn } from "@/i18n";
+import { currentLang, translate, type TFn } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
+import { getMe, plansOffered, tooFewMinutes } from "@/lib/account";
 import { ApiError } from "@/lib/api";
 import { DEFAULT_LIMITS } from "@/lib/config";
 import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
+import { fmtWhen, tooFewText } from "@/lib/minutes";
 
 /** English translator (analytics labels, notifications' fallbacks). */
 export const tEn: TFn = (key, vars) => translate("en", key, vars);
@@ -43,18 +45,28 @@ export const CONTENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
 ]);
 
 // Capacity answers: not now, but the same video may go later ("Nochmal
-// versuchen" stays).
+// versuchen" stays). usage_limit: this account's fair use, its message
+// says from when on.
 export const CAPACITY_CODES: ReadonlySet<string> = new Set([
   "beta_full_today",
   "server_busy",
   "server_storage_full",
   "too_many_active_jobs",
   "too_many_uploads",
+  "usage_limit",
 ]);
+
+// Refusals of the account, whatever the video (the closed beta: signed in,
+// not approved).
+export const ACCOUNT_REFUSAL_CODES: ReadonlySet<string> = new Set(["no_access"]);
 
 // Upload refusals (POST /jobs, the upload API): an answer, not a hiccup
 // for the upload to retry by itself (its code words the message).
-export const REFUSAL_CODES: ReadonlySet<string> = new Set([...CONTENT_REFUSAL_CODES, ...CAPACITY_CODES]);
+export const REFUSAL_CODES: ReadonlySet<string> = new Set([
+  ...CONTENT_REFUSAL_CODES,
+  ...CAPACITY_CODES,
+  ...ACCOUNT_REFUSAL_CODES,
+]);
 
 /** A refusal of the video itself: another video is the way on. */
 export function refusesVideo(code: string | null | undefined): boolean {
@@ -63,10 +75,9 @@ export function refusesVideo(code: string | null | undefined): boolean {
 
 // Failures whose message already says what to do: the video (another
 // one, a voice in it), later (capacity), the connection, a reload,
-// signing in or a plan. Any other failure is unexpected.
+// signing in, a plan or the closed beta. Any other failure is unexpected.
 const EXPLAINED_CODES: ReadonlySet<string> = new Set([
-  ...CONTENT_REFUSAL_CODES,
-  ...CAPACITY_CODES,
+  ...REFUSAL_CODES,
   "no_speech",
   "audio_silent",
   "request_too_large",
@@ -123,7 +134,7 @@ export function toCoded(e: unknown): CodedError {
 }
 
 /** The message placeholders of a code, from its params. */
-function vars(code: string, p: ErrorParams): Record<string, string | number> {
+function vars(code: string, p: ErrorParams, lang: string): Record<string, string | number> {
   switch (code) {
     case "file_too_large":
       return { max: num(p.max_gb) ?? DEFAULT_LIMITS.max_upload_bytes / 1e9 };
@@ -131,6 +142,8 @@ function vars(code: string, p: ErrorParams): Record<string, string | number> {
       return { max: num(p.max_minutes) ?? (DEFAULT_LIMITS.max_seconds ?? 0) / 60 };
     case "video_too_short":
       return { min: num(p.min_seconds) ?? DEFAULT_LIMITS.min_seconds };
+    case "usage_limit":
+      return { time: fmtWhen(tooFewMinutes(p).resetsAt, lang) };
     default:
       return {};
   }
@@ -143,11 +156,19 @@ export function errorKey(code: string | null | undefined, opts?: { v2?: boolean 
   return (opts?.v2 ? V2_ERROR_KEYS[code] : undefined) ?? ERROR_KEYS[code] ?? CLIENT_ERROR_KEYS[code] ?? "app.errors.generic";
 }
 
-/** One sentence for any error (UX5's describeError). */
-export function describeError(e: unknown, t: TFn, opts?: { v2?: boolean }): string {
+/** One sentence for any error (UX5's describeError); `lang`: what its
+ *  dates and numbers are written in (default: the page's language). */
+export function describeError(e: unknown, t: TFn, opts?: { v2?: boolean; lang?: string }): string {
   const { code, params, refunded } = toCoded(e);
+  const p = params ?? {};
+  const lang = opts?.lang ?? currentLang();
   if (code === "no_speech" && refunded) return t("app.errors.noSpeechRefunded");
-  return t(errorKey(code, opts), vars(code ?? "", params ?? {}));
+  // Nothing to upgrade to in the closed beta: how much is missing, and when
+  // new minutes come.
+  if (code === "quota_exceeded" && !plansOffered(getMe())) return tooFewText(tooFewMinutes(p), getMe(), t, lang);
+  const v = vars(code ?? "", p, lang);
+  // (The server always says from when on; no sentence with a hole in it.)
+  return v.time === "" ? t("app.errors.generic") : t(errorKey(code, opts), v);
 }
 
 /** A failed job's message (GET /jobs/{id}, the status rows). */
@@ -267,7 +288,7 @@ export function cardError(e: unknown): {
   const c = toCoded(e);
   const code = c.code ?? "processing_failed";
   return {
-    error: describeError({ ...c, code }, tEn),
+    error: describeError({ ...c, code }, tEn, { lang: "en" }),
     errorCode: code,
     errorParams: c.params ?? {},
     refunded: c.refunded ?? null,

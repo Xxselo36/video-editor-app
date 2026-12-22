@@ -5,7 +5,7 @@
 // /me that fails or takes its time. Only can_process: false is "none".
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeWindow, MemoryStorage } from "@/features/jobs/test-storage";
-import { accessOf, isOwner, minutesOf } from "./access";
+import { accessOf, isClosedOut, isOwner, minutesOf } from "./access";
 import type { Me, MeAccess } from "./account";
 
 // The store is read outside React here (useMe).
@@ -156,6 +156,23 @@ describe("accessOf", () => {
     expect(accessOf({ ...base("x"), access: { gate: "on", sources: [] } })).toBe("unknown");
     const odd = { ...base("x"), access: { gate: "on", can_process: null, sources: null, beta: null } };
     expect(accessOf(odd as unknown as Me)).toBe("unknown");
+  });
+});
+
+describe("isClosedOut", () => {
+  it("only the server's own no, and only where no plan would open the door", () => {
+    expect(isClosedOut(notApproved("on"))).toBe(true);
+    expect(isClosedOut(expired("on"))).toBe(true);
+    // Plans for sale: the app leads to them instead (as the server's 402).
+    expect(isClosedOut({ ...notApproved("on"), billing: { enabled: true, enforce: true } })).toBe(false);
+  });
+
+  it("nobody else: approved, in shadow, the gate off, an older backend, no answer", () => {
+    for (const gate of ["on", "shadow", "off"] as const) {
+      for (const me of [owner(gate), onBeta(gate), onPlan(gate), onBoth(gate)]) expect(isClosedOut(me), gate).toBe(false);
+    }
+    for (const gate of ["shadow", "off"] as const) expect(isClosedOut(notApproved(gate)), gate).toBe(false);
+    for (const me of [older, { auth_enabled: false }, null, undefined]) expect(isClosedOut(me)).toBe(false);
   });
 });
 

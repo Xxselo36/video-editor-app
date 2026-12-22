@@ -42,8 +42,8 @@ export const ptSite: Partial<Record<SiteKey, string>> = {
     "Os preços já incluem impostos. A Link (uma empresa da Stripe) é nossa Merchant of Record: ela faz a cobrança, cuida dos impostos e envia suas faturas.",
   "site.pricing.testMode": "Modo de teste — sem pagamentos reais",
   "site.pricing.testersOnly": "Ainda não é possível comprar planos — o checkout está em modo de teste, só para testadores convidados.",
-  "site.pricing.betaTitle": "Gratuito durante o beta aberto",
-  "site.pricing.betaBody": "A CleoCuts é gratuita enquanto estamos em beta. Planos pagos com mais minutos chegam em breve.",
+  "site.pricing.betaTitle": "Beta fechado",
+  "site.pricing.betaBody": "Ainda não há planos à venda.",
 
   // ── library: header ──
   "library.header.homeAria": "Editor da CleoCuts",
