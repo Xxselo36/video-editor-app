@@ -203,15 +203,12 @@ def tracking(job_id: str, stage: str):
     """
     from backend.jobs import store
 
-    # A cost test's job (GET /admin/costs exclude_tests) and whose work
-    # this is (the spend ledger's owner; None: an anonymous job) — known
-    # before the stage in case its row is gone by the end.
+    # Whose work this is — known before the stage in case its row is
+    # gone by the end.
     try:
-        job = store.get(job_id)
-        test = bool(job and (job.settings or {}).get("_cost_test"))
-        owner_id = (job.owner_id or None) if job else None
+        owner_id, test = _whose(store.get(job_id))
     except Exception:
-        test, owner_id = False, None
+        owner_id, test = None, False
     bucket: dict[str, float] = {}
     _local.bucket = bucket
     cpu0, t0 = _cpu_seconds(), time.monotonic()
@@ -227,53 +224,90 @@ def tracking(job_id: str, stage: str):
              cpu_s * RATES["railway_vcpu_s"]
              + wall_s * 2 * RATES["railway_ram_gb_s"])
 
-        def _merge(job):
-            # On the stored job, under its row lock (store.modify): no
-            # other stage's costs get lost, in any process.
-            nonlocal test
-            test = bool((job.settings or {}).get("_cost_test"))
-            merged = dict(job.costs or {})
-            for k, v in bucket.items():
-                if k in LATEST:
-                    merged[k] = float(v)
-                else:
-                    _add(merged, k, v)
-            merged["usd_total"] = sum(
-                v for k, v in merged.items()
-                if k.startswith("usd_") and k != "usd_total")
-            return {"costs": merged, "updated_at": job.updated_at}
+        _book(job_id, stage, bucket, owner_id, test)
+
+
+def _whose(job: Any) -> tuple[str | None, bool]:
+    """(the spend ledger's owner of the job's work — None: an anonymous
+    job, or none —, a cost test's job: GET /admin/costs exclude_tests)."""
+    if job is None:
+        return None, False
+    return job.owner_id or None, bool((job.settings or {}).get("_cost_test"))
+
+
+def _book(job_id: str, stage: str, bucket: dict[str, float],
+          owner_id: str | None, test: bool) -> None:
+    """What `stage` of a job used (`bucket`): added to the job's costs
+    and booked as spend. Never raises."""
+    from backend.jobs import store
+
+    def _merge(job):
+        # On the stored job, under its row lock (store.modify): no
+        # other stage's costs get lost, in any process.
+        nonlocal test
+        test = _whose(job)[1]
+        merged = dict(job.costs or {})
+        for k, v in bucket.items():
+            if k in LATEST:
+                merged[k] = float(v)
+            else:
+                _add(merged, k, v)
+        merged["usd_total"] = sum(
+            v for k, v in merged.items()
+            if k.startswith("usd_") and k != "usd_total")
+        return {"costs": merged, "updated_at": job.updated_at}
+    try:
+        store.modify(job_id, _merge)
+    except Exception as e:  # never break a job over bookkeeping
+        print(f"[costs] save failed for {job_id}: {e}", flush=True)
+    # The spend ledger (GET /admin/costs spend_last_24h_usd, the daily
+    # cost guard): booked when it happens, whatever becomes of the
+    # job — deleted meanwhile (its row gone, the merge above dropped)
+    # or later.
+    usd = sum(v for k, v in bucket.items()
+              if k.startswith("usd_") and k != "usd_total")
+    if usd > 0:
+        data: dict[str, Any] = {"usd": round(usd, 6), "stage": stage}
+        if test:  # a cost-test job (GET /admin/costs exclude_tests)
+            data["test"] = True
         try:
-            store.modify(job_id, _merge)
-        except Exception as e:  # never break a job over bookkeeping
-            print(f"[costs] save failed for {job_id}: {e}", flush=True)
-        # The spend ledger (GET /admin/costs spend_last_24h_usd, the daily
-        # cost guard): booked when it happens, whatever becomes of the
-        # job — deleted meanwhile (its row gone, the merge above dropped)
-        # or later.
-        usd = sum(v for k, v in bucket.items()
-                  if k.startswith("usd_") and k != "usd_total")
-        if usd > 0:
-            data: dict[str, Any] = {"usd": round(usd, 6), "stage": stage}
-            if test:  # a cost-test job (GET /admin/costs exclude_tests)
-                data["test"] = True
-            try:
-                store.record_event("spend", job_id, data)
-            except Exception as e:
-                print(f"[costs] booking the spend of {job_id} failed: "
-                      f"{type(e).__name__}", flush=True)
-            # By account: the providers (Groq, Claude, Modal) apart from
-            # Railway's estimate (a share of the process's CPU, never
-            # counted towards a limit).
-            providers = sum(v for k, v in bucket.items()
-                            if k.startswith("usd_")
-                            and k not in ("usd_total", "usd_railway"))
-            try:
-                store.record_spend({
-                    "at": time.time(), "owner_id": owner_id,
-                    "job_id": job_id, "stage": stage,
-                    "usd_providers": providers,
-                    "usd_railway": bucket.get("usd_railway", 0.0),
-                    "test": test})
-            except Exception as e:
-                print(f"[costs] booking the spend of {job_id} in the ledger "
-                      f"failed: {type(e).__name__}", flush=True)
+            store.record_event("spend", job_id, data)
+        except Exception as e:
+            print(f"[costs] booking the spend of {job_id} failed: "
+                  f"{type(e).__name__}", flush=True)
+        # By account: the providers (Groq, Claude, Modal) apart from
+        # Railway's estimate (a share of the process's CPU, never
+        # counted towards a limit).
+        providers = sum(v for k, v in bucket.items()
+                        if k.startswith("usd_")
+                        and k not in ("usd_total", "usd_railway"))
+        try:
+            store.record_spend({
+                "at": time.time(), "owner_id": owner_id,
+                "job_id": job_id, "stage": stage,
+                "usd_providers": providers,
+                "usd_railway": bucket.get("usd_railway", 0.0),
+                "test": test})
+        except Exception as e:
+            print(f"[costs] booking the spend of {job_id} in the ledger "
+                  f"failed: {type(e).__name__}", flush=True)
+
+
+def book_helper(job: Any, stage: str, future: Any) -> None:
+    """A stage of `job` ended without its helper's result (a render that
+    failed, its post text still being written): what the helper used —
+    the second item of its result, from collecting() — is paid for all
+    the same, so it is booked by itself once the `future` is done; nobody
+    waits for it. One not started yet is called off instead."""
+    if future is None or future.cancel():
+        return
+    owner_id, test = _whose(job)
+
+    def book(done: Any) -> None:
+        try:
+            usage = dict(done.result()[1])
+        except Exception:
+            return                      # it used nothing it could report
+        if usage:
+            _book(job.id, stage, usage, owner_id, test)
+    future.add_done_callback(book)

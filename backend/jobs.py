@@ -25,13 +25,29 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import MISSING, asdict, dataclass, field, fields
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Literal
+from typing import Any, Callable, Iterable, Iterator, Literal, NamedTuple
 
-from backend import db, errors, taskq
+from backend import db, errors, exports, taskq
+
+# How long a project is kept. CLEO_STORAGE_RULE (storage_rule) picks one
+# of two rules (DEPLOY.md 14):
+#
+#   off (default)  the plan rule: the whole project goes N days after its
+#                  last change, N by its plan (PLAN_RETENTION_DAYS).
+#   report / on    the storage rule, the same for every plan: a project can
+#                  be edited for CLEO_EDIT_DAYS (30) after its upload, then
+#                  the recording and everything only editing needs go; the
+#                  finished video stays CLEO_KEEP_DAYS (90) after the last
+#                  successful export, then the project goes. One never
+#                  exported goes at the end of its edit days. report: these
+#                  dates hold, but nothing is deleted, by either rule.
+#
+# storage_dates knows a project's dates under both.
 
 # Subscription plans and how long an idle project is kept (days after
 # the last change). No free tier. Override per plan with e.g.
-# CLEO_RETENTION_DAYS_PRO=45; CLEO_RETENTION_DAYS=0 disables deletion.
+# CLEO_RETENTION_DAYS_PRO=45; CLEO_RETENTION_DAYS=0 disables deletion
+# (under both rules).
 # A job gets its owner's plan at upload (backend/main.py); without an
 # active subscription, or with billing off, it gets CLEO_DEFAULT_PLAN.
 PLAN_RETENTION_DAYS: dict[str, float] = {
@@ -41,21 +57,115 @@ PLAN_RETENTION_DAYS: dict[str, float] = {
 DEFAULT_PLAN = os.environ.get("CLEO_DEFAULT_PLAN", "starter")
 
 
+def _never_delete() -> bool:
+    return os.environ.get("CLEO_RETENTION_DAYS", "").strip() == "0"
+
+
 def retention_days(plan: str | None) -> float:
-    """Retention for a plan; 0 means never delete."""
-    if os.environ.get("CLEO_RETENTION_DAYS", "").strip() == "0":
+    """Retention for a plan (the plan rule); 0 means never delete."""
+    if _never_delete():
         return 0.0
     return PLAN_RETENTION_DAYS.get(plan or DEFAULT_PLAN,
                                    PLAN_RETENTION_DAYS["starter"])
 
 
 def expiry_time(plan: str | None, updated_at: float | None) -> float | None:
-    """Unix time a project of `plan` last changed at `updated_at` gets
-    deleted (Job.expires_at; the status rows, which have no Job)."""
+    """The plan rule: Unix time a project of `plan` last changed at
+    `updated_at` gets deleted; None = never."""
     days = retention_days(plan)
     if days <= 0 or not updated_at:
         return None
     return float(updated_at) + days * 86400
+
+
+# The storage rule's sweep acts this long after a date: by then the day
+# the customer was shown is over in every time zone.
+STORAGE_GRACE_S = 36 * 3600.0
+
+
+def storage_rule() -> str:
+    """CLEO_STORAGE_RULE: "off" (unset too: the plan rule), "report" or
+    "on". Any other value reads as report: its dates hold, nothing is
+    deleted. "off" as well while CLEO_RETENTION_DAYS=0 stops every
+    deletion."""
+    raw = os.environ.get("CLEO_STORAGE_RULE", "").strip().lower()
+    if raw in ("", "off") or _never_delete():
+        return "off"
+    return "on" if raw == "on" else "report"
+
+
+def _rule_days(name: str, default: float) -> float:
+    """A number of days from the environment. Junk, 0 and less read as
+    the default: a typo must not delete everything at the next sweep."""
+    try:
+        days = float(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        return default
+    return days if math.isfinite(days) and days > 0 else default
+
+
+def edit_days() -> float:
+    """Storage rule: a project can be edited this long after its upload."""
+    return _rule_days("CLEO_EDIT_DAYS", 30.0)
+
+
+def keep_days() -> float:
+    """Storage rule: the finished video stays this long after the last
+    successful export."""
+    return _rule_days("CLEO_KEEP_DAYS", 90.0)
+
+
+class StorageDates(NamedTuple):
+    """A project's dates as Unix times (storage_dates); None = never."""
+    # Reopening and exporting end; the recording goes.
+    edit_until: float | None
+    # The finished video goes. None without an export too.
+    keep_until: float | None
+    # The whole project goes.
+    expires_at: float | None
+
+
+def storage_dates(*, plan: str | None, created_at: float | None,
+                  updated_at: float | None, promised_until: float | None,
+                  exported_at: float | None,
+                  running: bool = False) -> StorageDates:
+    """The dates of a project: every answer and the sweep take them from
+    here (Job.storage_dates; the status rows, which have no Job).
+
+    The storage rule: editing ends CLEO_EDIT_DAYS after the upload
+    (`created_at`), the finished video goes CLEO_KEEP_DAYS after
+    `exported_at`, the last successful export (None: none), and neither
+    before what the project was promised until the rule held for it
+    (Job.promised_until; not noted yet: the plan rule's date as it
+    stands). The whole project goes with the later of the two; while Cleo
+    works on it (`running`) nothing goes, so it has no such date once that
+    is past.
+
+    The plan rule has one date for everything. A project the storage rule
+    held for before it was switched off again keeps its dates."""
+    by_plan = expiry_time(plan, updated_at)
+    off = storage_rule() == "off"
+    if promised_until is None and off:
+        return StorageDates(by_plan, by_plan if exported_at else None, by_plan)
+    if by_plan is None and (promised_until is None or off):
+        return StorageDates(None, None, None)
+    promised = by_plan if promised_until is None else promised_until
+    edit_until = max(float(created_at or updated_at or 0)
+                     + edit_days() * 86400, promised)
+    keep_until = (max(exported_at + keep_days() * 86400, edit_until)
+                  if exported_at else None)
+    expires_at: float | None = keep_until or edit_until
+    if running and expires_at <= time.time():
+        expires_at = None
+    return StorageDates(edit_until, keep_until, expires_at)
+
+
+def storage_answer(dates: StorageDates) -> dict[str, float | None]:
+    """The API's fields for them: none while the rule is off, so every
+    answer stays as it was (GET /config says whether they are there)."""
+    if storage_rule() == "off":
+        return {}
+    return {"edit_until": dates.edit_until, "keep_until": dates.keep_until}
 
 
 # The editor proxy's file name next to a legacy job's normalized file
@@ -148,8 +258,8 @@ class Job:
     edited_phrases: list[dict[str, Any]] | None = None
     # Client revision of edited_phrases; older saves are ignored.
     edited_phrases_rev: float = 0
-    # Unix time of the last change (create/update). Drives automatic
-    # deletion after CLEO_RETENTION_DAYS of inactivity. 0 = legacy job.
+    # Unix time of the last change (create/update). Drives the plan rule
+    # (expiry_time). 0 = legacy job.
     updated_at: float = 0.0
     # Subscription plan of the owner; decides the retention period.
     plan: str = DEFAULT_PLAN
@@ -261,8 +371,9 @@ class Job:
     # words). None for v1 renders.
     render_doc: dict[str, Any] | None = None
     # ── UX11: exports after the first one (backend/exports.py) ──
-    # Successful user exports (render_gen also counts failed ones and
-    # speculative renders): the fair-use counter.
+    # Rendered user exports that ended with a video (render_gen also
+    # counts failed ones and speculative renders). With the instant one:
+    # what the export limit counts (exports.exports_done).
     renders_ok: int = 0
     # Times of the user's export requests (the last 24 h are kept): the
     # per-video daily cap.
@@ -278,11 +389,12 @@ class Job:
     # while the timeline is still that one (review G6).
     analysis_segments_hash: str | None = None
     # What the latest export drew, for its SRT / VTT files
-    # (exports.export_captions): {v, units, clips, offset_ms}.
+    # (exports.export_captions): {v, units, clips, offset_ms, aspect, style}.
     export_captions: dict[str, Any] | None = None
-    # The quality of the latest export request ("720", "1080", "2160",
-    # exports.QUALITIES): written by POST /render, so a done job's export
-    # has it. None: an export from before the choice (the mezz's size).
+    # The quality of the latest export request ("720", "1080",
+    # exports.QUALITIES; "2160" from before Dec 2026): written by POST
+    # /render, so a done job's export has it. None: an export from before
+    # the choice (the mezz's size).
     render_quality: str | None = None
     # "v2" when the latest export came from the v2 export sheet (POST
     # /render {"client": "v2"}); None = a v1 export, which behaves exactly
@@ -290,6 +402,19 @@ class Job:
     export_client: str | None = None
     # exports.social_digest of what social_caption was made from.
     social_source: str | None = None
+    # ── The storage rule (storage_dates; the stores keep these current,
+    # _note_storage) ──
+    # The project is kept at least until then: what the plan rule promised
+    # when the storage rule was switched on (its last change until then +
+    # its plan's days), 0 for one made under the storage rule. None: the
+    # storage rule never held for it.
+    promised_until: float | None = None
+    # When the last successful export was done. None: none, or one from
+    # before it was noted (then the last change stands in: never earlier).
+    exported_at: float | None = None
+    # When editing ended (end_of_editing): the recording and everything
+    # only editing needs are gone for good, the finished video stays.
+    edit_ended_at: float | None = None
     # Keys of the stored row this code doesn't know (a later release's
     # fields): kept as stored and written back on every write, so this
     # release can't drop them. Never part of the API.
@@ -320,9 +445,29 @@ class Job:
             or any(isinstance(c, dict) and c.get("object_key")
                    for c in self.hook_clips or ()))
 
+    def storage_dates(self) -> StorageDates:
+        """Until when the project can be edited and is kept."""
+        return storage_dates(
+            plan=self.plan, created_at=self.created_at,
+            updated_at=self.updated_at, promised_until=self.promised_until,
+            exported_at=((self.exported_at or self.updated_at or None)
+                         if was_exported(self.output_keys, self.output_path,
+                                         self.renders_ok, self.exported_at)
+                         else None),
+            running=self.status in RUNNING_STATUSES)
+
     def expires_at(self) -> float | None:
-        """Unix time when the project gets deleted, None = never."""
-        return expiry_time(self.plan, self.updated_at)
+        """Unix time when the whole project goes, None = never."""
+        return self.storage_dates().expires_at
+
+    def finished_keys(self) -> set[str]:
+        """The stored files of the finished video: its formats and bonus
+        clips, and its picture (the export's thumbnail, else the
+        analysis' poster: main._thumbnail). Empty without an export."""
+        if not self._has_output():
+            return set()
+        return {k for k in (*(self.output_keys or {}).values(),
+                            self.thumb_key or self.poster_key) if k}
 
     def edit_segments(self) -> list[dict[str, Any]]:
         """job.segments zipped with their per-segment effects.
@@ -390,20 +535,24 @@ class Job:
         return pace.strip().lower() == "none"
 
     def _captions_off(self) -> bool:
-        """"Ohne Untertitel": the job's captions have the style "none" —
-        the style its export draws (captions_v2.style_for) once the
-        analysis wrote the edit doc (the editor may change it), without
-        one the style picked for the upload."""
+        """"Ohne Untertitel": the job's captions have the style "none"."""
+        return self._caption_style() == "none"
+
+    def _caption_style(self) -> str | None:
+        """The preset of the job's captions: the style its export draws
+        (captions_v2.style_for) once the analysis wrote the edit doc (the
+        editor may change it), without one the style picked for the
+        upload (None: none known)."""
         from backend import captions_v2
         from backend import doc as edit_doc
         if isinstance(self.doc, dict):
-            return captions_v2.style_for(self)["presetId"] == "none"
+            return captions_v2.style_for(self)["presetId"]
         settings = self.settings or {}
         for key in ("caption_style", "caption_preset", "caption_style_hint"):
             ref = edit_doc.style_ref(settings.get(key))
             if ref is not None:
-                return ref["presetId"] == "none"
-        return False
+                return ref["presetId"]
+        return None
 
     def to_dict(self, *, admin: bool = False) -> dict[str, Any]:
         """The job as the API serves it. The raw failure text (paths,
@@ -450,8 +599,8 @@ class Job:
             "duration": self.duration,
             "analysis_started_at": self.analysis_started_at,
             "render_started_at": self.render_started_at,
-            # The latest export request's quality ("720", "1080", "2160";
-            # None: from before the choice).
+            # The latest export request's quality ("720", "1080"; None:
+            # from before the choice).
             "render_quality": self.render_quality,
             "cut_ranges": self.cut_ranges,
             "scene_events": self.scene_events,
@@ -487,8 +636,8 @@ class Job:
             # list leaves them out): no cuts, no captions.
             "no_cuts": self._no_cuts(),
             "captions_off": self._captions_off(),
-            # UX11: exports. The fair-use numbers that depend on who
-            # asks (billing) are added by the API (main._export_fields).
+            # UX11: exports. The limit and how many are left, which depend
+            # on who asks, are added by the API (main._export_fields).
             "renders_ok": int(self.renders_ok or 0),
             "downloads": self._downloads(),
             "social_caption_edited": self.social_caption_edited,
@@ -502,9 +651,12 @@ class Job:
             "has_poster": bool(self.poster_key),
             # UX7b: the timeline's thumbnail sprite (GET /jobs/{id}/
             # filmstrip): n tiles of tileW x tileH px side by side, tile
-            # i the frame at i * interval s. None until one is made.
+            # i the frame at i * interval s. None until one is made. Once
+            # editing has ended the sprite is gone, but its tiles' shape
+            # still tells the web a landscape video from an upright one.
             "filmstrip": (dict(self.filmstrip_meta)
-                          if self.filmstrip_key and self.filmstrip_meta
+                          if self.filmstrip_meta
+                          and (self.filmstrip_key or self.edit_ended_at)
                           else None),
             # UX10: the frame rate of the video the editor plays and the
             # renders cut (mezz_fps): the editor's trim frame grid. Named
@@ -513,7 +665,20 @@ class Job:
             # Only once the task queue's worker recorded any (WP4).
             **({"processing_warnings": list(self.processing_warnings)}
                if self.processing_warnings is not None else {}),
+            # Only while the storage rule holds (report / on).
+            **storage_answer(self.storage_dates()),
         }
+
+
+def was_exported(output_keys: Any, output_path: Any, renders_ok: Any,
+                 exported_at: Any) -> bool:
+    """Does a project's row say that an export of it was finished — also
+    when the video of one from before the media store is gone from the
+    volume (Job._has_output looks there)? It isn't a never exported one
+    then: the storage rule keeps what is left of it (main.sweep_storage)."""
+    if isinstance(output_keys, dict) and output_keys:
+        return bool(output_keys.get("primary"))
+    return bool(output_path or renders_ok or exported_at)
 
 
 def timeline_seconds(clips: Iterable[dict[str, Any]]) -> float:
@@ -546,19 +711,142 @@ def output_seconds_of(job: Job) -> float | None:
     return round(timeline_seconds(clips), 3)
 
 
+def still_exporting(job: Job, idle_s: float) -> bool:
+    """Might another process still render this job's export: a running one
+    (a job with a timeline) written to within the last `idle_s` seconds?
+    A render writes its progress as it goes, and at least every 5 minutes
+    while Modal says nothing (backend/pipeline.py, CLEO_MODAL_HEARTBEAT_S).
+    Never with 0."""
+    return bool(idle_s > 0 and job.segments and job.has_mezz()
+                and (job.updated_at or 0.0) > time.time() - idle_s)
+
+
 # What Job.output_seconds is derived from: the segments, and the settings
 # (their segment_effects: one speed per segment, Job.edit_segments).
 _TIMELINE_FIELDS = frozenset({"segments", "settings"})
 
 
-def derive_fields(job: Job, written: Iterable[str] | None = None) -> None:
+def derive_fields(job: Job, written: dict[str, Any] | None = None,
+                  before: float | None = None) -> None:
     """Keep the job's derived fields current. Both stores call it on the
     job they are about to store: create (written=None: a new job) and
     every update / update_if / modify, also inside a task commit, with
-    the names of the fields written — output_seconds follows any write
-    of segments or settings."""
+    the fields written and the updated_at the job had `before` —
+    output_seconds follows any write of segments or settings, the
+    storage rule's fields any write (_note_storage)."""
     if written is None or not _TIMELINE_FIELDS.isdisjoint(written):
         job.output_seconds = output_seconds_of(job)
+    _note_storage(job, written, before)
+
+
+def _note_storage(job: Job, written: dict[str, Any] | None,
+                  before: float | None) -> None:
+    """exported_at and promised_until (storage_dates), for derive_fields.
+
+    An export is done with the write that says so (every render path's
+    commit: status done with its output_keys). What a project was
+    promised before the storage rule is noted by the first write under
+    the rule, from the change `before` it; while the rule is off again,
+    a change starts the plan's days anew, as for every project then,
+    never back before what is noted — and not once its editing has ended:
+    it can't be edited any longer than it could."""
+    if (written and written.get("status") == "done"
+            and written.get("output_keys") and "exported_at" not in written):
+        job.exported_at = job.updated_at
+    if storage_rule() == "off":
+        if (job.promised_until is not None and written is not None
+                and job.edit_ended_at is None):
+            job.promised_until = max(job.promised_until, expiry_time(
+                job.plan, job.updated_at) or 0.0)
+    elif written is None:
+        job.promised_until = 0.0        # made under the rule
+    elif job.promised_until is None and before:
+        job.promised_until = expiry_time(job.plan, before)
+        if job.exported_at is None and was_exported(
+                job.output_keys, job.output_path, job.renders_ok, None):
+            job.exported_at = before
+
+
+# What only editing (and exporting) needs: gone once editing has ended
+# (end_of_editing). First the stored files, a legacy job's local ones and
+# their descriptions, then the transcript with what was cut from it and
+# everything made of it. Every other field stays with the finished video:
+# tests/test_storage_sweep.py makes a new field choose its side.
+EDIT_FIELDS = frozenset({
+    "source_key", "mezz_key", "proxy_key", "preview_key", "peaks_key",
+    "filmstrip_key", "font_subsets", "normalized_path", "preview_path",
+    "preview_segments", "preview_effects", "preview_error",
+    "subtitles", "edited_phrases", "doc", "render_doc", "cut_ranges",
+    "scene_events", "cut_suggestions", "audio_warnings", "audio_levels",
+    "audio_loudness", "spec", "analysis_segments_hash", "social_source",
+})
+# … and what an edit or an export writes besides: closed from then on.
+_CLOSED_FIELDS = EDIT_FIELDS | {"status", "segments", "settings", "edit_rev"}
+
+
+def editing_closed(job: Job, written: Iterable[str]) -> bool:
+    """Would this write edit (or export, or reopen) a project whose
+    editing has ended? Both stores refuse it, whoever writes: a save, a
+    preview or a backfill that began before the end lands on nothing. Its
+    name, its post text and the like can still change."""
+    return (job.edit_ended_at is not None
+            and not _CLOSED_FIELDS.isdisjoint(written))
+
+
+def end_of_editing(job: Job, now: float, aspect: str) -> dict[str, Any]:
+    """The change that ends the editing of an exported project (the
+    storage rule, main._end_editing): finished with its last successful
+    export, and nothing in its row that only editing needs. The date of
+    its last change stays.
+
+    The frame and the caption style, which its edit doc says until then,
+    move into its settings: those its export was made with
+    (exports.export_captions) — the edit may have changed since. `aspect`:
+    the frame for an export that didn't note its own."""
+    export = job.export_captions or {}
+    # (doc.aspect_of: the frame in the answers and the file names)
+    settings = {**(job.settings or {}),
+                "target_aspect": export.get("aspect") or aspect}
+    style = export.get("style") or job._caption_style()
+    if style:
+        settings["caption_style"] = style   # (Job._caption_style)
+    segments = job.segments
+    if job.status != "done":
+        # Open for editing: back to the timeline of the export, without
+        # what was cut since (its length is the video's again). An export
+        # from before it was noted: no timeline, its length isn't known.
+        clips = export.get("clips") or []
+        segments = [(start, end) for start, end, _speed in clips]
+        settings["segment_effects"] = [{"speed": speed}
+                                       for _start, _end, speed in clips]
+    out: dict[str, Any] = {
+        f.name: (f.default_factory() if f.default_factory is not MISSING
+                 else f.default)
+        for f in fields(Job) if f.name in EDIT_FIELDS}
+    if isinstance(job.spec, dict) and job.spec.get("status") == "promoted":
+        # The instant export stays one of its exports (exports_done).
+        out["spec"] = {"status": "promoted"}
+    kept = job.finished_keys()
+    sizes = {k: v for k, v in (job.media_bytes or {}).items()
+             if isinstance(v, (int, float))}
+    out.update(
+        status="done", progress=100.0, queue_position=None,
+        **errors.stage_fields(errors.stage_message("render.finish", "Done")),
+        # In review after an export that failed: its error and its quality
+        # aren't those of the finished one.
+        render_quality=None if job.error_code else job.render_quality,
+        **errors.no_error(), settings=settings, segments=segments,
+        # Its caption files stay, without the words that were cut out.
+        export_captions=exports.played_captions(job.export_captions),
+        # The export's picture is the project's, not a frame of the
+        # recording (one without a picture keeps the poster).
+        poster_key=job.thumb_key or job.poster_key,
+        media_bytes={k: v for k, v in sizes.items() if k in kept},
+        # What it stored until now, for its costs (GET /admin/costs).
+        costs={**(job.costs or {}), "edit_stored_bytes": float(sum(
+            v for k, v in sizes.items() if k not in kept))},
+        edit_ended_at=now, updated_at=job.updated_at)
+    return out
 
 
 def _public_fonts(font_subsets: dict | None) -> dict:
@@ -602,6 +890,8 @@ _STATUS_FIELDS = ("id", "status", "message", "progress", "queue_position",
                   # Projects page has no GET /jobs list); renders_ok:
                   # the export's generation in its menu's download link.
                   "plan", "title", "duration", "created_at", "renders_ok",
+                  # … and until when it is kept (storage_dates).
+                  "promised_until", "exported_at",
                   # The time left of a running analysis counts from it.
                   "analysis_started_at",
                   # The Projects row: poster_key only to tell has_poster
@@ -1058,6 +1348,28 @@ class JobStore:
         lock: keep it quick and don't call the store from it."""
         return self._write(job_id, None, fn)
 
+    def end_editing(self, job_id: str,
+                    fn: Callable[[Job], dict[str, Any] | None],
+                    gc: Iterable[str]) -> dict[str, Any] | None:
+        """modify, for the end of a project's editing (end_of_editing):
+        with the change, in one transaction, the `gc` entries are queued
+        for deletion (media_gc, in every store) and the rows of its
+        settled tasks go — they hold the captions of every export."""
+        entries = gc_clean_entries(gc)
+        with self._lock:
+            try:
+                written = self._apply(job_id, None, fn, commit=False)
+                if written is not None:
+                    self._gc_insert(entries, time.time())
+                    self._conn.execute(
+                        "DELETE FROM tasks WHERE job_id = ? AND "
+                        "finalized_at IS NOT NULL", (job_id,))
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+        return written
+
     def _write(self, job_id: str, expect: tuple[str, ...] | None,
                change: dict[str, Any] | Callable[[Job], Any]
                ) -> dict[str, Any] | None:
@@ -1083,13 +1395,14 @@ class JobStore:
         if expect is not None and job.status not in expect:
             return None
         fields_to_update = change(job) if callable(change) else change
-        if fields_to_update is None:
+        if fields_to_update is None or editing_closed(job, fields_to_update):
             return None
+        before = job.updated_at
         for k, v in fields_to_update.items():
             setattr(job, k, v)
-        derive_fields(job, fields_to_update)
         if "updated_at" not in fields_to_update:
             job.updated_at = time.time()
+        derive_fields(job, fields_to_update, before)
         if not commit:
             self._conn.execute("UPDATE jobs SET data = ? WHERE id = ?",
                                (self._serialize(job), job_id))
@@ -1173,12 +1486,25 @@ class JobStore:
 
     def delete(self, job_id: str, gc: Iterable[str] = (),
                not_before: float | None = None,
-               gc_store: str | None = None) -> None:
+               gc_store: str | None = None,
+               check: Callable[[Job], bool] | None = None) -> bool:
         """Delete the job row; with `gc`, queue those media prefixes /
         keys (in `gc_store`, the job's) for deletion (media_gc) in the
-        same transaction."""
+        same transaction. With `check`: only while check(job) says yes to
+        the stored job (a job that is gone or can't be read: no) — asked
+        and deleted in one step, like modify. False: nothing was done."""
         entries = gc_clean_entries(gc)
         with self._lock:
+            if check is not None:
+                row = self._conn.execute(
+                    "SELECT data FROM jobs WHERE id = ?", (job_id,)
+                ).fetchone()
+                try:
+                    job = self._deserialize(row["data"]) if row else None
+                except Exception:
+                    job = None
+                if job is None or not check(job):
+                    return False
             try:
                 self._conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
                 self._conn.execute("DELETE FROM job_keys WHERE job_id = ?",
@@ -1196,6 +1522,7 @@ class JobStore:
             except BaseException:
                 self._conn.rollback()
                 raise
+        return True
 
     def exists(self, job_id: str) -> bool:
         """Is there a row for `job_id` — readable or not (the orphan
@@ -1508,6 +1835,15 @@ class JobStore:
                 and (not j.updated_at
                      or (before is not None and j.updated_at < before))]
 
+    def storage_candidates(self, before: float) -> list[str]:
+        """Ids of the jobs the storage rule's sweep has to look at: not
+        running, and uploaded before `before` (or without an upload time),
+        or one whose promise isn't noted yet (Job.promised_until)."""
+        return [j.id for j in self.list_all()
+                if j.status not in RUNNING_STATUSES
+                and (not j.created_at or j.created_at < before
+                     or j.promised_until is None)]
+
     def input_paths(self) -> set[str]:
         """input_path of every job that still has one (uploads in use)."""
         return {j.input_path for j in self.list_all() if j.input_path}
@@ -1516,6 +1852,7 @@ class JobStore:
         self,
         message: str = "Processing was interrupted. "
                        "Please upload the video again.",
+        exports_idle_s: float = 0.0,
     ) -> int:
         """Mark jobs that were mid-processing during shutdown as failed.
 
@@ -1523,6 +1860,9 @@ class JobStore:
         thread died with the previous process (status='processing' or
         'pending') is unrecoverable — surface the error so the user
         can retry instead of watching an infinite spinner.
+        `exports_idle_s`: an export written to within that time is left
+        as it is, that process may still be there and render it
+        (still_exporting).
 
         Returns the number of jobs that got marked.
         """
@@ -1530,6 +1870,8 @@ class JobStore:
         for job in self.list_all():
             src_ok = job.has_mezz()
             if job.status in ("processing", "pending"):
+                if still_exporting(job, exports_idle_s):
+                    continue
                 if src_ok and job.segments:
                     # Died while RENDERING (or waiting for a render
                     # slot): analysis + edits are intact, send it back

@@ -24,8 +24,7 @@ import backend.main as M
 from backend import captions_v2, exports, llm
 from backend.jobs import store
 from test_ux11_exports import (  # noqa: F401  (fixtures)
-    UNITS, _env, _fairuse_job, _review_job, _settled, _spec_done,
-    _usage_rows, paying, render, spec_on)
+    UNITS, _env, _review_job, _settled, _spec_done, paying, render, spec_on)
 
 STORED = {"client": "v2", "source": "stored", "disabled_cuts": []}
 
@@ -201,11 +200,9 @@ def test_sentence_edits_without_a_doc_need_the_editor(client, render, paying):
     (POST /phrases, the editor's sentence view): only the editor makes
     captions of those (phrasesToUnits), so Fertigstellen answers 422
     needs_editor — never 409, which reads as "already exporting" — and
-    nothing starts, nothing is charged. The editor's own export renders
-    them."""
+    nothing starts. The editor's own export renders them."""
     h = paying()
-    job = _fairuse_job(60)                    # no edit doc
-    store.update(job.id, renders_ok=5)        # the next export is a paid one
+    job = _review_job(owner="user_a", renders_ok=5)     # no edit doc
     r = client.post(f"/jobs/{job.id}/phrases", headers=h,
                     json={"rev": 1, "phrases": PHRASES})
     assert r.status_code == 200, r.text
@@ -217,7 +214,7 @@ def test_sentence_edits_without_a_doc_need_the_editor(client, render, paying):
     assert (cur.status, cur.render_gen, cur.renders_ok, cur.render_times,
             cur.export_client) == ("awaiting_review", 0, 5,
                                    before.render_times, before.export_client)
-    assert render.calls == [] and _usage_rows(job.id) == {}
+    assert render.calls == []
     # Every sentence deleted is an edit too (GET /subtitles hands back []).
     store.update(job.id, edited_phrases=[])
     r = client.post(f"/jobs/{job.id}/render", json=STORED, headers=h)
@@ -302,7 +299,6 @@ def test_an_untouched_job_comes_back_instant(client, render, spec_on):
     assert client.get(f"/jobs/{job.id}").json()["spec_ready"] is True
     out = _finish(client, job.id)
     assert out["instant"] is True and out["status"] == "done"
-    assert out["cost_seconds"] == 0
     cur = store.get(job.id)
     assert cur.spec["status"] == "promoted" and cur.renders_ok == 0
     assert cur.output_keys["primary"] == f"jobs/{job.id}/r1/primary.mp4"

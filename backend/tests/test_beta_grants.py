@@ -146,7 +146,7 @@ def test_three_hundred_minutes_in_every_grant_month(beta_add):
         accounts.charge("m0+", "user_a", 1, enforce=True, now=A + 2 * 86400)
     feb28 = _ts("2026-02-28T10:00:00")
     assert (e.value.remaining_seconds, e.value.needed_seconds,
-            e.value.resets_at) == (0.0, 1.0, feb28)
+            e.value.resets_at) == (0.0, MIN, feb28)
     # grant month 1: Feb 28 → Mar 31 (Jan 31 + 1 month, clamped; + 2)
     accounts.charge("m1", "user_a", 300 * MIN, enforce=True, now=feb28)
     mar31 = _ts("2026-03-31T10:00:00")

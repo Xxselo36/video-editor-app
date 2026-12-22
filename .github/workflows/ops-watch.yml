@@ -6,13 +6,14 @@ name: Ops watch
 #           with FileNotFoundError when Modal works; a reached spend
 #           limit, bad tokens, a missing deploy or no answer fail the
 #           job (.github/scripts/modal_probe.py).
-#   costs — is the last 24 h of processing spend at most the repo
-#           secret COST_ALERT_USD_PER_DAY (default 10 USD)?
+#   costs — is the last 24 h of processing spend at most the backend's
+#           CLEO_SPEND_ALERT_USD_PER_DAY (or the repo secret
+#           COST_ALERT_USD_PER_DAY, where there is one)?
 #           (.github/scripts/cost_guard.py)
 # A failed scheduled run is what makes GitHub email you. Logs are
 # public: OK / what's wrong only, never amounts or job ids. The
-# threshold is a secret, not a variable: the runner prints every step
-# env value in the log and masks only secrets.
+# threshold comes from the backend, or from a secret, never a variable:
+# the runner prints every step env value in the log and masks only secrets.
 
 on:
   schedule:

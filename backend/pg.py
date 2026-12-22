@@ -65,8 +65,8 @@ from psycopg_pool import ConnectionPool
 from backend import db
 from backend.jobs import (
     RUNNING_STATUSES, DuplicateKey, Job, _JSON_FIELDS, _STATUS_FIELDS,
-    derive_fields, gc_backoff_s, gc_clean_entries, gc_store, job_from_dict,
-    job_to_dict, new_job_id, status_defaults,
+    derive_fields, editing_closed, gc_backoff_s, gc_clean_entries, gc_store,
+    job_from_dict, job_to_dict, new_job_id, status_defaults, still_exporting,
 )
 
 STATEMENT_TIMEOUT_MS = 15_000
@@ -857,6 +857,19 @@ class PgJobStore:
         every process."""
         return self._write(job_id, None, fn)
 
+    def end_editing(self, job_id: str,
+                    fn: Callable[[Job], dict[str, Any] | None],
+                    gc: Iterable[str]) -> dict[str, Any] | None:
+        """backend.jobs.JobStore.end_editing: one transaction."""
+        entries = gc_clean_entries(gc)
+        with self._db.connection() as conn:
+            written = self._write_on(conn, job_id, None, fn)
+            if written is not None:
+                self._gc_insert(conn, entries, None)
+                conn.execute("DELETE FROM tasks WHERE job_id = %s AND "
+                             "finalized_at IS NOT NULL", (job_id,))
+        return written
+
     def _write(self, job_id: str, expect: tuple[str, ...] | None,
                change: dict[str, Any] | Callable[[Job], Any]
                ) -> dict[str, Any] | None:
@@ -891,13 +904,14 @@ class PgJobStore:
         if expect is not None and job.status not in expect:
             return None
         fields_to_update = change(job) if callable(change) else change
-        if fields_to_update is None:
+        if fields_to_update is None or editing_closed(job, fields_to_update):
             return None
+        before = job.updated_at
         for k, v in fields_to_update.items():
             setattr(job, k, v)
-        derive_fields(job, fields_to_update)
         if "updated_at" not in fields_to_update:
             job.updated_at = time.time()
+        derive_fields(job, fields_to_update, before)
         conn.execute(_UPDATE_SQL, (dump_job(job), *_hot(job), job_id))
         return fields_to_update
 
@@ -967,12 +981,21 @@ class PgJobStore:
 
     def delete(self, job_id: str, gc: Iterable[str] = (),
                not_before: float | None = None,
-               gc_store: str | None = None) -> None:
+               gc_store: str | None = None,
+               check: Callable[[Job], bool] | None = None) -> bool:
         """Delete the job row; with `gc`, queue those media prefixes /
         keys (in `gc_store`, the job's) in media_gc in the same
-        transaction."""
+        transaction. `check` as in backend.jobs.JobStore.delete: asked on
+        the locked row, so nothing changes the job before it goes."""
         entries = gc_clean_entries(gc)
         with self._db.connection() as conn:
+            if check is not None:
+                row = conn.execute(
+                    "SELECT data FROM jobs WHERE id = %s FOR UPDATE",
+                    (job_id,)).fetchone() if _is_id(job_id) else None
+                job = self._load(job_id, row[0]) if row is not None else None
+                if job is None or not check(job):
+                    return False
             if _is_id(job_id):
                 # Its tasks go with it (ON DELETE CASCADE): a worker still
                 # running one is fenced out on its next heartbeat.
@@ -980,6 +1003,7 @@ class PgJobStore:
                 conn.execute("DELETE FROM queue_positions WHERE job_id = %s",
                              (job_id,))
             self._gc_insert(conn, entries, not_before, gc_store)
+        return True
 
     def exists(self, job_id: str) -> bool:
         """Is there a row for `job_id` — readable or not (the orphan
@@ -1250,6 +1274,15 @@ class PgJobStore:
             args.append(bound)
         return self._jobs(sql + ")", tuple(args))
 
+    def storage_candidates(self, before: float) -> list[str]:
+        with self._db.connection() as conn:
+            rows = conn.execute(
+                "SELECT id FROM jobs WHERE status <> ALL(%s) AND "
+                "(created_at IS NULL OR created_at < %s "
+                "OR data->>'promised_until' IS NULL)",
+                (list(RUNNING_STATUSES), _dt(before))).fetchall()
+        return [r[0] for r in rows]
+
     def input_paths(self) -> set[str]:
         with self._db.connection() as conn:
             rows = conn.execute(
@@ -1261,12 +1294,15 @@ class PgJobStore:
         self,
         message: str = "Processing was interrupted. "
                        "Please upload the video again.",
+        exports_idle_s: float = 0.0,
     ) -> int:
         """backend.jobs.JobStore.mark_stuck_as_error with indexed queries
         (running jobs via the partial status index; review jobs by their
         normalized_path only)."""
         marked = 0
         for job in self.list_by_status(*RUNNING_STATUSES):
+            if still_exporting(job, exports_idle_s):
+                continue
             src_ok = job.has_mezz()
             if src_ok and job.segments:
                 fields_ = dict(status="awaiting_review", progress=100.0,

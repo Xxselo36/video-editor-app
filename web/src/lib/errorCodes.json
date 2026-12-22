@@ -6,6 +6,7 @@
     "beta_full_today",
     "doc_not_ready",
     "empty_file",
+    "export_limit",
     "file_too_large",
     "media_expired",
     "media_unavailable",

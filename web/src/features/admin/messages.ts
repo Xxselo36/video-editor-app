@@ -75,6 +75,8 @@ export const en = {
   "w.access_config": "The access settings don't fit together",
   "w.access_config.identity_unavailable":
     "CleoCuts can't check email addresses, so it recognizes nobody on the beta list. Clerk's secret key is missing on Railway: CLERK_SECRET_KEY.",
+  "w.access_config.identity_refused":
+    "Clerk refuses CleoCuts' secret key, so nobody who signs in for the first time gets in. Copy the secret key from Clerk again (API keys, Production) and enter it on Railway: CLERK_SECRET_KEY.",
   "w.access_config.auth_off":
     "Only signed-in people may process videos, but sign-in is off: nobody gets in. Set CLERK_ISSUER on Railway.",
   "w.access_config.gate_invalid":
@@ -384,6 +386,8 @@ export const de: AdminMessages = {
   "w.access_config": "Die Einstellungen für den Zugang passen nicht",
   "w.access_config.identity_unavailable":
     "CleoCuts kann keine E-Mail-Adressen prüfen und erkennt deshalb niemanden von der Beta-Liste. Bei Railway fehlt der geheime Schlüssel von Clerk: CLERK_SECRET_KEY.",
+  "w.access_config.identity_refused":
+    "Clerk weist den geheimen Schlüssel von CleoCuts ab. Deshalb kommt niemand rein, der sich zum ersten Mal anmeldet. Kopiere den Secret key bei Clerk neu (API keys, Production) und trag ihn bei Railway ein: CLERK_SECRET_KEY.",
   "w.access_config.auth_off":
     "Nur Angemeldete dürfen Videos verarbeiten, aber die Anmeldung ist aus: So kommt niemand rein. Trag bei Railway CLERK_ISSUER ein.",
   "w.access_config.gate_invalid":

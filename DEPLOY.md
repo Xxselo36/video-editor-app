@@ -422,7 +422,10 @@ CLEO_BILLING_ENFORCE         = 1 → Uploads brauchen Abo + Minuten
 CLEO_COMP_USERS              = user_2abc…,freund@example.com (Clerk-IDs
                                oder E-Mails → Studio gratis; E-Mails nur
                                mit CLERK_SECRET_KEY)
-CLEO_PLAN_MINUTES_STARTER    = optional, Default 90 (Pro 300, Studio 900)
+CLEO_PLAN_MINUTES_STARTER    = optional, Default 90 (Pro 240, Studio 630)
+CLEO_MIN_CHARGE_SECONDS      = optional, Default 60: so viele Sekunden
+                               kostet jeder Upload mindestens (0 = nur
+                               seine Länge)
 ```
 
 Die `LEMONSQUEEZY_*`-Variablen liest das Backend nicht mehr — auf
@@ -554,13 +557,15 @@ gewählt ist):
 - **R2:** Lifecycle-Regel auf `uploads/` (9 Tage, 10.2) für hochgeladene,
   aber nie gestartete Dateien. Keys sind jetzt `uploads/<user-id>/…`.
 - Minuten werden **einmal beim Upload** abgebucht (Länge per ffprobe,
-  sekundengenau), nach der Analyse nachberechnet, wenn das Video länger
-  war (auch wenn die Analyse danach scheitert, z.B. "No speech
-  detected"), und nur bei Serverfehlern (voller Speicher, Neustart,
-  ffmpeg) erstattet. Mit `CLEO_BILLING_ENFORCE` wird nie mehr analysiert
+  sekundengenau, aber mindestens eine Minute, `CLEO_MIN_CHARGE_SECONDS`),
+  nach der Analyse nachberechnet, wenn das Video länger war (auch wenn
+  die Analyse danach scheitert, z.B. "No speech detected"), und nur bei
+  Serverfehlern (voller Speicher, Neustart, ffmpeg) erstattet. Mit `CLEO_BILLING_ENFORCE` wird nie mehr analysiert
   als abgebucht (+5 s): die Länge im Datei-Header kann gefälscht sein.
-  Rendern kostet nichts extra. Ein Downgrade ändert die Aufbewahrung
-  bestehender Projekte nicht.
+  Exporte kosten nie Minuten, dafür ist ihre Zahl pro Video begrenzt
+  (Abschnitt 13). Ein Downgrade ändert die Aufbewahrung bestehender
+  Projekte nicht. Mit der Speicherregel (Abschnitt 14) ist die Aufbewahrung
+  in allen Plänen gleich.
 - **Käufe ohne unseren Checkout** (Payment Links, im Dashboard angelegte
   Abos) werden keinem Account zugeordnet: die User-ID in den Metadaten
   muss vom Backend signiert sein. Kauft jemand trotzdem so, im
@@ -614,7 +619,7 @@ fertig.
 
 | Variable (Railway → Backend-Service) | Standard | Wirkung |
 |---|---|---|
-| `CLEO_ACCESS_GATE` | `off` | `off`: wie heute. `shadow`: angemeldete Uploads zählen Minuten, **niemand** wird abgewiesen; was `on` ablehnen würde, zählt das Dashboard (Warnung `shadow_refusals`). `on`: Upload, Export und Nachtranskription nur mit Anmeldung **und** Owner, Abo oder aktiver Beta-Freigabe; die Minuten gelten. Ohne Anmeldung 401, angemeldet ohne Freigabe 403 `no_access`, Minuten leer 402 `quota_exceeded`. Ansehen, Bearbeiten und Herunterladen fertiger Videos bleiben für alle Besitzer offen. Ein Tippfehler (ein Wert, den das Backend nicht kennt) zählt als `on` — im Zweifel zu —, und `/status` meldet `access_config` (`gate_invalid`); `0`/`false`/`no` gelten als `off`, `1`/`true`/`yes` als `on` |
+| `CLEO_ACCESS_GATE` | `off` | `off`: wie heute. `shadow`: angemeldete Uploads zählen Minuten, **niemand** wird abgewiesen; was `on` ablehnen würde, zählt das Dashboard (Warnung `shadow_refusals`). `on`: Upload, Export und Nachtranskription nur mit Anmeldung **und** Owner, Abo oder aktiver Beta-Freigabe; die Minuten gelten. Ohne Anmeldung 401, angemeldet ohne Freigabe 403 `no_access`, Minuten leer 402 `quota_exceeded`, ein Video schon dreimal exportiert 409 `export_limit` (`CLEO_EXPORTS_PER_VIDEO`, Abschnitt 13). Ansehen, Bearbeiten und Herunterladen fertiger Videos bleiben für alle Besitzer offen. Ein Tippfehler (ein Wert, den das Backend nicht kennt) zählt als `on` — im Zweifel zu —, und `/status` meldet `access_config` (`gate_invalid`); `0`/`false`/`no` gelten als `off`, `1`/`true`/`yes` als `on` |
 | `CLEO_OWNER_EMAILS` | leer | deine Adresse(n), komma-getrennt: die **verifizierte primäre** Adresse deines Clerk-Kontos (Groß-/Kleinschreibung, bei Gmail Punkte und `+…` egal). Nur auf Railway eintragen — nie ins Repo, in GitHub oder eine `NEXT_PUBLIC_*`-Variable; das Log nennt nur die Anzahl. Der Owner hat keine Minuten- und Kostengrenze und darf ins Dashboard (`/app/admin`); die technischen Grenzen (Dateigröße, Videolänge) gelten auch für ihn |
 | `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat. Die App zeigt, was hier steht; die Nutzungsbedingungen (§ 8) nennen die Zahl selbst: wer sie oder `CLEO_BETA_MONTHS` ändert, ändert auch `BETA_GRANT` in `web/src/lib/legal.ts` |
 | `CLEO_BETA_MONTHS` | `12` | Laufzeit einer Freigabe. Sie beginnt mit der **ersten Anmeldung** mit der freigegebenen Adresse, nicht mit dem Hinzufügen: Monat k läuft vom Anmeldetag + k Monate bis zum Anmeldetag + k + 1 Monate (z. B. 3. Dez → 3. Jan → 3. Feb …; nach einer Anmeldung am 31. wechselt der Monat in kürzeren Monaten am Monatsletzten). Bis dahin steht die Adresse als „noch nicht angemeldet“ im Dashboard und zählt nichts. Entfernen stoppt neue Uploads und Exporte sofort; was läuft, läuft zu Ende |
@@ -624,7 +629,7 @@ fertig.
 | `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
 | `CLEO_GUARD_USD_PER_MIN` / `CLEO_GUARD_DAY_FACTOR` / `CLEO_GUARD_MONTH_FACTOR` / `CLEO_GUARD_DAY_CEILING` / `CLEO_GUARD_MONTH_CEILING` | `0.10` / `0.75` / `1.5` / `1.4` / `1.15` | die Budgets: 24 h = Tagesfaktor × Minuten × Satz, 30 Tage = Monatsfaktor × Minuten × Satz (Minuten = Abo + Beta-Freigabe). Die Obergrenzen gelten auch über den Wechsel eines Freigabe-Monats hinweg: in beliebigen 24 h höchstens `CLEO_GUARD_DAY_CEILING` × 24-h-Budget, in beliebigen 30 Tagen `CLEO_GUARD_MONTH_CEILING` × 30-Tage-Budget (Beta: 31,50 / 51,75 USD); `0` (oder weniger) schaltet eine aus, Werte zwischen 0 und 1 zählen als 1 |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | `/status spend_high`; mit Guard `on` auf `50` |
-| GitHub-Secret `COST_ALERT_USD_PER_DAY` | `10` | Ops watch; mit Guard `on` auf `50` |
+| GitHub-Secret `COST_ALERT_USD_PER_DAY` | leer | nur für eine eigene Schwelle von Ops watch; ohne das Secret gilt dort `CLEO_SPEND_ALERT_USD_PER_DAY` |
 
 Dazu die bestehenden Clerk-Variablen (7.2), jetzt mit Pflichten:
 `CLERK_SECRET_KEY` muss auf Railway stehen, sonst kann das Backend
@@ -637,7 +642,7 @@ Backend startet damit dort gar nicht).
 
 Neue Antworten an die Web-App: 403 `no_access`, 429 `usage_limit`
 (`scope`, `resets_at`, `Retry-After`), 402 `quota_exceeded` mit
-`resets_at`; `beta_full_today` (503) heißt mit Guard `on` „Notbremse“.
+`resets_at`, 409 `export_limit` (`limit`); `beta_full_today` (503) heißt mit Guard `on` „Notbremse“.
 `GET /me` trägt zusätzlich `access`, `admin` und — auch ohne Billing —
 `minutes`.
 
@@ -736,9 +741,10 @@ nicht der Deploy-Zeitpunkt.
    ```
    (Adressen nur im JSON-Body, nie in der URL: Railway loggt URLs.)
 8. Ein paar Tage beobachten: die Warnung „Im Probelauf …-mal abgelehnt“
-   (`shadow_refusals`; erwartet: nur „kein Zugang“, also Anmeldungen ohne
-   Freigabe) und Konten nahe ihrem Kostenlimit (`user_near_limit`, bei
-   den Nutzern am gelben Zeichen).
+   (`shadow_refusals`; erwartet: „kein Zugang“, also Anmeldungen ohne
+   Freigabe, und `export_limit`, wo ein Video öfter als dreimal exportiert
+   wurde) und Konten nahe ihrem Kostenlimit (`user_near_limit`, bei den
+   Nutzern am gelben Zeichen).
 
 **C. Durchsetzen**
 
@@ -748,11 +754,12 @@ nicht der Deploy-Zeitpunkt.
    `no_access`. Im Dashboard steht das Konto bei den Nutzern mit „Kein
    Zugang“: dort „Freischalten“ tippen, im Testkonto neu laden → die
    Karte ist da („Noch 300 von 300 Beta-Minuten“), und nach einem Upload
-   stehen auf beiden Seiten weniger Minuten.
+   stehen auf beiden Seiten weniger Minuten. Ein Video dreimal
+   exportieren: danach lässt es sich weder nochmal öffnen noch exportieren
+   (409 `export_limit`), der letzte Export bleibt herunterladbar.
 10. Nach 2–7 Tagen Schattenbetrieb der Bremse ohne Treffer bei
     ehrlichen Nutzern: `CLEO_COST_GUARD=on`,
-    `CLEO_SPEND_ALERT_USD_PER_DAY=50`, GitHub-Secret
-    `COST_ALERT_USD_PER_DAY=50`.
+    `CLEO_SPEND_ALERT_USD_PER_DAY=50`.
 
 **Nie:** `CLERK_ISSUER` setzen, bevor das Frontend Clerk hat (Nutzer
 bekämen 401 ohne Login-Seite); und solange es Nutzer gibt, das Gate auf
@@ -774,7 +781,6 @@ brauchst du dann nicht.
    `sk_live_…`), `CLEO_OWNER_EMAILS` (deine Adresse), `CLERK_ISSUER`,
    `CLEO_ACCESS_GATE=on`, `CLEO_COST_GUARD=on`,
    `CLEO_SPEND_ALERT_USD_PER_DAY=50`. Deployen und warten, bis es läuft.
-   Dazu das GitHub-Secret `COST_ALERT_USD_PER_DAY=50`.
 4. Auf cleocuts.com „Anmelden“: deine Adresse, dann der Code aus der
    Mail. Das Konto entsteht dabei von selbst.
 5. Einstellungen: ganz oben steht „Admin“. Tipp darauf. Bei den Warnungen
@@ -1159,7 +1165,7 @@ kann später erneut rendern. Überwachung und Alarme: `OPERATIONS.md`.
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
 | `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
-| `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high` (wie das Repo-Secret `COST_ALERT_USD_PER_DAY` des GitHub-Kosten-Checks). `0` = aus |
+| `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high`, und der GitHub-Kosten-Check nimmt dieselbe Schwelle (außer das Repo-Secret `COST_ALERT_USD_PER_DAY` nennt eine eigene). `0` = aus (der GitHub-Check prüft dann gegen 10) |
 | `CLEO_ENV` | leer | `production`: zählt als Produktion, auch wenn die Railway-Umgebung anders heißt (sonst: `RAILWAY_ENVIRONMENT_NAME=production`, setzt Railway selbst). Empfohlen, auf Railway setzen |
 
 - **`GET /status`** (öffentlich, für den externen Monitor):
@@ -1406,8 +1412,9 @@ der Weg von Hand.
    (2 d / 1 d) bleibt es bei 23 h, bis die neuen angewendet sind
    (Workflow "R2 setup", mode=apply).
    **Keine** Alters-Regel auf `jobs/` (R2 zählt das Objektalter, die
-   Aufbewahrung die Untätigkeit — aktive Projekte verlören sonst ihre
-   Medien). Gelöscht wird über die Warteschlange `media_gc` (10.7).
+   Aufbewahrung die Untätigkeit bzw. den Upload und den letzten Export,
+   Abschnitt 14 — Projekte verlören sonst ihre Medien). Gelöscht wird
+   über die Warteschlange `media_gc` (10.7).
 5. **Prüfen** (auf dem eigenen Rechner mit den Railway-`R2_*`-Werten als
    Env-Vars, oder in der Railway-Shell):
    `python -m backend.r2_setup --check --origin https://cleocuts.com`.
@@ -1577,7 +1584,9 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
 - **Nur erlaubte Keys werden gelöscht:** `jobs/<id>/`, `jobs/<id>/r<n>/`,
   `jobs/<id>/preview/v<n>.mp4`, `jobs/<id>/source.<ext>` und
   `uploads/[<user>/]<uuid>.<ext>`. Alles andere (z. B. `jobs/`,
-  `uploads/`, `backups/`) wird abgelehnt und geloggt.
+  `uploads/`, `backups/`) wird abgelehnt und geloggt. `jobs/<id>/edit/`
+  ist kein Ordner, sondern der Auftrag aus Abschnitt 14: alles außerhalb
+  von `r<n>/`, worauf das Projekt nicht mehr zeigt.
 - **Waisen-Check (nur mit `CLEO_MEDIA_ORPHAN_SWEEP=1`, wöchentlich,
   frühestens eine Woche nach dem Einschalten):** `jobs/{id}/`-Präfixe
   ohne Job-Zeile in *dieser* Datenbank, deren neuestes Objekt > 2 Tage
@@ -2050,7 +2059,7 @@ Code: `backend/captions_v2.py`, `backend/captions/` (Node-Paket + Build),
   Projekt mit v1; ein v2-Projekt bekommt „Render failed“ (nie Kästchen
   statt Zeichen).
 
-## 13. Nochmal bearbeiten, Fair Use, Sofort-Export (UX11)
+## 13. Nochmal bearbeiten, Export-Grenze, Sofort-Export (UX11)
 
 Ein fertiges Video lässt sich wieder öffnen und neu exportieren; der
 Export im neuen Editor bleibt im Editor (Export-Blatt → Fertig-Ansicht).
@@ -2059,21 +2068,24 @@ bearbeiten“) gehört zum Editor v2** (`NEXT_PUBLIC_EDITOR_V2`, Default
 an, §3.2): v1-Browser (`?editor=v1`, `optin`, `off`) behalten ihren Export-Ablauf und die alte
 Fertig-Ansicht unverändert. **Auch serverseitig gilt jede UX11-Regel
 nur für Exporte aus dem v2-Export-Blatt** (`POST /render` mit
-`"client": "v2"`, am Job als `export_client` vermerkt): Fair-Use-Abbuchung,
-Sofort-Export, Bonus-Clips nur bei unveränderter Timeline, Post-Text
-behalten. Ein v1-Export (ohne Marker) verhält sich wie vor UX11 (Post-Text
-bei jedem Export neu, Dateiname `cleo_{id}_{format}.mp4`) — nur die
-Schutzgrenzen (`CLEO_MAX_RENDERS_PER_JOB_DAY`, `CLEO_MAX_RENDERS_PER_USER`,
-`CLEO_MAX_RENDER_QUEUE`) gelten seit 2026-11-30 für jeden Export, auch ohne
-Marker (vorher konnte ein Skript sie mit einer Anfrage ohne Marker umgehen).
+`"client": "v2"`, am Job als `export_client` vermerkt): Sofort-Export,
+Bonus-Clips nur bei unveränderter Timeline, Post-Text behalten. Ein
+v1-Export (ohne Marker) verhält sich wie vor UX11 (Post-Text bei jedem
+Export neu, Dateiname `cleo_{id}_{format}.mp4`) — nur die Export-Grenze
+(`CLEO_EXPORTS_PER_VIDEO`) und die Schutzgrenzen
+(`CLEO_MAX_RENDERS_PER_JOB_DAY`, `CLEO_MAX_RENDERS_PER_USER`,
+`CLEO_MAX_RENDER_QUEUE`) gelten für jeden Export, auch ohne Marker (sonst
+könnte ein Skript sie mit einer Anfrage ohne Marker umgehen). Aus
+demselben Grund gelten **mit Konten** auch die zwei Regeln, die einen
+KI-Aufruf sparen, für jeden Export: Bonus-Clips nur bei unveränderter
+Timeline, Post-Text behalten.
 Neue Dateinamen nur mit `GET /jobs/{id}/download?name=v2` (die
 v2-Fertig-Ansicht, die Vorschau und das ⋯-Menü).
 `/download` antwortet mit `Cache-Control: no-store`, auch seine 307 nach R2: derselbe Link meint nach einem neuen Export die
 neue Datei. Die Web-App hängt außerdem die Export-Generation an (`v=`,
 `renders_ok`, wie bei `/watch`), der Server ignoriert sie.
 `?as=url` antwortet statt der Datei mit `{"url", "name"}` (für
-„Video sichern“, siehe CORS in 10.2). Fair Use und Schutzgrenzen pro Konto nur mit Konten
-bzw. Abrechnung.
+„Video sichern“, siehe CORS in 10.2).
 Code: `backend/exports.py` (Regeln), `backend/main.py` (`POST
 /jobs/{id}/reopen`, `POST /jobs/{id}/render`, `_run_spec`),
 `web/src/features/editor/export/`, `web/src/features/project/DoneView.tsx`.
@@ -2091,10 +2103,10 @@ in der Vorschau: ein Wort über 1,2 s (Whisper zieht Wörter über eine
 Pause) bleibt, solange sein Anfang oder sein Ende zu hören ist
 (`testdata/cut_words_vectors.json` prüft Server und Web gegeneinander).
 Ein Job ohne Doc mit Textänderungen, die nur als Sätze gespeichert sind
-(`/phrases`), bekommt 422 `needs_editor`: nichts startet, nichts wird
-abgebucht, die Vorschau schickt in den Feinschliff (dessen Export nimmt
-die Sätze mit). Sonst gilt alles wie beim Export-Blatt (Schutzgrenzen,
-Fair Use, Sofort-Export). Nicht dabei, weil nur ein offener Editor sie
+(`/phrases`), bekommt 422 `needs_editor`: nichts startet, die Vorschau
+schickt in den Feinschliff (dessen Export nimmt die Sätze mit). Sonst gilt
+alles wie beim Export-Blatt (Export-Grenze, Schutzgrenzen, Sofort-Export).
+Nicht dabei, weil nur ein offener Editor sie
 setzt: der Untertitel-Umbruch an der Sprungstelle einer umsortierten
 Timeline und Satz-Änderungen aus dem v1-Editor, die neuer sind als das
 Doc. Ein Server vor PR2 antwortet 400; die Vorschau zeigt den Fehler.
@@ -2107,10 +2119,9 @@ ein (vorher sein Standard „clean“); am Job selbst ändert sich nichts.
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_FREE_RENDERS` | `3` | erfolgreiche Exporte pro Video, die nichts kosten |
-| `CLEO_RENDER_FAIRUSE_PCT` | `25` | jeder weitere Export bucht so viel % der **hochgeladenen** (abgerechneten) Länge von den Minuten ab |
+| `CLEO_EXPORTS_PER_VIDEO` | `3` | so oft lässt sich ein Video exportieren, danach 409 `export_limit` (unten). Nur `0` schaltet die Grenze aus; ein Wert, der keine solche Zahl ist, zählt als 3 |
 | `CLEO_MAX_RENDERS_PER_USER` | `1` | gleichzeitige Exporte pro Konto (mit Konten); mehr → 429 `too_many_renders` („Bitte warte …“). `0` = aus |
-| `CLEO_MAX_RENDERS_PER_JOB_DAY` | `20` | Exporte pro Video in 24 h → 429 `render_limit`. `0` = aus |
+| `CLEO_MAX_RENDERS_PER_JOB_DAY` | `20` | gestartete Exporte pro Video in 24 h → 429 `render_limit`. Wo die Export-Grenze greift, sind es Grenze + 5 (also 8; das erreichen nur Exporte, die scheitern), ein niedrigerer Wert der Variable gilt auch dort. `0` = aus |
 | `CLEO_MAX_RENDER_QUEUE` | `50` | wartende Exporte, darüber 503 `server_busy` + Retry-After. `0` = aus |
 | `CLEO_SPECULATIVE_RENDER` | aus | `1`: Sofort-Export (unten) |
 | `CLEO_SPEC_WORKERS` | `1` | gleichzeitige Vorab-Renders (eigener Pool, nie ein Kunden-Slot) |
@@ -2121,8 +2132,11 @@ Post-Text, SRT/VTT) bleibt herunterladbar, bis ein neuer Export fertig
 ist; scheitert der neue, bleibt der alte. Antworten: 409 `busy` (läuft
 gerade), 409 `media_unavailable` (Original weg), 410 `media_expired`
 (Aufbewahrung abgelaufen), 409 `not_editable` (Analyse war
-fehlgeschlagen). Das Wiederöffnen startet die Aufbewahrungsfrist neu
-(`expires_at` folgt `updated_at`) — gehört in die FAQ.
+fehlgeschlagen), 409 `export_limit` (alle Exporte verbraucht: niemand
+bearbeitet umsonst). Das Wiederöffnen startet die Aufbewahrungsfrist neu
+(`expires_at` folgt `updated_at`) — gehört in die FAQ. Mit der
+Speicherregel (Abschnitt 14) nicht mehr: dort zählen Upload und letzter
+Export.
 
 **Untertitel-Technik bei Nochmal bearbeiten (UT4-Pinning):** ein Projekt
 behält die Technik seines **ersten** Exports bei jedem weiteren Export.
@@ -2139,19 +2153,55 @@ behält die Technik seines **ersten** Exports bei jedem weiteren Export.
 - Der Vorab-Render (Sofort-Export) ist der erste Render eines Projekts
   und pinnt v2; scheitert er, wird das Pinning zurückgenommen.
 
-**Fair Use (Owner-Entscheidung, PLAN 2.6 B):** nur mit Abrechnung an und
-für echte Konten (nicht der Service-Nutzer). Die ersten 3 erfolgreichen
-Exporte eines Videos sind frei; jeder weitere bucht
-`ceil(25 % × abgerechnete Länge)` als eigene Zeile im Minuten-Ledger
-(`usage.job_id = "{job}#r{gen}"`, `enforce=False`: blockiert nie, auch
-nicht bei leerem Kontingent — das Kontoblatt zeigt dann die
-Überschreitung). Ein fehlgeschlagener Export bucht dieselbe Zeile zurück
-(auch nach Container-Neustart / Übernahme durch den Leader). Der
-Sofort-Export zählt nie. Scheitert die Rückbuchung selbst (Datenbank
-weg), merkt sie sich der Server als Job-Event `refund_pending` und holt
-sie beim Start und stündlich nach (idempotent über den Ledger-Schlüssel;
-Log `[fair-use] pending refund … settled`). Ohne Abrechnung (heute in Produktion) zeigt die
-App nur „Kostenlos“, keinen Zähler. Kein freiwilliges Geld-zurück.
+**Drei Exporte pro Video (Owner-Entscheidung, 22. Dezember 2026):** ein
+Video lässt sich `CLEO_EXPORTS_PER_VIDEO` (3) Mal exportieren, danach
+nicht mehr — egal wie viele Minuten übrig sind, und dazukaufen kann man
+keinen. Exporte kosten nie Minuten. Wer das Video dann noch anders will,
+lädt es neu hoch.
+- **Was zählt:** jeder Export, der mit einem fertigen Video endete, auch
+  der Sofort-Export (am Job: `renders_ok`, plus einer, wenn der
+  Vorab-Render genommen wurde). Gescheiterte, abgebrochene und
+  unterbrochene zählen nicht. Bei einem Projekt aus der Zeit ohne Konten
+  zählen die Exporte von damals mit.
+- **Für wen:** jedes Konto, dessen Uploads Minuten kosten (Gate nicht
+  `off`, oder Billing an), nicht für dich (Owner) und den Service-Nutzer.
+  Ohne Konten gibt es keine Grenze.
+- **Wann abgewiesen wird:** wo auch Uploads abgewiesen werden — Gate `on`
+  oder `CLEO_BILLING_ENFORCE=1` — mit 409 `export_limit` (`limit`), bevor
+  etwas startet: beim Export und schon beim Wiederöffnen. Ein Projekt, das
+  noch offen ist, lässt sich weiter bearbeiten und speichern. Im
+  Schattenbetrieb und bei Billing ohne Durchsetzung laufen die Exporte;
+  der Schatten zählt sie im Dashboard.
+- **Was die Web-App sieht:** `exports_limit` und `exports_left` in
+  `GET /jobs/{id}` und den Antworten von `render` und `reopen` (beide
+  `null`, wo keine Grenze gilt), `exports_per_video` in `GET /config`
+  (`null` ohne Konten).
+- **Ein gescheiterter Export zählt nicht,** darum soll keiner absichtlich
+  scheitern können: mit Konten lehnt der Server vorher ab, was nie ein
+  Video würde (400: Untertitel ohne brauchbare Zeiten, `disabled_cuts`,
+  die es nicht gibt, eine leere Timeline). Ein Ergebnis, das sich nicht
+  speichern lässt, wird nicht nochmal gerendert, und was ein gescheiterter
+  Export an KI-Kosten hatte, wird gebucht.
+- **Länge:** wo die Export-Grenze gilt, ist ein fertiges Video höchstens
+  doppelt so lang wie der Upload plus 1 Minute, sonst 400
+  `timeline_too_long` (ein auf ein Viertel verlangsamter Clip zählt
+  vierfach) — auch mit `CLEO_EXPORTS_PER_VIDEO=0`. Und höchstens so lang,
+  wie ein Render in Modals 60 Minuten schafft: gut 66 Minuten
+  (`pipeline.longest_render_s`), sonst bräche er ab, zählte nicht und
+  liefe wieder an. Ein Upload, den der Server angenommen hat, lässt sich
+  immer ganz exportieren (plus 1 Minute).
+- **Neustart während eines Exports** (ohne Warteschlange, mit Konten): hat
+  noch vor weniger als 10 Minuten etwas an dem Export geschrieben, lässt
+  der neue Prozess ihn in Ruhe — der alte rendert ihn bei einem Deploy
+  vielleicht noch zu Ende. Alle 5 Minuten prüft er nach. Andere Videos des
+  Kontos lassen sich solange exportieren. Ein Video, das
+  erst fertig wird, wenn das Projekt schon wieder offen ist, wird
+  verworfen und zählt nicht.
+
+**Qualität:** 720p oder 1080p, höchstens die des Originals. 4K gibt es
+nicht: `POST /jobs` analysiert immer in 1080p (eine höhere `resolution`
+wird dazu), und eine alte Seite, die noch einen 4K-Export anfragt, bekommt
+1080p.
 
 **Sofort-Export** (`CLEO_SPECULATIVE_RENDER=1`): direkt nach der Analyse
 rendert der Server ein Projekt, dessen erster Export v2 wäre (also mit
@@ -2159,7 +2209,8 @@ rendert der Server ein Projekt, dessen erster Export v2 wäre (also mit
 nie über einen Kunden-Slot, und nicht, wenn mehr als die Hälfte von
 `CLEO_MAX_RENDER_QUEUE` wartet. Exportiert der Nutzer ohne Änderung
 (gleiche Schnitte, gleicher Stil, gleicher Text — auch keine noch nicht
-gespeicherte Änderung), ist die Fertig-Ansicht sofort da, ohne Kosten.
+gespeicherte Änderung), ist die Fertig-Ansicht sofort da; er zählt als
+einer der Exporte des Videos.
 Jede Änderung macht den Vorab-Render ungültig; seine Dateien werden beim
 nächsten Export gelöscht. Sinnvoll nur mit `render_r2` auf Modal (sonst
 rendert der API-Server selbst). Ein Vorab-Render, den ein Neustart
@@ -2187,3 +2238,113 @@ von vorn, keine Wochenpause. `POST /feedback` → Job-Event
 Export (braucht die versionierte Einwilligung aus UX14), „Jetzt
 herunterladen“ in der Fertig-Mail (UX13), „Nochmal bearbeiten“ im ⋯-Menü
 der Projekt-Kacheln (UX12).
+
+## 14. Speicherregel: 30 Tage bearbeiten, 90 Tage fertiges Video (`CLEO_STORAGE_RULE`)
+
+Für alle Pläne gleich:
+
+- **30 Tage ab dem Upload** kann ein Projekt bearbeitet und exportiert
+  werden. Danach gehen die Aufnahme und alles, was nur der Editor braucht
+  (Arbeitsdateien, Transkript, Schnitte, Vorschau). Wurde es exportiert,
+  bleibt das fertige Video mit Vorschaubild, Titel, Post-Text und
+  Untertitel-Dateien.
+- **90 Tage nach dem letzten erfolgreichen Export** geht das Projekt ganz.
+  Nie exportiert: am Ende der 30 Tage.
+- **Niemand verliert Zeit:** ein Projekt, das beim Einschalten schon da
+  ist, behält das spätere von beiden Daten — dem bisher zugesagten (letzte
+  Änderung + 14/30/90 Tage je Plan) und dem neuen.
+- **Gelöscht wird erst 36 Stunden nach dem Datum.** Dann ist der gezeigte
+  Tag überall auf der Welt vorbei. Wiederöffnen und Exportieren lehnt der
+  Server ab dem Datum selbst ab (410 `media_expired`). Nur ein Export, der
+  vorher begann und abbrach (Fehler, Neustart), darf bis zum Löschen
+  nochmal starten.
+- Läuft gerade eine Analyse oder ein Export, wartet der Lauf, bis sie
+  fertig sind. Ein zum Bearbeiten geöffnetes Projekt mit früherem Export
+  wird wieder „fertig“ mit diesem Export.
+
+| Variable (Railway) | Default | Wirkung |
+|---|---|---|
+| `CLEO_STORAGE_RULE` | `off` | `off`: die bisherige Regel, nichts ändert sich. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
+| `CLEO_EDIT_DAYS` | `30` | Tage zum Bearbeiten, ab dem Upload. Unsinn, 0 und weniger zählen als 30. Vorsicht: ein kleinerer Wert gilt sofort auch für vorhandene Projekte |
+| `CLEO_KEEP_DAYS` | `90` | Tage für das fertige Video, ab dem letzten erfolgreichen Export. Unsinn, 0 und weniger zählen als 90. Vorsicht wie oben |
+| `CLEO_RETENTION_DAYS` | leer | Notbremse für beide Regeln: `0` = kein Projekt wird je gelöscht (`GET /config` meldet dann `"storage": null`) |
+
+In den Antworten: `edit_until` und `keep_until` (Unix-Sekunden,
+`keep_until` ist `null` ohne Export) an `GET /jobs/{id}`, den Statuszeilen
+und der Projektliste; `GET /config` → `"storage": {"edit_days": 30,
+"keep_days": 90}`. Bei `off` fehlen die beiden Felder und `storage` ist
+`null`. `expires_at` bleibt und heißt: dann geht das ganze Projekt.
+
+### 14.1 Einschalten — Schritt für Schritt
+
+Jede geänderte Variable startet das Backend neu (10.1): am besten nachts.
+
+1. **Code deployen, Variable nicht setzen.** Es ändert sich nichts; ab
+   jetzt merkt sich jedes Projekt, wann sein letzter Export fertig war.
+   Einen Tag warten und prüfen, dass das nächtliche Backup da ist (Log
+   `[backup] Postgres backup uploaded to R2: …`, 8.4).
+2. **Website:** die Version deployen, die beide Daten zeigt, und die Texte
+   anpassen — Preise, Einstellungen, Projektliste, AGB und
+   Datenschutzerklärung nennen heute 14/30/90 Tage nach der letzten
+   Änderung (`web/src/lib/legal.ts`).
+3. **`CLEO_STORAGE_RULE=report`** (nicht im selben Schritt wie der Code:
+   der alte Container, der noch kurz weiterläuft, kennt die Regel nicht).
+   Direkt nach dem Start und dann stündlich steht im Log eine Zeile:
+   `[retention] storage rule report: would delete never_exported 3 project(s) 5123456789 bytes, editing_over 5 project(s) 9123456789 bytes, video_over 0 project(s) 0 bytes`
+   — nie exportierte Projekte, die ganz gehen; exportierte, deren Aufnahme
+   geht; Projekte, deren fertiges Video geht. Dieselben Zahlen druckt der
+   Workflow „Ops inspect“ (Actions) unter „storage rule“, ohne Blick ins
+   Log.
+4. **Zwei, drei Tage beobachten**, nicht länger: solange löscht keine
+   Regel, der Speicher wächst. Die Zahlen sollen zu dem passen, was du
+   erwartest (Projekte, deren Datum mehr als 36 Stunden vorbei ist), und
+   die Fehlerzeile aus 14.2 soll nicht kommen. Zwei Projekte in der App
+   ansehen: ein frisches, ein älteres mit späterem Datum.
+5. **`CLEO_STORAGE_RULE=on`.** Der erste Lauf direkt nach dem Start löscht
+   das, was die letzte `report`-Zeile nannte. Log:
+   `[retention] storage rule on: deleted …` (gleiche Form; nur wenn etwas
+   ging). Danach ein exportiertes Projekt prüfen, dessen 30 Tage vorbei
+   sind: Ansehen, Download und Untertitel-Dateien gehen, „Nochmal
+   bearbeiten“ sagt, dass es abgelaufen ist.
+
+### 14.2 So wird gelöscht
+
+Eine Aufnahme geht nur, wenn das fertige Video wirklich da ist. Dann sagt
+die Datenbank in **einem** Schritt, dass das Bearbeiten vorbei ist (nur
+wenn das Datum dann noch vorbei ist und nichts läuft), und nimmt die
+Dateien in die Warteschlange `media_gc` auf. Ab da nimmt sie keine
+Änderung, keinen Export und kein Wiederöffnen mehr an. Danach gehen die
+Dateien — in R2, im lokalen Medien-Ordner und auf dem Volume, wenn das
+Projekt noch von dort ist. Bricht ein Lauf ab, macht die Warteschlange
+(alle 5 min) bzw. der nächste Lauf weiter; ein zweiter Durchgang gut zwei
+Stunden später nimmt mit, was gerade noch gespeichert wurde. Der Auftrag
+fasst `r<n>/` (die Exporte) nie an. Auf Modal liegt nichts von einem
+Projekt. Der wöchentliche Waisen-Check (10.7, wenn eingeschaltet) sieht
+bei solchen Projekten nach, ob noch etwas von der Aufnahme übrig ist. Die
+nächtlichen Datenbank-Backups enthalten das Transkript noch höchstens 15
+Tage (8.4), wie bei jedem gelöschten Projekt.
+
+Scheitert ein Projekt, steht `[retention] storage rule: N project(s)
+failed (…), tried again at the next sweep` im Log (Fehler-Level); die
+anderen gehen trotzdem. `FinishedVideoMissing` in der Klammer heißt: das
+fertige Video fehlt im Speicher (oder bei einem alten Projekt auf dem
+Volume), die Aufnahme bleibt deshalb liegen — bis auch die 90 Tage des
+fertigen Videos vorbei sind.
+
+### 14.3 Zurück
+
+- **Etwas stimmt nicht:** `CLEO_STORAGE_RULE=report`. Es wird nichts mehr
+  gelöscht, die gezeigten Daten gelten weiter. `off` hält dagegen nichts
+  an: dann löscht wieder die alte Regel. Projekte, für die die
+  Speicherregel schon galt, behalten auch dann mindestens ihr gezeigtes
+  Datum.
+- **Gar nichts mehr löschen, nach keiner Regel:** `CLEO_RETENTION_DAYS=0`.
+- **Code von vor dieser Version zurückholen** (Railway → Redeploy): vorher
+  `CLEO_RETENTION_DAYS=0` setzen. Der alte Code kennt die neuen Daten
+  nicht und löscht 14/30/90 Tage nach der letzten Änderung, auch ein
+  Video, dem 90 Tage zugesagt sind. `[media] GC STUCK — jobs/…/edit/` in
+  seinem Log ist harmlos und erledigt sich nach dem Vorwärts-Deploy.
+- **Gelöschtes kommt nicht zurück.** Nach einem zurückgespielten
+  Datenbank-Backup stehen Projekte, deren Bearbeitung seitdem endete,
+  kurz wieder offen da; ihre Aufnahme fehlt. Der nächste Lauf schließt
+  sie.

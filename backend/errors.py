@@ -96,6 +96,11 @@ JOB_ERRORS: dict[str, str] = {
                         "Please wait until one is done.",
     "render_limit": "This video reached its export limit for today. "
                     "Please try again tomorrow.",
+    # 409 of POST /render and /reopen with params.limit
+    # (backend/exports.py): final, and the last export stays there.
+    "export_limit": "This video was exported as often as it can be. The last "
+                    "export stays ready to download. Please upload the video "
+                    "again for a new version.",
     "stale_rev": "Changed in another tab. Please reload.",
     "doc_not_ready": "The project isn't ready yet. Please try again shortly.",
     "already_rendering": "This video is already being exported. "

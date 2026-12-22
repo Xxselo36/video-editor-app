@@ -85,8 +85,8 @@ def build_sqlite(path: Path, monkeypatch, corrupt: bool = False) -> dict:
         accounts.charge("j1", "user_a", 61.5, enforce=False)
         accounts.charge("j2", "user_a", 30, enforce=False)
         accounts.refund("j2", "container_restart")
-        accounts.charge("j3", "user_b", 10, enforce=False)
-        accounts.true_up("j3", 20.0)
+        accounts.charge("j3", "user_b", 70, enforce=False)
+        accounts.true_up("j3", 80.0)
         accounts.apply_event("evt-1", lambda c: None)
         # Phase 2: the identity cache and last sign-in, a beta part.
         accounts.set_identity("user_a", "a@example.com", True,
@@ -234,7 +234,7 @@ def test_cutover_copies_verifies_and_marks(pg_server, tmp_path, monkeypatch):
             # 62 s, 40 were the beta grant's (beta_used_seconds).
             assert accounts.used_seconds("user_a", 0) == 22.0
             assert accounts.beta_used_seconds("c" * 32, 0) == 40.0
-            assert accounts.used_seconds("user_b", 0) == 20.0
+            assert accounts.used_seconds("user_b", 0) == 80.0
             user = accounts.get_user("user_a")
             assert (user["email_verified"], user["last_seen_at"]) == (
                 True, pytest.approx(1_790_000_001.5))

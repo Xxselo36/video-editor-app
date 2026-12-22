@@ -129,7 +129,9 @@ def _upload(client, headers, data: bytes, name: str, retry_part=None):
 
 
 def test_upload_probe_and_charge_over_http(client, r2_http, enforce, bearer,
-                                           tmp_path, clean_state):
+                                           tmp_path, clean_state, monkeypatch):
+    # Charged by the second here: the length that was read shows.
+    monkeypatch.setenv("CLEO_MIN_CHARGE_SECONDS", "0")
     add_sub(plan="pro", period_start=time.time() - 60)
     h = bearer()
     data = _video(tmp_path / "moov_end.mp4", 7).read_bytes()
@@ -150,7 +152,9 @@ def test_upload_probe_and_charge_over_http(client, r2_http, enforce, bearer,
 
 
 def test_streamed_webm_falls_back_to_the_client_duration(
-        client, r2_http, enforce, bearer, tmp_path):
+        client, r2_http, enforce, bearer, tmp_path, monkeypatch):
+    # Charged by the second here: the length that was read shows.
+    monkeypatch.setenv("CLEO_MIN_CHARGE_SECONDS", "0")
     add_sub(plan="pro", period_start=time.time() - 60)
     h = bearer()
     data = _video(tmp_path / "rec.webm", 3, webm_stream=True).read_bytes()

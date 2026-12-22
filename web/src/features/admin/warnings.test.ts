@@ -64,7 +64,7 @@ describe("every warning the server can send", () => {
 
   it("says what is wrong with the access settings, for every problem the server names", () => {
     const problems = keysOf("access.py", "CONFIG_PROBLEMS");
-    expect(problems).toEqual(["gate_invalid", "owner_invalid", "claim_until_invalid", "auth_off", "identity_unavailable"]);
+    expect(problems).toEqual(["gate_invalid", "owner_invalid", "claim_until_invalid", "auth_off", "identity_unavailable", "identity_refused"]);
     const other = said({ code: "access_config", level: "danger" })[0].body;
     for (const detail of problems) {
       const { body } = said({ code: "access_config", level: "danger", detail })[0];

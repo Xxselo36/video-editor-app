@@ -47,6 +47,8 @@ def test_catalogue_shape():
                  "video_too_long", "server_busy", "too_many_renders",
                  "render_limit", "stale_rev", "doc_not_ready",
                  "already_rendering",
+                 # the exports of a video are used up (Dec 2026)
+                 "export_limit",
                  # phase 2 (backend plan D3): the closed beta, the
                  # per-account cost guard
                  "no_access", "usage_limit"):
@@ -140,10 +142,10 @@ JOB_KEYS = sorted([
     "edit_rev",         # the timeline's revision (/edit-segments base_rev)
     "output_seconds",   # P3: length of the saved timeline's render (None: unknown)
     "preview_status", "preview_error",   # the cut preview's build (main._preview_fields)
-    # UX11: exports (to_dict) + the fair-use numbers of the asker (API)
+    # UX11: exports (to_dict) + how many the asker has left (API)
     "renders_ok", "downloads", "social_caption_edited", "has_captions_file",
-    "spec_status", "fair_use", "free_renders_left",
-    "next_render_cost_seconds", "spec_ready", "download_names", "output_aspect",
+    "spec_status", "exports_limit", "exports_left",
+    "spec_ready", "download_names", "output_aspect",
     # The export's quality: what the job offers and picks by default
     # (main._export_fields), what the current export asked for and when
     # its render started (the export percent counts from it).
@@ -356,13 +358,14 @@ def test_config(client, monkeypatch):
     assert r.headers["cache-control"] == "public, max-age=60"
     c = r.json()
     assert sorted(c) == ["billing", "caption_presets", "caption_styles_live",
-                         "formats", "free_renders", "incident", "limits",
-                         "spoken_languages"]
+                         "exports_per_video", "formats", "incident", "limits",
+                         "spoken_languages", "storage"]
+    assert c["storage"] is None     # (the rule on: test_storage_dates.py)
     # CLEO_UPLOAD_MODE unset: single PUTs, so 5 GB (R2 takes at most
     # 5 GiB in one PUT), not the 10 GB default. The light sources' cap
     # is the heavy one until CLEO_MAX_MINUTES_LIGHT is set.
     assert c["limits"] == {"max_upload_bytes": 5_000_000_000, "max_seconds": 1800,
-                           "min_seconds": 3,
+                           "min_seconds": 3, "min_charge_seconds": 60,
                            "light": {"max_seconds": 1800, "max_short_side": 1080,
                                      "max_fps": 30}}
     assert c["formats"] == ["9:16", "1:1", "16:9"]
@@ -389,6 +392,7 @@ def test_config(client, monkeypatch):
     monkeypatch.setenv("CLEO_MIN_SECONDS", "0")
     assert client.get("/config").json()["limits"] == {
         "max_upload_bytes": 500_000_000, "max_seconds": None, "min_seconds": 0,
+        "min_charge_seconds": 60,
         "light": {"max_seconds": None, "max_short_side": 1080, "max_fps": 30}}
 
 
