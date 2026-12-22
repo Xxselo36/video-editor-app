@@ -19,6 +19,7 @@ import { Icon } from "@/components/ui/Icon";
 import { useLocalJobs } from "@/features/jobs/jobsStore";
 import { useLiveUpload } from "@/features/upload/uploadState";
 import { useLang, useT } from "@/i18n";
+import { minutesOf } from "@/lib/access";
 import { fmtMinutes, useMe } from "@/lib/account";
 import { describeError, refusesVideo } from "@/lib/errors";
 import { formatPct } from "@/lib/percent";
@@ -122,9 +123,9 @@ export function UploadStatus() {
   const [before, after = ""] = t("app.start.uploadingPct", { pct: SLOT }).split(SLOT);
   // X until POST /jobs is out, unless it waits for the connection.
   const canCancel = live ? !live.starting || Boolean(live.paused) : !start.starting;
-  // Billing on: what this video takes of the minutes left.
+  // An account with minutes: what this video takes of those left.
   const used = start.probe?.duration ?? null;
-  const minutesLeft = me?.minutes ? Math.max(0, me.minutes.remaining) : null;
+  const minutesLeft = minutesOf(me)?.left ?? null;
   const x = (
     <button type="button" className={s.x} aria-label={t("app.start.cancelUpload")} data-testid="start-cancel" onClick={cancel}>
       <Icon icon={X} size={16} />

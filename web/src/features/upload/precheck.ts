@@ -5,6 +5,7 @@
  * so the reason shows on "New video" and nothing is uploaded or listed.
  * The server's rules; it checks again anyway, and so does uploadJob.
  */
+import { minutesOf } from "@/lib/access";
 import type { Me, Paywall } from "@/lib/account";
 import { uploadLimitHit } from "@/lib/chunkedUpload";
 import { getConfig, type Limits } from "@/lib/config";
@@ -53,7 +54,6 @@ export async function precheckUpload(
   billingOn: boolean,
 ): Promise<Refusal | null> {
   const { limits } = await getConfig();
-  const minutes = me?.minutes;
   return uploadRefusal({
     size: file.size,
     type: file.type,
@@ -65,7 +65,7 @@ export async function precheckUpload(
         ? {
             enforce: me.billing.enforce,
             plan: me.plan ?? null,
-            remainingSeconds: minutes ? (minutes.remaining_seconds ?? minutes.remaining * 60) : null,
+            remainingSeconds: minutesOf(me)?.leftSeconds ?? null,
           }
         : null,
   });

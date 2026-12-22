@@ -21,6 +21,7 @@
 import { CircleCheck, CircleHelp, Download, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLang, useT } from "@/i18n";
+import { minutesOf } from "@/lib/access";
 import { useMe } from "@/lib/account";
 import { stageText } from "@/lib/errors";
 import { formatPct } from "@/lib/percent";
@@ -86,9 +87,7 @@ export function ExportSheet({
 
   if (phase === "closed") return null;
 
-  const remaining =
-    me?.minutes != null ? (me.minutes.remaining_seconds ?? Math.round(me.minutes.remaining * 60)) : null;
-  const cost = job ? costLine(job, t, lang, remaining) : null;
+  const cost = job ? costLine(job, t, lang, minutesOf(me)?.leftSeconds ?? null) : null;
   const helpText = job ? costHelp(job, t) : null;
   const frame = aspect ?? job?.output_aspect ?? null;
   const summary = [frame && frame !== "original" ? frame : null, clock(seconds)].filter(Boolean).join(" · ");

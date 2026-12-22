@@ -1,8 +1,9 @@
 /**
- * Account + billing state for the UI: GET /me (plan, minutes, media
- * token), GET /billing/config (public plans/prices), the server-side
- * project list, and the checkout / portal hand-offs to Stripe (Managed
- * Payments: Stripe-hosted Checkout and the Stripe customer portal).
+ * Account + billing state for the UI: GET /me (plan, media token, and what
+ * the account may do and its minutes: read those through lib/access),
+ * GET /billing/config (public plans/prices), the server-side project list,
+ * and the checkout / portal hand-offs to Stripe (Managed Payments:
+ * Stripe-hosted Checkout and the Stripe customer portal).
  *
  * All of it is inert with auth off: nothing is fetched, the hooks return
  * their "off" values and the app behaves like the anonymous beta.
@@ -54,9 +55,44 @@ export type PlanId = "starter" | "pro" | "studio";
 /** ISO string or unix seconds — whatever the backend sends. */
 export type ApiTime = string | number | null | undefined;
 
+/** What lets the account start paid work (an upload, an export, a span
+ *  transcribed again): the closed beta's access gate, backend/access.py
+ *  me_fields. Read it through lib/access (accessOf). */
+export type MeAccess = {
+  /** CLEO_ACCESS_GATE: only "on" refuses anybody. */
+  gate?: "off" | "shadow" | "on";
+  /** false only while the gate is on and nothing grants access. */
+  can_process?: boolean;
+  /** What grants it: the owner alone, or a plan and / or the beta. */
+  sources?: ("owner" | "plan" | "beta")[];
+  owner?: boolean;
+  /** The beta grant of the account's verified address: running, or over
+   *  (`active` false). null: it isn't on the list, or not any more. */
+  beta?: {
+    active: boolean;
+    /** The first sign-in: the grant's months count from it. */
+    activated_at?: ApiTime;
+    /** When the grant ends. */
+    until?: ApiTime;
+    minutes_per_month?: number;
+  } | null;
+};
+
+/** What `minutes` is the sum of: the beta grant's month, the plan's period. */
+export type MinutesBucket = {
+  kind: "beta" | "plan";
+  limit_seconds: number;
+  used_seconds: number;
+  remaining_seconds: number;
+  period_start?: ApiTime;
+  period_end?: ApiTime;
+};
+
+/** GET /me (backend/main.py me). An older backend leaves out the fields
+ *  it doesn't know: `access`, `admin` and the newer parts of `minutes`. */
 export type Me = {
   auth_enabled: boolean;
-  user?: { id: string; email: string | null };
+  user?: { id: string; email: string | null; email_verified?: boolean };
   billing?: { enabled: boolean; enforce: boolean };
   plan?: PlanId | null;
   /** Plan granted by CLEO_COMP_USERS, not by a Stripe subscription. */
@@ -67,14 +103,26 @@ export type Me = {
     ends_at?: ApiTime;
     test_mode?: boolean;
   } | null;
+  access?: MeAccess;
+  /** The owner: Settings lead to the dashboard (lib/access isOwner). */
+  admin?: boolean;
+  /** Of the running period, while the account's uploads are counted (with
+   *  billing off too); null when they aren't or nothing grants access.
+   *  Read them through lib/access (minutesOf): the owner's are counted
+   *  without a limit (`unlimited`; limit and remaining are null). */
   minutes?: {
-    limit: number;
+    limit: number | null;
     used: number;
-    remaining: number;
+    remaining: number | null;
     /** Exact seconds (the minutes above are rounded to 0.1). */
-    remaining_seconds?: number;
+    limit_seconds?: number | null;
+    used_seconds?: number;
+    remaining_seconds?: number | null;
+    /** The period that renews first. */
     period_start?: ApiTime;
     period_end?: ApiTime;
+    unlimited?: boolean;
+    buckets?: MinutesBucket[];
   } | null;
   media_token?: string;
 };

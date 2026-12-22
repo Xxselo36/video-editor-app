@@ -13,6 +13,7 @@ import {
   useMe,
   type Me,
 } from "@/lib/account";
+import { minutesOf } from "@/lib/access";
 import { track } from "@/lib/analytics";
 import { AppPage } from "@/components/AppPage";
 import { PageTitle } from "@/components/PageTitle";
@@ -114,8 +115,8 @@ export function AccountView() {
   const email = auth.email ?? me?.user?.email ?? null;
   const billingOn = Boolean(me?.billing?.enabled);
   const status1 = me ? statusLine(me, t, lang) : null;
-  const minutes = me?.minutes ?? null;
-  const usedPct = minutes && minutes.limit > 0 ? Math.min(100, (minutes.used / minutes.limit) * 100) : 0;
+  const minutes = minutesOf(me);
+  const usedPct = minutes && minutes.total > 0 ? Math.min(100, (minutes.used / minutes.total) * 100) : 0;
 
   const title = t("app.account.title");
   const content = (
@@ -209,7 +210,7 @@ export function AccountView() {
               <div className="mb-2 text-sm" style={{ color: "var(--text-body)" }}>
                 {t("app.account.usageOf", {
                   used: fmtMinutes(minutes.used, lang),
-                  limit: fmtMinutes(minutes.limit, lang),
+                  limit: fmtMinutes(minutes.total, lang),
                 })}
               </div>
               <div
@@ -228,9 +229,9 @@ export function AccountView() {
                   }}
                 />
               </div>
-              {fmtDate(minutes.period_end, lang) && (
+              {fmtDate(minutes.renewsAt, lang) && (
                 <div className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-                  {t("app.account.resetsOn", { date: fmtDate(minutes.period_end, lang) })}
+                  {t("app.account.resetsOn", { date: fmtDate(minutes.renewsAt, lang) })}
                 </div>
               )}
             </div>

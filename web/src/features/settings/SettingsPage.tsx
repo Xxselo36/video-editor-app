@@ -48,6 +48,7 @@ import { AvatarButton } from "@/components/auth/AccountMenu";
 import { Icon } from "@/components/ui/Icon";
 import { LANGS, setLang, useLang, useT, type Lang } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
+import { minutesOf } from "@/lib/access";
 import { fmtMinutes, planName, useAuthState, useBillingConfig, useMe } from "@/lib/account";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { BETA_RETENTION_DAYS, OPERATOR, mailto } from "@/lib/legal";
@@ -263,12 +264,12 @@ function AccountRows() {
   const config = useBillingConfig();
   if (!auth.signedIn) return null;
   const email = auth.email ?? me?.user?.email ?? null;
-  const minutes = me?.minutes ?? null;
+  const minutes = minutesOf(me);
   const billing = Boolean(me?.billing?.enabled);
   const plan = billing && me?.plan ? planName(me.plan, config) : null;
   const usage =
     billing && minutes
-      ? t("app.account.usageOf", { used: fmtMinutes(minutes.used, lang), limit: fmtMinutes(minutes.limit, lang) })
+      ? t("app.account.usageOf", { used: fmtMinutes(minutes.used, lang), limit: fmtMinutes(minutes.total, lang) })
       : null;
   return (
     <Group id="settings-account-h" title={t("app.account.title")}>
