@@ -342,7 +342,8 @@ CLERK_ISSUER             = https://clerk.cleocuts.com
                            (Clerk Dashboard → API Keys → "Frontend API URL";
                             Dev-Instanz: https://<slug>.clerk.accounts.dev)
 CLERK_AUTHORIZED_PARTIES = https://cleocuts.com,https://www.cleocuts.com
-                           (Origins der Web-App; Default zusätzlich
+                           (Origins der Web-App; das ist auch der Default,
+                            außerhalb der Produktion dazu
                             http://localhost:3000. LAN-Handy-Test:
                             http://192.168.x.y:3000 ergänzen)
 CLERK_JWT_KEY            = empfohlen für Production: PEM-Public-Key
@@ -629,10 +630,10 @@ Dazu die bestehenden Clerk-Variablen (7.2), jetzt mit Pflichten:
 `CLERK_SECRET_KEY` muss auf Railway stehen, sonst kann das Backend
 keine bestätigte Adresse lesen — dann erkennt es weder dich noch eine
 Beta-Adresse (`/status` → `access_config`, Detail
-`identity_unavailable`). `CLERK_AUTHORIZED_PARTIES` ausdrücklich auf
-`https://cleocuts.com,https://www.cleocuts.com` setzen (der Standard
-enthält zusätzlich `http://localhost:3000`). `CLEO_AUTH_TEST` nie auf
-Produktion (das Backend startet damit dort gar nicht).
+`identity_unavailable`). `CLERK_AUTHORIZED_PARTIES` kann leer bleiben:
+in Produktion gelten dann nur `https://cleocuts.com` und
+`https://www.cleocuts.com`. `CLEO_AUTH_TEST` nie auf Produktion (das
+Backend startet damit dort gar nicht).
 
 Neue Antworten an die Web-App: 403 `no_access`, 429 `usage_limit`
 (`scope`, `resets_at`, `Retry-After`), 402 `quota_exceeded` mit
@@ -705,8 +706,7 @@ nicht der Deploy-Zeitpunkt.
    Datenschutzerklärung der geschlossenen Beta gelesen (du, am besten
    auch ein Anwalt): sie gehen mit Schritt 5 von selbst online.
 4. Railway (noch ohne sichtbare Wirkung): `CLERK_SECRET_KEY`,
-   `CLERK_JWT_KEY`,
-   `CLERK_AUTHORIZED_PARTIES=https://cleocuts.com,https://www.cleocuts.com`,
+   `CLERK_JWT_KEY` (empfohlen, geht auch später),
    `CLEO_OWNER_EMAILS=<deine Adresse>`,
    `CLEO_ANON_CLAIM_UNTIL=<Umstellungstag + 14 Tage>`.
 5. Vercel: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` + `CLERK_SECRET_KEY` →
@@ -758,6 +758,16 @@ nicht der Deploy-Zeitpunkt.
 **Nie:** das Gate auf `on`, bevor Schritt 7 dich als Owner zeigt;
 `CLERK_ISSUER` setzen, bevor das Frontend Clerk hat (Nutzer bekämen 401
 ohne Login-Seite).
+
+**Der kurze Weg, solange es noch keine Nutzer gibt:** der
+Schattenbetrieb schützt Leute, die schon dabei sind; ohne sie reichen
+zwei Änderungen. Erst Schritt 5 (Vercel, fertig deployt), dann auf
+Railway in **einer** Änderung `CLERK_SECRET_KEY`, `CLEO_OWNER_EMAILS`,
+`CLERK_ISSUER`, `CLEO_ACCESS_GATE=on` und `CLEO_COST_GUARD=on`. Danach
+Schritt 7 und der Rauchtest aus Schritt 9, dazu die zwei Schwellen aus
+Schritt 10. Erkennt dich das Dashboard nicht, passt die Adresse in
+`CLEO_OWNER_EMAILS` nicht zu der, mit der du angemeldet bist: dort
+korrigieren, verloren geht dabei nichts.
 
 ### 7.8 Rollback (Phase 2)
 
