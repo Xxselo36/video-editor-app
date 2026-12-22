@@ -615,7 +615,7 @@ fertig.
 |---|---|---|
 | `CLEO_ACCESS_GATE` | `off` | `off`: wie heute. `shadow`: angemeldete Uploads zählen Minuten, **niemand** wird abgewiesen; was `on` ablehnen würde, zählt das Dashboard (Warnung `shadow_refusals`). `on`: Upload, Export und Nachtranskription nur mit Anmeldung **und** Owner, Abo oder aktiver Beta-Freigabe; die Minuten gelten. Ohne Anmeldung 401, angemeldet ohne Freigabe 403 `no_access`, Minuten leer 402 `quota_exceeded`. Ansehen, Bearbeiten und Herunterladen fertiger Videos bleiben für alle Besitzer offen. Ein Tippfehler (ein Wert, den das Backend nicht kennt) zählt als `on` — im Zweifel zu —, und `/status` meldet `access_config` (`gate_invalid`); `0`/`false`/`no` gelten als `off`, `1`/`true`/`yes` als `on` |
 | `CLEO_OWNER_EMAILS` | leer | deine Adresse(n), komma-getrennt: die **verifizierte primäre** Adresse deines Clerk-Kontos (Groß-/Kleinschreibung, bei Gmail Punkte und `+…` egal). Nur auf Railway eintragen — nie ins Repo, in GitHub oder eine `NEXT_PUBLIC_*`-Variable; das Log nennt nur die Anzahl. Der Owner hat keine Minuten- und Kostengrenze und darf ins Dashboard (`/app/admin`); die technischen Grenzen (Dateigröße, Videolänge) gelten auch für ihn |
-| `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat |
+| `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat. Die App zeigt, was hier steht; die Nutzungsbedingungen (§ 8) nennen die Zahl selbst: wer sie oder `CLEO_BETA_MONTHS` ändert, ändert auch `BETA_GRANT` in `web/src/lib/legal.ts` |
 | `CLEO_BETA_MONTHS` | `12` | Laufzeit einer Freigabe. Sie beginnt mit der **ersten Anmeldung** mit der freigegebenen Adresse, nicht mit dem Hinzufügen: Monat k läuft vom Anmeldetag + k Monate bis zum Anmeldetag + k + 1 Monate (z. B. 3. Dez → 3. Jan → 3. Feb …; nach einer Anmeldung am 31. wechselt der Monat in kürzeren Monaten am Monatsletzten). Bis dahin steht die Adresse als „noch nicht angemeldet“ im Dashboard und zählt nichts. Entfernen stoppt neue Uploads und Exporte sofort; was läuft, läuft zu Ende |
 | `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu |
 | `CLEO_ANON_CLAIM_UNTIL` | leer | Datum (`2027-01-15`, ISO) oder Unix-Sekunden: danach kann niemand mehr Projekte der offenen Beta (ohne Besitzer) übernehmen. Leer = wie heute. Empfehlung: Tag der Umstellung + 14 Tage |
@@ -700,15 +700,20 @@ nicht der Deploy-Zeitpunkt.
 
 **B. Accounts an, Gate und Bremse im Schattenbetrieb**
 
-3. Checkliste 7.6 erledigt.
+3. Checkliste 7.6 erledigt. Die Nutzungsbedingungen und die
+   Datenschutzerklärung der geschlossenen Beta gelesen (du, am besten
+   auch ein Anwalt): sie gehen mit Schritt 5 von selbst online.
 4. Railway (noch ohne sichtbare Wirkung): `CLERK_SECRET_KEY`,
    `CLERK_JWT_KEY`,
    `CLERK_AUTHORIZED_PARTIES=https://cleocuts.com,https://www.cleocuts.com`,
    `CLEO_OWNER_EMAILS=<deine Adresse>`,
    `CLEO_ANON_CLAIM_UNTIL=<Umstellungstag + 14 Tage>`.
 5. Vercel: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` + `CLERK_SECRET_KEY` →
-   Redeploy. `/app` geht ab jetzt nur mit Login; die API ignoriert die
-   Tokens noch.
+   Redeploy (`NEXT_PUBLIC_BILLING_ENABLED` bleibt leer). `/app` geht ab
+   jetzt nur mit Login; die API ignoriert die Tokens noch. Die ganze
+   Website spricht ab jetzt von der geschlossenen Beta: Startseite (der
+   Hauptknopf heißt „Anmelden“), Anmeldung, Einstellungen, Preisseite,
+   Nutzungsbedingungen und Datenschutz.
 6. Railway in **einer** Änderung: `CLERK_ISSUER`,
    `CLEO_ACCESS_GATE=shadow`, `CLEO_COST_GUARD=shadow`. Zu einer ruhigen
    Zeit (Ops inspect → keine Uploads in flight): ein Upload, der gerade
@@ -717,11 +722,11 @@ nicht der Deploy-Zeitpunkt.
 7. Selbst anmelden. Prüfen: `GET /me` zeigt `"access": {"owner": true,
    …}` und `"admin": true` (in der Web-App stehen die Einstellungen dann
    mit „Admin“ ganz oben); im Dashboard (`/app/admin`) steht über den
-   Warnungen „Anmeldung: Clerk · Zugang nur mit Freigabe: Probelauf ·
-   Kostenbremse: Probelauf“ und **keine** Warnung „Die Einstellungen für
-   den Zugang passen nicht“ (`access_config`). Dann die Beta-Adressen
-   hinzufügen (Dashboard → Beta-Liste, mehrere auf einmal mit Komma).
-   Früh hinzufügen kostet nichts: die 12 Monate einer
+   Warnungen „Anmeldung: Clerk · Zugang nur für Freigeschaltete:
+   Probelauf · Kostenbremse: Probelauf“ und **keine** Warnung „Die
+   Einstellungen für den Zugang passen nicht“ (`access_config`). Dann
+   die Beta-Adressen hinzufügen (Dashboard → Beta-Liste, mehrere auf
+   einmal mit Komma). Früh hinzufügen kostet nichts: die 12 Monate einer
    Adresse beginnen erst mit deren erster Anmeldung. CleoCuts schreibt
    niemandem — sag den Leuten selbst Bescheid. Notweg ohne Dashboard:
    ```bash
@@ -738,9 +743,12 @@ nicht der Deploy-Zeitpunkt.
 **C. Durchsetzen**
 
 9. Railway `CLEO_ACCESS_GATE=on` → kein Video ohne Freigabe. Rauchtest
-   mit dem Testkonto: ohne Freigabe zeigt „Neues Video“ den
-   Beta-Hinweis, ein Upload per API bekommt 403 `no_access`; die
-   Adresse freigeben, neu laden → Upload geht, die Beta-Minuten sinken.
+   mit dem Testkonto: „Neues Video“ zeigt statt der Upload-Karte „Dieses
+   Konto ist nicht in der Beta“, ein Upload per API bekommt 403
+   `no_access`. Im Dashboard steht das Konto bei den Nutzern mit „Kein
+   Zugang“: dort „Freischalten“ tippen, im Testkonto neu laden → die
+   Karte ist da („Noch 300 von 300 Beta-Minuten“), und nach einem Upload
+   stehen auf beiden Seiten weniger Minuten.
 10. Nach 2–7 Tagen Schattenbetrieb der Bremse ohne Treffer bei
     ehrlichen Nutzern: `CLEO_COST_GUARD=on`,
     `CLEO_SPEND_ALERT_USD_PER_DAY=50`, GitHub-Secret

@@ -447,24 +447,29 @@ Das Backend schreibt nie Adressen ins Log, in Events oder nach Sentry —
 nur Zahlen und Codes. Darum steht dort auch nicht, *wer* betroffen ist:
 das zeigt nur das Dashboard.
 
-### „Ich bin freigegeben, bekomme aber keinen Zugang“
+### „Ich bin freigeschaltet, bekomme aber keinen Zugang“
 
-Die Web-App zeigt dann „Dieses Konto ist nicht in der Beta“, die API
-antwortet 403 `no_access`. Der Reihe nach:
+Die Web-App zeigt dann „Dieses Konto ist nicht in der Beta“ und darunter
+die Adresse, mit der die Person angemeldet ist; die API antwortet 403
+`no_access`. Der Reihe nach:
 
-1. **Dashboard → Beta-Liste:** steht die Adresse da, und mit welchem
-   Zustand? *Entfernt* oder *abgelaufen* (12 Monate ab der ersten
-   Anmeldung vorbei): neu hinzufügen — die nächste Anmeldung startet
-   12 neue Monate, mit derselben Freigabe. *Fehlt*: hinzufügen.
+1. **Dashboard → Beta-Liste:** steht die Adresse da? *Fehlt* sie:
+   hinzufügen. Steht sie unten bei „Entfernt oder abgelaufen“
+   (abgelaufen: 12 Monate ab der ersten Anmeldung vorbei): dort
+   „Freischalten“ — die nächste Anmeldung startet 12 neue Monate, mit
+   derselben Freigabe.
 2. **Dashboard → Nutzer:** mit welcher Adresse ist die Person
-   angemeldet? Oft eine andere als die freigegebene (zweite
+   angemeldet? Oft eine andere als die freigeschaltete (zweite
    Google-Adresse, Firmen- statt Privatadresse). Dann entweder diese
-   Adresse freigeben oder die Person meldet sich mit der freigegebenen
-   neu an („Mit einer anderen E-Mail anmelden“). Groß-/Kleinschreibung
-   ist egal, bei Gmail auch Punkte und `+…`.
-3. **Bestätigt?** Nur eine bestätigte, primäre Adresse zählt. In Clerk
-   → Users die Person öffnen: steht die Adresse auf *unverified*, muss
-   sie den Bestätigungslink/-code abschließen (oder neu registrieren).
+   Adresse freischalten (Knopf in ihrer Zeile) oder die Person meldet
+   sich mit der richtigen neu an („Mit anderer E-Mail anmelden“ auf
+   derselben Seite). Groß-/Kleinschreibung ist egal, bei Gmail auch
+   Punkte und `+…`. Freischalten gilt, sobald die Person CleoCuts das
+   nächste Mal öffnet.
+3. **Bestätigt?** Nur eine bestätigte, primäre Adresse zählt; fehlt das,
+   steht in ihrer Zeile „E-Mail noch nicht bestätigt“. Dann muss sie den
+   Bestätigungslink/-code abschließen (oder neu registrieren); in Clerk
+   → Users steht die Adresse solange auf *unverified*.
 4. **Gerade erst geändert?** Das Backend fragt die Adresse höchstens
    alle 6 h neu bei Clerk ab (`CLEO_IDENTITY_TTL_S`). Hat die Person die
    primäre Adresse in Clerk gewechselt, gilt die neue spätestens nach
@@ -563,7 +568,7 @@ Mit `CLEO_ACCESS_GATE=shadow` und/oder `CLEO_COST_GUARD=shadow` wird
 niemand abgewiesen; das Dashboard zählt, was `on` abgelehnt hätte
 (Warnung `shadow_refusals`, darin nach Grund). Erwartet:
 `no_access` von Anmeldungen ohne Freigabe. Unerwartet: `no_access` von
-Leuten, die freigegeben sein sollten (→ „Ich bin freigegeben …“ oben),
+Leuten, die freigeschaltet sein sollten (→ „Ich bin freigeschaltet …“ oben),
 `quota_exceeded` bei normaler Nutzung, Treffer der Kostenbremse bei
 ehrlichen Konten. Erst wenn das ruhig ist, den Schalter auf `on`.
 
@@ -579,13 +584,17 @@ Status oder Fehlerklasse).
 
 ### Adresse entfernen oder ganz löschen
 
-Entfernen (Dashboard oder `/admin/beta/remove`) stoppt neue Uploads
-und Exporte sofort; Laufendes läuft zu Ende, Projekte bleiben ansehbar.
-Die Zeile bleibt als „entfernt“ stehen. **Löschen** (Löschanfrage nach
-DSGVO): `/admin/beta/remove` mit `"forget": true` — die Zeile mit der
-Adresse verschwindet, die Minuten-Buchungen behalten nur eine
-anonyme Freigabe-ID. Ein Konto der Person (falls es eins gibt) ist
-davon nicht berührt.
+Entfernen (das ✕ in der Beta-Liste oder `/admin/beta/remove`) stoppt
+neue Uploads und Exporte sofort; Laufendes läuft zu Ende, Projekte
+bleiben ansehbar. Die Adresse steht danach unten bei „Entfernt oder
+abgelaufen“. **Löschen** (Löschanfrage nach DSGVO; die
+Datenschutzerklärung verspricht es umgehend): dort „Löschen“, oder
+`/admin/beta/remove` mit `"forget": true` — die Zeile mit der Adresse
+verschwindet, die Minuten-Buchungen behalten nur eine anonyme
+Freigabe-ID. Ein Konto der Person (falls es eins gibt) ist davon nicht
+berührt: löscht sie es in Clerk, bleiben ihre Zeile bei den Nutzern
+(mit der Adresse) und die gezählten Minuten stehen — das löscht noch
+kein Code, nur jemand in der Datenbank (Tabellen `users`, `usage`).
 
 ## Task-Warteschlange (WP4, nur mit `CLEO_TASK_QUEUE=1`)
 
