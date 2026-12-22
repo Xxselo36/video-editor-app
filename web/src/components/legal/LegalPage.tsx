@@ -69,7 +69,9 @@ export function LegalTitle({
           {lang === "de" ? "Entwurf – anwaltliche Prüfung ausstehend" : "Draft – pending legal review"}
         </p>
       )}
-      <h1 className="mb-2 text-3xl font-bold" style={{ color: "var(--text-strong)" }}>
+      {/* ("Nutzungsbedingungen" is wider than a small phone, or one with
+          large type: a hyphen then, not a page that slides sideways.) */}
+      <h1 className="mb-2 hyphens-auto wrap-break-word text-3xl font-bold" style={{ color: "var(--text-strong)" }}>
         {title}
       </h1>
       {subtitle && <p style={{ color: "var(--text-muted)" }}>{subtitle}</p>}

@@ -527,11 +527,13 @@ test.describe("the closed beta on the pages around the app", () => {
       for (const s of terms) await expect(text).toContainText(s);
       await expect(text).not.toContainText(/open beta|offenen Beta|Stripe/);
       await expect(text.getByRole("heading", { level: 2 })).toHaveCount(12);
-      // (Safari: the header's language picker ran past the screen's edge.)
+      // (Safari: the header's language picker ran past the screen's edge; a
+      // small phone: the German titles did, each one long word.)
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       await page.goto("/privacy");
       await expect(text).toBeVisible();
       for (const s of privacy) await expect(text).toContainText(s);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       // The policy describes what is switched on: accounts, no payments.
       await expect(text).toContainText("Clerk");
       await expect(text).not.toContainText(/Stripe|link\.com|Merchant of Record/);
