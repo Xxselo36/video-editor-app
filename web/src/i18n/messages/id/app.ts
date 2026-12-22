@@ -564,6 +564,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "Video tidak dapat disiapkan untuk dibagikan. Unduh saja.",
   "app.done.video": "Video",
   "app.done.postText": "Teks untuk postinganmu",
+  "app.done.aiText": "Ditulis oleh AI",
   "app.done.copyText": "Salin",
   "app.done.copied": "Disalin",
   "app.done.copyPostText": "Salin teks",

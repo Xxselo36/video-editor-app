@@ -562,6 +562,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "共有用に動画を準備できませんでした。代わりにダウンロードしてください。",
   "app.done.video": "動画",
   "app.done.postText": "投稿用テキスト",
+  "app.done.aiText": "AIが作成",
   "app.done.copyText": "コピー",
   "app.done.copied": "コピーしました",
   "app.done.copyPostText": "テキストをコピー",

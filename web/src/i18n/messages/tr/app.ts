@@ -565,6 +565,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "Video paylaşım için hazırlanamadı. Bunun yerine indir.",
   "app.done.video": "Video",
   "app.done.postText": "Gönderin için metin",
+  "app.done.aiText": "Yapay zekâ tarafından yazıldı",
   "app.done.copyText": "Kopyala",
   "app.done.copied": "Kopyalandı",
   "app.done.copyPostText": "Metni kopyala",

@@ -597,6 +597,8 @@ export const enApp = {
   "app.done.shareFailed": "Couldn't get the video ready to share. Download it instead.",
   "app.done.video": "Video",
   "app.done.postText": "Text for your post",
+  // A quiet label under that text, never in what is copied (EU AI Act, Art. 50).
+  "app.done.aiText": "Written by AI",
   "app.done.copyText": "Copy",
   "app.done.copied": "Copied",
   // A phone's button under Share: copies the post text (caption and hashtags) for the app it is shared to.

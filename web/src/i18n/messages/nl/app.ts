@@ -564,6 +564,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "De video kon niet klaargezet worden om te delen. Download hem in plaats daarvan.",
   "app.done.video": "Video",
   "app.done.postText": "Tekst voor je post",
+  "app.done.aiText": "Geschreven door AI",
   "app.done.copyText": "Kopiëren",
   "app.done.copied": "Gekopieerd",
   "app.done.copyPostText": "Tekst kopiëren",

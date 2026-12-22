@@ -564,6 +564,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "वीडियो शेयर करने के लिए तैयार नहीं हो सका। इसकी जगह इसे डाउनलोड करें।",
   "app.done.video": "वीडियो",
   "app.done.postText": "आपकी पोस्ट के लिए टेक्स्ट",
+  "app.done.aiText": "AI ने लिखा",
   "app.done.copyText": "कॉपी करें",
   "app.done.copied": "कॉपी हो गया",
   "app.done.copyPostText": "टेक्स्ट कॉपी करें",

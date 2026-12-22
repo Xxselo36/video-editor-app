@@ -563,6 +563,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "Не удалось подготовить видео, чтобы им поделиться. Скачай его вместо этого.",
   "app.done.video": "Видео",
   "app.done.postText": "Текст для поста",
+  "app.done.aiText": "Написано ИИ",
   "app.done.copyText": "Копировать",
   "app.done.copied": "Скопировано",
   "app.done.copyPostText": "Копировать текст",

@@ -551,6 +551,9 @@ function LibraryCard({
               {hashtagLine}
             </div>
           )}
+          <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+            {t("app.done.aiText")}
+          </p>
         </div>
       )}
     </div>

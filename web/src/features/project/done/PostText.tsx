@@ -4,7 +4,9 @@
  * editable (saved on blur), Copy; no regenerate (G7). The screen after an
  * export, phones and computers alike (a phone's "Text kopieren" beside
  * Teilen). The text is the caller's (`text`, `onText`: a new export
- * starts it over).
+ * starts it over). While it is the AI's, unedited, a quiet label under
+ * the field says so (EU AI Act, Art. 50): never part of what is copied,
+ * and gone once the words are the user's.
  */
 import { Check, Copy } from "lucide-react";
 import { useRef, useState } from "react";
@@ -15,11 +17,15 @@ import { useT } from "@/i18n";
 import type { JobStatus } from "@/features/jobs/types";
 import { saveSocialCaption } from "../projectApi";
 
-/** The text the field starts with: the user's edit, else the AI caption and its hashtags. */
-export function initialPostText(job: JobStatus): string {
-  if (job.social_caption_edited != null) return job.social_caption_edited;
+/** The AI's caption and its hashtags ("" without any). */
+function aiPostText(job: JobStatus): string {
   const tags = (job.social_hashtags ?? []).map((h) => `#${h.replace(/^#/, "")}`).join(" ");
   return [job.social_caption ?? "", tags].filter(Boolean).join("\n\n");
+}
+
+/** The text the field starts with: the user's edit, else the AI's. */
+export function initialPostText(job: JobStatus): string {
+  return job.social_caption_edited ?? aiPostText(job);
 }
 
 export function PostText({ job, text: post, onText }: { job: JobStatus; text: string; onText: (text: string) => void }) {
@@ -29,6 +35,7 @@ export function PostText({ job, text: post, onText }: { job: JobStatus; text: st
   // Copied since the last edit: its own state, so the save that the tap
   // on Kopieren starts (the field loses the focus) doesn't take it back.
   const [copied, setCopied] = useState(false);
+  const byAi = post !== "" && post === aiPostText(job);
   const savePost = () => {
     if (post === savedPost.current) return;
     const text = post;
@@ -81,18 +88,26 @@ export function PostText({ job, text: post, onText }: { job: JobStatus; text: st
         rows={4}
         maxLength={5000}
         placeholder={t("app.done.postPlaceholder")}
+        aria-describedby={byAi ? `post-${job.id}-ai` : undefined}
         // 16 px on touch screens: iOS zooms into a smaller field.
         className="w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-2 text-sm leading-relaxed text-[var(--text-strong)] focus:border-[var(--brand)] focus:outline-none pointer-coarse:text-base"
         data-testid="done-post"
       />
-      <div className="mt-1 min-h-4 text-[11px] text-[var(--text-muted)]" aria-live="polite" data-testid="done-post-state">
-        {postState === "saving"
-          ? t("app.done.saving")
-          : postState === "saved"
-            ? t("app.done.saved")
-            : postState === "failed"
-              ? t("app.done.saveFailed")
-              : ""}
+      <div className="mt-1 flex min-h-4 flex-wrap items-baseline justify-between gap-x-3 text-[var(--text-muted)]">
+        {byAi && (
+          <p id={`post-${job.id}-ai`} className="text-xs" data-testid="done-ai-text">
+            {t("app.done.aiText")}
+          </p>
+        )}
+        <div className="text-[11px]" aria-live="polite" data-testid="done-post-state">
+          {postState === "saving"
+            ? t("app.done.saving")
+            : postState === "saved"
+              ? t("app.done.saved")
+              : postState === "failed"
+                ? t("app.done.saveFailed")
+                : ""}
+        </div>
       </div>
     </section>
   );

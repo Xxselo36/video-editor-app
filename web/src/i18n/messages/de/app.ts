@@ -564,6 +564,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "Das Video ließ sich nicht zum Teilen vorbereiten. Lade es stattdessen herunter.",
   "app.done.video": "Video",
   "app.done.postText": "Text für deinen Post",
+  "app.done.aiText": "Von KI geschrieben",
   "app.done.copyText": "Kopieren",
   "app.done.copied": "Kopiert",
   "app.done.copyPostText": "Text kopieren",

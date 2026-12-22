@@ -564,6 +564,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "Impossibile preparare il video per la condivisione. Scaricalo invece.",
   "app.done.video": "Video",
   "app.done.postText": "Testo per il tuo post",
+  "app.done.aiText": "Scritto dall’AI",
   "app.done.copyText": "Copia",
   "app.done.copied": "Copiato",
   "app.done.copyPostText": "Copia testo",

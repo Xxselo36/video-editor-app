@@ -561,6 +561,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.done.shareFailed": "공유할 영상을 준비하지 못했어요. 대신 다운로드하세요.",
   "app.done.video": "영상",
   "app.done.postText": "게시물용 텍스트",
+  "app.done.aiText": "AI가 작성",
   "app.done.copyText": "복사",
   "app.done.copied": "복사됨",
   "app.done.copyPostText": "텍스트 복사",
