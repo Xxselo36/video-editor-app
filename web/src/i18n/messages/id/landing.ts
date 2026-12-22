@@ -3,7 +3,6 @@ import type { LandingKey } from "../en";
 export const idLanding: Partial<Record<LandingKey, string>> = {
   "site.quote": "“{text}”",
   "site.skipToContent": "Lewati ke konten",
-  "site.cta.signupFree": "Buat akun gratis",
   "site.cta.signup": "Buat akun",
   "site.cta.start": "Mulai gratis",
   "site.cta.openEditor": "Buka editor",
@@ -65,10 +64,12 @@ export const idLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.languages.a": "CleoCuts memahami 97 bahasa lisan dan mengenali bahasamu secara otomatis. Teks bisa dipakai untuk sebagian besar bahasa beraksara Latin atau Kiril, serta bahasa Hindi, Mandarin, Jepang, dan Korea. Aksara Arab, Ibrani, Thai, Yunani, dan beberapa aksara lain belum didukung.",
   "site.faq.price.q": "Berapa biayanya?",
   "site.faq.price.beta": "Gratis selama beta terbuka.",
+  "site.faq.price.closedBeta": "CleoCuts saat ini masih beta tertutup dan belum ada paket yang bisa dibeli. Kamu hanya bisa mengunggah video dengan alamat email yang disetujui.",
   "site.faq.price.plans": "Paket bulanan, masing-masing dengan jumlah menit video tertentu. Semua detailnya ada di halaman harga.",
   "site.faq.price.link": "Lihat harga",
   "site.faq.delete.q": "Bisakah aku menghapus videoku?",
   "site.faq.delete.a": "Bisa. Hapus proyek sebuah video kapan saja, bahkan saat Cleo masih mengerjakannya: video dan editannya langsung dihapus dari server kami, dan data proyeknya hilang dari cadangan database kami (yang tidak berisi video) dalam 15\u00a0hari. Detailnya ada di kebijakan privasi.",
   "site.final.title": "Rekam video berikutnya bareng Cleo.",
   "site.final.beta": "Gratis selama beta terbuka.",
+  "site.final.closedBeta": "Beta tertutup: khusus alamat email yang disetujui.",
 };

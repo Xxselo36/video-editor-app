@@ -17,6 +17,7 @@ import {
   getAuthState,
   getAuthToken,
   publishAuthState,
+  registerSignOut,
   registerTokenGetter,
   signInHref,
 } from "@/lib/auth";
@@ -44,6 +45,13 @@ export function setTestUser(u: TestUser | null, { silent = false } = {}): void {
     /* storage blocked */
   }
   if (!silent) window.dispatchEvent(new Event(EVENT));
+}
+
+/** Like Clerk's sign-out: a fresh page at `to`, signed out (a state change
+ *  first would send /app's gate to sign-in). */
+function signOutTo(to: string): void {
+  setTestUser(null, { silent: true });
+  window.location.assign(to);
 }
 
 /** Where to go after signing in: ?redirect_url= when it is ours, else /app. */
@@ -92,6 +100,7 @@ export default function MockAuthProvider({ children }: { children: React.ReactNo
     const onAuthRequired = () => {
       if (!getAuthState().signedIn) window.location.assign(signInHref());
     };
+    registerSignOut(signOutTo);
     window.addEventListener(EVENT, sync);
     window.addEventListener("storage", onStorage);
     window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
@@ -100,6 +109,7 @@ export default function MockAuthProvider({ children }: { children: React.ReactNo
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
       registerTokenGetter(null);
+      registerSignOut(null);
     };
   }, []);
   return <>{children}</>;
@@ -212,12 +222,8 @@ export function MockUserButton({ large = false }: { large?: boolean }) {
       </span>
       <button
         data-testid="mock-sign-out"
-        onClick={() => {
-          // Like Clerk's afterSignOutUrl: a fresh landing page, signed out
-          // (a state change first would send /app's gate to sign-in).
-          setTestUser(null, { silent: true });
-          window.location.assign("/");
-        }}
+        // (Clerk's afterSignOutUrl.)
+        onClick={() => signOutTo("/")}
         className={large ? "min-h-11 rounded-full px-3" : "rounded-full px-2 py-1"}
         style={{ ...box, background: "var(--surface-2)" }}
       >

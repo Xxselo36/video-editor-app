@@ -48,8 +48,8 @@ export const enSite = {
     "Prices include VAT. Link (a Stripe company) is our Merchant of Record: Link charges you, handles the VAT and sends your invoices.",
   "site.pricing.testMode": "Test mode — no real payments",
   "site.pricing.testersOnly": "Plans can't be bought yet — checkout is in test mode for invited testers only.",
-  "site.pricing.betaTitle": "Free during the open beta",
-  "site.pricing.betaBody": "CleoCuts is free while we're in beta. Paid plans with more minutes are coming soon.",
+  "site.pricing.betaTitle": "Closed beta",
+  "site.pricing.betaBody": "There are no plans to buy yet.",
 
   /* ── Library: header ── */
   "library.header.homeAria": "CleoCuts editor",

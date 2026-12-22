@@ -16,7 +16,7 @@
  * browser is offered above the card; it goes on through "Untertitel
  * wählen" like a new pick.
  */
-import { RotateCw, Upload } from "lucide-react";
+import { ChevronRight, RotateCw, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { PageTitle } from "@/components/PageTitle";
@@ -33,7 +33,7 @@ import { ExampleFrames } from "./ExampleFrames";
 import { useStartActions } from "./pendingStart";
 import { PickMissedHint } from "./PickMissedHint";
 import { TermsNotice } from "./TermsNotice";
-import { useBillingHint } from "./useBillingHint";
+import { useMinutesHint } from "./useMinutesHint";
 import { resumeWithAny } from "./videoPicker";
 import s from "./start.module.css";
 
@@ -77,7 +77,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
   const t = useT();
   const lang = useLang();
   const { choose, chooseAny, drop } = useStartActions();
-  const billing = useBillingHint();
+  const minutes = useMinutesHint();
   // The newest interrupted upload of this browser with bytes left to send
   // (one whose bytes are all stored isn't offered here: picked again, it
   // goes on with its choices all the same).
@@ -218,9 +218,10 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
             short phone's tab bar. */}
         {hint && legal}
         <div className={s.extras}>
-          {billing && (
-            <Link href={billing.href} data-testid="start-minutes" className={s.minutes}>
-              {billing.text}
+          {minutes && (
+            <Link href={minutes.href} data-testid="start-minutes" className={s.minutes}>
+              {minutes.text}
+              <Icon icon={ChevronRight} size={14} />
             </Link>
           )}
           {preparing ? (

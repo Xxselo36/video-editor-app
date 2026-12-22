@@ -17,6 +17,7 @@ import {
   getAuthState,
   getAuthToken,
   publishAuthState,
+  registerSignOut,
   registerTokenGetter,
 } from "@/lib/auth";
 import { AUTH_REQUIRED_EVENT } from "@/lib/api";
@@ -82,6 +83,11 @@ function AuthBridge() {
     registerTokenGetter((opts) => getToken(opts));
     return () => registerTokenGetter(null);
   }, [getToken]);
+
+  useEffect(() => {
+    registerSignOut((to) => clerk.signOut({ redirectUrl: to }));
+    return () => registerSignOut(null);
+  }, [clerk]);
 
   // Per-user data: plan/minutes/media token, and the beta's local
   // projects. Declared before the effect that publishes the new user, so

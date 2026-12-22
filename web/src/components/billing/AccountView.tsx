@@ -12,12 +12,14 @@ import {
   useBillingConfig,
   useMe,
   type Me,
+  type MeAccess,
 } from "@/lib/account";
-import { minutesOf } from "@/lib/access";
+import { accessOf, isClosedOut, minutesOf, type MinutesLeft } from "@/lib/access";
 import { track } from "@/lib/analytics";
 import { AppPage } from "@/components/AppPage";
 import { PageTitle } from "@/components/PageTitle";
 import { useInShell } from "@/components/shell/useShell";
+import { SectionLabel } from "@/components/ui/Card";
 import { SubpageHeader } from "./SubpageHeader";
 
 /** Subscription status → one line (and whether it needs attention). */
@@ -52,10 +54,124 @@ function statusLine(me: Me, t: TFn, lang: string): { text: string; warn: boolean
   }
 }
 
+// The card of this page: its blocks under each other.
+const CARD =
+  "flex flex-col gap-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-5 shadow-[var(--shadow-sm)] sm:p-6";
+const HEADLINE = "text-balance text-2xl font-bold";
+
+/** The closed beta's grant: its minutes every month, and until when. */
+function BetaBlock({ beta }: { beta: NonNullable<MeAccess["beta"]> }) {
+  const t = useT();
+  const lang = useLang();
+  const until = fmtDate(beta.until, lang);
+  return (
+    <div data-testid="account-beta">
+      <SectionLabel className="mb-1">{t("app.account.betaAccess")}</SectionLabel>
+      {beta.minutes_per_month !== undefined && (
+        <div className={HEADLINE}>{t("app.account.betaMonthly", { n: fmtMinutes(beta.minutes_per_month, lang) })}</div>
+      )}
+      {until && <div className="mt-1 text-sm text-[var(--text-body)]">{t("app.account.betaUntil", { date: until })}</div>}
+    </div>
+  );
+}
+
+/** The minutes used in the running period; `renews` words the day new ones
+ *  come (none in the beta's last month). */
+function MinutesBlock({
+  minutes,
+  renews,
+}: {
+  minutes: MinutesLeft;
+  renews: "app.account.resetsOn" | "app.account.betaNext";
+}) {
+  const t = useT();
+  const lang = useLang();
+  const usedPct = minutes.total > 0 ? Math.min(100, (minutes.used / minutes.total) * 100) : 0;
+  const usage = t("app.account.usageOf", {
+    used: fmtMinutes(minutes.used, lang),
+    limit: fmtMinutes(minutes.total, lang),
+  });
+  const next = fmtDate(minutes.renewsAt, lang);
+  return (
+    <div data-testid="account-minutes">
+      <SectionLabel className="mb-2">{t("app.account.usage")}</SectionLabel>
+      <div className="mb-2 text-sm tabular-nums" style={{ color: "var(--text-body)" }}>
+        {usage}
+      </div>
+      <div
+        className="h-2 w-full overflow-hidden rounded-full"
+        style={{ background: "var(--surface-2)" }}
+        role="progressbar"
+        aria-label={t("app.account.usage")}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(usedPct)}
+        aria-valuetext={usage}
+      >
+        <div
+          className="h-full rounded-full"
+          style={{
+            width: `${usedPct}%`,
+            background: usedPct >= 90 ? "var(--warn)" : "var(--brand)",
+          }}
+        />
+      </div>
+      {next && (
+        <div className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+          {t(renews, { date: next })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The account where no plan is needed or sold (the closed beta; the
+ *  owner's): what lets it in, and its minutes. Nothing to choose or to buy
+ *  here. */
+function AccessCard({ me }: { me: Me }) {
+  const t = useT();
+  const who = accessOf(me);
+  if (who === "owner") {
+    // (No minutes to run out of, no plan to miss.)
+    return (
+      <div className={CARD} data-testid="account-access" data-access={who}>
+        <div className={HEADLINE}>{t("app.account.owner")}</div>
+      </div>
+    );
+  }
+  if (isClosedOut(me)) {
+    return (
+      <div className={CARD} data-testid="account-access" data-access={who}>
+        <div>
+          <h2 className={HEADLINE}>{t("app.access.title")}</h2>
+          <p className="mt-2 max-w-[65ch] text-pretty text-sm leading-relaxed text-[var(--text-body)]">{t("app.access.body")}</p>
+        </div>
+      </div>
+    );
+  }
+  const beta = me.access?.beta?.active ? me.access.beta : null;
+  const minutes = minutesOf(me);
+  return (
+    <div className={CARD} data-testid="account-access" data-access={who}>
+      {beta && <BetaBlock beta={beta} />}
+      {minutes ? (
+        <>
+          <MinutesBlock minutes={minutes} renews="app.account.betaNext" />
+          <p className="text-pretty text-xs leading-normal text-[var(--text-muted)]">{t("app.account.betaNote")}</p>
+        </>
+      ) : (
+        !beta && <p className="text-sm text-[var(--text-body)]">{t("app.settings.closedBeta")}</p>
+      )}
+    </div>
+  );
+}
+
 /**
  * /app/account — plan, status, minutes used this period, and the ways
- * to the Stripe customer portal and /pricing. Back from checkout with
- * ?billing=success: wait for the webhook to land (poll /me, ~30 s).
+ * to the Stripe customer portal and /pricing; in the closed beta, where
+ * no plans are sold, what lets the account in and its minutes (AccessCard).
+ * Back from checkout with ?billing=success: wait for the webhook to land
+ * (poll /me, ~30 s).
  */
 export function AccountView() {
   const t = useT();
@@ -113,16 +229,17 @@ export function AccountView() {
   };
 
   const email = auth.email ?? me?.user?.email ?? null;
-  const billingOn = Boolean(me?.billing?.enabled);
+  // Plans, where they are sold; the owner needs none (his own, if he has one).
+  const plans = Boolean(me?.billing?.enabled) && (accessOf(me) !== "owner" || Boolean(me?.plan || me?.subscription));
   const status1 = me ? statusLine(me, t, lang) : null;
   const minutes = minutesOf(me);
-  const usedPct = minutes && minutes.total > 0 ? Math.min(100, (minutes.used / minutes.total) * 100) : 0;
+  const beta = me?.access?.beta?.active ? me.access.beta : null;
 
   const title = t("app.account.title");
   const content = (
     <>
       {email && (
-        <p className="mb-8 text-sm" style={{ color: "var(--text-muted)" }}>
+        <p className="mb-8 break-words text-sm" style={{ color: "var(--text-muted)" }}>
           {t("app.account.signedInAs", { email })}
         </p>
       )}
@@ -153,22 +270,11 @@ export function AccountView() {
         ) : (
           <div className="skeleton h-48 rounded-2xl" />
         )
-      ) : !billingOn ? (
-        <div
-          className="rounded-2xl p-5 text-sm"
-          style={{ background: "var(--surface-1)", border: "1px solid var(--border)", color: "var(--text-body)" }}
-        >
-          {t("app.account.freeBeta")}
-        </div>
+      ) : !plans ? (
+        <AccessCard me={me} />
       ) : (
-        <div
-          className="flex flex-col gap-6 rounded-2xl p-5 sm:p-6"
-          style={{
-            background: "var(--surface-1)",
-            border: "1px solid var(--border)",
-            boxShadow: "var(--shadow-sm)",
-          }}
-        >
+        <div className={CARD}>
+          {beta && <BetaBlock beta={beta} />}
           <div>
             <div className="mb-1 flex items-center gap-2">
               <span
@@ -199,43 +305,7 @@ export function AccountView() {
             )}
           </div>
 
-          {minutes && (
-            <div>
-              <div
-                className="mb-2 text-[11px] font-semibold uppercase tracking-[0.15em]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                {t("app.account.usage")}
-              </div>
-              <div className="mb-2 text-sm" style={{ color: "var(--text-body)" }}>
-                {t("app.account.usageOf", {
-                  used: fmtMinutes(minutes.used, lang),
-                  limit: fmtMinutes(minutes.total, lang),
-                })}
-              </div>
-              <div
-                className="h-2 w-full overflow-hidden rounded-full"
-                style={{ background: "var(--surface-2)" }}
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(usedPct)}
-              >
-                <div
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${usedPct}%`,
-                    background: usedPct >= 90 ? "var(--warn)" : "var(--brand)",
-                  }}
-                />
-              </div>
-              {fmtDate(minutes.renewsAt, lang) && (
-                <div className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-                  {t("app.account.resetsOn", { date: fmtDate(minutes.renewsAt, lang) })}
-                </div>
-              )}
-            </div>
-          )}
+          {minutes && <MinutesBlock minutes={minutes} renews="app.account.resetsOn" />}
 
           <div className="flex flex-wrap gap-2">
             {me.subscription && (

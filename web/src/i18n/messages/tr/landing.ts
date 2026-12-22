@@ -3,7 +3,6 @@ import type { LandingKey } from "../en";
 export const trLanding: Partial<Record<LandingKey, string>> = {
   "site.quote": "“{text}”",
   "site.skipToContent": "İçeriğe geç",
-  "site.cta.signupFree": "Ücretsiz hesap oluştur",
   "site.cta.signup": "Hesap oluştur",
   "site.cta.start": "Ücretsiz başla",
   "site.cta.openEditor": "Editörü aç",
@@ -65,10 +64,12 @@ export const trLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.languages.a": "CleoCuts konuşulan 97 dili anlar ve seninkini kendisi algılar. Altyazılar, Latin veya Kiril harfleri kullanan dillerin çoğunda, ayrıca Hintçe, Çince, Japonca ve Korecede çalışır. Arap, İbrani, Tay ve Yunan alfabeleri ile bazı diğer yazı sistemleri henüz desteklenmiyor.",
   "site.faq.price.q": "Ücreti ne kadar?",
   "site.faq.price.beta": "Açık beta boyunca hiçbir ücret yok.",
+  "site.faq.price.closedBeta": "CleoCuts şu anda kapalı beta aşamasında ve henüz satın alabileceğin bir plan yok. Yalnızca onaylı bir e\u2011posta adresiyle video yükleyebilirsin.",
   "site.faq.price.plans": "Her birinde belirli sayıda video dakikası olan aylık planlar. Tüm ayrıntılar fiyatlandırma sayfasında.",
   "site.faq.price.link": "Fiyatları gör",
   "site.faq.delete.q": "Videolarımı silebilir miyim?",
   "site.faq.delete.a": "Evet. Bir videonun projesini istediğin zaman sil, Cleo hâlâ üzerinde çalışırken bile: video ve düzenlemeler sunucularımızdan hemen silinir, projenin verileri de 15\u00a0gün içinde veritabanı yedeklerimizden kaldırılır (bu yedeklerde video yok). Ayrıntılar gizlilik politikasında.",
   "site.final.title": "Sonraki videonu Cleo'yla çek.",
   "site.final.beta": "Açık beta boyunca ücretsiz.",
+  "site.final.closedBeta": "Kapalı beta: yalnızca onaylı e\u2011posta adresleri için.",
 };

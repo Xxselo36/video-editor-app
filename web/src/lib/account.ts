@@ -13,6 +13,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
   AUTH_ENABLED,
+  BILLING_COPY,
   INITIAL_AUTH_STATE,
   getAuthState,
   subscribeAuth,
@@ -138,6 +139,11 @@ let meGeneration = 0;
 
 export function useMe(): MeState {
   return useSyncExternalStore(meStore.subscribe, meStore.get, () => ME_OFF);
+}
+
+/** GET /me's last answer outside React (the words of a refusal), or null. */
+export function getMe(): Me | null {
+  return meStore.get().me;
 }
 
 /** (Re)load /me. Retries with backoff while it fails. */
@@ -305,22 +311,42 @@ export async function openPortal(): Promise<void> {
 }
 
 // ── Upload blocked by billing (402) ───────────────────────────────────
-export type Paywall =
-  | { code: "subscription_required" }
-  | { code: "quota_exceeded"; remainingSeconds: number | null; neededSeconds: number | null };
+export type Paywall = { code: "subscription_required" } | ({ code: "quota_exceeded" } & TooFewMinutes);
+
+/** Too few minutes for a video: what is left, what it needs (null: its
+ *  length isn't known), and when new ones come (null: none do, or not
+ *  known). lib/minutes words it. */
+export type TooFewMinutes = {
+  remainingSeconds: number | null;
+  neededSeconds: number | null;
+  resetsAt: ApiTime;
+};
+
+/** Can this account buy a plan? The backend says whether billing is on
+ *  (GET /me); until it has, the build's copy does. In the closed beta
+ *  there is nothing to buy: a refusal then says when new minutes come and
+ *  leads to no plans. (Accounts off: no minutes are counted at all.) */
+export function plansOffered(me: Me | null): boolean {
+  return !AUTH_ENABLED || (me?.billing?.enabled ?? BILLING_COPY);
+}
+
+/** The server's quota_exceeded in numbers (a 402's detail, a failed job's
+ *  params: remaining_seconds, needed_seconds, resets_at). */
+export function tooFewMinutes(p: Record<string, unknown>): TooFewMinutes {
+  const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
+  return {
+    remainingSeconds: num(p.remaining_seconds),
+    neededSeconds: num(p.needed_seconds),
+    resetsAt: typeof p.resets_at === "string" || typeof p.resets_at === "number" ? p.resets_at : null,
+  };
+}
 
 /** A 402 detail → what to tell the user, or null if it isn't one. */
 export function paywallFrom(status: number, detail: unknown): Paywall | null {
   if (status !== 402) return null;
   const code = detailCode(detail);
   if (code === "quota_exceeded") {
-    const d = (detail ?? {}) as { remaining_seconds?: unknown; needed_seconds?: unknown };
-    const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
-    return {
-      code,
-      remainingSeconds: num(d.remaining_seconds),
-      neededSeconds: num(d.needed_seconds),
-    };
+    return { code, ...tooFewMinutes((detail ?? {}) as Record<string, unknown>) };
   }
   return { code: "subscription_required" };
 }

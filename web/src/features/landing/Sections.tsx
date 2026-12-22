@@ -15,8 +15,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { ChevronDown, FileText, RefreshCw, Share2, Type } from "lucide-react";
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
-import { BILLING_COPY } from "@/lib/auth";
-import { useBillingEnabled } from "@/lib/account";
+import { AUTH_ENABLED } from "@/lib/auth";
 import { Icon } from "@/components/ui/Icon";
 import { cx } from "@/components/ui/cx";
 import { CaptionPoster } from "./CaptionFrame";
@@ -24,7 +23,7 @@ import { LiveCaption, type LiveCaptionHandle } from "./captions/LiveCaption";
 import { Scene } from "./scene/Scene";
 import { presetSupport } from "@/lib/captions/scripts";
 import { DOC_VERSION, LAUNCH_PRESETS } from "@/lib/captions/presetIds";
-import { CtaLink, PASS_ROOT_MARGIN, PASS_THRESHOLDS, passShare, useInView, useReducedMotion } from "./shared";
+import { CtaLink, PASS_ROOT_MARGIN, PASS_THRESHOLDS, passShare, useInView, usePaid, useReducedMotion } from "./shared";
 import styles from "./Landing.module.css";
 
 /* ── The creator's control ── */
@@ -74,8 +73,7 @@ const FAQ_OPEN_MS = 240;
 
 export function FaqSection() {
   const t = useT();
-  const billingOn = useBillingEnabled();
-  const paid = BILLING_COPY || billingOn;
+  const paid = usePaid();
   const reduced = useReducedMotion();
   // Phones: a plain <details> does not follow its answer, which can open
   // under the bottom bar or the fold; once it has opened, bring it in.
@@ -100,7 +98,7 @@ export function FaqSection() {
           </Link>
         </>
       ) : (
-        t("site.faq.price.beta")
+        t(AUTH_ENABLED ? "site.faq.price.closedBeta" : "site.faq.price.beta")
       ),
     },
     { q: "site.faq.delete.q", a: t("site.faq.delete.a") },
@@ -296,8 +294,7 @@ export function FinalSection({ onCtaInView }: { onCtaInView: (inView: boolean) =
   // phone bar leaves before it can cover it).
   const [ctaRef, ctaInView] = useInView<HTMLAnchorElement>({ rootMargin: "0px 0px -15% 0px" });
   useEffect(() => onCtaInView(ctaInView), [ctaInView, onCtaInView]);
-  const billingOn = useBillingEnabled();
-  const paid = BILLING_COPY || billingOn;
+  const paid = usePaid();
   const titleRef = useRef<HTMLDivElement>(null);
   const [sweep, setSweep] = useState<Sweep>("rest");
   const landedRef = useRef(false);
@@ -374,7 +371,9 @@ export function FinalSection({ onCtaInView }: { onCtaInView: (inView: boolean) =
           </h2>
           <span className={styles.finalHead} aria-hidden="true" />
         </div>
-        {!paid && <p className={styles.finalNote}>{t("site.final.beta")}</p>}
+        {!paid && (
+          <p className={styles.finalNote}>{t(AUTH_ENABLED ? "site.final.closedBeta" : "site.final.beta")}</p>
+        )}
         <div className={styles.finalCta}>
           <CtaLink ref={ctaRef} location="final" className={styles.finalCtaLink} />
         </div>
