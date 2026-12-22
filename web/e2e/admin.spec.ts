@@ -126,6 +126,28 @@ test.describe("the way in", () => {
     expect(asked).toEqual([]);
   });
 
+  test("the server can't tell yet who it is (Clerk doesn't answer it): the page says so, never 'not found'", TAG, async ({ page }) => {
+    let known = false;
+    await changed(page, (url) => url.href === `${API}/me`, (body) => {
+      if (known) return;
+      body.admin = false;
+      body.access = { gate: "on", can_process: false, sources: [], owner: false, beta: null, identity_unknown: true };
+    });
+    await asOwner(page);
+    await page.goto("/app/admin");
+    const unknown = page.getByTestId("admin-unreachable");
+    await expect(unknown).toContainText("Wer du bist, lässt sich gerade nicht prüfen", { timeout: 30_000 });
+    // … and nobody is told that the account isn't in the beta.
+    await page.goto("/app/new");
+    await expect(page.locator('input[type="file"]').first()).toBeAttached({ timeout: 30_000 });
+    await expect(page.getByTestId("start-no-access")).toHaveCount(0);
+    await page.goto("/app/admin");
+    await expect(unknown).toBeVisible({ timeout: 30_000 });
+    known = true;
+    await unknown.getByRole("button", { name: "Erneut versuchen" }).click();
+    await expect(page.getByTestId("admin")).toBeVisible({ timeout: 30_000 });
+  });
+
   test("while it isn't known who is there the page waits; when that fails it says so, never 'not found'", TAG, async ({ page }) => {
     let answers: "never" | "fails" | "yes" = "never";
     await page.route(`${API}/me`, async (route) => {
@@ -201,6 +223,10 @@ test.describe("what stands there", () => {
     await expect(page.getByTestId("admin-user").nth(0)).toContainText(testEmail("lena"));
     await expect(userRow(page, "lena")).toContainText("212 / 300");
     await expect(userRow(page, "lena")).toContainText("25,42 $");
+    // The last 24 hours, what the cost warnings ask about.
+    await expect(userRow(page, "lena")).toContainText(info.project.use.isMobile ? "0,92 $ in 24 h" : "0,92 $");
+    await expect(userRow(page, "tom")).not.toContainText("in 24 h");
+    if (info.project.use.isMobile) await expect(userRow(page, "lena")).toContainText("1 Projekt gespeichert");
     await expect(userRow(page, "lena").getByTestId("admin-limit-mark")).toContainText("Über der Hälfte des Kostenlimits");
     await expect(userRow(page, "tom").getByTestId("admin-limit-mark")).toHaveCount(0);
     const me = page.getByTestId("admin-user").filter({ hasText: "Inhaber" });
@@ -266,11 +292,12 @@ test.describe("what stands there", () => {
     await expect(page.getByTestId("admin-beta-question")).toContainText("Noch stoppt dadurch nichts, weil „Zugang nur für Freigeschaltete“ nicht an ist.");
   });
 
-  test("an account the cost brake holds back: until when, once the server says so", TAG, async ({ page }) => {
+  // (Under 100 % too: a ceiling can stop it before its budget is used up.)
+  test("an account the cost brake holds back: marked, and until when", TAG, async ({ page }) => {
     await changed(page, isUsers, (body) => {
       body.as_of = "2026-12-22T13:32:00Z";
       const [lena] = body.users as { budget: Record<string, unknown> }[];
-      Object.assign(lena.budget, { month_pct: 104, limited_until: "2026-12-22T17:40:00Z" });
+      Object.assign(lena.budget, { month_pct: 57, limited_until: "2026-12-22T17:40:00Z" });
     });
     await openAdmin(page);
     await expect(userRow(page, "lena")).toContainText("gestoppt bis heute, 18:40");
@@ -369,7 +396,7 @@ test.describe("the beta list", () => {
     await expect(alert(page)).toHaveText("Das ist keine E-Mail-Adresse: tom.example.com");
     await expect(field(page)).toBeFocused();
     await expect(field(page)).toHaveAttribute("aria-invalid", "true");
-    await expect(field(page)).toHaveAccessibleDescription(/^Das ist keine E-Mail-Adresse: tom\.example\.com Mehrere mit Komma trennen/);
+    await expect(field(page)).toHaveAccessibleDescription(/^Das ist keine E-Mail-Adresse: tom\.example\.com Mehrere mit Leerzeichen oder Komma trennen/);
     // What was typed is still there to be corrected.
     await expect(field(page)).toHaveValue(/tom\.example\.com$/);
     expect(sent).toEqual([]);
@@ -574,7 +601,7 @@ test.describe("the users", () => {
     const users = section(page, "users");
     await expect(page.getByTestId("admin-user")).toHaveCount(8);
     await expect(users.getByRole("table")).toHaveCount(1);
-    await expect(users.getByRole("columnheader")).toHaveText(["Konto", "Zugang", "Minuten", "Heute", "7 Tage", "30 Tage", "Videos", "Zuletzt aktiv", "Aktion"]);
+    await expect(users.getByRole("columnheader")).toHaveText(["Konto", "Zugang", "Minuten", "Heute", "7 Tage", "30 Tage", "Gespeichert", "Zuletzt aktiv", "Aktion"]);
     await users.getByRole("button", { name: "Alle 24 anzeigen" }).click();
     await expect(page.getByTestId("admin-user")).toHaveCount(24);
     for (const width of [1100, 768, 390, 320]) {

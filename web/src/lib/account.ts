@@ -67,6 +67,9 @@ export type MeAccess = {
   /** What grants it: the owner alone, or a plan and / or the beta. */
   sources?: ("owner" | "plan" | "beta")[];
   owner?: boolean;
+  /** true: the server couldn't read the account's address yet, so "none"
+   *  and "not the owner" aren't final (lib/access whoUnknown). */
+  identity_unknown?: boolean;
   /** The beta grant of the account's verified address: running, or over
    *  (`active` false). null: it isn't on the list, or not any more. */
   beta?: {
@@ -146,7 +149,20 @@ export function getMe(): Me | null {
   return meStore.get().me;
 }
 
-/** (Re)load /me. Retries with backoff while it fails. */
+/** The server asks Clerk again for an address it couldn't read after 60 s
+ *  (backend/identity.py LOOKUP_BACKOFF_S). */
+const WHO_AGAIN_MS = 65_000;
+
+function askAgainIn(delay: number): void {
+  if (meRetry) clearTimeout(meRetry);
+  meRetry = setTimeout(() => {
+    meRetry = null;
+    void refreshMe();
+  }, delay);
+}
+
+/** (Re)load /me. Retries with backoff while it fails, and while the server
+ *  doesn't know yet who it is. */
 export function refreshMe(): Promise<Me | null> {
   if (!AUTH_ENABLED || typeof window === "undefined") return Promise.resolve(null);
   // A request started before a sign-out / account switch belongs to the
@@ -180,16 +196,13 @@ async function loadMe(gen: number): Promise<Me | null> {
     meFailures = 0;
     meStore.set({ status: "ready", me });
     setMediaAccess(me.media_token ?? null, true);
+    if (me.access?.identity_unknown) askAgainIn(WHO_AGAIN_MS);
     return me;
   } catch {
     if (gen !== meGeneration) return null;
     meFailures++;
     meStore.set({ status: "error", me: meStore.get().me });
-    if (meRetry) clearTimeout(meRetry);
-    meRetry = setTimeout(() => {
-      meRetry = null;
-      void refreshMe();
-    }, Math.min(60_000, 5_000 * 2 ** Math.min(meFailures - 1, 4)));
+    askAgainIn(Math.min(60_000, 5_000 * 2 ** Math.min(meFailures - 1, 4)));
     return null;
   }
 }

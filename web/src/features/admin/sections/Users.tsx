@@ -33,12 +33,20 @@ function onWide(changed: () => void) {
 }
 const useWide = () => useSyncExternalStore(onWide, () => wideQuery().matches, () => false);
 
-/** How near an account is to a cost limit: the nearer of its two. */
-function limitOf({ budget }: UserRow): { tone: "warn" | "danger"; pct: number; daily: boolean } | null {
-  const [day, month] = [budget.day_pct ?? 0, budget.month_pct ?? 0];
+/** Until when the cost brake holds the account back, or null. */
+function heldUntil({ budget }: UserRow, now: number): number | null {
+  const until = ms(budget.limited_until);
+  return until !== null && until > now ? until : null;
+}
+
+/** How near an account is to a cost limit: the nearer of its two. Held back
+ *  it is at one, whatever the percentages say (a ceiling isn't in them). */
+function limitOf(user: UserRow, now: number): { tone: "warn" | "danger"; pct: number; daily: boolean } | null {
+  const [day, month] = [user.budget.day_pct ?? 0, user.budget.month_pct ?? 0];
   const pct = Math.max(day, month);
-  if (pct < 50) return null;
-  return { tone: pct >= 100 ? "danger" : "warn", pct, daily: day > month };
+  const reached = pct >= 100 || heldUntil(user, now) !== null;
+  if (pct < 50 && !reached) return null;
+  return { tone: reached ? "danger" : "warn", pct, daily: day > month };
 }
 
 /** What approving an account needs, and what came of it (a row's props:
@@ -146,9 +154,9 @@ function ApproveButton({ user, waits, state, approve }: { user: UserRow } & Appr
 }
 
 /** The sign beside an amount near its limit, and what it stands for. */
-function LimitMark({ user }: { user: UserRow }) {
+function LimitMark({ user, now }: { user: UserRow; now: number }) {
   const { t } = useStrings();
-  const limit = limitOf(user);
+  const limit = limitOf(user, now);
   if (!limit) return null;
   return (
     <span className={s.mark} data-tone={limit.tone} data-testid="admin-limit-mark">
@@ -158,17 +166,18 @@ function LimitMark({ user }: { user: UserRow }) {
   );
 }
 
-/** What the mark means here: reached, and until when once the server says so;
- *  or the daily limit, when that is the nearer one. */
+/** What the mark means here: reached, and until when; or the daily limit,
+ *  when that is the nearer one. */
 function limitNote(user: UserRow, now: number, t: Say, lang: DashLang): ReactNode {
-  const until = ms(user.budget.limited_until);
-  if (until !== null && until > now) return <span className={s.held}>{t("users.heldUntil", { time: upcoming(until, now, t, lang) })}</span>;
-  const limit = limitOf(user);
+  const until = heldUntil(user, now);
+  if (until !== null) return <span className={s.held}>{t("users.heldUntil", { time: upcoming(until, now, t, lang) })}</span>;
+  const limit = limitOf(user, now);
   if (limit?.tone === "danger") return <span className={s.held}>{t("users.full")}</span>;
   if (limit?.daily) return t("users.dayLimit", { pct: percent(limit.pct, lang) });
   return null;
 }
 
+/** Of its videos only those still stored (they are deleted after a while). */
 const videos = (user: UserRow, t: Say, lang: DashLang) =>
   user.jobs.total === null
     ? null
@@ -213,12 +222,14 @@ const Row = memo(function Row({ user, now, ...approving }: RowProps) {
       {access || user.usd.last_30d > 0 ? (
         <span className={s.userSide}>
           <span className={s.amount}>
-            <LimitMark user={user} />
+            <LimitMark user={user} now={now} />
             {usd(user.usd.last_30d, lang)}
           </span>
           <span className={s.amountNote}>
             {budget.month_usd !== null ? t("users.of", { limit: usdRound(budget.month_usd, lang) }) : access ? t("users.noLimit") : t("costs.days30")}
           </span>
+          {/* (What the cost warnings ask about; the table has its columns.) */}
+          {user.usd.last_24h >= 0.005 && <span className={s.amountNote}>{t("users.last24h", { amount: usd(user.usd.last_24h, lang) })}</span>}
           {note && <span className={s.amountNote}>{note}</span>}
           <ApproveButton user={user} {...approving} />
         </span>
@@ -271,7 +282,7 @@ const TableRow = memo(function TableRow({ user, now, ...approving }: RowProps) {
       <td data-number="">{usd(user.usd.last_7d, lang)}</td>
       <td data-number="">
         <span className={cx(s.amount, s.inTable)}>
-          <LimitMark user={user} />
+          <LimitMark user={user} now={now} />
           <span>
             {usd(user.usd.last_30d, lang)}
             {budget.month_usd !== null && <span className={s.limit}> / {usdRound(budget.month_usd, lang)}</span>}

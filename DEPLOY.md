@@ -664,8 +664,8 @@ genannte Einstellung):
       sign-up protection).
 - [ ] Registrierung **offen lassen**: keine Allowlist und kein
       „Restricted“-Modus in Clerk. Wer freigeschaltet ist, hat oft noch
-      kein Konto; über den Zugang entscheidet die Beta-Liste im
-      Dashboard, nicht Clerk.
+      kein Konto; über den Zugang entscheidet die Beta-Liste in
+      CleoCuts (Einstellungen → Admin), nicht Clerk.
 - [ ] Das Session-Token **nicht** um eine E-Mail erweitern: das Backend
       liest Adressen nur über die Clerk-API (Secret Key), nie aus dem
       Token.
@@ -677,12 +677,11 @@ genannte Einstellung):
       „Frontend API URL“ → Railway `CLERK_ISSUER`;
       „JWT public key“ (PEM) → Railway `CLERK_JWT_KEY`.
       Keys nur dort eintragen — nie in Chat, Mail, Ticket oder Code.
-- [ ] Dein Konto anlegen (Registrierung mit der Adresse, die in
-      `CLEO_OWNER_EMAILS` kommt) und die Bestätigung abschließen; im
-      Dashboard unter Users prüfen: Adresse **primary** und
-      **verified**.
-- [ ] Ein Testkonto mit einer zweiten eigenen Adresse anlegen (für den
-      Rauchtest in 7.7 Schritt 9).
+
+Dein Konto und ein Testkonto legst du erst an, wenn die Website die
+Anmeldung hat (7.7 Schritt 5): auf cleocuts.com „Anmelden“, Adresse,
+Code. Ein Konto entsteht dabei von selbst, eine eigene Registrierung
+braucht es nicht.
 
 ### 7.7 Reihenfolge beim Einschalten (Phase 2)
 
@@ -755,19 +754,53 @@ nicht der Deploy-Zeitpunkt.
     `CLEO_SPEND_ALERT_USD_PER_DAY=50`, GitHub-Secret
     `COST_ALERT_USD_PER_DAY=50`.
 
-**Nie:** das Gate auf `on`, bevor Schritt 7 dich als Owner zeigt;
-`CLERK_ISSUER` setzen, bevor das Frontend Clerk hat (Nutzer bekämen 401
-ohne Login-Seite).
+**Nie:** `CLERK_ISSUER` setzen, bevor das Frontend Clerk hat (Nutzer
+bekämen 401 ohne Login-Seite); und solange es Nutzer gibt, das Gate auf
+`on`, bevor Schritt 7 dich als Owner zeigt (gilt nicht für den kurzen
+Weg).
 
-**Der kurze Weg, solange es noch keine Nutzer gibt:** der
-Schattenbetrieb schützt Leute, die schon dabei sind; ohne sie reichen
-zwei Änderungen. Erst Schritt 5 (Vercel, fertig deployt), dann auf
-Railway in **einer** Änderung `CLERK_SECRET_KEY`, `CLEO_OWNER_EMAILS`,
-`CLERK_ISSUER`, `CLEO_ACCESS_GATE=on` und `CLEO_COST_GUARD=on`. Danach
-Schritt 7 und der Rauchtest aus Schritt 9, dazu die zwei Schwellen aus
-Schritt 10. Erkennt dich das Dashboard nicht, passt die Adresse in
-`CLEO_OWNER_EMAILS` nicht zu der, mit der du angemeldet bist: dort
-korrigieren, verloren geht dabei nichts.
+#### Der kurze Weg, solange es noch keine Nutzer gibt
+
+Der Schattenbetrieb schützt Leute, die schon dabei sind; ohne sie geht
+es in einem Zug. Diese Liste ist vollständig, die Schritte 3 bis 10 oben
+brauchst du dann nicht.
+
+1. Checkliste 7.6 erledigt; Nutzungsbedingungen und Datenschutzerklärung
+   der geschlossenen Beta gelesen (sie gehen mit Schritt 2 online).
+2. Vercel: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` und `CLERK_SECRET_KEY`
+   eintragen, neu deployen und warten, bis dort „Ready“ steht. Auf
+   cleocuts.com heißt der Hauptknopf jetzt „Anmelden“.
+3. Railway, alles in **einer** Änderung: `CLERK_SECRET_KEY` (derselbe
+   `sk_live_…`), `CLEO_OWNER_EMAILS` (deine Adresse), `CLERK_ISSUER`,
+   `CLEO_ACCESS_GATE=on`, `CLEO_COST_GUARD=on`,
+   `CLEO_SPEND_ALERT_USD_PER_DAY=50`. Deployen und warten, bis es läuft.
+   Dazu das GitHub-Secret `COST_ALERT_USD_PER_DAY=50`.
+4. Auf cleocuts.com „Anmelden“: deine Adresse, dann der Code aus der
+   Mail. Das Konto entsteht dabei von selbst.
+5. Einstellungen: ganz oben steht „Admin“. Tipp darauf. Bei den Warnungen
+   steht **keine** „Die Einstellungen für den Zugang passen nicht“. (Eine
+   Zeile „Anmeldung: Clerk · Zugang …“ gibt es nur, solange nicht beide
+   Schalter an sind: Hier fehlt sie zu Recht.)
+6. Test mit einer zweiten eigenen Adresse, in einem privaten Tab:
+   anmelden, „Neues Video“ zeigt „Dieses Konto ist nicht in der Beta“. Im
+   Admin bei den Nutzern dieses Konto „Freischalten“, im privaten Tab neu
+   laden: die Upload-Karte ist da („Noch 300 von 300 Beta-Minuten“). Ein
+   kurzes Video hochladen, danach sind es weniger Minuten.
+7. Die Beta-Adressen eintragen und den Leuten selbst schreiben: auf
+   cleocuts.com „Anmelden“, mit genau dieser Adresse.
+
+**Fehlt „Admin“ in den Einstellungen,** zeigt dir
+`cleocuts.com/app/admin`, woran es liegt:
+
+- „Seite nicht gefunden“: Die Adresse in `CLEO_OWNER_EMAILS` ist nicht
+  die, mit der du angemeldet bist (sie steht in den Einstellungen).
+- „Wer du bist, lässt sich gerade nicht prüfen“: `CLERK_SECRET_KEY` auf
+  Railway fehlt oder ist falsch, oder Clerk antwortet nicht. Im
+  Railway-Log steht dann `[identity] Clerk user lookup failed: HTTP 401`
+  (falscher Schlüssel) oder ein anderer Grund.
+
+Auf Railway berichtigen, neu laden (höchstens eine Minute warten);
+verloren geht dabei nichts.
 
 ### 7.8 Rollback (Phase 2)
 

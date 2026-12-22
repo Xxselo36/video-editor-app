@@ -7,6 +7,9 @@ const APPEARANCE = { elements: { rootBox: { width: "100%" }, cardBox: { width: "
 
 // Path routing under the /sign-in and /sign-up catch-all routes. The
 // ?redirect_url= set by AppGate / the pricing page is honoured by Clerk.
+// withSignUp: an address without an account goes on to the code and gets one
+// (steps under /sign-in/create). An approved person has none the first time,
+// and every button of the closed beta leads to signing in.
 export default function ClerkAuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
-  return mode === "sign-in" ? <SignIn appearance={APPEARANCE} /> : <SignUp appearance={APPEARANCE} />;
+  return mode === "sign-in" ? <SignIn withSignUp appearance={APPEARANCE} /> : <SignUp appearance={APPEARANCE} />;
 }
