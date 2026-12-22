@@ -106,7 +106,8 @@ const clerkConnect = clerk
       "https://img.clerk.com",
       "https://clerk-telemetry.com",
       "https://*.clerk-telemetry.com",
-      "https://*.protect.clerk.com",
+      // On any port: its bot check probes several (@clerk/nextjs' own CSP).
+      "https://*.protect.clerk.com:*",
     ]
   : [];
 const clerkFrames = clerk ? ["https://challenges.cloudflare.com", "https://*.protect.clerk.com"] : [];

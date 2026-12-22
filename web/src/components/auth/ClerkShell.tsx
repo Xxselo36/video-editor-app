@@ -23,7 +23,7 @@ import {
 import { AUTH_REQUIRED_EVENT } from "@/lib/api";
 import { adoptLegacyLocalData, clearMe, refreshMe } from "@/lib/account";
 import { track } from "@/lib/analytics";
-import { combinedWords } from "./clerkWords";
+import { clerkWords } from "./clerkWords";
 
 // One lazily-loaded chunk per language (English = Clerk's built-in).
 const LOADERS: Partial<Record<Lang, () => Promise<LocalizationResource>>> = {
@@ -50,7 +50,7 @@ function useClerkLocalization(lang: Lang): LocalizationResource | undefined {
     let alive = true;
     load()
       .then((res) => {
-        if (alive) setLoc({ lang, res: combinedWords(res) });
+        if (alive) setLoc({ lang, res: clerkWords(lang, res) });
       })
       .catch(() => {});
     return () => {
@@ -77,6 +77,7 @@ const APPEARANCE = {
     colorBackground: "#131217",
     colorForeground: "#f5f3fa",
     colorMutedForeground: "#8b869a",
+    colorDanger: "#ef6b57",
     colorInput: "#1b1a22",
     colorInputForeground: "#f5f3fa",
     colorNeutral: "#f5f3fa",
