@@ -25,6 +25,7 @@ import { useUploadLeft } from "@/features/upload/useUploadLeft";
 import { useLang, useT } from "@/i18n";
 import { minutesOf } from "@/lib/access";
 import { fmtMinutes, useMe } from "@/lib/account";
+import { fmtClock } from "@/lib/clock";
 import { describeError, refusesVideo } from "@/lib/errors";
 import { plural } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
@@ -34,12 +35,6 @@ import { useIsDesktop } from "@/lib/useIsDesktop";
 import { useBarHeight } from "./barHeight";
 import { useStartActions, useStartView } from "./pendingStart";
 import s from "./start.module.css";
-
-/** m:ss of `seconds`. */
-function clock(seconds: number): string {
-  const sec = Math.max(0, Math.round(seconds));
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-}
 
 // Stands for the percentage in the translated status, so it can be set
 // in bold wherever the language puts it.
@@ -216,7 +211,7 @@ export function UploadStatus() {
                 <p data-testid="start-uses">
                   {sentences(
                     lang,
-                    t("app.start.usesMinutes", { used: clock(chargedSeconds(duration, limits)), left: fmtMinutes(minutesLeft, lang) }),
+                    t("app.start.usesMinutes", { used: fmtClock(chargedSeconds(duration, limits)), left: fmtMinutes(minutesLeft, lang) }),
                     duration < least ? t("app.start.countsAtLeast", { minutes: fmtMinutes(least / 60, lang) }) : null,
                   )}
                 </p>

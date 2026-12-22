@@ -81,7 +81,7 @@ import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { track } from "@/lib/analytics";
 import { useMediaReady, useMediaUrl } from "@/lib/api";
-import { fmtClock } from "@/lib/clock";
+import { fmtLength } from "@/lib/clock";
 import { formatPct } from "@/lib/percent";
 import { describeError, jobErrorText } from "@/lib/errors";
 import { isHandheld } from "@/lib/installOffer";
@@ -454,7 +454,7 @@ function TitleRow({
       </h1>
       {seconds > 0 && (
         <span className={s.len} data-testid="preview-length">
-          {fmtClock(seconds)}
+          {fmtLength(seconds)}
         </span>
       )}
       {!inBar && <span className={s.menu}>{menu}</span>}
