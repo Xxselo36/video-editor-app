@@ -17,6 +17,7 @@ import { fmtLimit } from "@/lib/clock";
 import { DEFAULT_LIMITS } from "@/lib/config";
 import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
 import { fmtCount } from "@/lib/i18n/plural";
+import { sentences } from "@/lib/i18n/sentences";
 import { fmtWhen, tooFewText } from "@/lib/minutes";
 
 /** English translator (analytics labels, notifications' fallbacks). */
@@ -196,9 +197,11 @@ function overLimitText(code: string | null, p: ErrorParams, t: TFn, lang: string
   }
   const bytes = num(p.size_bytes);
   if (code === "file_too_large" && bytes !== null) {
-    const why = t("app.errors.fileTooLarge", { size: fmtGb(overLimitGb(bytes), lang), max: fmtGb(maxGb(p), lang) });
-    // (Japanese puts no space between two sentences.)
-    return p.hour_fits === true ? why + (lang === "ja" ? "" : " ") + t("app.errors.fileTooLargeHint") : why;
+    return sentences(
+      lang,
+      t("app.errors.fileTooLarge", { size: fmtGb(overLimitGb(bytes), lang), max: fmtGb(maxGb(p), lang) }),
+      p.hour_fits === true ? t("app.errors.fileTooLargeHint") : null,
+    );
   }
   return null;
 }

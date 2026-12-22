@@ -27,6 +27,7 @@ import { minutesOf } from "@/lib/access";
 import { fmtMinutes, useMe } from "@/lib/account";
 import { describeError, refusesVideo } from "@/lib/errors";
 import { plural } from "@/lib/i18n/plural";
+import { sentences } from "@/lib/i18n/sentences";
 import { chargedSeconds, minimumCharge } from "@/lib/minutes";
 import { formatPct } from "@/lib/percent";
 import { useIsDesktop } from "@/lib/useIsDesktop";
@@ -213,16 +214,10 @@ export function UploadStatus() {
               </div>
               {duration !== null && minutesLeft !== null && (
                 <p data-testid="start-uses">
-                  {t("app.start.usesMinutes", {
-                    used: clock(chargedSeconds(duration, limits)),
-                    left: fmtMinutes(minutesLeft, lang),
-                  })}
-                  {duration < least && (
-                    <>
-                      {/* (Japanese puts no space between two sentences.) */}
-                      {lang === "ja" ? "" : " "}
-                      {t("app.start.countsAtLeast", { minutes: fmtMinutes(least / 60, lang) })}
-                    </>
+                  {sentences(
+                    lang,
+                    t("app.start.usesMinutes", { used: clock(chargedSeconds(duration, limits)), left: fmtMinutes(minutesLeft, lang) }),
+                    duration < least ? t("app.start.countsAtLeast", { minutes: fmtMinutes(least / 60, lang) }) : null,
                   )}
                 </p>
               )}

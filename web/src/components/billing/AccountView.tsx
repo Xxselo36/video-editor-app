@@ -20,6 +20,7 @@ import { useConfig } from "@/lib/config";
 import { inMinutes } from "@/lib/i18n/inMinutes";
 import { fmtCount } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
+import { minimumCharge } from "@/lib/minutes";
 import { AppPage } from "@/components/AppPage";
 import { PageTitle } from "@/components/PageTitle";
 import { useInShell } from "@/components/shell/useShell";
@@ -163,7 +164,7 @@ function AccessCard({ me }: { me: Me }) {
   const minutes = minutesOf(me);
   // What counts, and how often a video can be exported: each only where
   // the server says it holds.
-  const least = config.limits.min_charge_seconds ?? 0;
+  const least = minimumCharge(config.limits);
   const exports = exportsPerVideo(me, config);
   const note = sentences(
     lang,
