@@ -279,7 +279,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.start.betaShortOne": "Cette vidéo dure {needed}\u00a0min et il te reste {left}\u00a0minute de bêta.",
   "app.start.betaShortOther": "Cette vidéo dure {needed}\u00a0min et il te reste {left}\u00a0minutes de bêta.",
   "app.start.betaUsedUp": "Tu as utilisé toutes tes minutes de bêta.",
-  "app.start.betaRenews": "Tu en auras {total} nouvelles le {date}.",
+  "app.start.betaRenews": "Le {date}, tu en auras {total} nouvelles.",
   "app.start.keepOpen": "Garde cette page ouverte jusqu’à ce que ta vidéo soit envoyée.",
   "app.start.resumeCard": "L’envoi de {name} s’est arrêté à {pct}. Choisis la même vidéo pour continuer.",
   "app.start.resumeChoose": "Choisir la même vidéo",

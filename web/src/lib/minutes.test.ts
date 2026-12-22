@@ -98,6 +98,21 @@ describe("tooFewText in the closed beta", () => {
     for (const t of [tDe, tEn]) expect(errors.describeError(e, t)).not.toContain(t("app.errors.quotaExceeded"));
   });
 
+  it("in every language, whichever month new ones come: one full stop where a sentence ends", async () => {
+    // (A short month may bring its own dot: "3 janv.".)
+    const i18n = await import("@/i18n");
+    const wrong: string[] = [];
+    for (const lang of Object.keys(i18n.LANGS) as (keyof typeof i18n.LANGS)[]) {
+      await i18n.loadLang(lang);
+      const t: TFn = (key, vars) => i18n.translate(lang, key, vars);
+      for (let month = 0; month < 12; month++) {
+        const text = minutes.tooFewText(short(240, 720, new Date(2027, month, 3, 14, 5).toISOString()), beta, t, lang);
+        if (/\.\.|[{}]|。 | {2}/.test(text) || !/[.।。]$/.test(text)) wrong.push(`${lang}: ${text}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it("no dash in any of it (the start screens)", () => {
     for (const [lang, t] of [["de", tDe], ["en", tEn]] as const) {
       for (const s of [short(240, 720), short(60, 61), short(0, 600), short(240, null)]) {

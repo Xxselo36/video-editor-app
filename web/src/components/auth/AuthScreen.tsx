@@ -3,7 +3,9 @@ import { KeyRound } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { LogoWord } from "@/components/Logo";
+import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
+import { PHRASES } from "@/components/ui/phrases";
 import { LanguageSwitcher, useT } from "@/i18n";
 import { useAuthState } from "@/lib/account";
 import { SiteFooter } from "@/components/site/SiteFooter";
@@ -30,7 +32,10 @@ function ClosedBetaNote() {
   return (
     <p
       data-testid="closed-beta-note"
-      className="flex items-start gap-3 text-pretty rounded-2xl border border-[color-mix(in_srgb,var(--brand)_35%,var(--border))] bg-[color-mix(in_srgb,var(--brand)_8%,var(--surface-1))] px-4 py-3.5 text-sm leading-normal text-[var(--text-body)]"
+      className={cx(
+        "flex items-start gap-3 text-pretty rounded-2xl border border-[color-mix(in_srgb,var(--brand)_35%,var(--border))] bg-[color-mix(in_srgb,var(--brand)_8%,var(--surface-1))] px-4 py-3.5 text-sm leading-normal text-[var(--text-body)]",
+        PHRASES,
+      )}
     >
       <Icon icon={KeyRound} size={18} className="mt-0.5 text-[var(--brand-hover)]" />
       <span className="min-w-0">

@@ -23,9 +23,11 @@ import { PageTitle } from "@/components/PageTitle";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
+import { PHRASES } from "@/components/ui/phrases";
 import { useResumableUploads } from "@/features/upload/useResumable";
 import { useLang, useT } from "@/i18n";
 import { fmtMinutes } from "@/lib/account";
+import { AUTH_ENABLED } from "@/lib/auth";
 import type { Limits } from "@/lib/config";
 import { formatPct } from "@/lib/percent";
 import { discardResumable } from "@/lib/uploadResume";
@@ -264,7 +266,8 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
             )
           )}
           {status.refusal && (
-            <p role="alert" data-testid="start-pick-error" className={s.pickError}>
+            // (PHRASES: the minutes' refusal is two sentences long.)
+            <p role="alert" data-testid="start-pick-error" className={cx(s.pickError, AUTH_ENABLED && PHRASES)}>
               {status.refusal}
             </p>
           )}

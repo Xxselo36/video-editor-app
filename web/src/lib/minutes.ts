@@ -53,5 +53,7 @@ export function tooFewText(short: TooFewMinutes, me: Me | null, t: TFn, lang: st
     : t("app.start.betaUsedUp");
   const day = fmtDay(short.resetsAt, lang);
   const total = me?.access?.beta?.minutes_per_month;
-  return day && total ? `${why} ${t("app.start.betaRenews", { total: fmtMinutes(total, lang), date: day })}` : why;
+  if (!day || !total) return why;
+  // (Japanese puts no space between two sentences.)
+  return why + (lang === "ja" ? "" : " ") + t("app.start.betaRenews", { total: fmtMinutes(total, lang), date: day });
 }

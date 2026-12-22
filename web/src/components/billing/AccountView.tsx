@@ -20,6 +20,8 @@ import { AppPage } from "@/components/AppPage";
 import { PageTitle } from "@/components/PageTitle";
 import { useInShell } from "@/components/shell/useShell";
 import { SectionLabel } from "@/components/ui/Card";
+import { cx } from "@/components/ui/cx";
+import { PHRASES } from "@/components/ui/phrases";
 import { SubpageHeader } from "./SubpageHeader";
 
 /** Subscription status → one line (and whether it needs attention). */
@@ -55,8 +57,10 @@ function statusLine(me: Me, t: TFn, lang: string): { text: string; warn: boolean
 }
 
 // The card of this page: its blocks under each other.
-const CARD =
-  "flex flex-col gap-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-5 shadow-[var(--shadow-sm)] sm:p-6";
+const CARD = cx(
+  "flex flex-col gap-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-5 shadow-[var(--shadow-sm)] sm:p-6",
+  PHRASES,
+);
 const HEADLINE = "text-balance text-2xl font-bold";
 
 /** The closed beta's grant: its minutes every month, and until when. */

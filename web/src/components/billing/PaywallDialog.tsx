@@ -3,7 +3,9 @@ import Link from "next/link";
 import { useLang, useT } from "@/i18n";
 import { plansOffered, useMe, type Paywall } from "@/lib/account";
 import { tooFewText } from "@/lib/minutes";
+import { cx } from "@/components/ui/cx";
 import { Dialog } from "@/components/ui/Dialog";
+import { PHRASES } from "@/components/ui/phrases";
 
 /** Upload refused with 402: no plan, or not enough minutes left. In the
  *  closed beta nothing is sold, so only the minutes can be missing (the
@@ -22,7 +24,7 @@ export function PaywallDialog({ paywall, onClose }: { paywall: Paywall; onClose:
       onClose={onClose}
       labelledBy="paywall-title"
       testId="dialog-paywall"
-      panelClassName="w-full max-w-sm rounded-2xl p-6"
+      panelClassName={cx("w-full max-w-sm rounded-2xl p-6", PHRASES)}
       panelStyle={{
         background: "var(--surface-1)",
         border: "1px solid var(--border-hover)",
@@ -36,7 +38,7 @@ export function PaywallDialog({ paywall, onClose }: { paywall: Paywall; onClose:
       >
         {t(quota ? "app.paywall.quotaTitle" : "app.paywall.subscriptionTitle")}
       </div>
-      <p className="mb-6 text-sm leading-relaxed" style={{ color: "var(--text-body)" }}>
+      <p className="mb-6 text-pretty text-sm leading-relaxed" style={{ color: "var(--text-body)" }}>
         {quota ? tooFewText(paywall, me, t, lang) : t("app.paywall.subscriptionBody")}
       </p>
       <div className="flex flex-col gap-2 sm:flex-row-reverse">
