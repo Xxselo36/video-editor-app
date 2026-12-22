@@ -19,6 +19,9 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   doc_not_ready: "app.errors.docNotReady",
   // An upload of 0 bytes (400; also refused when picked, StartScreen).
   empty_file: "app.errors.emptyFile",
+  // A video exported as often as it can be (409 of POST /render and
+  // /reopen, params.limit): final.
+  export_limit: "app.errors.exportLimit",
   file_too_large: "app.errors.fileTooLarge",
   media_expired: "app.errors.expired",
   media_unavailable: "app.errors.mediaUnavailable",
@@ -63,6 +66,8 @@ export const CLIENT_ERROR_KEYS: Record<string, MessageKey> = {
   storage_unavailable: "app.errors.serverBusy",
   request_too_large: "app.errors.tooLarge",
   not_found: "app.errors.expired",
+  // An export that would play longer than one may (400, params.max_seconds).
+  timeline_too_long: "app.errors.timelineTooLong",
 };
 
 /** The v2 opt-in (Projects tiles) words these refusals on their own —

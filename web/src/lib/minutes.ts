@@ -9,6 +9,7 @@
 import type { TFn } from "@/i18n";
 import { fmtMinutes, plansOffered, toMs, type ApiTime, type Me, type TooFewMinutes } from "@/lib/account";
 import { plural } from "@/lib/i18n/plural";
+import { sentences } from "@/lib/i18n/sentences";
 
 /** Seconds as minutes with one decimal: what a video needs rounds up,
  *  what is left rounds down, so "needs" never reads smaller than it is. */
@@ -54,6 +55,5 @@ export function tooFewText(short: TooFewMinutes, me: Me | null, t: TFn, lang: st
   const day = fmtDay(short.resetsAt, lang);
   const total = me?.access?.beta?.minutes_per_month;
   if (!day || !total) return why;
-  // (Japanese puts no space between two sentences.)
-  return why + (lang === "ja" ? "" : " ") + t("app.start.betaRenews", { total: fmtMinutes(total, lang), date: day });
+  return sentences(lang, why, t("app.start.betaRenews", { total: fmtMinutes(total, lang), date: day }));
 }

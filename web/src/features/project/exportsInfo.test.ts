@@ -1,26 +1,40 @@
-// UX11: the export sheet's cost wording (honest minutes) and the Done
+// What the Vorschau, the editor's export sheet and the screen after an
+// export say about a video's exports (three, then none), and the Done
 // view's survey rhythm.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { loadLang, translate, type TFn } from "@/i18n";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { LANGS, loadLang, translate, type Lang, type TFn } from "@/i18n";
 import type { ExportFields } from "@/features/jobs/types";
-import { clock, costHelp, costLine, downloadLabel, editAgainNote, sizeText } from "./exportsInfo";
+import {
+  aroundFigures,
+  clock,
+  downloadLabel,
+  editAgain,
+  exportLine,
+  exportsLeftOf,
+  sizeText,
+} from "./exportsInfo";
 
 const tEn: TFn = (key, vars) => translate("en", key, vars);
 const tDe: TFn = (key, vars) => translate("de", key, vars);
+const LANG_CODES = Object.keys(LANGS) as Lang[];
 
+const zone = process.env.TZ;
 beforeAll(async () => {
-  expect(await loadLang("de")).toBe(true);
+  process.env.TZ = "Europe/Berlin";
+  for (const lang of LANG_CODES) expect(await loadLang(lang), lang).toBe(true);
+});
+afterAll(() => {
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
 });
 
-const billed = (over: Partial<ExportFields> = {}): ExportFields => ({
-  fair_use: { billed: true, free_total: 3, pct: 25, basis_seconds: 180 },
-  free_renders_left: 2,
-  next_render_cost_seconds: 0,
-  ...over,
-});
+/** A video with so many of its three exports left. */
+const left = (n: number): ExportFields => ({ exports_limit: 3, exports_left: n });
+/** No limit holds: accounts off, the owner; a server from before it says nothing. */
+const NO_LIMIT: ExportFields[] = [{ exports_limit: null, exports_left: null }, {}];
 
 describe("clock", () => {
-  it("m:ss, rounding up (a cost is never shown smaller)", () => {
+  it("m:ss, rounding up", () => {
     expect(clock(45)).toBe("0:45");
     expect(clock(44.2)).toBe("0:45");
     expect(clock(180)).toBe("3:00");
@@ -29,42 +43,106 @@ describe("clock", () => {
   });
 });
 
-describe("costLine", () => {
-  it("billing off: just Free, no counter", () => {
-    const off = { fair_use: { billed: false, free_total: 3, pct: 25, basis_seconds: 60 }, free_renders_left: null };
-    expect(costLine(off, tEn, "en")).toEqual({ text: "Free", note: null, paid: false });
-    expect(costLine({}, tEn, "en").text).toBe("Free");
-    expect(costHelp(off, tEn)).toBeNull();
-    expect(editAgainNote(off, tEn, "en")).toBeNull();
+describe("exportLine: under Exportieren", () => {
+  it("3 and 2 left: how many", () => {
+    expect(exportLine(left(3), tDe, "de")).toEqual({ kind: "left", text: "Noch 3 von 3 Exporten", hint: null });
+    expect(exportLine(left(2), tDe, "de")).toEqual({ kind: "left", text: "Noch 2 von 3 Exporten", hint: null });
+    expect(exportLine(left(2), tEn, "en")?.text).toBe("2 of 3 exports left");
   });
 
-  it("free exports left", () => {
-    expect(costLine(billed(), tEn, "en").text).toBe("Free · 2 of 3 free exports left for this video");
-    expect(costLine(billed(), tDe, "de").text).toBe("Kostenlos · noch 2 von 3 Gratis-Exporten für dieses Video");
-    expect(editAgainNote(billed({ free_renders_left: 1 }), tEn, "en")).toBe("1 of 3 free exports left for this video");
-  });
-
-  it("paid: what it records, of what, and what is left", () => {
-    const job = billed({ free_renders_left: 0, next_render_cost_seconds: 45 });
-    expect(costLine(job, tEn, "en", 71 * 60)).toEqual({
-      text: "Uses 0:45 of your minutes (25 % of the 3:00 video)",
-      note: "70 min left afterwards",
-      paid: true,
+  it("the last one, and what to do first", () => {
+    expect(exportLine(left(1), tDe, "de")).toEqual({
+      kind: "last",
+      text: "Letzter Export für dieses Video.",
+      hint: "Schau es dir vorher ganz an.",
     });
-    expect(editAgainNote(job, tEn, "en")).toBe("The next export uses 0:45 of your minutes");
-    expect(costHelp(job, tEn)).toContain("3 free exports");
+    expect(exportLine(left(1), tEn, "en")).toEqual({
+      kind: "last",
+      text: "Last export for this video.",
+      hint: "Watch it all the way through first.",
+    });
   });
 
-  it("over the quota it still runs, and says so", () => {
-    const job = billed({ free_renders_left: 0, next_render_cost_seconds: 45 });
-    const line = costLine(job, tEn, "en", 30);
-    expect(line.note).toBe("Your minutes are used up – this export still runs.");
-    expect(line.paid).toBe(true);
+  it("none left: that, and the way to a new version", () => {
+    expect(exportLine(left(0), tDe, "de")).toEqual({
+      kind: "none",
+      text: "Alle 3 Exporte genutzt",
+      hint: "Für eine neue Version lade das Video noch einmal hoch.",
+    });
+    expect(exportLine(left(0), tEn, "en")?.text).toBe("All 3 exports used");
   });
 
-  it("an instant export is free", () => {
-    const job = billed({ free_renders_left: 0, next_render_cost_seconds: 45, spec_ready: true });
-    expect(costLine(job, tEn, "en")).toEqual({ text: "Free · ready instantly", note: null, paid: false });
+  it("no number from the server: no line", () => {
+    for (const job of NO_LIMIT) expect(exportLine(job, tDe, "de")).toBeNull();
+    expect(exportsLeftOf({ exports_limit: 3 })).toBeNull();
+    expect(exportsLeftOf({ exports_limit: 3, exports_left: -1 })).toEqual({ left: 0, total: 3 });
+  });
+
+  it("another limit reads as well", () => {
+    expect(exportLine({ exports_limit: 5, exports_left: 4 }, tDe, "de")?.text).toBe("Noch 4 von 5 Exporten");
+    expect(exportLine({ exports_limit: 1, exports_left: 1 }, tDe, "de")?.kind).toBe("last");
+  });
+
+  it("every language says each of them, no placeholder left over", () => {
+    for (const lang of LANG_CODES) {
+      const t: TFn = (key, vars) => translate(lang, key, vars);
+      for (const n of [3, 2, 1, 0]) {
+        const line = exportLine(left(n), t, lang)!;
+        for (const text of [line.text, line.hint ?? ""]) expect(text, `${lang} ${n}`).not.toMatch(/[{}]|app\./);
+        if (n > 1) expect(line.text, lang).toContain(String(n));
+        if (n !== 1) expect(line.text, lang).toContain("3");
+      }
+    }
+  });
+});
+
+describe("aroundFigures: what is set off", () => {
+  it("the figures with the word in front, or alone after the noun", () => {
+    expect(aroundFigures("Noch 2 von 3 Exporten")).toEqual(["", "Noch 2 von 3", " Exporten"]);
+    expect(aroundFigures("2 of 3 exports left")).toEqual(["", "2 of 3", " exports left"]);
+    expect(aroundFigures("Esportazioni rimaste: 2 su 3")).toEqual(["Esportazioni rimaste: ", "2 su 3", ""]);
+    expect(aroundFigures("書き出しは残り2回（全3回）")).toEqual(["書き出しは残り", "2回（全3回）", ""]);
+    expect(aroundFigures("nothing")).toEqual(["nothing", "", ""]);
+  });
+
+  it("puts every language's line back together", () => {
+    for (const lang of LANG_CODES) {
+      const { text } = exportLine(left(2), (key, vars) => translate(lang, key, vars), lang)!;
+      expect(aroundFigures(text).join(""), lang).toBe(text);
+      expect(aroundFigures(text)[1], lang).toMatch(/\d.*\d/);
+    }
+  });
+});
+
+describe("editAgain: \"Weiter bearbeiten\" after an export", () => {
+  const NOW = new Date(2026, 11, 22, 14).getTime();
+  const open = { editUntil: new Date(2027, 0, 19).getTime(), now: NOW };
+  const over = { editUntil: new Date(2026, 11, 3, 9).getTime(), now: NOW };
+  const plain = (e: { possible: boolean; note: string | null }) => ({ ...e, note: e.note?.replace(/\u00a0/g, " ") ?? null });
+
+  it("says how many are left; the last one too, the hint comes at the export", () => {
+    expect(editAgain(left(2), open, tDe, "de")).toEqual({ possible: true, note: "Noch 2 von 3 Exporten" });
+    expect(editAgain(left(1), open, tDe, "de")).toEqual({ possible: true, note: "Noch 1 von 3 Exporten" });
+    expect(editAgain(left(1), open, tEn, "en")).toEqual({ possible: true, note: "1 of 3 exports left" });
+  });
+
+  it("none left: greyed out, and why", () => {
+    expect(editAgain(left(0), open, tDe, "de")).toEqual({ possible: false, note: "Alle 3 Exporte genutzt" });
+  });
+
+  it("after the time to edit: greyed out with its day, whatever is left", () => {
+    for (const job of [left(2), left(0), ...NO_LIMIT]) {
+      expect(plain(editAgain(job, over, tDe, "de"))).toEqual({ possible: false, note: "Ging bis 3. Dezember" });
+    }
+    expect(plain(editAgain(left(2), over, tEn, "en")).note).toBe("Was possible until December 3");
+  });
+
+  it("no limit, no storage rule: as ever, nothing under it", () => {
+    for (const job of NO_LIMIT) {
+      expect(editAgain(job, open, tDe, "de")).toEqual({ possible: true, note: null });
+      expect(editAgain(job, { now: NOW }, tDe, "de")).toEqual({ possible: true, note: null });
+      expect(editAgain(job, { editUntil: null, now: NOW }, tDe, "de")).toEqual({ possible: true, note: null });
+    }
   });
 });
 

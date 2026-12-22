@@ -3,7 +3,9 @@
  * imprint's DSA contact point and notice route — its anchor works from
  * either language's id —, the terms without accounts and paid plans, the
  * privacy policy's transfer basis per provider, SmartCam and contact by
- * e-mail. German and English: each page carries both, one shown.
+ * e-mail; how long projects and finished videos are kept (30 and 90 days:
+ * the storage rule, the same in both texts). German and English: each page
+ * carries both, one shown.
  *
  * Paid plans are off here, so neither page may name the payment provider
  * (Stripe Managed Payments, sold through Link; Lemon Squeezy before it)
@@ -66,6 +68,17 @@ test.describe("English", () => {
     // 12 sections: no withdrawal section without paid plans.
     await expect(text.getByRole("heading", { level: 2 })).toHaveCount(12);
     await expect(text.getByRole("heading", { level: 2 }).last()).toHaveText("12. Final provisions");
+    // § 7: the storage rule. The exports per video are the closed beta's (access.spec).
+    await expect(text.getByRole("heading", { name: "7. Storage and deletion" })).toBeVisible();
+    for (const s of [
+      "We delete your recording and the project 30 days after the upload.",
+      "We delete it 90 days after the last export",
+      "If you never exported a project, everything is gone after the 30 days.",
+      "The day shown there counts; for older projects it can be later than described here.",
+    ]) {
+      await expect(text).toContainText(s);
+    }
+    await expect(text).not.toContainText(/14 days|export each video/);
     await text.getByRole("link", { name: "imprint, “Report illegal content”" }).click();
     await expect(page).toHaveURL(`${WEB}/imprint#report`);
     await scrolledTo(page, report(page));
@@ -85,6 +98,15 @@ test.describe("English", () => {
     await expect(text).toContainText("You can get a copy of the Standard Contractual Clauses on request");
     await expect(text).toContainText("Nobody is identified and no face data is kept");
     await expect(text).toContainText("after 90 days at the latest");
+    // § 4: the terms' two periods, and what goes when.
+    for (const s of [
+      "30 days after the upload we delete the video you uploaded, the previews, the transcript and your edits.",
+      "90 days after the last export we delete the finished video",
+      "The exact day is shown on the project; for older projects it can be later.",
+    ]) {
+      await expect(text).toContainText(s);
+    }
+    await expect(text).not.toContainText("14 days after the last change");
     await expect(text.getByRole("heading", { name: "6. Contact by e-mail" })).toBeVisible();
     await expect(text.getByRole("heading", { level: 2 }).last()).toHaveText("10. Changes");
     for (const gone of [...PROVIDER, "customer portal"]) {
@@ -122,6 +144,16 @@ test.describe("German", () => {
     }
     await expect(page.getByTestId("legal-lang-note")).toHaveCount(0);
     await expect(text.getByRole("heading", { level: 2 }).last()).toHaveText("12. Schlussbestimmungen");
+    await expect(text.getByRole("heading", { name: "7. Speichern und Löschen" })).toBeVisible();
+    for (const s of [
+      "Deine Aufnahme und das Projekt löschen wir 30 Tage nach dem Hochladen.",
+      "Das löschen wir 90 Tage nach dem letzten Export",
+      "Hast du ein Projekt nie exportiert, ist nach den 30 Tagen alles weg.",
+      "Es gilt der Tag, der dort steht; bei älteren Projekten kann er später liegen als hier beschrieben.",
+    ]) {
+      await expect(text).toContainText(s);
+    }
+    await expect(text).not.toContainText(/14 Tage|mal exportieren/);
     await text.getByRole("link", { name: "Impressum, „Rechtswidrige Inhalte melden“" }).click();
     await expect(page).toHaveURL(`${WEB}/imprint#melden`);
     await scrolledTo(page, melden(page));
@@ -138,6 +170,14 @@ test.describe("German", () => {
     );
     await expect(text).toContainText("Dabei wird niemand identifiziert");
     await expect(text).toContainText("spätestens nach 90 Tagen");
+    for (const s of [
+      "30 Tage nach dem Hochladen löschen wir dein hochgeladenes Video, die Vorschauen, das Transkript und deine Bearbeitungen.",
+      "90 Tage nach dem letzten Export löschen wir das fertige Video",
+      "Der genaue Tag steht am Projekt; bei älteren Projekten kann er später liegen.",
+    ]) {
+      await expect(text).toContainText(s);
+    }
+    await expect(text).not.toContainText("14 Tage nach der letzten Änderung");
     await expect(text.getByRole("heading", { name: "6. Kontakt per E-Mail" })).toBeVisible();
     for (const gone of [...PROVIDER, "Kundenportal"]) {
       await expect(text).not.toContainText(gone);

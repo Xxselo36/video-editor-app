@@ -28,6 +28,9 @@ export type Limits = {
    *  way.) Missing from a backend from before it: one cap for all
    *  (lib/chunkedUpload lengthCap). */
   light?: LightRule;
+  /** Where minutes count, an upload is charged at least this many seconds
+   *  (0: just its length). Missing from a server from before the rule. */
+  min_charge_seconds?: number;
 };
 
 export type LightRule = { max_seconds: number | null; max_short_side: number; max_fps: number };
@@ -41,7 +44,14 @@ export type AppConfig = {
    *  (features/start/choices.ts). */
   caption_styles_live?: string[];
   spoken_languages: string[];
-  free_renders: number | null;
+  /** How often a video can be exported; null: no limit (accounts off, or
+   *  it is switched off). Whether it holds for this viewer and what is
+   *  left: exports_limit and exports_left of GET /jobs/{id}. */
+  exports_per_video?: number | null;
+  /** The storage rule: days a project can be edited after its upload, and
+   *  days its finished video stays after the last export. null (or missing
+   *  from a server from before it): the rule is off (lib/storageRule). */
+  storage?: { edit_days: number; keep_days: number } | null;
   billing: { enabled: boolean };
   incident: { key: string; severity: string } | null;
 };
@@ -55,7 +65,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   formats: ["9:16", "1:1", "16:9"],
   caption_presets: [],
   spoken_languages: ["auto"],
-  free_renders: null,
   billing: { enabled: false },
   incident: null,
 };

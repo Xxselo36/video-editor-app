@@ -63,6 +63,48 @@ describe("stateOf", () => {
   });
 });
 
+describe("the storage rule's dates", () => {
+  const H = 3_600_000;
+  const DAY = 24 * H;
+  const s = (ms: number) => ms / 1000;
+  const stateAt = (o: Record<string, unknown>, now = NOW) => stateOf(local("j1"), row(o), { now });
+
+  it("come through in ms; left out (the rule off) stays undefined, null stays null", () => {
+    const r = row({ status: "awaiting_review", expires_at: s(NOW + DAY), edit_until: s(NOW + DAY), keep_until: null });
+    expect(r).toMatchObject({ editUntil: NOW + DAY, keepUntil: null });
+    const p = buildProject("j1", local("j1"), r, { now: NOW });
+    expect(p).toMatchObject({ editUntil: NOW + DAY, keepUntil: null });
+    const off = row({ status: "awaiting_review", expires_at: s(NOW + DAY) });
+    expect([off.editUntil, off.keepUntil]).toEqual([undefined, undefined]);
+    expect(buildProject("j1", local("j1"), off, { now: NOW }).editUntil).toBeUndefined();
+    expect(buildProject("j1", local("j1"), undefined, { now: NOW }).editUntil).toBeUndefined();
+  });
+
+  it("opened again and its time to edit over: it is its finished video", () => {
+    const open = { status: "awaiting_review", has_output: true, keep_until: s(NOW + 60 * DAY), expires_at: s(NOW + 60 * DAY) };
+    expect(stateAt({ ...open, edit_until: s(NOW + H) })).toBe("edited");
+    expect(stateAt({ ...open, edit_until: s(NOW - H) })).toBe("exported");
+    // (also where that video is missing: the server keeps the project)
+    expect(stateAt({ ...open, has_output: false, edit_until: s(NOW + H) })).toBe("ready");
+    expect(stateAt({ ...open, has_output: false, edit_until: s(NOW - H) })).toBe("exported");
+  });
+
+  it("never exported and its time to edit over: gone", () => {
+    const never = { status: "awaiting_review", keep_until: null };
+    expect(stateAt({ ...never, edit_until: s(NOW + H), expires_at: s(NOW + H) })).toBe("ready");
+    expect(stateAt({ ...never, edit_until: s(NOW - H), expires_at: s(NOW - H) })).toBe("expired");
+  });
+
+  it("a finished video stays until its day is over, not to the minute", () => {
+    const now = new Date(2026, 11, 22, 14).getTime();
+    const done = (at: number) => ({ status: "done", has_output: true, edit_until: s(now - 60 * DAY), keep_until: s(at), expires_at: s(at) });
+    expect(stateAt(done(new Date(2026, 11, 22, 9).getTime()), now)).toBe("exported");
+    expect(stateAt(done(new Date(2026, 11, 21, 23, 59).getTime()), now)).toBe("expired");
+    // (with the rule off, to the minute as ever)
+    expect(stateAt({ status: "done", has_output: true, expires_at: s(now - H) }, now)).toBe("expired");
+  });
+});
+
 describe("the export's generation (the ⋯ menu's download link)", () => {
   it("comes from the server's row, 0 until it says", () => {
     expect(row({ status: "done", has_output: true, renders_ok: 3 }).rendersOk).toBe(3);

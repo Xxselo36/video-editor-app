@@ -8,7 +8,9 @@
  * while it loads, also while the server can't be reached (useJobPoll
  * tries again; after a few failed tries the shape says so, with "Erneut
  * versuchen": ./Unreachable); a project that is gone says so, with the
- * way back to Projects.
+ * way back to Projects (also one never exported whose time to edit is
+ * over: the server exports it no more and deletes it soon, previewState
+ * isGone).
  *
  * v1, as before: ./LegacyProject, a chunk of its own (the job card, the
  * v1 Done view; useJobPoll sends a project in review to the editor).
@@ -19,19 +21,30 @@
  */
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { AppPage } from "@/components/AppPage";
 import { useT } from "@/i18n";
+import { useStorageRule } from "@/lib/storageRule";
+import { useNow } from "@/lib/useNow";
 import { EDITOR_V2 } from "@/features/editor/v2/flag";
 import { useWatchWhileHidden } from "@/features/jobs/watchWhileHidden";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
 import { ErrorView } from "./ErrorView";
 import { PreviewSkeleton } from "./PreviewSkeleton";
+import { isGone } from "./previewState";
 import { Unreachable } from "./Unreachable";
 import { useJobPoll, type JobPoll } from "./useJobPoll";
 
+/** The Vorschau's shape while it loads, with room for the project's dates
+ *  unless the server has none: its frame is then as large as the video's. */
+function Loading({ children }: { children?: ReactNode }) {
+  const rule = useStorageRule();
+  return <PreviewSkeleton dates={rule !== null}>{children}</PreviewSkeleton>;
+}
+
 // The Vorschau with its players and the caption engine: a chunk of its
 // own (keeps /app/p within its first-load budget).
-const PreviewScreen = dynamic(() => import("./PreviewScreen"), { ssr: false, loading: () => <PreviewSkeleton /> });
+const PreviewScreen = dynamic(() => import("./PreviewScreen"), { ssr: false, loading: () => <Loading /> });
 
 // v1's project page (its card and Done view): a chunk of its own.
 const LegacyProject = dynamic(() => import("./LegacyProject").then((m) => m.LegacyProject), {
@@ -56,14 +69,16 @@ export function ProjectPage({ jobId }: { jobId: string }) {
 function Vorschau({ load, setJob, settled, previewFailed, failures, refresh }: JobPoll) {
   const t = useT();
   const router = useRouter();
-  if (load.state === "gone" || load.state === "failed") {
+  const now = useNow(60_000);
+  const gone = load.state === "gone" || (load.state === "job" && isGone(load.job, now));
+  if (gone || load.state === "failed") {
     return (
       <AppPage width="5xl">
-        <div data-testid="project" data-status={load.state}>
+        <div data-testid="project" data-status={gone ? "gone" : "failed"}>
           <ErrorView
-            message={t(load.state === "gone" ? "app.errors.expired" : load.status === 401
+            message={t(gone ? "app.errors.expired" : load.state === "failed" && load.status === 401
               ? "app.errors.signInRequired" : "app.notice.loadFailed")}
-            actionLabel={t(load.state === "gone" ? "editor.expired.back" : "app.picker.backToDashboard")}
+            actionLabel={t(gone ? "editor.expired.back" : "app.picker.backToDashboard")}
             onReset={() => router.push("/app")}
           />
         </div>
@@ -73,9 +88,9 @@ function Vorschau({ load, setJob, settled, previewFailed, failures, refresh }: J
   return (
     <AppPage width="5xl">
       {load.state === "loading" ? (
-        <PreviewSkeleton>
+        <Loading>
           <Unreachable failures={failures} onRetry={refresh} />
-        </PreviewSkeleton>
+        </Loading>
       ) : (
         <div data-testid="project" data-status={load.job.status}>
           <PreviewScreen job={load.job} setJob={setJob} settled={settled} previewFailed={previewFailed} />

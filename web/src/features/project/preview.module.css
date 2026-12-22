@@ -9,9 +9,38 @@
 
 .root {
   container: screen / inline-size;
-  /* The frame's height (player.module.css reads it). Phones: the title
-   * row and two buttons stay on screen under it. */
-  --fh: clamp(260px, calc(100svh - 344px), 620px);
+  /* The frame's height (player.module.css reads it). Phones: what is under
+   * it stays above the tab bar. 210 = 14 the page's padding + 16 + 28 the
+   * title + 18 + 56 Exportieren (the quality beside it) + 10 + 56
+   * Feinschliff + 12 air; then what a project has besides: the lines of
+   * its dates, the one under Exportieren (PreviewScreen data-*; a video
+   * Cleo works on keeps their room, so the frame doesn't change size when
+   * it is ready), a note under the frame. */
+  --under: calc(210px + var(--dates, 0px) + var(--exports, 0px) + var(--quality, 0px) + var(--note, 0px));
+  --fh: clamp(200px, calc(100svh - var(--app-topbar, 56px) - var(--app-tabbar, 65px) - var(--under)), 620px);
+}
+.root[data-dates="1"] {
+  --dates: 23px;
+}
+.root[data-dates="2"] {
+  --dates: 44px;
+}
+.root[data-exports] {
+  --exports: 29px;
+}
+/* (two sentences: on two lines of a phone) */
+.root[data-exports="last"],
+.root[data-exports="none"] {
+  --exports: 48px;
+}
+.root:has([data-note]) {
+  --note: 30px;
+}
+/* A phone tall enough has the quality over Exportieren (.exportRow). */
+@media (max-width: 959.98px) and (min-height: 760px) {
+  .root[data-quality] {
+    --quality: 60px;
+  }
 }
 /* The frame over the page (an iPhone's full screen, player.module.css):
  * up to Safari 18.3 a size container also contained layout, which made
@@ -41,14 +70,14 @@
 }
 
 /* ── the video and its title, length and buttons ── */
-/* Phones: title, length and buttons share the frame's edges (a short
- * phone keeps 216 px, enough for its longest label). A 16:9 output
- * takes the column's width (its frame caps itself at 880 px). */
+/* Phones: title, length and buttons across the phone's width, the 9:16
+ * frame centred over them. A 16:9 output takes the column's width (its
+ * frame caps itself at 880 px). */
 .watch {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: min(100%, max(calc(var(--fh) * 9 / 16), 216px));
+  width: min(100%, 448px);
   margin-inline: auto;
 }
 .watch[data-shape="wide"] {
@@ -218,6 +247,33 @@
   margin: -8px -12px -8px -4px;
 }
 
+/* Until when it can be edited, and how long its finished video stays. */
+.dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+.dates > li {
+  display: flex;
+  gap: 6px;
+}
+.dates svg {
+  /* (the first line's middle) */
+  margin-top: calc((1.45em - 14px) / 2);
+  color: var(--text-muted);
+}
+.dates > li[data-soon],
+.dates > li[data-soon] svg {
+  color: var(--warn);
+}
+
 .acts {
   display: flex;
   flex-direction: column;
@@ -245,7 +301,8 @@
 }
 /* Exportieren and, before it runs, the quality beside it: one row where
  * the column has room (the button takes what is left), else the quality
- * over the button, each across the column (a phone). */
+ * over the button, each across the column. So on a phone, too, unless it
+ * is short: there one row leaves the video 60 px more. */
 .exportRow {
   display: flex;
   flex-wrap: wrap;
@@ -258,6 +315,12 @@
 .exportRow > .act {
   flex: 999 1 120px;
   width: auto;
+}
+@media (max-width: 959.98px) and (min-height: 760px) {
+  .exportRow > *,
+  .exportRow > .act {
+    flex-basis: 100%;
+  }
 }
 /* While it exports: the percent big (digits of one width), the time
  * left under it. */
@@ -319,6 +382,10 @@
 }
 .note[data-tone="warn"] {
   color: var(--warn);
+}
+/* How often it can still be exported (ExportsNote), under Exportieren. */
+.exports {
+  text-align: center;
 }
 /* While Cleo works on it the notes are the text under the title (no
  * buttons to centre them under): they start where the title starts. */
@@ -395,14 +462,17 @@
   width: 100%;
 }
 /* ── done: "Exportiert" (the screen after an export) ── */
-/* Phones: the frame gives up height so that the title, Teilen and the
- * whole "Teilen auf" row (its label, circles and names) stay above the
- * tab bar: 268 = 14 padding + 16 + 28 title row + 18 + 56 Teilen + 16
- * + 24 "Teilen auf" + 84 circles and names + 12 air. The column keeps
- * the phone's width (the 9:16 frame keeps its own, centred). */
+/* Phones: the frame gives up height so that Teilen, Text kopieren and the
+ * head of the list under them stay above the tab bar: 268 = 14 padding +
+ * 16 + 28 title row + 18 + 56 Teilen + 10 + 56 Text kopieren + 24 + 46 of
+ * "Neues Video", and the lines of the dates. A tall phone has "Weiter
+ * bearbeiten" (what is left, or why it is over) there too. */
 @media (max-width: 959.98px) {
   .root[data-state="done"] {
-    --fh: clamp(200px, calc(100svh - var(--app-topbar, 56px) - var(--app-tabbar, 65px) - 268px), 560px);
+    --fh: max(
+      200px,
+      min(40svh, calc(100svh - var(--app-topbar, 56px) - var(--app-tabbar, 65px) - 268px - var(--dates, 0px)))
+    );
   }
   .root[data-state="done"] .watch {
     width: min(100%, 448px);
@@ -603,12 +673,20 @@ button.row,
 a.row {
   cursor: pointer;
 }
-.row:is(a, button):active {
+.row:is(a, button):not([aria-disabled="true"]):active {
   background: var(--surface-2);
 }
 .row[aria-disabled="true"] {
   cursor: default;
   opacity: 0.6;
+}
+/* "Weiter bearbeiten" for good no more: muted, its reason as easy to read
+ * as any note. */
+.row[data-off] {
+  opacity: 1;
+}
+.row[data-off] .rowLabel {
+  color: var(--text-muted);
 }
 .root .row:focus-visible {
   outline-offset: -2px;
@@ -876,6 +954,11 @@ a.row {
     align-self: start;
     margin: 0 -12px 0 0;
   }
+  .dates {
+    flex-direction: column;
+    margin-top: 10px;
+    font-size: 14px;
+  }
   .acts {
     margin-top: 24px;
   }
@@ -884,6 +967,7 @@ a.row {
   }
   .note,
   .error,
+  .exports,
   .exportPct {
     text-align: left;
   }

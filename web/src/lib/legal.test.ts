@@ -15,7 +15,17 @@ import { plLanding } from "@/i18n/messages/pl/landing";
 import { ptLanding } from "@/i18n/messages/pt/landing";
 import { ruLanding } from "@/i18n/messages/ru/landing";
 import { trLanding } from "@/i18n/messages/tr/landing";
-import { BACKUP_KEEP_DAYS, BETA_GRANT, mailto, NOTICE_MAIL, PROCESSORS, TRANSFER_BASIS } from "./legal";
+import {
+  BACKUP_KEEP_DAYS,
+  BETA_GRANT,
+  BETA_RETENTION_DAYS,
+  mailto,
+  NOTICE_MAIL,
+  PROCESSORS,
+  STORAGE_DAYS,
+  TRANSFER_BASIS,
+  VIDEO_RULES,
+} from "./legal";
 
 const LANDINGS: Record<string, Partial<Record<LandingKey, string>>> = {
   de: deLanding,
@@ -106,5 +116,31 @@ describe("BETA_GRANT: what the terms promise an approved address (the closed bet
     };
     expect(byDefault("CLEO_BETA_MINUTES")).toBe(BETA_GRANT.minutes);
     expect(byDefault("CLEO_BETA_MONTHS")).toBe(BETA_GRANT.months);
+  });
+});
+
+describe("the rules the terms and the privacy policy state are the server's defaults", () => {
+  const source = (file: string) => readFileSync(new URL(`../../../backend/${file}`, import.meta.url), "utf8");
+  const found = (text: string, re: RegExp) => {
+    const m = re.exec(text);
+    expect(m, String(re)).not.toBeNull();
+    return Number(m![1]);
+  };
+
+  it("STORAGE_DAYS: 30 days to edit, 90 for the finished video", () => {
+    const jobs = source("jobs.py");
+    expect(found(jobs, /"CLEO_EDIT_DAYS",\s*([\d.]+)/)).toBe(STORAGE_DAYS.edit);
+    expect(found(jobs, /"CLEO_KEEP_DAYS",\s*([\d.]+)/)).toBe(STORAGE_DAYS.keep);
+  });
+
+  it("BETA_RETENTION_DAYS: what holds while that rule is off", () => {
+    const jobs = source("jobs.py");
+    expect(jobs).toContain('os.environ.get("CLEO_DEFAULT_PLAN", "starter")');
+    expect(found(jobs, /\("starter",\s*(\d+)\)/)).toBe(BETA_RETENTION_DAYS);
+  });
+
+  it("VIDEO_RULES: 3 exports per video, every video at least 1 minute", () => {
+    expect(found(source("exports.py"), /"CLEO_EXPORTS_PER_VIDEO",\s*(\d+)/)).toBe(VIDEO_RULES.exports);
+    expect(found(source("accounts.py"), /MIN_CHARGE_S(?:: \w+)? = (\d+)/) / 60).toBe(VIDEO_RULES.minMinutes);
   });
 });

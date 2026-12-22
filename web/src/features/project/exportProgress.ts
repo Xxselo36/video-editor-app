@@ -23,9 +23,11 @@
  * Waiting in line, there is none: its place in line instead.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { timelineSeconds, toMsTime } from "@/features/jobs/projects";
+import { useNow } from "@/lib/useNow";
+import { toMsTime } from "@/features/jobs/days";
+import { timelineSeconds } from "@/features/jobs/projects";
 import type { JobStatus } from "@/features/jobs/types";
-import { shownPercent, useNow, type TimeLeft } from "@/features/jobs/workProgress";
+import { shownPercent, type TimeLeft } from "@/features/jobs/workProgress";
 import { renderedQuality, type Quality } from "./quality/quality";
 
 // ── the estimate ─────────────────────────────────────────────────────

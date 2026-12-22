@@ -22,8 +22,6 @@
  * goes unnoticed on the page.
  */
 
-import { AUTH_ENABLED } from "@/lib/auth";
-
 export const OPERATOR = {
   /** Natural person, or the company with its legal form ("… UG (haftungsbeschränkt)"). */
   name: "Selim Alcibuga",
@@ -54,25 +52,39 @@ export type LegalDoc = "imprint" | "privacy" | "terms";
 export const LEGAL_DRAFT: Readonly<Record<LegalDoc, boolean>> = { imprint: false, privacy: true, terms: true };
 
 /** "Stand" / "Last updated" of each legal text: the day what it says last
- *  changed. With accounts on the privacy policy and the terms are texts of
- *  their own (the closed beta), with a day of their own. */
+ *  changed. (With accounts on the privacy policy and the terms are texts
+ *  of their own, the closed beta's: a change to only one of them sets its
+ *  day alone, by AUTH_ENABLED.) */
 const NOV_30 = { de: "30. November 2026", en: "30 November 2026" };
 const DEC_22 = { de: "22. Dezember 2026", en: "22 December 2026" };
 export const LEGAL_UPDATED: Readonly<Record<LegalDoc, { de: string; en: string }>> = {
   imprint: NOV_30,
-  privacy: AUTH_ENABLED ? DEC_22 : NOV_30,
-  terms: AUTH_ENABLED ? DEC_22 : NOV_30,
+  privacy: DEC_22,
+  terms: DEC_22,
 };
 
 export const COPYRIGHT = "© 2026 CleoCuts";
 
 /**
- * Days an idle project is kept on the server, per plan (counted from
- * the last change). Must match PLAN_RETENTION_DAYS in backend/jobs.py.
- * The beta (no paid plans yet) runs every job on the Starter period.
+ * The storage rule as the terms and the privacy policy state it: days a
+ * project can be edited after its upload, and days its finished video
+ * stays after the last export. Those pages are built without asking the
+ * server, for the rule being on (CLEO_STORAGE_RULE=on). Must match
+ * CLEO_EDIT_DAYS and CLEO_KEEP_DAYS (their defaults: backend/jobs.py).
+ * The app itself names what GET /config says (lib/storageRule).
  */
-export const RETENTION_DAYS = { Starter: 14, Pro: 30, Studio: 90 } as const;
-export const BETA_RETENTION_DAYS = RETENTION_DAYS.Starter;
+export const STORAGE_DAYS = { edit: 30, keep: 90 } as const;
+
+/** While the storage rule is off (GET /config storage null): days a
+ *  project stays after its last change. Must match the default of
+ *  PLAN_RETENTION_DAYS in backend/jobs.py. */
+export const BETA_RETENTION_DAYS = 14;
+
+/** What the closed beta's terms say of every video: how often it can be
+ *  exported, and the least it counts of the month's minutes. Must match
+ *  CLEO_EXPORTS_PER_VIDEO (backend/exports.py) and CLEO_MIN_CHARGE_SECONDS
+ *  (backend/accounts.py; their defaults). The app names the server's. */
+export const VIDEO_RULES = { exports: 3, minMinutes: 1 } as const;
 
 /** What an approved address gets in the closed beta: minutes every month,
  *  for so many months from its first sign-in. Must match CLEO_BETA_MINUTES

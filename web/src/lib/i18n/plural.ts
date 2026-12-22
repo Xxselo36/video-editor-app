@@ -42,3 +42,19 @@ export function pluralCategory(lang: string, n: number): Intl.LDMLPluralRule {
 export function plural<T>(lang: string, n: number, forms: PluralForms<T>): T {
   return forms[pluralCategory(lang, n)] ?? forms.other;
 }
+
+const counts = new Map<string, Intl.NumberFormat>();
+
+/** A count in the UI language ("3", "1.200"). */
+export function fmtCount(n: number, lang: string): string {
+  let f = counts.get(lang);
+  if (!f) {
+    try {
+      f = new Intl.NumberFormat(lang);
+    } catch {
+      f = new Intl.NumberFormat("en");
+    }
+    counts.set(lang, f);
+  }
+  return f.format(n);
+}

@@ -308,14 +308,17 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
 // longer has a Done view of its own; once done the editor hands over to
 // the Vorschau's "Exportiert" screen, so these tests follow it there.
 test.describe("export sheet (editor v2)", V2, () => {
-  test("Export: cost, stage, then the Exportiert screen in the editor's place; Edit again from there", async ({ page, stub }) => {
+  test("Export: no line where no limit holds, the stage, then the Exportiert screen in the editor's place; Edit again from there", async ({ page, stub }) => {
     const job = await stub.seed("review_speech", { render_seconds: 4 });
     await openV2(page, job.id);
     await page.getByTestId("ed-export").click();
     const sheet = page.getByTestId("export-sheet");
     await expect(sheet).toHaveAttribute("data-phase", "confirm");
-    await expect(page.getByTestId("export-cost")).toHaveText("Free"); // billing off: no counter
     await expect(page.getByTestId("export-summary")).toContainText(/\d:\d\d/);
+    // Accounts off: no limit, so no line about exports and no waiting for one.
+    await expect(page.getByTestId("export-confirm")).toBeEnabled();
+    await expect(page.getByTestId("exports-note")).toHaveCount(0);
+    await expect(page.getByTestId("export-checking")).toHaveCount(0);
     await page.getByTestId("export-confirm").click();
     await expect(page.getByTestId("export-stage")).toContainText(/Saving|Starting|Preparing|Exporting|Finishing/, {
       timeout: 20_000,
@@ -381,7 +384,8 @@ test.describe("export sheet (editor v2)", V2, () => {
     const job = await stub.seed("review_speech", { spec: "ready" });
     await openV2(page, job.id);
     await page.getByTestId("ed-export").click();
-    await expect(page.getByTestId("export-cost")).toHaveText("Free · ready instantly");
+    await expect(page.getByTestId("export-sheet")).toHaveAttribute("data-phase", "confirm");
+    await expect(page.getByTestId("exports-note")).toHaveCount(0); // (accounts off: no limit)
     await page.getByTestId("export-confirm").click();
     // Instant: the same hand-off, at once.
     await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 15_000 });

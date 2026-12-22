@@ -215,7 +215,11 @@ test.describe("the closed beta: an approved account's minutes", () => {
     await expect(minutes).toContainText("86 of 300 min used");
     await expect(minutes).toContainText(`New minutes on ${await long(page, me.minutes!.period_end)}`);
     await expect(minutes.getByRole("progressbar", { name: "Minutes this period" })).toHaveAttribute("aria-valuenow", "29");
-    await expect(access).toContainText("Editing and exporting cost no minutes.");
+    // What counts, and the other rule of the closed beta (the server's numbers).
+    await expect(access.getByTestId("account-access-note")).toHaveText(
+      "What counts is the length of the videos you upload, at least 1 minute per video. " +
+        "Editing and exporting cost no minutes. You can export each video 3 times.",
+    );
     // Nothing is sold: no way to plans.
     await expect(page.locator('main a[href="/pricing"]')).toHaveCount(0);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
@@ -225,6 +229,27 @@ test.describe("the closed beta: an approved account's minutes", () => {
     await expect(page.getByTestId("settings-account")).toHaveText("Beta access");
     await onlyAsText(page.locator("body"), user.email!);
   });
+
+  for (const [holds, env, text] of [
+    [
+      "neither rule holds",
+      { CLEO_MIN_CHARGE_SECONDS: 0, CLEO_EXPORTS_PER_VIDEO: 0 },
+      "What counts is the length of the videos you upload. Editing and exporting cost no minutes.",
+    ],
+    [
+      "other numbers",
+      { CLEO_MIN_CHARGE_SECONDS: 90, CLEO_EXPORTS_PER_VIDEO: 5 },
+      "What counts is the length of the videos you upload, at least 1.5 minutes per video. " +
+        "Editing and exporting cost no minutes. You can export each video 5 times.",
+    ],
+  ] as const) {
+    test(`the account page says what the server holds: ${holds}`, TAG, async ({ page, stub }) => {
+      await stub.closedBeta(env);
+      await approved(page, stub);
+      await page.goto("/app/account");
+      await expect(page.getByTestId("account-access-note")).toHaveText(text, { timeout: 30_000 });
+    });
+  }
 
   test("the grant's last month: until when, and no new minutes promised", TAG, async ({ page, stub }) => {
     const user = await approved(page, stub, { ago: 350 * DAY, used: 60 });
@@ -503,10 +528,15 @@ test.describe("the closed beta on the pages around the app", () => {
       "en",
       ["CleoCuts is in a closed beta: only accounts whose e-mail address we have approved can upload and export videos.",
         "An approved e-mail address gets 300 minutes every month for 12 months, counted from the first sign-in with that address.",
+        "What counts is the length of the videos you upload, at least 1 minute per video; editing and exporting cost no minutes.",
+        "You can export each video 3 times. Failed and cancelled exports don't count.",
+        "For a new version you upload the video again; its length then counts again.",
         "We may withdraw an approval at any time."],
       ["Beta list: for the closed beta we keep, in our database, a list of the e-mail addresses we have approved",
         "including those of people who have no account yet",
         "An approved e-mail address stays on the list until the closed beta ends or you ask us to take it off.",
+        // The exports are counted per account, so the policy says so.
+        "how many minutes of video you upload each month, how often you export a video",
         // Nothing deletes an account's data by itself: only what is done is promised.
         "Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted",
         "loads that check (Turnstile) from Cloudflare"],
@@ -515,10 +545,14 @@ test.describe("the closed beta on the pages around the app", () => {
       "de",
       ["CleoCuts befindet sich in einer geschlossenen Beta: Videos hochladen und exportieren können nur Konten, deren E-Mail-Adresse wir freigeschaltet haben.",
         "Eine freigeschaltete E-Mail-Adresse bekommt 12 Monate lang jeden Monat 300 Minuten, gerechnet ab der ersten Anmeldung mit dieser Adresse.",
+        "Gezählt wird die Länge der hochgeladenen Videos, mindestens 1 Minute pro Video; Bearbeiten und Exportieren kosten keine Minuten.",
+        "Jedes Video kannst du 3-mal exportieren. Fehlgeschlagene und abgebrochene Exporte zählen nicht.",
+        "Für eine neue Version lädst du das Video noch einmal hoch; seine Länge zählt dann erneut.",
         "Wir können eine Freischaltung jederzeit zurücknehmen."],
       ["Beta-Liste: Für die geschlossene Beta führen wir in unserer Datenbank eine Liste der E-Mail-Adressen",
         "auch von Personen, die noch kein Konto haben",
         "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet oder du dich streichen lässt.",
+        "wie viele Videominuten du je Monat hochlädst, wie oft du ein Video exportierst",
         "Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen",
         "lädt diese Prüfung (Turnstile) von Cloudflare"],
     ],

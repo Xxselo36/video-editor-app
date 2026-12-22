@@ -2,8 +2,9 @@
  * What the signed-in account may do, read from GET /me (the closed beta,
  * backend/access.py me_fields): who it is to the upload card, the account
  * card and Settings (accessOf), whether the closed beta turns it away
- * (isClosedOut), whether it is the owner (isOwner: the dashboard), and
- * the minutes it has left (minutesOf).
+ * (isClosedOut), whether it is the owner (isOwner: the dashboard), the
+ * minutes it has left (minutesOf) and how often it can export each of its
+ * videos (exportsPerVideo).
  *
  * Nobody is locked out by mistake: only the server's own
  * `access.can_process === false` reads "none", and not while it couldn't
@@ -13,6 +14,7 @@
  * goes up.
  */
 import { toMs, type ApiTime, type Me } from "@/lib/account";
+import type { AppConfig } from "@/lib/config";
 
 export type Access =
   /** The owner: everything, and no minutes to run out of. */
@@ -53,6 +55,19 @@ export function isClosedOut(me: Me | null | undefined): boolean {
 /** The owner, whom the server's /admin routes answer. */
 export function isOwner(me: Me | null | undefined): boolean {
   return me?.admin === true;
+}
+
+/** How often this account can export each of its videos; null: no limit
+ *  holds for it (the owner, uploads that aren't counted, the limit
+ *  switched off) or the server hasn't said. The server's own rule
+ *  (backend/access.py exports_limited), for what knows no more of a video
+ *  than its row; what is left of an open one is GET /jobs/{id}'s
+ *  exports_left. */
+export function exportsPerVideo(me: Me | null | undefined, config: Pick<AppConfig, "exports_per_video">): number | null {
+  const access = me?.access;
+  if (!access || access.owner || whoUnknown(me)) return null;
+  const counted = (access.gate ?? "off") !== "off" || me?.billing?.enabled === true;
+  return counted ? (config.exports_per_video ?? null) : null;
 }
 
 export type MinutesLeft = {

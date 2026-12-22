@@ -13,8 +13,10 @@ import { currentLang, translate, type TFn } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { getMe, plansOffered, tooFewMinutes } from "@/lib/account";
 import { ApiError } from "@/lib/api";
+import { fmtLimit } from "@/lib/clock";
 import { DEFAULT_LIMITS } from "@/lib/config";
 import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
+import { fmtCount } from "@/lib/i18n/plural";
 import { fmtWhen, tooFewText } from "@/lib/minutes";
 
 /** English translator (analytics labels, notifications' fallbacks). */
@@ -133,7 +135,8 @@ export function toCoded(e: unknown): CodedError {
   return { code: clientErrorCode(e) };
 }
 
-/** The message placeholders of a code, from its params. */
+/** The message placeholders of a code, from its params ("": the answer
+ *  lacks what the sentence is about). */
 function vars(code: string, p: ErrorParams, lang: string): Record<string, string | number> {
   switch (code) {
     case "file_too_large":
@@ -144,6 +147,14 @@ function vars(code: string, p: ErrorParams, lang: string): Record<string, string
       return { min: num(p.min_seconds) ?? DEFAULT_LIMITS.min_seconds };
     case "usage_limit":
       return { time: fmtWhen(tooFewMinutes(p).resetsAt, lang) };
+    case "export_limit": {
+      const limit = num(p.limit);
+      return { limit: limit === null ? "" : fmtCount(limit, lang) };
+    }
+    case "timeline_too_long": {
+      const max = num(p.max_seconds);
+      return { max: max === null ? "" : fmtLimit(max) };
+    }
     default:
       return {};
   }
@@ -167,8 +178,9 @@ export function describeError(e: unknown, t: TFn, opts?: { v2?: boolean; lang?: 
   // new minutes come.
   if (code === "quota_exceeded" && !plansOffered(getMe())) return tooFewText(tooFewMinutes(p), getMe(), t, lang);
   const v = vars(code ?? "", p, lang);
-  // (The server always says from when on; no sentence with a hole in it.)
-  return v.time === "" ? t("app.errors.generic") : t(errorKey(code, opts), v);
+  // (The server always says from when on, how many, how long; no sentence
+  // with a hole in it.)
+  return Object.values(v).includes("") ? t("app.errors.generic") : t(errorKey(code, opts), v);
 }
 
 /** A failed job's message (GET /jobs/{id}, the status rows). */
