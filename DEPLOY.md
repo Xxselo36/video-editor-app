@@ -662,8 +662,9 @@ genannte Einstellung):
 - [ ] **Bot-Schutz** bei der Registrierung an (Attack protection → bot
       sign-up protection).
 - [ ] Registrierung **offen lassen**: keine Allowlist und kein
-      „Restricted“-Modus in Clerk. Freigegebene haben oft noch kein
-      Konto; wer frei ist, entscheidet die Beta-Liste im Dashboard.
+      „Restricted“-Modus in Clerk. Wer freigeschaltet ist, hat oft noch
+      kein Konto; über den Zugang entscheidet die Beta-Liste im
+      Dashboard, nicht Clerk.
 - [ ] Das Session-Token **nicht** um eine E-Mail erweitern: das Backend
       liest Adressen nur über die Clerk-API (Secret Key), nie aus dem
       Token.
