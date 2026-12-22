@@ -14,10 +14,13 @@ import {
 import { VideoModal } from "@/components/VideoModal";
 import { LanguageSwitcher, useLang, useT, type TFn } from "@/i18n";
 import { plural } from "@/lib/i18n/plural";
+import { sentences } from "@/lib/i18n/sentences";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { apiFetch, mediaUrl, useMediaReady, useMediaUrl } from "@/lib/api";
 import { fetchServerJobs, serverJobToLibraryEntry } from "@/lib/account";
 import { AccountMenu, PricingLink } from "@/components/auth/AccountMenu";
+import { deadlineOf, deadlineText, isSoon } from "./deadlines";
+import { buildProject, remoteFrom, type RemoteJob } from "./projects";
 
 function formatLabel(f: string, t: TFn): string {
   if (f === "primary") return t("library.format.primary");
@@ -43,8 +46,9 @@ export function LibraryPage() {
   const lang = useLang();
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
   const [playingJobId, setPlayingJobId] = useState<string | null>(null);
-  // expires_at from the server list (accounts on) — saves a GET per card.
-  const [serverExpiry, setServerExpiry] = useState<Record<string, number | null>>({});
+  // The server list's rows (accounts on): how long each project stays,
+  // without a GET per card.
+  const [serverRows, setServerRows] = useState<Record<string, RemoteJob>>({});
 
   useEffect(() => {
     if (!AUTH_ENABLED) {
@@ -64,7 +68,7 @@ export function LibraryPage() {
       }
       const done = list.filter((j) => j.has_output);
       const ids = new Set(done.map((j) => j.id));
-      setServerExpiry(Object.fromEntries(done.map((j) => [j.id, j.expires_at ?? null])));
+      setServerRows(Object.fromEntries(done.map((j) => [j.id, remoteFrom(j)])));
       setEntries(
         [...done.map(serverJobToLibraryEntry), ...local.filter((e) => !ids.has(e.jobId))].sort(
           (a, b) => b.timestamp - a.timestamp,
@@ -181,7 +185,7 @@ export function LibraryPage() {
               <LibraryCard
                 key={e.jobId}
                 entry={e}
-                expiresAt={serverExpiry[e.jobId]}
+                row={serverRows[e.jobId]}
                 onDelete={remove}
                 onPlay={setPlayingJobId}
               />
@@ -250,13 +254,13 @@ function EmptyState() {
 
 function LibraryCard({
   entry,
-  expiresAt,
+  row,
   onDelete,
   onPlay,
 }: {
   entry: LibraryEntry;
   /** Known from the server list (accounts on); undefined → ask per card. */
-  expiresAt?: number | null;
+  row?: RemoteJob;
   onDelete: (jobId: string) => void;
   onPlay: (jobId: string) => void;
 }) {
@@ -268,27 +272,37 @@ function LibraryCard({
   // Media URLs carry the per-user token when accounts are on: wait for it.
   const mediaReady = useMediaReady();
   const thumbSrc = useMediaUrl(entry.jobId, "thumbnail");
-  // Server-side lifetime: expires_at (unix s) or "gone" once deleted.
-  const [expiry, setExpiry] = useState<number | "gone" | null>(expiresAt ?? null);
+  // The project as the server has it (how long it stays), or "gone" once deleted.
+  const [asked, setAsked] = useState<RemoteJob | "gone" | null>(null);
   useEffect(() => {
-    if (expiresAt !== undefined) return;
+    if (row) return;
     let cancelled = false;
     apiFetch(`/jobs/${entry.jobId}`)
       .then(async (r) => {
         if (cancelled) return;
-        if (r.status === 404) setExpiry("gone");
+        if (r.status === 404) setAsked("gone");
         else if (r.ok) {
           const j = await r.json();
-          if (!cancelled && typeof j.expires_at === "number") setExpiry(j.expires_at);
+          if (!cancelled) setAsked(remoteFrom(j));
         }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [entry.jobId, expiresAt]);
+  }, [entry.jobId, row]);
+  const [now] = useState(() => Date.now());
+  const server = row ?? asked;
+  const remote = server === "gone" ? null : server;
+  // The storage rule's date, worded as on Projekte (./deadlines): how long
+  // the finished video stays (0: nothing is edited again from this page).
+  const project = remote && buildProject(entry.jobId, undefined, remote, { now });
+  const byRule = project?.editUntil !== undefined;
+  const gone = server === "gone" || (byRule && project?.state === "expired");
+  const date = project && byRule && !gone ? deadlineOf(project, now, 0) : null;
+  // Without the rule: the days until it goes.
   const daysLeft =
-    typeof expiry === "number" ? Math.ceil((expiry * 1000 - Date.now()) / 86400000) : null;
+    !byRule && typeof remote?.expiresAt === "number" ? Math.ceil((remote.expiresAt - now) / 86400000) : null;
   const hashtagLine = entry.socialHashtags
     .map((h) => `#${h.replace(/^#/, "")}`)
     .join(" ");
@@ -397,22 +411,26 @@ function LibraryCard({
           >
             {entry.filename || t("app.library.untitled")}
           </div>
-          {(expiry === "gone" || daysLeft !== null) && (
+          {(gone || date || daysLeft !== null) && (
             <div
               className="mt-1 text-[11px]"
               data-testid="library-card-expiry"
               style={{
                 color:
-                  expiry === "gone" || (daysLeft !== null && daysLeft <= 3)
+                  gone || (daysLeft !== null && daysLeft <= 3)
                     ? "var(--danger)"
-                    : "var(--text-muted)",
+                    : date && isSoon(date)
+                      ? "var(--warn)"
+                      : "var(--text-muted)",
               }}
             >
-              {expiry === "gone"
+              {gone
                 ? t("library.card.expired")
-                : daysLeft !== null && daysLeft <= 1
-                  ? t("library.card.expiresSoon")
-                  : t("library.card.expiresDays", { n: daysLeft ?? 0 })}
+                : date
+                  ? sentences(lang, ...deadlineText(date, t, lang))
+                  : daysLeft !== null && daysLeft <= 1
+                    ? t("library.card.expiresSoon")
+                    : t("library.card.expiresDays", { n: daysLeft ?? 0 })}
             </div>
           )}
         </div>
@@ -433,7 +451,7 @@ function LibraryCard({
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {expiry !== "gone" && mediaReady && mainOutputs.map((f) => (
+        {!gone && mediaReady && mainOutputs.map((f) => (
           <a
             key={f}
             href={mediaUrl(entry.jobId, "download", { format: f })}
@@ -457,7 +475,7 @@ function LibraryCard({
             ↓ {formatLabel(f, t)}
           </a>
         ))}
-        {expiry !== "gone" && entry.hookClips.length > 0 && (
+        {!gone && entry.hookClips.length > 0 && (
           <button
             onClick={() => setExpanded((v) => !v)}
             className="rounded-full px-3 py-1.5 text-xs transition-colors"
@@ -475,7 +493,7 @@ function LibraryCard({
         )}
       </div>
 
-      {expanded && expiry !== "gone" && mediaReady && entry.hookClips.length > 0 && (
+      {expanded && !gone && mediaReady && entry.hookClips.length > 0 && (
         <div
           className="mt-3 flex flex-col gap-2 pt-3"
           style={{ borderTop: "1px solid var(--border)" }}

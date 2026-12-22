@@ -311,6 +311,6 @@ export const hiEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "शुरू करें",
   "editor.loading": "एडिटर खुल रहा है…",
   "editor.expired.title": "यह प्रोजेक्ट अब मौजूद नहीं है",
-  "editor.expired.text": "प्रोजेक्ट 14 दिन बाद डिलीट हो जाते हैं। एडिट करने के लिए वीडियो फिर से अपलोड करें।",
+  "editor.expired.text": "प्रोजेक्ट {days} दिन बाद डिलीट हो जाते हैं। एडिट करने के लिए वीडियो फिर से अपलोड करें।",
   "editor.expired.back": "प्रोजेक्ट पर वापस जाएँ",
 };

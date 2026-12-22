@@ -17,6 +17,11 @@
  * goes to the row's way in. The menu (rename, delete) is on the
  * Vorschau. An expired row requests no frame.
  *
+ * Under the status line, while the storage rule holds: until when it can
+ * be edited, or how long its finished video stays (./deadlines), the last
+ * days in orange. Without the rule the status line ends with "Läuft in 3
+ * Tagen ab" in the last three days.
+ *
  * An upload waiting for "Let's go" (D3) says so and leads back to the
  * start screen ("Continue"), also once it failed (instead of "Try
  * again"). Its bytes all stored, it says "Uploaded": nothing goes on
@@ -29,7 +34,7 @@
  * A failure its message doesn't help with: "Report a problem" (e-mail).
  */
 import Link from "next/link";
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
 import { ArrowRight, ChevronRight, RotateCw, Trash2, Upload, X } from "lucide-react";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
@@ -40,6 +45,7 @@ import { getConfig } from "@/lib/config";
 import { describeError, refusesVideo, unexpectedFailure } from "@/lib/errors";
 import { OPERATOR } from "@/lib/legal";
 import { plural } from "@/lib/i18n/plural";
+import { sentenceGap } from "@/lib/i18n/sentences";
 import { formatPct } from "@/lib/percent";
 import { PRESETS, type PresetId } from "@/features/start/presets.legacy";
 import { handOver } from "@/features/start/handoff";
@@ -56,6 +62,7 @@ import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import { forgetArriving, isArriving } from "./arrive";
 import { DeleteDialog } from "./ProjectDialogs";
 import { getLocalJob, removeJob } from "./jobsStore";
+import { deadlineOf, deadlineText, isSoon } from "./deadlines";
 import { ProjectThumb } from "./ProjectThumb";
 import { daysLeft, displayName, formatDuration, relativeTime, type Project, type ProjectState } from "./projects";
 import { queueLine, timeLeft, usePercent, useWorkStart, workLine } from "./workProgress";
@@ -189,10 +196,14 @@ function useFresh(state: ProjectState): boolean {
 
 export function ProjectRow({
   p: project,
+  perVideo = null,
   onOpen,
   onDeleted,
 }: {
   p: Project;
+  /** How often this account can export each of its videos (lib/access
+   *  exportsPerVideo): used up, there is no more until when to edit it. */
+  perVideo?: number | null;
   onOpen: (href: string) => void;
   /** After the server removed it (the row's Delete, while Cleo works on it). */
   onDeleted?: (name: string) => void;
@@ -312,7 +323,9 @@ export function ProjectRow({
   const href = openHref(p);
   // Stored, waiting for "Let's go": not uploading any more.
   const stored = liveUpload ? liveUpload.uploaded : p.upload?.pct === 100;
-  const left = p.state === "expired" ? null : daysLeft(p.expiresAt, now);
+  const date = deadlineOf(p, now, perVideo === null ? null : Math.max(0, perVideo - p.rendersOk));
+  // (No storage rule: the day it goes, in its last three.)
+  const left = p.state === "expired" || p.editUntil !== undefined ? null : daysLeft(p.expiresAt, now);
   const expiring = left !== null && left <= 3 && (p.state === "exported" || p.state === "ready" || p.state === "edited");
   const uploading = p.state === "uploading";
   const pct = uploading ? (liveUpload?.pct ?? p.upload?.pct ?? 0) : p.progress;
@@ -604,6 +617,17 @@ export function ProjectRow({
             </span>
           )}
         </p>
+        {date && (
+          <p data-testid="job-card-date" className={s.date} data-kind={date.kind} data-soon={isSoon(date) || undefined}>
+            {/* (a sentence per span: a narrow row breaks between them) */}
+            {deadlineText(date, t, lang).map((sentence, i) => (
+              <Fragment key={i}>
+                {i > 0 && sentenceGap(lang)}
+                <span>{sentence}</span>
+              </Fragment>
+            ))}
+          </p>
+        )}
         {note && (
           <p data-testid="job-card-status" className={s.note} data-tone={noteTone}>
             {note}

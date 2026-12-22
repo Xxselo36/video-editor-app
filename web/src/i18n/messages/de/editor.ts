@@ -311,6 +311,6 @@ export const deEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "Los geht’s",
   "editor.loading": "Editor wird geöffnet…",
   "editor.expired.title": "Dieses Projekt gibt es nicht mehr",
-  "editor.expired.text": "Projekte werden nach 14 Tagen gelöscht. Lade das Video erneut hoch, um es zu bearbeiten.",
+  "editor.expired.text": "Projekte werden nach {days} Tagen gelöscht. Lade das Video erneut hoch, um es zu bearbeiten.",
   "editor.expired.back": "Zurück zu Projekten",
 };

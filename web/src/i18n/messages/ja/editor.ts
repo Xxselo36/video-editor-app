@@ -311,6 +311,6 @@ export const jaEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "始める",
   "editor.loading": "エディターを開いています…",
   "editor.expired.title": "このプロジェクトはもう存在しません",
-  "editor.expired.text": "プロジェクトは 14 日後に削除されます。編集するには動画をもう一度アップロードしてください。",
+  "editor.expired.text": "プロジェクトは {days} 日後に削除されます。編集するには動画をもう一度アップロードしてください。",
   "editor.expired.back": "プロジェクトに戻る",
 };

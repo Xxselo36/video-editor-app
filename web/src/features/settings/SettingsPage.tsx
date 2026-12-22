@@ -11,9 +11,8 @@
  *   Hilfe           the editor tour once more; feedback by e-mail
  *   App aufs Handy  phones and tablets, not in the installed app
  *                   (./InstallGroup)
- *   Deine Daten     where the projects are remembered, when they are
- *                   deleted by themselves, and deleting all of them
- *                   (./DeleteAll)
+ *   Deine Daten     where the projects are remembered, how long they are
+ *                   kept, and deleting all of them (./DeleteAll)
  *   Rechtliches     imprint, privacy, terms: the legal footer of the other
  *                   screens stays away here (app/globals.css)
  *   Konto & Abo     with accounts: email, plan and minutes, "Konto & Abo"
@@ -32,11 +31,13 @@ import {
   ChevronRight,
   Cloud,
   FileText,
+  Film,
   Flag,
   Globe,
   HardDrive,
   Mail,
   Mic,
+  Pencil,
   Play,
   Scissors,
   Signpost,
@@ -54,6 +55,7 @@ import { accessOf, minutesOf } from "@/lib/access";
 import { fmtMinutes, planName, useAuthState, useBillingConfig, useMe } from "@/lib/account";
 import { AUTH_ENABLED, CLOSED_BETA } from "@/lib/auth";
 import { BETA_RETENTION_DAYS, OPERATOR, mailto } from "@/lib/legal";
+import { useStorageRule } from "@/lib/storageRule";
 import { OwnerRow } from "@/features/admin/OwnerRow";
 import { isFirstOpen, resetTour } from "@/features/editor/v2/tour/firstRun";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
@@ -224,15 +226,18 @@ function FeedbackRow() {
   );
 }
 
-/** Deine Daten: where the projects are remembered, when they go by
- *  themselves (the backend's retention: days after the last change,
- *  every change counts; lib/legal), and all of them at once. */
+/** Deine Daten: where the projects are remembered, how long they are
+ *  kept (the storage rule: so long to edit from the upload, so long the
+ *  finished video from the last export; while it is off, days after the
+ *  last change, every change counts), and all of them at once. */
 function DataGroup() {
   const t = useT();
   const auth = useAuthState();
   const { me } = useMe();
   const config = useBillingConfig();
   const account = AUTH_ENABLED && auth.signedIn;
+  // (undefined: not known yet, no days named)
+  const rule = useStorageRule();
   // The beta runs every project on the Starter period; with billing on,
   // a project keeps the period of the plan it was uploaded with.
   const plan = me?.billing?.enabled && me.plan ? config?.plans.find((p) => p.id === me.plan) : undefined;
@@ -248,12 +253,30 @@ function DataGroup() {
           sub={t(account ? "app.settings.data.accountSub" : "app.settings.data.browserSub")}
         />
       </div>
-      <div className={s.row} data-testid="settings-data-retention">
-        <span className={s.tile} aria-hidden="true">
-          <Icon icon={CalendarClock} />
-        </span>
-        <Label name={t("app.settings.data.retention", { days })} sub={t("app.settings.data.retentionSub", { days })} />
-      </div>
+      {rule && (
+        <>
+          <div className={s.row} data-testid="settings-data-edit">
+            <span className={s.tile} aria-hidden="true">
+              <Icon icon={Pencil} />
+            </span>
+            <Label name={t("app.settings.data.edit", { days: rule.edit })} sub={t("app.settings.data.editSub")} />
+          </div>
+          <div className={s.row} data-testid="settings-data-videos">
+            <span className={s.tile} aria-hidden="true">
+              <Icon icon={Film} />
+            </span>
+            <Label name={t("app.settings.data.videos", { days: rule.keep })} sub={t("app.settings.data.videosSub")} />
+          </div>
+        </>
+      )}
+      {rule === null && (
+        <div className={s.row} data-testid="settings-data-retention">
+          <span className={s.tile} aria-hidden="true">
+            <Icon icon={CalendarClock} />
+          </span>
+          <Label name={t("app.settings.data.retention", { days })} sub={t("app.settings.data.retentionSub", { days })} />
+        </div>
+      )}
       <DeleteAllRow />
     </Group>
   );

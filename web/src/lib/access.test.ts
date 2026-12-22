@@ -5,7 +5,7 @@
 // /me that fails or takes its time. Only can_process: false is "none".
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeWindow, MemoryStorage } from "@/features/jobs/test-storage";
-import { accessOf, isClosedOut, isOwner, minutesOf } from "./access";
+import { accessOf, exportsPerVideo, isClosedOut, isOwner, minutesOf } from "./access";
 import type { Me, MeAccess } from "./account";
 
 // The store is read outside React here (useMe).
@@ -328,5 +328,30 @@ describe("GET /me as the app asks it", () => {
     await account.refreshMe();
     expect(account.useMe()).toEqual({ status: "ready", me: { auth_enabled: false } });
     expect(who()).toBe("unknown");
+  });
+});
+
+describe("exportsPerVideo: how often each of the account's videos can be exported", () => {
+  const three = { exports_per_video: 3 };
+  const me = (access: Partial<MeAccess>, billing = false): Me => ({
+    ...base("u1"),
+    billing: { enabled: billing, enforce: billing },
+    access: { gate: "on", can_process: true, sources: ["beta"], owner: false, ...access },
+  });
+
+  it("the server's number, where uploads are counted", () => {
+    expect(exportsPerVideo(me({}), three)).toBe(3);
+    expect(exportsPerVideo(me({ gate: "shadow" }), three)).toBe(3);
+    expect(exportsPerVideo(me({ gate: "off" }, true), three)).toBe(3);
+  });
+
+  it("none for the owner, with nothing counted, with the limit off, or while it isn't known", () => {
+    expect(exportsPerVideo(me({ owner: true, sources: ["owner"] }), three)).toBeNull();
+    expect(exportsPerVideo(me({ identity_unknown: true }), three)).toBeNull();
+    expect(exportsPerVideo(me({ gate: "off" }), three)).toBeNull();
+    expect(exportsPerVideo(me({}), { exports_per_video: null })).toBeNull();
+    expect(exportsPerVideo(me({}), {})).toBeNull();
+    expect(exportsPerVideo(base("u1"), three)).toBeNull();
+    expect(exportsPerVideo(null, three)).toBeNull();
   });
 });

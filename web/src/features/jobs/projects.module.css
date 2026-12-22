@@ -166,6 +166,22 @@
 .expiry {
   color: var(--warn);
 }
+/* Until when it can be edited, or how long its video stays: a line of
+   its own, brighter than when and how long. */
+.date {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+.date[data-soon] {
+  color: var(--warn);
+}
+.date > span {
+  display: inline-block;
+  text-wrap: balance;
+}
 .note {
   margin: 1px 0 0;
   font-size: 12.5px;

@@ -311,6 +311,6 @@ export const nlEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "Aan de slag",
   "editor.loading": "Editor wordt geopend…",
   "editor.expired.title": "Dit project bestaat niet meer",
-  "editor.expired.text": "Projecten worden na 14 dagen verwijderd. Upload de video opnieuw om hem te bewerken.",
+  "editor.expired.text": "Projecten worden na {days} dagen verwijderd. Upload de video opnieuw om hem te bewerken.",
   "editor.expired.back": "Terug naar projecten",
 };

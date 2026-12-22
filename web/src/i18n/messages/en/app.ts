@@ -55,6 +55,11 @@ export const enApp = {
   "app.settings.data.accountSub": "Your projects are kept in your account. You see them on every device you're signed in on.",
   "app.settings.data.retention": "Deleted after {days} days",
   "app.settings.data.retentionSub": "A project that isn't changed for {days} days is deleted automatically, videos included. Every change starts the {days} days again.",
+  // The same with the storage rule: two rows, their days from GET /config.
+  "app.settings.data.edit": "{days} days to edit",
+  "app.settings.data.editSub": "From the upload. Then we delete the recording and everything you haven't exported.",
+  "app.settings.data.videos": "Finished videos: {days} days",
+  "app.settings.data.videosSub": "From the last export. Until then you can download them.",
   "app.settings.deleteAll": "Delete all my projects",
   "app.settings.deleteAll.none": "No projects to delete.",
   "app.settings.deleteAll.done": "All projects deleted.",
@@ -491,6 +496,10 @@ export const enApp = {
   "app.projects.expiredNote": "Projects are deleted {days} days after their last change, files included.",
   "app.projects.allExpired.title": "Your projects were deleted after {days} days",
   "app.projects.allExpired.body": "Projects are kept for {days} days after their last change. Upload a video to start a new one.",
+  // The storage rule (GET /config storage): the recording {edit} days after the upload, the finished video {keep} days after the last export.
+  // Also under an expired project of the editor. Without the rule: the lines above.
+  "app.projects.allExpired.titleStorage": "Your projects were deleted",
+  "app.projects.storageNote": "We delete the recording {edit} days after the upload and the finished video {keep} days after the last export.",
   "app.projects.badge.uploadFailed": "Upload stopped",
   "app.projects.badge.checking": "Checking…",
   "app.projects.badge.processing": "Processing",
