@@ -88,6 +88,7 @@ export function downloadLabel(
   bytes: number | null,
   aspect: string | null,
   t: TFn,
+  lang: string,
   /** The export's quality (the main file's row only; null: unknown). */
   quality: Quality | null = null,
 ): string {
@@ -97,16 +98,18 @@ export function downloadLabel(
   else if (format === "primary") parts.push(t("app.done.video"));
   else parts.push(format);
   if (quality && format === "primary") parts.push(t(qualityLabel(quality)));
-  if (bytes && bytes > 0) parts.push(sizeText(bytes));
+  if (bytes && bytes > 0) parts.push(sizeText(bytes, lang));
   return parts.join(" · ");
 }
 
-export function sizeText(bytes: number): string {
+/** A file's size in the visitor's language: "12 MB", "1,4 MB", "2,0 Go". */
+export function sizeText(bytes: number, lang: string): string {
   const mb = bytes / (1024 * 1024);
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-  if (mb >= 10) return `${Math.round(mb)} MB`;
-  if (mb >= 1) return `${mb.toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  const say = (value: number, unit: string, digits: 0 | 1) =>
+    new Intl.NumberFormat(lang, { style: "unit", unit, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+  if (mb >= 1024) return say(mb / 1024, "gigabyte", 1);
+  if (mb >= 1) return say(mb, "megabyte", mb >= 10 ? 0 : 1);
+  return say(Math.max(1, bytes / 1024), "kilobyte", 0);
 }
 
 // ── the survey "Did you have to edit this video anywhere else?" ─────

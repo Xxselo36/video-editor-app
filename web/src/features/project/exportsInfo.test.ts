@@ -137,14 +137,24 @@ describe("editAgain: \"Weiter bearbeiten\" after an export", () => {
 
 describe("downloadLabel / sizeText", () => {
   it("names the frame, not 'Main edit'", () => {
-    expect(downloadLabel("primary", 12 * 1024 * 1024, "9:16", tEn)).toBe("9:16 · 12 MB");
-    expect(downloadLabel("16:9", 2.5 * 1024 * 1024, "9:16", tEn)).toBe("16:9 · 2.5 MB");
-    expect(downloadLabel("primary", null, "original", tEn)).toBe("Video");
+    expect(downloadLabel("primary", 12 * 1024 * 1024, "9:16", tEn, "en")).toBe("9:16 · 12 MB");
+    expect(downloadLabel("16:9", 2.5 * 1024 * 1024, "9:16", tEn, "en")).toBe("16:9 · 2.5 MB");
+    expect(downloadLabel("primary", null, "original", tEn, "en")).toBe("Video");
     // the export's quality on the main file's row only
-    expect(downloadLabel("primary", 12 * 1024 * 1024, "9:16", tEn, "720")).toBe("9:16 · 720p · 12 MB");
-    expect(downloadLabel("16:9", 2.5 * 1024 * 1024, "9:16", tEn, "720")).toBe("16:9 · 2.5 MB");
-    expect(sizeText(2 * 1024 ** 3)).toBe("2.0 GB");
-    expect(sizeText(300)).toBe("1 KB");
+    expect(downloadLabel("primary", 12 * 1024 * 1024, "9:16", tEn, "en", "720")).toBe("9:16 · 720p · 12 MB");
+    expect(downloadLabel("16:9", 2.5 * 1024 * 1024, "9:16", tEn, "en", "720")).toBe("16:9 · 2.5 MB");
+  });
+
+  it("the size in the visitor's language: its comma, its unit", () => {
+    const size = (bytes: number, lang: string) => sizeText(bytes, lang).replace(/\s/g, " ");
+    expect(size(2 * 1024 ** 3, "en")).toBe("2.0 GB");
+    expect(size(1.4 * 1024 ** 2, "en")).toBe("1.4 MB");
+    expect(size(300, "en")).toBe("1 kB");
+    expect(size(1.4 * 1024 ** 2, "de")).toBe("1,4 MB");
+    expect(size(12.3 * 1024 ** 2, "de")).toBe("12 MB");
+    expect(size(1.5 * 1024 ** 3, "fr")).toBe("1,5 Go");
+    expect(size(1.4 * 1024 ** 2, "ru")).toBe("1,4 МБ");
+    expect(size(1.4 * 1024 ** 2, "ko")).toBe("1.4MB");
   });
 });
 

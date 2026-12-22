@@ -78,7 +78,7 @@ export function QuickActions({
         >
           <Icon icon={Download} size={18} className={s.rowIcon} />
           <span className={s.rowLabel}>{t("app.done.download")}</span>
-          <span className={s.rowMeta}>{downloadLabel(d.format, d.bytes, job.output_aspect ?? null, t, renderedQuality(job))}</span>
+          <span className={s.rowMeta}>{downloadLabel(d.format, d.bytes, job.output_aspect ?? null, t, lang, renderedQuality(job))}</span>
         </a>
       ))}
       <CaptionFiles job={job} />

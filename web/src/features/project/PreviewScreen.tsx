@@ -934,7 +934,7 @@ export default function PreviewScreen({
             phone has it on its own download row). */}
         {!sharing && files.primary && (
           <p key="saveMeta" className={s.note} data-testid="done-download-meta">
-            {downloadLabel(files.primary.format, files.primary.bytes, job.output_aspect ?? null, t, renderedQuality(job))}
+            {downloadLabel(files.primary.format, files.primary.bytes, job.output_aspect ?? null, t, lang, renderedQuality(job))}
           </p>
         )}
         <div key="saveStatus" className={s.status} role="status">
