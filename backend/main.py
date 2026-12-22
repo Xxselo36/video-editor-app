@@ -123,8 +123,9 @@ from backend.auth import (
 )
 from backend.jobs import (
     DEFAULT_PLAN, EVENTS_KEEP_DAYS, PLAN_RETENTION_DAYS, RUNNING_STATUSES,
-    DuplicateKey, Job, expiry_time, new_job_id, retention_days, store,
-    timeline_seconds,
+    STORAGE_GRACE_S, DuplicateKey, Job, edit_days, end_of_editing, keep_days,
+    new_job_id, retention_days, storage_answer, storage_dates, storage_rule,
+    store, timeline_seconds,
 )
 from backend.pipeline import EXPORT_FORMATS, analyze_only
 from backend.security_headers import SecurityHeadersMiddleware
@@ -1325,7 +1326,8 @@ def _media_of(job: Job) -> list[str]:
     return entries
 
 
-def _delete_job(job, late: bool = False) -> None:
+def _delete_job(job, late: bool = False,
+                check: Callable[[Job], bool] | None = None) -> bool:
     """Remove a job: in one transaction its row goes and its media
     (jobs/{id}/ + the upload) are queued in media_gc — in EVERY store
     (store "": local, and R2 when configured), not only the job's: a
@@ -1349,11 +1351,15 @@ def _delete_job(job, late: bool = False) -> None:
     The row (with its tasks) goes before the local files: a task worker
     here whose workspace or upload then vanishes finds its task gone at
     its next heartbeat and stops quietly — the delete's own doing is
-    never reported as its failure."""
+    never reported as its failure.
+
+    With `check` the job goes only while check(job) says yes to its row as
+    it is by then (store.delete). False: it stays, nothing was deleted."""
     entries = _media_of(job)
     where = None  # every store (media.gc_stores)
     remote = _stop_remote_analysis(job.id)
-    store.delete(job.id, gc=entries, gc_store=where)
+    if not store.delete(job.id, gc=entries, gc_store=where, check=check):
+        return False
     if job.id and job.id not in _WORK_ROOT_RESERVED and "/" not in job.id:
         shutil.rmtree(_WORK_ROOT / job.id, ignore_errors=True)
         shutil.rmtree(_workspace(job.id), ignore_errors=True)
@@ -1367,6 +1373,7 @@ def _delete_job(job, late: bool = False) -> None:
     if (late or remote) and media.valid_job_id(job.id):
         _gc_later([media.job_prefix(job.id)], _late_write_gc_delay_s(),
                   store_=media.store_of(job))
+    return True
 
 
 def _ingest_gc_delay_s() -> float:
@@ -1433,19 +1440,28 @@ def delete_user_media(user_id: str) -> dict[str, int]:
     return out
 
 
+def _busy_job_ids() -> set[str]:
+    """Jobs the retention sweeps leave alone, whatever their status says:
+    a thread here still works on them, or a task of theirs isn't
+    settled."""
+    with _active_lock:
+        busy = set(_active_jobs)
+    if taskq.enabled():
+        busy |= _tasks().unsettled_job_ids()
+    return busy
+
+
 def purge_expired_jobs(now: float | None = None) -> int:
-    """Delete jobs idle longer than their plan's retention period
-    (backend.jobs.PLAN_RETENTION_DAYS; the privacy page states the same).
+    """The plan rule: delete jobs idle longer than their plan's retention
+    period (backend.jobs.PLAN_RETENTION_DAYS; the privacy page states the
+    same). While the storage rule holds, sweep_storage runs instead.
 
     Legacy jobs without updated_at get stamped now, so they get the
     full retention period instead of being wiped on the first sweep.
     Returns the number of deleted jobs.
     """
     now = time.time() if now is None else now
-    with _active_lock:
-        active = set(_active_jobs)
-    if taskq.enabled():
-        active |= _tasks().unsettled_job_ids()
+    active = _busy_job_ids()
     deleted = 0
     for job in store.retention_candidates(_retention_cutoff(now)):
         if job.id in active or job.status in ("processing", "pending"):
@@ -1454,6 +1470,10 @@ def purge_expired_jobs(now: float | None = None) -> int:
             store.update(job.id, updated_at=now)
             continue
         expires = job.expires_at()
+        if expires is not None and job.promised_until is not None:
+            # The storage rule held for it: its dates, and its hours after
+            # them, still do.
+            expires += STORAGE_GRACE_S
         if expires is None or expires > now:
             continue
         _delete_job(job)
@@ -1468,6 +1488,195 @@ def _retention_cutoff(now: float) -> float | None:
     days = [d for d in (retention_days(p) for p in (*PLAN_RETENTION_DAYS,
                                                      None)) if d > 0]
     return now - min(days) * 86400 if days else None
+
+
+# ── the storage rule's sweep (jobs.storage_rule, jobs.storage_dates) ──
+
+
+def _storage_due(job: Job, now: float) -> str | None:
+    """What the storage rule takes of `job` at `now`, STORAGE_GRACE_S
+    after its dates: "editing_over", the recording and everything only
+    editing needs; the whole project as "never_exported" or, with its
+    finished video, "video_over". None: nothing yet, or Cleo is working
+    on it."""
+    if job.status in RUNNING_STATUSES:
+        return None
+    dates = job.storage_dates()
+
+    def over(date: float | None) -> bool:
+        return date is not None and date + STORAGE_GRACE_S <= now
+    if over(dates.expires_at):
+        return "video_over" if dates.keep_until else "never_exported"
+    if dates.keep_until and not job.edit_ended_at and over(dates.edit_until):
+        return "editing_over"
+    return None
+
+
+class FinishedVideoMissing(RuntimeError):
+    """A project's editing is over, but its finished video isn't where its
+    row says."""
+
+
+def sweep_storage(now: float | None = None) -> dict[str, list[int]] | None:
+    """The storage rule's sweep, hourly in place of purge_expired_jobs
+    while the rule holds: ends the editing of exported projects
+    (_end_editing) and deletes whole ones (_delete_job), each once more
+    checked against its row as it is by then. In report mode it only
+    counts. A project that fails is tried again by the next sweep and
+    holds up none of the others; so does one whose finished video isn't
+    there: its recording is all that is left of it.
+
+    Returns {reason: [projects, bytes]} for _storage_due's reasons: what
+    it deleted, in report mode what it would — None while the rule is
+    off."""
+    rule = storage_rule()
+    if rule == "off":
+        return None
+    now = time.time() if now is None else now
+    busy = _busy_job_ids()
+    out = {"never_exported": [0, 0], "editing_over": [0, 0],
+           "video_over": [0, 0]}
+    failed: list[str] = []
+
+    def take(job: Job, why: str) -> bool:
+        if why == "editing_over":
+            return _end_editing(job, now)
+        return _delete_job(job, check=lambda cur: _storage_due(cur, now) == why)
+    # (one second more: the stores compare with "before")
+    for job_id in store.storage_candidates(
+            now - edit_days() * 86400 - STORAGE_GRACE_S + 1):
+        if job_id in busy:
+            continue
+        try:
+            job = store.get(job_id)
+            if job is None:
+                continue
+            if not job.updated_at:
+                # A legacy job without a date: its days begin now, as
+                # under the plan rule.
+                store.update(job.id, updated_at=now)
+                continue
+            if job.promised_until is None and job.expires_at() is not None:
+                # From before the rule: any write notes what it was
+                # promised until then (jobs._note_storage).
+                store.modify(job.id, lambda cur: {"updated_at": cur.updated_at})
+            why = _storage_due(job, now)
+            if why is None:
+                if job.edit_ended_at and rule == "on":
+                    _drop_edit_files(job)
+                continue
+            video = (job.output_keys or {}).get("primary")
+            if (why == "editing_over" and video
+                    and not media.exists(video, store=media.store_of(job))):
+                raise FinishedVideoMissing
+            stored, volume = _stored_bytes(job), _volume_bytes(job)
+            if rule == "on" and not take(job, why):
+                continue        # it changed, or another sweep took it
+        except Exception as e:
+            failed.append(type(e).__name__)
+            continue
+        out[why][0] += 1
+        out[why][1] += stored[0] + volume[0]
+        if why != "editing_over":
+            out[why][1] += stored[1] + volume[1]
+    said = ", ".join(f"{why} {n} project(s) {size} bytes"
+                     for why, (n, size) in out.items())
+    if rule == "report":
+        print(f"[retention] storage rule report: would delete {said}",
+              flush=True)
+    elif any(n for n, _size in out.values()):
+        print(f"[retention] storage rule on: deleted {said}", flush=True)
+    if failed:
+        _log_error(f"[retention] storage rule: {len(failed)} project(s) "
+                   f"failed ({', '.join(sorted(set(failed)))}), tried again "
+                   "at the next sweep")
+    return out
+
+
+def _end_editing(job: Job, now: float) -> bool:
+    """End the editing of an exported project: what remains is its
+    finished video. Its row says so first (store.end_editing), in one step
+    with the GC's order for the recording and the working files: an export
+    or an edit that comes before it wins, after it the stores refuse both
+    (jobs.editing_closed), and a sweep that dies from here on is finished
+    by the GC and by the next sweep. False: the project isn't due any
+    more, nothing was done."""
+    entries = [media.edit_entry(job.id), *_media_of(job)[1:]]
+
+    def change(cur: Job) -> dict | None:
+        if _storage_due(cur, now) != "editing_over":
+            return None
+        return end_of_editing(cur, now, _output_aspect(cur))
+    if store.end_editing(job.id, change, entries) is None:
+        return False
+    _drop_edit_files(job)
+    for entry in entries:
+        _gc_one(entry)
+    # And once more for a file that was on its way (a preview, a backfill),
+    # in rows of their own, as _delete_job's `late`.
+    for where in media.gc_stores(None):
+        _gc_later(entries[:1], _late_write_gc_delay_s(), store_=where)
+    return True
+
+
+def _drop_edit_files(job: Job) -> None:
+    """What the end of a project's editing deletes on this machine (its
+    media store is the GC's): the files of one from before the media store
+    but for its finished video, its upload, the proxy cached for the
+    editor. Every sweep comes back here until the project goes, so one
+    that died half-way is finished."""
+    for path in _volume_files(job)[0]:
+        _remove_upload(str(path))
+    _proxy_cache_drop(job.id)
+    if job.input_path:
+        store.modify(job.id, lambda cur: {"input_path": None,
+                                          "updated_at": cur.updated_at})
+
+
+def _volume_files(job: Job) -> tuple[dict[Path, int], dict[Path, int]]:
+    """The files on the work volume of a project from before the media
+    store, with its upload, and their sizes: ({only for editing}, {its
+    finished video: the formats, the bonus clips, the picture}). Told
+    apart by the file itself, not by its name; a second link to one counts
+    0 bytes."""
+    def ident(path: str | Path) -> tuple[int, int] | None:
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        return (st.st_dev, st.st_ino)
+    out = job.output_path
+    finished = {ident(p) for p in (
+        out, out and Path(out).with_name("cleo_thumbnail.jpg"),
+        *(job.outputs or {}).values(),
+        *(c.get("path") for c in job.hook_clips or ())) if p}
+    paths = [f for f in (_WORK_ROOT / job.id).rglob("*")
+             if f.is_file()] if media.valid_job_id(job.id) else []
+    if job.input_path and Path(job.input_path).is_file():
+        paths.append(Path(job.input_path))
+    sides: tuple[dict[Path, int], dict[Path, int]] = ({}, {})
+    seen: set[tuple[int, int] | None] = set()
+    for path in paths:
+        one = ident(path)
+        sides[one in finished][path] = (
+            0 if one is None or one in seen else path.stat().st_size)
+        seen.add(one)
+    return sides
+
+
+def _volume_bytes(job: Job) -> tuple[int, int]:
+    """_volume_files in bytes: (only for editing, finished video)."""
+    editing, finished = _volume_files(job)
+    return sum(editing.values()), sum(finished.values())
+
+
+def _stored_bytes(job: Job) -> tuple[int, int]:
+    """What `job` keeps in its media store, in bytes: (only for editing,
+    its finished video)."""
+    kept = job.finished_keys()
+    sizes = {k: int(v) for k, v in (job.media_bytes or {}).items()}
+    finished = sum(v for k, v in sizes.items() if k in kept)
+    return sum(sizes.values()) - finished, finished
 
 
 def _backup_tick() -> None:
@@ -1521,7 +1730,8 @@ def _cutover_watch() -> None:
 # superseded render or preview (+24 h: someone may still stream it) add
 # rows; the retention loop deletes what is due every _GC_TICK_S and
 # drops the row, or counts the failure (attempts) and tries again next
-# time. An entry is a `jobs/{id}/…` prefix (ends with "/") or one key.
+# time. An entry is a `jobs/{id}/…` prefix (ends with "/") or one key; the
+# end of a project's editing has one of its own (media.edit_entry).
 
 _GC_TICK_S = 300.0
 # Superseded renders / preview versions stay this long (a player may
@@ -1545,12 +1755,28 @@ def _gc_later(entries: list[str], delay_s: float = 0.0,
               flush=True)
 
 
+def _gc_edit_files(job_id: str, where: str | None) -> int:
+    """The GC's order for a project whose editing has ended
+    (media.edit_entry). Its row decides now, not the order: one open for
+    editing (a database restored from before the end) loses nothing.
+    Raises while the row can't be read."""
+    job = store.get(job_id)
+    if job is None and store.exists(job_id):
+        raise RuntimeError("its project can't be read")
+    if job is not None and not job.edit_ended_at:
+        return 0
+    return media.delete_edit_files(
+        job_id, media._job_keys(job) if job is not None else (), where)
+
+
 def _gc_one(entry: str, where: str | None = None) -> bool:
     """Delete one media_gc entry (in its store) now; drop its row on
     success, otherwise count the failure (the row's next try is pushed
     back, jobs.gc_backoff_s). True once it is gone."""
     try:
-        n = media.delete_any(entry, where)
+        edited = media.edit_entry_job(entry)
+        n = (_gc_edit_files(edited, where) if edited
+             else media.delete_any(entry, where))
     except Exception as e:
         try:
             attempts = store.gc_failed(entry, f"{type(e).__name__}: {e}",
@@ -1711,14 +1937,21 @@ def sweep_media_orphans(now: float | None = None) -> int:
     in every store — only where jobs/.owner is ours (_claim_store_owner),
     only well-formed job ids, existence checked on the raw row (a row
     get() can't read still owns its media), at most _orphan_max() per
-    run. Returns how many were queued."""
+    run. Returns how many were queued.
+
+    A project whose editing has ended has a row, so its finished video is
+    no orphan; a recording or a working file still there beside it is: the
+    GC's order for those (media.edit_entry) is given once more."""
     now = time.time() if now is None else now
     stores = ["local"] + (["r2"] if storage.r2_available() else [])
+    ended = [media.edit_entry(job.id) for job in store.list_all()
+             if job.edit_ended_at]
     cap = _orphan_max()
     queued = 0
     for where in stores:
         if not _claim_store_owner(where):
             continue
+        _gc_later(ended, store_=where)
         found = []
         for job_id, newest in media.list_job_prefixes(
                 where, skip=lambda j: (not media.valid_job_id(j)
@@ -1818,7 +2051,8 @@ def _hourly() -> None:
     # would make anyone notice (GET /status also says backup_stale after
     # 36 h).
     try:
-        n = purge_expired_jobs()
+        # The storage rule's sweep; the plan rule's while that is off.
+        n = purge_expired_jobs() if sweep_storage() is None else 0
         if n:
             print(f"[retention] deleted {n} expired job(s)", flush=True)
     except Exception as e:
@@ -2576,6 +2810,13 @@ def public_config() -> dict[str, Any]:
         # holds for a caller: exports_limit of GET /jobs/{id}.
         "exports_per_video": (exports.exports_per_video() or None
                               if auth.auth_enabled() else None),
+        # The storage rule (backend/jobs.py storage_rule): days a project
+        # can be edited after its upload, days its finished video stays
+        # after the last export. Projects carry edit_until / keep_until
+        # then. None: the rule is off, a project has expires_at only.
+        "storage": ({"edit_days": _plain(edit_days()),
+                     "keep_days": _plain(keep_days())}
+                    if storage_rule() != "off" else None),
         "billing": {"enabled": billing.enabled()},
         # Incident banner (UX20: admin-editable).
         "incident": None,
@@ -5706,6 +5947,8 @@ def list_jobs(request: Request, fields: str = "",
     out = []
     admin = _is_admin(user)
     keys = _SUMMARY_FIELDS if fields == "summary" else _LIST_FIELDS
+    if storage_rule() != "off":
+        keys += ("edit_until", "keep_until")
     for job in rows:
         d = job.to_dict(admin=admin)
         out.append({k: d.get(k) for k in keys})
@@ -5775,6 +6018,13 @@ def _status_rows(ids: list[str], user: User | None) -> dict:
         message = row["message"]
         if row["status"] == "error" and not _is_admin(user):
             message = errors.public_text(code, params)
+        dates = storage_dates(       # as Job.storage_dates
+            plan=row.get("plan"), created_at=row.get("created_at"),
+            updated_at=row["updated_at"],
+            promised_until=row.get("promised_until"),
+            exported_at=((row.get("exported_at") or row["updated_at"] or None)
+                         if has_output else None),
+            running=row["status"] in RUNNING_STATUSES)
         jobs.append({
             "id": job_id,
             "status": row["status"],
@@ -5799,7 +6049,8 @@ def _status_rows(ids: list[str], user: User | None) -> dict:
             "duration": row.get("duration") or None,
             "analysis_started_at": _as_seconds(row.get("analysis_started_at")),
             "created_at": row.get("created_at") or None,
-            "expires_at": expiry_time(row.get("plan"), row["updated_at"]),
+            "expires_at": dates.expires_at,
+            **storage_answer(dates),
             # The export's generation: the tile menu's download link.
             "renders_ok": int(row.get("renders_ok") or 0),
             # The Projects row: GET /jobs/{id}/poster has its picture
@@ -5830,7 +6081,8 @@ async def jobs_status(request: Request, ids: str = "",
     error_params, refunded, stage, stage_params, has_output, updated_at,
     preview_version, title, duration, analysis_started_at, created_at,
     expires_at, renders_ok, has_poster, output_seconds}], "missing": [ids
-    that don't exist or aren't the caller's]}. duration: the source's
+    that don't exist or aren't the caller's]} — with edit_until and
+    keep_until while the storage rule holds. duration: the source's
     length, from POST /jobs on (None while unknown); analysis_started_at:
     when the analysis (its current attempt) began, None before.
     has_poster: GET /jobs/{id}/poster has a
@@ -5878,6 +6130,8 @@ def _doc_refusal(e: edit_doc.DocError) -> ApiRefusal:
 
 
 def _no_doc(job: Job) -> ApiRefusal:
+    if job.edit_ended_at:
+        return ApiRefusal(410, "media_expired")
     if job.status in ("pending", "processing"):
         return ApiRefusal(409, "doc_not_ready")
     return ApiRefusal(404, "no_doc")
@@ -6666,9 +6920,12 @@ def admin_costs(x_admin_token: str = Header(default=""),
     (404) while that env var is unset. Storage is estimated for keeping
     each job's files for its plan's full retention period: the stored
     objects from job.media_bytes (R2 price when the media are in R2),
-    plus legacy local files. Egress: R2 serves for free; the API's
-    uploads of the analysis results (mezz / proxy / previews) and legacy
-    local files served from here are Railway egress.
+    plus legacy local files. While the storage rule holds: what only
+    editing needs for the edit days (also after its deletion: the job's
+    costs remember its size, edit_stored_bytes), the finished video for
+    its own days. Egress: R2 serves for free; the API's uploads of the
+    analysis results (mezz / proxy / previews) and legacy local files
+    served from here are Railway egress.
 
     spend_last_24h_usd: what the last 24 h cost as booked when it
     happened (costs.tracking, every stage), deleted jobs included — the
@@ -6711,11 +6968,22 @@ def admin_costs(x_admin_token: str = Header(default=""),
         for key, n in stored.items():
             files[key.removeprefix(prefix)] = n
         stored_bytes = sum(stored.values())
-        c["usd_storage"] = (
-            costs.storage_usd(size, retention_days(job.plan))
-            + costs.storage_usd(stored_bytes, retention_days(job.plan),
-                                rate="r2_gb_month" if r2
-                                else "railway_volume_gb_month"))
+        # What it stored for editing until that ended (end_of_editing).
+        gone = int(c.get("edit_stored_bytes") or 0)
+        rate = "r2_gb_month" if r2 else "railway_volume_gb_month"
+        if storage_rule() == "off":
+            c["usd_storage"] = (
+                costs.storage_usd(size, retention_days(job.plan))
+                + costs.storage_usd(stored_bytes, retention_days(job.plan),
+                                    rate=rate))
+        else:
+            editing, finished = _stored_bytes(job)
+            editing_here, finished_here = _volume_bytes(job)
+            c["usd_storage"] = (
+                costs.storage_usd(editing_here, edit_days())
+                + costs.storage_usd(finished_here, keep_days())
+                + costs.storage_usd(editing + gone, edit_days(), rate=rate)
+                + costs.storage_usd(finished, keep_days(), rate=rate))
         size += stored_bytes
         # Everything in the legacy job folder is sent to the browser at
         # least once (source + preview in the editor, the final
@@ -6724,12 +6992,12 @@ def admin_costs(x_admin_token: str = Header(default=""),
         # not what an analysis on Modal stored itself (modal_stored_bytes,
         # worker._analyze_remote; an estimate: a first preview the API
         # replaced later stays subtracted).
-        uploaded = max(0, sum(
+        uploaded = max(0, gone + sum(
             n for k, n in stored.items()
             if not k.removeprefix(prefix).startswith("r"))
             - int(c.get("modal_stored_bytes") or 0))
         c["usd_egress_est"] = costs.egress_usd(
-            served + (uploaded if r2 else stored_bytes))
+            served + (uploaded if r2 else stored_bytes + gone))
         total = c.get("usd_total", 0.0) + c["usd_storage"] + c["usd_egress_est"]
         # Minutes of analysed video: a job knows its length from POST
         # /jobs on, but counts here only once its analysis is done (its
@@ -8236,6 +8504,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
     # number is also the one whose segments end up in the store.
     with _EDIT_GUARD:
         if store.modify(job_id, _save) is None and not stale:
+            _refuse_ended(job_id)
             raise HTTPException(404, "job not found")
         if stale:
             raise ApiRefusal(409, "stale_rev", rev=_plain(stale["rev"]))
@@ -8294,7 +8563,8 @@ def post_phrases(job_id: str, payload: dict,
             stale = True
             return None
         return {"edited_phrases": cleaned, "edited_phrases_rev": rev}
-    store.modify(job_id, _save)
+    if store.modify(job_id, _save) is None:
+        _refuse_ended(job_id)
     if stale:
         return {"ok": True, "count": len(cleaned), "stale": True}
     return {"ok": True, "count": len(cleaned)}
@@ -8534,7 +8804,8 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
     # A new timeline, like a /edit-segments save: preview builds queued
     # for the one before are skipped (_rebuild_in_pool's seq check).
     with _EDIT_GUARD:
-        store.modify(job_id, _save)
+        if store.modify(job_id, _save) is None:
+            _refuse_ended(job_id)
         _EDIT_SEQ[job_id] = _EDIT_SEQ.get(job_id, 0) + 1
     return _job_preview_source(job), new_segments
 
@@ -9058,6 +9329,27 @@ def _after_analysis(job_id: str) -> None:
             print(f"[job {job_id}] {step.__name__} failed: {e}", flush=True)
 
 
+def _refuse_past_editing(job: Job) -> None:
+    """410 media_expired for reopening or exporting a project whose time
+    for editing is over: the storage rule's edit_until has passed, or its
+    recording is gone (Job.edit_ended_at). While it is being analysed or
+    exported, and after a failed analysis, the routes' own refusals."""
+    if job.status not in ("awaiting_review", "done"):
+        return
+    until = (job.storage_dates().edit_until if storage_rule() != "off"
+             else None)
+    if job.edit_ended_at or (until is not None and until <= time.time()):
+        raise ApiRefusal(410, "media_expired")
+
+
+def _refuse_ended(job_id: str) -> None:
+    """The store refused an edit or an export: 410 when it is because the
+    sweep ended the project's editing meanwhile (jobs.editing_closed)."""
+    cur = store.get(job_id)
+    if cur is not None:
+        _refuse_past_editing(cur)
+
+
 @app.post("/jobs/{job_id}/render")
 def post_render(job_id: str, payload: dict,
                 user: User | None = Depends(current_user)):
@@ -9092,6 +9384,7 @@ def post_render(job_id: str, payload: dict,
     those captions (exports.needs_editor: sentence edits without an edit
     doc)."""
     job = get_owned_job(job_id, user)
+    _refuse_past_editing(job)
     if job.status != "awaiting_review":
         raise HTTPException(409, f"job not in review state (status={job.status})")
     # Paid work needs access when it starts (D9): every export, the
@@ -9176,6 +9469,8 @@ def post_render(job_id: str, payload: dict,
                     **_render_start_fields(cur, v2, quality))
 
     def not_in_review() -> HTTPException:
+        # (410 when the sweep ended its editing meanwhile.)
+        _refuse_ended(job_id)
         cur = store.get(job_id)
         return HTTPException(
             409, f"job not in review state (status={cur.status if cur else None})")
@@ -9237,13 +9532,16 @@ def reopen_job(job_id: str, user: User | None = Depends(current_user)):
     """Edit a finished project again (flows.md §3.10): done →
     awaiting_review as a compare-and-set. Its export (output_keys,
     thumbnail, bonus clips, post text, SRT / VTT) stays downloadable
-    until the next export replaces it. The project's retention restarts
-    (expires_at follows updated_at). Already in review: the job as it is.
-    409 busy while it runs, 409 media_unavailable without its source,
-    410 media_expired past its retention, 409 not_editable after a
-    failed analysis, and 409 export_limit when the video has no export
-    left (_ExportRules, as POST /render): nobody edits for nothing."""
+    until the next export replaces it. The plan rule starts the project's
+    days again (expires_at follows updated_at), the storage rule doesn't.
+    Already in review: the job as it is. 409 busy while it runs, 409
+    media_unavailable without its source, 410 media_expired past its
+    retention (the storage rule: past edit_until, also in review), 409
+    not_editable after a failed analysis, and 409 export_limit when the
+    video has no export left (_ExportRules, as POST /render): nobody
+    edits for nothing."""
     job = get_owned_job(job_id, user)
+    _refuse_past_editing(job)
     if job.status == "awaiting_review":
         return _job_out(job, user)
     if job.status in ("pending", "processing"):
@@ -9268,7 +9566,8 @@ def reopen_job(job_id: str, user: User | None = Depends(current_user)):
                     **errors.stage_fields(errors.stage_message(
                         "analyze.done", "Ready for review")),
                     progress=100.0, **errors.no_error(), queue_position=None)
-    store.modify(job_id, change)
+    if store.modify(job_id, change) is None and not refused:
+        _refuse_ended(job_id)
     if refused and refused[0] != "awaiting_review":
         raise ApiRefusal(409, "busy", job_status=refused[0])
     _record_event("reopened", job_id, renders_ok=int(job.renders_ok or 0))

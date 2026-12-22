@@ -50,7 +50,7 @@ import shutil
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Collection
 
 from backend import storage
 
@@ -300,7 +300,7 @@ def delete_prefix(prefix: str, *, store: str | None = None) -> int:
     check_key(prefix)
     if not prefix.endswith("/"):
         raise ValueError(f"not a prefix: {prefix!r}")
-    if not gc_entry_ok(prefix):
+    if not gc_entry_ok(prefix) or edit_entry_job(prefix):
         raise ValueError(f"refusing to delete prefix {prefix!r}")
     if _where(prefix, store) == "r2":
         return storage.delete_prefix(prefix)
@@ -320,10 +320,13 @@ def delete_prefix(prefix: str, *, store: str | None = None) -> int:
 #   jobs/<id>/source.<ext>     a body upload
 #   jobs/<id>/fonts/<font>.<rev>.<ext>   a replaced CJK font subset
 #   jobs/<id>/filmstrip.jpg    a lazily made filmstrip its job didn't take
+#   jobs/<id>/edit/            no folder: what only editing needed
+#                              (edit_entry)
 #   uploads/[<user>/]<uuid32>.<ext>   a browser upload
 _GC_JOB = re.compile(
     r"^jobs/[0-9a-f]{12}/((r[0-9]+/)|preview/v[0-9]+\.mp4|source\.[a-z0-9]+"
-    r"|fonts/[a-z0-9-]+\.[0-9a-f]{8}\.(woff2|ttf|json)|filmstrip\.jpg)?$")
+    r"|fonts/[a-z0-9-]+\.[0-9a-f]{8}\.(woff2|ttf|json)|filmstrip\.jpg"
+    r"|edit/)?$")
 _GC_UPLOAD = re.compile(
     r"^uploads/([A-Za-z0-9_-]+/)?[0-9a-f]{32}\.[a-z0-9]+$")
 
@@ -332,6 +335,47 @@ def gc_entry_ok(entry: Any) -> bool:
     """Is `entry` something the media GC may delete (see above)?"""
     return isinstance(entry, str) and bool(
         _GC_JOB.match(entry) or _GC_UPLOAD.match(entry))
+
+
+# The end of a project's editing (main._end_editing): one GC entry for the
+# recording and the working files — everything the job has outside its
+# render folders (r<g>/, which have entries of their own), whatever it is
+# called, except the keys the job still points to when the GC gets there
+# (the poster of an export without a picture). It isn't deleted like the
+# others: delete_edit_files.
+_EDIT_ENTRY = re.compile(r"^jobs/([0-9a-f]{12})/edit/$")
+_RENDER_FILE = re.compile(r"^jobs/[0-9a-f]{12}/r[0-9]+/")
+
+
+def edit_entry(job_id: str) -> str:
+    return job_prefix(job_id) + "edit/"
+
+
+def edit_entry_job(entry: str) -> str | None:
+    """The job of an edit_entry; None for every other GC entry."""
+    m = _EDIT_ENTRY.match(entry)
+    return m.group(1) if m else None
+
+
+def delete_edit_files(job_id: str, keep: Collection[str],
+                      store: str | None = None) -> int:
+    """Carry out a job's edit_entry in the row's store (gc_stores): every
+    file it has there outside its render folders goes, except `keep`, the
+    keys it still points to. Returns how many went. Raises."""
+    prefix = job_prefix(job_id)
+    n = 0
+    for where in gc_stores(store):
+        if where == "r2":
+            keys = [o["key"] for o in storage.list_r2(prefix)]
+        else:
+            root = local_path(prefix)
+            keys = [prefix + f.relative_to(root).as_posix()
+                    for f in root.rglob("*") if f.is_file()]
+        for key in keys:
+            if key not in keep and not _RENDER_FILE.match(key):
+                delete(key, store=where)
+                n += 1
+    return n
 
 
 def gc_stores(store: str | None) -> list[str]:

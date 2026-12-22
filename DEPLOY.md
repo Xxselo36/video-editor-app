@@ -559,7 +559,8 @@ gewählt ist):
   als abgebucht (+5 s): die Länge im Datei-Header kann gefälscht sein.
   Exporte kosten nie Minuten, dafür ist ihre Zahl pro Video begrenzt
   (Abschnitt 13). Ein Downgrade ändert die Aufbewahrung bestehender
-  Projekte nicht.
+  Projekte nicht. Mit der Speicherregel (Abschnitt 14) ist die Aufbewahrung
+  in allen Plänen gleich.
 - **Käufe ohne unseren Checkout** (Payment Links, im Dashboard angelegte
   Abos) werden keinem Account zugeordnet: die User-ID in den Metadaten
   muss vom Backend signiert sein. Kauft jemand trotzdem so, im
@@ -1354,8 +1355,9 @@ der Weg von Hand.
    (2 d / 1 d) bleibt es bei 23 h, bis die neuen angewendet sind
    (Workflow "R2 setup", mode=apply).
    **Keine** Alters-Regel auf `jobs/` (R2 zählt das Objektalter, die
-   Aufbewahrung die Untätigkeit — aktive Projekte verlören sonst ihre
-   Medien). Gelöscht wird über die Warteschlange `media_gc` (10.7).
+   Aufbewahrung die Untätigkeit bzw. den Upload und den letzten Export,
+   Abschnitt 14 — Projekte verlören sonst ihre Medien). Gelöscht wird
+   über die Warteschlange `media_gc` (10.7).
 5. **Prüfen** (auf dem eigenen Rechner mit den Railway-`R2_*`-Werten als
    Env-Vars, oder in der Railway-Shell):
    `python -m backend.r2_setup --check --origin https://cleocuts.com`.
@@ -1525,7 +1527,9 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
 - **Nur erlaubte Keys werden gelöscht:** `jobs/<id>/`, `jobs/<id>/r<n>/`,
   `jobs/<id>/preview/v<n>.mp4`, `jobs/<id>/source.<ext>` und
   `uploads/[<user>/]<uuid>.<ext>`. Alles andere (z. B. `jobs/`,
-  `uploads/`, `backups/`) wird abgelehnt und geloggt.
+  `uploads/`, `backups/`) wird abgelehnt und geloggt. `jobs/<id>/edit/`
+  ist kein Ordner, sondern der Auftrag aus Abschnitt 14: alles außerhalb
+  von `r<n>/`, worauf das Projekt nicht mehr zeigt.
 - **Waisen-Check (nur mit `CLEO_MEDIA_ORPHAN_SWEEP=1`, wöchentlich,
   frühestens eine Woche nach dem Einschalten):** `jobs/{id}/`-Präfixe
   ohne Job-Zeile in *dieser* Datenbank, deren neuestes Objekt > 2 Tage
@@ -2070,7 +2074,9 @@ gerade), 409 `media_unavailable` (Original weg), 410 `media_expired`
 (Aufbewahrung abgelaufen), 409 `not_editable` (Analyse war
 fehlgeschlagen), 409 `export_limit` (alle Exporte verbraucht: niemand
 bearbeitet umsonst). Das Wiederöffnen startet die Aufbewahrungsfrist neu
-(`expires_at` folgt `updated_at`) — gehört in die FAQ.
+(`expires_at` folgt `updated_at`) — gehört in die FAQ. Mit der
+Speicherregel (Abschnitt 14) nicht mehr: dort zählen Upload und letzter
+Export.
 
 **Untertitel-Technik bei Nochmal bearbeiten (UT4-Pinning):** ein Projekt
 behält die Technik seines **ersten** Exports bei jedem weiteren Export.
@@ -2167,3 +2173,107 @@ von vorn, keine Wochenpause. `POST /feedback` → Job-Event
 Export (braucht die versionierte Einwilligung aus UX14), „Jetzt
 herunterladen“ in der Fertig-Mail (UX13), „Nochmal bearbeiten“ im ⋯-Menü
 der Projekt-Kacheln (UX12).
+
+## 14. Speicherregel: 30 Tage bearbeiten, 90 Tage fertiges Video (`CLEO_STORAGE_RULE`)
+
+Für alle Pläne gleich:
+
+- **30 Tage ab dem Upload** kann ein Projekt bearbeitet und exportiert
+  werden. Danach gehen die Aufnahme und alles, was nur der Editor braucht
+  (Arbeitsdateien, Transkript, Schnitte, Vorschau). Wurde es exportiert,
+  bleibt das fertige Video mit Vorschaubild, Titel, Post-Text und
+  Untertitel-Dateien.
+- **90 Tage nach dem letzten erfolgreichen Export** geht das Projekt ganz.
+  Nie exportiert: am Ende der 30 Tage.
+- **Niemand verliert Zeit:** ein Projekt, das beim Einschalten schon da
+  ist, behält das spätere von beiden Daten — dem bisher zugesagten (letzte
+  Änderung + 14/30/90 Tage je Plan) und dem neuen.
+- **Gelöscht wird erst 36 Stunden nach dem Datum.** Dann ist der gezeigte
+  Tag überall auf der Welt vorbei. Wiederöffnen und Exportieren lehnt der
+  Server ab dem Datum selbst ab (410 `media_expired`).
+- Läuft gerade eine Analyse oder ein Export, wartet der Lauf, bis sie
+  fertig sind. Ein zum Bearbeiten geöffnetes Projekt mit früherem Export
+  wird wieder „fertig“ mit diesem Export.
+
+| Variable (Railway) | Default | Wirkung |
+|---|---|---|
+| `CLEO_STORAGE_RULE` | `off` | `off`: die bisherige Regel, nichts ändert sich. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
+| `CLEO_EDIT_DAYS` | `30` | Tage zum Bearbeiten, ab dem Upload. Unsinn, 0 und weniger zählen als 30. Vorsicht: ein kleinerer Wert gilt sofort auch für vorhandene Projekte |
+| `CLEO_KEEP_DAYS` | `90` | Tage für das fertige Video, ab dem letzten erfolgreichen Export. Unsinn, 0 und weniger zählen als 90. Vorsicht wie oben |
+| `CLEO_RETENTION_DAYS` | leer | Notbremse für beide Regeln: `0` = kein Projekt wird je gelöscht (`GET /config` meldet dann `"storage": null`) |
+
+In den Antworten: `edit_until` und `keep_until` (Unix-Sekunden,
+`keep_until` ist `null` ohne Export) an `GET /jobs/{id}`, den Statuszeilen
+und der Projektliste; `GET /config` → `"storage": {"edit_days": 30,
+"keep_days": 90}`. Bei `off` fehlen die beiden Felder und `storage` ist
+`null`. `expires_at` bleibt und heißt: dann geht das ganze Projekt.
+
+### 14.1 Einschalten — Schritt für Schritt
+
+Jede geänderte Variable startet das Backend neu (10.1): am besten nachts.
+
+1. **Code deployen, Variable nicht setzen.** Es ändert sich nichts; ab
+   jetzt merkt sich jedes Projekt, wann sein letzter Export fertig war.
+   Einen Tag warten und prüfen, dass das nächtliche Backup da ist (Log
+   `[backup] Postgres backup uploaded to R2: …`, 8.4).
+2. **Website:** die Version deployen, die beide Daten zeigt, und die Texte
+   anpassen — Preise, Einstellungen, Projektliste, AGB und
+   Datenschutzerklärung nennen heute 14/30/90 Tage nach der letzten
+   Änderung (`web/src/lib/legal.ts`).
+3. **`CLEO_STORAGE_RULE=report`** (nicht im selben Schritt wie der Code:
+   der alte Container, der noch kurz weiterläuft, kennt die Regel nicht).
+   Direkt nach dem Start und dann stündlich steht im Log eine Zeile:
+   `[retention] storage rule report: would delete never_exported 3 project(s) 5123456789 bytes, editing_over 5 project(s) 9123456789 bytes, video_over 0 project(s) 0 bytes`
+   — nie exportierte Projekte, die ganz gehen; exportierte, deren Aufnahme
+   geht; Projekte, deren fertiges Video geht.
+4. **Zwei, drei Tage beobachten**, nicht länger: solange löscht keine
+   Regel, der Speicher wächst. Die Zahlen sollen zu dem passen, was du
+   erwartest (Projekte, deren Datum mehr als 36 Stunden vorbei ist), und
+   die Fehlerzeile aus 14.2 soll nicht kommen. Zwei Projekte in der App
+   ansehen: ein frisches, ein älteres mit späterem Datum.
+5. **`CLEO_STORAGE_RULE=on`.** Der erste Lauf direkt nach dem Start löscht
+   das, was die letzte `report`-Zeile nannte. Log:
+   `[retention] storage rule on: deleted …` (gleiche Form; nur wenn etwas
+   ging). Danach ein exportiertes Projekt prüfen, dessen 30 Tage vorbei
+   sind: Ansehen, Download und Untertitel-Dateien gehen, „Nochmal
+   bearbeiten“ sagt, dass es abgelaufen ist.
+
+### 14.2 So wird gelöscht
+
+Eine Aufnahme geht nur, wenn das fertige Video wirklich da ist. Dann sagt
+die Datenbank in **einem** Schritt, dass das Bearbeiten vorbei ist (nur
+wenn das Datum dann noch vorbei ist und nichts läuft), und nimmt die
+Dateien in die Warteschlange `media_gc` auf. Ab da nimmt sie keine
+Änderung, keinen Export und kein Wiederöffnen mehr an. Danach gehen die
+Dateien — in R2, im lokalen Medien-Ordner und auf dem Volume, wenn das
+Projekt noch von dort ist. Bricht ein Lauf ab, macht die Warteschlange
+(alle 5 min) bzw. der nächste Lauf weiter; ein zweiter Durchgang gut zwei
+Stunden später nimmt mit, was gerade noch gespeichert wurde. Der Auftrag
+fasst `r<n>/` (die Exporte) nie an. Auf Modal liegt nichts von einem
+Projekt. Der wöchentliche Waisen-Check (10.7, wenn eingeschaltet) sieht
+bei solchen Projekten nach, ob noch etwas von der Aufnahme übrig ist. Die
+nächtlichen Datenbank-Backups enthalten das Transkript noch höchstens 15
+Tage (8.4), wie bei jedem gelöschten Projekt.
+
+Scheitert ein Projekt, steht `[retention] storage rule: N project(s)
+failed (…), tried again at the next sweep` im Log (Fehler-Level); die
+anderen gehen trotzdem. `FinishedVideoMissing` in der Klammer heißt: das
+fertige Video fehlt im Speicher, die Aufnahme bleibt deshalb liegen.
+
+### 14.3 Zurück
+
+- **Etwas stimmt nicht:** `CLEO_STORAGE_RULE=report`. Es wird nichts mehr
+  gelöscht, die gezeigten Daten gelten weiter. `off` hält dagegen nichts
+  an: dann löscht wieder die alte Regel. Projekte, für die die
+  Speicherregel schon galt, behalten auch dann mindestens ihr gezeigtes
+  Datum.
+- **Gar nichts mehr löschen, nach keiner Regel:** `CLEO_RETENTION_DAYS=0`.
+- **Code von vor dieser Version zurückholen** (Railway → Redeploy): vorher
+  `CLEO_RETENTION_DAYS=0` setzen. Der alte Code kennt die neuen Daten
+  nicht und löscht 14/30/90 Tage nach der letzten Änderung, auch ein
+  Video, dem 90 Tage zugesagt sind. `[media] GC STUCK — jobs/…/edit/` in
+  seinem Log ist harmlos und erledigt sich nach dem Vorwärts-Deploy.
+- **Gelöschtes kommt nicht zurück.** Nach einem zurückgespielten
+  Datenbank-Backup stehen Projekte, deren Bearbeitung seitdem endete,
+  kurz wieder offen da; ihre Aufnahme fehlt. Der nächste Lauf schließt
+  sie.

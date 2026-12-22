@@ -658,20 +658,36 @@ def doc_offset_ms(job: Any) -> float:
         return 0.0
 
 
+def _played_units(snapshot: dict[str, Any]) -> list[dict]:
+    """The units of an export_captions() snapshot in OUTPUT time ("id":
+    their place in it), those its clips leave out dropped."""
+    from backend import timeline_map
+    clips = [{"start": c[0], "end": c[1], "speed": c[2]}
+             for c in snapshot.get("clips") or [] if len(c) >= 3]
+    words = [{"id": i, "text": u[0], "start": u[1], "end": u[2]}
+             for i, u in enumerate(snapshot.get("units") or []) if len(u) >= 3]
+    return timeline_map.map_to_output(
+        clips, words, float(snapshot.get("offset_ms") or 0))["words"]
+
+
+def played_captions(snapshot: dict[str, Any] | None) -> dict[str, Any] | None:
+    """An export_captions() snapshot without the units its clips leave
+    out: what a project keeps of it once its editing has ended
+    (jobs.end_of_editing). Its caption_cues are the same."""
+    if not isinstance(snapshot, dict):
+        return None
+    units = snapshot.get("units") or []
+    return {**snapshot, "units": [units[i] for i in sorted(
+        u["id"] for u in _played_units(snapshot))]}
+
+
 def caption_cues(snapshot: dict[str, Any] | None) -> list[tuple[float, float, list[str]]]:
     """Cues (start, end, lines) in OUTPUT time of an export_captions()
     snapshot: units outside the kept clips dropped, ≤ 42 characters per
     line, ≤ 2 lines, a new cue after a sentence end, at every cut and
     past CUE_MAX_S."""
-    from backend import timeline_map
     if not isinstance(snapshot, dict):
         return []
-    clips = [{"start": c[0], "end": c[1], "speed": c[2]}
-             for c in snapshot.get("clips") or [] if len(c) >= 3]
-    words = [{"id": i, "text": u[0], "start": u[1], "end": u[2]}
-             for i, u in enumerate(snapshot.get("units") or []) if len(u) >= 3]
-    mapped = timeline_map.map_to_output(clips, words,
-                                        float(snapshot.get("offset_ms") or 0))
     cues: list[tuple[float, float, list[str]]] = []
     lines: list[str] = []
     start = end = 0.0
@@ -683,7 +699,7 @@ def caption_cues(snapshot: dict[str, Any] | None) -> list[tuple[float, float, li
             cues.append((start, end, lines))
         lines = []
 
-    for w in mapped["words"]:
+    for w in _played_units(snapshot):
         text = " ".join(str(w["text"]).split())
         if not text:
             continue
