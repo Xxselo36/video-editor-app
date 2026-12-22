@@ -1,11 +1,13 @@
 "use client";
+import { KeyRound } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { LogoWord } from "@/components/Logo";
+import { Icon } from "@/components/ui/Icon";
 import { LanguageSwitcher, useT } from "@/i18n";
 import { useAuthState } from "@/lib/account";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { AUTH_TEST } from "@/lib/auth";
+import { AUTH_TEST, CLOSED_BETA } from "@/lib/auth";
 
 const ClerkAuthForm = dynamic(() => import("./ClerkAuthForm"), {
   ssr: false,
@@ -15,6 +17,30 @@ const ClerkAuthForm = dynamic(() => import("./ClerkAuthForm"), {
 const MockSignIn = AUTH_TEST
   ? dynamic(() => import("./MockAuthProvider").then((m) => m.MockSignIn), { ssr: false })
   : null;
+
+// Stands for the bold lead in the translated sentence (as TermsNotice's link).
+const SLOT = "\u0000";
+
+/** The closed beta, before anyone makes an account for nothing: an account
+ *  alone can't upload. It offers no way to ask for access (there is none:
+ *  the owner approves addresses). */
+function ClosedBetaNote() {
+  const t = useT();
+  const [before, after = ""] = t("app.auth.closedBeta", { title: SLOT }).split(SLOT);
+  return (
+    <p
+      data-testid="closed-beta-note"
+      className="flex items-start gap-3 text-pretty rounded-2xl border border-[color-mix(in_srgb,var(--brand)_35%,var(--border))] bg-[color-mix(in_srgb,var(--brand)_8%,var(--surface-1))] px-4 py-3.5 text-sm leading-normal text-[var(--text-body)]"
+    >
+      <Icon icon={KeyRound} size={18} className="mt-0.5 text-[var(--brand-hover)]" />
+      <span className="min-w-0">
+        {before}
+        <strong className="font-semibold text-[var(--text-strong)]">{t("app.auth.closedBetaTitle")}</strong>
+        {after}
+      </span>
+    </p>
+  );
+}
 
 /** Page shell around Clerk's <SignIn>/<SignUp> (sign-in / sign-up routes),
  *  with the legal footer (imprint, privacy and terms before signing up). */
@@ -37,10 +63,12 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           <p className="max-w-sm text-center text-sm" style={{ color: "var(--text-body)" }}>
             {t("app.auth.loadFailed")}
           </p>
-        ) : MockSignIn ? (
-          <MockSignIn mode={mode} />
         ) : (
-          <ClerkAuthForm mode={mode} />
+          // One column, as wide as the form (25rem at most).
+          <div className="flex w-full max-w-[400px] flex-col gap-4">
+            {CLOSED_BETA && <ClosedBetaNote />}
+            {MockSignIn ? <MockSignIn mode={mode} /> : <ClerkAuthForm mode={mode} />}
+          </div>
         )}
       </main>
       <SiteFooter />

@@ -59,10 +59,20 @@ function useClerkLocalization(lang: Lang): LocalizationResource | undefined {
   return loc?.lang === lang ? loc.res : undefined;
 }
 
-// Matches the app's dark violet palette (globals.css).
+// As tall as the app's own controls, for a finger (Clerk's are 32 px).
+const TALL = { minHeight: "2.75rem" };
+
+// Matches the app's dark violet palette (globals.css; the variables have to
+// be colours Clerk can parse, so they repeat the tokens' values).
+// colorPrimary is Clerk's links and focus: --brand-hover, 6.9:1 on the card
+// (--brand-solid is 3.3:1 there), with dark text wherever Clerk fills
+// something with it. The forms' main button is the app's own: white on
+// --brand-solid (5.7:1; on --brand it is 4.23:1, under AA), without Clerk's
+// ring and sheen.
 const APPEARANCE = {
   variables: {
-    colorPrimary: "#8b5cf6",
+    colorPrimary: "#a78bfa",
+    colorPrimaryForeground: "#0b0a10",
     colorBackground: "#131217",
     colorForeground: "#f5f3fa",
     colorMutedForeground: "#8b869a",
@@ -70,6 +80,23 @@ const APPEARANCE = {
     colorInputForeground: "#f5f3fa",
     colorNeutral: "#f5f3fa",
     borderRadius: "0.75rem",
+  },
+  elements: {
+    formButtonPrimary: {
+      ...TALL,
+      backgroundColor: "var(--brand-solid)",
+      color: "white",
+      "&:hover, &:focus, &:active": { backgroundColor: "var(--brand-solid-hover)" },
+      "&::after": { display: "none" },
+      // (As specific as Clerk's own rules for them.)
+      "&&&&": {
+        boxShadow: "none",
+        "&:focus-visible": { outline: "2px solid var(--brand-hover)", outlineOffset: "2px" },
+      },
+    },
+    formFieldInput: TALL,
+    socialButtonsBlockButton: TALL,
+    socialButtonsIconButton: TALL,
   },
 };
 
