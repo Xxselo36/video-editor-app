@@ -6,7 +6,6 @@ import { LANGS, loadLang, translate, type Lang, type TFn } from "@/i18n";
 import type { ExportFields } from "@/features/jobs/types";
 import {
   aroundFigures,
-  clock,
   downloadLabel,
   editAgain,
   exportLine,
@@ -32,16 +31,6 @@ afterAll(() => {
 const left = (n: number): ExportFields => ({ exports_limit: 3, exports_left: n });
 /** No limit holds: accounts off, the owner; a server from before it says nothing. */
 const NO_LIMIT: ExportFields[] = [{ exports_limit: null, exports_left: null }, {}];
-
-describe("clock", () => {
-  it("m:ss, rounding up", () => {
-    expect(clock(45)).toBe("0:45");
-    expect(clock(44.2)).toBe("0:45");
-    expect(clock(180)).toBe("3:00");
-    expect(clock(3725)).toBe("1:02:05");
-    expect(clock(-3)).toBe("0:00");
-  });
-});
 
 describe("exportLine: under Exportieren", () => {
   it("3 and 2 left: how many", () => {

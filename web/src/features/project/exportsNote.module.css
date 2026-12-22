@@ -14,12 +14,6 @@
 .line[data-kind="last"] b {
   color: var(--warn);
 }
-/* Two sentences break between them, not inside one (unless a narrow
- * column has no room for it). */
-.sentence {
-  display: inline-block;
-  text-wrap: balance;
-}
 
 /* None left: in place of the button. */
 .box {

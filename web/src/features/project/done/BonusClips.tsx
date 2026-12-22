@@ -9,8 +9,8 @@ import { PRESS } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
+import { fmtLength } from "@/lib/clock";
 import type { JobStatus } from "@/features/jobs/types";
-import { clock } from "../exportsInfo";
 import { downloadHref } from "./useShareFile";
 
 export function BonusClips({
@@ -46,7 +46,7 @@ export function BonusClips({
             <div className="mb-0.5 flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--text-strong)]">{h.title}</span>
               <span className="flex items-center gap-1 text-xs tabular-nums text-[var(--text-muted)]">
-                {clock(h.end - h.start)}
+                {fmtLength(h.end - h.start)}
                 <Icon icon={Download} size={13} />
               </span>
             </div>

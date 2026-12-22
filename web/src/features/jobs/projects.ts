@@ -595,15 +595,6 @@ export function analysisEta(duration: number | null, picture?: VideoPicture | nu
   return Math.round(ETA.fixed + ETA.fixedPerRate * (r - 1) + ETA.perSecond * r * duration);
 }
 
-/** m:ss (h:mm:ss over an hour). */
-export function formatDuration(s: number): string {
-  const total = Math.round(s);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const sec = String(total % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-}
-
 /** "vor 5 Min.", "gestern" in the UI language (Intl.RelativeTimeFormat,
  *  short); `justNow` under a minute. */
 export function relativeTime(ms: number, lang: string, now: number, justNow: string): string {

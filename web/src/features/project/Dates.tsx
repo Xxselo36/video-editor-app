@@ -7,8 +7,8 @@
  */
 import { CalendarClock, Film, Pencil } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
+import { Sentences } from "@/components/ui/Sentences";
 import { useLang, useT } from "@/i18n";
-import { sentences } from "@/lib/i18n/sentences";
 import { deadlineText, isSoon, type Deadline } from "@/features/jobs/deadlines";
 import s from "./preview.module.css";
 
@@ -23,7 +23,9 @@ export function Dates({ dates }: { dates: Deadline[] }) {
       {dates.map((d) => (
         <li key={d.kind} data-kind={d.kind} data-soon={isSoon(d) || undefined}>
           <Icon icon={ICONS[d.kind]} size={14} />
-          <span>{sentences(lang, ...deadlineText(d, t, lang, "video"))}</span>
+          <span>
+            <Sentences parts={deadlineText(d, t, lang, "video")} />
+          </span>
         </li>
       ))}
     </ul>

@@ -13,7 +13,7 @@ import { currentLang, translate, type TFn } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes, getMe, plansOffered, tooFewMinutes } from "@/lib/account";
 import { ApiError } from "@/lib/api";
-import { fmtLimit } from "@/lib/clock";
+import { fmtLength } from "@/lib/clock";
 import { DEFAULT_LIMITS } from "@/lib/config";
 import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
 import { fmtCount } from "@/lib/i18n/plural";
@@ -161,7 +161,7 @@ function vars(code: string, p: ErrorParams, lang: string): Record<string, string
     }
     case "timeline_too_long": {
       const max = num(p.max_seconds);
-      return { max: max === null ? "" : fmtLimit(max) };
+      return { max: max === null ? "" : fmtLength(max) };
     }
     default:
       return {};

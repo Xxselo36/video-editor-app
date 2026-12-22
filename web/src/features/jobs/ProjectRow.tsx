@@ -34,18 +34,19 @@
  * A failure its message doesn't help with: "Report a problem" (e-mail).
  */
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
 import { ArrowRight, ChevronRight, RotateCw, Trash2, Upload, X } from "lucide-react";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
+import { Sentences } from "@/components/ui/Sentences";
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes } from "@/lib/account";
+import { fmtLength } from "@/lib/clock";
 import { getConfig } from "@/lib/config";
 import { describeError, refusesVideo, unexpectedFailure } from "@/lib/errors";
 import { OPERATOR } from "@/lib/legal";
 import { plural } from "@/lib/i18n/plural";
-import { sentenceGap } from "@/lib/i18n/sentences";
 import { formatPct } from "@/lib/percent";
 import { PRESETS, type PresetId } from "@/features/start/presets.legacy";
 import { handOver } from "@/features/start/handoff";
@@ -64,7 +65,7 @@ import { DeleteDialog } from "./ProjectDialogs";
 import { getLocalJob, removeJob } from "./jobsStore";
 import { deadlineOf, deadlineText, isSoon } from "./deadlines";
 import { ProjectThumb } from "./ProjectThumb";
-import { daysLeft, displayName, formatDuration, relativeTime, type Project, type ProjectState } from "./projects";
+import { daysLeft, displayName, relativeTime, type Project, type ProjectState } from "./projects";
 import { queueLine, timeLeft, usePercent, useWorkStart, workLine } from "./workProgress";
 import s from "./projects.module.css";
 
@@ -333,7 +334,7 @@ export function ProjectRow({
   // The file is stored and POST /jobs went out: the job may exist — no
   // cancel any more.
   const starting = uploading && Boolean(liveUpload?.starting || p.upload?.starting);
-  const length = p.length ? formatDuration(p.length) : null;
+  const length = p.length ? fmtLength(p.length) : null;
   const when = p.createdAt ? relativeTime(p.createdAt, lang, now, t("app.relative.justNow")) : null;
   const joined = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
 
@@ -619,13 +620,7 @@ export function ProjectRow({
         </p>
         {date && (
           <p data-testid="job-card-date" className={s.date} data-kind={date.kind} data-soon={isSoon(date) || undefined}>
-            {/* (a sentence per span: a narrow row breaks between them) */}
-            {deadlineText(date, t, lang).map((sentence, i) => (
-              <Fragment key={i}>
-                {i > 0 && sentenceGap(lang)}
-                <span>{sentence}</span>
-              </Fragment>
-            ))}
+            <Sentences parts={deadlineText(date, t, lang)} />
           </p>
         )}
         {note && (

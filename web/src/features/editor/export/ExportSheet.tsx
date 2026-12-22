@@ -27,12 +27,13 @@ import { useEffect, useId, useRef } from "react";
 import { useLang, useT } from "@/i18n";
 import { useMediaReady } from "@/lib/api";
 import { AUTH_ENABLED } from "@/lib/auth";
+import { fmtLength } from "@/lib/clock";
 import { stageText } from "@/lib/errors";
 import { formatPct } from "@/lib/percent";
 import { workLine } from "@/features/jobs/workProgress";
 import { downloadHref } from "@/features/project/done/useShareFile";
 import { useExportProgress } from "@/features/project/exportProgress";
-import { clock, exportLine } from "@/features/project/exportsInfo";
+import { exportLine } from "@/features/project/exportsInfo";
 import { ExportsNote } from "@/features/project/ExportsNote";
 import { QualityPicker } from "@/features/project/quality/QualityPicker";
 import { qualitiesOf } from "@/features/project/quality/quality";
@@ -108,7 +109,7 @@ export function ExportSheet({
   // With accounts on it may be the last one: the button waits for the answer.
   const waiting = AUTH_ENABLED && !flow.checked;
   const frame = aspect ?? job?.output_aspect ?? null;
-  const summary = [frame && frame !== "original" ? frame : null, clock(seconds)].filter(Boolean).join(" · ");
+  const summary = [frame && frame !== "original" ? frame : null, fmtLength(seconds)].filter(Boolean).join(" · ");
 
   const title =
     phase === "done"

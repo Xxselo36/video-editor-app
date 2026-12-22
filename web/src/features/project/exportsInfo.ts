@@ -16,15 +16,6 @@ import { dayText } from "@/features/jobs/deadlines";
 import type { ExportFields } from "@/features/jobs/types";
 import { qualityLabel, type Quality } from "./quality/quality";
 
-/** m:ss (h:mm:ss from an hour), the seconds rounded up. */
-export function clock(seconds: number): string {
-  const s = Math.max(0, Math.ceil(seconds - 1e-9));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const ss = String(s % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
-}
-
 export type ExportsLeft = { left: number; total: number };
 
 /** The video's exports still to come, null where no limit holds. */

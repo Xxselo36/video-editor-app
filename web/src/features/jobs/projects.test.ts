@@ -12,7 +12,6 @@ import {
   capLocal,
   daysLeft,
   displayName,
-  formatDuration,
   MAX_LOCAL,
   mergeLocal,
   mergeProjects,
@@ -388,13 +387,6 @@ describe("what a row shows", () => {
     expect(row({}).hasPoster).toBe(false);
     const p = mergeProjects([local("a")], new Map([["a", row({ id: "a", has_poster: true })]]), null, { now: NOW })[0];
     expect(p.hasPoster).toBe(true);
-  });
-
-  it("formatDuration: m:ss, h:mm:ss over an hour", () => {
-    expect(formatDuration(0)).toBe("0:00");
-    expect(formatDuration(104.4)).toBe("1:44");
-    expect(formatDuration(59.6)).toBe("1:00");
-    expect(formatDuration(3725)).toBe("1:02:05");
   });
 
   it("relativeTime: short, in the language; just now under a minute", () => {

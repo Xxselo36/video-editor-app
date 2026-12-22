@@ -12,13 +12,11 @@
 import { TriangleAlert } from "lucide-react";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
-import { useLang } from "@/i18n";
-import { sentenceGap } from "@/lib/i18n/sentences";
+import { Sentences } from "@/components/ui/Sentences";
 import { aroundFigures, type ExportLine } from "./exportsInfo";
 import s from "./exportsNote.module.css";
 
 export function ExportsNote({ line, id, className }: { line: ExportLine; id?: string; className?: string }) {
-  const lang = useLang();
   if (line.kind === "none") {
     return (
       <div id={id} className={cx(s.box, className)} data-testid="exports-note" data-kind="none">
@@ -33,18 +31,16 @@ export function ExportsNote({ line, id, className }: { line: ExportLine; id?: st
   const [before, figures, after] = line.kind === "left" ? aroundFigures(line.text) : ["", line.text, ""];
   return (
     <p id={id} className={cx(s.line, className)} data-testid="exports-note" data-kind={line.kind}>
-      {/* (a line breaks between the two sentences, not inside one) */}
-      <span className={s.sentence}>
-        {before}
-        <b>{figures}</b>
-        {after}
-      </span>
-      {line.hint && (
-        <>
-          {sentenceGap(lang)}
-          <span className={s.sentence}>{line.hint}</span>
-        </>
-      )}
+      <Sentences
+        parts={[
+          <>
+            {before}
+            <b>{figures}</b>
+            {after}
+          </>,
+          line.hint,
+        ]}
+      />
     </p>
   );
 }

@@ -17,7 +17,7 @@
  * access.spec.
  */
 import type { Locator, Page } from "@playwright/test";
-import { horizontalOverflow, jobCard } from "./support/app";
+import { horizontalOverflow, jobCard, LANG_KEY } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testEmail, type Stub, type TestUser } from "./support/fixtures";
 import { holdRequests, tapDownload, TOUR_DONE, vorschau } from "./support/vorschau";
@@ -388,6 +388,17 @@ test.describe("30 days to edit, the finished video 90 days after the last export
     await expect(dates(page)).toHaveText(["Will be deleted in 2 days. Not exported yet."]);
     expect(await colour(dates(page).first())).toBe(await orange(page));
     await onFirstScreen(page, "preview-title", "preview-dates", "preview-finish", "exports-note", "preview-refine");
+    // German has no room for both sentences beside the video: the line breaks
+    // between them, neither is torn apart.
+    await page.evaluate((key) => localStorage.setItem(key, "de"), LANG_KEY);
+    await open(page, soon.id, "ready");
+    await expect(dates(page)).toHaveText(["Wird in 2 Tagen gelöscht. Noch nicht exportiert."]);
+    const lines = await dates(page)
+      .first()
+      .locator("span > span")
+      .evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))));
+    expect(lines).toEqual([1, 1]);
+    await page.evaluate((key) => localStorage.setItem(key, "en"), LANG_KEY);
 
     await open(page, done.id, "done");
     await expect(dates(page)).toHaveText([
