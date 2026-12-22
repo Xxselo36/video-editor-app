@@ -6,7 +6,8 @@
  * the minutes it has left (minutesOf).
  *
  * Nobody is locked out by mistake: only the server's own
- * `access.can_process === false` reads "none". No answer yet, a failed
+ * `access.can_process === false` reads "none", and not while it couldn't
+ * read the account's address yet (whoUnknown). No answer yet, a failed
  * one, an older backend and accounts off all read "unknown", and the app
  * goes on as before; the server refuses what it has to before a byte
  * goes up.
@@ -28,11 +29,18 @@ export type Access =
 export function accessOf(me: Me | null | undefined): Access {
   const access = me?.access;
   if (!access) return "unknown";
-  if (access.can_process === false) return "none";
+  if (access.can_process === false) return whoUnknown(me) ? "unknown" : "none";
   if (access.owner) return "owner";
   if (access.sources?.includes("plan")) return "plan";
   if (access.sources?.includes("beta")) return "beta";
   return "unknown";
+}
+
+/** The server doesn't know yet who this is (Clerk didn't answer it): an
+ *  approved address or the owner's, as far as it can tell. It is asked
+ *  again by itself (lib/account). */
+export function whoUnknown(me: Me | null | undefined): boolean {
+  return me?.access?.identity_unknown === true;
 }
 
 /** The closed beta's own no (the server's 403 no_access): no access, and

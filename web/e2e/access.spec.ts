@@ -506,7 +506,10 @@ test.describe("the closed beta on the pages around the app", () => {
         "We may withdraw an approval at any time."],
       ["Beta list: for the closed beta we keep, in our database, a list of the e-mail addresses we have approved",
         "including those of people who have no account yet",
-        "An approved e-mail address stays on the list until the closed beta ends or you ask us to take it off."],
+        "An approved e-mail address stays on the list until the closed beta ends or you ask us to take it off.",
+        // Nothing deletes an account's data by itself: only what is done is promised.
+        "Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted",
+        "loads that check (Turnstile) from Cloudflare"],
     ],
     [
       "de",
@@ -515,7 +518,9 @@ test.describe("the closed beta on the pages around the app", () => {
         "Wir können eine Freischaltung jederzeit zurücknehmen."],
       ["Beta-Liste: Für die geschlossene Beta führen wir in unserer Datenbank eine Liste der E-Mail-Adressen",
         "auch von Personen, die noch kein Konto haben",
-        "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet oder du dich streichen lässt."],
+        "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet oder du dich streichen lässt.",
+        "Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen",
+        "lädt diese Prüfung (Turnstile) von Cloudflare"],
     ],
   ] as const) {
     test(`terms and privacy (${lang}): the closed beta, its minutes, the list of addresses; no plans, no payments`, PHONE, async ({ page }) => {

@@ -56,8 +56,9 @@ backend/admin_api.py code against:
   is_owner(user), is_owner_id(user_id), owner_ids()
   limits_exempt(user)          the per-account limits don't apply (D8)
   job_plan(ent)                the plan a job gets from its charge
-  no_access_error(), no_access_code()
+  no_access_error(user), no_access_code()
                                "signed in, no access" (D3)
+  identity_unknown(user_id)    wanted, but never read yet (Clerk fails)
   allowance_minutes(user_id)   the cost guard's monthly minutes M (D6)
   budget_scope(user_id)        whose spend those budgets count (the
                                accounts of one beta grant share them)
@@ -101,7 +102,7 @@ from fastapi import HTTPException
 from backend import accounts, billing, errors, identity
 from backend.accounts import BetaGrant, Entitlement  # noqa: F401 (re-exported)
 from backend.auth import (SERVICE_USER, User, anon_claim_until,
-                          anon_claims_open, auth_enabled)
+                          anon_claims_open, auth_enabled, test_auth_enabled)
 from backend.jobs import DEFAULT_PLAN, store
 
 # The plan the owner's jobs get (the best queue priority, 90-day
@@ -171,6 +172,16 @@ def identity_wanted() -> bool:
                                or bool(identity.owner_emails()))
 
 
+def identity_unknown(user_id: str) -> bool:
+    """Wanted, but this account's address was never read: every Clerk
+    lookup of it failed so far (a wrong CLERK_SECRET_KEY, Clerk down). It
+    may be the owner or an approved address, so nothing may read as "not
+    in the beta" yet. Cached data only. Test auth (never in production)
+    asks nobody: an account without an address is known to have none."""
+    return (identity_wanted() and not test_auth_enabled()
+            and identity.cached(user_id).checked_at is None)
+
+
 def _signed_in(user: User, now: float | None = None) -> identity.Identity:
     """The identity of `user`, resolved (cached, or looked up once
     CLEO_IDENTITY_TTL_S has passed), and — a verified address on the
@@ -212,11 +223,16 @@ def no_access_code() -> str:
     return "subscription_required" if billing.enabled() else "no_access"
 
 
-def no_access_error() -> HTTPException:
+def no_access_error(user: User | None = None) -> HTTPException:
     """no_access_code() as the HTTP refusal: 403 no_access, or 402
-    subscription_required with billing on (the body it always had)."""
+    subscription_required with billing on (the body it always had). While
+    it isn't known who `user` is (identity_unknown): 503 server_busy,
+    try again once the lookup may run again."""
     if no_access_code() == "subscription_required":
         return _quota_error("subscription_required")
+    if user is not None and identity_unknown(user.id):
+        return HTTPException(503, "server_busy", headers={
+            "Retry-After": str(math.ceil(identity.LOOKUP_BACKOFF_S))})
     return HTTPException(403, "no_access")
 
 
@@ -235,7 +251,7 @@ def _access_refusal(user: User | None) -> HTTPException | None:
     if user.is_service:
         return None
     if _entitlement_of(user) is None:
-        return no_access_error()
+        return no_access_error(user)
     return None
 
 
@@ -276,7 +292,7 @@ def _minutes_refusal(user: User, duration: float) -> HTTPException | None:
     needed_seconds, resets_at when new minutes come), or None."""
     ent = _entitlement_of(user)
     if ent is None:
-        return no_access_error()
+        return no_access_error(user)
     if ent.unlimited:
         return None
     now = time.time()
@@ -311,7 +327,8 @@ def upload_soft_check(user: User | None, duration: float) -> None:
         return
     if binding:
         raise refusal
-    if _code_of(refusal) != no_access_code():  # check() recorded that one
+    # (No access: check() recorded that one.)
+    if _code_of(refusal) == "quota_exceeded":
         _record_shadow(user, "upload", refusal.status_code, _code_of(refusal))
 
 
@@ -657,7 +674,9 @@ def me_fields(user: User, ent: Any = _UNSET) -> dict[str, Any]:
     off, or billing on) and something grants access; with billing off
     too. `ent`: the entitlement GET /me computed (after sign_in), else
     it is read from the cache. can_process is false only while the gate
-    is on and nothing grants access."""
+    is on and nothing grants access. `access.identity_unknown` (true, else
+    left out): the address couldn't be read yet, so neither a no nor "not
+    the owner" is final; ask again after LOOKUP_BACKOFF_S."""
     now = time.time()
     if ent is _UNSET:
         ent = accounts.entitlement(user.id, None, now)
@@ -670,6 +689,8 @@ def me_fields(user: User, ent: Any = _UNSET) -> dict[str, Any]:
             "sources": _sources(ent),
             "owner": owner,
             "beta": _beta_view(user.id, now),
+            **({"identity_unknown": True} if identity_unknown(user.id)
+               else {}),
         },
         "admin": owner,
         "minutes": (accounts.minutes_summary(user.id, ent, now)

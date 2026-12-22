@@ -604,7 +604,14 @@ wurde, behält seinen Zugang (die gespeicherte Adresse gilt weiter);
 neue Konten warten, bis Clerk wieder antwortet. Prüfen: Clerk-Status,
 `CLERK_SECRET_KEY` auf Railway (abgelaufen, gerollt, falsche Instanz?),
 im Railway-Log `[identity] Clerk user lookup failed: HTTP …` (nur
-Status oder Fehlerklasse).
+Status oder Fehlerklasse). `HTTP 401` heißt: der Schlüssel ist falsch.
+
+Trifft es dich selbst, bevor CleoCuts dich je erkannt hat, siehst du
+diese Warnung nicht: „Admin“ fehlt in den Einstellungen, und
+`/app/admin` sagt „Wer du bist, lässt sich gerade nicht prüfen“. Neue
+Konten bekommen so lange beim Hochladen „Server ausgelastet“ (503
+`server_busy`), nie „nicht in der Beta“. Nach dem Berichtigen dauert es
+bis zu einer Minute.
 
 ### Adresse entfernen oder ganz löschen
 
@@ -618,7 +625,29 @@ verschwindet, die Minuten-Buchungen behalten nur eine anonyme
 Freigabe-ID. Ein Konto der Person (falls es eins gibt) ist davon nicht
 berührt: löscht sie es in Clerk, bleiben ihre Zeile bei den Nutzern
 (mit der Adresse) und die gezählten Minuten stehen — das löscht noch
-kein Code, nur jemand in der Datenbank (Tabellen `users`, `usage`).
+kein Code.
+
+**Ein Konto löschen** (jemand schreibt uns; die Datenschutzerklärung
+verspricht es umgehend):
+
+1. Beta-Liste: die Adresse „Löschen“ (wie oben).
+2. Clerk-Dashboard → Users → das Konto öffnen, die User-ID (`user_…`)
+   kopieren, dann das Konto löschen. Ist es dort schon weg, steht die ID
+   in der Datenbank (Railway → Postgres → Data bzw. `psql`):
+   ```sql
+   SELECT id, email FROM users WHERE lower(email) = lower('person@example.com');
+   ```
+3. In der Datenbank, mit dieser ID:
+   ```sql
+   BEGIN;
+   DELETE FROM usage WHERE user_id = 'user_…';
+   DELETE FROM meta  WHERE key = 'prefs:user_…';
+   DELETE FROM users WHERE id = 'user_…';
+   COMMIT;
+   ```
+Projekte und Kostenbuchungen laufen wie in der Datenschutzerklärung von
+selbst ab. Solange es keine Abos gibt, ist das alles; mit Abos vorher
+klären (Tabelle `subscriptions`, Aufbewahrungspflichten).
 
 ## Speicherregel (`CLEO_STORAGE_RULE`): was sagt das Log?
 

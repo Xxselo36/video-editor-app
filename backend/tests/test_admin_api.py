@@ -507,7 +507,9 @@ def test_users_spend_windows_budgets_and_videos(client, monkeypatch):
     monkeypatch.setattr(guard_mod, "user_spend", lambda uid, at: {
         "usd_24h": 1.0, "usd_7d": 3.0, "usd_30d": 7.0,
         "day_budget_usd": 22.5, "month_budget_usd": 45.0,
-        "day_pct": 4.4, "month_pct": 15.6} if uid == "user_a" else {})
+        "day_pct": 4.4, "month_pct": 15.6,
+        "limited_until": 1766425200.0} if uid == "user_a" else {})
+    monkeypatch.setenv("CLEO_COST_GUARD", "on")
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", TOKEN)
     body = client.get("/admin/users", headers=ADMIN).json()
     assert body["total"] == 2
@@ -518,7 +520,8 @@ def test_users_spend_windows_budgets_and_videos(client, monkeypatch):
     assert row["usd"]["last_7d"] == 3.0
     assert row["usd"]["last_30d"] == 7.0
     assert row["budget"] == {"day_usd": 22.5, "month_usd": 45.0,
-                             "day_pct": 4.4, "month_pct": 15.6}
+                             "day_pct": 4.4, "month_pct": 15.6,
+                             "limited_until": accounts.iso(1766425200.0)}
     m = row["minutes"]
     assert (m["used_seconds"], m["limit_seconds"]) == (600.0, 14400.0)
     assert (m["remaining_seconds"], m["unlimited"]) == (13800.0, False)
@@ -528,7 +531,12 @@ def test_users_spend_windows_budgets_and_videos(client, monkeypatch):
     assert other["minutes"] is None
     assert other["access"]["sources"] == []
     assert other["budget"] == {"day_usd": None, "month_usd": None,
-                               "day_pct": None, "month_pct": None}
+                               "day_pct": None, "month_pct": None,
+                               "limited_until": None}
+    # The guard counts along only: nobody is stopped.
+    monkeypatch.setenv("CLEO_COST_GUARD", "shadow")
+    body = client.get("/admin/users", headers=ADMIN).json()
+    assert {u["budget"]["limited_until"] for u in body["users"]} == {None}
     assert other["jobs"] == {"total": 0, "running": 0, "failed_7d": 0}
 
 

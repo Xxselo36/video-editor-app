@@ -1025,12 +1025,16 @@ def minutes_of(user_id: str, now: float) -> dict[str, Any] | None:
 def budget_of(user_id: str, now: float) -> dict[str, Any]:
     """The cost guard's budgets of the account and how much of them its
     spend uses (guard.user_spend: the rolling 24 h and 30 days; None
-    where the guard knows none, e.g. the owner's)."""
+    where the guard knows none, e.g. the owner's), and until when the
+    guard refuses it, at a budget or a ceiling (`limited_until`; None: it
+    doesn't, as while the guard isn't on)."""
     s = guard.user_spend(user_id, now) or {}
+    until = s.get("limited_until") if guard.mode() == "on" else None
     return {"day_usd": _usd(s.get("day_budget_usd")),
             "month_usd": _usd(s.get("month_budget_usd")),
             "day_pct": _num(s.get("day_pct")),
-            "month_pct": _num(s.get("month_pct"))}
+            "month_pct": _num(s.get("month_pct")),
+            "limited_until": _iso(until)}
 
 
 def _failures(since: float) -> list[dict[str, Any]]:
@@ -1194,7 +1198,7 @@ def _users_report(now: float, *, limit: int, offset: int, sort: str,
             "budget": _guarded_row(
                 "budget", lambda uid=uid: budget_of(uid, now),
                 {"day_usd": None, "month_usd": None, "day_pct": None,
-                 "month_pct": None}),
+                 "month_pct": None, "limited_until": None}),
             "jobs": jobs.get(uid) or {"total": None, "running": None,
                                       "failed_7d": None},
         })

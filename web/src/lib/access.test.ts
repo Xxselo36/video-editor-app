@@ -304,6 +304,25 @@ describe("GET /me as the app asks it", () => {
     expect(access.minutesOf(account.useMe().me)?.left).toBe(214);
   });
 
+  it("the server couldn't read the address yet: unknown, and asked again by itself", async () => {
+    // (Clerk not answering, a wrong key: backend/access.py identity_unknown.)
+    const no = notApproved("on");
+    fetched.mockResolvedValueOnce(Response.json({ ...no, access: { ...no.access, identity_unknown: true } }));
+    await account.refreshMe();
+    expect(who()).toBe("unknown");
+    expect(access.isClosedOut(account.useMe().me)).toBe(false);
+    fetched.mockResolvedValueOnce(Response.json(onBeta("on")));
+    // (The server asks Clerk again after a minute.)
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetched).toHaveBeenCalledTimes(2);
+    expect(who()).toBe("beta");
+    // Known: not asked again.
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(fetched).toHaveBeenCalledTimes(2);
+  });
+
   it("a backend without accounts (404): unknown", async () => {
     fetched.mockResolvedValueOnce(new Response("{}", { status: 404 }));
     await account.refreshMe();

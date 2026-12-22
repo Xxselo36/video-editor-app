@@ -284,6 +284,7 @@ def test_post_jobs_without_access_deletes_the_upload(client, r2, deny):
 
 
 def test_minutes_enforced_by_the_gate_answer_no_access(client, auth_on,
+                                                       fake_clerk,
                                                        bearer, r2,
                                                        monkeypatch):
     """With the gate on an upload's minutes are enforced: an account
