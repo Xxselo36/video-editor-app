@@ -72,7 +72,7 @@ from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from backend import accounts
-from backend.identity import normalize_email
+from backend.identity import USER_AGENT, normalize_email
 from backend.jobs import Job, store
 
 DEFAULT_AUTHORIZED_PARTIES = "https://cleocuts.com,https://www.cleocuts.com"
@@ -258,6 +258,7 @@ def _make_jwks_client(url: str):
             return data
 
     return _Client(url, cache_keys=False, lifespan=300,
+                   headers={"User-Agent": USER_AGENT},
                    timeout=_JWKS_TIMEOUT_S)
 
 
