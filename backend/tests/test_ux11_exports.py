@@ -638,10 +638,11 @@ def test_instant_export_takes_the_words_that_play(client, render, spec_on):
 
 def test_v1_export_is_unchanged(client, render, paying, monkeypatch):
     """Review A: without {"client": "v2"} an export behaves as before
-    UX11 — no bonus-clip gate, the post text made every time, the old file
-    name. (The abuse caps hold for it too since 2026-11-30:
-    test_every_export_has_the_abuse_caps; an account's export limit:
-    test_export_limit.py.)"""
+    UX11: the settings as stored, the old file name. (The abuse caps hold
+    for it too since 2026-11-30: test_every_export_has_the_abuse_caps; an
+    account's export limit: test_export_limit.py; with accounts on the
+    bonus-clip gate and the kept post text too, with them off neither:
+    test_export_edges.py test_without_the_marker_no_paid_call_more.)"""
     h = paying()
     monkeypatch.setenv("CLEO_MAX_RENDERS_PER_USER", "0")
     now = time.time()
@@ -657,8 +658,8 @@ def test_v1_export_is_unchanged(client, render, paying, monkeypatch):
     render.gate.set()
     assert _settled(a.id, "done") and _settled(b.id, "done")
     first = next(c for c in render.calls if c["job_id"] == a.id)
-    assert first["settings"] == store.get(a.id).settings     # as stored
-    assert "hook_clips_enabled" not in first["settings"]
+    assert first["settings"] == {**store.get(a.id).settings,
+                                 "hook_clips_enabled": False}
     assert store.get(a.id).export_client is None
     # its request time is kept, as a v2 export's (the daily cap)
     assert store.get(a.id).render_times[:2] == [now - 10, now - 5]

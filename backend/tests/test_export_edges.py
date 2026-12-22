@@ -28,7 +28,7 @@ from concurrent.futures import Future
 import pytest
 
 import backend.main as M
-from backend import accounts, costs, jobs, llm, pipeline, taskq
+from backend import accounts, costs, exports, jobs, llm, pipeline, taskq
 from backend import worker as task_worker
 from backend.jobs import store
 from conftest import OWNER_EMAIL, TEST_QUEUE
@@ -136,6 +136,39 @@ def test_the_cuts_switched_back_on_count_for_the_length(client, render, gate,
     assert (r.status_code, r.json()["params"]) == (400, {"max_seconds": 300})
     _untouched(render, job)
     _export(client, job.id, headers=h)
+
+
+@pytest.mark.parametrize("minutes,clips,longest", [
+    (60, [3600.0, 3600.0], 4000), (60, [3600.0, 401.0], 4000),
+    (40, [2400.0, 2400.0], 4000), (90, [5400.0, 61.0], 5460)])
+def test_a_video_no_render_can_finish_isnt_started(client, render, gate, left,
+                                                   minutes, clips, longest):
+    """Modal stops a render after an hour. The export would fail, not
+    count, and start again: refused, however long a timeline may be."""
+    gate("on")
+    h = left(beta=0)
+    job = _video(duration=minutes * 60.0, segments=[(0.0, c) for c in clips])
+    r = _post(client, job.id, h)
+    assert (r.status_code, r.json()["code"], r.json()["params"]) == (
+        400, "timeline_too_long", {"max_seconds": longest})
+    _untouched(render, job)
+
+
+@pytest.mark.parametrize("minutes,clips", [
+    (60, [3600.0]), (60, [3600.0, 400.0]), (90, [5400.0, 60.0]),
+    (30, [1800.0, 1800.0, 60.0])])
+def test_a_long_upload_can_be_exported_whole(client, render, gate, left,
+                                             minutes, clips):
+    gate("on")
+    h = left(beta=0)
+    job = _video(duration=minutes * 60.0, segments=[(0.0, c) for c in clips])
+    _export(client, job.id, headers=h)
+
+
+def test_the_longest_video_follows_modals_limit():
+    """With a fifth to spare over the 45 s a finished minute takes."""
+    longest = pipeline.longest_render_s()
+    assert 15 + longest * 0.75 * 1.19 < pipeline._MODAL_FUNCTION_TIMEOUT_S
 
 
 def test_in_shadow_a_too_long_video_is_only_recorded(client, render, gate,
@@ -527,6 +560,69 @@ def test_a_helper_that_never_ran_or_failed_books_nothing(gate, capsys):
 # ── the text in the hook search ──────────────────────────────────────
 
 
+@pytest.fixture
+def paid_calls(monkeypatch, render) -> dict[str, int]:
+    """How often an export asked the model for bonus clips and for a post
+    text (the render fake with the hook search around it)."""
+    n = {"hooks": 0, "text": 0}
+
+    def hooks(lines, language=None):
+        n["hooks"] += 1
+        return []
+
+    def text(full, language=None):
+        n["text"] += 1
+        return {"caption": "Post", "hashtags": []}
+    monkeypatch.setattr(llm, "detect_hook_moments", hooks)
+    monkeypatch.setattr(llm, "generate_social_caption", text)
+
+    def with_hooks(**kw):
+        pipeline.detect_hooks(kw["subtitles"], kw["settings"], 180.0,
+                              kw["language"])
+        return render(**kw)
+    monkeypatch.setattr(pipeline, "render_to_keys", with_hooks)
+    return n
+
+
+WORDS_60 = [{"start": i * 0.5, "end": i * 0.5 + 0.4,
+             "text": f"wort{i}" + ("." if i % 6 == 5 else "")}
+            for i in range(120)]
+
+
+def _twice(client, h, /, **body) -> None:
+    """A minute of upload, played three times, exported twice."""
+    job = _video(owner="user_a" if h else None, duration=60.0,
+                 segments=[(0.0, 60.0)] * 3, subtitles=WORDS_60,
+                 analysis_segments_hash=exports.segments_hash([(0.0, 60.0)]))
+    for n in range(2):
+        if n:
+            assert client.post(f"/jobs/{job.id}/reopen",
+                               headers=h).status_code == 200
+        r = client.post(f"/jobs/{job.id}/render", headers=h,
+                        json={"subtitles": WORDS_60, **body})
+        assert r.status_code == 200, r.text
+        assert _settled(job.id, "done")
+
+
+@pytest.mark.parametrize("marker", [{}, {"client": "v2"}],
+                         ids=["no marker", "v2"])
+def test_without_the_marker_no_paid_call_more(client, gate, left, paid_calls,
+                                              marker):
+    """Bonus clips only from the analysis' own timeline, the post text once
+    for the same words and cut — whether or not the request says which
+    editor it comes from."""
+    gate("on")
+    _twice(client, left(beta=0), **marker)
+    assert paid_calls == {"hooks": 0, "text": 1}
+
+
+def test_with_accounts_off_no_marker_is_as_before(client, paid_calls,
+                                                  monkeypatch):
+    monkeypatch.delenv("CLEO_AUTH_TEST")
+    _twice(client, {})
+    assert paid_calls == {"hooks": 2, "text": 2}
+
+
 def _hook_prompt(monkeypatch, units: list, duration: float) -> list[dict]:
     seen: list[dict] = []
     monkeypatch.setattr(llm, "detect_hook_moments",
@@ -726,6 +822,29 @@ def test_what_the_boot_left_alone_is_settled_by_the_sweep(client, gate, left,
     assert (cur.status, cur.error_code) == ("awaiting_review",
                                             "render_failed")
     assert _look(client, job.id, h) == (3, 2)
+
+
+@_THREADS
+def test_an_export_the_boot_left_alone_holds_up_no_other_video(
+        client, render, gate, left):
+    """One export at a time: not the one whose process is most likely
+    gone. This process' own count, that project's next one too."""
+    gate("on")
+    h = left(beta=0)
+    lost = _video(1, status="processing", render_gen=2)
+    other, third = _video(), _video()
+    assert M._mark_stuck() == 0
+    _held(client, render, h, other)
+    assert _post(client, third.id, h).json()["code"] == "too_many_renders"
+    render.gate.set()
+    assert _settled(other.id, "done")
+    _quiet(lost.id)
+    assert M._sweep_orphaned_jobs() == 1
+    render.gate = threading.Event()
+    _held(client, render, h, lost)
+    assert _post(client, third.id, h).json()["code"] == "too_many_renders"
+    render.gate.set()
+    assert _settled(lost.id, "done")
 
 
 @pytest.mark.no_task_leader

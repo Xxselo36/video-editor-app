@@ -389,7 +389,7 @@ class Job:
     # while the timeline is still that one (review G6).
     analysis_segments_hash: str | None = None
     # What the latest export drew, for its SRT / VTT files
-    # (exports.export_captions): {v, units, clips, offset_ms}.
+    # (exports.export_captions): {v, units, clips, offset_ms, aspect, style}.
     export_captions: dict[str, Any] | None = None
     # The quality of the latest export request ("720", "1080",
     # exports.QUALITIES; "2160" from before Dec 2026): written by POST
@@ -451,7 +451,9 @@ class Job:
             plan=self.plan, created_at=self.created_at,
             updated_at=self.updated_at, promised_until=self.promised_until,
             exported_at=((self.exported_at or self.updated_at or None)
-                         if self._has_output() else None),
+                         if was_exported(self.output_keys, self.output_path,
+                                         self.renders_ok, self.exported_at)
+                         else None),
             running=self.status in RUNNING_STATUSES)
 
     def expires_at(self) -> float | None:
@@ -533,20 +535,24 @@ class Job:
         return pace.strip().lower() == "none"
 
     def _captions_off(self) -> bool:
-        """"Ohne Untertitel": the job's captions have the style "none" —
-        the style its export draws (captions_v2.style_for) once the
-        analysis wrote the edit doc (the editor may change it), without
-        one the style picked for the upload."""
+        """"Ohne Untertitel": the job's captions have the style "none"."""
+        return self._caption_style() == "none"
+
+    def _caption_style(self) -> str | None:
+        """The preset of the job's captions: the style its export draws
+        (captions_v2.style_for) once the analysis wrote the edit doc (the
+        editor may change it), without one the style picked for the
+        upload (None: none known)."""
         from backend import captions_v2
         from backend import doc as edit_doc
         if isinstance(self.doc, dict):
-            return captions_v2.style_for(self)["presetId"] == "none"
+            return captions_v2.style_for(self)["presetId"]
         settings = self.settings or {}
         for key in ("caption_style", "caption_preset", "caption_style_hint"):
             ref = edit_doc.style_ref(settings.get(key))
             if ref is not None:
-                return ref["presetId"] == "none"
-        return False
+                return ref["presetId"]
+        return None
 
     def to_dict(self, *, admin: bool = False) -> dict[str, Any]:
         """The job as the API serves it. The raw failure text (paths,
@@ -664,6 +670,17 @@ class Job:
         }
 
 
+def was_exported(output_keys: Any, output_path: Any, renders_ok: Any,
+                 exported_at: Any) -> bool:
+    """Does a project's row say that an export of it was finished — also
+    when the video of one from before the media store is gone from the
+    volume (Job._has_output looks there)? It isn't a never exported one
+    then: the storage rule keeps what is left of it (main.sweep_storage)."""
+    if isinstance(output_keys, dict) and output_keys:
+        return bool(output_keys.get("primary"))
+    return bool(output_path or renders_ok or exported_at)
+
+
 def timeline_seconds(clips: Iterable[dict[str, Any]]) -> float:
     """Length of the video a render makes from timeline clips (as
     Job.edit_segments gives them: {start, end, speed}, source seconds):
@@ -745,7 +762,8 @@ def _note_storage(job: Job, written: dict[str, Any] | None,
         job.promised_until = 0.0        # made under the rule
     elif job.promised_until is None and before:
         job.promised_until = expiry_time(job.plan, before)
-        if job.exported_at is None and job._has_output():
+        if job.exported_at is None and was_exported(
+                job.output_keys, job.output_path, job.renders_ok, None):
             job.exported_at = before
 
 
@@ -778,16 +796,26 @@ def editing_closed(job: Job, written: Iterable[str]) -> bool:
 def end_of_editing(job: Job, now: float, aspect: str) -> dict[str, Any]:
     """The change that ends the editing of an exported project (the
     storage rule, main._end_editing): finished with its last successful
-    export, and nothing in its row that only editing needs. `aspect`:
-    the frame of its video, which its edit doc says until then. The date
-    of its last change stays."""
+    export, and nothing in its row that only editing needs. The date of
+    its last change stays.
+
+    The frame and the caption style, which its edit doc says until then,
+    move into its settings: those its export was made with
+    (exports.export_captions) — the edit may have changed since. `aspect`:
+    the frame for an export that didn't note its own."""
+    export = job.export_captions or {}
     # (doc.aspect_of: the frame in the answers and the file names)
-    settings = {**(job.settings or {}), "target_aspect": aspect}
+    settings = {**(job.settings or {}),
+                "target_aspect": export.get("aspect") or aspect}
+    style = export.get("style") or job._caption_style()
+    if style:
+        settings["caption_style"] = style   # (Job._caption_style)
     segments = job.segments
-    clips = (job.export_captions or {}).get("clips")
-    if job.status != "done" and clips:
+    if job.status != "done":
         # Open for editing: back to the timeline of the export, without
-        # what was cut since (its length is the video's again).
+        # what was cut since (its length is the video's again). An export
+        # from before it was noted: no timeline, its length isn't known.
+        clips = export.get("clips") or []
         segments = [(start, end) for start, end, _speed in clips]
         settings["segment_effects"] = [{"speed": speed}
                                        for _start, _end, speed in clips]
@@ -795,6 +823,9 @@ def end_of_editing(job: Job, now: float, aspect: str) -> dict[str, Any]:
         f.name: (f.default_factory() if f.default_factory is not MISSING
                  else f.default)
         for f in fields(Job) if f.name in EDIT_FIELDS}
+    if isinstance(job.spec, dict) and job.spec.get("status") == "promoted":
+        # The instant export stays one of its exports (exports_done).
+        out["spec"] = {"status": "promoted"}
     kept = job.finished_keys()
     sizes = {k: v for k, v in (job.media_bytes or {}).items()
              if isinstance(v, (int, float))}

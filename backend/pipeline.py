@@ -3250,6 +3250,18 @@ _log = logging.getLogger(__name__)
 # `timeout=`; render_burn_concat, the default volume path, still has
 # 1800 — DEPLOY.md: renders over ~30 min only work with render_r2).
 _MODAL_FUNCTION_TIMEOUT_S = 3600.0
+# What render_r2 needs for a second of finished video, in seconds: 0.75
+# measured (Dec 2026, 1080p: 45 s a minute, 15 s to start), and a fifth on
+# top for a slow container.
+_RENDER_S_PER_OUTPUT_S = 0.9
+
+
+def longest_render_s() -> float:
+    """The longest video (output seconds) a render surely finishes before
+    Modal stops it: about 66 minutes."""
+    return _MODAL_FUNCTION_TIMEOUT_S / _RENDER_S_PER_OUTPUT_S
+
+
 # Workspace-level problems every retry would hit the same way, only
 # 10 + 30 s later: the spend limit or a quota (ResourceExhaustedError —
 # spawn raises it once the billing-cycle limit is reached), missing or

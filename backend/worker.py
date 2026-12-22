@@ -1482,7 +1482,7 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                     extra["cancel_check"] = ctx.cancelled
                 # UT4: pins the job's caption engine at its first render;
                 # a v2 spec only when captions_v2.decide() says so.
-                from backend import captions_v2
+                from backend import auth, captions_v2
                 captions = captions_v2.prepare_render(store, job_id, job,
                                                       subtitles)
                 if captions and _accepts(render_fn, "captions"):
@@ -1496,9 +1496,11 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                 pipeline._prepare_render(job.segments, job.settings,
                                          job.cut_ranges, disabled_cuts,
                                          job.duration)
-                # The post text, as before; a v2 export keeps one made
-                # from the same transcript and cut (exports.keep_social).
-                if not exports.keep_social(job, subtitles):
+                # The post text, as before; a v2 export (accounts on:
+                # every one) keeps one made from the same transcript and
+                # cut (exports.keep_social).
+                accounts_on = auth.auth_enabled()
+                if not exports.keep_social(job, subtitles, accounts_on):
                     social_future = _SOCIAL_POOL.submit(
                         _social_caption, subtitles, job.language, degraded)
                 with llm.observing(obs):
@@ -1509,7 +1511,7 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                         segments=job.segments,
                         subtitles=subtitles,
                         settings=exports.settings_for_render(
-                            job, output_seconds(job)),
+                            job, output_seconds(job), accounts_on),
                         language=job.language,
                         cut_ranges=job.cut_ranges,
                         disabled_cuts=disabled_cuts,

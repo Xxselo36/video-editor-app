@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 import backend.main as M
-from backend import font_subset, jobs, media, pipeline, r2_backfill, storage
+from backend import exports, font_subset, jobs, media, pipeline, r2_backfill, storage
 from backend.jobs import store
 from conftest import pg_server_or_skip
 from storage_project import (
@@ -305,6 +305,95 @@ def test_an_open_project_goes_back_to_its_export(client, clock, failed):
                       follow_redirects=False).status_code in (200, 307)
     assert tuple(got.storage_dates()) == (made + EDIT, made + 3 * DAY + KEEP,
                                           made + 3 * DAY + KEEP)
+
+
+def _after_the_end(client, job, made, clock) -> tuple[dict, dict]:
+    """GET /jobs/{id} of a project, before and after its editing ended."""
+    before = client.get(f"/jobs/{job.id}").json()
+    clock.set(made + EDIT + GRACE)
+    assert M.sweep_storage()["editing_over"][0] == 1
+    return before, client.get(f"/jobs/{job.id}").json()
+
+
+def test_the_frame_is_the_exports(client, clock):
+    """Reopened, another format picked, not exported again: the finished
+    video keeps its own frame and file name."""
+    job, made = _exported(clock)
+    was = client.get(f"/jobs/{job.id}").json()
+    assert was["output_aspect"] == "9:16"
+    reopen(job.id)
+    store.update(job.id, doc={**job.doc, "format": {"aspect": "16:9"}})
+    open_, after = _after_the_end(client, job, made, clock)
+    assert open_["output_aspect"] == "16:9"
+    assert (after["output_aspect"], after["download_names"]) == (
+        "9:16", was["download_names"])
+    # An export from before its frame was noted: the project's, as it is.
+    old, made = _exported(clock)
+    snapshot = dict(old.export_captions)
+    del snapshot["aspect"], snapshot["style"]
+    store.update(old.id, export_captions=snapshot)
+    before, after = _after_the_end(client, old, made, clock)
+    assert after["output_aspect"] == before["output_aspect"] == "9:16"
+    assert after["captions_off"] is before["captions_off"] is False
+
+
+@pytest.mark.parametrize("noted", [True, False])
+@pytest.mark.parametrize("upload,editor", [("none", "power"),
+                                           ("clean", "none")])
+def test_whether_it_has_captions_stays(client, clock, upload, editor, noted):
+    """The style picked in the editor, not the upload's; of a reopened
+    project the export's."""
+    made = clock.now
+    job = analysed()
+    store.update(job.id, settings={**job.settings, "caption_style": upload},
+                 doc={**job.doc, "style": {"presetId": editor,
+                                           "overrides": {}}})
+    job = export(job.id)
+    if noted:
+        reopen(job.id)
+        store.update(job.id, doc={**job.doc, "style": {"presetId": upload,
+                                                       "overrides": {}}})
+    else:
+        store.update(job.id, export_captions={
+            k: v for k, v in job.export_captions.items() if k != "style"})
+    _before, after = _after_the_end(client, job, made, clock)
+    assert after["captions_off"] is (editor == "none")
+
+
+def test_an_open_project_whose_export_noted_no_timeline(client, clock):
+    """An export from before caption files were kept: how long it is can't
+    be told from the edit that was open, so nothing is said."""
+    job, made = _exported(clock)
+    store.update(job.id, export_captions=None)
+    reopen(job.id)
+    store.update(job.id, segments=[(0.0, 2.0)],
+                 settings={**job.settings, "segment_effects": [{"speed": 1}]})
+    before, after = _after_the_end(client, job, made, clock)
+    assert before["output_seconds"] == 2.0
+    assert (after["status"], after["output_seconds"],
+            after["edit_segments"]) == ("done", None, [])
+    # Finished and never reopened, its timeline is the export's.
+    job, made = _exported(clock)
+    store.update(job.id, export_captions=None)
+    before, after = _after_the_end(client, job, made, clock)
+    assert after["output_seconds"] == before["output_seconds"] == 7.0
+
+
+def test_the_instant_export_stays_counted(client, clock):
+    """What its editing leaves behind says how often it was exported."""
+    job, made = _exported(clock)
+    store.update(job.id, spec={"status": "promoted", "gen": 1,
+                               "export_captions": {"units": [[SECRET, 0, 1]]}})
+    assert exports.exports_done(store.get(job.id)) == 2
+    _after_the_end(client, job, made, clock)
+    cur = store.get(job.id)
+    assert (exports.exports_done(cur), cur.spec) == (
+        2, {"status": "promoted"})
+    # One nobody took isn't an export.
+    job, made = _exported(clock)
+    store.update(job.id, spec={"status": "done", "gen": 1})
+    _after_the_end(client, job, made, clock)
+    assert store.get(job.id).spec is None
 
 
 def test_three_exports_the_last_one_stays(clock):
@@ -659,6 +748,34 @@ def test_a_project_on_the_volume_never_exported(clock):
     assert not d.exists() and not up.exists() and store.get(job.id) is None
 
 
+@pytest.mark.parametrize("cleared", [False, True])
+def test_a_finished_video_missing_on_the_volume(client, clock, caplog,
+                                                cleared):
+    """As in the media store (test_without_the_finished_video_...): its
+    recording is all that is left, so it stays and somebody has to look —
+    until the finished video's days are over too. `cleared`: only the
+    count of its exports still says that there was one."""
+    job, d, up = _legacy(clock)
+    made = clock.now
+    (d / "cleo_output.mp4").rename(d / "elsewhere.mp4")
+    store.update(job.id, renders_ok=1, updated_at=made,
+                 **(dict(output_path=None, outputs={}) if cleared else {}))
+    was = _on_disk(d)
+    for body in (client.get(f"/jobs/{job.id}").json(),
+                 client.get(f"/jobs/status?ids={job.id}").json()["jobs"][0]):
+        assert (body["has_output"], body["edit_until"],
+                body["keep_until"]) == (False, made + EDIT, made + KEEP)
+    clock.set(made + EDIT + GRACE)
+    assert M.sweep_storage() == NOTHING
+    assert _on_disk(d) == was and up.exists() and store.get(job.id)
+    assert _errors(caplog) == [
+        "[retention] storage rule: 1 project(s) failed "
+        "(FinishedVideoMissing), tried again at the next sweep"]
+    clock.set(made + KEEP + GRACE)
+    assert M.sweep_storage()["video_over"][0] == 1
+    assert not d.exists() and store.get(job.id) is None
+
+
 @pytest.mark.local_media_only
 def test_a_backfilled_project_loses_its_local_copies_too(r2, clock):
     """In R2 since the backfill, its files on the volume still there
@@ -704,6 +821,28 @@ def test_killed_after_the_database_said_so(clock, monkeypatch):
     assert M.sweep_storage() == NOTHING
     assert M.run_media_gc() >= 1
     assert files_of(job.id) == export_files()
+
+
+def test_killed_after_the_row_of_a_whole_project_went(clock, monkeypatch):
+    """The queue still knows it: its folder on the volume goes with the
+    next GC run, the folder of a project that is still there doesn't."""
+    job, d, up = _legacy(clock, exported=False)
+    clock.forward(EDIT + GRACE)
+    with monkeypatch.context() as m:
+        m.setattr(M.shutil, "rmtree",
+                  lambda *a, **k: (_ for _ in ()).throw(Killed()))
+        with pytest.raises(Killed):
+            M.sweep_storage()
+    assert store.get(job.id) is None and _on_disk(d) == set(LEGACY_EDIT)
+    other, kept, _up = _legacy(clock)
+    store.gc_add([media.job_prefix(other.id)], clock.now)
+    M.run_media_gc()
+    assert not d.exists()
+    assert _on_disk(kept) == {*LEGACY_EDIT, *LEGACY_KEPT}
+    # (its upload: the next boot)
+    monkeypatch.setattr(M, "_PROCESS_START", time.time() + 60)
+    M._clean_interrupted()
+    assert not up.exists()
 
 
 def test_killed_before_the_volume_was_cleaned(clock, monkeypatch):

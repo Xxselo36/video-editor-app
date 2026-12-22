@@ -125,7 +125,7 @@ from backend.jobs import (
     DEFAULT_PLAN, EVENTS_KEEP_DAYS, PLAN_RETENTION_DAYS, RUNNING_STATUSES,
     STORAGE_GRACE_S, DuplicateKey, Job, edit_days, end_of_editing, keep_days,
     new_job_id, retention_days, storage_answer, storage_dates, storage_rule,
-    store, timeline_seconds,
+    store, timeline_seconds, was_exported,
 )
 from backend.pipeline import EXPORT_FORMATS, analyze_only
 from backend.security_headers import SecurityHeadersMiddleware
@@ -1571,8 +1571,9 @@ def sweep_storage(now: float | None = None) -> dict[str, list[int]] | None:
                     _drop_edit_files(job)
                 continue
             video = (job.output_keys or {}).get("primary")
-            if (why == "editing_over" and video
-                    and not media.exists(video, store=media.store_of(job))):
+            if why == "editing_over" and not (
+                    media.exists(video, store=media.store_of(job)) if video
+                    else job._has_output()):
                 raise FinishedVideoMissing
             stored, volume = _stored_bytes(job), _volume_bytes(job)
             if rule == "on" and not take(job, why):
@@ -1628,7 +1629,7 @@ def _end_editing(job: Job, now: float) -> bool:
     def change(cur: Job) -> dict | None:
         if _storage_due(cur, now) != "editing_over":
             return None
-        return end_of_editing(cur, now, _output_aspect(cur))
+        return end_of_editing(cur, now, exports.output_aspect(cur))
     if store.end_editing(job.id, change, entries) is None:
         return False
     _drop_edit_files(job)
@@ -1791,6 +1792,19 @@ def _gc_edit_files(job_id: str, where: str | None) -> int:
         job_id, media._job_keys(job) if job is not None else (), where)
 
 
+def _drop_work_folder(entry: str) -> None:
+    """With a deleted project's jobs/{id}/ goes its folder on the work
+    volume (a project from before the media store): the delete itself takes
+    it right after the row (_delete_job), but may have died in between. The
+    folder of a project that is still there stays."""
+    job_id = entry.removeprefix("jobs/").removesuffix("/")
+    if not media.valid_job_id(job_id) or entry != media.job_prefix(job_id):
+        return
+    folder = _WORK_ROOT / job_id
+    if folder.is_dir() and not store.exists(job_id):
+        shutil.rmtree(folder)
+
+
 def _gc_one(entry: str, where: str | None = None) -> bool:
     """Delete one media_gc entry (in its store) now; drop its row on
     success, otherwise count the failure (the row's next try is pushed
@@ -1799,6 +1813,7 @@ def _gc_one(entry: str, where: str | None = None) -> bool:
         edited = media.edit_entry_job(entry)
         n = (_gc_edit_files(edited, where) if edited
              else media.delete_any(entry, where))
+        _drop_work_folder(entry)
     except Exception as e:
         try:
             attempts = store.gc_failed(entry, f"{type(e).__name__}: {e}",
@@ -2425,13 +2440,25 @@ def _sweep_stale_claims(now: float | None = None) -> int:
 _ORPHAN_STALE_S = 600.0
 
 
+# The exports _mark_stuck left alone: (job id, generation).
+_LEFT_BY_BOOT: set[tuple[str, int]] = set()
+
+
 def _mark_stuck() -> int:
     """WP1 boot: store.mark_stuck_as_error. With accounts on, an export
     written to a moment ago is left alone: while a deploy overlaps, the
     process before this one may still render it. The sweep settles it
-    once nothing has written to it for _ORPHAN_STALE_S."""
-    return store.mark_stuck_as_error(
-        exports_idle_s=_ORPHAN_STALE_S if auth.auth_enabled() else 0.0)
+    once nothing has written to it for _ORPHAN_STALE_S; until then it
+    doesn't hold up its account's other exports (_running_renders_of):
+    most likely nobody renders it any more."""
+    if not auth.auth_enabled():
+        return store.mark_stuck_as_error()
+    marked = store.mark_stuck_as_error(exports_idle_s=_ORPHAN_STALE_S)
+    _LEFT_BY_BOOT.clear()
+    _LEFT_BY_BOOT.update((j.id, int(j.render_gen or 0))
+                         for j in store.list_by_status("processing")
+                         if j.segments)
+    return marked
 
 
 def _sweep_orphaned_jobs(now: float | None = None) -> int:
@@ -3760,9 +3787,11 @@ def _run_render_inner(
             pipeline._prepare_render(job.segments, job.settings,
                                      job.cut_ranges, disabled_cuts,
                                      job.duration)
-            # The post text, as before; a v2 export keeps one made from
-            # the same transcript and cut (exports.keep_social).
-            if not exports.keep_social(job, edited_subtitles):
+            # The post text, as before; a v2 export (accounts on: every
+            # one) keeps one made from the same transcript and cut
+            # (exports.keep_social).
+            accounts_on = auth.auth_enabled()
+            if not exports.keep_social(job, edited_subtitles, accounts_on):
                 social_future = _SOCIAL_POOL.submit(
                     _social_caption, edited_subtitles, job.language)
             # Deleted meanwhile: it stops (a call on Modal is cancelled).
@@ -3779,7 +3808,8 @@ def _run_render_inner(
                 mezz_bytes=(job.media_bytes or {}).get(mezz_key),
                 segments=job.segments,
                 subtitles=edited_subtitles,
-                settings=exports.settings_for_render(job, _output_seconds(job)),
+                settings=exports.settings_for_render(
+                    job, _output_seconds(job), accounts_on),
                 language=job.language,
                 cut_ranges=job.cut_ranges,
                 disabled_cuts=disabled_cuts or [],
@@ -6045,7 +6075,8 @@ def _status_rows(ids: list[str], user: User | None) -> dict:
             updated_at=row["updated_at"],
             promised_until=row.get("promised_until"),
             exported_at=((row.get("exported_at") or row["updated_at"] or None)
-                         if has_output else None),
+                         if was_exported(keys, out, row.get("renders_ok"),
+                                         row.get("exported_at")) else None),
             running=row["status"] in RUNNING_STATUSES)
         jobs.append({
             "id": job_id,
@@ -8403,14 +8434,30 @@ def _max_edit_segments() -> int:
     return max(1, _env_int("CLEO_MAX_EDIT_SEGMENTS", 2000))
 
 
+def _source_seconds(duration: float, settings: dict | None = None) -> float:
+    """The source's length: one that isn't known counts as long as the
+    length cap of the job's class (`settings`, the job's:
+    backend/length_cap.py)."""
+    return (duration if duration > 0 else
+            _max_minutes(length_cap.job_is_light(settings)) * 60)
+
+
 def _timeline_limit(duration: float, settings: dict | None = None) -> float:
     """The most seconds a timeline may have: it may repeat parts of the
     source (trimmed clips can overlap), but not balloon — twice the source
-    (+ 1 min). A source of unknown length counts as long as the length cap
-    of the job's class (`settings`, the job's: backend/length_cap.py)."""
-    source = (duration if duration > 0 else
-              _max_minutes(length_cap.job_is_light(settings)) * 60)
-    return 2 * source + 60
+    (+ 1 min)."""
+    return 2 * _source_seconds(duration, settings) + 60
+
+
+def _export_length_limit(duration: float,
+                         settings: dict | None = None) -> float:
+    """The most seconds an export may play: _timeline_limit, and not more
+    than a render finishes in its time (pipeline.longest_render_s) — it
+    would be stopped, not count, and could start again. An upload Cleo took
+    can always be exported whole (+ 1 min)."""
+    return min(_timeline_limit(duration, settings),
+               max(pipeline.longest_render_s(),
+                   _source_seconds(duration, settings) + 60))
 
 
 def _check_timeline_length(segments, duration: float,
@@ -8881,13 +8928,13 @@ class _ExportRules:
 
     def too_long(self, job: Job, disabled_cuts: list) -> ApiRefusal | None:
         """400 timeline_too_long: the finished video would play longer
-        than a timeline may be (_timeline_limit) — a save holds only the
-        source seconds to it, and clips slowed down play up to four times
-        as long."""
+        than an export may (_export_length_limit) — a save holds only the
+        source seconds to _timeline_limit, and clips slowed down play up to
+        four times as long."""
         if not self._hold:
             return None
-        limit = round(_timeline_limit(float(job.duration or 0.0),
-                                      job.settings), 3)
+        limit = round(_export_length_limit(float(job.duration or 0.0),
+                                           job.settings), 3)
         plays = round(timeline_seconds(_export_clips(job, disabled_cuts)), 3)
         if plays <= limit:
             return None
@@ -8923,7 +8970,7 @@ def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
                          else max(0, limit - exports.exports_done(job))),
         "spec_ready": bool(ready and job.status == "awaiting_review"),
         # The primary's frame ("9:16", "16:9" or "original").
-        "output_aspect": _output_aspect(job),
+        "output_aspect": exports.output_aspect(job),
         # The export's quality: the ones it offers (up to the video's
         # own) and the one picked unless the user picks another.
         "export_qualities": exports.export_qualities(job),
@@ -8946,9 +8993,11 @@ def _job_out(job: Job, user: User | None) -> dict[str, Any]:
 
 def _running_renders_of(owner_id: str, exclude: str) -> int:
     """Exports of one account running or waiting now (jobs processing
-    with a timeline: an analysis has none yet)."""
+    with a timeline: an analysis has none yet), without those of the
+    process before this one (_mark_stuck)."""
     return sum(1 for j in store.list_by_status("processing")
-               if j.owner_id == owner_id and j.id != exclude and j.segments)
+               if j.owner_id == owner_id and j.id != exclude and j.segments
+               and (j.id, int(j.render_gen or 0)) not in _LEFT_BY_BOOT)
 
 
 def _render_backlog() -> int:
@@ -9396,8 +9445,8 @@ def post_render(job_id: str, payload: dict,
 
     With accounts on a request the render or its save can't use answers
     400 instead of starting and failing (_check_export), and so does a
-    video that would play longer than a timeline may be (slowed clips):
-    timeline_too_long {max_seconds}.
+    video that would play longer than an export may (slowed clips, a
+    long upload twice): timeline_too_long {max_seconds}.
 
     {"client": "v2", "source": "stored"} without subtitles: the export of
     the job as stored, with the captions the editor would send
@@ -9738,14 +9787,9 @@ def _download_url(url: str, name: str) -> JSONResponse:
                         headers={"Cache-Control": media.NO_STORE})
 
 
-def _output_aspect(job: Job) -> str:
-    fmt_doc = (job.doc or {}).get("format") if isinstance(job.doc, dict) else None
-    return ((fmt_doc or {}).get("aspect") if isinstance(fmt_doc, dict)
-            else None) or edit_doc.aspect_of(job.settings)
-
-
 def _download_name(job: Job, fmt: str) -> str:
-    return exports.download_name(job.title or job.filename, fmt, _output_aspect(job),
+    return exports.download_name(job.title or job.filename, fmt,
+                                 exports.output_aspect(job),
                                  job.created_at)
 
 

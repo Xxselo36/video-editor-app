@@ -2018,7 +2018,10 @@ Export neu, Dateiname `cleo_{id}_{format}.mp4`) — nur die Export-Grenze
 (`CLEO_EXPORTS_PER_VIDEO`) und die Schutzgrenzen
 (`CLEO_MAX_RENDERS_PER_JOB_DAY`, `CLEO_MAX_RENDERS_PER_USER`,
 `CLEO_MAX_RENDER_QUEUE`) gelten für jeden Export, auch ohne Marker (sonst
-könnte ein Skript sie mit einer Anfrage ohne Marker umgehen).
+könnte ein Skript sie mit einer Anfrage ohne Marker umgehen). Aus
+demselben Grund gelten **mit Konten** auch die zwei Regeln, die einen
+KI-Aufruf sparen, für jeden Export: Bonus-Clips nur bei unveränderter
+Timeline, Post-Text behalten.
 Neue Dateinamen nur mit `GET /jobs/{id}/download?name=v2` (die
 v2-Fertig-Ansicht, die Vorschau und das ⋯-Menü).
 `/download` antwortet mit `Cache-Control: no-store`, auch seine 307 nach R2: derselbe Link meint nach einem neuen Export die
@@ -2125,11 +2128,16 @@ lädt es neu hoch.
 - **Länge:** wo die Export-Grenze gilt, ist ein fertiges Video höchstens
   doppelt so lang wie der Upload plus 1 Minute, sonst 400
   `timeline_too_long` (ein auf ein Viertel verlangsamter Clip zählt
-  vierfach) — auch mit `CLEO_EXPORTS_PER_VIDEO=0`.
+  vierfach) — auch mit `CLEO_EXPORTS_PER_VIDEO=0`. Und höchstens so lang,
+  wie ein Render in Modals 60 Minuten schafft: gut 66 Minuten
+  (`pipeline.longest_render_s`), sonst bräche er ab, zählte nicht und
+  liefe wieder an. Ein Upload, den der Server angenommen hat, lässt sich
+  immer ganz exportieren (plus 1 Minute).
 - **Neustart während eines Exports** (ohne Warteschlange, mit Konten): hat
   noch vor weniger als 10 Minuten etwas an dem Export geschrieben, lässt
   der neue Prozess ihn in Ruhe — der alte rendert ihn bei einem Deploy
-  vielleicht noch zu Ende. Alle 5 Minuten prüft er nach. Ein Video, das
+  vielleicht noch zu Ende. Alle 5 Minuten prüft er nach. Andere Videos des
+  Kontos lassen sich solange exportieren. Ein Video, das
   erst fertig wird, wenn das Projekt schon wieder offen ist, wird
   verworfen und zählt nicht.
 
@@ -2260,7 +2268,9 @@ Tage (8.4), wie bei jedem gelöschten Projekt.
 Scheitert ein Projekt, steht `[retention] storage rule: N project(s)
 failed (…), tried again at the next sweep` im Log (Fehler-Level); die
 anderen gehen trotzdem. `FinishedVideoMissing` in der Klammer heißt: das
-fertige Video fehlt im Speicher, die Aufnahme bleibt deshalb liegen.
+fertige Video fehlt im Speicher (oder bei einem alten Projekt auf dem
+Volume), die Aufnahme bleibt deshalb liegen — bis auch die 90 Tage des
+fertigen Videos vorbei sind.
 
 ### 14.3 Zurück
 

@@ -18,9 +18,10 @@ Modal too — for:
 - **What an account's export may cost us**: it plays no longer than a
   timeline may be, twice the upload and a minute (main._timeline_limit),
   counted as the finished video plays — a clip slowed to a quarter
-  counts four times; and its request (request_units) carries caption
-  units the render and its save can use: a failed export doesn't count,
-  so none may start whose own request is bound to fail it.
+  counts four times — and no longer than a render can finish
+  (pipeline.longest_render_s); its request (request_units) carries
+  caption units the render and its save can use: a failed export doesn't
+  count, so none may start that is bound to fail.
 - **Caps** (abuse guards): CLEO_MAX_RENDERS_PER_USER exports of one
   account at once (429 too_many_renders), CLEO_MAX_RENDERS_PER_JOB_DAY
   starts per video per 24 h (429 render_limit; under an export limit
@@ -248,17 +249,22 @@ def hooks_allowed(job: Any, output_s: float) -> bool:
 
 def is_v2(job: Any) -> bool:
     """The job's latest export came from the v2 export sheet (POST /render
-    {"client": "v2"}, kept as job.export_client). Every UX11 rule that
-    changes an export applies only then; a v1 export behaves as before —
-    except the abuse caps (main._render_caps), which hold for every
-    export."""
+    {"client": "v2"}, kept as job.export_client). With accounts off every
+    UX11 rule that changes an export applies only then; a v1 export
+    behaves as before — except the abuse caps (main._render_caps), which
+    hold for every export. With `accounts` on, the rules that save a paid
+    call hold for every export too (settings_for_render, keep_social):
+    leaving the marker out must not buy a search for bonus clips each
+    time."""
     return getattr(job, "export_client", None) == "v2"
 
 
-def settings_for_render(job: Any, output_s: float) -> dict[str, Any]:
-    """The settings a render gets: v2 exports with the bonus-clip gate
-    (render_settings), v1 exports job.settings as before."""
-    if is_v2(job):
+def settings_for_render(job: Any, output_s: float,
+                        accounts: bool = False) -> dict[str, Any]:
+    """The settings a render gets: v2 exports, and with `accounts` on
+    every one, with the bonus-clip gate (render_settings), v1 exports
+    job.settings as before."""
+    if accounts or is_v2(job):
         return render_settings(job, output_s)
     return job.settings
 
@@ -270,11 +276,12 @@ def social_digest(subtitles: Iterable[Any] | None,
                     "plan": clip_plan(segments, None)})
 
 
-def keep_social(job: Any, subtitles: Iterable[Any] | None) -> bool:
-    """A v2 export keeps the stored post text when it was made from the
-    same transcript and cut (no LLM call); a v1 export always makes it
-    again, as before."""
-    return (is_v2(job) and bool(job.social_caption)
+def keep_social(job: Any, subtitles: Iterable[Any] | None,
+                accounts: bool = False) -> bool:
+    """A v2 export, and with `accounts` on every one, keeps the stored
+    post text when it was made from the same transcript and cut (no LLM
+    call); a v1 export always makes it again, as before."""
+    return ((accounts or is_v2(job)) and bool(job.social_caption)
             and getattr(job, "social_source", None)
             == social_digest(subtitles, job.segments))
 
@@ -634,15 +641,31 @@ _SENTENCE_END = re.compile(r"[.!?…。！？]['\"”’)\]]*$")
 def export_captions(subtitles: Iterable[Any] | None, job: Any,
                     offset_ms: float = 0.0) -> dict[str, Any]:
     """What GET /captions.srt needs of an export, kept with it (the edit
-    may change afterwards): the units it drew, its clips, the offset."""
+    may change afterwards): the units it drew, its clips, the offset; and
+    what else the finished video is described by once its editing has ended
+    (jobs.end_of_editing): its frame and its caption style. Snapshots from
+    before Dec 2026 lack those two."""
     clips = []
     for seg in job.edit_segments():
         clips.append([round(float(seg["start"]), 4), round(float(seg["end"]), 4),
                       round(float(seg.get("speed") or 1.0), 4)])
     units = [[u[0], u[1] / 1000.0, u[2] / 1000.0]
              for u in canonical_units(subtitles)]
+    style = getattr(job, "_caption_style", None)
     return {"v": 1, "units": units, "clips": clips,
-            "offset_ms": float(offset_ms or 0.0)}
+            "offset_ms": float(offset_ms or 0.0),
+            "aspect": output_aspect(job),
+            "style": style() if callable(style) else None}
+
+
+def output_aspect(job: Any) -> str:
+    """The frame an export of `job` as it is now has: the edit doc's
+    format ("9:16", "16:9", "original", …), without one the upload's."""
+    from backend import doc as edit_doc
+    doc = getattr(job, "doc", None)
+    fmt = doc.get("format") if isinstance(doc, dict) else None
+    return ((fmt.get("aspect") if isinstance(fmt, dict) else None)
+            or edit_doc.aspect_of(job.settings))
 
 
 def doc_offset_ms(job: Any) -> float:
