@@ -28,6 +28,9 @@ export type Limits = {
    *  way.) Missing from a backend from before it: one cap for all
    *  (lib/uploadLimits lengthCap). */
   light?: LightRule;
+  /** Where minutes count, an upload is charged at least this many seconds
+   *  (0: just its length). Missing from a server from before the rule. */
+  min_charge_seconds?: number;
 };
 
 export type LightRule = { max_seconds: number | null; max_short_side: number; max_fps: number };

@@ -27,6 +27,7 @@ import { minutesOf } from "@/lib/access";
 import { fmtMinutes, useMe } from "@/lib/account";
 import { describeError, refusesVideo } from "@/lib/errors";
 import { plural } from "@/lib/i18n/plural";
+import { chargedSeconds, minimumCharge } from "@/lib/minutes";
 import { formatPct } from "@/lib/percent";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { useBarHeight } from "./barHeight";
@@ -95,7 +96,7 @@ export function UploadStatus() {
   const t = useT();
   const lang = useLang();
   const desktop = useIsDesktop();
-  const { start } = useStartView();
+  const { start, limits } = useStartView();
   const { cancel } = useStartActions();
   const live = useLiveUpload(start.tempId);
   const left = useUploadLeft(start.tempId);
@@ -129,9 +130,11 @@ export function UploadStatus() {
   const [before, after = ""] = t("app.start.uploadingPct", { pct: SLOT }).split(SLOT);
   // X until POST /jobs is out, unless it waits for the connection.
   const canCancel = live ? !live.starting || Boolean(live.paused) : !start.starting;
-  // An account with minutes: what this video takes of those left.
-  const used = start.probe?.duration ?? null;
+  // An account with minutes: what this video takes of those left, as the
+  // server will charge it, and why a short one takes more than its length.
+  const duration = start.probe?.duration ?? null;
   const minutesLeft = minutesOf(me)?.left ?? null;
+  const least = minimumCharge(limits);
   const x = (
     <button type="button" className={s.x} aria-label={t("app.start.cancelUpload")} data-testid="start-cancel" onClick={cancel}>
       <Icon icon={X} size={16} />
@@ -208,9 +211,19 @@ export function UploadStatus() {
                   state === "resuming" && <p data-testid="start-resuming">{t("app.upload.resuming")}</p>
                 )}
               </div>
-              {used !== null && minutesLeft !== null && (
+              {duration !== null && minutesLeft !== null && (
                 <p data-testid="start-uses">
-                  {t("app.start.usesMinutes", { used: clock(used), left: fmtMinutes(minutesLeft, lang) })}
+                  {t("app.start.usesMinutes", {
+                    used: clock(chargedSeconds(duration, limits)),
+                    left: fmtMinutes(minutesLeft, lang),
+                  })}
+                  {duration < least && (
+                    <>
+                      {/* (Japanese puts no space between two sentences.) */}
+                      {lang === "ja" ? "" : " "}
+                      {t("app.start.countsAtLeast", { minutes: fmtMinutes(least / 60, lang) })}
+                    </>
+                  )}
                 </p>
               )}
             </div>

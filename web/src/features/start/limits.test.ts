@@ -178,6 +178,8 @@ describe("a limit's number and its unit", () => {
     "app.errors.videoTooLongMax",
     "app.errors.fileTooLarge",
     "app.errors.fileTooLargeMax",
+    "app.start.countsAtLeast",
+    "app.start.betaMinimum",
   ] as const;
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: never a plain space between them`, () => {

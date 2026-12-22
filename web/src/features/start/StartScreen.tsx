@@ -387,8 +387,8 @@ export function StartScreen() {
   const tags = useMemo(() => styleTags({ standard, lastStyle, live }), [standard, lastStyle, live]);
   const languages = config.spoken_languages;
   const view = useMemo<StartView | null>(
-    () => (start ? { start, tiles, tags, standard, languages } : null),
-    [start, tiles, tags, standard, languages],
+    () => (start ? { start, tiles, tags, standard, languages, limits } : null),
+    [start, tiles, tags, standard, languages, limits],
   );
 
   const status: PickStatus = {

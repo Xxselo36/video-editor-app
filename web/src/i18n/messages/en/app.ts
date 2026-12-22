@@ -293,8 +293,11 @@ export const enApp = {
   "app.start.languageAuto": "Cleo detects it",
   "app.start.uploading": "Upload progress",
   "app.start.usesMinutes": "This video uses {used} of your {left} min.",
+  // A video under a minute (GET /config min_charge_seconds)
+  "app.start.countsAtLeast": "Every video counts as at least {minutes}\u00a0min.",
   "app.start.betaShortOne": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minute left.",
   "app.start.betaShortOther": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minutes left.",
+  "app.start.betaMinimum": "Every video counts as at least {minutes}\u00a0min, more than you have left.",
   "app.start.betaUsedUp": "You have used up your beta minutes.",
   "app.start.betaRenews": "You get {total} new ones on {date}.",
   "app.start.keepOpen": "Keep this page open until your video has uploaded.",

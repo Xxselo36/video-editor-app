@@ -10,6 +10,7 @@ import { accessOf, minutesOf } from "@/lib/access";
 import { refreshMe, type Me, type Paywall } from "@/lib/account";
 import { getConfig, type Limits } from "@/lib/config";
 import type { ErrorParams } from "@/lib/errors";
+import { chargedSeconds } from "@/lib/minutes";
 import type { VideoPicture } from "@/lib/mp4Header";
 import { refusalParams, uploadLimitHit } from "@/lib/uploadLimits";
 import type { VideoProbe } from "@/features/start/probe";
@@ -50,9 +51,10 @@ export function uploadRefusal(i: {
   if (!a) return null;
   if (!a.granted) return a.plans ? { paywall: { code: "subscription_required" } } : { code: "no_access", params: {} };
   if (a.leftSeconds === null) return null;
-  // As backend access._minutes_refusal: whole seconds needed, and no
-  // minutes left refuses a video of unknown length too.
-  const needed = i.duration === null ? 0 : Math.ceil(i.duration);
+  // As backend access._minutes_refusal: what the upload would be charged
+  // (whole seconds, at least the minimum: also for a length the browser
+  // couldn't read), and no minutes left refuses any video.
+  const needed = chargedSeconds(i.duration, i.limits);
   if (a.leftSeconds > 0 && needed <= a.leftSeconds) return null;
   const left = Math.round(a.leftSeconds);
   const resetsAt = a.resetsAt ?? null;
