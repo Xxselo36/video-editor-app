@@ -2,9 +2,12 @@
 /**
  * The picked video's upload on "Untertitel wählen" (D2): "Wird
  * hochgeladen · 42 %", the file name, X (gives the video up: nothing was
- * started), and a thin bar in the uploading hue; a second line when
- * needed (waiting for the connection, resuming, the minutes this video
- * uses). Done: "Hochgeladen". X goes once POST /jobs is out, unless it
+ * started), and a thin bar in the uploading hue; under it when it will be
+ * done ("Fertig hochgeladen in etwa 6 Min.", features/upload/uploadSpeed;
+ * or that it waits for the connection, or resumes), and apart from that,
+ * quieter, the minutes this video uses. The first of the two lines has its
+ * room from the start, so nothing under the strip moves when it comes or
+ * goes. Done: "Hochgeladen". X goes once POST /jobs is out, unless it
  * waits for the connection. Failed: "Upload gestoppt", why, "Nochmal
  * versuchen", or "Anderes Video wählen" when the server refused the video
  * itself (the screen's one primary action then: the go button rests).
@@ -18,10 +21,13 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useLocalJobs } from "@/features/jobs/jobsStore";
 import { useLiveUpload } from "@/features/upload/uploadState";
+import { useUploadLeft } from "@/features/upload/useUploadLeft";
 import { useLang, useT } from "@/i18n";
 import { minutesOf } from "@/lib/access";
 import { fmtMinutes, useMe } from "@/lib/account";
 import { describeError, refusesVideo } from "@/lib/errors";
+import { plural } from "@/lib/i18n/plural";
+import { chargedSeconds, minimumCharge } from "@/lib/minutes";
 import { formatPct } from "@/lib/percent";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { useBarHeight } from "./barHeight";
@@ -90,9 +96,10 @@ export function UploadStatus() {
   const t = useT();
   const lang = useLang();
   const desktop = useIsDesktop();
-  const { start } = useStartView();
+  const { start, limits } = useStartView();
   const { cancel } = useStartActions();
   const live = useLiveUpload(start.tempId);
+  const left = useUploadLeft(start.tempId);
   const { me } = useMe();
   const sentinel = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -123,9 +130,11 @@ export function UploadStatus() {
   const [before, after = ""] = t("app.start.uploadingPct", { pct: SLOT }).split(SLOT);
   // X until POST /jobs is out, unless it waits for the connection.
   const canCancel = live ? !live.starting || Boolean(live.paused) : !start.starting;
-  // An account with minutes: what this video takes of those left.
-  const used = start.probe?.duration ?? null;
+  // An account with minutes: what this video takes of those left, as the
+  // server will charge it, and why a short one takes more than its length.
+  const duration = start.probe?.duration ?? null;
   const minutesLeft = minutesOf(me)?.left ?? null;
+  const least = minimumCharge(limits);
   const x = (
     <button type="button" className={s.x} aria-label={t("app.start.cancelUpload")} data-testid="start-cancel" onClick={cancel}>
       <Icon icon={X} size={16} />
@@ -184,22 +193,40 @@ export function UploadStatus() {
             >
               <span className={s.fill} style={{ "--p": pct / 100 } as CSSProperties} />
             </div>
-            {live?.paused ? (
-              <p role="status" className={cx(s.line, s.warn)} data-testid="start-paused">
-                {t("app.upload.paused")}
-              </p>
-            ) : (
-              state === "resuming" && (
-                <p className={s.line} data-testid="start-resuming">
-                  {t("app.upload.resuming")}
+            <div className={s.lines}>
+              <div className={s.when}>
+                {live?.paused ? (
+                  <p role="status" className={s.warn} data-testid="start-paused">
+                    {t("app.upload.paused")}
+                  </p>
+                ) : left !== null && !done ? (
+                  <p className={s.left} data-testid="start-left">
+                    {left === 0
+                      ? t("app.start.uploadLeftSoon")
+                      : t(plural(lang, left, { one: "app.start.uploadLeftOne", other: "app.start.uploadLeftOther" }), {
+                          n: fmtMinutes(left, lang),
+                        })}
+                  </p>
+                ) : (
+                  state === "resuming" && <p data-testid="start-resuming">{t("app.upload.resuming")}</p>
+                )}
+              </div>
+              {duration !== null && minutesLeft !== null && (
+                <p data-testid="start-uses">
+                  {t("app.start.usesMinutes", {
+                    used: clock(chargedSeconds(duration, limits)),
+                    left: fmtMinutes(minutesLeft, lang),
+                  })}
+                  {duration < least && (
+                    <>
+                      {/* (Japanese puts no space between two sentences.) */}
+                      {lang === "ja" ? "" : " "}
+                      {t("app.start.countsAtLeast", { minutes: fmtMinutes(least / 60, lang) })}
+                    </>
+                  )}
                 </p>
-              )
-            )}
-            {used !== null && minutesLeft !== null && (
-              <p className={cx(s.line, s.uses)} data-testid="start-uses">
-                {t("app.start.usesMinutes", { used: clock(used), left: fmtMinutes(minutesLeft, lang) })}
-              </p>
-            )}
+              )}
+            </div>
           </>
         )}
       </div>

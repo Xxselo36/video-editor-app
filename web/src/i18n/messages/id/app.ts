@@ -107,9 +107,13 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Kami tidak bisa membaca file video ini. Ekspor ulang sebagai MP4 atau MOV, lalu unggah lagi.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Video ini {size}\u00a0GB. Batasnya {max}\u00a0GB. Pendekkan atau ekspor dengan ukuran lebih kecil.",
+  "app.errors.fileTooLargeHint": "Dalam 1080p 30\u00a0fps, satu jam penuh bisa muat.",
+  "app.errors.fileTooLargeMax":
     "File ini lebih dari {max}\u00a0GB. Potong videonya atau ekspor dengan ukuran lebih kecil.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Video ini berdurasi {length}\u00a0menit. Hingga {light}\u00a0menit hanya bisa dalam 1080p 30\u00a0fps, selain itu hingga\u00a0{max}. Pendekkan atau bagi videonya.",
+  "app.errors.videoTooLongLight": "Video ini berdurasi {length}\u00a0menit. Batasnya\u00a0{max}. Pendekkan atau bagi videonya.",
+  "app.errors.videoTooLongMax":
     "Video ini lebih dari {max}\u00a0menit. Potong videonya atau bagi menjadi beberapa bagian.",
   "app.errors.tooManyJobs":
     "Kamu sudah mencapai batas maksimum video yang sedang diproses. Tunggu sampai salah satunya selesai, lalu coba lagi.",
@@ -260,6 +264,14 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "atau letakkan di sini",
   "app.start.choose": "Pilih video",
   "app.start.maxLength": "hingga {minutes}\u00a0menit",
+  "app.start.maxLengthLight": "1080p 30\u00a0fps: hingga {minutes}\u00a0menit",
+  "app.start.maxLengthOther": "selain itu hingga {minutes}\u00a0menit",
+  "app.start.tip.title": "Sebaiknya rekam dalam 1080p 30\u00a0fps",
+  "app.start.tip.text": "Videomu terunggah jauh lebih cepat dan boleh sepanjang {light}\u00a0menit, bukan {max}. Ekspor maksimal dalam 1080p.",
+  "app.start.tip.textShort": "Videomu terunggah jauh lebih cepat. Ekspor maksimal dalam 1080p.",
+  "app.start.tip.path": "Pengaturan › Kamera › Rekam Video › 1080p 30\u00a0fps",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Mengerti",
   "app.start.preparing": "Menyiapkan video…",
   "app.start.iosHint": "Video panjang disiapkan dulu di iPhone atau iPad sebelum diunggah. Untuk video 10 menit, ini bisa memakan waktu satu menit atau lebih.",
   "app.start.preparingSlow": "Video masih disiapkan. Harap tunggu dan biarkan halaman ini terbuka.",
@@ -280,8 +292,10 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Cleo mendeteksinya sendiri",
   "app.start.uploading": "Progres unggahan",
   "app.start.usesMinutes": "Video ini memakai {used} dari {left} menitmu.",
+  "app.start.countsAtLeast": "Setiap video dihitung minimal {minutes}\u00a0menit.",
   "app.start.betaShortOne": "Video ini berdurasi {needed}\u00a0menit dan sisa menit betamu {left}.",
   "app.start.betaShortOther": "Video ini berdurasi {needed}\u00a0menit dan sisa menit betamu {left}.",
+  "app.start.betaMinimum": "Setiap video dihitung minimal {minutes}\u00a0menit, dan sisamu kurang dari itu.",
   "app.start.betaUsedUp": "Menit betamu sudah habis.",
   "app.start.betaRenews": "Kamu dapat {total} menit baru pada {date}.",
   "app.start.keepOpen": "Biarkan halaman ini terbuka sampai videomu selesai diunggah.",
@@ -305,6 +319,9 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Ayo mulai",
   "app.start.goWaiting": "Mulai setelah diunggah",
   "app.start.uploadingPct": "Mengunggah · {pct}",
+  "app.start.uploadLeftOne": "Selesai diunggah sekitar {n}\u00a0menit lagi",
+  "app.start.uploadLeftOther": "Selesai diunggah sekitar {n}\u00a0menit lagi",
+  "app.start.uploadLeftSoon": "Sebentar lagi selesai diunggah",
   "app.start.cancelUpload": "Batalkan unggahan",
   "app.start.uploadedNote": "Videomu sudah terunggah.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

@@ -107,9 +107,13 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Impossible de lire ce fichier vidéo. Exporte-le à nouveau en MP4 ou MOV, puis renvoie-le.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Cette vidéo fait {size}\u00a0Go. La limite est de {max}\u00a0Go. Raccourcis-la ou exporte-la en plus petit.",
+  "app.errors.fileTooLargeHint": "En 1080p à 30\u00a0i/\u2060s, une heure entière passe.",
+  "app.errors.fileTooLargeMax":
     "Ce fichier dépasse {max}\u00a0Go. Rogne la vidéo ou exporte-la en plus petit.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Cette vidéo dure {length}\u00a0min. Jusqu’à {light}\u00a0min, c’est possible seulement en 1080p à 30\u00a0i/\u2060s, sinon jusqu’à\u00a0{max}. Raccourcis-la ou découpe-la.",
+  "app.errors.videoTooLongLight": "Cette vidéo dure {length}\u00a0min. La limite est de\u00a0{max}. Raccourcis-la ou découpe-la.",
+  "app.errors.videoTooLongMax":
     "Cette vidéo dure plus de {max}\u00a0minutes. Rogne-la ou découpe-la en plusieurs parties.",
   "app.errors.tooManyJobs":
     "Tu as déjà le nombre maximal de vidéos en cours de traitement. Attends qu'une soit prête, puis réessaie.",
@@ -261,6 +265,14 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "ou dépose-la ici",
   "app.start.choose": "Choisir une vidéo",
   "app.start.maxLength": "jusqu’à {minutes}\u00a0min",
+  "app.start.maxLengthLight": "1080p à 30\u00a0i/s\u00a0: jusqu’à {minutes}\u00a0min",
+  "app.start.maxLengthOther": "sinon jusqu’à {minutes}\u00a0min",
+  "app.start.tip.title": "Filme de préférence en 1080p à 30\u00a0i/\u2060s",
+  "app.start.tip.text": "Ta vidéo s’envoie bien plus vite et peut durer {light}\u00a0minutes au lieu de {max}. L’export se fait en 1080p au maximum.",
+  "app.start.tip.textShort": "Ta vidéo s’envoie bien plus vite. L’export se fait en 1080p au maximum.",
+  "app.start.tip.path": "Réglages › Caméra › Enregistrer une vidéo › 1080p à 30\u00a0i/s",
+  "app.start.tip.iphone": "iPhone\u00a0:",
+  "app.start.tip.ok": "Compris",
   "app.start.preparing": "Préparation de la vidéo…",
   "app.start.iosHint": "L’iPhone ou l’iPad prépare les longues vidéos avant l’envoi. Pour une vidéo de 10 minutes, cela peut prendre une minute ou plus.",
   "app.start.preparingSlow": "La vidéo est encore en préparation. Patiente et garde cette page ouverte.",
@@ -281,8 +293,10 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Cleo la détecte",
   "app.start.uploading": "Progression de l’envoi",
   "app.start.usesMinutes": "Cette vidéo utilise {used} de tes {left} min.",
+  "app.start.countsAtLeast": "Chaque vidéo compte au moins {minutes}\u00a0min.",
   "app.start.betaShortOne": "Cette vidéo dure {needed}\u00a0min et il te reste {left}\u00a0minute de bêta.",
   "app.start.betaShortOther": "Cette vidéo dure {needed}\u00a0min et il te reste {left}\u00a0minutes de bêta.",
+  "app.start.betaMinimum": "Chaque vidéo compte au moins {minutes}\u00a0min et il t’en reste moins.",
   "app.start.betaUsedUp": "Tu as utilisé toutes tes minutes de bêta.",
   "app.start.betaRenews": "Le {date}, tu en auras {total} nouvelles.",
   "app.start.keepOpen": "Garde cette page ouverte jusqu’à ce que ta vidéo soit envoyée.",
@@ -306,6 +320,9 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "C’est parti",
   "app.start.goWaiting": "Démarre après l’envoi",
   "app.start.uploadingPct": "Envoi en cours · {pct}",
+  "app.start.uploadLeftOne": "Envoi terminé dans environ {n}\u00a0min",
+  "app.start.uploadLeftOther": "Envoi terminé dans environ {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Envoi presque terminé",
   "app.start.cancelUpload": "Annuler l’envoi",
   "app.start.uploadedNote": "Ta vidéo est envoyée.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

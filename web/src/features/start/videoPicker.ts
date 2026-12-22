@@ -84,11 +84,8 @@ export function originalTooBig(size: number, maxBytes: number, { ios, original }
   return ios && original && maxBytes > 0 && size > maxBytes;
 }
 
-/** A size in GB for the "over the limit" message: one decimal, rounded
- *  up (10.04 GB shows as 10.1, never as the 10 GB limit itself). */
-export function overLimitGb(bytes: number): number {
-  return Math.ceil(bytes / 1e8) / 10;
-}
+/** The size its message names (lib/errors). */
+export { overLimitGb } from "@/lib/errors";
 
 /** Does "Continue upload" of an upload that came from `source` open the
  *  unfiltered input (B) again? On iOS, for one picked with it: the

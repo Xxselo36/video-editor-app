@@ -107,9 +107,13 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "We konden dit videobestand niet lezen. Exporteer het opnieuw als MP4 of MOV en upload het nog een keer.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Deze video is {size}\u00a0GB. De limiet is {max}\u00a0GB. Kort hem in of exporteer hem kleiner.",
+  "app.errors.fileTooLargeHint": "In 1080p met 30\u00a0fps past een heel uur.",
+  "app.errors.fileTooLargeMax":
     "Dit bestand is groter dan {max}\u00a0GB. Verklein de video of exporteer hem kleiner.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Deze video duurt {length}\u00a0min. Tot {light}\u00a0min kan alleen in 1080p met 30\u00a0fps, anders tot\u00a0{max}. Kort hem in of splits hem op.",
+  "app.errors.videoTooLongLight": "Deze video duurt {length}\u00a0min. De limiet is\u00a0{max}. Kort hem in of splits hem op.",
+  "app.errors.videoTooLongMax":
     "Deze video is langer dan {max}\u00a0minuten. Kort hem in of splits hem op in delen.",
   "app.errors.tooManyJobs":
     "Je hebt al het maximale aantal video's in verwerking. Wacht tot er een klaar is en probeer het dan opnieuw.",
@@ -260,6 +264,14 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "of sleep hem hierheen",
   "app.start.choose": "Video kiezen",
   "app.start.maxLength": "tot {minutes}\u00a0min",
+  "app.start.maxLengthLight": "1080p met 30\u00a0fps: tot {minutes}\u00a0min",
+  "app.start.maxLengthOther": "anders tot {minutes}\u00a0min",
+  "app.start.tip.title": "Film het liefst in 1080p met 30\u00a0fps",
+  "app.start.tip.text": "Je video uploadt veel sneller en mag {light} in plaats van {max}\u00a0minuten duren. Exporteren gaat tot maximaal 1080p.",
+  "app.start.tip.textShort": "Je video uploadt veel sneller. Exporteren gaat tot maximaal 1080p.",
+  "app.start.tip.path": "Instellingen › Camera › Neem video op › 1080p met 30\u00a0fps",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Begrepen",
   "app.start.preparing": "Video wordt voorbereid…",
   "app.start.iosHint": "Je iPhone of iPad bereidt lange video’s voor voordat ze uploaden. Bij een video van 10 minuten kan dat een minuut of langer duren.",
   "app.start.preparingSlow": "De video wordt nog voorbereid. Even wachten en laat deze pagina open.",
@@ -280,8 +292,10 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Cleo herkent het zelf",
   "app.start.uploading": "Uploadvoortgang",
   "app.start.usesMinutes": "Deze video gebruikt {used} van je {left} min.",
+  "app.start.countsAtLeast": "Elke video telt voor minstens {minutes}\u00a0min.",
   "app.start.betaShortOne": "Deze video duurt {needed}\u00a0min en je hebt nog {left}\u00a0bètaminuut.",
   "app.start.betaShortOther": "Deze video duurt {needed}\u00a0min en je hebt nog {left}\u00a0bètaminuten.",
+  "app.start.betaMinimum": "Elke video telt voor minstens {minutes}\u00a0min en zoveel heb je niet meer.",
   "app.start.betaUsedUp": "Je bètaminuten zijn op.",
   "app.start.betaRenews": "Op {date} krijg je er weer {total}.",
   "app.start.keepOpen": "Houd deze pagina open tot je video is geüpload.",
@@ -305,6 +319,9 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Aan de slag",
   "app.start.goWaiting": "Start na het uploaden",
   "app.start.uploadingPct": "Uploaden · {pct}",
+  "app.start.uploadLeftOne": "Upload klaar over ongeveer {n}\u00a0min",
+  "app.start.uploadLeftOther": "Upload klaar over ongeveer {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Upload bijna klaar",
   "app.start.cancelUpload": "Upload annuleren",
   "app.start.uploadedNote": "Je video is geüpload.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

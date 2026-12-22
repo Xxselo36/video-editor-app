@@ -107,9 +107,13 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Nie udało się odczytać tego pliku wideo. Wyeksportuj go ponownie jako MP4 lub MOV i wgraj jeszcze raz.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Ten film ma {size}\u00a0GB. Limit to {max}\u00a0GB. Skróć go albo wyeksportuj mniejszy.",
+  "app.errors.fileTooLargeHint": "W 1080p przy 30\u00a0kl./\u2060s zmieści się cała godzina.",
+  "app.errors.fileTooLargeMax":
     "Ten plik jest większy niż {max}\u00a0GB. Przytnij film albo wyeksportuj mniejszą wersję.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Ten film trwa {length}\u00a0min. Do {light}\u00a0min można tylko w 1080p przy 30\u00a0kl./\u2060s, w pozostałych do\u00a0{max}. Skróć go albo podziel.",
+  "app.errors.videoTooLongLight": "Ten film trwa {length}\u00a0min. Limit to\u00a0{max}. Skróć go albo podziel.",
+  "app.errors.videoTooLongMax":
     "Ten film jest dłuższy niż {max}\u00a0min. Przytnij go albo podziel na części.",
   "app.errors.tooManyJobs":
     "Masz już maksymalną liczbę przetwarzanych filmów. Poczekaj, aż któryś będzie gotowy, i spróbuj ponownie.",
@@ -260,6 +264,14 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "lub upuść go tutaj",
   "app.start.choose": "Wybierz film",
   "app.start.maxLength": "do {minutes}\u00a0min",
+  "app.start.maxLengthLight": "1080p przy 30\u00a0kl./s: do {minutes}\u00a0min",
+  "app.start.maxLengthOther": "pozostałe do {minutes}\u00a0min",
+  "app.start.tip.title": "Nagrywaj najlepiej w 1080p przy 30\u00a0kl./\u2060s",
+  "app.start.tip.text": "Film prześle się znacznie szybciej i może trwać {light}\u00a0minut zamiast {max}. Eksport jest najwyżej w 1080p.",
+  "app.start.tip.textShort": "Film prześle się znacznie szybciej. Eksport jest najwyżej w 1080p.",
+  "app.start.tip.path": "Ustawienia › Aparat › Wideo › 1080p przy 30\u00a0kl./s",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Rozumiem",
   "app.start.preparing": "Przygotowywanie filmu…",
   "app.start.iosHint": "iPhone lub iPad przygotowuje długie filmy przed przesłaniem. Przy 10-minutowym filmie może to potrwać minutę lub dłużej.",
   "app.start.preparingSlow": "Film jest jeszcze przygotowywany. Poczekaj i nie zamykaj tej strony.",
@@ -280,8 +292,10 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Cleo rozpozna go automatycznie",
   "app.start.uploading": "Postęp przesyłania",
   "app.start.usesMinutes": "Ten film zużyje {used} z Twoich {left} min.",
+  "app.start.countsAtLeast": "Każdy film liczy się jako co najmniej {minutes}\u00a0min.",
   "app.start.betaShortOne": "Ten film trwa {needed}\u00a0min, a w becie zostało ci {left}\u00a0min.",
   "app.start.betaShortOther": "Ten film trwa {needed}\u00a0min, a w becie zostało ci {left}\u00a0min.",
+  "app.start.betaMinimum": "Każdy film liczy się jako co najmniej {minutes}\u00a0min, a tyle już nie masz.",
   "app.start.betaUsedUp": "Twoje minuty w becie się skończyły.",
   "app.start.betaRenews": "{date} dostaniesz nowe {total}\u00a0min.",
   "app.start.keepOpen": "Nie zamykaj tej strony, dopóki film nie zostanie przesłany.",
@@ -305,6 +319,9 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Zaczynamy",
   "app.start.goWaiting": "Zacznie się po przesłaniu",
   "app.start.uploadingPct": "Przesyłanie · {pct}",
+  "app.start.uploadLeftOne": "Przesyłanie skończy się za ok. {n}\u00a0min",
+  "app.start.uploadLeftOther": "Przesyłanie skończy się za ok. {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Przesyłanie prawie skończone",
   "app.start.cancelUpload": "Anuluj przesyłanie",
   "app.start.uploadedNote": "Twój film został przesłany.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

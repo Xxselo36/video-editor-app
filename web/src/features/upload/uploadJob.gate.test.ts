@@ -135,7 +135,7 @@ async function run(
   const records = await import("./records");
   const ctl = new AbortController();
   const settings = vi.fn(() => ({ ...SETTINGS, ...NEON }));
-  const seen = { uploaded: 0, starting: 0, created: [] as string[], failed: 0 };
+  const seen = { uploaded: 0, starting: 0, created: [] as string[], failed: 0, progress: [] as [number, unknown][] };
   const file = opts.file ?? new File([new Uint8Array(opts.size ?? 8)], "clip.mp4", { type: "video/mp4" });
   const done = uploadJob(file, settings, null, {
     tempId: "upl-1",
@@ -148,6 +148,7 @@ async function run(
     onFailed: () => seen.failed++,
     onStarting: () => seen.starting++,
     onUploaded: () => seen.uploaded++,
+    onProgress: (_id, pct, _resuming, bytes) => seen.progress.push([pct, bytes]),
   });
   return { done, ctl, settings, seen, records };
 }
@@ -237,6 +238,27 @@ describe("the gate in uploadJob", () => {
     expect(settings).not.toHaveBeenCalled();
     expect(records.removeUploadRecord).toHaveBeenCalledWith("upl-1");
     expect(seen).toMatchObject({ starting: 0, created: [], failed: 0 });
+  });
+
+  it("hands on the bytes with the percent, of either upload", async () => {
+    uploadResumable.mockImplementation(async (o: { onProgress: (pct: number, bytes: object) => void }) => {
+      o.onProgress(40, { sent: 4, total: 10 });
+      return { storage_key: "uploads/k6", release: async () => {} };
+    });
+    const r2 = await run({ duration: 20 });
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
+    expect(r2.seen.progress.at(-1)).toEqual([40, { sent: 4, total: 10 }]);
+    FakeXhr.sent[0].answer(200, '{"id":"j7"}');
+    await r2.done;
+    // No R2: the bytes go with POST /jobs.
+    uploadResumable.mockRejectedValue(new ApiError(503, "Direct upload not available", { detail: "x" }));
+    const legacy = await run({ duration: 20 });
+    await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(2));
+    const report = FakeXhr.sent[1].upload.onprogress as (e: object) => void;
+    report({ lengthComputable: true, loaded: 3, total: 12 });
+    expect(legacy.seen.progress.at(-1)).toEqual([25, { sent: 3, total: 12 }]);
+    FakeXhr.sent[1].answer(200, '{"id":"j8"}');
+    await legacy.done;
   });
 
   it("the picture read at the pick goes to the upload start with the length", async () => {

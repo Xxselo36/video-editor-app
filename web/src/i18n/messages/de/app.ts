@@ -107,9 +107,13 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Diese Videodatei konnten wir nicht lesen. Wandle sie bitte in MP4 oder MOV um und lade sie noch einmal hoch.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Dieses Video ist {size}\u00a0GB groß. Es gehen bis zu {max}\u00a0GB. Kürze es oder exportiere es kleiner.",
+  "app.errors.fileTooLargeHint": "In 1080p mit 30\u00a0fps passt eine ganze Stunde.",
+  "app.errors.fileTooLargeMax":
     "Diese Datei ist größer als {max}\u00a0GB. Kürze das Video oder exportiere es kleiner.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Dieses Video ist {length}\u00a0Min. lang. Bis {light}\u00a0Min. gehen nur in 1080p mit 30\u00a0fps, sonst bis\u00a0{max}. Kürze es oder teil es auf.",
+  "app.errors.videoTooLongLight": "Dieses Video ist {length}\u00a0Min. lang. Es gehen bis zu\u00a0{max}. Kürze es oder teil es auf.",
+  "app.errors.videoTooLongMax":
     "Dieses Video ist länger als {max}\u00a0Minuten. Kürze es oder teile es in mehrere Teile auf.",
   "app.errors.tooManyJobs":
     "Du hast schon die maximale Anzahl an Videos in Bearbeitung. Warte, bis eins fertig ist, und versuch's dann erneut.",
@@ -260,6 +264,14 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "oder hier ablegen",
   "app.start.choose": "Video wählen",
   "app.start.maxLength": "bis {minutes}\u00a0Min.",
+  "app.start.maxLengthLight": "1080p mit 30\u00a0fps: bis {minutes}\u00a0Min.",
+  "app.start.maxLengthOther": "sonst bis {minutes}\u00a0Min.",
+  "app.start.tip.title": "Film am besten in 1080p mit 30\u00a0fps",
+  "app.start.tip.text": "Dann lädt dein Video viel schneller hoch und darf {light} statt {max}\u00a0Minuten lang sein. Exportiert wird höchstens in 1080p.",
+  "app.start.tip.textShort": "Dann lädt dein Video viel schneller hoch. Exportiert wird höchstens in 1080p.",
+  "app.start.tip.path": "Einstellungen › Kamera › Video aufnehmen › 1080p mit 30\u00a0fps",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Verstanden",
   "app.start.preparing": "Video wird vorbereitet…",
   "app.start.iosHint": "Lange Videos werden auf dem iPhone oder iPad vor dem Hochladen vorbereitet. Bei 10 Minuten Video kann das eine Minute oder länger dauern.",
   "app.start.preparingSlow": "Das Video wird noch vorbereitet. Bitte warte und lass diese Seite offen.",
@@ -280,8 +292,10 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Erkennt Cleo von selbst",
   "app.start.uploading": "Upload-Fortschritt",
   "app.start.usesMinutes": "Dieses Video nutzt {used} deiner {left} Min.",
+  "app.start.countsAtLeast": "Jedes Video zählt mindestens {minutes}\u00a0Min.",
   "app.start.betaShortOne": "Dieses Video ist {needed}\u00a0Min. lang, du hast noch {left}\u00a0Beta-Minute.",
   "app.start.betaShortOther": "Dieses Video ist {needed}\u00a0Min. lang, du hast noch {left}\u00a0Beta-Minuten.",
+  "app.start.betaMinimum": "Jedes Video zählt mindestens {minutes}\u00a0Min., so viel hast du nicht mehr.",
   "app.start.betaUsedUp": "Deine Beta-Minuten sind aufgebraucht.",
   "app.start.betaRenews": "Am {date} bekommst du wieder {total}.",
   "app.start.keepOpen": "Lass die Seite offen, bis dein Video hochgeladen ist.",
@@ -305,6 +319,9 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Los geht’s",
   "app.start.goWaiting": "Startet nach dem Hochladen",
   "app.start.uploadingPct": "Wird hochgeladen · {pct}",
+  "app.start.uploadLeftOne": "Fertig hochgeladen in etwa {n}\u00a0Min.",
+  "app.start.uploadLeftOther": "Fertig hochgeladen in etwa {n}\u00a0Min.",
+  "app.start.uploadLeftSoon": "Gleich fertig hochgeladen",
   "app.start.cancelUpload": "Hochladen abbrechen",
   "app.start.uploadedNote": "Dein Video ist hochgeladen.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

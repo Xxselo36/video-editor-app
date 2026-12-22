@@ -107,9 +107,13 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "हम यह वीडियो फ़ाइल पढ़ नहीं पाए। कृपया इसे MP4 या MOV में फिर से एक्सपोर्ट करके अपलोड करें।",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "यह वीडियो {size}\u00a0GB का है। सीमा {max}\u00a0GB है। इसे छोटा करें या छोटे साइज़ में एक्सपोर्ट करें।",
+  "app.errors.fileTooLargeHint": "30\u00a0fps पर 1080p में पूरा एक घंटा आ जाता है।",
+  "app.errors.fileTooLargeMax":
     "यह फ़ाइल {max}\u00a0GB से बड़ी है। कृपया वीडियो को ट्रिम करें या छोटे साइज़ में एक्सपोर्ट करें।",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "यह वीडियो {length}\u00a0मिनट लंबा है। {light}\u00a0मिनट तक सिर्फ़ 30\u00a0fps पर 1080p में हो सकता है, वरना\u00a0{max}\u00a0मिनट तक। इसे छोटा करें या बांट दें।",
+  "app.errors.videoTooLongLight": "यह वीडियो {length}\u00a0मिनट लंबा है। सीमा\u00a0{max}\u00a0मिनट है। इसे छोटा करें या बांट दें।",
+  "app.errors.videoTooLongMax":
     "यह वीडियो {max}\u00a0मिनट से लंबा है। कृपया इसे ट्रिम करें या कुछ हिस्सों में बांट दें।",
   "app.errors.tooManyJobs":
     "आपके पहले से ही अधिकतम संख्या में वीडियो प्रोसेस हो रहे हैं। कृपया किसी एक के तैयार होने तक इंतज़ार करें, फिर कोशिश करें।",
@@ -260,6 +264,14 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "या यहाँ छोड़ें",
   "app.start.choose": "वीडियो चुनें",
   "app.start.maxLength": "{minutes}\u00a0मिनट तक",
+  "app.start.maxLengthLight": "30\u00a0fps पर 1080p: {minutes}\u00a0मिनट तक",
+  "app.start.maxLengthOther": "बाकी {minutes}\u00a0मिनट तक",
+  "app.start.tip.title": "30\u00a0fps पर 1080p में रिकॉर्ड करना सबसे अच्छा है",
+  "app.start.tip.text": "आपका वीडियो बहुत तेज़ी से अपलोड होगा और {max} की जगह {light}\u00a0मिनट लंबा हो सकता है। एक्सपोर्ट ज़्यादा से ज़्यादा 1080p में होता है।",
+  "app.start.tip.textShort": "आपका वीडियो बहुत तेज़ी से अपलोड होगा। एक्सपोर्ट ज़्यादा से ज़्यादा 1080p में होता है।",
+  "app.start.tip.path": "सेटिंग्ज़ › कैमरा › वीडियो रिकॉर्ड करें › 30\u00a0fps पर 1080p",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "ठीक है",
   "app.start.preparing": "वीडियो तैयार हो रहा है…",
   "app.start.iosHint": "iPhone या iPad लंबे वीडियो को अपलोड से पहले तैयार करता है। 10 मिनट के वीडियो में इसमें एक मिनट या उससे ज़्यादा लग सकता है।",
   "app.start.preparingSlow": "वीडियो अभी भी तैयार हो रहा है। कृपया इंतज़ार करें और यह पेज खुला रखें।",
@@ -280,8 +292,10 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Cleo ख़ुद पहचान लेगा",
   "app.start.uploading": "अपलोड की प्रगति",
   "app.start.usesMinutes": "यह वीडियो आपके {left} मिनट में से {used} इस्तेमाल करेगा।",
+  "app.start.countsAtLeast": "हर वीडियो कम से कम {minutes}\u00a0मिनट गिना जाता है।",
   "app.start.betaShortOne": "यह वीडियो {needed}\u00a0मिनट का है और आपके पास {left}\u00a0बीटा मिनट बचा है।",
   "app.start.betaShortOther": "यह वीडियो {needed}\u00a0मिनट का है और आपके पास {left}\u00a0बीटा मिनट बचे हैं।",
+  "app.start.betaMinimum": "हर वीडियो कम से कम {minutes}\u00a0मिनट गिना जाता है, और आपके पास इससे कम बचे हैं।",
   "app.start.betaUsedUp": "आपके बीटा मिनट ख़त्म हो गए हैं।",
   "app.start.betaRenews": "{date} को आपको {total} नए मिनट मिलेंगे।",
   "app.start.keepOpen": "वीडियो अपलोड होने तक यह पेज खुला रखें।",
@@ -305,6 +319,9 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "चलिए शुरू करें",
   "app.start.goWaiting": "अपलोड के बाद शुरू होगा",
   "app.start.uploadingPct": "अपलोड हो रहा है · {pct}",
+  "app.start.uploadLeftOne": "लगभग {n}\u00a0मिनट में अपलोड पूरा होगा",
+  "app.start.uploadLeftOther": "लगभग {n}\u00a0मिनट में अपलोड पूरा होगा",
+  "app.start.uploadLeftSoon": "अपलोड बस पूरा होने वाला है",
   "app.start.cancelUpload": "अपलोड रद्द करें",
   "app.start.uploadedNote": "आपका वीडियो अपलोड हो गया।",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

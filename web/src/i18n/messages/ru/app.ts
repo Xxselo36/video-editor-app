@@ -107,9 +107,13 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Не удалось прочитать этот видеофайл. Экспортируй его заново в MP4 или MOV и загрузи снова.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Это видео весит {size}\u00a0ГБ. Можно до {max}\u00a0ГБ. Сократи его или экспортируй в меньшем размере.",
+  "app.errors.fileTooLargeHint": "В 1080p при 30\u00a0кадр/\u2060с поместится целый час.",
+  "app.errors.fileTooLargeMax":
     "Этот файл больше {max}\u00a0ГБ. Обрежь видео или экспортируй его в меньшем размере.",
-  "app.errors.videoTooLong": "Это видео длиннее {max}\u00a0мин. Обрежь его или раздели на части.",
+  "app.errors.videoTooLong": "Это видео длится {length}\u00a0мин. До {light}\u00a0мин можно только в 1080p при 30\u00a0кадр/\u2060с, иначе до\u00a0{max}. Сократи его или раздели.",
+  "app.errors.videoTooLongLight": "Это видео длится {length}\u00a0мин. Можно до\u00a0{max}. Сократи его или раздели.",
+  "app.errors.videoTooLongMax": "Это видео длиннее {max}\u00a0мин. Обрежь его или раздели на части.",
   "app.errors.tooManyJobs":
     "У тебя уже обрабатывается максимальное количество видео. Дождись, пока одно из них будет готово, и попробуй снова.",
 
@@ -259,6 +263,14 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "или перетащи сюда",
   "app.start.choose": "Выбрать видео",
   "app.start.maxLength": "до {minutes}\u00a0мин",
+  "app.start.maxLengthLight": "1080p при 30\u00a0кадр/с: до {minutes}\u00a0мин",
+  "app.start.maxLengthOther": "иначе до {minutes}\u00a0мин",
+  "app.start.tip.title": "Лучше снимай в 1080p при 30\u00a0кадр/\u2060с",
+  "app.start.tip.text": "Видео загрузится намного быстрее и может длиться {light}\u00a0минут вместо {max}. Экспорт идёт максимум в 1080p.",
+  "app.start.tip.textShort": "Видео загрузится намного быстрее. Экспорт идёт максимум в 1080p.",
+  "app.start.tip.path": "Настройки › Камера › Запись видео › 1080p при 30\u00a0кадр/с",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Понятно",
   "app.start.preparing": "Видео готовится…",
   "app.start.iosHint": "iPhone или iPad готовит длинные видео перед загрузкой. Для 10-минутного видео это может занять минуту или больше.",
   "app.start.preparingSlow": "Видео ещё готовится. Подожди и не закрывай эту страницу.",
@@ -279,8 +291,10 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Cleo определит автоматически",
   "app.start.uploading": "Ход загрузки",
   "app.start.usesMinutes": "Это видео использует {used} из ваших {left} мин.",
+  "app.start.countsAtLeast": "Каждое видео считается минимум за {minutes}\u00a0мин.",
   "app.start.betaShortOne": "Это видео длится {needed}\u00a0мин, а в бете у тебя осталось {left}\u00a0мин.",
   "app.start.betaShortOther": "Это видео длится {needed}\u00a0мин, а в бете у тебя осталось {left}\u00a0мин.",
+  "app.start.betaMinimum": "Каждое видео считается минимум за {minutes}\u00a0мин, а столько у тебя уже нет.",
   "app.start.betaUsedUp": "Минуты беты закончились.",
   "app.start.betaRenews": "{date} появятся новые {total}\u00a0мин.",
   "app.start.keepOpen": "Не закрывай страницу, пока видео не загрузится.",
@@ -304,6 +318,9 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Поехали",
   "app.start.goWaiting": "Начнётся после загрузки",
   "app.start.uploadingPct": "Загрузка · {pct}",
+  "app.start.uploadLeftOne": "Загрузка закончится примерно через {n}\u00a0мин",
+  "app.start.uploadLeftOther": "Загрузка закончится примерно через {n}\u00a0мин",
+  "app.start.uploadLeftSoon": "Загрузка почти закончена",
   "app.start.cancelUpload": "Отменить загрузку",
   "app.start.uploadedNote": "Видео загружено.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

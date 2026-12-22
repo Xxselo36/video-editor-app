@@ -111,10 +111,15 @@ export const enApp = {
   "app.errors.quotaExceeded": "You don't have enough minutes left for this video.",
   "app.errors.unreadableVideo":
     "We couldn't read this video file. Please export it again as MP4 or MOV and upload it.",
-  // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  // Upload limits (413 / 429 from the backend, also checked before uploading).
+  // …Max: only the limit is known (a job's failure). {light}: minutes in 1080p at 30 fps
+  "app.errors.fileTooLarge": "This video is {size}\u00a0GB. The limit is {max}\u00a0GB. Shorten it or export it smaller.",
+  "app.errors.fileTooLargeHint": "In 1080p at 30\u00a0fps a whole hour fits.",
+  "app.errors.fileTooLargeMax":
     "This file is larger than {max}\u00a0GB. Please trim the video or export it smaller.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "This video is {length}\u00a0min long. Up to {light}\u00a0min only works in 1080p at 30\u00a0fps, otherwise up to\u00a0{max}. Shorten or split it.",
+  "app.errors.videoTooLongLight": "This video is {length}\u00a0min long. The limit is\u00a0{max}. Shorten or split it.",
+  "app.errors.videoTooLongMax":
     "This video is longer than {max}\u00a0minutes. Please trim it or split it into parts.",
   "app.errors.tooManyJobs":
     "You already have the maximum number of videos processing. Please wait until one is ready, then try again.",
@@ -270,6 +275,18 @@ export const enApp = {
   // The length limit, the one caption under "Choose video" (features/start/PickScreen;
   // formats and the size cap aren't listed: a file over a limit is refused with it)
   "app.start.maxLength": "up to {minutes}\u00a0min",
+  // Where a video in 1080p at 30 fps may be longer than any other: both limits instead
+  "app.start.maxLengthLight": "1080p at 30\u00a0fps: up to {minutes}\u00a0min",
+  "app.start.maxLengthOther": "otherwise up to {minutes}\u00a0min",
+  // The filming tip above the card, once per device (features/start/FilmTip). {light}, {max}: minutes; the short
+  // text where one limit holds for all. The path: Apple's own names in this language, a chevron between its steps;
+  // on a computer "iPhone:" stands before it
+  "app.start.tip.title": "Film in 1080p at 30\u00a0fps",
+  "app.start.tip.text": "Your video uploads much faster and can be {light}\u00a0minutes long instead of {max}. Exports are 1080p at most.",
+  "app.start.tip.textShort": "Your video uploads much faster. Exports are 1080p at most.",
+  "app.start.tip.path": "Settings › Camera › Record Video › 1080p at 30\u00a0fps",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Got it",
   "app.start.preparing": "Preparing video…",
   "app.start.iosHint": "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
   "app.start.preparingSlow": "Still preparing the video. Please wait and keep this page open.",
@@ -295,8 +312,11 @@ export const enApp = {
   "app.start.languageAuto": "Cleo detects it",
   "app.start.uploading": "Upload progress",
   "app.start.usesMinutes": "This video uses {used} of your {left} min.",
+  // A video under a minute (GET /config min_charge_seconds)
+  "app.start.countsAtLeast": "Every video counts as at least {minutes}\u00a0min.",
   "app.start.betaShortOne": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minute left.",
   "app.start.betaShortOther": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minutes left.",
+  "app.start.betaMinimum": "Every video counts as at least {minutes}\u00a0min, more than you have left.",
   "app.start.betaUsedUp": "You have used up your beta minutes.",
   "app.start.betaRenews": "You get {total} new ones on {date}.",
   "app.start.keepOpen": "Keep this page open until your video has uploaded.",
@@ -325,6 +345,10 @@ export const enApp = {
   "app.start.goWaiting": "Starts after the upload",
   // {pct}: formatted for the language, percent sign included
   "app.start.uploadingPct": "Uploading · {pct}",
+  // The upload's time left (features/upload/uploadSpeed): when it is done, never "… left" (that reads like the minutes)
+  "app.start.uploadLeftOne": "Uploaded in about {n}\u00a0min",
+  "app.start.uploadLeftOther": "Uploaded in about {n}\u00a0min",
+  "app.start.uploadLeftSoon": "Almost uploaded",
   "app.start.cancelUpload": "Cancel upload",
   "app.start.uploadedNote": "Your video has uploaded.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

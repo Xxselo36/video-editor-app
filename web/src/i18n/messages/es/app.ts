@@ -107,9 +107,13 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "No pudimos leer este archivo de video. Vuelve a exportarlo como MP4 o MOV y súbelo.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Este video pesa {size}\u00a0GB. El límite es de {max}\u00a0GB. Acórtalo o expórtalo más pequeño.",
+  "app.errors.fileTooLargeHint": "En 1080p a 30\u00a0fps cabe una hora entera.",
+  "app.errors.fileTooLargeMax":
     "Este archivo pesa más de {max}\u00a0GB. Recorta el video o expórtalo en un tamaño menor.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Este video dura {length}\u00a0min. Hasta {light}\u00a0min solo se puede en 1080p a 30\u00a0fps; si no, hasta\u00a0{max}. Acórtalo o divídelo.",
+  "app.errors.videoTooLongLight": "Este video dura {length}\u00a0min. El límite es de\u00a0{max}. Acórtalo o divídelo.",
+  "app.errors.videoTooLongMax":
     "Este video dura más de {max}\u00a0minutos. Recórtalo o divídelo en partes.",
   "app.errors.tooManyJobs":
     "Ya tienes el número máximo de videos en proceso. Espera a que uno esté listo y vuelve a intentarlo.",
@@ -261,6 +265,14 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "o suéltalo aquí",
   "app.start.choose": "Elegir video",
   "app.start.maxLength": "hasta {minutes}\u00a0min",
+  "app.start.maxLengthLight": "1080p a 30\u00a0fps: hasta {minutes}\u00a0min",
+  "app.start.maxLengthOther": "si no, hasta {minutes}\u00a0min",
+  "app.start.tip.title": "Graba en 1080p a 30\u00a0fps",
+  "app.start.tip.text": "Tu video se sube mucho más rápido y puede durar {light}\u00a0minutos en lugar de {max}. Se exporta como máximo en 1080p.",
+  "app.start.tip.textShort": "Tu video se sube mucho más rápido. Se exporta como máximo en 1080p.",
+  "app.start.tip.path": "Configuración › Cámara › Grabar video › 1080p a 30\u00a0fps",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Entendido",
   "app.start.preparing": "Preparando el video…",
   "app.start.iosHint": "El iPhone o iPad prepara los videos largos antes de subirlos. Con un video de 10 minutos puede tardar un minuto o más.",
   "app.start.preparingSlow": "Todavía se está preparando el video. Espera y no cierres esta página.",
@@ -281,8 +293,10 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Cleo lo detecta",
   "app.start.uploading": "Progreso de la subida",
   "app.start.usesMinutes": "Este video usa {used} de tus {left} min.",
+  "app.start.countsAtLeast": "Cada video cuenta como mínimo {minutes}\u00a0min.",
   "app.start.betaShortOne": "Este video dura {needed}\u00a0min y te queda {left}\u00a0minuto de la beta.",
   "app.start.betaShortOther": "Este video dura {needed}\u00a0min y te quedan {left}\u00a0minutos de la beta.",
+  "app.start.betaMinimum": "Cada video cuenta como mínimo {minutes}\u00a0min y te queda menos.",
   "app.start.betaUsedUp": "Ya usaste todos tus minutos de la beta.",
   "app.start.betaRenews": "El {date} recibes otros {total}.",
   "app.start.keepOpen": "Deja esta página abierta hasta que se suba tu video.",
@@ -306,6 +320,9 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "¡Vamos!",
   "app.start.goWaiting": "Empieza al terminar la subida",
   "app.start.uploadingPct": "Subiendo · {pct}",
+  "app.start.uploadLeftOne": "La subida termina en aprox. {n}\u00a0min",
+  "app.start.uploadLeftOther": "La subida termina en aprox. {n}\u00a0min",
+  "app.start.uploadLeftSoon": "La subida ya casi termina",
   "app.start.cancelUpload": "Cancelar subida",
   "app.start.uploadedNote": "Tu video ya se subió.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

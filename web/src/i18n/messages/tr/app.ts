@@ -108,9 +108,13 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Bu video dosyasını okuyamadık. Lütfen MP4 veya MOV olarak yeniden dışa aktarıp yükle.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Bu video {size}\u00a0GB. Sınır {max}\u00a0GB. Kısalt veya daha küçük dışa aktar.",
+  "app.errors.fileTooLargeHint": "1080p, 30\u00a0fps ile tam bir saat sığar.",
+  "app.errors.fileTooLargeMax":
     "Bu dosya {max}\u00a0GB sınırını aşıyor. Lütfen videoyu kısalt veya daha küçük dışa aktar.",
-  "app.errors.videoTooLong": "Bu video {max}\u00a0dakikadan uzun. Lütfen kısalt veya parçalara böl.",
+  "app.errors.videoTooLong": "Bu video {length}\u00a0dk uzunluğunda. {light}\u00a0dakikaya kadar yalnızca 1080p, 30\u00a0fps ile olur, diğerlerinde en fazla\u00a0{max}. Kısalt veya parçalara böl.",
+  "app.errors.videoTooLongLight": "Bu video {length}\u00a0dk uzunluğunda. Sınır\u00a0{max}\u00a0dk. Kısalt veya parçalara böl.",
+  "app.errors.videoTooLongMax": "Bu video {max}\u00a0dakikadan uzun. Lütfen kısalt veya parçalara böl.",
   "app.errors.tooManyJobs":
     "İşlenmekte olan video sayın zaten azami sınırda. Lütfen biri hazır olana kadar bekle, sonra tekrar dene.",
 
@@ -261,6 +265,14 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.drop": "ya da buraya bırak",
   "app.start.choose": "Video seç",
   "app.start.maxLength": "en fazla {minutes}\u00a0dk",
+  "app.start.maxLengthLight": "1080p, 30\u00a0fps: en fazla {minutes}\u00a0dk",
+  "app.start.maxLengthOther": "diğerleri en fazla {minutes}\u00a0dk",
+  "app.start.tip.title": "En iyisi 1080p, 30\u00a0fps ile çekmek",
+  "app.start.tip.text": "Videon çok daha hızlı yüklenir ve {max} yerine {light}\u00a0dakika uzunluğunda olabilir. Dışa aktarma en fazla 1080p olur.",
+  "app.start.tip.textShort": "Videon çok daha hızlı yüklenir. Dışa aktarma en fazla 1080p olur.",
+  "app.start.tip.path": "Ayarlar › Kamera › Video Kaydı › 1080p, 30\u00a0fps",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Anladım",
   "app.start.preparing": "Video hazırlanıyor…",
   "app.start.iosHint": "iPhone veya iPad uzun videoları yüklemeden önce hazırlar. 10 dakikalık bir videoda bu bir dakika veya daha uzun sürebilir.",
   "app.start.preparingSlow": "Video hâlâ hazırlanıyor. Lütfen bekle ve bu sayfayı açık tut.",
@@ -281,8 +293,10 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.languageAuto": "Cleo kendisi algılar",
   "app.start.uploading": "Yükleme ilerlemesi",
   "app.start.usesMinutes": "Bu video {left} dakikandan {used} kullanıyor.",
+  "app.start.countsAtLeast": "Her video en az {minutes}\u00a0dk sayılır.",
   "app.start.betaShortOne": "Bu video {needed}\u00a0dk uzunluğunda ve {left}\u00a0beta dakikan kaldı.",
   "app.start.betaShortOther": "Bu video {needed}\u00a0dk uzunluğunda ve {left}\u00a0beta dakikan kaldı.",
+  "app.start.betaMinimum": "Her video en az {minutes}\u00a0dk sayılır, sende o kadar kalmadı.",
   "app.start.betaUsedUp": "Beta dakikalarının hepsini kullandın.",
   "app.start.betaRenews": "{date} tarihinde {total} yeni dakika alırsın.",
   "app.start.keepOpen": "Videon yüklenene kadar bu sayfayı açık tut.",
@@ -306,6 +320,9 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.go": "Başlayalım",
   "app.start.goWaiting": "Yüklemeden sonra başlar",
   "app.start.uploadingPct": "Yükleniyor · {pct}",
+  "app.start.uploadLeftOne": "Yükleme yaklaşık {n}\u00a0dk içinde bitecek",
+  "app.start.uploadLeftOther": "Yükleme yaklaşık {n}\u00a0dk içinde bitecek",
+  "app.start.uploadLeftSoon": "Yükleme bitmek üzere",
   "app.start.cancelUpload": "Yüklemeyi iptal et",
   "app.start.uploadedNote": "Videon yüklendi.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

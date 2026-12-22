@@ -444,3 +444,34 @@ describe("API answers", () => {
     await expect(p).resolves.toMatchObject({ storage_key: "uploads/k1" });
   });
 });
+
+describe("the bytes behind the percent (the time left is worked out from them)", () => {
+  const upload = async () => {
+    const { uploadResumable } = await import("@/lib/chunkedUpload");
+    const seen: { pct: number; sent: number; total: number }[] = [];
+    const p = uploadResumable({ file: file(), onProgress: (pct, bytes) => seen.push({ pct, ...bytes }) });
+    p.catch(() => {});
+    return { p, seen };
+  };
+
+  it("from none to all of them, each percent its own bytes'", async () => {
+    const { p, seen } = await upload();
+    await p;
+    expect(seen[0]).toEqual({ pct: 0, sent: 0, total: 30 });
+    expect(seen.at(-1)).toEqual({ pct: 100, sent: 30, total: 30 });
+    for (const { pct, sent, total } of seen) expect(pct).toBe(Math.floor((sent / total) * 100));
+  });
+
+  it("a part's bytes come off again when it fails, and never add up to more than the file", async () => {
+    // Part 2 goes out whole before its connection drops, three times.
+    plans.set(2, ["moved", "moved", "moved"]);
+    const { p, seen } = await upload();
+    await vi.waitFor(() => {
+      fire("online");
+      expect(tries(2)).toBe(4);
+    });
+    await p;
+    expect(Math.max(...seen.map((r) => r.sent))).toBe(30);
+    expect(seen.at(-1)).toEqual({ pct: 100, sent: 30, total: 30 });
+  });
+});
