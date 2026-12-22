@@ -14,7 +14,6 @@ import {
   errorFromApi,
   errorKey,
   jobErrorText,
-  legacyCardCode,
   REFUSAL_CODES,
   refusesVideo,
   renderFailedNote,
@@ -23,6 +22,7 @@ import {
 } from "@/lib/errors";
 import { CLIENT_ERROR_KEYS } from "@/lib/errorKeys";
 import { plural, pluralCategory } from "@/lib/i18n/plural";
+import { legacyCardCode } from "@/lib/legacyCards";
 
 const tEn: TFn = (key, vars) => translate("en", key, vars);
 const tDe: TFn = (key, vars) => translate("de", key, vars);

@@ -2,7 +2,7 @@
 // device's list with the server's, and the migration of the lists of
 // before UX12.
 import { describe, expect, it } from "vitest";
-import { legacyCardCode } from "@/lib/errors";
+import { legacyCardCode } from "@/lib/legacyCards";
 import {
   analysisEta,
   MAX_WORK_RATE,

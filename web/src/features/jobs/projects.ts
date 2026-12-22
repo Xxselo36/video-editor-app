@@ -435,7 +435,7 @@ export type Migrated = {
  * sentences they stored are dropped (the server is asked). An upload card
  * left from an earlier page load can't be running any more: it becomes a
  * failed upload ("Try again"). `legacyCode` maps a card's stored English
- * sentence to its code (lib/errors legacyCardCode).
+ * sentence to its code (lib/legacyCards).
  */
 export function migrateLegacy(
   activeRaw: string | null,
