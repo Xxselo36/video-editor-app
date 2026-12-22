@@ -716,9 +716,12 @@ nicht der Deploy-Zeitpunkt.
    das Video neu.
 7. Selbst anmelden. Prüfen: `GET /me` zeigt `"access": {"owner": true,
    …}` und `"admin": true` (in der Web-App stehen die Einstellungen dann
-   mit „Admin“ ganz oben); im Dashboard (`/app/admin`) unter Übersicht
-   Identität „clerk“, keine Warnung `access_config`. Dann die Beta-Adressen hinzufügen (Dashboard →
-   Beta-Liste). Früh hinzufügen kostet nichts: die 12 Monate einer
+   mit „Admin“ ganz oben); im Dashboard (`/app/admin`) steht über den
+   Warnungen „Anmeldung: Clerk · Zugang nur mit Freigabe: Probelauf ·
+   Kostenbremse: Probelauf“ und **keine** Warnung „Die Einstellungen für
+   den Zugang passen nicht“ (`access_config`). Dann die Beta-Adressen
+   hinzufügen (Dashboard → Beta-Liste, mehrere auf einmal mit Komma).
+   Früh hinzufügen kostet nichts: die 12 Monate einer
    Adresse beginnen erst mit deren erster Anmeldung. CleoCuts schreibt
    niemandem — sag den Leuten selbst Bescheid. Notweg ohne Dashboard:
    ```bash
@@ -727,9 +730,10 @@ nicht der Deploy-Zeitpunkt.
      -d '{"emails": ["person@example.com"]}'
    ```
    (Adressen nur im JSON-Body, nie in der URL: Railway loggt URLs.)
-8. Ein paar Tage beobachten: Warnung `shadow_refusals` (erwartet: nur
-   Anmeldungen ohne Freigabe), Konten nahe ihrem Budget
-   (`user_near_limit`).
+8. Ein paar Tage beobachten: die Warnung „Im Probelauf …-mal abgelehnt“
+   (`shadow_refusals`; erwartet: nur „kein Zugang“, also Anmeldungen ohne
+   Freigabe) und Konten nahe ihrem Kostenlimit (`user_near_limit`, bei
+   den Nutzern am gelben Zeichen).
 
 **C. Durchsetzen**
 

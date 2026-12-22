@@ -1,0 +1,147 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApiInit } from "@/lib/api";
+import { approve, removeFromBeta } from "./api";
+import { blockOf, createAdminStore, holdOverview, overviewOf, partOf, USERS_FIRST } from "./store";
+import type { Overview } from "./types";
+
+type Reply = { status?: number; body?: unknown };
+const calls: { path: string; init?: ApiInit }[] = [];
+let reply: (path: string) => Reply;
+const refreshMe = vi.fn();
+
+vi.mock("@/lib/api", () => ({
+  apiFetch: async (path: string, init?: ApiInit) => {
+    calls.push({ path, init });
+    const { status = 200, body } = reply(path);
+    return { ok: status >= 200 && status < 300, status, json: async () => structuredClone(body) };
+  },
+}));
+vi.mock("@/lib/account", () => ({ refreshMe: () => refreshMe() }));
+
+const AT = "2026-12-22T13:32:00Z";
+const LATER = "2026-12-22T13:33:00Z";
+const overview = (over: Partial<Overview> = {}): Overview => ({
+  as_of: AT,
+  switches: { auth: "clerk", access_gate: "on", cost_guard: "on", billing: "off" },
+  identity: null,
+  costs: null,
+  guard: null,
+  access: null,
+  jobs: null,
+  beta: { active: 1, pending: 0 },
+  users: { total: 3, with_access: 2 },
+  revenue: { enabled: false },
+  warnings: [],
+  unavailable: [],
+  ...over,
+});
+const ANSWERS: Record<string, unknown> = {
+  "/admin/overview": overview(),
+  "/admin/beta": { as_of: AT, emails: [], counts: { active: 0, pending: 0, expired: 0, removed: 0 } },
+  "view=running": { as_of: AT, jobs: [], total: 0, counts: { analysis: 0, render: 0, waiting: 0 } },
+  "view=failed": { as_of: AT, groups_24h: [], counts: {} },
+  "/admin/users": { as_of: AT, users: [], total: 0, counts: {} },
+};
+const answer = (path: string): Reply => ({ body: Object.entries(ANSWERS).find(([k]) => path.includes(k))?.[1] });
+
+beforeEach(() => {
+  calls.length = 0;
+  reply = answer;
+  refreshMe.mockClear();
+});
+
+describe("the parts of the dashboard", () => {
+  it("ask on their own: one that fails leaves the others", async () => {
+    reply = (path) => (path.includes("view=failed") ? { status: 500, body: { detail: "server_error" } } : answer(path));
+    const store = createAdminStore();
+    expect(await store.refresh()).toBe(false);
+    expect(partOf(store.failures.get())).toEqual({ data: null, at: 0, failed: true });
+    expect(partOf(store.running.get())).toMatchObject({ at: Date.parse(AT), failed: false });
+    expect(overviewOf(store.overview.get())).toMatchObject({ at: Date.parse(AT), failed: false });
+    reply = answer;
+    await store.failures.load();
+    expect(partOf(store.failures.get())).toMatchObject({ at: Date.parse(AT), failed: false });
+    expect(await store.refresh()).toBe(true);
+  });
+
+  it("ask for a few users first, and for today as it is here", async () => {
+    const store = createAdminStore();
+    await store.refresh();
+    const paths = calls.map((c) => c.path);
+    expect(paths).toHaveLength(5);
+    const tz = -new Date().getTimezoneOffset() || 0;
+    expect(paths).toContain(`/admin/users?access=all&limit=${USERS_FIRST}&tz_offset_min=${tz}`);
+    expect(paths).toContain(`/admin/overview?tz_offset_min=${tz}`);
+  });
+
+  it("count an answer of another shape as none", async () => {
+    for (const body of [null, [], "no", { as_of: AT }, { as_of: "soon", emails: [] }]) {
+      reply = (path) => (path === "/admin/beta" ? { body } : answer(path));
+      const store = createAdminStore();
+      await store.beta.load();
+      expect(partOf(store.beta.get()), JSON.stringify(body)).toEqual({ data: null, at: 0, failed: true });
+    }
+  });
+
+  it("ask who is there again when the server knows no such page any more", async () => {
+    reply = () => ({ status: 404 });
+    const store = createAdminStore();
+    await store.beta.load();
+    expect(refreshMe).toHaveBeenCalledTimes(1);
+    reply = () => ({ status: 503 });
+    await store.beta.load();
+    expect(refreshMe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a block the newest overview doesn't have", () => {
+  it("keeps its last value and the time that is from", async () => {
+    const store = createAdminStore();
+    await store.overview.load();
+    reply = () => ({ body: overview({ as_of: LATER, beta: null, users: { total: 4, with_access: 2 }, unavailable: ["beta"] }) });
+    await store.overview.load();
+    const s = store.overview.get();
+    expect(blockOf(s, "beta")).toEqual({ data: { active: 1, pending: 0 }, at: Date.parse(AT), failed: true });
+    expect(blockOf(s, "users")).toEqual({ data: { total: 4, with_access: 2 }, at: Date.parse(LATER), failed: false });
+    // Never there: nothing to show, and it failed.
+    expect(blockOf(s, "costs")).toEqual({ data: null, at: 0, failed: true });
+    expect(overviewOf(s)).toMatchObject({ failed: false, at: Date.parse(LATER) });
+  });
+
+  it("is back with the next one that has it", () => {
+    const first = holdOverview(overview(), null);
+    const second = holdOverview(overview({ as_of: LATER, beta: null }), first);
+    const third = holdOverview(overview({ as_of: LATER, beta: { active: 2, pending: 1 } }), second);
+    expect(second.blocks.beta?.value).toEqual({ active: 1, pending: 0 });
+    expect(third.blocks.beta).toEqual({ value: { active: 2, pending: 1 }, at: Date.parse(LATER) });
+    expect(first.blocks.beta?.at).toBe(Date.parse(AT));
+  });
+
+  it("isn't missing while the first overview is on its way", () => {
+    const store = createAdminStore();
+    expect(blockOf(store.overview.get(), "costs")).toEqual({ data: null, at: 0, failed: false });
+  });
+});
+
+describe("an address", () => {
+  it("goes in the body only, never in a URL", async () => {
+    reply = () => ({ body: { results: [{ index: 0, result: "added" }, { index: 1, result: "already" }] } });
+    await approve(["lena@example.com", "tom@example.com"]);
+    await removeFromBeta("lena@example.com");
+    expect(calls.map((c) => c.path)).toEqual(["/admin/beta", "/admin/beta/remove"]);
+    expect(calls.map((c) => JSON.parse(c.init?.body as string))).toEqual([
+      { emails: ["lena@example.com", "tom@example.com"] },
+      { emails: ["lena@example.com"] },
+    ]);
+  });
+
+  it("gets its own result, by its place", async () => {
+    reply = () => ({ body: { results: [{ index: 2, result: "invalid" }, { index: 0, result: "added" }, { index: 1, result: "reactivated" }] } });
+    expect(await approve(["a@example.com", "b@example.com", "c@example.com", "d@example.com"])).toEqual(["added", "reactivated", "invalid", "invalid"]);
+  });
+
+  it("isn't in the error of a request that failed", async () => {
+    reply = () => ({ status: 422, body: { detail: "lena@example.com" } });
+    await expect(removeFromBeta("lena@example.com")).rejects.toThrow(/^admin: 422$/);
+  });
+});

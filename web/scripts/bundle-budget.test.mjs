@@ -38,4 +38,8 @@ describe("bundle budget", () => {
   it("budgets /app at 200 KB (PLAN_TECH §0.12)", () => {
     expect(BUDGETS["/app"]).toBe(200);
   });
+
+  it("budgets the owner's dashboard as every screen of the app", () => {
+    expect(BUDGETS["/app/admin"]).toBe(200);
+  });
 });

@@ -3,6 +3,8 @@
  * /app/settings: Einstellungen (PR3, plan D16; Dec 2026: the owner's "not
  * too thin?" — help, the voice commands, your data, the app on the phone).
  * In this order:
+ *   Admin           the owner's dashboard: for the owner alone
+ *                   (features/admin/OwnerRow)
  *   App-Sprache     the app's language
  *   Sprachbefehle   every voice command in its colour with what it does,
  *                   and the voice test ("„Cleo cut“ ausprobieren")
@@ -52,6 +54,7 @@ import { accessOf, minutesOf } from "@/lib/access";
 import { fmtMinutes, planName, useAuthState, useBillingConfig, useMe } from "@/lib/account";
 import { AUTH_ENABLED, CLOSED_BETA } from "@/lib/auth";
 import { BETA_RETENTION_DAYS, OPERATOR, mailto } from "@/lib/legal";
+import { OwnerRow } from "@/features/admin/OwnerRow";
 import { isFirstOpen, resetTour } from "@/features/editor/v2/tour/firstRun";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
 import { DATA_TITLE_ID, DeleteAllRowShell } from "./DeleteAllShell";
@@ -312,6 +315,8 @@ export function SettingsPage() {
     <AppPage width="2xl">
       <div className={s.page} data-testid="settings">
         <PageTitle bar={title}>{title}</PageTitle>
+
+        {AUTH_ENABLED && <OwnerRow />}
 
         <div className={s.card}>
           <LanguageRow />

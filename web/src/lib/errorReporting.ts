@@ -34,10 +34,21 @@ export function scrubUrls(s: string): string {
   return s.replace(ABSOLUTE_URL, "$1").replace(QUERY_STRING, "").replace(FRAGMENT_PARAMS, "");
 }
 
-/** Strips query strings from every string in an event / breadcrumb
- *  (in place — Sentry hands us its own normalized copy). */
+// E-mail addresses: other people's stand in the owner's dashboard, one's own
+// on the account page. The "@" as it is, or as %40 in a path. What only looks
+// like one stays, for a readable stack: a package's version ("next@16.2.9"),
+// a function and its file ("load@https://…"). (Lengths bounded: a long run of
+// letters without an "@" must not be searched over and over.)
+const EMAIL = /[\p{L}\p{N}._%+'-]{1,64}(?:@|%40)(?!\d+\.\d)(?:[\p{L}\p{N}-]{1,63}\.){1,8}(?:xn--[a-z0-9-]+|\p{L}{2,})/giu;
+
+export function scrubEmails(s: string): string {
+  return s.replace(EMAIL, "[email]");
+}
+
+/** Strips query strings and e-mail addresses from every string in an event /
+ *  breadcrumb (in place — Sentry hands us its own normalized copy). */
 export function scrubDeep<T>(value: T, depth = 0): T {
-  if (typeof value === "string") return scrubUrls(value) as T;
+  if (typeof value === "string") return scrubEmails(scrubUrls(value)) as T;
   if (value === null || typeof value !== "object" || depth > 20) return value;
   const obj = value as Record<string, unknown>;
   for (const k of Object.keys(obj)) obj[k] = scrubDeep(obj[k], depth + 1);
