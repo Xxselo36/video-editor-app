@@ -23,6 +23,7 @@ export const API = `http://localhost:${STUB_PORT}`;
  * suites only. Without it the run covers the v1 editor: the build must
  * have NEXT_PUBLIC_EDITOR_V2=optin (playwright.config.ts sets it for
  * `dev`/`build`; CI: web.yml), and the @editor-v2 suites are skipped.
+ * With E2E_MODE=auth or r2 the run executes the suites tagged with both.
  */
 export const EDITOR_V2 = process.env.E2E_EDITOR_V2 === "1";
 /** Suites tagged @nightly run only with E2E_NIGHTLY=1. */

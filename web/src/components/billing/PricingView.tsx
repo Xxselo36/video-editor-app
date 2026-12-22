@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IconCheck } from "@/components/Icons";
 import { useLang, useT } from "@/i18n";
-import { signUpHref } from "@/lib/auth";
+import { CLOSED_BETA, signUpHref } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import {
   fmtMinutes,
@@ -20,6 +20,7 @@ import {
   type PlanId,
 } from "@/lib/account";
 import { SiteFooter } from "@/components/site/SiteFooter";
+import { cx } from "@/components/ui/cx";
 import { SubpageHeader } from "./SubpageHeader";
 
 /**
@@ -89,16 +90,23 @@ export function PricingView() {
   const plans = config
     ? [...config.plans].sort((a, b) => PLAN_ORDER.indexOf(a.id) - PLAN_ORDER.indexOf(b.id))
     : [];
+  const forSale = Boolean(config?.enabled) && plans.length > 0;
+  // The closed beta sells no plans: the words about them come only with them.
+  const planWords = forSale || !CLOSED_BETA;
 
   return (
     <div className="relative flex min-h-screen flex-col" style={{ color: "var(--text-strong)" }}>
       <SubpageHeader homeHref="/" title={t("common.auth.pricing")} />
 
       <main className="phase-fade relative z-10 mx-auto w-full max-w-5xl flex-1 px-5 py-12">
-        <h1 className="mb-3 text-4xl font-bold tracking-tight sm:text-5xl">{t("site.pricing.title")}</h1>
-        <p className="mb-10 max-w-xl text-base" style={{ color: "var(--text-body)" }}>
-          {t("site.pricing.subtitle")}
-        </p>
+        <h1 className={cx("text-4xl font-bold tracking-tight sm:text-5xl", planWords ? "mb-3" : "mb-10")}>
+          {t(planWords ? "site.pricing.title" : "common.auth.pricing")}
+        </h1>
+        {planWords && (
+          <p className="mb-10 max-w-xl text-base" style={{ color: "var(--text-body)" }}>
+            {t("site.pricing.subtitle")}
+          </p>
+        )}
 
         {config === null ? (
           loadFailed ? (
@@ -121,7 +129,7 @@ export function PricingView() {
               ))}
             </div>
           )
-        ) : !config.enabled || plans.length === 0 ? (
+        ) : !forSale ? (
           <div
             className="max-w-xl rounded-2xl p-6"
             style={{ background: "var(--surface-1)", border: "1px solid var(--border)" }}

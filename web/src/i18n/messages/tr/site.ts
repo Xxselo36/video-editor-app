@@ -42,9 +42,8 @@ export const trSite: Partial<Record<SiteKey, string>> = {
     "Fiyatlara KDV dahildir. Merchant of Record'umuz Link'tir (bir Stripe şirketi): ücreti tahsil eder, KDV'yi öder ve faturalarını gönderir.",
   "site.pricing.testMode": "Test modu — gerçek ödeme yok",
   "site.pricing.testersOnly": "Planlar henüz satın alınamıyor — ödeme test modunda, yalnızca davetli test kullanıcıları için.",
-  "site.pricing.betaTitle": "Açık beta boyunca ücretsiz",
-  "site.pricing.betaBody":
-    "CleoCuts beta sürecinde ücretsiz. Daha fazla dakika sunan ücretli planlar yakında geliyor.",
+  "site.pricing.betaTitle": "Kapalı beta",
+  "site.pricing.betaBody": "Henüz satın alabileceğin bir plan yok.",
 
   "library.header.homeAria": "CleoCuts editörü",
   "library.header.title": "Kütüphane",

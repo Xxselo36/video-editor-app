@@ -83,16 +83,24 @@ export const SMALL_FRAME_OVERRIDES: Partial<Record<PresetId, StyleOverrides>> = 
 
 /* ── Call to action ── */
 
-/** Where the main button goes and what it says: create an account
- *  (free during the beta), the editor when signed in, or straight into
- *  the editor while accounts are off. */
+/** Paid plans are for sale: what the page says about the price, and what
+ *  its main button does while accounts are on. */
+export function usePaid(): boolean {
+  const billingOn = useBillingEnabled();
+  return BILLING_COPY || billingOn;
+}
+
+/** Where the main button goes and what it says: straight into the editor
+ *  while accounts are off, and when signed in; else creating an account,
+ *  or in the closed beta signing in (an account alone can't upload). */
 export function useCta(): { href: string; label: string } {
   const t = useT();
   const auth = useAuthState();
-  const billingOn = useBillingEnabled();
+  const paid = usePaid();
   if (!AUTH_ENABLED) return { href: "/app", label: t("site.cta.start") };
   if (auth.signedIn) return { href: "/app", label: t("site.cta.openEditor") };
-  return { href: "/sign-up", label: t(BILLING_COPY || billingOn ? "site.cta.signup" : "site.cta.signupFree") };
+  if (paid) return { href: "/sign-up", label: t("site.cta.signup") };
+  return { href: "/sign-in", label: t("common.auth.signIn") };
 }
 
 /** The main button. `wide`: full width on phones (the bottom bar). The

@@ -1,7 +1,17 @@
 // The pick-time check (D9): what the server would refuse is refused before
 // any byte goes up, with the server's own code and params.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "@/lib/account";
+
+/** GET /me asked again (no answer unless a test gives one). */
+const refreshMe = vi.fn<() => Promise<Me | null>>();
+vi.mock("@/lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/account")>()),
+  refreshMe: () => refreshMe(),
+}));
+beforeEach(() => {
+  refreshMe.mockReset().mockResolvedValue(null);
+});
 
 const LIMITS = { max_upload_bytes: 10e9, max_seconds: 30 * 60, min_seconds: 3 };
 /** What GET /config answers now (precheckUpload). */
@@ -9,8 +19,16 @@ const LIMITS_NOW: Record<string, unknown> = { ...LIMITS };
 vi.mock("@/lib/config", () => ({ getConfig: async () => ({ limits: LIMITS_NOW }) }));
 
 const MB = 1e6;
-const base = { size: 50 * MB, type: "video/mp4", duration: 60, limits: LIMITS, billing: null };
-const billed = (plan: string | null, remainingSeconds: number | null) => ({ enforce: true, plan, remainingSeconds });
+const base = { size: 50 * MB, type: "video/mp4", duration: 60, limits: LIMITS, account: null };
+/** Billing enforced: with a plan (or none), so much of it left. */
+const billed = (plan: string | null, leftSeconds: number | null) => ({ granted: plan !== null, leftSeconds, plans: true });
+/** The closed beta (nothing to buy). */
+const beta = (leftSeconds: number | null, resetsAt: string | null = "2027-01-03T10:00:00Z") => ({
+  granted: true,
+  leftSeconds,
+  resetsAt,
+  plans: false,
+});
 
 describe("uploadRefusal", () => {
   it("an audio file has no video", async () => {
@@ -47,33 +65,53 @@ describe("uploadRefusal", () => {
 
   it("billing enforced without a plan: the plan dialog", async () => {
     const { uploadRefusal } = await import("./precheck");
-    expect(uploadRefusal({ ...base, billing: billed(null, null) })).toEqual({ paywall: { code: "subscription_required" } });
+    expect(uploadRefusal({ ...base, account: billed(null, null) })).toEqual({ paywall: { code: "subscription_required" } });
   });
 
   it("too few minutes left: the plan dialog with both numbers", async () => {
     const { uploadRefusal } = await import("./precheck");
-    expect(uploadRefusal({ ...base, duration: 90.2, billing: billed("starter", 80.4) })).toEqual({
-      paywall: { code: "quota_exceeded", remainingSeconds: 80, neededSeconds: 91 },
+    expect(uploadRefusal({ ...base, duration: 90.2, account: billed("starter", 80.4) })).toEqual({
+      paywall: { code: "quota_exceeded", remainingSeconds: 80, neededSeconds: 91, resetsAt: null },
     });
-    expect(uploadRefusal({ ...base, duration: 80, billing: billed("starter", 80) })).toBeNull();
+    expect(uploadRefusal({ ...base, duration: 80, account: billed("starter", 80) })).toBeNull();
     // Nothing left: refused whatever the length (as the server does).
-    expect(uploadRefusal({ ...base, duration: null, billing: billed("starter", 0) })).toEqual({
-      paywall: { code: "quota_exceeded", remainingSeconds: 0, neededSeconds: null },
+    expect(uploadRefusal({ ...base, duration: null, account: billed("starter", 0) })).toEqual({
+      paywall: { code: "quota_exceeded", remainingSeconds: 0, neededSeconds: null, resetsAt: null },
     });
   });
 
-  it("billing off or not enforced, a length the browser can't read, minutes not known: no refusal", async () => {
+  it("too few of the beta's minutes: said on the card, with the server's own numbers and when new ones come", async () => {
     const { uploadRefusal } = await import("./precheck");
-    expect(uploadRefusal({ ...base, duration: 3600, limits: { ...LIMITS, max_seconds: null }, billing: null })).toBeNull();
-    expect(uploadRefusal({ ...base, billing: { enforce: false, plan: null, remainingSeconds: 0 } })).toBeNull();
-    expect(uploadRefusal({ ...base, duration: null, billing: billed("pro", 600) })).toBeNull();
-    expect(uploadRefusal({ ...base, billing: billed("pro", null) })).toBeNull();
+    expect(uploadRefusal({ ...base, duration: 719.6, account: beta(240) })).toEqual({
+      code: "quota_exceeded",
+      params: { remaining_seconds: 240, needed_seconds: 720, resets_at: "2027-01-03T10:00:00Z" },
+    });
+    // The last month of the grant: no new ones.
+    expect(uploadRefusal({ ...base, duration: 241, account: beta(240, null) })).toMatchObject({ params: { resets_at: null } });
+    expect(uploadRefusal({ ...base, duration: 240, account: beta(240) })).toBeNull();
+    // A length the browser can't read: refused only with none left.
+    expect(uploadRefusal({ ...base, duration: null, account: beta(1) })).toBeNull();
+    expect(uploadRefusal({ ...base, duration: null, account: beta(0) })).toEqual({
+      code: "quota_exceeded",
+      params: { remaining_seconds: 0, needed_seconds: null, resets_at: "2027-01-03T10:00:00Z" },
+    });
+    // The limits of every video come first.
+    expect(uploadRefusal({ ...base, duration: 31 * 60, account: beta(240) })).toMatchObject({ code: "video_too_long" });
+  });
+
+  it("nothing holds the account, a length the browser can't read, minutes not known: no refusal", async () => {
+    const { uploadRefusal } = await import("./precheck");
+    expect(uploadRefusal({ ...base, duration: 3600, limits: { ...LIMITS, max_seconds: null }, account: null })).toBeNull();
+    expect(uploadRefusal({ ...base, duration: null, account: billed("pro", 600) })).toBeNull();
+    expect(uploadRefusal({ ...base, account: billed("pro", null) })).toBeNull();
+    expect(uploadRefusal({ ...base, account: beta(null) })).toBeNull();
   });
 });
 
+const file = (size: number, type = "video/mp4") => ({ size, type }) as File;
+const probe = (duration: number | null) => ({ width: 1080, height: 1920, duration });
+
 describe("precheckUpload", () => {
-  const file = (size: number, type = "video/mp4") => ({ size, type }) as File;
-  const probe = (duration: number | null) => ({ width: 1080, height: 1920, duration });
   const me = (over: Partial<Me>): Me => ({
     auth_enabled: true,
     billing: { enabled: true, enforce: true },
@@ -105,7 +143,7 @@ describe("precheckUpload", () => {
   it("asks the account's plan and minutes only with billing on", async () => {
     const { precheckUpload } = await import("./precheck");
     await expect(precheckUpload(file(MB), probe(120), me({}), true)).resolves.toEqual({
-      paywall: { code: "quota_exceeded", remainingSeconds: 60, neededSeconds: 120 },
+      paywall: { code: "quota_exceeded", remainingSeconds: 60, neededSeconds: 120, resetsAt: null },
     });
     await expect(precheckUpload(file(MB), probe(120), me({}), false)).resolves.toBeNull();
     await expect(precheckUpload(file(MB), probe(30), me({ plan: null, minutes: null }), true)).resolves.toEqual({
@@ -117,5 +155,137 @@ describe("precheckUpload", () => {
     ).resolves.toBeNull();
     // An account with billing off (or none): nothing to check.
     await expect(precheckUpload(file(MB), probe(120), me({ billing: { enabled: false, enforce: false } }), true)).resolves.toBeNull();
+    // On, but not enforced: nobody is refused, with no plan and none left either.
+    const free = { billing: { enabled: true, enforce: false }, plan: null, minutes: { limit: 60, used: 60, remaining: 0 } };
+    await expect(precheckUpload(file(MB), probe(120), me(free), true)).resolves.toBeNull();
+  });
+});
+
+// GET /me as the phase 2 backend answers it (backend/access.py me_fields;
+// lib/access.test.ts has every kind of account).
+describe("precheckUpload: the closed beta", () => {
+  type Gate = "on" | "shadow" | "off";
+  const MONTH = { period_start: "2026-12-03T10:00:00Z", period_end: "2027-01-03T10:00:00Z" };
+  const OFF = { enabled: false, enforce: false };
+  const ENFORCED = { enabled: true, enforce: true };
+  const video = (minutes: number | null) => [file(MB), minutes === null ? null : probe(minutes * 60)] as const;
+  const account = (over: Partial<Me>): Me => ({ auth_enabled: true, billing: OFF, plan: null, minutes: null, admin: false, ...over });
+  const minutes = (left: number): Me["minutes"] => ({
+    limit: 300,
+    used: 300 - left,
+    remaining: left,
+    remaining_seconds: left * 60,
+    ...MONTH,
+    unlimited: false,
+  });
+  const onBeta = (left: number, { gate = "on", until = "2027-12-03T10:00:00Z", ...over }: Partial<Me> & { gate?: Gate; until?: string } = {}) =>
+    account({
+      access: { gate, can_process: true, sources: ["beta"], owner: false, beta: { active: true, until, minutes_per_month: 300 } },
+      minutes: gate === "off" ? null : minutes(left),
+      ...over,
+    });
+  const owner = (billing = OFF) =>
+    account({
+      admin: true,
+      billing,
+      access: { gate: "on", can_process: true, sources: ["owner"], owner: true, beta: null },
+      minutes: { limit: null, used: 900, remaining: null, ...MONTH, unlimited: true },
+    });
+  const nobody = (gate: Gate, billing = OFF) =>
+    account({ billing, access: { gate, can_process: gate !== "on", sources: [], owner: false, beta: null } });
+  const TWELVE_MIN = {
+    code: "quota_exceeded",
+    params: { remaining_seconds: 240, needed_seconds: 720, resets_at: "2027-01-03T10:00:00Z" },
+  };
+
+  it("fewer beta minutes than the video is long: a refusal for the card, with billing off", async () => {
+    const { precheckUpload } = await import("./precheck");
+    await expect(precheckUpload(...video(12), onBeta(4), false)).resolves.toEqual(TWELVE_MIN);
+    await expect(precheckUpload(...video(4), onBeta(4), false)).resolves.toBeNull();
+    // None left: whatever the length, known or not.
+    await expect(precheckUpload(...video(null), onBeta(0), false)).resolves.toMatchObject({ params: { needed_seconds: null } });
+    await expect(precheckUpload(...video(null), onBeta(4), false)).resolves.toBeNull();
+    // The grant's last month: it ends with the grant.
+    await expect(precheckUpload(...video(12), onBeta(4, { until: MONTH.period_end }), false)).resolves.toMatchObject({
+      code: "quota_exceeded",
+      params: { resets_at: null },
+    });
+  });
+
+  it("the gate in shadow or off refuses nobody, and so does the card", async () => {
+    const { precheckUpload } = await import("./precheck");
+    for (const gate of ["shadow", "off"] as const) {
+      await expect(precheckUpload(...video(12), onBeta(0, { gate }), false), gate).resolves.toBeNull();
+      await expect(precheckUpload(...video(12), nobody(gate), false), gate).resolves.toBeNull();
+    }
+  });
+
+  it("the owner has no minutes to run out of, with billing enforced too; the size and length limits stay", async () => {
+    const { precheckUpload } = await import("./precheck");
+    for (const billing of [OFF, ENFORCED]) {
+      await expect(precheckUpload(...video(29), owner(billing), billing.enabled)).resolves.toBeNull();
+      await expect(precheckUpload(...video(31), owner(billing), billing.enabled)).resolves.toMatchObject({ code: "video_too_long" });
+      await expect(precheckUpload(file(11e9), probe(60), owner(billing), billing.enabled)).resolves.toMatchObject({ code: "file_too_large" });
+    }
+  });
+
+  it("billing enforced: the beta's minutes count without a plan; only an account with neither needs one", async () => {
+    const { precheckUpload } = await import("./precheck");
+    for (const gate of ["on", "off"] as const) {
+      const me = { ...onBeta(4, { gate, billing: ENFORCED }), minutes: minutes(4) };
+      await expect(precheckUpload(...video(3), me, true), gate).resolves.toBeNull();
+      // Plans are sold: the dialog leads to them.
+      await expect(precheckUpload(...video(12), me, true), gate).resolves.toEqual({
+        paywall: { code: "quota_exceeded", remainingSeconds: 240, neededSeconds: 720, resetsAt: "2027-01-03T10:00:00Z" },
+      });
+      await expect(precheckUpload(...video(3), nobody(gate, ENFORCED), true), gate).resolves.toEqual({
+        paywall: { code: "subscription_required" },
+      });
+    }
+  });
+
+  it("a no to the account is asked again first: what the page knew may be old", async () => {
+    const { precheckUpload } = await import("./precheck");
+    // New minutes came since; or more were used, elsewhere: the newest count.
+    refreshMe.mockResolvedValueOnce(onBeta(300));
+    await expect(precheckUpload(...video(12), onBeta(0), false)).resolves.toBeNull();
+    refreshMe.mockResolvedValueOnce(onBeta(2));
+    await expect(precheckUpload(...video(12), onBeta(4), false)).resolves.toMatchObject({ params: { remaining_seconds: 120 } });
+    // Approved since, or a plan bought in another tab.
+    refreshMe.mockResolvedValueOnce(onBeta(300));
+    await expect(precheckUpload(...video(1), nobody("on"), false)).resolves.toBeNull();
+    refreshMe.mockResolvedValueOnce(account({ billing: ENFORCED, plan: "pro", minutes: minutes(300) }));
+    await expect(precheckUpload(...video(12), nobody("off", ENFORCED), true)).resolves.toBeNull();
+    expect(refreshMe).toHaveBeenCalledTimes(4);
+  });
+
+  it("no answer in time (or a failed one): the last one stands", async () => {
+    const { precheckUpload } = await import("./precheck");
+    await expect(precheckUpload(...video(12), onBeta(4), false)).resolves.toEqual(TWELVE_MIN);
+    vi.useFakeTimers();
+    try {
+      refreshMe.mockReturnValueOnce(new Promise(() => {}));
+      const no = precheckUpload(...video(12), onBeta(4), false);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await expect(no).resolves.toEqual(TWELVE_MIN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("nothing is asked for a video that may go up, nor for one over the limits", async () => {
+    const { precheckUpload } = await import("./precheck");
+    await expect(precheckUpload(...video(4), onBeta(4), false)).resolves.toBeNull();
+    await expect(precheckUpload(...video(31), onBeta(4), false)).resolves.toMatchObject({ code: "video_too_long" });
+    expect(refreshMe).not.toHaveBeenCalled();
+  });
+
+  it("not approved: the closed beta's own no, only on the server's can_process false", async () => {
+    const { precheckUpload } = await import("./precheck");
+    await expect(precheckUpload(...video(1), nobody("on"), false)).resolves.toEqual({ code: "no_access", params: {} });
+    // No answer about its access: the server decides.
+    await expect(precheckUpload(...video(1), null, false)).resolves.toBeNull();
+    await expect(precheckUpload(...video(1), account({}), false)).resolves.toBeNull();
+    await expect(precheckUpload(...video(1), account({ access: { gate: "on", sources: [] } }), false)).resolves.toBeNull();
   });
 });

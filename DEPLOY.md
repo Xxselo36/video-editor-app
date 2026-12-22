@@ -294,14 +294,18 @@ Phase 3.
    ordnet Jobs Accounts zu. Beta-Projekte (ohne Besitzer) übernimmt der
    erste eingeloggte User, der sie öffnet. `/app/edit/…`-Links
    funktionieren danach nur noch für den Besitzer.
-3. **Backend** Stripe-Variablen setzen (7.2) → Billing an. Die
+3. **Frontend** `NEXT_PUBLIC_BILLING_ENABLED=1` auf Vercel + Redeploy,
+   **direkt vor 4**, nicht weglassen: Erst damit beschreiben die
+   Nutzungsbedingungen (§§ 8-10) Tarife, Kündigung und Widerruf und die
+   Datenschutzerklärung die Zahlungen über Stripe, und die Landing-Page
+   verlinkt die Preise. Ohne die Variable sagt die Website überall
+   „geschlossene Beta“ und „noch keine Tarife“ (`CLOSED_BETA` in
+   `web/src/lib/auth.ts`).
+4. **Backend** Stripe-Variablen setzen (7.2) → Billing an. Die
    Billing-UI (Preise, Konto-Seite, Minuten) ist seit Schritt 1 im
    Frontend und folgt `GET /billing/config` von selbst — dafür muss im
    Frontend nichts neu deployt werden.
-4. Erst wenn Checkout + Webhook getestet sind: `CLEO_BILLING_ENFORCE=1`.
-5. Optional, erst nach 3: `NEXT_PUBLIC_BILLING_ENABLED=1` auf Vercel +
-   Redeploy. Ändert nur die Landing-Page (Badge "Open beta · free" →
-   Link zu den Preisen).
+5. Erst wenn Checkout + Webhook getestet sind: `CLEO_BILLING_ENFORCE=1`.
 
 Umgekehrte Reihenfolge = User bekommen 401/402 ohne UI dafür.
 
@@ -338,7 +342,8 @@ CLERK_ISSUER             = https://clerk.cleocuts.com
                            (Clerk Dashboard → API Keys → "Frontend API URL";
                             Dev-Instanz: https://<slug>.clerk.accounts.dev)
 CLERK_AUTHORIZED_PARTIES = https://cleocuts.com,https://www.cleocuts.com
-                           (Origins der Web-App; Default zusätzlich
+                           (Origins der Web-App; das ist auch der Default,
+                            außerhalb der Produktion dazu
                             http://localhost:3000. LAN-Handy-Test:
                             http://192.168.x.y:3000 ergänzen)
 CLERK_JWT_KEY            = empfohlen für Production: PEM-Public-Key
@@ -616,7 +621,7 @@ fertig.
 |---|---|---|
 | `CLEO_ACCESS_GATE` | `off` | `off`: wie heute. `shadow`: angemeldete Uploads zählen Minuten, **niemand** wird abgewiesen; was `on` ablehnen würde, zählt das Dashboard (Warnung `shadow_refusals`). `on`: Upload, Export und Nachtranskription nur mit Anmeldung **und** Owner, Abo oder aktiver Beta-Freigabe; die Minuten gelten. Ohne Anmeldung 401, angemeldet ohne Freigabe 403 `no_access`, Minuten leer 402 `quota_exceeded`, ein Video schon dreimal exportiert 409 `export_limit` (`CLEO_EXPORTS_PER_VIDEO`, Abschnitt 13). Ansehen, Bearbeiten und Herunterladen fertiger Videos bleiben für alle Besitzer offen. Ein Tippfehler (ein Wert, den das Backend nicht kennt) zählt als `on` — im Zweifel zu —, und `/status` meldet `access_config` (`gate_invalid`); `0`/`false`/`no` gelten als `off`, `1`/`true`/`yes` als `on` |
 | `CLEO_OWNER_EMAILS` | leer | deine Adresse(n), komma-getrennt: die **verifizierte primäre** Adresse deines Clerk-Kontos (Groß-/Kleinschreibung, bei Gmail Punkte und `+…` egal). Nur auf Railway eintragen — nie ins Repo, in GitHub oder eine `NEXT_PUBLIC_*`-Variable; das Log nennt nur die Anzahl. Der Owner hat keine Minuten- und Kostengrenze und darf ins Dashboard (`/app/admin`); die technischen Grenzen (Dateigröße, Videolänge) gelten auch für ihn |
-| `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat |
+| `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat. Die App zeigt, was hier steht; die Nutzungsbedingungen (§ 8) nennen die Zahl selbst: wer sie oder `CLEO_BETA_MONTHS` ändert, ändert auch `BETA_GRANT` in `web/src/lib/legal.ts` |
 | `CLEO_BETA_MONTHS` | `12` | Laufzeit einer Freigabe. Sie beginnt mit der **ersten Anmeldung** mit der freigegebenen Adresse, nicht mit dem Hinzufügen: Monat k läuft vom Anmeldetag + k Monate bis zum Anmeldetag + k + 1 Monate (z. B. 3. Dez → 3. Jan → 3. Feb …; nach einer Anmeldung am 31. wechselt der Monat in kürzeren Monaten am Monatsletzten). Bis dahin steht die Adresse als „noch nicht angemeldet“ im Dashboard und zählt nichts. Entfernen stoppt neue Uploads und Exporte sofort; was läuft, läuft zu Ende |
 | `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu |
 | `CLEO_ANON_CLAIM_UNTIL` | leer | Datum (`2027-01-15`, ISO) oder Unix-Sekunden: danach kann niemand mehr Projekte der offenen Beta (ohne Besitzer) übernehmen. Leer = wie heute. Empfehlung: Tag der Umstellung + 14 Tage |
@@ -630,10 +635,10 @@ Dazu die bestehenden Clerk-Variablen (7.2), jetzt mit Pflichten:
 `CLERK_SECRET_KEY` muss auf Railway stehen, sonst kann das Backend
 keine bestätigte Adresse lesen — dann erkennt es weder dich noch eine
 Beta-Adresse (`/status` → `access_config`, Detail
-`identity_unavailable`). `CLERK_AUTHORIZED_PARTIES` ausdrücklich auf
-`https://cleocuts.com,https://www.cleocuts.com` setzen (der Standard
-enthält zusätzlich `http://localhost:3000`). `CLEO_AUTH_TEST` nie auf
-Produktion (das Backend startet damit dort gar nicht).
+`identity_unavailable`). `CLERK_AUTHORIZED_PARTIES` kann leer bleiben:
+in Produktion gelten dann nur `https://cleocuts.com` und
+`https://www.cleocuts.com`. `CLEO_AUTH_TEST` nie auf Produktion (das
+Backend startet damit dort gar nicht).
 
 Neue Antworten an die Web-App: 403 `no_access`, 429 `usage_limit`
 (`scope`, `resets_at`, `Retry-After`), 402 `quota_exceeded` mit
@@ -663,8 +668,9 @@ genannte Einstellung):
 - [ ] **Bot-Schutz** bei der Registrierung an (Attack protection → bot
       sign-up protection).
 - [ ] Registrierung **offen lassen**: keine Allowlist und kein
-      „Restricted“-Modus in Clerk. Freigegebene haben oft noch kein
-      Konto; wer frei ist, entscheidet die Beta-Liste im Dashboard.
+      „Restricted“-Modus in Clerk. Wer freigeschaltet ist, hat oft noch
+      kein Konto; über den Zugang entscheidet die Beta-Liste im
+      Dashboard, nicht Clerk.
 - [ ] Das Session-Token **nicht** um eine E-Mail erweitern: das Backend
       liest Adressen nur über die Clerk-API (Secret Key), nie aus dem
       Token.
@@ -701,15 +707,19 @@ nicht der Deploy-Zeitpunkt.
 
 **B. Accounts an, Gate und Bremse im Schattenbetrieb**
 
-3. Checkliste 7.6 erledigt.
+3. Checkliste 7.6 erledigt. Die Nutzungsbedingungen und die
+   Datenschutzerklärung der geschlossenen Beta gelesen (du, am besten
+   auch ein Anwalt): sie gehen mit Schritt 5 von selbst online.
 4. Railway (noch ohne sichtbare Wirkung): `CLERK_SECRET_KEY`,
-   `CLERK_JWT_KEY`,
-   `CLERK_AUTHORIZED_PARTIES=https://cleocuts.com,https://www.cleocuts.com`,
+   `CLERK_JWT_KEY` (empfohlen, geht auch später),
    `CLEO_OWNER_EMAILS=<deine Adresse>`,
    `CLEO_ANON_CLAIM_UNTIL=<Umstellungstag + 14 Tage>`.
 5. Vercel: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` + `CLERK_SECRET_KEY` →
-   Redeploy. `/app` geht ab jetzt nur mit Login; die API ignoriert die
-   Tokens noch.
+   Redeploy (`NEXT_PUBLIC_BILLING_ENABLED` bleibt leer). `/app` geht ab
+   jetzt nur mit Login; die API ignoriert die Tokens noch. Die ganze
+   Website spricht ab jetzt von der geschlossenen Beta: Startseite (der
+   Hauptknopf heißt „Anmelden“), Anmeldung, Einstellungen, Preisseite,
+   Nutzungsbedingungen und Datenschutz.
 6. Railway in **einer** Änderung: `CLERK_ISSUER`,
    `CLEO_ACCESS_GATE=shadow`, `CLEO_COST_GUARD=shadow`. Zu einer ruhigen
    Zeit (Ops inspect → keine Uploads in flight): ein Upload, der gerade
@@ -717,9 +727,12 @@ nicht der Deploy-Zeitpunkt.
    das Video neu.
 7. Selbst anmelden. Prüfen: `GET /me` zeigt `"access": {"owner": true,
    …}` und `"admin": true` (in der Web-App stehen die Einstellungen dann
-   mit „Admin“ ganz oben); im Dashboard (`/app/admin`) unter Übersicht
-   Identität „clerk“, keine Warnung `access_config`. Dann die Beta-Adressen hinzufügen (Dashboard →
-   Beta-Liste). Früh hinzufügen kostet nichts: die 12 Monate einer
+   mit „Admin“ ganz oben); im Dashboard (`/app/admin`) steht über den
+   Warnungen „Anmeldung: Clerk · Zugang nur für Freigeschaltete:
+   Probelauf · Kostenbremse: Probelauf“ und **keine** Warnung „Die
+   Einstellungen für den Zugang passen nicht“ (`access_config`). Dann
+   die Beta-Adressen hinzufügen (Dashboard → Beta-Liste, mehrere auf
+   einmal mit Komma). Früh hinzufügen kostet nichts: die 12 Monate einer
    Adresse beginnen erst mit deren erster Anmeldung. CleoCuts schreibt
    niemandem — sag den Leuten selbst Bescheid. Notweg ohne Dashboard:
    ```bash
@@ -728,20 +741,23 @@ nicht der Deploy-Zeitpunkt.
      -d '{"emails": ["person@example.com"]}'
    ```
    (Adressen nur im JSON-Body, nie in der URL: Railway loggt URLs.)
-8. Ein paar Tage beobachten: Warnung `shadow_refusals` (erwartet:
-   Anmeldungen ohne Freigabe und `export_limit`, wo ein Video öfter als
-   dreimal exportiert wurde), Konten nahe ihrem Budget
-   (`user_near_limit`).
+8. Ein paar Tage beobachten: die Warnung „Im Probelauf …-mal abgelehnt“
+   (`shadow_refusals`; erwartet: „kein Zugang“, also Anmeldungen ohne
+   Freigabe, und `export_limit`, wo ein Video öfter als dreimal exportiert
+   wurde) und Konten nahe ihrem Kostenlimit (`user_near_limit`, bei den
+   Nutzern am gelben Zeichen).
 
 **C. Durchsetzen**
 
 9. Railway `CLEO_ACCESS_GATE=on` → kein Video ohne Freigabe. Rauchtest
-   mit dem Testkonto: ohne Freigabe zeigt „Neues Video“ den
-   Beta-Hinweis, ein Upload per API bekommt 403 `no_access`; die
-   Adresse freigeben, neu laden → Upload geht, die Beta-Minuten sinken.
-   Ein Video dreimal exportieren: danach lässt es sich weder nochmal
-   öffnen noch exportieren (409 `export_limit`), der letzte Export bleibt
-   herunterladbar.
+   mit dem Testkonto: „Neues Video“ zeigt statt der Upload-Karte „Dieses
+   Konto ist nicht in der Beta“, ein Upload per API bekommt 403
+   `no_access`. Im Dashboard steht das Konto bei den Nutzern mit „Kein
+   Zugang“: dort „Freischalten“ tippen, im Testkonto neu laden → die
+   Karte ist da („Noch 300 von 300 Beta-Minuten“), und nach einem Upload
+   stehen auf beiden Seiten weniger Minuten. Ein Video dreimal
+   exportieren: danach lässt es sich weder nochmal öffnen noch exportieren
+   (409 `export_limit`), der letzte Export bleibt herunterladbar.
 10. Nach 2–7 Tagen Schattenbetrieb der Bremse ohne Treffer bei
     ehrlichen Nutzern: `CLEO_COST_GUARD=on`,
     `CLEO_SPEND_ALERT_USD_PER_DAY=50`, GitHub-Secret
@@ -750,6 +766,16 @@ nicht der Deploy-Zeitpunkt.
 **Nie:** das Gate auf `on`, bevor Schritt 7 dich als Owner zeigt;
 `CLERK_ISSUER` setzen, bevor das Frontend Clerk hat (Nutzer bekämen 401
 ohne Login-Seite).
+
+**Der kurze Weg, solange es noch keine Nutzer gibt:** der
+Schattenbetrieb schützt Leute, die schon dabei sind; ohne sie reichen
+zwei Änderungen. Erst Schritt 5 (Vercel, fertig deployt), dann auf
+Railway in **einer** Änderung `CLERK_SECRET_KEY`, `CLEO_OWNER_EMAILS`,
+`CLERK_ISSUER`, `CLEO_ACCESS_GATE=on` und `CLEO_COST_GUARD=on`. Danach
+Schritt 7 und der Rauchtest aus Schritt 9, dazu die zwei Schwellen aus
+Schritt 10. Erkennt dich das Dashboard nicht, passt die Adresse in
+`CLEO_OWNER_EMAILS` nicht zu der, mit der du angemeldet bist: dort
+korrigieren, verloren geht dabei nichts.
 
 ### 7.8 Rollback (Phase 2)
 

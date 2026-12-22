@@ -3,7 +3,6 @@ import type { LandingKey } from "../en";
 export const jaLanding: Partial<Record<LandingKey, string>> = {
   "site.quote": "「{text}」",
   "site.skipToContent": "本文へスキップ",
-  "site.cta.signupFree": "無料でアカウント作成",
   "site.cta.signup": "アカウント作成",
   "site.cta.start": "無料ではじめる",
   "site.cta.openEditor": "エディタを開く",
@@ -65,10 +64,12 @@ export const jaLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.languages.a": "CleoCutsは97言語の音声を理解し、話している言語を自動で判別します。字幕は、ラテン文字やキリル文字を使うほとんどの言語と、ヒンディー語、中国語、日本語、韓国語に対応しています。アラビア文字、ヘブライ文字、タイ文字、ギリシャ文字などの一部の文字には、まだ対応していません。",
   "site.faq.price.q": "料金はいくらですか？",
   "site.faq.price.beta": "オープンベータ期間中は無料です。",
+  "site.faq.price.closedBeta": "CleoCuts は現在クローズドベータで、購入できるプランはまだありません。動画をアップロードできるのは、承認されたメールアドレスだけです。",
   "site.faq.price.plans": "月額プランごとに、決まった利用時間（分）が含まれます。詳細はすべて料金ページにあります。",
   "site.faq.price.link": "料金を見る",
   "site.faq.delete.q": "動画は削除できますか？",
   "site.faq.delete.a": "はい。プロジェクトはいつでも削除できます。Cleoが処理中でも大丈夫です。動画と編集内容はすぐにサーバーから削除され、プロジェクトのデータも15日以内にデータベースのバックアップ（動画は含まれません）から消えます。詳しくはプライバシーポリシーをご覧ください。",
   "site.final.title": "次の動画は、Cleoと撮ろう。",
   "site.final.beta": "オープンベータ期間中は無料。",
+  "site.final.closedBeta": "クローズドベータ：承認されたメールアドレスのみ。",
 };

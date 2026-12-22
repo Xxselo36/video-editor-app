@@ -1,8 +1,9 @@
 /**
- * Account + billing state for the UI: GET /me (plan, minutes, media
- * token), GET /billing/config (public plans/prices), the server-side
- * project list, and the checkout / portal hand-offs to Stripe (Managed
- * Payments: Stripe-hosted Checkout and the Stripe customer portal).
+ * Account + billing state for the UI: GET /me (plan, media token, and what
+ * the account may do and its minutes: read those through lib/access),
+ * GET /billing/config (public plans/prices), the server-side project list,
+ * and the checkout / portal hand-offs to Stripe (Managed Payments:
+ * Stripe-hosted Checkout and the Stripe customer portal).
  *
  * All of it is inert with auth off: nothing is fetched, the hooks return
  * their "off" values and the app behaves like the anonymous beta.
@@ -12,6 +13,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
   AUTH_ENABLED,
+  BILLING_COPY,
   INITIAL_AUTH_STATE,
   getAuthState,
   subscribeAuth,
@@ -54,9 +56,44 @@ export type PlanId = "starter" | "pro" | "studio";
 /** ISO string or unix seconds — whatever the backend sends. */
 export type ApiTime = string | number | null | undefined;
 
+/** What lets the account start paid work (an upload, an export, a span
+ *  transcribed again): the closed beta's access gate, backend/access.py
+ *  me_fields. Read it through lib/access (accessOf). */
+export type MeAccess = {
+  /** CLEO_ACCESS_GATE: only "on" refuses anybody. */
+  gate?: "off" | "shadow" | "on";
+  /** false only while the gate is on and nothing grants access. */
+  can_process?: boolean;
+  /** What grants it: the owner alone, or a plan and / or the beta. */
+  sources?: ("owner" | "plan" | "beta")[];
+  owner?: boolean;
+  /** The beta grant of the account's verified address: running, or over
+   *  (`active` false). null: it isn't on the list, or not any more. */
+  beta?: {
+    active: boolean;
+    /** The first sign-in: the grant's months count from it. */
+    activated_at?: ApiTime;
+    /** When the grant ends. */
+    until?: ApiTime;
+    minutes_per_month?: number;
+  } | null;
+};
+
+/** What `minutes` is the sum of: the beta grant's month, the plan's period. */
+export type MinutesBucket = {
+  kind: "beta" | "plan";
+  limit_seconds: number;
+  used_seconds: number;
+  remaining_seconds: number;
+  period_start?: ApiTime;
+  period_end?: ApiTime;
+};
+
+/** GET /me (backend/main.py me). An older backend leaves out the fields
+ *  it doesn't know: `access`, `admin` and the newer parts of `minutes`. */
 export type Me = {
   auth_enabled: boolean;
-  user?: { id: string; email: string | null };
+  user?: { id: string; email: string | null; email_verified?: boolean };
   billing?: { enabled: boolean; enforce: boolean };
   plan?: PlanId | null;
   /** Plan granted by CLEO_COMP_USERS, not by a Stripe subscription. */
@@ -67,14 +104,26 @@ export type Me = {
     ends_at?: ApiTime;
     test_mode?: boolean;
   } | null;
+  access?: MeAccess;
+  /** The owner: Settings lead to the dashboard (lib/access isOwner). */
+  admin?: boolean;
+  /** Of the running period, while the account's uploads are counted (with
+   *  billing off too); null when they aren't or nothing grants access.
+   *  Read them through lib/access (minutesOf): the owner's are counted
+   *  without a limit (`unlimited`; limit and remaining are null). */
   minutes?: {
-    limit: number;
+    limit: number | null;
     used: number;
-    remaining: number;
+    remaining: number | null;
     /** Exact seconds (the minutes above are rounded to 0.1). */
-    remaining_seconds?: number;
+    limit_seconds?: number | null;
+    used_seconds?: number;
+    remaining_seconds?: number | null;
+    /** The period that renews first. */
     period_start?: ApiTime;
     period_end?: ApiTime;
+    unlimited?: boolean;
+    buckets?: MinutesBucket[];
   } | null;
   media_token?: string;
 };
@@ -90,6 +139,11 @@ let meGeneration = 0;
 
 export function useMe(): MeState {
   return useSyncExternalStore(meStore.subscribe, meStore.get, () => ME_OFF);
+}
+
+/** GET /me's last answer outside React (the words of a refusal), or null. */
+export function getMe(): Me | null {
+  return meStore.get().me;
 }
 
 /** (Re)load /me. Retries with backoff while it fails. */
@@ -257,22 +311,42 @@ export async function openPortal(): Promise<void> {
 }
 
 // ── Upload blocked by billing (402) ───────────────────────────────────
-export type Paywall =
-  | { code: "subscription_required" }
-  | { code: "quota_exceeded"; remainingSeconds: number | null; neededSeconds: number | null };
+export type Paywall = { code: "subscription_required" } | ({ code: "quota_exceeded" } & TooFewMinutes);
+
+/** Too few minutes for a video: what is left, what it needs (null: its
+ *  length isn't known), and when new ones come (null: none do, or not
+ *  known). lib/minutes words it. */
+export type TooFewMinutes = {
+  remainingSeconds: number | null;
+  neededSeconds: number | null;
+  resetsAt: ApiTime;
+};
+
+/** Can this account buy a plan? The backend says whether billing is on
+ *  (GET /me); until it has, the build's copy does. In the closed beta
+ *  there is nothing to buy: a refusal then says when new minutes come and
+ *  leads to no plans. (Accounts off: no minutes are counted at all.) */
+export function plansOffered(me: Me | null): boolean {
+  return !AUTH_ENABLED || (me?.billing?.enabled ?? BILLING_COPY);
+}
+
+/** The server's quota_exceeded in numbers (a 402's detail, a failed job's
+ *  params: remaining_seconds, needed_seconds, resets_at). */
+export function tooFewMinutes(p: Record<string, unknown>): TooFewMinutes {
+  const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
+  return {
+    remainingSeconds: num(p.remaining_seconds),
+    neededSeconds: num(p.needed_seconds),
+    resetsAt: typeof p.resets_at === "string" || typeof p.resets_at === "number" ? p.resets_at : null,
+  };
+}
 
 /** A 402 detail → what to tell the user, or null if it isn't one. */
 export function paywallFrom(status: number, detail: unknown): Paywall | null {
   if (status !== 402) return null;
   const code = detailCode(detail);
   if (code === "quota_exceeded") {
-    const d = (detail ?? {}) as { remaining_seconds?: unknown; needed_seconds?: unknown };
-    const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
-    return {
-      code,
-      remainingSeconds: num(d.remaining_seconds),
-      neededSeconds: num(d.needed_seconds),
-    };
+    return { code, ...tooFewMinutes((detail ?? {}) as Record<string, unknown>) };
   }
   return { code: "subscription_required" };
 }

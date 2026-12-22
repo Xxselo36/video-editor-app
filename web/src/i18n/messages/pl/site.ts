@@ -41,9 +41,8 @@ export const plSite: Partial<Record<SiteKey, string>> = {
     "Ceny zawierają VAT. Link (firma Stripe) jest naszym Merchant of Record: pobiera opłaty, rozlicza VAT i wysyła ci faktury.",
   "site.pricing.testMode": "Tryb testowy — bez prawdziwych płatności",
   "site.pricing.testersOnly": "Planów nie można jeszcze kupić — płatność działa w trybie testowym, tylko dla zaproszonych testerów.",
-  "site.pricing.betaTitle": "Bezpłatnie w czasie otwartej bety",
-  "site.pricing.betaBody":
-    "W czasie bety korzystasz z CleoCuts bezpłatnie. Płatne plany z większą liczbą minut pojawią się wkrótce.",
+  "site.pricing.betaTitle": "Zamknięta beta",
+  "site.pricing.betaBody": "Nie ma jeszcze planów do kupienia.",
 
   "library.header.homeAria": "Edytor CleoCuts",
   "library.header.title": "Biblioteka",

@@ -102,7 +102,10 @@ Test API (only this script registers it; never part of the backend):
                             CLEO_PROXY_VIDEO=1 — first_preview: true makes
                             one anyway)
                             Phase 2 (the closed beta; phase2_config below):
-                            {"env": {CLEO_ACCESS_GATE / CLEO_COST_GUARD /
+                            {"reset": true (first: every phase 2 setting
+                                     unset, no accounts, beta list, spend,
+                                     projects or events, as at the start),
+                             "env": {CLEO_ACCESS_GATE / CLEO_COST_GUARD /
                                      CLEO_OWNER_EMAILS / … : value | null},
                              "clear": ["beta", "spend", "users"],
                              "users": [{id, email, verified, seen_ago_s,
@@ -111,12 +114,15 @@ Test API (only this script registers it; never part of the backend):
                                        activated_ago_s, user_id,
                                        used_seconds, removed}],
                              "spend": [{owner, usd, ago_s, stage, test,
-                                        railway}]}
+                                        railway}],
+                             "failures": [{owner, code, kind, ours, ago_s,
+                                           test}]}
                             → also {"phase2": {env, cleared, seeded}};
                             placeholder addresses only (example.com, .test,
                             …), 400 for anything else (nothing applied).
                             For the whole process: a suite that changes
-                            these runs alone.
+                            these runs alone (web/e2e/support/fixtures.ts
+                            sees to it, and resets them after each test).
   GET  /_test/job/{id}      the job with internals (keys, owner, sizes)
   GET  /_test/media/{name}  a stub clip for uploads: grid.mp4,
                             speech.mp4, speech_land.mp4, long.webm (31 min),
@@ -283,12 +289,16 @@ def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
 # settings of this process and seed what the owner's dashboard shows:
 # settings (the names of _PHASE2_ENV only), approved addresses, accounts
 # and provider spend. They hold for the whole process — a suite that
-# changes them runs alone (serial, or a project with a stub of its own).
+# changes them runs alone (web/playwright.config.ts: one worker for the
+# auth run of the v2 editor) and resets them after each test.
 # Addresses must be placeholders: the suites live in a public repository.
 
 PLACEHOLDER_DOMAINS = ("example.com", "example.net", "example.org")
 PLACEHOLDER_TLDS = ("example", "test", "invalid", "localhost")
 _SEED_STAGES = ("analyze", "render", "span", "spec_render")
+# failures[].kind → the job event it leaves (backend/main.py _record_event).
+_SEED_FAILURES = {"analysis": "analysis_failed", "refused": "analysis_refused",
+                  "render": "render_failed"}
 _CLEARABLE = ("beta", "spend", "users")
 
 
@@ -341,9 +351,13 @@ def _address(raw: Any, what: str) -> str:
     return raw.strip()
 
 
-def _check_phase2(values: dict) -> dict[str, list]:
-    """The phase 2 parts of a POST /_test/config body, checked: env
-    {name: value}, clear, users, beta, spend. Raises ConfigError."""
+def _check_phase2(values: dict) -> dict[str, Any]:
+    """The phase 2 parts of a POST /_test/config body, checked: reset, env
+    {name: value}, clear, users, beta, spend, failures. Raises
+    ConfigError."""
+    reset = values.get("reset", False)
+    if not isinstance(reset, bool):
+        raise ConfigError("reset must be true or false")
     env = values.get("env") or {}
     if not isinstance(env, dict):
         raise ConfigError("env must be an object")
@@ -362,6 +376,11 @@ def _check_phase2(values: dict) -> dict[str, list]:
     clear = values.get("clear") or []
     if not isinstance(clear, list) or any(c not in _CLEARABLE for c in clear):
         raise ConfigError(f"clear: a list of {', '.join(_CLEARABLE)}")
+    if reset:
+        # Unset first (_prepare_env starts the stub with none of them), so
+        # the body's own values stand.
+        changes = [(name, None) for name in sorted(_PHASE2_ENV)] + changes
+        clear = list(_CLEARABLE)
     users = []
     for e in _entries(values, "users"):
         email = e.get("email")
@@ -397,14 +416,31 @@ def _check_phase2(values: dict) -> dict[str, list]:
                       "usd_railway": _number(e, "railway", 0.0),
                       "ago_s": _number(e, "ago_s", 0.0), "stage": stage,
                       "test": e.get("test") is True})
-    return {"env": changes, "clear": list(dict.fromkeys(clear)), "users": users,
-            "beta": beta, "spend": spend}
+    failures = []
+    for e in _entries(values, "failures"):
+        owner, code, kind = e.get("owner"), e.get("code"), e.get("kind", "analysis")
+        if kind not in _SEED_FAILURES:
+            raise ConfigError(f"failures[].kind: one of {', '.join(_SEED_FAILURES)}")
+        if not isinstance(code, str) or not code.strip():
+            raise ConfigError("failures[].code must be an error code")
+        failures.append({"owner_id": None if owner is None
+                         else _account_id(owner, "failures[].owner"),
+                         "kind": kind, "code": code.strip(),
+                         "ours": e.get("ours") is True,
+                         "ago_s": _number(e, "ago_s", 0.0),
+                         "test": e.get("test") is True})
+    return {"reset": reset, "env": changes, "clear": list(dict.fromkeys(clear)),
+            "users": users, "beta": beta, "spend": spend, "failures": failures}
 
 
 def phase2_config(values: dict) -> dict[str, Any]:
     """Apply the phase 2 parts of a POST /_test/config body, in this
     order, and say what was done:
 
+      reset  true: the stub as it started — every setting of _PHASE2_ENV
+             unset, no accounts, beta list, spend, projects or events
+             (what the owner's dashboard counts); the rest of the body
+             comes on top
       env    {name: value | null}: the access gate, the cost guard, the
              owner's placeholder addresses, the grants' size, the guard's
              tuning (_PHASE2_ENV); null or "" removes one
@@ -421,6 +457,12 @@ def phase2_config(values: dict) -> dict[str, Any]:
       spend  [{owner (an account id, null: anonymous), usd, ago_s?: 0,
              stage?: "analyze", test?: false, railway?: 0}]: provider
              spend in the ledger, as a finished stage books it
+      failures [{owner (an account id, null: anonymous), code, kind?:
+             "analysis" (else "refused": before the analysis, "render"),
+             ours?: false (the worker's `infra` flag of an analysis),
+             ago_s?: 0, test?: false}]: videos that failed and are deleted
+             since — the event that stays of each, and a booking of 0 USD
+             that says whose it was
 
     Everything is checked first (ConfigError: nothing applied). The
     process's caches (the owner's accounts, the breaker's sum, the daily
@@ -429,8 +471,9 @@ def phase2_config(values: dict) -> dict[str, Any]:
     "seeded": counts}. Logs counts only."""
     plan = _check_phase2(values)
     out: dict[str, Any] = {"cleared": plan["clear"],
-                           "seeded": {k: len(plan[k]) for k in ("users", "beta", "spend")}}
-    if any(plan[k] for k in ("env", "clear", "users", "beta", "spend")):
+                           "seeded": {k: len(plan[k]) for k in
+                                      ("users", "beta", "spend", "failures")}}
+    if any(plan.values()):
         _apply_phase2(plan)
         print(f"[stub] phase 2: {len(plan['env'])} setting(s), cleared "
               f"{len(plan['clear'])}, seeded {out['seeded']}", flush=True)
@@ -438,7 +481,7 @@ def phase2_config(values: dict) -> dict[str, Any]:
     return out
 
 
-def _apply_phase2(plan: dict[str, list]) -> None:
+def _apply_phase2(plan: dict[str, Any]) -> None:
     import uuid
 
     import backend.main as M
@@ -451,6 +494,11 @@ def _apply_phase2(plan: dict[str, list]) -> None:
             os.environ.pop(name, None)
         else:
             os.environ[name] = text
+    if plan["reset"]:
+        # (Work still running on one stops by itself: test_delete_running.)
+        for job in store.list_all():
+            store.delete(job.id)
+        store._truncate_events_for_tests()
     now = time.time()
     tables = {"beta": ("beta_emails",), "users": ("usage", "users")}
     for what in plan["clear"]:
@@ -497,6 +545,18 @@ def _apply_phase2(plan: dict[str, list]) -> None:
                             "job_id": None, "stage": s["stage"],
                             "usd_providers": s["usd_providers"],
                             "usd_railway": s["usd_railway"], "test": s["test"]})
+    for f in plan["failures"]:
+        job_id, at = uuid.uuid4().hex[:12], now - f["ago_s"]
+        render = f["kind"] == "render"
+        data = {"code": f["code"], "test": f["test"]}
+        if f["kind"] == "analysis":
+            data.update(infra=f["ours"], refunded=f["ours"])
+        store.record_event(_SEED_FAILURES[f["kind"]], job_id, data, at=at)
+        if f["owner_id"]:
+            store.record_spend({"at": at, "owner_id": f["owner_id"], "job_id": job_id,
+                                "stage": "render" if render else "analyze",
+                                "usd_providers": 0.0, "usd_railway": 0.0,
+                                "test": f["test"]})
     for module in (access, guard, identity):
         module._reset_for_tests()
     M._SPEND.update(at=float("-inf"), usd=None, error=False, state="open")

@@ -396,9 +396,11 @@ export function useDocSession(
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ start, end, base_rev: base, rev: uniqueRev(base) }),
           });
-          if (r.status === 429) return { later: retryAfterMs(r, 30) };
-          if (r.status === 409) {
+          if (r.status === 429 || r.status === 409) {
             const detail = ((await r.json().catch(() => null)) as { detail?: unknown } | null)?.detail;
+            // The account's fair use (usage_limit) is over for hours: no
+            // wait to sit out, a retry chip like any other no.
+            if (r.status === 429 && detail !== "usage_limit") return { later: retryAfterMs(r, 30) };
             if (detail === "busy") return { later: retryAfterMs(r, 5) };
             return "error";
           }

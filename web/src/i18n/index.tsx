@@ -284,7 +284,8 @@ export function useT(): TFn {
  * phones it shows only the globe and the language code — the native
  * select sits invisibly on top, so a tap still opens the system list —
  * because the longest name ("Bahasa Indonesia") made the header wider
- * than the screen.
+ * than the screen. (Its name is cut to that size too: in Safari it ran out
+ * of the invisible select, and the page could be pushed sideways.)
  *
  * A pick switches in place (setLang); `onPick` replaces that, e.g. on the
  * landing, where English and German have a page each (/ and /de).
@@ -332,7 +333,7 @@ export function LanguageSwitcher({
         value={lang}
         onChange={(e) => onPick(e.target.value as Lang)}
         data-testid="language-switcher"
-        className="absolute inset-0 cursor-pointer appearance-none rounded-full bg-transparent py-1.5 pl-7 pr-3 text-base opacity-0 sm:static sm:text-xs sm:opacity-100"
+        className="absolute inset-0 cursor-pointer appearance-none overflow-hidden rounded-full bg-transparent py-1.5 pl-7 pr-3 text-base opacity-0 sm:static sm:text-xs sm:opacity-100"
         style={{ color: "var(--text-body)" }}
       >
         {(Object.keys(LANGS) as Lang[]).map((l) => (

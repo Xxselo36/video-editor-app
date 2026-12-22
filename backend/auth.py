@@ -75,9 +75,9 @@ from backend import accounts
 from backend.identity import normalize_email
 from backend.jobs import Job, store
 
-DEFAULT_AUTHORIZED_PARTIES = (
-    "https://cleocuts.com,https://www.cleocuts.com,http://localhost:3000"
-)
+DEFAULT_AUTHORIZED_PARTIES = "https://cleocuts.com,https://www.cleocuts.com"
+# ... and, anywhere but in production, the web app on this machine.
+_LOCAL_PARTY = "http://localhost:3000"
 # Clerk tokens live 60 s; the upload body is read before we check it.
 _LEEWAY_S = 60
 # Media tokens: one window per UTC day, current + previous accepted.
@@ -198,8 +198,14 @@ def _test_user(request: Request) -> User | None:
 
 
 def authorized_parties() -> set[str]:
+    """The origins whose session tokens count (`azp`):
+    CLERK_AUTHORIZED_PARTIES, else the live site's, and a local web app's
+    too outside production()."""
     raw = os.environ.get("CLERK_AUTHORIZED_PARTIES", "").strip()
-    raw = raw or DEFAULT_AUTHORIZED_PARTIES
+    if not raw:
+        raw = DEFAULT_AUTHORIZED_PARTIES
+        if production() is None:
+            raw += "," + _LOCAL_PARTY
     return {p.strip().rstrip("/") for p in raw.split(",") if p.strip()}
 
 

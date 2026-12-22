@@ -3,7 +3,6 @@ import type { LandingKey } from "../en";
 export const plLanding: Partial<Record<LandingKey, string>> = {
   "site.quote": "„{text}”",
   "site.skipToContent": "Przejdź do treści",
-  "site.cta.signupFree": "Załóż darmowe konto",
   "site.cta.signup": "Załóż konto",
   "site.cta.start": "Zacznij za darmo",
   "site.cta.openEditor": "Otwórz edytor",
@@ -65,10 +64,12 @@ export const plLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.languages.a": "CleoCuts rozumie 97 języków mówionych i automatycznie rozpoznaje Twój. Napisy działają w większości języków zapisywanych alfabetem łacińskim lub cyrylicą, a także w hindi, chińskim, japońskim i koreańskim. Pisma arabskie, hebrajskie, tajskie, greckie i niektóre inne nie są jeszcze obsługiwane.",
   "site.faq.price.q": "Ile to kosztuje?",
   "site.faq.price.beta": "Nic, dopóki trwa otwarta beta.",
+  "site.faq.price.closedBeta": "CleoCuts jest teraz w zamkniętej becie i nie ma jeszcze planów do kupienia. Filmy możesz przesyłać tylko z zatwierdzonym adresem e\u2011mail.",
   "site.faq.price.plans": "Plany miesięczne, każdy z określoną liczbą minut wideo. Wszystkie szczegóły znajdziesz na stronie z cennikiem.",
   "site.faq.price.link": "Zobacz cennik",
   "site.faq.delete.q": "Czy mogę usunąć swoje filmy?",
   "site.faq.delete.a": "Tak. Projekt filmu możesz usunąć w każdej chwili, także gdy Cleo jeszcze nad nim pracuje. Film i zmiany znikają wtedy od razu z naszych serwerów, a dane projektu – w ciągu 15\u00a0dni z kopii zapasowych naszej bazy danych (nie ma w nich filmów). Szczegóły znajdziesz w polityce prywatności.",
   "site.final.title": "Nagraj kolejny film z Cleo.",
   "site.final.beta": "Bezpłatnie w czasie otwartej bety.",
+  "site.final.closedBeta": "Zamknięta beta: tylko dla zatwierdzonych adresów e\u2011mail.",
 };

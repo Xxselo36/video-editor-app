@@ -353,6 +353,7 @@
 .minutes {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   min-height: 44px;
   padding: 0 8px;
   font-size: 12.5px;

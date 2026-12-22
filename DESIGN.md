@@ -261,6 +261,9 @@ Confident, filled, one per view.
 - **Background:** `surface-1` with a 1px `border`; hover to `border-hover`.
 - **Shadow Strategy:** none at rest (see Elevation).
 
+### Text field
+`TextField` for a one-line input: its label above (13px semibold, `text-strong`), the input 44px tall on `surface-0` with `xl` corners, text at 16px (an iPhone zooms the page into anything smaller) and an edge of 3:1 against the card; below it what is wrong (`danger` with an icon, an alert) and then the hint (`text-muted`), both read with the input. The form's button stands beside it and goes below where the two don't fit.
+
 ### Dialog
 One `Dialog` for every modal: portal into `body`, focus moves in and returns, Tab is trapped, Escape and backdrop click close, page scroll is locked.
 

@@ -1,8 +1,9 @@
 // Error text by code (lib/errors, UX5) and counts (lib/i18n/plural).
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadLang, translate, type TFn } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
+  ACCOUNT_REFUSAL_CODES,
   audioWarningText,
   CAPACITY_CODES,
   cardError,
@@ -167,10 +168,19 @@ describe("final refusals, capacity answers and unexpected failures (launch audit
     }
   });
 
-  it("the upload doesn't retry either kind by itself, and keeps their codes", () => {
-    expect([...REFUSAL_CODES].sort()).toEqual([...CONTENT_REFUSAL_CODES, ...CAPACITY_CODES].sort());
+  it("the upload doesn't retry any kind by itself, and keeps their codes", () => {
+    expect([...REFUSAL_CODES].sort()).toEqual([...CONTENT_REFUSAL_CODES, ...CAPACITY_CODES, ...ACCOUNT_REFUSAL_CODES].sort());
     expect(CAPACITY_CODES.has("beta_full_today")).toBe(true);
     for (const code of CONTENT_REFUSAL_CODES) expect(CAPACITY_CODES.has(code)).toBe(false);
+  });
+
+  it("the closed beta's two: the account isn't approved (whatever the video), its fair use is over for now", () => {
+    expect([...ACCOUNT_REFUSAL_CODES]).toEqual(["no_access"]);
+    for (const other of [CONTENT_REFUSAL_CODES, CAPACITY_CODES]) expect(other.has("no_access")).toBe(false);
+    // Another video doesn't help either of them.
+    expect(refusesVideo("no_access")).toBe(false);
+    expect(CAPACITY_CODES.has("usage_limit")).toBe(true);
+    expect(refusesVideo("usage_limit")).toBe(false);
   });
 
   it("offers 'Problem melden' only where the message doesn't say what to do", () => {
@@ -178,7 +188,7 @@ describe("final refusals, capacity answers and unexpected failures (launch audit
       "media_unavailable", "something_new", null]) {
       expect(unexpectedFailure(code)).toBe(true);
     }
-    for (const code of [...CONTENT_REFUSAL_CODES, ...CAPACITY_CODES, "no_speech", "connection_lost", "upload_interrupted",
+    for (const code of [...REFUSAL_CODES, "no_speech", "connection_lost", "upload_interrupted",
       "server_no_response", "app_updated", "auth_required"]) {
       expect(unexpectedFailure(code)).toBe(false);
     }
@@ -192,6 +202,45 @@ describe("final refusals, capacity answers and unexpected failures (launch audit
     // As the upload API answers them.
     const full = new ApiError(503, "beta_full_today", { detail: "beta_full_today", code: "beta_full_today", params: {} });
     expect(cardErrorText(cardError(full), tDe)).toBe("Die Beta ist für heute voll. Versuch es morgen noch einmal.");
+  });
+});
+
+describe("the closed beta's refusals (403 no_access, 429 usage_limit)", () => {
+  // As the backend answers them (backend/access.py check, main.py _cost_gate).
+  const noAccess = new ApiError(403, "no_access", { detail: "no_access", code: "no_access", params: {} });
+  const limited = (resets_at: string | null, scope = "day") =>
+    new ApiError(429, "usage_limit", { detail: "usage_limit", code: "usage_limit", params: { scope, ...(resets_at && { resets_at }) } });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("not approved: the closed beta, in the viewer's language", () => {
+    expect(describeError(noAccess, tDe, { v2: true })).toBe(
+      "CleoCuts ist gerade eine geschlossene Beta. Nur freigeschaltete Konten können Videos hochladen und exportieren.",
+    );
+    expect(cardErrorText(cardError(noAccess), tEn)).toBe(
+      "CleoCuts is a closed beta right now. Only approved accounts can upload and export videos.",
+    );
+  });
+
+  it("fair use: says from when on, the time today, else with its day (the viewer's own time)", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 22, 9, 30) });
+    const today = new Date(2026, 11, 22, 15, 40).toISOString();
+    const later = new Date(2027, 0, 3, 8, 5).toISOString();
+    expect(describeError(limited(today), tDe, { lang: "de" })).toContain("gehen ab 15:40 wieder.");
+    expect(describeError(limited(later, "month"), tDe, { lang: "de" })).toMatch(/gehen ab 3\.\sJan\.,?\s0?8:05 wieder\./);
+    expect(describeError(limited(today), tEn, { lang: "en" })).toMatch(/work again from 3:40\sPM\./);
+    expect(describeError(limited(later, "month"), tEn, { lang: "en" })).toMatch(/work again from Jan\s3,\s8:05\sAM\./);
+    // The card keeps the answer's numbers, so it is worded anew each time.
+    expect(cardError(limited(today))).toMatchObject({ errorCode: "usage_limit", errorParams: { scope: "day", resets_at: today } });
+  });
+
+  it("without a time (no backend answers so): never a sentence with a hole in it", () => {
+    for (const e of [limited(null), limited("soon")]) {
+      expect(describeError(e, tDe, { lang: "de" })).toBe(tDe("app.errors.generic"));
+      expect(describeError(e, tEn)).not.toContain("{time}");
+    }
   });
 });
 

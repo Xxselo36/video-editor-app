@@ -15,6 +15,7 @@ import { usePathname } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { useT } from "@/i18n";
 import { useViewportFitCover } from "@/lib/viewportFit";
+import { ADMIN_TITLE } from "@/features/admin/entry";
 import { EDITOR_V2 } from "@/features/editor/v2/flag";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
 import { Sidebar } from "./Sidebar";
@@ -73,7 +74,8 @@ function Shell({ children }: { children: ReactNode }) {
  * edges. One out of view stays the browser's (it centres it). Not the
  * bars' own buttons (outside #main: they never move the page), not the
  * focus of a mouse or a finger, not "Untertitel wählen" (its own scroll
- * padding).
+ * padding). A strip a screen sticks under the top bar (data-shell-bar
+ * "strip": the owner's dashboard) counts as part of it.
  */
 function useFocusClearOfBars() {
   useEffect(() => {
@@ -91,7 +93,7 @@ function useFocusClearOfBars() {
       const el = e.target;
       if (pointer || !narrow.matches || !(el instanceof Element)) return;
       const main = document.getElementById("main");
-      if (!main || el === main || !main.contains(el)) return;
+      if (!main || el === main || !main.contains(el) || el.closest("[data-shell-bar]")) return;
       if (document.querySelector('[data-screen="style"]')) return;
       const r = el.getBoundingClientRect();
       const height = window.innerHeight;
@@ -101,7 +103,7 @@ function useFocusClearOfBars() {
         const b = document.querySelector(`[data-shell-bar=${name}]`)?.getBoundingClientRect();
         return b && b.height > 0 ? b : null;
       };
-      const top = Math.max(0, bar("top")?.bottom ?? 0) + AIR;
+      const top = Math.max(0, bar("top")?.bottom ?? 0, bar("strip")?.bottom ?? 0) + AIR;
       const bottom = Math.min(height, bar("tab")?.top ?? height) - AIR;
       // Under the tab bar: up by what it covers; under the top bar (or
       // taller than the room between them): its top below the top bar.
@@ -135,6 +137,7 @@ function routeTitle(pathname: string, t: ReturnType<typeof useT>): string {
   if (pathname === "/app/preview" || pathname.startsWith("/app/p/")) return t("editor.preview");
   if (pathname === "/app/settings") return t("app.nav.settings");
   if (pathname === "/app/account") return t("app.account.title");
+  if (pathname === "/app/admin") return ADMIN_TITLE;
   return t("app.projects.title");
 }
 

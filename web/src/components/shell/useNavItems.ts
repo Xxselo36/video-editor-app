@@ -2,8 +2,8 @@
 /**
  * The app's four places, for the tab bar (phones) and the sidebar (from
  * 960 px): Projekte, Hochladen, Vorschau, Einstellungen. A project's
- * Vorschau (/app/p/…) counts as the Vorschau; the account page as
- * Einstellungen (it is reached from there).
+ * Vorschau (/app/p/…) counts as the Vorschau; the account page and the
+ * owner's dashboard as Einstellungen (they are reached from there).
  */
 import { usePathname } from "next/navigation";
 import { useT } from "@/i18n";
@@ -24,7 +24,7 @@ export function currentPlace(pathname: string): NavIconName | null {
   if (pathname === "/app" || pathname === "/app/library") return "projects";
   if (pathname === "/app/new") return "upload";
   if (pathname === "/app/preview" || pathname.startsWith("/app/p/")) return "preview";
-  if (pathname === "/app/settings" || pathname === "/app/account") return "settings";
+  if (pathname === "/app/settings" || pathname === "/app/account" || pathname === "/app/admin") return "settings";
   return null;
 }
 
