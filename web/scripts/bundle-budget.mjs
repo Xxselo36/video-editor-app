@@ -32,6 +32,9 @@ export const BUDGETS = {
   "/app/p/[jobId]": 200,
   "/app/preview": 200,
   "/app/settings": 200,
+  // The owner's dashboard: the shell and a frame. The dashboard itself, with
+  // its German and English words, is a chunk of its own after it.
+  "/app/admin": 200,
   "/app/edit/[jobId]": 250,
   // The landing in German: the German messages are part of its first load
   // (server-rendered German, no switch after hydration).
