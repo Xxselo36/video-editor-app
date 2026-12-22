@@ -13,6 +13,7 @@ import type { VideoPicture } from "@/lib/mp4Header";
 import type { UploadSettings } from "@/features/upload/uploadJob";
 import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import { VIDEO_EXT } from "@/features/start/videoPicker";
+import { daysUntil, editingOver, toMsTime } from "./days";
 import type { SavedSeg } from "./types";
 
 /** An upload that has no job yet (its id is `upl-…`). */
@@ -86,7 +87,13 @@ export type RemoteJob = {
   errorParams: ErrorParams | null;
   refunded: boolean | null;
   hasOutput: boolean;
+  /** When the whole project goes (null: no such date, or Cleo works on it). */
   expiresAt: number | null;
+  /** The storage rule's dates (./deadlines): until when it can be edited,
+   *  and until when its finished video stays (null: never exported).
+   *  undefined: the rule is off, or a server from before it. */
+  editUntil?: number | null;
+  keepUntil?: number | null;
   title: string | null;
   filename: string | null;
   createdAt: number | null;
@@ -155,6 +162,9 @@ export type Project = {
   hasOutput: boolean;
   /** ms epoch, null = kept. */
   expiresAt: number | null;
+  /** RemoteJob.editUntil, .keepUntil (undefined: the storage rule is off). */
+  editUntil?: number | null;
+  keepUntil?: number | null;
   renderFailed: boolean;
   /** The server's updated_at (ms): the project's revision. */
   updatedAt: number | null;
@@ -188,13 +198,6 @@ function storedPicture(v: unknown): VideoPicture | null {
     : null;
 }
 
-/** Unix seconds or ms → ms. */
-export function toMsTime(v: unknown): number | null {
-  const n = num(v);
-  if (n === null) return null;
-  return n < 1e12 ? n * 1000 : n;
-}
-
 /** A server row (summary list, status row or full job) → RemoteJob. */
 export function remoteFrom(raw: Record<string, unknown> | JobStatusRow): RemoteJob {
   const r = raw as Record<string, unknown>;
@@ -213,6 +216,8 @@ export function remoteFrom(raw: Record<string, unknown> | JobStatusRow): RemoteJ
     refunded: typeof r.refunded === "boolean" ? r.refunded : null,
     hasOutput: Boolean(r.has_output),
     expiresAt: toMsTime(r.expires_at),
+    editUntil: r.edit_until === undefined ? undefined : toMsTime(r.edit_until),
+    keepUntil: r.keep_until === undefined ? undefined : toMsTime(r.keep_until),
     title: str(r.title),
     filename: str(r.filename),
     createdAt: toMsTime(r.created_at),
@@ -239,6 +244,15 @@ function exporting(r: RemoteJob, exportHint: boolean): boolean {
   return exportHint || r.hasOutput || /render/i.test(r.message);
 }
 
+/** Past the day it goes. Under the storage rule a finished video stays
+ *  until the day a screen named is over for the viewer (the server
+ *  deletes it later still); a project never exported is over with its time
+ *  to edit, as every one was before the rule. */
+function isOver(r: RemoteJob, now: number): boolean {
+  if (r.expiresAt === null) return false;
+  return typeof r.keepUntil === "number" ? daysUntil(r.expiresAt, now) < 0 : r.expiresAt <= now;
+}
+
 export function stateOf(
   local: LocalJob | undefined,
   remote: Remote | undefined,
@@ -249,12 +263,15 @@ export function stateOf(
   }
   if (remote === MISSING) return "expired";
   if (!remote) return "unknown";
-  if (remote.expiresAt !== null && remote.expiresAt <= now) return "expired";
+  if (isOver(remote, now)) return "expired";
   switch (remote.status) {
     case "pending":
     case "processing":
       return exporting(remote, exportHint) ? "exporting" : "processing";
     case "awaiting_review":
+      // (Its time to edit over, an exported one is its finished video, also
+      // where that is missing: what the server makes of it soon.)
+      if (editingOver(remote, now) && (remote.hasOutput || typeof remote.keepUntil === "number")) return "exported";
       return remote.hasOutput ? "edited" : "ready";
     case "done":
       return "exported";
@@ -299,6 +316,8 @@ export function buildProject(
     refunded: r?.refunded ?? null,
     hasOutput: r?.hasOutput ?? false,
     expiresAt: r?.expiresAt ?? null,
+    editUntil: r?.editUntil,
+    keepUntil: r?.keepUntil,
     renderFailed: r?.renderFailed ?? false,
     updatedAt: r?.updatedAt ?? null,
     rendersOk: r?.rendersOk ?? 0,

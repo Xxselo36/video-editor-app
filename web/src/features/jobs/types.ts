@@ -98,6 +98,15 @@ export type JobStatus = {
   created_at?: number | null;
   /** Last changed (Unix seconds): any write of the job. */
   updated_at?: number | null;
+  /** When the whole project goes (Unix seconds; null: no such date). */
+  expires_at?: number | null;
+  /** The storage rule's dates (Unix seconds, ./deadlines): the end of
+   *  editing (the server then answers 410 to an export and a reopen,
+   *  whatever exports_left says), and of the finished video (null: never
+   *  exported). Missing while the rule is off, and from a server from
+   *  before it. */
+  edit_until?: number | null;
+  keep_until?: number | null;
   /** "Nur Untertitel": the analysis cuts nothing (the Vorschau hides its
    *  cutting step). Missing on servers before PR2. */
   no_cuts?: boolean;

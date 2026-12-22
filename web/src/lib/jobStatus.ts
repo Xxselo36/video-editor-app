@@ -49,6 +49,10 @@ export type JobStatusRow = {
   /** Unix seconds. */
   created_at?: number | null;
   expires_at?: number | null;
+  /** Only while the storage rule holds (features/jobs/deadlines): the end
+   *  of editing, and of the finished video (null: never exported). */
+  edit_until?: number | null;
+  keep_until?: number | null;
   /** The full job dict — only on the per-job fallback path. */
   full?: Record<string, unknown>;
 };
@@ -100,6 +104,8 @@ function toRow(id: string, raw: Record<string, unknown>): JobStatusRow {
     has_poster: Boolean(raw.has_poster),
     created_at: opt(raw.created_at),
     expires_at: opt(raw.expires_at),
+    // (Left out by the server while the rule is off: left out here too.)
+    ...(raw.edit_until !== undefined ? { edit_until: opt(raw.edit_until), keep_until: opt(raw.keep_until) } : {}),
   };
 }
 
@@ -108,7 +114,7 @@ function signature(rows: JobStatusRow[], missing: string[]): string {
   return JSON.stringify([
     rows.map((r) => [
       r.id, r.status, r.message, r.progress, r.queue_position, r.error, r.error_code, r.refunded, r.stage,
-      r.title, r.output_seconds, r.has_poster, r.expires_at,
+      r.title, r.output_seconds, r.has_poster, r.expires_at, r.edit_until, r.keep_until,
     ]),
     missing,
   ]);

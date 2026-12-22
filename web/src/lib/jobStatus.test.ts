@@ -53,6 +53,23 @@ describe("JobStatusPoller", () => {
     expect(b).toMatchObject({ title: null, duration: null, output_seconds: null, has_poster: false, created_at: null, expires_at: null });
   });
 
+  it("hands on the storage rule's dates only where the server sends them, and a new date is a change", async () => {
+    const one = { id: "a", status: "done", message: "", progress: 100, has_output: true, edit_until: 1_801_209_600, keep_until: 1_806_393_600 };
+    const answers = [one, one, { ...one, keep_until: 1_806_480_000 }, { ...one, keep_until: null }];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ jobs: [answers.shift(), { id: "b", status: "done", message: "", progress: 100 }], missing: [] })),
+    );
+    const poller = new JobStatusPoller();
+    const first = await poller.poll(["a", "b"]);
+    expect(first!.rows[0]).toMatchObject({ edit_until: 1_801_209_600, keep_until: 1_806_393_600 });
+    expect(first!.rows[1]).not.toHaveProperty("edit_until");
+    expect(first!.rows[1]).not.toHaveProperty("keep_until");
+    expect((await poller.poll(["a", "b"]))?.changed).toBe(false);
+    expect((await poller.poll(["a", "b"]))?.changed).toBe(true);
+    expect((await poller.poll(["a", "b"]))?.rows[0].keep_until).toBeNull();
+  });
+
   it("an unchanged answer (304) hands out the rows of before, the row fields too", async () => {
     const answers = [
       Response.json(
