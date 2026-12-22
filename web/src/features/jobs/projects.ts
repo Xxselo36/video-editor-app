@@ -12,7 +12,7 @@ import type { JobStatusRow } from "@/lib/jobStatus";
 import type { VideoPicture } from "@/lib/mp4Header";
 import type { UploadSettings } from "@/features/upload/uploadJob";
 import type { LastUsedPrefs } from "@/features/start/lastUsed";
-import { VIDEO_EXT } from "@/features/start/videoPicker";
+import { VIDEO_EXT } from "@/features/start/videoExts";
 import { daysUntil, editingOver, toMsTime } from "./days";
 import type { SavedSeg } from "./types";
 
