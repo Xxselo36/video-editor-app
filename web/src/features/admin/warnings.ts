@@ -94,7 +94,8 @@ export function shownWarnings(o: Overview, lang: DashLang): ShownWarning[] {
 }
 
 /** The switches while they aren't all on: what the roll-out still waits
- *  for. null once access and the cost brake are both on. */
+ *  for (the dot with the switch before it: a line doesn't start with one).
+ *  null once access and the cost brake are both on. */
 export function switchLine(o: Overview, lang: DashLang): string | null {
   const t = SAY[lang];
   if (!o.switches) return null;
@@ -107,5 +108,5 @@ export function switchLine(o: Overview, lang: DashLang): string | null {
     t("switch.guard", { state: state(guard) }),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join("\u00a0· ");
 }

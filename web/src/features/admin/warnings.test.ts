@@ -144,9 +144,9 @@ describe("the switches of the roll-out", () => {
   it("are named until both are on", () => {
     expect(switchLine(overview(), "de")).toBeNull();
     const switches = { auth: "clerk" as const, access_gate: "shadow" as const, cost_guard: "off" as const, billing: "off" };
-    expect(switchLine(overview({ switches }), "de")).toBe("Anmeldung: Clerk · Zugang nur mit Freigabe: Probelauf · Kostenbremse: aus");
+    expect(switchLine(overview({ switches }), "de")).toBe("Anmeldung: Clerk\u00a0· Zugang nur für Freigeschaltete: Probelauf\u00a0· Kostenbremse: aus");
     expect(switchLine(overview({ switches: { ...switches, access_gate: null, cost_guard: "on" }, identity: null }), "en")).toBe(
-      "Access only with approval: unknown · Cost brake: on",
+      "Access only with approval: unknown\u00a0· Cost brake: on",
     );
     expect(switchLine(overview({ switches: null }), "en")).toBeNull();
     expect(en["switch.shadow"]).toBe("trial run");

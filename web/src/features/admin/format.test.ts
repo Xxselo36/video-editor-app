@@ -58,10 +58,13 @@ describe("amounts", () => {
 });
 
 describe("minutes, shares and lengths", () => {
-  it("are whole, with a tenth below ten", () => {
+  it("are the ones the account's own page shows, to a tenth", () => {
     expect(minutes(212 * 60, "de")).toBe("212");
+    expect(minutes(5136, "de")).toBe("85,6");
     expect(minutes(90, "de")).toBe("1,5");
     expect(minutes(90, "en")).toBe("1.5");
+    // (85.55 is a hair less in binary: GET /me's 85.5, not 85.6.)
+    expect(minutes(5133, "en")).toBe("85.5");
     expect(minutes(599, "en")).toBe("10");
     expect(minutes(0, "de")).toBe("0");
     expect(minutes(-5, "de")).toBe("0");

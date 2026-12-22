@@ -5,6 +5,7 @@
  * an old answer doesn't age on the screen.
  */
 import type { DashLang } from "./entry";
+import { fmtMinutes } from "@/lib/account";
 import { fmtClock } from "@/lib/clock";
 import type { Say } from "./messages";
 
@@ -33,12 +34,9 @@ export function usdRound(value: number, lang: DashLang): string {
   return format(`usd0 ${lang}`, () => new Intl.NumberFormat(lang, { style: "currency", currency: "USD", maximumFractionDigits: 0 })).format(value);
 }
 
-/** Seconds as minutes: whole ones, tenths below ten. */
-export function minutes(seconds: number, lang: DashLang): string {
-  const value = Math.max(0, seconds) / 60;
-  const digits = value < 10 ? 1 : 0;
-  return format(`min${digits} ${lang}`, () => new Intl.NumberFormat(lang, { maximumFractionDigits: digits })).format(value);
-}
+/** Seconds as minutes, to a tenth: as the account itself reads them on its
+ *  own page (GET /me rounds there), so both sides name the same number. */
+export const minutes = (seconds: number, lang: DashLang): string => fmtMinutes(Number((Math.max(0, seconds) / 60).toFixed(1)), lang);
 
 export function percent(value: number, lang: DashLang): string {
   return format(`pct ${lang}`, () => new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: 0 })).format(value / 100);

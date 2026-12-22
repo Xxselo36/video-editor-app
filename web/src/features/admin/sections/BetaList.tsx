@@ -1,9 +1,11 @@
 "use client";
 /**
  * The beta list: who may upload. Adding addresses (one or several, as they
- * are pasted) and taking one off, asked for in its own row. An address is
- * visible text only: in the page's ids a number stands for it (numberOf),
- * and the input is read when sent, never mirrored into the page's HTML.
+ * are pasted) and taking one off; one that is off it is back with a tap, or
+ * deleted for good, as the privacy policy promises who asks for it. Both are
+ * asked for in the address's own row. An address is visible text only: in the
+ * page's ids a number stands for it (numberOf), and the input is read when
+ * sent, never mirrored into the page's HTML.
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
@@ -14,7 +16,7 @@ import { TextField } from "@/components/ui/TextField";
 import r from "@/features/settings/settings.module.css";
 import { plural } from "@/lib/i18n/plural";
 import s from "../admin.module.css";
-import { approve, removeFromBeta } from "../api";
+import { approve, forgetAddress, removeFromBeta } from "../api";
 import type { DashLang } from "../entry";
 import { day, dayYear, ms } from "../format";
 import type { AdminKey, Say } from "../messages";
@@ -123,7 +125,7 @@ function stateFacts(e: BetaEmail, t: Say, lang: DashLang): string[] {
   };
   switch (e.status) {
     case "active":
-      return [t("beta.state.active", on(e.activated_at)), t("beta.state.bonus", on(e.until, dayYear))];
+      return [t("beta.state.active", on(e.activated_at)), t("beta.state.until", on(e.until, dayYear))];
     case "pending":
       return [t("beta.state.pending"), t("beta.state.added", on(e.added_at))];
     case "expired":
@@ -133,24 +135,21 @@ function stateFacts(e: BetaEmail, t: Say, lang: DashLang): string[] {
   }
 }
 
-/** The row as the question, and what a yes means: for somebody who is in,
- *  for an address nobody has signed in with, or for nobody at all as long as
- *  the gate refuses no one. Cancel first (Escape does it too). */
-function Question({ email, pending, onCancel, onRemoved }: { email: string; pending: boolean; onCancel: () => void; onRemoved: () => void }) {
+/** The row as a question about its address (`ask`, with its {email}): Cancel
+ *  first (Escape does it too), then the yes, which stays until it is done. */
+function Question({ email, ask, yes, act, onCancel, onDone }: { email: string; ask: string; yes: string; act: (email: string) => Promise<void>; onCancel: () => void; onDone: () => void }) {
   const { t } = useStrings();
-  const { store } = useDashboard();
-  const gate = blockOf(useSnapshot(store.overview), "switches").data?.access_gate ?? "on";
   const cancel = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<"ask" | "busy" | "failed">("ask");
   useEffect(() => cancel.current?.focus({ preventScroll: true }), []);
-  const [before, after = ""] = t(gate !== "on" ? "beta.question.idle" : pending ? "beta.question.pending" : "beta.question").split("{email}");
+  const [before, after = ""] = ask.split("{email}");
   const id = `admin-ask-${numberOf(email)}`;
-  const remove = async () => {
+  const confirm = async () => {
     if (state === "busy") return;
     setState("busy");
     try {
-      await removeFromBeta(email);
-      onRemoved();
+      await act(email);
+      onDone();
     } catch {
       setState("failed");
     }
@@ -176,12 +175,31 @@ function Question({ email, pending, onCancel, onRemoved }: { email: string; pend
         <button ref={cancel} type="button" className={TINT_BUTTON} aria-disabled={state === "busy" || undefined} onClick={() => state !== "busy" && onCancel()}>
           {t("beta.cancel")}
         </button>
-        <Button variant="danger" size="sm" className={SMALL_BUTTON} aria-disabled={state === "busy" || undefined} onClick={() => void remove()}>
-          {state === "busy" ? t("wait") : t("beta.remove")}
+        <Button variant="danger" size="sm" className={SMALL_BUTTON} aria-disabled={state === "busy" || undefined} onClick={() => void confirm()}>
+          {state === "busy" ? t("wait") : yes}
         </Button>
       </div>
     </div>
   );
+}
+
+type Asked = { email: string; onCancel: () => void; onDone: () => void };
+
+/** Off the list? What a yes means for somebody who is in, for an address
+ *  nobody has signed in with, or for nobody at all as long as the gate
+ *  refuses no one. */
+function RemoveQuestion({ pending, ...asked }: Asked & { pending: boolean }) {
+  const { t } = useStrings();
+  const { store } = useDashboard();
+  const gate = blockOf(useSnapshot(store.overview), "switches").data?.access_gate ?? "on";
+  const ask = t(gate !== "on" ? "beta.question.idle" : pending ? "beta.question.pending" : "beta.question");
+  return <Question {...asked} ask={ask} yes={t("beta.remove")} act={removeFromBeta} />;
+}
+
+/** The entry of an address that is off the list, for good? */
+function ForgetQuestion(asked: Asked) {
+  const { t } = useStrings();
+  return <Question {...asked} ask={t("beta.forget.question")} yes={t("beta.forget")} act={forgetAddress} />;
 }
 
 /** An address that is off the list or whose months are over: back on it. */
@@ -224,7 +242,9 @@ function Rows({ list }: { list: List }) {
   const { store, tell } = useDashboard();
   const [all, setAll] = useState(false);
   const [former, setFormer] = useState(false);
-  const [asking, setAsking] = useState<string | null>(null);
+  // Whose row is a question: off the list (`on`), or deleted for good. (Only
+  // while the address still stands as it was asked about.)
+  const [asking, setAsking] = useState<{ email: string; on: boolean } | null>(null);
   const [leaving, setLeaving] = useState<string | null>(null);
 
   // Who is on the list, the newest first (as the server sorts them); apart
@@ -235,19 +255,17 @@ function Rows({ list }: { list: List }) {
 
   const close = (email: string) => {
     setAsking(null);
-    // Its button is back: the focus with it.
-    requestAnimationFrame(() => document.getElementById(`admin-remove-${numberOf(email)}`)?.focus({ preventScroll: true }));
+    // The button that asked is back: the focus with it.
+    requestAnimationFrame(() => document.getElementById(`admin-ask-for-${numberOf(email)}`)?.focus({ preventScroll: true }));
   };
-  const removed = (email: string) => {
-    tell(t("beta.removed"));
+  // Its row folds away, then the list is without it (`change`), and asked anew.
+  const leave = (email: string, said: AdminKey, change: (emails: BetaEmail[], now: string) => BetaEmail[]) => {
+    tell(t(said));
     setLeaving(email);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     setTimeout(
       () => {
-        store.beta.patch((d) => ({
-          ...d,
-          emails: d.emails.map((e) => (e.email === email ? { ...e, status: "removed", removed_at: d.as_of } : e)),
-        }));
+        store.beta.patch((d) => ({ ...d, emails: change(d.emails, d.as_of) }));
         setAsking(null);
         setLeaving(null);
         focusSection("beta");
@@ -256,15 +274,19 @@ function Rows({ list }: { list: List }) {
       still ? 0 : FOLD_MS,
     );
   };
+  const removed = (email: string) =>
+    leave(email, "beta.removed", (emails, now) => emails.map((e) => (e.email === email ? { ...e, status: "removed", removed_at: now } : e)));
+  const forgotten = (email: string) => leave(email, "beta.forgotten", (emails) => emails.filter((e) => e.email !== email));
 
   const row = (e: BetaEmail) => {
     const n = numberOf(e.email);
+    const on = isOn(e);
+    const ask = () => setAsking({ email: e.email, on });
+    const asked = { email: e.email, onCancel: () => close(e.email) };
     return (
       <li key={n} className={s.fold} data-leaving={leaving === e.email || undefined} data-testid="admin-beta-row">
-        {asking === e.email ? (
-          <Question email={e.email} pending={e.status === "pending"} onCancel={() => close(e.email)} onRemoved={() => removed(e.email)} />
-        ) : (
-          <div className={cx(r.row, s.betaRow)}>
+        {asking?.email !== e.email || asking.on !== on ? (
+          <div className={cx(r.row, s.betaRow)} data-former={!on || undefined}>
             <span className={r.label}>
               <span id={`admin-mail-${n}`} className={r.name}>
                 {e.email}
@@ -273,21 +295,37 @@ function Rows({ list }: { list: List }) {
                 <Facts items={stateFacts(e, t, lang)} />
               </span>
             </span>
-            {isOn(e) ? (
+            {on ? (
               <button
                 type="button"
-                id={`admin-remove-${n}`}
+                id={`admin-ask-for-${n}`}
                 className={s.iconButton}
                 aria-labelledby={`admin-remove-word admin-mail-${n}`}
-                onClick={() => setAsking(e.email)}
+                onClick={ask}
                 data-testid="admin-beta-remove"
               >
                 <Icon icon={X} size={18} />
               </button>
             ) : (
-              <Again email={e.email} />
+              <span className={s.buttons}>
+                <button
+                  type="button"
+                  id={`admin-ask-for-${n}`}
+                  className={cx(SMALL_BUTTON, s.forget)}
+                  aria-labelledby={`admin-ask-for-${n} admin-mail-${n}`}
+                  onClick={ask}
+                  data-testid="admin-beta-forget"
+                >
+                  {t("beta.forget")}
+                </button>
+                <Again email={e.email} />
+              </span>
             )}
           </div>
+        ) : on ? (
+          <RemoveQuestion {...asked} pending={e.status === "pending"} onDone={() => removed(e.email)} />
+        ) : (
+          <ForgetQuestion {...asked} onDone={() => forgotten(e.email)} />
         )}
       </li>
     );

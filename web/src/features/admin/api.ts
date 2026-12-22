@@ -70,3 +70,8 @@ export async function approve(emails: string[]): Promise<ApproveResult[]> {
 export async function removeFromBeta(email: string): Promise<void> {
   await ask("/admin/beta/remove", post({ emails: [email] }));
 }
+
+/** Delete its row for good: somebody asked for it. */
+export async function forgetAddress(email: string): Promise<void> {
+  await ask("/admin/beta/remove", post({ emails: [email], forget: true }));
+}

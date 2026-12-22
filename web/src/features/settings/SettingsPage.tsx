@@ -285,7 +285,7 @@ function AccountRows() {
         <span className={s.tile} aria-hidden="true">
           <Icon icon={UserRound} />
         </span>
-        <Label name={email ?? t("app.account.title")} sub={sub} />
+        <Label name={email ?? t("app.account.title")} sub={sub && <span className="normal-nums">{sub}</span>} />
         <AvatarButton large />
       </div>
       <Link href="/app/account" className={s.row} data-testid="settings-account">

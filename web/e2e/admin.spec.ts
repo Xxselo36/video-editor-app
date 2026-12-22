@@ -172,7 +172,7 @@ test.describe("what stands there", () => {
     await expect(page.getByTestId("admin-beta-row")).toHaveCount(3);
     // (The dot between two facts is the style sheet's.)
     await expect(betaRow(page, "kim")).toContainText(/Noch nicht angemeldet\s*eingetragen am \d+\. \S+/);
-    await expect(betaRow(page, "lena")).toContainText(/Aktiv seit \d+\. \S+\s*Bonus bis \d+\. \S+ \d{4}/);
+    await expect(betaRow(page, "lena")).toContainText(/Aktiv seit \d+\. \S+\s*bis \d+\. \S+ \d{4}/);
 
     const costs = section(page, "costs");
     await expect(page.getByTestId("admin-cost-figures").getByRole("definition")).toHaveText(["0,92 $", "28,52 $", "31,57 $"]);
@@ -251,7 +251,7 @@ test.describe("what stands there", () => {
     await openAdmin(page);
     await expect(page.getByTestId("admin-quiet")).toContainText("Alles ruhig");
     await expect(page.getByTestId("admin-warning")).toHaveCount(0);
-    await expect(page.getByTestId("admin-switches")).toHaveText("Anmeldung: Test · Zugang nur mit Freigabe: an · Kostenbremse: Probelauf");
+    await expect(page.getByTestId("admin-switches")).toHaveText("Anmeldung: Test · Zugang nur für Freigeschaltete: an · Kostenbremse: Probelauf");
     // The brake says it only counts along.
     await expect(page.getByTestId("admin-brake")).toContainText("Noch nicht im Einsatz");
     quiet = false;
@@ -261,9 +261,9 @@ test.describe("what stands there", () => {
     // The gate in its trial run refuses nobody: removing one says so.
     await stub.config({ env: { CLEO_ACCESS_GATE: "shadow" } });
     await refresh(page);
-    await expect(page.getByTestId("admin-switches")).toContainText("Zugang nur mit Freigabe: Probelauf");
+    await expect(page.getByTestId("admin-switches")).toContainText("Zugang nur für Freigeschaltete: Probelauf");
     await betaRow(page, "lena").getByTestId("admin-beta-remove").click();
-    await expect(page.getByTestId("admin-beta-question")).toContainText("Noch stoppt dadurch nichts, weil der Zugang nur mit Freigabe nicht an ist.");
+    await expect(page.getByTestId("admin-beta-question")).toContainText("Noch stoppt dadurch nichts, weil „Zugang nur für Freigeschaltete“ nicht an ist.");
   });
 
   test("an account the cost brake holds back: until when, once the server says so", TAG, async ({ page }) => {
@@ -438,6 +438,42 @@ test.describe("the beta list", () => {
     // (Her months start anew, the next time she opens CleoCuts.)
     await expect(betaRow(page, "lena")).toContainText("Noch nicht angemeldet");
     await expect(section(page, "beta")).toContainText("3 E-Mails, 1 aktiv");
+  });
+
+  test("an entry can be deleted for good once its address is off the list: asked first, then gone from the server", PHONE, async ({ page, stub }) => {
+    await stub.config({
+      beta: [
+        { email: testEmail("lena"), added_ago_s: 9 * DAY, activated_ago_s: 8 * DAY, removed: true },
+        { email: testEmail("max"), added_ago_s: 380 * DAY, activated_ago_s: 370 * DAY },
+        { email: testEmail("tom"), added_ago_s: DAY },
+      ],
+    });
+    await openAdmin(page);
+    // Not on an address that is on the list: that one is taken off first.
+    await expect(page.getByTestId("admin-beta-row")).toHaveCount(1);
+    await expect(page.getByTestId("admin-beta-forget")).toHaveCount(0);
+    await page.getByTestId("admin-beta-former").click();
+    await expect(betaRow(page, "lena")).toContainText("Entfernt am");
+    await expect(betaRow(page, "max")).toContainText("Abgelaufen am");
+    const forget = betaRow(page, "lena").getByRole("button", { name: `Löschen ${testEmail("lena")}` });
+    if (page.viewportSize()!.width < 960) expect((await forget.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await forget.click();
+    const question = page.getByTestId("admin-beta-question");
+    await expect(question).toContainText(`${testEmail("lena")} ganz löschen? Das löscht nur den Eintrag in dieser Liste, nicht das Konto der Person.`);
+    await expect(question.getByRole("button", { name: "Abbrechen" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(question).toHaveCount(0);
+    await expect(forget).toBeFocused();
+    await forget.press("Enter");
+    await question.getByRole("button", { name: "Löschen" }).click();
+    await expect(toast(page)).toHaveText("Gelöscht.");
+    await expect(betaRow(page, "lena")).toHaveCount(0);
+    await expect(betaRow(page, "max")).toBeVisible();
+    await expect(section(page, "beta").getByRole("heading", { level: 2 })).toBeFocused();
+    await expect(page.getByTestId("admin-beta-former")).toContainText("(1)");
+    const { emails } = await stub.admin<{ emails: { email: string }[] }>("/admin/beta");
+    expect(emails.map((e) => e.email).sort()).toEqual(["max", "tom"].map((n) => testEmail(n).toLowerCase()).sort());
+    expect(await horizontalOverflow(page)).toBe(0);
   });
 
   test("a removal that fails says so and keeps the question", TAG, async ({ page, stub }) => {

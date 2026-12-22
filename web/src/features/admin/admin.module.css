@@ -339,6 +339,16 @@ h3.cardTitle + * {
   padding-block: 8px;
   padding-right: 6px;
 }
+/* One that is off the list has two buttons: under the address where they
+   don't fit beside it (phones). */
+.fold > .betaRow[data-former] {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding-right: 16px;
+}
+.fold > .betaRow[data-former] > :first-child {
+  flex-basis: 210px;
+}
 .address {
   overflow-wrap: anywhere;
 }
@@ -402,6 +412,18 @@ h3.cardTitle + * {
 }
 .iconButton:focus-visible {
   outline-offset: -2px;
+}
+/* Deleting for good: quiet, in the colour of deleting. */
+.forget {
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.forget:active {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 /* The row as the question, in place. */
 .question {
@@ -1048,6 +1070,9 @@ h3.cardTitle + * {
   .iconButton:hover {
     background: var(--surface-2);
     color: var(--text-strong);
+  }
+  .forget:hover {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
   }
   .textButton:hover {
     text-decoration-color: currentColor;

@@ -154,7 +154,7 @@ export function Videos() {
     failed > 0 && t(plural<AdminKey>(lang, failed, { one: "videos.meta.failed.one", other: "videos.meta.failed.other" }), { count: failed }),
   ].filter(Boolean);
   return (
-    <Section id="videos" title={t("videos.title")} meta={meta.join(" · ") || undefined} className={s.wide}>
+    <Section id="videos" title={t("videos.title")} meta={meta.join("\u00a0· ") || undefined} className={s.wide}>
       <div className={cx(s.cards, s.sideBySide)}>
         <div className={s.cards}>
           <Load part={running} retry={store.running.load} skeleton={<SkeletonRows count={2} tile />}>
