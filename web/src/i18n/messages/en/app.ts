@@ -268,6 +268,18 @@ export const enApp = {
   // The length limit, the one caption under "Choose video" (features/start/PickScreen;
   // formats and the size cap aren't listed: a file over a limit is refused with it)
   "app.start.maxLength": "up to {minutes}\u00a0min",
+  // Where a video in 1080p at 30 fps may be longer than any other: both limits instead
+  "app.start.maxLengthLight": "1080p at 30\u00a0fps: up to {minutes}\u00a0min",
+  "app.start.maxLengthOther": "otherwise up to {minutes}\u00a0min",
+  // The filming tip above the card, once per device (features/start/FilmTip). {light}, {max}: minutes; the short
+  // text where one limit holds for all. The path: Apple's own names in this language, a chevron between its steps;
+  // on a computer "iPhone:" stands before it
+  "app.start.tip.title": "Film in 1080p at 30\u00a0fps",
+  "app.start.tip.text": "Your video uploads much faster and can be {light}\u00a0minutes long instead of {max}. Exports are 1080p at most.",
+  "app.start.tip.textShort": "Your video uploads much faster. Exports are 1080p at most.",
+  "app.start.tip.path": "Settings › Camera › Record Video › 1080p at 30\u00a0fps",
+  "app.start.tip.iphone": "iPhone:",
+  "app.start.tip.ok": "Got it",
   "app.start.preparing": "Preparing video…",
   "app.start.iosHint": "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
   "app.start.preparingSlow": "Still preparing the video. Please wait and keep this page open.",

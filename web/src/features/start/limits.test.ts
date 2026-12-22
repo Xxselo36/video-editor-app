@@ -1,5 +1,5 @@
-// What Neues Video says about the limits, and the legal line at its card's
-// foot. The card used to carry a limits line ("MP4 · MOV · WebM · bis 30
+// What Neues Video says about the limits (and, once per device, how best to
+// film), and the legal line at its card's foot. The card used to carry a limits line ("MP4 · MOV · WebM · bis 30
 // Min. und 5 GB") and a three-line terms sentence; the owner found it too
 // much text (Dec 2026). Now one caption names the length limit ("bis 30
 // Min."), the refusals name whichever limit a video breaks (the size cap
@@ -85,6 +85,55 @@ describe("the caption under the button", () => {
       expect(v!.match(/\{minutes\} /g), v).toBeNull();
       // A caption, not a sentence.
       expect(v!.replace("{minutes}", "30").length, v).toBeLessThanOrEqual(16);
+    });
+  }
+});
+
+describe("the caption where a video in 1080p at 30 fps may be longer", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: both limits, short, their numbers kept with their units`, () => {
+      const light = app["app.start.maxLengthLight"]!;
+      const other = app["app.start.maxLengthOther"]!;
+      expect(light).toMatch(/1080p/);
+      expect(light).toMatch(/30/);
+      for (const v of [light, other]) {
+        expect(v).toContain("{minutes}");
+        expect(v.match(/(\{minutes\}|30) /g), v).toBeNull();
+      }
+      // Each stays on one line (start.module.css .limit), also on a narrow
+      // phone, and both together on most.
+      const length = (v: string) => v.replace("{minutes}", "60").length;
+      expect(length(light), light).toBeLessThanOrEqual(34);
+      expect(length(light) + length(other), `${light} · ${other}`).toBeLessThanOrEqual(56);
+    });
+  }
+});
+
+describe("the filming tip", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: 1080p at 30 fps, the longer limit only where there is one, four steps on the iPhone`, () => {
+      const title = app["app.start.tip.title"]!;
+      const text = app["app.start.tip.text"]!;
+      const short = app["app.start.tip.textShort"]!;
+      const path = app["app.start.tip.path"]!;
+      for (const v of [title, path]) {
+        expect(v).toMatch(/1080p/);
+        // "30 fps" is one word to the line.
+        expect(v.match(/30 /g), v).toBeNull();
+      }
+      expect(text).toContain("{light}");
+      expect(text).toContain("{max}");
+      expect(short, short).not.toMatch(/[{}]|60/);
+      // Both name what comes out in the end.
+      for (const v of [text, short]) expect(v).toMatch(/1080p/);
+      const steps = path.split("›").map((s) => s.trim());
+      expect(steps, path).toHaveLength(4);
+      for (const step of steps) expect(step).not.toBe("");
+      expect(steps[3]).toMatch(/1080p/);
+      // A phone's line holds the longest step (FilmTip wraps between them).
+      expect(Math.max(...steps.map((s) => s.length)), path).toBeLessThanOrEqual(26);
+      expect(app["app.start.tip.iphone"]).toMatch(/iPhone/);
+      expect(app["app.start.tip.ok"]!.length).toBeLessThanOrEqual(14);
     });
   }
 });
