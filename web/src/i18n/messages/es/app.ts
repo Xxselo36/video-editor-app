@@ -104,9 +104,13 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "No pudimos leer este archivo de video. Vuelve a exportarlo como MP4 o MOV y súbelo.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Este video pesa {size}\u00a0GB. El límite es de {max}\u00a0GB. Acórtalo o expórtalo más pequeño.",
+  "app.errors.fileTooLargeHint": "En 1080p a 30\u00a0fps cabe una hora entera.",
+  "app.errors.fileTooLargeMax":
     "Este archivo pesa más de {max}\u00a0GB. Recorta el video o expórtalo en un tamaño menor.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Este video dura {length}\u00a0min. Hasta {light}\u00a0min solo se puede en 1080p a 30\u00a0fps; si no, hasta\u00a0{max}. Acórtalo o divídelo.",
+  "app.errors.videoTooLongLight": "Este video dura {length}\u00a0min. El límite es de\u00a0{max}. Acórtalo o divídelo.",
+  "app.errors.videoTooLongMax":
     "Este video dura más de {max}\u00a0minutos. Recórtalo o divídelo en partes.",
   "app.errors.tooManyJobs":
     "Ya tienes el número máximo de videos en proceso. Espera a que uno esté listo y vuelve a intentarlo.",

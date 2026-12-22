@@ -11,7 +11,7 @@
  */
 import { currentLang, translate, type TFn } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
-import { getMe, plansOffered, tooFewMinutes } from "@/lib/account";
+import { fmtMinutes, getMe, plansOffered, tooFewMinutes } from "@/lib/account";
 import { ApiError } from "@/lib/api";
 import { DEFAULT_LIMITS } from "@/lib/config";
 import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
@@ -99,6 +99,12 @@ export function unexpectedFailure(code: string | null | undefined): boolean {
 
 const num = (v: unknown): number | null => (typeof v === "number" && isFinite(v) ? v : null);
 
+/** Gigabytes in the viewer's language (a limit: two decimals at most). */
+const fmtGb = (gb: number, lang: string): string => new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(gb);
+
+const maxGb = (p: ErrorParams) => num(p.max_gb) ?? DEFAULT_LIMITS.max_upload_bytes / 1e9;
+const maxMinutes = (p: ErrorParams) => num(p.max_minutes) ?? (DEFAULT_LIMITS.max_seconds ?? 0) / 60;
+
 /** The code and params of a backend answer: the body's `code` / `params`
  *  (UX5), else what older backends sent (`detail` + fields next to it). */
 export function errorFromApi(e: ApiError): CodedError {
@@ -137,9 +143,9 @@ export function toCoded(e: unknown): CodedError {
 function vars(code: string, p: ErrorParams, lang: string): Record<string, string | number> {
   switch (code) {
     case "file_too_large":
-      return { max: num(p.max_gb) ?? DEFAULT_LIMITS.max_upload_bytes / 1e9 };
+      return { max: fmtGb(maxGb(p), lang) };
     case "video_too_long":
-      return { max: num(p.max_minutes) ?? (DEFAULT_LIMITS.max_seconds ?? 0) / 60 };
+      return { max: fmtMinutes(maxMinutes(p), lang) };
     case "video_too_short":
       return { min: num(p.min_seconds) ?? DEFAULT_LIMITS.min_seconds };
     case "usage_limit":
@@ -147,6 +153,43 @@ function vars(code: string, p: ErrorParams, lang: string): Record<string, string
     default:
       return {};
   }
+}
+
+/** A size over the cap, in GB for the message: one decimal, rounded up
+ *  (10.04 GB shows as 10.1, never as the 10 GB limit itself). */
+export function overLimitGb(bytes: number): number {
+  return Math.ceil(bytes / 1e8) / 10;
+}
+
+/** A length over the cap of `max` minutes, in minutes for the message:
+ *  whole ones where they are over it as well (42), else one decimal,
+ *  rounded up (30:20 shows as 30.4, never as the 30 of the limit). */
+function overLimitMinutes(seconds: number, max: number): number {
+  const whole = Math.round(seconds / 60);
+  return whole > max ? whole : Math.ceil(seconds / 6) / 10;
+}
+
+/** Too long or too large, with what the browser that picked the video
+ *  knows of it (lib/uploadLimits refusalParams): its length or size, and
+ *  what goes instead. null without that (a job's failure, a card from
+ *  before): the code's own message names the limit alone. */
+function overLimitText(code: string | null, p: ErrorParams, t: TFn, lang: string): string | null {
+  const seconds = num(p.length_seconds);
+  if (code === "video_too_long" && seconds !== null) {
+    const max = maxMinutes(p);
+    const light = num(p.light_minutes);
+    const said = { length: fmtMinutes(overLimitMinutes(seconds, max), lang), max: fmtMinutes(max, lang) };
+    return light === null
+      ? t("app.errors.videoTooLongLight", said)
+      : t("app.errors.videoTooLong", { ...said, light: fmtMinutes(light, lang) });
+  }
+  const bytes = num(p.size_bytes);
+  if (code === "file_too_large" && bytes !== null) {
+    const why = t("app.errors.fileTooLarge", { size: fmtGb(overLimitGb(bytes), lang), max: fmtGb(maxGb(p), lang) });
+    // (Japanese puts no space between two sentences.)
+    return p.hour_fits === true ? why + (lang === "ja" ? "" : " ") + t("app.errors.fileTooLargeHint") : why;
+  }
+  return null;
 }
 
 /** The message key of a code (generic for one we don't know); `v2`: the
@@ -166,6 +209,8 @@ export function describeError(e: unknown, t: TFn, opts?: { v2?: boolean; lang?: 
   // Nothing to upgrade to in the closed beta: how much is missing, and when
   // new minutes come.
   if (code === "quota_exceeded" && !plansOffered(getMe())) return tooFewText(tooFewMinutes(p), getMe(), t, lang);
+  const over = overLimitText(code, p, t, lang);
+  if (over) return over;
   const v = vars(code ?? "", p, lang);
   // (The server always says from when on; no sentence with a hole in it.)
   return v.time === "" ? t("app.errors.generic") : t(errorKey(code, opts), v);

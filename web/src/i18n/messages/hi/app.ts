@@ -104,9 +104,13 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "हम यह वीडियो फ़ाइल पढ़ नहीं पाए। कृपया इसे MP4 या MOV में फिर से एक्सपोर्ट करके अपलोड करें।",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "यह वीडियो {size}\u00a0GB का है। सीमा {max}\u00a0GB है। इसे छोटा करें या छोटे साइज़ में एक्सपोर्ट करें।",
+  "app.errors.fileTooLargeHint": "30\u00a0fps पर 1080p में पूरा एक घंटा आ जाता है।",
+  "app.errors.fileTooLargeMax":
     "यह फ़ाइल {max}\u00a0GB से बड़ी है। कृपया वीडियो को ट्रिम करें या छोटे साइज़ में एक्सपोर्ट करें।",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "यह वीडियो {length}\u00a0मिनट लंबा है। {light}\u00a0मिनट तक सिर्फ़ 30\u00a0fps पर 1080p में हो सकता है, वरना\u00a0{max}\u00a0मिनट तक। इसे छोटा करें या बांट दें।",
+  "app.errors.videoTooLongLight": "यह वीडियो {length}\u00a0मिनट लंबा है। सीमा\u00a0{max}\u00a0मिनट है। इसे छोटा करें या बांट दें।",
+  "app.errors.videoTooLongMax":
     "यह वीडियो {max}\u00a0मिनट से लंबा है। कृपया इसे ट्रिम करें या कुछ हिस्सों में बांट दें।",
   "app.errors.tooManyJobs":
     "आपके पहले से ही अधिकतम संख्या में वीडियो प्रोसेस हो रहे हैं। कृपया किसी एक के तैयार होने तक इंतज़ार करें, फिर कोशिश करें।",

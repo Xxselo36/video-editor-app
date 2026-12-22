@@ -2,7 +2,7 @@
  * The length, picture size, rotation and frame rate of an MP4 /
  * QuickTime file, read in the browser from its movie header (moov)
  * before any byte is uploaded: for the pre-upload checks (the length cap
- * of GET /config follows the source's format: lib/chunkedUpload
+ * of GET /config follows the source's format: lib/uploadLimits
  * uploadLimitHit) and what the upload start tells the server (width,
  * height, fps next to duration).
  *

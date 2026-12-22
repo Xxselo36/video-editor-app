@@ -105,9 +105,13 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Bu video dosyasını okuyamadık. Lütfen MP4 veya MOV olarak yeniden dışa aktarıp yükle.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Bu video {size}\u00a0GB. Sınır {max}\u00a0GB. Kısalt veya daha küçük dışa aktar.",
+  "app.errors.fileTooLargeHint": "1080p, 30\u00a0fps ile tam bir saat sığar.",
+  "app.errors.fileTooLargeMax":
     "Bu dosya {max}\u00a0GB sınırını aşıyor. Lütfen videoyu kısalt veya daha küçük dışa aktar.",
-  "app.errors.videoTooLong": "Bu video {max}\u00a0dakikadan uzun. Lütfen kısalt veya parçalara böl.",
+  "app.errors.videoTooLong": "Bu video {length}\u00a0dk uzunluğunda. {light}\u00a0dakikaya kadar yalnızca 1080p, 30\u00a0fps ile olur, diğerlerinde en fazla\u00a0{max}. Kısalt veya parçalara böl.",
+  "app.errors.videoTooLongLight": "Bu video {length}\u00a0dk uzunluğunda. Sınır\u00a0{max}\u00a0dk. Kısalt veya parçalara böl.",
+  "app.errors.videoTooLongMax": "Bu video {max}\u00a0dakikadan uzun. Lütfen kısalt veya parçalara böl.",
   "app.errors.tooManyJobs":
     "İşlenmekte olan video sayın zaten azami sınırda. Lütfen biri hazır olana kadar bekle, sonra tekrar dene.",
 

@@ -101,9 +101,13 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Não conseguimos ler este arquivo de vídeo. Exporte-o novamente como MP4 ou MOV e envie de novo.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Este vídeo tem {size}\u00a0GB. O limite é {max}\u00a0GB. Encurte-o ou exporte em um tamanho menor.",
+  "app.errors.fileTooLargeHint": "Em 1080p a 30\u00a0qps cabe uma hora inteira.",
+  "app.errors.fileTooLargeMax":
     "Este arquivo tem mais de {max}\u00a0GB. Corte o vídeo ou exporte em um tamanho menor.",
-  "app.errors.videoTooLong": "Este vídeo tem mais de {max}\u00a0minutos. Corte-o ou divida-o em partes.",
+  "app.errors.videoTooLong": "Este vídeo tem {length}\u00a0min. Até {light}\u00a0min só em 1080p a 30\u00a0qps; senão, até\u00a0{max}. Encurte-o ou divida-o.",
+  "app.errors.videoTooLongLight": "Este vídeo tem {length}\u00a0min. O limite é\u00a0{max}. Encurte-o ou divida-o.",
+  "app.errors.videoTooLongMax": "Este vídeo tem mais de {max}\u00a0minutos. Corte-o ou divida-o em partes.",
   "app.errors.tooManyJobs":
     "Você já tem o número máximo de vídeos em processamento. Aguarde até um ficar pronto e tente novamente.",
   "app.errors.title": "Algo deu errado",

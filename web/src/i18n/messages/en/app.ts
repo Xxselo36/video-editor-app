@@ -107,10 +107,15 @@ export const enApp = {
     "Not enough minutes left this period for this video. Please upgrade your plan or wait for the reset.",
   "app.errors.unreadableVideo":
     "We couldn't read this video file. Please export it again as MP4 or MOV and upload it.",
-  // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  // Upload limits (413 / 429 from the backend, also checked before uploading).
+  // …Max: only the limit is known (a job's failure). {light}: minutes in 1080p at 30 fps
+  "app.errors.fileTooLarge": "This video is {size}\u00a0GB. The limit is {max}\u00a0GB. Shorten it or export it smaller.",
+  "app.errors.fileTooLargeHint": "In 1080p at 30\u00a0fps a whole hour fits.",
+  "app.errors.fileTooLargeMax":
     "This file is larger than {max}\u00a0GB. Please trim the video or export it smaller.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "This video is {length}\u00a0min long. Up to {light}\u00a0min only works in 1080p at 30\u00a0fps, otherwise up to\u00a0{max}. Shorten or split it.",
+  "app.errors.videoTooLongLight": "This video is {length}\u00a0min long. The limit is\u00a0{max}. Shorten or split it.",
+  "app.errors.videoTooLongMax":
     "This video is longer than {max}\u00a0minutes. Please trim it or split it into parts.",
   "app.errors.tooManyJobs":
     "You already have the maximum number of videos processing. Please wait until one is ready, then try again.",

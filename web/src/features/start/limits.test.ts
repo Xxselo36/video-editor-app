@@ -137,24 +137,37 @@ describe("the terms' key points where the terms aren't in the reader's language"
 describe("a refusal names the limit it hit", () => {
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: too long, too large and (iOS) an original over the cap`, () => {
-      expect(app["app.errors.videoTooLong"]).toContain("{max}");
-      expect(app["app.errors.fileTooLarge"]).toContain("{max}");
+      for (const key of ["videoTooLong", "videoTooLongLight", "videoTooLongMax", "fileTooLarge", "fileTooLargeMax"] as const) {
+        expect(app[`app.errors.${key}`], key).toContain("{max}");
+      }
       expect(app["app.start.pickTooBig"]).toContain("{max}");
+      // … and what the video is, wherever this browser knows.
+      expect(app["app.errors.videoTooLong"]).toMatch(/\{length\}.*\{light\}/);
+      expect(app["app.errors.videoTooLongLight"]).toContain("{length}");
+      expect(app["app.errors.fileTooLarge"]).toContain("{size}");
+      expect(app["app.start.pickTooBig"]).toContain("{size}");
     });
   }
 });
 
 describe("a limit's number and its unit", () => {
-  const KEYS = ["app.errors.videoTooShort", "app.errors.videoTooLong", "app.errors.fileTooLarge"] as const;
+  const KEYS = [
+    "app.errors.videoTooShort",
+    "app.errors.videoTooLong",
+    "app.errors.videoTooLongLight",
+    "app.errors.videoTooLongMax",
+    "app.errors.fileTooLarge",
+    "app.errors.fileTooLargeMax",
+  ] as const;
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: never a plain space between them`, () => {
       for (const key of KEYS) {
         const v = app[key];
-        expect(v, key).toMatch(/\{(min|max)\}/);
+        expect(v, key).toMatch(/\{(min|max|minutes)\}/);
         // A no-break space, or none (Korean writes the unit on).
-        expect(v!.match(/\{(min|max)\} /g), `${key}: ${v}`).toBeNull();
+        expect(v!.match(/\{(min|max|minutes|length|size|light)\} /g), `${key}: ${v}`).toBeNull();
         // Japanese sets no space around a number in its sentence.
-        if (lang === "ja") expect(v!.match(/ \{(min|max)\}/g), `${key}: ${v}`).toBeNull();
+        if (lang === "ja") expect(v!.match(/ \{(min|max|minutes|length|size|light)\}/g), `${key}: ${v}`).toBeNull();
       }
     });
   }

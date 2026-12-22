@@ -104,9 +104,13 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Kami tidak bisa membaca file video ini. Ekspor ulang sebagai MP4 atau MOV, lalu unggah lagi.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Video ini {size}\u00a0GB. Batasnya {max}\u00a0GB. Pendekkan atau ekspor dengan ukuran lebih kecil.",
+  "app.errors.fileTooLargeHint": "Dalam 1080p 30\u00a0fps, satu jam penuh bisa muat.",
+  "app.errors.fileTooLargeMax":
     "File ini lebih dari {max}\u00a0GB. Potong videonya atau ekspor dengan ukuran lebih kecil.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Video ini berdurasi {length}\u00a0menit. Hingga {light}\u00a0menit hanya bisa dalam 1080p 30\u00a0fps, selain itu hingga\u00a0{max}. Pendekkan atau bagi videonya.",
+  "app.errors.videoTooLongLight": "Video ini berdurasi {length}\u00a0menit. Batasnya\u00a0{max}. Pendekkan atau bagi videonya.",
+  "app.errors.videoTooLongMax":
     "Video ini lebih dari {max}\u00a0menit. Potong videonya atau bagi menjadi beberapa bagian.",
   "app.errors.tooManyJobs":
     "Kamu sudah mencapai batas maksimum video yang sedang diproses. Tunggu sampai salah satunya selesai, lalu coba lagi.",

@@ -20,7 +20,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   authHeaders: async () => ({ "X-Test-User": "u1" }),
 }));
-vi.mock("@/lib/config", () => ({
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
   getConfig: async () => ({ limits: { max_upload_bytes: 10e9, max_seconds: 1800, min_seconds: 3 } }),
 }));
 const uploadResumable = vi.fn();
@@ -124,6 +125,18 @@ describe.each(["start", "job"] as const)("refused at the upload's %s", (at) => {
     expect(posts).toBe(at === "job" ? 1 : 0);
     // The stored bytes stay: later the same video goes on from them.
     expect(release).not.toHaveBeenCalled();
+  });
+
+  it("413 for the length or the size: the server's limit, and what this browser read of the video", async () => {
+    // (12 minutes, 8 bytes: `refused`. The server's limits are lower than
+    // the ones this page has: a deploy in between.)
+    const long = await refused(at, refusal(413, "video_too_long", { max_minutes: 10 }));
+    expect(long.card).toMatchObject({ errorCode: "video_too_long", errorParams: { max_minutes: 10, length_seconds: 720 } });
+    expect(long.card.error).toBe("This video is 12\u00a0min long. The limit is\u00a010. Shorten or split it.");
+    recordUploadFailed.mockClear();
+    const large = await refused(at, refusal(413, "file_too_large", { max_gb: 5 }));
+    expect(large.card).toMatchObject({ errorCode: "file_too_large", errorParams: { max_gb: 5, size_bytes: 8 } });
+    expect(large.paywalls).toEqual([]);
   });
 
   it("402 quota_exceeded: the dialog, and the card keeps its numbers", async () => {

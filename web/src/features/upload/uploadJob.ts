@@ -15,16 +15,16 @@ import {
   abortResumable,
   readVideoMeta,
   resumableProgress,
-  uploadLimitHit,
   uploadResumable,
   UPLOAD_STALL_MS,
   UPLOAD_STALLED_MSG,
   waitRetry,
 } from "@/lib/chunkedUpload";
-import { getConfig } from "@/lib/config";
+import { getConfig, type Limits } from "@/lib/config";
 import { CAPACITY_CODES, errorFromApi, REFUSAL_CODES, tEn } from "@/lib/errors";
 import type { VideoPicture } from "@/lib/mp4Header";
 import { requestNotificationPermission } from "@/lib/notify";
+import { refusalParams, uploadLimitHit, type PickedVideo } from "@/lib/uploadLimits";
 import { fingerprint, heldElsewhere, markUploadActive } from "@/lib/uploadResume";
 import type { JobStatus } from "@/features/jobs/types";
 import { PRESETS, type PresetId } from "@/features/start/presets.legacy";
@@ -425,6 +425,9 @@ export async function uploadJob(
     if (held) markUploadActive(held, false);
     held = null;
   };
+  // What a refusal for its length or size says of the video, and the limits
+  // it was held to.
+  let known: { video: PickedVideo; limits: Limits } | null = null;
 
   try {
     held = await fingerprint(targetFile).catch(() => null);
@@ -471,6 +474,7 @@ export async function uploadJob(
     const { duration, picture } =
       pickedDuration !== undefined ? { duration: pickedDuration, picture: pickedPicture ?? null } : await readVideoMeta(targetFile);
     const { limits } = await getConfig();
+    known = { video: { size: targetFile.size, duration, picture }, limits };
     const limit = uploadLimitHit(targetFile.size, duration, limits, picture);
     if (limit) {
       throw new ApiError(limit.code === "video_too_short" ? 400 : 413, limit.code, {
@@ -763,9 +767,16 @@ export async function uploadJob(
     } else if (err instanceof ApiError) {
       // No plan / not enough minutes: explain it with a way out.
       const pw = paywallFrom(err.status, err.detail);
+      const coded = errorFromApi(err);
+      const params = coded.params ?? {};
+      // Too long or too large, says this browser or the server: the reason
+      // names the video's own length or size, too (lib/errors).
+      const said = known ? refusalParams(coded.code, params, known.video, known.limits) : params;
       if (pw) {
         onPaywall(pw);
-        failure = { code: pw.code, params: errorFromApi(err).params };
+        failure = { code: pw.code, params };
+      } else if (said !== params) {
+        failure = new ApiError(err.status, err.detail, { ...err.body, params: said });
       }
       // What this page knew of the account's access or minutes was old.
       if (AUTH_ENABLED && (pw || err.code === "no_access")) void refreshMe();

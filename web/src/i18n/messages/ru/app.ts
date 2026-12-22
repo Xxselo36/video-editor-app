@@ -104,9 +104,13 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Не удалось прочитать этот видеофайл. Экспортируй его заново в MP4 или MOV и загрузи снова.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Это видео весит {size}\u00a0ГБ. Можно до {max}\u00a0ГБ. Сократи его или экспортируй в меньшем размере.",
+  "app.errors.fileTooLargeHint": "В 1080p при 30\u00a0кадр/\u2060с поместится целый час.",
+  "app.errors.fileTooLargeMax":
     "Этот файл больше {max}\u00a0ГБ. Обрежь видео или экспортируй его в меньшем размере.",
-  "app.errors.videoTooLong": "Это видео длиннее {max}\u00a0мин. Обрежь его или раздели на части.",
+  "app.errors.videoTooLong": "Это видео длится {length}\u00a0мин. До {light}\u00a0мин можно только в 1080p при 30\u00a0кадр/\u2060с, иначе до\u00a0{max}. Сократи его или раздели.",
+  "app.errors.videoTooLongLight": "Это видео длится {length}\u00a0мин. Можно до\u00a0{max}. Сократи его или раздели.",
+  "app.errors.videoTooLongMax": "Это видео длиннее {max}\u00a0мин. Обрежь его или раздели на части.",
   "app.errors.tooManyJobs":
     "У тебя уже обрабатывается максимальное количество видео. Дождись, пока одно из них будет готово, и попробуй снова.",
 

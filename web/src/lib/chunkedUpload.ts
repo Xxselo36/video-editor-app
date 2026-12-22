@@ -37,7 +37,6 @@
  */
 import { ApiError, apiError, apiFetch } from "@/lib/api";
 import { CAPACITY_CODES } from "@/lib/errors";
-import type { LightRule, Limits } from "@/lib/config";
 import { pictureOf, readVideoHeaderWithin, type VideoPicture } from "@/lib/mp4Header";
 import {
   discardResumable,
@@ -66,71 +65,6 @@ export const UPLOAD_STALLED_MSG =
   "Upload stalled — no progress for 60 seconds. Check your connection and try again.";
 export const UPLOAD_NETWORK_MSG =
   "Upload failed — network error. Check your connection and try again.";
-
-// Upload caps: the backend's (GET /config, lib/config.ts), checked here
-// before any bytes are sent. The server checks again (init / presign +
-// POST /jobs) and its refusal names its own limit.
-
-export type UploadLimitHit = {
-  code: "file_too_large" | "video_too_long" | "video_too_short";
-  /** The refusal's params, as the backend sends them. */
-  params: Record<string, number>;
-};
-
-const plain = (n: number) => Math.round(n * 100) / 100;
-
-const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-
-/** GET /config's light rule, when it is one (a backend from before it
- *  sends none; anything malformed counts as none). */
-function lightRule(limits: Limits): LightRule | null {
-  const r = limits.light as Partial<LightRule> | null | undefined;
-  if (!r || typeof r !== "object" || !num(r.max_short_side) || !num(r.max_fps)) return null;
-  const max = r.max_seconds === null ? null : num(r.max_seconds) ? r.max_seconds : undefined;
-  if (max === undefined) return null;
-  return { max_seconds: max, max_short_side: r.max_short_side, max_fps: r.max_fps };
-}
-
-/** Is `picture` within the light rule (backend/length_cap.py Picture.light:
- *  the short side and the frame rate rounded to a whole number, both
- *  known)? */
-export function isLight(picture: VideoPicture | null | undefined, rule: LightRule): boolean {
-  if (!picture || !(picture.width > 0) || !(picture.height > 0) || !(picture.fps > 0)) return false;
-  return Math.min(picture.width, picture.height) <= rule.max_short_side && Math.floor(picture.fps + 0.5) <= rule.max_fps;
-}
-
-/** The length cap (seconds; null: none) of a source with this picture:
- *  the light one when GET /config has the rule and the picture is
- *  within it, else max_seconds — also for every picture the browser
- *  couldn't read (the server's rule: unknown is heavy). */
-export function lengthCap(limits: Limits, picture?: VideoPicture | null): number | null {
-  const light = lightRule(limits);
-  return light && isLight(picture, light) ? light.max_seconds : limits.max_seconds;
-}
-
-/** Which limit a file breaks, if any (same rules as the backend: decimal
- *  GB; one second of slack for how containers round a length, 0.1 s
- *  under the minimum; the length cap of the source's format,
- *  lengthCap). `duration` null = the browser couldn't read it; the
- *  server probes. */
-export function uploadLimitHit(
-  size: number,
-  duration: number | null,
-  limits: Limits,
-  picture?: VideoPicture | null,
-): UploadLimitHit | null {
-  if (size > limits.max_upload_bytes) {
-    return { code: "file_too_large", params: { max_gb: plain(limits.max_upload_bytes / 1e9) } };
-  }
-  const cap = lengthCap(limits, picture);
-  if (duration !== null && cap !== null && duration > cap + 1) {
-    return { code: "video_too_long", params: { max_minutes: plain(cap / 60) } };
-  }
-  if (duration !== null && limits.min_seconds > 0 && duration < limits.min_seconds - 0.1) {
-    return { code: "video_too_short", params: { min_seconds: limits.min_seconds } };
-  }
-  return null;
-}
 
 export type UploadOptions = {
   file: File;

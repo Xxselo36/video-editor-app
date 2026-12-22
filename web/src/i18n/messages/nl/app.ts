@@ -104,9 +104,13 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "We konden dit videobestand niet lezen. Exporteer het opnieuw als MP4 of MOV en upload het nog een keer.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Deze video is {size}\u00a0GB. De limiet is {max}\u00a0GB. Kort hem in of exporteer hem kleiner.",
+  "app.errors.fileTooLargeHint": "In 1080p met 30\u00a0fps past een heel uur.",
+  "app.errors.fileTooLargeMax":
     "Dit bestand is groter dan {max}\u00a0GB. Verklein de video of exporteer hem kleiner.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Deze video duurt {length}\u00a0min. Tot {light}\u00a0min kan alleen in 1080p met 30\u00a0fps, anders tot\u00a0{max}. Kort hem in of splits hem op.",
+  "app.errors.videoTooLongLight": "Deze video duurt {length}\u00a0min. De limiet is\u00a0{max}. Kort hem in of splits hem op.",
+  "app.errors.videoTooLongMax":
     "Deze video is langer dan {max}\u00a0minuten. Kort hem in of splits hem op in delen.",
   "app.errors.tooManyJobs":
     "Je hebt al het maximale aantal video's in verwerking. Wacht tot er een klaar is en probeer het dan opnieuw.",

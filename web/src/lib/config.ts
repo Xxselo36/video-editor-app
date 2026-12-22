@@ -26,7 +26,7 @@ export type Limits = {
    *  grid — by the rate its mezz keeps, which the browser can't read: it
    *  can find heavy what the average called light, never the other
    *  way.) Missing from a backend from before it: one cap for all
-   *  (lib/chunkedUpload lengthCap). */
+   *  (lib/uploadLimits lengthCap). */
   light?: LightRule;
 };
 

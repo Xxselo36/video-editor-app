@@ -8,10 +8,10 @@
  */
 import { accessOf, minutesOf } from "@/lib/access";
 import { refreshMe, type Me, type Paywall } from "@/lib/account";
-import { uploadLimitHit } from "@/lib/chunkedUpload";
 import { getConfig, type Limits } from "@/lib/config";
 import type { ErrorParams } from "@/lib/errors";
 import type { VideoPicture } from "@/lib/mp4Header";
+import { refusalParams, uploadLimitHit } from "@/lib/uploadLimits";
 import type { VideoProbe } from "@/features/start/probe";
 
 /** A code with its params (lib/errors words it), or the plan dialog. */
@@ -45,7 +45,7 @@ export function uploadRefusal(i: {
   // (The server answers no_video once it probed the file.)
   if (i.type.startsWith("audio/")) return { code: "no_video", params: {} };
   const limit = uploadLimitHit(i.size, i.duration, i.limits, i.picture);
-  if (limit) return { code: limit.code, params: limit.params };
+  if (limit) return { code: limit.code, params: refusalParams(limit.code, limit.params, i, i.limits) };
   const a = i.account;
   if (!a) return null;
   if (!a.granted) return a.plans ? { paywall: { code: "subscription_required" } } : { code: "no_access", params: {} };

@@ -104,9 +104,13 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.errors.unreadableVideo":
     "Diese Videodatei konnten wir nicht lesen. Wandle sie bitte in MP4 oder MOV um und lade sie noch einmal hoch.",
   // Upload limits (413 / 429 from the backend, also checked before uploading)
-  "app.errors.fileTooLarge":
+  "app.errors.fileTooLarge": "Dieses Video ist {size}\u00a0GB groß. Es gehen bis zu {max}\u00a0GB. Kürze es oder exportiere es kleiner.",
+  "app.errors.fileTooLargeHint": "In 1080p mit 30\u00a0fps passt eine ganze Stunde.",
+  "app.errors.fileTooLargeMax":
     "Diese Datei ist größer als {max}\u00a0GB. Kürze das Video oder exportiere es kleiner.",
-  "app.errors.videoTooLong":
+  "app.errors.videoTooLong": "Dieses Video ist {length}\u00a0Min. lang. Bis {light}\u00a0Min. gehen nur in 1080p mit 30\u00a0fps, sonst bis\u00a0{max}. Kürze es oder teil es auf.",
+  "app.errors.videoTooLongLight": "Dieses Video ist {length}\u00a0Min. lang. Es gehen bis zu\u00a0{max}. Kürze es oder teil es auf.",
+  "app.errors.videoTooLongMax":
     "Dieses Video ist länger als {max}\u00a0Minuten. Kürze es oder teile es in mehrere Teile auf.",
   "app.errors.tooManyJobs":
     "Du hast schon die maximale Anzahl an Videos in Bearbeitung. Warte, bis eins fertig ist, und versuch's dann erneut.",
