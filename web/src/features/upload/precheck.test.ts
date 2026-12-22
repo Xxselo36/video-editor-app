@@ -1,7 +1,17 @@
 // The pick-time check (D9): what the server would refuse is refused before
 // any byte goes up, with the server's own code and params.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "@/lib/account";
+
+/** GET /me asked again (no answer unless a test gives one). */
+const refreshMe = vi.fn<() => Promise<Me | null>>();
+vi.mock("@/lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/account")>()),
+  refreshMe: () => refreshMe(),
+}));
+beforeEach(() => {
+  refreshMe.mockReset().mockResolvedValue(null);
+});
 
 const LIMITS = { max_upload_bytes: 10e9, max_seconds: 30 * 60, min_seconds: 3 };
 /** What GET /config answers now (precheckUpload). */
@@ -232,6 +242,42 @@ describe("precheckUpload: the closed beta", () => {
         paywall: { code: "subscription_required" },
       });
     }
+  });
+
+  it("a no to the account is asked again first: what the page knew may be old", async () => {
+    const { precheckUpload } = await import("./precheck");
+    // New minutes came since; or more were used, elsewhere: the newest count.
+    refreshMe.mockResolvedValueOnce(onBeta(300));
+    await expect(precheckUpload(...video(12), onBeta(0), false)).resolves.toBeNull();
+    refreshMe.mockResolvedValueOnce(onBeta(2));
+    await expect(precheckUpload(...video(12), onBeta(4), false)).resolves.toMatchObject({ params: { remaining_seconds: 120 } });
+    // Approved since, or a plan bought in another tab.
+    refreshMe.mockResolvedValueOnce(onBeta(300));
+    await expect(precheckUpload(...video(1), nobody("on"), false)).resolves.toBeNull();
+    refreshMe.mockResolvedValueOnce(account({ billing: ENFORCED, plan: "pro", minutes: minutes(300) }));
+    await expect(precheckUpload(...video(12), nobody("off", ENFORCED), true)).resolves.toBeNull();
+    expect(refreshMe).toHaveBeenCalledTimes(4);
+  });
+
+  it("no answer in time (or a failed one): the last one stands", async () => {
+    const { precheckUpload } = await import("./precheck");
+    await expect(precheckUpload(...video(12), onBeta(4), false)).resolves.toEqual(TWELVE_MIN);
+    vi.useFakeTimers();
+    try {
+      refreshMe.mockReturnValueOnce(new Promise(() => {}));
+      const no = precheckUpload(...video(12), onBeta(4), false);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await expect(no).resolves.toEqual(TWELVE_MIN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("nothing is asked for a video that may go up, nor for one over the limits", async () => {
+    const { precheckUpload } = await import("./precheck");
+    await expect(precheckUpload(...video(4), onBeta(4), false)).resolves.toBeNull();
+    await expect(precheckUpload(...video(31), onBeta(4), false)).resolves.toMatchObject({ code: "video_too_long" });
+    expect(refreshMe).not.toHaveBeenCalled();
   });
 
   it("not approved: the closed beta's own no, only on the server's can_process false", async () => {

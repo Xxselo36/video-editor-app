@@ -7,7 +7,7 @@
  * again anyway, and so does uploadJob.
  */
 import { accessOf, minutesOf } from "@/lib/access";
-import type { Me, Paywall } from "@/lib/account";
+import { refreshMe, type Me, type Paywall } from "@/lib/account";
 import { uploadLimitHit } from "@/lib/chunkedUpload";
 import { getConfig, type Limits } from "@/lib/config";
 import type { ErrorParams } from "@/lib/errors";
@@ -82,6 +82,9 @@ function holdOf(me: Me | null, billingOn: boolean): AccountHold | null {
   };
 }
 
+/** How long a no to the account waits for what GET /me says now. */
+const ASK_AGAIN_MS = 3_000;
+
 /** uploadRefusal with the deployment's limits (GET /config), the probe's
  *  length and picture and the account's access, plan and minutes (GET
  *  /me). */
@@ -92,12 +95,21 @@ export async function precheckUpload(
   billingOn: boolean,
 ): Promise<Refusal | null> {
   const { limits } = await getConfig();
-  return uploadRefusal({
-    size: file.size,
-    type: file.type,
-    duration: probe?.duration ?? null,
-    picture: probe?.picture ?? null,
-    limits,
-    account: holdOf(me, billingOn),
-  });
+  const check = (account: AccountHold | null) =>
+    uploadRefusal({
+      size: file.size,
+      type: file.type,
+      duration: probe?.duration ?? null,
+      picture: probe?.picture ?? null,
+      limits,
+      account,
+    });
+  const ofVideo = check(null);
+  if (ofVideo) return ofVideo;
+  const no = check(holdOf(me, billingOn));
+  if (!no) return null;
+  // What this page knows of the account may be old (new minutes came, some
+  // were credited back, a plan since): asked again before it is a no.
+  const now = await Promise.race([refreshMe(), new Promise<null>((r) => setTimeout(r, ASK_AGAIN_MS, null))]);
+  return now ? check(holdOf(now, billingOn)) : no;
 }

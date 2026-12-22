@@ -269,6 +269,18 @@ test.describe("the closed beta: an approved account's minutes", () => {
     expect(sent).toEqual([]);
   });
 
+  test("new minutes since the page was opened: the pick goes on, not refused by the old number", TAG, async ({ page, stub }) => {
+    const user = await approved(page, stub, { used: MONTH_S });
+    await page.goto("/app/new");
+    await expect(page.getByTestId("start-minutes")).toHaveText("0 of 300 beta minutes left", { timeout: 30_000 });
+    // The next month's, say; this page was open all the time.
+    await stub.config({ clear: ["beta"], beta: [{ email: user.email!, user_id: user.id, activated_ago_s: 60 }] });
+    expect((await meOf(stub, user)).minutes!.remaining).toBe(300);
+    await chooseFile(page, await mp4(stub, "wieder.mp4"));
+    await expect(page.getByTestId("start-screen")).toHaveAttribute("data-screen", "style", { timeout: 30_000 });
+    await expect(page.getByTestId("start-pick-error")).toHaveCount(0);
+  });
+
   test("used up elsewhere meanwhile: the server's no opens a dialog in the closed beta's words, no way to plans in it", TAG, async ({ page, stub }) => {
     const user = await approved(page, stub);
     await page.goto("/app/new");
