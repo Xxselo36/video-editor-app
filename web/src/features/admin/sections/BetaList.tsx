@@ -292,7 +292,9 @@ function Rows({ list }: { list: List }) {
                 {e.email}
               </span>
               <span className={s.state} data-state={e.status}>
-                <Facts items={stateFacts(e, t, lang)} />
+                <span className={s.facts}>
+                  <Facts items={stateFacts(e, t, lang)} />
+                </span>
               </span>
             </span>
             {on ? (

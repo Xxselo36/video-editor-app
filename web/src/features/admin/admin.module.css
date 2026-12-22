@@ -354,24 +354,39 @@ h3.cardTitle + * {
 }
 .state,
 .userFacts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 4px;
+  --gap: 12px;
   min-width: 0;
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--text-muted);
 }
-/* "212 / 300 min · 9 videos": the dot with the fact before it. */
+.facts,
+.userFacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--gap);
+  min-width: 0;
+  /* "212 / 300 min · 9 videos": each dot stands in the gap before its fact.
+     Before the first fact of a further line that is outside the block, and
+     cut off: no line begins or ends with a dot. (The 4 px are for a focus
+     ring.) */
+  clip-path: inset(-4px);
+}
 .fact {
+  position: relative;
   min-width: 0;
 }
-.fact:not(:last-child)::after {
-  content: " ·";
+.fact + .fact::before {
+  content: "·";
+  position: absolute;
+  right: 100%;
+  width: var(--gap);
+  text-align: center;
 }
 .state {
   position: relative;
+  display: block;
   padding-left: 14px;
 }
 .state::before {
@@ -874,8 +889,9 @@ h3.cardTitle + * {
 .userFacts {
   margin-top: 3px;
 }
+/* (7 px to what follows it) */
 .userFacts > .badge {
-  margin-right: 3px;
+  margin-right: calc(7px - var(--gap));
 }
 .userSide {
   flex: none;
