@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { LandingKey } from "@/i18n/messages/en";
 import { deLanding } from "@/i18n/messages/de/landing";
@@ -14,7 +15,7 @@ import { plLanding } from "@/i18n/messages/pl/landing";
 import { ptLanding } from "@/i18n/messages/pt/landing";
 import { ruLanding } from "@/i18n/messages/ru/landing";
 import { trLanding } from "@/i18n/messages/tr/landing";
-import { BACKUP_KEEP_DAYS, mailto, NOTICE_MAIL, PROCESSORS, TRANSFER_BASIS } from "./legal";
+import { BACKUP_KEEP_DAYS, BETA_GRANT, mailto, NOTICE_MAIL, PROCESSORS, TRANSFER_BASIS } from "./legal";
 
 const LANDINGS: Record<string, Partial<Record<LandingKey, string>>> = {
   de: deLanding,
@@ -92,5 +93,18 @@ describe("BACKUP_KEEP_DAYS in the landing FAQ (launch audit: deleting a project)
       const answer = landing["site.faq.delete.a"] ?? "";
       expect(answer, lang).toMatch(new RegExp(`(^|\\D)${BACKUP_KEEP_DAYS}(?![ \\d])`));
     }
+  });
+});
+
+describe("BETA_GRANT: what the terms promise an approved address (the closed beta)", () => {
+  it("is what the backend gives it unless its settings say otherwise", () => {
+    const accounts = readFileSync(new URL("../../../backend/accounts.py", import.meta.url), "utf8");
+    const byDefault = (name: string) => {
+      const m = new RegExp(`os\\.environ\\.get\\("${name}", ""\\)\\.strip\\(\\)\\s+try:\\s+value = \\w+\\(raw\\) if raw else ([\\d.]+)`).exec(accounts);
+      expect(m, name).not.toBeNull();
+      return Number(m![1]);
+    };
+    expect(byDefault("CLEO_BETA_MINUTES")).toBe(BETA_GRANT.minutes);
+    expect(byDefault("CLEO_BETA_MONTHS")).toBe(BETA_GRANT.months);
   });
 });

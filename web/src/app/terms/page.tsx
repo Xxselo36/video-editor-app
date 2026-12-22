@@ -1,8 +1,8 @@
 import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
-import { BETA_RETENTION_DAYS, OPERATOR, RETENTION_DAYS } from "@/lib/legal";
-import { AUTH_ENABLED, BILLING_COPY } from "@/lib/auth";
+import { BETA_GRANT, BETA_RETENTION_DAYS, OPERATOR, RETENTION_DAYS } from "@/lib/legal";
+import { AUTH_ENABLED, BILLING_COPY, CLOSED_BETA } from "@/lib/auth";
 
 export const generateMetadata = pageMetadata({
   path: "/terms",
@@ -60,9 +60,10 @@ function Ext({ href, children }: { href: string; children: React.ReactNode }) {
 const LINK_TERMS = "https://link.com/terms#sold-through-link-terms";
 
 // Build-time switches, as on the privacy page: the terms describe only
-// what is switched on — accounts (§ 3, the reasons in § 6) and paid plans
-// (§§ 8–10). Without paid plans there is no withdrawal section, so the
-// sections after § 9 move up one.
+// what is switched on — accounts (§ 3, the reasons in § 6), the closed beta
+// (accounts without paid plans: §§ 1, 8 and 9) and paid plans (§§ 8–10).
+// Without paid plans there is no withdrawal section, so the sections after
+// § 9 move up one.
 const PLANS_LIVE = BILLING_COPY;
 const AFTER_PLANS = PLANS_LIVE ? 11 : 10;
 
@@ -83,7 +84,11 @@ const German = (
     <p>
       Diese Bedingungen gelten für die Nutzung von CleoCuts (cleocuts.com), betrieben von {OPERATOR.name} (Angaben
       im <Link href="/imprint" className="underline underline-offset-2">Impressum</Link>). Abweichende Bedingungen
-      von Nutzern gelten nicht. CleoCuts befindet sich in einer offenen Beta. Der Vertrag über die Nutzung kommt
+      von Nutzern gelten nicht.{" "}
+      {CLOSED_BETA
+        ? "CleoCuts befindet sich in einer geschlossenen Beta: Videos hochladen und exportieren können nur Konten, deren E-Mail-Adresse wir freigeschaltet haben. Einen Anspruch auf eine Freischaltung gibt es nicht."
+        : "CleoCuts befindet sich in einer offenen Beta."}{" "}
+      Der Vertrag über die Nutzung kommt
       zustande, wenn du ein Video hochlädst; der Upload-Bildschirm weist dabei auf diese Bedingungen hin.
     </p>
 
@@ -212,6 +217,39 @@ const German = (
           Zahlungsmittel, mit dem du bezahlt hast.
         </p>
       </>
+    ) : CLOSED_BETA ? (
+      <>
+        <H>8. Kosten und Beta-Minuten</H>
+        <Ul>
+          <li>
+            In der geschlossenen Beta zahlst du nichts. Bezahlte Tarife gibt es noch nicht; bevor du einen kaufen
+            kannst, veröffentlichen wir dafür eigene Bedingungen.
+          </li>
+          <li>
+            Eine freigeschaltete E-Mail-Adresse bekommt {BETA_GRANT.months}&nbsp;Monate lang jeden Monat{" "}
+            {BETA_GRANT.minutes}&nbsp;Minuten, gerechnet ab der ersten Anmeldung mit dieser Adresse. Gezählt wird die
+            Länge der hochgeladenen Videos; Bearbeiten und Exportieren kosten keine Minuten. Nicht genutzte Minuten
+            verfallen am Ende des Monats.
+          </li>
+          <li>
+            Scheitert die Verarbeitung aus einem technischen Grund auf unserer Seite, oder enthält ein Video keine
+            oder kaum Sprache (weniger als 10 Sekunden), werden die Minuten automatisch gutgeschrieben.
+          </li>
+          <li>
+            Braucht die Verarbeitung für ein Konto ungewöhnlich viel Rechenleistung, können neue Uploads und Exporte
+            für einige Zeit pausieren. CleoCuts sagt dir dann, ab wann sie wieder gehen.
+          </li>
+        </Ul>
+
+        <H>9. Ende der Nutzung</H>
+        <p>
+          Du kannst die Nutzung jederzeit beenden und deine Projekte löschen. Wir können eine Freischaltung jederzeit
+          zurücknehmen. Neue Uploads und Exporte gehen dann nicht mehr; deine Projekte kannst du weiter ansehen und
+          bearbeiten und fertige Videos herunterladen, bis sie gelöscht werden (Abschnitt 7). Die Nutzung insgesamt
+          können wir mit einer Frist von 30&nbsp;Tagen beenden, bei schweren Verstößen gegen die Abschnitte 5 oder 6
+          auch fristlos.
+        </p>
+      </>
     ) : (
       <>
         <H>8. Kosten</H>
@@ -259,7 +297,11 @@ const English = (
     <p>
       These terms apply to the use of CleoCuts (cleocuts.com), operated by {OPERATOR.name} (details in the{" "}
       <Link href="/imprint" className="underline underline-offset-2">imprint</Link>). Different terms of users do
-      not apply. CleoCuts is in an open beta. The contract for using CleoCuts is concluded when you upload a
+      not apply.{" "}
+      {CLOSED_BETA
+        ? "CleoCuts is in a closed beta: only accounts whose e-mail address we have approved can upload and export videos. There is no claim to approval."
+        : "CleoCuts is in an open beta."}{" "}
+      The contract for using CleoCuts is concluded when you upload a
       video; the upload screen points you to these terms when you do.
     </p>
 
@@ -376,6 +418,37 @@ const English = (
           of 14&nbsp;days from the conclusion of the contract. You can declare your withdrawal within that period by
           e-mail to <Mail address={OPERATOR.email} />{" "}
           or to Link support (support.link.com): open a refund request there and give “cooling off period” as the reason. The refund goes to the payment method you paid with.
+        </p>
+      </>
+    ) : CLOSED_BETA ? (
+      <>
+        <H>8. Price and beta minutes</H>
+        <Ul>
+          <li>
+            You pay nothing in the closed beta. There are no paid plans yet; before you can buy one, we will publish
+            separate terms for it.
+          </li>
+          <li>
+            An approved e-mail address gets {BETA_GRANT.minutes}&nbsp;minutes every month for {BETA_GRANT.months}
+            &nbsp;months, counted from the first sign-in with that address. What counts is the length of the videos
+            you upload; editing and exporting cost no minutes. Unused minutes expire at the end of the month.
+          </li>
+          <li>
+            If processing fails for a technical reason on our side, or a video contains no or hardly any speech
+            (less than 10 seconds), the minutes are credited back automatically.
+          </li>
+          <li>
+            If processing takes an unusual amount of computing power for one account, new uploads and exports may
+            pause for some time. CleoCuts then tells you from when on they work again.
+          </li>
+        </Ul>
+
+        <H>9. Ending use</H>
+        <p>
+          You can stop using CleoCuts and delete your projects at any time. We may withdraw an approval at any time.
+          New uploads and exports then no longer work; you can still view and edit your projects and download
+          finished videos until they are deleted (section 7). We may end your use altogether with 30&nbsp;days&apos;
+          notice, or without notice for serious violations of sections 5 or 6.
         </p>
       </>
     ) : (
