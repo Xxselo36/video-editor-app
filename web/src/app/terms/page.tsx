@@ -1,7 +1,7 @@
 import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
-import { BETA_GRANT, BETA_RETENTION_DAYS, OPERATOR, RETENTION_DAYS } from "@/lib/legal";
+import { BETA_GRANT, OPERATOR, STORAGE_DAYS, VIDEO_RULES } from "@/lib/legal";
 import { AUTH_ENABLED, BILLING_COPY, CLOSED_BETA } from "@/lib/auth";
 
 export const generateMetadata = pageMetadata({
@@ -64,17 +64,11 @@ const LINK_TERMS = "https://link.com/terms#sold-through-link-terms";
 // (accounts without paid plans: §§ 1, 8 and 9) and paid plans (§§ 8–10).
 // Without paid plans there is no withdrawal section, so the sections after
 // § 9 move up one.
+// § 7 is the storage rule being on (CLEO_STORAGE_RULE=on, the same for every
+// plan and with accounts off), § 8 of the closed beta names what the server
+// refuses at its defaults (lib/legal STORAGE_DAYS, VIDEO_RULES).
 const PLANS_LIVE = BILLING_COPY;
 const AFTER_PLANS = PLANS_LIVE ? 11 : 10;
-
-const retention = (lang: "de" | "en") =>
-  PLANS_LIVE
-    ? Object.entries(RETENTION_DAYS)
-        .map(([plan, days]) => (lang === "de" ? `${days} Tage (${plan})` : `${days} days (${plan})`))
-        .join(", ")
-    : lang === "de"
-      ? `${BETA_RETENTION_DAYS} Tage während der Beta`
-      : `${BETA_RETENTION_DAYS} days during the beta`;
 
 const German = (
   <>
@@ -163,11 +157,27 @@ const German = (
         : "Solange CleoCuts ohne Konto genutzt wird, kennen wir keine Kontaktdaten der Uploader; sobald es Konten mit E-Mail-Adresse gibt, nennen wir den Betroffenen bei jeder solchen Entscheidung die Gründe per E-Mail (Art.\u00a017\u00a0DSA)."}
     </p>
 
-    <H>7. Speicherung</H>
-    <p>
-      Projekte werden nach der letzten Änderung automatisch gelöscht: {retention("de")}. Lade deine Ergebnisse
-      rechtzeitig herunter — gelöschte Projekte können nicht wiederhergestellt werden.
-    </p>
+    <H>7. Speichern und Löschen</H>
+    <Ul>
+      <li>
+        Jedes Projekt zeigt dir, bis wann du es bearbeiten kannst. Hast du es exportiert, steht dort auch, wie lange
+        das fertige Video bleibt. Es gilt der Tag, der dort steht; bei älteren Projekten kann er später liegen als
+        hier beschrieben.
+      </li>
+      <li>
+        <b>Projekt:</b> Deine Aufnahme und das Projekt löschen wir {STORAGE_DAYS.edit}&nbsp;Tage nach dem Hochladen.
+        Danach kannst du es nicht mehr bearbeiten oder exportieren.
+      </li>
+      <li>
+        <b>Fertiges Video:</b> Das löschen wir {STORAGE_DAYS.keep}&nbsp;Tage nach dem letzten Export, zusammen mit
+        Titel, Text für deinen Post und Untertitel-Dateien.
+      </li>
+      <li>Hast du ein Projekt nie exportiert, ist nach den {STORAGE_DAYS.edit}&nbsp;Tagen alles weg.</li>
+      <li>
+        Wir löschen erst, wenn der angezeigte Tag vorbei ist. Gelöschtes können wir nicht wiederherstellen. Lade
+        fertige Videos deshalb rechtzeitig herunter.
+      </li>
+    </Ul>
 
     {PLANS_LIVE ? (
       <>
@@ -228,8 +238,13 @@ const German = (
           <li>
             Eine freigeschaltete E-Mail-Adresse bekommt {BETA_GRANT.months}&nbsp;Monate lang jeden Monat{" "}
             {BETA_GRANT.minutes}&nbsp;Minuten, gerechnet ab der ersten Anmeldung mit dieser Adresse. Gezählt wird die
-            Länge der hochgeladenen Videos; Bearbeiten und Exportieren kosten keine Minuten. Nicht genutzte Minuten
-            verfallen am Ende des Monats.
+            Länge der hochgeladenen Videos, mindestens {VIDEO_RULES.minMinutes}&nbsp;Minute pro Video; Bearbeiten und
+            Exportieren kosten keine Minuten. Nicht genutzte Minuten verfallen am Ende des Monats.
+          </li>
+          <li>
+            Jedes Video kannst du {VIDEO_RULES.exports}-mal exportieren. Fehlgeschlagene und abgebrochene Exporte zählen
+            nicht. Danach kannst du das fertige Video weiter herunterladen, bis es gelöscht wird (Abschnitt 7). Für eine
+            neue Version lädst du das Video noch einmal hoch; seine Länge zählt dann erneut.
           </li>
           <li>
             Scheitert die Verarbeitung aus einem technischen Grund auf unserer Seite, oder enthält ein Video keine
@@ -369,11 +384,26 @@ const English = (
         : "As long as CleoCuts is used without an account, we know no contact details of uploaders; once there are accounts with an e-mail address, we will send those affected the reasons for every such decision by e-mail (Art.\u00a017\u00a0DSA)."}
     </p>
 
-    <H>7. Storage</H>
-    <p>
-      Projects are deleted automatically after their last change: {retention("en")}. Download your results in
-      time — deleted projects cannot be restored.
-    </p>
+    <H>7. Storage and deletion</H>
+    <Ul>
+      <li>
+        Every project shows you until when you can edit it. Once you have exported it, it also says how long the
+        finished video stays. The day shown there counts; for older projects it can be later than described here.
+      </li>
+      <li>
+        <b>Project:</b> We delete your recording and the project {STORAGE_DAYS.edit}&nbsp;days after the upload. After
+        that you can no longer edit or export it.
+      </li>
+      <li>
+        <b>Finished video:</b> We delete it {STORAGE_DAYS.keep}&nbsp;days after the last export, together with its
+        title, the text for your post and the caption files.
+      </li>
+      <li>If you never exported a project, everything is gone after the {STORAGE_DAYS.edit}&nbsp;days.</li>
+      <li>
+        We only delete once the day shown is over. We can&apos;t restore what has been deleted, so download finished
+        videos in time.
+      </li>
+    </Ul>
 
     {PLANS_LIVE ? (
       <>
@@ -431,7 +461,13 @@ const English = (
           <li>
             An approved e-mail address gets {BETA_GRANT.minutes}&nbsp;minutes every month for {BETA_GRANT.months}
             &nbsp;months, counted from the first sign-in with that address. What counts is the length of the videos
-            you upload; editing and exporting cost no minutes. Unused minutes expire at the end of the month.
+            you upload, at least {VIDEO_RULES.minMinutes}&nbsp;minute per video; editing and exporting cost no minutes.
+            Unused minutes expire at the end of the month.
+          </li>
+          <li>
+            You can export each video {VIDEO_RULES.exports}&nbsp;times. Failed and cancelled exports don&apos;t count.
+            After that you can still download the finished video until it is deleted (section 7). For a new version you
+            upload the video again; its length then counts again.
           </li>
           <li>
             If processing fails for a technical reason on our side, or a video contains no or hardly any speech
