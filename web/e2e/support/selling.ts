@@ -2,6 +2,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { BillingConfig, Me } from "../../src/lib/account";
 import { contractToday } from "../../src/lib/selling/format";
+import { TEST_USER_KEY } from "../../src/components/auth/testUser";
 import type { Contract } from "../../src/lib/selling/types";
 import { LANG_KEY } from "./app";
 import { API, WEB } from "./env";
@@ -54,6 +55,14 @@ export async function speak(page: Page, lang: string) {
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [LANG_KEY, lang]);
 }
 
+/** Another account signs in (null: nobody is any more) in a tab that has our
+ *  origin open: the other tabs hear of it, as with Clerk. */
+export const signIn = (page: Page, user: Pick<TestUser, "id" | "email"> | null) =>
+  page.evaluate(
+    ([key, session]) => (session ? localStorage.setItem(key, session) : localStorage.removeItem(key)),
+    [TEST_USER_KEY, user && JSON.stringify({ id: user.id, email: user.email })] as const,
+  );
+
 /** `path`, with everything there the ways out of a contract go by: is
  *  anything sold, and what has whoever is signed in ordered. */
 export async function openKnown(page: Page, path: string, { signedIn }: { signedIn: boolean }) {
@@ -84,6 +93,48 @@ export const withdrawLink = (root: Page | Locator, name = "Vertrag widerrufen") 
 
 /** The text as it is read: no-break spaces are spaces. */
 export const read = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** In full on the screen, on a phone above the tab bar: a message one can
+ *  read where it came up. */
+export async function readable(page: Page, el: Locator) {
+  await expect(el).toBeVisible();
+  await expect(async () => {
+    const bar = await page.getByTestId("tabbar").filter({ visible: true }).boundingBox({ timeout: 500 }).catch(() => null);
+    const { y, height } = (await el.boundingBox())!;
+    expect(y).toBeGreaterThanOrEqual(0);
+    expect(Math.floor(y + height)).toBeLessThanOrEqual(bar?.y ?? page.viewportSize()!.height);
+  }).toPass({ timeout: 5_000 });
+}
+
+/** Where a form's fields and buttons are, and how high. */
+export const places = (form: Locator): Promise<[top: number, height: number][]> =>
+  form.locator("fieldset, label, button").filter({ visible: true }).evaluateAll((all) =>
+    all.map((el) => {
+      const { top, height } = el.getBoundingClientRect();
+      return [Math.round(top + window.scrollY), Math.round(height)];
+    }),
+  );
+
+/** The words that are cut in two at the end of a line, though they may only
+ *  break at a hyphen or a slash. */
+export const brokenWords = (root: Locator): Promise<string[]> =>
+  root.evaluate((el) => {
+    const broken: string[] = [];
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const topOf = (node: Node, i: number) => {
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      return range.getBoundingClientRect().top;
+    };
+    while (texts.nextNode()) {
+      const node = texts.currentNode;
+      for (const { 0: word, index } of node.textContent!.matchAll(/[^\s\u00ad/-]+/g)) {
+        if (topOf(node, index + word.length - 1) > topOf(node, index) + 4) broken.push(word);
+      }
+    }
+    return broken;
+  });
 
 /** At least 44 px high (measured: a hair less is rounding). */
 export async function tappable(...controls: Locator[]) {

@@ -60,6 +60,33 @@ def test_minutes_end_with_their_month(owner, client, shop, add_contract,
     assert summary()["limit"] == 90
 
 
+def test_the_same_press_counts_once(owner, add_contract, limited):
+    """The answer got lost and the owner pressed again: the same credit.
+    Another form, or another number in it, is another one."""
+    add_contract("user_a", "starter")
+    v1 = job()
+    body = {"user_id": "user_a", "minutes": 60, "period": "now",
+            "reason": "Ausfall", "token": "a-form-that-is-open"}
+    first = owner("minutes", **body).json()
+    assert owner("minutes", **body).json() == first
+    assert summary()["limit"] == 150
+    owner("minutes", **{**body, "minutes": 1})
+    owner("minutes", **{**body, "token": "another-form-opened"})
+    assert summary()["limit"] == 211
+    for token, left in (("a-form-that-is-open", 1),
+                        ("a-form-that-is-open", 1),
+                        ("another-form-opened", 2)):
+        r = owner("export", job_id=v1, token=token)
+        assert r.json() == {"exports_left": left}
+
+
+@pytest.mark.parametrize("path", ["minutes", "export"])
+def test_a_token_that_is_none(owner, path):
+    r = owner(path, user_id="user_a", minutes=30, period="now", reason="x",
+              job_id="j1", token="short")
+    assert (r.status_code, r.json()["detail"]["field"]) == (400, "token")
+
+
 @pytest.mark.parametrize("over,field", [
     ({"minutes": 0}, "minutes"), ({"minutes": -5}, "minutes"),
     ({"minutes": True}, "minutes"), ({"minutes": "30"}, "minutes"),

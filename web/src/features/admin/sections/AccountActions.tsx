@@ -12,7 +12,7 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { TextField } from "@/components/ui/TextField";
 import { plural } from "@/lib/i18n/plural";
-import { Refusal, refusedWith } from "@/lib/selling/ask";
+import { newToken, outcomeUnknown, Refusal, refusedWith } from "@/lib/selling/ask";
 import s from "../admin.module.css";
 import f from "../contracts.module.css";
 import { deleteAccount, giveExport, giveMinutes } from "../contracts";
@@ -84,6 +84,7 @@ export function GiveMinutes({ userId, still, onClose }: { userId: string; still:
   const { t, lang } = useStrings();
   const { store, tell } = useDashboard();
   const form = useRef<HTMLFormElement>(null);
+  const [token] = useState(newToken);
   const [minutes, setMinutes] = useState<number | null>(null);
   const [period, setPeriod] = useState<MinuteCredit["period"]>("now");
   const [wrong, setWrong] = useState<{ minutes?: AdminKey; reason?: AdminKey }>({});
@@ -105,17 +106,14 @@ export function GiveMinutes({ userId, still, onClose }: { userId: string; still:
     if (refuse({ minutes: minutes === null ? "give.wrong" : undefined, reason: reason ? undefined : "give.noReason" }) || minutes === null) return;
     setBusy(true);
     try {
-      await giveMinutes(userId, minutes, period, reason);
+      await giveMinutes(userId, minutes, period, reason, token);
       tell(period === "now" ? counted("give.done.one", "give.done.other", minutes) : counted("give.doneNext.one", "give.doneNext.other", minutes));
       onClose();
     } catch (e) {
       setBusy(false);
       if (refusedWith(e, "no_contract")) setFailed(t("give.noPlan"));
-      else if (refusedWith(e, "connection_lost") || refusedWith(e, "server_no_response")) {
-        // Sent again it would be given twice: the row says whether it came.
-        setFailed(t("give.unsure"));
-      } else if (refusedWith(e, "invalid_payload")) refuse(e.params.field === "reason" ? { reason: "give.noReason" } : { minutes: "give.wrong" });
-      else setFailed(t("actionFailed"));
+      else if (refusedWith(e, "invalid_payload")) refuse(e.params.field === "reason" ? { reason: "give.noReason" } : { minutes: "give.wrong" });
+      else setFailed(t(outcomeUnknown(e) ? "give.unsure" : "actionFailed"));
     }
     void store.users.ask(store.users.get().query);
   };
@@ -167,6 +165,7 @@ function GiveExport({ onClose }: { onClose: () => void }) {
   const { tell } = useDashboard();
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [token] = useState(newToken);
   const [wrong, setWrong] = useState<AdminKey | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -181,14 +180,14 @@ function GiveExport({ onClose }: { onClose: () => void }) {
     if (!video) return refuse("export.wrong");
     setBusy(true);
     try {
-      const left = await giveExport(video);
+      const left = await giveExport(video, token);
       tell(left === null ? t("export.noLimit") : t(plural<AdminKey>(lang, left, { one: "export.done.one", other: "export.done.other" }), { n: left }));
       onClose();
     } catch (e) {
       setBusy(false);
       if (refusedWith(e, "not_found")) refuse("export.gone");
       else if (refusedWith(e, "conflict")) refuse("export.enough");
-      else setFailed(t("actionFailed"));
+      else setFailed(t(outcomeUnknown(e) ? "give.unsure" : "actionFailed"));
     }
   };
 

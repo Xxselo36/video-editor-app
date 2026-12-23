@@ -14,7 +14,7 @@ import { contractDayShort, contractToday, fmtCents } from "../src/lib/selling/fo
 import { horizontalOverflow, LANG_KEY } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail, type Stub, type StubSelling } from "./support/fixtures";
-import { PHONE, SALE } from "./support/selling";
+import { PHONE, places, readable, SALE } from "./support/selling";
 
 const section = (page: Page) => page.getByTestId("admin-contracts");
 const cases = (page: Page) => page.getByTestId("admin-case");
@@ -388,13 +388,41 @@ test.describe("a case", () => {
     expect(sent.map((x) => JSON.parse(x).action)).toEqual(["dismiss", "withdraw_now"]);
   });
 
+  test("no answer: it looks how the case stands before it says anything", PHONE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { cases: ["signed_out"] });
+    const { proposal } = await theCase(stub, "signed_out");
+    const back = euros(proposal.back);
+    const act = `${API}/admin/contracts/act`;
+    const books = async () => (await stub.books("case_signed_out")).stripe;
+    await cases(page).getByRole("button", { name: `${back} zurückgeben` }).click();
+    const yes = question(page).getByTestId("admin-yes");
+    // It never got there.
+    await page.route(act, (route) => route.abort("connectionfailed"));
+    await yes.click();
+    const failed = question(page).getByRole("alert");
+    await expect(failed).toHaveText("Es kam keine Antwort, und erledigt ist es noch nicht. Versuch es gleich noch einmal.");
+    await readable(page, failed);
+    expect(await books()).toMatchObject([{ back: 0 }]);
+    // It got there, only the answer didn't come back: the money is on its way.
+    await page.unroute(act);
+    await page.route(act, async (route) => {
+      await route.fetch();
+      await route.abort("connectionfailed");
+    });
+    await yes.click();
+    await expect(done(page).getByRole("heading")).toHaveText(`${back} gehen zurück`);
+    await expect.poll(books).toMatchObject([{ status: "canceled", back: proposal.back }]);
+  });
+
   test("without a connection: it didn't work, nothing is lost", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["late"] });
     await cases(page).getByRole("button", { name: "Nichts zurückgeben" }).click();
     await question(page).getByLabel("Notiz für dich (freiwillig)").fill("Bleibt stehen");
     await page.context().setOffline(true);
     await question(page).getByTestId("admin-yes").click();
-    await expect(question(page).getByRole("alert")).toBeVisible();
+    await expect(question(page).getByRole("alert")).toHaveText(
+      "Es kam keine Antwort. Ob es geklappt hat, ist noch offen. Versuch es noch einmal: Doppelt passiert nichts.",
+    );
     await expect(question(page).getByLabel("Notiz für dich (freiwillig)")).toHaveValue("Bleibt stehen");
     await page.context().setOffline(false);
     await question(page).getByTestId("admin-yes").click();
@@ -480,6 +508,17 @@ test.describe("below the cases", () => {
     expect(receipt.text.replace(/\s/g, " ")).toContain(contractDayShort(arrived, "de").replace(/\s/g, " "));
   });
 
+  test("a letter's form stands still at the first tap", PHONE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, {});
+    await page.getByTestId("admin-enter").click();
+    const form = page.getByTestId("admin-enter-form");
+    await form.getByRole("radio", { name: "Kündigung" }).check();
+    const before = await places(form);
+    await form.getByRole("radio", { name: "Außerordentlich, aus wichtigem Grund" }).click();
+    await form.getByRole("radio", { name: "Ordentlich", exact: true }).click();
+    expect(await places(form)).toEqual(before);
+  });
+
   test("a cancellation by letter: for good cause, on a day; mistakes are said at their field", PHONE, async ({ page, stub }) => {
     const customer = testAccount("customer");
     await sellAndOpen(page, stub, { customers: [{ id: customer, state: "active", days: 7 }] });
@@ -563,21 +602,49 @@ test.describe("at a user's row", () => {
     await expect(row).toContainText("64 / 270");
   });
 
-  test("an answer that doesn't come: look first, don't give twice", SALE, async ({ page, stub }) => {
-    await sellAndOpen(page, stub, { customers: [{ id: LENA(), state: "active" }] });
+  test("an answer that doesn't come: it is said where one sees it, and pressed again it is given once", PHONE, async ({ page, stub, isMobile }) => {
+    const video = async () => (await stub.seed("done", { owner: LENA(), renders_ok: 3 })).id;
+    await stub.selling({ customers: [{ id: LENA(), state: "active" }] });
+    const id = await video();
+    await open(page, stub);
+    if (isMobile) await page.setViewportSize({ width: 390, height: 664 });
     // The server takes it, its answer is lost.
-    await page.route(`${API}/admin/credits/minutes`, async (route) => {
+    await page.route(`${API}/admin/credits/*`, async (route) => {
       await route.fetch();
       await route.abort("connectionfailed");
     });
+    // The row is the last thing above the tab bar when its form is opened.
+    const row = userRow(page, LENAS());
+    await row.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 80));
     await dots(page, LENAS()).click();
     await menu(page).getByRole("button", { name: "Minuten geben" }).click();
     const form = page.getByTestId("admin-give-minutes");
     await form.getByLabel("Minuten", { exact: true }).fill("30");
     await form.getByLabel("Grund, nur für dich").fill("Ausfall");
+    const unsure = "Es kam keine Antwort. Drück noch einmal auf den Knopf: Doppelt zählt es nicht.";
     await form.getByTestId("admin-yes").click();
-    await expect(form.getByRole("alert")).toContainText("Schau erst bei den Minuten nach, ob sie schon da sind.");
-    await expect(userRow(page, LENAS())).toContainText("64 / 270");
+    await expect(form.getByRole("alert")).toHaveText(unsure);
+    await readable(page, form.getByRole("alert"));
+    await expect(row).toContainText("64 / 270");
+    await page.unroute(`${API}/admin/credits/*`);
+    await form.getByTestId("admin-yes").click();
+    await expect(toast(page)).toHaveText("30 Minuten sind da.");
+    await expect(row).toContainText("64 / 270");
+
+    // An export the same way.
+    await page.route(`${API}/admin/credits/export`, async (route) => {
+      await route.fetch();
+      await route.abort("connectionfailed");
+    });
+    await dots(page, LENAS()).click();
+    await menu(page).getByRole("button", { name: "Export zurückgeben" }).click();
+    const other = page.getByTestId("admin-give-export");
+    await other.getByLabel("Link zum Video").fill(`${WEB}/app/p/${id}`);
+    await other.getByTestId("admin-yes").click();
+    await expect(other.getByRole("alert")).toHaveText(unsure);
+    await page.unroute(`${API}/admin/credits/export`);
+    await other.getByTestId("admin-yes").click();
+    await expect(toast(page)).toHaveText("Das Video hat wieder 1 Export.");
   });
 
   test("an export back, by the link the person sent", PHONE, async ({ page, stub }) => {

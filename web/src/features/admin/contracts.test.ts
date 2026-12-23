@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as account from "@/lib/account";
-import { act, deleteAccount, enterDeclaration, getCases, giveExport, giveMinutes } from "./contracts";
+import { act, caseNow, deleteAccount, enterDeclaration, getCases, giveExport, giveMinutes } from "./contracts";
 import { CASE_ACTIONS, NEEDS } from "./types";
 
 let sent: { path: string; method: string; body: unknown }[] = [];
@@ -42,17 +42,27 @@ describe("the owner's calls", () => {
     await act("d_2", "dismiss");
     const who = { name: "Lena Beispiel", email: "lena@example.com", lang: "de", token: "a".repeat(32) } as const;
     await enterDeclaration({ kind: "withdraw", received_on: "2026-12-22", ...who });
-    expect(await giveMinutes("user_1", 30, "now", "Ausfall")).toEqual([]);
-    expect(await giveExport("job1")).toBe(1);
+    expect(await giveMinutes("user_1", 30, "now", "Ausfall", who.token)).toEqual([]);
+    expect(await giveExport("job1", who.token)).toBe(1);
     expect((await deleteAccount("user_1")).done).toBe(true);
     expect(sent.map((s) => [s.path, s.body])).toEqual([
       ["/admin/contracts/act", { id: "d_1", action: "end_now", amount: 2032, note: "angerufen" }],
       ["/admin/contracts/act", { id: "d_2", action: "dismiss" }],
       ["/admin/contracts/enter", { kind: "withdraw", received_on: "2026-12-22", ...who }],
-      ["/admin/credits/minutes", { user_id: "user_1", minutes: 30, period: "now", reason: "Ausfall" }],
-      ["/admin/credits/export", { job_id: "job1" }],
+      ["/admin/credits/minutes", { user_id: "user_1", minutes: 30, period: "now", reason: "Ausfall", token: who.token }],
+      ["/admin/credits/export", { job_id: "job1", token: who.token }],
       ["/admin/accounts/delete", { user_id: "user_1", confirm: true }],
     ]);
+  });
+
+  it("how a case stands now, null when nobody can say", async () => {
+    const handled_at = "2026-12-23T10:00:00Z";
+    server({ cases: [{ id: "d_1", handled_at }, { id: "d_2", handled_at: null }], open: 1, strangers: 0 });
+    expect(await caseNow("d_1")).toMatchObject({ handled_at });
+    expect(await caseNow("d_2")).toMatchObject({ handled_at: null });
+    expect(await caseNow("d_3")).toBeNull();
+    server({ detail: "server_error", code: "server_error", params: {} }, 500);
+    expect(await caseNow("d_1")).toBeNull();
   });
 
   it("a refusal keeps its code and field; a 404 asks who this is", async () => {

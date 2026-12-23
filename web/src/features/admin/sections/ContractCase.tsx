@@ -14,12 +14,12 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { TextField } from "@/components/ui/TextField";
 import r from "@/features/settings/settings.module.css";
-import { Refusal, refusedWith } from "@/lib/selling/ask";
+import { outcomeUnknown, Refusal, refusedWith } from "@/lib/selling/ask";
 import { fmtCents } from "@/lib/selling/format";
 import s from "../admin.module.css";
 import { doneOf, orderOf, parseCents, questionOf, sumOf, viewOf, type CaseButton, type Done, type Line, type Words } from "../cases";
 import f from "../contracts.module.css";
-import { act } from "../contracts";
+import { act, caseNow } from "../contracts";
 import { Answer, Failed, PLAIN_BUTTON } from "../forms";
 import { Facts, focusSection, intoView, TINT_BUTTON, useDashboard, useStrings } from "../parts";
 import type { Case, CaseAction } from "../types";
@@ -86,23 +86,30 @@ export function ContractCase({
     const action = button.does as CaseAction;
     const sum = sumOf(c, action, picked);
     const order = action === "withdraw_now" ? orderOf(c, picked) : undefined;
-    // (The list must not take the row away before it can say what came of it.)
-    const release = store.contracts.hold();
-    try {
-      const after = await act(c.id, action, { ...more, ...(order && { order_id: order.order_id }) });
-      if (action === "retry" && !after.handled_at) return { failed: t("c.fail.again") };
+    const settle = (after: Case) => {
       const back = action === "dismiss" || action === "retry" ? 0 : (more.amount ?? after.refund?.amount ?? sum?.back ?? 0);
       setDone(doneOf(c, button, after, back, words));
       store.caseDone(c);
       onAsk(null);
       return null;
+    };
+    // (The list must not take the row away before it can say what came of it.)
+    const release = store.contracts.hold();
+    try {
+      const after = await act(c.id, action, { ...more, ...(order && { order_id: order.order_id }) });
+      if (action === "retry" && !after.handled_at) return { failed: t("c.fail.again") };
+      return settle(after);
     } catch (e) {
       if (refusedWith(e, "bad_gateway")) return { failed: t("c.fail.stripe") };
       if (refusedWith(e, "conflict") || refusedWith(e, "not_found")) onGone(t("c.fail.gone"));
       else if (refusedWith(e, "invalid_payload") && e.params.field === "amount") {
         return { wrong: e.params.max === undefined ? t("c.ask.end.wrong") : t("c.ask.end.tooMuch", { amount: fmtCents(Number(e.params.max), lang) }) };
       } else if (e instanceof Refusal && e.status === 400) onGone(t("c.fail.changed"));
-      else return { failed: t("actionFailed") };
+      else if (outcomeUnknown(e)) {
+        // The money can be on its way all the same.
+        const now = await caseNow(c.id);
+        return now?.handled_at ? settle(now) : { failed: t(now ? "c.fail.notYet" : "c.fail.unsure") };
+      } else return { failed: t("actionFailed") };
       return null;
     } finally {
       release();

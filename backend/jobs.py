@@ -389,6 +389,8 @@ class Job:
     # Exports the owner gave this video back, on top of those every video
     # has (backend/admin_credits.py, exports.exports_allowed).
     exports_extra: int = 0
+    # The press that gave the last one back: repeated, it gives no other.
+    exports_extra_token: str | None = None
     # Times of the user's export requests (the last 24 h are kept): the
     # per-video daily cap.
     render_times: list[float] = field(default_factory=list)

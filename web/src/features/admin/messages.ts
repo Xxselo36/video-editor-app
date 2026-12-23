@@ -193,6 +193,8 @@ export const en = {
   "c.fail.gone": "This case is already done.",
   "c.fail.again": "That didn't work again. CleoCuts keeps trying; try again later yourself.",
   "c.fail.changed": "Something has just changed here. Take another look.",
+  "c.fail.notYet": "There was no answer, and it isn't done yet. Try again in a moment.",
+  "c.fail.unsure": "There was no answer, so it isn't sure whether it worked. Try again: nothing happens twice.",
 
   // ── done in the last 90 days ──
   "r.refund": "{amount} back",
@@ -510,7 +512,7 @@ export const en = {
   "give.doneNext.one": "{n} minute comes on top next month.",
   "give.doneNext.other": "{n} minutes come on top next month.",
   "give.noPlan": "That only works for an account with a plan.",
-  "give.unsure": "There was no answer. First check the minutes to see whether they are there already.",
+  "give.unsure": "There was no answer. Press the button again: it won't count twice.",
   "export.link": "Link to the video",
   "export.hint": "The person opens their video and sends you the link from the address bar.",
   "export.wrong": "There is no video in this link.",
@@ -727,6 +729,8 @@ export const de: AdminMessages = {
   "c.fail.gone": "Dieser Fall ist schon erledigt.",
   "c.fail.again": "Das hat wieder nicht geklappt. CleoCuts versucht es weiter, probier es später noch einmal.",
   "c.fail.changed": "Hier hat sich gerade etwas geändert. Schau noch einmal hin.",
+  "c.fail.notYet": "Es kam keine Antwort, und erledigt ist es noch nicht. Versuch es gleich noch einmal.",
+  "c.fail.unsure": "Es kam keine Antwort. Ob es geklappt hat, ist noch offen. Versuch es noch einmal: Doppelt passiert nichts.",
 
   // ── erledigt in den letzten 90 Tagen ──
   "r.refund": "{amount} zurück",
@@ -1044,7 +1048,7 @@ export const de: AdminMessages = {
   "give.doneNext.one": "{n} Minute kommt im nächsten Monat dazu.",
   "give.doneNext.other": "{n} Minuten kommen im nächsten Monat dazu.",
   "give.noPlan": "Das geht nur bei einem Konto mit Tarif.",
-  "give.unsure": "Es kam keine Antwort. Schau erst bei den Minuten nach, ob sie schon da sind.",
+  "give.unsure": "Es kam keine Antwort. Drück noch einmal auf den Knopf: Doppelt zählt es nicht.",
   "export.link": "Link zum Video",
   "export.hint": "Die Person öffnet ihr Video und schickt dir den Link aus der Adresszeile.",
   "export.wrong": "In diesem Link steckt kein Video.",

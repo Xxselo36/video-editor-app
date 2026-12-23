@@ -937,13 +937,19 @@ def document_get(digest: str) -> dict[str, Any] | None:
 
 
 def credit_add(user_id: str, seconds: float, *, period: str, reason: str,
-               created_by: str, now: float | None = None) -> dict[str, Any]:
+               created_by: str, now: float | None = None,
+               token: str | None = None) -> dict[str, Any]:
     """Minutes for an account: "now" counts in the month that runs,
-    "next" from the next paid month on (paid_month_tx starts it)."""
+    "next" from the next paid month on (paid_month_tx starts it). The same
+    ones with the same `token` are given once."""
     if period not in ("now", "next") or seconds <= 0:
         raise ValueError("a credit is above 0 and for now or next")
     now = time.time() if now is None else now
-    row = {"id": new_id("c"), "user_id": user_id, "seconds": float(seconds),
+    same = token and hashlib.sha256(json.dumps(
+        [token, user_id, float(seconds), period, reason]).encode()
+        ).hexdigest()[:20]
+    row = {"id": f"c_{same}" if same else new_id("c"),
+           "user_id": user_id, "seconds": float(seconds),
            "period": period, "reason": reason, "created_by": created_by,
            "created_at": now, "applied_at": now if period == "now" else None}
 

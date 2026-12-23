@@ -259,7 +259,12 @@ test.describe("while plans are for sale", () => {
     expect((await call(page, "getCases", "open")).cases).toEqual([]);
     expect((await call(page, "getCases", "recent")).cases.map((c) => c.id)).toContain(late.id);
 
-    expect(await call(page, "giveMinutes", customer, 60, "now", "Export abgebrochen")).toMatchObject([{ minutes: 60, period: "now" }]);
+    // Sent twice (its answer got lost), it is given once.
+    const form = await call(page, "newToken");
+    for (let i = 0; i < 2; i++) {
+      const credits = await call(page, "giveMinutes", customer, 60, "now", "Export abgebrochen", form);
+      expect(credits).toMatchObject([{ minutes: 60, period: "now" }]);
+    }
     expect(await call(page, "deleteAccount", customer)).toMatchObject({ done: true, subscriptions: 1 });
     expect((await stub.books(customer)).stripe).toMatchObject([{ status: "canceled" }]);
   });
@@ -300,7 +305,7 @@ test(
       await refusal(page, "fetchContract", "o_1"),
       await refusal(page, "cancelContract", form),
       await refusal(page, "withdrawContract", form),
-      await refusal(page, "giveExport", "job"),
+      await refusal(page, "giveExport", "job", form.token),
     ]) {
       expect(refused).toMatchObject({ status: 404, code: "billing_disabled" });
     }

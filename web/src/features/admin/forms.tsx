@@ -45,10 +45,11 @@ export function Answer({
   );
 }
 
-/** What went wrong, below the buttons. */
+/** What went wrong, below the buttons and in view: on a phone they can be the
+ *  last thing above the tab bar. */
 export const Failed = ({ children }: { children: ReactNode }) =>
   children && (
-    <FieldError role="alert" className={f.failed}>
+    <FieldError ref={intoView} role="alert" className={f.failed}>
       {children}
     </FieldError>
   );

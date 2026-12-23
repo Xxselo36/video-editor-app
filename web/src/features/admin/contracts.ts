@@ -29,6 +29,16 @@ export async function getCases(view: "open" | "recent", signal?: AbortSignal): P
   return { ...got, as_of: new Date().toISOString() };
 }
 
+/** How a case stands, when the answer to a button got lost. null: that can't
+ *  be had either. */
+export async function caseNow(id: string): Promise<Case | null> {
+  try {
+    return (await getCases("recent")).cases.find((c) => c.id === id) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Fits nobody we know, and anybody can have filled in the form: such a case
  *  doesn't wait for the owner, it stands apart (Cases `strangers`). */
 export const isStranger = (c: Case): boolean => c.needs === "no_contract" && c.via === "web";
@@ -45,13 +55,14 @@ export const act = (id: string, action: CaseAction, more: { order_id?: string; a
 export const enterDeclaration = (it: Entered) => owner<Declared>("/admin/contracts/enter", post(it));
 
 /** All credits of the account. no_contract: it has no plan whose month they
- *  could count in. */
-export const giveMinutes = async (user_id: string, minutes: number, period: MinuteCredit["period"], reason: string) =>
-  (await owner<{ credits: MinuteCredit[] }>("/admin/credits/minutes", post({ user_id, minutes, period, reason }))).credits;
+ *  could count in. `token`, here and below: newToken() of the open form, so
+ *  what is sent twice is given once. */
+export const giveMinutes = async (user_id: string, minutes: number, period: MinuteCredit["period"], reason: string, token: string) =>
+  (await owner<{ credits: MinuteCredit[] }>("/admin/credits/minutes", post({ user_id, minutes, period, reason, token }))).credits;
 
 /** One export more for a video; how many it has left (null: no limit holds). */
-export const giveExport = async (job_id: string) =>
-  (await owner<{ exports_left: number | null }>("/admin/credits/export", post({ job_id }))).exports_left;
+export const giveExport = async (job_id: string, token: string) =>
+  (await owner<{ exports_left: number | null }>("/admin/credits/export", post({ job_id, token }))).exports_left;
 
 /** End the account's subscription, then delete it with everything in it. It
  *  can't be taken back: whoever calls this has asked first. */
