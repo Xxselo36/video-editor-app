@@ -101,7 +101,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from backend import accounts, billing, errors, identity
+from backend import accounts, billing, contracts, errors, identity
 from backend.accounts import BetaGrant, Entitlement  # noqa: F401 (re-exported)
 from backend.auth import (SERVICE_USER, User, anon_claim_until,
                           anon_claims_open, auth_enabled, test_auth_enabled)
@@ -510,18 +510,14 @@ def _ended_minutes(user_id: str) -> float:
     upload, and without an allowance the guard would hold them to nothing
     at all or refuse them. 0 when the paid month was undone (withdrawn,
     refunded), and always while billing is off."""
-    from backend import billing, contracts
     if not billing.enabled():
         return 0.0
-    last = next(iter(contracts.contracts_of(user_id)), None)
+    last = accounts.last_contract(user_id)
     if (last is None or last["ended_at"] is None
             or last["end_reason"] in contracts.UNDONE
             or time.time() - last["ended_at"] > _FINISH_DAYS * 86400):
         return 0.0
-    plans = [o["plan"] for o in contracts.orders_of(user_id)
-             if o["subscription_id"] == last["subscription_id"]
-             and o["active_at"] and o["state"] == "done"]
-    return accounts.PLAN_MINUTES.get(plans[0], 0.0) if plans else 0.0
+    return accounts.PLAN_MINUTES.get(last["plan"] or "", 0.0)
 
 
 def paid_minutes(user_id: str) -> float:

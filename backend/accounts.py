@@ -629,6 +629,8 @@ class _Preload:
     beta: dict[str, dict[str, Any]]            # email_norm → beta_emails row
     members: dict[str, list[str]]              # grant_id → grant_accounts
     contracts: dict[str, dict[str, Any]]       # subscription id → its contract
+    last: dict[str, dict[str, Any]]            # user_id → last_contract
+    credits: list[dict[str, Any]]              # minutes given back, started
     usage: list[dict[str, Any]]                # not refunded, since usage_since
     usage_since: float
     pg: bool                                   # Postgres: times in microseconds
@@ -646,6 +648,13 @@ _SUBS_ORDER = ("ORDER BY COALESCE(created_at, ls_updated_at, updated_at) "
                "DESC, id DESC")
 _CONTRACTS = ("SELECT subscription_id, plan, period_start, period_end, "
               "ends_at FROM contracts")
+# Every contract with the plans of its orders that took effect: the first
+# row of an account is its newest contract and the plan that had last.
+_LAST_CONTRACT = (
+    "SELECT c.user_id, c.ended_at, c.end_reason, o.plan FROM contracts c "
+    "LEFT JOIN orders o ON o.subscription_id = c.subscription_id AND "
+    "o.state = 'done' WHERE c.test_mode = ?{} ORDER BY c.created_at DESC, "
+    "c.subscription_id DESC, o.ordered_at DESC, o.id DESC")
 
 
 @contextmanager
@@ -695,13 +704,19 @@ def _read_all(now: float) -> _Preload:
         if r["user_id"]:
             members.setdefault(r["grant_id"], set()).add(r["user_id"])
     contracts = {r["subscription_id"]: dict(r) for r in _read(_CONTRACTS)}
+    last: dict[str, dict[str, Any]] = {}
+    for r in _read(_LAST_CONTRACT.format(""), (test_mode(),)):
+        last.setdefault(r["user_id"], dict(r))
+    credits = [dict(r) for r in _read(
+        "SELECT user_id, seconds, applied_at FROM minute_credits "
+        "WHERE applied_at IS NOT NULL")]
     usage = [dict(r) for r in _read(
         "SELECT user_id, grant_id, created_at, seconds_billed, beta_seconds "
         "FROM usage WHERE refunded = ? AND created_at >= ?",
         (False, ts(since)))]
     return _Preload(users=users, subs=subs, beta=beta,
                     members={g: sorted(u) for g, u in members.items()},
-                    contracts=contracts,
+                    contracts=contracts, last=last, credits=credits,
                     usage=usage, usage_since=since,
                     pg=not _is_sqlite(_db()))
 
@@ -1121,6 +1136,18 @@ def _granted(sub: dict[str, Any], now: float | None = None
             "period_end": contract["period_end"]}
 
 
+def last_contract(user_id: str) -> dict[str, Any] | None:
+    """The account's newest contract, running or not: {ended_at,
+    end_reason, plan (what it had last, None when that is undone or
+    nothing had started)}."""
+    pre = _PRELOAD.get()
+    if pre is not None:
+        return pre.last.get(user_id)
+    rows = _read(_LAST_CONTRACT.format(" AND c.user_id = ?"),
+                 (test_mode(), user_id))
+    return dict(rows[0]) if rows else None
+
+
 def all_subscription_ids() -> set[str]:
     return {r["id"] for r in _read("SELECT id FROM subscriptions")}
 
@@ -1488,6 +1515,18 @@ def _credit_tx(conn: Any, user_id: str, since: float) -> float:
     return contracts.credit_seconds_tx(conn, user_id, since)
 
 
+def credit_seconds(user_id: str, since: float) -> float:
+    """The same, for what is shown."""
+    pre = _PRELOAD.get()
+    if pre is not None:
+        return float(sum(float(r["seconds"]) for r in pre.credits
+                         if r["user_id"] == user_id
+                         and _at_or_after(pre, r["applied_at"], since)))
+    conn = _db()
+    with _local_lock(conn):
+        return _credit_tx(conn, user_id, since)
+
+
 def charge(job_id: str, user_id: str, seconds: float, *,
            email: str | None = None, enforce: bool = True,
            now: float | None = None) -> Entitlement | None:
@@ -1650,10 +1689,8 @@ def minutes_summary(user_id: str, ent: Entitlement,
             renewing.append(parts[-1])
     if ent.plan:
         start, end = period_for(ent, now)
-        conn = _db()
-        with _local_lock(conn):
-            given = _credit_tx(conn, user_id, start)
-        parts.append(("plan", limit_seconds(ent.plan) + given,
+        parts.append(("plan", limit_seconds(ent.plan)
+                      + credit_seconds(user_id, start),
                       used_seconds(user_id, start), start, end))
         renewing.append(parts[-1])
     buckets = [_bucket(*p) for p in parts]

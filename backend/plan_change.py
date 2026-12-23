@@ -175,9 +175,12 @@ def _priced(user: User, plan: str, contract: dict[str, Any],
                           contract_math.days_between(now, starts_at)
                           <= contract_math.WITHDRAW_DAYS),
                       amount, 0, starts_at=starts_at)
-    if sub.get("status") == "trialing":
-        # Stripe has billed nothing for these days and would credit
-        # nothing for them.
+    if (sub.get("status") == "trialing"
+            or any(o["end_reason"] == "withdrawn" and o["active_at"]
+                   and o["ended_at"] == contract["period_start"]
+                   for o in contracts.orders_of(user.id))):
+        # Stripe has billed nothing for these days, or the bigger plan's
+        # price, and would credit the wrong amount for them.
         raise _blocked("credited")
     quote = _checked(contract, item_id, plan, contract_math.change_quote(
         old_price=contract["amount"], new_price=amount, now=now,
