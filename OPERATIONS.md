@@ -625,8 +625,7 @@ Datenschutzerklärung verspricht es umgehend): dort „Löschen“, oder
 verschwindet, die Minuten-Buchungen behalten nur eine anonyme
 Freigabe-ID. Ein Konto der Person (falls es eins gibt) ist davon nicht
 berührt: löscht sie es in Clerk, bleiben ihre Zeile bei den Nutzern
-(mit der Adresse) und die gezählten Minuten stehen — das löscht noch
-kein Code.
+(mit der Adresse) und die gezählten Minuten stehen.
 
 **Ein Konto löschen, solange der Verkauf aus ist** (jemand schreibt uns;
 die Datenschutzerklärung verspricht es umgehend). Mit dem Verkauf an gilt
@@ -654,15 +653,56 @@ selbst ab.
 
 Nur mit Billing an (DEPLOY.md 7.9). Das meiste läuft von selbst: Mails,
 Freischalten, Kündigungen, Widerrufe im ersten Monat samt Erstattung. Was
-eine Entscheidung braucht, steht auf der **Vertragsliste**
-(`GET /admin/contracts`; die Seite dafür im Dashboard kommt mit der Web-App).
-Steht etwas Neues darauf, bekommst du eine Mail, höchstens eine in 10
-Minuten, und das Dashboard zeigt die Warnung `contract_cases`. **Am selben Tag
-ansehen:** Für eine Erstattung lässt das Gesetz 14 Tage. Erklärungen, die zu
-niemandem passen (`no_contract`), stehen immer ganz unten und werden als
-`strangers` für sich gezählt: Ausfüllen kann das Formular jeder.
+eine Entscheidung braucht, steht im Dashboard ganz oben unter **„Verträge“**:
+ein Satz, was los ist, die Beträge und ein Knopf für alles, was geht. Der
+violette ist der übliche Weg. Bevor Geld fließt oder ein Vertrag endet, kommt
+eine Rückfrage mit dem genauen Betrag. Steht etwas Neues da, bekommst du eine
+Mail, höchstens eine in 10 Minuten. **Am selben Tag ansehen:** Für eine
+Erstattung lässt das Gesetz 14 Tage, das ist die „Frist“ in der Zeile. Was zu
+niemandem passt, steht zugeklappt darunter und zählt nicht mit: Ausfüllen
+kann das Formular jeder.
 
-Bis es die Seite gibt, geht es so (`$A` = `https://api.cleocuts.com`):
+| Im Dashboard (`needs`) | Was los ist | Tun |
+|---|---|---|
+| Widerruf ohne Anmeldung, Kündigung ohne Anmeldung (`signed_out`) | Widerruf ohne Anmeldung, oder eine Kündigung ohne Anmeldung, während der laufende Monat noch nicht bezahlt ist. Der Vertrag verlängert sich schon nicht mehr | Passen Name und Adresse zum Vertrag? Widerruf: „… zurückgeben“ beendet sofort und erstattet. Kündigung: „Sofort beenden“, und was für den neuen Monat noch abgebucht wurde, geht von selbst ganz zurück. Sonst „Nichts zurückgeben“ oder „Erst am …“ und dem Absender schreiben |
+| Widerruf nach der Frist (`late`) | die 14 Tage sind vorbei | meist „Nichts zurückgeben“ und kurz antworten: Der Vertrag endet zum Monatsende. Aus Kulanz „Trotzdem zurückgeben“ |
+| Ganzer Vertrag widerrufen (`after_change`) | der ganze Vertrag widerrufen, nachdem der Tarif gewechselt wurde | Zahlen ansehen, „… zurückgeben“ |
+| Wechsel zu … widerrufen (`change_withdrawn`) | ein Tarifwechsel widerrufen, der schon läuft | „Zurück zu …“: der alte Tarif gilt wieder. Nach oben gewechselt: der Rest geht zurück. Nach unten gewechselt: im laufenden Monat ohne Aufpreis, ab dem nächsten zum alten Preis. Fehlt der Knopf (Wechsel bei Link, der den Monat nicht neu begonnen hat): in Stripe von Hand, dann „Schon erledigt“ und der Person schreiben |
+| Passt zu mehreren Verträgen (`several`) | mehrere Verträge zu einer Adresse | den richtigen antippen, der Knopf nimmt dessen Betrag. Bei einer Kündigung enden alle von selbst |
+| Passt zu niemandem, nach einem Brief: Kein Vertrag zu dieser E-Mail (`no_contract`) | zu der Adresse gibt es keinen Vertrag | Die Mail fragt schon nach der Adresse oder der Rechnung vom Kauf. Kommt die Antwort: mit dem **Tag der ersten Erklärung** neu eintragen (unten), dann „Gesehen“. Was danach abgebucht wurde, geht dabei zurück |
+| Kündigung aus wichtigem Grund (`extraordinary`) | endet spätestens zum Monatsende | Grund lesen. Hat die Person recht, „Heute beenden“: Der Vorschlag ist das Geld für die Tage, die übrig sind, den Betrag kannst du ändern. Ist der Vertrag inzwischen zu Ende, die Tage nach der Kündigung in Stripe erstatten, dann „Schon erledigt“ |
+| Eine Erstattung hat nicht geklappt (`refund_failed`) | Stripe hat sie abgelehnt, oder die Bank hat sie zurückgeschickt, auch Wochen später. Oder sie wartet seit zwei Stunden auf etwas davor | Guthaben und Rechte des Schlüssels prüfen, „Noch einmal versuchen“ (eine wartende geht damit los) |
+| Bei Stripe hängt etwas (`stripe_failed`) | eine Erklärung ist seit einer Stunde bei Stripe nicht angekommen, oder Stripe nimmt nach einem widerrufenen Wechsel den alten Tarif nicht zurück (die Erstattung geht trotzdem raus) | Es wird weiter versucht. Dauert es an: Schlüssel und Log prüfen; beim Wechsel in Stripe den alten Preis von Hand setzen, dann „Noch einmal versuchen“ |
+| Eine E-Mail ging nicht raus (`mail_failed`) | Adresse abgelehnt oder 48 Stunden ohne Erfolg | Adresse prüfen, „Noch einmal senden“, sonst die Person anders erreichen |
+| Zu viele Formulare an einem Tag (`mail_held`) | an eine Adresse gingen heute schon 10 Bestätigungen, oder an Adressen, die niemandem bei uns gehören, zusammen 10 in einer Stunde oder 30 am Tag | die Erklärung zählt trotzdem. Meist Unfug, „Gesehen“ |
+| Bezahlt, aber der Tarif startet nicht (`not_unlocked`) | seit einer Stunde ohne Vertragsmail, also ohne Tarif | Resend ansehen, „Noch einmal versuchen“. Geht es gar nicht: „… zurückgeben“ beendet und erstattet alles |
+| Ein Abo ohne Bestellung (`order_lost`) | ein Abo bei Stripe, dessen Bestellung wir nicht kennen (zum Beispiel nach einem alten Backup) | Sicherung prüfen; sonst in Stripe kündigen und erstatten, dann „Schon erledigt“ |
+| Link hat … zurückgegeben (`foreign_refund`) | Link oder jemand im Stripe-Dashboard hat einen Teil erstattet, oder einen früheren Monat ganz. Der Vertrag läuft weiter | „Weiterlaufen lassen“, oder „Vertrag beenden“ mit dem Geld für die Tage, die übrig sind |
+| Die Bank hat … zurückgeholt (`dispute_lost`) | die Bank hat eine Zahlung zurückgeholt, aber nicht die für den laufenden Monat | wie bei Link |
+| Ein Konto mit Tarif wurde gestoppt (`guard_stopped`) | ein Kunde mit Tarif wurde von der Kostenbremse angehalten, oder von der Notbremse für alle | **Sofort schreiben** („E-Mail schreiben“), das versprechen die AGB: was aufgefallen ist, oder dass es an uns lag. Dann „Minuten geben“ und die Grenze anheben |
+| Tarif bei Link gewechselt (`outside_change`) | bei Link oder in Stripe gewechselt | der neue gilt schon, Vertragsmail ist raus. Steht da, dass der alte noch gilt (nicht bezahlt, oder ein Preis, den wir nicht kennen): in Stripe nachsehen |
+| Nach dem Ende abgebucht (`charged_after_end`) | nach dem Ende wurde noch ein Monat abgebucht | geht von selbst zurück, „Gesehen“ |
+| Eine Einstellung bei Stripe fehlt (`portal_open`) | das Stripe-Portal ließ sich nicht einstellen | Portal in Stripe einmal speichern, Recht „Customer portal“ des Schlüssels prüfen |
+| … wird gerade nicht verkauft (`price_wrong`) | ein Preis passt nicht mehr, dieser Tarif wird nicht verkauft | DEPLOY.md 7.9, Tabelle `reason` |
+
+**Widerruf oder Kündigung per Brief, Mail oder über den Link-Support:** noch
+am selben Tag unter „Verträge“ → „Brief oder E-Mail eintragen“, mit dem Tag,
+an dem es ankam. Dann läuft es wie über die Seite, auch die Bestätigung.
+
+**Minuten oder einen Export zurückgeben** (es lag an uns): Nutzer → die drei
+Punkte in der Zeile. „Minuten geben“ gibt es mit Tarif, für diesen Monat oder
+den nächsten. „Export zurückgeben“ braucht den Link zum Video: Die Person
+schickt ihn dir aus der Adresszeile.
+
+**Ein Konto löschen** (jemand schreibt uns; die Datenschutzerklärung verspricht
+es umgehend): Nutzer → die drei Punkte → „Konto löschen“. Das Abo endet
+sofort, zurück geht nichts von selbst. Dann sind die Anmeldung bei Clerk, die
+Adresse auf der Beta-Liste, alle Projekte und Videos weg. Bestellungen,
+Verträge und Mails bleiben als Nachweis. Antwortet Stripe oder Clerk nicht,
+sagt die Seite, wie weit es kam, und derselbe Knopf macht später weiter; auch
+wenn Cleo dort noch an einem Video arbeitet. Dein eigenes Konto nimmt er nicht.
+
+**Notweg, wenn das Dashboard nicht geht** (`$A` = `https://api.cleocuts.com`):
 
 ```bash
 curl -s -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" "$A/admin/contracts?view=open"
@@ -671,53 +711,18 @@ curl -s -X POST -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" -H "Content-Type: applicat
 ```
 
 Jede Zeile nennt unter `actions` ihre Knöpfe und unter `proposal`, was sie
-ergeben (Cent: `back` zurück, `kept` behalten). `dismiss` heißt: gesehen,
-nichts weiter; dazu gern `note`.
+ergeben (Cent: `back` zurück, `kept` behalten): `withdraw_now` widerruft und
+erstattet (bei mehreren Verträgen mit `order_id` aus `orders`), `end_now`
+beendet heute (`amount`: Cent, die zurückgehen), `undo_change` holt den alten
+Tarif zurück, `retry` versucht es noch einmal, `dismiss` heißt gesehen, gern
+mit `note`. Genauso per `POST`:
 
-| `needs` | Was los ist | Tun |
-|---|---|---|
-| `signed_out` | Widerruf ohne Anmeldung, oder eine Kündigung ohne Anmeldung, während der laufende Monat noch nicht bezahlt ist. Der Vertrag verlängert sich schon nicht mehr | Passen Name und Adresse zum Vertrag? `withdraw_now` (Widerruf) beendet sofort und erstattet. `end_now` (Monat nicht bezahlt) beendet sofort, und was dafür noch abgebucht wurde, geht von selbst ganz zurück. Sonst dem Absender schreiben |
-| `late` | Widerruf nach der Frist | meist `dismiss` und kurz antworten: Der Vertrag endet zum Monatsende. Aus Kulanz `withdraw_now` |
-| `after_change` | der ganze Vertrag widerrufen, nachdem der Tarif gewechselt wurde | Zahlen ansehen, `withdraw_now` |
-| `change_withdrawn` | ein Tarifwechsel widerrufen, der schon läuft | `undo_change`: der alte Tarif gilt wieder. Nach oben gewechselt: der Rest geht zurück. Nach unten gewechselt: im laufenden Monat ohne Aufpreis, ab dem nächsten zum alten Preis. Ohne Zahlen (Wechsel bei Link, der den Monat nicht neu begonnen hat): in Stripe von Hand, dann `dismiss` und der Person schreiben |
-| `several` | mehrere Verträge zu einer Adresse | mit `order_id` aus `orders` den richtigen nehmen |
-| `no_contract` | zu der Adresse gibt es keinen Vertrag | Die Mail fragt schon nach der Adresse oder der Rechnung vom Kauf. Kommt die Antwort: mit `/admin/contracts/enter` und dem **Tag der ersten Erklärung** eintragen (unten), dann `dismiss`. Was danach abgebucht wurde, geht dabei zurück |
-| `extraordinary` | Kündigung aus wichtigem Grund. Endet spätestens zum Monatsende | Grund lesen; hat die Person recht, `end_now` mit `amount` (Cent, die zurückgehen) |
-| `refund_failed` | Stripe hat eine Erstattung abgelehnt, oder die Bank hat sie zurückgeschickt, auch Wochen später. `why` = `waiting`: Sie wartet seit zwei Stunden auf etwas davor | `why` lesen, Guthaben und Rechte des Schlüssels prüfen, `retry` (bei `waiting` geht sie damit los) |
-| `stripe_failed` | eine Erklärung ist seit einer Stunde bei Stripe nicht angekommen, oder Stripe nimmt nach einem widerrufenen Wechsel den alten Tarif nicht zurück (die Erstattung geht trotzdem raus) | Es wird weiter versucht. Dauert es an: Schlüssel und Log prüfen; beim Wechsel in Stripe den alten Preis von Hand setzen, dann `retry` |
-| `mail_failed` | eine Mail ist nicht rausgegangen (Adresse abgelehnt oder 48 Stunden ohne Erfolg) | Adresse prüfen, `retry`, sonst die Person anders erreichen |
-| `mail_held` | an eine Adresse gingen heute schon 10 Bestätigungen, oder an Adressen, die niemandem bei uns gehören, zusammen 10 in einer Stunde oder 30 am Tag | die Erklärung zählt trotzdem. Meist Unfug, `dismiss` |
-| `not_unlocked` | bezahlt, aber seit einer Stunde ohne Vertragsmail, also ohne Tarif | Resend ansehen, `retry`. Geht es gar nicht: `end_now` gibt alles zurück |
-| `order_lost` | ein Abo bei Stripe, dessen Bestellung wir nicht kennen (zum Beispiel nach einem alten Backup) | Sicherung prüfen; sonst in Stripe kündigen und erstatten |
-| `foreign_refund` | Link oder jemand im Stripe-Dashboard hat einen Teil erstattet, oder einen früheren Monat ganz. Der Vertrag läuft weiter | prüfen, ob er das soll; sonst `end_now`, mit `amount` für die Tage, die übrig sind |
-| `dispute_lost` | die Bank hat eine Zahlung zurückgeholt, aber nicht die für den laufenden Monat | wie `foreign_refund` |
-| `guard_stopped` | ein Kunde mit Tarif wurde von der Kostenbremse angehalten (`why`: `day`, `month`, oder `breaker` = die Notbremse für alle) | **Sofort schreiben**, das versprechen die AGB: was aufgefallen ist, oder dass es an uns lag. Dann Minuten gutschreiben (unten) und die Grenze anheben |
-| `outside_change` | der Tarif wurde bei Link oder in Stripe gewechselt | der neue gilt schon, Vertragsmail ist raus. Steht unter `why` `not_paid` oder `price_unknown`, gilt noch der alte: in Stripe nachsehen |
-| `charged_after_end` | nach dem Ende wurde noch ein Monat abgebucht | geht von selbst zurück, nur ansehen |
-| `portal_open` | das Stripe-Portal ließ sich nicht einstellen | Portal in Stripe einmal speichern, Recht „Customer portal“ des Schlüssels prüfen |
-| `price_wrong` | ein Preis passt nicht mehr (`why`), der Tarif in `plan` wird nicht verkauft | DEPLOY.md 7.9, Tabelle `reason` |
-
-**Widerruf oder Kündigung per Brief, Mail oder über den Link-Support:** noch
-am selben Tag eintragen, mit dem Tag, an dem es ankam. Dann läuft es wie über
-die Seite:
-
-```bash
-curl -s -X POST -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"kind": "withdraw", "received_on": "2027-01-12", "name": "…", "email": "…"}' \
-  $A/admin/contracts/enter
-```
-
-**Minuten oder einen Export zurückgeben** (es lag an uns):
-`POST /admin/credits/minutes` mit `{"user_id", "minutes", "period": "now" |
-"next", "reason"}` oder `POST /admin/credits/export` mit `{"job_id"}`.
-
-**Ein Konto löschen:** zuerst die Person in Clerk löschen (sonst legt die
-nächste Anmeldung ein neues Konto an) und ihre Adresse aus der Beta-Liste,
-dann `POST /admin/accounts/delete` mit `{"user_id": "user_…", "confirm":
-true}`. Das beendet zuerst das Abo; es geht nichts von selbst zurück.
-Antwortet es `"done": false`, arbeitet Cleo noch an Videos: später noch
-einmal. 502 heißt: Stripe antwortet nicht, es ist noch nichts gelöscht.
-Bestellungen, Verträge und Mails bleiben als Nachweis.
+| Aufruf | Inhalt |
+|---|---|
+| `/admin/contracts/enter` | `{"kind": "withdraw", "received_on": "2027-01-12", "name": "…", "email": "…"}` |
+| `/admin/credits/minutes` | `{"user_id": "user_…", "minutes": 30, "period": "now", "reason": "…"}` (`next`: im nächsten Monat) |
+| `/admin/credits/export` | `{"job_id": "…"}` |
+| `/admin/accounts/delete` | `{"user_id": "user_…", "confirm": true}`. `"done": false`: Cleo arbeitet noch an Videos, später noch einmal. 502: Stripe (`bad_gateway`) oder Clerk (`clerk_unavailable`) antwortet nicht, noch einmal versuchen. 409: das eigene Konto |
 
 **Den Verkauf anhalten:** `CLEO_SALE_PAUSED=1`. Nie Billing ausschalten.
 
