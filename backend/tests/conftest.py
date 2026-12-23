@@ -6,7 +6,8 @@ starts with auth and billing OFF and empty tables; fixtures switch
 features on through env vars, exactly like a deployment would.
 
 Run from the repo root:
-    python -m pytest backend/tests -q
+    python -m pytest backend/tests -q        (one process)
+    python backend/tests/parallel.py         (as many as there are cores, as CI)
 (needs fastapi, httpx, PyJWT[crypto] and the pipeline deps of
 backend/requirements.txt; no network, no API keys.)
 
@@ -219,7 +220,8 @@ def pg_server_or_skip() -> _PgServer | _ExternalPg:
 
 
 if TEST_DB == "postgres":
-    os.environ["DATABASE_URL"] = pg_server_or_skip().fresh("cleo_suite")
+    # (A name per process: several share CI's server, tests/parallel.py.)
+    os.environ["DATABASE_URL"] = pg_server_or_skip().fresh(f"cleo_suite_{os.getpid()}")
 
 TEST_MEDIA = os.environ.get("CLEO_TEST_MEDIA", "local").strip().lower() or "local"
 if TEST_MEDIA not in ("local", "r2"):

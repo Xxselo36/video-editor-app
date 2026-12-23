@@ -11,6 +11,11 @@
  * E2E_MODE=auth with E2E_EDITOR_V2=1 is the app with accounts on: the
  * suites tagged @auth and @editor-v2, one test at a time (`workers` below).
  * @nightly suites (R2 uploads, the visual screens) need E2E_NIGHTLY=1.
+ * @alone suites measure time (the frames at joins, long tasks, scrolling):
+ * another test beside them makes them fail now and then. CI gives them an
+ * entry of their own with one worker (web.yml, editor-v2-alone) and leaves
+ * them out of the others; a run here has them all unless told otherwise
+ * (--grep @alone --workers=1, --grep-invert @alone).
  *
  * Servers (reused when already running, except on CI):
  *   stub  python ../backend/tests/stub_server.py (STUB_PYTHON, default python3)
@@ -33,7 +38,7 @@ const webEnv: Record<string, string> = {
   NEXT_PUBLIC_TEST_PAGES: "1",
   ...(MODE === "auth" ? { NEXT_PUBLIC_AUTH_TEST: "1" } : {}),
   // UX7: the v2 editor shell is the default (E2E_EDITOR_V2=1 runs; CI: the
-  // editor-v2 entry); the other runs cover the v1 editor, so they say so
+  // editor-v2-* entries); the other runs cover the v1 editor, so they say so
   // explicitly: "optin" (v1, `?editor=v2` opts a browser in — start.spec,
   // claim.spec).
   NEXT_PUBLIC_EDITOR_V2: EDITOR_V2 ? "1" : "optin",

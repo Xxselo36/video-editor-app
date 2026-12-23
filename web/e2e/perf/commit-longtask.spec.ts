@@ -35,7 +35,7 @@ async function measure(page: Page, act: () => Promise<void>): Promise<number[]> 
 // Playwright's trace snapshots run on the page's main thread: off here.
 test.use({ trace: "off", screenshot: "off" });
 
-test.describe("editor v2: no long task after an edit", { tag: "@editor-v2" }, () => {
+test.describe("editor v2: no long task after an edit", { tag: ["@editor-v2", "@alone"] }, () => {
   test("trim, split, delete, cut and reorder on 10 000 words at 4× CPU: no task over 50 ms", async ({ page, stub }, info) => {
     test.skip(info.project.name !== "desktop", "Chromium CPU throttling + longtask timing (devices: UX18)");
     const job = await stub.seed("review_long");
