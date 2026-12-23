@@ -3,7 +3,9 @@
 // the page that says so comes, whatever fails on the way (./leaveAccount).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "@/features/jobs/test-storage";
-import { DELETED_PATH, GONE_KEY, farewell, forgetGone, goneOf, markGone, readGone } from "@/lib/accountGone";
+import { DELETED_PATH, GONE_KEY, isGone } from "@/lib/accountGone";
+import { forgetGone, goneOf, markGone, readGone, signedInAfter } from "@/lib/accountGoneMark";
+import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
 
 const auth = { userId: "u1" as string | null, signOut: vi.fn<(to: string) => Promise<void>>(async () => {}) };
 vi.mock("@/lib/auth", () => ({
@@ -48,6 +50,7 @@ vi.mock("@/features/upload/uploadControls", () => ({
 let local: MemoryStorage;
 let session: MemoryStorage;
 const went = vi.fn();
+const told: string[] = [];
 const page = { pathname: "/app/settings" };
 
 beforeEach(() => {
@@ -55,7 +58,12 @@ beforeEach(() => {
   session = new MemoryStorage();
   vi.stubGlobal("localStorage", local);
   vi.stubGlobal("sessionStorage", session);
-  vi.stubGlobal("window", { location: { get pathname() { return page.pathname; }, replace: went } });
+  told.length = 0;
+  vi.stubGlobal(
+    "window",
+    Object.assign(new EventTarget(), { location: { get pathname() { return page.pathname; }, replace: went } }),
+  );
+  window.addEventListener(ACCOUNT_DELETED_EVENT, () => told.push(ACCOUNT_DELETED_EVENT));
   page.pathname = "/app/settings";
   went.mockClear();
   auth.userId = "u1";
@@ -147,8 +155,18 @@ describe("what this browser keeps about the account", () => {
     };
     vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked, key: blocked, length: 0 });
     vi.stubGlobal("sessionStorage", undefined);
+    await leaveAccount({ plan: true });
+    expect(auth.signOut).toHaveBeenCalledWith("/deleted?plan=1");
+    expect(told).toHaveLength(1);
+  });
+
+  it("another tab was faster: signed out already, and this one forgets the same account", async () => {
+    fill(local, { ...MINE, [GONE_KEY]: '{"id":"u1","plan":true}' });
+    auth.userId = null;
     await leaveAccount();
-    expect(auth.signOut).toHaveBeenCalledWith(DELETED_PATH);
+    expect(keys(local)).toEqual([GONE_KEY]);
+    expect(records.forgotten).toEqual(["u1"]);
+    expect(auth.signOut).toHaveBeenCalledWith("/deleted?plan=1");
   });
 });
 
@@ -181,6 +199,8 @@ describe("signed out, and told", () => {
   it("once, however many tell of it; who knows of the plan is heard", async () => {
     await Promise.all([leaveAccount(), leaveAccount({ plan: true }), leaveAccount()]);
     expect(auth.signOut).toHaveBeenCalledExactlyOnceWith("/deleted?plan=1");
+    // The app here is told, too: signed out isn't "please sign in" now.
+    expect(told).toHaveLength(1);
     // Another account, later, in the same page.
     page.pathname = "/app/settings";
     auth.userId = "u2";
@@ -192,15 +212,22 @@ describe("signed out, and told", () => {
 });
 
 describe("the mark", () => {
-  it("is there until it was said, for this tab and for others", () => {
-    expect(farewell()).toBeNull();
-    markGone({ id: "u1", plan: false });
-    expect(farewell()).toBe("/deleted");
+  it("is there until it was said; what one tab knows of it no other takes back", () => {
+    expect(isGone()).toBe(false);
+    markGone({ id: "u1", plan: true });
+    expect(isGone()).toBe(true);
+    markGone({ id: null, plan: false }); // another tab, signed out by now
+    expect(readGone()).toEqual({ id: "u1", plan: true });
     forgetGone();
-    expect(farewell()).toBeNull();
-    // From another tab, or an earlier page of this one.
-    local.setItem(GONE_KEY, '{"id":"u1","plan":true}');
-    expect(farewell()).toBe("/deleted?plan=1");
+    expect(isGone()).toBe(false);
+  });
+
+  it("is over when another account signs in, not while the deleted one's session lives on", () => {
+    markGone({ id: "u1", plan: false });
+    signedInAfter("u1");
+    expect(isGone()).toBe(true);
+    signedInAfter("u2");
+    expect(isGone()).toBe(false);
   });
 
   it("reads anything else as nothing", () => {

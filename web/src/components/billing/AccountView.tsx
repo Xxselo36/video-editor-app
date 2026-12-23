@@ -114,7 +114,7 @@ function DeleteAccount({ shell }: { shell: boolean }) {
     <div className={cx(s.card, "mt-7")}>
       {shell ? (
         <Link href={`/app/settings#${DATA_TITLE_ID}`} className={s.row} data-testid="account-delete">
-          <span className={s.tile} data-tone="danger" aria-hidden="true">
+          <span className={s.tile} aria-hidden="true">
             <Icon icon={UserX} />
           </span>
           <Label name={t("app.settings.deleteAccount")} />

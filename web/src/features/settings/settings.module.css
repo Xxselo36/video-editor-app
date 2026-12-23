@@ -37,6 +37,7 @@
 }
 .groupTitle {
   margin: 0;
+  scroll-margin-top: 16px;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;

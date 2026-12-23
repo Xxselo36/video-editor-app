@@ -7,9 +7,13 @@ import Link from "next/link";
 import { useEffect, useSyncExternalStore } from "react";
 import { useDocumentTitle } from "@/components/DocumentTitle";
 import { PRIMARY_BUTTON, PRIMARY_STYLE, SiteShell } from "@/components/site/SiteShell";
-import { useT } from "@/i18n";
-import { forgetGone } from "@/lib/accountGone";
+import { registerEnglish, useT } from "@/i18n";
+import { enDeleting } from "@/i18n/messages/en/deleting";
+import { forgetGone } from "@/lib/accountGoneMark";
 import { screenTitle } from "@/lib/title";
+
+// (Before anything renders: these aren't in every page's English.)
+registerEnglish(enDeleting);
 
 const noSubscription = () => () => {};
 const planEnded = () => new URLSearchParams(window.location.search).has("plan");

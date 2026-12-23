@@ -22,6 +22,7 @@ import {
 } from "@/lib/auth";
 import { AUTH_REQUIRED_EVENT } from "@/lib/api";
 import { adoptLegacyLocalData, clearMe, refreshMe } from "@/lib/account";
+import { signedInAfter } from "@/lib/accountGoneMark";
 import { track } from "@/lib/analytics";
 import { PROFILE_ELEMENTS } from "./clerkProfile";
 import { clerkWords } from "./clerkWords";
@@ -132,6 +133,7 @@ function AuthBridge() {
       // drop the previous user's /me, media token and in-flight request.
       if (lastUserRef.current !== null && lastUserRef.current !== userId) clearMe();
       lastUserRef.current = userId;
+      signedInAfter(userId);
       adoptLegacyLocalData(userId);
       void getAuthToken();
       void refreshMe();

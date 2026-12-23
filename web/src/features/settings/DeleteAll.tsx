@@ -19,7 +19,8 @@ import { Button, PRESS, buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
-import { useLang, useT } from "@/i18n";
+import { registerEnglish, useLang, useT } from "@/i18n";
+import { enDeleting } from "@/i18n/messages/en/deleting";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { plural } from "@/lib/i18n/plural";
 import { refreshProjects, useLocalJobs, useProjects } from "@/features/jobs/jobsStore";
@@ -28,6 +29,8 @@ import { deleteAllIds, deleteAllRowState } from "./deleteAllState";
 import { DATA_TITLE_ID } from "./DeleteAllShell";
 import { Label } from "./parts";
 import s from "./settings.module.css";
+
+registerEnglish(enDeleting);
 
 // The dialog's actions: compact, 44 px to a finger, pressed they give a
 // little; a row that wraps rather than overflows (as ProjectDialogs).

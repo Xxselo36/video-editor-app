@@ -25,7 +25,8 @@ import { cx } from "@/components/ui/cx";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { WAYS_OUT } from "@/features/contract/entry";
-import { useLang, useT } from "@/i18n";
+import { registerEnglish, useLang, useT } from "@/i18n";
+import { enDeleting } from "@/i18n/messages/en/deleting";
 import { useMe } from "@/lib/account";
 import { useDeEn } from "@/lib/i18n/deEn";
 import { sentences } from "@/lib/i18n/sentences";
@@ -35,6 +36,8 @@ import { deleteAccount, losesBeta, runningPlan, type Asked, type RunningPlan } f
 import { leaveAccount } from "./leaveAccount";
 import { Label } from "./parts";
 import s from "./settings.module.css";
+
+registerEnglish(enDeleting);
 
 const ACTION = cx(PRESS, "pointer-coarse:min-h-11 touch-manipulation select-none");
 
@@ -75,7 +78,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const at = running ? statusRef : failed ? errorRef : told ? planRef : null;
-    at?.current?.focus({ preventScroll: true });
+    at?.current?.focus(); // (and into view, where the dialog scrolls)
   }, [running, failed, told]);
 
   const confirm = async () => {
@@ -97,16 +100,18 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
       labelledBy={titleId}
       testId="dialog-delete-account"
       initialFocus={cancelRef}
-      panelClassName={cx("w-full max-w-sm rounded-2xl p-5", s.dialog)}
+      panelClassName={cx("flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col rounded-2xl", s.dialog)}
       panelStyle={{ background: "var(--surface-1)", border: "1px solid var(--border-hover)" }}
     >
-      <div className="flex flex-col gap-3">
+      {/* With a plan it is higher than a phone that lies on its side: then the
+          text scrolls, and the buttons stay in sight. */}
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain p-5 pb-0 text-pretty">
         <h2 id={titleId} className="text-base font-semibold" style={{ color: "var(--text-strong)" }}>
           {t("app.settings.deleteAccount.title")}
         </h2>
         {plan && (
-          <div ref={planRef} tabIndex={-1} className="flex flex-col gap-3 outline-none" data-testid="delete-account-plan">
-            <p className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>
+          <div ref={planRef} tabIndex={-1} inert={running} className="flex flex-col gap-3 outline-none" data-testid="delete-account-plan">
+            <p className="text-balance text-sm font-semibold" style={{ color: "var(--text-strong)" }}>
               {t("app.settings.deleteAccount.plan")}
             </p>
             <OtherWays plan={plan} />
@@ -136,30 +141,31 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
             style={{ color: "var(--danger)" }}
             data-testid="delete-account-error"
           >
-            {failed === "failed" ? <WriteTo>{t("app.settings.deleteAccount.failed")}</WriteTo> : t(`app.settings.deleteAccount.${failed}`)}
+            {failed === "notNow" ? t("app.settings.deleteAccount.notNow") : <WriteTo>{t(`app.settings.deleteAccount.${failed}`)}</WriteTo>}
           </p>
         )}
-        <div className="mt-1 flex flex-wrap justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            className={cx(buttonClass("tint", "sm"), "disabled:opacity-60", ACTION)}
-            disabled={running}
-            onClick={onClose}
-          >
-            {t("app.projects.cancel")}
-          </button>
-          <Button
-            variant="danger"
-            size="sm"
-            disabled={running}
-            onClick={() => void confirm()}
-            data-testid="delete-account-confirm"
-            className={ACTION}
-          >
-            {t(plan ? "app.settings.deleteAccount.confirmPlan" : "app.settings.deleteAccount")}
-          </Button>
-        </div>
+      </div>
+      {/* (The long one leaves no room for the other beside it.) */}
+      <div className={cx("flex gap-2 p-5 pt-4", plan ? "flex-col" : "flex-wrap justify-end")}>
+        <button
+          ref={cancelRef}
+          type="button"
+          className={cx(buttonClass("tint", "sm"), "disabled:opacity-60", ACTION)}
+          disabled={running}
+          onClick={onClose}
+        >
+          {t("app.projects.cancel")}
+        </button>
+        <Button
+          variant="danger"
+          size="sm"
+          disabled={running}
+          onClick={() => void confirm()}
+          data-testid="delete-account-confirm"
+          className={ACTION}
+        >
+          {t(plan ? "app.settings.deleteAccount.confirmPlan" : "app.settings.deleteAccount")}
+        </Button>
       </div>
     </Dialog>
   );
@@ -176,7 +182,7 @@ function OtherWays({ plan }: { plan: RunningPlan }) {
   const end = day(plan.ends_at);
   const until = day(plan.withdraw_until);
   return (
-    <ul role="list" className="flex list-none flex-col gap-2 p-0 text-sm" style={{ color: "var(--text-body)" }}>
+    <ul role="list" className="flex list-none flex-col gap-3 p-0 text-sm pointer-coarse:gap-1" style={{ color: "var(--text-body)" }}>
       <li>
         {plan.cancelled ? (
           t("app.settings.deleteAccount.cancelled", { date: end })

@@ -23,6 +23,7 @@ import {
 } from "@/lib/auth";
 import { AUTH_REQUIRED_EVENT } from "@/lib/api";
 import { adoptLegacyLocalData, clearMe, refreshMe } from "@/lib/account";
+import { signedInAfter } from "@/lib/accountGoneMark";
 import { isTestUser, TEST_PLANS, TEST_USER_KEY, testUserHeader, type TestUser } from "./testUser";
 
 const EVENT = "cleocuts.testUser.change";
@@ -85,6 +86,7 @@ export default function MockAuthProvider({ children }: { children: React.ReactNo
         email: u?.email ?? null,
       });
       if (u) {
+        signedInAfter(u.id);
         adoptLegacyLocalData(u.id);
         void getAuthToken();
         void refreshMe();

@@ -4,8 +4,10 @@
  * out, and goes to the page that says so (/deleted). That page comes whatever
  * else fails.
  */
-import { DELETED_PATH, farewell, markGone, readGone } from "@/lib/accountGone";
+import { DELETED_PATH } from "@/lib/accountGone";
+import { markGone, readGone } from "@/lib/accountGoneMark";
 import { ACTIVE_JOBS_KEY } from "@/lib/activeJobs";
+import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
 import { getAuthState, signOutTo } from "@/lib/auth";
 import { LIBRARY_KEY } from "@/lib/library";
 import { JOBS_KEY } from "@/lib/scopedStorage";
@@ -16,19 +18,28 @@ import { PENDING_KEY, PREFS_KEY } from "@/features/start/captionDefault";
 import { controllers, retries } from "@/features/upload/uploadState";
 
 let leaving: Promise<void> | null = null;
+let planEnded = false;
 
 /** `plan`: one ended with the account. Once, however many tell of it. */
 export function leaveAccount({ plan = false }: { plan?: boolean } = {}): Promise<void> {
-  if (!leaving || plan) markGone({ id: readGone()?.id ?? getAuthState().userId, plan });
-  leaving ??= leave().finally(() => {
-    leaving = null;
-  });
+  markGone({ id: getAuthState().userId, plan });
+  planEnded ||= plan;
+  if (!leaving) {
+    leaving = leave().finally(() => {
+      leaving = null;
+      planEnded = false;
+    });
+    // So that the app here doesn't take it for a session that has ended
+    // (AppGate), also where the mark found no room.
+    window.dispatchEvent(new CustomEvent(ACCOUNT_DELETED_EVENT));
+  }
   return leaving;
 }
 
 async function leave(): Promise<void> {
-  await within(3_000, forgetAccount(getAuthState().userId));
-  const to = farewell() ?? DELETED_PATH;
+  // (Signed out already: another tab was faster.)
+  await within(3_000, forgetAccount(getAuthState().userId ?? readGone()?.id ?? null));
+  const to = planEnded || readGone()?.plan ? `${DELETED_PATH}?plan=1` : DELETED_PATH;
   // Clerk goes there itself. The session it would end may be gone already,
   // with the account: when it can't, we go.
   await within(5_000, signOutTo(to));

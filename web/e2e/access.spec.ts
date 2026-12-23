@@ -584,6 +584,9 @@ test.describe("the closed beta on the pages around the app", () => {
     await expect(page.getByRole("main").getByRole("link", { name: "Anmelden" }).first()).toHaveAttribute("href", "/sign-in");
     await expect(page.getByRole("main")).toContainText(/Geschlossene Beta: nur für freigeschaltete E.Mail-Adressen\./);
     await expect(page.locator("body")).not.toContainText(/offene[nr]? Beta|kostenlos|gratis/i);
+    const gone = page.locator("details").filter({ hasText: "Kann ich meine Videos löschen?" });
+    await gone.locator("summary").click();
+    await expect(gone).toContainText("Dein ganzes Konto löschst du in den Einstellungen unter „Deine Daten“.");
     await signedIn(page);
     await page.goto("/de");
     await expect(page.getByRole("main").getByRole("link", { name: "Editor öffnen" }).first()).toHaveAttribute("href", "/app");

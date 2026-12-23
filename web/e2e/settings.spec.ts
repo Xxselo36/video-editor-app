@@ -142,6 +142,7 @@ test("the app's language, every group in its place, the voice test, the legal pa
   }
   await expect(settings).toContainText("You're using the CleoCuts beta.");
   await expect(page.getByTestId("settings-account")).toHaveCount(0);
+  await expect(page.getByTestId("settings-delete-account")).toHaveCount(0);
   // Rows a thumb can hit.
   for (const row of await settings.locator("a, button, label").all()) {
     const box = await row.boundingBox();
@@ -149,6 +150,8 @@ test("the app's language, every group in its place, the voice test, the legal pa
   }
   await legal.getByRole("link", { name: "Imprint" }).click();
   await expect(page).toHaveURL(`${WEB}/imprint`);
+  // (Nobody has one to delete: no page that says it is gone.)
+  expect((await page.goto("/deleted"))?.status()).toBe(404);
 });
 
 test("the voice commands at a glance: five rows, each in its colour, “Cleo stop” and “Cleo go” as one", TAG, async ({ page }) => {

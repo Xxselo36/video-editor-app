@@ -2,8 +2,8 @@
 /**
  * i18n check — `npm run i18n:check` (CI: .github/workflows/web.yml).
  *
- * Reads the message files (src/i18n/messages/{lang}/{site,landing,app,editor,
- * mail}.ts, merged by {lang}/index.ts; English is the source of truth) of
+ * Reads the message files (src/i18n/messages/{lang}/{site,landing,app,deleting,
+ * editor,mail}.ts, merged by {lang}/index.ts; English is the source of truth) of
  * every language in LANGS (src/i18n/langs.ts) and checks:
  *
  *   errors (exit 1)
@@ -71,7 +71,7 @@ export function readLangs(indexSource) {
 }
 
 /** The message files of a language, one per part of the app. */
-export const PARTS = ["site", "landing", "app", "editor", "mail"];
+export const PARTS = ["site", "landing", "app", "deleting", "editor", "mail"];
 
 /**
  * { dicts: { lang: { key: message } }, parts: { lang: { part: [keys] } } }
@@ -88,8 +88,9 @@ export function loadMessages() {
     const mod = loadTs(file, cache);
     const dict = mod[lang] ?? mod.default;
     if (!dict || typeof dict !== "object") throw new Error(`${path.relative(WEB, file)} exports no "${lang}" object`);
-    // Every part's messages: English's index leaves landing.ts out (the
-    // landing registers it), the other languages merge it in.
+    // Every part's messages: English's index leaves landing.ts and
+    // deleting.ts out (whoever shows them registers them), the other
+    // languages merge them in.
     dicts[lang] = { ...dict };
     parts[lang] = {};
     for (const part of PARTS) {
