@@ -67,12 +67,6 @@ def bad_field(name: str, **limits: Any) -> HTTPException:
     return refuse(400, "invalid_payload", field=name, **limits)
 
 
-def not_built() -> HTTPException:
-    """501 while a part has only its skeleton. Nothing may be on sale before
-    the last of these is gone."""
-    return refuse(501, "not_available")
-
-
 def pdf(filename: str, content: bytes, *, inline: bool = False) -> Response:
     """A PDF as an answer. Its name is ours, never typed. The ETag (a header
     the web app may read, main's CORS) is its SHA-256: with it the

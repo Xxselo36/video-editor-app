@@ -704,6 +704,15 @@ def case_get(needs: str, key: str, conn: Any = None) -> dict[str, Any] | None:
                 conn=conn)
 
 
+def case_settled(needs: str, key: str, *, conn: Any = None) -> bool:
+    """What a case was about has settled itself: off the list, unless the
+    owner was faster."""
+    case = case_get(needs, key, conn)
+    return case is not None and declaration_note(
+        case["id"], conn=conn, where={"handled_at": None},
+        handled_at=time.time(), handled_by="system") is not None
+
+
 def cases(open_only: bool = True, since: float | None = None,
           limit: int = 200) -> list[dict[str, Any]]:
     """The dashboard's list: what needs a hand and hasn't had one, oldest

@@ -397,7 +397,7 @@ def test_withdraw_in_time(world, add_contract, days, ticks, notice, kept,
 
 def test_the_last_day_and_the_day_after(world, add_contract):
     contract = add_contract()
-    assert declarations.last_day(order_of(contract)).isoformat() == (
+    assert orders.last_day(order_of(contract)).isoformat() == (
         "2026-12-29")
     world.clock.set(at(30, 9))
     got, row = withdraw()

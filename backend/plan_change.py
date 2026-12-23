@@ -43,8 +43,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from backend import (accounts, billing, contract_deps, contract_math,
-                     contract_pdf, contract_texts, contracts, identity,
-                     mail_texts, mailer, orders, refunds)
+                     contract_texts, contracts, identity, mail_texts, mailer,
+                     orders, refunds)
 from backend.accounts import PLAN_ORDER
 from backend.auth import User
 from backend.billing import BillingProviderError
@@ -303,7 +303,7 @@ def _add_tx(conn: Any, offer: _Offer, ticks: dict[str, str], address: str,
         "carry_minutes": offer.carry if quote else None,
         "proration_at": quote.proration_at if quote else None,
         "email": address, "email_norm": identity.normalize_email(address),
-        "token": token, "texts": offer.page,
+        "token": token, "texts": orders.texts_to_store(offer.page, conn),
         "texts_version": offer.page["version"], "ticks": ticks,
         "ordered_at": now, "pay_until": now + PAY_WINDOW_S,
         "subscription_id": was["subscription_id"],
@@ -414,12 +414,23 @@ def _waits(order: dict[str, Any], sub: dict[str, Any], inv: dict[str, Any]
     mail = mail_texts.order_received({**order, "pay_url": url,
                                       "pay_until": until})
 
-    def _do(conn: Any) -> str | None:
+    def _do(conn: Any) -> None:
         got = contracts.order_note(
             order["id"], conn=conn, where={"state": "open", "pay_url": None},
             pay_url=url, pay_until=until, invoice_id=billing._obj_id(inv))
-        return got and _queue(conn, got, "order_received", "received", mail)
-    _send(accounts._tx(_do))
+        if got is None:
+            return
+        try:
+            mailer.enqueue_tx(
+                conn, "order_received", got["email"] or "", mail,
+                key=f"received:{got['id']}", user_id=got["user_id"],
+                order_id=got["id"])
+        except mailer.MailRefused as e:
+            # The page itself has the address of the approval.
+            _error(f"change {got['id']}: the mail order_received can't be "
+                   f"sent ({e})")
+    accounts._tx(_do)
+    billing._guarded("mail", lambda: orders.send_received(order["id"]))
 
 
 def _paid(order: dict[str, Any], facts: billing.InvoiceFacts) -> None:
@@ -439,23 +450,19 @@ def _paid(order: dict[str, Any], facts: billing.InvoiceFacts) -> None:
     if facts.start is not None and contract.get("period_start"):
         fields["carry_minutes"] = accounts._tx(lambda conn: _minutes_tx(
             conn, contract, *_days(order), facts.start)[0])
-    after = {**order, **fields, "state": "paid"}
-    mail = mail_texts.plan_change(after, contract)
-    name, pdf = contract_pdf.contract(after, contract)
+    made = orders.papers({**order, **fields, "state": "paid"}, contract)
 
-    def _do(conn: Any) -> str | None:
+    def _do(conn: Any) -> None:
         contracts.lock_tx(conn, user_id=order["user_id"],
                           sub_id=order["subscription_id"])
         got = contracts.order_move(
             order["id"], "open", "paid", conn=conn, tries=0,
-            next_at=now + _AGAIN_S[0],
-            pdf_sha256=contracts.document_put(pdf, name, conn=conn),
-            **fields)
-        if got is None:
-            return None
-        _drop_booked_tx(conn, got)
-        return _queue(conn, got, "plan_change", "change", mail)
-    _send(accounts._tx(_do))
+            next_at=now + _AGAIN_S[0], **fields)
+        if got is not None:
+            _drop_booked_tx(conn, got)
+            orders.papers_tx(conn, got, made)
+    accounts._tx(_do)
+    billing._guarded("mail", lambda: orders.send_contract(order["id"]))
 
 
 def _settle_smaller(order: dict[str, Any], sub: dict[str, Any]) -> None:
@@ -469,27 +476,28 @@ def _settle_smaller(order: dict[str, Any], sub: dict[str, Any]) -> None:
         return
     starts_at = _period_end(sub) or order["effective_at"]
     contract = contracts.contract_get(order["subscription_id"]) or {}
-    after = {**order, "effective_at": starts_at, "state": "booked"}
-    mail = mail_texts.plan_change(after, contract)
-    name, pdf = contract_pdf.contract(after, contract)
+    made = orders.papers({**order, "effective_at": starts_at,
+                          "state": "booked"}, contract)
 
-    def _do(conn: Any) -> str | None:
+    def _do(conn: Any) -> None:
         contracts.lock_tx(conn, user_id=order["user_id"],
                           sub_id=order["subscription_id"])
         if contracts.order_get(order["id"], conn)["state"] != "open":
-            return None
+            return
         _drop_booked_tx(conn, order)
         got = contracts.order_move(
-            order["id"], "open", "booked", conn=conn, tries=0, next_at=None,
-            effective_at=starts_at, session_over=True,
-            pdf_sha256=contracts.document_put(pdf, name, conn=conn))
+            order["id"], "open", "booked", conn=conn, tries=0,
+            # The loop looks once more: at a mail that couldn't be made.
+            next_at=time.time() + _AGAIN_S[0],
+            effective_at=starts_at, session_over=True)
+        orders.papers_tx(conn, got, made)
         is_ = contracts.contract_get(order["subscription_id"], conn) or {}
         if is_.get("plan") == order["plan"]:
             # The renewal was faster than we were.
             contracts.order_move(order["id"], "booked", "done", conn=conn,
                                  active_at=time.time())
-        return _queue(conn, got, "plan_change", "change", mail)
-    _send(accounts._tx(_do))
+    accounts._tx(_do)
+    billing._guarded("mail", lambda: orders.send_contract(order["id"]))
 
 
 def _drop_booked_tx(conn: Any, order: dict[str, Any]) -> None:
@@ -504,28 +512,6 @@ def _drop_booked_tx(conn: Any, order: dict[str, Any]) -> None:
 def _close(order: dict[str, Any], reason: str) -> None:
     contracts.order_move(order["id"], "open", "closed", end_reason=reason,
                          session_over=True)
-
-
-def _queue(conn: Any, order: dict[str, Any], kind: str, key: str,
-           mail: mailer.Mail) -> str | None:
-    """Queue an order's mail; its id. One the outbox won't take must not
-    undo a payment we were just told of: it is the owner's then."""
-    try:
-        return mailer.enqueue_tx(
-            conn, kind, order["email"] or "", mail,
-            key=f"{key}:{order['id']}", user_id=order["user_id"],
-            order_id=order["id"])["id"]
-    except mailer.MailRefused:
-        contracts.case_add("mail_failed", key=f"{kind}:{order['id']}",
-                           user_id=order["user_id"], order_id=order["id"],
-                           subscription_id=order["subscription_id"],
-                           conn=conn)
-        return None
-
-
-def _send(mail_id: str | None) -> None:
-    if mail_id is not None:
-        billing._guarded("mail", lambda: mailer.deliver(mail_id))
 
 
 # ── the new plan starts ──────────────────────────────────────────────
@@ -554,6 +540,7 @@ def unlock(order_id: str) -> bool:
         carried = _start_minutes_tx(conn, order, contract)
         contracts.grant_tx(conn, order["subscription_id"], order, at=now,
                            start=order["effective_at"])
+        contracts.case_settled("not_unlocked", order_id, conn=conn)
         return contracts.order_move(order_id, "paid", "done", conn=conn,
                                     active_at=now, **carried) is not None
     order = contracts.order_get(order_id)
@@ -1012,7 +999,8 @@ def _outside_order(contract: dict[str, Any], kind: str, plan: str,
             "from_plan": contract["plan"], "price_id": price_id,
             "amount": amount, "currency": "EUR", "email": email,
             "email_norm": identity.normalize_email(email or ""),
-            "token": contracts.new_id("t"), "texts": page,
+            "token": contracts.new_id("t"),
+            "texts": orders.texts_to_store(page, conn),
             "texts_version": page["version"], "ticks": {},
             "ordered_at": now, "pay_until": now + PAY_WINDOW_S,
             "subscription_id": contract["subscription_id"],
@@ -1150,11 +1138,23 @@ def _step(order: dict[str, Any], now: float) -> bool:
         return got is not None and got["state"] != "open"
     if order["state"] == "closed":
         return shut(order)
+    if order["state"] == "booked" and not orders.make_papers(order["id"]):
+        # No mail yet, so the days to withdraw haven't begun. Nothing else
+        # waits for it.
+        if now - order["ordered_at"] >= _STUCK_S:
+            contracts.case_add(
+                "mail_failed", key=order["id"], user_id=order["user_id"],
+                order_id=order["id"], now=now,
+                subscription_id=order["subscription_id"],
+                numbers={"kind": "plan_change"})
+        return False
     if order["state"] != "paid":
         contracts.order_note(order["id"], where={"state": order["state"]},
                              next_at=None)
         return False
-    if order["notice_at"] is not None and unlock(order["id"]):
+    if order["notice_at"] is None:
+        orders.make_papers(order["id"])
+    elif unlock(order["id"]):
         return True
     if now - order["paid_at"] >= _STUCK_S:
         contracts.case_add("not_unlocked", key=order["id"],

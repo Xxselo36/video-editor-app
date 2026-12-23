@@ -124,7 +124,10 @@ def test_lena(lena):
     assert (order["due"], order["paid_amount"], order["credit"],
             order["credit_days"], order["month_days"],
             order["carry_minutes"]) == (4677, 4677, 2322, 24, 31, 10)
-    assert order["from_plan"] == "pro" and order["texts"] == page
+    assert order["from_plan"] == "pro"
+    # The page to the letter, and which terms and notice were in force.
+    legal = order["texts"].pop("legal")
+    assert order["texts"] == page and contracts.document_get(legal)
     assert set(order["ticks"]) == {"start_now", "exports", "deletion"}
     assert order["effective_at"] == contract["period_start"] == time.time()
     assert contract["period_end"] == accounts.add_months(time.time(), 1)
@@ -280,6 +283,38 @@ def test_paid_and_stuck_is_on_the_list(lena, clock):
     loop(clock, 4000)
     assert contracts.case_get("not_unlocked", lena.order["id"])
     assert plan() == "pro"
+    # They save the PDF after all: started, and off the list by itself.
+    accounts._tx(lambda c: contracts.notice_tx(
+        c, lena.order["id"], time.time(), "pdf"))
+    mailer.unlock(lena.order["id"])
+    assert plan() == "studio"
+    assert contracts.case_get("not_unlocked", lena.order["id"])["handled_at"]
+
+
+@pytest.mark.parametrize("target", ["studio", "starter"])
+def test_paid_counts_when_its_papers_fail(lena, clock, monkeypatch, target):
+    """The mail and the PDF can't be made: that Stripe has carried it out
+    is written down all the same, and they are made later."""
+    lena.at(7)
+
+    def boom(*a, **k):
+        raise RuntimeError("no page")
+    with monkeypatch.context() as m:
+        m.setattr(orders.mail_texts, "plan_change", boom)
+        m.setattr(orders.contract_pdf, "contract", boom)
+        click(target)
+        loop(clock, 61)
+        assert lena.order["state"] == (
+            "paid" if target == "studio" else "booked")
+        assert lena.order["notice_at"] is None and plan() == "pro"
+        assert lena.mail.sent == []
+        loop(clock, 4000)
+        assert [c["needs"] for c in contracts.cases()] == [
+            "not_unlocked" if target == "studio" else "mail_failed"]
+    loop(clock, 3700)
+    assert lena.order["notice_at"] and lena.order["pdf_sha256"]
+    assert len(lena.mail.sent) >= 1
+    assert plan() == ("studio" if target == "studio" else "pro")
 
 
 # ── once ─────────────────────────────────────────────────────────────
@@ -465,6 +500,11 @@ def refunds_():
                 "id"])]
 
 
+def _went_back(lena):
+    """Cents that left Stripe."""
+    return sum(r["amount"] for r in lena.stripe.refunds.values())
+
+
 @pytest.mark.parametrize("cancelled", [False, True])
 def test_withdrawn_in_the_moment_it_was_paid(lena, client, clock, cancelled):
     """All of it goes back, and the contract is what it was: the old plan,
@@ -478,7 +518,8 @@ def test_withdrawn_in_the_moment_it_was_paid(lena, client, clock, cancelled):
         before = lena.contract
     lena.stripe.before("/void", lambda: lena.stripe.approve(lena.sub))
     assert plan_change.shut(closed(lena))
-    assert refunds_() == [("late_payment", 4677, "planned")]
+    assert refunds_() == [("late_payment", 4677, "done")]
+    assert _went_back(lena) == 4677
     assert refused(plan_change.undo_upgrade, lena.order["id"], clock.now
                    )[:2] == (409, "conflict")
     assert lena.order["session_over"] and lena.order["next_at"] is None
@@ -503,7 +544,8 @@ def test_closed_while_stripe_was_asked(lena, clock):
                        lambda: closed(lena))
     got = click("studio")
     assert got["order"]["state"] == "closed"
-    assert refunds_() == [("late_payment", 4677, "planned")]
+    assert refunds_() == [("late_payment", 4677, "done")]
+    assert _went_back(lena) == 4677
     assert plan() == "pro" and lena.price == PRICES["pro"]
     assert lena.mail.sent == []
 
@@ -539,7 +581,8 @@ def test_a_smaller_plan_from_the_next_month_on(lena, client, clock):
     assert lena.order["effective_at"] == lena.contract["period_end"]
     assert lena.order["due"] == 0
     assert [m.subject for m in lena.mail.sent] == [
-        "Dein Tarifwechsel: Starter, 11,99 € im Monat"]
+        "Dein Tarifwechsel: Starter ab 10. Februar 2027, "
+        "11,99 € im Monat"]
     assert plan_change.unlock(lena.order["id"])
     clock.set(lena.contract["period_end"] + 60)
     lena.stripe.renew(lena.sub)
@@ -751,7 +794,8 @@ def test_withdrawing_the_change(lena, client, clock):
     refund = contracts.refund_get(got["refund"])
     assert (refund["reason"], refund["amount"], refund["state"],
             refund["declaration_id"]) == (
-                "change_withdrawn", 3097, "planned", decl["id"])
+                "change_withdrawn", 3097, "done", decl["id"])
+    assert _went_back(lena) == 3097
     assert contracts.order_get(order)["end_reason"] == "withdrawn"
     assert plan() == "pro" and lena.contract["amount"] == 2999
     assert lena.contract["period_end"] == clock.now + 24 * DAY
@@ -790,7 +834,8 @@ def test_withdrawing_while_stripe_is_down(lena, clock):
     assert lena.price == PRICES["pro"]
     assert (lena.stripe.subs[lena.sub]["trial_end"]
             == lena.contract["period_end"] == START + 33 * DAY)
-    assert refunds_() == [("change_withdrawn", 4677 - 452, "planned")]
+    assert refunds_() == [("change_withdrawn", 4677 - 452, "done")]
+    assert _went_back(lena) == 4677 - 452
     assert len(contracts.orders_of("user_a")) == 2
 
 

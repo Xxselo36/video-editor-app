@@ -615,7 +615,7 @@ def _paid(order: dict[str, Any], session: dict[str, Any],
              "buyer_email": _line(who.get("email")) or order["email"]}
     buyer["email_norm"] = (identity.normalize_email(buyer["buyer_email"])
                            or order["email_norm"])
-    papers = _papers({**fresh, **paid, "state": "paid"}, {
+    made = papers({**fresh, **paid, "state": "paid"}, {
         **contract, **buyer, "period_start": facts.start,
         "period_end": facts.end})
 
@@ -632,7 +632,7 @@ def _paid(order: dict[str, Any], session: dict[str, Any],
             conn, sub_id, reason=facts.reason, start=facts.start,
             end=facts.end, plan=facts.plan, price_id=facts.price_id,
             amount=facts.amount, now=now)
-        _papers_tx(conn, got, papers)
+        papers_tx(conn, got, made)
         return got
     if accounts._tx(_do) is None:
         # Closed, or its contract ended, in the last moment: the money goes
@@ -642,7 +642,7 @@ def _paid(order: dict[str, Any], session: dict[str, Any],
                 not fresh["session_over"]):
             _money_back(fresh, sub_id, facts, "late_payment")
         return
-    _send_contract(order_id)
+    send_contract(order_id)
 
 
 def _line(value: Any) -> str | None:
@@ -664,31 +664,38 @@ def _has_other_plan(user_id: str, sub_id: str) -> bool:
     return False
 
 
-# The contract mail and the contract's PDF, as far as they could be made.
-_Papers = tuple[mailer.Mail | None, tuple[str, bytes] | None]
+# ── the contract mail and its PDF (shared with changing the plan) ────
+
+# The mail and the contract's PDF, as far as they could be made.
+Papers = tuple[mailer.Mail | None, tuple[str, bytes] | None]
 
 
-def _papers(order: dict[str, Any], contract: dict[str, Any]) -> _Papers:
+def papers(order: dict[str, Any], contract: dict[str, Any]) -> Papers:
     """Made before the transaction (it takes half a second). One that can't
-    be made is an ERROR line and the loop's to repeat: that somebody paid
-    is written down whatever happens."""
-    return (billing._guarded("contract mail",
-                             lambda: mail_texts.contract(order, contract)),
+    be made is an ERROR line and the loop's to repeat (make_papers): that
+    somebody paid is written down whatever happens."""
+    write = (mail_texts.contract if order["kind"] == "new"
+             else mail_texts.plan_change)
+    return (billing._guarded("contract mail", lambda: write(order, contract)),
             billing._guarded("contract PDF",
                              lambda: contract_pdf.contract(order, contract)))
 
 
-def _papers_tx(conn: Any, order: dict[str, Any], papers: _Papers) -> None:
-    mail, pdf = papers
+def papers_tx(conn: Any, order: dict[str, Any], made: Papers) -> None:
+    """Keep the PDF and queue the mail, in the transaction that says the
+    order is paid (or a smaller plan booked). Once, however often."""
+    mail, pdf = made
     if pdf is not None and order["pdf_sha256"] is None:
         contracts.order_note(
             order["id"], conn=conn, where={"pdf_sha256": None},
             pdf_sha256=contracts.document_put(pdf[1], pdf[0], conn=conn))
     if mail is not None:
         try:
-            mailer.enqueue_tx(conn, "contract", order["email"], mail,
-                              key=f"contract:{order['id']}",
-                              user_id=order["user_id"], order_id=order["id"])
+            mailer.enqueue_tx(
+                conn, CONTRACT_MAIL[order["kind"]], order["email"] or "",
+                mail, key=("contract:" if order["kind"] == "new"
+                           else "change:") + order["id"],
+                user_id=order["user_id"], order_id=order["id"])
         except mailer.MailRefused as e:
             # Refused before anything was written. The customer paid all
             # the same: the page offers the PDF, and after an hour the case
@@ -696,10 +703,35 @@ def _papers_tx(conn: Any, order: dict[str, Any], papers: _Papers) -> None:
             _error(f"{order['id']}: the contract mail can't be sent ({e})")
 
 
-def _send_contract(order_id: str) -> None:
-    mail = contracts.mail_for("contract", order_id=order_id)
-    if mail is not None and mail["state"] in ("queued", "sending"):
+def send_contract(order_id: str) -> None:
+    """Send an order's contract mail now, if it still has to go."""
+    order = contracts.order_get(order_id)
+    mail = order and contracts.mail_for(CONTRACT_MAIL[order["kind"]],
+                                        order_id=order_id)
+    if mail and mail["state"] in ("queued", "sending"):
         mailer.deliver(mail["id"])
+
+
+def make_papers(order_id: str) -> bool:
+    """The mail or the PDF of a paid or booked order couldn't be made, or
+    the mail was refused before it was queued: make what is missing and
+    send it. True when both are there. For the loop, and the owner's
+    "retry"."""
+    order = contracts.order_get(order_id)
+    if order is None or order["state"] not in ("paid", "booked"):
+        return True
+
+    def missing() -> bool:
+        return (contracts.mail_for(CONTRACT_MAIL[order["kind"]],
+                                   order_id=order_id) is None
+                or (contracts.order_get(order_id) or order)["pdf_sha256"]
+                is None)
+    if not missing():
+        return True
+    made = papers(order, _contract_row(order))
+    accounts._tx(lambda conn: papers_tx(conn, order, made))
+    send_contract(order_id)
+    return not missing()
 
 
 def unlock(order_id: str) -> bool:
@@ -727,10 +759,7 @@ def unlock(order_id: str) -> bool:
             return False
         contracts.grant_tx(conn, sub_id, got, at=now)
         # It was on the owner's list for being late: settled by itself.
-        case = contracts.case_get("not_unlocked", order_id, conn)
-        if case is not None and case["handled_at"] is None:
-            contracts.declaration_note(case["id"], conn=conn, handled_at=now,
-                                       handled_by="system")
+        contracts.case_settled("not_unlocked", order_id, conn=conn)
         return True
     if accounts._tx(_do):
         print(f"[orders] {order_id} unlocked ({order['notice_how']})",
@@ -928,11 +957,7 @@ def _do_due(order: dict[str, Any], now: float) -> None:
         if order["notice_at"] is not None:
             unlock(order_id)
         else:
-            if (contracts.mail_for("contract", order_id=order_id) is None
-                    or order["pdf_sha256"] is None):
-                papers = _papers(order, _contract_row(order))
-                accounts._tx(lambda conn: _papers_tx(conn, order, papers))
-                _send_contract(order_id)
+            make_papers(order_id)
             if now - (order["paid_at"] or now) >= _LATE_S:
                 if contracts.case_add(
                         "not_unlocked", key=order_id, user_id=order["user_id"],

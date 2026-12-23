@@ -7,7 +7,8 @@ import time
 
 import pytest
 
-from backend import accounts, billing, contracts, declarations, plan_change
+from backend import (accounts, billing, contracts, declarations, orders,
+                     plan_change)
 from conftest import OWNER_EMAIL
 from test_declarations import (JAN_15, LENA, at, came_back, cancel,
                                change, fresh, granted, loop, open_needs,
@@ -309,11 +310,34 @@ def test_paid_and_never_unlocked(owner, world, add_contract, monkeypatch):
                        subscription_id=contract["subscription_id"])
     [row] = owner.list()
     assert row["actions"] == ["retry", "end_now", "dismiss"]
+    world.mail.down = True
     owner.act(row["id"], "retry")
     assert open_needs() == ["not_unlocked"]     # still nothing sent
     done = owner.act(row["id"], "end_now")
     assert done["refund"]["amount"] == 2999 and came_back(world) == 2999
     assert open_needs() == []
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_paid_and_unlocked_by_the_button(owner, world, add_contract, queued):
+    """The mail is there and waits, or it couldn't even be made: "retry"
+    sends it now, the plan starts, the row is gone."""
+    contract = add_contract(notice=False, unlocked=False)
+    order = order_of(contract)
+    contracts.case_add("not_unlocked", key=order["id"], user_id="user_a",
+                       order_id=order["id"],
+                       subscription_id=contract["subscription_id"])
+    if queued:
+        world.mail.down = True
+        assert orders.make_papers(order["id"])
+        assert contracts.mail_for("contract", order_id=order["id"])[
+            "state"] == "queued"
+        world.mail.down = False
+    assert granted() is None
+    owner.act(owner.list()[0]["id"], "retry")
+    assert granted() == "pro" and open_needs() == []
+    assert [m.subject.split(":")[0] for m in world.mail.sent] == [
+        "Dein CleoCuts-Vertrag"]
 
 
 def test_a_change_is_undone(owner, world, add_contract, monkeypatch):

@@ -676,18 +676,9 @@ def _anchor(sub: dict[str, Any]) -> float | None:
         return None
 
 
-def last_day(order: dict[str, Any]) -> date | None:
-    """The last day to withdraw an order (contract_math.last_withdraw_day):
-    a smaller plan counts from click and notice, everything else also from
-    the unlocking. None: the time hasn't begun to run."""
-    moments = [order["ordered_at"], order["notice_at"]]
-    if order["kind"] != "downgrade":
-        moments.append(order["active_at"])
-    return contract_math.last_withdraw_day(*moments)
-
-
 def _in_time(order: dict[str, Any], received: float) -> bool:
-    return contract_math.in_time(received, last_day(order))
+    from backend import orders
+    return contract_math.in_time(received, orders.last_day(order))
 
 
 def settlement(order: dict[str, Any], contract: dict[str, Any],
@@ -799,6 +790,8 @@ def undo_contract_tx(conn: Any, decl_id: str, order: dict[str, Any],
         if o["invoice_id"]]
     sent = [r["id"] for r in planned if r is not None]
     todo.extend(["refund", r] for r in sent)
+    for o in orders:        # what never started needn't any more
+        contracts.case_settled("not_unlocked", o["id"], conn=conn)
     if _renewed(order, contract) and _in_time(order, received):
         # Paid again before the withdrawal, which only a notice that came
         # weeks late allows: that month goes back whole.
@@ -970,11 +963,7 @@ def _apply(decl_id: str) -> bool:
     contracts.declaration_note(decl_id, where={"state": "new"},
                                state="applied", applied_at=time.time(),
                                next_at=None, last_error=None)
-    failed = contracts.case_get("stripe_failed", decl_id)
-    if failed is not None:
-        contracts.declaration_note(
-            failed["id"], where={"handled_at": None}, handled_by="system",
-            handled_at=time.time())
+    contracts.case_settled("stripe_failed", decl_id)
     return True
 
 
@@ -1452,8 +1441,10 @@ def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
     n, needs, ok = row["numbers"] or {}, row["needs"], True
     if needs == "refund_failed":
         refunds.retry(n["refund_id"])
-    elif needs == "mail_failed":
+    elif needs == "mail_failed" and n.get("mail_id"):
         mailer.retry(n["mail_id"])
+    elif needs == "mail_failed":        # it couldn't even be made
+        ok = orders.make_papers(row["order_id"])
     elif needs == "stripe_failed":
         ok = apply(n["declaration_id"])
     else:
@@ -1463,6 +1454,8 @@ def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
                                       order_id=order["id"])
             if mail is not None:
                 mailer.retry(mail["id"])
+            else:
+                orders.make_papers(order["id"])
         elif order is not None:
             mailer.unlock(order["id"])
         ok = (contracts.order_get(row["order_id"]) or {}).get(
@@ -1470,7 +1463,8 @@ def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
     if ok:
         got = contracts.declaration_note(row["id"],
                                          where={"handled_at": None}, **done)
-        if got is None and needs != "stripe_failed":
+        # These two settle themselves once it worked (contracts.case_settled).
+        if got is None and needs not in ("stripe_failed", "not_unlocked"):
             raise contract_deps.refuse(409, "conflict")
 
 
