@@ -3,8 +3,8 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as account from "@/lib/account";
-import { act, caseNow, deleteAccount, enterDeclaration, getCases, giveExport, giveMinutes } from "./contracts";
-import { CASE_ACTIONS, NEEDS } from "./types";
+import { act, caseNow, deleteAccount, enterDeclaration, getCases, giveExport, giveMinutes, setSale } from "./contracts";
+import { CASE_ACTIONS, NEEDS, SALE_MISSING } from "./types";
 
 let sent: { path: string; method: string; body: unknown }[] = [];
 
@@ -45,6 +45,7 @@ describe("the owner's calls", () => {
     expect(await giveMinutes("user_1", 30, "now", "Ausfall", who.token)).toEqual([]);
     expect(await giveExport("job1", who.token)).toBe(1);
     expect((await deleteAccount("user_1")).done).toBe(true);
+    await setSale(false);
     expect(sent.map((s) => [s.path, s.body])).toEqual([
       ["/admin/contracts/act", { id: "d_1", action: "end_now", amount: 2032, note: "angerufen" }],
       ["/admin/contracts/act", { id: "d_2", action: "dismiss" }],
@@ -52,6 +53,7 @@ describe("the owner's calls", () => {
       ["/admin/credits/minutes", { user_id: "user_1", minutes: 30, period: "now", reason: "Ausfall", token: who.token }],
       ["/admin/credits/export", { job_id: "job1", token: who.token }],
       ["/admin/accounts/delete", { user_id: "user_1", confirm: true }],
+      ["/admin/sale", { open: false }],
     ]);
   });
 
@@ -79,12 +81,17 @@ describe("the owner's calls", () => {
 });
 
 describe("the server's words", () => {
-  const python = readFileSync(new URL("../../../../backend/declarations.py", import.meta.url), "utf8");
+  const source = (file: string) => readFileSync(new URL(`../../../../backend/${file}`, import.meta.url), "utf8");
+  const python = source("declarations.py");
   const strings = (source: string | undefined) => [...(source ?? "").matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
 
   it("every reason a case is on the list", () => {
     // (Read from backend/declarations.py, so a new one fails here first.)
     expect(strings(/^NEEDS = \(([\s\S]*?)\)$/m.exec(python)?.[1])).toEqual([...NEEDS]);
+  });
+
+  it("everything the sale can still lack", () => {
+    expect(strings(/^SALE_MISSING = \(([\s\S]*?)\)$/m.exec(source("orders.py"))?.[1])).toEqual([...SALE_MISSING]);
   });
 
   it("every button", () => {

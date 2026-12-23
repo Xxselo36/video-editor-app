@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import BackgroundTasks, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from backend import (accounts, contract_deps, contract_pdf, contracts,
+from backend import (accounts, billing, contract_deps, contract_pdf, contracts,
                      identity, operator_data, orders, terms_text)
 from backend.auth import User
 from backend.contract_deps import json_body, signed_in
@@ -89,11 +89,11 @@ async def _readable(request: Request) -> None:
     (texts-rules.md 3, LG Düsseldorf 12 O 166/23), so nothing unfinished
     and nothing before the sale is public: 404 not_available.
 
-    With a sandbox key only the testers, signed in. With a live key
-    everybody, once our name and the texts are complete and something can
-    be ordered; from the first order on for good, also while selling is
-    paused."""
-    if accounts.test_mode():
+    Before the sale has started, and with a sandbox key, only the testers,
+    signed in (billing.testers_only). Then everybody, once our name and the
+    texts are complete and something can be ordered; from the first order on
+    for good, also while selling is paused."""
+    if await run_in_threadpool(billing.testers_only):
         user = await contract_deps.maybe_user(request)
         if user is None or not await run_in_threadpool(_tester, user):
             raise contract_deps.refuse(404, "not_available")

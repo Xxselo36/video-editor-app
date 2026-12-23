@@ -155,6 +155,7 @@ _NEW = (
     ("GET", "/admin/contracts?view=open", None),
     ("POST", "/admin/contracts/act", {"id": "d_1", "action": "dismiss"}),
     ("POST", "/admin/contracts/enter", _FORM),
+    ("POST", "/admin/sale", {"open": True}),
     ("POST", "/admin/credits/minutes", {"user_id": "user_a", "minutes": 5}),
     ("POST", "/admin/credits/export", {"job_id": "j1"}),
     ("POST", "/admin/accounts/delete", {"user_id": "user_a",

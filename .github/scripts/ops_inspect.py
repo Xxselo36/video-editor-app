@@ -6,7 +6,8 @@ disk of CLEO_TMP_ROOT, what the jobs in flight reserve, what a
 in-flight entries, the upload-start rate, the CLEO_* limits in effect
 (with whom they hold), the states of the providers' API keys and the
 newest upload refusals (upload_refused events) — then a short
-diagnosis.
+diagnosis, how jobs ended today, the task queue, and whether signing in
+works and somebody holds access (GET /admin/overview).
 
 Env: CLEO_ADMIN_TOKEN (required), CLEO_API (default
 https://api.cleocuts.com).
@@ -363,6 +364,45 @@ def storage_rule(r) -> list[str]:
     return lines
 
 
+def few(n) -> str:
+    """How many accounts, for a public log: exact up to nine."""
+    if isinstance(n, int) and not isinstance(n, bool) and n > 9:
+        return "10 or more"
+    return safe(n)
+
+
+def access(o) -> list[str]:
+    """GET /admin/overview: does signing in work, does anybody hold
+    access, and can the sale start (switches, counts and codes only)."""
+    lines = ["== sign-in, access and sale =="]
+    if not isinstance(o, dict):
+        return lines + ["  not available"]
+    sw, who = o.get("switches") or {}, o.get("identity") or {}
+    lines.append(f"  sign-in {safe(sw.get('auth'))}, access gate "
+                 f"{safe(sw.get('access_gate'))}, cost guard "
+                 f"{safe(sw.get('cost_guard'))}, billing {safe(sw.get('billing'))}")
+    lines.append(f"  addresses looked up at: {safe(who.get('source'))}, owner "
+                 f"set: {safe(who.get('owner_configured'))}, failed lookups in "
+                 f"the last hour: {safe(who.get('lookup_failures_1h'))}")
+    u, b = o.get("users") or {}, o.get("beta") or {}
+    lines.append(f"  accounts: {few(u.get('total'))}, seen in 7 days "
+                 f"{few(u.get('seen_7d'))}, with access {few(u.get('with_access'))}")
+    lines.append(f"  beta list: {few(b.get('pending'))} not signed in yet, "
+                 f"{few(b.get('active'))} active, {few(b.get('expired'))} over, "
+                 f"{few(b.get('removed'))} removed")
+    warned = [safe(w.get("code")) for w in o.get("warnings") or []
+              if isinstance(w, dict)]
+    lines.append(f"  warnings on the dashboard: {', '.join(warned) or 'none'}")
+    sale = o.get("sale")
+    if isinstance(sale, dict):
+        missing = [safe(m) for m in sale.get("missing") or []]
+        lines.append(f"  sale: {safe(sale.get('state'))} ({safe(sale.get('mode'))}"
+                     f"), missing: {', '.join(missing) or 'nothing'}")
+    else:
+        lines.append("  sale: not set up (no Stripe key)")
+    return lines
+
+
 def sqlite_copy(s) -> str:
     """The SQLite file the cutover to Postgres left on the volume."""
     head = "  SQLite file from before the cutover: "
@@ -400,7 +440,8 @@ def main() -> int:
     lines = report(body)
     _, metrics = get(token, "/admin/metrics?days=1")
     _, q = get(token, "/admin/queue")
-    lines += reliability(metrics) + queue(q)
+    _, o = get(token, "/admin/overview")
+    lines += reliability(metrics) + queue(q) + access(o)
     for line in lines:
         print(line, flush=True)
     summary("```\n" + "\n".join(lines) + "\n```")

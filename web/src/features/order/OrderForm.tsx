@@ -57,7 +57,7 @@ export function OrderForm({
   const id = useId();
   const { say, lang } = useSay();
   const { me } = useMe();
-  const testKey = useBillingConfig()?.test_mode === true;
+  const testers = useBillingConfig()?.testers_only === true;
   // Never ticked beforehand, nor by the browser.
   const [ticks, setTicks] = useState<Partial<Record<TickKey, boolean>>>({});
   const [missing, setMissing] = useState<TickKey[]>([]);
@@ -139,7 +139,7 @@ export function OrderForm({
                     <div key={key}>
                       <dt>{label}</dt>
                       <dd>
-                        <Parts parts={parts} testKey={testKey} onError={(e) => setSaid(inWords(e))} />
+                        <Parts parts={parts} testers={testers} onError={(e) => setSaid(inWords(e))} />
                       </dd>
                     </div>
                   ),
@@ -150,7 +150,7 @@ export function OrderForm({
             ({ key, label, parts }) =>
               !label && (
                 <p key={key} className={s.legal}>
-                  <Parts parts={parts} testKey={testKey} onError={(e) => setSaid(inWords(e))} />
+                  <Parts parts={parts} testers={testers} onError={(e) => setSaid(inWords(e))} />
                 </p>
               ),
           )}
@@ -272,15 +272,15 @@ function PriceLine({ children }: { children: string }) {
  *  the ticks. */
 function Parts({
   parts,
-  testKey,
+  testers,
   onError,
 }: {
   parts: TextPart[];
-  testKey: boolean;
+  testers: boolean;
   onError: (e: unknown) => void;
 }) {
-  // With a test key the plain link answers nobody: a tester gets the file
-  // with the sign-in.
+  // While only testers can buy the plain link answers nobody: they get the
+  // file with the sign-in.
   const withSignIn = async (e: MouseEvent, href: string) => {
     e.preventDefault();
     try {
@@ -299,7 +299,7 @@ function Parts({
         target="_blank"
         rel="noopener"
         className={LINK}
-        onClick={testKey && part.href.startsWith("/billing/") ? (e) => void withSignIn(e, part.href) : undefined}
+        onClick={testers && part.href.startsWith("/billing/") ? (e) => void withSignIn(e, part.href) : undefined}
       >
         {part.text}
       </a>

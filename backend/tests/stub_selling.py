@@ -35,7 +35,8 @@ import fakes
 from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
                      contract_math, contracts, declarations, guard, identity,
-                     mailer, orders, plan_change, stripe_setup)
+                     mailer, orders, plan_change, sale_switch, stripe_setup,
+                     stripe_store)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
@@ -200,9 +201,11 @@ class Selling:
             self._set(name, was)
         self._before.clear()
 
-    def switch_on(self, sandbox: bool) -> None:
+    def switch_on(self, sandbox: bool, started: bool = True) -> None:
         for name, value in _settings(self.web, sandbox).items():
             self._set(name, value)
+        if started:                     # by the owner, for everybody
+            sale_switch.put(True, time.time(), "owner")
 
     def reset(self) -> None:
         """As the stub started: off, nobody has ever ordered, Stripe and the
@@ -213,7 +216,8 @@ class Selling:
             accounts._tx(lambda conn, t=table: conn.execute(
                 f"DELETE FROM {t}"))
         accounts._tx(lambda conn: conn.execute(
-            "DELETE FROM meta WHERE key = ?", (plan_change._COMPARED,)))
+            "DELETE FROM meta WHERE key IN (?, ?)",
+            (plan_change._COMPARED, "sale")))
         self._new_fakes()
         self._forget()
 
@@ -222,7 +226,8 @@ class Selling:
         """What this process has kept in mind."""
         billing._price_cache.clear()
         billing._refresh_tried.clear()
-        for module in (orders, contract_deps, mailer, stripe_setup):
+        for module in (orders, contract_deps, mailer, stripe_setup,
+                       sale_switch):
             module._reset_for_tests()
 
     def apply(self, plan: dict[str, Any]) -> dict[str, Any]:
@@ -234,7 +239,8 @@ class Selling:
         id}}."""
         self._settle()
         if plan["on"]:
-            self.switch_on(sandbox=plan["on"] == "sandbox")
+            self.switch_on(sandbox=plan["on"] == "sandbox",
+                           started=plan["on"] is True)
         env = dict(plan["env"])
         if "CLEO_BILLING_TESTERS" in env:       # who may order at all
             self._set("CLEO_BILLING_TESTERS", env["CLEO_BILLING_TESTERS"])
@@ -649,6 +655,13 @@ class Selling:
         stripe_setup._prices(time.time())
         price.update(was)
         billing._price_cache.clear()
+
+    def _case_stripe_broken(self) -> None:
+        """Managed Payments was switched off while the sale was on (and on
+        again: here orders go on)."""
+        with self._while(stripe_setup, wanted=lambda: True):
+            stripe_setup._not_yet("managed", "page", 400, time.time())
+        stripe_store.write(problem=None, stops=None, tried=None, case=None)
 
     # ── Stripe's pages ──
 

@@ -94,6 +94,7 @@ const KINDS: Record<Exclude<Need, "no_contract">, [title: string, buttons: (stri
   guard_stopped: ["Ein Konto mit Tarif wurde gestoppt", ["E-Mail schreiben", "Minuten geben", "Schon erledigt"]],
   portal_open: ["Eine Einstellung bei Stripe fehlt", ["Schon erledigt"]],
   price_wrong: ["Studio wird gerade nicht verkauft", ["Schon erledigt"]],
+  stripe_broken: ["Bei Stripe klappt etwas nicht mehr", ["Schon erledigt"]],
 };
 const HOW_MANY = Object.keys(KINDS).length;
 

@@ -733,6 +733,49 @@ def test_the_overview_as_the_dashboard_reads_it(client, monkeypatch,
         in body["warnings"]
 
 
+def test_ops_inspect_says_whether_signing_in_works(client, monkeypatch,
+                                                   owner, beta_add):
+    """What .github/workflows/ops-inspect.yml prints of the overview:
+    does anybody hold access, is something wrong, can the sale start —
+    switches, codes and counts (exact up to nine), never an address or
+    an account: its log is public."""
+    import importlib.util
+    from pathlib import Path
+    path = (Path(__file__).resolve().parents[2] / ".github" / "scripts"
+            / "ops_inspect.py")
+    spec = importlib.util.spec_from_file_location("ops_inspect", path)
+    oi = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(oi)
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", TOKEN)
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@example.com")
+    now = time.time()
+    _user(OWNER, "owner@example.com", seen=now - 60, checked=now - 60)
+    _user("user_a", "a@example.com", seen=now - 8 * DAY)
+    beta_add("pending@example.com")
+    monkeypatch.setattr(M, "status_report", lambda: {
+        "status": "ALERT", "alerts": ["spend_high", "a@example.com"]})
+    body = client.get("/admin/overview", headers=ADMIN).json()
+    assert oi.access(body) == [
+        "== sign-in, access and sale ==",
+        "  sign-in test, access gate off, cost guard off, billing off",
+        "  addresses looked up at: test, owner set: yes, failed lookups in "
+        "the last hour: 0",
+        "  accounts: 2, seen in 7 days 1, with access 1",
+        "  beta list: 1 not signed in yet, 0 active, 0 over, 0 removed",
+        "  warnings on the dashboard: ?, spend_high",
+        "  sale: not set up (no Stripe key)"]
+    # a sandbox key: what is still missing, as codes
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
+    body = client.get("/admin/overview", headers=ADMIN).json()
+    sale = oi.access(body)[-1]
+    assert sale.startswith("  sale: missing (test), missing: ")
+    assert "stripe_" in sale and "?" not in sale and "sk_test" not in sale
+    assert [oi.few(n) for n in (0, 9, 10, 1234, None, True)] == [
+        "0", "9", "10 or more", "10 or more", "-", "yes"]
+    assert oi.access(None) == ["== sign-in, access and sale ==",
+                               "  not available"]
+
+
 def test_the_revenue_placeholder_with_billing_on(client, monkeypatch,
                                                  billing_on):
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", TOKEN)

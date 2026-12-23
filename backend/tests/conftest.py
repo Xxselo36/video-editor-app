@@ -280,7 +280,7 @@ os.environ["SENTRY_DSN"] = ""
 import backend.main as M  # noqa: E402
 from backend import (accounts, auth, billing, db, identity,  # noqa: E402
                      provider_keys)
-from backend import contracts, mailer  # noqa: E402
+from backend import contracts, mailer, sale_switch  # noqa: E402
 from backend.jobs import store  # noqa: E402
 # Stripe and the mail service, and what else the tests of orders and
 # contracts share (the names tests import from here are among them).
@@ -347,7 +347,8 @@ _FEATURE_ENV = (
 # file.
 _RESETTABLE = ("backend.identity", "backend.access", "backend.guard",
                "backend.admin_api", "backend.contract_deps",
-               "backend.mailer", "backend.stripe_setup")
+               "backend.mailer", "backend.stripe_setup",
+               "backend.stripe_store", "backend.sale_switch")
 
 
 def _reset_phase2_modules() -> None:
@@ -709,6 +710,8 @@ def billing_on(monkeypatch, auth_on, stripe_api):
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET)
     for plan, pid in PRICES.items():
         monkeypatch.setenv(f"STRIPE_PRICE_{plan.upper()}", pid)
+    # The owner has started the sale: plans are for everybody.
+    sale_switch.put(True, time.time(), "user_owner")
     return stripe_api
 
 

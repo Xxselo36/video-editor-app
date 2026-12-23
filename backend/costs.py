@@ -33,6 +33,11 @@ from typing import Any
 
 RATES: dict[str, float] = {
     # Claude, $ per token (input, output; cache write 1.25x, read 0.1x)
+    "claude-haiku-5-5:in": 0.10 / 1e6,
+    "claude-haiku-5-5:out": 0.50 / 1e6,
+    "claude-sonnet-5-6:in": 2.00 / 1e6,
+    "claude-sonnet-5-6:out": 10.00 / 1e6,
+    # what is asked when one of those declines a text (backend/llm.py)
     "claude-haiku-4-5:in": 1.00 / 1e6,
     "claude-haiku-4-5:out": 5.00 / 1e6,
     "claude-sonnet-4-6:in": 3.00 / 1e6,
@@ -87,6 +92,12 @@ def _add(bucket: dict[str, float], key: str, value: float) -> None:
     bucket[key] = bucket.get(key, 0.0) + float(value)
 
 
+# A longer prompt costs this many times as much, answer included. (The
+# hook search of an hour's video comes near it.)
+_LONG_PROMPT: dict[str, tuple[int, float]] = {
+    "claude-haiku-5-5": (100_000, 5.0)}
+
+
 def _current() -> dict[str, float] | None:
     return getattr(_local, "bucket", None)
 
@@ -102,6 +113,9 @@ def record_claude(model: str, usage: Any) -> None:
     c_read = getattr(usage, "cache_read_input_tokens", 0) or 0
     rate_in = RATES.get(f"{model}:in", RATES["claude-sonnet-4-6:in"])
     rate_out = RATES.get(f"{model}:out", RATES["claude-sonnet-4-6:out"])
+    longest, times = _LONG_PROMPT.get(model, (0, 1.0))
+    if inp + c_write + c_read > longest:
+        rate_in, rate_out = rate_in * times, rate_out * times
     _add(bucket, "claude_tokens_in", inp + c_write + c_read)
     _add(bucket, "claude_tokens_out", out)
     _add(bucket, "usd_claude",

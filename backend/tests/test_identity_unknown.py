@@ -74,7 +74,7 @@ def test_only_where_the_identity_is_wanted(client, closed, bearer, gate,
 
 
 def test_with_billing_on_the_paywall_answers_as_before(closed, monkeypatch):
-    monkeypatch.setattr(access.billing, "enabled", lambda: True)
+    monkeypatch.setattr(access.billing, "enabled_for", lambda user_id: True)
     with pytest.raises(access.HTTPException) as e:
         access.check(User(id="user_b"), "render")
     assert e.value.status_code == 402

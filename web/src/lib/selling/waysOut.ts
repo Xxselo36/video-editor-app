@@ -8,7 +8,7 @@
  *   the server hasn't said whether it's on     who has ordered both, else
  *                                              neither
  *   it can't be asked, in a build that sells   as if it had said yes
- *   the server sells with a test key           as signed in, else neither
+ *   only testers can order (testers_only)      as signed in, else neither
  *   not signed in                              both
  *   signed in, never ordered                   neither
  *   signed in, has ordered (legal_buttons)     both
@@ -41,11 +41,11 @@ const BOTH: WaysOut = { cancel: true, withdraw: "button" };
  *  the next working day after holidays. */
 const PAST_WITHDRAWING_MS = 21 * 86_400_000;
 
-type Sale = Pick<BillingConfig, "enabled" | "test_mode">;
+type Sale = Pick<BillingConfig, "enabled" | "testers_only">;
 
 /** What the server says of the sale, or the build where it can't be asked. */
 export const saleOrBuild = (config: Sale | null, failed: boolean, copy: boolean = BILLING_COPY): Sale | null =>
-  config ?? (failed && copy ? { enabled: true, test_mode: false } : null);
+  config ?? (failed && copy ? { enabled: true, testers_only: false } : null);
 
 export function waysOut(
   config: Sale | null,
@@ -55,9 +55,9 @@ export function waysOut(
 ): WaysOut {
   if (config ? !config.enabled : !(auth.signedIn && me?.legal_buttons)) return NEITHER;
   // (A sign-in that can't load, blocked or offline, leaves nobody signed in.)
-  if (!auth.signedIn) return config?.test_mode || !(auth.loaded || auth.failed) ? NEITHER : BOTH;
+  if (!auth.signedIn) return config?.testers_only || !(auth.loaded || auth.failed) ? NEITHER : BOTH;
   if (!me && status !== "error" && !again) return NEITHER; // it is on its way
-  if (me?.legal_buttons === undefined) return config?.test_mode ? NEITHER : BOTH;
+  if (me?.legal_buttons === undefined) return config?.testers_only ? NEITHER : BOTH;
   if (!me.legal_buttons) return NEITHER;
   return { cancel: true, withdraw: canWithdraw(me, now) ? "button" : "link" };
 }

@@ -719,6 +719,7 @@ _NEEDS = {
     "charged_after_end": "Abgebucht, obwohl gekündigt war",
     "portal_open": "Einstellungen im Stripe-Portal stimmen nicht",
     "price_wrong": "Preis bei Stripe stimmt nicht",
+    "stripe_broken": "Bei Stripe klappt etwas nicht mehr",
 }
 
 

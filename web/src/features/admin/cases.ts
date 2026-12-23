@@ -90,6 +90,7 @@ const LOOKS: Record<Need, [LucideIcon, CaseView["tone"]]> = {
   guard_stopped: [Gauge, "danger"],
   portal_open: [Settings2, "danger"],
   price_wrong: [Tag, "danger"],
+  stripe_broken: [TriangleAlert, "danger"],
 };
 /** One this page doesn't know yet. */
 const UNKNOWN: (typeof LOOKS)[Need] = [CircleQuestionMark, "plain"];
@@ -331,6 +332,11 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
     case "portal_open":
       title = t("c.portal_open");
       say("c.portal_open.body");
+      settledOnly();
+      break;
+    case "stripe_broken":
+      title = t("c.stripe_broken");
+      say("c.stripe_broken.body");
       settledOnly();
       break;
     case "outside_change":

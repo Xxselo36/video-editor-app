@@ -252,7 +252,7 @@ iPhone Safari → `https://cleo.video` → fertig:
 | Vercel Hobby | $0 |
 | Cloudflare Domain | ~$1 (jährlich abgerechnet) |
 | Cloudflare DNS | $0 |
-| Anthropic API (~100 Videos) | ~$0.40 |
+| Anthropic API (~100 Videos zu 10 Minuten) | ~$3 |
 | **Total** | **~$10-15** |
 
 Für **Test-Phase mit <50 Usern** völlig safe.
@@ -269,14 +269,14 @@ vorherigen voraus:
 |---|---|---|
 | **AUTH** | `CLERK_ISSUER` | Clerk-Login Pflicht, Jobs gehören einem Account |
 | **Geschlossene Beta** | `CLEO_ACCESS_GATE`, `CLEO_OWNER_EMAILS`, `CLEO_COST_GUARD` (7.5) | nur freigegebene Konten verarbeiten Videos, der Owner ohne Grenzen, Kostenbremse pro Konto — Reihenfolge 7.7, Rollback 7.8 |
-| **BILLING** | AUTH + `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, mind. eine `STRIPE_PRICE_<PLAN>` | Bestellen, Bezahlen, Tarif wechseln, Kündigen, Widerrufen, Minuten-Anzeige — niemand wird blockiert. Was der Verkauf dazu braucht: 7.9 |
+| **BILLING** | AUTH + `STRIPE_SECRET_KEY` (den Rest legt das Backend an, 7.2) und der Start im Dashboard (7.9): vorher nur für den Inhaber und die Tester | Bestellen, Bezahlen, Tarif wechseln, Kündigen, Widerrufen, Minuten-Anzeige — niemand wird blockiert. Was der Verkauf dazu braucht: 7.9 |
 | **ENFORCE** | `CLEO_BILLING_ENFORCE=1` | Upload nur mit aktivem Abo + genug Minuten (402) |
 | **Comp** | `CLEO_COMP_USERS` | diese Accounts bekommen Studio gratis |
 
 ### 7.1 Reihenfolge beim Einschalten
 
 Mit Phase 2 (geschlossene Beta) gilt die Reihenfolge in **7.7**; sie
-enthält die Schritte 0-2 hier. Billing (Schritte 3-5) kommt erst in
+enthält die Schritte 0-2 hier. Billing (Schritte 3-6) kommt erst in
 Phase 3.
 
 0. **Clerk-Production-Instanz fertig:** Domain in Clerk angelegt, die
@@ -294,19 +294,19 @@ Phase 3.
    ordnet Jobs Accounts zu. Beta-Projekte (ohne Besitzer) übernimmt der
    erste eingeloggte User, der sie öffnet. `/app/edit/…`-Links
    funktionieren danach nur noch für den Besitzer.
-3. **Frontend** `NEXT_PUBLIC_BILLING_ENABLED=1` auf Vercel + Redeploy,
-   **direkt vor 4**, nicht weglassen: Erst damit beschreiben die
+3. **Backend:** alles für den Verkauf (7.9, Schritte 1 bis 6): Billing ist
+   an, aber nur für dich und die Tester. Die Billing-UI (Preise,
+   Konto-Seite, Minuten) ist seit Schritt 1 im Frontend und folgt
+   `GET /billing/config` und `GET /me` von selbst.
+4. **Frontend** `NEXT_PUBLIC_BILLING_ENABLED=1` auf Vercel + Redeploy,
+   nicht weglassen: Erst damit beschreiben die
    Nutzungsbedingungen (§§ 8-10) Tarife, Kündigung und Widerruf und die
    Datenschutzerklärung die Zahlungen über Stripe, und die Landing-Page
    verlinkt die Preise. Ohne die Variable sagt die Website überall
    „geschlossene Beta“ und „noch keine Tarife“ (`CLOSED_BETA` in
    `web/src/lib/auth.ts`).
-4. **Backend:** erst alles für den Verkauf (7.9, Schritte 1 bis 5),
-   zuletzt die Stripe-Variablen (7.2) → Billing an. Die Billing-UI
-   (Preise, Konto-Seite, Minuten) ist seit Schritt 1 im Frontend und
-   folgt `GET /billing/config` von selbst — dafür muss im Frontend nichts
-   neu deployt werden.
-5. Erst wenn Bestellung, Vertragsmail und Webhook getestet sind:
+5. **Direkt danach im Dashboard den Verkauf starten** (7.9, Schritt 7).
+6. Erst wenn Bestellung, Vertragsmail und Webhook getestet sind:
    `CLEO_BILLING_ENFORCE=1`.
 
 Umgekehrte Reihenfolge = User bekommen 401/402 ohne UI dafür.
@@ -314,8 +314,8 @@ Umgekehrte Reihenfolge = User bekommen 401/402 ohne UI dafür.
 ### 7.1b Ausschalten / Rollback
 
 **Nur, solange niemand einen Vertrag hat.** Danach müssen Kündigen und
-Widerrufen immer gehen; zum Anhalten des Verkaufs ist dann
-`CLEO_SALE_PAUSED=1` da (7.9).
+Widerrufen immer gehen; zum Anhalten des Verkaufs ist dann der Schalter
+im Dashboard da (7.9).
 
 Genau andersherum, damit niemand 401 ohne Login-UI bekommt:
 
@@ -389,28 +389,62 @@ ab und schickt die Rechnungen (Absender "Link"). Für das Produkt und
 das Verbraucherrecht bleiben wir verantwortlich. Nie "Verkäufer ist
 Stripe/Link" schreiben (Support, FAQ, Impressum).
 
+**Nur der Schlüssel ist nötig.** In Produktion richtet das Backend mit
+`STRIPE_SECRET_KEY` allein den Rest selbst ein (`backend/stripe_setup.py`,
+binnen einer Minute nach dem Start): drei Produkte mit Preis (EUR,
+monatlich, Steuer inklusive; Beträge `PLAN_CENTS` in
+`backend/accounts.py`), den Webhook mit allen 18 Events und das
+Kundenportal. Danach ruft es zur Probe eine Bezahlseite ab und schließt
+sie wieder. Was dabei noch fehlt, steht im Dashboard. Das Signing Secret
+liegt mit dem Schlüssel verschlüsselt in der Datenbank.
+`STRIPE_WEBHOOK_SECRET` und `STRIPE_PRICE_…` braucht nur, wer sie von Hand
+anlegen will: Was gesetzt ist, legt das Backend nicht an.
+
+**Den Schlüssel tauschen** (er war irgendwo zu sehen, oder du willst andere
+Rechte): in Stripe einen neuen anlegen, in Railway eintragen, danach den
+alten löschen. Der neue findet die Preise wieder und bekommt einen eigenen
+Webhook. Bis das fertig ist, meist eine Minute, ruht nur der Verkauf:
+Kündigen, Widerrufen und die Verträge gehen weiter, was dafür bei Stripe zu
+tun ist, wird nachgeholt. Der Schlüssel muss aus demselben Stripe-Konto
+sein. Bevor das Backend mit einem neuen etwas tut, fragt es nach einem
+unserer Verträge; kennt das Konto keinen, steht im Dashboard `stripe_other`,
+und es passiert dort nichts.
+
+**Danach sieht es jede Stunde nach dem Rechten:** Fehlt der Webhook oder hat
+Stripe ihn abgeschaltet, wird er neu angelegt oder wieder eingeschaltet, und
+Erstattungen und Rückbuchungen, von denen es nichts gehört hat, werden
+nachgeholt. Lehnt Stripe die Bezahlseite einer Bestellung ab (Managed
+Payments aus, AGB-Link weg), steht der Verkauf binnen einer Minute still und
+geht von selbst weiter, wenn es wieder stimmt. Du bekommst dazu einen Fall
+(`stripe_broken`, OPERATIONS.md) und eine Mail.
+
 ```
 STRIPE_SECRET_KEY            = sk_live_… (Developers → API keys → Secret key)
                                oder besser ein Restricted Key rk_live_…
                                mit diesen Rechten. Schreiben: Checkout
                                Sessions, Subscriptions, Invoices,
                                Refunds, Customer portal (Sitzungen und
-                               Konfiguration). Lesen: Prices, Customers,
+                               Konfiguration), Products, Prices, Webhook
+                               Endpoints. Lesen: Customers,
                                Invoice Payments, Payment Intents,
-                               Charges. Fehlt „Refunds“, landet jede
-                               Erstattung auf deiner Liste; fehlt die
-                               Portal-Konfiguration, steht dort
-                               `portal_open`. Ein Sandbox-Key
+                               Charges, Events. Fehlt etwas, was zum
+                               Verkaufen, Beenden oder Erstatten nötig
+                               ist, startet der Verkauf nicht
+                               (`stripe_rights`); fehlt die
+                               Portal-Konfiguration, steht auf deiner
+                               Liste `portal_open`. Ein Sandbox-Key
                                (sk_test_… / rk_test_…) schaltet den
                                Test-Modus ein (siehe unten).
-STRIPE_WEBHOOK_SECRET        = whsec_… — Signing Secret des Webhook-Ziels.
+STRIPE_WEBHOOK_SECRET        = optional: whsec_… — Signing Secret eines
+                               Webhook-Ziels, das du selbst angelegt hast.
                                Beim Wechsel des Secrets (Stripe lässt das
                                alte bis zu 7 Tage gelten) beide, neues
                                zuerst: `whsec_neu,whsec_alt`; danach das
                                alte entfernen.
-STRIPE_PRICE_STARTER         = price_… (monatlicher EUR-Preis des Produkts)
+STRIPE_PRICE_STARTER         = optional: price_… (monatlicher EUR-Preis)
 STRIPE_PRICE_PRO             = price_…
-STRIPE_PRICE_STUDIO          = price_…
+STRIPE_PRICE_STUDIO          = price_… (ist einer gesetzt, zählen nur die
+                               gesetzten)
                                Neuer Preis (Preisänderung = in Stripe immer
                                ein neuer Preis): die neue ID VORNE anhängen,
                                die alte dahinter lassen:
@@ -422,9 +456,14 @@ STRIPE_PRICE_STUDIO          = price_…
 STRIPE_PORTAL_CONFIGURATION  = optional: bpc_… — eine eigene
                                Kundenportal-Konfiguration statt der
                                Standard-Einstellungen
-CLEO_BILLING_TESTERS         = user_2abc…,ich@example.com — dürfen im
-                               Test-Modus kaufen (wie CLEO_COMP_USERS:
-                               Clerk-IDs oder E-Mails)
+CLEO_API_URL                 = optional, Default https://api.cleocuts.com:
+                               dorthin schickt Stripe die Events. Außerhalb
+                               der Produktion richtet das Backend Stripe nur
+                               ein, wenn sie gesetzt ist
+CLEO_BILLING_TESTERS         = user_2abc…,ich@example.com — dürfen kaufen,
+                               bevor der Verkauf gestartet ist, und im
+                               Test-Modus (wie CLEO_COMP_USERS: Clerk-IDs
+                               oder E-Mails). Der Inhaber darf es immer
 CLEO_APP_URL                 = https://cleocuts.com (nach dem Kauf:
                                /app/account?billing=success, „Zurück“ bei
                                Stripe: /pricing/order?plan=…, zurück aus
@@ -450,12 +489,11 @@ Railway löschen.
 > und den neuen in Railway setzen.
 
 **Test-Modus = Sandbox-Keys.** Ein Stripe-Key sieht immer nur einen
-Modus. Mit den Keys einer Stripe-Sandbox (`sk_test_…`, dazu das
-Webhook-Secret und die Preis-IDs *aus der Sandbox*) läuft das
-Backend im Test-Modus: nur Sandbox-Abos zählen, kaufen dürfen nur
-`CLEO_BILLING_TESTERS` / `CLEO_COMP_USERS` (alle anderen: 403) — sonst
-bekäme jeder mit der öffentlichen Testkarte 4242 4242 4242 4242 einen
-Plan. Echte Abos sind in der Zeit unsichtbar, also nur vor dem Start
+Modus. Mit dem Key einer Stripe-Sandbox (`sk_test_…`) läuft das
+Backend im Test-Modus: nur Sandbox-Abos zählen, kaufen dürfen nur der
+Inhaber und `CLEO_BILLING_TESTERS` / `CLEO_COMP_USERS` (alle anderen: 403)
+— sonst bekäme jeder mit der öffentlichen Testkarte 4242 4242 4242 4242
+einen Plan. Echte Abos sind in der Zeit unsichtbar, also nur vor dem Start
 oder auf Staging. `GET /billing/config` zeigt `"test_mode": true`, das
 Log beim Start `[billing] TEST MODE (sandbox key)`.
 
@@ -473,65 +511,55 @@ gewählt ist):
    Installation, vorher gelten 3,5 %. Ob ein Store ohne Verkäufe dafür
    zählt, sagt keine Seite — beim Support nachfragen. Die vom Hub in die
    Sandbox kopierten Produkte/Preise **nicht** als `STRIPE_PRICE_*`
-   verwenden (ihr Steuerverhalten ist unbekannt); die drei Preise wie in
-   Schritt 2-3 mit `tax_behavior=inclusive` anlegen.
-1. **Managed Payments aktivieren:** Settings → Managed Payments →
-   Bedingungen und Preise lesen → "Get started" → den
+   verwenden (ihr Steuerverhalten ist unbekannt); das Backend legt eigene
+   an.
+1. **Managed Payments aktivieren** (nur von Hand): Settings → Managed
+   Payments → Bedingungen und Preise lesen → "Get started" → den
    Aktivierungsschritten folgen. Stripe prüft, ob das Konto passt
    (Firmensitz Deutschland ist unterstützt).
-2. **Drei Produkte** anlegen: "CleoCuts Starter", "CleoCuts Pro",
-   "CleoCuts Studio". Jedes Produkt braucht einen Steuer-Code, der in
-   Stripe als *Eligible for Managed Payments* markiert ist: für alle
-   drei `txcd_10105001` ("AIaaS – Cloud Based – Personal Use").
-3. **Je Produkt ein Preis:** monatlich, EUR, Steuerverhalten
-   **"inklusive"** (`tax_behavior = inclusive`), weil die Seite "Preise
-   inkl. MwSt." verspricht. Ohne diese Angabe schlägt Stripe die Steuer
-   *oben drauf*. Das Steuerverhalten lässt sich **später nicht mehr
-   ändern** — vor dem Anlegen prüfen. Mit jeder anderen Angabe verkauft
-   das Backend den Plan nicht (`price_tax`, 7.9). Preis ändern = neuen Preis
-   anlegen, seine ID vorne in `STRIPE_PRICE_<PLAN>` (siehe oben). Die
-   `price_…`-IDs stehen beim Produkt unter "Pricing".
-4. **Kundenportal** (Settings → Billing → Customer portal): die Seite
-   öffnen und **einmal speichern**, sonst gibt es keine Einstellungen, und
-   das Portal geht gar nicht. Den Rest stellt das Backend selbst ein und
-   prüft ihn jede Stunde: kein Tarifwechsel und keine Änderung der
-   Rechnungsadresse im Portal, Kündigen zum Ende des Monats, Karte
-   ändern, Rechnungen ansehen. Der Tarif wird nur auf unserer Seite
-   gewechselt. (Kunden können ihr Abo außerdem bei Link verwalten.)
-5. **Webhook:** Workbench → Webhooks → "Create an event destination" →
-   "Your account" → Payload-Format **Snapshot** (nicht "Thin") →
-   API-Version **2026-11-18.endive** → URL
-   `https://api.cleocuts.com/billing/webhook` → diese Events:
-   `checkout.session.completed`, `customer.subscription.created`,
-   `customer.subscription.updated`, `customer.subscription.deleted`,
-   `customer.subscription.paused`, `customer.subscription.resumed`,
-   `customer.subscription.pending_update_applied`,
-   `customer.subscription.pending_update_expired`,
-   `invoice.paid`, `invoice.payment_failed`,
-   `invoice.payment_action_required`, `charge.refunded`,
-   `charge.dispute.closed`, `charge.dispute.created`,
-   `checkout.session.expired`, `refund.created`, `refund.updated`,
-   `refund.failed` (zusammen 18). Die drei
-   `charge.*`-Events beenden den Zugang, wenn das Geld zurückgeht: voll
-   erstattet oder Rückbuchung verloren → das Backend kündigt das Abo
-   sofort (eine Erstattung allein kündigt es in Stripe nicht);
-   Teil-Erstattung, gewonnene Rückbuchung → nichts; eröffnete
-   Rückbuchung → nur Log. Das angezeigte Signing Secret (`whsec_…`) ist
-   `STRIPE_WEBHOOK_SECRET`.
-6. **Support-E-Mail** unter Settings → Business details (Stripe/Link
-   leiten Kundenanfragen dorthin weiter und erwarten Antwort in 48 h),
-   und dort auch die Links zu **AGB** (`https://cleocuts.com/terms`) und
-   Datenschutz. Ohne den AGB-Link lehnt Stripe unser Häkchen auf der
+2. **Support-E-Mail** (nur von Hand) unter Settings → Business details
+   (Stripe/Link leiten Kundenanfragen dorthin weiter und erwarten Antwort in
+   48 h), und dort auch die Links zu **AGB** (`https://cleocuts.com/terms`)
+   und Datenschutz. Ohne den AGB-Link lehnt Stripe unser Häkchen auf der
    Zahlungsseite ab, und niemand kann bestellen (sonst
    `CLEO_CHECKOUT_TERMS_BOX=0`). In den Einstellungen von Managed
    Payments die **automatische Freigabe von Erstattungen ausschalten**.
-7. **Keys** (Developers → API keys) in Railway eintragen, dazu Secret
-   und Preis-IDs aus Schritt 3 und 5 → Billing ist an. Erst Checkout +
-   Webhook mit der Sandbox testen (7.1), dann Live. Vorher alte
-   Lemon-Squeezy-Zeilen in der Tabelle `subscriptions` (IDs ohne
-   `sub_`, rein numerisch) löschen oder auf `expired` setzen: das
+3. **Key** (Developers → API keys) in Railway eintragen → Billing ist an,
+   den Rest legt das Backend an. Erst mit der Sandbox testen (7.9), dann
+   Live. Vorher alte Lemon-Squeezy-Zeilen in der Tabelle `subscriptions`
+   (IDs ohne `sub_`, rein numerisch) löschen oder auf `expired` setzen: das
    Backend liest sie nicht mehr bei Stripe nach, und eine als `active`
    gespeicherte LS-Zeile gewährt ihren Plan sonst unbegrenzt weiter.
+
+**Von Hand statt vom Backend** (nur, wenn es sein muss):
+
+- **Drei Produkte** anlegen: "CleoCuts Starter", "CleoCuts Pro",
+  "CleoCuts Studio". Jedes Produkt braucht einen Steuer-Code, der in
+  Stripe als *Eligible for Managed Payments* markiert ist: für alle
+  drei `txcd_10105001` ("AIaaS – Cloud Based – Personal Use").
+- **Je Produkt ein Preis:** monatlich, EUR, Steuerverhalten
+  **"inklusive"** (`tax_behavior = inclusive`), weil die Seite "Preise
+  inkl. MwSt." verspricht. Ohne diese Angabe schlägt Stripe die Steuer
+  *oben drauf*. Das Steuerverhalten lässt sich **später nicht mehr
+  ändern** — vor dem Anlegen prüfen. Mit jeder anderen Angabe verkauft
+  das Backend den Plan nicht (`price_tax`, 7.9). Preis ändern = neuen Preis
+  anlegen, seine ID vorne in `STRIPE_PRICE_<PLAN>` (siehe oben). Die
+  `price_…`-IDs stehen beim Produkt unter "Pricing".
+- **Webhook:** Workbench → Webhooks → "Create an event destination" →
+  "Your account" → Payload-Format **Snapshot** (nicht "Thin") →
+  API-Version **2026-11-18.endive** → URL
+  `https://api.cleocuts.com/billing/webhook` → die 18 Events aus `EVENTS`
+  in `backend/billing.py`. Das angezeigte Signing Secret (`whsec_…`) ist
+  `STRIPE_WEBHOOK_SECRET`.
+
+**Was die Events tun:** Die drei `charge.*`-Events beenden den Zugang, wenn
+das Geld zurückgeht: voll erstattet oder Rückbuchung verloren → das Backend
+kündigt das Abo sofort (eine Erstattung allein kündigt es in Stripe nicht);
+Teil-Erstattung, gewonnene Rückbuchung → nichts; eröffnete Rückbuchung → nur
+Log. **Das Kundenportal** prüft das Backend jede Stunde: kein Tarifwechsel
+und keine Änderung der Rechnungsadresse im Portal, Kündigen zum Ende des
+Monats, Karte ändern, Rechnungen ansehen. Der Tarif wird nur auf unserer
+Seite gewechselt. (Kunden können ihr Abo außerdem bei Link verwalten.)
 
 **Vor dem ersten Verkauf:**
 
@@ -890,7 +918,7 @@ nach 24 Stunden.
 | `CLEO_MAIL_FROM` | Absender, zum Beispiel `CleoCuts <hallo@example.com>`, von einer Domain, die bei Resend bestätigt ist | kein Verkauf (Grund `mail`) |
 | `CLEO_OPERATOR_NAME`, `CLEO_OPERATOR_STREET`, `CLEO_OPERATOR_CITY`, `CLEO_OPERATOR_PHONE`, `CLEO_OPERATOR_EMAIL` | dein Name, Straße und Hausnummer, PLZ und Ort, Telefon, Support-Adresse. Sie stehen auf der Bestellseite, in den AGB, in der Widerrufsbelehrung und in jeder Mail. **Genau gleich ins Impressum** (`web/src/lib/legal.ts`) | Platzhalter in [Klammern]; mit einem Live-Schlüssel kein Verkauf (Grund `operator`) |
 | `CLEO_OPERATOR_HOURS` | wann jemand ans Telefon geht | „Mo bis Fr 10 bis 12 Uhr“ |
-| `CLEO_SALE_PAUSED` | `1` = keine neuen Bestellungen und Wechsel. Kündigen, Widerrufen, Mails und Erstattungen laufen weiter | Verkauf offen |
+| `CLEO_SALE_PAUSED` | `1` = keine neuen Bestellungen und Wechsel, egal was der Schalter im Dashboard sagt. Kündigen, Widerrufen, Mails und Erstattungen laufen weiter | der Schalter im Dashboard gilt |
 | `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet | `0` = keine Pause |
 | `CLEO_CHECKOUT_TERMS_BOX` | `0` = das Häkchen über Stripes Knopf weglassen. Mit Häkchen braucht Stripe den AGB-Link in den öffentlichen Angaben | Häkchen an |
 | `CLEO_CONTRACT_NOTICE_TO` | wohin die Nachricht geht, wenn auf der Vertragsliste etwas Neues steht | erste Adresse aus `CLEO_OWNER_EMAILS` |
@@ -910,8 +938,9 @@ aus 7.5 gelten).
    „Verified“. Dann einen Schlüssel nur mit „Sending access“ für diese
    Domain anlegen.
 2. **Stripe** wie in 7.2 „Einmal in Stripe einrichten“, erst in der
-   Sandbox: Produkte, Preise mit Steuer inklusive, Portal einmal speichern,
-   AGB-Link, 18 Webhook-Events, Schlüssel mit den Rechten aus 7.2.
+   Sandbox: Managed Payments an, AGB-Link und Support-E-Mail eintragen,
+   Schlüssel kopieren. Produkte, Preise, Webhook und Portal legt das
+   Backend an.
 3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`,
    `CLEO_STORAGE_RULE=on` (Abschnitt 14). Die Längen (60 und 30 Minuten)
    gelten von selbst, solange `CLEO_MAX_MINUTES` und
@@ -923,29 +952,33 @@ aus 7.5 gelten).
    würden sonst die Uploads aller anhalten.
 4. **Railway, dein Name:** `CLEO_OPERATOR_…`, `RESEND_API_KEY`,
    `CLEO_MAIL_FROM`.
-5. **Railway:** `CLEO_SALE_PAUSED=1`. So geht alles an, aber noch kein
-   Verkauf auf.
-6. **Railway, Stripe-Variablen der Sandbox** (7.2), dazu
-   `CLEO_BILLING_TESTERS` mit deiner Adresse → Billing an, nur für dich.
-   Log beim Start: `[billing] enabled (Stripe) …` und `[billing] TEST MODE`.
-   Binnen einer Minute `[contracts] customer portal set: …`, falls am Portal
-   etwas zu ändern war. `CLEO_SALE_PAUSED` weg und durchspielen: bestellen,
+5. **Railway, der Sandbox-Schlüssel** als `STRIPE_SECRET_KEY` → binnen
+   einer Minute ist Billing an, nur für dich (und `CLEO_BILLING_TESTERS`).
+   Log: `[billing] Stripe is set up: 3 plans, the webhook, a payment page`
+   und beim nächsten Start `[billing] TEST MODE`. Fehlt noch etwas, steht
+   es im Dashboard und als `Stripe isn't set up yet: …` im Log; das Backend
+   versucht es alle fünf Minuten wieder. Dann durchspielen: bestellen,
    zahlen, Mail mit zwei PDFs ansehen (Gmail und iCloud), Tarif rauf mit und
    ohne Bankfreigabe, runter, widerrufen, kündigen, erstatten.
    Alle anderen merken davon nichts: Sie sehen weder Preise noch Tarife,
    ihr `GET /me` sagt weiter `billing.enabled: false` (`reason`
-   `test_mode`). Auch AGB und Widerrufsbelehrung (`/billing/terms`,
+   `testers_only`). Nur wer die Schnittstelle selbst aufruft, findet in
+   `GET /billing/config` schon Preise und Betreiberangaben. Auch AGB und Widerrufsbelehrung (`/billing/terms`,
    `/billing/documents/…`) sieht nur ein angemeldeter Tester, alle anderen
    bekommen 404.
-7. **Live:** Live-Schlüssel, Live-Secret, Live-Preise eintragen. Die AGB
-   sind ab jetzt öffentlich, sobald nichts darin fehlt und verkauft wird
-   (mit `CLEO_SALE_PAUSED=1` erst nach der ersten Bestellung, dann immer).
-   `GET /billing/config` muss `"sale": {"open": true}` sagen, sonst steht
-   der Grund daneben:
+6. **Live:** den Live-Schlüssel an die Stelle des Sandbox-Schlüssels. Es
+   bleibt dabei, dass nur du und die Tester etwas davon sehen, und du
+   kannst einmal mit echtem Geld kaufen und widerrufen.
+7. **Verkauf starten:** im Dashboard, für alle (`POST /admin/sale {"open":
+   true}`). Geht erst, wenn nichts mehr fehlt. Ab jetzt sind Preise und AGB
+   öffentlich. Am selben Knopf pausierst du ihn und machst weiter.
+   `GET /billing/config` muss danach `"testers_only": false` und `"sale":
+   {"open": true}` sagen, sonst steht der Grund daneben:
 
 | `reason` | Was fehlt |
 |---|---|
-| `paused` | `CLEO_SALE_PAUSED` ist an |
+| `paused` | im Dashboard pausiert, oder `CLEO_SALE_PAUSED` ist an |
+| `stripe` | Stripe macht noch keine Bezahlseite. Im Dashboard steht, warum: Das Backend ist noch dabei (`stripe_setting_up`), Schlüssel falsch oder ohne Rechte (`stripe_key`, `stripe_rights`), Schlüssel eines anderen Kontos als dem mit unseren Verträgen (`stripe_other`), Managed Payments nicht an (`stripe_managed`), AGB-Link fehlt (`stripe_terms`), Konto nicht freigeschaltet (`stripe_account`), sonst der Schritt, der nicht ging |
 | `operator` | Name, Anschrift, Telefon oder E-Mail fehlt (nur mit Live-Schlüssel) |
 | `mail` | `RESEND_API_KEY` oder `CLEO_MAIL_FROM` fehlt oder ist falsch geschrieben |
 | `rules` | eine Einstellung gibt weniger, als die Bestellseite verspricht (3 Exporte, 30 und 90 Tage, 60 und 30 Minuten, 10 GB, mindestens 1 Minute je Video): Schritt 3 |
@@ -955,9 +988,11 @@ aus 7.5 gelten).
 
 - **Nie Billing ausschalten, sobald jemand einen Vertrag hat:** Dann wären
   auch Kündigen und Widerrufen weg, und beides muss immer gehen. Zum Anhalten
-  des Verkaufs ist `CLEO_SALE_PAUSED=1` da. Aus demselben Grund nie von Live
-  auf Sandbox-Schlüssel zurück: Dann sieht das Backend die echten Verträge
-  nicht.
+  des Verkaufs ist der Schalter im Dashboard da (oder `CLEO_SALE_PAUSED=1`).
+  Aus demselben Grund nie von Live auf Sandbox-Schlüssel zurück: Dann sieht
+  das Backend die echten Verträge nicht. Es richtet mit so einem Schlüssel
+  nichts ein (`stripe_other`), und was Kunden in der Zeit erklären, steht als
+  Fall auf deiner Liste.
 - **Betreiberangaben ändern** (Umzug, neue Nummer): die Variablen **und**
   `web/src/lib/legal.ts` am selben Tag. Alte Verträge behalten ihren Text.
   Passt beides nicht zusammen, steht es für dich (angemeldet) oben auf dem

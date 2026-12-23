@@ -1239,6 +1239,23 @@ def test_llm_classification():
     err = RuntimeError("billing")
     err.status_code = 402
     assert llm.classify_error(err) == llm.SPEND_LIMIT
+    # A 400 like any bad request: the limit set in the Console, a
+    # workspace's, an empty balance. (Taken for one, every step was left
+    # out without a word.)
+    for said, kind in (
+            ("You have reached your specified API usage limits: you will "
+             "regain access on 2027-01-01 at 00:00 UTC.", llm.SPEND_LIMIT),
+            ("You have reached your specified workspace API usage limits.",
+             llm.SPEND_LIMIT),
+            ("Your credit balance is too low to access the Anthropic API. "
+             "Please go to Plans & Billing to upgrade or purchase credits.",
+             llm.SPEND_LIMIT),
+            ("max_tokens: 0 is not a valid value", llm.OTHER)):
+        err = RuntimeError(f"Error code: 400 - {said}")
+        err.status_code = 400
+        err.body = {"type": "error", "error": {
+            "type": "invalid_request_error", "message": said}}
+        assert llm.classify_error(err) == kind, said
     assert llm.classify_error(ValueError("bad json")) == llm.OTHER
     # The key: deleted / revoked (401), no access (403).
     assert llm.classify_error(AuthenticationError()) == llm.AUTH

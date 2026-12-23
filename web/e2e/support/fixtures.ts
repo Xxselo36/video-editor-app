@@ -194,9 +194,10 @@ export type CustomerState =
  *  Customers and cases are what was before; `env`, `stripe`, `mail` and
  *  `clerk` hold from then on. */
 export type StubSelling = {
-  /** true: a live key; "sandbox": a test key, only CLEO_BILLING_TESTERS may
+  /** true: a live key, and the owner has started the sale; "ready": he
+   *  hasn't, "sandbox": a test key, only he and CLEO_BILLING_TESTERS may
    *  order; false: billing off again. */
-  on?: boolean | "sandbox";
+  on?: boolean | "ready" | "sandbox";
   /** Settings of the sale, null: gone (without CLEO_OPERATOR_PHONE nothing is
    *  sold, without STRIPE_PRICE_PRO that plan isn't). Other
    *  CLEO_OPERATOR_HOURS change an order page that is open. */

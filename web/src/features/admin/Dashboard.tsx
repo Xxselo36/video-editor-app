@@ -88,9 +88,8 @@ function Head() {
   );
 }
 
-/** Is billing on? (With a test key it is off for an owner who isn't one of
- *  its testers; the contracts are there all the same.) */
-const isSelling = (me: Me | null) => me?.billing?.enabled === true || me?.billing?.reason === "test_mode";
+/** Is billing on? (For the owner from the first key on.) */
+const isSelling = (me: Me | null) => me?.billing?.enabled === true;
 
 export function Dashboard({ me }: { me: Me | null }) {
   const { lang } = useStrings();

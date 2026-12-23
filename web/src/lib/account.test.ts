@@ -60,11 +60,11 @@ describe("GET /billing/config", () => {
       operator: { name: "Vera Muster", address: "Musterstraße 1, 12345 Musterstadt", phone: "030 23125 000", hours: "Mo bis Fr 10 bis 12 Uhr", email: "hallo@example.com" },
       order_hours: 24,
     };
-    expect(await kept(200, answer)).toEqual(answer);
+    expect(await kept(200, answer)).toEqual({ ...answer, testers_only: false });
   });
 
   it("while billing is off, or for an older backend: off, and nothing to sell", async () => {
-    const off = { enabled: false, enforce: false, test_mode: false, plans: [] };
+    const off = { enabled: false, enforce: false, test_mode: false, testers_only: false, plans: [] };
     expect(await kept(200, { enabled: false, enforce: false })).toEqual(off);
     expect(await kept(404, { detail: "Not Found" })).toEqual(off);
     expect(await kept(503, {})).toBeNull();
@@ -164,7 +164,7 @@ describe("asking GET /billing/config again", () => {
 describe("useForSale", () => {
   /** What a visitor is told: the public answer, and GET /me once signed in
    *  (null: it hasn't come). */
-  const told = async (config: { enabled: boolean; test_mode?: boolean }, who: "nobody knows" | "signed out" | { me: boolean | null }) => {
+  const told = async (config: { enabled: boolean; test_mode?: boolean; testers_only?: boolean }, who: "nobody knows" | "signed out" | { me: boolean | null }) => {
     const { auth, account } = await load({ accounts: true });
     vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "http://api");
     vi.stubGlobal("window", {});
@@ -183,21 +183,24 @@ describe("useForSale", () => {
     return account.useForSale();
   };
 
-  it("with a live key the public answer holds for everybody", async () => {
+  it("once the sale has started the public answer holds for everybody", async () => {
     for (const enabled of [true, false]) {
-      expect(await told({ enabled }, "nobody knows")).toBe(enabled);
-      expect(await told({ enabled }, "signed out")).toBe(enabled);
-      expect(await told({ enabled }, { me: enabled })).toBe(enabled);
+      expect(await told({ enabled, testers_only: false }, "nobody knows")).toBe(enabled);
+      expect(await told({ enabled, testers_only: false }, "signed out")).toBe(enabled);
+      expect(await told({ enabled, testers_only: false }, { me: enabled })).toBe(enabled);
     }
   });
 
-  it("with a test key to its testers only: everybody else sees no plans", async () => {
-    const sandbox = { enabled: true, test_mode: true };
-    expect(await told(sandbox, "nobody knows")).toBeNull();
-    expect(await told(sandbox, "signed out")).toBe(false);
-    expect(await told(sandbox, { me: null })).toBeNull();
-    expect(await told(sandbox, { me: false })).toBe(false);
-    expect(await told(sandbox, { me: true })).toBe(true);
+  it.each([
+    ["before the start", { enabled: true, test_mode: false, testers_only: true }],
+    ["with a test key", { enabled: true, test_mode: true, testers_only: true }],
+    ["with a test key, from an older backend", { enabled: true, test_mode: true }],
+  ])("%s to the testers only: everybody else sees no plans", async (_, config) => {
+    expect(await told(config, "nobody knows")).toBeNull();
+    expect(await told(config, "signed out")).toBe(false);
+    expect(await told(config, { me: null })).toBeNull();
+    expect(await told(config, { me: false })).toBe(false);
+    expect(await told(config, { me: true })).toBe(true);
   });
 });
 

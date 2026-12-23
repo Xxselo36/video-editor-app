@@ -18,10 +18,16 @@ OFF until all of these are set (and auth is on, see backend/auth.py):
     STRIPE_PORTAL_CONFIGURATION  optional: the customer-portal
                                  configuration (bpc_…) to open
 
-and refused (logged, GET /billing/config says why) while the SQLite DB is
-on /tmp, where subscriptions and the minutes ledger would vanish on the
-next deploy. Billing on only means checkout / portal / usage display
+The key alone is enough: on the production server what isn't set here is
+made at Stripe by the server itself and kept (backend/stripe_setup.py
+install, stripe_store.py). What is set here wins.
+
+Billing is refused (logged, GET /billing/config says why) while the SQLite
+DB is on /tmp, where subscriptions and the minutes ledger would vanish on
+the next deploy. Billing on only means checkout / portal / usage display
 work; uploads are refused without a plan only with CLEO_BILLING_ENFORCE=1.
+And before the owner has started the sale (sale_switch.py) it is on for the
+testers only (enabled_for).
 
 State is kept in backend/accounts.py, in the status words the web app
 reads (active, on_trial, cancelled, past_due, unpaid, paused, expired —
@@ -62,7 +68,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from backend import accounts, contracts, identity
+from backend import accounts, contracts, identity, sale_switch, stripe_store
 from backend.accounts import PLAN_MINUTES, PLAN_ORDER
 from backend.auth import User, auth_enabled
 from backend.jobs import edit_days, keep_days, retention_days, storage_rule
@@ -96,6 +102,14 @@ WAKE_EVENTS = {"checkout.session.expired", "refund.created",
 # only logged (Stripe may still win it).
 RISK_EVENTS = {"charge.refunded", "charge.dispute.closed",
                "charge.dispute.created"}
+# All that the webhook has to be sent.
+EVENTS = (SUBSCRIPTION_EVENTS | INVOICE_EVENTS | CHECKOUT_EVENTS
+          | WAKE_EVENTS | RISK_EVENTS)
+# What nothing but an event says: Link's support or somebody in the
+# Dashboard gave money back, a bank took it, a refund came back. Orders and
+# subscriptions are asked for anyway (orders.run_due, reconcile).
+ONLY_EVENTS = RISK_EVENTS | {"refund.created", "refund.updated",
+                             "refund.failed"}
 # Invoices that start a new quota period: the first one and the renewals
 # (not subscription_update = proration after a plan switch).
 _PERIOD_REASONS = ("subscription_create", "subscription_cycle")
@@ -110,6 +124,12 @@ _REFRESH_EVERY_S = 300
 _REFRESH_TIMEOUT_S = 5.0
 # reconcile: pages of 100 subscriptions at most (10 000 subscriptions).
 _RECONCILE_PAGES = 100
+# catch_up: how far back without a last time (as long as Stripe itself
+# tries again), how much earlier than the last time, and how many pages of
+# 100 events.
+_MISSED_S = 3 * 86400.0
+_OVERLAP_S = 900.0
+_EVENT_PAGES = 20
 
 
 class BillingProviderError(Exception):
@@ -158,14 +178,15 @@ def _env(name: str) -> str:
 def _price_ids() -> dict[str, list[str]]:
     """plan → its Stripe price ids (comma list; the first one is sold,
     the others are older prices whose subscribers keep the plan — e.g.
-    after a price change, which in Stripe is always a new price)."""
+    after a price change, which in Stripe is always a new price). Without
+    any STRIPE_PRICE_… those the server made (stripe_store)."""
     out = {}
     for plan in PLAN_ORDER:
         ids = [v.strip() for v in
                _env(f"STRIPE_PRICE_{plan.upper()}").split(",") if v.strip()]
         if ids:
             out[plan] = ids
-    return out
+    return out or stripe_store.prices()
 
 
 def prices() -> dict[str, str]:
@@ -181,16 +202,38 @@ def plan_for_price(price_id: Any) -> str | None:
 
 
 def _webhook_secrets() -> list[str]:
-    return [s.strip() for s in _env("STRIPE_WEBHOOK_SECRET").split(",")
-            if s.strip()]
+    ours = _env("STRIPE_WEBHOOK_SECRET") or stripe_store.webhook_secret() or ""
+    return [s.strip() for s in ours.split(",") if s.strip()]
+
+
+def owed() -> bool:
+    """Has anybody ordered, ever? From then on somebody may cancel or
+    withdraw at any time. Asked of the database; while that is silent we
+    can't know, and say yes."""
+    try:
+        return contracts.any_order(any_mode=True)
+    except Exception:
+        return True
 
 
 def status() -> tuple[bool, str | None]:
-    """(enabled, reason it isn't)."""
+    """(enabled, reason it isn't). May read the database: not on the event
+    loop.
+
+    With a new key the server has to find its prices and make a webhook
+    first (stripe_setup.py). Once somebody has ordered, billing stays on
+    meanwhile, however long that takes: cancelling, withdrawing and the
+    contracts' files have to work, and only the sale waits
+    (orders.sale_problem, "stripe")."""
+    from backend import stripe_setup
     if not auth_enabled():
         return False, "auth_disabled"
-    missing = [k for k in ("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
-               if not _env(k)]
+    if not (_webhook_secrets() and prices()) and (
+            stripe_setup.wanted() and owed()):
+        return True, None
+    missing = [k for k, there in (
+        ("STRIPE_SECRET_KEY", _env("STRIPE_SECRET_KEY")),
+        ("STRIPE_WEBHOOK_SECRET", _webhook_secrets())) if not there]
     if missing:
         return False, "missing " + ", ".join(missing)
     if not _env("STRIPE_SECRET_KEY").startswith(("sk_", "rk_")):
@@ -207,13 +250,24 @@ def enabled() -> bool:
     return status()[0]
 
 
+def testers_only() -> bool:
+    """Are plans for the billing testers alone? While a sandbox key is set,
+    and with a live key until the owner has started the sale
+    (sale_switch.py, DEPLOY.md 7.9). For everybody else nothing is sold
+    then, and all of it stays as it is without billing."""
+    return accounts.test_mode() or not sale_switch.started()
+
+
 def enabled_for(user_id: str) -> bool:
-    """Is billing on for this account? With a sandbox key (the trial on the
-    live server, DEPLOY.md 7.9) only the testers can buy; for everybody else
-    nothing is sold and all of it stays as it is without billing. From the
-    cached identity only (accounts.is_billing_tester)."""
-    return enabled() and (not accounts.test_mode()
-                          or accounts.is_billing_tester(user_id))
+    """Is billing on for this account (testers_only)? From the cached
+    identity only (accounts.is_billing_tester). Whoever has ordered keeps
+    their contract in sight, also when they are no tester any more, or when
+    the sale's row got lost: they are charged."""
+    if not enabled():
+        return False
+    if not testers_only() or accounts.is_billing_tester(user_id):
+        return True
+    return contracts.ever_ordered(user_id)
 
 
 def enforce() -> bool:
@@ -247,14 +301,21 @@ def log_status() -> None:
         if accounts.test_mode():
             print("[billing] TEST MODE (sandbox key): only sandbox "
                   "subscriptions count and only CLEO_BILLING_TESTERS / "
-                  "CLEO_COMP_USERS may check out.", flush=True)
+                  "CLEO_COMP_USERS / the owner may check out.", flush=True)
+        elif testers_only():
+            print("[billing] the sale isn't started: only the owner and "
+                  "CLEO_BILLING_TESTERS / CLEO_COMP_USERS see plans",
+                  flush=True)
     elif reason == "db_not_persistent":
         print("[billing] !!! BILLING DISABLED: the job DB is on /tmp "
               f"({accounts.db_path()}), subscriptions and minutes would be "
               "wiped on every deploy. Mount a volume at /data or set "
               "CLEO_JOB_DB to a persistent path. !!!", flush=True)
     elif _env("STRIPE_SECRET_KEY"):
-        print(f"[billing] disabled: {reason}", flush=True)
+        from backend import stripe_setup
+        print(f"[billing] disabled: {reason}" + (
+            " (the server makes it at Stripe within a minute)"
+            if stripe_setup.wanted() else ""), flush=True)
 
 
 def _log_access() -> None:
@@ -309,10 +370,16 @@ def _api_url(path: str) -> str:
 def _stripe_request(method: str, path: str,
                     params: dict[str, Any] | None = None,
                     timeout: float = 15.0,
-                    key: str | None = None) -> dict[str, Any]:
+                    key: str | None = None,
+                    strange: bool = False) -> dict[str, Any]:
     """One Stripe API call: params go into the query string (GET) or the
     form body (POST); POSTs carry an Idempotency-Key, so a network retry
     never creates a second object. Raises BillingProviderError.
+
+    With a key that isn't known to be our account's, or that Stripe refuses
+    (stripe_setup.strange), Stripe counts as silent: whatever is due waits,
+    instead of believing another account that it knows none of our
+    contracts. `strange`: the set-up itself, which finds that out.
 
     `key` (request_key): for a call that may be repeated later; without
     one every call has a fresh key. Stripe keeps the first answer to a key
@@ -321,6 +388,9 @@ def _stripe_request(method: str, path: str,
     (status 0), or 409 because the first call is still running → repeat
     with the same key; any other error → look whether the object exists,
     then the next key."""
+    from backend import stripe_setup
+    if not strange and stripe_setup.strange():
+        raise BillingProviderError(0, "not with this key")
     url = _api_url(path)
     method = method.upper()
     headers = {
@@ -341,6 +411,8 @@ def _stripe_request(method: str, path: str,
     try:
         out = json.loads(_send(req, timeout) or b"{}")
     except urllib.error.HTTPError as e:
+        if e.code == 401 and not strange:
+            _guarded("the key", stripe_setup.look_again)
         raise BillingProviderError(e.code, _error_detail(e.read()[:2000])
                                    ) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
@@ -839,6 +911,23 @@ def verify_signature(raw: bytes, header: str,
     return ok
 
 
+_unsigned_said = 0.0
+
+
+def unsigned(now: float | None = None) -> None:
+    """A webhook call was refused: said once an hour at most, because
+    anybody can send one. Stripe's own ones look like this when the webhook
+    was made with another secret; the hourly look puts that right
+    (stripe_setup.run_due)."""
+    global _unsigned_said
+    now = time.time() if now is None else now
+    if 0 <= now - _unsigned_said < 3600.0:
+        return
+    _unsigned_said = now
+    print("[billing] a webhook call without our signature was refused",
+          flush=True)
+
+
 def checkout_signature(user_id: str) -> str:
     """Goes into our checkout sessions' metadata (and the subscription's)
     next to the user id: proof that this backend created the checkout for
@@ -1102,8 +1191,7 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     etype = str(event.get("type") or "")
     event_id = str(event.get("id") or "")
     obj = (event.get("data") or {}).get("object") or {}
-    if etype not in (SUBSCRIPTION_EVENTS | INVOICE_EVENTS | CHECKOUT_EVENTS
-                     | RISK_EVENTS | WAKE_EVENTS):
+    if etype not in EVENTS:
         return {"ignored": f"event {etype or '?'}"}
     if not event_id or not isinstance(obj, dict):
         return {"ignored": "invalid event"}
@@ -1234,6 +1322,51 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def catch_up(now: float) -> int:
+    """ONLY_EVENTS that never reached us, because the webhook was gone,
+    switched off or another process's, or this one was away: asked for once
+    an hour (stripe_setup.run_due), oldest first. How many said something
+    new.
+
+    docs.stripe.com/api/events/list: 30 days back at most, each in the
+    account's API version, not in ours; what process_event reads of a
+    charge, a dispute and a refund is the same in both."""
+    last = stripe_store.read().get("events_until")
+    since = last - _OVERLAP_S if last else now - _MISSED_S
+    found: list[dict[str, Any]] = []
+    for _ in range(_EVENT_PAGES):
+        page = _stripe_request("GET", "/v1/events", {
+            "types": sorted(ONLY_EVENTS), "created": {"gte": int(since)},
+            "limit": 100,
+            "starting_after": found[-1]["id"] if found else None})
+        data = [e for e in page.get("data") or [] if isinstance(e, dict)]
+        found += data
+        if not page.get("has_more") or not data:
+            break
+    else:
+        print(f"[billing] more than {len(found)} missed events: the older "
+              "ones weren't looked at", flush=True)
+    new = 0
+    whole = True
+    for event in reversed(found):
+        etype = event.get("type")
+        try:
+            result = process_event(event)
+        except BillingProviderError:
+            raise
+        except Exception as e:
+            print(f"[billing] missed event {etype} FAILED: {_code(e)}",
+                  flush=True)
+            whole = False          # asked for again
+            continue
+        if result.get("applied"):
+            new += 1
+            print(f"[billing] a missed {etype} was made up for", flush=True)
+    if whole:
+        stripe_store.write(events_until=now)
+    return new
+
+
 def _wake(etype: str, obj: dict[str, Any], sub_id: str) -> bool:
     """Tell the parts that something happened at Stripe; False when one of
     them failed (the others still hear of it). An event is only a hint:
@@ -1271,6 +1404,12 @@ def _app_url() -> str:
     return (_env("CLEO_APP_URL") or "https://cleocuts.com").rstrip("/")
 
 
+def webhook_url() -> str:
+    """Where Stripe tells us what happened (POST /billing/webhook)."""
+    base = _env("CLEO_API_URL") or "https://api.cleocuts.com"
+    return f"{base.rstrip('/')}/billing/webhook"
+
+
 def _customer_id(user_id: str,
                  sub: dict[str, Any] | None = None) -> str | None:
     """The user's Stripe customer (cus_…): of `sub`, else of their
@@ -1298,10 +1437,37 @@ def portal_url(user_id: str, sub: dict[str, Any] | None = None
         return None
     params: dict[str, Any] = {"customer": customer,
                               "return_url": f"{_app_url()}/app/account"}
-    if _env("STRIPE_PORTAL_CONFIGURATION"):
-        params["configuration"] = _env("STRIPE_PORTAL_CONFIGURATION")
+    configuration = (_env("STRIPE_PORTAL_CONFIGURATION")
+                     or stripe_store.read().get("portal"))
+    if configuration:
+        params["configuration"] = configuration
     return _stripe_request("POST", "/v1/billing_portal/sessions",
                            params)["url"]
+
+
+def payment_page(plan: str, price_id: str, amount: int, until: float
+                 ) -> dict[str, Any]:
+    """What every payment page of `plan` is, whoever orders it (also the one
+    that only tries whether Stripe makes any: stripe_setup.py)."""
+    from backend import contract_texts
+    from backend.operator_data import ORDER_PATH
+    params: dict[str, Any] = {
+        "mode": "subscription",
+        "managed_payments": {"enabled": True},
+        "line_items": [{"price": price_id, "quantity": 1}],
+        "locale": "de",
+        "expires_at": int(until),
+        "success_url": f"{_app_url()}/app/account?billing=success",
+        "cancel_url": f"{_app_url()}{ORDER_PATH}?plan={plan}",
+    }
+    if _env("CLEO_CHECKOUT_TERMS_BOX") not in ("0", "false", "no", "off"):
+        # A second net: the order once more, beside a tick box right above
+        # Stripe's button (docs.stripe.com/payments/checkout/
+        # custom-components; needs the terms' address in the Dashboard).
+        params["consent_collection"] = {"terms_of_service": "required"}
+        params["custom_text"] = {"terms_of_service_acceptance": {
+            "message": contract_texts.stripe_terms_box(plan, amount)}}
+    return params
 
 
 def create_checkout(order: dict[str, Any]) -> dict[str, Any]:
@@ -1318,33 +1484,15 @@ def create_checkout(order: dict[str, Any]) -> dict[str, Any]:
     shipping options, invoice_creation, subscription_data[default_tax_rates],
     custom_text[submit] and adaptive_pricing: Stripe decides those itself
     (docs.stripe.com/payments/managed-payments/update-checkout)."""
-    from backend import contract_texts
-    from backend.operator_data import ORDER_PATH
-    user_id, plan = order["user_id"], order["plan"]
+    user_id = order["user_id"]
     # The order's id beside our signature: with it the subscription finds
     # its contract, whoever hears of it first (contracts.follow_tx).
     ours = {"user_id": user_id, "sig": checkout_signature(user_id),
             "order": order["id"]}
-    params: dict[str, Any] = {
-        "mode": "subscription",
-        "managed_payments": {"enabled": True},
-        "line_items": [{"price": order["price_id"], "quantity": 1}],
-        "client_reference_id": user_id,
-        "metadata": ours,
-        "subscription_data": {"metadata": ours},
-        "locale": "de",
-        "expires_at": int(order["pay_until"]),
-        "success_url": f"{_app_url()}/app/account?billing=success",
-        "cancel_url": f"{_app_url()}{ORDER_PATH}?plan={plan}",
-    }
-    if _env("CLEO_CHECKOUT_TERMS_BOX") not in ("0", "false", "no", "off"):
-        # A second net: the order once more, beside a tick box right above
-        # Stripe's button (docs.stripe.com/payments/checkout/
-        # custom-components; needs the terms' address in the Dashboard).
-        params["consent_collection"] = {"terms_of_service": "required"}
-        params["custom_text"] = {"terms_of_service_acceptance": {
-            "message": contract_texts.stripe_terms_box(plan,
-                                                       order["amount"])}}
+    params = {**payment_page(order["plan"], order["price_id"],
+                             order["amount"], order["pay_until"]),
+              "client_reference_id": user_id, "metadata": ours,
+              "subscription_data": {"metadata": ours}}
     customer = _customer_id(user_id)
     if customer:
         # A returning customer: the same Stripe customer, so the portal
@@ -1498,6 +1646,7 @@ def config() -> dict[str, Any]:
     if reason:
         out["reason"] = reason
     if on:
+        out["testers_only"] = testers_only()
         # What the pages that sell need (backend/orders.py).
         from backend import orders
         out.update(_guarded("config", orders.config_fields) or {})

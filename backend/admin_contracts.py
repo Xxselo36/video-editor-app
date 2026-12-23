@@ -6,6 +6,7 @@ design 16), beside backend/admin_api.py and behind the same door
     POST /admin/contracts/act      {id, action, …}
     POST /admin/contracts/enter    a declaration that came by letter,
                                    e-mail or through Link's support
+    POST /admin/sale               {open}: start the sale, pause it, go on
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from typing import Any
 from fastapi import BackgroundTasks, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
-from backend import billing, contract_deps, declarations
+from backend import billing, contract_deps, declarations, orders
 from backend.admin_api import require_owner
 from backend.auth import User
 
@@ -69,3 +70,15 @@ async def contract_enter(request: Request, after: BackgroundTasks,
     after.add_task(billing._guarded, "declaration",
                    lambda: declarations.apply(decl_id))
     return got
+
+
+@router.post("/admin/sale")
+async def sale(request: Request, who: User = Depends(require_owner)
+               ) -> dict[str, Any]:
+    """{open: true | false} → the overview's `sale` as it is then
+    (orders.set_sale). 400 invalid_payload {field} · 409 conflict {missing}:
+    what has to be done first, or nothing to start (a sandbox key)."""
+    body = await contract_deps.json_body(request)
+    if not isinstance(body.get("open"), bool):
+        raise contract_deps.bad_field("open")
+    return await run_in_threadpool(orders.set_sale, body["open"], who.id)
