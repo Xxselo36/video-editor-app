@@ -1614,11 +1614,13 @@ def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
             mailer.unlock(order["id"])
         ok = (contracts.order_get(row["order_id"]) or {}).get(
             "state") == "done"
-    if ok:
-        got = contracts.declaration_note(row["id"],
-                                         where={"handled_at": None}, **done)
-        # These two settle themselves once it worked (contracts.case_settled).
-        if got is None and needs not in ("stripe_failed", "not_unlocked"):
+    if ok and contracts.declaration_note(
+            row["id"], where={"handled_at": None}, **done) is None:
+        # What has worked takes its row off the list by itself
+        # (contracts.case_settled). Else somebody else pressed as well.
+        left = contracts.declaration_get(row["id"]) or {}
+        if left.get("handled_by") != "system" and needs not in (
+                "stripe_failed", "not_unlocked"):
             raise contract_deps.refuse(409, "conflict")
 
 

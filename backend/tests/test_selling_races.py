@@ -1,5 +1,6 @@
 """Two of them in the same moment: the tap that arrives twice, the second tab
-while the first one's payment comes in.
+while the first one's payment comes in, the owner's button while Stripe
+still has something to say about last time, a payment and a cancellation.
 
 Every overlap is made to happen once by hand, so that it is there in every
 run, and then met by chance with real threads: worth something on Postgres
@@ -17,9 +18,11 @@ import urllib.error
 
 import pytest
 
-from backend import accounts, billing, contracts, orders
+from backend import (accounts, billing, contract_loop, contracts,
+                     declarations, orders, refunds)
+from backend.auth import User
 from fakes import post_event
-from test_selling_flow import MAIL, Customer, at
+from test_selling_flow import ADMIN, MAIL, Customer, at
 
 
 @pytest.fixture
@@ -234,3 +237,171 @@ def test_by_chance_too(lena, busy, fake_clerk):
         assert said(r) == (409, "already_subscribed")
         assert payable(busy) == []
         assert accounts.entitlement(user).plan == "pro"
+
+
+# ── "again" on a refund, and an old word about it ────────────────────
+
+
+@pytest.fixture
+def failed_refund(lena):
+    """A withdrawal whose refund the bank refused: (the refund's row, what
+    Stripe tells about the dead one, the owner's row)."""
+    def _make():
+        lena.buy()
+        lena.stripe.refund_status = "failed"
+        lena.say("withdraw")
+        lena.stripe.refund_status = "succeeded"
+        [refund] = contracts.refunds_of(contracts.orders_of("user_a")[0][
+            "id"])
+        assert refund["state"] == "failed"
+        dead = lena.stripe.refunds[refund["stripe_refund"]]
+        [case] = lena.cases()
+        assert case["needs"] == "refund_failed"
+        return refund, dead, case
+    return _make
+
+
+def tell(lena, refund_at_stripe):
+    """Stripe's word about a refund (again): its webhook tries for days, and
+    billing.catch_up asks for every one once more."""
+    r = post_event(lena.client, "refund.failed", refund_at_stripe,
+                   contracts.new_id("evt"))
+    assert r.status_code == 200, r.text
+
+
+def again(lena, case, status=200):
+    r = lena.client.post("/admin/contracts/act", headers=ADMIN, json={
+        "id": case["id"], "action": "retry"})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+def test_an_old_word_makes_no_new_case(lena, failed_refund):
+    """It arrives while the owner's new try is on its way. The money goes
+    through, and nothing may stay on the list."""
+    refund, dead, case = failed_refund()
+    lena.stripe.before("POST /v1/refunds", lambda: tell(lena, dead))
+    again(lena, case)
+    assert contracts.refund_get(refund["id"])["state"] == "done"
+    assert lena.money() == (2999, 2999)
+    assert lena.cases() == []
+    lena.settled()
+
+
+def test_an_old_word_stops_no_new_try(lena, failed_refund, monkeypatch):
+    """It arrives between "again" and the call to Stripe: the money must go
+    all the same. (It didn't, and the row was off the list.)"""
+    refund, dead, case = failed_refund()
+    real = contracts.refund_claim
+    said = []
+
+    def claim(*args, **kwargs):
+        if not said:
+            said.append(1)
+            tell(lena, dead)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(contracts, "refund_claim", claim)
+    again(lena, case)
+    lena.loops()
+    assert contracts.refund_get(refund["id"])["state"] == "done"
+    assert lena.money() == (2999, 2999) and lena.cases() == []
+
+
+def test_an_old_word_that_was_being_read(lena, failed_refund, monkeypatch):
+    """The word was read while the row still named the dead refund, and is
+    written down after "again"."""
+    refund, dead, case = failed_refund()
+    real, first = refunds._failed, []
+
+    def late(ours, why, **fields):
+        if not first:
+            first.append(1)
+            # "Again" comes first, and its answer from Stripe never.
+            lena.stripe.lose("POST /v1/refunds")
+            again(lena, case)
+        return real(ours, why, **fields)
+    monkeypatch.setattr(refunds, "_failed", late)
+    tell(lena, dead)
+    lena.loops()
+    assert contracts.refund_get(refund["id"])["state"] == "done"
+    assert lena.money() == (2999, 2999) and lena.cases() == []
+
+
+def test_a_refund_that_got_through_by_itself(lena, failed_refund):
+    """The bank took it after all: nothing left to do for the owner, however
+    often it had failed."""
+    refund, dead, case = failed_refund()
+    lena.stripe.refund_status = "failed"
+    again(lena, case)                       # a second row for the same money
+    assert [c["needs"] for c in lena.cases()] == ["refund_failed"]
+    lena.stripe.move_refund(contracts.refund_get(refund["id"])[
+        "stripe_refund"], "succeeded")
+    lena.events()
+    assert contracts.refund_get(refund["id"])["state"] == "done"
+    assert lena.cases() == []
+
+
+def test_a_new_failure_is_still_a_case(lena, failed_refund):
+    refund, dead, case = failed_refund()
+    lena.stripe.refund_status = "failed"
+    again(lena, case)
+    lena.events()
+    lena.loops()
+    assert contracts.refund_get(refund["id"])["state"] == "failed"
+    [new] = lena.cases()
+    assert new["needs"] == "refund_failed" and new["id"] != case["id"]
+
+
+def test_it_failed_before_we_heard_that_it_was_made(lena):
+    """The answer about a new refund gets lost, and a minute later the bank
+    has refused it. The next try carries the same key, and Stripe gives its
+    first answer again: "succeeded". The money isn't there all the same."""
+    lena.buy()
+    lena.stripe.lose("POST /v1/refunds")
+    lena.post("/contract/withdraw", {"name": "Lena", "email": MAIL})
+    lena.stripe.events.clear()              # "refund.created" was lost, too
+    [refund] = contracts.refunds_of(contracts.orders_of("user_a")[0]["id"])
+    assert (refund["state"], refund["stripe_refund"]) == ("planned", None)
+    [sent] = lena.stripe.refunds
+    lena.stripe.move_refund(sent, "failed")
+    lena.events()
+    lena.clock.forward(125)
+    refunds.run_due(lena.clock.now, time.monotonic() + 30)
+    assert contracts.refund_get(refund["id"])["state"] == "failed"
+    [case] = lena.cases()
+    again(lena, case)
+    assert lena.money() == (2999, 2999) and lena.cases() == []
+
+
+def test_again_twice_with_the_loop_and_an_old_word(lena, busy, fake_clerk):
+    for n in range(10):
+        user = f"user_{n}"
+        fake_clerk.set(user, f"{user}@example.com")
+        assert tap(lena, user=user)().status_code == 200
+        busy.pay(contracts.order_pending(user)["checkout_session"],
+                 email=f"{user}@example.com")
+        orders.sync(contracts.order_pending(user)["id"])
+        busy.refund_status = "failed"
+        decl = declarations.declare("withdraw", declarations.read_form(
+            "withdraw", {"email": f"{user}@example.com"}, signed_in=True),
+            User(id=user), via="account")
+        declarations.apply(decl["id"])
+        busy.refund_status = "succeeded"
+        events_of(busy)
+        [refund] = contracts.refunds_of(contracts.orders_of(user)[0]["id"])
+        dead = busy.refunds[refund["stripe_refund"]]
+        [case] = [c for c in contracts.cases() if c["user_id"] == user]
+
+        def press():
+            return lena.client.post(
+                "/admin/contracts/act", headers=ADMIN,
+                json={"id": case["id"], "action": "retry"}).status_code
+        got = at_once(press, press, contract_loop.run_once,
+                      lambda: tell(lena, dead), lambda: tell(lena, dead))
+        assert set(got[:2]) <= {200, 409} and 200 in got[:2]
+        lena.loops(2)
+        assert contracts.refund_get(refund["id"])["state"] == "done"
+        alive = [r for r in busy.refunds.values() if r["metadata"].get(
+            "refund") == refund["id"] and r["status"] == "succeeded"]
+        assert len(alive) == 1
+        assert [c for c in contracts.cases() if c["user_id"] == user] == []

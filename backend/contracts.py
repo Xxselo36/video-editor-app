@@ -749,14 +749,19 @@ def case_settled(needs: str, key: str, *, conn: Any = None) -> bool:
         handled_at=time.time(), handled_by="system") is not None
 
 
-def cases_settled(needs: str) -> int:
-    """case_settled for every open case of this kind; how many."""
-    rows = accounts._read(
-        "SELECT id FROM declarations WHERE kind = 'case' AND needs = ? AND "
-        "handled_at IS NULL AND test_mode = ?", (needs, accounts.test_mode()))
+def cases_settled(needs: str, *, order_id: str | None = None,
+                  conn: Any = None, **numbers: Any) -> int:
+    """case_settled for every open case of this kind, or only for those of
+    an order whose numbers say the same (refund_id=…); how many."""
+    rows = _select("declarations", {
+        "kind": "case", "needs": needs, "handled_at": None,
+        "test_mode": accounts.test_mode(),
+        **({"order_id": order_id} if order_id else {})}, conn=conn)
     return sum(declaration_note(
-        row["id"], where={"handled_at": None}, handled_at=time.time(),
-        handled_by="system") is not None for row in rows)
+        row["id"], conn=conn, where={"handled_at": None},
+        handled_at=time.time(), handled_by="system") is not None
+        for row in rows if all((row["numbers"] or {}).get(k) == v
+                               for k, v in numbers.items()))
 
 
 # Declarations from the public forms that fit nobody we know. Anybody can
@@ -838,11 +843,14 @@ def refunds_of(order_id: str, conn: Any = None) -> list[dict[str, Any]]:
 
 
 def refund_move(refund_id: str, frm: str | tuple[str, ...], to: str, *,
-                conn: Any = None, **fields: Any) -> dict[str, Any] | None:
-    """As order_move: the only way a refund's state changes."""
+                conn: Any = None, where: dict[str, Any] | None = None,
+                **fields: Any) -> dict[str, Any] | None:
+    """As order_move: the only way a refund's state changes. `where`: only
+    if the row still is as it says."""
     frm = (frm,) if isinstance(frm, str) else tuple(frm)
     return _in_tx(conn, lambda c: _update(
-        c, "refunds", refund_id, {"state": frm}, {"state": to, **fields}))
+        c, "refunds", refund_id, {**(where or {}), "state": frm},
+        {"state": to, **fields}))
 
 
 def refund_claim(refund_id: str, now: float, lock_s: float = 120.0

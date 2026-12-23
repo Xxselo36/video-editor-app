@@ -230,7 +230,12 @@ def _send(refund: dict[str, Any]) -> str:
             if _still_due(refund, payment, listed) == amount:
                 raise
             continue
-        return _settle(refund, sent)
+        # The key of a try whose answer got lost gives that answer once more
+        # (docs.stripe.com/api/idempotent_requests), also when the refund it
+        # made has failed since.
+        known = next((r for r in listed
+                      if billing._obj_id(r) == billing._obj_id(sent)), None)
+        return _settle(refund, known or sent)
 
 
 def _settle(refund: dict[str, Any], at_stripe: dict[str, Any]) -> str:
@@ -254,21 +259,33 @@ def _settle(refund: dict[str, Any], at_stripe: dict[str, Any]) -> str:
 def _moved(refund: dict[str, Any], to: str, **fields: Any) -> str:
     """Move a refund that Stripe has decided. An event can have said the
     same in the meantime, so it may come from any state in which money was
-    still expected."""
-    contracts.refund_move(
-        refund["id"], ("planned", "sending", "pending", "failed", "done"),
-        to, locked_until=None, **fields)
+    still expected. Once the money is through, nothing of it is left for
+    the owner, however often it had failed before."""
+    def _do(conn: Any) -> None:
+        if contracts.refund_move(
+                refund["id"], ("planned", "sending", "pending", "failed",
+                               "done"), to, conn=conn, locked_until=None,
+                **fields) is not None and to in ("done", "covered"):
+            contracts.cases_settled(
+                "refund_failed", order_id=refund["order_id"], conn=conn,
+                refund_id=refund["id"])
+    accounts._tx(_do)
     return _state(refund["id"])
 
 
 def _failed(refund: dict[str, Any], why: str, **fields: Any) -> str:
     """It won't get there by itself: for the owner's list, in the same
-    transaction. Also weeks after it was done."""
+    transaction. Also weeks after it was done. Only while the row still
+    names the refund at Stripe that was looked at (`refund`): "again" can
+    have come in between, and its new try must not be stopped by what
+    became of the last one."""
     def _do(conn: Any) -> bool:
         if contracts.refund_move(
                 refund["id"], ("planned", "sending", "pending", "done"),
-                "failed", conn=conn, failure=why, next_at=None,
-                locked_until=None, settled_at=None, **fields) is None:
+                "failed", conn=conn,
+                where={"stripe_refund": refund["stripe_refund"]},
+                failure=why, next_at=None, locked_until=None,
+                settled_at=None, **fields) is None:
             return False
         return contracts.case_add(
             "refund_failed", key=f"{refund['id']}:{refund['tries']}",
@@ -338,11 +355,17 @@ def on_event(etype: str, obj: dict[str, Any], sub_id: str) -> None:
     ours = contracts.refund_get(
         str((fresh.get("metadata") or {}).get("refund") or "")
         ) or contracts.refund_by_stripe(stripe_refund)
+    dead = fresh.get("status") in _DEAD
     if ours is not None:
-        if ours["stripe_refund"] in (None, stripe_refund):
+        # A row that names none has a try on its way: a refund that is dead
+        # was the one before it (its webhook repeats for days, and
+        # billing.catch_up asks for it again). How the new one goes its own
+        # answer says.
+        if ours["stripe_refund"] == stripe_refund or (
+                ours["stripe_refund"] is None and not dead):
             _settle(ours, fresh)
         return
-    if fresh.get("status") not in _DEAD:
+    if not dead:
         _foreign(fresh)
 
 
