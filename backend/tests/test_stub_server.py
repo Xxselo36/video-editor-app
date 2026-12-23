@@ -9,12 +9,14 @@ Needs ffmpeg (the grid clip); not espeak-ng.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -892,6 +894,22 @@ def test_selling_needs_accounts(sells):
         _sell(sells, on=True)
     with pytest.raises(stub_server.ConfigError, match='"on": true'):
         _sell(sells, cases=["late"])
+
+
+def test_a_look_waits_for_what_comes_after_the_answer(sells):
+    """The server answers first and sends mails and tells Stripe then: who
+    asks for the mails or the books must not be faster than that."""
+    from starlette.background import BackgroundTask
+    for look in (sells.mails, lambda: sells.books("nobody"), sells.hear, sells.reset):
+        sent: list[bool] = []
+
+        def late() -> None:
+            time.sleep(0.2)
+            sent.append(True)
+        task = BackgroundTask(late)
+        threading.Thread(target=lambda t=task: asyncio.run(t())).start()
+        look()
+        assert sent
 
 
 # state → (the open order's state, the contract's status, orders that can be

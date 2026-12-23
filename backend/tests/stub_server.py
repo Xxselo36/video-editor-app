@@ -211,6 +211,9 @@ Test API (only this script registers it; never part of the backend):
                             What happens there or in a seed is told the
                             webhook at once; what the server did at Stripe by
                             itself with the next of these or the loop.
+                            All of these and /_test/config first wait until
+                            the server has done what it does after an answer
+                            (mails, what Stripe hears of a cancellation).
   GET  /_test/uploads       (R2 mode) open multipart uploads + objects
 
 Run from the repo root (web: NEXT_PUBLIC_BACKEND_URL=http://localhost:8501):

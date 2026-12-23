@@ -21,12 +21,14 @@ import html
 import os
 import threading
 import time
+import weakref
 from datetime import timedelta
 from typing import Any, Callable, Iterator
 
 from fastapi import Body, FastAPI, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.testclient import TestClient
+from starlette.background import BackgroundTask
 
 import fakes
 from backend import main as M
@@ -67,7 +69,8 @@ _GIVE_ADDRESSES = ((orders, "place"), (orders, "pay_again"),
                    (plan_change, "place"), (billing, "portal_url"))
 # Everything of the server a Selling replaces.
 PATCHED = ((billing, "_send"), (mailer, "_send"), *_GIVE_ADDRESSES,
-           (terms_text, "DATA_PAGE"))
+           (terms_text, "DATA_PAGE"), (BackgroundTask, "__init__"),
+           (BackgroundTask, "__call__"))
 # Everything works: what a test may change of the two services.
 _STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
                  "card_declined": False, "refund_status": "succeeded",
@@ -110,6 +113,35 @@ class Selling:
         mailer._send = self._one_by_one(lambda: self.mail)
         for module, name in _GIVE_ADDRESSES:
             setattr(module, name, self._to_ours(getattr(module, name)))
+        self._after: weakref.WeakSet[BackgroundTask] = weakref.WeakSet()
+        self._watch_after()
+
+    def _watch_after(self) -> None:
+        """Keep count of what the server does after an answer: mails, and
+        what Stripe has to hear of a declaration."""
+        init, run = BackgroundTask.__init__, BackgroundTask.__call__
+
+        def added(task: BackgroundTask, *args: Any, **kwargs: Any) -> None:
+            init(task, *args, **kwargs)
+            self._after.add(task)
+
+        async def done(task: BackgroundTask) -> None:
+            try:
+                await run(task)
+            finally:
+                self._after.discard(task)
+
+        BackgroundTask.__init__, BackgroundTask.__call__ = added, done
+
+    def _settle(self) -> None:
+        """Wait until that is done: before a test looks at what came of its
+        last step, lets something happen or changes how it all behaves."""
+        end = time.monotonic() + 10
+        while self._after:
+            if time.monotonic() > end:
+                raise TimeoutError("stub: the server is still at work 10 s "
+                                   "after its answer")
+            time.sleep(0.01)
 
     def _new_fakes(self) -> None:
         self.stripe, self.mail = fakes.FakeStripe(), fakes.FakeMail()
@@ -157,6 +189,7 @@ class Selling:
 
     def switch_off(self) -> None:
         """Billing off, every setting as it was before."""
+        self._settle()
         for name, was in list(self._before.items()):
             self._set(name, was)
         self._before.clear()
@@ -195,6 +228,7 @@ class Selling:
         and the two services become what the body says. {on, sale,
         customers: {id: the newest order's id}, cases: {kind: the case's
         id}}."""
+        self._settle()
         if plan["on"]:
             self.switch_on(sandbox=plan["on"] == "sandbox")
         env = dict(plan["env"])
@@ -225,6 +259,7 @@ class Selling:
         webhook, in order, with what that makes happen there. What isn't
         taken (Stripe or the mail service is down) comes again next time,
         as at Stripe. The types that were taken."""
+        self._settle()
         told, left = [], []
         while billing.enabled():
             with self.lock:
@@ -251,6 +286,7 @@ class Selling:
 
     def mails(self, to: str | None = None) -> list[dict[str, Any]]:
         """The mails that went out, oldest first."""
+        self._settle()
         return [{"id": m.id, "to": m.to, "subject": m.subject,
                  "text": self.our(m.text), "html": self.our(m.html),
                  "attachments": [
@@ -263,6 +299,7 @@ class Selling:
         """An account as we and as Stripe have it: {plan: what it may use
         now, orders, stripe: its subscriptions with every cent that was
         paid and that went back}."""
+        self._settle()
         ent = accounts.entitlement(user_id)
         with self.lock:
             subs = [s for s in self.stripe.subs.values()
