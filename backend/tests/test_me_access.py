@@ -55,6 +55,36 @@ def test_the_fields_of_before_keep_their_meaning(client, people, bearer):
     assert isinstance(me["media_token"], str)
 
 
+def test_a_sandbox_key_sells_to_its_testers_only(client, people, bearer,
+                                                 billing_on, monkeypatch):
+    """The trial on the live server (DEPLOY.md 7.9): a tester sees plans,
+    everybody else what is there without billing."""
+    monkeypatch.setenv("CLEO_ACCESS_GATE", "on")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
+    monkeypatch.setenv("CLEO_BILLING_TESTERS", BETA)
+    assert client.get("/billing/config").json()["enabled"] is True
+    tester = _me(client, bearer, "user_b")
+    assert tester["billing"] == {"enabled": True, "enforce": False,
+                                 "test_mode": True}
+    assert tester["order"] is None and tester["legal_buttons"] is False
+    for uid in ("user_n", "user_pb"):
+        other = _me(client, bearer, uid)
+        assert other["billing"] == {"enabled": False, "enforce": False,
+                                    "test_mode": True, "reason": "test_mode"}
+        assert (other["plan"], other["subscription"]) == (None, None)
+        assert not {"order", "contract", "legal_buttons"} & set(other)
+    # What grants minutes grants them still.
+    assert _me(client, bearer, "user_pb")["minutes"]["limit"] > 300
+    # And nobody is sent to plans that aren't there for them.
+    assert access.no_access_code("user_n") == "no_access"
+    assert access.no_access_code("user_b") == "subscription_required"
+    e = access.no_access_error(User("user_n"))
+    assert (e.status_code, e.detail) == (403, "no_access")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_dummy")
+    assert _me(client, bearer, "user_n")["billing"]["enabled"] is True
+    assert access.no_access_code("user_n") == "subscription_required"
+
+
 def test_gate_off_without_an_owner_is_today(client, people, bearer):
     """Today's accounts-on deployment: the address shown as before
     (billing.user_email: the stored one, else Clerk's once, then stored —

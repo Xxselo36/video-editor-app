@@ -56,7 +56,7 @@ backend/admin_api.py code against:
   is_owner(user), is_owner_id(user_id), owner_ids()
   limits_exempt(user)          the per-account limits don't apply (D8)
   job_plan(ent)                the plan a job gets from its charge
-  no_access_error(user), no_access_code()
+  no_access_error(user), no_access_code(user_id)
                                "signed in, no access" (D3)
   identity_unknown(user_id)    wanted, but never read yet (Clerk fails)
   allowance_minutes(user_id)   the cost guard's monthly minutes M (D6)
@@ -218,11 +218,14 @@ def entitled(user: User | None) -> bool:
     return _entitlement_of(user) is not None
 
 
-def no_access_code() -> str:
+def no_access_code(user_id: str | None = None) -> str:
     """The code of "signed in, but nothing grants access" (D3):
-    no_access while billing is off; with billing on the paywall's
-    subscription_required (the web app opens its plans on a 402)."""
-    return "subscription_required" if billing.enabled() else "no_access"
+    no_access while billing is off for this account; with billing on the
+    paywall's subscription_required (the web app opens its plans on a
+    402)."""
+    on = (billing.enabled() if user_id is None
+          else billing.enabled_for(user_id))
+    return "subscription_required" if on else "no_access"
 
 
 def no_access_error(user: User | None = None) -> HTTPException:
@@ -230,7 +233,7 @@ def no_access_error(user: User | None = None) -> HTTPException:
     subscription_required with billing on (the body it always had). While
     it isn't known who `user` is (identity_unknown): 503 server_busy,
     try again once the lookup may run again."""
-    if no_access_code() == "subscription_required":
+    if no_access_code(user and user.id) == "subscription_required":
         return _quota_error("subscription_required")
     if user is not None and identity_unknown(user.id):
         return HTTPException(503, "server_busy", headers={

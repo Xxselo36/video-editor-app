@@ -930,9 +930,11 @@ aus 7.5 gelten).
    etwas zu ändern war. `CLEO_SALE_PAUSED` weg und durchspielen: bestellen,
    zahlen, Mail mit zwei PDFs ansehen (Gmail und iCloud), Tarif rauf mit und
    ohne Bankfreigabe, runter, widerrufen, kündigen, erstatten.
-   AGB und Widerrufsbelehrung (`/billing/terms`, `/billing/documents/…`)
-   sieht mit einem Sandbox-Schlüssel nur ein angemeldeter Tester, alle
-   anderen bekommen 404.
+   Alle anderen merken davon nichts: Sie sehen weder Preise noch Tarife,
+   ihr `GET /me` sagt weiter `billing.enabled: false` (`reason`
+   `test_mode`). Auch AGB und Widerrufsbelehrung (`/billing/terms`,
+   `/billing/documents/…`) sieht nur ein angemeldeter Tester, alle anderen
+   bekommen 404.
 7. **Live:** Live-Schlüssel, Live-Secret, Live-Preise eintragen. Die AGB
    sind ab jetzt öffentlich, sobald nichts darin fehlt und verkauft wird
    (mit `CLEO_SALE_PAUSED=1` erst nach der ersten Bestellung, dann immer).

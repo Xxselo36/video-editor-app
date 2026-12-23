@@ -14,6 +14,7 @@ import {
   useAuthState,
   useBillingConfig,
   useBillingLoadFailed,
+  useForSale,
   useMe,
   type BillingPlan,
   type PlanId,
@@ -32,6 +33,7 @@ export function PricingView() {
   const lang = useLang();
   const router = useRouter();
   const config = useBillingConfig();
+  const open = useForSale();
   const loadFailed = useBillingLoadFailed();
   const auth = useAuthState();
   const { me } = useMe();
@@ -63,7 +65,7 @@ export function PricingView() {
   const plans = config
     ? [...config.plans].sort((a, b) => PLAN_ORDER.indexOf(a.id) - PLAN_ORDER.indexOf(b.id))
     : [];
-  const forSale = Boolean(config?.enabled) && plans.length > 0;
+  const forSale = open === true && plans.length > 0;
   // The closed beta sells no plans: the words about them come only with them.
   const planWords = forSale || !CLOSED_BETA;
 
@@ -81,7 +83,7 @@ export function PricingView() {
           </p>
         )}
 
-        {config === null ? (
+        {config === null || open === null ? (
           loadFailed ? (
             <div className="flex flex-col items-start gap-3">
               <p className="text-sm" style={{ color: "var(--text-body)" }}>

@@ -99,6 +99,7 @@ export type MinutesBucket = {
 export type Me = Partial<MeSelling> & {
   auth_enabled: boolean;
   user?: { id: string; email: string | null; email_verified?: boolean };
+  /** `enabled`: for this account (with a test key only its testers'). */
   billing?: { enabled: boolean; enforce: boolean; test_mode?: boolean; reason?: string };
   /** What the account may use now. */
   plan?: PlanId | null;
@@ -279,7 +280,8 @@ export async function loadBillingConfig(): Promise<void> {
   }
 }
 
-/** null while unknown (and always with auth off — no billing without accounts). */
+/** null while unknown (and always with auth off — no billing without accounts).
+ *  Whether anything is sold to this visitor: useForSale. */
 export function useBillingConfig(): BillingConfig | null {
   const c = useSyncExternalStore(billingStore.subscribe, billingStore.get, () => null);
   useEffect(() => {
@@ -292,8 +294,22 @@ export function useBillingLoadFailed(): boolean {
   return useSyncExternalStore(billingFailedStore.subscribe, billingFailedStore.get, () => false);
 }
 
+/** Are plans for sale to this visitor? null while it isn't known. With a test
+ *  key (the trial on the live server, DEPLOY.md 7.9) to its testers only: the
+ *  server tells each account in GET /me, and everybody else sees what is
+ *  there without billing. */
+export function useForSale(): boolean | null {
+  const config = useBillingConfig();
+  const { me } = useMe();
+  const { loaded, failed, signedIn } = useAuthState();
+  if (!config) return null;
+  if (!config.enabled || !config.test_mode) return config.enabled;
+  if (me) return me.billing?.enabled === true;
+  return signedIn || !(loaded || failed) ? null : false;
+}
+
 export function useBillingEnabled(): boolean {
-  return useBillingConfig()?.enabled === true;
+  return useForSale() === true;
 }
 
 // ── The customer portal ───────────────────────────────────────────────

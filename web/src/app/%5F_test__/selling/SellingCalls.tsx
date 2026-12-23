@@ -7,7 +7,7 @@
  */
 import { useEffect } from "react";
 import * as owner from "@/features/admin/contracts";
-import { refreshMe, useBillingConfig, useMe } from "@/lib/account";
+import { refreshMe, useBillingConfig, useForSale, useMe } from "@/lib/account";
 import { authHeaders } from "@/lib/api";
 import { newToken } from "@/lib/selling/ask";
 import * as forms from "@/lib/selling/forms";
@@ -25,6 +25,7 @@ declare global {
 
 export default function SellingCalls() {
   const config = useBillingConfig();
+  const forSale = useForSale();
   const { me } = useMe();
   const ways = useWaysOut();
   useEffect(() => {
@@ -32,7 +33,7 @@ export default function SellingCalls() {
   }, []);
   return (
     <pre data-testid="selling-state">
-      {JSON.stringify({ enabled: config?.enabled ?? null, sale: config?.sale ?? null, user: me?.user?.id ?? null, ways }, null, 1)}
+      {JSON.stringify({ forSale, sale: config?.sale ?? null, user: me?.user?.id ?? null, ways }, null, 1)}
     </pre>
   );
 }

@@ -71,6 +71,46 @@ describe("GET /billing/config", () => {
   });
 });
 
+describe("useForSale", () => {
+  /** What a visitor is told: the public answer, and GET /me once signed in
+   *  (null: it hasn't come). */
+  const told = async (config: { enabled: boolean; test_mode?: boolean }, who: "nobody knows" | "signed out" | { me: boolean | null }) => {
+    const { auth, account } = await load({ accounts: true });
+    vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "http://api");
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/billing/config")) return new Response(JSON.stringify(config));
+      const enabled = typeof who === "object" && who.me;
+      return new Response(JSON.stringify({ auth_enabled: true, billing: { enabled, enforce: false, test_mode: config.test_mode } }));
+    });
+    const before = account.useForSale();
+    await account.loadBillingConfig();
+    if (who !== "nobody knows") auth.publishAuthState({ loaded: true, signedIn: who !== "signed out", userId: who === "signed out" ? null : "u1" });
+    if (typeof who === "object" && who.me !== null) await account.refreshMe();
+    vi.unstubAllGlobals();
+    expect(before).toBeNull();
+    expect(account.useBillingEnabled()).toBe(account.useForSale() === true);
+    return account.useForSale();
+  };
+
+  it("with a live key the public answer holds for everybody", async () => {
+    for (const enabled of [true, false]) {
+      expect(await told({ enabled }, "nobody knows")).toBe(enabled);
+      expect(await told({ enabled }, "signed out")).toBe(enabled);
+      expect(await told({ enabled }, { me: enabled })).toBe(enabled);
+    }
+  });
+
+  it("with a test key to its testers only: everybody else sees no plans", async () => {
+    const sandbox = { enabled: true, test_mode: true };
+    expect(await told(sandbox, "nobody knows")).toBeNull();
+    expect(await told(sandbox, "signed out")).toBe(false);
+    expect(await told(sandbox, { me: null })).toBeNull();
+    expect(await told(sandbox, { me: false })).toBe(false);
+    expect(await told(sandbox, { me: true })).toBe(true);
+  });
+});
+
 describe("plansOffered", () => {
   it("the backend's word once it has answered, the build's until then", async () => {
     const closed = (await load({ accounts: true })).account;

@@ -207,6 +207,15 @@ def enabled() -> bool:
     return status()[0]
 
 
+def enabled_for(user_id: str) -> bool:
+    """Is billing on for this account? With a sandbox key (the trial on the
+    live server, DEPLOY.md 7.9) only the testers can buy; for everybody else
+    nothing is sold and all of it stays as it is without billing. From the
+    cached identity only (accounts.is_billing_tester)."""
+    return enabled() and (not accounts.test_mode()
+                          or accounts.is_billing_tester(user_id))
+
+
 def enforce() -> bool:
     """CLEO_BILLING_ENFORCE=1: uploads need a plan with minutes left."""
     return enabled() and _env("CLEO_BILLING_ENFORCE").lower() in (

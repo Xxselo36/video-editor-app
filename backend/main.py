@@ -102,7 +102,7 @@ import backend.pipeline as pipeline
 from backend import accounts, auth, billing, costs, db, media, observability
 # Phase 2 (backend plan §5): who may start paid work, the per-account
 # cost guard, the owner's admin API.
-from backend import access, admin_api, guard  # noqa: E402
+from backend import access, admin_api, guard, identity  # noqa: E402
 # Phase 3, behind the billing switch: ordering, changing and ending a
 # contract, and the owner's side of it.
 from backend import (admin_accounts, admin_contracts,  # noqa: E402
@@ -3318,7 +3318,7 @@ def _length_gate(job: Job, input_path: str,
                                       email=email, enforce=enforce)
             except accounts.SubscriptionRequired:
                 # no_access (subscription_required with billing on)
-                raise AnalysisRefused(access.no_access_code())
+                raise AnalysisRefused(access.no_access_code(job.owner_id))
             except accounts.QuotaExceeded as e:
                 raise AnalysisRefused(
                     "quota_exceeded",
@@ -5629,7 +5629,7 @@ async def _accept_upload(
                         accounts.charge, job_id, user.id, seconds,
                         email=user.email, enforce=enforce))
                 except accounts.SubscriptionRequired:
-                    raise access.no_access_error()
+                    raise access.no_access_error(user)
                 except accounts.QuotaExceeded as e:
                     raise _quota_error(
                         "quota_exceeded",
@@ -6743,7 +6743,10 @@ def me(user: User | None = Depends(current_user)):
     something grants access. While the gate or the owner list needs it,
     the e-mail is the Clerk-verified identity (`user.email_verified`),
     looked up once CLEO_IDENTITY_TTL_S has passed; the first sign-in
-    with an approved address starts its beta grant."""
+    with an approved address starts its beta grant.
+
+    `billing.enabled` is this account's: with a sandbox key it is true for
+    the testers only (billing.enabled_for; `reason` test_mode)."""
     if user is None:
         return {"auth_enabled": False}
     on, reason = billing.status()
@@ -6768,6 +6771,11 @@ def me(user: User | None = Depends(current_user)):
         email = ident.email
         out["user"]["email_verified"] = ident.verified
     out["user"]["email"] = email
+    if on and accounts.test_mode():
+        identity.resolve(user)      # a tester listed by address
+        if not billing.enabled_for(user.id):
+            on = False
+            out["billing"].update(enabled=False, reason="test_mode")
     if on:
         billing.refresh_user(user.id)
     ent = accounts.entitlement(user.id, email)

@@ -61,7 +61,7 @@ const NEITHER: WaysOut = { cancel: false, withdraw: null };
 const BOTH: WaysOut = { cancel: true, withdraw: "button" };
 
 /** The calls are there, and the hooks say this much of what they say. */
-async function open(page: Page, says: { enabled: boolean; user: string | null; ways: WaysOut }) {
+async function open(page: Page, says: { forSale: boolean; user: string | null; ways: WaysOut }) {
   await page.goto("/__test__/selling");
   await expect
     .poll(async () => JSON.parse((await page.getByTestId("selling-state").textContent())!))
@@ -92,7 +92,7 @@ test.describe("while plans are for sale", () => {
       await stub.selling();
       const email = testEmail();
       const { id } = await signedIn(page, { email });
-      await open(page, { enabled: true, user: id, ways: NEITHER });
+      await open(page, { forSale: true, user: id, ways: NEITHER });
       await expect(termsOnTheServer(page)).toHaveText(A_GERMAN_DAY);
 
       const shown = await call(page, "getOrderPage", "pro");
@@ -116,13 +116,13 @@ test.describe("while plans are for sale", () => {
 
       // Ordered is ordered: from now on there are ways out. Paid at last,
       // after the bank has asked.
-      await open(page, { enabled: true, user: id, ways: BOTH });
+      await open(page, { forSale: true, user: id, ways: BOTH });
       await page.goto(await call(page, "payAgain"));
       await page.getByTestId("stripe-bank").click();
       await page.getByTestId("stripe-pay").click();
       await page.waitForURL(`${WEB}/app/account?billing=success`);
 
-      await open(page, { enabled: true, user: id, ways: BOTH });
+      await open(page, { forSale: true, user: id, ways: BOTH });
       const paid = await me(page);
       expect(accessOf(paid)).toBe("plan");
       expect(minutesOf(paid)).toMatchObject({ left: 240, total: 240, renewsTo: 240 });
@@ -155,7 +155,7 @@ test.describe("while plans are for sale", () => {
     await stub.selling();
     const { id, order } = await signedInCustomer(page, stub, "paid");
     await stub.config({ selling: { mail: { down: true } } });
-    await open(page, { enabled: true, user: id, ways: BOTH });
+    await open(page, { forSale: true, user: id, ways: BOTH });
     expect(await call(page, "currentOrder")).toMatchObject({ id: order, state: "paid", notice: null, mail: "queued" });
     expect((await stub.books(id)).plan).toBeNull();
     const [, started] = await Promise.all([page.waitForEvent("download"), call(page, "saveContract", order, "Vertrag")]);
@@ -166,7 +166,7 @@ test.describe("while plans are for sale", () => {
   test("an order nobody pays is over after a day, and nothing is owed", { tag: "@selling" }, async ({ page, stub }) => {
     await stub.selling();
     const { id } = await signedInCustomer(page, stub, "open");
-    await open(page, { enabled: true, user: id, ways: BOTH });
+    await open(page, { forSale: true, user: id, ways: BOTH });
     expect((await me(page)).order).toMatchObject({ state: "open", texts: { pay: "Jetzt bezahlen" } });
     await stub.loop(90_000);
     // Whoever has ordered once keeps the ways out.
@@ -177,7 +177,7 @@ test.describe("while plans are for sale", () => {
   test("a contract is withdrawn: over at once, all but the days used goes back", { tag: ["@selling", "@safari"] }, async ({ page, stub }) => {
     await stub.selling();
     const { id, email } = await signedInCustomer(page, stub, "active", { days: 7 });
-    await open(page, { enabled: true, user: id, ways: BOTH });
+    await open(page, { forSale: true, user: id, ways: BOTH });
     const { effect } = await call(page, "withdrawContract", { email, lang: "de", token: await call(page, "newToken") });
     expect(effect).toMatchObject({ code: "refund", price: 2999, days: 7 });
     expect(effect.back! + effect.kept!).toBe(effect.price);
@@ -198,7 +198,7 @@ test.describe("while plans are for sale", () => {
     await stub.selling();
     const { id } = await signedInCustomer(page, stub, "active", { plan: "pro" });
     await stub.config({ selling: { stripe: { needs_approval: true } } });
-    await open(page, { enabled: true, user: id, ways: BOTH });
+    await open(page, { forSale: true, user: id, ways: BOTH });
     const order = async (plan: "starter" | "studio") => {
       const shown = await call(page, "getChangePage", plan);
       return call(page, "placeOrder", shown, allTicked(shown), await call(page, "newToken"));
@@ -211,7 +211,7 @@ test.describe("while plans are for sale", () => {
     await page.getByTestId("stripe-approve").click();
     await expect(page.getByText("Invoice paid")).toBeVisible();
 
-    await open(page, { enabled: true, user: id, ways: BOTH });
+    await open(page, { forSale: true, user: id, ways: BOTH });
     expect(await call(page, "currentOrder")).toMatchObject({ id: bigger.order.id, state: "done" });
     expect(minutesOf(await me(page))).toMatchObject({ total: 630, renewsTo: 630 });
 
@@ -225,7 +225,7 @@ test.describe("while plans are for sale", () => {
   test("signed out both forms work and say nothing about any contract", { tag: "@selling" }, async ({ page, stub }) => {
     const [customer, stranger] = [testAccount("customer"), testEmail("stranger")];
     await stub.selling({ customers: [{ id: customer, state: "active" }] });
-    await open(page, { enabled: true, user: null, ways: BOTH });
+    await open(page, { forSale: true, user: null, ways: BOTH });
     for (const email of [testEmail("customer"), stranger]) {
       const { effect } = await call(page, "cancelContract", lena(email, await call(page, "newToken")));
       expect(effect).toMatchObject({ code: "in_mail", ends_at: null, back: null });
@@ -242,7 +242,7 @@ test.describe("while plans are for sale", () => {
     const customer = testAccount("customer");
     const { cases } = await stub.selling({ customers: [{ id: customer, state: "active" }], cases: ["late"] });
     const { id } = await signedIn(page, OWNER);
-    await open(page, { enabled: true, user: id, ways: NEITHER });
+    await open(page, { forSale: true, user: id, ways: NEITHER });
 
     const waiting = await call(page, "getCases", "open");
     expect(waiting).toMatchObject({ open: 1, strangers: 0, cases: [{ id: cases.late, needs: "late", kind: "withdraw", plan: "pro" }] });
@@ -267,12 +267,15 @@ test.describe("while plans are for sale", () => {
   test("with a test key only its testers may order, and nobody else hears of plans", { tag: "@selling" }, async ({ page, stub }) => {
     const tester = testAccount("tester");
     await stub.selling({ on: "sandbox", env: { CLEO_BILLING_TESTERS: tester } });
-    await open(page, { enabled: true, user: null, ways: NEITHER });
+    await open(page, { forSale: false, user: null, ways: NEITHER });
+    const { id: other } = await signedIn(page, { id: "other", email: testEmail("other") });
+    await open(page, { forSale: false, user: other, ways: NEITHER });
+    expect(await refusal(page, "getOrderPage", "starter")).toMatchObject({ status: 403, code: "test_mode_testers_only" });
     await signedIn(page, { id: "tester", email: testEmail("tester") });
-    await open(page, { enabled: true, user: tester, ways: NEITHER });
+    await open(page, { forSale: true, user: tester, ways: NEITHER });
     const shown = await call(page, "getOrderPage", "starter");
     await call(page, "placeOrder", shown, allTicked(shown), await call(page, "newToken"));
-    await open(page, { enabled: true, user: tester, ways: BOTH });
+    await open(page, { forSale: true, user: tester, ways: BOTH });
     // The terms are a draft for the public, not for them.
     await expect(termsOnTheServer(page)).toHaveText("none");
     expect((await call(page, "getTerms", { headers: await call(page, "authHeaders") }))?.version).toMatch(/^\d{4}-\d\d-\d\d$/);
@@ -287,7 +290,7 @@ test(
     // (The test before this one may have sold: its settings went with it.)
     expect((await stub.info()).selling).toEqual({ on: null, sale: null });
     const { id } = await signedIn(page, { email: testEmail() });
-    await open(page, { enabled: false, user: id, ways: NEITHER });
+    await open(page, { forSale: false, user: id, ways: NEITHER });
     const form = lena(testEmail(), await call(page, "newToken"));
     for (const refused of [
       await refusal(page, "getOrderPage", "pro"),

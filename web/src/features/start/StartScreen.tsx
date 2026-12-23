@@ -31,7 +31,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { getLiveUpload, isCancelling, isUploading, loadUploadCode, whenFree } from "@/features/upload/uploadManager";
 import { setPaywall } from "@/features/upload/uploadState";
 import { useLang, useT, type TFn } from "@/i18n";
-import { fmtMinutes, useBillingConfig, useMe } from "@/lib/account";
+import { fmtMinutes, useBillingEnabled, useMe } from "@/lib/account";
 import { track } from "@/lib/analytics";
 import { useConfig } from "@/lib/config";
 import { describeError } from "@/lib/errors";
@@ -82,7 +82,7 @@ export function StartScreen() {
   const config = useConfig();
   const prefs = usePrefs();
   const { me } = useMe();
-  const billingOn = useBillingConfig()?.enabled === true;
+  const billingOn = useBillingEnabled();
   const start = usePendingStart();
   // iPhone/iPad: read after mount (the first render says no).
   const ios = useIsIOS();
