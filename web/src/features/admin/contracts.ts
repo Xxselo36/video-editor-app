@@ -31,8 +31,9 @@ export async function getCases(view: "open" | "recent", signal?: AbortSignal): P
 
 /** One of the case's `actions`; the case as it is then. `order_id`: which
  *  contract withdraw_now is about; `amount`: the cents end_now gives back
- *  (without it none, or all if the plan never started). After a retry that
- *  fails again there is a new case. */
+ *  (without it none, or all if the plan never started). A retry that fails
+ *  again leaves the case open (`handled_at` null), or a new one takes its
+ *  place (a refund's, a mail's). */
 export const act = (id: string, action: CaseAction, more: { order_id?: string; amount?: number; note?: string } = {}) =>
   owner<Case>("/admin/contracts/act", post({ id, action, ...more }));
 
