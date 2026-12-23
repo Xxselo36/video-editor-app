@@ -101,7 +101,9 @@ def on_event(etype: str, obj: dict[str, Any], sub_id: str) -> None:
     (contracts.refund_by_stripe, or its metadata) → read it again and move
     it, also from done to failed weeks later; one we didn't make and that
     isn't a full refund of a paid month (that one ends the contract,
-    billing._risk_revokes) → the case foreign_refund."""
+    billing._risk_revokes) → the case foreign_refund. Raise when Stripe
+    can't be read: nobody else knows of it, so Stripe has to send the
+    event again."""
 
 
 def run_due(now: float, until: float) -> int:

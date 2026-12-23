@@ -411,18 +411,54 @@ def test_a_part_that_fails_does_not_lose_the_event(client, shop, monkeypatch,
     assert "orders failed: RuntimeError" in out and "lena" not in out
 
 
+@pytest.mark.parametrize("event", ["comes", "is lost"])
 def test_charged_after_a_declared_end(client, shop, add_contract, clock,
-                                      monkeypatch):
-    seen = []
-    monkeypatch.setattr(declarations, "after_end", seen.append)
+                                      monkeypatch, event):
+    """That the money has to go back is written down with the invoice, so
+    neither a crash nor a lost event keeps it here."""
+    asked = []
+
+    def apply(case_id):
+        asked.append(case_id)
+        raise RuntimeError("died right here")
+    monkeypatch.setattr(declarations, "apply", apply)
     row = add_contract()
     accounts._tx(lambda conn: contracts.ending_tx(
         conn, row["subscription_id"], row["period_end"]))
-    clock.set(row["period_end"] + 60)
+    clock.set(row["period_end"] + 7200)
     inv = shop.stripe.renew(row["subscription_id"])
-    deliver(client, shop.stripe)
-    assert [(f.id, f.amount_paid, f.reason) for f in seen] == [
-        (inv["id"], 2999, "subscription_cycle")]
+    if event == "comes":
+        deliver(client, shop.stripe, twice=True)
+    else:
+        billing.reconcile()
+    case = contracts.case_get("charged_after_end", inv["id"])
+    assert asked == [case["id"]]
+    assert case["numbers"] == {"invoice_id": inv["id"], "amount": 2999,
+                               "currency": "EUR"}
+    assert (case["state"], case["user_id"]) == ("new", "user_a")
+    # The loop finds it, the owner sees it, once.
+    assert [d["id"] for d in contracts.declarations_due(clock.now)] == [
+        case["id"]]
+    assert [c["id"] for c in contracts.cases()] == [case["id"]]
+
+
+def test_an_event_only_a_part_knows_of_is_sent_again(client, shop,
+                                                     monkeypatch):
+    """A refund that fails weeks later is in no row and no loop: while the
+    part can't take it, Stripe has to go on sending it."""
+    heard = []
+
+    def on_event(etype, obj, sub_id):
+        heard.append(etype)
+        if len(heard) == 1:
+            raise billing.BillingProviderError(503, "down")
+    monkeypatch.setattr(refunds, "on_event", on_event)
+    refund = {"id": "re_1", "object": "refund"}
+    assert post_event(client, "refund.failed", refund,
+                      "evt_1").status_code == 500
+    assert post_event(client, "refund.failed", refund,
+                      "evt_1").status_code == 200
+    assert heard == ["refund.failed"] * 2
 
 
 # ── the answers of /me and /billing/config ───────────────────────────

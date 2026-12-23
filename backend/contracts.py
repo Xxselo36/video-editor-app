@@ -665,18 +665,27 @@ def declarations_due(now: float, limit: int = 50) -> list[dict[str, Any]]:
 
 def case_add(needs: str, *, key: str, user_id: str | None = None,
              order_id: str | None = None, subscription_id: str | None = None,
-             numbers: dict[str, Any] | None = None, conn: Any = None,
-             now: float | None = None) -> bool:
+             numbers: dict[str, Any] | None = None, todo: bool = False,
+             conn: Any = None, now: float | None = None) -> bool:
     """Something the owner has to look at, on the same list as the
     declarations. `key` names the event (an order, a refund and its try):
     the same one is listed once, also after it was dealt with. True when
-    it is new."""
+    it is new. `todo`: something has to be done about it as well, by
+    declarations.apply, which the minute loop repeats until it is."""
     now = time.time() if now is None else now
     return _in_tx(conn, lambda c: declaration_add_tx(c, {
-        "kind": "case", "via": "system", "state": "applied", "needs": needs,
+        "kind": "case", "via": "system", "needs": needs,
         "received_at": now, "user_id": user_id, "order_id": order_id,
         "subscription_id": subscription_id, "numbers": numbers,
-        "applied_at": now, "dedupe_key": f"case:{needs}:{key}"})[1])
+        "dedupe_key": f"case:{needs}:{key}",
+        **({"state": "new", "next_at": now} if todo
+           else {"state": "applied", "applied_at": now})})[1])
+
+
+def case_get(needs: str, key: str, conn: Any = None) -> dict[str, Any] | None:
+    """The case that case_add(needs, key=key) made."""
+    return _one("declarations", {"dedupe_key": f"case:{needs}:{key}"},
+                conn=conn)
 
 
 def cases(open_only: bool = True, since: float | None = None,

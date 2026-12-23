@@ -622,23 +622,35 @@ def refresh_period(sub_id: str, timeout: float = 15.0) -> None:
     accounts.set_period_start(sub_id, _invoice_period_start(newest) or 0.0)
     # The contract's month too: the event that said it was paid was lost.
     facts = invoice_facts(newest)
-    _month_paid(facts, accounts._tx(lambda conn: _month_tx(conn, sub_id,
-                                                           facts)))
+    _give_back(accounts._tx(lambda conn: _month_tx(conn, sub_id, facts)))
 
 
-def _month_tx(conn: Any, sub_id: str, facts: InvoiceFacts) -> str:
-    """contracts.paid_month_tx with what a paid invoice says."""
-    return contracts.paid_month_tx(
+def _month_tx(conn: Any, sub_id: str, facts: InvoiceFacts) -> str | None:
+    """contracts.paid_month_tx with what a paid invoice says. Money that
+    came after a declared end has to go back: written down in the same
+    transaction, as the case charged_after_end with the invoice in its
+    numbers. The id of that case, else None."""
+    moved = contracts.paid_month_tx(
         conn, sub_id, reason=facts.reason, start=facts.start, end=facts.end,
         plan=facts.plan, price_id=facts.price_id, amount=facts.amount)
+    if moved != "after_end":
+        return None
+    contract = contracts.contract_get(sub_id, conn) or {}
+    contracts.case_add(
+        "charged_after_end", key=facts.id, user_id=contract.get("user_id"),
+        order_id=contract.get("order_id"), subscription_id=sub_id,
+        numbers={"invoice_id": facts.id, "amount": facts.amount_paid,
+                 "currency": facts.currency}, todo=True, conn=conn)
+    case = contracts.case_get("charged_after_end", facts.id, conn)
+    return case["id"] if case else None
 
 
-def _month_paid(facts: InvoiceFacts, moved: str | None) -> None:
-    """After that transaction: money that came after a declared end goes
-    back (backend/declarations.py)."""
-    if moved == "after_end":
+def _give_back(case_id: str | None) -> None:
+    """After that transaction: do it now; what fails the minute loop
+    repeats (backend/declarations.py apply)."""
+    if case_id is not None:
         from backend import declarations
-        _guarded("declarations", lambda: declarations.after_end(facts))
+        _guarded("declarations", lambda: declarations.apply(case_id))
 
 
 def _period_stale(sub: dict[str, Any], now: float) -> bool:
@@ -1039,7 +1051,10 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
               "ignored", flush=True)
         return {"ignored": "other mode"}
     if etype in WAKE_EVENTS:
-        _wake(etype, obj, "")
+        if not _wake(etype, obj, ""):
+            # Nothing of it is stored: a refund that failed weeks later is
+            # only known from here. Stripe sends it again (up to 3 days).
+            raise RuntimeError(f"{etype}: a part failed")
         return {"woke": etype}
 
     signed = ""
@@ -1130,7 +1145,7 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
 
     accounts.ensure_user(user_id)
     facts = invoice_facts(obj) if etype == "invoice.paid" else None
-    moved: list[str] = []
+    after_end: list[str | None] = []
 
     def _apply(conn):
         if accounts.upsert_subscription_tx(conn, row):
@@ -1138,12 +1153,12 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
         if period:
             accounts.set_period_start_tx(conn, sub_id, period)
         if facts is not None and facts.status == "paid":
-            moved.append(_month_tx(conn, sub_id, facts))
+            after_end.append(_month_tx(conn, sub_id, facts))
 
     applied = accounts.apply_event(event_id, _apply)
     if applied:
-        if facts is not None and moved:
-            _month_paid(facts, moved[-1])
+        for case_id in after_end:
+            _give_back(case_id)
         _wake(etype, obj, sub_id)
     out = {"applied": applied, "subscription": sub_id,
            "status": row["status"]}
@@ -1152,19 +1167,25 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _wake(etype: str, obj: dict[str, Any], sub_id: str) -> None:
-    """Tell the parts that something happened at Stripe. An event is only
-    a hint: they look at Stripe and their own rows themselves, what fails
-    here the minute loop does, and the event isn't sent again for it."""
+def _wake(etype: str, obj: dict[str, Any], sub_id: str) -> bool:
+    """Tell the parts that something happened at Stripe; False when one of
+    them failed (the others still hear of it). An event is only a hint:
+    they look at Stripe and their own rows themselves. What an order
+    waits for the minute loop does as well, so an event about a
+    subscription isn't sent again for a part's failure."""
     from backend import orders, plan_change, refunds
-    for part in (orders, plan_change, refunds):
-        _guarded(part.__name__.rpartition(".")[2],
-                 lambda part=part: part.on_event(etype, obj, sub_id))
+
+    def tell(part: Any) -> bool:
+        part.on_event(etype, obj, sub_id)
+        return True
+    return all([_guarded(part.__name__.rpartition(".")[2],
+                         lambda part=part: tell(part))
+                for part in (orders, plan_change, refunds)])
 
 
 def _guarded(what: str, fn: Any) -> Any:
     """fn(); a failure is one ERROR line: what it was about and the
-    exception's class, never its text."""
+    exception's class, never its text (None then)."""
     try:
         return fn()
     except Exception as e:

@@ -138,5 +138,9 @@ def run_due(now: float, until: float) -> int:
     """The minute loop (contract_loop.py).
 
     TODO (CHANGE): contracts.orders_due(now, KINDS): open → settle, paid
-    with a notice → unlock, closed and still payable → shut."""
+    with a notice → unlock, closed and still payable → shut. Now and then
+    also whether a contract's plan is still that of the price Stripe has
+    (accounts.get_subscription, "plan") with no change of ours open or
+    booked: the event about a change made elsewhere can get lost, and the
+    customer would pay for a plan they don't have."""
     return 0

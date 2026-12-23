@@ -213,16 +213,24 @@ def _render(title: str, blocks: list[Block]) -> bytes:
 # ── the documents ────────────────────────────────────────────────────
 
 
+@lru_cache(maxsize=8)
+def _same_for_all(title: str, blocks: tuple[Block, ...], who: str) -> bytes:
+    """A document without anything personal, made once: anybody can ask for
+    these again and again, and every contract mail carries them. `who` is
+    in the file, so it is part of the key."""
+    return render(title, blocks)
+
+
 def withdrawal() -> tuple[str, bytes]:
     """The withdrawal notice with the model form on a page of its own, so
     that it can be printed and sent: (file name, content). Nothing but the
     official texts and the one sentence that may stand before them. Goes
     with every contract mail; also at GET
     /billing/documents/withdrawal.pdf."""
-    return "Widerrufsbelehrung.pdf", render("Widerrufsbelehrung", [
+    return "Widerrufsbelehrung.pdf", _same_for_all("Widerrufsbelehrung", (
         ("p", contract_texts.NOTICE_INTRO),
         *contract_texts.withdrawal_notice(), ("break",),
-        *contract_texts.model_form()])
+        *contract_texts.model_form()), operator().name)
 
 
 def terms() -> tuple[str, bytes]:
@@ -231,9 +239,9 @@ def terms() -> tuple[str, bytes]:
 
     TODO (ORDERS): all sections, their date, the notice in section 10."""
     from backend import terms_text
-    return "AGB.pdf", render("AGB", [
-        ("h1", "AGB"), *(block for section in terms_text.sections()
-                         for block in section["blocks"])])
+    return "AGB.pdf", _same_for_all("AGB", (
+        ("h1", "AGB"), *(tuple(block) for section in terms_text.sections()
+                         for block in section["blocks"])), operator().name)
 
 
 def contract(order: dict[str, Any], contract: dict[str, Any]

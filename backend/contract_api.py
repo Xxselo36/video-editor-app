@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import BackgroundTasks, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from backend import contract_deps, declarations
+from backend import billing, contract_deps, declarations
 
 router = contract_deps.router()
 
@@ -33,7 +33,9 @@ async def _declare(kind: str, request: Request, after: BackgroundTasks
     got = await run_in_threadpool(
         declarations.declare, kind, form, user,
         via="account" if user else "web")
-    after.add_task(declarations.apply, got.pop("id"))
+    decl_id = got.pop("id")
+    after.add_task(billing._guarded, "declaration",
+                   lambda: declarations.apply(decl_id))
     return got
 
 

@@ -18,7 +18,6 @@ from typing import Any
 
 from backend import contract_deps
 from backend.auth import User
-from backend.billing import InvoiceFacts
 
 KINDS = ("cancel", "withdraw")
 LANGS = ("de", "en")
@@ -75,6 +74,12 @@ def apply(decl_id: str) -> bool:
     receipt is sent as well. True when nothing is left to do. Called right
     after the answer and by the loop; every step may be repeated.
 
+    Also for the one case that has something to do, charged_after_end
+    (billing._month_tx: an invoice was paid for a month after a declared
+    end): end the subscription and give that whole invoice back
+    (numbers["invoice_id"], refunds.plan_tx with reason after_end). It
+    stays on the list for the owner to see.
+
     TODO (ENDING): billing.end_now / end_at, orders.shut,
     plan_change.undo_booked, billing.void_invoice, refunds.release,
     mailer.deliver; after an hour without success the case
@@ -114,16 +119,6 @@ def act(case_id: str, action: str, body: dict[str, Any], by: str
 
 
 # ── hooks ────────────────────────────────────────────────────────────
-
-
-def after_end(facts: InvoiceFacts) -> None:
-    """An invoice was paid for a month after a declared end
-    (contracts.paid_month_tx "after_end"): end the subscription now, plan
-    the whole invoice back (refunds.plan_tx, reason after_end) and list
-    the case charged_after_end. Comes again with every event about that
-    invoice.
-
-    TODO (ENDING)."""
 
 
 def run_due(now: float, until: float) -> int:

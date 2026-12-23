@@ -513,6 +513,18 @@ def test_a_case_is_listed_once(auth_on):
     assert len(contracts.cases(open_only=False)) == 2
 
 
+def test_a_case_with_something_to_do(auth_on):
+    assert contracts.case_add("charged_after_end", key="in_1", now=NOW,
+                              todo=True)
+    case = contracts.case_get("charged_after_end", "in_1")
+    assert (case["state"], case["next_at"]) == ("new", NOW)
+    assert [d["id"] for d in contracts.declarations_due(NOW)] == [case["id"]]
+    contracts.case_add("mail_failed", key="m_1", now=NOW)
+    assert contracts.case_get("mail_failed", "m_1")["state"] == "applied"
+    assert len(contracts.declarations_due(NOW)) == 1
+    assert contracts.case_get("mail_failed", "m_2") is None
+
+
 def plan_refund(order, amount=2322, **changes):
     return accounts._tx(lambda conn: refunds.plan_tx(conn, **{
         "order": order, "amount": amount, "reason": "withdrawal",
