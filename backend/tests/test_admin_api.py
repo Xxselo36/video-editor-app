@@ -46,6 +46,7 @@ ROUTES = [
     ("POST", "/admin/beta", {"emails": ["person@example.com"]}),
     ("POST", "/admin/beta/remove", {"emails": ["person@example.com"]}),
     ("GET", "/admin/users", None),
+    ("POST", "/admin/users/search", {"q": "a@example.com"}),
     ("GET", "/admin/jobs?view=running", None),
     ("GET", "/admin/jobs?view=failed", None),
 ]
@@ -607,6 +608,78 @@ def test_users_sorted_by_the_minutes_they_used(client, monkeypatch):
                                                 "user_c", "user_d"]
     assert [u["minutes"] and u["minutes"]["used_seconds"]
             for u in body["users"]] == [900.0, 120.0, 0.0, None]
+
+
+@pytest.fixture
+def search(client, owner):
+    """search(q, query=""): the accounts it finds, and the whole answer."""
+    def _search(q, query=""):
+        r = client.post(f"/admin/users/search{query}", headers=owner,
+                        json={"q": q})
+        assert r.status_code == 200, r.text
+        return [u["id"] for u in r.json()["users"]], r.json()
+    return _search
+
+
+@pytest.mark.parametrize("q,found", [
+    ("lena.beispiel@example.com", ["user_lena"]),
+    ("LENA", ["user_lena"]),                            # a part of it
+    ("beispiel@exam", ["user_lena"]),
+    ("example.com", ["user_jane", "user_lena"]),
+    ("jane example.com", ["user_jane"]),                # every word
+    ("jane lena", []),
+    # As a contacts app, a letter or a phone's keyboard writes it.
+    ("\u202alena.beispiel@example.com\u202c", ["user_lena"]),
+    ("\u200bLena.\u200bBeispiel@example.com\ufeff", ["user_lena"]),
+    ("Jane.O\u2019Neil@example.com", ["user_jane"]),
+    ("Lena B. <lena.beispiel@example.com>", ["user_lena"]),
+    # The same mailbox, written another way.
+    ("lena.beispiel+kurs@example.com", ["user_lena"]),
+    ("Mia.Muster@googlemail.com", ["user_mia"]),
+    ("user_nobody", ["user_nobody"]),                   # an account's id
+    ("nobody@example.com", []),
+    ("beispiel.lena", []),
+])
+def test_search_finds_an_account_by_its_address(search, q, found):
+    now = time.time()
+    for i, (uid, email) in enumerate((
+            ("user_nobody", None), ("user_mia", "miamuster@gmail.com"),
+            ("user_lena", "Lena.Beispiel@example.com"),
+            ("user_jane", "jane.o'neil@example.com"))):
+        _user(uid, email, created=now - (9 - i) * DAY)
+    got, body = search(q, "?sort=created")
+    assert got == found
+    # All of the answer is about what was found, the filters' numbers too.
+    assert body["total"] == body["counts"]["all"] == len(found)
+    assert body["counts"]["none"] == len(found)
+
+
+def test_search_with_a_filter_and_in_pages(search, monkeypatch):
+    now = time.time()
+    for i, name in enumerate(("lena", "lea", "mia", "leo")):
+        _user(f"user_{name}", f"{name}@example.com", created=now - i * DAY)
+    monkeypatch.setattr(access, "describe", lambda uid: {
+        "sources": [] if uid == "user_leo" else ["beta"], "beta_until": None})
+    got, body = search("user_le",
+                       "?access=beta&sort=created&limit=1&offset=1")
+    assert (got, body["total"]) == (["user_lea"], 2)
+    assert (body["limit"], body["offset"], body["access"]) == (1, 1, "beta")
+    assert body["counts"] == {"all": 3, "owner": 0, "plan": 0, "beta": 2,
+                              "none": 1}
+    assert set(body) == set(admin_api.users_report(now))
+
+
+@pytest.mark.parametrize("body,query,field", [
+    ({}, "", "q"), ({"q": ""}, "", "q"), ({"q": " \u200b "}, "", "q"),
+    ({"q": 7}, "", "q"), ({"q": ["a"]}, "", "q"), ({"q": "a" * 201}, "", "q"),
+    ({"q": "a"}, "?limit=0", "limit"), ({"q": "a"}, "?access=vip", "access"),
+    ([], "", "body"),
+])
+def test_what_is_no_search_is_a_400(client, owner, body, query, field):
+    r = client.post(f"/admin/users/search{query}", headers=owner, json=body)
+    assert (r.status_code, code_of(r)) == (400, "invalid_payload")
+    assert r.json()["params"]["field"] == field
+    assert r.headers["cache-control"] == "no-store"
 
 
 def test_one_broken_row_part_doesnt_blank_the_list(client, monkeypatch,
@@ -1241,7 +1314,9 @@ def test_e_mails_travel_in_bodies_only():
               for m in r.methods}
     assert routes == {("GET", "/admin/overview"), ("GET", "/admin/beta"),
                       ("POST", "/admin/beta"), ("POST", "/admin/beta/remove"),
-                      ("GET", "/admin/users"), ("GET", "/admin/jobs")}
+                      ("GET", "/admin/users"),
+                      ("POST", "/admin/users/search"),
+                      ("GET", "/admin/jobs")}
     for r in admin_api.router.routes:
         assert "{" not in r.path
         assert not r.dependant.query_params

@@ -413,6 +413,22 @@ def buyers(since: float, conn: Any = None) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def known_by() -> dict[str, list[dict[str, Any]]]:
+    """What the owner may look for a customer by: per account its orders,
+    the newest first, each with its numbers (id, subscription_id,
+    customer_id, invoice_id), the address it was ordered with (email), and
+    buyer_name and buyer_email of the contract it made."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for r in accounts._read("""SELECT o.user_id, o.id, o.subscription_id,
+            o.customer_id, o.invoice_id, o.email, c.buyer_name, c.buyer_email
+            FROM orders o LEFT JOIN contracts c ON c.order_id = o.id
+            WHERE o.test_mode = ? ORDER BY o.ordered_at DESC, o.id DESC""",
+                            (accounts.test_mode(),)):
+        row = dict(r)
+        out.setdefault(row.pop("user_id"), []).append(row)
+    return out
+
+
 def contract_of(user_id: str, conn: Any = None) -> dict[str, Any] | None:
     """The account's running contract: not ended, unlocked or still
     waiting for its notice."""

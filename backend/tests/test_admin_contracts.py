@@ -47,6 +47,65 @@ def owner(client, world, monkeypatch, admin_headers):  # noqa: F811
     return Owner()
 
 
+# ── who somebody is ──────────────────────────────────────────────────
+
+
+@pytest.fixture
+def search(client, admin_headers):
+    """search(q): who the owner finds, each account with its buyer."""
+    def _search(q):
+        r = client.post("/admin/users/search", headers=admin_headers,
+                        json={"q": q})
+        assert r.status_code == 200, r.text
+        return {u["id"]: u["buyer"] for u in r.json()["users"]}
+    return _search
+
+
+def test_a_customer_is_found_by_what_their_contract_says(
+        search, world, add_contract, add_order):
+    """An account with a hidden address says nothing of who it is; the
+    person writes with their own one, or with their name."""
+    accounts.ensure_user("user_a", "q7x2@relay.example.com")
+    contract = add_contract(name="Lena Müller-Beispiel")
+    accounts.ensure_user("user_b", "mia@example.com")
+    waiting = add_order("user_b", email="bought@example.com",
+                        email_norm="bought@example.com")
+    accounts.ensure_user("user_c", "nobody@example.org")
+    buyer = {"name": "Lena Müller-Beispiel", "email": LENA}
+    order = contracts.order_get(contract["order_id"])
+    for q in ("lena müller", "Müller-Beispiel, Lena", "muller", "MÜLLER",
+              LENA, f"Lena <{LENA}>", "q7x2",
+              order["id"], order["id"].upper(), order["subscription_id"],
+              order["customer_id"], order["invoice_id"]):
+        assert search(q) == {"user_a": buyer}, q
+    # Ordered and never paid: there is only the address it was ordered with.
+    for q in (waiting["id"], "bought@example.com", "mia"):
+        assert search(q) == {
+            "user_b": {"name": None, "email": "bought@example.com"}}, q
+    assert search("nobody") == {"user_c": None}
+    assert search("lena mia") == search("o_unknown") == {}
+
+
+def test_the_newest_contract_says_who_it_is(search, world, add_contract):
+    old = add_contract(name="Lena Beispiel")
+    world.clock.forward(days=40)
+    accounts._tx(lambda c: contracts.end_tx(
+        c, old["subscription_id"], at=time.time(), reason="cancelled"))
+    add_contract(name="Lena Neumann")
+    now = {"user_a": {"name": "Lena Neumann", "email": LENA}}
+    assert search("neumann") == search("beispiel") == now
+    assert search(old["order_id"]) == now
+
+
+def test_without_billing_nobody_is_found_by_a_contract(
+        search, world, add_contract, monkeypatch):
+    add_contract()
+    accounts.ensure_user("user_a", "q7x2@relay.example.com")
+    monkeypatch.delenv("STRIPE_SECRET_KEY")
+    assert search("beispiel") == {}
+    assert search("q7x2") == {"user_a": None}
+
+
 # ── the rows ─────────────────────────────────────────────────────────
 
 
