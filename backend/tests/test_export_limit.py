@@ -452,6 +452,9 @@ def _boot(job_id: str) -> None:
 
 
 def _sweep(job_id: str) -> None:
+    # (An export's thread books what it cost after the project says how it
+    # ended: until then the job has a worker.)
+    assert _wait_for(lambda: job_id not in M._INFLIGHT.job_ids())
     assert M._sweep_orphaned_jobs(
         now=time.time() + M._ORPHAN_STALE_S + 1) == 1
 
