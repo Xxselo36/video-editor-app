@@ -408,7 +408,7 @@ def downgrade_page(plan: str, amount: int, starts_at: float,
         _facts(f"Am {day}, mit deinem nächsten Monat."), _ticks(start_now),
         f"Wechsel zu CleoCuts {name}, Monatsabo",
         list(plan_lines(plan).values()),
-        [f"Heute {eur(0)}, ab dem {day} {price_line(amount)}"])
+        [f"Heute {eur(0)}", f"Ab dem {day}: {price_line(amount)}"])
 
 
 # ── withdrawing: the official texts ──────────────────────────────────

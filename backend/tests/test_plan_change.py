@@ -572,7 +572,7 @@ def test_a_smaller_plan_from_the_next_month_on(lena, client, clock):
     page = plan_change.page(LENA, "starter")
     day = "10. Februar 2027"
     assert page["box"]["prices"] == [
-        f"Heute 0 €, ab dem {day} 11,99 € im Monat, inkl. MwSt."]
+        "Heute 0 €", f"Ab dem {day}: 11,99 € im Monat, inkl. MwSt."]
     got = click("starter")
     assert got["order"]["state"] == "booked" and got["url"] is None
     deliver(client, lena.stripe)

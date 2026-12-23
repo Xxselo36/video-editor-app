@@ -216,7 +216,7 @@ def test_a_smaller_plan():
     starts = 1_797_325_920.0 + 31 * 86400
     page = T.downgrade_page("starter", 1199, starts, start_now=False)
     assert page["box"]["prices"] == [
-        "Heute 0 €, ab dem 15. Januar 2027 11,99 € im Monat, inkl. MwSt."]
+        "Heute 0 €", "Ab dem 15. Januar 2027: 11,99 € im Monat, inkl. MwSt."]
     assert "Dein neuer Tarif beginnt am 15. Januar 2027" in page["steps"][
         "text"]
     # More than 14 days ahead nothing starts within the time to withdraw.
