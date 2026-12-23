@@ -239,7 +239,7 @@ test.describe("while plans are for sale", () => {
   });
 
   test("the owner lets a late withdrawal through, gives minutes back and deletes an account", { tag: "@selling" }, async ({ page, stub }) => {
-    const customer = testAccount("customer");
+    const customer = `user_${testAccount("customer")}`; // Clerk's: the test sign-in's can't be deleted
     const { cases } = await stub.selling({ customers: [{ id: customer, state: "active" }], cases: ["late"] });
     const { id } = await signedIn(page, OWNER);
     await open(page, { forSale: true, user: id, ways: NEITHER });

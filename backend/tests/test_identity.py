@@ -127,18 +127,22 @@ def test_two_refusals_in_a_row_mean_clerk_refuses_the_server(clerk_http):
 class _CloudflareLike(http.server.BaseHTTPRequestHandler):
     """Answers as the network in front of Clerk's API does: a client that
     calls itself Python-urllib is refused (403, error 1010), whatever its
-    key; anybody else gets the user."""
+    key; anybody else gets the user, or has it deleted."""
 
-    def do_GET(self):
+    def do_GET(self, deleted: bool = False):
         refused = "python-urllib" in self.headers.get("User-Agent", "").lower()
+        user_id = urllib.parse.unquote(self.path.rsplit("/", 1)[-1])
         body = (b'{"error_code":1010}' if refused else json.dumps(
-            _clerk_user(urllib.parse.unquote(self.path.rsplit("/", 1)[-1]))
-        ).encode())
+            {"object": "user", "id": user_id, "deleted": True} if deleted
+            else _clerk_user(user_id)).encode())
         self.send_response(403 if refused else 200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_DELETE(self):
+        self.do_GET(deleted=True)
 
     def log_message(self, *args):
         pass
@@ -157,6 +161,7 @@ def test_the_real_request_is_not_refused_for_its_client_name(monkeypatch):
         monkeypatch.setattr(identity, "CLERK_API",
                             f"http://127.0.0.1:{server.server_port}/v1")
         assert identity.lookup("user_a") == (ADDR, True)
+        assert identity.answers("user_a") and identity.delete_user("user_a")
     finally:
         server.shutdown()
         server.server_close()
@@ -178,7 +183,19 @@ def test_without_a_key_nothing_is_asked(clerk_http, monkeypatch):
     monkeypatch.delenv("CLERK_SECRET_KEY")
     clerk_http.answer = _clerk_user("user_a")
     assert identity.lookup("user_a") is None
+    assert not identity.answers("user_a")
+    assert not identity.delete_user("user_a")
     assert clerk_http.calls == []
+
+
+def test_the_account_a_deletion_asks_for(clerk_http):
+    """The id is part of the address, so it is quoted; the rest is in
+    test_orders_account.py."""
+    clerk_http.answer = {"object": "user", "id": "user_a/b", "deleted": True}
+    assert identity.delete_user("user_a/b")
+    url, _, timeout = clerk_http.calls[-1]
+    assert url == "https://api.clerk.com/v1/users/user_a%2Fb"
+    assert timeout == identity.DELETE_TIMEOUT_S
 
 
 # ── resolve: the cache, the TTL, the back-off ────────────────────────

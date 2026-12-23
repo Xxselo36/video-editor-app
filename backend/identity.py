@@ -30,6 +30,9 @@ shown (GET /me).
                         render, cost guard, admin rows)
   owner_emails()        CLEO_OWNER_EMAILS as matching keys (read per call,
                         so a change applies at once; never logged)
+  delete_user(user_id)  the account goes at Clerk, and with it the sign-in
+                        (answers() before it: does Clerk say anything at
+                        all?); just_deleted() for the tokens that are left
 
 Test auth (CLEO_AUTH_TEST, backend/auth.py, refused in production):
 `X-Test-User: <id>;email=<address>` signs in with that address as a
@@ -180,6 +183,11 @@ USER_AGENT = "cleocuts-backend"
 # identity serves, and GET /me stays fast while Clerk is down.
 LOOKUP_TIMEOUT_S = 5.0
 LOOKUP_BACKOFF_S = 60.0
+# Deleting may take Clerk longer than reading.
+DELETE_TIMEOUT_S = 10.0
+# A session token outlives its session by up to a minute, and auth takes it
+# a minute longer. Longer than both: how long just_deleted() remembers.
+_JUST_DELETED_S = 300.0
 # CLEO_IDENTITY_TTL_S: how long a lookup is trusted before resolve()
 # asks again.
 DEFAULT_TTL_S = 21600.0
@@ -256,6 +264,16 @@ def _send(req: urllib.request.Request, timeout: float) -> bytes:
         return r.read()
 
 
+def _about(user_id: str, method: str = "GET") -> urllib.request.Request:
+    """A call about Clerk account `user_id` (/v1/users/{id})."""
+    return urllib.request.Request(
+        f"{CLERK_API}/users/{urllib.parse.quote(user_id, safe='')}",
+        method=method,
+        headers={"Authorization": f"Bearer {_secret_key()}",
+                 "Accept": "application/json",
+                 "User-Agent": USER_AGENT})
+
+
 def lookup(user_id: str) -> tuple[str | None, bool] | None:
     """The primary e-mail address of Clerk account `user_id` and whether
     it is verified (its verification status is "verified"), from the
@@ -265,16 +283,10 @@ def lookup(user_id: str) -> tuple[str | None, bool] | None:
     any HTTP error (also 404: a key of another Clerk instance would
     otherwise read as "no address" for everyone), an answer that isn't
     this user. Blocking. Logs the status or the error's class only."""
-    key = _secret_key()
-    if not key or not isinstance(user_id, str) or not user_id:
+    if not _secret_key() or not isinstance(user_id, str) or not user_id:
         return None
-    req = urllib.request.Request(
-        f"{CLERK_API}/users/{urllib.parse.quote(user_id, safe='')}",
-        headers={"Authorization": f"Bearer {key}",
-                 "Accept": "application/json",
-                 "User-Agent": USER_AGENT})
     try:
-        body = _send(req, LOOKUP_TIMEOUT_S)
+        body = _send(_about(user_id), LOOKUP_TIMEOUT_S)
     except urllib.error.HTTPError as e:
         print(f"[identity] Clerk user lookup failed: HTTP {e.code}",
               flush=True)
@@ -313,11 +325,70 @@ def _primary_address(data: dict[str, Any]) -> tuple[str | None, bool]:
     return None, False
 
 
+def _ask(user_id: str, method: str, timeout: float
+         ) -> dict[str, Any] | None:
+    """Clerk's answer about an account; one it doesn't have (404) reads as
+    deleted, as its answer to a deletion does. None when it doesn't say:
+    no key, no answer, a refusal, something else than an object. Logs the
+    status or the error's class only."""
+    if not _secret_key():
+        why = "no CLERK_SECRET_KEY"
+    else:
+        try:
+            got = json.loads(_send(_about(user_id, method), timeout))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return {"deleted": True}
+            why = f"HTTP {e.code}"
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            why = type(e).__name__
+        else:
+            if isinstance(got, dict):
+                return got
+            why = "not an object"
+    print(f"[identity] Clerk doesn't answer a {method}: {why}", flush=True)
+    return None
+
+
+def answers(user_id: str) -> bool:
+    """Does Clerk say whether it has this account? Asked before a deletion
+    ends anything for good (backend/orders.py delete_account). Blocking."""
+    return _ask(user_id, "GET", LOOKUP_TIMEOUT_S) is not None
+
+
+def delete_user(user_id: str) -> bool:
+    """Delete an account at Clerk (DELETE /v1/users/{id}): with it go its
+    address, its sign-in and its sessions. True once Clerk doesn't have it
+    any more, also when somebody deleted it there before; False when Clerk
+    didn't say so. Blocking."""
+    got = _ask(user_id, "DELETE", DELETE_TIMEOUT_S)
+    if got is None or got.get("deleted") is not True:
+        return False
+    mono = time.monotonic()
+    with _lock:
+        for uid in [u for u, t in _deleted_at.items()
+                    if mono - t >= _JUST_DELETED_S]:
+            del _deleted_at[uid]
+        _deleted_at[user_id] = mono
+    return True
+
+
+def just_deleted(user_id: str) -> bool:
+    """Has this process deleted the account within the last minutes? Its
+    session tokens still look good then, but sign nobody in any more
+    (auth._bearer_user): a page left open would make its row anew."""
+    with _lock:
+        at = _deleted_at.get(user_id)
+    return at is not None and time.monotonic() - at < _JUST_DELETED_S
+
+
 # Failed lookups (per process): the account's last failure (monotonic
 # time, the back-off) and the wall times of the last hour's (summary()).
 _lock = threading.Lock()
 _failed_at: dict[str, float] = {}
 _failures: deque[float] = deque()
+# Accounts deleted here (monotonic time, just_deleted()).
+_deleted_at: dict[str, float] = {}
 # Clerk's refusals (401, 403) in a row since it last named an account, and
 # whether it has named one at all.
 _REFUSED_AFTER = 2
@@ -491,5 +562,6 @@ def _reset_for_tests() -> None:
     with _lock:
         _failed_at.clear()
         _failures.clear()
+        _deleted_at.clear()
         _refusals = 0
         _answered = False

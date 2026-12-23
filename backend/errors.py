@@ -268,6 +268,8 @@ PROTOCOL_CODES: frozenset[str] = frozenset({
     "order_busy", "order_ended", "order_pause", "order_required",
     "no_order", "file_mismatch", "no_contract", "same_plan",
     "change_blocked", "change_failed",
+    # deleting an account from the dashboard (backend/admin_accounts.py)
+    "not_deletable", "clerk_unavailable",
     # remembered upload defaults (UX6, backend/prefs.py)
     "bad_prefs",
 })

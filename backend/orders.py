@@ -1204,21 +1204,37 @@ def config_fields() -> dict[str, Any]:
 
 def delete_account(user_id: str) -> dict[str, Any]:
     """Delete an account (the owner, for somebody who asked): first nobody
-    may be charged any more, then the data goes. {done, subscriptions,
-    projects, uploads, running}: how much went. `done` False: Cleo is
-    still working on `running` projects; what can go has gone, the account
-    itself waits, ask again when they are finished.
+    may be charged any more, then nobody can sign in with it any more
+    (Clerk), then its address on the beta list and the data go. {done,
+    subscriptions, projects, uploads, running}: how much went. `done`
+    False: Cleo is still working on `running` projects; what can go has
+    gone, the account itself waits, ask again when they are finished.
 
     What stays: orders, contracts, declarations, refunds, mails and
     documents, which prove the contract and are the tax office's, and the
     subscription's row, by which later events of Stripe's are recognised
-    (billing: they never make the account anew). 404 for an account we
-    don't know, 502 bad_gateway while Stripe doesn't answer: then nothing
-    is deleted yet."""
+    (billing: they never make the account anew).
+
+    404 for an account we don't know; 409 not_deletable (_must_stay); 502
+    while somebody else doesn't answer, and then nothing of ours is deleted
+    yet: bad_gateway (Stripe), clerk_unavailable (`subscriptions`: how many
+    have ended by then)."""
     from backend import main, prefs
-    if accounts.get_user(user_id) is None:
+    user = accounts.get_user(user_id)
+    if user is None:
         raise contract_deps.refuse(404, "not_found")
+    reason = _must_stay(user_id)
+    if reason is not None:
+        raise contract_deps.refuse(409, "not_deletable", reason=reason)
+    # Asked before anything ends: a subscription can't be started again, and
+    # with a wrong key it would end for nothing.
+    if not identity.answers(user_id):
+        raise contract_deps.refuse(502, "clerk_unavailable")
     ended = _end_everything(user_id)
+    if not identity.delete_user(user_id):
+        raise contract_deps.refuse(502, "clerk_unavailable",
+                                   subscriptions=ended)
+    _off_the_beta_list(user)
     media = main.delete_user_media(user_id)
     out = {"done": not media["running"], "subscriptions": ended,
            "projects": media["jobs"], "uploads": media["uploads"],
@@ -1228,6 +1244,33 @@ def delete_account(user_id: str) -> dict[str, Any]:
         accounts.delete_user(user_id)
     print(f"[orders] account deleted: {out}", flush=True)
     return out
+
+
+def _must_stay(user_id: str) -> str | None:
+    """Why an account can't be deleted here: "owner", it is the owner's own;
+    "test", the test sign-in made it (CLEO_AUTH_TEST, never in
+    production). Clerk doesn't know that one, whose ids begin with "user_",
+    and its next request would make it again."""
+    from backend import access, auth
+    if access.is_owner_id(user_id):
+        return "owner"
+    if auth.test_auth_enabled() and not user_id.startswith("user_"):
+        return "test"
+    return None
+
+
+def _off_the_beta_list(user: dict[str, Any]) -> None:
+    """The rows this account signed in with, and the one of its address
+    unless another account uses it (two spellings of one Gmail mailbox).
+    Deleted, not only marked as removed: they hold the address."""
+    key = identity.normalize_email(user["email"])
+    rows = [row["email_norm"] for row in accounts.beta_list()
+            if row["user_id"] == user["id"] or (
+                row["email_norm"] == key and (
+                    row["user_id"] is None
+                    or accounts.get_user(row["user_id"]) is None))]
+    if rows:
+        accounts.beta_remove(rows, forget=True)
 
 
 def _end_everything(user_id: str) -> int:
