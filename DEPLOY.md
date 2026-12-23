@@ -427,7 +427,7 @@ CLEO_BILLING_TESTERS         = user_2abc…,ich@example.com — dürfen im
                                Clerk-IDs oder E-Mails)
 CLEO_APP_URL                 = https://cleocuts.com (nach dem Kauf:
                                /app/account?billing=success, „Zurück“ bei
-                               Stripe: /pricing/order?plan=…, zurück aus
+                               Stripe: /pricing/order/<tarif>, zurück aus
                                dem Portal: /app/account). Auch die Links
                                in den Mails, der Widerrufsbelehrung und
                                den AGB beginnen damit

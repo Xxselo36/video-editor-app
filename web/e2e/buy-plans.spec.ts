@@ -48,11 +48,11 @@ test("three plans, one choice, one button, and from there through a new account 
   await main.getByRole("link", { name: "Continue with Studio" }).click();
 
   // No account yet: one is made, and then it goes on where they were.
-  await expect(page).toHaveURL(`${WEB}/sign-up?redirect_url=${encodeURIComponent(`${WEB}/pricing/order?plan=studio`)}`);
+  await expect(page).toHaveURL(`${WEB}/sign-up?redirect_url=${encodeURIComponent(`${WEB}/pricing/order/studio`)}`);
   await page.getByTestId("mock-user-id").fill(testAccount());
   await page.getByTestId("mock-user-email").fill(testEmail());
   await page.getByTestId("mock-sign-in-submit").click();
-  await expect(page).toHaveURL(`${WEB}/pricing/order?plan=studio`);
+  await expect(page).toHaveURL(`${WEB}/pricing/order/studio`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("CleoCuts Studio");
 
   // "Zurück" finds the plan they chose.
@@ -60,7 +60,7 @@ test("three plans, one choice, one button, and from there through a new account 
   await expect(page).toHaveURL(`${WEB}/pricing`);
   await expect(radio("Studio")).toBeChecked();
   // Signed in now: straight to the order page.
-  await expect(main.getByRole("link", { name: "Continue with Studio" })).toHaveAttribute("href", "/pricing/order?plan=studio");
+  await expect(main.getByRole("link", { name: "Continue with Studio" })).toHaveAttribute("href", "/pricing/order/studio");
 });
 
 test("the list works with the keyboard alone, and shows where it is", SALE, async ({ page, stub }, info) => {
@@ -80,7 +80,7 @@ test("the list works with the keyboard alone, and shows where it is", SALE, asyn
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Continue with Studio" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(`${WEB}/pricing/order?plan=studio`);
+  await expect(page).toHaveURL(`${WEB}/pricing/order/studio`);
 });
 
 test("nothing moves when the plans arrive", SALE, async ({ page, stub }) => {
@@ -178,7 +178,7 @@ test("a customer's own plan can't be picked, the others lead to a change", SALE,
   await expect(page.getByText("Recommended")).toHaveCount(0);
   await page.getByRole("radio", { name: /^Starter/ }).check();
   await page.getByRole("link", { name: "Continue with Starter" }).click();
-  await expect(page).toHaveURL(`${WEB}/app/account/plan?plan=starter`);
+  await expect(page).toHaveURL(`${WEB}/app/account/plan/starter`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Wechsel zu CleoCuts Starter");
 });
 
@@ -212,7 +212,7 @@ test("while nothing is sold it says so, and no other address knows of a plan", B
   await expect(main).toContainText("There are no plans to buy yet.");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("Pricing");
   await signedIn(page, { email: testEmail() });
-  for (const path of ["/pricing/order?plan=pro", "/app/account/plan", "/app/account/plan?plan=studio"]) {
+  for (const path of ["/pricing/order/pro", "/app/account/plan", "/app/account/plan/studio"]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 }), path).toHaveText("Page not found");
     await expect(page.getByRole("main"), path).not.toContainText(/plan|price|order|€/i);

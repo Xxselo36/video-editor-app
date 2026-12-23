@@ -10,7 +10,7 @@ import type { OrderPage } from "../src/lib/selling/types";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail, type StubSelling } from "./support/fixtures";
-import { atStripe, meOf, moved, order, ORDER, PHONE, read, SALE, speak, visit } from "./support/selling";
+import { atStripe, meOf, moved, order, ORDER, PHONE, quiet, read, SALE, speak, visit } from "./support/selling";
 
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const button = (page: Page) => page.getByRole("button", { name: ORDER, exact: true });
@@ -64,7 +64,7 @@ test("a plan is ordered once, paid after coming back, and no word of the server'
   await stub.selling();
   const { id } = await signedIn(page, { email: testEmail() });
   const sent = clicks(page);
-  const shown = await openPage(page, "/pricing/order?plan=pro");
+  const shown = await openPage(page, "/pricing/order/pro");
   await showsAll(page, shown);
   await expect(page.getByRole("main")).toHaveAttribute("lang", "de");
   // (This browser reads the app in English.)
@@ -114,7 +114,7 @@ test("a plan is ordered once, paid after coming back, and no word of the server'
   await expect.poll(async () => (await stub.books(id)).plan).toBe("pro");
 
   // Its order page is over: nobody orders the same twice.
-  await page.goto("/pricing/order?plan=pro");
+  await page.goto("/pricing/order/pro");
   await expect(page).toHaveURL(`${WEB}/app/account`);
 });
 
@@ -133,7 +133,7 @@ test("only the button orders: the return key in a box does nothing, for a new pl
     await page.waitForTimeout(400);
     expect(sent).toEqual([]);
   };
-  await openPage(page, "/pricing/order?plan=pro");
+  await openPage(page, "/pricing/order/pro");
   await tickAll();
   expect((await stub.books(id)).orders).toEqual([]);
   // On the button both keys do what a tap does.
@@ -144,7 +144,7 @@ test("only the button orders: the return key in a box does nothing, for a new pl
 
   // A bigger plan is charged with the click: there it would cost money at once.
   const customer = await signedInCustomer(page, stub, "active", { id: "customer", plan: "pro", days: 7 });
-  await openPage(page, "/app/account/plan?plan=studio");
+  await openPage(page, "/app/account/plan/studio");
   await tickAll();
   expect((await stub.books(customer.id)).plan).toBe("pro");
   await button(page).focus();
@@ -158,7 +158,7 @@ test("while the click is on its way the button waits for it, and a second one do
   await stub.selling();
   await signedIn(page, { email: testEmail() });
   const sent = clicks(page);
-  await openPage(page, "/pricing/order?plan=pro");
+  await openPage(page, "/pricing/order/pro");
   let go = () => {};
   const late = new Promise<void>((resolve) => (go = resolve));
   await page.route(`${API}/billing/orders`, async (route) => {
@@ -181,7 +181,7 @@ test("in the system's own contrast colours one sees which box is ticked", SALE, 
   await stub.selling();
   await signedIn(page, { email: testEmail() });
   await page.emulateMedia({ forcedColors: "active" });
-  await openPage(page, "/pricing/order?plan=pro");
+  await openPage(page, "/pricing/order/pro");
   /** The corner of the card with its box. */
   const box = async (tick: Locator) => {
     const { x, y } = (await tick.boundingBox())!;
@@ -196,13 +196,51 @@ test("in the system's own contrast colours one sees which box is ticked", SALE, 
 
 test("signed out, the address leads through the sign-in and back to it", SALE, async ({ page, stub }) => {
   await stub.selling();
-  await page.goto("/pricing/order?plan=starter");
-  await expect(page).toHaveURL(`${WEB}/sign-in?redirect_url=${encodeURIComponent(`${WEB}/pricing/order?plan=starter`)}`);
+  await page.goto("/pricing/order/starter");
+  await expect(page).toHaveURL(`${WEB}/sign-in?redirect_url=${encodeURIComponent(`${WEB}/pricing/order/starter`)}`);
   await page.getByTestId("mock-user-id").fill(testAccount());
   await page.getByTestId("mock-user-email").fill(testEmail());
   await page.getByTestId("mock-sign-in-submit").click();
   await expect(h1(page)).toContainText("CleoCuts Starter");
-  await expect(page).toHaveURL(`${WEB}/pricing/order?plan=starter`);
+  await expect(page).toHaveURL(`${WEB}/pricing/order/starter`);
+});
+
+test("loaded for one plan, they lead on to every other one, and back to the list", PHONE, async ({ page, stub }) => {
+  // Stripe's "back" loads such a page, and so does whoever loads it again.
+  const load = async (plan: string) => {
+    await page.goto((await page.getByRole("link", { name: `Weiter mit ${plan}` }).getAttribute("href"))!);
+    await expect(h1(page)).toContainText(`CleoCuts ${plan}`);
+  };
+  /** Picked and tapped at once, on a line where it takes a while until the
+   *  router has what it asks for ahead. */
+  const goOn = async (plan: string) => {
+    await page.getByRole("radio", { name: plan }).check({ force: true });
+    await page.getByRole("link", { name: `Weiter mit ${plan}` }).click();
+    await expect(h1(page)).toContainText(`CleoCuts ${plan}`);
+  };
+  const back = () => page.getByRole("main").getByRole("link", { name: "Zurück" }).click();
+  await stub.selling();
+  await speak(page, "de");
+  await signedIn(page, { id: "new", email: testEmail("new") });
+  await page.goto("/pricing");
+  await load("Pro");
+  await page.route(/[?&]_rsc=/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.continue();
+  });
+  await back();
+  await expect(page).toHaveURL(`${WEB}/pricing`);
+  await expect(page.getByRole("radio", { name: "Pro" })).toBeChecked();
+  await quiet(page);
+  await goOn("Studio");
+
+  await signedInCustomer(page, stub, "active", { plan: "pro", days: 3 });
+  await page.goto("/app/account/plan");
+  await load("Studio");
+  await back();
+  await expect(h1(page)).toHaveText("Tarif wechseln");
+  await expect(page.getByRole("radio", { name: "Studio" })).toBeChecked();
+  await goOn("Starter");
 });
 
 test("what is ordered and the button are on one screen, also of a small phone", PHONE, async ({ page, stub }) => {
@@ -227,19 +265,19 @@ test("what is ordered and the button are on one screen, also of a small phone", 
     return box;
   };
   await signedIn(page, { email: testEmail() });
-  await fits("/pricing/order?plan=studio");
+  await fits("/pricing/order/studio");
   // The longest one: a bigger plan, with minutes that are carried over.
   await signedInCustomer(page, stub, "active", { plan: "pro", days: 3 });
-  const box = await fits("/app/account/plan?plan=studio");
+  const box = await fits("/app/account/plan/studio");
   expect(box.lines.join()).toContain("mehr genutzt");
-  await fits("/app/account/plan?plan=starter");
+  await fits("/app/account/plan/starter");
 });
 
 test("nothing moves when the page comes, and it fits a phone of 320 px", SALE, async ({ page, stub }, info) => {
   await stub.selling();
   await signedIn(page, { email: testEmail() });
   if (info.project.name === "desktop") await page.setViewportSize({ width: 320, height: 568 });
-  const shown = await openPage(page, "/pricing/order?plan=pro");
+  const shown = await openPage(page, "/pricing/order/pro");
   expect(await moved(page)).toBeLessThan(0.05);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   await button(page).click();
@@ -249,7 +287,7 @@ test("nothing moves when the page comes, and it fits a phone of 320 px", SALE, a
 
 test("the header is as high from the first moment on as it stays", PHONE, async ({ page, stub }) => {
   await stub.selling();
-  for (const path of ["/pricing/order?plan=pro", "/app/account/plan?plan=studio"]) {
+  for (const path of ["/pricing/order/pro", "/app/account/plan/studio"]) {
     if (path.startsWith("/app")) await signedInCustomer(page, stub, "active", { id: "customer", plan: "pro" });
     else await signedIn(page, { email: testEmail() });
     let answer = () => {};
@@ -272,7 +310,7 @@ test("the header is as high from the first moment on as it stays", PHONE, async 
 test("the page changed while it was open: it comes anew, with empty ticks, and nothing is ordered", PHONE, async ({ page, stub }) => {
   await stub.selling();
   const { id } = await signedIn(page, { email: testEmail() });
-  await openPage(page, "/pricing/order?plan=pro");
+  await openPage(page, "/pricing/order/pro");
   await stub.config({ selling: { env: { CLEO_OPERATOR_HOURS: "Mo bis Do 9 bis 11 Uhr" } } });
   await order(page);
   const said = page.getByRole("alert").filter({ hasText: "Something on this page has changed" });
@@ -296,7 +334,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
   test("Stripe has an outage: nothing was ordered, and the next click is a new one", SALE, async ({ page, stub }) => {
     await stub.selling({ stripe: { refuse: { "POST /v1/checkout/sessions": 500 } } });
     const { id } = await signedIn(page, { email: testEmail() });
-    await openPage(page, "/pricing/order?plan=pro");
+    await openPage(page, "/pricing/order/pro");
     await order(page);
     await says(page, "That didn't work, and nothing was ordered. Try again in a moment.");
     await kept(page);
@@ -309,7 +347,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
   test("no connection: the same click goes again, also when only the answer got lost", PHONE, async ({ page, stub }) => {
     await stub.selling();
     const { id } = await signedIn(page, { email: testEmail() });
-    await openPage(page, "/pricing/order?plan=pro");
+    await openPage(page, "/pricing/order/pro");
     await page.route(`${API}/billing/orders`, (route) => route.abort());
     await order(page);
     const unsure = "There was no answer, so we don't know yet whether your order arrived. Press the button again: nothing is ordered twice.";
@@ -335,7 +373,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
     await stub.selling();
     await signedIn(page);
     await speak(page, "de");
-    await openPage(page, "/pricing/order?plan=pro");
+    await openPage(page, "/pricing/order/pro");
     await order(page);
     await says(page, "Bestätige zuerst deine E-Mail-Adresse. Dorthin schicken wir den Vertrag.");
     await kept(page);
@@ -344,7 +382,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
   test("too many clicks in a row", SALE, async ({ page, stub }) => {
     await stub.selling();
     await signedIn(page, { email: testEmail() });
-    await openPage(page, "/pricing/order?plan=pro");
+    await openPage(page, "/pricing/order/pro");
     await page.route(`${API}/billing/orders`, (route) =>
       route.fulfill({ status: 429, headers: { "Retry-After": "3600", "Access-Control-Allow-Origin": "*" }, json: { code: "too_many_requests" } }),
     );
@@ -374,7 +412,7 @@ test("a page shown again as it was left for Stripe looks how things stand, and n
   const shownAgain = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
 
   await signedIn(page, { email: testEmail() });
-  await openPage(page, "/pricing/order?plan=pro");
+  await openPage(page, "/pricing/order/pro");
   await order(page);
   await expect.poll(() => ways.length).toBe(1);
   await expect(button(page)).toBeDisabled();
@@ -407,7 +445,7 @@ test("a page shown again as it was left for Stripe looks how things stand, and n
 test("another plan takes the place of the order that waits", SALE, async ({ page, stub }) => {
   await stub.selling();
   const { id } = await signedInCustomer(page, stub, "open", { plan: "pro" });
-  await page.goto("/pricing/order?plan=pro");
+  await page.goto("/pricing/order/pro");
   await page.getByRole("link", { name: "Anderen Tarif bestellen" }).click();
   await page.getByRole("radio", { name: /^Studio/ }).check();
   await page.getByRole("link", { name: "Continue with Studio" }).click();
@@ -432,7 +470,7 @@ test("an order that waits goes on by itself when it is paid elsewhere, and says 
   await expect(page).toHaveURL(/\/app\/account/);
 
   await signedInCustomer(page, stub, "open", { id: "second", plan: "pro" });
-  await page.goto("/pricing/order?plan=pro");
+  await page.goto("/pricing/order/pro");
   await expect(h1(page)).toHaveText("Bestellt, noch nicht bezahlt");
   await stub.loop(90_000);
   await expect(page.getByRole("alert").filter({ hasText: "This order had already ended" })).toContainText("You owe nothing.");
@@ -443,13 +481,13 @@ test.describe("when nothing can be ordered", () => {
   test("selling is paused, also while the page was open", SALE, async ({ page, stub }) => {
     await stub.selling({ env: { CLEO_SALE_PAUSED: 1 } });
     await signedIn(page, { email: testEmail() });
-    await page.goto("/pricing/order?plan=pro");
+    await page.goto("/pricing/order/pro");
     await expect(h1(page)).toHaveText("You can't order right now");
     await page.getByRole("link", { name: "To the prices" }).click();
     await expect(page).toHaveURL(`${WEB}/pricing`);
 
     await stub.config({ selling: { env: { CLEO_SALE_PAUSED: null } } });
-    await openPage(page, "/pricing/order?plan=pro");
+    await openPage(page, "/pricing/order/pro");
     await stub.config({ selling: { env: { CLEO_SALE_PAUSED: 1 } } });
     await order(page);
     await expect(h1(page)).toHaveText("You can't order right now");
@@ -461,7 +499,7 @@ test.describe("when nothing can be ordered", () => {
     const user = await signedInCustomer(page, stub, "withdrawn");
     const refused = await stub.api.get("/billing/order?plan=pro", { headers: { "X-Test-User": user.header } });
     const { until } = (await refused.json()).params;
-    await page.goto("/pricing/order?plan=pro");
+    await page.goto("/pricing/order/pro");
     await expect(h1(page)).toHaveText(`You can order again from ${read(contractDay(until, "en"))}`);
     const { operator } = await (await stub.api.get("/billing/config")).json();
     await expect(page.getByRole("link", { name: operator.email })).toHaveAttribute("href", `mailto:${operator.email}`);
@@ -471,10 +509,10 @@ test.describe("when nothing can be ordered", () => {
   test("with a test key only its testers find the page", SALE, async ({ page, stub }) => {
     await stub.selling({ on: "sandbox", env: { CLEO_BILLING_TESTERS: testAccount("tester") } });
     await signedIn(page, { id: "other", email: testEmail("other") });
-    await page.goto("/pricing/order?plan=pro");
+    await page.goto("/pricing/order/pro");
     await expect(h1(page)).toHaveText("Page not found");
     await signedIn(page, { id: "tester", email: testEmail("tester") });
-    await openPage(page, "/pricing/order?plan=pro");
+    await openPage(page, "/pricing/order/pro");
     // The plain link answers nobody then: they get the file with the sign-in.
     const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "als PDF" }).click()]);
     expect(file.suggestedFilename()).toBe("terms.pdf");
@@ -484,7 +522,7 @@ test.describe("when nothing can be ordered", () => {
     await stub.selling();
     await signedIn(page, { email: testEmail() });
     await page.route(/\/billing\/order(s\/current|\?)/, (route) => route.abort());
-    await page.goto("/pricing/order?plan=pro");
+    await page.goto("/pricing/order/pro");
     await expect(h1(page)).toHaveText("Something went wrong");
     await expect(page.getByRole("main")).toContainText("The connection dropped.");
     await page.unroute(/\/billing\/order(s\/current|\?)/);
@@ -508,7 +546,7 @@ test.describe("changing the plan", () => {
       page.waitForResponse(/\/billing\/change\?plan=studio/),
       page.getByRole("link", { name: "Continue with Studio" }).click(),
     ]);
-    await expect(page).toHaveURL(`${WEB}/app/account/plan?plan=studio`);
+    await expect(page).toHaveURL(`${WEB}/app/account/plan/studio`);
     await expect(button(page)).toBeVisible();
     await expect(page.getByTestId("app-shell")).toHaveCount(0);
     await showsAll(page, await answer.json());
@@ -520,14 +558,14 @@ test.describe("changing the plan", () => {
   test("the bank wants to be asked: to its page, and this change isn't ordered a second time", SALE, async ({ page, stub }) => {
     await stub.selling({ stripe: { needs_approval: true } });
     await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
-    await openPage(page, "/app/account/plan?plan=studio");
+    await openPage(page, "/app/account/plan/studio");
     await order(page);
     await atStripe(page);
     await expect(page.getByTestId("stripe-approve")).toBeVisible();
     // There is no way back on that page but the browser's.
-    await page.goto("/app/account/plan?plan=studio");
+    await page.goto("/app/account/plan/studio");
     await expect(page).toHaveURL(`${WEB}/app/account`);
-    await page.goto("/app/account/plan?plan=starter");
+    await page.goto("/app/account/plan/starter");
     await expect(h1(page)).toHaveText("You can't change right now");
     await expect(page.getByRole("main")).toContainText("Another change isn't finished yet.");
   });
@@ -535,7 +573,7 @@ test.describe("changing the plan", () => {
   test("a smaller one is booked for the next month, today costs nothing", SALE, async ({ page, stub }) => {
     await stub.selling();
     const user = await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
-    const shown = await openPage(page, "/app/account/plan?plan=starter");
+    const shown = await openPage(page, "/app/account/plan/starter");
     await showsAll(page, shown);
     const been: string[] = [];
     page.on("framenavigated", (frame) => been.push(frame.url()));
@@ -557,7 +595,7 @@ test.describe("changing the plan", () => {
       await stub.selling();
       const user = await signedInCustomer(page, stub, state);
       const { contract } = await meOf(stub, user);
-      await page.goto(`/app/account/plan?plan=${target}`);
+      await page.goto(`/app/account/plan/${target}`);
       await expect(h1(page)).toHaveText("You can't change right now");
       const why = text
         .replace("{ends}", contractDayShort(contract!.ends_at, "en"))
@@ -583,7 +621,7 @@ test.describe("changing the plan", () => {
     await page.goto("/app/account/plan");
     await expect(page.getByRole("main")).toContainText("We aren't selling plans at the moment. If you already have one, it goes on as normal.");
     await expect(page.getByRole("radio")).toHaveCount(0);
-    await page.goto("/app/account/plan?plan=studio");
+    await page.goto("/app/account/plan/studio");
     await expect(h1(page)).toHaveText("You can't change right now");
     await expect(page.getByRole("main")).toContainText("Your Pro plan goes on as normal. Try again later.");
     await expect(page.getByRole("link", { name: "To your account" })).toHaveAttribute("href", "/app/account");
@@ -599,9 +637,9 @@ test.describe("changing the plan", () => {
       const { id } = await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
       const said = "Nothing was charged and your Pro plan stays.";
       const atOpening = what.startsWith("the page");
-      if (!atOpening) await openPage(page, "/app/account/plan?plan=studio");
+      if (!atOpening) await openPage(page, "/app/account/plan/studio");
       await stub.config({ selling: { stripe } });
-      if (atOpening) await page.goto("/app/account/plan?plan=studio");
+      if (atOpening) await page.goto("/app/account/plan/studio");
       else await order(page);
       await expect(page.getByRole("main")).toContainText(said);
       await stub.config({ selling: { stripe: { refuse: {} } } });
@@ -618,15 +656,15 @@ test.describe("changing the plan", () => {
   test("there is nothing to change without a plan, and to the plan one has", SALE, async ({ page, stub }) => {
     await stub.selling();
     await signedIn(page, { email: testEmail() });
-    for (const path of ["/app/account/plan", "/app/account/plan?plan=studio"]) {
+    for (const path of ["/app/account/plan", "/app/account/plan/studio"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(`${WEB}/pricing`);
     }
     await signedInCustomer(page, stub, "active", { plan: "pro" });
-    await page.goto("/app/account/plan?plan=pro");
+    await page.goto("/app/account/plan/pro");
     await expect(page).toHaveURL(`${WEB}/app/account`);
     // Ordering a first plan is a change for them, too.
-    await page.goto("/pricing/order?plan=studio");
-    await expect(page).toHaveURL(`${WEB}/app/account/plan?plan=studio`);
+    await page.goto("/pricing/order/studio");
+    await expect(page).toHaveURL(`${WEB}/app/account/plan/studio`);
   });
 });

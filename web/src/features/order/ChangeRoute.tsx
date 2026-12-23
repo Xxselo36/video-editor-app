@@ -1,12 +1,12 @@
 "use client";
 /**
- * /app/account/plan: changing the plan, in two steps at one address. First the
- * list of plans, in the app shell; then, with ?plan=, the order page of the
+ * /app/account/plan: changing the plan, in two steps. First the list of plans,
+ * in the app shell; then (/app/account/plan/[plan]) the order page of the
  * change, outside it (./Frame says why). For whom plans are for sale; nobody
  * else finds such a page.
  */
 import { useEffect } from "react";
-import { notFound, useRouter, useSearchParams } from "next/navigation";
+import { notFound, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { AppPage } from "@/components/AppPage";
@@ -27,11 +27,11 @@ import { planOf } from "./plans";
 import { SaleUnknown } from "./SaleUnknown";
 import s from "./order.module.css";
 
-export function ChangeRoute() {
+export function ChangeRoute({ plan: asked }: { plan?: string }) {
   useOrderViewSoon();
   const t = useT();
   const forSale = useForSale();
-  const plan = planOf(useSearchParams().get("plan"));
+  const plan = planOf(asked);
   if (forSale === false) notFound();
   if (forSale === null) return <SaleUnknown />;
   if (plan) return <OrderView key={plan} plan={plan} change crumb={t("app.account.changePlan")} />;

@@ -8,7 +8,7 @@
  *
  * It owns `?billing=success`, with which Stripe sends people back.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, CalendarX, CircleAlert, CircleCheck, Download, FileText, Plus } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
@@ -35,9 +35,18 @@ const WAITING_MS = 20_000;
 
 const cameFromPaying = () => new URLSearchParams(window.location.search).get("billing") === "success";
 
+/** The order that was counted as bought, and the one whose end was said here.
+ *  Any link to the account can lead to that address again while the tab lives
+ *  (lib/paths says why): nobody has just paid then. */
+let counted: string | undefined;
+let told: string | undefined;
+
 /** `order`: the one GET /me names. */
 export function OrderCard({ me, order: named }: { me: Me; order: Order | null }) {
-  const [back] = useState(() => me.billing?.enabled === true && cameFromPaying());
+  const [back] = useState(() => {
+    const newest = named?.id ?? me.contract?.plan_order_id;
+    return me.billing?.enabled === true && cameFromPaying() && !(newest && newest === told);
+  });
   // What the server said on this visit, undefined: it wasn't asked.
   const [heard, setHeard] = useState<Order | null>();
   const [lost, setLost] = useState(false);
@@ -51,21 +60,24 @@ export function OrderCard({ me, order: named }: { me: Me; order: Order | null })
 
   // Once: the address stays clean when it is reloaded or shared.
   useEffect(() => {
-    if (!back) return;
+    if (!cameFromPaying()) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("billing");
     window.history.replaceState(window.history.state, "", url);
-  }, [back]);
+  }, []);
 
-  const bought = useRef(false);
   const hear = async (now: Order | null) => {
-    if (back && !bought.current && now?.kind === "new" && (now.state === "paid" || now.state === "done")) {
-      bought.current = true;
+    const id = now?.id;
+    if (back && id !== counted && now?.kind === "new" && (now.state === "paid" || now.state === "done")) {
+      counted = id;
       track("checkout_done");
     }
     // Settled: the plan, its minutes and what is left to say come with the
     // account, before the card speaks of them.
-    if (!unsettled(now)) await refreshMe();
+    if (!unsettled(now)) {
+      if (id) told = id;
+      await refreshMe();
+    }
     // (One that ended a while ago has no name any more.)
     setHeard(now ?? (unsettled(order) ? { ...order, state: "closed" } : null));
   };

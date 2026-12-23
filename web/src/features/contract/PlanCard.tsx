@@ -16,7 +16,7 @@ import { cx } from "@/components/ui/cx";
 import { useLang, useT } from "@/i18n";
 import { minutesOf } from "@/lib/access";
 import { useBillingConfig, type Me } from "@/lib/account";
-import { PLAN_PATH, WITHDRAW_PATH } from "@/lib/paths";
+import { PLAN_PATH, withdrawHref } from "@/lib/paths";
 import { planView } from "./planView";
 import a from "./account.module.css";
 
@@ -42,7 +42,7 @@ export function PlanCard({ me }: { me: Me }) {
           <Status key={line.text} {...line} />
         ))}
         {view.undo && (
-          <Link href={`${WITHDRAW_PATH}?order=${encodeURIComponent(view.undo)}`} className={a.undo}>
+          <Link href={withdrawHref(view.undo)} className={a.undo}>
             <Icon icon={Undo2} size={16} />
             <span>{t("app.account.undoChange")}</span>
           </Link>

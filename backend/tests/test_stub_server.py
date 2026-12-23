@@ -1104,7 +1104,7 @@ def test_selling_over_http(tmp_path):
         assert pay.startswith(f"{api.base.replace('127.0.0.1', 'localhost')}/_test/stripe/pay/")
         page = api.call("GET", urllib.parse.urlsplit(pay).path)[2].decode()
         assert "29.99 EUR" in page and mail in page
-        assert "http://localhost:3999/pricing/order?plan=pro" in page
+        assert "http://localhost:3999/pricing/order/pro" in page
         [received] = api.json("GET", f"/_test/mails?to={mail}")
         assert pay in received["text"] and pay in received["html"]
         assert "declined" in api.press(pay, "refused")[2]

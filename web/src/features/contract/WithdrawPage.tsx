@@ -2,9 +2,10 @@
 /**
  * /withdraw, "Vertrag widerrufen" (§ 356a BGB): which contract, who, and
  * "Widerruf bestätigen". Where there are several (a change of plan is a
- * contract of its own) the customer picks one; `?order=`, the account's link
- * to take a change back, picks it for them, and only it. The receipt then
- * takes the form's place (./Receipt).
+ * contract of its own) the customer picks one; `?order=`, on the page the
+ * account's link leads to when a change is taken back (lib/paths
+ * withdrawHref), picks it for them, and only it. The receipt then takes the
+ * form's place (./Receipt).
  */
 import { useId, useSyncExternalStore } from "react";
 import Link from "next/link";

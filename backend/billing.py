@@ -1335,7 +1335,7 @@ def create_checkout(order: dict[str, Any]) -> dict[str, Any]:
         "locale": "de",
         "expires_at": int(order["pay_until"]),
         "success_url": f"{_app_url()}/app/account?billing=success",
-        "cancel_url": f"{_app_url()}{ORDER_PATH}?plan={plan}",
+        "cancel_url": f"{_app_url()}{ORDER_PATH}/{plan}",
     }
     if _env("CLEO_CHECKOUT_TERMS_BOX") not in ("0", "false", "no", "off"):
         # A second net: the order once more, beside a tick box right above

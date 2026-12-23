@@ -202,9 +202,9 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // The order page and the forms to end a contract, whatever their
+      // The order pages and the forms to end a contract, whatever their
       // pages say themselves.
-      ...NOINDEX_PATHS.map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex" }] })),
+      ...NOINDEX_PATHS.map((path) => ({ source: `${path}/:path*`, headers: [{ key: "X-Robots-Tag", value: "noindex" }] })),
       // public/ files get max-age=0 by default: the landing's video
       // clips and caption fonts would be revalidated on every visit. A
       // day, then served stale while revalidating; `immutable` only

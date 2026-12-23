@@ -62,7 +62,7 @@ describe("the order page of a plan", () => {
     server.getOrderPage.mockRejectedValue(refusal("already_subscribed"));
     expect(await look("studio", false)).toEqual({ kind: "haveOne" });
     account({ contract: { plan: "pro" } as Me["contract"] });
-    expect(await look("studio", false)).toEqual({ kind: "go", to: "/app/account/plan?plan=studio" });
+    expect(await look("studio", false)).toEqual({ kind: "go", to: "/app/account/plan/studio" });
   });
 });
 
