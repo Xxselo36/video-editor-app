@@ -322,6 +322,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "Selesai diunggah sekitar {n}\u00a0menit lagi",
   "app.start.uploadLeftOther": "Selesai diunggah sekitar {n}\u00a0menit lagi",
   "app.start.uploadLeftSoon": "Sebentar lagi selesai diunggah",
+  "app.start.uploadResumed": "Melanjutkan dari titik terakhir",
   "app.start.cancelUpload": "Batalkan unggahan",
   "app.start.uploadedNote": "Videomu sudah terunggah.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

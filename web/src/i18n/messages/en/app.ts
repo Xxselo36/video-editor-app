@@ -350,6 +350,9 @@ export const enApp = {
   "app.start.uploadLeftOne": "Uploaded in about {n}\u00a0min",
   "app.start.uploadLeftOther": "Uploaded in about {n}\u00a0min",
   "app.start.uploadLeftSoon": "Almost uploaded",
+  // … in its place until that is known, for an upload that was broken off
+  // before (one line; the go button says to keep the page open)
+  "app.start.uploadResumed": "Resuming where it stopped",
   "app.start.cancelUpload": "Cancel upload",
   "app.start.uploadedNote": "Your video has uploaded.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

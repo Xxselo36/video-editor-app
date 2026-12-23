@@ -457,16 +457,28 @@ test.describe("how long the upload still takes", () => {
     await expect(waits).toBeVisible();
     await expect(left(page)).toHaveCount(0);
     expect(await below(page)).toEqual(before);
-    // One line in every language, on a small phone too: its room is one.
+    // Nor does it move anything in another language, or where it has least
+    // room (a small phone; the narrowest window with a column beside the
+    // styles), and nor does anything else that stands in its place.
     const screen = page.viewportSize()!;
-    if (isMobile) await page.setViewportSize({ width: 375, height: 667 });
+    await page.setViewportSize(isMobile ? { width: 375, height: 667 } : { width: 960, height: 900 });
+    const say = (text: string, weight = 400) =>
+      waits.evaluate((el, [said, w]) => Object.assign(el, { textContent: said }).style.setProperty("font-weight", `${w}`), [text, weight] as const);
+    await say("");
+    const empty = await below(page);
     for (const lang of LANGS) {
-      const [, said] = /"app\.upload\.paused": "([^"]*)"/.exec(fs.readFileSync(`src/i18n/messages/${lang}/app.ts`, "utf8"))!;
-      const lines = await waits.evaluate((el, text) => {
-        el.textContent = text;
-        return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
-      }, said);
-      expect(lines, `${lang}: ${said}`).toBe(1);
+      const messages = fs.readFileSync(`src/i18n/messages/${lang}/app.ts`, "utf8");
+      const message = (key: string) => JSON.parse(`"${new RegExp(`"${key}": "([^"]*)"`).exec(messages)![1]}"`) as string;
+      const lines = [
+        [message("app.upload.paused"), 400],
+        [message("app.start.uploadResumed"), 400],
+        [message("app.start.uploadLeftOther").replace("{n}", "25"), 600],
+        [message("app.start.uploadLeftSoon"), 600],
+      ] as const;
+      for (const [said, weight] of lines) {
+        await say(said, weight);
+        expect(await below(page), `${lang}: ${said}`).toEqual(empty);
+      }
     }
     await page.setViewportSize(screen);
     // Back: the part goes again from its start (2 MB of it end the wait,
