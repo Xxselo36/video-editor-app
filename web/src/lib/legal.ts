@@ -80,7 +80,8 @@ export const STORAGE_DAYS = { edit: 30, keep: 90 } as const;
  *  PLAN_RETENTION_DAYS in backend/jobs.py. */
 export const BETA_RETENTION_DAYS = 14;
 
-/** What the closed beta's terms say of every video: how often it can be
+/** What the terms say of every video, with accounts on (the closed beta's
+ *  and the paid plans'): how often it can be
  *  exported, and the least it counts of the month's minutes. Must match
  *  CLEO_EXPORTS_PER_VIDEO (backend/exports.py) and CLEO_MIN_CHARGE_SECONDS
  *  (backend/accounts.py; their defaults). The app names the server's. */

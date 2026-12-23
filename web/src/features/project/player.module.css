@@ -284,6 +284,16 @@
   top: 50%;
   translate: 0 -50%;
 }
+/* A small phone's small frame (preview.module.css --fh-min): a smaller play
+ * button, lower, clear of the full screen one in the corner. */
+@media (max-width: 959.98px) and (max-height: 599.98px) and (orientation: portrait) {
+  .player[data-shape="tall"] .frame:not([data-fullscreen], [data-held]) .play {
+    top: 62%;
+    width: 48px;
+    height: 48px;
+    margin: -24px 0 0 -24px;
+  }
+}
 /* Waiting for data: an arc runs round the button (after a moment, so a
  * quick start shows none). */
 .play::after {

@@ -290,7 +290,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Язык видео",
   "app.start.languageAuto": "Cleo определит автоматически",
   "app.start.uploading": "Ход загрузки",
-  "app.start.usesMinutes": "Это видео использует {used} из ваших {left} мин.",
+  "app.start.usesMinutes": "Это видео использует {used} из твоих {left}\u00a0мин.",
   "app.start.countsAtLeast": "Каждое видео считается минимум за {minutes}\u00a0мин.",
   "app.start.betaShortOne": "Это видео длится {needed}\u00a0мин, а в бете у тебя осталось {left}\u00a0мин.",
   "app.start.betaShortOther": "Это видео длится {needed}\u00a0мин, а в бете у тебя осталось {left}\u00a0мин.",
@@ -348,7 +348,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Конфиденциальность",
   "app.upload.resuming":
     "Продолжаем загрузку с того места, где она прервалась. Не закрывай эту страницу.",
-  "app.upload.paused": "Ждём подключения… Загрузка продолжится автоматически.",
+  "app.upload.paused": "Ждём подключения… Продолжится само.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "назад",
@@ -440,7 +440,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Выполняется слишком много экспортов. Подожди, пока один из них завершится.",
   "app.errors.renderLimit": "Для этого видео достигнут лимит экспортов на сегодня. Попробуй завтра.",
   "app.errors.exportLimit": "Экспорты этого видео закончились: {limit} из {limit}.",
-  "app.errors.timelineTooLong": "Твоё видео слишком длинное для экспорта. Максимум — {max}. Сократи его и экспортируй снова.",
+  "app.errors.timelineTooLong": "Твоё видео слишком длинное для экспорта. Максимум\u00a0— {max}\u00a0мин. Сократи его и экспортируй снова.",
   "app.errors.staleRev": "Этот проект изменили в другой вкладке. Перезагрузи страницу, чтобы увидеть последнюю версию.",
   "app.errors.docNotReady": "Этот проект ещё не готов. Попробуй через минуту.",
   "app.errors.refunded": "Минуты вернули на твой счёт.",
@@ -602,6 +602,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "Можно было до {date}",
   "app.done.videoUntil": "Готовое видео до {date}",
   "app.done.videoMissing": "Готовое видео больше недоступно.",
+  "app.done.videoMissingAgain": "Экспортируй его ещё раз через «{edit}».",
   "app.done.cleoCutTip": "Совет: скажи «Cleo cut» во время записи, чтобы выбросить неудачный дубль. CleoCuts уберёт его за тебя.",
   "app.done.dismiss": "Скрыть",
   "app.done.surveyQuestion": "Пришлось ли тебе дорабатывать это видео где-то ещё?",

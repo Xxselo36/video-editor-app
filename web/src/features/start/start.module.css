@@ -784,12 +784,11 @@
   transform: scaleX(var(--p, 0));
   transition: transform 0.35s var(--ease-out);
 }
-/* When it is done (or that it waits, or resumes), and what it uses of the
- * minutes: two things, so the first is strong and the second quiet. The
- * first has its line from the start, under the other while it is empty:
- * the strip keeps its height when the time comes in after a few seconds
- * and when it goes, and a style or "Los geht's" never moves under a
- * finger. */
+/* What it uses of the minutes, quiet, and when it is done, strong (or that
+ * it waits, or resumes: one line on a phone in every language). The second
+ * comes in after a few seconds and goes again: it stands last and has its
+ * line from the start, so neither the other one nor a style or "Los
+ * geht's" under them moves under a finger. */
 .lines {
   display: flex;
   flex-direction: column;
@@ -802,9 +801,6 @@
 }
 .when {
   min-height: 1.45em;
-}
-.when:empty {
-  order: 1;
 }
 .left {
   font-weight: 600;

@@ -291,7 +291,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Sprache im Video",
   "app.start.languageAuto": "Erkennt Cleo von selbst",
   "app.start.uploading": "Upload-Fortschritt",
-  "app.start.usesMinutes": "Dieses Video nutzt {used} deiner {left} Min.",
+  "app.start.usesMinutes": "Dieses Video nutzt {used} von deinen {left}\u00a0Min.",
   "app.start.countsAtLeast": "Jedes Video zählt mindestens {minutes}\u00a0Min.",
   "app.start.betaShortOne": "Dieses Video ist {needed}\u00a0Min. lang, du hast noch {left}\u00a0Beta-Minute.",
   "app.start.betaShortOther": "Dieses Video ist {needed}\u00a0Min. lang, du hast noch {left}\u00a0Beta-Minuten.",
@@ -349,7 +349,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Datenschutz",
   "app.upload.resuming":
     "Der Upload geht dort weiter, wo er unterbrochen wurde. Lass diese Seite offen.",
-  "app.upload.paused": "Warte auf Verbindung … Der Upload geht automatisch weiter.",
+  "app.upload.paused": "Warte auf Verbindung … Geht automatisch weiter.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "zurück",
@@ -441,7 +441,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Gerade werden zu viele Videos exportiert. Bitte warte, bis eins fertig ist.",
   "app.errors.renderLimit": "Dieses Video hat sein Limit für heute erreicht. Versuch es morgen noch einmal.",
   "app.errors.exportLimit": "Alle {limit} Exporte für dieses Video sind genutzt.",
-  "app.errors.timelineTooLong": "Dein Video ist zu lang für den Export. Es gehen bis zu {max}. Kürze es und exportiere noch einmal.",
+  "app.errors.timelineTooLong": "Dein Video ist zu lang für den Export. Es gehen bis zu {max}\u00a0Min. Kürze es und exportiere noch einmal.",
   "app.errors.staleRev": "Dieses Projekt wurde in einem anderen Tab geändert. Lade die Seite neu, um den neuesten Stand zu sehen.",
   "app.errors.docNotReady": "Dieses Projekt ist noch nicht bereit. Bitte versuch es gleich noch einmal.",
   "app.errors.refunded": "Die Minuten wurden dir wieder gutgeschrieben.",
@@ -603,6 +603,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "Ging bis {date}",
   "app.done.videoUntil": "Fertiges Video bis {date}",
   "app.done.videoMissing": "Das fertige Video ist nicht mehr verfügbar.",
+  "app.done.videoMissingAgain": "Exportiere es noch einmal über „{edit}“.",
   "app.done.cleoCutTip": "Tipp: Sag beim Aufnehmen „Cleo cut“, um einen verpatzten Take zu verwerfen. CleoCuts entfernt ihn für dich.",
   "app.done.dismiss": "Ausblenden",
   "app.done.surveyQuestion": "Musstest du das Video danach noch woanders schneiden?",

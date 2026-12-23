@@ -291,7 +291,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Taal in de video",
   "app.start.languageAuto": "Cleo herkent het zelf",
   "app.start.uploading": "Uploadvoortgang",
-  "app.start.usesMinutes": "Deze video gebruikt {used} van je {left} min.",
+  "app.start.usesMinutes": "Deze video gebruikt {used} van je {left}\u00a0min.",
   "app.start.countsAtLeast": "Elke video telt voor minstens {minutes}\u00a0min.",
   "app.start.betaShortOne": "Deze video duurt {needed}\u00a0min en je hebt nog {left}\u00a0bètaminuut.",
   "app.start.betaShortOther": "Deze video duurt {needed}\u00a0min en je hebt nog {left}\u00a0bètaminuten.",
@@ -349,7 +349,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Privacy",
   "app.upload.resuming":
     "De upload gaat verder waar hij gestopt was. Houd deze pagina open.",
-  "app.upload.paused": "Wachten op verbinding… De upload gaat automatisch verder.",
+  "app.upload.paused": "Wachten op verbinding… Gaat vanzelf verder.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "terug",
@@ -441,7 +441,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Er lopen te veel exports. Wacht tot er een klaar is.",
   "app.errors.renderLimit": "Deze video heeft de exportlimiet voor vandaag bereikt. Probeer het morgen opnieuw.",
   "app.errors.exportLimit": "Alle {limit} exports voor deze video zijn gebruikt.",
-  "app.errors.timelineTooLong": "Je video is te lang om te exporteren. Het maximum is {max}. Kort hem in en exporteer opnieuw.",
+  "app.errors.timelineTooLong": "Je video is te lang om te exporteren. Het maximum is {max}\u00a0min. Kort hem in en exporteer opnieuw.",
   "app.errors.staleRev": "Dit project is in een ander tabblad gewijzigd. Herlaad om de nieuwste versie te zien.",
   "app.errors.docNotReady": "Dit project is nog niet klaar. Probeer het zo meteen opnieuw.",
   "app.errors.refunded": "De minuten zijn teruggestort.",
@@ -603,6 +603,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "Kon t/m {date}",
   "app.done.videoUntil": "Voltooide video t/m {date}",
   "app.done.videoMissing": "De voltooide video is niet meer beschikbaar.",
+  "app.done.videoMissingAgain": "Exporteer hem nog een keer via ‘{edit}’.",
   "app.done.cleoCutTip": "Tip: zeg „Cleo cut” tijdens het opnemen om een mislukte take weg te gooien. CleoCuts haalt hem voor je weg.",
   "app.done.dismiss": "Verbergen",
   "app.done.surveyQuestion": "Moest je deze video ergens anders nog bewerken?",

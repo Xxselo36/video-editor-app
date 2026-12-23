@@ -432,7 +432,7 @@ test.describe("how long the upload still takes", () => {
     expect(await firstStyle(page)).toBe(before[0]);
   });
 
-  test("gone while the connection is, or no byte gets through; measured anew after @editor-v2", async ({ page }) => {
+  test("gone while the connection is, or no byte gets through; measured anew after @editor-v2", async ({ page, isMobile }) => {
     const net = await start(page, 60_000);
     await net.set(20_000);
     await page.clock.runFor(12_000);
@@ -453,8 +453,22 @@ test.describe("how long the upload still takes", () => {
     // No connection: that it waits, and no time.
     await net.set(null);
     await page.clock.runFor(10_000);
-    await expect(page.getByTestId("start-paused")).toBeVisible();
+    const waits = page.getByTestId("start-paused");
+    await expect(waits).toBeVisible();
     await expect(left(page)).toHaveCount(0);
+    expect(await below(page)).toEqual(before);
+    // One line in every language, on a small phone too: its room is one.
+    const screen = page.viewportSize()!;
+    if (isMobile) await page.setViewportSize({ width: 375, height: 667 });
+    for (const lang of LANGS) {
+      const [, said] = /"app\.upload\.paused": "([^"]*)"/.exec(fs.readFileSync(`src/i18n/messages/${lang}/app.ts`, "utf8"))!;
+      const lines = await waits.evaluate((el, text) => {
+        el.textContent = text;
+        return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+      }, said);
+      expect(lines, `${lang}: ${said}`).toBe(1);
+    }
+    await page.setViewportSize(screen);
     // Back: the part goes again from its start (2 MB of it end the wait,
     // lib/chunkedUpload RESET_BYTES), and the time comes a little later.
     await net.set(500_000);

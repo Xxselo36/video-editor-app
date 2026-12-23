@@ -107,6 +107,22 @@ describe("the storage rule's dates", () => {
     expect(stateAt(open(yesterday), now)).toBe("exported");
   });
 
+  it("its length is its finished video's: none where the server doesn't know it, never the open timeline's", () => {
+    const length = (o: Record<string, unknown>) =>
+      buildProject("j1", local("j1"), row({ has_output: true, duration: 3600, keep_until: s(NOW + 60 * DAY), ...o }), { now: NOW }).length;
+    const over = { edit_until: s(NOW - DAY) };
+    const open = { edit_until: s(NOW + DAY) };
+    expect(length({ status: "done", output_seconds: 900, ...over })).toBe(900);
+    // Its editing ended and the cut's length went with it: not the recording's.
+    expect(length({ status: "done", output_seconds: null, ...over })).toBeNull();
+    // Opened again before that: its open timeline may be another cut.
+    expect(length({ status: "awaiting_review", output_seconds: 1200, ...over })).toBeNull();
+    // Everything else as ever.
+    expect(length({ status: "awaiting_review", output_seconds: 1200, ...open })).toBe(1200);
+    expect(length({ status: "done", output_seconds: null, ...open })).toBe(3600);
+    expect(length({ status: "done", output_seconds: null })).toBe(3600);
+  });
+
   it("a finished video stays until its day is over, not to the minute", () => {
     const now = new Date(2026, 11, 22, 14).getTime();
     const done = (at: number) => ({ status: "done", has_output: true, edit_until: s(now - 60 * DAY), keep_until: s(at), expires_at: s(at) });

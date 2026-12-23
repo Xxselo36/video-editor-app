@@ -291,7 +291,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "वीडियो की भाषा",
   "app.start.languageAuto": "Cleo ख़ुद पहचान लेगा",
   "app.start.uploading": "अपलोड की प्रगति",
-  "app.start.usesMinutes": "यह वीडियो आपके {left} मिनट में से {used} इस्तेमाल करेगा।",
+  "app.start.usesMinutes": "यह वीडियो आपके {left}\u00a0मिनट में से {used} इस्तेमाल करेगा।",
   "app.start.countsAtLeast": "हर वीडियो कम से कम {minutes}\u00a0मिनट गिना जाता है।",
   "app.start.betaShortOne": "यह वीडियो {needed}\u00a0मिनट का है और आपके पास {left}\u00a0बीटा मिनट बचा है।",
   "app.start.betaShortOther": "यह वीडियो {needed}\u00a0मिनट का है और आपके पास {left}\u00a0बीटा मिनट बचे हैं।",
@@ -349,7 +349,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "प्राइवेसी",
   "app.upload.resuming":
     "अपलोड वहीं से फिर शुरू हो रहा है जहाँ रुका था। इस पेज को खुला रखें।",
-  "app.upload.paused": "कनेक्शन का इंतज़ार… अपलोड अपने-आप जारी रहेगा।",
+  "app.upload.paused": "कनेक्शन का इंतज़ार… अपने-आप जारी रहेगा।",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "वापस",
@@ -441,7 +441,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "बहुत सारे एक्सपोर्ट चल रहे हैं। कृपया किसी एक के पूरा होने तक रुकें।",
   "app.errors.renderLimit": "इस वीडियो की आज की एक्सपोर्ट सीमा पूरी हो गई है। कृपया कल फिर कोशिश करें।",
   "app.errors.exportLimit": "इस वीडियो के सभी {limit} एक्सपोर्ट इस्तेमाल हो चुके हैं।",
-  "app.errors.timelineTooLong": "आपका वीडियो एक्सपोर्ट के लिए बहुत लंबा है। सीमा {max} है। इसे छोटा करें और फिर से एक्सपोर्ट करें।",
+  "app.errors.timelineTooLong": "आपका वीडियो एक्सपोर्ट के लिए बहुत लंबा है। सीमा {max}\u00a0मिनट है। इसे छोटा करें और फिर से एक्सपोर्ट करें।",
   "app.errors.staleRev": "यह प्रोजेक्ट किसी दूसरे टैब में बदला गया है। नया वर्शन देखने के लिए पेज रीलोड करें।",
   "app.errors.docNotReady": "यह प्रोजेक्ट अभी तैयार नहीं है। कृपया थोड़ी देर में फिर कोशिश करें।",
   "app.errors.refunded": "मिनट वापस जमा कर दिए गए हैं।",
@@ -603,6 +603,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "{date} तक हो सकता था",
   "app.done.videoUntil": "तैयार वीडियो {date} तक",
   "app.done.videoMissing": "तैयार वीडियो अब उपलब्ध नहीं है।",
+  "app.done.videoMissingAgain": "“{edit}” से इसे दोबारा एक्सपोर्ट करें।",
   "app.done.cleoCutTip": "टिप: रिकॉर्डिंग के दौरान “Cleo cut” बोलें ताकि खराब टेक हट जाए। CleoCuts उसे आपके लिए हटा देता है।",
   "app.done.dismiss": "छिपाएँ",
   "app.done.surveyQuestion": "क्या आपको यह वीडियो कहीं और एडिट करना पड़ा?",

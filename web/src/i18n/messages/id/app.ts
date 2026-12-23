@@ -291,7 +291,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Bahasa di video",
   "app.start.languageAuto": "Cleo mendeteksinya sendiri",
   "app.start.uploading": "Progres unggahan",
-  "app.start.usesMinutes": "Video ini memakai {used} dari {left} menitmu.",
+  "app.start.usesMinutes": "Video ini memakai {used} dari {left}\u00a0menitmu.",
   "app.start.countsAtLeast": "Setiap video dihitung minimal {minutes}\u00a0menit.",
   "app.start.betaShortOne": "Video ini berdurasi {needed}\u00a0menit dan sisa menit betamu {left}.",
   "app.start.betaShortOther": "Video ini berdurasi {needed}\u00a0menit dan sisa menit betamu {left}.",
@@ -349,7 +349,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Privasi",
   "app.upload.resuming":
     "Melanjutkan unggahan dari titik terakhirnya. Biarkan halaman ini terbuka.",
-  "app.upload.paused": "Menunggu koneksi… Unggahan berlanjut otomatis.",
+  "app.upload.paused": "Menunggu koneksi… Lanjut otomatis.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "kembali",
@@ -441,7 +441,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Terlalu banyak ekspor yang berjalan. Tunggu sampai salah satunya selesai.",
   "app.errors.renderLimit": "Video ini sudah mencapai batas ekspor hari ini. Coba lagi besok.",
   "app.errors.exportLimit": "Semua {limit} ekspor untuk video ini sudah dipakai.",
-  "app.errors.timelineTooLong": "Videomu terlalu panjang untuk diekspor. Maksimalnya {max}. Persingkat, lalu ekspor lagi.",
+  "app.errors.timelineTooLong": "Videomu terlalu panjang untuk diekspor. Maksimalnya {max}\u00a0menit. Persingkat, lalu ekspor lagi.",
   "app.errors.staleRev": "Proyek ini diubah di tab lain. Muat ulang untuk melihat versi terbaru.",
   "app.errors.docNotReady": "Proyek ini belum siap. Coba lagi sebentar lagi.",
   "app.errors.refunded": "Menitnya sudah dikembalikan.",
@@ -603,6 +603,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "Hanya bisa sampai {date}",
   "app.done.videoUntil": "Video jadi sampai {date}",
   "app.done.videoMissing": "Video jadinya sudah tidak tersedia.",
+  "app.done.videoMissingAgain": "Ekspor sekali lagi lewat “{edit}”.",
   "app.done.cleoCutTip": "Tips: ucapkan “Cleo cut” saat merekam untuk membuang take yang gagal. CleoCuts menghapusnya untukmu.",
   "app.done.dismiss": "Tutup",
   "app.done.surveyQuestion": "Apakah kamu harus mengedit video ini di tempat lain?",

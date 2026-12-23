@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 import type { LandingKey } from "@/i18n/messages/en";
 import { deLanding } from "@/i18n/messages/de/landing";
 import { enLanding } from "@/i18n/messages/en/landing";
@@ -142,5 +144,24 @@ describe("the rules the terms and the privacy policy state are the server's defa
   it("VIDEO_RULES: 3 exports per video, every video at least 1 minute", () => {
     expect(found(source("exports.py"), /"CLEO_EXPORTS_PER_VIDEO",\s*(\d+)/)).toBe(VIDEO_RULES.exports);
     expect(found(source("accounts.py"), /MIN_CHARGE_S(?:: \w+)? = (\d+)/) / 60).toBe(VIDEO_RULES.minMinutes);
+  });
+
+  it("the terms say both in every build with accounts: the closed beta's and the one that sells plans", async () => {
+    for (const plans of ["", "1"]) {
+      vi.resetModules();
+      vi.stubEnv("NEXT_PUBLIC_AUTH_TEST", "1");
+      vi.stubEnv("NEXT_PUBLIC_BILLING_ENABLED", plans);
+      const { default: TermsPage } = await import("@/app/terms/page");
+      const html = renderToStaticMarkup(createElement(TermsPage)).replace(/\u00a0/g, " ").replace(/\s+/g, " ");
+      expect(html.includes("Sold through Link"), `plans ${plans}`).toBe(plans === "1");
+      for (const said of [
+        "mindestens 1 Minute pro Video; Bearbeiten und Exportieren kosten keine Minuten",
+        "Jedes Video kannst du 3-mal exportieren. Fehlgeschlagene und abgebrochene Exporte zählen nicht.",
+        "at least 1 minute per video; editing and exporting cost no minutes",
+        "You can export each video 3 times. Failed and cancelled exports don&#x27;t count.",
+      ])
+        expect(html, `plans ${plans}`).toContain(said);
+    }
+    vi.unstubAllEnvs();
   });
 });

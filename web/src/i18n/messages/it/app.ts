@@ -291,7 +291,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Lingua del video",
   "app.start.languageAuto": "La rileva Cleo",
   "app.start.uploading": "Avanzamento del caricamento",
-  "app.start.usesMinutes": "Questo video usa {used} dei tuoi {left} min.",
+  "app.start.usesMinutes": "Questo video usa {used} dei tuoi {left}\u00a0min.",
   "app.start.countsAtLeast": "Ogni video conta almeno {minutes}\u00a0min.",
   "app.start.betaShortOne": "Questo video dura {needed}\u00a0min e ti resta {left}\u00a0minuto della beta.",
   "app.start.betaShortOther": "Questo video dura {needed}\u00a0min e ti restano {left}\u00a0minuti della beta.",
@@ -349,7 +349,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Privacy",
   "app.upload.resuming":
     "Il caricamento riprende da dove si era interrotto. Tieni questa pagina aperta.",
-  "app.upload.paused": "In attesa di connessione… Il caricamento riprende automaticamente.",
+  "app.upload.paused": "In attesa di connessione… Riprende da solo.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "indietro",
@@ -441,7 +441,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Ci sono troppe esportazioni in corso. Aspetta che ne finisca una.",
   "app.errors.renderLimit": "Questo video ha raggiunto il limite di esportazioni per oggi. Riprova domani.",
   "app.errors.exportLimit": "Hai già usato tutte le {limit} esportazioni di questo video.",
-  "app.errors.timelineTooLong": "Il tuo video è troppo lungo da esportare. Il massimo è {max}. Accorcialo ed esporta di nuovo.",
+  "app.errors.timelineTooLong": "Il tuo video è troppo lungo da esportare. Il massimo è {max}\u00a0min. Accorcialo ed esporta di nuovo.",
   "app.errors.staleRev": "Questo progetto è stato modificato in un'altra scheda. Ricarica per vedere la versione più recente.",
   "app.errors.docNotReady": "Questo progetto non è ancora pronto. Riprova tra un momento.",
   "app.errors.refunded": "I minuti ti sono stati riaccreditati.",
@@ -603,6 +603,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "Era possibile fino al {date}",
   "app.done.videoUntil": "Video finito disponibile fino al {date}",
   "app.done.videoMissing": "Il video finito non è più disponibile.",
+  "app.done.videoMissingAgain": "Esportalo di nuovo con «{edit}».",
   "app.done.cleoCutTip": "Suggerimento: di' “Cleo cut” mentre registri per scartare una ripresa sbagliata. CleoCuts la toglie per te.",
   "app.done.dismiss": "Nascondi",
   "app.done.surveyQuestion": "Hai dovuto modificare questo video altrove?",

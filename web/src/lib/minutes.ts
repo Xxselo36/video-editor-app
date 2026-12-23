@@ -29,7 +29,7 @@ export function chargedSeconds(duration: number | null, limits: Limits): number 
 
 /** Seconds as minutes with one decimal: what a video needs rounds up,
  *  what is left rounds down, so "needs" never reads smaller than it is. */
-const needs = (seconds: number) => Math.ceil(seconds / 6) / 10;
+export const needs = (seconds: number) => Math.ceil(seconds / 6) / 10;
 const leaves = (seconds: number) => Math.floor(Math.max(0, seconds) / 6) / 10;
 
 const DAY = { day: "numeric", month: "short" } as const;

@@ -291,7 +291,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Język w filmie",
   "app.start.languageAuto": "Cleo rozpozna go automatycznie",
   "app.start.uploading": "Postęp przesyłania",
-  "app.start.usesMinutes": "Ten film zużyje {used} z Twoich {left} min.",
+  "app.start.usesMinutes": "Ten film zużyje {used} z Twoich {left}\u00a0min.",
   "app.start.countsAtLeast": "Każdy film liczy się jako co najmniej {minutes}\u00a0min.",
   "app.start.betaShortOne": "Ten film trwa {needed}\u00a0min, a w becie zostało ci {left}\u00a0min.",
   "app.start.betaShortOther": "Ten film trwa {needed}\u00a0min, a w becie zostało ci {left}\u00a0min.",
@@ -349,7 +349,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Prywatność",
   "app.upload.resuming":
     "Wznawiamy przesyłanie od miejsca, w którym zostało przerwane. Nie zamykaj tej strony.",
-  "app.upload.paused": "Czekam na połączenie… Przesyłanie wznowi się automatycznie.",
+  "app.upload.paused": "Czekam na połączenie… Wznowi się samo.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "wstecz",
@@ -441,7 +441,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Trwa zbyt wiele eksportów. Poczekaj, aż jeden się zakończy.",
   "app.errors.renderLimit": "To wideo osiągnęło dzisiejszy limit eksportów. Spróbuj ponownie jutro.",
   "app.errors.exportLimit": "Eksporty tego filmu są już wykorzystane: {limit} z {limit}.",
-  "app.errors.timelineTooLong": "Twój film jest za długi na eksport. Maksimum to {max}. Skróć go i wyeksportuj ponownie.",
+  "app.errors.timelineTooLong": "Twój film jest za długi na eksport. Maksimum to {max}\u00a0min. Skróć go i wyeksportuj ponownie.",
   "app.errors.staleRev": "Ten projekt został zmieniony w innej karcie. Odśwież, aby zobaczyć najnowszą wersję.",
   "app.errors.docNotReady": "Ten projekt nie jest jeszcze gotowy. Spróbuj ponownie za chwilę.",
   "app.errors.refunded": "Minuty zostały zwrócone.",
@@ -603,6 +603,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "Było możliwe do {date}",
   "app.done.videoUntil": "Gotowy film do {date}",
   "app.done.videoMissing": "Gotowy film nie jest już dostępny.",
+  "app.done.videoMissingAgain": "Wyeksportuj go jeszcze raz przez „{edit}”.",
   "app.done.cleoCutTip": "Wskazówka: powiedz „Cleo cut” podczas nagrywania, aby odrzucić nieudane ujęcie. CleoCuts usunie je za Ciebie.",
   "app.done.dismiss": "Ukryj",
   "app.done.surveyQuestion": "Czy musiałeś edytować to wideo gdzie indziej?",
