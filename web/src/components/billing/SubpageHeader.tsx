@@ -22,7 +22,8 @@ export function SubpageHeader({ homeHref, title, tools }: { homeHref: string; ti
       <div className="flex min-w-0 items-center gap-3">
         <Link
           href={homeHref}
-          className="flex shrink-0 items-center gap-2 transition-opacity hover:opacity-80"
+          // 44 px for the finger, also where the mark stands alone.
+          className="relative flex shrink-0 items-center gap-2 transition-opacity after:absolute after:-inset-2.5 after:content-[''] hover:opacity-80"
           aria-label={t("site.header.homeAria")}
         >
           <LogoMark size={24} />
