@@ -74,10 +74,11 @@ def not_built() -> HTTPException:
 
 
 def pdf(filename: str, content: bytes, *, inline: bool = False) -> Response:
-    """A PDF as an answer. Its name is ours, never typed; X-Content-SHA256
-    lets the browser check that it has the whole file."""
+    """A PDF as an answer. Its name is ours, never typed. The ETag (a header
+    the web app may read, main's CORS) is its SHA-256: with it the
+    browser can tell whether it has the whole file."""
     return Response(content, media_type="application/pdf", headers={
-        **NO_STORE, "X-Content-SHA256": hashlib.sha256(content).hexdigest(),
+        **NO_STORE, "ETag": f'"{hashlib.sha256(content).hexdigest()}"',
         "Content-Disposition": f"{'inline' if inline else 'attachment'}; "
                                f'filename="{filename}"'})
 

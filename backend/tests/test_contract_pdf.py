@@ -101,8 +101,7 @@ def test_as_an_answer():
     assert r.headers["content-type"] == "application/pdf"
     assert r.headers["content-disposition"] == 'inline; filename="AGB.pdf"'
     assert r.headers["cache-control"] == "no-store"
-    assert r.headers["x-content-sha256"] == hashlib.sha256(
-        b"%PDF-1").hexdigest()
+    assert r.headers["etag"] == f'"{hashlib.sha256(b"%PDF-1").hexdigest()}"'
 
 
 def test_reportlab_is_only_loaded_for_a_pdf():
