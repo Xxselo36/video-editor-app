@@ -12,15 +12,20 @@ import { PlanCard } from "./PlanCard";
 
 export function AccountPlan({ me }: { me: Me }) {
   // A contract goes on elsewhere, too (a month passes, Stripe's pages in
-  // another tab): asked again when this shows and when its tab is looked at
-  // again.
+  // another tab), and what was just declared is done at Stripe after the
+  // answer: asked again when this shows, once more a little later, and when
+  // its tab is looked at again.
   useEffect(() => {
     const ask = () => {
       if (document.visibilityState === "visible") void refreshMe();
     };
     ask();
+    const again = setTimeout(ask, 5_000);
     document.addEventListener("visibilitychange", ask);
-    return () => document.removeEventListener("visibilitychange", ask);
+    return () => {
+      clearTimeout(again);
+      document.removeEventListener("visibilitychange", ask);
+    };
   }, []);
   return (
     <>
