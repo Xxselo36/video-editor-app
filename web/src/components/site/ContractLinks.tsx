@@ -8,7 +8,7 @@
  * the forms behind them (features/contract/entry), and a link holds its
  * label and nothing else.
  */
-import type { ComponentProps } from "react";
+import type { ComponentProps, MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { WAYS_OUT } from "@/features/contract/entry";
@@ -26,7 +26,19 @@ import s from "./ContractLinks.module.css";
 function FormLink({ path, ...link }: { path: string } & Omit<ComponentProps<"a">, "href">) {
   const route = useRouteLang();
   const href = route ? `${path}?lang=${deEn(route)}` : path;
-  return usePathname() === path ? <a href={href} {...link} /> : <Link href={href} prefetch={false} {...link} />;
+  return usePathname() === path ? (
+    <a href={href} onClick={startOver} {...link} />
+  ) : (
+    <Link href={href} prefetch={false} {...link} />
+  );
+}
+
+/** To the very address it stands on, a browser keeps what it has of that page:
+ *  the receipt (features/contract/useDeclaration) would come again. (Not when
+ *  another tab opens: this one stays as it is.) */
+function startOver(e: MouseEvent<HTMLAnchorElement>) {
+  const here = e.currentTarget.href === window.location.href;
+  if (here && !(e.metaKey || e.ctrlKey || e.shiftKey)) window.history.replaceState(null, "");
 }
 
 /** "Vertrag widerrufen", the button: the same one everywhere. "row": not in a

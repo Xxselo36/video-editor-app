@@ -41,12 +41,30 @@ export async function serverDay(stub: Stub, days = 0): Promise<string> {
 
 // ── in the browser ───────────────────────────────────────────────────
 
-/** The next page, on WebKit once this one has everything it was loading:
- *  Playwright's sometimes fails a goto that cuts loads off ("internal
- *  error"). */
+/** On WebKit: nothing has loaded for a moment. Playwright's sometimes fails
+ *  the way to the next page when it cuts loads off ("internal error"), and
+ *  after a click there is no more to it than a page that stays. */
+export async function settled(page: Page) {
+  if (page.context().browser()?.browserType().name() !== "webkit") return;
+  await page.waitForLoadState("networkidle"); // (this happens once: what came after it)
+  const quietFor = () =>
+    page.evaluate(() => {
+      const loaded = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+      return performance.now() - Math.max(0, ...loaded.map((r) => r.responseEnd));
+    });
+  await expect.poll(quietFor).toBeGreaterThan(500);
+}
+
+/** The next page. */
 export async function visit(page: Page, path: string) {
-  if (page.context().browser()?.browserType().name() === "webkit") await page.waitForLoadState("networkidle");
+  await settled(page);
   await page.goto(path);
+}
+
+/** This one, loaded again. */
+export async function reload(page: Page) {
+  await settled(page);
+  await page.reload();
 }
 
 /** The app's language from the next page on. */

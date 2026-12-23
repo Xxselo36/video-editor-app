@@ -11,7 +11,7 @@ import { contractDayShort, contractMoment, fmtCents } from "../src/lib/selling/f
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testEmail } from "./support/fixtures";
-import { atStripe, meOf, moved, order, PHONE, read, SALE, speak } from "./support/selling";
+import { atStripe, meOf, moved, order, PHONE, read, reload, SALE, speak } from "./support/selling";
 
 const ACCOUNT = "/app/account";
 /** As Stripe sends people back to it. */
@@ -44,7 +44,7 @@ test("from the payment to the running plan: it follows by itself, and says what 
   await expect(plan(page)).toHaveText("Pro");
   await expect(card(page).getByRole("link", { name: "Upload video" })).toHaveAttribute("href", "/app/new");
   // It was news once.
-  await page.reload();
+  await reload(page);
   await expect(plan(page)).toHaveText("Pro");
   await expect(card(page)).toHaveCount(0);
 });
@@ -152,7 +152,7 @@ test("an order that waits: paid from the account, and over when nobody pays", PH
   await expect(title(page)).toHaveText("This order had already ended");
   await expect(card(page)).toContainText("You owe nothing. If you paid just now, you get everything back.");
   // Known to the account from then on.
-  await page.reload();
+  await reload(page);
   await expect(plan(page)).toHaveText("No plan yet");
   await expect(card(page)).toHaveCount(0);
 });
@@ -230,7 +230,7 @@ test("nobody approved it in time: the old plan goes on, and it can be tried agai
   await expect(title(page)).toHaveText("The change didn't work");
   await expect(card(page)).toContainText(`Nothing was charged, and your ${contract!.plan_name} plan goes on.`);
   // It has no mail of its own: said on every visit for some days.
-  await page.reload();
+  await reload(page);
   await expect(title(page)).toHaveText("The change didn't work");
   await card(page).getByRole("link", { name: "Try again" }).click();
   await expect(page).toHaveURL(`${WEB}/app/account/plan`);
