@@ -479,6 +479,8 @@ def test_withdrawn_in_the_moment_it_was_paid(lena, client, clock, cancelled):
     lena.stripe.before("/void", lambda: lena.stripe.approve(lena.sub))
     assert plan_change.shut(closed(lena))
     assert refunds_() == [("late_payment", 4677, "planned")]
+    assert refused(plan_change.undo_upgrade, lena.order["id"], clock.now
+                   )[:2] == (409, "conflict")
     assert lena.order["session_over"] and lena.order["next_at"] is None
     assert lena.price == PRICES["pro"] and plan() == "pro"
     now = lena.contract
@@ -629,6 +631,23 @@ def test_the_smaller_ones_answer_got_lost(lena, clock):
     assert lena.order["state"] == "booked" and len(lena.mail.sent) == 1
 
 
+@pytest.mark.parametrize("arrived", [True, False])
+def test_withdrawn_before_we_knew_it_was_booked(lena, clock, arrived):
+    """Stripe has the smaller price (or never got it): the old one stays."""
+    lena.at(20)
+    if arrived:
+        lose_both(lena)
+    else:
+        lena.stripe.fail(f"POST /v1/subscriptions/{lena.sub}", 503)
+    click("starter")
+    assert plan_change.shut(closed(lena)) == arrived
+    if not arrived:
+        assert loop(clock, 200) == 1
+    assert lena.price == PRICES["pro"] and lena.order["session_over"]
+    assert lena.stripe.subs[lena.sub]["trial_end"] is None
+    assert plan() == "pro" and lena.mail.sent == []
+
+
 def test_a_booking_ends_with_the_contract(lena):
     lena.at(20)
     click("starter")
@@ -743,9 +762,10 @@ def test_withdrawing_the_change(lena, client, clock):
     assert abs(item["current_period_end"] - clock.now - 24 * DAY) <= 1
     deliver(client, lena.stripe, reverse=True)
     assert plan() == "pro" and len(contracts.orders_of("user_a")) == 2
-    # Pressed twice: refused, one refund.
-    assert refused(plan_change.undo_upgrade, order, clock.now)[:2] == (
-        409, "conflict")
+    # Pressed twice: the same answer, one refund.
+    before = lena.contract
+    assert plan_change.undo_upgrade(order, clock.now, decl["id"]) == got
+    assert lena.contract == before
     assert len(contracts.refunds_of(order)) == 1
     # The days are over: Pro is charged, in full, and its minutes start.
     clock.forward(days=24, seconds=60)

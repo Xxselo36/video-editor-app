@@ -803,9 +803,14 @@ def undo_quote(order_id: str, received_at: float) -> dict[str, Any] | None:
     anything the button can't undo: a smaller plan, a change that isn't
     in force, one that kept the old month (made at Stripe or Link)."""
     order = contracts.order_get(order_id)
-    if (order is None or order["kind"] != "upgrade"
-            or order["state"] not in ("paid", "done")
-            or order["effective_at"] is None):
+    if order is None or order["state"] not in ("paid", "done"):
+        return None
+    return _numbers(order, received_at)
+
+
+def _numbers(order: dict[str, Any], received_at: float
+             ) -> dict[str, Any] | None:
+    if order["kind"] != "upgrade" or order["effective_at"] is None:
         return None
     start = order["effective_at"]
     end = accounts.add_months(start, 1)
@@ -831,13 +836,16 @@ def undo_upgrade(order_id: str, received_at: float,
     changed back on their own.
 
     Everything of ours is written in one transaction; Stripe follows at
-    once or, if it doesn't answer, by the minute loop (shut). Pressed
-    again it changes nothing. 409 conflict when the contract has moved on
+    once or, if it doesn't answer, by the minute loop (shut). Called again
+    it changes nothing and gives the same numbers. 409 conflict when the contract has moved on
     since (another change, a renewal, its end): that is for the
     Dashboard."""
     quote = undo_quote(order_id, received_at)
     if quote is None:
-        raise contract_deps.refuse(409, "conflict")
+        done = _undone(order_id, received_at)
+        if done is None:
+            raise contract_deps.refuse(409, "conflict")
+        return done
     now = time.time()
 
     def _do(conn: Any) -> dict[str, Any] | None:
@@ -869,10 +877,27 @@ def undo_upgrade(order_id: str, received_at: float,
         return {**quote, "refund": refund and refund["id"]}
     out = accounts._tx(_do)
     if out is None:
-        raise contract_deps.refuse(409, "conflict")
+        out = _undone(order_id, received_at)     # two taps at once
+        if out is None:
+            raise contract_deps.refuse(409, "conflict")
+        return out
     order = contracts.order_get(order_id)
     billing._guarded("plan_change", lambda: shut(order))
     return out
+
+
+def _undone(order_id: str, received_at: float) -> dict[str, Any] | None:
+    """The answer once more, when the button was pressed twice or somebody
+    crashed after the first time."""
+    order = contracts.order_get(order_id)
+    if (order is None or order["end_reason"] != "withdrawn"
+            or order["paid_at"] is None):
+        return None
+    back = {r["reason"]: r["id"] for r in contracts.refunds_of(order_id)}
+    if "late_payment" in back:
+        return None                # closed before it was paid: no change
+    numbers = _numbers(order, received_at)
+    return numbers and {**numbers, "refund": back.get("change_withdrawn")}
 
 
 def _old_plan_tx(conn: Any, order: dict[str, Any], contract: dict[str, Any],
