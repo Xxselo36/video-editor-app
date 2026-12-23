@@ -831,6 +831,29 @@ Inhalte melden“, Anker `/imprint#melden`). Ablauf:
    eine Aufbewahrungspflicht gilt. Projekt-IDs, IP-Adressen oder E-Mails nie
    öffentlich posten (nicht in Issues, nicht in Workflow-Logs).
 
+## KI-Modell wechseln (Kosten, Abkündigung)
+
+Welche Modelle die Analyse nutzt, steht oben in `backend/llm.py`
+(`_MODEL…`), ihre Preise in `backend/costs.py` (`RATES`). Bevor sich
+dort etwas ändert, vergleichen: GitHub → Actions → **Compare AI models**
+→ Run workflow. Der Lauf nimmt erfundene Texte mit bekannten Fehlern und
+zeigt je Modell eine Zeile (`.github/scripts/llm_compare.py`):
+
+- `commands`: wie viele gesprochene Befehle („Cleo cut“) die Analyse
+  danach findet, sauber verstanden (`clean`), bekannt verhört
+  (`listed`) und neu verhört (`novel`). `false` und `speech rewritten`
+  sind Schäden: Befehle, die niemand gesagt hat, und umgeschriebene
+  Sprache. Die erste Zeile zeigt die Analyse ganz ohne KI.
+- `cleanup`: wie viele eingebaute Fehler in den Untertiteln danach weg
+  sind, und wie viele richtige Stellen andere Wörter bekommen haben.
+- `hooks`, `social`: ob die Antworten die Regeln halten, und die Texte
+  zum Lesen.
+
+Dahinter stehen Aufrufe, Fehler, Dauer und Kosten. Ein Modell wird nur
+gewechselt, wenn es bei `commands` und `cleanup` mindestens so viel
+findet wie das heutige und nicht mehr Schaden macht. Ein Lauf kostet
+etwa 1 $ bei Anthropic, bei `max_usd` hört er auf.
+
 ## Was kosten die Checks?
 
 **GitHub Actions**: Für öffentliche Repos sind Standard-Runner

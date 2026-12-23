@@ -1,0 +1,49 @@
+name: Compare AI models
+
+# Runs the AI steps of an analysis (backend/llm.py) on made-up scripts
+# with every model in question and prints how many mistakes each one
+# leaves, what it breaks and what it costs (.github/scripts/llm_compare.py).
+# By hand only: before a model in backend/llm.py changes. Costs about
+# 1 USD (Anthropic) and a few cents (Modal). Runs on Modal, where the
+# Anthropic key is; the log holds counts and made-up texts only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: Which steps, comma-separated (commands, cleanup, hooks, social)
+        required: false
+        default: 'commands,cleanup,hooks,social'
+      repeat:
+        description: How often each script is recorded with other commands and mistakes
+        required: false
+        default: '2'
+      max_usd:
+        description: Stop when the Anthropic calls have cost this much (USD)
+        required: false
+        default: '1.5'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install "modal>=1.0,<2"
+      - name: Compare
+        env:
+          STEPS: ${{ inputs.steps }}
+          REPEAT: ${{ inputs.repeat }}
+          MAX_USD: ${{ inputs.max_usd }}
+        run: >-
+          modal run .github/scripts/llm_compare_modal.py
+          --steps "$STEPS" --repeat "$REPEAT" --max-usd "$MAX_USD"
