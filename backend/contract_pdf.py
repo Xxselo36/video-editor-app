@@ -49,7 +49,8 @@ _CJK = Path(__file__).resolve().parents[1] / "assets/caption-fonts/cjk"
 # Name, regular and bold file, in the order they are asked. The last two
 # are only opened for a text that needs them (6 to 10 MB each).
 _FAMILIES = (
-    ("LiberationSans", "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf"),
+    ("LiberationSans", "LiberationSans-Regular.ttf",
+     "LiberationSans-Bold.ttf"),
     ("DejaVuSans", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"),
     ("Vera", "Vera.ttf", "VeraBd.ttf"),           # comes with reportlab
     ("NotoSansSC", "NotoSansSC-ExtraBold.ttf", "NotoSansSC-ExtraBold.ttf"),
@@ -181,8 +182,8 @@ def _render(title: str, blocks: list[Block]) -> bytes:
                 f'{_markup(parts[0] + ": ")}<a href="{address}">'
                 f"{_markup(parts[1])}</a>", styles["p"]))
         else:
-            story.append(Paragraph(_markup(parts[0], kind in ("h1", "h2", "h3")),
-                                   styles[kind]))
+            story.append(Paragraph(_markup(parts[0], kind in (
+                "h1", "h2", "h3")), styles[kind]))
     flush()
 
     class Numbered(canvas.Canvas):
@@ -324,7 +325,8 @@ def change_right(order: dict[str, Any]) -> str:
              f", zuerst für die {days} Tage, die wir dir angerechnet haben")
     text = f"{lead}Widerrufst du ihn, gilt wieder dein Tarif {old}{first}. "
     if "start_now" not in (order["ticks"] or {}):
-        return text + "Was du für den Wechsel gezahlt hast, bekommst du zurück."
+        return (text + "Was du für den Wechsel gezahlt hast, bekommst du "
+                "zurück.")
     start, end = _month_of_change(order)
     paid = order["due"] if order["paid_amount"] is None else order[
         "paid_amount"]

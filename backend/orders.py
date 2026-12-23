@@ -968,7 +968,8 @@ def run_due(now: float, until: float) -> int:
             contracts.order_note(order["id"], tries=(order["tries"] or 0) + 1)
             _error(f"{order['id']} failed: Stripe {e.status}")
         except Exception as e:
-            contracts.order_note(order["id"], next_at=now + _again_after(order),
+            contracts.order_note(order["id"],
+                                 next_at=now + _again_after(order),
                                  tries=(order["tries"] or 0) + 1)
             _error(f"{order['id']} failed: {type(e).__name__}")
     for contract in contracts.contracts_ended():
