@@ -13,8 +13,9 @@
  *                   (./InstallGroup)
  *   Deine Daten     where the projects are remembered, how long they are
  *                   kept, and deleting all of them (./DeleteAll)
- *   Rechtliches     imprint, privacy, terms: the legal footer of the other
- *                   screens stays away here (app/globals.css)
+ *   Rechtliches     imprint, privacy, terms, with plans the ways out of a
+ *                   contract: the legal footer of the other screens stays
+ *                   away here (./LegalGroup)
  *   Konto & Abo     with accounts: email, plan and minutes, "Konto & Abo"
  *   the beta note, or "Preise" once billing is on.
  * No upload defaults: Neues Video remembers the last choices by itself
@@ -30,7 +31,6 @@ import {
   Check,
   ChevronRight,
   Cloud,
-  FileText,
   Film,
   Flag,
   Globe,
@@ -61,6 +61,7 @@ import { isFirstOpen, resetTour } from "@/features/editor/v2/tour/firstRun";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
 import { DATA_TITLE_ID, DeleteAllRowShell } from "./DeleteAllShell";
 import { InstallGroup } from "./InstallGroup";
+import { LegalGroup } from "./LegalGroup";
 import { Cmd, Group, Label, type CmdId } from "./parts";
 import s from "./settings.module.css";
 
@@ -358,28 +359,7 @@ export function SettingsPage() {
 
         <DataGroup />
 
-        <section className={s.group} aria-labelledby="settings-legal-h" data-testid="settings-legal" data-legal-links="">
-          <h2 id="settings-legal-h" className={s.groupTitle}>
-            {t("app.settings.legal")}
-          </h2>
-          <div className={s.card}>
-            {(
-              [
-                ["/imprint", "site.footer.imprint"],
-                ["/privacy", "site.footer.privacy"],
-                ["/terms", "site.footer.terms"],
-              ] as const
-            ).map(([href, key]) => (
-              <Link key={href} href={href} className={s.row}>
-                <span className={s.tile} aria-hidden="true">
-                  <Icon icon={FileText} />
-                </span>
-                <Label name={t(key)} />
-                <Icon icon={ChevronRight} className={s.chev} />
-              </Link>
-            ))}
-          </div>
-        </section>
+        <LegalGroup />
 
         {AUTH_ENABLED && <AccountRows />}
 
