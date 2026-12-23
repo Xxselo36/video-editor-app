@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: Which steps, comma-separated (commands, long, cleanup, hooks, social)
+        description: Which steps, comma-separated (commands, long, cleanup, hooks, social); or only limits (what our accounts at Groq and Anthropic allow)
         required: false
         default: 'commands,long,cleanup,hooks,social'
       repeat:
