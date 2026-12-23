@@ -311,21 +311,22 @@ class FakeStripe:
         return refund
 
     # ── what goes wrong ──
+    # `call`: a part of "POST /v1/refunds" ("/expire", "POST /v1/refunds").
 
-    def fail(self, path: str, status: int = 500) -> None:
-        """The next call whose path holds `path` is answered with this
-        error (a 402: the card was declined)."""
-        self._fail.append((path, status))
+    def fail(self, call: str, status: int = 500) -> None:
+        """The next such call is answered with this error (a 402: the card
+        was declined)."""
+        self._fail.append((call, status))
 
-    def lose(self, path: str) -> None:
+    def lose(self, call: str) -> None:
         """The next such call is done, but its answer never arrives."""
-        self._lose.append(path)
+        self._lose.append(call)
 
-    def before(self, path: str, fn: Callable[[], Any]) -> None:
+    def before(self, call: str, fn: Callable[[], Any]) -> None:
         """fn() runs right before the next such call is looked at: what
         another tab, the customer at Stripe or a second worker does in the
         same moment."""
-        self._before.append((path, fn))
+        self._before.append((call, fn))
 
     # ── transport ──
 
@@ -356,7 +357,8 @@ class FakeStripe:
             raise urllib.error.URLError("connection refused")
         if self.down:
             raise self._error(req, 503, "api_error", "down")
-        for entry in [b for b in self._before if b[0] in url.path][:1]:
+        asked = f"{method} {url.path}"
+        for entry in [b for b in self._before if b[0] in asked][:1]:
             self._before.remove(entry)
             entry[1]()
         key = headers.get("idempotency-key")
@@ -373,12 +375,14 @@ class FakeStripe:
         if method == "POST" and (status == 200 or status == 402
                                  or status >= 500):
             self._answers[key] = ((url.path, dict(params)), (status, out))
-        if self._take(self._lose, url.path):
+        for wanted in [w for w in self._lose if w in asked][:1]:
+            self._lose.remove(wanted)
             raise urllib.error.URLError("timed out")
         return self._again(req, (status, out))
 
     def _work(self, call: StripeCall) -> tuple[int, dict]:
-        failing = next((f for f in self._fail if f[0] in call.path), None)
+        failing = next((f for f in self._fail
+                        if f[0] in f"{call.method} {call.path}"), None)
         if failing is not None:
             self._fail.remove(failing)
             return failing[1], {"type": ("card_error" if failing[1] == 402
@@ -403,14 +407,6 @@ class FakeStripe:
             return self._json(out)
         raise self._error(req, status, out["type"], out["message"],
                           out.get("code"), out.get("param"))
-
-    @staticmethod
-    def _take(wanted: list, path: str) -> bool:
-        for w in wanted:
-            if w in path:
-                wanted.remove(w)
-                return True
-        return False
 
     @staticmethod
     def _json(obj) -> bytes:

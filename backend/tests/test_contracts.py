@@ -187,6 +187,30 @@ def test_the_unlocking_grants_the_ordered_plan(shop, add_contract):
                                         row["period_end"])
 
 
+def test_events_and_the_unlocking_at_once(shop, add_contract):
+    """Stripe's copy is stored by some workers while others move the order
+    and its contract: nobody waits for somebody who waits for them (the
+    order of the locks), one unlocks, and the plan is there."""
+    row = add_contract(unlocked=False)
+    order_id, sub_id = row["order_id"], row["subscription_id"]
+    sub = shop.stripe.subs[sub_id]
+
+    def work(i):
+        if i % 2:
+            return billing.store_subscription(sub, "user_a", time.time())
+
+        def _do(conn):
+            contracts.lock_tx(conn, user_id="user_a", sub_id=sub_id)
+            got = contracts.order_move(order_id, "paid", "done", conn=conn,
+                                       active_at=time.time())
+            return got and contracts.grant_tx(conn, sub_id, got,
+                                              at=time.time())
+        return accounts._tx(_do)
+    got = everybody(work, 12)
+    assert sum(isinstance(r, dict) for r in got) == 1
+    assert plan_of() == "pro"
+
+
 def test_the_first_notice_counts(auth_on):
     order = open_order()
 
