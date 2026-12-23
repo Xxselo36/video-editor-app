@@ -616,8 +616,11 @@ class _Case:
         self._say("check", needs, ends_at=ends)
 
     def _changed_since(self, order: dict[str, Any]) -> bool:
+        """Has a change of plan begun since? Also one that was withdrawn
+        again: the days belong to two plans then."""
         return any(o["subscription_id"] == order["subscription_id"]
-                   and o["kind"] != "new" and o["state"] in ("paid", "done")
+                   and o["kind"] != "new"
+                   and (o["state"] in ("paid", "done") or o["active_at"])
                    for o in self.orders)
 
     def _again(self, order: dict[str, Any]) -> None:
@@ -682,11 +685,11 @@ def settlement(order: dict[str, Any], contract: dict[str, Any],
     and the notice (decisions.md L5)."""
     paid = order["paid_amount"] if order["paid_amount"] is not None else (
         order["due"])
-    start = contract["period_start"] or contract["created_at"]
-    end = contract["period_end"] or accounts.add_months(start, 1)
-    if _renewed(order, contract):
-        start = order["paid_at"] or order["ordered_at"]
-        end = accounts.add_months(start, 1)
+    began = order["paid_at"] or order["ordered_at"]
+    start, end = contract["period_start"], contract["period_end"]
+    if not start or not end or abs(start - began) > 2 * contract_math.DAY_S:
+        # Renewed or changed since: its own first month.
+        start, end = began, accounts.add_months(began, 1)
     return contract_math.withdrawal(
         paid=paid, price=order["amount"], active_at=order["active_at"],
         received_at=min(received, contract["ended_at"] or received),
@@ -712,22 +715,35 @@ def money_back(order: dict[str, Any], contract: dict[str, Any],
     payments it goes back. After changes to a bigger plan: everything
     that was paid, less each plan's share for its own days; the newest
     payment goes back first."""
-    chain = sorted((o for o in orders if o["paid_amount"] and o["invoice_id"]
+    until = min(received, contract["ended_at"] or received)
+    chain = sorted((o for o in orders if o["kind"] != "downgrade"
                     and o["subscription_id"] == contract["subscription_id"]
-                    and o["kind"] != "downgrade"),
+                    and (o["active_at"] or o["state"] in ("paid", "done"))),
                    key=lambda o: o["ordered_at"])
     if len(chain) < 2:
         money = settlement(order, contract, received)
         return money, [(order, money.back)]
-    until = min(received, contract["ended_at"] or received)
-    kept = days = of = 0
-    for o, after in zip(chain, [*chain[1:], None]):
-        start = o["active_at"]
-        if start is None:
+    # Each day belongs to the plan that ran on it: a change takes its days
+    # from the one before, and gives the rest back when it is undone.
+    days_of = {o["id"]: 0 for o in chain}
+    for n, o in enumerate(chain):
+        if o["active_at"] is None or o["active_at"] > until:
             continue
-        stop = min(until, (after or {}).get("active_at") or until)
-        of = contract_math.month_days(start, accounts.add_months(start, 1))
-        used = min(contract_math.days_between(start, stop), of)
+        span = contract_math.days_between(
+            o["active_at"], min(until, o["ended_at"] or until))
+        days_of[o["id"]] += span
+        before = next((b for b in reversed(chain[:n]) if b["active_at"] and
+                       (b["ended_at"] or until) > o["active_at"]), None)
+        if before is not None:
+            days_of[before["id"]] -= span
+    # What a withdrawn change kept was settled with it.
+    chain = [o for o in chain if o["state"] in ("paid", "done")
+             and o["paid_amount"] and o["invoice_id"]]
+    kept = days = of = 0
+    for o in chain:
+        began = o["active_at"] or o["ordered_at"]
+        of = contract_math.month_days(began, accounts.add_months(began, 1))
+        used = min(max(0, days_of[o["id"]]), of)
         days += used
         if _may_keep(o):
             kept += contract_math.share_cents(o["amount"], used, of)
@@ -770,9 +786,9 @@ def undo_contract_tx(conn: Any, decl_id: str, order: dict[str, Any],
         if o["invoice_id"]]
     sent = [r["id"] for r in planned if r is not None]
     todo.extend(["refund", r] for r in sent)
-    if _renewed(order, contract):
+    if _renewed(order, contract) and _in_time(order, received):
         # Paid again before the withdrawal, which only a notice that came
-        # weeks late allows (or the owner): that month goes back whole.
+        # weeks late allows: that month goes back whole.
         todo.append(["renewals", sub_id, accounts.add_months(
             order["paid_at"] or order["ordered_at"], 1)])
         numbers["second_month"] = True
@@ -1117,11 +1133,25 @@ _NOTE_MAX = 500
 
 
 def _actions(row: dict[str, Any]) -> list[str]:
+    """The buttons of a row, none once it is dealt with."""
     if not row["needs"] or row["handled_at"]:
         return []
     got = [a for a in _ACTIONS.get(row["needs"], ())
            if a != "withdraw_now" or row["kind"] == "withdraw"]
+    if "withdraw_now" in got and _long_over(row):
+        got = ["end_now"]
     return [*got, "dismiss"]
+
+
+def _long_over(row: dict[str, Any]) -> bool:
+    """A withdrawal weeks after the time for it, with another month paid
+    since: there is nothing to settle in the first month. What the owner
+    can still do is end the month that runs and give some of it back."""
+    order = _of_contract(contracts.order_get(row["order_id"]))
+    contract = contracts.contract_get((order or {}).get("subscription_id"))
+    return (order is not None and contract is not None
+            and _renewed(order, contract)
+            and not _in_time(order, row["received_at"]))
 
 
 def cases(view: str) -> dict[str, Any]:
@@ -1216,7 +1246,7 @@ def _proposal(row: dict[str, Any], order: dict[str, Any] | None,
     if row["needs"] == "not_unlocked":       # nothing was ever given
         paid = order["paid_amount"] or 0
         return {"back": paid, "kept": 0, "paid": paid, "days": 0}
-    if row["needs"] == "extraordinary":
+    if row["needs"] == "extraordinary" or _long_over(row):
         if contract["ended_at"] or not contract["period_start"]:
             return None
         start, end = contract["period_start"], contract["period_end"]
@@ -1377,6 +1407,7 @@ def _end_now(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
                                     if r is not None)]
         _decided(conn, row, done, founding, {
             **(row["numbers"] or {}), "todo": todo, "back": amount,
+            "several_plans": True,          # a sum, no "price minus days"
             "currency": founding["currency"]},
             {"ends_at": now, **({"refund_id": todo[1][1]}
                                 if len(todo) > 1 else {})})
@@ -1395,7 +1426,8 @@ def _undo_change(row: dict[str, Any], body: dict[str, Any],
     accounts._tx(lambda conn: _decided(
         conn, row, done, order, {**(row["numbers"] or {}), **numbers,
                                  "todo": []},
-        {"effect": "change_undone"}, undone=True))
+        {"effect": "change_undone", "refund_id": numbers.get("refund")},
+        undone=True))
     apply(row["id"])
 
 

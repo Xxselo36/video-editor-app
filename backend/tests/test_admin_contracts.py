@@ -185,6 +185,49 @@ def test_a_withdrawal_after_changes_counts_every_plan(owner, world,
         world.mail.last().text)
 
 
+def test_a_withdrawal_after_an_undone_change(owner, world, add_contract):
+    """Pro on 9 days, Studio on 3 between them, settled when it was undone:
+    Pro keeps its 9 days (8,71 €) of its own payment."""
+    contract = add_contract()
+    world.clock.forward(days=5)
+    up = change(contract, "upgrade", "studio", state="done",
+                paid_at=world.clock.now, paid_amount=4500,
+                active_at=world.clock.now, invoice_id="in_up")
+    world.clock.forward(days=3)
+    contracts.order_move(up["id"], "done", "closed", end_reason="withdrawn")
+    accounts._tx(lambda conn: contracts.grant_tx(
+        conn, contract["subscription_id"], order_of(contract),
+        at=world.clock.now, start=world.clock.now,
+        end=world.clock.now + 26 * 86400))
+    world.clock.forward(days=4)
+    got, _ = withdraw(order=contract["order_id"])
+    assert got["effect"]["code"] == "check"
+    [row] = owner.list()
+    assert (row["proposal"]["days"], row["proposal"]["kept"],
+            row["proposal"]["back"]) == (9, 871, 2128)
+
+
+def test_a_withdrawal_weeks_too_late(owner, world, add_contract):
+    """Another month was paid since: ending that one, with the rest of its
+    price or without, is all there is to do."""
+    contract = add_contract()
+    world.clock.set(JAN_15 + 60)
+    inv = world.stripe.renew(contract["subscription_id"])
+    accounts._tx(lambda conn: billing._month_tx(
+        conn, contract["subscription_id"], billing.invoice_facts(inv)))
+    world.clock.forward(days=10)
+    withdraw()
+    [row] = owner.list()
+    assert row["needs"] == "late"
+    assert row["actions"] == ["end_now", "dismiss"]
+    assert (row["proposal"]["days"], row["proposal"]["back"]) == (10, 2032)
+    owner.act(row["id"], "withdraw_now", 400)
+    owner.act(row["id"], "end_now", amount=2032)
+    assert world.stripe._paid(f"pi_{inv['id']}")[1] == 2032
+    assert "Dein Tarif ist beendet. Wir erstatten 20,32 € auf" in (
+        world.mail.last().text)
+
+
 def test_one_of_several_is_named(owner, world, add_contract):
     add_contract()
     two = add_contract("user_b")
