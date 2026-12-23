@@ -589,8 +589,9 @@ die Spend-Limits bei Modal, Anthropic und Groq.
 Mit `CLEO_ACCESS_GATE=shadow` und/oder `CLEO_COST_GUARD=shadow` wird
 niemand abgewiesen; das Dashboard zählt, was `on` abgelehnt hätte
 (Warnung `shadow_refusals`, darin nach Grund). Erwartet:
-`no_access` von Anmeldungen ohne Freigabe, `export_limit` für Videos, die
-öfter als dreimal exportiert oder danach nochmal geöffnet wurden.
+`no_access` von Anmeldungen ohne Freigabe. `export_limit` kommt kaum vor:
+die App bietet nach drei Exporten auch im Schattenbetrieb keinen weiteren
+an, es bleiben ein alter Tab oder ein Aufruf an der App vorbei.
 Unerwartet: `no_access` von
 Leuten, die freigeschaltet sein sollten (→ „Ich bin freigeschaltet …“ oben),
 `quota_exceeded` bei normaler Nutzung, Treffer der Kostenbremse bei

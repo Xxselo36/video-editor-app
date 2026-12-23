@@ -619,7 +619,7 @@ fertig.
 
 | Variable (Railway → Backend-Service) | Standard | Wirkung |
 |---|---|---|
-| `CLEO_ACCESS_GATE` | `off` | `off`: wie heute. `shadow`: angemeldete Uploads zählen Minuten, **niemand** wird abgewiesen; was `on` ablehnen würde, zählt das Dashboard (Warnung `shadow_refusals`). `on`: Upload, Export und Nachtranskription nur mit Anmeldung **und** Owner, Abo oder aktiver Beta-Freigabe; die Minuten gelten. Ohne Anmeldung 401, angemeldet ohne Freigabe 403 `no_access`, Minuten leer 402 `quota_exceeded`, ein Video schon dreimal exportiert 409 `export_limit` (`CLEO_EXPORTS_PER_VIDEO`, Abschnitt 13). Ansehen, Bearbeiten und Herunterladen fertiger Videos bleiben für alle Besitzer offen. Ein Tippfehler (ein Wert, den das Backend nicht kennt) zählt als `on` — im Zweifel zu —, und `/status` meldet `access_config` (`gate_invalid`); `0`/`false`/`no` gelten als `off`, `1`/`true`/`yes` als `on` |
+| `CLEO_ACCESS_GATE` | `off` | `off`: wie heute. `shadow`: angemeldete Uploads zählen Minuten, **niemand** wird abgewiesen; was `on` ablehnen würde, zählt das Dashboard (Warnung `shadow_refusals`). Die drei Exporte pro Video zeigt die App auch hier schon und bietet danach keinen weiteren an (so steht es ab dem Einschalten der Konten in den Nutzungsbedingungen, § 8); nur der Server lehnt noch keinen ab. `on`: Upload, Export und Nachtranskription nur mit Anmeldung **und** Owner, Abo oder aktiver Beta-Freigabe; die Minuten gelten. Ohne Anmeldung 401, angemeldet ohne Freigabe 403 `no_access`, Minuten leer 402 `quota_exceeded`, ein Video schon dreimal exportiert 409 `export_limit` (`CLEO_EXPORTS_PER_VIDEO`, Abschnitt 13). Ansehen, Bearbeiten und Herunterladen fertiger Videos bleiben für alle Besitzer offen. Ein Tippfehler (ein Wert, den das Backend nicht kennt) zählt als `on` — im Zweifel zu —, und `/status` meldet `access_config` (`gate_invalid`); `0`/`false`/`no` gelten als `off`, `1`/`true`/`yes` als `on` |
 | `CLEO_OWNER_EMAILS` | leer | deine Adresse(n), komma-getrennt: die **verifizierte primäre** Adresse deines Clerk-Kontos (Groß-/Kleinschreibung, bei Gmail Punkte und `+…` egal). Nur auf Railway eintragen — nie ins Repo, in GitHub oder eine `NEXT_PUBLIC_*`-Variable; das Log nennt nur die Anzahl. Der Owner hat keine Minuten- und Kostengrenze und darf ins Dashboard (`/app/admin`); die technischen Grenzen (Dateigröße, Videolänge) gelten auch für ihn |
 | `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat. Die App zeigt, was hier steht; die Nutzungsbedingungen (§ 8) nennen die Zahl selbst: wer sie oder `CLEO_BETA_MONTHS` ändert, ändert auch `BETA_GRANT` in `web/src/lib/legal.ts` |
 | `CLEO_BETA_MONTHS` | `12` | Laufzeit einer Freigabe. Sie beginnt mit der **ersten Anmeldung** mit der freigegebenen Adresse, nicht mit dem Hinzufügen: Monat k läuft vom Anmeldetag + k Monate bis zum Anmeldetag + k + 1 Monate (z. B. 3. Dez → 3. Jan → 3. Feb …; nach einer Anmeldung am 31. wechselt der Monat in kürzeren Monaten am Monatsletzten). Bis dahin steht die Adresse als „noch nicht angemeldet“ im Dashboard und zählt nichts. Entfernen stoppt neue Uploads und Exporte sofort; was läuft, läuft zu Ende |
@@ -742,8 +742,7 @@ nicht der Deploy-Zeitpunkt.
    (Adressen nur im JSON-Body, nie in der URL: Railway loggt URLs.)
 8. Ein paar Tage beobachten: die Warnung „Im Probelauf …-mal abgelehnt“
    (`shadow_refusals`; erwartet: „kein Zugang“, also Anmeldungen ohne
-   Freigabe, und `export_limit`, wo ein Video öfter als dreimal exportiert
-   wurde) und Konten nahe ihrem Kostenlimit (`user_near_limit`, bei den
+   Freigabe) und Konten nahe ihrem Kostenlimit (`user_near_limit`, bei den
    Nutzern am gelben Zeichen).
 
 **C. Durchsetzen**
@@ -2213,7 +2212,13 @@ nie über einen Kunden-Slot, und nicht, wenn mehr als die Hälfte von
 `CLEO_MAX_RENDER_QUEUE` wartet. Exportiert der Nutzer ohne Änderung
 (gleiche Schnitte, gleicher Stil, gleicher Text — auch keine noch nicht
 gespeicherte Änderung), ist die Fertig-Ansicht sofort da; er zählt als
-einer der Exporte des Videos.
+einer der Exporte des Videos. **Vor dem Einschalten zu tun:** die
+Projektliste rechnet die übrigen Exporte aus `renders_ok`, und darin fehlt
+der Sofort-Export (`exports.exports_done` zählt ihn mit). Eine Zeile sagt
+sonst noch „Bearbeiten bis …“, obwohl kein Export mehr übrig ist; die
+Vorschau und der Server zählen richtig. Abhilfe: `exports_done` in die
+Zeilen von `GET /jobs?fields=summary` und `GET /jobs/status` aufnehmen und
+in `web/src/features/jobs/ProjectRow.tsx` benutzen.
 Jede Änderung macht den Vorab-Render ungültig; seine Dateien werden beim
 nächsten Export gelöscht. Sinnvoll nur mit `render_r2` auf Modal (sonst
 rendert der API-Server selbst). Ein Vorab-Render, den ein Neustart
