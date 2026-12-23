@@ -153,13 +153,13 @@ class Selling:
     def _new_fakes(self) -> None:
         self.stripe, self.mail = fakes.FakeStripe(), fakes.FakeMail()
         self.stripe.sell()
-        self.clerk_down = False
+        self.clerk_down = self.clerk_keeps = False
         self.clerk_gone: set[str] = set()
 
     def _clerk(self, user_id: str, method: str, timeout: float
                ) -> dict[str, Any] | None:
         """identity._ask as Clerk answers it."""
-        if self.clerk_down:
+        if self.clerk_down or (self.clerk_keeps and method == "DELETE"):
             return None
         if method == "DELETE":
             self.clerk_gone.add(user_id)
@@ -267,6 +267,7 @@ class Selling:
             vars(self.stripe).update(plan["stripe"])
             vars(self.mail).update(plan["mail"])
         self.clerk_down = plan["clerk"].get("down", self.clerk_down)
+        self.clerk_keeps = plan["clerk"].get("keeps", self.clerk_keeps)
         billing._price_cache.clear()
         if customers or cases:
             # What an account and an address may do in an hour is the

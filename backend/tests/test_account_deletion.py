@@ -944,6 +944,26 @@ def test_the_owners_button_while_nothing_is_sold(client, auth_on,
     assert refusal(owner_deletes()) == (404, "not_found", {})
 
 
+def test_the_owners_list_says_that_an_account_is_going(client, auth_on,
+                                                      owner_deletes, loop,
+                                                      fake_clerk):
+    """What the request didn't get done goes by itself: until then the
+    account stands in the list, and there is nothing left to do about it."""
+    accounts.set_identity("user_a", "lena@example.com", True)
+    accounts.set_identity("user_b", "mia@example.com", True)
+
+    def listed():
+        return {u["email"]: u["deleting"] for u in client.get(
+            "/admin/users", headers=ADMIN).json()["users"]}
+    assert listed() == {"lena@example.com": False, "mia@example.com": False}
+    fake_clerk.says["DELETE"] = b"{}"
+    assert owner_deletes().json()["done"] is False
+    assert listed() == {"lena@example.com": True, "mia@example.com": False}
+    fake_clerk.says.clear()
+    loop(20)
+    assert listed() == {"mia@example.com": False}
+
+
 def test_the_owners_button_asks_for_no_yes_about_a_plan(shop, api, whole,
                                                         owner_deletes):
     """The dashboard has said so, with the plan's name (Users.tsx)."""

@@ -64,7 +64,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend import access, accounts, auth, billing, errors, guard, identity
+from backend import (access, accounts, auth, billing, errors, gone_accounts,
+                     guard, identity)
 from backend.auth import User
 from backend.db import ts
 from backend.jobs import RUNNING_STATUSES, store
@@ -1126,7 +1127,8 @@ def users_report(now: float, *, limit: int = 100, offset: int = 0,
     row: id, e-mail (as Clerk gave it, verified or not), created /
     last seen, access {sources, beta_until}, minutes (minutes_of), usd
     {today, last_24h, last_7d, last_30d}, budget (budget_of), jobs
-    (job_counts). `total`: the accounts that match; `counts`: all
+    (job_counts), deleting (its deletion has begun and ends by itself,
+    account_deletion.py). `total`: the accounts that match; `counts`: all
     accounts per access source ("none": without access). The accounts'
     tables are read once (accounts.preloaded); the ledger once, and once
     more per row of the page (its budget)."""
@@ -1138,6 +1140,7 @@ def users_report(now: float, *, limit: int = 100, offset: int = 0,
 def _users_report(now: float, *, limit: int, offset: int, sort: str,
                   access_filter: str, tz: int) -> dict[str, Any]:
     users = _real_users(accounts.list_users())
+    gone_accounts.refresh()
     spend = spend_by_owner(now, tz)
     described = {u["id"]: _guarded_row(
         "access", lambda uid=u["id"]: _access_of(uid),
@@ -1199,6 +1202,7 @@ def _users_report(now: float, *, limit: int, offset: int, sort: str,
             "created_at": _iso(u.get("created_at")),
             "last_seen_at": _iso(u.get("last_seen_at")),
             "access": described[uid],
+            "deleting": gone_accounts.known(uid),
             "minutes": minutes[uid],
             "usd": {k: round(v, 4) for k, v in usd.items()},
             "budget": _guarded_row(

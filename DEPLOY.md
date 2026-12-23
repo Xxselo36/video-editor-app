@@ -644,6 +644,7 @@ Seite gewechselt. (Kunden können ihr Abo außerdem bei Link verwalten.)
 | Endpoint | Zweck |
 |---|---|
 | `GET /me` | User, Plan, Abo, Minuten, `media_token` (AUTH aus: `{"auth_enabled": false}`) |
+| `POST /me/delete` | das eigene Konto löschen, auch ohne Billing (OPERATIONS.md „Ein Konto löschen“). Läuft ein Tarif, erst 409 `plan_running`, mit `"end_plan": true` endet er mit |
 | `GET /jobs` | alle Projekte des Users, neueste zuerst (intern in Seiten à 200 gelesen; AUTH aus: 404 `not_available`) |
 | `GET /billing/config` | öffentlich: Billing an?, Pläne + Preise |
 | `GET /billing/order?plan=`, `POST /billing/orders` | die Bestellseite (alle Sätze vom Server) und der Klick darauf → Adresse von Stripes Zahlungsseite |
@@ -653,7 +654,7 @@ Seite gewechselt. (Kunden können ihr Abo außerdem bei Link verwalten.)
 | `POST /contract/cancel`, `POST /contract/withdraw`, `GET /contract/receipt?t=` | kündigen und widerrufen, auch ohne Anmeldung; die Bestätigung als PDF |
 | `GET /billing/terms`, `GET /billing/documents/terms.pdf`, `…/withdrawal.pdf` | AGB und Widerrufsbelehrung mit Formular; 404, solange nicht verkauft wird (7.9) |
 | `GET /admin/contracts`, `POST /admin/contracts/act`, `…/enter` | die Vertragsliste, ihre Knöpfe, eine Erklärung per Brief oder Mail eintragen |
-| `POST /admin/credits/minutes`, `…/export`, `POST /admin/accounts/delete` | Minuten oder einen Export gutschreiben, ein Konto löschen |
+| `POST /admin/credits/minutes`, `…/export`, `POST /admin/accounts/delete` | Minuten oder einen Export gutschreiben, ein Konto löschen (das auch ohne Billing) |
 | `POST /billing/checkout` | alt: antwortet nur noch 409 `order_required` |
 | `GET /billing/portal` | frische Stripe-Kundenportal-URL (502 `bad_gateway`, wenn Stripe nicht antwortet) |
 | `POST /billing/webhook` | Stripe (Header `Stripe-Signature`: HMAC mit Zeitstempel, max. 5 min alt) |
@@ -717,8 +718,17 @@ genannte Einstellung):
       sign-up“ an** (Code oder Link). Ohne bestätigte Adresse erkennt
       das Backend niemanden: es vergleicht nur bestätigte primäre
       Adressen.
-- [ ] Anmeldewege nach Wahl: E-Mail (Code oder Passwort), optional
-      Google (Google-Adressen kommen bestätigt an).
+- [ ] Anmeldewege nach Wahl: E-Mail mit Code, optional Google
+      (Google-Adressen kommen bestätigt an).
+- [ ] **„Password“ aus** (User & authentication): Die Anmeldung fragt
+      nie danach.
+- [ ] **„Allow users to delete their accounts“ aus** (User &
+      authentication → User model). Bei Clerk ginge nur die Anmeldung
+      weg: Ein Tarif liefe weiter und würde abgebucht, Projekte und
+      Videos blieben liegen. Konten löscht der Knopf in den
+      Einstellungen der App. Die App blendet beides in Clerks Profil
+      schon aus; die zwei Schalter sind das zweite Schloss, falls Clerk
+      sein Profil einmal umbaut.
 - [ ] **Bot-Schutz** bei der Registrierung an (Attack protection → bot
       sign-up protection).
 - [ ] Registrierung **offen lassen**: keine Allowlist und kein
@@ -943,9 +953,11 @@ aus 7.5 gelten).
    Schlüssel kopieren. Produkte, Preise, Webhook und Portal legt das
    Backend an.
 3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`,
-   `CLEO_STORAGE_RULE=on` (Abschnitt 14). Die Längen (60 und 30 Minuten)
-   gelten von selbst, solange `CLEO_MAX_MINUTES` und
-   `CLEO_MAX_MINUTES_LIGHT` nichts Kleineres sagen.
+   `CLEO_STORAGE_RULE=on` (Abschnitt 14). Mit `report` startet der Verkauf
+   nicht: Die Bestellseite verspricht 30 und 90 Tage, und danach würde
+   nichts gelöscht. Die Längen (60 und 30 Minuten) gelten von selbst,
+   solange `CLEO_MAX_MINUTES` und `CLEO_MAX_MINUTES_LIGHT` nichts
+   Kleineres sagen.
    `CLEO_OWNER_EMAILS` steht seit der Beta; ohne sie oder
    `CLEO_CONTRACT_NOTICE_TO` erfährst du von neuen Fällen nichts.
    `CLEO_BREAKER_USD_PER_DAY` anheben, bevor viele kommen: Zwei
@@ -983,7 +995,7 @@ aus 7.5 gelten).
 | `stripe` | Stripe macht noch keine Bezahlseite. Im Dashboard steht, warum: Das Backend ist noch dabei (`stripe_setting_up`), Schlüssel falsch oder ohne Rechte (`stripe_key`, `stripe_rights`), Schlüssel eines anderen Kontos als dem mit unseren Verträgen (`stripe_other`), Managed Payments nicht an (`stripe_managed`), AGB-Link fehlt (`stripe_terms`), Konto nicht freigeschaltet (`stripe_account`), sonst der Schritt, der nicht ging |
 | `operator` | Name, Anschrift, Telefon oder E-Mail fehlt (nur mit Live-Schlüssel) |
 | `mail` | `RESEND_API_KEY` oder `CLEO_MAIL_FROM` fehlt oder ist falsch geschrieben |
-| `rules` | eine Einstellung gibt weniger, als die Bestellseite verspricht (3 Exporte, 30 und 90 Tage, 60 und 30 Minuten, 10 GB, mindestens 1 Minute je Video): Schritt 3 |
+| `rules` | eine Einstellung hält nicht, was die Bestellseite verspricht (3 Exporte, 30 und 90 Tage und danach wirklich gelöscht, 60 und 30 Minuten, 10 GB, mindestens 1 Minute je Video): Schritt 3 |
 | `terms` | in den AGB steht ein Platzhalter in [Klammern]: `DATA_PAGE`, `DATA_FORMAT` oder `INTERNAL_DATA` in `backend/terms_text.py` (nur mit Live-Schlüssel) |
 | `price_tax`, `price_currency`, `price_interval` | der Preis ist nicht „inklusive Steuer“, nicht Euro, nicht monatlich: neuen Preis anlegen |
 | `price_missing`, `price_unknown` | keine Preis-ID eingetragen; Stripe kennt sie nicht oder antwortet gerade nicht |

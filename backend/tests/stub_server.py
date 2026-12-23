@@ -157,9 +157,12 @@ Test API (only this script registers it; never part of the backend):
                                     status, {} none},
                               "mail": {down, offline, refuse: [422,
                                     "validation_error"] | null},
-                              "clerk": {down}: asked when an account with an
-                                    id like Clerk's ("user_…") is deleted;
-                                    also while nothing is sold,
+                              "clerk": {down, keeps (it says who is there,
+                                    but falls silent when it is to delete
+                                    somebody: a deletion that waits)}: asked
+                                    when an account with an id like Clerk's
+                                    ("user_…") is deleted; also while nothing
+                                    is sold,
                               "customers": [{id, state, plan: "pro", days}]
                                     (stub_selling.STATES: open, paid, active,
                                     ending, unpaid, smaller, asking, changed,
@@ -702,7 +705,7 @@ _MAIL_KNOBS = {
     "down": _is_flag, "offline": _is_flag,
     "refuse": lambda v: v is None or (
         isinstance(v, list) and [type(x) for x in v] == [int, str])}
-_CLERK_KNOBS = {"down": _is_flag}
+_CLERK_KNOBS = {"down": _is_flag, "keeps": _is_flag}
 
 
 def _check_selling(values: dict) -> dict[str, Any] | None:

@@ -1056,6 +1056,7 @@ def test_an_account_is_deleted(sells, client):
 
 def test_an_account_is_deleted_while_nothing_is_sold(sells, client):
     import stub_server
+    from backend import accounts
     headers = {"X-Test-User": "user_e2e;email=e2e@example.com"}
     assert client.get("/me", headers=headers).status_code == 200
 
@@ -1066,8 +1067,14 @@ def test_an_account_is_deleted_while_nothing_is_sold(sells, client):
     stub_server.apply_config({"selling": {"clerk": {"down": True}}}, sells)
     status, body = delete()
     assert (status, body["code"]) == (502, "clerk_unavailable")
-    stub_server.apply_config({"selling": {"clerk": {"down": False}}}, sells)
-    assert delete() == (200, {"done": True})
+    # Begun, and Clerk falls silent: the loop ends it.
+    stub_server.apply_config({"selling": {"clerk": {
+        "down": False, "keeps": True}}}, sells)
+    assert delete() == (200, {"done": False})
+    assert accounts.get_user("user_e2e") is not None
+    stub_server.apply_config({"selling": {"clerk": {"keeps": False}}}, sells)
+    sells.loop(3600)
+    assert accounts.get_user("user_e2e") is None
 
 
 def test_selling_reset_is_the_stub_as_it_started(sells):

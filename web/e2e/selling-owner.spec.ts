@@ -656,7 +656,7 @@ async function expectMails(stub: Stub, to: string, count: number) {
 // ── at a user's row ──────────────────────────────────────────────────
 
 test.describe("at a user's row", () => {
-  const LENA = () => `user_${testAccount("lena")}`; // Clerk's: the test sign-in's can't be deleted
+  const LENA = () => `user_${testAccount("lena")}`; // (deleting it asks Clerk)
   const LENAS = () => `${LENA()}@example.com`;
   const dots = (page: Page, email: string) => userRow(page, email).getByRole("button", { name: `Mehr zu ${email}` });
   const menu = (page: Page) => page.getByTestId("admin-user-menu");
@@ -783,7 +783,7 @@ test.describe("at a user's row", () => {
     expect((await stub.books(LENA())).stripe).toMatchObject([{ status: "canceled" }]);
   });
 
-  test("Stripe or Clerk doesn't answer: it says how far it got, and the same button finishes it", SALE, async ({ page, stub }) => {
+  test("Stripe or Clerk doesn't answer: nothing has begun, it says so, and the same button does it later", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { customers: [{ id: LENA(), state: "active" }], stripe: { down: true } });
     await dots(page, LENAS()).click();
     await menu(page).getByRole("button", { name: "Konto löschen" }).click();
@@ -795,18 +795,6 @@ test.describe("at a user's row", () => {
     await yes.click();
     await expect(asked.getByRole("alert")).toHaveText("Clerk antwortet gerade nicht. Es ist noch nichts gelöscht. Versuch es später noch einmal.");
     expect(await stub.books(LENA())).toMatchObject({ plan: "pro", stripe: [{ status: "active" }] });
-    // (Silent only once the plan was over: the stub's is silent from the start.)
-    await page.route(`${API}/admin/accounts/delete`, (route) =>
-      route.fulfill({
-        status: 502,
-        contentType: "application/json",
-        headers: { "access-control-allow-origin": WEB },
-        body: JSON.stringify({ code: "clerk_unavailable", detail: "", params: { subscriptions: 1 } }),
-      }),
-    );
-    await yes.click();
-    await expect(asked.getByRole("alert")).toHaveText("Clerk antwortet gerade nicht. Das Abo ist beendet, gelöscht ist noch nichts. Versuch es später noch einmal.");
-    await page.unrouteAll({ behavior: "wait" });
     await stub.config({ selling: { clerk: { down: false } } });
     await yes.click();
     await expect(toast(page)).toHaveText("Konto gelöscht.");

@@ -184,6 +184,8 @@ export type UserRow = {
   last_seen_at: string | null;
   /** What grants access; empty: nothing does. */
   access: { sources: AccessSource[] };
+  /** Its deletion has begun: nobody can use it, and the rest goes by itself. */
+  deleting: boolean;
   /** Of the running period; null without anything that grants minutes. */
   minutes: { unlimited: boolean; used_seconds: number | null; limit_seconds: number | null } | null;
   usd: { today: number; last_24h: number; last_7d: number; last_30d: number };
@@ -335,6 +337,5 @@ export type MinuteCredit = {
   applied_at: string | null;
 };
 
-/** `done` false: Cleo still works on `running` of the projects; what can go
- *  has gone, ask again when they are finished. */
-export type AccountGone = { done: boolean; subscriptions: number; projects: number; uploads: number; running: number };
+/** How much went; `done` false: the rest goes by itself (UserRow `deleting`). */
+export type AccountGone = { done: boolean; subscriptions: number; projects: number; uploads: number };
