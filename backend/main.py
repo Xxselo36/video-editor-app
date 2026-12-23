@@ -4440,7 +4440,7 @@ class _QueueOps:
                                  _reconcile_once, first_s=60.0),
             task_leader.Periodic("contracts", contract_loop.PERIOD_S,
                                  contract_loop.run_once,
-                                 first_s=contract_loop.PERIOD_S),
+                                 first_s=contract_loop.PERIOD_S, apart=True),
             task_leader.Periodic("queue stats", 300.0, _queue_stats_log,
                                  first_s=300.0),
         ]

@@ -15,6 +15,7 @@ connections, leader election) use a server of their own.
 """
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 import types
@@ -1916,6 +1917,104 @@ def test_two_leaders_in_one_process_elect_one():
     finally:
         a.stop()
         b.stop()
+
+
+class Lead:
+    """A leader's lock whose connection can be cut."""
+
+    def __init__(self):
+        self.free, self.cut, self.wake = True, False, threading.Event()
+
+    def try_acquire(self):
+        return self.free
+
+    def wait(self, timeout):
+        self.wake.wait(timeout)
+        if self.cut:
+            self.cut = False
+            raise OSError("connection lost")
+        return []
+
+    def release(self):
+        self.wake.set()
+
+
+def _maintenance(jobs_):
+    """The leader's periodic work: `jobs_` {name: fn}, all due at once,
+    then every tenth of a second; "contracts" as main.py has it."""
+    ops = M._QueueOps(periodic=False)
+    real = {p.name: p for p in M._QueueOps().periodic()}
+    ops.periodic = lambda: [dataclasses.replace(
+        real[name], fn=fn, period_s=0.1, first_s=0.0)
+        for name, fn in jobs_.items()]
+    return ops
+
+
+def test_the_contracts_dont_wait_for_the_nightly_backup():
+    """The hourly sweep and the backup take minutes with many projects.
+    Order mails, cancellations and refunds go every minute all the same;
+    a round that fails is no end of it."""
+    busy, go, rounds = threading.Event(), threading.Event(), []
+
+    def sweep():
+        busy.set()
+        assert go.wait(30)
+
+    def contracts():
+        rounds.append(threading.current_thread().name)
+        if len(rounds) == 1:
+            raise RuntimeError("a bug")
+    after = []
+    ld = task_leader.Leader(_maintenance({
+        "retention": sweep, "media GC": lambda: after.append(1),
+        "contracts": contracts}), lock=Lead()).start()
+    try:
+        assert busy.wait(10)
+        assert _wait_for(lambda: len(rounds) >= 3)
+        assert after == []              # the others one after the other
+        go.set()
+        assert _wait_for(lambda: after)
+    finally:
+        go.set()
+        ld.stop()
+    assert not any(t.is_alive() for t in ld._threads)
+    assert len(set(rounds)) == 1
+
+
+def test_who_lost_the_lead_starts_no_maintenance(monkeypatch):
+    """Neither the contracts nor what comes after the job that ran when it
+    was lost: another process does them now. Leading again, all go on."""
+    monkeypatch.setattr(task_leader, "ELECTION_RETRY_S", 0.2)
+    busy, go = threading.Event(), threading.Event()
+    ran = {"media GC": 0, "contracts": 0}
+
+    def sweep():
+        busy.set()
+        assert go.wait(30)
+
+    def count(name):
+        return lambda: ran.__setitem__(name, ran[name] + 1)
+    lock = Lead()
+    ld = task_leader.Leader(_maintenance({
+        "retention": sweep, "media GC": count("media GC"),
+        "contracts": count("contracts")}), lock=lock).start()
+    try:
+        assert busy.wait(10) and _wait_for(lambda: ran["contracts"])
+        lock.free, lock.cut = False, True
+        lock.wake.set()
+        assert _wait_for(lambda: not ld.leading)
+        time.sleep(0.2)                 # a round that had begun ends
+        before = dict(ran)
+        go.set()
+        time.sleep(2.3)
+        assert ran == before == {"media GC": 0,
+                                 "contracts": before["contracts"]}
+        lock.free = True
+        assert _wait_for(lambda: ran["media GC"]
+                         and ran["contracts"] > before["contracts"])
+    finally:
+        go.set()
+        ld.stop()
 
 
 @pytest.fixture

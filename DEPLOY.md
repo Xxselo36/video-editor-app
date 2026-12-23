@@ -629,7 +629,8 @@ Seite gewechselt. (Kunden können ihr Abo außerdem bei Link verwalten.)
   falsche Mail.
 - **Eine Minute, eine Schleife:** Was nicht gleich klappt (Stripe oder der
   Maildienst antwortet nicht), wiederholt das Backend jede Minute, nur im
-  Leader. Ein Neustart verliert nichts, denn alles steht vorher in der
+  Leader und dort für sich: das Aufräumen und das nächtliche Backup halten
+  es nicht auf. Ein Neustart verliert nichts, denn alles steht vorher in der
   Datenbank. Die Grenzen je Absender für die öffentlichen Formulare zählen
   im Speicher und beginnen nach einem Neustart neu.
 - **Was bleibt:** Bestellungen, Verträge, Erklärungen, Erstattungen, Mails

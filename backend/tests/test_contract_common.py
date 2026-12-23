@@ -356,6 +356,8 @@ def test_the_leader_has_the_job(shop):
     assert jobs["contracts"].fn is contract_loop.run_once
     assert jobs["contracts"].period_s == 60
     assert contract_loop.BUDGET_S < contract_loop.PERIOD_S
+    # In a thread of its own, the only one there.
+    assert [p.name for p in jobs.values() if p.apart] == ["contracts"]
 
 
 @pytest.mark.no_task_leader

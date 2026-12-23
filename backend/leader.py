@@ -126,11 +126,14 @@ class LeaderOps(Protocol):
 @dataclass
 class Periodic:
     """A maintenance job: fn() every period_s, the first run first_s
-    after leadership began."""
+    after leadership began. They run one after the other in one thread;
+    `apart`: in a second one, not behind the hourly sweep and the nightly
+    backup (minutes, with many projects)."""
     name: str
     period_s: float
     fn: Callable[[], Any]
     first_s: float = 0.0
+    apart: bool = False
 
 
 def _log(line: str) -> None:
@@ -293,7 +296,8 @@ class Leader:
                          ("dispatcher", self._dispatch_loop),
                          ("reaper", self._reap_loop),
                          ("finalizer", self._finalize_loop),
-                         ("periodic", self._periodic_loop)):
+                         ("periodic", self._periodic_loop),
+                         ("contracts", self._apart_loop)):
             th = threading.Thread(target=fn, name=f"leader-{name}",
                                   daemon=True)
             th.start()
@@ -844,20 +848,27 @@ class Leader:
 
     # ── maintenance ──────────────────────────────────────────────────
 
-    def _periodic_loop(self) -> None:
+    def _periodic_loop(self, apart: bool = False) -> None:
         while not self._stop.wait(1.0):
-            if not self._leading.is_set() or self.leader_since is None:
-                continue
+            since = self.leader_since
             now = time.monotonic()
             for job in self.ops.periodic():
-                due = self._periodic_due.get(job.name)
-                if due is None:
-                    due = self.leader_since + job.first_s
-                    self._periodic_due[job.name] = due
-                if now < due or self._stop.is_set():
+                # (Asked before each one: the one before it may have taken
+                # minutes, and another process may lead by now.)
+                if (since is None or not self._leading.is_set()
+                        or self._stop.is_set()):
+                    break
+                if job.apart != apart:
+                    continue
+                due = self._periodic_due.setdefault(job.name,
+                                                    since + job.first_s)
+                if now < due:
                     continue
                 self._periodic_due[job.name] = now + job.period_s
                 self._guard(job.name, job.fn)
+
+    def _apart_loop(self) -> None:
+        self._periodic_loop(apart=True)
 
 
 # ── provider breakers ────────────────────────────────────────────────
