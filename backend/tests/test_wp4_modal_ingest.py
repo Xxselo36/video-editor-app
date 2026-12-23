@@ -72,6 +72,13 @@ def leader():
     ld.stop(grace_s=5)
 
 
+def _at_work(ld) -> bool:
+    """A worker is still at it. It says first what came of its task, then
+    books what the attempt cost and clears up: a test that looks at the
+    costs, or for what isn't in them, waits for its end."""
+    return any(ex.running() for ex in ld._executors.values())
+
+
 def _settle(ld, timeout=15.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -79,7 +86,8 @@ def _settle(ld, timeout=15.0):
         ld.finalize_once()
         s = ts()
         if (not any(s.counts(k)[0] or s.counts(k)[1]
-                    for k in ("ingest", "render")) and not s.unfinalized()):
+                    for k in ("ingest", "render")) and not s.unfinalized()
+                and not _at_work(ld)):
             return
         time.sleep(0.02)
     raise AssertionError(f"queue didn't settle: {ts().queued()} "
@@ -1036,9 +1044,19 @@ def _until_waiting(ld, tid):
         ld.finalize_once()
         t = ts().get(tid)
         if t.provider_waits or t.finalized_at:
+            assert _wait_for(lambda: not _at_work(ld))
             return t
         time.sleep(0.02)
     raise AssertionError(f"still under way: {t}")
+
+
+def _of_modal(job_id) -> dict:
+    """What a job pays Modal for: time, and the data it sent."""
+    booked = store.get(job_id).costs
+    assert "wall_s_analyze" in booked        # (its attempt is in there)
+    return {k: v for k, v in booked.items()
+            if k.startswith(("modal_", "usd_modal", "usd_egress"))
+            and k != "modal_failed"}
 
 
 @pytest.mark.parametrize("exc", [
@@ -1065,9 +1083,12 @@ def test_a_call_modal_doesnt_take_waits_for_free(leader, analysis, modal_on,
     assert ts().breaker("modal").failures == 1
     got = store.get(job.id)
     assert (got.status, got.stage) == ("processing", "queued")
-    assert "modal_s" not in (got.costs or {})
+    assert _of_modal(job.id) == {}
     _settle(leader)
     assert ts().get(tid).state == "succeeded"
+    # Paid for once: the call that was served.
+    sent = sum(store.get(job.id).media_bytes.values())
+    assert _of_modal(job.id)["modal_egress_bytes"] == sent
     assert ts().breaker("modal").failures == 0
     assert not accounts.get_usage(job.id)["refunded"]
     assert [e["kind"] for e in _events()] == ["analysis_done"]
@@ -1083,7 +1104,7 @@ def test_a_call_modal_never_starts_waits_for_free(leader, analysis, modal_on,
     t = _until_waiting(leader, tid)
     assert (t.state, t.error_code) == ("queued", taskq.PROVIDER_MODAL)
     assert modal_on.cancelled_ids == ["fc-fake0"]
-    assert "modal_s" not in (store.get(job.id).costs or {})
+    assert _of_modal(job.id) == {}
 
 
 @pytest.mark.parametrize("outcome", [
@@ -1675,13 +1696,7 @@ def test_spend_limit_on_modal_holds(leader, analysis, modal_on, r2):
         return _full_result(output_dir)
     job, tid = _r2_upload_job(r2)
     analysis["plan"] = [hit_limit]
-    for _ in range(50):
-        leader.dispatch_once()
-        leader.finalize_once()
-        if ts().get(tid).provider_waits:
-            break
-        time.sleep(0.02)
-    t = ts().get(tid)
+    t = _until_waiting(leader, tid)
     assert t.error_code == taskq.PROVIDER_ANTHROPIC and t.provider_waits == 1
     assert ts().breaker("anthropic").state(time.time()) == "open"
     # The result isn't used, but it was stored: Modal bills it all the same.

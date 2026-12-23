@@ -41,6 +41,13 @@ def _settled(job_id: str, status: str, timeout=10.0) -> bool:
                      and job_id not in M._active_jobs, timeout)
 
 
+def _costs(job_id: str) -> dict:
+    """The job's costs with its first export in them: they are booked when
+    the stage ends (costs.tracking), just after the job says "done"."""
+    assert _wait_for(lambda: "wall_s_render" in store.get(job_id).costs)
+    return store.get(job_id).costs
+
+
 class AuthError(Exception):
     """Same class name as modal.exception.AuthError."""
 
@@ -214,7 +221,7 @@ def test_render_r2_gets_keys_and_commits_outputs(client, modal_r2):
     assert (got.social_caption, got.output_path) == ("cap", None)
     # What it stored left Modal, which bills it: each file once (9:16 is
     # the primary's).
-    assert got.costs["modal_egress_bytes"] == 7 + 2 + 3 + 4 + 4
+    assert _costs(job.id)["modal_egress_bytes"] == 7 + 2 + 3 + 4 + 4
     d = client.get(f"/jobs/{job.id}").json()
     assert d["has_output"] and d["outputs"][:3] == ["primary", "9:16", "1:1"]
     assert store.gc_all() == []
@@ -449,7 +456,7 @@ def test_local_fallback_uploads_to_the_same_keys(client, r2, llm, monkeypatch,
                                    p + "thumb.jpg", p + "hook_2.mp4"])
     assert M.media.size(p + "primary.mp4") == 8
     # Uploaded from here: nothing left Modal.
-    assert not any("egress" in k for k in got.costs)
+    assert not any("egress" in k for k in _costs(job.id))
     assert got.hook_clips == [{"key": "hook_2", "title": "B", "reason": "r",
                                "start": 1.0, "end": 2.0}]
     # (removed in the worker's finally, just after the status write)

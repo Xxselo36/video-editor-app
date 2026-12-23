@@ -379,6 +379,13 @@ class Day:
         """How often this video was handed out."""
         return sum(i == job_id for _at, i in self.handed)
 
+    def sent(self) -> set[float]:
+        """The bytes from Modal to our storage each of them is charged
+        (one a call, _result). Asked for again and again, it pays for the
+        call that was served, and for that one only."""
+        return {store.get(i).costs.get("modal_egress_bytes", 0)
+                for i in self.jobs}
+
 
 @pytest.fixture
 def world(day, monkeypatch):
@@ -428,6 +435,7 @@ def test_twenty_minutes_away_cost_nobody_a_video(world, who, after):
     # The outage, and what 100 videos take at 20 at once (14 min), and no
     # long time until somebody notices that it is over.
     assert world.longest() < 45 * MIN
+    assert world.sent() == {1}
 
 
 def test_exports_wait_while_modal_is_away(world):
@@ -439,6 +447,7 @@ def test_exports_wait_while_modal_is_away(world):
     world.run(3 * HOUR)
     assert world.lost() == []
     assert world.longest() < 30 * MIN
+    assert world.sent() == {1}
 
 
 # ── a long line ──────────────────────────────────────────────────────
