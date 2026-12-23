@@ -1,7 +1,7 @@
 """What the routes of ordering, changing, cancelling and withdrawing share.
 
-Used by backend/orders_api.py, change_api.py, contract_api.py,
-admin_contracts.py and admin_credits.py:
+Used by backend/orders_api.py, change_api.py, contract_api.py and the
+owner's admin_accounts.py, admin_contracts.py and admin_credits.py:
 
     router = contract_deps.router()
 
@@ -23,10 +23,11 @@ and says so, it never swallows a declaration.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from backend import auth, billing, uploads
 from backend.admin_api import NO_STORE, _NoStore
@@ -35,10 +36,11 @@ from backend.auth import User
 # Bigger than any form of ours; the app's own limit is 1 MB.
 MAX_BODY_BYTES = 64 * 1024
 # Declarations an hour of one sender: an account, or the address of the
-# connection (a household or an office can share one). And a day about one
-# e-mail address, whoever sends them: its owner gets a mail each time.
+# connection (a household or an office can share one).
 SENDERS = uploads.RateLimit(10, 3600.0)
-ABOUT = uploads.RateLimit(30, 86400.0)
+# Receipts a day to one address that was typed into the public forms,
+# whoever sent them.
+RECEIPTS = uploads.RateLimit(10, 86400.0)
 
 
 async def require_billing() -> None:
@@ -63,6 +65,21 @@ def refuse(status: int, code: str, **params: Any) -> HTTPException:
 def bad_field(name: str, **limits: Any) -> HTTPException:
     """400 invalid_payload that names the field, never what was typed."""
     return refuse(400, "invalid_payload", field=name, **limits)
+
+
+def not_built() -> HTTPException:
+    """501 while a part has only its skeleton. Nothing may be on sale before
+    the last of these is gone."""
+    return refuse(501, "not_available")
+
+
+def pdf(filename: str, content: bytes, *, inline: bool = False) -> Response:
+    """A PDF as an answer. Its name is ours, never typed; X-Content-SHA256
+    lets the browser check that it has the whole file."""
+    return Response(content, media_type="application/pdf", headers={
+        **NO_STORE, "X-Content-SHA256": hashlib.sha256(content).hexdigest(),
+        "Content-Disposition": f"{'inline' if inline else 'attachment'}; "
+                               f'filename="{filename}"'})
 
 
 async def json_body(request: Request) -> dict[str, Any]:
@@ -109,18 +126,18 @@ def sender(request: Request) -> str:
 def check_sender(request: Request, user: User | None) -> None:
     """429 when this sender declared too often. Asked before the form is
     read, so it says nothing about whom it is about."""
-    _limited(SENDERS, f"u:{user.id}" if user else f"ip:{sender(request)}")
-
-
-def check_about(email_norm: str) -> None:
-    """429 when too many declarations named this e-mail address today."""
-    _limited(ABOUT, email_norm)
-
-
-def _limited(limit: uploads.RateLimit, who: str) -> None:
-    if not limit.allow(who):
+    if not SENDERS.allow(f"u:{user.id}" if user
+                         else f"ip:{sender(request)}"):
         raise HTTPException(429, "too_many_requests", headers={
-            **NO_STORE, "Retry-After": str(int(limit.window))})
+            **NO_STORE, "Retry-After": str(int(SENDERS.window))})
+
+
+def receipt_allowed(email_norm: str) -> bool:
+    """May one more receipt go to this typed address today? Anybody can
+    type a stranger's into the forms again and again. Only the mail is
+    held back then, never the declaration: a refusal would let a stranger
+    keep a customer from cancelling."""
+    return RECEIPTS.allow(email_norm)
 
 
 # Joiners some scripts need inside a word; every other invisible character
@@ -161,6 +178,6 @@ def text_field(body: dict[str, Any], name: str, *, limit: int,
 
 
 def _reset_for_tests() -> None:
-    for limit in (SENDERS, ABOUT):
+    for limit in (SENDERS, RECEIPTS):
         with limit._lock:
             limit._events.clear()

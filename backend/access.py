@@ -256,13 +256,18 @@ def _access_refusal(user: User | None) -> HTTPException | None:
     return None
 
 
-def check(user: User | None, action: str) -> None:
+def check(user: User | None, action: str,
+          job_id: str | None = None) -> None:
     """May paid work `action` (see the module doc) start now for `user`
     (D9)? With the gate on: 401 auth_required without a sign-in (also
     while accounts are off: fail closed, D4), no_access_error() when
     nothing grants access; in shadow the refusal is only recorded (an
     access_shadow event: action, code, who); off: nothing. The service
-    user is never refused. Blocking (identity, accounts database)."""
+    user is never refused. Blocking (identity, accounts database).
+
+    `job_id`: the video an export or a span belongs to; its exports were
+    paid with its upload, so they outlive the plan (ORDERS, design 18).
+    Not looked at yet."""
     mode = gate()
     if mode == "off":
         return

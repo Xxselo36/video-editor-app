@@ -34,8 +34,11 @@ Two rules everything rests on:
 Rows are dicts: times Unix seconds, booleans True / False, the JSON
 columns (texts, ticks, numbers, attachments) parsed. Reads by account see
 the current mode only (accounts.test_mode: a sandbox key's rows stay
-apart from the live ones). Lock order, everywhere: user:<id>, then
-sub:<id>.
+apart from the live ones).
+
+Locks, everywhere in this order: user:<id>, then sub:<id>, then rows. A
+transaction that moves an order and touches its contract calls lock_tx
+first; the other way round two of them can wait for each other.
 
 Nothing here logs: the rows hold names, addresses and what was ordered.
 """
@@ -284,14 +287,19 @@ def ever_ordered(user_id: str) -> bool:
         "kind = ? LIMIT 1", (user_id, accounts.test_mode(), "new")))
 
 
-def orders_due(now: float, limit: int = 50) -> list[dict[str, Any]]:
-    """Orders the minute loop should look at, the longest waiting first."""
-    return _due("orders", now, limit)
+def orders_due(now: float, kinds: tuple[str, ...] = ORDER_KINDS,
+               limit: int = 50) -> list[dict[str, Any]]:
+    """Orders the minute loop should look at (next_at has come), the longest
+    waiting first. `kinds`: a new contract is backend/orders.py's, a
+    change backend/plan_change.py's."""
+    return _due("orders", now, limit, kind=tuple(kinds))
 
 
-def _due(table: str, now: float, limit: int) -> list[dict[str, Any]]:
-    mode = {} if table == "mails" else {"test_mode": accounts.test_mode()}
-    where, args = _where(mode)
+def _due(table: str, now: float, limit: int, **conditions: Any
+         ) -> list[dict[str, Any]]:
+    if table != "mails":
+        conditions["test_mode"] = accounts.test_mode()
+    where, args = _where(conditions)
     rows = accounts._read(
         f"SELECT * FROM {table} WHERE next_at IS NOT NULL AND next_at <= ?"
         + (f" AND {where}" if where else "")
@@ -370,6 +378,18 @@ def contract_of(user_id: str, conn: Any = None) -> dict[str, Any] | None:
 
 def _sub_lock(conn: Any, sub_id: str) -> None:
     accounts._xact_lock(conn, f"sub:{sub_id}")
+
+
+def lock_tx(conn: Any, *, user_id: str | None = None,
+            sub_id: str | None = None) -> None:
+    """Take an account's and a contract's lock for this transaction, in the
+    one order that can't deadlock. First thing in every transaction that
+    moves an order and its contract together. (Postgres; SQLite writes
+    one transaction at a time anyway.)"""
+    if user_id:
+        accounts._xact_lock(conn, f"user:{user_id}")
+    if sub_id:
+        _sub_lock(conn, sub_id)
 
 
 def follow_tx(conn: Any, row: dict[str, Any], *, why: str | None = None,
@@ -534,8 +554,10 @@ def end_tx(conn: Any, sub_id: str, *, at: float, reason: str
     """The contract is over at `at`: it grants nothing any more, and a
     change that was booked or waits for its payment falls away. When the
     paid month is undone with it (UNDONE), its orders are closed for the
-    same reason. None when it was over already: the first reason
-    stays."""
+    same reason. One that was paid and never started is closed whatever
+    the reason (it would keep the account from ordering again), and is a
+    case for the owner unless its money goes back anyway. None when the
+    contract was over already: the first reason stays."""
     _sub_lock(conn, sub_id)
     contract = _update(conn, "contracts", sub_id, {"ended_at": None}, {
         "plan": None, "ended_at": at, "end_reason": reason})
@@ -549,6 +571,12 @@ def end_tx(conn: Any, sub_id: str, *, at: float, reason: str
         elif reason in UNDONE:
             order_move(order["id"], ("paid", "done"), "closed", conn=conn,
                        ended_at=at, end_reason=reason)
+        elif order["state"] == "paid":
+            order_move(order["id"], "paid", "closed", conn=conn, ended_at=at,
+                       end_reason="contract_over")
+            case_add("not_unlocked", key=order["id"],
+                     user_id=order["user_id"], order_id=order["id"],
+                     subscription_id=sub_id, conn=conn)
     return contract
 
 
@@ -575,10 +603,15 @@ def contracts_ended(limit: int = 50) -> list[dict[str, Any]]:
 
 
 def last_undone(user_id: str) -> float | None:
-    """When a contract of this account was last undone (withdrawn, or paid
-    back in full): the pause before ordering again counts from here."""
+    """When this account last had a contract or a change to a bigger plan
+    undone after it had started (withdrawn, or paid back in full): the
+    pause before ordering again counts from here. An order that was never
+    paid and a smaller plan that hadn't begun don't count."""
     ends = [c["ended_at"] for c in contracts_of(user_id)
             if c["ended_at"] and c["end_reason"] in UNDONE]
+    ends += [o["ended_at"] for o in orders_of(user_id)
+             if o["kind"] == "upgrade" and o["active_at"] and o["ended_at"]
+             and o["end_reason"] in UNDONE]
     return max(ends, default=None)
 
 
@@ -680,8 +713,9 @@ def refund_by_stripe(stripe_refund: str) -> dict[str, Any] | None:
             if stripe_refund else None)
 
 
-def refunds_of(order_id: str) -> list[dict[str, Any]]:
-    return _select("refunds", {"order_id": order_id},
+def refunds_of(order_id: str, conn: Any = None) -> list[dict[str, Any]]:
+    """What goes back or went back of an order's payments, oldest first."""
+    return _select("refunds", {"order_id": order_id}, conn=conn,
                    tail="ORDER BY created_at, id")
 
 

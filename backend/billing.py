@@ -122,6 +122,13 @@ class BillingProviderError(Exception):
         self.status = status
         self.detail = detail
 
+    @property
+    def outage(self) -> bool:
+        """Stripe didn't answer, is down, or has had too many calls of ours:
+        nothing is decided and nobody else gets an answer now either. The
+        minute loop stops asking for this round (contract_loop.py)."""
+        return self.status in (0, 429) or self.status >= 500
+
 
 class AlreadySubscribed(Exception):
     def __init__(self, portal_url: str | None):
@@ -305,8 +312,9 @@ def _stripe_request(method: str, path: str,
     one every call has a fresh key. Stripe keeps the first answer to a key
     for at least 24 hours, a 500 included, and refuses the key with other
     parameters (docs.stripe.com/api/idempotent_requests). So: no answer
-    (status 0) → repeat with the same key; an answer that is an error →
-    look whether the object exists, then the next key."""
+    (status 0), or 409 because the first call is still running → repeat
+    with the same key; any other error → look whether the object exists,
+    then the next key."""
     url = _api_url(path)
     method = method.upper()
     headers = {

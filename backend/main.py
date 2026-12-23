@@ -103,6 +103,11 @@ from backend import accounts, auth, billing, costs, db, media, observability
 # Phase 2 (backend plan §5): who may start paid work, the per-account
 # cost guard, the owner's admin API.
 from backend import access, admin_api, guard  # noqa: E402
+# Phase 3, behind the billing switch: ordering, changing and ending a
+# contract, and the owner's side of it.
+from backend import (admin_accounts, admin_contracts,  # noqa: E402
+                     admin_credits, change_api, contract_api, contract_loop,
+                     orders, orders_api)
 from backend import doc as edit_doc  # noqa: E402
 from backend import captions_v2  # noqa: E402
 from backend import font_subset  # noqa: E402
@@ -1149,6 +1154,7 @@ async def lifespan(app_: FastAPI):
               f"({auth.production()})", flush=True)
     if billing.enabled() and not queue:
         threading.Thread(target=billing.reconcile_loop, daemon=True).start()
+        threading.Thread(target=contract_loop.loop, daemon=True).start()
     yield
     if queue and _LEADER is not None:
         # SHUTDOWN: no new dispatches; running local tasks get the grace
@@ -4425,6 +4431,9 @@ class _QueueOps:
             task_leader.Periodic("media GC", _GC_TICK_S, run_media_gc),
             task_leader.Periodic("billing reconcile", billing._SYNC_EVERY_S,
                                  _reconcile_once, first_s=60.0),
+            task_leader.Periodic("contracts", contract_loop.PERIOD_S,
+                                 contract_loop.run_once,
+                                 first_s=contract_loop.PERIOD_S),
             task_leader.Periodic("queue stats", 300.0, _queue_stats_log,
                                  first_s=300.0),
         ]
@@ -6345,7 +6354,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     refusal = _doc_state_refusal(job)
     if refusal is not None:
         raise refusal
-    access.check(user, "span")
+    access.check(user, "span", job_id)
     try:
         span = span_tx.parse(payload, job.duration)
     except span_tx.SpanError as e:
@@ -6734,7 +6743,10 @@ def me(user: User | None = Depends(current_user)):
     something grants access. While the gate or the owner list needs it,
     the e-mail is the Clerk-verified identity (`user.email_verified`),
     looked up once CLEO_IDENTITY_TTL_S has passed; the first sign-in
-    with an approved address starts its beta grant."""
+    with an approved address starts its beta grant.
+
+    Phase 3, additive and only with billing on: the account's order and
+    contract (backend/orders.py me_fields)."""
     if user is None:
         return {"auth_enabled": False}
     on, reason = billing.status()
@@ -6769,6 +6781,10 @@ def me(user: User | None = Depends(current_user)):
         out["subscription"] = accounts.subscription_public(sub)
         if ent is not None:
             out["comp"] = ent.source == "comp"
+        # The order and the contract. Never fails the answer: the editor's
+        # media token is in it, too.
+        out.update(billing._guarded(
+            "me", lambda: orders.me_fields(user, ent)) or {})
     out.update(access.me_fields(user, ent))
     return out
 
@@ -7425,6 +7441,12 @@ def admin_sentry_test(x_admin_token: str = Header(default="")):
 # The owner's admin API (backend/admin_api.py: the dashboard's overview,
 # beta list, users, videos), behind the owner's sign-in or the token.
 app.include_router(admin_api.router)
+# Orders, changes of plan, cancelling and withdrawing, and the owner's side
+# of them: 404 billing_disabled on every route while billing is off
+# (backend/contract_deps.py).
+for _part in (orders_api, change_api, contract_api, admin_contracts,
+              admin_credits, admin_accounts):
+    app.include_router(_part.router)
 
 
 @app.delete("/jobs/{job_id}")
@@ -9486,7 +9508,7 @@ def post_render(job_id: str, payload: dict,
     # Paid work needs access when it starts (D9): every export, the
     # instant one of a speculative render too (the access gate: 403
     # no_access, backend/access.py).
-    access.check(user, "render")
+    access.check(user, "render", job_id)
     rules = _ExportRules(user)
     rules.meet(rules.none_left(job), "render")
     # UX11 rules only for the v2 export sheet; without the marker the

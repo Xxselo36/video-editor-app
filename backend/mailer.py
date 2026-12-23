@@ -144,8 +144,9 @@ def quoted(text: str) -> str:
 
 
 # ── one text, three shapes ───────────────────────────────────────────
-# Blocks: ("h1" | "h2" | "p" | "li", text), ("row", label, text), and
-# ("link", text, address). contract_pdf.render takes the same ones.
+# Blocks: ("h1" | "h2" | "p" | "li", text), ("row", label, text), ("link",
+# text, address) and ("break",): a new page, in a mail nothing.
+# contract_pdf.render takes the same ones.
 
 Block = tuple[str, ...]
 
@@ -155,6 +156,8 @@ def as_text(blocks: Iterable[Block]) -> str:
     out: list[str] = []
     before = ""
     for kind, *parts in blocks:
+        if kind == "break":
+            continue
         line = {"li": lambda: f"- {parts[0]}",
                 "row": lambda: f"{parts[0]}: {parts[1]}",
                 "link": lambda: f"{parts[0]}: {parts[1]}",
@@ -177,6 +180,8 @@ def as_html(blocks: Iterable[Block], lang: str = "de") -> str:
             "link": 'p style="margin:16px 0"'}
     out = []
     for kind, *parts in blocks:
+        if kind == "break":
+            continue
         text = [html.escape(p) for p in parts]
         body = {"li": lambda: f"&bull; {text[0]}",
                 "row": lambda: f"{text[0]}: <strong>{text[1]}</strong>",

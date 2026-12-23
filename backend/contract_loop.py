@@ -1,0 +1,87 @@
+"""The contracts' minute loop: what an event, a page or an answer didn't
+get done is done here, again and again, until it is.
+
+A webhook can come late, twice or never, Stripe or the mail service can be
+down, this process can die between two steps. Every step is therefore
+written down first (next_at on its row) and repeated from here: mails that
+aren't out, orders nobody paid, declared ends Stripe doesn't have yet,
+refunds, changes of plan that wait for the bank.
+
+Runs in the leader only (backend/main.py _QueueOps.periodic, "contracts",
+every minute); without the task queue there is one process, and a thread
+of it runs loop(). Two of them side by side for a moment (a deploy) do no
+harm: every step is a claim or a compare-and-set.
+
+Nothing happens while billing is off.
+"""
+from __future__ import annotations
+
+import logging
+import time
+
+from backend import (billing, declarations, mailer, orders, plan_change,
+                     refunds, stripe_setup)
+
+PERIOD_S = 60.0
+# One run holds the leader's maintenance thread (the media GC and the
+# nightly backup wait for it), so it ends by then and goes on next minute.
+BUDGET_S = 40.0
+# In this order: a mail that gets out unlocks an order; a subscription has
+# to end before its refund goes.
+PARTS = (mailer, orders, plan_change, declarations, refunds, stripe_setup)
+
+
+def run_once(now: float | None = None) -> dict[str, int]:
+    """One round: every part's run_due(now, until), which does what is due,
+    one row after the other, until time.monotonic() reaches `until`, and
+    says how many rows it got done.
+
+    A part keeps a failure with its row (next_at, tries) and goes on with
+    the next; only when Stripe is out (BillingProviderError.outage) it
+    lets that through, and the round ends: the others would only wait for
+    the same silence. Anything else that gets out of a part is a bug: one
+    ERROR line, and the other parts still run."""
+    if not billing.enabled():
+        return {}
+    now = time.time() if now is None else now
+    until = time.monotonic() + BUDGET_S
+    done: dict[str, int] = {}
+    for part in PARTS:
+        name = part.__name__.rpartition(".")[2]
+        if time.monotonic() >= until:
+            break
+        try:
+            n = int(part.run_due(now, until) or 0)
+        except billing.BillingProviderError as e:
+            if e.outage:
+                print(f"[contracts] {name}: Stripe doesn't answer "
+                      f"({e.status}), again in a minute", flush=True)
+                break
+            _error(f"{name} failed: Stripe {e.status}")
+            continue
+        except Exception as e:
+            _error(f"{name} failed: {type(e).__name__}")
+            continue
+        if n:
+            done[name] = n
+    if done:
+        print("[contracts] " + ", ".join(
+            f"{name} {n}" for name, n in done.items()), flush=True)
+    return done
+
+
+def loop() -> None:
+    """Daemon thread of a deployment without the task queue (started by
+    main.lifespan, like billing.reconcile_loop)."""
+    while True:
+        time.sleep(PERIOD_S)
+        try:
+            run_once()
+        except Exception as e:
+            _error(f"the loop failed: {type(e).__name__}")
+
+
+def _error(line: str) -> None:
+    """The class or a status, never a message: Stripe's quote ids."""
+    print(f"[contracts] {line}", flush=True)
+    logging.getLogger("backend.contracts").error(f"[contracts] {line}")
