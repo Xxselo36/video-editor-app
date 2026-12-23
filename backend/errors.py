@@ -127,12 +127,16 @@ JOB_WARNINGS: dict[str, str] = {
 
 # ── audio warnings (job.audio_warnings) ──────────────────────────────
 # From the ffmpeg volumedetect pre-check (backend/pipeline.py
-# _precheck_audio). Nothing here claims a fix the pipeline doesn't make.
+# _precheck_audio), and of the recording as a whole: a film copied only in
+# part (pipeline.end_is_missing). Nothing here claims a fix the pipeline
+# doesn't make.
 
 AUDIO_WARNINGS: dict[str, str] = {
     "audio_silent": "Audio looks silent — check your microphone is on and not muted.",
     "audio_quiet": "Audio is very quiet — speak closer to the microphone for best results.",
     "audio_clipping": "Audio is clipping at peaks — recording too loud, distortion likely.",
+    "video_incomplete": "The file is incomplete: the end of the video is missing. "
+                        "Please copy it again and upload it once more.",
 }
 
 # The English sentences jobs analysed before UX5 stored (and the code

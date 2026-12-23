@@ -455,6 +455,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Akunmu sudah memakai banyak daya pemrosesan. Kamu bisa mengunggah dan mengekspor video lagi mulai {time}. Mengedit dan mengunduh tetap bisa dilakukan.",
   "app.warnings.scriptUnsupported": "Teks untuk aksara bahasa ini belum tersedia.",
   "app.warnings.smartcamFailed": "Pelacakan pembicara tidak berhasil untuk video ini, jadi video dipotong di bagian tengah.",
+  "app.warnings.videoIncomplete": "Filenya tidak lengkap, bagian akhirnya hilang. Salin ulang videonya, lalu unggah lagi.",
   "app.audio.silent": "Audio tampak senyap — periksa apakah mikrofon menyala dan tidak dibisukan.",
   "app.audio.quiet": "Audio sangat pelan — lain kali bicaralah lebih dekat ke mikrofon.",
   "app.audio.clipping": "Audio pecah di puncaknya — rekaman terlalu keras, kemungkinan ada distorsi.",

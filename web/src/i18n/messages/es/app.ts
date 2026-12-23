@@ -455,6 +455,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Tu cuenta usó mucha capacidad de procesamiento. Podrás volver a subir y exportar videos a partir de {time}. Editar y descargar sigue funcionando.",
   "app.warnings.scriptUnsupported": "Los subtítulos aún no están disponibles para la escritura de este idioma.",
   "app.warnings.smartcamFailed": "El seguimiento del hablante no funcionó en este vídeo, así que se recortó por el centro.",
+  "app.warnings.videoIncomplete": "El archivo está incompleto: falta el final. Vuelve a copiar el video y súbelo otra vez.",
   "app.audio.silent": "El audio parece estar en silencio: comprueba que el micrófono esté encendido y no silenciado.",
   "app.audio.quiet": "El audio es muy bajo: la próxima vez habla más cerca del micrófono.",
   "app.audio.clipping": "El audio satura en los picos: la grabación está demasiado alta y habrá distorsión.",

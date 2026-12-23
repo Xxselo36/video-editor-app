@@ -455,6 +455,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Hesabın çok fazla işlem gücü kullandı. {time} itibarıyla yeniden video yükleyip dışa aktarabilirsin. Düzenleme ve indirme çalışmaya devam ediyor.",
   "app.warnings.scriptUnsupported": "Bu dilin yazı sistemi için altyazılar henüz kullanılamıyor.",
   "app.warnings.smartcamFailed": "Konuşmacı takibi bu videoda çalışmadı, bu yüzden video ortadan kırpıldı.",
+  "app.warnings.videoIncomplete": "Dosya eksik, videonun sonu yok. Videoyu yeniden kopyala ve tekrar yükle.",
   "app.audio.silent": "Ses sessiz görünüyor — mikrofonunun açık olduğunu ve sessize alınmadığını kontrol et.",
   "app.audio.quiet": "Ses çok kısık — bir dahaki sefere mikrofona daha yakın konuş.",
   "app.audio.clipping": "Ses tepe noktalarında patlıyor — kayıt çok yüksek, bozulma olabilir.",

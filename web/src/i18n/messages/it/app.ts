@@ -455,6 +455,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Il tuo account ha usato molta potenza di calcolo. Potrai di nuovo caricare ed esportare video da {time}. Modifica e download funzionano ancora.",
   "app.warnings.scriptUnsupported": "I sottotitoli non sono ancora disponibili per la scrittura di questa lingua.",
   "app.warnings.smartcamFailed": "Il tracciamento di chi parla non ha funzionato per questo video, quindi è stato ritagliato al centro.",
+  "app.warnings.videoIncomplete": "Il file è incompleto: manca la fine. Copia di nuovo il video e caricalo un’altra volta.",
   "app.audio.silent": "L'audio sembra muto: controlla che il microfono sia acceso e non silenziato.",
   "app.audio.quiet": "L'audio è molto basso: la prossima volta parla più vicino al microfono.",
   "app.audio.clipping": "L'audio satura sui picchi: la registrazione è troppo alta, probabile distorsione.",

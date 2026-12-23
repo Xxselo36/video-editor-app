@@ -11,7 +11,8 @@
  *   clips (edit_segments) as in the editor's preview mode. A project on
  *   the v1 engine, or without a doc, says under the frame that its
  *   captions come with the export; one in a language without captions
- *   says that (captions-ui/noCaptions).
+ *   says that (captions-ui/noCaptions). A film that was copied only in
+ *   part says so before either.
  * - Each segment plays at its clip's speed, as in the editor (the file
  *   has the clips' volume and fades, not their speed).
  * - Only a preview that shows the stored timeline plays (jobPoll
@@ -34,6 +35,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useT } from "@/i18n";
 import { useMediaUrl } from "@/lib/api";
+import { audioWarningText } from "@/lib/errors";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import CaptionLayer from "@/features/captions-ui/CaptionLayer";
 import { useCaptionsV2 } from "@/features/captions-ui/flag";
@@ -114,6 +116,8 @@ export default function PreviewVideo({
   const captions = previewCaptions(doc, optIn, !!job.captions_off);
   // None, and it isn't for want of a style picked: the language has none.
   const noneFor = captions === null && doc && doc !== "none" ? noCaptionsText(doc.doc.language, t, lang) : null;
+  // Copied only in part: said here, where its short length is seen first.
+  const cutOff = job.audio_warning_codes?.includes("video_incomplete");
   // The doc with the style an export draws now, for the caption layer.
   const store = useMemo(
     () =>
@@ -183,7 +187,11 @@ export default function PreviewVideo({
         ) : null
       }
       note={
-        captions === "after" ? (
+        cutOff ? (
+          <p className={s.note} data-note="2" data-testid="preview-incomplete">
+            {audioWarningText("video_incomplete", t)}
+          </p>
+        ) : captions === "after" ? (
           <p className={s.note} data-note data-testid="preview-captions-after">
             {t("app.preview.captionsAfter")}
           </p>

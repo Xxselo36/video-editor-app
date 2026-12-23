@@ -455,6 +455,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Dein Konto hat viel Rechenleistung genutzt. Neue Uploads und Exporte gehen ab {time} wieder. Bearbeiten und Herunterladen funktionieren weiter.",
   "app.warnings.scriptUnsupported": "Untertitel sind für die Schrift dieser Sprache noch nicht verfügbar.",
   "app.warnings.smartcamFailed": "Die Sprecher-Verfolgung hat bei diesem Video nicht funktioniert, daher wurde es mittig zugeschnitten.",
+  "app.warnings.videoIncomplete": "Die Datei ist nicht vollständig, das Ende fehlt. Kopiere das Video neu und lade es noch einmal hoch.",
   "app.audio.silent": "Der Ton scheint stumm zu sein – prüf, ob dein Mikrofon an und nicht stummgeschaltet ist.",
   "app.audio.quiet": "Der Ton ist sehr leise – sprich beim nächsten Mal näher am Mikrofon.",
   "app.audio.clipping": "Der Ton übersteuert an Spitzen – die Aufnahme ist zu laut, Verzerrungen sind wahrscheinlich.",

@@ -453,6 +453,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Sua conta usou muita capacidade de processamento. Você poderá enviar e exportar vídeos novamente a partir de {time}. Editar e baixar continuam funcionando.",
   "app.warnings.scriptUnsupported": "Ainda não há legendas para a escrita deste idioma.",
   "app.warnings.smartcamFailed": "O rastreamento de quem fala não funcionou neste vídeo, então ele foi cortado pelo centro.",
+  "app.warnings.videoIncomplete": "O arquivo está incompleto: falta o final. Copie o vídeo de novo e envie outra vez.",
   "app.audio.silent": "O áudio parece mudo — verifique se o microfone está ligado e não silenciado.",
   "app.audio.quiet": "O áudio está muito baixo — fale mais perto do microfone da próxima vez.",
   "app.audio.clipping": "O áudio está estourando nos picos — a gravação está alta demais, é provável que haja distorção.",

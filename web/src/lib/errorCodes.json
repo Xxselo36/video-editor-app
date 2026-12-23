@@ -42,7 +42,8 @@
   "audio_warnings": [
     "audio_clipping",
     "audio_quiet",
-    "audio_silent"
+    "audio_silent",
+    "video_incomplete"
   ],
   "stages": [
     "analyze.captions",

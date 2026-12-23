@@ -455,6 +455,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Je account heeft veel rekenkracht gebruikt. Vanaf {time} kun je weer video's uploaden en exporteren. Bewerken en downloaden werken gewoon.",
   "app.warnings.scriptUnsupported": "Ondertitels zijn nog niet beschikbaar voor het schrift van deze taal.",
   "app.warnings.smartcamFailed": "Het volgen van de spreker werkte niet voor deze video, dus is hij in het midden bijgesneden.",
+  "app.warnings.videoIncomplete": "Het bestand is niet compleet, het einde ontbreekt. Kopieer de video opnieuw en upload hem nog een keer.",
   "app.audio.silent": "Het geluid lijkt stil — controleer of je microfoon aan staat en niet gedempt is.",
   "app.audio.quiet": "Het geluid is erg zacht — spreek de volgende keer dichter bij de microfoon.",
   "app.audio.clipping": "Het geluid vervormt op pieken — de opname is te hard, vervorming is waarschijnlijk.",

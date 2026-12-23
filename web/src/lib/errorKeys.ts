@@ -96,6 +96,7 @@ export const AUDIO_WARNING_KEYS: Record<string, MessageKey> = {
   audio_clipping: "app.audio.clipping",
   audio_quiet: "app.audio.quiet",
   audio_silent: "app.audio.silent",
+  video_incomplete: "app.warnings.videoIncomplete",
 };
 
 /** job.stage: where a running job is. */

@@ -70,6 +70,8 @@ export type SeedOptions = {
   doc_version?: number;
   /** review_speech: the language heard in the video ("th": its doc has no captions). */
   language?: string;
+  /** review_speech: notes on the recording (job.audio_warnings). */
+  warnings?: ("audio_quiet" | "audio_silent" | "audio_clipping" | "video_incomplete")[];
   /** Review seeds: words of the doc that say something else, by their index. */
   texts?: Record<number, string>;
   /** false: no first-frame poster (an analysis from before UT5). */
@@ -481,9 +483,9 @@ export class Stub {
       | "landscape.webm"
       | "audio.m4a"
       | "silent.mp4"
+      | "silent.webm"
       | "short.mp4",
   ): Promise<Buffer> {
-      | "silent.webm"
     const r = await this.api.get(`/_test/media/${name}`, { timeout: 240_000 });
     expect(r.ok(), `media ${name}`).toBeTruthy();
     return r.body();

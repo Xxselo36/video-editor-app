@@ -455,6 +455,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Ton compte a utilisé beaucoup de puissance de calcul. Tu pourras de nouveau importer et exporter des vidéos à partir de {time}. Modifier et télécharger restent possibles.",
   "app.warnings.scriptUnsupported": "Les sous-titres ne sont pas encore disponibles pour l'écriture de cette langue.",
   "app.warnings.smartcamFailed": "Le suivi de l'intervenant n'a pas fonctionné pour cette vidéo, elle a donc été recadrée au centre.",
+  "app.warnings.videoIncomplete": "Le fichier est incomplet\u00a0: il manque la fin. Copie à nouveau la vidéo et importe-la encore une fois.",
   "app.audio.silent": "Le son semble muet — vérifie que ton micro est allumé et non coupé.",
   "app.audio.quiet": "Le son est très faible — parle plus près du micro la prochaine fois.",
   "app.audio.clipping": "Le son sature dans les pics — l'enregistrement est trop fort, une distorsion est probable.",

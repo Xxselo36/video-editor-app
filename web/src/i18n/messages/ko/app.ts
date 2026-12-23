@@ -452,6 +452,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "이 계정이 처리 용량을 많이 사용했어요. {time}부터 다시 업로드하고 내보낼 수 있어요. 편집과 다운로드는 계속 이용할 수 있어요.",
   "app.warnings.scriptUnsupported": "이 언어의 문자에는 아직 자막을 사용할 수 없어요.",
   "app.warnings.smartcamFailed": "이 동영상에서는 화자 추적이 되지 않아 가운데를 기준으로 잘랐어요.",
+  "app.warnings.videoIncomplete": "파일이 완전하지 않아 끝부분이 빠져 있어요. 동영상을 다시 복사해서 한 번 더 업로드해 주세요.",
   "app.audio.silent": "소리가 없는 것 같아요. 마이크가 켜져 있고 음소거되지 않았는지 확인하세요.",
   "app.audio.quiet": "소리가 매우 작아요. 다음에는 마이크에 더 가까이서 말해 주세요.",
   "app.audio.clipping": "최고점에서 소리가 찢어져요. 녹음이 너무 커서 왜곡이 생길 수 있어요.",

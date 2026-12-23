@@ -56,7 +56,8 @@ def test_catalogue_shape():
                  "no_access", "usage_limit"):
         assert code in cat["errors"], code
     assert cat["warnings"] == ["script_unsupported", "smartcam_failed"]
-    assert cat["audio_warnings"] == ["audio_clipping", "audio_quiet", "audio_silent"]
+    assert cat["audio_warnings"] == ["audio_clipping", "audio_quiet", "audio_silent",
+                                     "video_incomplete"]
     for stage in ("analyze.normalize", "analyze.transcribe", "analyze.cleanup",
                   "analyze.cuts", "analyze.smartcam", "analyze.captions",
                   "analyze.done", "render.prepare", "render.captions",

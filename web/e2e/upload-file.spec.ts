@@ -1,7 +1,7 @@
 /**
  * The picked file itself: gone in the middle of the upload, still in the
- * cloud, without a sound track, a photo with a video's name, or one of
- * several dropped at once. Each used to look like
+ * cloud, without a sound track, a photo with a video's name, one of
+ * several dropped at once, or copied only in part. Each used to look like
  * something else (a lost connection, an endless "Preparing video…", a
  * refusal after gigabytes had gone up) or like nothing at all.
  */
@@ -12,6 +12,7 @@ import type { Page } from "@playwright/test";
 import { chooseFile, JOBS, openWithStorage } from "./support/app";
 import { API } from "./support/env";
 import { expect, test } from "./support/fixtures";
+import { openRefine, openVorschau, TOUR_DONE, vorschau } from "./support/vorschau";
 
 // (The parts go to a server of the test: another origin than the policy knows.)
 test.use({ bypassCSP: true });
@@ -204,4 +205,13 @@ test("several files dropped at once: the video of them, and only one", { tag: ["
   await expect(screen(page)).toHaveAttribute("data-screen", "pick");
   await drop([photo, { name: "notizen.pdf", type: "application/pdf", bytes: [1] }]);
   await expect(page.getByTestId("start-pick-error")).toHaveText("That's not a video. Pick a video file.");
+});
+
+test("a film copied only in part: said on its page and in the editor", TAG, async ({ page, stub }) => {
+  const job = await stub.seed("review_speech", { warnings: ["video_incomplete"] });
+  const TEXT = "The file is incomplete: the end is missing. Copy the video again and upload it once more.";
+  await openVorschau(page, job.id, { storage: TOUR_DONE });
+  await expect(vorschau(page).getByTestId("preview-incomplete")).toHaveText(TEXT, { timeout: 15_000 });
+  await openRefine(page, job.id);
+  await expect(page.getByTestId("ed-audio-warning")).toContainText(TEXT);
 });

@@ -68,6 +68,8 @@ Test API (only this script registers it; never part of the backend):
                        "th": its doc is built for it, without captions),
               texts ({index: text}, review seeds: words of the doc that
                        say something else, e.g. {"4": "CO₂"}),
+              warnings (review_speech: job.audio_warnings, e.g.
+                       ["video_incomplete"]),
               format_warning (e.g. "smartcam_failed", UX6),
               filmstrip (false: a job from before UX7b — none until GET
                        /jobs/{id}/filmstrip makes it from the stored proxy),
@@ -1416,7 +1418,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             clip = clip or "speech"
             job = create(opts, TIKTOK, "tiktok_3_mistakes.mp4" if name == "review_speech"
                          else "interview_cut_final.mp4", tiktok)
-            seed_review(job, clip, orientation, with_doc=opts.get("doc", True) is not False,
+            seed_review(job, clip, orientation, opts.get("warnings"),
+                        with_doc=opts.get("doc", True) is not False,
                         with_poster=opts.get("poster", True) is not False,
                         ai_cuts=opts.get("ai_cuts"), extra_words=opts.get("extra_words"),
                         filmstrip=fs, whisper_times=opts.get("whisper_times") is True,

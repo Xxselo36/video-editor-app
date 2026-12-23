@@ -304,6 +304,7 @@ describe("the reasons the start screens give (PR1 §0: no dashes on a redesigned
 describe("warnings and stages", () => {
   it("words audio warning codes; older text passes through", () => {
     expect(audioWarningText("audio_quiet", tDe)).toBe(tDe("app.audio.quiet"));
+    expect(audioWarningText("video_incomplete", tDe)).toMatch(/^Die Datei ist nicht vollständig, das Ende fehlt\./);
     expect(audioWarningText("Audio is odd.", tDe)).toBe("Audio is odd.");
   });
 

@@ -496,6 +496,8 @@ export const enApp = {
   "app.errors.usageLimit": "Your account has used a lot of processing power. New uploads and exports work again from {time}. Editing and downloads still work.",
   "app.warnings.scriptUnsupported": "Captions aren't available for this language's script yet.",
   "app.warnings.smartcamFailed": "Speaker tracking didn't work for this video, so it was centre-cropped.",
+  // A film that was copied only in part: a note in the editor and under the Vorschau's frame
+  "app.warnings.videoIncomplete": "The file is incomplete: the end is missing. Copy the video again and upload it once more.",
   "app.audio.silent": "Audio looks silent — check that your microphone is on and not muted.",
   "app.audio.quiet": "Audio is very quiet — speak closer to the microphone next time.",
   "app.audio.clipping": "Audio is clipping at peaks — the recording is too loud, expect distortion.",

@@ -453,6 +453,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "このアカウントは処理能力を多く使用しました。新しいアップロードと書き出しは {time} から再び利用できます。編集とダウンロードは引き続き利用できます。",
   "app.warnings.scriptUnsupported": "この言語の文字では、字幕はまだ利用できません。",
   "app.warnings.smartcamFailed": "この動画では話者の追跡がうまくいかなかったため、中央でトリミングしました。",
+  "app.warnings.videoIncomplete": "ファイルが不完全で、最後の部分がありません。動画をもう一度コピーして、アップロードし直してください。",
   "app.audio.silent": "音声が無音のようです。マイクがオンで、ミュートになっていないか確認してください。",
   "app.audio.quiet": "音声がとても小さいです。次回はマイクに近づいて話してください。",
   "app.audio.clipping": "音声のピークが割れています。録音レベルが大きすぎ、歪みが生じる可能性があります。",

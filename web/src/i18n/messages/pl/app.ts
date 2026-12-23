@@ -455,6 +455,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.errors.usageLimit": "Twoje konto zużyło dużo mocy obliczeniowej. Przesyłanie i eksport filmów znów zadziałają od {time}. Edycja i pobieranie nadal działają.",
   "app.warnings.scriptUnsupported": "Napisy nie są jeszcze dostępne dla pisma tego języka.",
   "app.warnings.smartcamFailed": "Śledzenie mówiącego nie zadziałało w tym wideo, więc zostało ono przycięte do środka.",
+  "app.warnings.videoIncomplete": "Plik jest niekompletny, brakuje końcówki. Skopiuj film jeszcze raz i prześlij go ponownie.",
   "app.audio.silent": "Dźwięk wydaje się wyciszony — sprawdź, czy mikrofon jest włączony i niewyciszony.",
   "app.audio.quiet": "Dźwięk jest bardzo cichy — następnym razem mów bliżej mikrofonu.",
   "app.audio.clipping": "Dźwięk przesterowuje w szczytach — nagranie jest za głośne, możliwe zniekształcenia.",

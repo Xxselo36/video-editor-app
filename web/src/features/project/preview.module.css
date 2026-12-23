@@ -46,7 +46,7 @@
 .root:has([data-note]) {
   --note: 30px;
 }
-/* (two sentences on two lines: a language without captions) */
+/* (two sentences on two lines: a language without captions, half a film) */
 .root:has([data-note="2"]) {
   --note: 48px;
 }
