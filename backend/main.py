@@ -4722,6 +4722,9 @@ def _record_refusal(where: str, exc: BaseException, user: User | None,
             "size_gb": _gb(size) if size else None,
             "seconds": round(float(seconds), 1) if seconds else None,
             "who": _who(user), **_INFLIGHT.counts()}
+        if code == "server_busy":
+            data["cause"] = ("sign_in" if isinstance(
+                exc, access.IdentityUnknown) else "queue")
         if isinstance(exc, DiskRefusal):
             data.update(free_gb=_gb(exc.free), reserved_gb=_gb(exc.reserved),
                         need_gb=_gb(exc.need))
@@ -7318,9 +7321,9 @@ def limits_in_effect() -> dict[str, Any]:
     return out
 
 
-_REFUSAL_FIELDS = ("where", "code", "status", "size_gb", "seconds",
-                   "free_gb", "reserved_gb", "need_gb", "n_upload",
-                   "n_analyze", "n_render", "who")
+_REFUSAL_FIELDS = ("where", "code", "cause", "status", "size_gb",
+                   "seconds", "free_gb", "reserved_gb", "need_gb",
+                   "n_upload", "n_analyze", "n_render", "who")
 
 
 def _disk_of(path: Path) -> dict[str, Any]:

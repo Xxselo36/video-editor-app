@@ -401,6 +401,8 @@ mit dem Secret `CLEO_ADMIN_TOKEN`; das Log zeigt nur Zahlen und Codes).
 | `DISK: … server_storage_full`, `ROOM: … does not fit` | das Volume (`CLEO_TMP_ROOT`) ist für das Video zu klein | Railway-Volume vergrößern, oder `CLEO_TMP_ROOT` auf die Container-Platte legen (DEPLOY.md 10.6) |
 | `RATE: … too_many_uploads` | `CLEO_UPLOAD_INITS_PER_HOUR` erreicht (Standard 20 Upload-Starts pro Stunde und Besucher: multipart init, presign und `POST /jobs` mit Datei) | gehäuft von wenigen Absendern: Missbrauch, nichts tun; sonst Limit anheben |
 | `QUEUE: … server_busy` | mehr als `CLEO_MAX_QUEUE` Analysen warten (mit Warteschlange: der Wert unter „limits in effect“, mit Modal standardmäßig 200) | `CLEO_MAX_RUNNING_INGEST` / Queue prüfen |
+| `SIGN-IN: … server_busy` | der Anmeldedienst (Clerk) konnte die Adresse eines Kontos nicht bestätigen; die Warteschlange war **nicht** voll | die Zeile `clerk` unter „provider keys“ ansehen. Nicht `ok`: `CLERK_SECRET_KEY` auf Railway prüfen. `ok`: Clerk war kurz weg, nichts tun |
+| `BUSY: … server_busy without a cause` | ältere Einträge (bis Ende Dezember 2026): welche der beiden Ursachen es war, steht noch nicht dabei | nichts |
 | `SPEND CAP: … beta_full_today` | der Tagesdeckel `CLEO_SPEND_CAP_USD_PER_DAY` ist erreicht — mit `CLEO_COST_GUARD=on` die Notbremse `CLEO_BREAKER_USD_PER_DAY` | siehe „Tagesdeckel für Ausgaben“, „Geschlossene Beta (Phase 2)“ und `/status` `spend_cap` |
 | `LEAK?: …` | Upload-Plätze ohne Worker, älter als 10 min | verfallen nach `CLEO_UPLOAD_ENTRY_TTL_S` (2 h) von selbst |
 
