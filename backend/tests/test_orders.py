@@ -51,6 +51,12 @@ def refunds_of(o: dict) -> list[tuple]:
             for r in contracts.refunds_of(o["id"])]
 
 
+def asked_about_payment(api) -> int:
+    """Calls about checkout sessions (the loop's other parts have calls of
+    their own)."""
+    return len([p for p in api.paths() if "/checkout/sessions" in p])
+
+
 def alive(api) -> list[str]:
     return [s["id"] for s in api.subs.values() if s["status"] == "active"]
 
@@ -270,10 +276,10 @@ def test_unpaid_ends_after_24_hours_not_before(shop, api, order, click, clock,
     assert got["session_over"] and got["next_at"] is None
     with pytest.raises(AssertionError, match="nobody can pay"):
         api.pay()
-    n = len(api.calls)
+    n = asked_about_payment(api)
     clock.forward(3600)
     minute()
-    assert len(api.calls) == n                  # nothing left to ask
+    assert asked_about_payment(api) == n        # nothing left to ask
     assert client.post("/billing/orders/pay", headers=bearer()).json()[
         "code"] == "no_order"
     assert click().status_code == 200           # and may order again
@@ -798,9 +804,9 @@ def test_when_the_loop_asks(shop, api, order, clock):
     o = order()
     start, asked = clock.now, []
     while clock.now < start + 86400 + 300:
-        n = len(api.paths("GET"))
+        n = asked_about_payment(api)
         minute()
-        if len(api.paths("GET")) > n:
+        if asked_about_payment(api) > n:
             asked.append(round((clock.now - start) / 60))
         clock.forward(60)
     assert asked[:7] == [2, 5, 10, 30, 60, 120, 180]
