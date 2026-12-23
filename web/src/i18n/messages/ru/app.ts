@@ -137,7 +137,6 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBody": "В этом периоде у тебя осталось {left} мин, а этому видео нужно {needed} мин.",
   "app.paywall.quotaBodyUnknown": "Это видео длиннее, чем минуты, оставшиеся у тебя в этом периоде.",
   "app.paywall.seePlans": "Посмотреть тарифы",
-  "app.paywall.upgrade": "Повысить тариф",
   "app.paywall.close": "Не сейчас",
   "app.billing.minutesLeft": "Осталось {n} мин в этом периоде",
   "app.billing.betaMinutesLeft": "Осталось {left} из {total} мин беты",

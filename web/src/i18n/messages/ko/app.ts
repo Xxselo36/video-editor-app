@@ -135,7 +135,6 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBody": "이번 기간에 {left}분 남았어요 — 이 영상에는 {needed}분이 필요해요.",
   "app.paywall.quotaBodyUnknown": "이 영상은 이번 기간에 남은 이용 시간보다 길어요.",
   "app.paywall.seePlans": "요금제 보기",
-  "app.paywall.upgrade": "요금제 업그레이드",
   "app.paywall.close": "나중에",
   "app.billing.minutesLeft": "이번 기간 {n}분 남음",
   "app.billing.betaMinutesLeft": "베타 이용 시간 {total}분 중 {left}분 남음",

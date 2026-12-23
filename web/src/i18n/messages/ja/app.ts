@@ -135,7 +135,6 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBody": "今期間の残りは{left}分ですが、この動画には{needed}分必要です。",
   "app.paywall.quotaBodyUnknown": "この動画は、今期間の残り時間より長いです。",
   "app.paywall.seePlans": "プランを見る",
-  "app.paywall.upgrade": "プランをアップグレード",
   "app.paywall.close": "あとで",
   "app.billing.minutesLeft": "今期間の残り {n}分",
   "app.billing.betaMinutesLeft": "ベータの残り {left}分（{total}分中）",

@@ -138,7 +138,6 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBody": "इस अवधि में आपके पास {left} मिनट बचे हैं — इस वीडियो को {needed} मिनट चाहिए।",
   "app.paywall.quotaBodyUnknown": "यह वीडियो इस अवधि में आपके बचे हुए मिनटों से लंबा है।",
   "app.paywall.seePlans": "प्लान देखें",
-  "app.paywall.upgrade": "प्लान अपग्रेड करें",
   "app.paywall.close": "अभी नहीं",
   "app.billing.minutesLeft": "इस अवधि में {n} मिनट बचे",
   "app.billing.betaMinutesLeft": "बीटा के {total} में से {left} मिनट बचे",

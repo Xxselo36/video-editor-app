@@ -138,7 +138,6 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBody": "Te quedan {left} min en este periodo — este video necesita {needed} min.",
   "app.paywall.quotaBodyUnknown": "Este video dura más que los minutos que te quedan en este periodo.",
   "app.paywall.seePlans": "Ver planes",
-  "app.paywall.upgrade": "Mejorar plan",
   "app.paywall.close": "Ahora no",
   "app.billing.minutesLeft": "Te quedan {n} min en este periodo",
   "app.billing.betaMinutesLeft": "Te quedan {left} de {total} minutos de la beta",

@@ -138,7 +138,6 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBody": "Sisa menitmu di periode ini tinggal {left} menit — video ini butuh {needed} menit.",
   "app.paywall.quotaBodyUnknown": "Video ini lebih panjang dari sisa menitmu di periode ini.",
   "app.paywall.seePlans": "Lihat paket",
-  "app.paywall.upgrade": "Upgrade paket",
   "app.paywall.close": "Nanti saja",
   "app.billing.minutesLeft": "Sisa {n} menit di periode ini",
   "app.billing.betaMinutesLeft": "Sisa {left} dari {total} menit beta",

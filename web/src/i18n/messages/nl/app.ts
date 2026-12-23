@@ -138,7 +138,6 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBody": "Je hebt deze periode nog {left} min over — deze video heeft {needed} min nodig.",
   "app.paywall.quotaBodyUnknown": "Deze video is langer dan het aantal minuten dat je deze periode nog over hebt.",
   "app.paywall.seePlans": "Abonnementen bekijken",
-  "app.paywall.upgrade": "Abonnement upgraden",
   "app.paywall.close": "Niet nu",
   "app.billing.minutesLeft": "Nog {n} min over deze periode",
   "app.billing.betaMinutesLeft": "Nog {left} van {total} bètaminuten",

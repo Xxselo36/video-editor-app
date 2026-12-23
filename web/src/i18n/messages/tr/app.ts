@@ -138,7 +138,6 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBody": "Bu dönem {left} dk kaldı — bu video için {needed} dk gerekiyor.",
   "app.paywall.quotaBodyUnknown": "Bu video, bu dönem kalan dakikalarından daha uzun.",
   "app.paywall.seePlans": "Planları gör",
-  "app.paywall.upgrade": "Planı yükselt",
   "app.paywall.close": "Şimdi değil",
   "app.billing.minutesLeft": "Bu dönem {n} dk kaldı",
   "app.billing.betaMinutesLeft": "{total} beta dakikasından {left} kaldı",

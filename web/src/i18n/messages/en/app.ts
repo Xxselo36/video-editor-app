@@ -146,7 +146,6 @@ export const enApp = {
   "app.paywall.quotaBody": "You have {left} min left this period — this video needs {needed} min.",
   "app.paywall.quotaBodyUnknown": "This video is longer than the minutes you have left this period.",
   "app.paywall.seePlans": "See plans",
-  "app.paywall.upgrade": "Upgrade plan",
   "app.paywall.close": "Not now",
   "app.billing.minutesLeft": "{n} min left this period",
   "app.billing.betaMinutesLeft": "{left} of {total} beta minutes left",

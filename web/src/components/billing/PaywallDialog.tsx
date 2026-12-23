@@ -50,7 +50,7 @@ export function PaywallDialog({ paywall, onClose }: { paywall: Paywall; onClose:
             className="flex-1 rounded-xl px-4 py-3 text-center text-sm font-semibold"
             style={{ background: "var(--brand-solid)", color: "white" }}
           >
-            {t(quota ? "app.paywall.upgrade" : "app.paywall.seePlans")}
+            {t(me?.contract ? "app.account.changePlan" : "app.paywall.seePlans")}
           </Link>
         )}
         <button

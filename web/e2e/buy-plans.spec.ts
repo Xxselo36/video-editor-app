@@ -215,7 +215,7 @@ test.describe("every way to a plan", () => {
     await signedInCustomer(page, stub, "active", { id: "big", plan: "studio" });
     await expect((await refused()).getByRole("link")).toHaveCount(0);
     await signedInCustomer(page, stub, "active", { plan: "pro" });
-    await (await refused()).getByRole("link", { name: "Upgrade plan" }).click();
+    await (await refused()).getByRole("link", { name: "Change plan" }).click();
     await expect(page).toHaveURL(`${WEB}/app/account/plan`);
     await expect(page.getByRole("link", { name: "Continue with Studio" })).toBeVisible();
   });
