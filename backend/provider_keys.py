@@ -20,6 +20,11 @@ transcription of the editor and analyses that run on this box. The
 keys of the Modal analysis are a Modal secret (cleocuts-ai) this can't
 see.
 
+The sign-in service's key (CLERK, CLERK_SECRET_KEY: backend/identity.py
+asks with it who an account is) is checked the same way, by reading its
+instance's key set. It is no provider's: GET /status says a refused one
+as access_config (identity.refused), before anybody has signed in.
+
 stdlib only.
 """
 from __future__ import annotations
@@ -38,6 +43,10 @@ PROVIDERS: dict[str, dict[str, str]] = {
     "groq": {"env": "GROQ_API_KEY",
              "url": "https://api.groq.com/openai/v1/models"},
 }
+CLERK = "clerk"
+_KEYS = {**PROVIDERS,
+         CLERK: {"env": "CLERK_SECRET_KEY",
+                 "url": "https://api.clerk.com/v1/jwks"}}
 CHECK_EVERY_S = 3600.0
 TIMEOUT_S = 10.0
 STATES = ("ok", "missing", "rejected", "error", "unchecked")
@@ -57,7 +66,7 @@ def _headers(provider: str, key: str) -> dict[str, str]:
 def probe(provider: str, key: str) -> str:
     """One check of `key`: ok / rejected / error (never raises)."""
     req = urllib.request.Request(
-        PROVIDERS[provider]["url"],
+        _KEYS[provider]["url"],
         headers={**_headers(provider, key), "Accept": "application/json",
                  "User-Agent": "cleocuts-status"})
     try:
@@ -86,7 +95,7 @@ def _run(provider: str, key: str, fp: str,
                          at=time.monotonic(), running=False)
     if state == "rejected":
         import logging
-        line = (f"[keys] {PROVIDERS[provider]['env']} REJECTED by "
+        line = (f"[keys] {_KEYS[provider]['env']} REJECTED by "
                 f"{provider} (401/403) — set a valid key on Railway")
         print(line, flush=True)
         logging.getLogger("backend.provider_keys").error(line)
@@ -96,7 +105,7 @@ def state(provider: str, wait: bool = False,
           check: Callable[[str, str], str] | None = None) -> str:
     """The state of `provider`'s key (STATES). A check that is due
     starts in a background thread (`wait`: runs here instead)."""
-    key = os.environ.get(PROVIDERS[provider]["env"], "").strip()
+    key = os.environ.get(_KEYS[provider]["env"], "").strip()
     if not key:
         return "missing"
     fp = _fingerprint(key)
@@ -125,7 +134,7 @@ def state(provider: str, wait: bool = False,
 
 
 def states(wait: bool = False) -> dict[str, str]:
-    """{provider: state} of every provider."""
+    """{provider: state} of every provider (not the sign-in service's)."""
     return {p: state(p, wait=wait) for p in PROVIDERS}
 
 

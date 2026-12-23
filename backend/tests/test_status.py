@@ -372,17 +372,23 @@ def _urlopen(monkeypatch, outcome):
     (500, "error"), (urllib.error.URLError("dns"), "error"),
     (TimeoutError(), "error")])
 def test_the_key_check_costs_nothing(monkeypatch, outcome, state):
-    """Listing the provider's models: free, and a 401/403 says the key
-    is refused."""
+    """Listing the provider's models (the sign-in service: its key set):
+    free, and a 401/403 says the key is refused."""
     seen = _urlopen(monkeypatch, outcome)
     assert REAL_KEY_PROBE("anthropic", "sk-ant-k") == state
     assert REAL_KEY_PROBE("groq", "gsk_k") == state
-    a, g = seen
+    assert REAL_KEY_PROBE("clerk", "sk_k") == state
+    a, g, c = seen
     assert a.full_url == "https://api.anthropic.com/v1/models?limit=1"
     assert a.get_method() == "GET" and a.get_header("X-api-key") == "sk-ant-k"
     assert a.get_header("Anthropic-version") == "2023-06-01"
     assert g.full_url == "https://api.groq.com/openai/v1/models"
     assert g.get_header("Authorization") == "Bearer gsk_k"
+    assert c.full_url == "https://api.clerk.com/v1/jwks"
+    assert c.get_method() == "GET"
+    assert c.get_header("Authorization") == "Bearer sk_k"
+    # (Clerk and Groq refuse Python's default name whatever the key.)
+    assert all(r.get_header("User-agent") == "cleocuts-status" for r in seen)
 
 
 def test_key_states_hourly_in_the_background(monkeypatch):
@@ -488,6 +494,16 @@ def test_capacity_prints_the_limits_in_force_and_the_keys(client,
             "anonymous visitor, OPERATIONS.md)") in text
     assert "== provider keys (Railway) ==" in text
     assert "  anthropic: REJECTED by the provider (401/403)" in text
+    # The sign-in service's key: with accounts on.
+    monkeypatch.setenv("CLERK_ISSUER", "https://clerk.example.com")
+    monkeypatch.setenv("CLERK_SECRET_KEY", "sk-clerk-x")
+    provider_keys.state("clerk", wait=True)
+    body = client.get("/admin/capacity", headers=ADMIN).json()
+    assert body["keys"] == {"anthropic": "rejected", "groq": "missing",
+                            "clerk": "rejected"}
+    assert "sk-clerk-x" not in str(body)
+    assert ("  clerk: REJECTED by the provider (401/403)"
+            in "\n".join(_ops_inspect().report(body)))
     assert "  groq: MISSING (env var not set)" in text
     # without the queue: the WP1 slots, as before
     monkeypatch.delenv("CLEO_TASK_QUEUE")
