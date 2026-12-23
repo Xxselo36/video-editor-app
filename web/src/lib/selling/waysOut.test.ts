@@ -8,9 +8,9 @@ import { waysOut, type WaysOut } from "./waysOut";
 const NOW = Date.UTC(2026, 11, 23, 12);
 const daysAgo = (n: number) => new Date(NOW - n * 86_400_000).toISOString();
 
-const LIVE = { enabled: true, test_mode: false };
-const SANDBOX = { enabled: true, test_mode: true };
-const OFF = { enabled: false, test_mode: false };
+const LIVE = { enabled: true, testers_only: false };
+const TRIAL = { enabled: true, testers_only: true };
+const OFF = { enabled: false, testers_only: false };
 const auth = (over: Partial<{ loaded: boolean; failed: boolean; signedIn: boolean }> = {}) => ({
   loaded: true,
   failed: false,
@@ -106,8 +106,8 @@ describe("while plans are sold", () => {
   });
 });
 
-describe("while the server sells with a test key", () => {
-  const seen = (who: ReturnType<typeof auth>, me: MeState) => waysOut(SANDBOX, who, me, NOW);
+describe("while only testers can order", () => {
+  const seen = (who: ReturnType<typeof auth>, me: MeState) => waysOut(TRIAL, who, me, NOW);
 
   it("only who has ordered, signed in", () => {
     expect(seen(auth(), can)).toEqual(BOTH);

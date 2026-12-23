@@ -601,15 +601,15 @@ test.describe("the closed beta on the pages around the app", () => {
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   });
 
-  test("while the owner tries the sale with a test key: nobody else sees a plan or a price", TAG, async ({ page, stub }) => {
-    // The public answer says that plans are sold then; GET /me says to each
-    // account whether they are for it (backend/billing.py enabled_for).
+  test("before the owner has started the sale: nobody else sees a plan or a price", TAG, async ({ page, stub }) => {
+    // The public answer says that there are plans then (and who they are for);
+    // GET /me says it to each account (backend/billing.py enabled_for).
     await stub.closedBeta();
     let asked = 0;
     await page.route(`${API}/billing/config`, async (route) => {
       asked++;
       const plans = [{ id: "pro", name: "Pro", minutes: 240, price: 2999, price_formatted: "€29.99", currency: "EUR", interval: "month", available: true }];
-      await route.fulfill({ json: { enabled: true, enforce: false, test_mode: true, plans, sale: { open: true, reason: null } } });
+      await route.fulfill({ json: { enabled: true, enforce: false, test_mode: true, testers_only: true, plans, sale: { open: true, reason: null } } });
     });
     const nothingSold = async (path: string, there: Locator) => {
       asked = 0;

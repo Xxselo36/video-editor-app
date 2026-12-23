@@ -86,10 +86,13 @@ def test_a_key_without_the_right(shop, clock, capsys):
 
 
 def test_no_configuration_at_all(shop, clock):
+    """Nobody ever saved the portal's settings: one is made."""
     shop.stripe.configurations["bpc_x"] = {
         "id": "bpc_x", "active": True, "is_default": False, "features": {}}
     assert look(clock) == 1
-    assert contracts.case_get("portal_open", "none")
+    [made] = [c for c in shop.stripe.configurations if c != "bpc_x"]
+    assert features(shop, made)["subscription_update"]["enabled"] is False
+    assert contracts.cases() == []
 
 
 def test_stripe_is_down(shop, clock):

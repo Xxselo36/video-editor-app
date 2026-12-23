@@ -36,6 +36,7 @@ import os
 import re
 import threading
 import time
+from collections.abc import Iterator
 from datetime import date
 from typing import Any
 
@@ -43,7 +44,8 @@ from fastapi import HTTPException
 
 from backend import (accounts, billing, contract_deps, contract_math,
                      contract_pdf, contract_texts, contracts, identity,
-                     mail_texts, mailer, operator_data, refunds, terms_text)
+                     mail_texts, mailer, operator_data, refunds, sale_switch,
+                     terms_text)
 from backend.accounts import Entitlement
 from backend.admin_api import NO_STORE
 from backend.auth import User
@@ -68,8 +70,9 @@ def sale_problem(plan: str | None = None) -> str | None:
     page and again at the click; the sentences we show must be true for
     whoever orders:
 
-        paused      CLEO_SALE_PAUSED=1. Only this stops selling; billing
-                    itself stays on as long as anybody has a contract
+        paused      the owner's switch (set_sale), or CLEO_SALE_PAUSED=1.
+                    Only this stops selling; billing itself stays on as
+                    long as anybody has a contract
         operator    our name, address or phone is still a placeholder (a
                     sandbox key may sell with placeholders)
         mail        no mail service: no plan could ever start
@@ -77,21 +80,87 @@ def sale_problem(plan: str | None = None) -> str | None:
                     (contract_texts.rules_broken)
         terms       our terms aren't finished (terms_text.unfinished; a
                     sandbox key may sell with them)
+        stripe      Stripe makes no payment page yet (stripe_setup.problem)
         price_…     the price at Stripe (billing.price_problem)
     """
+    found = next(_problems(), None)
+    return found or (billing.price_problem(plan) if plan else None)
+
+
+def _problems() -> Iterator[str]:
+    live = not accounts.test_mode()
     if os.environ.get("CLEO_SALE_PAUSED", "").strip().lower() in (
-            "1", "true", "yes", "on"):
-        return "paused"
-    if not accounts.test_mode() and operator_data.missing():
-        return "operator"
+            "1", "true", "yes", "on") or live and sale_switch.paused():
+        yield "paused"
+    if live and operator_data.missing():
+        yield "operator"
     if not mailer.configured():
-        return "mail"
-    from backend import main  # main imports the routers
+        yield "mail"
+    from backend import main, stripe_setup  # both import this module
     if contract_texts.rules_broken(main._web_upload_cap_gb()):
-        return "rules"
-    if not accounts.test_mode() and terms_text.unfinished():
-        return "terms"
-    return billing.price_problem(plan) if plan else None
+        yield "rules"
+    if live and terms_text.unfinished():
+        yield "terms"
+    if stripe_setup.problem():
+        yield "stripe"
+
+
+# All that sale_block's `missing` can say; the dashboard has words for each
+# (web/src/features/admin/types.ts).
+SALE_MISSING = (
+    "operator", "mail", "rules", "terms", "stripe_setting_up", "stripe_key",
+    "stripe_rights", "stripe_managed", "stripe_terms", "stripe_account",
+    "stripe_page", "stripe_prices", "stripe_webhook", "stripe_settings",
+    "price_missing", "price_unknown", "price_tax", "price_currency",
+    "price_interval")
+
+
+def sale_block() -> dict[str, Any] | None:
+    """GET /admin/overview `sale`, once there is a key of Stripe's:
+    {mode: "test" | "live", state, started, missing, since}.
+
+    state: "missing" (what of `missing` is still to be done, SALE_MISSING:
+    sale_problem's reasons, Stripe's as "stripe_" and stripe_setup.problem,
+    stripe_settings when the key is none or only half of it is set by hand),
+    "ready" (the owner can start), "open", "paused"; with a sandbox key
+    "test" (nothing to start: only testers buy). started: it was, so with
+    something missing the sale stands still for everybody. since: when it
+    was started or paused."""
+    if not billing._env("STRIPE_SECRET_KEY"):
+        return None
+    from backend import stripe_setup
+    missing = [f"stripe_{stripe_setup.problem()}" if p == "stripe" else p
+               for p in _problems() if p != "paused"]
+    if billing.enabled():
+        missing += sorted({p for p in map(billing.price_problem,
+                                          billing.prices()) if p})
+    elif not stripe_setup.wanted():
+        missing.append("stripe_settings")
+    test = accounts.test_mode()
+    switch = sale_switch.read()
+    return {
+        "mode": "test" if test else "live",
+        "state": ("missing" if missing else "test" if test
+                  else "ready" if not sale_switch.started()
+                  else "open" if sale_problem() is None else "paused"),
+        "started": not test and sale_switch.started(),
+        "missing": missing,
+        "since": accounts.iso(switch.get("changed_at")),
+    }
+
+
+def set_sale(on: bool, by: str) -> dict[str, Any]:
+    """POST /admin/sale {open}: start the sale for everybody, pause it, go on
+    with it; sale_block then. 409 conflict {missing} while something is
+    missing, and with a sandbox key: there is nothing to start."""
+    block = sale_block()
+    if block is None or on and block["state"] not in (
+            "ready", "paused", "open") or accounts.test_mode():
+        raise contract_deps.refuse(409, "conflict",
+                                   missing=(block or {}).get("missing", []))
+    sale_switch.put(on, time.time(), by)
+    print(f"[billing] the sale is {'open' if on else 'paused'}", flush=True)
+    return sale_block() or {}
 
 
 def refuse_sale(plan: str) -> None:
@@ -223,10 +292,11 @@ _FIRST_LOOK_S = 120.0
 
 
 def _refuse_buyer(user: User) -> None:
-    """Who can't order now: everybody but the testers while a sandbox key
-    is set (a plan for the public test card number), and whoever has a
-    contract or has just paid for one: a second would be paid twice."""
-    if accounts.test_mode():
+    """Who can't order now: everybody but the testers before the sale has
+    started or with a sandbox key (a plan for the public test card number),
+    and whoever has a contract or has just paid for one: a second would be
+    paid twice."""
+    if billing.testers_only():
         # A tester named by address matches the verified primary address
         # only (accounts._listed): looked up now when stale.
         identity.resolve(user)
