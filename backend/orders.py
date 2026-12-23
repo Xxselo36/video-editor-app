@@ -38,10 +38,13 @@ import time
 from datetime import date
 from typing import Any
 
+from fastapi import HTTPException
+
 from backend import (accounts, billing, contract_deps, contract_math,
                      contract_pdf, contract_texts, contracts, identity,
                      mail_texts, mailer, operator_data, refunds, terms_text)
 from backend.accounts import Entitlement
+from backend.admin_api import NO_STORE
 from backend.auth import User
 
 # Why an order was closed (orders.end_reason).
@@ -220,7 +223,8 @@ def _refuse_buyer(user: User) -> None:
         # only (accounts._listed): looked up now when stale.
         identity.resolve(user)
         if not accounts.is_billing_tester(user.id, user.email):
-            raise contract_deps.refuse(403, "test_mode_testers_only")
+            raise HTTPException(403, {"code": "test_mode_testers_only"},
+                                headers=dict(NO_STORE))
     sub = accounts.open_subscription(user.id)
     pending = contracts.order_pending(user.id)
     if sub is None and (pending is None or pending["state"] == "open"):
