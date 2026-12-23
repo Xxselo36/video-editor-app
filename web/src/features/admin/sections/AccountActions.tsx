@@ -238,7 +238,8 @@ function DeleteQuestion({ user, onClose }: { user: UserRow; onClose: () => void 
       if (refusedWith(e, "bad_gateway")) setFailed(t("delete.stripe"));
       else if (refusedWith(e, "clerk_unavailable")) setFailed(t(ended(e) ? "delete.clerkEnded" : "delete.clerk"));
       else if (refusedWith(e, "not_deletable")) setFailed(t("delete.notHere"));
-      else setFailed(t("actionFailed"));
+      // (It may be gone: pressed again, the server says so.)
+      else setFailed(t(outcomeUnknown(e) ? "c.fail.unsure" : "actionFailed"));
     }
     setBusy(false);
   };
