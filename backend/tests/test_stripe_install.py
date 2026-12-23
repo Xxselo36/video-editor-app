@@ -210,6 +210,37 @@ def test_an_answer_gets_lost(stripe, clock, monkeypatch, call):
     assert stripe_store.webhook_secret() == hook["secret"]
 
 
+@pytest.mark.parametrize("call", [
+    "POST /v1/products", "POST /v1/prices", "POST /v1/webhook_endpoints"])
+def test_two_processes_at_once(stripe, clock, call):
+    """A deploy: the old leader and the new one are both at it."""
+    stripe.before(call, contract_loop.run_once)
+    minute(clock)
+    minute(clock, 300)
+    assert billing.enabled() and stripe_setup.problem() is None
+    assert len(stripe.products) == 3 and len(stripe.prices) == 3
+    [hook] = stripe.webhooks.values()
+    assert stripe_store.webhook_secret() == hook["secret"]
+
+
+def test_a_no_isnt_repeated_for_a_day(stripe, clock):
+    """Stripe gives the first answer to a key again, a 500 included."""
+    stripe.fail("POST /v1/webhook_endpoints", 402)
+    minute(clock)
+    assert stripe_setup.problem() == "webhook"
+    minute(clock, 300)
+    assert stripe_setup.problem() is None and len(stripe.webhooks) == 1
+
+
+def test_somebody_deletes_the_webhook(stripe, clock, monkeypatch):
+    minute(clock)
+    stripe.webhooks.clear()
+    monkeypatch.setitem(accounts.PLAN_CENTS, "pro", 3499)   # a deploy
+    minute(clock)
+    [hook] = stripe.webhooks.values()
+    assert stripe_store.webhook_secret() == hook["secret"]
+
+
 def test_a_price_without_the_tax_in_it_is_not_taken(stripe, clock):
     minute(clock)
     wrong = billing.prices()["pro"]
@@ -241,6 +272,20 @@ def test_another_price_in_the_code(stripe, clock, monkeypatch):
     fresh_process()
     minute(clock)
     assert billing.plan_for_price(old) == "pro"
+
+
+def test_what_fails_later_stops_no_sale(stripe, clock, monkeypatch):
+    minute(clock)
+    old = billing.prices()["pro"]
+    monkeypatch.setitem(accounts.PLAN_CENTS, "pro", 3499)
+    stripe.refuse("POST /v1/prices", 403)
+    minute(clock)
+    assert stripe_setup.problem() is None
+    assert "stripe" not in list(orders._problems())
+    assert billing.prices()["pro"] == old
+    stripe._refuse.clear()
+    minute(clock, 300)
+    assert billing.price_cents("pro") == 3499
 
 
 def test_other_events_in_the_code(stripe, clock, monkeypatch):

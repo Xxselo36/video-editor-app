@@ -9,7 +9,8 @@ again: what only a person can switch on in the Dashboard (Managed
 Payments, the address of the terms, the account itself) shows there and
 nowhere else. Until all of it works nothing is sold (orders.sale_problem,
 "stripe"), and the owner's dashboard says in plain words what is missing.
-Everything is looked up before it is made, so it may run again at any
+Everything is looked up before it is made, and made with a key that two
+processes (a deploy) or a second try share, so it may run again at any
 time. STRIPE_PRICE_… and STRIPE_WEBHOOK_SECRET in the environment win:
 what they name isn't made.
 
@@ -87,15 +88,15 @@ def _makes_webhook() -> bool:
 
 
 def problem() -> str | None:
-    """Why the payment page can't work yet, None once it was seen to:
-    setting_up (being done), key (401), rights (403), managed (Managed
-    Payments isn't on), terms (the address of our terms is missing),
-    account (Stripe hasn't activated it), page (Stripe refuses the page for
-    another reason), else the step that failed: prices, webhook."""
-    if not wanted():
-        return None
+    """Why the payment page can't work yet, None once it was seen to with
+    this key: setting_up (being done), key (401), rights (403), managed
+    (Managed Payments isn't on), terms (the address of our terms is
+    missing), account (Stripe hasn't activated it), page (Stripe refuses
+    the page for another reason), else the step that failed: prices,
+    webhook. What a later deploy wants changed doesn't stop a sale that
+    runs."""
     row = stripe_store.read()
-    if row.get("goal") == _goal():
+    if row.get("works") or not wanted():
         return None
     return row.get("problem") or "setting_up"
 
@@ -139,13 +140,27 @@ def install_due(now: float) -> bool:
         why = _why(step, e)
         if why != row.get("problem"):
             _error(f"Stripe isn't set up yet: {why} (Stripe {e.status})")
-        stripe_store.write(problem=why, tried=now)
+        stripe_store.write(problem=why, tried=now,
+                           attempt=row.get("attempt", 0) + 1)
         return False
-    stripe_store.write(goal=goal, problem=None, tried=None)
+    stripe_store.write(goal=goal, works=True, problem=None, tried=None)
     print("[billing] Stripe is set up: "
           f"{len(billing.prices())} plans, the webhook, a payment page "
           f"(test_mode={accounts.test_mode()})", flush=True)
     return True
+
+
+def _make(path: str, params: dict[str, Any], *what: Any) -> dict[str, Any]:
+    """Make something at Stripe. The Idempotency-Key names what is made and
+    what was there before: whoever makes the same now, or again because the
+    answer got lost, gets the same object, a webhook's secret included. An
+    answer that was a no counts up (Stripe repeats those, too)."""
+    digest = hashlib.sha256(json.dumps(
+        [path, params, *what], sort_keys=True).encode()).hexdigest()[:24]
+    attempt = stripe_store.read().get("attempt", 0) + 1
+    return billing._stripe_request("POST", path, params,
+                                   key=billing.request_key("setup", digest,
+                                                           attempt))
 
 
 def _why(step: str, e: billing.BillingProviderError) -> str:
@@ -172,10 +187,11 @@ def _price_ids(plan: str, cents: int) -> list[str]:
         "/v1/prices", product=product, active=active)]
     sold = next((p for p in has if _fits(p, cents)), None)
     if sold is None:
-        sold = billing._stripe_request("POST", "/v1/prices", {
+        sold = _make("/v1/prices", {
             "product": product, "currency": "eur", "unit_amount": cents,
             "recurring": {"interval": "month"}, "tax_behavior": "inclusive",
-            "metadata": {"plan": plan, "made_by": _MADE_BY}})
+            "metadata": {"plan": plan, "made_by": _MADE_BY}},
+            sorted(str(p["id"]) for p in has))
     return [str(sold["id"])] + [str(p["id"]) for p in has
                                 if p["id"] != sold["id"]]
 
@@ -198,7 +214,7 @@ def _product(plan: str) -> str:
     except billing.BillingProviderError as e:
         if e.status != 404:
             raise
-        billing._stripe_request("POST", "/v1/products", {
+        _make("/v1/products", {
             "id": product, "name": f"CleoCuts {billing.PLAN_NAMES[plan]}",
             "tax_code": TAX_CODE,
             "metadata": {"plan": plan, "made_by": _MADE_BY}})
@@ -229,14 +245,16 @@ def _webhook() -> None:
         if change:
             billing._stripe_request("POST", _endpoint(ours["id"]), change)
         return
-    new = billing._stripe_request("POST", "/v1/webhook_endpoints", {
+    new = _make("/v1/webhook_endpoints", {
         "url": url, "enabled_events": sorted(billing.EVENTS),
         "api_version": billing.STRIPE_API_VERSION,
-        "metadata": {"made_by": _MADE_BY}})
+        "metadata": {"made_by": _MADE_BY}}, stripe_store._name(),
+        row.get("webhook"))
     stripe_store.write(webhook=str(new["id"]),
                        webhook_secret=stripe_store.seal(str(new["secret"])))
     for old in has:
-        if (old.get("metadata") or {}).get("made_by") == _MADE_BY:
+        if (old["id"] != new["id"]
+                and (old.get("metadata") or {}).get("made_by") == _MADE_BY):
             billing._stripe_request("DELETE", _endpoint(old["id"]))
 
 
