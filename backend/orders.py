@@ -20,7 +20,8 @@ Every step reads Stripe itself and moves the order by compare-and-set
 all start the same step.
 
     place → create the checkout session → mail "order received"
-    sync → mark_paid → contract mail → unlock
+    sync → _paid → contract mail → unlock (or the whole PDF: saved)
+    sync → _money_back, when the order was over by then
     close (after 24 hours, or for a newer order) / shut (closed by a
     declaration)
 
@@ -283,7 +284,7 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
     ticks = check_click(shown, body.get("version"), body.get("ticks"))
     email = mail_address(user)
     # The account's row is there from here on: later its absence says that
-    # the account was deleted (deleted_account).
+    # the account was deleted (billing._ensure_account).
     accounts.ensure_user(user.id)
     texts = texts_to_store(shown)
     for _ in range(2):
