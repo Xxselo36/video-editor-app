@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cancelContract, NAME_MAX, REASON_MAX, receiptUrl, withdrawContract } from "./forms";
-import { contractSaved, currentOrder, fetchContract, getChangePage, getOrderPage, getTerms, hrefOf, payAgain, placeOrder } from "./orders";
+import { contractSaved, currentOrder, fetchContract, getChangePage, getOrderPage, hrefOf, payAgain, placeOrder } from "./orders";
 import { BLOCKED, EFFECTS, type OrderPage } from "./types";
 
 type Sent = { url: string; method: string; body: unknown };
@@ -86,17 +86,8 @@ describe("the contract as a file", () => {
   });
 });
 
-describe("the terms", () => {
-  it("are null while they aren't public, and an error stays one", async () => {
-    server(() => ({ version: "2026-12-22", sections: [] }));
-    expect(await getTerms()).toEqual({ version: "2026-12-22", sections: [] });
-    server(() => new Response(JSON.stringify({ detail: "not_available", code: "not_available", params: {} }), { status: 404 }));
-    expect(await getTerms()).toBeNull();
-    server(() => new Response("", { status: 503 }));
-    await expect(getTerms()).rejects.toMatchObject({ status: 503 });
-  });
-
-  it("links: a page of ours, or a file of the server's", () => {
+describe("a link in the server's words", () => {
+  it("is a page of ours, or a file of the server's", () => {
     vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "https://api.example.com");
     expect(["/terms#widerruf", "/billing/documents/terms.pdf"].map(hrefOf)).toEqual([
       "/terms#widerruf",

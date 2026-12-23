@@ -7,9 +7,9 @@
  */
 import type { PlanId } from "@/lib/account";
 import { track } from "@/lib/analytics";
-import { backendUrl, type ApiInit } from "@/lib/api";
-import { answer, ask, ownRefusal, post, Refusal } from "./ask";
-import type { Order, OrderPage, Placed, Terms, TickKey } from "./types";
+import { backendUrl } from "@/lib/api";
+import { answer, ask, ownRefusal, post } from "./ask";
+import type { Order, OrderPage, Placed, TickKey } from "./types";
 
 // ── the page and the click ───────────────────────────────────────────
 
@@ -84,20 +84,7 @@ export function saveFile(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-// ── the terms ────────────────────────────────────────────────────────
-
-/** The terms that count for paid plans; null while they aren't public (404:
- *  billing off, nothing on sale yet, a test key and no tester). The page
- *  keeps the beta's then. Works on the server too (`init`: how long Next
- *  keeps the answer). */
-export async function getTerms(init?: ApiInit): Promise<Terms | null> {
-  try {
-    return await ask<Terms>("/billing/terms", init);
-  } catch (e) {
-    if (e instanceof Refusal && e.status === 404) return null;
-    throw e;
-  }
-}
+// ── links in the server's words ──────────────────────────────────────
 
 /** The address of a link in the server's words: a page of ours stays as it
  *  is, a file is the server's ("/billing/documents/terms.pdf"). */

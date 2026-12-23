@@ -8,12 +8,14 @@
 import { useEffect } from "react";
 import * as owner from "@/features/admin/contracts";
 import { refreshMe, useBillingConfig, useMe } from "@/lib/account";
+import { authHeaders } from "@/lib/api";
 import { newToken } from "@/lib/selling/ask";
 import * as forms from "@/lib/selling/forms";
 import * as orders from "@/lib/selling/orders";
+import { getTerms } from "@/lib/selling/terms";
 import { useWaysOut } from "@/lib/selling/waysOut";
 
-const calls = { ...orders, ...forms, ...owner, newToken, refreshMe };
+const calls = { ...orders, ...forms, ...owner, authHeaders, getTerms, newToken, refreshMe };
 
 declare global {
   interface Window {
