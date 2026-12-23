@@ -260,11 +260,13 @@ def close(order_id: str, reason: str) -> str:
 
 
 def shut(order_id: str) -> bool:
-    """An order was closed by a declaration (cancelled or withdrawn before
-    the payment): make sure nobody can pay it any more, and if somebody
-    did in the same moment, end the subscription and give everything back
-    (design 6.5). True when that is settled (orders.session_over); else
-    the loop goes on with it. For a change of plan: plan_change.shut.
+    """An order was closed by somebody else before it was paid as far as we
+    knew (a declaration, contracts.end_tx): make sure nobody can pay it any
+    more, and if somebody did in the same moment, end the subscription and
+    give everything back (design 6.5). True when that is settled
+    (orders.session_over); else the loop goes on with it. For a change of
+    plan: plan_change.shut. Never for an order with paid_at: its money is
+    dealt with by whatever closed it.
 
     TODO (ORDERS)."""
     return False

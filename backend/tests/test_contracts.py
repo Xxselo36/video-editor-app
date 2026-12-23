@@ -424,6 +424,34 @@ def test_paid_but_over_before_it_started(shop, add_contract):
     assert [c["needs"] for c in contracts.cases()] == ["not_unlocked"]
 
 
+@pytest.mark.parametrize("reason,why", [("stripe", "contract_over"),
+                                        ("refunded", "refunded")])
+def test_over_before_we_knew_it_was_paid(shop, reason, why):
+    """The subscription ended before the event of its checkout came in: the
+    order can't start any more, and the loop looks after its money."""
+    order = open_order(at=time.time())
+    sub = shop.stripe.sub("sub_1", user="user_a", created=int(time.time()))
+    sub["metadata"]["order"] = order["id"]
+    billing.store_subscription(sub, "user_a", time.time())
+    end("sub_1", reason)
+    got = contracts.order_get(order["id"])
+    assert (got["state"], got["end_reason"], got["paid_at"]) == (
+        "closed", why, None)
+    assert [o["id"] for o in contracts.orders_due(time.time())] == [
+        order["id"]]
+    assert contracts.cases() == []
+
+
+def test_a_change_that_was_paid_but_not_started(shop, add_contract):
+    row = add_contract()
+    up = open_order(kind="upgrade", plan="studio", state="paid",
+                    subscription_id=row["subscription_id"])
+    end(row["subscription_id"], "stripe")
+    assert contracts.order_get(up["id"])["end_reason"] == "contract_over"
+    assert [(c["needs"], c["order_id"]) for c in contracts.cases()] == [
+        ("not_unlocked", up["id"])]
+
+
 def test_grant_refuses_a_contract_that_is_over(shop, add_contract):
     row = add_contract(notice=False)
     order = contracts.order_get(row["order_id"])
@@ -578,6 +606,31 @@ def test_ending_does_not_believe_a_refusal(shop, add_contract):
     with pytest.raises(billing.BillingProviderError):
         billing.end_now(row["subscription_id"], "withdrawn")
     assert plan_of() == "pro"
+
+
+def test_an_end_in_a_later_month_is_a_months_end(shop, add_contract, clock):
+    """cancel_at exactly where a month ends, or Stripe would bill a broken
+    one."""
+    from datetime import date, datetime, timezone
+    from backend import contract_math
+    clock.set(datetime(2027, 1, 31, 9, tzinfo=timezone.utc).timestamp())
+    row = add_contract()
+    sid = row["subscription_id"]
+    clock.set(row["period_end"] + 60)
+    shop.stripe.renew(sid)
+    billing.store_subscription(shop.stripe.subs[sid], "user_a", clock.now)
+    anchor = billing.cycle_anchor(sid)
+    assert anchor == row["period_start"]
+    item = shop.stripe.subs[sid]["items"]["data"][0]
+    at = contract_math.month_end(item["current_period_start"],
+                                 item["current_period_end"],
+                                 date(2027, 5, 1), anchor)
+    assert datetime.fromtimestamp(at, timezone.utc).isoformat() == (
+        "2027-05-31T09:00:00+00:00")
+    billing.end_at(sid, at, "cleo-cancel-d_1-1")
+    assert shop.stripe.subs[sid]["cancel_at"] == at
+    assert contracts.contract_get(sid)["ends_at"] == at
+    assert billing.cycle_anchor("sub_unknown") is None
 
 
 def test_the_payment_of_an_invoice(shop, add_contract):

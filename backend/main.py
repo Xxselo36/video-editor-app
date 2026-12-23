@@ -6354,7 +6354,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     refusal = _doc_state_refusal(job)
     if refusal is not None:
         raise refusal
-    access.check(user, "span", job_id)
+    access.check_video(user, "span", job_id)
     try:
         span = span_tx.parse(payload, job.duration)
     except span_tx.SpanError as e:
@@ -9505,7 +9505,7 @@ def post_render(job_id: str, payload: dict,
     # Paid work needs access when it starts (D9): every export, the
     # instant one of a speculative render too (the access gate: 403
     # no_access, backend/access.py).
-    access.check(user, "render", job_id)
+    access.check_video(user, "render", job_id)
     rules = _ExportRules(user)
     rules.meet(rules.none_left(job), "render")
     # UX11 rules only for the v2 export sheet; without the marker the

@@ -256,18 +256,13 @@ def _access_refusal(user: User | None) -> HTTPException | None:
     return None
 
 
-def check(user: User | None, action: str,
-          job_id: str | None = None) -> None:
+def check(user: User | None, action: str) -> None:
     """May paid work `action` (see the module doc) start now for `user`
     (D9)? With the gate on: 401 auth_required without a sign-in (also
     while accounts are off: fail closed, D4), no_access_error() when
     nothing grants access; in shadow the refusal is only recorded (an
     access_shadow event: action, code, who); off: nothing. The service
-    user is never refused. Blocking (identity, accounts database).
-
-    `job_id`: the video an export or a span belongs to; its exports were
-    paid with its upload, so they outlive the plan (ORDERS, design 18).
-    Not looked at yet."""
+    user is never refused. Blocking (identity, accounts database)."""
     mode = gate()
     if mode == "off":
         return
@@ -278,6 +273,18 @@ def check(user: User | None, action: str,
         _record_shadow(user, action, refusal.status_code, _code_of(refusal))
         return
     raise refusal
+
+
+def check_video(user: User | None, action: str, job_id: str) -> None:
+    """check() for work on a video that is there already: an export
+    ("render") or a span ("span"). Its exports were paid with its upload,
+    so with orders and contracts they outlive the plan; an upload doesn't
+    (POST /jobs and the upload routes ask check).
+
+    TODO (ORDERS, design 18): let the caller through when this upload was
+    charged to a plan, unless the order in force then ended as withdrawn
+    or refunded."""
+    check(user, action)
 
 
 def record_shadow(user: User | None, action: str, status: int,

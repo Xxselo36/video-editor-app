@@ -493,7 +493,9 @@ def test_reset_hooks_of_the_phase2_modules(monkeypatch):
     assert called == ["access", "guard"]
     assert set(conftest._RESETTABLE) == {
         "backend.identity", "backend.access", "backend.guard",
-        "backend.admin_api"}
+        "backend.admin_api",
+        # phase 3: the senders' limits, the lines said once
+        "backend.contract_deps", "backend.mailer"}
 
 
 def test_beta_rows_are_gone_in_the_next_test_1():

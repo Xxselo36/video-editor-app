@@ -551,29 +551,36 @@ def ending_tx(conn: Any, sub_id: str, ends_at: float
 
 def end_tx(conn: Any, sub_id: str, *, at: float, reason: str
            ) -> dict[str, Any] | None:
-    """The contract is over at `at`: it grants nothing any more, and a
-    change that was booked or waits for its payment falls away. When the
-    paid month is undone with it (UNDONE), its orders are closed for the
-    same reason. One that was paid and never started is closed whatever
-    the reason (it would keep the account from ordering again), and is a
-    case for the owner unless its money goes back anyway. None when the
-    contract was over already: the first reason stays."""
+    """The contract is over at `at`, and with it what hangs on it:
+
+      * it grants nothing any more; a change that was booked or waits for
+        the bank falls away;
+      * when the paid month is undone with it (UNDONE), its orders are
+        closed for the same reason;
+      * an order that never started is closed whatever the reason, or it
+        would keep the account from ordering again. Its money: known to
+        us ("paid") → a case for the owner, unless it goes back anyway;
+        not yet ("open") → the loop looks and gives it back
+        (orders.shut).
+
+    None when the contract was over already: the first reason stays."""
     _sub_lock(conn, sub_id)
     contract = _update(conn, "contracts", sub_id, {"ended_at": None}, {
         "plan": None, "ended_at": at, "end_reason": reason})
     if contract is None:
         return None
+    undone = reason in UNDONE
     for order in _select("orders", {"subscription_id": sub_id}, conn=conn):
-        if order["state"] == "booked" or (order["state"] == "open"
-                                          and order["kind"] != "new"):
-            order_move(order["id"], ("booked", "open"), "closed", conn=conn,
-                       ended_at=at, end_reason="contract_over")
-        elif reason in UNDONE:
-            order_move(order["id"], ("paid", "done"), "closed", conn=conn,
-                       ended_at=at, end_reason=reason)
-        elif order["state"] == "paid":
-            order_move(order["id"], "paid", "closed", conn=conn, ended_at=at,
-                       end_reason="contract_over")
+        state = order["state"]
+        if state == "closed" or (state == "done" and not undone):
+            continue
+        why = (reason if undone and (state in ("paid", "done")
+                                     or order["kind"] == "new")
+               else "contract_over")
+        moved = order_move(order["id"], state, "closed", conn=conn,
+                           ended_at=at, end_reason=why,
+                           next_at=time.time() if state == "open" else None)
+        if moved and state == "paid" and not undone:
             case_add("not_unlocked", key=order["id"],
                      user_id=order["user_id"], order_id=order["id"],
                      subscription_id=sub_id, conn=conn)

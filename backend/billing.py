@@ -943,6 +943,19 @@ def end_at(sub_id: str, at: float | None, key: str) -> None:
         _store(_sub_row(sub, known["user_id"], started))
 
 
+def cycle_anchor(sub_id: str) -> float | None:
+    """The moment Stripe counts a subscription's months from
+    (billing_cycle_anchor, in our stored copy): with it contract_math.
+    month_end finds the end of a later month to the second, also for a
+    contract that began on a 31st."""
+    sub = accounts.get_subscription(sub_id)
+    try:
+        raw = json.loads((sub or {}).get("raw_json") or "{}")
+        return accounts.parse_ts(raw.get("billing_cycle_anchor"))
+    except (ValueError, AttributeError):
+        return None
+
+
 def session_get(session_id: str, timeout: float = 15.0) -> dict[str, Any]:
     """A checkout session with its subscription and invoice as objects.
     status "open" / "complete" / "expired"; payment_status "paid"."""
