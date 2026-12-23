@@ -12,6 +12,9 @@ import { API } from "./support/env";
 import { expect, OWNER, signedIn, signedInCustomer, test, type Stub } from "./support/fixtures";
 import { openKnown, PHONE, read, SALE, saleOf, speak, tappable, visit } from "./support/selling";
 
+/** The build of the closed beta, which has no word about plans. */
+const BETA_BUILD = { tag: ["@auth", "@editor-v2"] };
+
 const main = (page: Page) => page.getByRole("main");
 const footer = (page: Page) => page.locator("footer");
 const dataLink = (page: Page, name = "Wo deine Daten liegen") => footer(page).getByRole("link", { name, exact: true });
@@ -39,6 +42,7 @@ test("the terms are the server's while plans are sold, word for word, and the be
   await stub.selling();
   await speak(page, "de");
   await openTerms(page, stub, "sold");
+  await expect(page).toHaveTitle(/^Terms – AGB/);
   const shown = (await main(page).locator("h1, h2, h3, h4, p, li").allInnerTexts()).map(read);
   const { version, sections } = await terms(stub);
   expect(version).toMatch(/^2026-/);
@@ -58,6 +62,7 @@ test("the terms are the server's while plans are sold, word for word, and the be
 
   await stub.closedBeta();
   await openTerms(page, stub, "beta");
+  await expect(page).toHaveTitle(/^Terms – Nutzungsbedingungen/);
   await expect(main(page)).toContainText("In der geschlossenen Beta zahlst du nichts.");
   await expect(main(page)).not.toContainText(/Widerruf|Stripe|29,99/);
   expect((await stub.api.get("/billing/terms")).status()).toBe(404);
@@ -107,6 +112,26 @@ test("where the data is: from the terms and from every legal page's footer", PHO
   await visit(page, "/imprint");
   await dataLink(page, "Where your data is").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Where your data is");
+});
+
+test("before the sale nobody finds that page, however slow the answer; never an empty one", BETA_BUILD, async ({ page }) => {
+  const config = `${API}/billing/config`;
+  const missing = page.getByRole("heading", { level: 1, name: "Page not found" });
+  let answer = () => {};
+  const later = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(config, async (route) => {
+    await later;
+    await route.continue();
+  });
+  await visit(page, "/data");
+  await expect(main(page).getByRole("link", { name: "Imprint" })).toBeVisible();
+  await expect(main(page)).not.toContainText(/data|plan/i);
+  answer();
+  await expect(missing).toBeVisible();
+  await page.unroute(config);
+  await page.route(config, (route) => route.abort());
+  await visit(page, "/data");
+  await expect(missing).toBeVisible();
 });
 
 test("the privacy policy says what an order leaves with us, who sends the mails, and for how long", SALE, async ({ page, stub }) => {

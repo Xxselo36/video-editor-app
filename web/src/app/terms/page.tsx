@@ -34,14 +34,16 @@ const soldTerms = cache(async (): Promise<Terms | null> => {
   }
 });
 
-export const generateMetadata: GenerateMetadata = async (props, parent) =>
-  pageMetadata({
+export const generateMetadata: GenerateMetadata = async (props, parent) => {
+  const sold = await soldTerms();
+  return pageMetadata({
     path: "/terms",
-    title: "Terms – Nutzungsbedingungen",
-    description: (await soldTerms())
+    title: sold ? "Terms – AGB" : "Terms – Nutzungsbedingungen",
+    description: sold
       ? "Terms of service of CleoCuts: plans, cancellation, the right of withdrawal, your content and how to report illegal content."
       : "Terms of service of CleoCuts (beta): your content and our rights to process it, prohibited content and how to report illegal content.",
   })(props, parent);
+};
 
 export default async function TermsPage() {
   const terms = await soldTerms();
