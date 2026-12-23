@@ -639,4 +639,10 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Menyimpan perubahan…",
   "app.preview.stillSaving": "Perubahan terakhirmu masih disimpan. Coba lagi sebentar lagi.",
   "app.preview.needsEditor": "Ekspor perubahan teksmu dari Sempurnakan.",
+  "app.captions.cantShow": "Teks video kami tidak bisa menampilkan “{word}”.",
+  "app.captions.cantShowIn": "Teks video kami tidak bisa menampilkan “{chars}” di “{word}”.",
+  "app.captions.cantShowWay": "Ubah atau sembunyikan katanya, kalau tidak ekspornya gagal.",
+  "app.captions.cantShowRefine": "Ubah katanya di Sempurnakan atau sembunyikan di sana. Setelah itu kamu bisa mengekspor.",
+  "app.captions.showWord": "Lihat katanya",
+  "app.captions.noneFor": "Belum ada teks video untuk bahasa {lang}. Pemotongan dan ekspor tetap bisa.",
 };

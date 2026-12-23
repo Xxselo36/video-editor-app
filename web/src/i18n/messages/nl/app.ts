@@ -639,4 +639,10 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Wijzigingen worden opgeslagen…",
   "app.preview.stillSaving": "Je laatste wijzigingen worden nog opgeslagen. Probeer het zo opnieuw.",
   "app.preview.needsEditor": "Exporteer je tekstwijzigingen vanuit Verfijnen.",
+  "app.captions.cantShow": "Onze ondertitels kunnen “{word}” niet tonen.",
+  "app.captions.cantShowIn": "Onze ondertitels kunnen “{chars}” in “{word}” niet tonen.",
+  "app.captions.cantShowWay": "Verander het woord of verberg het, anders lukt het exporteren niet.",
+  "app.captions.cantShowRefine": "Verander het woord in Verfijnen of verberg het daar. Daarna kun je exporteren.",
+  "app.captions.showWord": "Woord tonen",
+  "app.captions.noneFor": "Er zijn nog geen ondertitels in het {lang}. Knippen en exporteren werkt wel.",
 };

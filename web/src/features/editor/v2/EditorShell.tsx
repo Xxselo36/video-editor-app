@@ -15,8 +15,10 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLang, useT } from "@/i18n";
 import { apiFetch, useMediaUrl } from "@/lib/api";
+import { sentences } from "@/lib/i18n/sentences";
 import { adjustedWordIds, followCaptionKeys } from "@/features/captions-ui/adjusted";
 import { useCaptionsV2 } from "@/features/captions-ui/flag";
+import { missingText, NOTHING_MISSING, sameMissing, type MissingWord } from "@/features/captions-ui/missing";
 import type { Phrase, Subtitle } from "@/features/editor/legacy/buildPhrases";
 import { dropOffered } from "@/features/editor/session/unsaved";
 import { useEditSession } from "@/features/editor/session/useEditSession";
@@ -403,6 +405,13 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
     [phone, root, setSheet],
   );
   const revealDone = useCallback(() => setReveal(null), []);
+  // Words no caption font can draw (the caption layer finds them): an export
+  // with one can't succeed, so the banner and the export sheet name the first.
+  const [missing, setMissing] = useState(NOTHING_MISSING);
+  const noteMissing = useCallback(
+    (words: readonly MissingWord[]) => setMissing((old) => (sameMissing(old, words) ? old : words)),
+    [],
+  );
 
   // ── toast ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -655,6 +664,22 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
         </button>
       </div>
     ) : null;
+  // One word at a time: the next one comes up once this one is changed.
+  const unshown = liveCaptions ? missing[0] : undefined;
+  const cantShow = unshown ? missingText(unshown, t) : null;
+  const showUnshown = () => {
+    if (unshown) showInText(unshown.id);
+  };
+  const missingNote = cantShow ? (
+    <div className={s.banner} role="status" data-testid="ed-missing">
+      <TriangleAlert size={16} strokeWidth={1.75} className={s.bannerIcon} aria-hidden />
+      <span style={{ flex: 1 }}>{sentences(lang, cantShow, t("app.captions.cantShowWay"))}</span>
+      {missing.length > 1 && <span className={`${s.mono} ${s.bannerCount}`}>1/{missing.length}</span>}
+      <button type="button" className={`${s.gb} ${s.toastAction}`} onClick={showUnshown} data-testid="ed-missing-show">
+        {t("app.captions.showWord")}
+      </button>
+    </div>
+  ) : null;
   // UX11: editing an exported project — its export stays until the next.
   const reedit =
     props.reedit && !reeditClosed ? (
@@ -755,6 +780,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
         zones={zones}
         readOnly={doc.readOnly}
         onShowInText={showInText}
+        onMissing={noteMissing}
         scrubbing={session.isScrubbing}
       />
     ) : undefined;
@@ -816,7 +842,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
         units={props.units}
         captionPreset={props.captionPreset}
         duration={props.duration}
-        notice={conflict ?? reedit}
+        notice={conflict ?? missingNote ?? reedit}
         captionLayer={captionLayer}
         poster={props.hasPoster ? posterUrl : null}
       />
@@ -974,6 +1000,8 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
           seconds={cutDuration(editSegs)}
           offline={!online}
           reexport={Boolean(props.reedit)}
+          cantShow={cantShow}
+          onShowWord={showUnshown}
         />
       )}
     </PlayheadContext.Provider>

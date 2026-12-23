@@ -10,7 +10,8 @@
  *   (docFetch withRenderStyle), its words mapped through the stored
  *   clips (edit_segments) as in the editor's preview mode. A project on
  *   the v1 engine, or without a doc, says under the frame that its
- *   captions come with the export.
+ *   captions come with the export; one in a language without captions
+ *   says that (captions-ui/noCaptions).
  * - Each segment plays at its clip's speed, as in the editor (the file
  *   has the clips' volume and fades, not their speed).
  * - Only a preview that shows the stored timeline plays (jobPoll
@@ -31,12 +32,14 @@
  * stay out of the route's first load.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useT } from "@/i18n";
+import { useLang, useT } from "@/i18n";
 import { useMediaUrl } from "@/lib/api";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import CaptionLayer from "@/features/captions-ui/CaptionLayer";
 import { useCaptionsV2 } from "@/features/captions-ui/flag";
 import { videoToSource } from "@/features/captions-ui/interim";
+import type { MissingWord } from "@/features/captions-ui/missing";
+import { noCaptionsText } from "@/features/captions-ui/noCaptions";
 import { previewSpeedAt } from "@/features/editor/session/previewSync";
 import { fetchDoc, withRenderStyle, type Fetched } from "@/features/editor/state/docFetch";
 import { createDocStore } from "@/features/editor/state/store";
@@ -59,14 +62,18 @@ export default function PreviewVideo({
   job,
   settled,
   failed,
+  onMissing,
 }: {
   job: JobStatus;
   /** useJobPoll's: grows once the editor's last saves settled. */
   settled: number;
   /** useJobPoll's: the preview of the stored timeline couldn't be built. */
   failed: boolean;
+  /** The caption layer's: words no caption font can draw. Stable. */
+  onMissing: (words: readonly MissingWord[]) => void;
 }) {
   const t = useT();
+  const lang = useLang();
   const videoRef = useRef<HTMLVideoElement>(null);
   const playback = usePlayback(videoRef);
   const optIn = useCaptionsV2();
@@ -105,6 +112,8 @@ export default function PreviewVideo({
     };
   }, [job.id, settled, editRev]);
   const captions = previewCaptions(doc, optIn, !!job.captions_off);
+  // None, and it isn't for want of a style picked: the language has none.
+  const noneFor = captions === null && doc && doc !== "none" ? noCaptionsText(doc.doc.language, t, lang) : null;
   // The doc with the style an export draws now, for the caption layer.
   const store = useMemo(
     () =>
@@ -169,6 +178,7 @@ export default function PreviewVideo({
             removed={removed}
             phone={phone}
             readOnly
+            onMissing={onMissing}
           />
         ) : null
       }
@@ -176,6 +186,10 @@ export default function PreviewVideo({
         captions === "after" ? (
           <p className={s.note} data-note data-testid="preview-captions-after">
             {t("app.preview.captionsAfter")}
+          </p>
+        ) : noneFor ? (
+          <p className={s.note} data-note="2" data-testid="preview-captions-none">
+            {noneFor}
           </p>
         ) : null
       }

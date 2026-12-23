@@ -46,6 +46,10 @@
 .root:has([data-note]) {
   --note: 30px;
 }
+/* (two sentences on two lines: a language without captions) */
+.root:has([data-note="2"]) {
+  --note: 48px;
+}
 /* A phone tall enough has the quality over Exportieren (.exportRow). */
 @media (max-width: 959.98px) and (min-height: 760px) {
   .root[data-quality] {

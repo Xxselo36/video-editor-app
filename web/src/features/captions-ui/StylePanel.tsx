@@ -54,7 +54,9 @@ import {
   saveCaptionDefault,
   type CaptionStyleDefault,
 } from "@/features/start/captionDefault";
+import { languageInText } from "@/features/start/languages";
 import { shownWords, tileOrder, type TileInfo } from "./live";
+import { noCaptionsText } from "./noCaptions";
 import { drawCaptionSnapshot, sampleWords, type SnapshotEngine } from "./snapshot";
 import { highlightFollowsText, setSwatches, styleSwatch, type StyleSwatch } from "./swatches";
 import c from "./captions.module.css";
@@ -106,17 +108,6 @@ const ANIM_KEY: Record<AnimationOverride, MessageKey> = {
 
 const nameKey = (id: PresetId) => `editor.style.preset.${id}` as MessageKey;
 const groupKey = (id: PresetGroup) => `editor.style.group.${id}` as MessageKey;
-
-/** Language name for "not available for …" (the transcript's language, in the UI language). */
-function languageName(code: string | null | undefined, ui: string): string {
-  if (!code) return "";
-  try {
-    const dn = new Intl.DisplayNames([ui], { type: "language" });
-    return dn.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 // ── one tile ──────────────────────────────────────────────────────────
 
@@ -415,7 +406,7 @@ export default function StylePanel(p: StylePanelProps) {
   );
   const current = style.presetId;
   const o = (style.overrides ?? {}) as StyleOverrides;
-  const why = t("editor.style.unavailable", { lang: languageName(lang, ui) });
+  const why = t("editor.style.unavailable", { lang: lang ? languageInText(lang, ui) : "" });
   const off = current === "none";
   const preset = !off ? getPreset((current as PresetId) ?? "power", docVersion) : null;
 
@@ -468,8 +459,21 @@ export default function StylePanel(p: StylePanelProps) {
   const swatchId = (off ? "power" : current) as PresetId;
   const hasOverrides = Object.keys(o).some((k) => k !== "captions");
 
+  const panel = { className: `${c.panel} ${p.phone ? c.phone : ""}`, "data-testid": "ed-style", "data-live": "1" };
+  // No style can caption this language: that, and no tiles nobody could pick.
+  const none = noCaptionsText(lang, t, ui);
+  if (none) {
+    return (
+      <div {...panel}>
+        <p className={c.none} data-testid="ed-style-none-for">
+          {none}
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div className={`${c.panel} ${p.phone ? c.phone : ""}`} data-testid="ed-style" data-live="1">
+    <div {...panel}>
       {tiles.recommended.length > 0 && (
         <section aria-labelledby="ed-style-g-recommended">
           <h3 id="ed-style-g-recommended" className={c.label}>

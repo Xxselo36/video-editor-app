@@ -637,4 +637,10 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "変更を保存中…",
   "app.preview.stillSaving": "最後の変更をまだ保存しています。少し待ってからもう一度お試しください。",
   "app.preview.needsEditor": "テキストの変更は微調整から書き出してください。",
+  "app.captions.cantShow": "字幕では「{word}」を表示できません。",
+  "app.captions.cantShowIn": "字幕では「{word}」の「{chars}」を表示できません。",
+  "app.captions.cantShowWay": "単語を変更するか、非表示にしてください。このままでは書き出せません。",
+  "app.captions.cantShowRefine": "微調整で単語を変更するか、非表示にしてください。そのあと書き出せます。",
+  "app.captions.showWord": "単語を見る",
+  "app.captions.noneFor": "{lang}の字幕にはまだ対応していません。カットと書き出しはできます。",
 };

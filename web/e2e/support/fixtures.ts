@@ -50,7 +50,9 @@ export type SeedOptions = {
    *  on: has_proxy true; probe: has_proxy not reported, proxy plays;
    *  probe-none: not reported, proxy-video 404; real: the backend's own. */
   proxy?: "off" | "on" | "probe" | "probe-none" | "real";
-  render?: "ok" | "fail";
+  /** "characters": the export stops at a Hebrew word no caption font can
+   *  draw (error_code caption_characters). */
+  render?: "ok" | "fail" | "characters";
   render_seconds?: number;
   /** Seconds every /edit-segments waits before its preview rebuild. */
   slow_rebuild?: number;
@@ -66,6 +68,10 @@ export type SeedOptions = {
   /** Review seeds: the edit document's version (2: a project made before
    *  doc version 3, whose shipped presets keep their old rules). */
   doc_version?: number;
+  /** review_speech: the language heard in the video ("th": its doc has no captions). */
+  language?: string;
+  /** Review seeds: words of the doc that say something else, by their index. */
+  texts?: Record<number, string>;
   /** false: no first-frame poster (an analysis from before UT5). */
   poster?: boolean;
   /** false: a job from before the filmstrip (UX7b; made on request). */

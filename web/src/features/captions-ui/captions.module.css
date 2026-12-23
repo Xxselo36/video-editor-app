@@ -282,6 +282,13 @@
 .grid + .label {
   margin-top: 16px;
 }
+/* a language without captions: this line is the whole tab */
+.none {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ed-text-1, #f4f4f6);
+  text-wrap: pretty;
+}
 /* the style sections: one rhythm, a little more air above a heading than under it */
 .groups {
   display: flex;

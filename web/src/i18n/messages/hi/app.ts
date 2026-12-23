@@ -639,4 +639,10 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "बदलाव सेव हो रहे हैं…",
   "app.preview.stillSaving": "आपके आखिरी बदलाव अभी सेव हो रहे हैं। थोड़ी देर में फिर से कोशिश करें।",
   "app.preview.needsEditor": "अपने टेक्स्ट के बदलाव फ़ाइन-ट्यून से एक्सपोर्ट करें।",
+  "app.captions.cantShow": "हमारे कैप्शन “{word}” नहीं दिखा सकते।",
+  "app.captions.cantShowIn": "हमारे कैप्शन “{word}” में “{chars}” नहीं दिखा सकते।",
+  "app.captions.cantShowWay": "शब्द बदलें या छिपाएँ, वरना एक्सपोर्ट नहीं होगा।",
+  "app.captions.cantShowRefine": "फ़ाइन-ट्यून में शब्द बदलें या छिपाएँ। उसके बाद आप एक्सपोर्ट कर सकते हैं।",
+  "app.captions.showWord": "शब्द दिखाएँ",
+  "app.captions.noneFor": "{lang} के लिए अभी कैप्शन नहीं हैं। कट और एक्सपोर्ट फिर भी काम करते हैं।",
 };

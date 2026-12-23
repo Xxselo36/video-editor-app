@@ -637,4 +637,10 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Salvando alterações…",
   "app.preview.stillSaving": "Suas últimas alterações ainda estão sendo salvas. Tente de novo em instantes.",
   "app.preview.needsEditor": "Exporte suas alterações de texto pelo ajuste fino.",
+  "app.captions.cantShow": "Nossas legendas não conseguem mostrar “{word}”.",
+  "app.captions.cantShowIn": "Nossas legendas não conseguem mostrar “{chars}” em “{word}”.",
+  "app.captions.cantShowWay": "Altere a palavra ou oculte-a, senão a exportação não funciona.",
+  "app.captions.cantShowRefine": "Altere a palavra no ajuste fino ou oculte-a lá. Depois você pode exportar.",
+  "app.captions.showWord": "Ver a palavra",
+  "app.captions.noneFor": "Ainda não há legendas em {lang}. Os cortes e a exportação funcionam mesmo assim.",
 };

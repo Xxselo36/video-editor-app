@@ -639,4 +639,10 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Guardando cambios…",
   "app.preview.stillSaving": "Tus últimos cambios todavía se están guardando. Inténtalo de nuevo en un momento.",
   "app.preview.needsEditor": "Exporta tus cambios de texto desde el ajuste fino.",
+  "app.captions.cantShow": "Nuestros subtítulos no pueden mostrar “{word}”.",
+  "app.captions.cantShowIn": "Nuestros subtítulos no pueden mostrar “{chars}” en “{word}”.",
+  "app.captions.cantShowWay": "Cambia la palabra u ocúltala; si no, la exportación no funcionará.",
+  "app.captions.cantShowRefine": "Cambia la palabra en el ajuste fino u ocúltala ahí. Después podrás exportar.",
+  "app.captions.showWord": "Ver la palabra",
+  "app.captions.noneFor": "Todavía no hay subtítulos en {lang}. El corte y la exportación funcionan igual.",
 };

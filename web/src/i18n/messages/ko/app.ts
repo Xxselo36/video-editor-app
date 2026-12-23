@@ -636,4 +636,10 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "변경 사항을 저장하는 중…",
   "app.preview.stillSaving": "마지막 변경 사항을 아직 저장하고 있어요. 잠시 후 다시 시도해 주세요.",
   "app.preview.needsEditor": "텍스트 변경 사항은 다듬기에서 내보내 주세요.",
+  "app.captions.cantShow": "자막에 ‘{word}’을(를) 표시할 수 없어요.",
+  "app.captions.cantShowIn": "자막에 ‘{word}’의 ‘{chars}’을(를) 표시할 수 없어요.",
+  "app.captions.cantShowWay": "단어를 바꾸거나 숨겨 주세요. 그대로는 내보낼 수 없어요.",
+  "app.captions.cantShowRefine": "다듬기에서 단어를 바꾸거나 숨겨 주세요. 그러면 내보낼 수 있어요.",
+  "app.captions.showWord": "단어 보기",
+  "app.captions.noneFor": "{lang} 자막은 아직 없어요. 컷과 내보내기는 그대로 할 수 있어요.",
 };

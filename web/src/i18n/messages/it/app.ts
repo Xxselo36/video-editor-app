@@ -639,4 +639,10 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Salvataggio delle modifiche…",
   "app.preview.stillSaving": "Le ultime modifiche sono ancora in fase di salvataggio. Riprova tra un attimo.",
   "app.preview.needsEditor": "Esporta le modifiche al testo dai ritocchi.",
+  "app.captions.cantShow": "I nostri sottotitoli non possono mostrare “{word}”.",
+  "app.captions.cantShowIn": "I nostri sottotitoli non possono mostrare “{chars}” in “{word}”.",
+  "app.captions.cantShowWay": "Cambia la parola o nascondila, altrimenti l’esportazione non riesce.",
+  "app.captions.cantShowRefine": "Cambia la parola nei ritocchi o nascondila lì. Poi puoi esportare.",
+  "app.captions.showWord": "Mostra la parola",
+  "app.captions.noneFor": "Non ci sono ancora sottotitoli in {lang}. I tagli e l’esportazione funzionano lo stesso.",
 };

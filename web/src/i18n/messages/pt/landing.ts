@@ -60,7 +60,7 @@ export const ptLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.commands.q": "Preciso usar os comandos?",
   "site.faq.commands.a": "Não. Mesmo sem comandos, a CleoCuts remove pausas e vícios de linguagem e adiciona legendas. Os comandos ajudam quando você grava várias tomadas. “Cleo start” é opcional; sem ele, a Cleo pergunta no editor antes de cortar mais de um minuto. Eles foram feitos para vídeos em inglês e alemão; em outros idiomas, talvez ainda não sejam reconhecidos.",
   "site.faq.languages.q": "Quais idiomas funcionam?",
-  "site.faq.languages.a": "A CleoCuts entende 97 idiomas falados e detecta o seu sozinha. As legendas funcionam na maioria dos idiomas que usam o alfabeto latino ou cirílico, e em hindi, chinês, japonês e coreano. Árabe, hebraico, tailandês, grego e alguns outros sistemas de escrita ainda não têm suporte.",
+  "site.faq.languages.a": "A CleoCuts entende 97 idiomas falados e detecta o seu sozinha. As legendas funcionam em todos os idiomas que usam o alfabeto latino, cirílico ou grego, e em hindi, chinês, japonês e coreano. Vídeos em árabe, hebraico, tailandês e em alguns outros sistemas de escrita também são cortados e exportados, por enquanto sem legendas.",
   "site.faq.price.q": "Quanto custa?",
   "site.faq.price.beta": "Nada durante o beta aberto.",
   "site.faq.price.closedBeta": "No momento, o CleoCuts é um beta fechado e ainda não há planos à venda. Só dá para enviar vídeos com um e\u2011mail aprovado.",

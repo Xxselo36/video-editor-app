@@ -639,4 +639,10 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Änderungen werden gespeichert…",
   "app.preview.stillSaving": "Deine letzten Änderungen werden noch gespeichert. Versuch es gleich noch einmal.",
   "app.preview.needsEditor": "Deine Textänderungen exportierst du im Feinschliff.",
+  "app.captions.cantShow": "Unsere Untertitel können „{word}“ nicht zeigen.",
+  "app.captions.cantShowIn": "Unsere Untertitel können „{chars}“ in „{word}“ nicht zeigen.",
+  "app.captions.cantShowWay": "Ändere das Wort oder blende es aus, sonst klappt der Export nicht.",
+  "app.captions.cantShowRefine": "Ändere das Wort im Feinschliff oder blende es dort aus. Danach kannst du exportieren.",
+  "app.captions.showWord": "Wort zeigen",
+  "app.captions.noneFor": "Für {lang} gibt es noch keine Untertitel. Schnitt und Export gehen trotzdem.",
 };

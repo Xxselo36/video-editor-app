@@ -706,4 +706,16 @@ export const enApp = {
   "app.preview.stillSaving": "Your last changes are still being saved. Try again in a moment.",
   // Export refused (422 needs_editor): sentence edits of a project without an edit document; only Fine-tune's export has them
   "app.preview.needsEditor": "Export your text edits from Fine-tune.",
+  // A word our captions can't show: a character no caption font has. {word}: the word, {chars}: the
+  // characters in it (when the rest can be shown). An export would stop there. In the editor's banner and
+  // the export sheet, each time with the way out; in the Vorschau, above "Open Fine-tune"
+  "app.captions.cantShow": "Our captions can't show “{word}”.",
+  "app.captions.cantShowIn": "Our captions can't show “{chars}” in “{word}”.",
+  "app.captions.cantShowWay": "Change the word or hide it, or the export won't work.",
+  "app.captions.cantShowRefine": "Change the word in Fine-tune or hide it there. Then you can export.",
+  // The button beside it: goes to the word in the Text tab
+  "app.captions.showWord": "Show the word",
+  // Languages without captions (Thai, Arabic …). {lang}: the language's name as it stands in a sentence.
+  // Under the spoken language on Hochladen, under the Vorschau's frame, in the editor's Text and Style tabs
+  "app.captions.noneFor": "There are no captions for {lang} yet. Cutting and exporting still work.",
 };

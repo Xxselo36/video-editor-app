@@ -70,7 +70,7 @@ export const enLanding = {
   "site.faq.commands.q": "Do I have to use the commands?",
   "site.faq.commands.a": "No. Without commands, CleoCuts still removes pauses and filler words and adds captions. The commands help when you film several takes. “Cleo start” is optional; without it, Cleo asks in the editor before cutting more than a minute. They are made for English and German videos; in other languages they may not be recognized yet.",
   "site.faq.languages.q": "Which languages work?",
-  "site.faq.languages.a": "CleoCuts understands 97 spoken languages and detects yours by itself. Captions work in most languages that use Latin or Cyrillic letters, and in Hindi, Chinese, Japanese and Korean. Arabic, Hebrew, Thai, Greek and some other scripts aren't supported yet.",
+  "site.faq.languages.a": "CleoCuts understands 97 spoken languages and detects yours by itself. Captions work in every language written in Latin, Cyrillic or Greek letters, and in Hindi, Chinese, Japanese and Korean. Videos in Arabic, Hebrew, Thai and some other scripts are cut and exported too, just without captions for now.",
   "site.faq.price.q": "What does it cost?",
   "site.faq.price.beta": "Nothing during the open beta.",
   "site.faq.price.closedBeta": "CleoCuts is a closed beta right now, and there are no plans to buy yet. Uploading only works with an approved email address.",

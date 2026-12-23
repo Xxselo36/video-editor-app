@@ -639,4 +639,10 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Zapisywanie zmian…",
   "app.preview.stillSaving": "Twoje ostatnie zmiany wciąż się zapisują. Spróbuj ponownie za chwilę.",
   "app.preview.needsEditor": "Zmiany w tekście wyeksportujesz w poprawkach.",
+  "app.captions.cantShow": "Nasze napisy nie pokażą „{word}”.",
+  "app.captions.cantShowIn": "Nasze napisy nie pokażą „{chars}” w „{word}”.",
+  "app.captions.cantShowWay": "Zmień to słowo lub je ukryj, inaczej eksport się nie uda.",
+  "app.captions.cantShowRefine": "Zmień to słowo w poprawkach lub je tam ukryj. Potem możesz eksportować.",
+  "app.captions.showWord": "Pokaż słowo",
+  "app.captions.noneFor": "Dla tego języka ({lang}) nie ma jeszcze napisów. Cięcie i eksport i tak działają.",
 };

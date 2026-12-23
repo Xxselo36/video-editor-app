@@ -638,4 +638,10 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Сохраняем изменения…",
   "app.preview.stillSaving": "Последние изменения ещё сохраняются. Попробуй ещё раз чуть позже.",
   "app.preview.needsEditor": "Изменения текста экспортируй из доработки.",
+  "app.captions.cantShow": "Наши субтитры не могут показать «{word}».",
+  "app.captions.cantShowIn": "Наши субтитры не могут показать «{chars}» в «{word}».",
+  "app.captions.cantShowWay": "Измени слово или скрой его, иначе экспорт не получится.",
+  "app.captions.cantShowRefine": "Измени слово в доработке или скрой его там. Потом можно экспортировать.",
+  "app.captions.showWord": "Показать слово",
+  "app.captions.noneFor": "Для этого языка ({lang}) субтитров пока нет. Монтаж и экспорт всё равно работают.",
 };

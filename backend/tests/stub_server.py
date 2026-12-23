@@ -64,6 +64,10 @@ Test API (only this script registers it; never part of the backend):
                        sound extents; stub_media.whisper_like),
               doc_version (review seeds: the edit document's v, e.g. 2 for
                        a project made before doc version 3),
+              language (review_speech: the language heard in the video, e.g.
+                       "th": its doc is built for it, without captions),
+              texts ({index: text}, review seeds: words of the doc that
+                       say something else, e.g. {"4": "CO₂"}),
               format_warning (e.g. "smartcam_failed", UX6),
               filmstrip (false: a job from before UX7b — none until GET
                        /jobs/{id}/filmstrip makes it from the stored proxy),
@@ -81,7 +85,9 @@ Test API (only this script registers it; never part of the backend):
               peaks: "redirect"  /peaks answers a 307 to another origin
                              (the R2 redirect the editor's fetch can't
                              follow); default: peaks.bin of the clip
-              render: "ok" | "fail"; render_seconds; slow_rebuild (s
+              render: "ok" | "fail" | "characters" (the captions have the
+              Hebrew word STUB_WORD, which no caption font can draw);
+              render_seconds; slow_rebuild (s
               every /edit-segments waits before its rebuild)
               renders_ok (UX11: successful exports so far)
               video_size ([w, h] of the mezz, the export quality's
@@ -276,6 +282,8 @@ SEED_NAMES = ("review", "review_speech", "review_land", "review_long", "render_f
               "queued", "rendering", "error", "err_no_speech", "err_unreadable", "done",
               "done_land", "edited", "projects_all_expired")
 
+# What an export stops at with the seed option render: "characters".
+STUB_WORD = "שלום"
 TIKTOK = {"caption_preset": "clipper", "style": "tight", "voice_triggers": True,
           "remove_fillers": True, "smartcam_enabled": True, "smartcam_format": "portrait",
           "resolution": "1080", "output_formats": ["9:16"]}
@@ -1048,16 +1056,19 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                         extra_words: list | None = None,
                         filmstrip: bool = True,
                         whisper_times: bool = False,
-                        first_preview: bool = True) -> dict[str, Any]:
+                        first_preview: bool = True,
+                        language: str | None = None) -> dict[str, Any]:
         """What pipeline.analyze_only returns, for a stub clip, with its
         files (normalized, proxy, first preview) in `out_dir`. Every cut
         range gets its kind (backend/cut_kinds.py, UX10) from the
         analysis log and the doc's filler words, and the cut words theirs;
-        `ai_cuts` / `extra_words`: see the seed options; `first_preview`
+        `ai_cuts` / `extra_words` / `language`: see the seed options; `first_preview`
         False: no first preview, as analysed with CLEO_PROXY_VIDEO=1
         (pipeline.first_preview_wanted)."""
         files = clip_files(clip, orientation)
         data = dict(clip_data(clip))
+        if language:
+            data["language"] = language
         log: list = []
         fillers: list = []
         for cs, ce, kind in ai_cuts or ():
@@ -1190,6 +1201,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             time.sleep(secs / 4)
         if c.get("render") == "fail":
             raise RuntimeError("Render worker unavailable (modal_unavailable)")
+        if c.get("render") == "characters":
+            raise captions_v2.CaptionCharactersError("1 caption: 4 characters no font has", STUB_WORD)
         files = clip_files(c.get("clip", "grid"), c.get("orientation", "portrait"))
         formats = ["primary"] + [f for f in (settings or {}).get("output_formats") or []
                                  if f in pipeline.EXPORT_FORMATS]
@@ -1290,14 +1303,15 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                     with_doc: bool = True, with_poster: bool = True,
                     ai_cuts: list | None = None,
                     extra_words: list | None = None, filmstrip: bool = True,
-                    whisper_times: bool = False, first_preview: bool = True) -> None:
+                    whisper_times: bool = False, first_preview: bool = True,
+                    language: str | None = None) -> None:
         where = media.backend()
         ws = M._workspace(job.id, "seed")
         try:
             res = analysis_result(clip, orientation, ws, warnings, settings=job.settings,
                                   ai_cuts=ai_cuts, extra_words=extra_words,
                                   filmstrip=filmstrip, whisper_times=whisper_times,
-                                  first_preview=first_preview)
+                                  first_preview=first_preview, language=language)
             if not with_doc:
                 res["doc"] = None
             if not with_poster:
@@ -1405,7 +1419,7 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                         with_poster=opts.get("poster", True) is not False,
                         ai_cuts=opts.get("ai_cuts"), extra_words=opts.get("extra_words"),
                         filmstrip=fs, whisper_times=opts.get("whisper_times") is True,
-                        first_preview=fp)
+                        first_preview=fp, language=opts.get("language"))
             if name == "render_failed":
                 store.update(job.id, message="render_failed",
                              error="Render worker unavailable (modal_unavailable)",
@@ -1494,6 +1508,12 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             # a project from before doc version 3 (the shipped presets' old rules)
             cur = store.get(job.id)
             store.update(job.id, doc={**cur.doc, "v": int(opts["doc_version"])})
+        if opts.get("texts") and store.get(job.id).doc:
+            cur = store.get(job.id)
+            words = [dict(w) for w in cur.doc["words"]]
+            for i, text in opts["texts"].items():
+                words[int(i)]["text"] = str(text)
+            store.update(job.id, doc={**cur.doc, "words": words})
         if "video_size" in opts:
             # [w, h] of the mezz (the export's quality ceiling); null: a
             # job analysed before it was recorded.

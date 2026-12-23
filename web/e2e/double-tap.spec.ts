@@ -4,7 +4,7 @@
  * tap lands on what the window has put under the finger: its backdrop, and
  * the window was gone again ("Export" and "Delete" seemed to do nothing);
  * or its own button, which would delete without the question being read.
- * One guard for both kinds of window (components/ui/secondTap): the shared
+ * One guard for both kinds of window (components/ui/backdrop): the shared
  * dialog and the editor's export sheet.
  */
 import type { Locator, Page } from "@playwright/test";

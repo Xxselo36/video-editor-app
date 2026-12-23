@@ -639,4 +639,10 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Enregistrement des modifications…",
   "app.preview.stillSaving": "Tes dernières modifications sont encore en cours d’enregistrement. Réessaie dans un instant.",
   "app.preview.needsEditor": "Exporte tes modifications de texte depuis les retouches.",
+  "app.captions.cantShow": "Nos sous-titres ne peuvent pas afficher «\u00a0{word}\u00a0».",
+  "app.captions.cantShowIn": "Nos sous-titres ne peuvent pas afficher «\u00a0{chars}\u00a0» dans «\u00a0{word}\u00a0».",
+  "app.captions.cantShowWay": "Change le mot ou masque-le, sinon l’export ne marchera pas.",
+  "app.captions.cantShowRefine": "Change le mot dans les retouches ou masque-le là-bas. Ensuite, tu pourras exporter.",
+  "app.captions.showWord": "Voir le mot",
+  "app.captions.noneFor": "Il n’y a pas encore de sous-titres en {lang}. Le montage et l’export marchent quand même.",
 };

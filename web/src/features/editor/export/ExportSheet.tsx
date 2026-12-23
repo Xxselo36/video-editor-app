@@ -11,7 +11,9 @@
  *              None left: the box that says so and the last version's
  *              download, no Export. The same once the time to edit is over
  *              (an editor left open past its last day): from the date
- *              alone, whatever is left
+ *              alone, whatever is left. A word the captions can't show
+ *              (`cantShow`): that and the way to it, no Export either (it
+ *              could only fail)
  *   saving /   progress with the stage; "You can leave" (the project
  *   rendering  page and its card show the rest)
  *   done       only its title ("Exportiert", the success check) for the
@@ -34,6 +36,7 @@ import { fmtLength } from "@/lib/clock";
 import { useNow } from "@/lib/useNow";
 import { editingOver, toMsTime } from "@/features/jobs/days";
 import { stageText } from "@/lib/errors";
+import { sentences } from "@/lib/i18n/sentences";
 import { formatPct } from "@/lib/percent";
 import { workLine } from "@/features/jobs/workProgress";
 import { downloadHref } from "@/features/project/done/useShareFile";
@@ -55,6 +58,8 @@ export function ExportSheet({
   seconds,
   offline,
   reexport,
+  cantShow = null,
+  onShowWord,
 }: {
   flow: ExportFlow;
   phone: boolean;
@@ -65,6 +70,10 @@ export function ExportSheet({
   offline: boolean;
   /** The project was exported before (its export stays until this one). */
   reexport: boolean;
+  /** A word no caption font can draw, in words (captions-ui/missing). */
+  cantShow?: string | null;
+  /** The way to that word. */
+  onShowWord?: () => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -150,6 +159,22 @@ export function ExportSheet({
       ? t("app.export.saving")
       : (job?.status === "processing" && stageText(job.stage, job.stage_params, t)) || t("app.export.starting");
 
+  // To the word instead of an export that can't succeed.
+  const showWord = cantShow && (
+    <button
+      type="button"
+      className={s.primary}
+      onClick={() => {
+        flow.close();
+        onShowWord?.();
+      }}
+      aria-describedby={noteId}
+      data-testid="export-show-word"
+    >
+      {t("app.captions.showWord")}
+    </button>
+  );
+
   return (
     <div
       className={s.scrim}
@@ -222,32 +247,42 @@ export function ExportSheet({
               <p className={s.line} style={{ fontVariantNumeric: "tabular-nums" }} data-testid="export-summary">
                 {summary}
               </p>
-              <QualityPicker offered={qualitiesOf(job)} value={flow.quality} onChange={flow.pickQuality} className={s.quality} />
-              {line ? (
+              {!cantShow && (
+                <QualityPicker offered={qualitiesOf(job)} value={flow.quality} onChange={flow.pickQuality} className={s.quality} />
+              )}
+              {cantShow ? (
+                <p id={noteId} className={`${s.muted} ${s.warn}`} data-testid="export-missing">
+                  {sentences(lang, cantShow, t("app.captions.cantShowWay"))}
+                </p>
+              ) : line ? (
                 <ExportsNote line={line} id={noteId} />
               ) : waiting ? (
                 <p className={s.muted} data-testid="export-checking">
                   {t("app.projects.badge.checking")}
                 </p>
               ) : null}
-              {reexport && <p className={s.muted}>{t("app.export.previousStays")}</p>}
+              {reexport && !cantShow && <p className={s.muted}>{t("app.export.previousStays")}</p>}
               {offline && <p className={`${s.muted} ${s.warn}`}>{t("editor.exportOffline")}</p>}
             </div>
             <div className={s.actions}>
               <button type="button" className={s.ghost} onClick={flow.close} data-testid="export-cancel">
                 {t("app.export.cancel")}
               </button>
-              <button
-                type="button"
-                className={s.primary}
-                onClick={flow.confirm}
-                disabled={offline || waiting}
-                aria-describedby={line ? noteId : undefined}
-                data-testid="export-confirm"
-              >
-                <Download size={16} strokeWidth={1.75} aria-hidden />
-                {t("app.export.exportNow")}
-              </button>
+              {cantShow ? (
+                showWord
+              ) : (
+                <button
+                  type="button"
+                  className={s.primary}
+                  onClick={flow.confirm}
+                  disabled={offline || waiting}
+                  aria-describedby={line ? noteId : undefined}
+                  data-testid="export-confirm"
+                >
+                  <Download size={16} strokeWidth={1.75} aria-hidden />
+                  {t("app.export.exportNow")}
+                </button>
+              )}
             </div>
           </>
         )}
@@ -300,6 +335,7 @@ export function ExportSheet({
                   {t("app.export.tryAgain")}
                 </button>
               )}
+              {flow.final && showWord}
             </div>
           </>
         )}

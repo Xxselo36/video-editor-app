@@ -639,4 +639,10 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.preview.saving": "Değişiklikler kaydediliyor…",
   "app.preview.stillSaving": "Son değişikliklerin hâlâ kaydediliyor. Birazdan tekrar dene.",
   "app.preview.needsEditor": "Metin değişikliklerini ince ayardan dışa aktar.",
+  "app.captions.cantShow": "Altyazılarımızda “{word}” gösterilemiyor.",
+  "app.captions.cantShowIn": "Altyazılarımızda “{word}” içindeki “{chars}” gösterilemiyor.",
+  "app.captions.cantShowWay": "Kelimeyi değiştir ya da gizle, yoksa dışa aktarma başarısız olur.",
+  "app.captions.cantShowRefine": "Kelimeyi ince ayarda değiştir ya da orada gizle. Sonra dışa aktarabilirsin.",
+  "app.captions.showWord": "Kelimeyi göster",
+  "app.captions.noneFor": "{lang} için henüz altyazı yok. Kesim ve dışa aktarma yine de çalışır.",
 };

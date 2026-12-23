@@ -60,7 +60,7 @@ export const esLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.commands.q": "¿Tengo que usar los comandos?",
   "site.faq.commands.a": "No. Sin comandos, CleoCuts sigue quitando pausas y muletillas y añadiendo subtítulos. Los comandos ayudan cuando grabas varias tomas. «Cleo start» es opcional; sin él, Cleo te pregunta en el editor antes de quitar más de un minuto. Están hechos para videos en inglés y alemán; en otros idiomas puede que todavía no se reconozcan.",
   "site.faq.languages.q": "¿Con qué idiomas funciona?",
-  "site.faq.languages.a": "CleoCuts entiende 97 idiomas hablados y detecta el tuyo por sí solo. Los subtítulos funcionan en la mayoría de los idiomas que usan el alfabeto latino o cirílico, y en hindi, chino, japonés y coreano. Las escrituras árabe, hebrea, tailandesa, griega y algunas otras aún no son compatibles.",
+  "site.faq.languages.a": "CleoCuts entiende 97 idiomas hablados y detecta el tuyo por sí solo. Los subtítulos funcionan en todos los idiomas que usan el alfabeto latino, cirílico o griego, y en hindi, chino, japonés y coreano. Los videos en árabe, hebreo, tailandés y con algunas otras escrituras también se cortan y se exportan, por ahora sin subtítulos.",
   "site.faq.price.q": "¿Cuánto cuesta?",
   "site.faq.price.beta": "Nada durante la beta abierta.",
   "site.faq.price.closedBeta": "CleoCuts es una beta cerrada por ahora y todavía no hay planes a la venta. Solo puedes subir videos con un correo aprobado.",
