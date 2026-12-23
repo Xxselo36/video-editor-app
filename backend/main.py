@@ -346,9 +346,10 @@ _SPEND_TTL_S = 60.0
 _SPEND_LOCK = threading.Lock()
 # at: when it was last read (monotonic); usd: the sum then (None: never
 # read); error: that read failed; state: what this process last saw
-# (_spend_state), for the one log line per change.
+# (_spend_state), for the one log line per change; until: guard.full_until
+# while something is refused.
 _SPEND: dict[str, Any] = {"at": float("-inf"), "usd": None, "error": False,
-                          "state": "open"}
+                          "state": "open", "until": (None, None)}
 
 
 def _spend_cap_usd() -> float:
@@ -362,13 +363,18 @@ def _spend_alert_usd() -> float:
     return _env_float("CLEO_SPEND_ALERT_USD_PER_DAY", 10)
 
 
+def _bookings(since: float, exclude_tests: bool = False
+              ) -> list[tuple[float, float]]:
+    """(time, USD) of what the spend ledger booked from `since` on."""
+    return [(float(e["at"]), float((e.get("data") or {}).get("usd") or 0.0))
+            for e in store.events(since, kinds=("spend",))
+            if not (exclude_tests and (e.get("data") or {}).get("test"))]
+
+
 def spend_since(since: float, exclude_tests: bool = False) -> float:
     """What the spend ledger booked from `since` on (GET /admin/costs
     spend_last_24h_usd); `exclude_tests`: without the cost tests' own."""
-    return sum(
-        float((e.get("data") or {}).get("usd") or 0.0)
-        for e in store.events(since, kinds=("spend",))
-        if not (exclude_tests and (e.get("data") or {}).get("test")))
+    return sum(usd for _, usd in _bookings(since, exclude_tests))
 
 
 def _spend_state(usd: float | None) -> str:
@@ -409,6 +415,7 @@ def _spend_24h() -> float | None:
         usd = _SPEND["usd"]
         state, before = _spend_state(usd), _SPEND["state"]
         _SPEND["state"] = state
+        _SPEND["until"] = _spend_until() if state != "open" else (None, None)
     if state != before:
         _log_error(f"[spend] {_SPEND_FLIPS[state]}: {usd or 0:.2f} USD in the "
                    f"last 24 h, cap {_spend_cap_usd():g} USD per day "
@@ -416,13 +423,32 @@ def _spend_24h() -> float | None:
     return usd
 
 
+def _spend_until() -> tuple[float | None, float | None]:
+    """guard.full_until of the cap; only the refusal's words need it, so a
+    read that fails changes nothing else."""
+    now = time.time()
+    try:
+        return guard.full_until(_bookings(now - 86400, exclude_tests=True),
+                                now, _spend_cap_usd())
+    except Exception as e:
+        print(f"[spend] until when the cap holds is not known "
+              f"({type(e).__name__})", flush=True)
+        return None, None
+
+
 def _check_spend_cap(export: bool = False) -> None:
     """503 beta_full_today (+ Retry-After) for a new upload from the daily
-    spend cap on, for a new export (`export`) from twice the cap."""
+    spend cap on, for a new export (`export`) from twice the cap;
+    params.resets_at: when it goes on, as far as is booked now."""
     state = _spend_state(_spend_24h())
     if state == "all" or (state == "uploads" and not export):
-        raise ApiRefusal(503, "beta_full_today",
-                         headers={"Retry-After": "3600"})
+        raise _beta_full(_SPEND["until"][export])
+
+
+def _beta_full(resets_at: float | None) -> ApiRefusal:
+    return ApiRefusal(503, "beta_full_today",
+                      headers={"Retry-After": "3600"},
+                      **errors.resets_at_param(resets_at))
 
 
 # ── The cost gate: the daily cap, or the per-account guard ──────────
@@ -451,8 +477,8 @@ def _cost_gate(user: User | None, export: bool = False,
     (_check_spend_cap); in shadow the guard only records what it would
     refuse, then the cap holds. On: 429 usage_limit (+ scope, resets_at,
     Retry-After) when the account's budget is used up, 503
-    beta_full_today (+ Retry-After 3600) when the breaker holds `action`
-    back. Blocking (the guard reads the spend ledger)."""
+    beta_full_today (+ resets_at, Retry-After 3600) when the breaker holds
+    `action` back. Blocking (the guard reads the spend ledger)."""
     mode = guard.mode() if user is not None else "off"
     if mode == "on":
         try:
@@ -463,9 +489,8 @@ def _cost_gate(user: User | None, export: bool = False,
                                  e.retry_after_s)},
                              scope=e.scope,
                              **errors.resets_at_param(e.resets_at))
-        except guard.BreakerOpen:
-            raise ApiRefusal(503, "beta_full_today",
-                             headers={"Retry-After": "3600"})
+        except guard.BreakerOpen as e:
+            raise _beta_full(e.resets_at)
         return
     if mode == "shadow":
         try:
@@ -2769,10 +2794,12 @@ app.add_middleware(SecurityHeadersMiddleware)
 #   - Dev (default): allow LAN IPs on :3000 for phone/tablet testing.
 #   - Prod: set CLEO_ALLOWED_ORIGINS="https://cleo.video,https://www.cleo.video"
 #     and the regex falls away in favor of an explicit allow-list.
-# ETag (GET /jobs/status) and Retry-After (503 server_busy) are exposed
-# so the web app can read them.
+# ETag (GET /jobs/status), Retry-After (503 server_busy) and Date (our
+# clock, for a device whose own is wrong: web/src/lib/serverClock.ts) are
+# exposed so the web app can read them.
 import os as _cors_os
 
+_EXPOSED = ["ETag", "Retry-After", "Date"]
 _allowed_origins_env = _cors_os.environ.get("CLEO_ALLOWED_ORIGINS", "").strip()
 if _allowed_origins_env:
     _origins = [o.strip() for o in _allowed_origins_env.split(",") if o.strip()]
@@ -2782,7 +2809,7 @@ if _allowed_origins_env:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["ETag", "Retry-After"],
+        expose_headers=_EXPOSED,
     )
 else:
     app.add_middleware(
@@ -2794,7 +2821,7 @@ else:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["ETag", "Retry-After"],
+        expose_headers=_EXPOSED,
     )
 
 
@@ -9133,9 +9160,12 @@ def _render_caps(job: Job, user: User | None) -> None:
     rules = _ExportRules(user)
     day = exports.max_renders_per_job_day(rules.limit_of(job) if rules.binding
                                           else None)
-    if (day and len(exports.recent_renders(job.render_times)) >= day
-            and not access.is_owner(user)):
-        raise ApiRefusal(429, "render_limit", limit=day)
+    recent = sorted(exports.recent_renders(job.render_times))
+    if day and len(recent) >= day and not access.is_owner(user):
+        # (The last 24 hours count, not the day: the next one goes when
+        # enough of these are older.)
+        raise ApiRefusal(429, "render_limit", limit=day,
+                         **errors.resets_at_param(recent[-day] + exports.DAY_S))
     per_user = exports.max_renders_per_user()
     if (per_user and user is not None and not user.is_service
             and _running_renders_of(user.id, job.id) >= per_user
