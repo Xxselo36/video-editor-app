@@ -568,12 +568,14 @@ def test_one_call_at_a_time_asks_whether_modal_is_back(world):
     assert 4 <= len(asked) <= 8, asked
 
 
-def test_a_long_analysis_keeps_nobody_waiting(world):
+@pytest.mark.parametrize("who", ["modal", "groq"])
+def test_a_long_analysis_keeps_nobody_waiting(world, who):
     """Modal takes no new calls for three minutes and works on what it
-    has: a video of an hour, for another quarter of an hour. The others go
-    on once somebody has found out, not when that one is done."""
+    has, or Groq nothing new: a video of an hour goes on, for another
+    quarter of an hour. The others follow once somebody has found out, not
+    when that one is done."""
     world.containers_live_on = True
-    world.modal_away = Away(MIN, 4 * MIN, 5)
+    setattr(world, f"{who}_away", Away(MIN, 4 * MIN, 5))
     world.upload(0.0, seconds=3600.0)
     for _ in range(6):
         world.upload(2 * MIN)

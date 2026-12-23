@@ -538,6 +538,7 @@ def breaker_failure(b: Breaker, now: float, *,
     b.window_start = b.window_start or now
     b.failures += 1
     b.updated_at = now
+    b.reason = (reason or b.reason or "")[:500]
     wait = min(float(retry_after_s or 0.0), RETRY_AFTER_MAX_S)
     should = (open_for_s is not None or wait > 60.0 or state == "half_open"
               or b.failures >= BREAKER_THRESHOLD)
@@ -553,7 +554,6 @@ def breaker_failure(b: Breaker, now: float, *,
     b.open_until = max(b.open_until or 0.0, now + duration)
     b.opens += 1
     b.failures = 0
-    b.reason = (reason or b.reason or "")[:500]
     return b, True
 
 

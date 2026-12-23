@@ -4470,7 +4470,10 @@ def queue_stats() -> dict[str, Any]:
             "oldest_queued_s": round(now - oldest, 1) if oldest else None}
     for p in taskq.PROVIDERS:
         b = ts.breaker(p)
-        out["breakers"][p] = {"state": b.state(now), "opens": b.opens,
+        state = b.state(now)
+        if state == "closed" and b.away(now):
+            state = "refusing"      # GET /status says breaker_open: this one
+        out["breakers"][p] = {"state": state, "opens": b.opens,
                               "open_until": b.open_until, "reason": b.reason}
     out["leader"] = (_LEADER.id if _LEADER is not None and _LEADER.leading
                      else None)

@@ -237,6 +237,11 @@ def test_a_provider_that_refuses_one_video_is_an_alert(client, keys_ok,
         leader.note_provider_failure(store.tasks, "modal", reason="limit")
         assert _status(client) == alerts
     assert store.tasks.breaker("modal").opens == 0
+    # The owner's view of the queue names who it is ("closed" for the rest).
+    shown = M.queue_stats()["breakers"]
+    assert {p: (b["state"], b["reason"]) for p, b in shown.items()} == {
+        "groq": ("closed", None), "anthropic": ("closed", None),
+        "modal": ("refusing", "limit")}
     clock.forward(599)
     assert _status(client) == ["breaker_open"]
     clock.forward(2)
@@ -245,6 +250,7 @@ def test_a_provider_that_refuses_one_video_is_an_alert(client, keys_ok,
     assert _status(client) == ["breaker_open"]
     leader.note_provider_success(store.tasks, "modal")
     assert _status(client) == []
+    assert M.queue_stats()["breakers"]["modal"]["state"] == "closed"
 
 
 def test_no_backup_alert_without_postgres(client, monkeypatch):

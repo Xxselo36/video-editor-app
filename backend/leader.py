@@ -277,8 +277,8 @@ class Leader:
         # Since when the local disk has had no room for an analysis.
         self._disk_since: float | None = None
         self._disk_held = False
-        # The call that finds out whether Modal is back (task id, attempt).
-        self._probe: tuple[int, int] | None = None
+        # Who finds out whether a provider is back (task id, attempt).
+        self._probes: dict[str, tuple[int, int]] = {}
         self._executors: dict[str, LocalExecutor] = {
             kind: LocalExecutor(kind, ops.run_local) for kind in KINDS}
         self._errors: dict[str, float] = {}
@@ -439,18 +439,19 @@ class Leader:
         self.update_positions(ts, holds)
         return out
 
-    def _modal_room(self, ts: Any, now: float) -> float:
-        """How many more calls Modal may get now: as many as there are
-        slots, none while its breaker is open, and once the open time is
-        over one at a time, of analyses and exports together, until one
-        is served. The calls it took before the outage don't count: they
-        may run for a quarter of an hour and say nothing about new ones."""
-        state = ts.breaker("modal").state(now)
+    def _room(self, ts: Any, provider: str, now: float) -> float:
+        """How many more tasks may go to `provider` now: as many as there
+        are slots, none while its breaker is open, and once the open time
+        is over one at a time (to Modal: of analyses and exports together)
+        until one is served. Those from before the outage don't count:
+        they may run for a quarter of an hour, and say nothing about new
+        ones."""
+        state = ts.breaker(provider).state(now)
         if state == "closed":
-            self._probe = None
+            self._probes.pop(provider, None)
             return math.inf
-        if state == "open" or (self._probe is not None
-                               and ts.under_way(*self._probe)):
+        probe = self._probes.get(provider)
+        if state == "open" or (probe is not None and ts.under_way(*probe)):
             return 0
         return 1
 
@@ -464,12 +465,9 @@ class Leader:
         # under its limit; the others (a legacy upload file, analyze_r2
         # not deployed) under the local one, with the local disk check.
         split = kind == "ingest" and executor == "modal"
-        needs_modal = split or (kind == "render"
-                                and taskq.exports_wait_for_modal())
-        room = self._modal_room(ts, now) if needs_modal else math.inf
-        # One task finds out whether a provider is back.
-        asks_modal = probe = room < math.inf
-        hint: str | None = "capacity" if asks_modal else None
+        room = math.inf
+        if split or (kind == "render" and taskq.exports_wait_for_modal()):
+            room = self._room(ts, "modal", now)
         free_modal = free_local = 0
         if split:
             per = ts.active_by_executor(kind)
@@ -481,32 +479,35 @@ class Leader:
             free = free_modal + free_local
         else:
             free = int(min(room, taskq.running_limit(kind) - active))
+        # The providers that were away: one task finds out if they are back.
+        asks = ["modal"] if room < math.inf else []
+        hint: str | None = "capacity" if asks else None
         if free <= 0:
             return 0, hint
         created_before: float | None = None
         if kind == "ingest":
-            groq = ts.breaker("groq").state(now)
-            if groq == "open":
-                return 0, "capacity"
-            if groq == "half_open":
-                probe = True
-                free = min(free, 1 if active == 0 else 0)
-            llm = ts.breaker("anthropic").state(now)
-            if llm == "open" and taskq.llm_outage_policy() == "hold":
-                # Only analyses that waited past the hold go on (without
-                # the LLM steps, backend/worker.py); the others wait.
-                created_before = now - taskq.llm_hold_s()
-                hint = "capacity"
-            elif llm == "half_open":
-                probe = True
-                free = min(free, 1 if active == 0 else 0)
+            to_ask = ["groq", "anthropic"]
+            if ts.breaker("anthropic").state(now) == "open":
+                to_ask.remove("anthropic")      # an analysis can do without
+                if taskq.llm_outage_policy() == "hold":
+                    # Only analyses that waited past the hold go on (without
+                    # the LLM steps, backend/worker.py); the others wait.
+                    created_before = now - taskq.llm_hold_s()
+                    hint = "capacity"
+            for provider in to_ask:
+                room = self._room(ts, provider, now)
+                if room < math.inf:
+                    asks.append(provider)
+                    hint = "capacity"
+                    free = min(free, int(room))
             if free <= 0:
-                return 0, "capacity"
+                return 0, hint
             if split:
                 head, targets = self._split_head(ts, kind, free, free_modal,
-                                                 free_local, probe)
+                                                 free_local, bool(asks))
             else:
-                head = ts.queued(kind, limit=free, due=True, probe=probe)
+                head = ts.queued(kind, limit=free, due=True,
+                                 probe=bool(asks))
             budget = taskq.groq_budget_s()
             if budget > 0 and head:
                 used = ts.groq_window_s(now - 3600.0)
@@ -549,8 +550,8 @@ class Leader:
                     claimed = ts.claim_for_dispatch(
                         kind, len(ids), self.id, taskq.start_timeout_s(),
                         target, created_before=created_before, ids=ids)
-                    if target == "modal" and asks_modal:
-                        self._probing(claimed)
+                    self._probing(claimed, [p for p in asks if p != "modal"
+                                            or target == "modal"])
                     for task in claimed:
                         self._spawn(ts, task)
                     n += len(claimed)
@@ -560,17 +561,18 @@ class Leader:
         claimed = ts.claim_for_dispatch(kind, free, self.id,
                                         taskq.start_timeout_s(), executor,
                                         created_before=created_before,
-                                        probe=probe)
-        if asks_modal:
-            self._probing(claimed)
+                                        probe=bool(asks))
+        self._probing(claimed, asks)
         for task in claimed:
             self._spawn(ts, task)
         return len(claimed), hint
 
-    def _probing(self, claimed: list[taskq.Task]) -> None:
-        """The one call of a half-open Modal breaker (_modal_room)."""
-        if claimed:
-            self._probe = (claimed[0].id, claimed[0].attempts)
+    def _probing(self, claimed: list[taskq.Task],
+                 providers: list[str]) -> None:
+        """The one task each of these was given to ask it (_room)."""
+        for t in claimed[:1]:
+            for provider in providers:
+                self._probes[provider] = (t.id, t.attempts)
 
     def _split_head(self, ts: Any, kind: str, free: int, free_modal: int,
                     free_local: int, probe: bool = False
@@ -606,8 +608,9 @@ class Leader:
                 head.append(t)
                 targets[t.id] = "local"
         if len(self._modal_ok) > 4 * (len(seen) + 50):
-            self._modal_ok = {k: v for k, v in self._modal_ok.items()
-                              if k in seen}
+            # (Not over the dict itself: the reaper asks _fits_modal too.)
+            self._modal_ok = {k: self._modal_ok[k] for k in seen
+                              if k in self._modal_ok}
         return head, targets
 
     def _fits_modal(self, t: taskq.Task) -> bool:
