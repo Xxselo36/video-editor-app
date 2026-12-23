@@ -336,6 +336,62 @@ def groq(monkeypatch, tmp_path):
     return state
 
 
+def test_groq_says_what_is_left_of_the_day(monkeypatch, tmp_path):
+    """Every answer's headers, a refusal's too, through the real client:
+    the stage notes the newest as an event of its own, never as a cost of
+    the video."""
+    import importlib
+    import openai
+    from backend import costs
+    from backend.jobs import store
+    # (openai brings its own HTTP library: httpx, or httpx2 since 3.x)
+    httpx = importlib.import_module(
+        openai.DefaultHttpxClient.__mro__[1].__module__.partition(".")[0])
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
+    monkeypatch.setattr(whisper_groq.time, "sleep", lambda s: None)
+    audio = tmp_path / "a.wav"
+    audio.write_bytes(b"RIFF")
+    answers = [(429, 0), (200, 7), (200, 6), (200, None)]
+
+    def answer(request):
+        assert request.url.path == "/openai/v1/audio/transcriptions"
+        status, left = answers.pop(0)
+        return httpx.Response(
+            status, json=GROQ_OK.model_dump() if status == 200 else {},
+            headers={} if left is None else {
+                "x-ratelimit-limit-requests": "100",
+                "x-ratelimit-remaining-requests": str(left)})
+    real = openai.DefaultHttpxClient
+    monkeypatch.setattr(
+        openai, "DefaultHttpxClient",
+        lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    job = store.create("/dev/null", {})
+    seen = []
+
+    def quota():
+        return [e["data"] for e in store.events(0, kinds=("groq_quota",))]
+    with costs.tracking(job.id, "analyze") as bucket:
+        whisper_groq._transcribe_single(str(audio), None, None)
+        seen.append(bucket["groq_day_left"])      # the second try's
+        whisper_groq._transcribe_single(str(audio), None, "en")
+        # an answer without the headers changes nothing
+        whisper_groq._transcribe_single(str(audio), None, "en")
+        seen.append(bucket["groq_day_left"])
+        assert quota() == []
+    assert seen == [7.0, 6.0] and not answers
+    assert quota() == [{"limit": 100, "left": 6}]
+    booked = store.get(job.id).costs
+    assert booked["groq_audio_s"] == 30.0         # three requests, 10 s each
+    assert not [k for k in booked if k.startswith("groq_day")]
+    # From Modal it comes with the usage; two calls' never add up.
+    with costs.tracking(job.id, "analyze"):
+        for left in (50.0, 48.0):
+            costs.merge({"groq_day_limit": 100.0, "groq_day_left": left,
+                         "groq_audio_s": 10.0})
+    assert quota()[1:] == [{"limit": 100, "left": 48}]
+    assert store.get(job.id).costs["groq_audio_s"] == 50.0
+
+
 def test_groq_retries_honoring_retry_after(groq):
     groq.plan = [_rate_limit("7"), GROQ_OK]
     out = whisper_groq._transcribe_single(groq.audio, None, None)

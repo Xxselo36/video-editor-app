@@ -85,6 +85,11 @@ _local = threading.local()
 # doesn't count it twice.
 LATEST = frozenset({"modal_stored_bytes"})
 
+# What Groq says of our day's requests (record_groq_quota) comes along
+# with the usage, from Modal too, but is none: the newest word counts, and
+# _book makes an event of it instead of a cost of the job.
+_QUOTA = ("groq_day_limit", "groq_day_left")
+
 
 def _cpu_seconds() -> float:
     """Process + child-process CPU time (ffmpeg runs as a subprocess)."""
@@ -136,6 +141,14 @@ def record_groq(audio_seconds: float) -> None:
     billed = max(10.0, float(audio_seconds or 0))
     _add(bucket, "groq_audio_s", billed)
     _add(bucket, "usd_groq", billed * RATES["groq_whisper_s"])
+
+
+def record_groq_quota(limit: int, left: int) -> None:
+    """How many requests a day Groq allows our account, and how many of
+    them are left by its newest answer (GET /status groq_low)."""
+    bucket = _current()
+    if bucket is not None:
+        bucket.update(zip(_QUOTA, (float(limit), float(left))))
 
 
 def record_modal(wall_seconds: float, cores: float | None = None,
@@ -220,7 +233,10 @@ def merge(usage: dict[str, float] | None) -> None:
     if bucket is None or not usage:
         return
     for key, value in usage.items():
-        _add(bucket, key, value)
+        if key in _QUOTA:
+            bucket[key] = float(value)
+        else:
+            _add(bucket, key, value)
 
 
 @contextmanager
@@ -270,6 +286,15 @@ def _book(job_id: str, stage: str, bucket: dict[str, float],
     """What `stage` of a job used (`bucket`): added to the job's costs
     and booked as spend. Never raises."""
     from backend.jobs import store
+
+    limit, left = (bucket.pop(k, None) for k in _QUOTA)
+    if limit and left is not None:
+        try:
+            store.record_event("groq_quota", None,
+                               {"limit": int(limit), "left": int(left)})
+        except Exception as e:
+            print(f"[costs] noting Groq's quota failed: {type(e).__name__}",
+                  flush=True)
 
     def _merge(job):
         # On the stored job, under its row lock (store.modify): no

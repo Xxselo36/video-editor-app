@@ -115,6 +115,30 @@ def test_spend_alerts(client, keys_ok, monkeypatch):
     assert _status(client) == []                  # 5.5 under 10
 
 
+def _groq_said(left, limit=100, ago=60.0):
+    store.record_event("groq_quota", None, {"limit": limit, "left": left},
+                       at=time.time() - ago)
+
+
+def test_groq_low(client, keys_ok):
+    """Under 30 % of the requests Groq allows in 24 h are left, by its
+    newest answer; what comes back meanwhile (100 a day: one in 14.4 min)
+    counts, and an answer from the day before says nothing any more."""
+    assert _status(client) == []                  # nothing heard yet
+    _groq_said(5, ago=86400 + 60)
+    assert _status(client) == []
+    _groq_said(0, ago=8 * 3600)                   # 33 are back since
+    assert _status(client) == []
+    _groq_said(0, ago=7 * 3600)                   # 29 are
+    assert _status(client) == ["groq_low"]
+    _groq_said(31)
+    assert _status(client) == []
+    _groq_said(29)
+    assert _status(client) == ["groq_low"]
+    _groq_said(199_990, limit=200_000)            # the paid level
+    assert _status(client) == []
+
+
 def _analysis(kind, code=None, test=False, ago=60.0, infra=None):
     data = {"test": test}
     if code:

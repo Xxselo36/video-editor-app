@@ -2930,7 +2930,7 @@ app.add_api_route("/ready", ready, methods=["HEAD"], include_in_schema=False)
 # most once an hour (backend/provider_keys.py).
 STATUS_CODES = ("spend_high", "spend_cap", "analyses_failing",
                 "breaker_open", "backup_stale", "anthropic_key", "groq_key",
-                "access_config", "status_error")
+                "groq_low", "access_config", "status_error")
 _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
 _STATUS_TIMEOUT_S = 20.0
@@ -2980,6 +2980,24 @@ def _breaker_open(now: float) -> bool:
             and any(b.state(now) == "half_open" for b in breakers))
 
 
+# GET /status groq_low: under this share of the day's requests is left.
+_GROQ_LOW = 0.3
+
+
+def _groq_low(now: float) -> bool:
+    """Groq, which writes down what is said, has few of the requests left
+    that it allows us in 24 h (100 on its free level), by its newest
+    answer. They come back evenly over the day (its reset-requests
+    header), so this ends by itself; at none left, analyses wait."""
+    last = store.events(now - 86400, kinds=("groq_quota",), limit=1,
+                        newest=True)
+    if not last:
+        return False
+    limit, left = (float(last[0]["data"][k]) for k in ("limit", "left"))
+    left += (now - last[0]["at"]) * limit / 86400
+    return left < _GROQ_LOW * limit
+
+
 def status_alerts(now: float | None = None) -> list[str]:
     """The codes GET /status answers with, checked now (STATUS_CODES
     order). A check that can't run adds status_error (its exception's
@@ -3027,6 +3045,7 @@ def status_alerts(now: float | None = None) -> list[str]:
     for provider in provider_keys.PROVIDERS:
         check(f"{provider}_key",
               lambda p=provider: provider_keys.bad(keys.get(p, "")))
+    check("groq_low", lambda: _groq_low(now))
     # The access settings can't work as set (e.g. the gate on without a
     # way to read verified e-mail addresses): nobody would get in.
     check("access_config", lambda: access.config_problem() is not None)
