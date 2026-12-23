@@ -318,7 +318,7 @@ test.describe("the start flow on R2", { tag: ["@editor-v2", "@r2"] }, () => {
     await expect(page.getByTestId("start-paused")).toBeVisible({ timeout: 90_000 });
     await page.getByRole("link", { name: "Projects", exact: true }).click();
     const tile = jobCard(page, "weg-netz.mp4");
-    await expect(tile.getByTestId("job-card-status")).toHaveText("Waiting for connection… The upload continues automatically.");
+    await expect(tile.getByTestId("job-card-status")).toHaveText("Waiting for connection… Continues automatically.");
     await expect(tile.getByTestId("job-card-continue-start")).toBeVisible();
   });
 

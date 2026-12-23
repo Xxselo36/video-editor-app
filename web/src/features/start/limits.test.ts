@@ -158,14 +158,15 @@ describe("the time an upload still takes", () => {
   }
 });
 
-describe("what stands while the connection is gone", () => {
+describe("what stands while the connection is gone, and while an upload resumes", () => {
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: one line of the upload strip, on a small phone too`, () => {
-      const v = app["app.upload.paused"]!;
-      // (What fits is measured in e2e/upload-hints.spec; a Chinese, Japanese
-      // or Korean letter is about two Latin ones wide.)
-      const wide = [...v].reduce((n, c) => n + (/[\u3000-\u9fff\uac00-\ud7af]/.test(c) ? 2 : 1), 0);
-      expect(wide, v).toBeLessThanOrEqual(50);
+      for (const v of [app["app.upload.paused"]!, app["app.start.uploadResumed"]!]) {
+        // (What fits is measured in e2e/upload-hints.spec; a Chinese, Japanese
+        // or Korean letter is about two Latin ones wide.)
+        const wide = [...v].reduce((n, c) => n + (/[\u3000-\u9fff\uac00-\ud7af]/.test(c) ? 2 : 1), 0);
+        expect(wide, v).toBeLessThanOrEqual(50);
+      }
     });
   }
 });

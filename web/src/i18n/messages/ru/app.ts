@@ -321,6 +321,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "Загрузка закончится примерно через {n}\u00a0мин",
   "app.start.uploadLeftOther": "Загрузка закончится примерно через {n}\u00a0мин",
   "app.start.uploadLeftSoon": "Загрузка почти закончена",
+  "app.start.uploadResumed": "Продолжаем с места остановки",
   "app.start.cancelUpload": "Отменить загрузку",
   "app.start.uploadedNote": "Видео загружено.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

@@ -322,6 +322,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "Przesyłanie skończy się za ok. {n}\u00a0min",
   "app.start.uploadLeftOther": "Przesyłanie skończy się za ok. {n}\u00a0min",
   "app.start.uploadLeftSoon": "Przesyłanie prawie skończone",
+  "app.start.uploadResumed": "Wznowione od miejsca przerwania",
   "app.start.cancelUpload": "Anuluj przesyłanie",
   "app.start.uploadedNote": "Twój film został przesłany.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

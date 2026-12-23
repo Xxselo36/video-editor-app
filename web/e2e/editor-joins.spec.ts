@@ -38,7 +38,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { openWithStorage } from "./support/app";
 
-const TAG = { tag: "@editor-v2" };
+// (@alone: see playwright.config.ts)
+const TAG = { tag: ["@editor-v2", "@alone"] };
 // A trace screenshots every frame: that load is not what is measured here.
 test.use({ trace: "off" });
 const TOUR_DONE = { "cleocuts.editor.tourDone.v1": "1" };

@@ -215,7 +215,7 @@ export function UploadStatus() {
                         })}
                   </p>
                 ) : (
-                  state === "resuming" && <p data-testid="start-resuming">{t("app.upload.resuming")}</p>
+                  state === "resuming" && <p data-testid="start-resuming">{t("app.start.uploadResumed")}</p>
                 )}
               </div>
             </div>

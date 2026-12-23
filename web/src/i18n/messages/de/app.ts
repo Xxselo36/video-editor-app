@@ -322,6 +322,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "Fertig hochgeladen in etwa {n}\u00a0Min.",
   "app.start.uploadLeftOther": "Fertig hochgeladen in etwa {n}\u00a0Min.",
   "app.start.uploadLeftSoon": "Gleich fertig hochgeladen",
+  "app.start.uploadResumed": "Upload wird fortgesetzt",
   "app.start.cancelUpload": "Hochladen abbrechen",
   "app.start.uploadedNote": "Dein Video ist hochgeladen.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
