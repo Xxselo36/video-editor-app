@@ -3703,7 +3703,8 @@ def _run_render(
 # The post caption + hashtags (one LLM call: up to its timeout × (1 +
 # retries), backend/llm.py) are written while the video renders instead
 # of after it, so a slow LLM never holds a render slot. They only need
-# the edited transcript.
+# the edited transcript. (As many as exports run at once without the task
+# queue; with it backend/worker.py's pool writes them.)
 _SOCIAL_POOL = ThreadPoolExecutor(
     max_workers=max(1, _env_int("CLEO_SOCIAL_WORKERS", 4)),
     thread_name_prefix="social")

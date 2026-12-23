@@ -1653,10 +1653,10 @@ Weiterleitung; Download öffnet).
 - **Editor-Wiedergabe macht Ärger:** `CLEO_PROXY_VIDEO` löschen; bei
   Problemen mit R2-Links allgemein zusätzlich `CLEO_MEDIA_PRESIGN=standard`.
 - **Renders aus R2 machen Ärger:** `CLEO_MODAL_RENDER_FN` löschen → alter
-  Weg. Achtung: der alte Weg (`render_burn_concat`) hat auf Modal ein
-  hartes Limit von **30 min pro Render** (`render_r2`: 60 min) — sehr
-  lange Videos, die mit `render_r2` gingen, brechen dort mit
-  `render_timeout` ab.
+  Weg. Achtung: der alte Weg (`render_burn_concat`) macht nur **zwei
+  Exporte zugleich** statt 40 (11.1) und hat auf Modal ein hartes Limit
+  von **30 min pro Render** (`render_r2`: 60 min) — sehr lange Videos,
+  die mit `render_r2` gingen, brechen dort mit `render_timeout` ab.
 - **R2 selbst macht Ärger:** `CLEO_MEDIA_BACKEND` löschen → neue Jobs
   wieder aufs Volume. Jobs, die schon in R2 sind, brauchen R2 weiterhin
   (`R2_*` **nicht** löschen).
@@ -1927,8 +1927,8 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_EXECUTOR_INGEST` | `local` (auch wenn `MODAL_TOKEN_ID` gesetzt ist) | `modal`: Analysen laufen auf Modal statt auf Railway (Phase P1, **11.5**). Braucht `CLEO_TASK_QUEUE=1`, `CLEO_MEDIA_BACKEND=r2` und `MODAL_TOKEN_ID` — sonst startet das Backend nicht (`[queue] NOT STARTING`); ohne `CLEO_TASK_QUEUE` wird es ignoriert (Log-Hinweis) |
 | `CLEO_EXECUTOR_RENDER` | `local` | `modal` gibt es für Renders nicht (sie laufen schon vom `local`-Executor aus auf Modal, `CLEO_MODAL_RENDER_FN`) — gesetzt startet das Backend nicht |
 | `CLEO_MAX_RUNNING_INGEST` | `CLEO_MAX_ANALYZE`, sonst 2; mit `CLEO_EXECUTOR_INGEST=modal`: **20** | gleichzeitige Analysen (wie bisher `CLEO_MAX_ANALYZE`; mit Modal brauchen sie hier weder Platte noch CPU) |
-| `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst **40** mit `CLEO_MODAL_RENDER_FN=render_r2` (10.1), 4 mit Modal ohne render_r2, 2 ohne Modal | gleichzeitige Exporte. Mit render_r2 liest und schreibt Modal selbst, Railway wartet nur. Exporte, deren Dateien doch über Railways Platte laufen (render_r2 fehlt, Render auf Railway), sind immer nur zu zweit dran, die übrigen warten |
-| `CLEO_SOCIAL_WORKERS` | 16 | so viele Post-Texte schreibt Claude gleichzeitig; ein Export wartet höchstens 75 s auf seinen und kommt sonst ohne |
+| `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst **40** mit `CLEO_MODAL_RENDER_FN=render_r2` (10.1), 4 mit Modal ohne render_r2, 2 ohne Modal | gleichzeitige Exporte. Mit render_r2 liest und schreibt Modal selbst, Railway wartet nur. Exporte, deren Dateien über Railways Platte laufen (der alte Weg, render_r2 fehlt, Render auf Railway), sind immer nur zu zweit dran, die übrigen warten |
+| `CLEO_SOCIAL_WORKERS` | 16 (ohne Warteschlange 4) | so viele Post-Texte schreibt Claude gleichzeitig; ein Export wartet höchstens 75 s auf seinen und kommt sonst ohne |
 | `CLEO_MAX_QUEUE` | 20; mit `CLEO_EXECUTOR_INGEST=modal`: 200 | wartende Analysen, danach 503 `server_busy` (wie bisher) |
 | `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro **angemeldetem** Konto, danach 429 (wie bisher); für anonyme Besucher gilt keins (bewusst, OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_TASK_MAX_ATTEMPTS` | 3 | gezählte Versuche (verlorene Lease, Infrastruktur-Fehler) |
