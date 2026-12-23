@@ -19,7 +19,7 @@ import { doneOf, orderOf, parseCents, questionOf, sumOf, viewOf, type CaseButton
 import f from "../contracts.module.css";
 import { act } from "../contracts";
 import { Answer, Choices, Failed, PLAIN_BUTTON } from "../forms";
-import { Facts, focusSection, TINT_BUTTON, useDashboard, useStrings } from "../parts";
+import { Facts, focusSection, intoView, TINT_BUTTON, useDashboard, useStrings } from "../parts";
 import type { Case, CaseAction } from "../types";
 import { GiveMinutes } from "./AccountActions";
 
@@ -200,7 +200,10 @@ export function ContractCase({
 function Settled({ done, email }: { done: Done; email: string | null }) {
   const { t } = useStrings();
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true });
+    intoView(title.current);
+  }, []);
   return (
     <div className={f.case} data-testid="admin-case-done">
       <span className={r.tile} data-tone="done" aria-hidden="true">
@@ -255,8 +258,7 @@ function Ask({
   useEffect(() => store.contracts.hold(), [store]);
   useEffect(() => {
     cancel.current?.focus({ preventScroll: true });
-    // Taller than the case it stands for, its end can lie under the tab bar.
-    box.current?.scrollIntoView({ block: "nearest" });
+    intoView(box.current);
   }, []);
 
   const yes = async () => {

@@ -676,6 +676,13 @@ test.describe("at a user's row", () => {
     // Approving stays one tap away.
     await expect(userRow(page, testEmail("former")).getByTestId("admin-approve")).toBeVisible();
     await expect(page.getByTestId("admin-user").filter({ hasText: "Inhaber" }).getByRole("button")).toHaveCount(0);
+    // Another filter closes what is open, for good.
+    await dots(page, testEmail("beta")).click();
+    await page.getByTestId("admin-filter-none").click();
+    await expect(userRow(page, testEmail("beta"))).toHaveCount(0);
+    await page.getByTestId("admin-filter-all").click();
+    await expect(userRow(page, testEmail("beta"))).toBeVisible();
+    await expect(menu(page)).toHaveCount(0);
   });
 
   test("in a table on a wide screen, in rows on a narrower one; what is open spans it", TAG, async ({ page, stub }) => {
@@ -732,6 +739,54 @@ test("an address is text on the page and nothing else, whatever is open", PHONE,
   expect(logged.filter((l) => address.test(l))).toEqual([]);
   const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, document.cookie, document.title]));
   expect(kept).not.toContain("lena.");
+});
+
+test.describe("on a phone", () => {
+  test.skip(({ isMobile }) => !isMobile, "no bars over the page on a computer");
+
+  /** Between the strip at the top and the tab bar; what is taller begins there. */
+  const inView = async (page: Page, what: Locator) => {
+    const [strip, box, tabs] = [(await page.getByTestId("admin-jumps").boundingBox())!, (await what.boundingBox())!, (await page.getByTestId("tabbar").boundingBox())!];
+    const above = box.y - (strip.y + strip.height);
+    const below = tabs.y - (box.y + box.height);
+    return above >= 0 && (below >= 0 || (above < 20 && above + below < 20));
+  };
+
+  test("what opens low on the screen is in view, clear of the tab bar", PHONE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { cases: ["signed_out", "after_change", "change_withdrawn", "extraordinary"], customers: [{ id: testAccount("former"), state: "former" }] });
+    const opens = async (button: Locator, what: Locator) => {
+      await button.evaluate((el) => el.scrollIntoView({ block: "end" }));
+      await button.click();
+      await expect.poll(() => inView(page, what)).toBe(true);
+    };
+    const cancel = page.getByTestId("admin-cancel");
+    await opens(cases(page).last().getByRole("button").first(), question(page));
+    await cancel.click();
+    await opens(page.getByTestId("admin-enter"), page.getByTestId("admin-enter-form"));
+    await cancel.click();
+    const menu = page.getByTestId("admin-user-menu");
+    await opens(userRow(page, testEmail("former")).getByTestId("admin-user-more"), menu);
+    await opens(menu.getByRole("button", { name: "Konto löschen" }), page.getByTestId("admin-delete-question"));
+  });
+
+  test("a long list closed again leaves its button in view, clear of the strip", PHONE, async ({ page, stub }) => {
+    // (The stub knows one of them.)
+    await page.route((url) => isContracts(url), async (route) => {
+      const response = await route.fetch();
+      const list = await response.json();
+      await route.fulfill({ response, json: { ...list, strangers: 24, cases: Array.from({ length: 24 }, (_, i) => ({ ...list.cases[0], id: `d_${i}` })) } });
+    });
+    await sellAndOpen(page, stub, { cases: ["no_contract"] });
+    await page.getByTestId("admin-strangers").click();
+    const rows = page.getByTestId("admin-stranger");
+    const all = section(page).getByTestId("admin-show-all");
+    await expect(rows).toHaveCount(8);
+    await all.click();
+    await expect(rows).toHaveCount(24);
+    await all.click();
+    await expect(rows).toHaveCount(8);
+    await expect.poll(() => inView(page, all)).toBe(true);
+  });
 });
 
 test("with a test key the owner has the contracts too, though nothing is for sale", TAG, async ({ page, stub }) => {

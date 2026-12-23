@@ -65,6 +65,19 @@ export const sectionElement = (id: SectionId) => document.getElementById(`admin-
 /** The focus to a section's heading, where it doesn't move the page. */
 export const focusSection = (id: SectionId) => sectionElement(id)?.querySelector("h2")?.focus({ preventScroll: true });
 
+/** Scrolls as far as it takes to have all of it between the bars, or its start
+ *  if it is taller: in the room its section keeps when one jumps there. (For
+ *  the browser's "nearest" what lies behind a bar is in view.) */
+export function intoView(el: HTMLElement | null) {
+  const section = el?.closest("section");
+  if (!el || !section) return;
+  const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(section);
+  const { top, bottom } = el.getBoundingClientRect();
+  const above = top - parseFloat(scrollMarginTop);
+  const below = bottom + parseFloat(scrollMarginBottom) - window.innerHeight;
+  window.scrollBy(0, Math.min(above, Math.max(below, 0)));
+}
+
 export function Section({ id, title, meta, className, children }: { id: SectionId; title: string; meta?: string; className?: string; children: ReactNode }) {
   const heading = `admin-${id}-h`;
   return (
@@ -142,7 +155,7 @@ export function More({ open, onToggle, testId, expanded, children }: { open: boo
     const button = e.currentTarget;
     onToggle();
     // Closed again, the card ends far above: the button stays in view.
-    if (open) requestAnimationFrame(() => button.scrollIntoView({ block: "nearest" }));
+    if (open) requestAnimationFrame(() => intoView(button));
   };
   return (
     <button type="button" className={s.more} aria-expanded={expanded} onClick={toggle} data-testid={testId}>

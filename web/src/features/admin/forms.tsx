@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import f from "./contracts.module.css";
-import { SMALL_BUTTON, useStrings } from "./parts";
+import { intoView, SMALL_BUTTON, useStrings } from "./parts";
 
 /** Beside the recommended button: there, and no more. */
 export const PLAIN_BUTTON = cx(SMALL_BUTTON, f.plainButton);
@@ -83,7 +83,7 @@ export function PlaceForm({
   const id = useId();
   useEffect(() => {
     ref.current?.querySelector("input")?.focus({ preventScroll: true });
-    ref.current?.scrollIntoView({ block: "nearest" });
+    intoView(ref.current);
   }, [ref]);
   const send = (e: FormEvent) => {
     e.preventDefault();

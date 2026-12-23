@@ -17,7 +17,7 @@ import f from "../contracts.module.css";
 import { deleteAccount, giveExport, giveMinutes } from "../contracts";
 import { Answer, Failed, PlaceForm, Segments } from "../forms";
 import type { AdminKey } from "../messages";
-import { useDashboard, useStrings } from "../parts";
+import { intoView, useDashboard, useStrings } from "../parts";
 import { minutesTyped, videoIn } from "../typed";
 import type { MinuteCredit, UserRow } from "../types";
 
@@ -68,7 +68,7 @@ export function AccountActions({ user, open, onOpen }: { user: UserRow; open: Op
     </button>
   );
   return (
-    <div className={f.menu} data-testid="admin-user-menu">
+    <div ref={intoView} className={f.menu} data-testid="admin-user-menu">
       {/* Minutes count in a plan's month, exports for somebody who may upload. */}
       {sources.includes("plan") && line("minutes", <Icon icon={ClockPlus} size={18} />, "users.give")}
       {sources.length > 0 && line("export", <Icon icon={CopyPlus} size={18} />, "users.giveExport")}
@@ -222,7 +222,7 @@ function DeleteQuestion({ user, onClose }: { user: UserRow; onClose: () => void 
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     cancel.current?.focus({ preventScroll: true });
-    box.current?.scrollIntoView({ block: "nearest" });
+    intoView(box.current);
   }, []);
 
   const remove = async () => {

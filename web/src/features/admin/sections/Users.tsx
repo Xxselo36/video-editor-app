@@ -395,11 +395,12 @@ function Rows({ list, now, other }: { list: List; now: number; other: boolean })
   const { store, myId } = useDashboard();
   const approvingOf = useApproving();
   const wide = useWide();
-  // At one row at a time.
-  const [opened, setOpened] = useState<{ id: string; what: Opened } | null>(null);
-  const onOpen = useCallback((id: string, what: Opened | null) => setOpened(what && { id, what }), []);
-  const own = (user: UserRow) => user.id === myId || user.access.sources.includes("owner");
   const { filter, limit } = useSnapshot(store.users).query;
+  // At one row at a time; another filter closes it.
+  const [opened, setOpened] = useState<{ id: string; what: Opened; filter: UserFilter } | null>(null);
+  if (opened && opened.filter !== filter) setOpened(null);
+  const onOpen = useCallback((id: string, what: Opened | null) => setOpened(what && { id, what, filter }), [filter]);
+  const own = (user: UserRow) => user.id === myId || user.access.sources.includes("owner");
   const all = limit > USERS_FIRST;
   if (!list.users.length) {
     return <p className={cx(r.card, s.quiet)}>{t(filter === "all" ? "users.nobody" : "users.nobodyHere")}</p>;
