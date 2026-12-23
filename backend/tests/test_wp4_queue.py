@@ -15,7 +15,9 @@ connections, leader election) use a server of their own.
 """
 from __future__ import annotations
 
+import collections
 import dataclasses
+import sys
 import threading
 import time
 import types
@@ -27,7 +29,7 @@ import backend.main as M
 from backend import accounts, jobs, leader as task_leader, llm, pipeline
 from backend import errors, taskq, worker
 from backend.jobs import store
-from conftest import add_sub, analysis_result
+from conftest import R2_ENV, add_sub, analysis_result
 
 pytestmark = pytest.mark.no_task_leader
 
@@ -1604,6 +1606,58 @@ def test_no_export_goes_to_a_modal_that_is_away(leader, client, monkeypatch,
     leader.finalize_once()
     assert ts().breaker("modal").state(time.time()) == "closed"
     assert leader.dispatch_once()["render"] == 2
+    _settle(leader)
+    assert {j.status for j in store.list_all()} == {"done"}
+
+
+def test_an_export_at_work_says_that_modal_is_back(leader, monkeypatch,
+                                                   exports_on_modal):
+    """The export that asks says so as soon as Modal has a container for it,
+    and the others go while it is still at work (before: when it was done,
+    eight minutes later for an hour of video). Only for the one that asks is
+    Modal bothered with the question."""
+    for k, v in {**R2_ENV, "CLEO_MODAL_RENDER_FN": "render_r2",
+                 "CLEO_MODAL_POLL_S": "0.02"}.items():
+        monkeypatch.setenv(k, v)
+    go, spawned, asked = threading.Event(), [], collections.Counter()
+
+    class Call:
+        def __init__(self, kw):
+            self.kw = kw
+            spawned.append(kw["job_id"])
+
+        def get(self, timeout=None):
+            if not go.wait(timeout):
+                raise TimeoutError()
+            return _ok_render(**self.kw)
+
+        def get_call_graph(self):
+            asked[self.kw["job_id"]] += 1
+            return [types.SimpleNamespace(task_id="ta-1", status=0)]
+
+        def cancel(self):
+            pass
+    fn = types.SimpleNamespace(
+        spawn=lambda **kw: Call(kw), get_current_stats=lambda:
+        types.SimpleNamespace(num_total_runners=1, backlog=0))
+    monkeypatch.setitem(sys.modules, "modal", types.SimpleNamespace(
+        Function=types.SimpleNamespace(from_name=lambda app, name: fn)))
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        "modal", open_until=time.time() - 1, opens=1,
+        window_start=time.time() - 60, updated_at=time.time() - 60))
+    for _ in range(3):
+        job, _tid = _export_task()
+        store.update(job.id, media_store="r2")
+    try:
+        assert leader.dispatch_once()["render"] == 1
+        assert _wait_for(lambda: ts().breaker("modal").opens == 0)
+        assert leader.dispatch_once()["render"] == 2
+        assert _wait_for(lambda: len(spawned) == 3)
+        time.sleep(0.2)                         # (ten looks at each call)
+        assert ts().counts("render") == (0, 3)  # all of them still at work
+        assert asked == {spawned[0]: 1}
+    finally:
+        go.set()
     _settle(leader)
     assert {j.status for j in store.list_all()} == {"done"}
 

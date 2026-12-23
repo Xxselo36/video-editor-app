@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 import backend.main as M
-from backend import (accounts, costs, executor_modal, jobs, leader as
+from backend import (accounts, costs, errors, executor_modal, jobs, leader as
                      task_leader, media, modal_analyze, pipeline, storage,
                      taskq, worker)
 from backend import doc as edit_doc
@@ -1184,6 +1184,91 @@ def test_no_analysis_goes_to_a_modal_that_is_away(leader, analysis, modal_on,
     finally:
         analysis["gate"].set()
     _settle(leader)
+
+
+@pytest.mark.parametrize("where", ["modal", "here"])
+def test_a_video_past_its_transcription_says_that_groq_is_back(
+        leader, modal_on, r2, monkeypatch, where):
+    """Groq was away and one video asks. The others follow as soon as it
+    goes on with its transcript, on Modal or on this box (before: when all
+    of its analysis was done, a quarter of an hour after its upload for an
+    hour of video)."""
+    monkeypatch.setenv("CLEO_MAX_ANALYZE", "3")
+    monkeypatch.setattr(modal_analyze, "_PROGRESS_EVERY_S", 0.0)
+    begun, heard, go = (threading.Event() for _ in range(3))
+
+    def analyze(input_path, output_dir, settings, progress_cb, **kw):
+        progress_cb(errors.stage_message("analyze.transcribe"), 10)
+        begun.set()
+        assert heard.wait(20)
+        progress_cb(errors.stage_message("analyze.cleanup"), 85)
+        assert go.wait(20)
+        return _full_result(output_dir)
+    monkeypatch.setattr(M, "analyze_only", analyze)
+    monkeypatch.setattr(pipeline, "analyze_only", analyze)
+    tids = [(_r2_upload_job(r2) if where == "modal" else _file_job())[1]
+            for _ in range(3)]
+    _open("groq", -1)
+    try:
+        leader.dispatch_once()
+        assert begun.wait(10)
+        time.sleep(0.2)                  # (ten looks at the container)
+        leader.dispatch_once()
+        assert [ts().get(t).state == "queued" for t in tids] == [
+            False, True, True]
+        assert ts().breaker("groq").opens == 1
+        heard.set()
+        assert _wait_for(lambda: ts().breaker("groq").opens == 0)
+        assert ts().get(tids[0]).state == "running"
+        leader.dispatch_once()
+        assert not any(ts().get(t).state == "queued" for t in tids)
+    finally:
+        heard.set()
+        go.set()
+    _settle(leader)
+    assert {j.status for j in store.list_all()} == {"awaiting_review"}
+
+
+def test_a_transcript_from_before_the_outage_proves_nothing(
+        leader, modal_on, r2, monkeypatch):
+    """Groq goes away while a video is past its transcription. What it does
+    then is no sign that Groq is back."""
+    monkeypatch.setattr(modal_analyze, "_PROGRESS_EVERY_S", 0.0)
+    had, away, go = (threading.Event() for _ in range(3))
+
+    def analyze(input_path, output_dir, settings, progress_cb, **kw):
+        progress_cb(errors.stage_message("analyze.cleanup"), 85)
+        had.set()
+        assert away.wait(20)
+        progress_cb(errors.stage_message("analyze.cuts"), 95)
+        assert go.wait(20)
+        return _full_result(output_dir)
+    monkeypatch.setattr(pipeline, "analyze_only", analyze)
+    job, _tid = _r2_upload_job(r2)
+    try:
+        leader.dispatch_once()
+        assert had.wait(10)
+        assert _wait_for(lambda: store.get(job.id).stage == "analyze.cleanup")
+        _open("groq", -1)
+        away.set()
+        assert _wait_for(lambda: store.get(job.id).stage == "analyze.cuts")
+        assert ts().breaker("groq").opens == 1
+    finally:
+        away.set()
+        go.set()
+    _settle(leader)
+
+
+def test_the_steps_after_the_transcription_are_named_right():
+    """What worker._TRANSCRIBED takes for "Groq is done with it" comes after
+    the transcription in the real analysis, and nothing before does."""
+    source = (REPO / "backend" / "pipeline.py").read_text()
+    source = source[source.index("def analyze_only("):
+                    source.index("class NoSpeechError")]
+    before, after = source.split("result = analyze_video(")
+    for code in worker._TRANSCRIBED:
+        assert code in errors.STAGES
+        assert f'"{code}"' in after and f'"{code}"' not in before
 
 
 def test_who_waits_for_this_box_is_not_given_up_for_modal(

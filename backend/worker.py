@@ -548,6 +548,7 @@ class Attempt:
         self._hb_stop = threading.Event()
         self._hb: threading.Thread | None = None
         self._db_down_logged = 0.0
+        self._served: set[str] = set()
 
     def cancelled(self) -> bool:
         """cancel_check of the pipeline: fenced out, or shutting down."""
@@ -593,6 +594,22 @@ class Attempt:
         self._hb_stop.set()
         if self._hb is not None:
             self._hb.join(5.0)
+
+    def served(self, provider: str) -> None:
+        """`provider` did its part of this attempt. If somebody waits to
+        hear that it is back (leader._room), they hear it now, not when an
+        hour's video is done. Only the first time: what this attempt does
+        later says nothing new about it. Never fails the work."""
+        if provider in self._served:
+            return
+        self._served.add(provider)
+        from backend.leader import note_provider_success
+        try:
+            if self.ts.breaker(provider).opens:
+                note_provider_success(self.ts, provider)
+        except Exception as e:
+            _log(f"[worker] task {self.task.id}: noting that {provider} is "
+                 f"back failed: {errors.failure_summary(e)}")
 
     # outcomes
 
@@ -1141,6 +1158,11 @@ def _analyze_remote(ctx: Attempt, job: Any, source_key: str, where: str,
     return dict(out["res"]), fields, dict(out.get("timings") or {})
 
 
+# The steps of an analysis that begin with its transcript
+# (pipeline.analyze_only).
+_TRANSCRIBED = ("analyze.cleanup", "analyze.cuts")
+
+
 def _ingest(ctx: Attempt) -> dict[str, Any]:
     t = ctx.task
     job_id = t.job_id
@@ -1169,7 +1191,13 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                   "analyze.normalize", "Starting…")), progress=1.0,
               analysis_started_at=time.time())
     ws = _fresh(workspace(job_id, f"a{t.attempts}"))
-    progress = ProgressWriter(job_id)
+    writer = ProgressWriter(job_id)
+
+    def progress(msg: Any, pct: float) -> None:
+        if getattr(msg, "code", None) in _TRANSCRIBED:
+            ctx.served("groq")
+        writer(msg, pct)
+
     degraded = llm_degraded(ctx)
     obs = llm.Observer(skip=degraded)
     work_started = time.time()
@@ -1250,12 +1278,12 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                     # uploaded from here (costs.LATEST)
                     costs.merge({"modal_stored_bytes": 0.0})
             except Exception as e:
-                progress.close()
+                writer.close()
                 if guard.tripped and not ctx.cancelled():
                     # Whatever the killed step raised: the disk was full.
                     e = guard.error(e)
                 return _ingest_failure(ctx, e, ws)
-            progress.close()
+            writer.close()
             fields = dict(
                 status="awaiting_review",
                 **errors.stage("analyze.done"),
@@ -1300,7 +1328,7 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                             False)
         return {"skipped": "fenced"}
     finally:
-        progress.close()
+        writer.close()
         _drop(ws)
 
 
@@ -1514,6 +1542,11 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                 short = exports.out_short_side(job, job.render_quality)
                 if short and _accepts(render_fn, "out_short"):
                     extra["out_short"] = short
+                if (_db_retry(job_id, "asking after Modal", ctx.ts.breaker,
+                              "modal").opens
+                        and _accepts(render_fn, "on_started")):
+                    # It was away, and this one finds out if it is back.
+                    extra["on_started"] = lambda: ctx.served("modal")
                 # A timeline the render can't read fails here: before the
                 # LLM calls (the post text, the hook moments) are paid.
                 pipeline._prepare_render(job.segments, job.settings,

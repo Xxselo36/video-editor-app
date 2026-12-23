@@ -3448,6 +3448,7 @@ def _await_modal_call(
     n_clips: int,
     _stage,
     cancel_check: Callable[[], bool] | None = None,
+    on_started: Callable[[], None] | None = None,
 ):
     """call.get(), bounded. Polls every CLEO_MODAL_POLL_S (10 s). Every
     CLEO_MODAL_HEARTBEAT_S (300 s; 0 = never) it writes the elapsed time
@@ -3457,8 +3458,9 @@ def _await_modal_call(
     (it slows down after 60 s without a change). Raises _ModalGiveUp
     render_timeout at t0 + deadline_s, and render_unavailable when the
     call still hasn't started after CLEO_MODAL_START_TIMEOUT_S (120 s;
-    0 = don't check) on two probes in a row. The caller cancels the call
-    on any exception."""
+    0 = don't check) on two probes in a row. `on_started` hears once that
+    a container has the call: then it is probed from the first poll on.
+    The caller cancels the call on any exception."""
     poll_s = max(0.01, _env_seconds("CLEO_MODAL_POLL_S", 10.0))
     start_s = _env_seconds("CLEO_MODAL_START_TIMEOUT_S", 120.0)
     beat_s = _env_seconds("CLEO_MODAL_HEARTBEAT_S", 300.0)
@@ -3494,13 +3496,16 @@ def _await_modal_call(
             _stage(errors.stage_message(
                 "render.encode", f"Rendering {n_clips} clip(s) on Modal… "
                 f"{int(elapsed) // 60}:{int(elapsed) % 60:02d}", n=n_clips), 10)
-        if start_s > 0 and not started and elapsed >= start_s:
+        late = 0 < start_s <= elapsed
+        if not started and (late or on_started is not None):
             # A probe every poll until it is known; a failing one is
             # logged at most every 30th probe (~5 min), not every poll.
             state = _modal_call_state(fn, call, log=probes % 30 == 0)
             probes += 1
             started = state == "started"
-            stuck = stuck + 1 if state == "stuck" else 0
+            if started and on_started is not None:
+                on_started()
+            stuck = stuck + 1 if state == "stuck" and late else 0
             if stuck >= 2:
                 raise _ModalGiveUp(
                     "render_unavailable",
@@ -4761,6 +4766,7 @@ def render_to_keys(
     mezz_bytes: int | None = None,
     captions: dict[str, Any] | None = None,
     out_short: int | None = None,
+    on_started: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Render job `job_id` (generation `gen`) from its mezz object into
     keys under `out_prefix`, both in `store` (the job's, media.store_of).
@@ -4775,7 +4781,10 @@ def render_to_keys(
 
     `out_short` (exports.py out_short_side): the export's short side in
     px when its quality is below the mezz's; None renders at the mezz's
-    size, as before."""
+    size, as before.
+
+    `on_started` hears that Modal has started render_r2, long before the
+    end (_await_modal_call)."""
     import functools
     from backend import media
 
@@ -4801,7 +4810,7 @@ def render_to_keys(
                 language=language,
                 output_formats=settings.get("output_formats") or [],
                 hooks=hooks, _stage=_stage, cancel_check=cancel_check,
-                mezz_bytes=mezz_bytes,
+                mezz_bytes=mezz_bytes, on_started=on_started,
                 **({"captions": captions} if captions else {}),
                 **({"out_short": int(out_short)} if out_short else {}))
         except _RenderR2Missing as e:
@@ -4890,6 +4899,7 @@ def _try_modal_render_r2(
     mezz_bytes: int | None = None,
     captions: dict[str, Any] | None = None,
     out_short: int | None = None,
+    on_started: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """render_r2 on Modal: reads the mezz from R2, writes every output
     under `out_prefix`, returns their keys and sizes. Same policy as
@@ -4945,7 +4955,7 @@ def _try_modal_render_r2(
                     **({"out_short": int(out_short)} if out_short else {}))
                 result = _await_modal_call(fn, call, t0, deadline_s,
                                            len(segments), _stage,
-                                           cancel_check)
+                                           cancel_check, on_started)
             except BaseException as e:
                 billed = call is not None and getattr(
                     e, "started", None) is not False

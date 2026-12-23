@@ -371,6 +371,63 @@ def test_start_check_leaves_a_running_or_queued_call_alone(
     assert (tmp_path / "out" / "cleo_output.mp4").read_bytes() == b"primary"
 
 
+def test_whoever_asks_hears_as_soon_as_modal_has_started_the_call(
+        monkeypatch):
+    """on_started: asked from the first poll on, not only after the start
+    timeout, and told once; then nobody asks any more. (Simulated clock.)"""
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "10")
+    monkeypatch.setenv("CLEO_MODAL_START_TIMEOUT_S", "120")
+    clock, told, asked = [0.0], [], []
+    monkeypatch.setattr(pipeline, "time",
+                        types.SimpleNamespace(monotonic=lambda: clock[0]))
+
+    class Call:
+        def get(self, timeout=None):
+            clock[0] += timeout
+            if clock[0] >= 300:
+                return OK_RESULT
+            raise TimeoutError()
+
+        def get_call_graph(self):
+            asked.append(clock[0])
+            return [types.SimpleNamespace(
+                task_id="ta-1" if clock[0] >= 30 else "", status=0)]
+    fn = types.SimpleNamespace(get_current_stats=lambda:
+                               types.SimpleNamespace(num_total_runners=1))
+    args = (fn, Call(), 0.0, 1920.0, 1, lambda msg, pct: None)
+    assert pipeline._await_modal_call(
+        *args, on_started=lambda: told.append(clock[0])) == OK_RESULT
+    assert told == [30.0] and asked == [10.0, 20.0, 30.0]
+    # Nobody waits to hear it: Modal is asked as ever, after two minutes.
+    clock[0], asked[:] = 0.0, []
+    assert pipeline._await_modal_call(*args) == OK_RESULT
+    assert asked == [120.0]
+
+
+def test_a_call_modal_never_starts_is_refused_no_sooner_for_asking(
+        monkeypatch):
+    """No container for the first two minutes is no refusal yet, whoever
+    waits to hear."""
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "10")
+    monkeypatch.setenv("CLEO_MODAL_START_TIMEOUT_S", "120")
+    clock, told = [0.0], []
+    monkeypatch.setattr(pipeline, "time",
+                        types.SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def get(timeout=None):
+        clock[0] += timeout
+        raise TimeoutError()
+    call = types.SimpleNamespace(get=get, get_call_graph=lambda: [])
+    fn = types.SimpleNamespace(get_current_stats=lambda:
+                               types.SimpleNamespace(num_total_runners=0))
+    with pytest.raises(pipeline._ModalGiveUp) as ei:
+        pipeline._await_modal_call(fn, call, 0.0, 1920.0, 1,
+                                   lambda msg, pct: None,
+                                   on_started=lambda: told.append(1))
+    assert pipeline.modal_refused(ei.value, True)
+    assert (clock[0], told) == (130.0, [])
+
+
 # ── render_timeout: bounded wait ─────────────────────────────────────
 
 
