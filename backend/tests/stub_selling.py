@@ -35,7 +35,7 @@ from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
                      contract_math, contracts, declarations, guard, identity,
                      mailer, orders, plan_change, sale_switch, stripe_setup,
-                     terms_text)
+                     stripe_store, terms_text)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
