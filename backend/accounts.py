@@ -83,6 +83,11 @@ PLAN_MINUTES: dict[str, float] = {
     plan: float(os.environ.get(f"CLEO_PLAN_MINUTES_{plan.upper()}", minutes))
     for plan, minutes in (("starter", 90), ("pro", 240), ("studio", 630))
 }
+# What the server asks for a month when it makes the prices at Stripe
+# (backend/stripe_setup.py), VAT included. Everything else reads the price
+# from Stripe, so page and charge can't differ. Another number here is a new
+# price: who has a plan keeps paying the old one.
+PLAN_CENTS = {"starter": 1199, "pro": 2999, "studio": 6999}
 
 # Statuses that keep access (billing._sub_row maps Stripe's onto these
 # words, which the web app reads). `cancelled` does too, until ends_at;
@@ -1236,11 +1241,13 @@ def is_comp(user_id: str, email: str | None = None, *,
 
 
 def is_billing_tester(user_id: str, email: str | None = None) -> bool:
-    """May check out in test mode (a sandbox key): CLEO_BILLING_TESTERS
-    (same format as CLEO_COMP_USERS) and the comp users. Everyone else
-    would get a plan for a public test card number."""
+    """May order before everybody may (billing.testers_only): the owner,
+    CLEO_BILLING_TESTERS (same format as CLEO_COMP_USERS) and the comp
+    users. With a sandbox key everyone else would get a plan for a public
+    test card number."""
     return (_listed("CLEO_BILLING_TESTERS", user_id)
-            or is_comp(user_id))
+            or is_comp(user_id)
+            or identity.is_owner_identity(identity.cached(user_id)))
 
 
 def grants_access(sub: dict[str, Any], now: float | None = None) -> bool:

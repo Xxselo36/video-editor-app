@@ -10,7 +10,7 @@ import type { ApiInit } from "@/lib/api";
 import { refreshMe } from "@/lib/account";
 import { ask, post, Refusal } from "@/lib/selling/ask";
 import type { Declared } from "@/lib/selling/types";
-import type { AccountGone, Case, CaseAction, Cases, Entered, MinuteCredit } from "./types";
+import type { AccountGone, Case, CaseAction, Cases, Entered, MinuteCredit, Sale } from "./types";
 
 async function owner<T>(path: string, init?: ApiInit): Promise<T> {
   try {
@@ -39,6 +39,10 @@ export const act = (id: string, action: CaseAction, more: { order_id?: string; a
 
 /** Enter a letter or an e-mail as if it had been sent with the form that day. */
 export const enterDeclaration = (it: Entered) => owner<Declared>("/admin/contracts/enter", post(it));
+
+/** Start the sale for everybody, pause it or go on with it. conflict with
+ *  `missing`: that has to be done first. */
+export const setSale = (open: boolean) => owner<Sale>("/admin/sale", post({ open }));
 
 /** All credits of the account. no_contract: it has no plan whose month they
  *  could count in. */

@@ -107,7 +107,7 @@ from backend import access, admin_api, guard, identity  # noqa: E402
 # contract, and the owner's side of it.
 from backend import (admin_accounts, admin_contracts,  # noqa: E402
                      admin_credits, change_api, contract_api, contract_loop,
-                     orders, orders_api)
+                     orders, orders_api, stripe_setup)
 from backend import doc as edit_doc  # noqa: E402
 from backend import captions_v2  # noqa: E402
 from backend import font_subset  # noqa: E402
@@ -1152,7 +1152,7 @@ async def lifespan(app_: FastAPI):
     if auth.production():
         print(f"[api] /docs, /redoc and /openapi.json off "
               f"({auth.production()})", flush=True)
-    if billing.enabled() and not queue:
+    if (billing.enabled() or stripe_setup.wanted()) and not queue:
         threading.Thread(target=billing.reconcile_loop, daemon=True).start()
         threading.Thread(target=contract_loop.loop, daemon=True).start()
     yield
@@ -6745,8 +6745,9 @@ def me(user: User | None = Depends(current_user)):
     looked up once CLEO_IDENTITY_TTL_S has passed; the first sign-in
     with an approved address starts its beta grant.
 
-    `billing.enabled` is this account's: with a sandbox key it is true for
-    the testers only (billing.enabled_for; `reason` test_mode)."""
+    `billing.enabled` is this account's: before the sale has started, and
+    with a sandbox key, it is true for the testers only
+    (billing.enabled_for; `reason` testers_only)."""
     if user is None:
         return {"auth_enabled": False}
     on, reason = billing.status()
@@ -6771,11 +6772,11 @@ def me(user: User | None = Depends(current_user)):
         email = ident.email
         out["user"]["email_verified"] = ident.verified
     out["user"]["email"] = email
-    if on and accounts.test_mode():
+    if on and billing.testers_only():
         identity.resolve(user)      # a tester listed by address
         if not billing.enabled_for(user.id):
             on = False
-            out["billing"].update(enabled=False, reason="test_mode")
+            out["billing"].update(enabled=False, reason="testers_only")
     if on:
         billing.refresh_user(user.id)
     ent = accounts.entitlement(user.id, email)

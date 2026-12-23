@@ -65,8 +65,53 @@ export type Overview = { [K in BlockName]: Blocks[K] | null } & {
   /** Only while billing is on: how many cases wait and since when, and how
    *  many declarations that fit nobody we know. */
   contracts?: { open: number; oldest_at: string | null; strangers: number } | null;
+  /** Only while there is a key of Stripe's. */
+  sale?: Sale | null;
   unavailable: string[];
 };
+
+/** Can plans be ordered, and by whom?
+ *    missing  `missing` says what has to be done first
+ *    ready    nobody but the owner and his testers sees plans; he can start
+ *    open     for everybody
+ *    paused   nobody can order; contracts go on
+ *    test     a key of Stripe's sandbox: for testers, without real money
+ *  (backend/orders.py sale_block; ./contracts setSale) */
+export type Sale = {
+  mode: "live" | "test";
+  state: "missing" | "ready" | "open" | "paused" | "test";
+  /** He has started it: with something missing it stands still. */
+  started: boolean;
+  missing: SaleMissing[];
+  /** Since when it is open or paused. */
+  since: string | null;
+};
+/** Ours first, then what only a person can do at Stripe (stripe_managed:
+ *  Managed Payments isn't switched on; stripe_terms: the address of the terms
+ *  is missing there; stripe_account: Stripe hasn't activated the account;
+ *  stripe_key, stripe_rights: it refuses the key) and what the server is at. */
+export const SALE_MISSING = [
+  "operator",
+  "mail",
+  "rules",
+  "terms",
+  "stripe_setting_up",
+  "stripe_key",
+  "stripe_rights",
+  "stripe_managed",
+  "stripe_terms",
+  "stripe_account",
+  "stripe_page",
+  "stripe_prices",
+  "stripe_webhook",
+  "stripe_settings",
+  "price_missing",
+  "price_unknown",
+  "price_tax",
+  "price_currency",
+  "price_interval",
+] as const;
+export type SaleMissing = (typeof SALE_MISSING)[number];
 
 export type BetaStatus = "active" | "pending" | "expired" | "removed";
 export type BetaEmail = {

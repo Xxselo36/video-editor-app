@@ -121,6 +121,14 @@ class FakeStripe:
         self.sessions: dict[str, dict] = {}
         self.refunds: dict[str, dict] = {}
         self.configurations: dict[str, dict] = {}
+        # What the server makes itself (backend/stripe_setup.py install).
+        self.products: dict[str, dict] = {}
+        self.webhooks: dict[str, dict] = {}
+        # Has somebody been in the Dashboard: Managed Payments switched on,
+        # the terms' address given, the portal's settings saved?
+        self.managed = True
+        self.terms_url: str | None = "https://cleocuts.com/terms"
+        self.portal_saved = True
         self.calls: list[StripeCall] = []
         self.down = False
         self.offline = False
@@ -517,6 +525,8 @@ class FakeStripe:
                 raise Refusal(404, f"No such price: '{parts[1]}'")
             return {"id": parts[1], "object": "price",
                     **self.prices[parts[1]]}
+        if parts[0] in ("products", "prices", "webhook_endpoints"):
+            return self._catalogue(method, parts, params)
         if name == ("POST", "checkout", "sessions"):
             return self._open_session(params)
         if parts[:2] == ["checkout", "sessions"] and len(parts) > 2:
@@ -597,11 +607,21 @@ class FakeStripe:
             raise Refusal(400, f"No such customer: '{params['customer']}'",
                           code="resource_missing", param="customer")
         if params.get("managed_payments[enabled]") == "true":
+            if not self.managed:
+                raise Refusal(400, "Managed Payments is not enabled for "
+                                   "your account.",
+                              param="managed_payments[enabled]")
             for name in params:
                 for bad in _NOT_WITH_MANAGED:
                     if name == bad or name.startswith(bad + "["):
                         raise Refusal(400, f"You may not specify `{bad}` "
                                            "with Managed Payments", param=bad)
+        if (params.get("consent_collection[terms_of_service]") == "required"
+                and not self.terms_url):
+            raise Refusal(400, "You cannot collect consent to your terms of "
+                               "service unless a URL is set in the Stripe "
+                               "Dashboard.",
+                          param="consent_collection[terms_of_service]")
         if "customer" in params and "customer_email" in params:
             raise Refusal(400, "You may only specify one of these "
                                "parameters: customer, customer_email.")
@@ -882,11 +902,75 @@ class FakeStripe:
                    else "refund.updated", refund)
         return refund
 
+    # ── what the server makes itself ──
+
+    def _catalogue(self, method: str, parts: list[str],
+                   params: dict[str, str]) -> dict:
+        """Products, prices and webhooks: made, listed, changed, deleted."""
+        kind, new = parts[0], nested(params)
+        if kind == "prices":
+            if method == "GET":         # only active ones unless asked
+                return self._list([
+                    {"id": pid, "object": "price", **p}
+                    for pid, p in self.prices.items()
+                    if p.get("product") == params.get("product")
+                    and p.get("active", True) == (
+                        params.get("active", "true") == "true")], params)
+            if new["product"] not in self.products:
+                raise Refusal(400, "No such product")
+            pid = self._id("price")
+            self.prices[pid] = {
+                "product": new["product"], "active": True,
+                "currency": new["currency"],
+                "unit_amount": int(new["unit_amount"]),
+                "recurring": {"interval": "month", "interval_count": 1,
+                              **new["recurring"]},
+                "tax_behavior": new.get("tax_behavior", "unspecified"),
+                "metadata": new.get("metadata") or {}}
+            return {"id": pid, "object": "price", **self.prices[pid]}
+        objects = self.products if kind == "products" else self.webhooks
+        if method == "GET" and not parts[1:]:
+            return self._list([{k: v for k, v in o.items() if k != "secret"}
+                               for o in objects.values()], params)
+        if parts[1:]:
+            if parts[1] not in objects:
+                raise Refusal(404, f"No such {kind}: '{parts[1]}'",
+                              code="resource_missing", param="id")
+            if method == "DELETE":
+                del objects[parts[1]]
+                return {"id": parts[1], "deleted": True}
+            if method == "GET":
+                return objects[parts[1]]
+        if kind == "products":
+            old = objects.get(parts[1]) if parts[1:] else None
+            if old is None and new.get("id") in objects:
+                raise Refusal(400, "Product already exists.",
+                              code="resource_already_exists")
+            got = old or {"id": new.get("id") or self._id("prod"),
+                          "object": "product", "active": True}
+            got.update({k: {"true": True, "false": False}.get(v, v)
+                        if isinstance(v, str) else v for k, v in new.items()})
+        else:
+            got = objects.get(parts[1]) if parts[1:] else None
+            if got is None:
+                got = {"id": self._id("we"), "object": "webhook_endpoint",
+                       "url": new["url"], "status": "enabled",
+                       "api_version": new.get("api_version"),
+                       "metadata": new.get("metadata") or {}}
+                got["secret"] = f"whsec_{got['id']}"
+            if "enabled_events" in new:
+                got["enabled_events"] = list(new["enabled_events"].values())
+            if "disabled" in new:
+                got["status"] = ("disabled" if new["disabled"] == "true"
+                                 else "enabled")
+        objects[got["id"]] = got
+        return got
+
     # ── the customer portal's configuration ──
 
     def _portal(self, method: str, rest: list[str], params: dict[str, str]
                 ) -> dict:
-        if not self.configurations:
+        if not self.configurations and self.portal_saved:
             self.configurations["bpc_default"] = {
                 "id": "bpc_default", "object": "billing_portal.configuration",
                 "active": True, "is_default": True, "features": {
@@ -972,7 +1056,8 @@ def stripe_signature(raw: bytes, secret: str = WEBHOOK_SECRET,
 
 
 def post_event(client: Any, etype: str, obj: dict,
-               event_id: str | None = None) -> Any:
+               event_id: str | None = None,
+               secret: str = WEBHOOK_SECRET) -> Any:
     """One event to POST /billing/webhook, signed. The same event_id is the
     same event sent again."""
     raw = json.dumps({
@@ -982,7 +1067,8 @@ def post_event(client: Any, etype: str, obj: dict,
         "livemode": not accounts.test_mode(),
         "data": {"object": obj}}).encode()
     return client.post("/billing/webhook", content=raw,
-                       headers={"Stripe-Signature": stripe_signature(raw)})
+                       headers={"Stripe-Signature": stripe_signature(
+                           raw, secret)})
 
 
 def deliver(client: Any, api: FakeStripe, *, reverse: bool = False,

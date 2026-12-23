@@ -537,9 +537,11 @@ def _overview(now: float, tz: int) -> dict[str, Any]:
     _put(out, unavailable, "jobs", lambda: jobs_block(now))
     _put(out, unavailable, "beta", lambda: beta_counts(now))
     _put(out, unavailable, "users", lambda: users_counts(now))
+    from backend import declarations, orders  # they import this module
     if billing.enabled():
-        from backend import declarations  # its routes import this module
         _put(out, unavailable, "contracts", declarations.open_cases)
+    if os.environ.get("STRIPE_SECRET_KEY", "").strip():
+        _put(out, unavailable, "sale", orders.sale_block)
     out["warnings"] = warnings(out)
     out["revenue"] = revenue()
     out["unavailable"] = unavailable

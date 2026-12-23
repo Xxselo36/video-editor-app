@@ -34,7 +34,8 @@ import fakes
 from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
                      contract_math, contracts, declarations, guard, identity,
-                     mailer, orders, plan_change, stripe_setup, terms_text)
+                     mailer, orders, plan_change, sale_switch, stripe_setup,
+                     terms_text)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
@@ -195,9 +196,11 @@ class Selling:
         self._before.clear()
         terms_text.DATA_PAGE = self._data_page
 
-    def switch_on(self, sandbox: bool) -> None:
+    def switch_on(self, sandbox: bool, started: bool = True) -> None:
         for name, value in _settings(self.web, sandbox).items():
             self._set(name, value)
+        if started:                     # by the owner, for everybody
+            sale_switch.put(True, time.time(), "owner")
         # The terms' last open point: a page the web app doesn't have yet.
         terms_text.DATA_PAGE = "/data"
 
@@ -209,7 +212,8 @@ class Selling:
             accounts._tx(lambda conn, t=table: conn.execute(
                 f"DELETE FROM {t}"))
         accounts._tx(lambda conn: conn.execute(
-            "DELETE FROM meta WHERE key = ?", (plan_change._COMPARED,)))
+            "DELETE FROM meta WHERE key IN (?, ?)",
+            (plan_change._COMPARED, "sale")))
         self._new_fakes()
         self._forget()
 
@@ -218,7 +222,8 @@ class Selling:
         """What this process has kept in mind."""
         billing._price_cache.clear()
         billing._refresh_tried.clear()
-        for module in (orders, contract_deps, mailer, stripe_setup):
+        for module in (orders, contract_deps, mailer, stripe_setup,
+                       sale_switch):
             module._reset_for_tests()
 
     def apply(self, plan: dict[str, Any]) -> dict[str, Any]:
@@ -230,7 +235,8 @@ class Selling:
         id}}."""
         self._settle()
         if plan["on"]:
-            self.switch_on(sandbox=plan["on"] == "sandbox")
+            self.switch_on(sandbox=plan["on"] == "sandbox",
+                           started=plan["on"] is True)
         env = dict(plan["env"])
         if "CLEO_BILLING_TESTERS" in env:       # who may order at all
             self._set("CLEO_BILLING_TESTERS", env["CLEO_BILLING_TESTERS"])

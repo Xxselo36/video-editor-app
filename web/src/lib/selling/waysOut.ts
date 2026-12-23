@@ -5,7 +5,7 @@
  * one:
  *
  *   billing off, or the server hasn't said     neither
- *   the server sells with a test key           as signed in, else neither
+ *   only testers can order (testers_only)      as signed in, else neither
  *   not signed in                              both
  *   signed in, never ordered                   neither
  *   signed in, has ordered (legal_buttons)     both
@@ -28,16 +28,16 @@ const BOTH: WaysOut = { cancel: true, withdraw: "button" };
 const PAST_WITHDRAWING_MS = 21 * 86_400_000;
 
 export function waysOut(
-  config: Pick<BillingConfig, "enabled" | "test_mode"> | null,
+  config: Pick<BillingConfig, "enabled" | "testers_only"> | null,
   auth: Pick<AuthState, "loaded" | "failed" | "signedIn">,
   { status, me }: MeState,
   now: number = Date.now(),
 ): WaysOut {
   if (!config?.enabled) return NEITHER;
   // (A sign-in that can't load, blocked or offline, leaves nobody signed in.)
-  if (!auth.signedIn) return config.test_mode || !(auth.loaded || auth.failed) ? NEITHER : BOTH;
+  if (!auth.signedIn) return config.testers_only || !(auth.loaded || auth.failed) ? NEITHER : BOTH;
   if (!me && status !== "error") return NEITHER; // it is on its way
-  if (me?.legal_buttons === undefined) return config.test_mode ? NEITHER : BOTH;
+  if (me?.legal_buttons === undefined) return config.testers_only ? NEITHER : BOTH;
   if (!me.legal_buttons) return NEITHER;
   return { cancel: true, withdraw: canWithdraw(me, now) ? "button" : "link" };
 }
