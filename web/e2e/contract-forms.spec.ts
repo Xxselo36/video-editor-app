@@ -382,6 +382,20 @@ test.describe("the contract that is shown is the one that ends", () => {
     await expect(title(page)).toHaveText("Vertrag widerrufen");
   });
 
+  test("a change is taken back, and the footer leads on to the form for the contract", PHONE, async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
+    await speak(page, "de");
+    await visit(page, withdrawHref((await contractOf(stub, user)).change!.order_id));
+    await go(page, "Widerruf bestätigen").click();
+    await expect(title(page)).toHaveText("Widerruf eingegangen");
+    await settled(page);
+    await withdrawLink(page.locator("footer")).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/withdraw(\?lang=de)?$/);
+    await expect(title(page)).toHaveText("Vertrag widerrufen");
+    await expect(withdrawForm(page)).toContainText("CleoCuts Pro, bestellt am ");
+    await expect(receipt(page)).toHaveCount(0);
+  });
+
   test("another account signs in elsewhere: the form is about that one's contract, or none", SALE, async ({ page, stub }) => {
     const other = await signedInCustomer(page, stub, "active", { id: "other", plan: "starter", days: 3 });
     const user = await signedInCustomer(page, stub, "active", { plan: "studio", days: 7 });

@@ -22,11 +22,13 @@ import s from "./ContractLinks.module.css";
 
 /** To a form. A page whose own address fixes its language (/de) hands it on,
  *  or the form would go by the browser's; and from a form's receipt to the
- *  same form the page is loaded anew: Next would leave it as it is. */
+ *  same form (also from the page below it that takes one change back) the
+ *  page is loaded anew: within the app the receipt would stay. */
 function FormLink({ path, ...link }: { path: string } & Omit<ComponentProps<"a">, "href">) {
   const route = useRouteLang();
+  const here = usePathname();
   const href = route ? `${path}?lang=${deEn(route)}` : path;
-  return usePathname() === path ? (
+  return here === path || here.startsWith(`${path}/`) ? (
     <a href={href} onClick={startOver} {...link} />
   ) : (
     <Link href={href} prefetch={false} {...link} />
