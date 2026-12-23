@@ -2268,7 +2268,7 @@ Für alle Pläne gleich:
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_STORAGE_RULE` | `off` (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`) | `off`: die alte Regel, 14/30/90 Tage nach der letzten Änderung. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
+| `CLEO_STORAGE_RULE` | `report` (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`) | `off`: die alte Regel, 14/30/90 Tage nach der letzten Änderung. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
 | `CLEO_EDIT_DAYS` | `30` | Tage zum Bearbeiten, ab dem Upload. Unsinn, 0 und weniger zählen als 30. Vorsicht: ein kleinerer Wert gilt sofort auch für vorhandene Projekte |
 | `CLEO_KEEP_DAYS` | `90` | Tage für das fertige Video, ab dem letzten erfolgreichen Export. Unsinn, 0 und weniger zählen als 90. Vorsicht wie oben |
 | `CLEO_RETENTION_DAYS` | leer | Notbremse für beide Regeln: `0` = kein Projekt wird je gelöscht (`GET /config` meldet dann `"storage": null`) |
@@ -2285,17 +2285,17 @@ Was gilt, steht im Code (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`); auf
 Railway muss nichts gesetzt werden. Eine gesetzte Variable geht vor und
 startet das Backend neu (10.1).
 
-1. **Code mit der Vorgabe `off`** (jetzt, Dezember 2026). Ab da merkt
+1. **Code mit der Vorgabe `off`** (erledigt, Dezember 2026). Ab da merkt
    sich jedes Projekt, wann sein letzter Export fertig war. Ein eigener
    Deploy, weil beim nächsten der alte Container noch kurz weiterläuft:
    der muss die Regel schon kennen.
-2. **Website** (mit Schritt 1, am selben Tag wie Schritt 3): Projektliste,
+2. **Website** (erledigt, mit Schritt 1): Projektliste,
    Vorschau und Einstellungen richten sich nach dem Backend
    (`GET /config`, `storage`). AGB (§ 7) und Datenschutzerklärung (§ 4)
    nennen fest 30 und 90 Tage (`STORAGE_DAYS` in `web/src/lib/legal.ts`;
    wer `CLEO_EDIT_DAYS` oder `CLEO_KEEP_DAYS` ändert, ändert sie mit).
-3. **Vorgabe `report`.** Direkt nach dem Start und dann stündlich steht im
-   Log eine Zeile:
+3. **Vorgabe `report`** (jetzt, seit dem 23. Dezember 2026). Direkt nach dem
+   Start und dann stündlich steht im Log eine Zeile:
    `[retention] storage rule report: would delete never_exported 3 project(s) 5123456789 bytes, editing_over 5 project(s) 9123456789 bytes, video_over 0 project(s) 0 bytes`
    — nie exportierte Projekte, die ganz gehen; exportierte, deren Aufnahme
    geht; Projekte, deren fertiges Video geht. Dieselben Zahlen druckt der

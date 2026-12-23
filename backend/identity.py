@@ -41,7 +41,7 @@ never an address, never the account.
 
 Import rule (no cycles): backend.accounts imports this module at module
 level, so it imports accounts and auth (which imports accounts) only
-inside functions.
+inside functions; provider_keys imports nothing of ours.
 """
 from __future__ import annotations
 
@@ -58,6 +58,8 @@ import urllib.request
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
+
+from backend import provider_keys
 
 # RFC 5321's limit for a whole address (forward path without brackets).
 MAX_EMAIL_LEN = 254
@@ -316,24 +318,33 @@ def _primary_address(data: dict[str, Any]) -> tuple[str | None, bool]:
 _lock = threading.Lock()
 _failed_at: dict[str, float] = {}
 _failures: deque[float] = deque()
-# Clerk's refusals (401, 403) in a row since it last named an account.
+# Clerk's refusals (401, 403) in a row since it last named an account, and
+# whether it has named one at all.
 _REFUSED_AFTER = 2
 _refusals = 0
+_answered = False
 
 
 def _note_refusal(refused_: bool) -> None:
-    global _refusals
+    global _refusals, _answered
     with _lock:
         _refusals = _refusals + 1 if refused_ else 0
+        _answered = _answered or not refused_
 
 
 def refused() -> bool:
     """Clerk refuses this server: its last answers were all 401 or 403.
     Not a hiccup (a timeout or a 5xx neither counts nor ends it) but the
     key, or the way we ask. Until it is put right no account that isn't
-    known yet gets in, the owner's neither (access.config_problem)."""
+    known yet gets in, the owner's neither (access.config_problem).
+
+    While nobody has signed in since the start there is no such answer:
+    then the hourly look at the key itself tells (provider_keys, never
+    waited for)."""
     with _lock:
-        return _refusals >= _REFUSED_AFTER
+        if _refusals >= _REFUSED_AFTER or _answered:
+            return _refusals >= _REFUSED_AFTER
+    return provider_keys.state(provider_keys.CLERK) == "rejected"
 
 
 def _backing_off(user_id: str, mono: float) -> bool:
@@ -470,8 +481,9 @@ def summary(now: float | None = None) -> dict[str, Any]:
 
 
 def _reset_for_tests() -> None:
-    global _refusals
+    global _refusals, _answered
     with _lock:
         _failed_at.clear()
         _failures.clear()
         _refusals = 0
+        _answered = False
