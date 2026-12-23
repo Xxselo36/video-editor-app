@@ -200,8 +200,8 @@ function Approve({ order, me, onOver }: { order: Order; me: Me; onOver: () => vo
  *  has it (§ 312f BGB), and the plan starts. */
 function SaveIt({ order, onSaved }: { order: Order; onSaved: (order: Order) => Promise<void> }) {
   const { say, lang } = useSay();
-  const { save, saving, failed, said } = useSaveContract(lang, onSaved);
-  const contract = { id: order.id, orderedAt: order.ordered_at, change: order.kind !== "new" };
+  const { save, saving, failed, starting, said } = useSaveContract(lang, onSaved);
+  const contract = { id: order.id, orderedAt: order.ordered_at, change: order.kind !== "new", waits: true };
   return (
     <Message icon={FileText} tone="warn" title={say("file.title")} lang={lang}>
       <Sentence>{say("file.text")}</Sentence>
@@ -210,7 +210,7 @@ function SaveIt({ order, onSaved }: { order: Order; onSaved: (order: Order) => P
         {saving ? said.saving : say("file.button")}
       </ActionButton>
       {failed && <ClickFailed lang={lang}>{said.failed}</ClickFailed>}
-      <After>{say("file.wait")}</After>
+      <After>{starting ? said.starting : say("file.wait")}</After>
     </Message>
   );
 }

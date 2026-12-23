@@ -158,8 +158,10 @@ test.describe("while plans are for sale", () => {
     await open(page, { forSale: true, user: id, ways: BOTH });
     expect(await call(page, "currentOrder")).toMatchObject({ id: order, state: "paid", notice: null, mail: "queued" });
     expect((await stub.books(id)).plan).toBeNull();
-    const [, started] = await Promise.all([page.waitForEvent("download"), call(page, "saveContract", order, "Vertrag")]);
-    expect(started).toMatchObject({ id: order, state: "done", notice: "pdf" });
+    const [, sha256] = await Promise.all([page.waitForEvent("download"), call(page, "saveContract", order, "Vertrag")]);
+    // The file alone starts nothing: the server hears of it.
+    expect((await stub.books(id)).plan).toBeNull();
+    expect(await call(page, "contractSaved", order, sha256)).toMatchObject({ id: order, state: "done", notice: "pdf" });
     expect((await stub.books(id)).plan).toBe("pro");
   });
 

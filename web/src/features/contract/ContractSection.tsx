@@ -7,9 +7,9 @@
  */
 import Link from "next/link";
 import { CalendarX2, ChevronRight, Download, FileText } from "lucide-react";
+import { ClickFailed } from "@/components/billing/Message";
 import { useSaveContract } from "@/components/billing/useSaveContract";
 import { WithdrawButton } from "@/components/site/ContractLinks";
-import { FieldError } from "@/components/ui/FieldError";
 import { Icon } from "@/components/ui/Icon";
 import { Turning } from "@/components/ui/Turning";
 import { cx } from "@/components/ui/cx";
@@ -21,7 +21,7 @@ import { CANCEL_PATH } from "@/lib/paths";
 import { contractDay, contractDayShort } from "@/lib/selling/format";
 import type { ContractFile } from "@/lib/selling/types";
 import { useWaysOut } from "@/lib/selling/waysOut";
-import { isChange, nameOf, productOf, withdrawUntil } from "./contracts";
+import { beingChecked, isChange, nameOf, productOf, withdrawUntil } from "./contracts";
 import { WAYS_OUT } from "./entry";
 import { useSay, type Say } from "./messages";
 import a from "./account.module.css";
@@ -35,12 +35,21 @@ export function ContractSection({ me }: { me: Me }) {
   const runs = contract !== null;
   if (!files.length && !(runs && ways.cancel)) return null;
   const note = contract && withdrawNote(contract.withdraw, say, lang);
+  const checked = contract && beingChecked(contract, lang);
+  // It ends, and not because somebody cancelled it.
+  const withdrawn = contract?.status === "ending" && contract.withdrawal?.ends;
   return (
     <section className={cx(s.group, a.contract)} aria-labelledby="account-contract" lang={lang} data-testid="account-contract">
       <h2 id="account-contract" className={s.groupTitle}>
         {say("own.title")}
       </h2>
-      {files.length > 0 && <Files files={files} />}
+      {checked && (
+        <p className={a.checked} data-testid="account-withdrawal">
+          {checked}
+          {withdrawn && ` ${say("next.endsLatest", { date: contractDayShort(contract.ends_at, lang) })}`}
+        </p>
+      )}
+      {files.length > 0 && <Files files={files} waiting={me.order?.state === "paid" ? me.order.id : null} />}
       {runs && ways.cancel && (
         <div>
           <div className={s.card}>
@@ -54,7 +63,7 @@ export function ContractSection({ me }: { me: Me }) {
           </div>
           {contract && (
             <p className={a.note}>
-              {contract.status === "ending"
+              {contract.status === "ending" && !withdrawn
                 ? say("own.cancelled", { date: contractDayShort(contract.ends_at, lang) })
                 : say("own.cancel")}
             </p>
@@ -83,10 +92,10 @@ function withdrawNote(entries: Parameters<typeof withdrawUntil>[0], say: Say, la
 }
 
 /** One is "Vertragstext als PDF"; of several each is named by what was
- *  ordered. */
-function Files({ files }: { files: ContractFile[] }) {
+ *  ordered. `waiting`: the order whose plan starts with its file. */
+function Files({ files, waiting }: { files: ContractFile[]; waiting: string | null }) {
   const { say, lang } = useSay();
-  const { save, saving, failed, said } = useSaveContract(lang, refreshMe);
+  const { save, saving, failed, starting, said } = useSaveContract(lang, refreshMe);
   return (
     <div>
       <div className={s.card}>
@@ -102,7 +111,14 @@ function Files({ files }: { files: ContractFile[] }) {
               type="button"
               className={s.row}
               aria-busy={busy || undefined}
-              onClick={() => void save({ id: file.order_id, orderedAt: file.ordered_at, change: isChange(file) })}
+              onClick={() =>
+                void save({
+                  id: file.order_id,
+                  orderedAt: file.ordered_at,
+                  change: isChange(file),
+                  waits: file.order_id === waiting,
+                })
+              }
               data-testid="account-contract-file"
             >
               <span className={s.tile} aria-hidden="true">
@@ -114,10 +130,11 @@ function Files({ files }: { files: ContractFile[] }) {
           );
         })}
       </div>
-      {failed && (
-        <FieldError role="alert" className={a.noteFailed}>
-          {said.failed}
-        </FieldError>
+      {failed && <ClickFailed className={a.noteFailed}>{said.failed}</ClickFailed>}
+      {starting && (
+        <p role="status" className={a.note}>
+          {said.starting}
+        </p>
       )}
     </div>
   );

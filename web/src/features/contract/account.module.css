@@ -104,6 +104,13 @@
   gap: 20px;
   margin-top: 28px;
 }
+/* What is under way with it, before what can be done. */
+.checked {
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: var(--text-strong);
+}
 .note {
   margin: 7px 16px 0;
   font-size: 13px;
@@ -113,6 +120,10 @@
 }
 .noteFailed {
   margin: 7px 16px 0;
+}
+.portalFailed {
+  width: 100%;
+  margin-top: 0;
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -2,7 +2,7 @@
 import dynamic from "next/dynamic";
 import { useEffect } from "react";
 import { useLang, useT } from "@/i18n";
-import { fmtDate, useAuthState, useBillingEnabled, useMe, type Me } from "@/lib/account";
+import { BILLING_COPY, fmtDate, loadBillingConfig, refreshMe, useAuthState, useForSale, useMe, type Me } from "@/lib/account";
 import { accessOf, exportsPerVideo, isClosedOut, minutesOf } from "@/lib/access";
 import { useConfig } from "@/lib/config";
 import { inMinutes } from "@/lib/i18n/inMinutes";
@@ -10,6 +10,7 @@ import { fmtCount } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
 import { minimumCharge } from "@/lib/minutes";
 import { AppPage } from "@/components/AppPage";
+import { EMPTY_TINT } from "@/components/EmptyState";
 import { PageTitle } from "@/components/PageTitle";
 import { useInShell } from "@/components/shell/useShell";
 import { cx } from "@/components/ui/cx";
@@ -19,9 +20,9 @@ import { MinutesBlock } from "./MinutesBlock";
 import { SubpageHeader } from "./SubpageHeader";
 
 /** The place of the plan's card and of "Dein Vertrag" below it, so that what
- *  comes after them stays off the screen meanwhile. */
+ *  comes after them stays off the screen meanwhile, however tall a phone. */
 const PlanSkeleton = () => (
-  <div aria-hidden="true" className="flex flex-col gap-7">
+  <div aria-hidden="true" className="flex min-h-dvh flex-col gap-7 min-[960px]:min-h-0">
     <div className="skeleton h-[338px] rounded-2xl" />
     <div className="skeleton h-72 rounded-2xl" />
   </div>
@@ -110,7 +111,8 @@ export function AccountView() {
   const shell = useInShell();
   const auth = useAuthState();
   const { status, me } = useMe();
-  const sells = useBillingEnabled();
+  // (In a build that sells the plan has its place from the start.)
+  const sells = useForSale() ?? BILLING_COPY;
   // Beside GET /me, not after it.
   useEffect(() => {
     if (sells) void loadPlan().catch(() => {});
@@ -133,9 +135,23 @@ export function AccountView() {
 
       {!me ? (
         status === "error" ? (
-          <p className="text-sm" style={{ color: "var(--text-body)" }}>
-            {t("app.account.loadFailed")}
-          </p>
+          <>
+            <p className="text-sm" style={{ color: "var(--text-body)" }}>
+              {t("app.account.loadFailed")}
+            </p>
+            {sells && (
+              <button
+                type="button"
+                className={cx(EMPTY_TINT, "mt-4")}
+                onClick={() => {
+                  void refreshMe();
+                  void loadBillingConfig();
+                }}
+              >
+                {t("app.errors.tryAgain")}
+              </button>
+            )}
+          </>
         ) : sells ? (
           <PlanSkeleton />
         ) : (

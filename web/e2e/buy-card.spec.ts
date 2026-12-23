@@ -82,6 +82,46 @@ test("the contract's mail is stuck: saved as a file, the plan starts at once", P
   await expect(card(page)).toBeFocused();
 });
 
+test("the contract is saved, but the server doesn't hear of it: it is told again, and the plan starts", SALE, async ({ page, stub }) => {
+  await stub.selling();
+  const { id } = await signedInCustomer(page, stub, "paid", { plan: "pro" });
+  await stub.config({ selling: { mail: { down: true } } });
+  await page.clock.install();
+  await page.goto(ACCOUNT);
+  await expect(title(page)).toHaveText("We have your payment");
+  await page.clock.runFor(21_000);
+  await page.route(`${API}/billing/orders/*/saved`, (route) => route.abort());
+  await Promise.all([page.waitForEvent("download"), card(page).getByRole("button", { name: "Save contract" }).click()]);
+  await expect(card(page)).toContainText("Your contract is saved. Your plan starts in a moment.");
+  await expect(card(page).getByRole("alert")).toHaveCount(0);
+  await page.unroute(`${API}/billing/orders/*/saved`);
+  await page.clock.runFor(5_000);
+  await expect(title(page)).toHaveText("Your Pro plan is running");
+  expect((await stub.books(id)).plan).toBe("pro");
+});
+
+test("back from Stripe with a sign-in that hiccups: it asks again, and never checks above a plan that runs", SALE, async ({ page, stub }) => {
+  await stub.selling();
+  await signedInCustomer(page, stub, "active", { plan: "pro" });
+  let asked = 0;
+  let hiccups = 1;
+  await page.route(`${API}/billing/orders/current`, (route) =>
+    asked++ < hiccups
+      ? route.fulfill({ status: 401, headers: { "Access-Control-Allow-Origin": "*" }, json: { code: "auth_required", detail: "auth_required" } })
+      : route.continue(),
+  );
+  await page.goto(PAID);
+  await expect(title(page)).toHaveText("We're checking your payment");
+  await expect(card(page)).toHaveCount(0);
+  expect(asked).toBe(2);
+  // It never answers: the account knows that the plan runs.
+  [asked, hiccups] = [0, 99];
+  await page.goto(PAID);
+  await expect(title(page)).toHaveText("We're checking your payment");
+  await expect(card(page)).toHaveCount(0);
+  await expect(plan(page)).toHaveText("Pro");
+});
+
 test("back from Stripe before the server knows: it checks, and after a minute says what it knows", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "open", { plan: "pro" });

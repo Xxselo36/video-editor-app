@@ -6,11 +6,11 @@
 import Link from "next/link";
 import { Undo2 } from "lucide-react";
 import { BetaBlock } from "@/components/billing/BetaBlock";
+import { ClickFailed } from "@/components/billing/Message";
 import { MinutesBlock } from "@/components/billing/MinutesBlock";
 import { usePortal } from "@/components/billing/usePortal";
 import { Button, PRESS, buttonClass } from "@/components/ui/Button";
 import { SectionLabel } from "@/components/ui/Card";
-import { FieldError } from "@/components/ui/FieldError";
 import { Icon } from "@/components/ui/Icon";
 import { cx } from "@/components/ui/cx";
 import { useLang, useT } from "@/i18n";
@@ -72,11 +72,7 @@ export function PlanCard({ me }: { me: Me }) {
               {t("app.account.manage")}
             </Button>
           )}
-          {portal.failed && (
-            <FieldError role="alert" className="w-full">
-              {t("app.account.portalFailed")}
-            </FieldError>
-          )}
+          {portal.failed && <ClickFailed className={a.portalFailed}>{t("app.account.portalFailed")}</ClickFailed>}
           {view.hint && <p className={a.hint}>{view.hint}</p>}
         </div>
       )}
