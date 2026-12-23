@@ -18,16 +18,13 @@ invoice number, no tax amount: Link writes the invoice.
 
 What a person typed goes in through mailer.quoted, one line per field:
 anybody can type a stranger's address into the public forms.
-
-These are stand-ins with the right facts and no more, so that the parts
-that send them can be built and tested; the texts are ENDING's.
 """
 from __future__ import annotations
 
 from datetime import date
 from typing import Any, Iterable
 
-from backend import contract_math, contract_pdf, contract_texts
+from backend import contract_math, contract_pdf, contract_texts, terms_text
 from backend.mailer import Mail, as_html, as_text, quoted
 from backend.operator_data import ADMIN_PATH, app_url, operator
 
@@ -44,34 +41,106 @@ def _plan(order: dict[str, Any]) -> str:
             f"{contract_texts.eur(order['amount'])} im Monat")
 
 
+def _signed() -> list[tuple[str, ...]]:
+    me = operator()
+    return [("p", f"Fragen? Schreib an {me.email} oder ruf an: "
+                  f"{me.phone_with_hours}."),
+            ("p", f"Viele Grüße\n{me.name}, CleoCuts")]
+
+
 def order_received(order: dict[str, Any]) -> Mail:
     """Mail 1 (6.1): the order is there, and where to pay it
     (order["pay_url"]). A change of plan gets it only while the bank wants
-    an approval."""
-    return _mail(f"Bestellt: CleoCuts {_plan(order)}", [
-        ("p", "Deine Bestellung vom "
-              f"{contract_texts.german_moment(order['ordered_at'])} ist da."),
-        ("link", "Zur Zahlung", order["pay_url"])])
+    an approval. No name yet: we know it after the payment."""
+    T, me = contract_texts, operator()
+    at = T.german_moment(order["ordered_at"])
+    until = T.german_moment(order["pay_until"])
+    name = T.PLAN_NAMES[order["plan"]]
+    blocks: list[tuple[str, ...]] = [("p", "Hallo,")]
+    if order["kind"] == "new":
+        blocks += [
+            ("p", f"deine Bestellung vom {at} ist da: CleoCuts {name}, "
+                  f"{T.price_line(order['amount'])} Damit besteht dein "
+                  f"Vertrag mit {me.name}."),
+            ("h2", "Schon bezahlt?"),
+            ("p", "Dann musst du nichts tun. Der ganze Vertrag kommt gleich "
+                  "in einer zweiten E-Mail."),
+            ("h2", "Noch nicht bezahlt?"),
+            ("p", f"Bezahlst du bis {until} nicht, endet der Vertrag von "
+                  "selbst und du schuldest nichts."),
+            ("link", "Zur Zahlung", order["pay_url"])]
+    else:
+        old = T.PLAN_NAMES.get(order["from_plan"], "")
+        blocks += [
+            ("p", f"deine Bestellung vom {at} ist da: Wechsel zu CleoCuts "
+                  f"{name}, {T.price_line(order['amount'])} Heute zahlst du "
+                  f"{T.eur(order['due'])}."),
+            ("h2", "Schon freigegeben?"),
+            ("p", "Dann musst du nichts tun. Der ganze Vertrag kommt gleich "
+                  "in einer zweiten E-Mail."),
+            ("h2", "Noch nicht freigegeben?"),
+            ("p", "Deine Bank will, dass du die Zahlung freigibst. Passiert "
+                  f"das bis {until} nicht, bleibt dein Tarif {old} und du "
+                  "schuldest für den Wechsel nichts."),
+            ("link", "Zur Freigabe", order["pay_url"])]
+    return _mail(f"Bestellt: CleoCuts {_plan(order)}", [*blocks, *_signed()])
+
+
+def _confirmation(subject: str, lead: str, order: dict[str, Any],
+                  contract: dict[str, Any]) -> Mail:
+    """The mail that is the contract: its data, both parties and every
+    ticked sentence (contract_pdf.contract_blocks, as the order stored
+    them), notice and form in the mail itself, the terms and the notice as
+    files. A link to them would not be enough (EuGH C-49/11)."""
+    first = quoted((contract.get("buyer_name") or "").split(" ")[0])
+    legal = contract_pdf.legal_texts(order)
+    files = (contract_pdf.terms(), contract_pdf.withdrawal())
+    me = operator()
+    return _mail(subject, [
+        ("p", f"Hallo {first}," if first else "Hallo,"),
+        ("p", f"{lead} Diese E-Mail ist deine Vertragsbestätigung. Heb sie "
+              "bitte auf."),
+        *contract_pdf.contract_blocks(order, contract),
+        ("p", contract_texts.NOTICE_INTRO), *legal["notice"], *legal["form"],
+        # Ours, not part of the official texts above.
+        ("h2", "Noch zum Widerruf"), *legal["after"],
+        ("h2", "Im Anhang"),
+        ("li", f"Unsere AGB, Stand {terms_text.version_day()} (PDF)"),
+        ("li", "Widerrufsbelehrung mit Formular (PDF)"),
+        ("p", f"Viele Grüße\n{me.name}, CleoCuts")], files)
 
 
 def contract(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
-    """Mail 2 (6.2): the whole contract with every ticked sentence, the
-    notice and the form in the mail itself; terms and notice attached.
-    `contract`: its row (buyer_name, period_end: the next payment). The
-    plan starts once the mail service has taken this one."""
-    return _mail(f"Dein CleoCuts-Vertrag: {_plan(order)}", [
-        ("p", "Diese E-Mail ist deine Vertragsbestätigung."),
-        *contract_texts.withdrawal_notice(), *contract_texts.model_form()],
-        (contract_pdf.terms(), contract_pdf.withdrawal()))
+    """Mail 2 (6.2). `contract`: its row (buyer_name, period_end: the next
+    payment). The plan starts once the mail service has taken this one."""
+    return _confirmation(
+        f"Dein CleoCuts-Vertrag: {_plan(order)}",
+        "deine Zahlung ist da, dein Tarif wird jetzt freigeschaltet.",
+        order, contract)
 
 
 def plan_change(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
     """Mail 3 (7.2): as mail 2, with what a change says instead. For a
     smaller plan order["effective_at"] is its first day."""
-    return _mail(f"Dein Tarifwechsel: {_plan(order)}", [
-        ("p", "Diese E-Mail ist deine Vertragsbestätigung."),
-        *contract_texts.withdrawal_notice(), *contract_texts.model_form()],
-        (contract_pdf.terms(), contract_pdf.withdrawal()))
+    T = contract_texts
+    name = T.PLAN_NAMES[order["plan"]]
+    lead = (f"deine Bestellung vom {T.german_moment(order['ordered_at'])} "
+            "ist da. ")
+    if not order["ticks"]:
+        # Changed on link.com or in the Dashboard: nothing was ordered on
+        # our page.
+        lead = (f"dein Tarif wurde am {T.german_day(order['ordered_at'])} "
+                "gewechselt. ")
+    if order["kind"] == "downgrade":
+        day = T.german_day(order["effective_at"])
+        return _confirmation(
+            f"Dein Tarifwechsel: {name} ab {day}, {T.eur(order['amount'])} "
+            "im Monat",
+            f"{lead}Ab dem {day} hast du CleoCuts {name}. Bis dahin bleibt "
+            "alles, wie es ist.", order, contract)
+    return _confirmation(
+        f"Dein Tarifwechsel: {_plan(order)}",
+        f"{lead}Seit heute hast du CleoCuts {name}.", order, contract)
 
 
 # ── the two receipts ─────────────────────────────────────────────────
@@ -99,7 +168,6 @@ _SAYS: dict[str, dict[str, str]] = {
         "by": "Sie kam mit der E-Mail-Adresse {email}.",
         "by_withdraw": "Er kam mit der E-Mail-Adresse {email}.",
         "contract": "Vertrag", "any": "CleoCuts-Abo, monatlich",
-        "of": "CleoCuts {plan}, bestellt am {day}",
         "kind": "Art", "ordinary": "Ordentlich",
         "extraordinary": "Außerordentlich, aus wichtigem Grund",
         "reason": "Grund", "end": "Ende des Vertrags",
@@ -301,8 +369,11 @@ class _Say:
         it."""
         if order is None:
             return self("any")
-        return self("of", plan=contract_texts.PLAN_NAMES[order["plan"]],
-                    day=self.day(order["ordered_at"]))
+        if self.lang == "de":
+            return contract_texts.order_label(order)
+        lead = "" if order["kind"] == "new" else "Change to "
+        return lead + self("of", plan=contract_texts.PLAN_NAMES[
+            order["plan"]], day=self.day(order["ordered_at"]))
 
 
 def label(order: dict[str, Any] | None, lang: str = "de") -> str:
