@@ -87,6 +87,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "De verbinding is verbroken. Controleer je internetverbinding en probeer het opnieuw.",
   "app.errors.interrupted":
     "De upload werd onderbroken (pagina herladen of app gewisseld). Upload de video opnieuw.",
+  "app.errors.fileGone": "We kunnen niet meer bij het bestand. Kies dezelfde video opnieuw om verder te gaan.",
   "app.errors.tooLarge": "Het bestand is te groot. Verklein de video of exporteer hem kleiner.",
   "app.errors.noSpeech": "We hebben geen spraak in deze video gevonden. CleoCuts knipt en ondertitelt video's waarin iemand praat. Probeer een clip met een stem.",
   "app.errors.noSpeechRefunded": "We hebben geen spraak in deze video gevonden. CleoCuts knipt en ondertitelt video's waarin iemand praat. Probeer een clip met een stem. De minuten zijn teruggeboekt.",
@@ -271,6 +272,8 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Video wordt voorbereid…",
   "app.start.iosHint": "Je iPhone of iPad bereidt lange video’s voor voordat ze uploaden. Bij een video van 10 minuten kan dat een minuut of langer duren.",
   "app.start.preparingSlow": "De video wordt nog voorbereid. Even wachten en laat deze pagina open.",
+  "app.start.fileLoading": "Het bestand wordt nog gedownload, bijvoorbeeld uit iCloud.",
+  "app.start.fileLoadingOther": "Je kunt ook een andere video kiezen.",
   "app.start.pickMissed": "Je video is niet aangekomen.",
   "app.start.pickMissedWhy": "Heel grote video’s, zoals 4K met 60 fps, mislukken soms op iPhone en iPad. Maak wat opslag vrij of film in 1080p en kies hem daarna opnieuw.",
   "app.start.pickAnyway": "Toch kiezen",
@@ -319,6 +322,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Upload klaar over ongeveer {n}\u00a0min",
   "app.start.uploadLeftSoon": "Upload bijna klaar",
   "app.start.uploadResumed": "Gaat verder waar hij gestopt was",
+  "app.start.oneVideo": "Eén video tegelijk.",
   "app.start.cancelUpload": "Upload annuleren",
   "app.start.uploadedNote": "Je video is geüpload.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

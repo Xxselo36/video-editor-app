@@ -87,6 +87,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "연결이 끊어졌어요. 인터넷 연결을 확인하고 다시 시도해 주세요.",
   "app.errors.interrupted":
     "업로드가 중단됐어요(페이지 새로고침 또는 앱 전환). 영상을 다시 업로드해 주세요.",
+  "app.errors.fileGone": "파일을 더 이상 읽을 수 없어요. 이어서 하려면 같은 동영상을 다시 선택하세요.",
   "app.errors.tooLarge": "파일이 너무 커요. 영상을 잘라내거나 더 작게 내보내 주세요.",
   "app.errors.noSpeech": "이 영상에서 말소리를 찾지 못했어요. CleoCuts는 누군가 말하는 영상을 컷 편집하고 자막을 달아요. 목소리가 담긴 클립으로 다시 해 보세요.",
   "app.errors.noSpeechRefunded": "이 영상에서 말소리를 찾지 못했어요. CleoCuts는 누군가 말하는 영상을 컷 편집하고 자막을 달아요. 목소리가 담긴 클립으로 다시 해 보세요. 이용 시간(분)은 돌려드렸어요.",
@@ -268,6 +269,8 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "동영상 준비 중…",
   "app.start.iosHint": "iPhone이나 iPad는 긴 동영상을 업로드하기 전에 준비합니다. 10분짜리 동영상은 1분 이상 걸릴 수 있습니다.",
   "app.start.preparingSlow": "아직 동영상을 준비 중입니다. 이 페이지를 닫지 말고 기다려 주세요.",
+  "app.start.fileLoading": "아직 파일을 내려받는 중이에요(예: iCloud).",
+  "app.start.fileLoadingOther": "다른 동영상을 선택해도 돼요.",
   "app.start.pickMissed": "동영상이 도착하지 않았어요.",
   "app.start.pickMissedWhy": "4K 60fps처럼 아주 큰 동영상은 iPhone과 iPad에서 가끔 실패해요. 저장 공간을 조금 비우거나 1080p로 촬영한 뒤 다시 선택하세요.",
   "app.start.pickAnyway": "그래도 선택",
@@ -316,6 +319,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "약 {n}분 뒤 업로드 완료",
   "app.start.uploadLeftSoon": "곧 업로드가 끝나요",
   "app.start.uploadResumed": "중단된 곳부터 이어서 올리는 중",
+  "app.start.oneVideo": "동영상은 한 번에 하나만 올릴 수 있어요.",
   "app.start.cancelUpload": "업로드 취소",
   "app.start.uploadedNote": "동영상이 업로드됐어요.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

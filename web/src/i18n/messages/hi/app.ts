@@ -87,6 +87,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "कनेक्शन टूट गया। अपना इंटरनेट चेक करके फिर कोशिश करें।",
   "app.errors.interrupted":
     "अपलोड बीच में रुक गया (पेज रीलोड हुआ या ऐप बदला गया)। कृपया वीडियो फिर से अपलोड करें।",
+  "app.errors.fileGone": "हम इस फ़ाइल तक अब नहीं पहुँच पा रहे। जारी रखने के लिए वही वीडियो फिर से चुनें।",
   "app.errors.tooLarge": "फ़ाइल बहुत बड़ी है। कृपया वीडियो को ट्रिम करें या छोटे साइज़ में एक्सपोर्ट करें।",
   "app.errors.noSpeech": "इस वीडियो में हमें कोई बोली गई बात नहीं मिली। CleoCuts ऐसे वीडियो काटता है और उनमें कैप्शन लगाता है जिनमें कोई बोल रहा हो। किसी आवाज़ वाली क्लिप के साथ आज़माएँ।",
   "app.errors.noSpeechRefunded": "इस वीडियो में हमें कोई बोली गई बात नहीं मिली। CleoCuts ऐसे वीडियो काटता है और उनमें कैप्शन लगाता है जिनमें कोई बोल रहा हो। किसी आवाज़ वाली क्लिप के साथ आज़माएँ। मिनट वापस जोड़ दिए गए हैं।",
@@ -271,6 +272,8 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "वीडियो तैयार हो रहा है…",
   "app.start.iosHint": "iPhone या iPad लंबे वीडियो को अपलोड से पहले तैयार करता है। 10 मिनट के वीडियो में इसमें एक मिनट या उससे ज़्यादा लग सकता है।",
   "app.start.preparingSlow": "वीडियो अभी भी तैयार हो रहा है। कृपया इंतज़ार करें और यह पेज खुला रखें।",
+  "app.start.fileLoading": "फ़ाइल अभी लोड हो रही है, जैसे iCloud से।",
+  "app.start.fileLoadingOther": "आप कोई दूसरा वीडियो भी चुन सकते हैं।",
   "app.start.pickMissed": "आपका वीडियो नहीं आया।",
   "app.start.pickMissedWhy": "बहुत बड़े वीडियो, जैसे 60 fps पर 4K, iPhone और iPad पर कभी-कभी फ़ेल हो जाते हैं। थोड़ी स्टोरेज खाली करें या 1080p में रिकॉर्ड करें, फिर उसे दोबारा चुनें।",
   "app.start.pickAnyway": "फिर भी चुनें",
@@ -319,6 +322,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "लगभग {n}\u00a0मिनट में अपलोड पूरा होगा",
   "app.start.uploadLeftSoon": "अपलोड बस पूरा होने वाला है",
   "app.start.uploadResumed": "वहीं से जारी, जहाँ रुका था",
+  "app.start.oneVideo": "एक बार में सिर्फ़ एक वीडियो।",
   "app.start.cancelUpload": "अपलोड रद्द करें",
   "app.start.uploadedNote": "आपका वीडियो अपलोड हो गया।",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

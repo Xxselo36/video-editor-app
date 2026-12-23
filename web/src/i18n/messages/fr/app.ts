@@ -87,6 +87,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "La connexion a été coupée. Vérifie ta connexion et réessaie.",
   "app.errors.interrupted":
     "L'envoi a été interrompu (page rechargée ou changement d'appli). Merci de réenvoyer la vidéo.",
+  "app.errors.fileGone": "Nous n’avons plus accès au fichier. Choisis à nouveau la même vidéo pour continuer.",
   "app.errors.tooLarge": "Le fichier est trop volumineux. Rogne la vidéo ou exporte-la en plus petit.",
   "app.errors.noSpeech": "Nous n'avons trouvé aucune parole dans cette vidéo. CleoCuts coupe et sous-titre les vidéos où quelqu'un parle. Essaie avec un clip où l'on entend une voix.",
   "app.errors.noSpeechRefunded": "Nous n'avons trouvé aucune parole dans cette vidéo. CleoCuts coupe et sous-titre les vidéos où quelqu'un parle. Essaie avec un clip où l'on entend une voix. Les minutes t'ont été recréditées.",
@@ -271,6 +272,8 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Préparation de la vidéo…",
   "app.start.iosHint": "L’iPhone ou l’iPad prépare les longues vidéos avant l’envoi. Pour une vidéo de 10 minutes, cela peut prendre une minute ou plus.",
   "app.start.preparingSlow": "La vidéo est encore en préparation. Patiente et garde cette page ouverte.",
+  "app.start.fileLoading": "Le fichier est encore en cours de téléchargement, par exemple depuis iCloud.",
+  "app.start.fileLoadingOther": "Tu peux aussi choisir une autre vidéo.",
   "app.start.pickMissed": "Ta vidéo n’est pas arrivée.",
   "app.start.pickMissedWhy": "Les très grosses vidéos, comme la 4K à 60 i/s, échouent parfois sur iPhone et iPad. Libère un peu d’espace ou filme en 1080p, puis choisis-la à nouveau.",
   "app.start.pickAnyway": "Choisir quand même",
@@ -319,6 +322,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Envoi terminé dans environ {n}\u00a0min",
   "app.start.uploadLeftSoon": "Envoi presque terminé",
   "app.start.uploadResumed": "Reprise là où il s’était arrêté",
+  "app.start.oneVideo": "Une seule vidéo à la fois.",
   "app.start.cancelUpload": "Annuler l’envoi",
   "app.start.uploadedNote": "Ta vidéo est envoyée.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

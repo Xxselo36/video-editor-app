@@ -87,6 +87,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "Связь прервалась. Проверь интернет и попробуй снова.",
   "app.errors.interrupted":
     "Загрузка была прервана (страница перезагрузилась или приложение переключилось). Загрузи видео заново.",
+  "app.errors.fileGone": "Мы больше не можем прочитать файл. Выбери то же видео ещё раз, чтобы продолжить.",
   "app.errors.tooLarge": "Файл слишком большой. Обрежь видео или экспортируй его в меньшем размере.",
   "app.errors.noSpeech": "Мы не нашли в этом видео речи. CleoCuts режет и субтитрует видео, где кто-то говорит. Попробуй клип с голосом.",
   "app.errors.noSpeechRefunded": "Мы не нашли в этом видео речи. CleoCuts режет и субтитрует видео, где кто-то говорит. Попробуй клип с голосом. Минуты возвращены на твой счёт.",
@@ -270,6 +271,8 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Видео готовится…",
   "app.start.iosHint": "iPhone или iPad готовит длинные видео перед загрузкой. Для 10-минутного видео это может занять минуту или больше.",
   "app.start.preparingSlow": "Видео ещё готовится. Подожди и не закрывай эту страницу.",
+  "app.start.fileLoading": "Файл ещё скачивается, например из iCloud.",
+  "app.start.fileLoadingOther": "Можно выбрать и другое видео.",
   "app.start.pickMissed": "Видео не дошло.",
   "app.start.pickMissedWhy": "Очень большие видео, например 4K при 60 кадр/с, на iPhone и iPad иногда не передаются. Освободи немного места или снимай в 1080p, а потом выбери видео снова.",
   "app.start.pickAnyway": "Всё равно выбрать",
@@ -318,6 +321,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Загрузка закончится примерно через {n}\u00a0мин",
   "app.start.uploadLeftSoon": "Загрузка почти закончена",
   "app.start.uploadResumed": "Продолжаем с места остановки",
+  "app.start.oneVideo": "Только одно видео за раз.",
   "app.start.cancelUpload": "Отменить загрузку",
   "app.start.uploadedNote": "Видео загружено.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

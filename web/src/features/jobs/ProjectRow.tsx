@@ -633,7 +633,8 @@ export function ProjectRow({
             {t("app.projects.report")}
           </a>
         )}
-        {resumable && (
+        {/* (Not under "file_gone", which says to pick it again itself.) */}
+        {resumable && p.errorCode !== "file_gone" && (
           <p data-testid="job-card-resume" className={s.note}>
             {t("app.projects.resumeAt", { pct: formatPct(resumable.pct, lang) })}
           </p>

@@ -5,7 +5,8 @@
  * started), and a thin bar in the uploading hue; under it, quiet, the
  * minutes this video uses, and apart from that when it will be done
  * ("Fertig hochgeladen in etwa 6 Min.", features/upload/uploadSpeed; or
- * that it waits for the connection, or resumes). That line comes and goes:
+ * that it waits for the connection or for the file, which is still in the
+ * cloud, or resumes). That line comes and goes:
  * it stands last and has its room from the start, so nothing moves. Done:
  * "Hochgeladen". X goes once POST /jobs is out, unless it waits for the
  * connection. Failed: "Upload gestoppt", why, "Nochmal versuchen", or
@@ -49,14 +50,16 @@ export const RETRY_ID = "start-retry";
 /** Why the upload stopped (its record's code: the jobs store keeps it),
  *  and the way on. A refusal of the video itself (no sound track, too
  *  long, unreadable …) is the same answer for the same file every time:
- *  "Anderes Video wählen" gives this one up and opens the chooser.
+ *  "Anderes Video wählen" gives this one up and opens the chooser. A file
+ *  that can't be read any more: "Dasselbe Video wählen", and it goes on.
  *  Anything else (the connection, a full server) may go later: "Nochmal
  *  versuchen". */
 function Failure({ tempId }: { tempId: string }) {
   const t = useT();
-  const { cancel, choose, retry } = useStartActions();
+  const { cancel, choose, repick, retry } = useStartActions();
   const upload = useLocalJobs().find((j) => j.jobId === tempId)?.upload;
   const code = upload?.errorCode ?? null;
+  const gone = code === "file_gone";
   const another = refusesVideo(code);
   return (
     <>
@@ -76,12 +79,14 @@ function Failure({ tempId }: { tempId: string }) {
                 cancel();
                 choose();
               }
-            : retry
+            : gone
+              ? repick
+              : retry
         }
-        data-testid={another ? "start-another" : "start-retry"}
+        data-testid={another ? "start-another" : gone ? "start-repick" : "start-retry"}
       >
-        <Icon icon={another ? Upload : RotateCw} />
-        {t(another ? "app.errors.tryAnotherVideo" : "app.projects.retry")}
+        <Icon icon={another || gone ? Upload : RotateCw} />
+        {t(another ? "app.errors.tryAnotherVideo" : gone ? "app.start.resumeChoose" : "app.projects.retry")}
       </Button>
     </>
   );
@@ -189,6 +194,7 @@ export function UploadStatus() {
               <span className={s.fill} style={{ "--p": pct / 100 } as CSSProperties} />
             </div>
             <div className={s.lines}>
+              {start.several && <p data-testid="start-one-video">{t("app.start.oneVideo")}</p>}
               {duration !== null && minutesLeft !== null && (
                 <p data-testid="start-uses">
                   {sentences(
@@ -205,6 +211,10 @@ export function UploadStatus() {
                 {live?.paused ? (
                   <p role="status" className={s.warn} data-testid="start-paused">
                     {t("app.upload.paused")}
+                  </p>
+                ) : live?.slowRead ? (
+                  <p role="status" data-testid="start-slow-read">
+                    {t("app.start.fileLoading")}
                   </p>
                 ) : left !== null && !done ? (
                   <p className={s.left} data-testid="start-left">

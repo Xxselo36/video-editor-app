@@ -64,6 +64,8 @@ export const CLIENT_ERROR_KEYS: Record<string, MessageKey> = {
   // The upload code (a chunk) of this build is gone: a new one is live.
   app_updated: "app.errors.appUpdated",
   upload_interrupted: "app.errors.interrupted",
+  // The picked file can't be read any more (lib/fileGone).
+  file_gone: "app.errors.fileGone",
   server_no_response: "app.errors.serverNoResponse",
   // Refusals the upload protocol answers with (backend "protocol" codes).
   too_many_uploads: "app.errors.serverBusy",

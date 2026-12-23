@@ -87,6 +87,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "Połączenie zostało przerwane. Sprawdź internet i spróbuj ponownie.",
   "app.errors.interrupted":
     "Przesyłanie zostało przerwane (strona się odświeżyła albo zmieniono aplikację). Wgraj film ponownie.",
+  "app.errors.fileGone": "Nie mamy już dostępu do pliku. Wybierz ten sam film jeszcze raz, aby kontynuować.",
   "app.errors.tooLarge": "Plik jest za duży. Przytnij film albo wyeksportuj mniejszą wersję.",
   "app.errors.noSpeech": "W tym filmie nie znaleźliśmy mowy. CleoCuts tnie i napisuje filmy, w których ktoś mówi. Spróbuj z klipem, w którym słychać głos.",
   "app.errors.noSpeechRefunded": "W tym filmie nie znaleźliśmy mowy. CleoCuts tnie i napisuje filmy, w których ktoś mówi. Spróbuj z klipem, w którym słychać głos. Minuty zostały ci zwrócone.",
@@ -271,6 +272,8 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Przygotowywanie filmu…",
   "app.start.iosHint": "iPhone lub iPad przygotowuje długie filmy przed przesłaniem. Przy 10-minutowym filmie może to potrwać minutę lub dłużej.",
   "app.start.preparingSlow": "Film jest jeszcze przygotowywany. Poczekaj i nie zamykaj tej strony.",
+  "app.start.fileLoading": "Plik wciąż się pobiera, na przykład z iCloud.",
+  "app.start.fileLoadingOther": "Możesz też wybrać inny film.",
   "app.start.pickMissed": "Film nie dotarł.",
   "app.start.pickMissedWhy": "Bardzo duże filmy, np. 4K przy 60 kl./s, czasem nie przechodzą na iPhonie i iPadzie. Zwolnij trochę miejsca lub nagrywaj w 1080p, a potem wybierz film ponownie.",
   "app.start.pickAnyway": "Wybierz mimo to",
@@ -319,6 +322,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Przesyłanie skończy się za ok. {n}\u00a0min",
   "app.start.uploadLeftSoon": "Przesyłanie prawie skończone",
   "app.start.uploadResumed": "Wznowione od miejsca przerwania",
+  "app.start.oneVideo": "Tylko jeden film naraz.",
   "app.start.cancelUpload": "Anuluj przesyłanie",
   "app.start.uploadedNote": "Twój film został przesłany.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

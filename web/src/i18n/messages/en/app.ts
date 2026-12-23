@@ -92,6 +92,8 @@ export const enApp = {
   "app.errors.connection": "The connection dropped. Check your internet and try again.",
   "app.errors.interrupted":
     "The upload was interrupted (page reloaded or app switched). Please upload the video again.",
+  // The picked file was deleted, moved or its drive pulled out during the upload; beside "Choose the same video"
+  "app.errors.fileGone": "We can't get at the file any more. Choose the same video again to continue.",
   "app.errors.tooLarge": "The file is too large. Please trim the video or export it smaller.",
   "app.errors.noSpeech": "We couldn't find any speech in this video. CleoCuts cuts and captions videos where someone talks. Try a clip with a voice.",
   "app.errors.noSpeechRefunded": "We couldn't find any speech in this video. CleoCuts cuts and captions videos where someone talks. Try a clip with a voice. The minutes were credited back.",
@@ -286,6 +288,9 @@ export const enApp = {
   "app.start.preparing": "Preparing video…",
   "app.start.iosHint": "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
   "app.start.preparingSlow": "Still preparing the video. Please wait and keep this page open.",
+  // The picked file is still on its way to this device: under "Preparing video…", the second sentence only there; and under the upload's bar
+  "app.start.fileLoading": "The file is still loading, from iCloud for example.",
+  "app.start.fileLoadingOther": "You can also choose another video.",
   // iOS gave up on a very large video (features/start/pickWatch, PickMissedHint)
   "app.start.pickMissed": "Your video didn't arrive.",
   "app.start.pickMissedWhy": "Very large videos, like 4K at 60 fps, sometimes fail on iPhone and iPad. Free up some storage or film in 1080p, then pick it again.",
@@ -349,6 +354,8 @@ export const enApp = {
   // … in its place until that is known, for an upload that was broken off
   // before (one line; the go button says to keep the page open)
   "app.start.uploadResumed": "Resuming where it stopped",
+  // Several videos dropped at once: only the first goes up
+  "app.start.oneVideo": "One video at a time.",
   "app.start.cancelUpload": "Cancel upload",
   "app.start.uploadedNote": "Your video has uploaded.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

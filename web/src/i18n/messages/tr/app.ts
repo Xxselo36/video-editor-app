@@ -87,6 +87,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "Bağlantı kesildi. İnternetini kontrol edip tekrar dene.",
   "app.errors.interrupted":
     "Yükleme kesildi (sayfa yenilendi veya uygulama değiştirildi). Lütfen videoyu yeniden yükle.",
+  "app.errors.fileGone": "Dosyaya artık erişemiyoruz. Devam etmek için aynı videoyu yeniden seç.",
   "app.errors.tooLarge": "Dosya çok büyük. Videoyu kısalt veya daha küçük dışa aktar.",
   "app.errors.noSpeech": "Bu videoda konuşma bulamadık. CleoCuts, birinin konuştuğu videoları keser ve altyazılar. Sesli bir klip dene.",
   "app.errors.noSpeechRefunded": "Bu videoda konuşma bulamadık. CleoCuts, birinin konuştuğu videoları keser ve altyazılar. Sesli bir klip dene. Dakikaların iade edildi.",
@@ -271,6 +272,8 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Video hazırlanıyor…",
   "app.start.iosHint": "iPhone veya iPad uzun videoları yüklemeden önce hazırlar. 10 dakikalık bir videoda bu bir dakika veya daha uzun sürebilir.",
   "app.start.preparingSlow": "Video hâlâ hazırlanıyor. Lütfen bekle ve bu sayfayı açık tut.",
+  "app.start.fileLoading": "Dosya hâlâ indiriliyor, örneğin iCloud'dan.",
+  "app.start.fileLoadingOther": "Başka bir video da seçebilirsin.",
   "app.start.pickMissed": "Videon gelmedi.",
   "app.start.pickMissedWhy": "60 fps 4K gibi çok büyük videolar iPhone ve iPad’de bazen başarısız olur. Biraz depolama alanı aç ya da 1080p’de çek, sonra videoyu yeniden seç.",
   "app.start.pickAnyway": "Yine de seç",
@@ -319,6 +322,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Yükleme yaklaşık {n}\u00a0dk içinde bitecek",
   "app.start.uploadLeftSoon": "Yükleme bitmek üzere",
   "app.start.uploadResumed": "Kaldığı yerden devam ediyor",
+  "app.start.oneVideo": "Her seferinde yalnızca bir video.",
   "app.start.cancelUpload": "Yüklemeyi iptal et",
   "app.start.uploadedNote": "Videon yüklendi.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

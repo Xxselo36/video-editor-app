@@ -87,6 +87,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "Se perdió la conexión. Revisa tu internet e inténtalo de nuevo.",
   "app.errors.interrupted":
     "La subida se interrumpió (recargaste la página o cambiaste de app). Vuelve a subir el video.",
+  "app.errors.fileGone": "Ya no podemos acceder al archivo. Elige el mismo video otra vez para continuar.",
   "app.errors.tooLarge": "El archivo es demasiado grande. Recorta el video o expórtalo en un tamaño menor.",
   "app.errors.noSpeech": "No encontramos voz en este video. CleoCuts corta y subtitula videos en los que alguien habla: prueba con un clip con voz.",
   "app.errors.noSpeechRefunded": "No encontramos voz en este video. CleoCuts corta y subtitula videos en los que alguien habla: prueba con un clip con voz. Te devolvimos los minutos.",
@@ -271,6 +272,8 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Preparando el video…",
   "app.start.iosHint": "El iPhone o iPad prepara los videos largos antes de subirlos. Con un video de 10 minutos puede tardar un minuto o más.",
   "app.start.preparingSlow": "Todavía se está preparando el video. Espera y no cierres esta página.",
+  "app.start.fileLoading": "El archivo todavía se está descargando, por ejemplo de iCloud.",
+  "app.start.fileLoadingOther": "También puedes elegir otro video.",
   "app.start.pickMissed": "Tu video no llegó.",
   "app.start.pickMissedWhy": "Los videos muy grandes, como 4K a 60 fps, a veces fallan en iPhone y iPad. Libera algo de espacio o graba en 1080p y vuelve a elegirlo.",
   "app.start.pickAnyway": "Elegir de todos modos",
@@ -319,6 +322,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "La subida termina en aprox. {n}\u00a0min",
   "app.start.uploadLeftSoon": "La subida ya casi termina",
   "app.start.uploadResumed": "Continúa donde se quedó",
+  "app.start.oneVideo": "Solo un video a la vez.",
   "app.start.cancelUpload": "Cancelar subida",
   "app.start.uploadedNote": "Tu video ya se subió.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

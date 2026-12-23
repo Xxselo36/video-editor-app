@@ -469,7 +469,8 @@ export class Stub {
 
   /** A stub clip to upload: grid.mp4, speech.mp4, speech_land.mp4, long.webm,
    *  portrait.webm / landscape.webm (VP8: the browser can read their frame),
-   *  and ones POST /jobs refuses (audio.m4a, silent.mp4, short.mp4). */
+   *  and ones POST /jobs refuses (audio.m4a, silent.mp4, short.mp4, and
+   *  silent.webm, which the page can't refuse itself). */
   async media(
     name:
       | "grid.mp4"
@@ -482,6 +483,7 @@ export class Stub {
       | "silent.mp4"
       | "short.mp4",
   ): Promise<Buffer> {
+      | "silent.webm"
     const r = await this.api.get(`/_test/media/${name}`, { timeout: 240_000 });
     expect(r.ok(), `media ${name}`).toBeTruthy();
     return r.body();

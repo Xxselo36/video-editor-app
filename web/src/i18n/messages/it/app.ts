@@ -87,6 +87,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "La connessione si è interrotta. Controlla la rete e riprova.",
   "app.errors.interrupted":
     "L'upload è stato interrotto (pagina ricaricata o app cambiata). Carica di nuovo il video.",
+  "app.errors.fileGone": "Non riusciamo più ad accedere al file. Scegli di nuovo lo stesso video per continuare.",
   "app.errors.tooLarge": "Il file è troppo grande. Taglia il video o esportalo più leggero.",
   "app.errors.noSpeech": "In questo video non abbiamo trovato parlato. CleoCuts taglia e sottotitola video in cui qualcuno parla: prova con una clip con una voce.",
   "app.errors.noSpeechRefunded": "In questo video non abbiamo trovato parlato. CleoCuts taglia e sottotitola video in cui qualcuno parla: prova con una clip con una voce. I minuti ti sono stati riaccreditati.",
@@ -271,6 +272,8 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Preparazione del video…",
   "app.start.iosHint": "L’iPhone o l’iPad prepara i video lunghi prima del caricamento. Per un video di 10 minuti può volerci un minuto o più.",
   "app.start.preparingSlow": "Il video è ancora in preparazione. Attendi e tieni aperta questa pagina.",
+  "app.start.fileLoading": "Il file è ancora in fase di download, per esempio da iCloud.",
+  "app.start.fileLoadingOther": "Puoi anche scegliere un altro video.",
   "app.start.pickMissed": "Il video non è arrivato.",
   "app.start.pickMissedWhy": "I video molto grandi, come il 4K a 60 fps, a volte non vanno a buon fine su iPhone e iPad. Libera un po’ di spazio o registra in 1080p, poi sceglilo di nuovo.",
   "app.start.pickAnyway": "Scegli comunque",
@@ -319,6 +322,7 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Caricamento finito tra circa {n}\u00a0min",
   "app.start.uploadLeftSoon": "Caricamento quasi finito",
   "app.start.uploadResumed": "Riprende da dove si era interrotto",
+  "app.start.oneVideo": "Un solo video alla volta.",
   "app.start.cancelUpload": "Annulla caricamento",
   "app.start.uploadedNote": "Il tuo video è stato caricato.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

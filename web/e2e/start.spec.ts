@@ -988,7 +988,8 @@ test("not a video, or an empty file: refused on New video before a byte goes up,
 
 test("the server refuses the video itself (no sound track): Choose another video on the strip gives it up and opens the chooser @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
-  await chooseFile(page, { name: "stumm.mp4", mimeType: "video/mp4", buffer: await stub.media("silent.mp4") });
+  // (A WebM: the page can't look into it, so only the server finds out.)
+  await chooseFile(page, { name: "stumm.webm", mimeType: "video/webm", buffer: await stub.media("silent.webm") });
   await startGo(page);
   const failed = page.getByTestId("start-upload-failed");
   await expect(failed).toContainText("This video has no sound track", { timeout: 30_000 });
@@ -1010,11 +1011,11 @@ test("the server refuses the video itself (no sound track): Choose another video
 
 test("a video the server refused, on Projects: Choose another video and Remove, no Try again; the pick goes on on New video @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
-  await chooseFile(page, { name: "stumm.mp4", mimeType: "video/mp4", buffer: await stub.media("silent.mp4") });
+  await chooseFile(page, { name: "stumm.webm", mimeType: "video/webm", buffer: await stub.media("silent.webm") });
   await startGo(page);
   await expect(page.getByTestId("start-upload-failed")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("link", { name: "Projects", exact: true }).click();
-  const tile = jobCard(page, "stumm.mp4");
+  const tile = jobCard(page, "stumm.webm");
   await expect(tile).toHaveAttribute("data-state", "upload_failed");
   await expect(tile.getByTestId("job-card-status")).toContainText("This video has no sound track");
   await expect(tile.getByTestId("job-card-retry")).toHaveCount(0);

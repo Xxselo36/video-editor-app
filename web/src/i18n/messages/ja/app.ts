@@ -87,6 +87,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "接続が切れました。インターネット接続を確認して、もう一度お試しください。",
   "app.errors.interrupted":
     "アップロードが中断されました(ページの再読み込みやアプリの切り替えが原因の可能性があります)。動画を再度アップロードしてください。",
+  "app.errors.fileGone": "ファイルを読み取れなくなりました。続けるには同じ動画をもう一度選んでください。",
   "app.errors.tooLarge": "ファイルが大きすぎます。動画を短くするか、サイズを小さくして書き出してください。",
   "app.errors.noSpeech": "この動画から話し声が見つかりませんでした。CleoCuts は人が話している動画をカットして字幕を付けます。声の入ったクリップでお試しください。",
   "app.errors.noSpeechRefunded": "この動画から話し声が見つかりませんでした。CleoCuts は人が話している動画をカットして字幕を付けます。声の入ったクリップでお試しください。利用時間（分）は返還しました。",
@@ -268,6 +269,8 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "動画を準備中…",
   "app.start.iosHint": "iPhoneやiPadは長い動画をアップロード前に準備します。10分の動画では1分以上かかることがあります。",
   "app.start.preparingSlow": "動画をまだ準備中です。このページを閉じずにお待ちください。",
+  "app.start.fileLoading": "ファイルをまだ読み込んでいます（iCloudからなど）。",
+  "app.start.fileLoadingOther": "別の動画を選ぶこともできます。",
   "app.start.pickMissed": "動画を受け取れませんでした。",
   "app.start.pickMissedWhy": "4K・60fpsなどのとても大きな動画は、iPhoneやiPadで失敗することがあります。ストレージに空きを作るか1080pで撮影してから、もう一度選んでください。",
   "app.start.pickAnyway": "それでも選ぶ",
@@ -317,6 +320,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "アップロード完了まで約{n}分",
   "app.start.uploadLeftSoon": "まもなくアップロード完了",
   "app.start.uploadResumed": "中断したところから再開中",
+  "app.start.oneVideo": "動画は一度に1本だけです。",
   "app.start.cancelUpload": "アップロードをキャンセル",
   "app.start.uploadedNote": "動画のアップロードが完了しました。",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

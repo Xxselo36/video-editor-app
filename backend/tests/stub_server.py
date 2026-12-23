@@ -195,7 +195,8 @@ Test API (only this script registers it; never part of the backend):
                             portrait.webm / landscape.webm (4 s, VP8: the
                             browser reads their frame),
                             and ones POST /jobs refuses: audio.m4a
-                            (no_video), silent.mp4 (no_audio), short.mp4
+                            (no_video), silent.mp4 and silent.webm (no_audio;
+                            the page itself refuses the MP4), short.mp4
                             (video_too_short)
   GET  /_test/info          mode, R2 endpoint, seeds, phase2 {access_gate,
                             cost_guard, owner_configured}, selling {on, sale}
@@ -1590,7 +1591,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             return FileResponse(stub_media.frame_media(name), media_type="video/webm")
         if name in stub_media.REFUSED_MEDIA:
             return FileResponse(stub_media.refused_media(name),
-                                media_type="audio/mp4" if name.endswith(".m4a") else "video/mp4")
+                                media_type={"m4a": "audio/mp4", "webm": "video/webm"}.get(
+                                    name.rsplit(".", 1)[-1], "video/mp4"))
         raise HTTPException(404, "unknown media")
 
     @app.get("/_test/info")

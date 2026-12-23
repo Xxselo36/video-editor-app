@@ -20,6 +20,7 @@ import {
   UPLOAD_STALLED_MSG,
   waitRetry,
   type SentBytes,
+  type VideoMeta,
 } from "@/lib/chunkedUpload";
 import { getConfig, type Limits } from "@/lib/config";
 import { CAPACITY_CODES, errorFromApi, REFUSAL_CODES, tEn } from "@/lib/errors";
@@ -70,6 +71,10 @@ export const uploadsElsewhere = (file: File): Promise<boolean> => heldElsewhere(
 /** How often a running upload refreshes its stored card (lastProgressAt:
  *  markStaleUploads tells a live upload from a dead one by it). */
 export const UPLOAD_HEARTBEAT_MS = 10_000;
+
+/** The first read of a picked file longer than this: it is still on its way
+ *  to this device (iCloud, a network drive), and the page says so. */
+export const SLOW_READ_MS = 10_000;
 
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
@@ -266,6 +271,7 @@ export async function uploadJob(
     onUploaded,
     onProgress,
     onPaused,
+    onSlowRead,
     onEnd,
   }: {
     /** The upload record's temporary id (uploadCard). */
@@ -291,8 +297,10 @@ export async function uploadJob(
     /** The upload failed (not cancelled): its record says why. Its bytes
      *  are still this page's (see `unhold` below) until the caller lets
      *  them go with `unhold`: at once, or (a start that keeps the failed
-     *  upload for "Try again") once it is tried again or given up. */
-    onFailed?: (unhold: () => void) => void;
+     *  upload for "Try again") once it is tried again or given up. `gone`:
+     *  the File can't be read any more (lib/fileGone): only the same video
+     *  picked again goes on. */
+    onFailed?: (unhold: () => void, gone: boolean) => void;
     /** POST /jobs read the settings: a change from now on wouldn't reach
      *  the job. R2: right before onStarting. The legacy upload sends the
      *  bytes with the request, so it comes before they go up. */
@@ -308,6 +316,9 @@ export async function uploadJob(
     onProgress?: (tempId: string, pct: number, resuming: boolean, bytes?: SentBytes) => void;
     /** Waiting for the connection (it continues by itself) / going again. */
     onPaused?: (tempId: string, paused: boolean) => void;
+    /** The file's first bytes let wait (SLOW_READ_MS: it is still in the
+     *  cloud) / are here. */
+    onSlowRead?: (tempId: string, slow: boolean) => void;
     /** The upload is over (job created or failed). */
     onEnd?: (tempId: string) => void;
   },
@@ -432,7 +443,10 @@ export async function uploadJob(
   let known: { video: PickedVideo; limits: Limits } | null = null;
 
   try {
+    const slow = setTimeout(() => onSlowRead?.(tempId, true), SLOW_READ_MS);
     held = await fingerprint(targetFile).catch(() => null);
+    clearTimeout(slow);
+    onSlowRead?.(tempId, false);
     if (held) markUploadActive(held, true);
     // Two upload paths:
     //   - straight to R2 (lib/chunkedUpload: resumable multipart, or
@@ -462,19 +476,21 @@ export async function uploadJob(
       removeStoppedUploads(targetFile, tempId);
     }
 
-    // An audio file: refused now, not after the upload (the server
-    // answers 400 no_video once it probed it).
-    if (targetFile.type.startsWith("audio/")) {
-      throw new ApiError(400, "no_video", { detail: "no_video", code: "no_video", params: {} });
-    }
+    // An audio file, or a video without a sound track: refused now, not
+    // after the upload (the server answers 400 no_video / no_audio once it
+    // probed it).
+    const refuse = (code: "no_video" | "no_audio") => new ApiError(400, code, { detail: code, code, params: {} });
+    if (targetFile.type.startsWith("audio/")) throw refuse("no_video");
     // Over the size / length limits (the deployment's, GET /config; the
     // length cap of the video's format): say so now instead of after the
     // upload (the server would refuse it). The length and picture are
     // read from the file's header, else its metadata (once: the start
     // screen read them at the pick); when the browser can't, the server
     // probes.
-    const { duration, picture } =
+    const { duration, picture, tracks }: VideoMeta =
       pickedDuration !== undefined ? { duration: pickedDuration, picture: pickedPicture ?? null } : await readVideoMeta(targetFile);
+    if (tracks?.video === 0) throw refuse("no_video");
+    if (tracks?.sound === 0) throw refuse("no_audio");
     const { limits } = await getConfig();
     known = { video: { size: targetFile.size, duration, picture }, limits };
     const limit = uploadLimitHit(targetFile.size, duration, limits, picture);
@@ -786,7 +802,7 @@ export async function uploadJob(
     recordUploadFailed(tempId, failure);
     if (onFailed) {
       handed = true;
-      onFailed(unhold);
+      onFailed(unhold, err instanceof ApiError && err.code === "file_gone");
     }
   } finally {
     over = true;

@@ -88,6 +88,7 @@ const EXPLAINED_CODES: ReadonlySet<string> = new Set([
   "connection_lost",
   "server_no_response",
   "upload_interrupted",
+  "file_gone",
   "app_updated",
   "auth_required",
   "subscription_required",

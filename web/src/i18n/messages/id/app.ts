@@ -87,6 +87,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "Koneksi terputus. Cek internetmu dan coba lagi.",
   "app.errors.interrupted":
     "Unggahan terputus (halaman dimuat ulang atau ganti aplikasi). Silakan unggah videonya lagi.",
+  "app.errors.fileGone": "Kami tidak bisa lagi mengakses filenya. Pilih lagi video yang sama untuk melanjutkan.",
   "app.errors.tooLarge": "Filenya terlalu besar. Potong videonya atau ekspor dengan ukuran lebih kecil.",
   "app.errors.noSpeech": "Kami tidak menemukan ucapan di video ini. CleoCuts memotong dan memberi teks video yang berisi orang berbicara. Coba klip yang ada suaranya.",
   "app.errors.noSpeechRefunded": "Kami tidak menemukan ucapan di video ini. CleoCuts memotong dan memberi teks video yang berisi orang berbicara. Coba klip yang ada suaranya. Menitnya sudah dikembalikan.",
@@ -271,6 +272,8 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Menyiapkan video…",
   "app.start.iosHint": "Video panjang disiapkan dulu di iPhone atau iPad sebelum diunggah. Untuk video 10 menit, ini bisa memakan waktu satu menit atau lebih.",
   "app.start.preparingSlow": "Video masih disiapkan. Harap tunggu dan biarkan halaman ini terbuka.",
+  "app.start.fileLoading": "Filenya masih diunduh, misalnya dari iCloud.",
+  "app.start.fileLoadingOther": "Kamu juga bisa memilih video lain.",
   "app.start.pickMissed": "Videomu tidak sampai.",
   "app.start.pickMissedWhy": "Video yang sangat besar, seperti 4K 60 fps, kadang gagal di iPhone dan iPad. Kosongkan sedikit penyimpanan atau rekam dalam 1080p, lalu pilih lagi.",
   "app.start.pickAnyway": "Tetap pilih",
@@ -319,6 +322,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Selesai diunggah sekitar {n}\u00a0menit lagi",
   "app.start.uploadLeftSoon": "Sebentar lagi selesai diunggah",
   "app.start.uploadResumed": "Melanjutkan dari titik terakhir",
+  "app.start.oneVideo": "Satu video setiap kali.",
   "app.start.cancelUpload": "Batalkan unggahan",
   "app.start.uploadedNote": "Videomu sudah terunggah.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

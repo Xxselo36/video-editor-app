@@ -87,6 +87,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "A conexão caiu. Verifique sua internet e tente novamente.",
   "app.errors.interrupted":
     "O envio foi interrompido (a página recarregou ou você trocou de app). Envie o vídeo novamente.",
+  "app.errors.fileGone": "Não conseguimos mais acessar o arquivo. Escolha o mesmo vídeo de novo para continuar.",
   "app.errors.tooLarge": "O arquivo é muito grande. Corte o vídeo ou exporte em um tamanho menor.",
   "app.errors.noSpeech": "Não encontramos fala neste vídeo. A CleoCuts corta e legenda vídeos em que alguém fala. Tente um clipe com voz.",
   "app.errors.noSpeechRefunded": "Não encontramos fala neste vídeo. A CleoCuts corta e legenda vídeos em que alguém fala. Tente um clipe com voz. Os minutos foram devolvidos.",
@@ -269,6 +270,8 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Preparando o vídeo…",
   "app.start.iosHint": "O iPhone ou iPad prepara vídeos longos antes do envio. Para um vídeo de 10 minutos, isso pode levar um minuto ou mais.",
   "app.start.preparingSlow": "O vídeo ainda está sendo preparado. Aguarde e mantenha esta página aberta.",
+  "app.start.fileLoading": "O arquivo ainda está sendo baixado, por exemplo do iCloud.",
+  "app.start.fileLoadingOther": "Você também pode escolher outro vídeo.",
   "app.start.pickMissed": "Seu vídeo não chegou.",
   "app.start.pickMissedWhy": "Vídeos muito grandes, como 4K a 60 qps, às vezes falham no iPhone e no iPad. Libere um pouco de espaço ou grave em 1080p e escolha o vídeo de novo.",
   "app.start.pickAnyway": "Escolher mesmo assim",
@@ -317,6 +320,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Envio concluído em cerca de {n}\u00a0min",
   "app.start.uploadLeftSoon": "Envio quase concluído",
   "app.start.uploadResumed": "Continuando de onde parou",
+  "app.start.oneVideo": "Só um vídeo de cada vez.",
   "app.start.cancelUpload": "Cancelar envio",
   "app.start.uploadedNote": "Seu vídeo foi enviado.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)

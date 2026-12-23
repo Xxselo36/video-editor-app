@@ -87,6 +87,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.errors.connection": "Die Verbindung wurde unterbrochen. Prüfe deine Internetverbindung und versuch's erneut.",
   "app.errors.interrupted":
     "Der Upload wurde unterbrochen (Seite neu geladen oder App gewechselt). Lade das Video bitte erneut hoch.",
+  "app.errors.fileGone": "Wir kommen an die Datei nicht mehr heran. Wähle dasselbe Video noch einmal, dann geht es weiter.",
   "app.errors.tooLarge": "Die Datei ist zu groß. Kürze das Video oder exportiere es kleiner.",
   "app.errors.noSpeech": "In diesem Video haben wir keine Sprache gefunden. CleoCuts schneidet und untertitelt Videos, in denen jemand spricht. Probier's mit einem Clip, in dem geredet wird.",
   "app.errors.noSpeechRefunded": "In diesem Video haben wir keine Sprache gefunden. CleoCuts schneidet und untertitelt Videos, in denen jemand spricht. Probier's mit einem Clip, in dem geredet wird. Die Minuten haben wir dir wieder gutgeschrieben.",
@@ -271,6 +272,8 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.start.preparing": "Video wird vorbereitet…",
   "app.start.iosHint": "Lange Videos werden auf dem iPhone oder iPad vor dem Hochladen vorbereitet. Bei 10 Minuten Video kann das eine Minute oder länger dauern.",
   "app.start.preparingSlow": "Das Video wird noch vorbereitet. Bitte warte und lass diese Seite offen.",
+  "app.start.fileLoading": "Die Datei wird noch geladen, zum Beispiel aus iCloud.",
+  "app.start.fileLoadingOther": "Du kannst auch ein anderes Video wählen.",
   "app.start.pickMissed": "Dein Video ist nicht angekommen.",
   "app.start.pickMissedWhy": "Sehr große Videos, etwa 4K mit 60 fps, klappen auf iPhone und iPad manchmal nicht. Gib etwas Speicher frei oder filme in 1080p und wähle es dann noch einmal.",
   "app.start.pickAnyway": "Trotzdem wählen",
@@ -319,6 +322,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOther": "Fertig hochgeladen in etwa {n}\u00a0Min.",
   "app.start.uploadLeftSoon": "Gleich fertig hochgeladen",
   "app.start.uploadResumed": "Upload wird fortgesetzt",
+  "app.start.oneVideo": "Immer nur ein Video auf einmal.",
   "app.start.cancelUpload": "Hochladen abbrechen",
   "app.start.uploadedNote": "Dein Video ist hochgeladen.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
