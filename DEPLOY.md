@@ -875,7 +875,9 @@ Vertrag als PDF gespeichert hat).
   des Verkaufs ist `CLEO_SALE_PAUSED=1` da.
 - **Verkauft wird auch nicht,** wenn eine Einstellung weniger erlaubt, als die
   Bestellseite verspricht (Grund `rules`: 3 Exporte, 30 und 90 Tage, 60 und 30
-  Minuten, 10 GB, mindestens 1 Minute je Video), oder wenn der Preis bei Stripe
+  Minuten, 10 GB, mindestens 1 Minute je Video). Dafür müssen
+  `CLEO_MAX_MINUTES_LIGHT=60`, `CLEO_UPLOAD_MODE=multipart` und die
+  Speicherregel (Abschnitt 14) gesetzt sein. Oder wenn der Preis bei Stripe
   nicht passt (`price_tax`: nicht „inklusive Steuer“, `price_currency`: nicht
   Euro, `price_interval`: nicht monatlich, `price_missing`, `price_unknown`).
   Den Grund sagt `GET /billing/config` unter `sale`.

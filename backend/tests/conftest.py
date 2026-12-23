@@ -719,6 +719,7 @@ def shop(monkeypatch, billing_on, mail_api, operator_set):
     billing_on.sell()
     monkeypatch.setenv("CLEO_STORAGE_RULE", "on")
     monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
     return SimpleNamespace(stripe=billing_on, mail=mail_api)
 
 

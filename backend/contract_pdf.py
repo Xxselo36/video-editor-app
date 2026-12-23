@@ -201,9 +201,10 @@ def _render(title: str, blocks: list[Block]) -> bytes:
             super().save()
 
     out = io.BytesIO()
+    pad = 6     # what reportlab's frame keeps free inside its margins
     SimpleDocTemplate(
-        out, pagesize=A4, leftMargin=margin, rightMargin=margin,
-        topMargin=20 * mm, bottomMargin=22 * mm, title=title,
+        out, pagesize=A4, leftMargin=margin - pad, rightMargin=margin - pad,
+        topMargin=20 * mm - pad, bottomMargin=22 * mm - pad, title=title,
         author=operator().name, creator="CleoCuts", lang="de",
         invariant=1).build(story, canvasmaker=Numbered)
     return out.getvalue()
