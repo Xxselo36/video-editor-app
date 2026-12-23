@@ -2,11 +2,11 @@
 overview, the beta list, the accounts and the running / failed videos,
 on `router`, which backend/main.py includes in the app.
 
-    GET  /admin/overview?tz_offset_min=60   the dashboard's first screen
+    GET  /admin/overview?tz=Europe/Berlin   the dashboard's first screen
     GET  /admin/beta                        the beta list
     POST /admin/beta         {emails, note?}          approve addresses
     POST /admin/beta/remove  {emails, forget?}        take them off
-    GET  /admin/users?limit=&offset=&sort=&access=&tz_offset_min=
+    GET  /admin/users?limit=&offset=&sort=&access=&tz=
     GET  /admin/jobs?view=running|failed&limit=
 
 Who may call (require_owner): the X-Admin-Token of CLEO_ADMIN_TOKEN
@@ -48,14 +48,16 @@ users list reads the ledger once more per row on it (its budget).
 """
 from __future__ import annotations
 
+import bisect
 import math
 import os
 import re
 import sys
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -292,11 +294,20 @@ def _choice_param(request: Request, name: str, default: str,
     return raw
 
 
-def _tz_param(request: Request) -> int:
-    """tz_offset_min: minutes east of UTC of the dashboard's clock (UTC+1
-    → 60; the negated JavaScript getTimezoneOffset()); "today" starts at
-    that local midnight."""
-    return _int_param(request, "tz_offset_min", 0, -TZ_MAX_MIN, TZ_MAX_MIN)
+def _tz_param(request: Request) -> tzinfo:
+    """Whose midnight "today" starts at. `tz`: the dashboard's time zone by
+    its name ("Europe/Berlin"), so that a day in which the clocks change
+    begins at its own midnight, too. Without a name we know, a fixed
+    offset beside it, tz_offset_min: minutes east of UTC (UTC+1 → 60; the
+    negated JavaScript getTimezoneOffset())."""
+    offset = _int_param(request, "tz_offset_min", 0, -TZ_MAX_MIN, TZ_MAX_MIN)
+    name = (request.query_params.get("tz") or "").strip()
+    if name:
+        try:
+            return ZoneInfo(name)
+        except (KeyError, ValueError, OSError):  # unknown, a path, too long
+            pass
+    return timezone(timedelta(minutes=offset))
 
 
 async def _json_body(request: Request) -> dict[str, Any]:
@@ -327,7 +338,7 @@ def _by(who: User) -> str:
 @router.get("/admin/overview")
 def admin_overview(request: Request, who: User = Depends(require_owner)):
     """The dashboard's first screen in one answer: switches, identity,
-    costs (today since the local midnight of tz_offset_min, 7 and 30
+    costs (today since the reader's midnight: _tz_param, 7 and 30
     days, the 30-day series), the cost guard, the gate's would-be
     refusals, videos, beta and account counts, warnings, revenue."""
     return _send(overview(time.time(), _tz_param(request)))
@@ -430,16 +441,15 @@ def _text(value: Any, choices: tuple[str, ...] | frozenset[str]
     return value
 
 
-def _local_midnight(now: float, tz: int) -> float:
-    """The start of the local day `now` is in, for a clock `tz` minutes
-    east of UTC (a fixed offset: the dashboard's at the time it asks)."""
-    off = tz * 60
-    return math.floor((now + off) / DAY) * DAY - off
+def _midnight(day: date, tz: tzinfo) -> float:
+    """When a day begins there (also one that begins at 01:00, or has its
+    first hour twice)."""
+    return datetime(day.year, day.month, day.day, tzinfo=tz).timestamp()
 
 
-def _local_date(t: float, tz: int) -> str:
-    return datetime.fromtimestamp(t + tz * 60, tz=timezone.utc).strftime(
-        "%Y-%m-%d")
+def _local_midnight(now: float, tz: tzinfo) -> float:
+    """The start of the day `now` is in there."""
+    return _midnight(datetime.fromtimestamp(now, tz).date(), tz)
 
 
 def _main() -> Any:
@@ -516,16 +526,21 @@ def _owner_ids() -> set[str]:
 # ── the overview ─────────────────────────────────────────────────────
 
 
-def overview(now: float, tz: int = 0) -> dict[str, Any]:
+def overview(now: float, tz: tzinfo = timezone.utc) -> dict[str, Any]:
     """GET /admin/overview's body (see the route). The accounts' tables
     are read once for all of it (accounts.preloaded), not per account."""
     with accounts.preloaded(now):
         return _overview(now, tz)
 
 
-def _overview(now: float, tz: int) -> dict[str, Any]:
+def _offset_min(now: float, tz: tzinfo) -> int:
+    offset = datetime.fromtimestamp(now, tz).utcoffset() or timedelta()
+    return int(offset.total_seconds() // 60)
+
+
+def _overview(now: float, tz: tzinfo) -> dict[str, Any]:
     out: dict[str, Any] = {
-        "as_of": _iso(now), "tz_offset_min": tz,
+        "as_of": _iso(now), "tz_offset_min": _offset_min(now, tz),
         "today_start": _iso(_local_midnight(now, tz)),
     }
     unavailable: list[str] = []
@@ -612,7 +627,7 @@ def _cost_window() -> dict[str, float]:
     return {"providers": 0.0, "railway_est": 0.0, "owner": 0.0, "tests": 0.0}
 
 
-def costs_block(now: float, tz: int) -> dict[str, Any]:
+def costs_block(now: float, tz: tzinfo = timezone.utc) -> dict[str, Any]:
     """Provider spend from the ledger: per window (today since the local
     midnight, the last 24 h, 7 and 30 days) `providers` — what Groq,
     Claude and Modal cost, everything included — and of it `owner` (the
@@ -622,14 +637,17 @@ def costs_block(now: float, tz: int) -> dict[str, Any]:
     spec_render); daily: the last 30 local days, oldest first;
     ledger_since: the ledger's first booking (none yet: null)."""
     owners = _owner_ids()
-    midnight = _local_midnight(now, tz)
-    windows = {"today": midnight, "last_24h": now - DAY,
+    today = datetime.fromtimestamp(now, tz).date()
+    days = [today - timedelta(days=n) for n in range(29, -1, -1)]
+    starts = [_midnight(day, tz) for day in days]
+    windows = {"today": starts[-1], "last_24h": now - DAY,
                "last_7d": now - 7 * DAY, "last_30d": now - 30 * DAY}
     sums = {name: _cost_window() for name in windows}
     by_stage: dict[str, float] = {}
-    first_day = midnight - 29 * DAY
     daily = [0.0] * 30
-    for row in store.spend_rows(now - 30 * DAY, include_tests=True):
+    # (With a day of 25 hours among them the 30 days can be the longer.)
+    since_all = min(starts[0], windows["last_30d"])
+    for row in store.spend_rows(since_all, include_tests=True):
         at = float(row["at"])
         usd = float(row["usd_providers"] or 0.0)
         railway = float(row["usd_railway"] or 0.0)
@@ -644,19 +662,20 @@ def costs_block(now: float, tz: int) -> dict[str, Any]:
                 w["tests"] += usd
             elif row.get("owner_id") in owners:
                 w["owner"] += usd
-        stage = str(row.get("stage") or "other")[:32]
-        by_stage[stage] = by_stage.get(stage, 0.0) + usd
-        i = math.floor((at - first_day) / DAY)
-        if 0 <= i < 30:
+        i = bisect.bisect_right(starts, at) - 1
+        if i >= 0:
             daily[i] += usd
+        if at >= windows["last_30d"]:
+            stage = str(row.get("stage") or "other")[:32]
+            by_stage[stage] = by_stage.get(stage, 0.0) + usd
     oldest = store.spend_rows(0, include_tests=True, limit=1)
     out: dict[str, Any] = {name: {k: round(v, 4) for k, v in w.items()}
                            for name, w in sums.items()}
     out["by_stage_30d"] = [{"stage": k, "providers": round(v, 4)}
                            for k, v in sorted(by_stage.items(),
                                               key=lambda kv: (-kv[1], kv[0]))]
-    out["daily"] = [{"date": _local_date(first_day + i * DAY, tz),
-                     "providers": round(daily[i], 4)} for i in range(30)]
+    out["daily"] = [{"date": day.isoformat(), "providers": round(usd, 4)}
+                    for day, usd in zip(days, daily)]
     out["ledger_since"] = _iso(oldest[0]["at"]) if oldest else None
     return out
 
@@ -985,7 +1004,8 @@ def _usd_windows() -> dict[str, float]:
     return {"today": 0.0, "last_24h": 0.0, "last_7d": 0.0, "last_30d": 0.0}
 
 
-def spend_by_owner(now: float, tz: int = 0) -> dict[str, dict[str, float]]:
+def spend_by_owner(now: float, tz: tzinfo = timezone.utc
+                   ) -> dict[str, dict[str, float]]:
     """Each account's provider USD (the cost tests' left out): today
     since the local midnight, the rolling 24 h, 7 and 30 days — one read
     of the ledger's 30 days."""
@@ -1117,7 +1137,7 @@ def _guarded_row(what: str, fn: Callable[[], Any], default: Any) -> Any:
 
 def users_report(now: float, *, limit: int = 100, offset: int = 0,
                  sort: str = "usd_30d", access_filter: str = "all",
-                 tz: int = 0) -> dict[str, Any]:
+                 tz: tzinfo = timezone.utc) -> dict[str, Any]:
     """GET /admin/users: the accounts that hold `access_filter` ("all";
     "owner", "plan", "beta": what grants their access; "none": nothing
     does), sorted (usd_30d: the most expensive 30 days first; last_seen;
@@ -1136,7 +1156,7 @@ def users_report(now: float, *, limit: int = 100, offset: int = 0,
 
 
 def _users_report(now: float, *, limit: int, offset: int, sort: str,
-                  access_filter: str, tz: int) -> dict[str, Any]:
+                  access_filter: str, tz: tzinfo) -> dict[str, Any]:
     users = _real_users(accounts.list_users())
     spend = spend_by_owner(now, tz)
     described = {u["id"]: _guarded_row(
@@ -1210,7 +1230,7 @@ def _users_report(now: float, *, limit: int, offset: int, sort: str,
         })
     return {"users": rows, "total": len(picked), "counts": counts,
             "limit": limit, "offset": offset, "sort": sort,
-            "access": access_filter, "tz_offset_min": tz,
+            "access": access_filter, "tz_offset_min": _offset_min(now, tz),
             "as_of": _iso(now)}
 
 
