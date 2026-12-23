@@ -36,7 +36,7 @@ export function receiptRows({ kind, received_at, declared, effect }: Declared, l
   }
   const type = say(declared.type === "extraordinary" ? "cancel.extraordinary" : "cancel.ordinary");
   const day = declared.end === "soon" ? "" : contractDay(declared.end, lang);
-  const ends = effect.code === "ends" ? contractDay(effect.ends_at, lang) : null;
+  const ends = effect.code === "ends" ? contractMoment(effect.ends_at, lang) : null;
   return [
     ...row("ends", say("row.ends"), ends).map((r) => ({ ...r, strong: true })),
     ...contract,
@@ -51,7 +51,7 @@ export function receiptRows({ kind, received_at, declared, effect }: Declared, l
 export function whatNext({ kind, received_at, declared, effect }: Declared, known: Known, lang: DeEn): string[] {
   const say = SAY[lang];
   const { email } = declared;
-  const latest = effect.ends_at ? [say("next.endsLatest", { date: contractDay(effect.ends_at, lang) })] : [];
+  const latest = effect.ends_at ? [say("next.endsLatest", { date: contractMoment(effect.ends_at, lang) })] : [];
   const change = changeTo(declared.contract);
   switch (effect.code) {
     case "in_mail":
@@ -73,7 +73,7 @@ export function whatNext({ kind, received_at, declared, effect }: Declared, know
     case "refund":
       return [refund(effect, lang), ...(effect.back ? [say("next.bank")] : []), say("next.after")];
     case "change_undone":
-      return [say("next.changeUndone", { plan: change ?? "", after: afterChange(known.plan, contractDay(effect.ends_at, lang), say) })];
+      return [say("next.changeUndone", { plan: change ?? "", after: afterChange(known.plan, contractMoment(effect.ends_at, lang), say) })];
     case "check":
       // A change that is looked at: the plan goes on until then. Otherwise
       // the contract no longer renews, whatever comes of it.

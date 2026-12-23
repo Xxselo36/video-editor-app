@@ -8,7 +8,7 @@
  * effect is a pure function (features/contract/receiptText, its unit tests).
  */
 import type { Locator, Page, Route } from "@playwright/test";
-import { contractDay, contractToday, fmtCents } from "../src/lib/selling/format";
+import { contractDay, contractMoment, contractToday, fmtCents } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
@@ -16,6 +16,7 @@ import {
   brokenWords,
   cancelLink,
   contractOf,
+  endsAt,
   meOf,
   PHONE,
   places,
@@ -83,12 +84,12 @@ test.describe("cancelling, signed in", () => {
     await expect(title(page)).toBeInViewport();
     await expect(page).toHaveTitle(/^Kündigung eingegangen/);
     await expect(receipt(page)).toContainText(`Wir schicken dir die Bestätigung an ${user.email}.`);
-    await expect(row(page, "ends")).toHaveText(`Vertrag endet${contractDay(contract.next_payment_at, "de")}`);
+    await expect(row(page, "ends")).toHaveText(`Vertrag endet${contractMoment(contract.next_payment_at, "de")}`);
     await expect(row(page, "contract")).toHaveText(`VertragCleoCuts Pro, bestellt am ${contractDay(contract.ordered_at, "de")}`);
     await expect(row(page, "kind")).toHaveText("ArtOrdentlich, so bald wie möglich");
     await expect(row(page, "name")).toHaveText("NameLena Beispiel");
     await expect(row(page, "received")).toHaveText(
-      new RegExp(`^Eingegangen${contractDay(await serverDay(stub), "de").replaceAll("\u00a0", "\\s")}, \\d\\d:\\d\\d\\sUhr, über „Jetzt\\skündigen“$`),
+      new RegExp(`^Eingegangen${contractDay(await serverDay(stub), "de").replaceAll("\u00a0", "\\s")}, \\d\\d:\\d\\d\\sUhr \\(deutsche\\sZeit\\), über „Jetzt\\skündigen“$`),
     );
     await expect(next(page)).toContainText("Bis dahin nutzt du alles wie bisher. Es wird nichts mehr abgebucht.");
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
@@ -119,7 +120,7 @@ test.describe("cancelling, signed in", () => {
     await expect(row(page, "reason")).toHaveText("GrundDer Export bricht jedes Mal ab.");
     await expect(row(page, "ends")).toHaveCount(0);
     const ends = (await contractOf(stub, user)).ends_at;
-    await expect(next(page)).toContainText(`Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am ${contractDay(ends, "de")}.`);
+    await expect(next(page)).toContainText(`Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am ${contractMoment(ends, "de")}.`);
     await expect(next(page)).toContainText(`Wir prüfen deinen Grund und schreiben dir an ${user.email}.`);
   });
 
@@ -132,11 +133,12 @@ test.describe("cancelling, signed in", () => {
     const day = form.getByLabel("Datum", { exact: true });
     await tappable(day);
     await go(page, "Jetzt kündigen").click(); // none picked
-    await wrong(form, "Datum", "Wähle ein Datum ab heute.");
+    const early = `Wähle ein Datum ab dem ${contractDay(await serverDay(stub), "de")}.`;
+    await wrong(form, "Datum", early);
     await expect(day).toBeFocused();
     await day.fill(await serverDay(stub, -1));
     await go(page, "Jetzt kündigen").click();
-    await wrong(form, "Datum", "Wähle ein Datum ab heute.");
+    await wrong(form, "Datum", early);
     const wanted = await serverDay(stub, 40);
     await day.fill(wanted);
     await go(page, "Jetzt kündigen").click();
@@ -144,7 +146,7 @@ test.describe("cancelling, signed in", () => {
     await expect(row(page, "kind")).toHaveText(`ArtOrdentlich, zum ${contractDay(wanted, "de")}`);
     const ends = (await contractOf(stub, user)).ends_at;
     expect(contractToday(Date.parse(ends!)) >= wanted, `${ends} is before ${wanted}`).toBe(true);
-    await expect(row(page, "ends")).toHaveText(`Vertrag endet${contractDay(ends, "de")}`);
+    await expect(row(page, "ends")).toHaveText(`Vertrag endet${contractMoment(ends, "de")}`);
     await expect(next(page)).toContainText("Bis dahin nutzt du alles wie bisher und zahlst wie bisher.");
   });
 
@@ -157,7 +159,7 @@ test.describe("cancelling, signed in", () => {
     await expect(cancelForm(page)).toContainText(`Angemeldet als ${user.email}`);
     await expect(cancelForm(page).getByLabel("Name", { exact: true })).toHaveCount(0);
     await go(page, "Jetzt kündigen").click();
-    await expect(next(page)).toHaveText(/^So geht es weiterDeine Bestellung vom .+\sUhr ist beendet\. Du hast nichts bezahlt und schuldest nichts\.$/);
+    await expect(next(page)).toHaveText(/^So geht es weiterDeine Bestellung vom .+\sUhr \(deutsche\sZeit\) ist beendet\. Du hast nichts bezahlt und schuldest nichts\.$/);
     expect((await meOf(stub, user)).order).toBeNull();
     expect(await stub.books(user.id)).toMatchObject({ plan: null, stripe: [] });
   });
@@ -265,12 +267,12 @@ test.describe("withdrawing, signed in", () => {
     await visit(page, "/cancel");
     await go(page, "Jetzt kündigen").click();
     await expect(title(page)).toHaveText("Kündigung eingegangen");
-    const ends = contractDay((await contractOf(stub, user)).ends_at, "de");
+    const { ends_at } = await contractOf(stub, user);
     await visit(page, "/withdraw");
-    await expect(withdrawForm(page)).toContainText(`Nur der Wechsel. Dein Tarif Pro endet am ${ends.replace(/\s\d{4}$/, "")}.`);
+    await expect(withdrawForm(page)).toContainText(`Nur der Wechsel. Dein Tarif Pro endet am ${endsAt(ends_at)}.`);
     await withdrawForm(page).getByLabel(/^Wechsel zu CleoCuts Starter/).check();
     await go(page, "Widerruf bestätigen").click();
-    await expect(next(page)).toContainText(`Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am ${ends}.`);
+    await expect(next(page)).toContainText(`Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am ${contractMoment(ends_at, "de")}.`);
     await expect(receipt(page)).not.toContainText("läuft weiter");
     expect((await stub.mails(user.email)).at(-1)!.text).toContain("Dein Tarif Pro endet am ");
   });
@@ -666,7 +668,7 @@ test("in any other language they are in English, with the server's words in Engl
   await go(page, "Cancel now").click();
   await expect(title(page)).toHaveText("Cancellation received");
   await expect(row(page, "contract")).toHaveText(`ContractCleoCuts Pro, ordered on ${contractDay(ordered_at, "en")}`);
-  await expect(row(page, "received")).toHaveText(/\(German time\), by “Cancel\snow”$/);
+  await expect(row(page, "received")).toHaveText(/\(German\stime\), by “Cancel\snow”$/);
   expect((await stub.mails(user.email)).map((m) => m.subject)).toEqual(["We received your cancellation"]);
   // The links the law wants on every page are the app's own.
   await expect(page.locator("footer")).toContainText("Withdraw from contract");

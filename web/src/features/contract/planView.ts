@@ -2,12 +2,13 @@
  * The plan card of the account in words (./PlanCard), from GET /me: which
  * plan, what about it, what becomes of the minutes, and what can be done.
  * What is shown is the contract, never Stripe's subscription, whose plan can
- * be ahead of it. Days are German ones, without their year.
+ * be ahead of it. Days are German ones, without their year; the end with its
+ * hour, for the minutes stop with it.
  */
 import type { TFn } from "@/i18n";
 import { minutesOf } from "@/lib/access";
 import { planName, toMs, type ApiTime, type BillingConfig, type Me } from "@/lib/account";
-import { contractDayShort, fmtCents } from "@/lib/selling/format";
+import { contractDayShort, contractUntil, fmtCents } from "@/lib/selling/format";
 import { blockedBy, unsettled } from "@/lib/selling/wayToPay";
 
 export type PlanView = {
@@ -16,7 +17,7 @@ export type PlanView = {
   status: { text: string; warn?: boolean }[];
   /** The booked smaller plan, to be taken back: its order. */
   undo: string | null;
-  /** Below the minutes: when new ones come, or until when these hold. */
+  /** Below the minutes: when new ones come, or that these hold until the end. */
   minutes: string | null;
   /** "Tarif wechseln". */
   change: boolean;
@@ -59,7 +60,7 @@ export function planView(me: Me, t: TFn, lang: string, config: BillingConfig | n
   const pays = contract.next_payment_at;
   const lines: PlanView["status"] = [];
   if (status === "unpaid") lines.push({ text: t("app.account.status.pastDue"), warn: true });
-  if (status === "ending") lines.push({ text: t("app.account.status.cancelled", { date: day(contract.ends_at) }), warn: true });
+  if (status === "ending") lines.push({ text: t("app.account.status.cancelled", { date: contractUntil(contract.ends_at, lang, t) }), warn: true });
   if (change) {
     const { plan_name: plan, amount, starts_at: at } = change;
     lines.push({ text: t("app.account.status.next", { date: day(at), plan, price: price(amount) }) });
@@ -88,7 +89,6 @@ function minutesNote(me: Me, t: TFn, day: (at: ApiTime) => string): string | nul
       ? t("app.account.betaNext", { date })
       : t("app.account.nextMinutes", { date, minutes: next });
   }
-  // None come: these hold as long as the plan does.
-  const ends = me.contract?.status === "ending" ? day(me.contract.ends_at) : "";
-  return ends ? t("app.account.minutesUntil", { date: ends }) : null;
+  // None come: these hold as long as the plan does (its end stands above).
+  return me.contract?.status === "ending" ? t("app.account.minutesUntil") : null;
 }

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { liveIn } from "@/lib/__tests__/zone";
 import type { Me } from "@/lib/account";
 import type { Contract, ContractFile, Order } from "@/lib/selling/types";
-import { nameOf, productOf, toCancel, toWithdraw, withdrawUntil } from "./contracts";
+import { nameOf, productOf, toCancel, toWithdraw, withdrawNote, withdrawUntil } from "./contracts";
+
+liveIn("Europe/Berlin");
 
 const file = (order_id: string, label: string, ordered_at: string): ContractFile => ({ order_id, label, ordered_at });
 const PRO = file("o_pro", "CleoCuts Pro, bestellt am 15. Dezember 2026", "2026-12-15T09:12:00Z");
@@ -165,8 +168,8 @@ describe("what can be withdrawn", () => {
       change: { ...booked, starts_at: null },
       withdraw: [until(STARTER, "2027-01-05"), until(PRO, "2026-12-29")],
     });
-    expect(means(me({ contract: c }))[0]).toEqual(["o_starter", "Nur der Wechsel. Dein Tarif Pro endet am 15. Januar."]);
-    expect(means(me({ contract: c }), "en")[0]).toEqual(["o_starter", "Only the change. Your Pro plan ends on 15 January."]);
+    expect(means(me({ contract: c }))[0]).toEqual(["o_starter", "Nur der Wechsel. Dein Tarif Pro endet am 15. Januar, 10:12 Uhr."]);
+    expect(means(me({ contract: c }), "en")[0]).toEqual(["o_starter", "Only the change. Your Pro plan ends on 15 January, 10:12."]);
     const later = { ...c, withdraw: [until(PRO, "2026-12-29")] };
     expect(toWithdraw(me({ contract: later }), "de").map((x) => x.order)).toEqual(["o_pro"]);
   });
@@ -259,5 +262,25 @@ describe("the last days to withdraw", () => {
     expect(withdrawUntil([until(PRO, null)])).toEqual({ contract: null, change: undefined });
     expect(withdrawUntil([until(STUDIO, null), until(PRO, "2026-12-29")])).toEqual({ contract: "2026-12-29", change: undefined });
     expect(withdrawUntil([])).toEqual({ contract: undefined, change: undefined });
+  });
+
+  describe("under the button in the account", () => {
+    const note = (entries: Contract["withdraw"], today: string, lang: "de" | "en" = "de") => withdrawNote(entries, lang, today)?.replace(/\u00a0/g, " ") ?? null;
+    const pro = until(PRO, "2026-12-29");
+    const studio = until(STUDIO, "2027-01-07");
+
+    it("until when, on every one of those days", () => {
+      expect(note([pro], "2026-12-29")).toBe("Noch bis 29. Dezember. Geld zurück, minus die Tage bis heute.");
+      expect(note([pro], "2026-12-29", "en")).toBe("Until 29 December. Money back, minus the days until today.");
+      expect(note([studio, pro], "2026-12-28")).toBe("Den Vertrag noch bis 29. Dezember, den Wechsel bis 7. Januar.");
+      expect(note([until(STARTER, "2027-01-05")], "2027-01-02")).toBe("Nur noch den Wechsel, bis 5. Januar.");
+      expect(note([until(PRO, null)], "2026-12-29")).toBe("Du bekommst den vollen Preis zurück.");
+    });
+
+    it("the morning after: the button is still there (the day isn't over west of Germany), but no day that is gone is named", () => {
+      expect(note([pro], "2026-12-30")).toBeNull();
+      expect(note([studio, pro], "2026-12-30")).toBe("Nur noch den Wechsel, bis 7. Januar.");
+      expect(note([], "2026-12-30")).toBeNull();
+    });
   });
 });

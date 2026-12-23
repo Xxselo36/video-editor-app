@@ -59,7 +59,9 @@ describe("a form as it is sent", () => {
     expect(wrongEnds(how, today)).toEqual(["reason", "end"]);
     const say = (field: "reason" | "end", end: string) => wrongEnd(field, { ...how, end }, today, SAY.de, "de").replace(/\s/g, " ");
     expect(say("reason", "")).toBe("Schreib kurz den Grund dazu.");
-    expect(say("end", "2026-12-22")).toBe("Wähle ein Datum ab heute.");
+    // (Never "today": somebody in Los Angeles may read it a day earlier.)
+    expect(say("end", "2026-12-22")).toBe("Wähle ein Datum ab dem 23. Dezember 2026.");
+    expect(say("end", "")).toBe("Wähle ein Datum ab dem 23. Dezember 2026.");
     expect(say("end", "2040-01-01")).toBe("Wähle ein Datum bis 23. Dezember 2031.");
     expect(wrongEnds({ type: "ordinary", end: "soon" }, today)).toEqual([]);
   });

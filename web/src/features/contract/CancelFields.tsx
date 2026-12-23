@@ -15,7 +15,7 @@ import { REASON_MAX } from "@/lib/selling/forms";
 import { lastDay } from "./check";
 import { useSay } from "./messages";
 
-export function CancelFields({ today, wrong }: { today: string; wrong: { reason?: string; end?: string } }) {
+export function CancelFields({ first, wrong }: { /** The first day it can end. */ first: string; wrong: { reason?: string; end?: string } }) {
   const { say } = useSay();
   const [forCause, setForCause] = useState(false);
   const [onDay, setOnDay] = useState(false);
@@ -40,7 +40,7 @@ export function CancelFields({ today, wrong }: { today: string; wrong: { reason?
         <option value="day">{say("cancel.onDate")}</option>
       </Select>
       <div hidden={!onDay}>
-        <TextField label={say("cancel.date")} name="end" type="date" min={today} max={lastDay(today)} error={wrong.end} />
+        <TextField label={say("cancel.date")} name="end" type="date" min={first} max={lastDay(first)} error={wrong.end} />
       </div>
     </>
   );

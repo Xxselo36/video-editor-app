@@ -22,18 +22,21 @@ export const wrongWho = ({ name, email }: { name?: string; email: string }, name
   ...(!isEmail(email) ? (["email"] as const) : []),
 ];
 
+// (`first`: the first day a contract can be wished to end, lib/selling/format
+// wishedFrom.)
+
 /** The last day a contract can be wished to end ("2031-12-23"): the server
  *  takes none further away than five years. */
-export function lastDay(today: string): string {
-  const [year, month, day] = today.split("-");
+export function lastDay(first: string): string {
+  const [year, month, day] = first.split("-");
   return `${Number(year) + 5}-${month}-${String(Math.min(Number(day), 28)).padStart(2, "0")}`;
 }
 
 /** What is wrong with a wished day, null: nothing. An empty or a half typed
  *  date is "". */
-export function dayProblem(day: string, today: string): "early" | "late" | null {
+export function dayProblem(day: string, first: string): "early" | "late" | null {
   if (!/^\d{4}-\d\d-\d\d$/.test(day)) return /^\d{5,}-/.test(day) ? "late" : "early";
-  return day < today ? "early" : day > lastDay(today) ? "late" : null;
+  return day < first ? "early" : day > lastDay(first) ? "late" : null;
 }
 
 export type HowItEnds = Pick<CancelForm, "type" | "reason" | "end">;
@@ -50,15 +53,15 @@ export function howItEnds(data: FormData): HowItEnds {
 
 /** What is said at one of these fields when it is refused, by the page or by
  *  the server. */
-export function wrongEnd(field: "reason" | "end", { end }: HowItEnds, today: string, say: Say, lang: DeEn): string {
+export function wrongEnd(field: "reason" | "end", { end }: HowItEnds, first: string, say: Say, lang: DeEn): string {
   if (field === "reason") return say("cancel.reasonMissing");
-  return dayProblem(end, today) === "late"
-    ? say("cancel.dateTooFar", { date: contractDay(lastDay(today), lang) })
-    : say("cancel.dateInvalid");
+  return dayProblem(end, first) === "late"
+    ? say("cancel.dateTooFar", { date: contractDay(lastDay(first), lang) })
+    : say("cancel.dateInvalid", { date: contractDay(first, lang) });
 }
 
 /** Which of them are wrong, in the form's order. */
-export const wrongEnds = ({ type, reason, end }: HowItEnds, today: string): ("reason" | "end")[] => [
+export const wrongEnds = ({ type, reason, end }: HowItEnds, first: string): ("reason" | "end")[] => [
   ...(type === "extraordinary" && !reason ? (["reason"] as const) : []),
-  ...(end !== "soon" && dayProblem(end, today) ? (["end"] as const) : []),
+  ...(end !== "soon" && dayProblem(end, first) ? (["end"] as const) : []),
 ];

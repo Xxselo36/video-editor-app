@@ -9,6 +9,7 @@
  * writes dates, too.)
  */
 
+import type { TFn } from "@/i18n";
 import type { DeEn } from "@/lib/i18n/deEn";
 import { serverNow } from "@/lib/serverClock";
 
@@ -44,22 +45,54 @@ export const contractDay = (at: At, lang: string): string => german(at, lang, { 
 /** "15. Dezember": where the year goes without saying. */
 export const contractDayShort = (at: At, lang: string): string => german(at, lang, DAY);
 
-/** "15. Dezember 2026, 10:12 Uhr", with whose time it is for whoever reads
- *  it in English, as the English mails say it: when a declaration arrived,
- *  until when an order can be paid. */
-export function contractMoment(at: At, lang: DeEn): string {
+const clock = (at: At, lang: string): string => {
   const time = german(at, lang, { hour: "2-digit", minute: "2-digit" });
-  return time && `${contractDay(at, lang)}, ${time}${lang === "en" ? " (German time)" : `${NBSP}Uhr`}`;
+  return time && lang === "de" ? `${time}${NBSP}Uhr` : time;
+};
+
+const WHOSE: Record<DeEn, string> = { de: `(deutsche${NBSP}Zeit)`, en: `(German${NBSP}time)` };
+
+/** "15. Dezember 2026, 10:12 Uhr (deutsche Zeit)", as the mails and the PDF
+ *  say it: when a declaration arrived, until when an order can be paid, when
+ *  a contract ends. */
+export function contractMoment(at: At, lang: DeEn): string {
+  const time = clock(at, lang);
+  return time && `${contractDay(at, lang)}, ${time} ${WHOSE[lang]}`;
 }
 
-/** Today in Germany as a form's field has it ("2026-12-23"): the first day a
- *  contract can be wished to end. */
-export function contractToday(now: number = serverNow()): string {
-  // Sweden writes dates as ISO does.
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
+/** "1. Februar, 00:05 Uhr", for a line of the account: a contract ends at the
+ *  hour it was ordered, not with the day. Whose time it is only for whoever
+ *  lives by another. */
+export function contractUntil(at: At, lang: string, t: TFn): string {
+  const time = clock(at, lang);
+  if (!time) return "";
+  const ms = Date.parse(at ?? "");
+  const said = `${contractDayShort(at, lang)}${/^(ja|ko)/.test(lang) ? NBSP : ", "}${time}`;
+  return dayAndTime(ms) === dayAndTime(ms, "Europe/Berlin") ? said : t("app.account.germanTime", { time: said });
+}
+
+/** What the clocks show at a moment, there or where the viewer is.
+ *  (Sweden writes dates as ISO does.) */
+const dayAndTime = (ms: number, timeZone?: string): string =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" }).format(ms);
+
+/** Today in Germany as a form's field has it ("2026-12-23"). */
+export const contractToday = (now: number = serverNow()): string => dayAndTime(now, "Europe/Berlin").slice(0, 10);
+
+/** … and where the viewer is. */
+export const ownToday = (now: number = serverNow()): string => dayAndTime(now).slice(0, 10);
+
+/** The first day a contract can be wished to end: today, by the viewer's own
+ *  calendar where it isn't that day there yet. No earlier than the server
+ *  takes (backend/contract_math.py earliest_today). */
+export function wishedFrom(now: number = serverNow()): string {
+  const [first] = [contractToday(now), ownToday(now)].sort();
+  const taken = contractToday(now - 12 * 3_600_000);
+  return first < taken ? taken : first;
 }
 
 const UNIT = /(\d) (?=(?:€|GB|fps|Uhr|Minuten?|Stunden?|Tage?n?|Monate?n?|Exporte?n?)(?!\p{L}))/gu;
+const ZONE = /\((deutsche) (Zeit)\)/g;
 const DATE = /(\d\.) (Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)(?: (\d{4}))?/g;
 
 /** The server's German words for the screen: an amount, a number with its
@@ -67,6 +100,7 @@ const DATE = /(\d\.) (Januar|Februar|März|April|Mai|Juni|Juli|August|September|
 export function unbroken(text: string): string {
   return text
     .replace(UNIT, `$1${NBSP}`)
+    .replace(ZONE, `($1${NBSP}$2)`)
     .replace(DATE, (_, day, month, year) => [day, month, year].filter(Boolean).join(NBSP))
     .replace(/(Apple|Google) Pay/g, `$1${NBSP}Pay`);
 }

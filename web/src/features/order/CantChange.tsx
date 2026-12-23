@@ -11,7 +11,7 @@ import { usePortal } from "@/components/billing/usePortal";
 import { translate } from "@/i18n";
 import { useMe } from "@/lib/account";
 import { ACCOUNT_PATH } from "@/lib/paths";
-import { contractDayShort } from "@/lib/selling/format";
+import { contractUntil } from "@/lib/selling/format";
 import type { Blocked } from "@/lib/selling/types";
 import { useSay } from "./messages";
 
@@ -28,9 +28,11 @@ export function CantChange({ reason }: { reason: Blocked }) {
       </Message>
     );
   }
-  // The day two of the sentences name: the last one, or the next payment's.
+  // When it ends, or from when on it goes again: two of the sentences name it.
   // Without it (GET /me couldn't be read) the title has to do.
-  const date = contractDayShort(reason === "ending" ? contract?.ends_at : contract?.next_payment_at, lang);
+  const date = contractUntil(reason === "ending" ? contract?.ends_at : contract?.next_payment_at, lang, (key, vars) =>
+    translate(lang, key, vars),
+  );
   const whole = date || (reason !== "ending" && reason !== "credited");
 
   return (

@@ -1,7 +1,7 @@
 /** What the suites of the selling pages share (@selling). */
 import type { Locator, Page } from "@playwright/test";
 import type { BillingConfig, Me } from "../../src/lib/account";
-import { contractToday } from "../../src/lib/selling/format";
+import { contractDayShort, contractMoment, contractToday } from "../../src/lib/selling/format";
 import { TEST_USER_KEY } from "../../src/components/auth/testUser";
 import type { Contract } from "../../src/lib/selling/types";
 import { LANG_KEY } from "./app";
@@ -38,6 +38,11 @@ export async function serverDay(stub: Stub, days = 0): Promise<string> {
   const now = Date.parse((await stub.api.get("/billing/config")).headers()["date"]);
   return contractToday(now + days * 86_400_000);
 }
+
+/** When a contract ends, as the account and the dashboard say it to a reader
+ *  in Germany: "15. Januar, 10:12 Uhr" ("": it doesn't). */
+export const endsAt = (at: string | null, lang: "de" | "en" = "de"): string =>
+  at ? `${contractDayShort(at, lang)}, ${contractMoment(at, lang).split(", ")[1].replace(/ \(.*$/, "")}` : "";
 
 // ── in the browser ───────────────────────────────────────────────────
 

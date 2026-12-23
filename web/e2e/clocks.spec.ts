@@ -18,12 +18,9 @@ const PHONE = { tag: [...TAG.tag, "@safari"] };
 const MIN = 60_000;
 const DAY = 1440 * MIN;
 
-/** What time it is at the server (ms). */
-const serverNow = async (stub: Stub) => Date.parse((await stub.api.get("/health")).headers()["date"]);
-
 /** An approved account on a German page whose clock is `wrong` ms off. */
 async function member(page: Page, stub: Stub, wrong: number): Promise<TestUser> {
-  await page.clock.install({ time: (await serverNow(stub)) + wrong });
+  await page.clock.install({ time: (await stub.now()) + wrong });
   const user = await signedIn(page, { email: testEmail() });
   await stub.approve(user.email!);
   await page.evaluate((kv) => Object.entries(kv).forEach(([k, v]) => localStorage.setItem(k, v)), { ...TOUR_DONE, [LANG_KEY]: "de" });
@@ -54,7 +51,7 @@ test("three minutes ahead: an analysis says the time it still takes, on the row 
   const user = await member(page, stub, 3 * MIN);
   const job = await stub.seed("review", { owner: user.id, filename: "Urlaub.mp4" });
   // Ten minutes of video (175 s of work), begun ten seconds ago.
-  const running = { status: "processing", stage: "analyze.transcribe", message: "…", progress: 3, duration: 600, analysis_started_at: (await serverNow(stub)) / 1000 - 10 };
+  const running = { status: "processing", stage: "analyze.transcribe", message: "…", progress: 3, duration: 600, analysis_started_at: (await stub.now()) / 1000 - 10 };
   await page.route(
     (url) => [`${API}/jobs`, `${API}/jobs/status`, `${API}/jobs/${job.id}`].includes(url.origin + url.pathname),
     async (route) => {
@@ -78,7 +75,7 @@ test("a day ahead: a project on its last day is still there, to edit and to expo
   const user = await member(page, stub, DAY);
   // Its time to edit ends in a minute (just before midnight: ended a minute
   // ago). The day named is today either way.
-  const now = await serverNow(stub);
+  const now = await stub.now();
   const left = contractToday(now + MIN) === contractToday(now) ? MIN : -MIN;
   const job = await stub.seed("review_speech", { owner: user.id, filename: "Letzter Tag.mp4", age_s: 30 * 86_400 + 3600 - left / 1000 });
   expect(contractToday((await stub.job(job.id))!.edit_until! * 1000)).toBe(contractToday(now));

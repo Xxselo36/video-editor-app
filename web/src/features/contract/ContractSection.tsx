@@ -16,14 +16,13 @@ import { cx } from "@/components/ui/cx";
 import { Label } from "@/features/settings/parts";
 import s from "@/features/settings/settings.module.css";
 import { refreshMe, type Me } from "@/lib/account";
-import type { DeEn } from "@/lib/i18n/deEn";
 import { CANCEL_PATH } from "@/lib/paths";
-import { contractDay, contractDayShort } from "@/lib/selling/format";
+import { contractDay, ownToday } from "@/lib/selling/format";
 import type { ContractFile } from "@/lib/selling/types";
 import { useWaysOut } from "@/lib/selling/waysOut";
-import { beingChecked, isChange, nameOf, productOf, withdrawUntil } from "./contracts";
+import { beingChecked, endOf, isChange, nameOf, productOf, withdrawNote } from "./contracts";
 import { WAYS_OUT } from "./entry";
-import { useSay, type Say } from "./messages";
+import { useSay } from "./messages";
 import a from "./account.module.css";
 
 export function ContractSection({ me }: { me: Me }) {
@@ -34,7 +33,7 @@ export function ContractSection({ me }: { me: Me }) {
   // (undefined: the server couldn't read them, so there may be one.)
   const runs = contract !== null;
   if (!files.length && !(runs && ways.cancel)) return null;
-  const note = contract && withdrawNote(contract.withdraw, say, lang);
+  const note = contract && withdrawNote(contract.withdraw, lang, ownToday());
   const checked = contract && beingChecked(contract, lang);
   // It ends, and not because somebody cancelled it.
   const withdrawn = contract?.status === "ending" && contract.withdrawal?.ends;
@@ -46,7 +45,7 @@ export function ContractSection({ me }: { me: Me }) {
       {checked && (
         <p className={a.checked} data-testid="account-withdrawal">
           {checked}
-          {withdrawn && ` ${say("next.endsLatest", { date: contractDayShort(contract.ends_at, lang) })}`}
+          {withdrawn && ` ${say("next.endsLatest", { date: endOf(contract, lang) })}`}
         </p>
       )}
       {files.length > 0 && <Files files={files} waiting={me.order?.state === "paid" ? me.order.id : null} />}
@@ -64,7 +63,7 @@ export function ContractSection({ me }: { me: Me }) {
           {contract && (
             <p className={a.note}>
               {contract.status === "ending" && !withdrawn
-                ? say("own.cancelled", { date: contractDayShort(contract.ends_at, lang) })
+                ? say("own.cancelled", { date: endOf(contract, lang) })
                 : say("own.cancel")}
             </p>
           )}
@@ -78,17 +77,6 @@ export function ContractSection({ me }: { me: Me }) {
       )}
     </section>
   );
-}
-
-/** Until when what can be withdrawn. null: nothing certain to say (an order
- *  that isn't paid yet). */
-function withdrawNote(entries: Parameters<typeof withdrawUntil>[0], say: Say, lang: DeEn): string | null {
-  const { contract, change } = withdrawUntil(entries);
-  const day = (iso: string) => contractDayShort(iso, lang);
-  if (contract === null) return say("own.withdrawFull");
-  if (contract && change) return say("own.withdrawBoth", { date: day(contract), change: day(change) });
-  if (contract) return say("own.withdraw", { date: day(contract) });
-  return change ? say("own.withdrawChange", { change: day(change) }) : null;
 }
 
 /** One is "Vertragstext als PDF"; of several each is named by what was

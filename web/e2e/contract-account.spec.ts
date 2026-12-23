@@ -11,7 +11,7 @@ import { contractDayShort, contractToday } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, signedInCustomer, test, testEmail, type CustomerState, type Stub } from "./support/fixtures";
-import { cancelLink, contractOf, meOf, openKnown, PHONE, readable, SALE, serverDay, speak, tappable, visit, withdrawLink } from "./support/selling";
+import { cancelLink, contractOf, endsAt, meOf, openKnown, PHONE, readable, SALE, serverDay, speak, tappable, visit, withdrawLink } from "./support/selling";
 
 const main = (page: Page) => page.getByRole("main");
 const plan = (page: Page) => page.getByTestId("account-plan");
@@ -68,13 +68,13 @@ test("a plan that runs: price, next payment, minutes, the contract and both ways
   await expect(page).toHaveURL(`${WEB}/withdraw`);
 });
 
-test("cancelled: when it ends, until when the minutes hold, and no other plan to choose", SALE, async ({ page, stub }) => {
+test("cancelled: when it ends, to the minute, for the minutes hold no longer; and no other plan to choose", SALE, async ({ page, stub }) => {
   const { ends_at } = await contractOf(stub, await account(page, stub, "ending"));
-  await expect(plan(page)).toContainText(`Endet am ${day(ends_at)}`);
-  await expect(plan(page)).toContainText(`Deine Minuten gelten bis ${day(ends_at)}.`);
+  await expect(plan(page)).toContainText(`Endet am ${endsAt(ends_at)}`);
+  await expect(plan(page)).toContainText("Deine Minuten gelten, bis dein Tarif endet.");
   await expect(plan(page)).toContainText("Kündigung zurücknehmen, Rechnungen, Zahlungsart: unter „Abo verwalten“.");
   await expect(change(page)).toHaveCount(0);
-  await expect(own(page)).toContainText(`Gekündigt. Dein Tarif läuft bis ${day(ends_at)}.`);
+  await expect(own(page)).toContainText(`Gekündigt. Dein Tarif läuft bis ${endsAt(ends_at)}.`);
   // It can still be cancelled (for good cause, say); its days to withdraw
   // are over, so the account doesn't offer that any more: the footer does.
   await expect(cancelLink(own(page))).toBeVisible();
@@ -112,10 +112,10 @@ test("a smaller plan is booked and the contract cancelled: it never starts, so n
   await declare(page, "/cancel", "Jetzt kündigen");
   await openKnown(page, "/app/account", { signedIn: true });
   const { ends_at } = await contractOf(stub, user);
-  await expect(plan(page)).toContainText(`Endet am ${day(ends_at)}`);
+  await expect(plan(page)).toContainText(`Endet am ${endsAt(ends_at)}`);
   await expect(plan(page)).not.toContainText("Starter");
   await expect(plan(page).getByRole("link", { name: "Wechsel zurücknehmen" })).toHaveCount(0);
-  await expect(own(page)).toContainText(`Gekündigt. Dein Tarif läuft bis ${day(ends_at)}.`);
+  await expect(own(page)).toContainText(`Gekündigt. Dein Tarif läuft bis ${endsAt(ends_at)}.`);
   // The cancellation is taken back in the portal: it starts after all.
   await manage(page).click();
   await page.getByTestId("stripe-keep").click();
@@ -148,9 +148,9 @@ test("a withdrawal that we look at isn't a cancellation: nothing to take back", 
   const { ends_at } = await contractOf(stub, user);
   await expect(said(page)).toHaveText(
     `Widerruf am ${day(await serverDay(stub))} eingegangen. Wir prüfen ihn und schreiben dir. ` +
-      `Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am ${day(ends_at)}.`,
+      `Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am ${endsAt(ends_at)}.`,
   );
-  await expect(plan(page)).toContainText(`Endet am ${day(ends_at)}`);
+  await expect(plan(page)).toContainText(`Endet am ${endsAt(ends_at)}`);
   await expect(main(page)).not.toContainText(/gekündigt|Kündigung zurück/i);
   // The form says it, too, and still works; another plan has to wait.
   await visit(page, "/withdraw");
@@ -161,7 +161,7 @@ test("a withdrawal that we look at isn't a cancellation: nothing to take back", 
   // Now it is cancelled as well.
   await declare(page, "/cancel", "Jetzt kündigen");
   await openKnown(page, "/app/account", { signedIn: true });
-  await expect(own(page)).toContainText(`Gekündigt. Dein Tarif läuft bis ${day(ends_at)}.`);
+  await expect(own(page)).toContainText(`Gekündigt. Dein Tarif läuft bis ${endsAt(ends_at)}.`);
   await expect(said(page)).toHaveText(`Widerruf am ${day(await serverDay(stub))} eingegangen. Wir prüfen ihn und schreiben dir.`);
 });
 
@@ -220,7 +220,7 @@ test("what is done at Stripe is there when one comes back", SALE, async ({ page,
   await page.getByTestId("stripe-back").click();
   await page.waitForURL(`${WEB}/app/account`);
   const { ends_at } = await contractOf(stub, user);
-  await expect(plan(page)).toContainText(`Endet am ${day(ends_at)}`, { timeout: 30_000 });
+  await expect(plan(page)).toContainText(`Endet am ${endsAt(ends_at)}`, { timeout: 30_000 });
 });
 
 test("a file that doesn't come, a portal that doesn't open, an account that doesn't load: each says so", PHONE, async ({ page, stub }) => {
