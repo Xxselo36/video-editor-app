@@ -23,6 +23,7 @@ import {
 import { AUTH_REQUIRED_EVENT } from "@/lib/api";
 import { adoptLegacyLocalData, clearMe, refreshMe } from "@/lib/account";
 import { track } from "@/lib/analytics";
+import { PROFILE_ELEMENTS } from "./clerkProfile";
 import { clerkWords } from "./clerkWords";
 
 // One lazily-loaded chunk per language (English = Clerk's built-in).
@@ -99,6 +100,7 @@ const APPEARANCE = {
     formFieldInput: TALL,
     socialButtonsBlockButton: TALL,
     socialButtonsIconButton: TALL,
+    ...PROFILE_ELEMENTS,
   },
 };
 
