@@ -1016,6 +1016,15 @@ def test_selling_over_http(tmp_path):
         config = api.json("GET", "/billing/config")
         assert config["enabled"] and config["sale"] == {"open": True, "reason": None}
 
+        # The page changes while it is open: read again, nothing ordered.
+        old = api.json("GET", "/billing/order?plan=pro", headers=lena)
+        api.json("POST", "/_test/config", {"selling": {
+            "env": {"CLEO_OPERATOR_HOURS": "Mo bis Do 9 bis 11 Uhr"}}})
+        status, _, raw = api.call("POST", "/billing/orders", {
+            "plan": "pro", "version": old["version"], "token": uuid.uuid4().hex,
+            "ticks": {t["key"]: True for t in old["ticks"]}}, headers=lena)
+        assert status == 409 and b"texts_changed" in raw and me()["order"] is None
+
         # Paying: refused, the bank asks and hears no, then yes.
         pay = click("/billing/order", "/billing/orders", "pro")["url"]
         assert pay.startswith(f"{api.base.replace('127.0.0.1', 'localhost')}/_test/stripe/pay/")

@@ -137,10 +137,13 @@ Test API (only this script registers it; never part of the backend):
                                     test key: only CLEO_BILLING_TESTERS may
                                     order) | false (billing off again),
                               "env": {CLEO_SALE_PAUSED, CLEO_BILLING_ENFORCE,
-                                    … (_SELLING_ENV): value | null, and null
-                                    for one the sale needs (_SALE_NEEDS):
-                                    without CLEO_OPERATOR_PHONE it is closed,
-                                    reason "operator", without RESEND_API_KEY
+                                    … (_SELLING_ENV): value | null; another
+                                    CLEO_OPERATOR_HOURS is another order page
+                                    than the one that is open (409
+                                    texts_changed); and null for one the sale
+                                    needs (_SALE_NEEDS): without
+                                    CLEO_OPERATOR_PHONE it is closed, reason
+                                    "operator", without RESEND_API_KEY
                                     "mail", without STRIPE_PRICE_PRO that
                                     plan is},
                               "stripe": {down, offline (true: no call gets an
@@ -319,7 +322,7 @@ _PHASE2_ENV = frozenset({
 _SELLING_ENV = frozenset({
     "CLEO_SALE_PAUSED", "CLEO_REORDER_PAUSE_DAYS", "CLEO_BILLING_ENFORCE",
     "CLEO_BILLING_TESTERS", "CLEO_CONTRACT_NOTICE_TO",
-    "CLEO_MAX_MINUTES_LIGHT"})
+    "CLEO_MAX_MINUTES_LIGHT", "CLEO_OPERATOR_HOURS"})
 _SALE_NEEDS = frozenset({
     "RESEND_API_KEY", "CLEO_MAIL_FROM", "STRIPE_PRICE_STARTER",
     "STRIPE_PRICE_PRO", "STRIPE_PRICE_STUDIO", "CLEO_OPERATOR_NAME",
