@@ -173,7 +173,8 @@ export type Project = {
   /** RemoteJob.hasPoster. */
   hasPoster: boolean;
   /** What a row shows as the length: the cut video's (RemoteJob
-   *  outputSeconds), else the source's (seconds; null: unknown). */
+   *  outputSeconds), else the source's (seconds; null: unknown, also
+   *  finishedLength). */
   length: number | null;
   /** LocalJob.note. */
   note: string | null;
@@ -287,6 +288,13 @@ export function needsPoll(p: Project): boolean {
   return p.state === "processing" || p.state === "exporting" || p.state === "unknown";
 }
 
+/** The length of a project whose time to edit is over is its finished
+ *  video's: none where the server doesn't know that, and not the open
+ *  timeline's (opened again, it may be another cut). */
+function finishedLength(r: RemoteJob): number | null {
+  return r.status === "done" ? r.outputSeconds : null;
+}
+
 export function buildProject(
   id: string,
   local: LocalJob | undefined,
@@ -294,9 +302,10 @@ export function buildProject(
   opts: { now: number; exportHint?: boolean },
 ): Project {
   const r = remote && remote !== MISSING ? remote : null;
+  const state = stateOf(local, remote, opts);
   return {
     id,
-    state: stateOf(local, remote, opts),
+    state,
     name: r?.title ?? local?.name ?? (local?.filename || r?.filename || ""),
     filename: local?.filename || r?.filename || "",
     createdAt: local?.timestamp ?? r?.createdAt ?? 0,
@@ -321,7 +330,7 @@ export function buildProject(
     updatedAt: r?.updatedAt ?? null,
     rendersOk: r?.rendersOk ?? 0,
     hasPoster: r?.hasPoster ?? false,
-    length: r?.outputSeconds ?? r?.duration ?? null,
+    length: r && state === "exported" && editingOver(r, opts.now) ? finishedLength(r) : (r?.outputSeconds ?? r?.duration ?? null),
     note: local?.note ?? null,
     upload: local?.upload ?? (local && isUploadId(local.jobId) ? {} : null),
     local: Boolean(local),

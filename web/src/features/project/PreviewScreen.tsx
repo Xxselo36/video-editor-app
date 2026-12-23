@@ -82,6 +82,7 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { track } from "@/lib/analytics";
 import { useMediaReady, useMediaUrl } from "@/lib/api";
 import { fmtLength } from "@/lib/clock";
+import { sentences } from "@/lib/i18n/sentences";
 import { formatPct } from "@/lib/percent";
 import { describeError, jobErrorText } from "@/lib/errors";
 import { isHandheld } from "@/lib/installOffer";
@@ -118,7 +119,7 @@ import {
   type Connection,
 } from "./done/useShareFile";
 import { Dates } from "./Dates";
-import { downloadLabel, exportLine, exportsLeftOf } from "./exportsInfo";
+import { downloadLabel, editAgain, exportLine, exportsLeftOf } from "./exportsInfo";
 import { ExportsNote } from "./ExportsNote";
 import ExportedVideo from "./ExportedVideo";
 import { useExportProgress } from "./exportProgress";
@@ -140,6 +141,8 @@ import s from "./preview.module.css";
 const TITLE_ID = "preview-title";
 const SAVE_ID = "preview-save";
 const OPEN_ID = "preview-open-refine";
+/** "Feinschliff" under Exportieren. */
+const REFINE_ID = "preview-refine";
 const WHY_ID = "preview-open-why";
 const EXPORTS_ID = "preview-exports";
 // The render failures Exportieren tries again ("your edits are saved");
@@ -646,6 +649,18 @@ export default function PreviewScreen({
     document.getElementById(instead)?.focus({ preventScroll: true });
   }, [instead]);
 
+  // Exportieren was refused: the reason under it moves Feinschliff, often
+  // the way on ("Kürze es …"), down. The frame makes room (--messages); on
+  // a phone too small for all of it the page scrolls until Feinschliff is
+  // clear of the tab bar. (Not scrollIntoView "nearest": it leaves what
+  // the bar only covers alone, AppShell useFocusClearOfBars.)
+  useEffect(() => {
+    const el = finish.error && !finish.busy ? document.getElementById(REFINE_ID) : null;
+    if (!el) return;
+    const under = el.getBoundingClientRect().bottom + parseFloat(getComputedStyle(el).scrollMarginBottom) - window.innerHeight;
+    if (under > 8) window.scrollBy({ top: under, behavior: "instant" });
+  }, [finish.error, finish.busy]);
+
   const openEditor = (href = `/app/edit/${job.id}`) => {
     // Not from the tap on Exportieren until its render runs or didn't
     // start (a menu tap meanwhile does nothing): the editor would open a
@@ -718,6 +733,8 @@ export default function PreviewScreen({
     : null;
 
   let actions: ReactNode = null;
+  // Why an export failed or didn't start, over and under the button.
+  let messages = 0;
   if (state === "processing") {
     // Under the title, as on its row: the page can go (the work runs on
     // the server), unless an upload runs in it. (Its place in line, while
@@ -777,6 +794,7 @@ export default function PreviewScreen({
     // before that (waiting for the editor's saves, reading this device's
     // copies) the button keeps its name, unavailable, the wait said under it.
     const working = state === "finishing" || finish.starting;
+    messages = (failedText && state !== "finishing" ? 1 : 0) + (finish.error ? 1 : 0);
     // (also while this device's copy of the text is checked: it may hold Exportieren)
     const waiting = !working && (finish.busy || here.checking);
     const off = !working && !waiting && !online;
@@ -857,7 +875,15 @@ export default function PreviewScreen({
         {/* Not from the tap until the render runs or didn't start (the
             mockup's working state hides it). */}
         {state !== "finishing" && !finish.busy && (
-          <Button key="refine" size="lg" variant="tint" className={s.act} onClick={() => openEditor()} data-testid="preview-refine">
+          <Button
+            key="refine"
+            id={REFINE_ID}
+            size="lg"
+            variant="tint"
+            className={s.act}
+            onClick={() => openEditor()}
+            data-testid="preview-refine"
+          >
             {t("app.preview.refine")}
           </Button>
         )}
@@ -887,7 +913,16 @@ export default function PreviewScreen({
       <>
         <p key="missing" className={s.notice} data-tone="warn" data-testid="done-video-missing">
           <Icon icon={TriangleAlert} size={16} />
-          <span>{t("app.done.videoMissing")}</span>
+          <span>
+            {sentences(
+              lang,
+              t("app.done.videoMissing"),
+              // (The way on is a row in the list under it.)
+              editAgain(job, { editUntil: project.editUntil, now }, t, lang).possible
+                ? t("app.done.videoMissingAgain", { edit: t("app.done.editAgain") })
+                : null,
+            )}
+          </span>
         </p>
         {handheld && <CopyPostButton key="copyPost" text={post} className={s.act} />}
       </>
@@ -998,6 +1033,7 @@ export default function PreviewScreen({
       data-state={state}
       data-dates={dateLines || undefined}
       data-exports={exportsLine?.kind}
+      data-messages={messages || undefined}
       data-quality={state === "processing" || qualitiesOf(job).length > 1 || undefined}
       aria-labelledby={TITLE_ID}
     >

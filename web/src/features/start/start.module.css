@@ -784,11 +784,11 @@
   transform: scaleX(var(--p, 0));
   transition: transform 0.35s var(--ease-out);
 }
-/* When it is done (or that it waits, or resumes), and what it uses of the
- * minutes: two things, so the first is strong and the second quiet. The
- * first has its line from the start, under the other while it is empty:
- * the strip keeps its height when the time comes in after a few seconds
- * and when it goes, and a style or "Los geht's" never moves under a
+/* What it uses of the minutes, quiet, and when it is done, strong (or that
+ * it waits, or resumes: one line on a phone in every language, two in the
+ * desktop's column, below). The second comes in after a few seconds and
+ * goes again: it stands last and has its room from the start, so neither
+ * the other one nor a style or "Los geht's" under them moves under a
  * finger. */
 .lines {
   display: flex;
@@ -802,9 +802,6 @@
 }
 .when {
   min-height: 1.45em;
-}
-.when:empty {
-  order: 1;
 }
 .left {
   font-weight: 600;
@@ -1437,6 +1434,15 @@ button.orow:active:not([aria-disabled="true"]),
   .statusText {
     font-size: 12.5px;
     color: var(--text-muted);
+  }
+  /* (The column is 240 or 300 px wide: "Warte auf Verbindung … Geht
+   * automatisch weiter." may take two lines there. Its room is both, the
+   * second partly out of the distance to the button, or that gapes while
+   * one line, or none, is said.) */
+  .when {
+    min-height: 2.9em;
+    margin-bottom: -6px;
+    text-wrap: balance;
   }
   .go {
     position: static;

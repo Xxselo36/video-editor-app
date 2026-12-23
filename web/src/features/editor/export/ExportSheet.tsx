@@ -9,7 +9,9 @@
  *              none where no limit holds). With accounts on the export
  *              waits for that answer: nobody uses the last one unasked.
  *              None left: the box that says so and the last version's
- *              download, no Export
+ *              download, no Export. The same once the time to edit is over
+ *              (an editor left open past its last day): from the date
+ *              alone, whatever is left
  *   saving /   progress with the stage; "You can leave" (the project
  *   rendering  page and its card show the rest)
  *   done       only its title ("Exportiert", the success check) for the
@@ -28,6 +30,8 @@ import { useLang, useT } from "@/i18n";
 import { useMediaReady } from "@/lib/api";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { fmtLength } from "@/lib/clock";
+import { useNow } from "@/lib/useNow";
+import { editingOver, toMsTime } from "@/features/jobs/days";
 import { stageText } from "@/lib/errors";
 import { formatPct } from "@/lib/percent";
 import { workLine } from "@/features/jobs/workProgress";
@@ -39,6 +43,9 @@ import { QualityPicker } from "@/features/project/quality/QualityPicker";
 import { qualitiesOf } from "@/features/project/quality/quality";
 import type { ExportFlow } from "./useExportFlow";
 import s from "./exportSheet.module.css";
+
+/** The day its time to edit ends may end while the sheet is open. */
+const DAY_CHECK_MS = 60_000;
 
 export function ExportSheet({
   flow,
@@ -69,7 +76,10 @@ export function ExportSheet({
   // While it renders: the percent and the time left (exportProgress.ts).
   const run = useExportProgress(phase === "rendering" ? job : null, flow.quality);
   const line = job ? exportLine(job, t, lang) : null;
-  const usedUp = line?.kind === "none" && (phase === "confirm" || phase === "failed");
+  const now = useNow(DAY_CHECK_MS);
+  // (An export that began in time and broke off may be tried again.)
+  const over = editingOver({ editUntil: toMsTime(job?.edit_until) }, now) && (phase === "confirm" || (phase === "failed" && flow.final));
+  const usedUp = over || (line?.kind === "none" && (phase === "confirm" || phase === "failed"));
 
   const closeRef = useRef(flow.close);
   useEffect(() => {
@@ -94,7 +104,7 @@ export function ExportSheet({
     // once per opening, not per phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase === "closed"]);
-  // Refused because none is left: "Export now" went away with the focus,
+  // Refused because none is left or its time is over: "Export now" went away with the focus,
   // on to what the box offers instead (read with the box's own words).
   const refused = usedUp && phase === "failed";
   useEffect(() => {
@@ -174,9 +184,15 @@ export function ExportSheet({
           )}
         </div>
 
-        {usedUp && line && (
+        {usedUp && (
           <>
-            <ExportsNote line={line} id={noteId} />
+            {over ? (
+              <p id={noteId} className={s.line} data-testid="export-over">
+                {t("app.errors.notEditable")}
+              </p>
+            ) : (
+              line && <ExportsNote line={line} id={noteId} />
+            )}
             <div className={s.actions}>
               <button type="button" className={s.ghost} onClick={flow.close} data-testid="export-cancel">
                 {t("editor.close")}

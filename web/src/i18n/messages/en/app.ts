@@ -311,7 +311,8 @@ export const enApp = {
   "app.start.language": "Language in the video",
   "app.start.languageAuto": "Cleo detects it",
   "app.start.uploading": "Upload progress",
-  "app.start.usesMinutes": "This video uses {used} of your {left} min.",
+  // {used}, {left}: minutes, one decimal at most (7.3).
+  "app.start.usesMinutes": "This video uses {used} of your {left}\u00a0min.",
   // A video under a minute (GET /config min_charge_seconds)
   "app.start.countsAtLeast": "Every video counts as at least {minutes}\u00a0min.",
   "app.start.betaShortOne": "This video is {needed}\u00a0min long and you have {left}\u00a0beta minute left.",
@@ -349,6 +350,9 @@ export const enApp = {
   "app.start.uploadLeftOne": "Uploaded in about {n}\u00a0min",
   "app.start.uploadLeftOther": "Uploaded in about {n}\u00a0min",
   "app.start.uploadLeftSoon": "Almost uploaded",
+  // … in its place until that is known, for an upload that was broken off
+  // before (one line; the go button says to keep the page open)
+  "app.start.uploadResumed": "Resuming where it stopped",
   "app.start.cancelUpload": "Cancel upload",
   "app.start.uploadedNote": "Your video has uploaded.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -382,7 +386,7 @@ export const enApp = {
   "app.upload.privacy": "Privacy",
   "app.upload.resuming":
     "Resuming the upload where it stopped. Keep this page open.",
-  "app.upload.paused": "Waiting for connection… The upload continues automatically.",
+  "app.upload.paused": "Waiting for connection… Continues automatically.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "back",
@@ -473,9 +477,9 @@ export const enApp = {
   "app.errors.mediaUnavailable": "The original video is no longer available, so this project can't be edited again.",
   "app.errors.tooManyRenders": "Too many exports are running. Please wait until one has finished.",
   "app.errors.renderLimit": "This video has reached its export limit for today. Please try again tomorrow.",
-  // {limit}: how often one video can be exported (3). {max}: the longest export, "1:06:40".
+  // {limit}: how often one video can be exported (3). {max}: the longest export in minutes (66).
   "app.errors.exportLimit": "All {limit} exports for this video are used.",
-  "app.errors.timelineTooLong": "Your video is too long to export. The limit is {max}. Shorten it and export again.",
+  "app.errors.timelineTooLong": "Your video is too long to export. The limit is {max}\u00a0min. Shorten it and export again.",
   "app.errors.staleRev": "This project was changed in another tab. Reload to see the latest version.",
   "app.errors.docNotReady": "This project isn't ready yet. Please try again in a moment.",
   "app.errors.refunded": "The minutes were credited back.",
@@ -651,6 +655,8 @@ export const enApp = {
   "app.done.editEnded": "Was possible until {date}",
   "app.done.videoUntil": "Finished video until {date}",
   "app.done.videoMissing": "The finished video is no longer available.",
+  // After videoMissing while it can still be exported again. {edit}: app.done.editAgain.
+  "app.done.videoMissingAgain": "Use “{edit}” to export it once more.",
   "app.done.cleoCutTip": "Tip: say “Cleo cut” while recording to throw away a botched take. CleoCuts removes it for you.",
   "app.done.dismiss": "Dismiss",
   "app.done.surveyQuestion": "Did you have to edit this video anywhere else?",

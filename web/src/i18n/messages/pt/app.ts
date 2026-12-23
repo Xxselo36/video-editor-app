@@ -289,7 +289,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Idioma do vídeo",
   "app.start.languageAuto": "A Cleo identifica sozinha",
   "app.start.uploading": "Progresso do envio",
-  "app.start.usesMinutes": "Este vídeo usa {used} dos seus {left} min.",
+  "app.start.usesMinutes": "Este vídeo usa {used} dos seus {left}\u00a0min.",
   "app.start.countsAtLeast": "Cada vídeo conta no mínimo {minutes}\u00a0min.",
   "app.start.betaShortOne": "Este vídeo tem {needed}\u00a0min e você ainda tem {left}\u00a0minuto do beta.",
   "app.start.betaShortOther": "Este vídeo tem {needed}\u00a0min e você ainda tem {left}\u00a0minutos do beta.",
@@ -320,6 +320,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "Envio concluído em cerca de {n}\u00a0min",
   "app.start.uploadLeftOther": "Envio concluído em cerca de {n}\u00a0min",
   "app.start.uploadLeftSoon": "Envio quase concluído",
+  "app.start.uploadResumed": "Continuando de onde parou",
   "app.start.cancelUpload": "Cancelar envio",
   "app.start.uploadedNote": "Seu vídeo foi enviado.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -347,7 +348,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Privacidade",
   "app.upload.resuming":
     "Retomando o envio de onde parou. Mantenha esta página aberta.",
-  "app.upload.paused": "Aguardando conexão… O envio continua automaticamente.",
+  "app.upload.paused": "Aguardando conexão… Continua sozinho.",
 
   // ── app: configure (custom settings) ──
   "app.configure.back": "voltar",
@@ -439,7 +440,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Há exportações demais em andamento. Aguarde até que uma termine.",
   "app.errors.renderLimit": "Este vídeo atingiu o limite de exportações de hoje. Tente novamente amanhã.",
   "app.errors.exportLimit": "Todas as {limit} exportações deste vídeo já foram usadas.",
-  "app.errors.timelineTooLong": "Seu vídeo é longo demais para exportar. O máximo é {max}. Encurte-o e exporte de novo.",
+  "app.errors.timelineTooLong": "Seu vídeo é longo demais para exportar. O máximo é {max}\u00a0min. Encurte-o e exporte de novo.",
   "app.errors.staleRev": "Este projeto foi alterado em outra aba. Recarregue para ver a versão mais recente.",
   "app.errors.docNotReady": "Este projeto ainda não está pronto. Tente novamente em instantes.",
   "app.errors.refunded": "Os minutos foram devolvidos.",
@@ -601,6 +602,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "Era possível até {date}",
   "app.done.videoUntil": "Vídeo final até {date}",
   "app.done.videoMissing": "O vídeo final não está mais disponível.",
+  "app.done.videoMissingAgain": "Exporte de novo em “{edit}”.",
   "app.done.cleoCutTip": "Dica: diga “Cleo cut” durante a gravação para descartar uma tomada ruim. O CleoCuts remove para você.",
   "app.done.dismiss": "Ocultar",
   "app.done.surveyQuestion": "Você precisou editar este vídeo em outro lugar?",

@@ -15,9 +15,12 @@
    * Feinschliff + 12 air; then what a project has besides: the lines of
    * its dates, the one under Exportieren (PreviewScreen data-*; a video
    * Cleo works on keeps their room, so the frame doesn't change size when
-   * it is ready), a note under the frame. */
-  --under: calc(210px + var(--dates, 0px) + var(--exports, 0px) + var(--quality, 0px) + var(--note, 0px));
-  --fh: clamp(200px, calc(100svh - var(--app-topbar, 56px) - var(--app-tabbar, 65px) - var(--under)), 620px);
+   * it is ready), why an export failed or didn't start, a note under the
+   * frame. */
+  --under: calc(
+    210px + var(--dates, 0px) + var(--exports, 0px) + var(--quality, 0px) + var(--messages, 0px) + var(--note, 0px)
+  );
+  --fh: clamp(var(--fh-min, 200px), calc(100svh - var(--app-topbar, 56px) - var(--app-tabbar, 65px) - var(--under)), 620px);
 }
 .root[data-dates="1"] {
   --dates: 23px;
@@ -33,6 +36,13 @@
 .root[data-exports="none"] {
   --exports: 48px;
 }
+/* (each on two lines) */
+.root[data-messages="1"] {
+  --messages: 51px;
+}
+.root[data-messages="2"] {
+  --messages: 102px;
+}
 .root:has([data-note]) {
   --note: 30px;
 }
@@ -40,6 +50,16 @@
 @media (max-width: 959.98px) and (min-height: 760px) {
   .root[data-quality] {
     --quality: 60px;
+  }
+}
+/* A short phone (Safari with its bars: 659 px on an iPhone, 553 on an SE):
+ * the frame may get smaller, so that what one can do with the video stays
+ * above the tab bar (its controls then: player.module.css). Not while Cleo
+ * works on it (no buttons there, and the percent on the frame needs its
+ * width), nor while the frame says something. */
+@media (max-width: 959.98px) and (max-height: 699.98px) and (orientation: portrait) {
+  .root:not([data-state="processing"], :has([data-held])) {
+    --fh-min: 132px;
   }
 }
 /* The frame over the page (an iPhone's full screen, player.module.css):
@@ -470,7 +490,7 @@
 @media (max-width: 959.98px) {
   .root[data-state="done"] {
     --fh: max(
-      200px,
+      var(--fh-min, 200px),
       min(40svh, calc(100svh - var(--app-topbar, 56px) - var(--app-tabbar, 65px) - 268px - var(--dates, 0px)))
     );
   }

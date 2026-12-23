@@ -292,7 +292,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Idioma del video",
   "app.start.languageAuto": "Cleo lo detecta",
   "app.start.uploading": "Progreso de la subida",
-  "app.start.usesMinutes": "Este video usa {used} de tus {left} min.",
+  "app.start.usesMinutes": "Este video usa {used} de tus {left}\u00a0min.",
   "app.start.countsAtLeast": "Cada video cuenta como mínimo {minutes}\u00a0min.",
   "app.start.betaShortOne": "Este video dura {needed}\u00a0min y te queda {left}\u00a0minuto de la beta.",
   "app.start.betaShortOther": "Este video dura {needed}\u00a0min y te quedan {left}\u00a0minutos de la beta.",
@@ -323,6 +323,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "La subida termina en aprox. {n}\u00a0min",
   "app.start.uploadLeftOther": "La subida termina en aprox. {n}\u00a0min",
   "app.start.uploadLeftSoon": "La subida ya casi termina",
+  "app.start.uploadResumed": "Continúa donde se quedó",
   "app.start.cancelUpload": "Cancelar subida",
   "app.start.uploadedNote": "Tu video ya se subió.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -350,7 +351,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Privacidad",
   "app.upload.resuming":
     "Reanudando la subida donde se quedó. Mantén esta página abierta.",
-  "app.upload.paused": "Esperando conexión… La subida continúa automáticamente.",
+  "app.upload.paused": "Esperando conexión… Sigue automáticamente.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "atrás",
@@ -442,7 +443,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Hay demasiadas exportaciones en curso. Espera a que termine una.",
   "app.errors.renderLimit": "Este vídeo ha alcanzado su límite de exportaciones de hoy. Vuelve a intentarlo mañana.",
   "app.errors.exportLimit": "Ya has usado las {limit} exportaciones de este video.",
-  "app.errors.timelineTooLong": "Tu video es demasiado largo para exportarlo. El máximo es {max}. Acórtalo y vuelve a exportar.",
+  "app.errors.timelineTooLong": "Tu video es demasiado largo para exportarlo. El máximo es {max}\u00a0min. Acórtalo y vuelve a exportar.",
   "app.errors.staleRev": "Este proyecto se cambió en otra pestaña. Recarga para ver la versión más reciente.",
   "app.errors.docNotReady": "Este proyecto aún no está listo. Vuelve a intentarlo en un momento.",
   "app.errors.refunded": "Te hemos devuelto los minutos.",
@@ -604,6 +605,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "Se podía hasta el {date}",
   "app.done.videoUntil": "Video terminado hasta el {date}",
   "app.done.videoMissing": "El video terminado ya no está disponible.",
+  "app.done.videoMissingAgain": "Vuelve a exportarlo con «{edit}».",
   "app.done.cleoCutTip": "Consejo: di “Cleo cut” mientras grabas para descartar una toma fallida; CleoCuts la quita por ti.",
   "app.done.dismiss": "Ocultar",
   "app.done.surveyQuestion": "¿Tuviste que editar este video en otro lugar?",

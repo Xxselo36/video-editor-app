@@ -292,7 +292,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "Videodaki dil",
   "app.start.languageAuto": "Cleo kendisi algılar",
   "app.start.uploading": "Yükleme ilerlemesi",
-  "app.start.usesMinutes": "Bu video {left} dakikandan {used} kullanıyor.",
+  "app.start.usesMinutes": "Bu video {left}\u00a0dakikandan {used}\u00a0dk kullanıyor.",
   "app.start.countsAtLeast": "Her video en az {minutes}\u00a0dk sayılır.",
   "app.start.betaShortOne": "Bu video {needed}\u00a0dk uzunluğunda ve {left}\u00a0beta dakikan kaldı.",
   "app.start.betaShortOther": "Bu video {needed}\u00a0dk uzunluğunda ve {left}\u00a0beta dakikan kaldı.",
@@ -323,6 +323,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "Yükleme yaklaşık {n}\u00a0dk içinde bitecek",
   "app.start.uploadLeftOther": "Yükleme yaklaşık {n}\u00a0dk içinde bitecek",
   "app.start.uploadLeftSoon": "Yükleme bitmek üzere",
+  "app.start.uploadResumed": "Kaldığı yerden devam ediyor",
   "app.start.cancelUpload": "Yüklemeyi iptal et",
   "app.start.uploadedNote": "Videon yüklendi.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -350,7 +351,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "Gizlilik",
   "app.upload.resuming":
     "Yükleme kaldığı yerden devam ediyor. Bu sayfayı açık tut.",
-  "app.upload.paused": "Bağlantı bekleniyor… Yükleme otomatik olarak devam edecek.",
+  "app.upload.paused": "Bağlantı bekleniyor… Kendiliğinden sürer.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "geri",
@@ -442,7 +443,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "Çok fazla dışa aktarma sürüyor. Lütfen birinin bitmesini bekle.",
   "app.errors.renderLimit": "Bu video bugünkü dışa aktarma sınırına ulaştı. Lütfen yarın tekrar dene.",
   "app.errors.exportLimit": "Bu video için {limit} dışa aktarmanın tümü kullanıldı.",
-  "app.errors.timelineTooLong": "Videon dışa aktarmak için çok uzun. En fazla {max} olabilir. Kısalt ve yeniden dışa aktar.",
+  "app.errors.timelineTooLong": "Videon dışa aktarmak için çok uzun. En fazla {max}\u00a0dk olabilir. Kısalt ve yeniden dışa aktar.",
   "app.errors.staleRev": "Bu proje başka bir sekmede değiştirildi. En son sürümü görmek için sayfayı yenile.",
   "app.errors.docNotReady": "Bu proje henüz hazır değil. Lütfen birazdan tekrar dene.",
   "app.errors.refunded": "Dakikalar hesabına geri yüklendi.",
@@ -604,6 +605,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "{date} tarihine kadar mümkündü",
   "app.done.videoUntil": "Bitmiş video {date} tarihine kadar",
   "app.done.videoMissing": "Bitmiş video artık mevcut değil.",
+  "app.done.videoMissingAgain": "“{edit}” ile bir kez daha dışa aktar.",
   "app.done.cleoCutTip": "İpucu: Kayıt sırasında “Cleo cut” de, başarısız bir çekimi at. CleoCuts senin için çıkarır.",
   "app.done.dismiss": "Gizle",
   "app.done.surveyQuestion": "Bu videoyu başka bir yerde düzenlemen gerekti mi?",

@@ -288,7 +288,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "動画の言語",
   "app.start.languageAuto": "Cleoが自動で判別",
   "app.start.uploading": "アップロードの進行状況",
-  "app.start.usesMinutes": "この動画は残り{left}分のうち{used}を使います。",
+  "app.start.usesMinutes": "この動画は残り{left}分のうち{used}分を使います。",
   "app.start.countsAtLeast": "どの動画も最低{minutes}分として数えます。",
   "app.start.betaShortOne": "この動画は{needed}分ですが、ベータの残りは{left}分です。",
   "app.start.betaShortOther": "この動画は{needed}分ですが、ベータの残りは{left}分です。",
@@ -320,6 +320,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "アップロード完了まで約{n}分",
   "app.start.uploadLeftOther": "アップロード完了まで約{n}分",
   "app.start.uploadLeftSoon": "まもなくアップロード完了",
+  "app.start.uploadResumed": "中断したところから再開中",
   "app.start.cancelUpload": "アップロードをキャンセル",
   "app.start.uploadedNote": "動画のアップロードが完了しました。",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -347,7 +348,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "プライバシー",
   "app.upload.resuming":
     "中断したところからアップロードを再開しています。このページを開いたままにしてください。",
-  "app.upload.paused": "接続を待っています… アップロードは自動的に再開されます。",
+  "app.upload.paused": "接続を待っています… 自動で再開します。",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "戻る",
@@ -439,7 +440,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "書き出しが多すぎます。いずれかが終わるまでお待ちください。",
   "app.errors.renderLimit": "この動画は本日の書き出し上限に達しました。明日もう一度お試しください。",
   "app.errors.exportLimit": "この動画の書き出し{limit}回はすべて使用済みです。",
-  "app.errors.timelineTooLong": "動画が長すぎて書き出せません。上限は{max}です。短くしてからもう一度書き出してください。",
+  "app.errors.timelineTooLong": "動画が長すぎて書き出せません。上限は{max}分です。短くしてからもう一度書き出してください。",
   "app.errors.staleRev": "このプロジェクトは別のタブで変更されました。再読み込みして最新の状態を表示してください。",
   "app.errors.docNotReady": "このプロジェクトはまだ準備ができていません。少し待ってからもう一度お試しください。",
   "app.errors.refunded": "利用時間（分）は払い戻されました。",
@@ -601,6 +602,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "{date}まで可能でした",
   "app.done.videoUntil": "完成した動画は{date}まで",
   "app.done.videoMissing": "完成した動画はもう利用できません。",
+  "app.done.videoMissingAgain": "「{edit}」からもう一度書き出せます。",
   "app.done.cleoCutTip": "ヒント：録画中に「Cleo cut」と言うと失敗したテイクを捨てられます。CleoCutsが自動で取り除きます。",
   "app.done.dismiss": "閉じる",
   "app.done.surveyQuestion": "この動画を他の場所でさらに編集する必要がありましたか？",

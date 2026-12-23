@@ -60,11 +60,15 @@ describe("describeError", () => {
     );
   });
 
-  it("too long to export: the longest that goes, as the server says it, never rounded up", () => {
+  it("too long to export: the longest that goes, in minutes as every limit is, never rounded up", () => {
     const e = (max_seconds: unknown) =>
       new ApiError(400, "timeline_too_long", { detail: "timeline_too_long", code: "timeline_too_long", params: { max_seconds } });
-    expect(describeError(e(4000), tDe)).toBe("Dein Video ist zu lang für den Export. Es gehen bis zu 1:06:40. Kürze es und exportiere noch einmal.");
-    expect(describeError(e(179.98), tEn)).toBe("Your video is too long to export. The limit is 2:59. Shorten it and export again.");
+    expect(describeError(e(4000), tDe)).toBe("Dein Video ist zu lang für den Export. Es gehen bis zu 66\u00a0Min. Kürze es und exportiere noch einmal.");
+    // A short clip's limit is short: 2.9, not 2 (and not the 3 it isn't).
+    expect(describeError(e(179.98), tEn)).toBe("Your video is too long to export. The limit is 2.9\u00a0min. Shorten it and export again.");
+    expect(describeError(e(60), tEn)).toContain("The limit is 1\u00a0min.");
+    expect(describeError(e(599), tDe, { lang: "de" })).toContain("bis zu 9,9\u00a0Min.");
+    expect(describeError(e(659), tDe, { lang: "de" })).toContain("bis zu 10\u00a0Min.");
     expect(describeError(e(undefined), tEn)).toBe(tEn("app.errors.generic"));
   });
 

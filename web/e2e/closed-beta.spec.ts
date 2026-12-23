@@ -73,7 +73,7 @@ test("the owner approves somebody, who gets 300 minutes and uploads; taken off t
   await expect(minutes).toHaveText("Noch 300 von 300 Beta-Minuten", { timeout: 30_000 });
   await chooseFile(person, { name: "kaffee.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
   await expect(person.getByTestId("start-uses")).toHaveText(
-    "Dieses Video nutzt 1:00 deiner 300 Min. Jedes Video zählt mindestens 1\u00a0Min.",
+    "Dieses Video nutzt 1 von deinen 300\u00a0Min. Jedes Video zählt mindestens 1\u00a0Min.",
     { timeout: 30_000 },
   );
   await startGo(person);

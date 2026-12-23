@@ -13,7 +13,6 @@ import { currentLang, translate, type TFn } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes, getMe, plansOffered, tooFewMinutes } from "@/lib/account";
 import { ApiError } from "@/lib/api";
-import { fmtLength } from "@/lib/clock";
 import { DEFAULT_LIMITS } from "@/lib/config";
 import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
 import { fmtCount } from "@/lib/i18n/plural";
@@ -161,11 +160,18 @@ function vars(code: string, p: ErrorParams, lang: string): Record<string, string
     }
     case "timeline_too_long": {
       const max = num(p.max_seconds);
-      return { max: max === null ? "" : fmtLength(max) };
+      return { max: max === null ? "" : fmtMinutes(limitMinutes(max), lang) };
     }
     default:
       return {};
   }
+}
+
+/** The longest export, in minutes for the message as every limit is:
+ *  rounded down, so what it says goes. Whole ones (4000 s: 66), under ten
+ *  with one decimal (100 s: 1.6, not 1). */
+function limitMinutes(seconds: number): number {
+  return seconds < 600 ? Math.floor(seconds / 6) / 10 : Math.floor(seconds / 60);
 }
 
 /** A size over the cap, in GB for the message: one decimal, rounded up

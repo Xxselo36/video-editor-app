@@ -432,7 +432,7 @@ test.describe("how long the upload still takes", () => {
     expect(await firstStyle(page)).toBe(before[0]);
   });
 
-  test("gone while the connection is, or no byte gets through; measured anew after @editor-v2", async ({ page }) => {
+  test("gone while the connection is, or no byte gets through; measured anew after @editor-v2", async ({ page, isMobile }) => {
     const net = await start(page, 60_000);
     await net.set(20_000);
     await page.clock.runFor(12_000);
@@ -453,8 +453,34 @@ test.describe("how long the upload still takes", () => {
     // No connection: that it waits, and no time.
     await net.set(null);
     await page.clock.runFor(10_000);
-    await expect(page.getByTestId("start-paused")).toBeVisible();
+    const waits = page.getByTestId("start-paused");
+    await expect(waits).toBeVisible();
     await expect(left(page)).toHaveCount(0);
+    expect(await below(page)).toEqual(before);
+    // Nor does it move anything in another language, or where it has least
+    // room (a small phone; the narrowest window with a column beside the
+    // styles), and nor does anything else that stands in its place.
+    const screen = page.viewportSize()!;
+    await page.setViewportSize(isMobile ? { width: 375, height: 667 } : { width: 960, height: 900 });
+    const say = (text: string, weight = 400) =>
+      waits.evaluate((el, [said, w]) => Object.assign(el, { textContent: said }).style.setProperty("font-weight", `${w}`), [text, weight] as const);
+    await say("");
+    const empty = await below(page);
+    for (const lang of LANGS) {
+      const messages = fs.readFileSync(`src/i18n/messages/${lang}/app.ts`, "utf8");
+      const message = (key: string) => JSON.parse(`"${new RegExp(`"${key}": "([^"]*)"`).exec(messages)![1]}"`) as string;
+      const lines = [
+        [message("app.upload.paused"), 400],
+        [message("app.start.uploadResumed"), 400],
+        [message("app.start.uploadLeftOther").replace("{n}", "25"), 600],
+        [message("app.start.uploadLeftSoon"), 600],
+      ] as const;
+      for (const [said, weight] of lines) {
+        await say(said, weight);
+        expect(await below(page), `${lang}: ${said}`).toEqual(empty);
+      }
+    }
+    await page.setViewportSize(screen);
     // Back: the part goes again from its start (2 MB of it end the wait,
     // lib/chunkedUpload RESET_BYTES), and the time comes a little later.
     await net.set(500_000);

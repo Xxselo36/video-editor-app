@@ -44,7 +44,7 @@ describe("why an export or a reopen was refused", () => {
 
   it("too long: the longest that goes, from the answer; the numbers here are still right", () => {
     const e = refusal(400, "timeline_too_long", { max_seconds: 4000 });
-    expect(exportRefusal(e, tDe)).toBe("Dein Video ist zu lang für den Export. Es gehen bis zu 1:06:40. Kürze es und exportiere noch einmal.");
+    expect(exportRefusal(e, tDe)).toBe("Dein Video ist zu lang für den Export. Es gehen bis zu 66\u00a0Min. Kürze es und exportiere noch einmal.");
     expect([refusedForGood(e), refusedAsStale(e)]).toEqual([true, false]);
   });
 

@@ -5,17 +5,15 @@ const whole = (s: number) => Math.floor(Math.round(Math.max(0, s) * 1000) / 1000
 const two = (n: number) => String(n).padStart(2, "0");
 
 /** m:ss of a moment or a length, the seconds rounded down: the v2 editor's
- *  labels (features/editor/v2/model.ts), the minutes an upload uses. Past
- *  an hour the minutes go on ("60:00"). */
+ *  labels (features/editor/v2/model.ts). Past an hour the minutes go on ("60:00"). */
 export function fmtClock(s: number): string {
   const v = whole(s);
   return `${Math.floor(v / 60)}:${two(v % 60)}`;
 }
 
-/** A video's length, or a limit of one, in the same way and from an hour on
- *  h:mm:ss ("1:06:40"): its row on Projekte, the Vorschau, the export
- *  window, a refusal. Rounded down too: one video reads the same
- *  everywhere, and a limit is never said longer than it is. */
+/** A video's length in the same way and from an hour on h:mm:ss
+ *  ("1:06:40"): its row on Projekte, the Vorschau, the export window.
+ *  Rounded down too: one video reads the same everywhere. */
 export function fmtLength(s: number): string {
   const v = whole(s);
   const h = Math.floor(v / 3600);

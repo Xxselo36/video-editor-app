@@ -304,7 +304,7 @@ test.describe("every video can be exported 3 times", () => {
           })
         : route.fallback(),
     );
-    const why = "Your video is too long to export. The limit is 1:06:40. Shorten it and export again.";
+    const why = "Your video is too long to export. The limit is 66\u00a0min. Shorten it and export again.";
     await open(page, job.id, "ready");
     await exportButton(page).click();
     await expect(page.getByTestId("preview-error")).toHaveText(why);
@@ -314,6 +314,65 @@ test.describe("every video can be exported 3 times", () => {
     await page.getByTestId("export-confirm").click();
     await expect(page.getByTestId("export-error")).toHaveText(why, { timeout: 20_000 });
     await expect(page.getByTestId("export-retry")).toHaveCount(0);
+  });
+
+  test("a small phone: what one can do stays above the tab bar, also once an export was refused", PHONE, async ({ page, stub, isMobile }) => {
+    test.skip(!isMobile, "a phone's layout");
+    test.setTimeout(180_000);
+    const user = await member(page, stub);
+    await stub.closedBeta({ CLEO_STORAGE_RULE: "on" });
+    await stub.approve(user.email!);
+    const fresh = await stub.seed("review_speech", { owner: user.id });
+    // As production answers: the preview shows the captions, so no line
+    // under the frame that they come with the export.
+    await page.route(/\/jobs\/[0-9a-z]+\/doc(\?|$)/, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      return route.fulfill({ response: res, json: { ...(await res.json()), caption_engine: "v2" } });
+    });
+    // Opened again after an export (the "edited" seed is an old project's:
+    // it has no document with its captions).
+    const again = async (left: number) => {
+      const job = await stub.seed("review_speech", { owner: user.id });
+      const keep_until = Date.now() / 1000 + 90 * DAY;
+      await readBefore(page, job.id, { now: true }, (j) => Object.assign(j, { has_output: true, exports_left: left, keep_until, expires_at: keep_until }));
+      return job;
+    };
+    const two = await again(2);
+    const last = await again(1);
+    const none = await again(0);
+    await page.route(/\/jobs\/[0-9a-z]+\/render$/, (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({
+            status: 400,
+            contentType: "application/json",
+            body: JSON.stringify({ detail: "timeline_too_long", code: "timeline_too_long", params: { max_seconds: 4000 } }),
+          })
+        : route.fallback(),
+    );
+    // The longest of the texts a phone's owner here reads, and the default.
+    // 844: the whole screen of an iPhone; 659 and 553: Safari with its bars
+    // there and on an iPhone SE.
+    for (const lang of ["de", "en"]) {
+      await page.evaluate(([key, l]) => localStorage.setItem(key, l), [LANG_KEY, lang]);
+      for (const size of [{ width: 390, height: 844 }, { width: 390, height: 659 }, { width: 375, height: 553 }]) {
+        await page.setViewportSize(size);
+        for (const job of [fresh, two, last]) {
+          await open(page, job.id, job === fresh ? "ready" : "edited");
+          await expect(note(page)).toBeVisible();
+          await onFirstScreen(page, "preview-title", "preview-finish", "exports-note", "preview-refine");
+        }
+        await open(page, none.id, "edited");
+        await onFirstScreen(page, "preview-title", "exports-note", "done-download-last");
+        // Shortening it is the way on: Fine-tune, under the reason.
+        for (const job of [fresh, last]) {
+          await open(page, job.id, job === fresh ? "ready" : "edited");
+          await exportButton(page).click();
+          await expect(page.getByTestId("preview-error")).toBeVisible();
+          await onFirstScreen(page, "preview-finish", "preview-error", "preview-refine");
+        }
+      }
+    }
   });
 
   test("the owner has no limit: no line on the Vorschau, in the export window or at Edit again", TAG, async ({ page, stub }) => {
@@ -459,6 +518,7 @@ test.describe("30 days to edit, the finished video 90 days after the last export
     await page.goto("/app");
     await expect(jobCard(page, "Offen")).toHaveAttribute("data-state", "exported", { timeout: 30_000 });
     await expect(jobCard(page, "Offen").getByTestId("job-card-date")).toContainText("Download until");
+    await expect(jobCard(page, "Offen").getByTestId("job-card-meta")).not.toHaveText(/\d:\d\d/);
     await page.getByTestId("projects-expired").locator("summary").click();
     await expect(jobCard(page, "Nie")).toHaveAttribute("data-state", "expired");
     await expect(jobCard(page, "Nie").getByTestId("job-card-date")).toHaveCount(0);
@@ -481,18 +541,54 @@ test.describe("30 days to edit, the finished video 90 days after the last export
     await expect(again(page)).toContainText("Was possible until");
   });
 
+  test("the editor left open past the last day: its export window says so, and offers the finished video", TAG, async ({ page, stub }) => {
+    const user = await member(page, stub);
+    const job = await stub.seed("edited", { owner: user.id, age_s: EDIT_OVER, exported_ago_s: 20 * DAY });
+    const answer = await stub.api.get(`/jobs/${job.id}`, { headers: { "X-Test-User": user.header } });
+    expect(await answer.json()).toMatchObject({ exports_left: 2 });
+    const before = { now: true };
+    await readBefore(page, job.id, before, (j) => Object.assign(j, { edit_until: Date.now() / 1000 + 60 }));
+    const rendered = posts(page, job.id, "render");
+    await page.goto(`/app/edit/${job.id}`);
+    await expect(page.getByTestId("ed-timeline").getByTestId(/^clip-\d+$/).first()).toBeVisible({ timeout: 45_000 });
+    before.now = false;
+    await page.getByTestId("ed-export").click();
+    await expect(page.getByTestId("export-over")).toHaveText("This project can't be edited any more. Please upload the video again.");
+    await expect(note(page)).toHaveCount(0);
+    await expect(page.getByTestId("export-confirm")).toHaveCount(0);
+    await expect(page.getByTestId("export-last-version")).toHaveText("Download the last version");
+    expect(rendered).toEqual([]);
+    await page.getByTestId("export-cancel").click();
+
+    // Refused with the window open: the same, no Try again.
+    before.now = true;
+    await page.getByTestId("ed-export").click();
+    await expect(note(page)).toHaveText("2 of 3 exports left");
+    before.now = false;
+    await page.getByTestId("export-confirm").click();
+    await expect(page.getByTestId("export-over")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("export-retry")).toHaveCount(0);
+    await expect(page.getByTestId("export-last-version")).toBeFocused();
+  });
+
   test("a finished video that is missing: the page says so, with no download and no date for one", TAG, async ({ page, stub }) => {
     const user = await member(page, stub);
     const job = await stub.seed("done", { owner: user.id, filename: "Weg.mp4", age_s: 2 * DAY, video: false });
     const s = (await stub.job(job.id))!;
     expect(s.keep_until).toBeTruthy();
     await open(page, job.id, "done");
-    await expect(page.getByTestId("done-video-missing")).toHaveText("The finished video is no longer available.");
+    await expect(page.getByTestId("done-video-missing")).toHaveText(
+      "The finished video is no longer available. Use “Edit again” to export it once more.",
+    );
     for (const id of ["done-download", "done-share", "done-platforms"]) await expect(page.getByTestId(id)).toHaveCount(0);
     await expect(dates(page)).toHaveText([`Edit until ${await dayOf(page, s.edit_until)}`]);
     // It can still be made anew.
     await expect(again(page)).toContainText("2 of 3 exports left");
     await expect(again(page)).not.toHaveAttribute("aria-disabled", "true");
+    // With no export left there is no such way.
+    const used = await stub.seed("done", { owner: user.id, filename: "Alle.mp4", age_s: 2 * DAY, renders_ok: 3, video: false });
+    await open(page, used.id, "done");
+    await expect(page.getByTestId("done-video-missing")).toHaveText("The finished video is no longer available.");
     await page.goto("/app");
     await expect(jobCard(page, "Weg").getByTestId("job-card-date")).toHaveText(`Edit until ${await dayOf(page, s.edit_until)}`, {
       timeout: 30_000,

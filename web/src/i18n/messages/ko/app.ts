@@ -288,7 +288,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.start.language": "동영상 언어",
   "app.start.languageAuto": "Cleo가 알아서 감지",
   "app.start.uploading": "업로드 진행률",
-  "app.start.usesMinutes": "이 동영상은 남은 {left}분 중 {used}를 사용합니다.",
+  "app.start.usesMinutes": "이 동영상은 남은 {left}분 중 {used}분을 사용합니다.",
   "app.start.countsAtLeast": "모든 동영상은 최소 {minutes}분으로 계산돼요.",
   "app.start.betaShortOne": "이 동영상은 {needed}분이고, 베타 이용 시간은 {left}분 남았어요.",
   "app.start.betaShortOther": "이 동영상은 {needed}분이고, 베타 이용 시간은 {left}분 남았어요.",
@@ -319,6 +319,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.start.uploadLeftOne": "약 {n}분 뒤 업로드 완료",
   "app.start.uploadLeftOther": "약 {n}분 뒤 업로드 완료",
   "app.start.uploadLeftSoon": "곧 업로드가 끝나요",
+  "app.start.uploadResumed": "중단된 곳부터 이어서 올리는 중",
   "app.start.cancelUpload": "업로드 취소",
   "app.start.uploadedNote": "동영상이 업로드됐어요.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -346,7 +347,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.upload.privacy": "개인정보 보호",
   "app.upload.resuming":
     "중단된 곳부터 업로드를 이어서 하고 있어요. 이 페이지를 열어 두세요.",
-  "app.upload.paused": "연결을 기다리는 중… 업로드가 자동으로 이어집니다.",
+  "app.upload.paused": "연결을 기다리는 중… 자동으로 이어집니다.",
 
   // ── Configure (custom settings) ─────────────────────────────────────
   "app.configure.back": "뒤로",
@@ -438,7 +439,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.errors.tooManyRenders": "진행 중인 내보내기가 너무 많아요. 하나가 끝날 때까지 기다려 주세요.",
   "app.errors.renderLimit": "이 동영상은 오늘의 내보내기 한도에 도달했어요. 내일 다시 시도해 주세요.",
   "app.errors.exportLimit": "이 영상의 내보내기 {limit}회를 모두 사용했어요.",
-  "app.errors.timelineTooLong": "영상이 너무 길어 내보낼 수 없어요. 최대 {max}까지 가능해요. 줄인 다음 다시 내보내 주세요.",
+  "app.errors.timelineTooLong": "영상이 너무 길어 내보낼 수 없어요. 최대 {max}분까지 가능해요. 줄인 다음 다시 내보내 주세요.",
   "app.errors.staleRev": "이 프로젝트가 다른 탭에서 변경되었어요. 새로고침하여 최신 버전을 확인하세요.",
   "app.errors.docNotReady": "이 프로젝트는 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.",
   "app.errors.refunded": "사용한 분을 돌려드렸어요.",
@@ -600,6 +601,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.done.editEnded": "{date}까지 가능했어요",
   "app.done.videoUntil": "완성된 영상은 {date}까지",
   "app.done.videoMissing": "완성된 영상을 더 이상 이용할 수 없어요.",
+  "app.done.videoMissingAgain": "‘{edit}’에서 다시 내보낼 수 있어요.",
   "app.done.cleoCutTip": "팁: 녹화 중에 “Cleo cut”이라고 말하면 망친 촬영분을 버릴 수 있어요. CleoCuts가 대신 지워 줘요.",
   "app.done.dismiss": "닫기",
   "app.done.surveyQuestion": "이 영상을 다른 곳에서 추가로 편집해야 했나요?",
