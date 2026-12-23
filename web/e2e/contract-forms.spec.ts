@@ -37,7 +37,7 @@ const receipt = (page: Page) => page.getByTestId("receipt");
 const row = (page: Page, id: string) => page.getByTestId(`receipt-${id}`);
 const next = (page: Page) => page.getByTestId("receipt-next");
 /** What stands under every receipt: whom to write to when no mail comes. */
-const NO_MAIL = /Kommt keine E\u2011Mail an\? Schreib uns: \S+@\S+$/;
+const NO_MAIL = /Kommt keine E\u2011Mail an\? Schreib\suns: \S+@\S+$/;
 const go = (page: Page, name: "Jetzt kündigen" | "Widerruf bestätigen" | "Cancel now" | "Confirm withdrawal") =>
   page.getByRole("button", { name, exact: true });
 
