@@ -322,6 +322,16 @@ describe("what the server noticed itself", () => {
     expect(see({ ...c, why: "422:validation_error" })).toMatchObject({ title: "Eine E-Mail ging nicht raus", text: expect.stringContaining("Vielleicht stimmt die Adresse nicht.") });
   });
 
+  it("a contract somebody marked as spam did arrive; what comes next won't", () => {
+    const c = own({ needs: "mail_failed", why: "complained", actions: ["retry", "dismiss"] });
+    expect(see(c)).toEqual({
+      title: "Eine E-Mail wurde als Spam gemeldet",
+      text: "Den Vertrag hat die Person bekommen, ihr Tarif läuft. Aber weitere E-Mails von uns kommen bei ihr nicht mehr an. Noch einmal senden hebt das auf. Frag sie vorher kurz.",
+      buttons: ["Noch einmal senden", "Schon erledigt"],
+      does: ["retry", "dismiss"],
+    });
+  });
+
   it("money that went back past us", () => {
     const c = own({ needs: "foreign_refund", amount: 1000, proposal: DAYS_LEFT, actions: ["end_now", "dismiss"] });
     expect(see(c)).toMatchObject({ title: "Link hat 10,00 € zurückgegeben", buttons: ["Weiterlaufen lassen", "Vertrag beenden"], does: ["dismiss", "end_now?"] });

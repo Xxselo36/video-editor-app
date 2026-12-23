@@ -709,7 +709,7 @@ _NEEDS = {
     "refund_failed": "Erstattung hat nicht geklappt",
     "stripe_failed": "Stripe nimmt eine Kündigung oder einen Widerruf nicht "
                      "an",
-    "mail_failed": "E-Mail ließ sich nicht verschicken",
+    "mail_failed": "E-Mail kommt bei jemandem nicht an",
     "mail_held": "Zu viele Eingangsbestätigungen an eine Adresse",
     "not_unlocked": "Bezahlt, aber nicht freigeschaltet",
     "order_lost": "Abo ohne Bestellung in unserer Datenbank",

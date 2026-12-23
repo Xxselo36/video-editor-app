@@ -330,8 +330,9 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
       buttons.push(does("retry", t("c.do.again")), dismiss("c.do.settled"));
       break;
     case "mail_failed":
-      title = t(c.why === "bounced" ? "c.mail_failed.back" : "c.mail_failed");
-      say(c.why === "bounced" ? "c.mail_failed.back.body" : "c.mail_failed.body");
+      // It came back; or it arrived, and the next ones won't.
+      title = t(c.why === "bounced" ? "c.mail_failed.back" : c.why === "complained" ? "c.mail_failed.spam" : "c.mail_failed");
+      say(c.why === "bounced" ? "c.mail_failed.back.body" : c.why === "complained" ? "c.mail_failed.spam.body" : "c.mail_failed.body");
       buttons.push(does("retry", t("c.do.sendAgain")), dismiss("c.do.settled"));
       break;
     case "not_unlocked":

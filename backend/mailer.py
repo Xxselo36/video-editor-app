@@ -439,8 +439,9 @@ def _follow(now: float, until: float) -> None:
 
 
 def _came_back(mail: dict[str, Any], event: str) -> None:
-    """The customer hasn't got the contract, or won't get our next mails.
-    What was paid for goes on; the owner has to reach them another way."""
+    """The customer hasn't got the contract; or called it spam, and won't
+    get our next mails. What was paid for goes on; the owner has to reach
+    them another way."""
     def _do(conn: Any) -> bool:
         if contracts.mail_move(mail["id"], "accepted", "returned", conn=conn,
                                next_at=None, last_error=event) is None:
@@ -452,7 +453,8 @@ def _came_back(mail: dict[str, Any], event: str) -> None:
                     "mail_failed", key=f"{mail['id']}:{mail['tries']}",
                     user_id=mail["user_id"], order_id=mail["order_id"],
                     numbers={"kind": mail["kind"], "mail_id": mail["id"],
-                             "why": "bounced"}, conn=conn))
+                             "why": "complained" if event == "complained"
+                             else "bounced"}, conn=conn))
     if accounts._tx(_do):
         _error(f"{mail['kind']} {mail['id']} came back: {event}")
 

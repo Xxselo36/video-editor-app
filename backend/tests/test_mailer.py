@@ -273,10 +273,12 @@ def asked(shop):
     return [path for method, path in shop.mail.asked if "emails" in path]
 
 
-@pytest.mark.parametrize("event", ["bounced", "complained", "suppressed",
-                                   "failed"])
+@pytest.mark.parametrize("event, why", [
+    ("bounced", "bounced"), ("suppressed", "bounced"), ("failed", "bounced"),
+    # This one arrived; the next ones won't.
+    ("complained", "complained")])
 def test_a_contract_that_comes_back_is_a_case(shop, clock, contract_mail,
-                                              unlocked, event, capsys):
+                                              unlocked, event, why, capsys):
     """Forwarding is off, the mailbox is gone, the address is on the
     service's list: it takes the mail, so the plan starts, and nobody ever
     heard that the contract hadn't arrived."""
@@ -287,7 +289,7 @@ def test_a_contract_that_comes_back_is_a_case(shop, clock, contract_mail,
     [case] = contracts.cases()
     order = contracts.order_get(case["order_id"])
     assert (case["needs"], case["user_id"]) == ("mail_failed", "user_a")
-    assert case["numbers"]["why"] == "bounced"
+    assert case["numbers"]["why"] == why
     assert case["numbers"]["mail_id"] == contract_mail
     # The plan goes on, and it is said once.
     assert order["notice_at"] and len(unlocked) == 1
