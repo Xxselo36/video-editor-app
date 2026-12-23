@@ -910,8 +910,10 @@ aus 7.5 gelten).
 2. **Stripe** wie in 7.2 „Einmal in Stripe einrichten“, erst in der
    Sandbox: Produkte, Preise mit Steuer inklusive, Portal einmal speichern,
    AGB-Link, 18 Webhook-Events, Schlüssel mit den Rechten aus 7.2.
-3. **Railway, Grundeinstellungen:** `CLEO_MAX_MINUTES_LIGHT=60`,
-   `CLEO_UPLOAD_MODE=multipart`, `CLEO_STORAGE_RULE=on` (Abschnitt 14).
+3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`,
+   `CLEO_STORAGE_RULE=on` (Abschnitt 14). Die Längen (60 und 30 Minuten)
+   gelten von selbst, solange `CLEO_MAX_MINUTES` und
+   `CLEO_MAX_MINUTES_LIGHT` nichts Kleineres sagen.
    `CLEO_OWNER_EMAILS` steht seit der Beta; ohne sie oder
    `CLEO_CONTRACT_NOTICE_TO` erfährst du von neuen Fällen nichts.
    `CLEO_BREAKER_USD_PER_DAY` anheben, bevor viele kommen: Zwei
