@@ -122,6 +122,12 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Log in om je projecten te openen.",
   "app.auth.loadFailed":
     "Inloggen kon niet worden geladen. Controleer je verbinding (of sta deze site toe in je contentblocker) en probeer het opnieuw.",
+  "app.auth.codeWrong": "De code klopt niet. Kijk nog eens in de e\u2011mail.",
+  "app.auth.codeExpired": "De code is verlopen. Laat een nieuwe sturen.",
+  "app.auth.codeFailed": "Te veel foute codes. Laat een nieuwe sturen.",
+  "app.auth.tooManyTries": "Te veel pogingen. Wacht even en probeer het opnieuw.",
+  "app.auth.locked": "Te veel foute codes. Inloggen is een uur geblokkeerd.",
+  "app.auth.help": "Je hebt geen wachtwoord nodig, we sturen je een code. Komt die niet aan, kijk dan in je spammap of laat hem opnieuw sturen. Lukt het niet: {email}",
   "app.auth.closedBetaTitle": "Gesloten bèta.",
   "app.auth.closedBeta": "{title} Uploaden kan alleen met een goedgekeurd e\u2011mailadres. Log in met dat adres.",
   "app.access.title": "Dit account zit niet in de bèta",

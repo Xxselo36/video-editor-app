@@ -119,6 +119,12 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "プロジェクトを開くにはサインインしてください。",
   "app.auth.loadFailed":
     "サインイン画面を読み込めませんでした。接続を確認して(またはコンテンツブロッカーでこのサイトを許可して)、もう一度お試しください。",
+  "app.auth.codeWrong": "コードが違います。メールをもう一度確認してください。",
+  "app.auth.codeExpired": "コードの有効期限が切れました。コードを再送信してください。",
+  "app.auth.codeFailed": "間違ったコードの入力が多すぎます。コードを再送信してください。",
+  "app.auth.tooManyTries": "試行回数が多すぎます。少し待ってから、もう一度お試しください。",
+  "app.auth.locked": "間違ったコードの入力が多すぎます。1時間サインインできません。",
+  "app.auth.help": "パスワードは不要です。メールでコードをお送りします。届かない場合は、迷惑メールフォルダを確認するか、コードを再送信してください。うまくいかないときは：{email}",
   "app.auth.closedBetaTitle": "クローズドベータ。",
   "app.auth.closedBeta": "{title}動画をアップロードできるのは、承認されたメールアドレスだけです。そのアドレスでサインインしてください。",
   "app.access.title": "このアカウントはベータに参加していません",

@@ -122,6 +122,12 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Masuk untuk membuka proyekmu.",
   "app.auth.loadFailed":
     "Halaman masuk tidak bisa dimuat. Cek koneksimu (atau izinkan situs ini di pemblokir kontenmu) dan coba lagi.",
+  "app.auth.codeWrong": "Kodenya tidak cocok. Lihat lagi emailnya.",
+  "app.auth.codeExpired": "Kodenya sudah kedaluwarsa. Minta kode baru.",
+  "app.auth.codeFailed": "Terlalu banyak kode yang salah. Minta kode baru.",
+  "app.auth.tooManyTries": "Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.",
+  "app.auth.locked": "Terlalu banyak kode yang salah. Kamu tidak bisa masuk selama satu jam.",
+  "app.auth.help": "Kamu tidak perlu kata sandi, kami mengirimkan kode. Kalau kodenya tidak sampai, cek folder spam atau kirim ulang. Kalau tetap tidak bisa: {email}",
   "app.auth.closedBetaTitle": "Beta tertutup.",
   "app.auth.closedBeta": "{title} Kamu hanya bisa mengunggah video dengan alamat email yang disetujui. Masuk dengan alamat itu.",
   "app.access.title": "Akun ini tidak termasuk dalam beta",

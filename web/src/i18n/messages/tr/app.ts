@@ -122,6 +122,12 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Projelerini açmak için giriş yap.",
   "app.auth.loadFailed":
     "Giriş ekranı yüklenemedi. Bağlantını kontrol et (veya içerik engelleyicinde bu siteye izin ver) ve tekrar dene.",
+  "app.auth.codeWrong": "Kod doğru değil. E\u2011postaya tekrar bak.",
+  "app.auth.codeExpired": "Kodun süresi doldu. Yeni bir kod iste.",
+  "app.auth.codeFailed": "Çok fazla yanlış kod girildi. Yeni bir kod iste.",
+  "app.auth.tooManyTries": "Çok fazla deneme. Biraz bekleyip tekrar dene.",
+  "app.auth.locked": "Çok fazla yanlış kod girildi. Giriş bir saatliğine kilitlendi.",
+  "app.auth.help": "Şifreye gerek yok, sana bir kod gönderiyoruz. Kod gelmezse spam klasörüne bak ya da kodu tekrar gönder. Olmazsa: {email}",
   "app.auth.closedBetaTitle": "Kapalı beta.",
   "app.auth.closedBeta": "{title} Yalnızca onaylı bir e\u2011posta adresiyle video yükleyebilirsin. O adresle giriş yap.",
   "app.access.title": "Bu hesap betada değil",

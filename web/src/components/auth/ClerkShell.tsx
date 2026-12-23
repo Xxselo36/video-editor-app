@@ -9,10 +9,10 @@
  * app can read it without touching Clerk (whose hooks throw outside
  * the provider).
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ClerkFailed, ClerkProvider, useAuth, useClerk, useUser } from "@clerk/nextjs";
 import type { LocalizationResource } from "@clerk/nextjs/types";
-import { useLang, type Lang } from "@/i18n";
+import { useLang, useT, type Lang } from "@/i18n";
 import {
   getAuthState,
   getAuthToken,
@@ -42,7 +42,9 @@ const LOADERS: Partial<Record<Lang, () => Promise<LocalizationResource>>> = {
   hi: () => import("@clerk/localizations/hi-IN").then((m) => m.hiIN),
 };
 
-function useClerkLocalization(lang: Lang): LocalizationResource | undefined {
+function useClerkLocalization(): LocalizationResource {
+  const lang = useLang();
+  const t = useT();
   const [loc, setLoc] = useState<{ lang: Lang; res: LocalizationResource } | null>(null);
   useEffect(() => {
     const load = LOADERS[lang];
@@ -50,14 +52,15 @@ function useClerkLocalization(lang: Lang): LocalizationResource | undefined {
     let alive = true;
     load()
       .then((res) => {
-        if (alive) setLoc({ lang, res: clerkWords(lang, res) });
+        if (alive) setLoc({ lang, res });
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
   }, [lang]);
-  return loc?.lang === lang ? loc.res : undefined;
+  const theirs = loc?.lang === lang ? loc.res : undefined;
+  return useMemo(() => clerkWords(lang, theirs, t), [lang, theirs, t]);
 }
 
 // As tall as the app's own controls, for a finger (Clerk's are 32 px).
@@ -219,7 +222,7 @@ function FailedReporter() {
 }
 
 export default function ClerkShell({ children }: { children: React.ReactNode }) {
-  const localization = useClerkLocalization(useLang());
+  const localization = useClerkLocalization();
   return (
     <ClerkProvider
       publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}

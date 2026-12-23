@@ -119,6 +119,12 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "프로젝트를 열려면 로그인해 주세요.",
   "app.auth.loadFailed":
     "로그인 화면을 불러오지 못했어요. 연결을 확인하거나 콘텐츠 차단기에서 이 사이트를 허용한 후 다시 시도해 주세요.",
+  "app.auth.codeWrong": "코드가 맞지 않아요. 이메일을 다시 확인해 주세요.",
+  "app.auth.codeExpired": "코드가 만료됐어요. 새 코드를 받아 주세요.",
+  "app.auth.codeFailed": "잘못된 코드를 너무 많이 입력했어요. 새 코드를 받아 주세요.",
+  "app.auth.tooManyTries": "시도가 너무 많아요. 잠시 기다렸다가 다시 시도해 주세요.",
+  "app.auth.locked": "잘못된 코드를 너무 많이 입력했어요. 한 시간 동안 로그인할 수 없어요.",
+  "app.auth.help": "비밀번호는 필요 없어요. 이메일로 코드를 보내 드려요. 코드가 오지 않으면 스팸함을 확인하거나 코드를 다시 보내 보세요. 그래도 안 되면: {email}",
   "app.auth.closedBetaTitle": "비공개 베타.",
   "app.auth.closedBeta": "{title} 승인된 이메일 주소로만 동영상을 업로드할 수 있어요. 그 주소로 로그인해 주세요.",
   "app.access.title": "이 계정은 베타에 포함되어 있지 않아요",

@@ -122,6 +122,12 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Connecte-toi pour ouvrir tes projets.",
   "app.auth.loadFailed":
     "Impossible de charger l'écran de connexion. Vérifie ta connexion internet (ou autorise ce site dans ton bloqueur de contenu) et réessaie.",
+  "app.auth.codeWrong": "Ce n’est pas le bon code. Regarde encore dans l’e\u2011mail.",
+  "app.auth.codeExpired": "Le code a expiré. Demandes-en un nouveau.",
+  "app.auth.codeFailed": "Trop de codes erronés. Demandes-en un nouveau.",
+  "app.auth.tooManyTries": "Trop d’essais. Attends un peu et réessaie.",
+  "app.auth.locked": "Trop de codes erronés. La connexion est bloquée pendant une heure.",
+  "app.auth.help": "Pas besoin de mot de passe, on t’envoie un code. S’il n’arrive pas, regarde dans tes spams ou fais-le renvoyer. Ça ne marche pas\u00a0: {email}",
   "app.auth.closedBetaTitle": "Bêta fermée.",
   "app.auth.closedBeta": "{title} Pour importer des vidéos, il faut une adresse e\u2011mail approuvée. Connecte-toi avec cette adresse.",
   "app.access.title": "Ce compte n’est pas dans la bêta",

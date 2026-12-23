@@ -122,6 +122,12 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Melde dich an, um deine Projekte zu öffnen.",
   "app.auth.loadFailed":
     "Die Anmeldung konnte nicht geladen werden. Prüfe deine Verbindung (oder erlaube diese Seite in deinem Content-Blocker) und versuch's erneut.",
+  "app.auth.codeWrong": "Der Code stimmt nicht. Schau noch einmal in die E\u2011Mail.",
+  "app.auth.codeExpired": "Der Code ist abgelaufen. Lass dir einen neuen schicken.",
+  "app.auth.codeFailed": "Das waren zu viele falsche Codes. Lass dir einen neuen schicken.",
+  "app.auth.tooManyTries": "Zu viele Versuche. Warte kurz und probier es noch einmal.",
+  "app.auth.locked": "Zu viele falsche Codes. Die Anmeldung ist für eine Stunde gesperrt.",
+  "app.auth.help": "Du brauchst kein Passwort, wir schicken dir einen Code. Kommt er nicht, schau im Spam\u2011Ordner nach oder lass ihn noch einmal senden. Klappt es nicht: {email}",
   "app.auth.closedBetaTitle": "Geschlossene Beta.",
   "app.auth.closedBeta": "{title} Hochladen geht nur mit einer freigeschalteten E\u2011Mail-Adresse. Melde dich mit dieser Adresse an.",
   "app.access.title": "Dieses Konto ist nicht in der Beta",

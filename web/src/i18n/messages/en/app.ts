@@ -128,6 +128,14 @@ export const enApp = {
   "app.auth.signInToContinue": "Sign in to open your projects.",
   "app.auth.loadFailed":
     "Couldn't load sign-in. Check your connection (or allow this site in your content blocker) and try again.",
+  // The code from the email. Clerk has no words for most of these but English
+  // ones (components/auth/clerkWords); `help` stands under its form.
+  "app.auth.codeWrong": "That's not the code. Look at the email again.",
+  "app.auth.codeExpired": "The code has expired. Get a new one.",
+  "app.auth.codeFailed": "That was too many wrong codes. Get a new one.",
+  "app.auth.tooManyTries": "Too many tries. Wait a moment and try again.",
+  "app.auth.locked": "Too many wrong codes. Signing in is locked for an hour.",
+  "app.auth.help": "You don't need a password: we email you a code. If it doesn't arrive, check your spam folder or have it sent again. Still stuck: {email}",
   // The closed beta: above the sign-in form, and /app/new of an account
   // that isn't approved
   "app.auth.closedBetaTitle": "Closed beta.",

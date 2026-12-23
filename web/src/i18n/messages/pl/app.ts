@@ -122,6 +122,12 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Zaloguj się, aby otworzyć swoje projekty.",
   "app.auth.loadFailed":
     "Nie udało się wczytać logowania. Sprawdź połączenie (albo odblokuj tę stronę w blokerze treści) i spróbuj ponownie.",
+  "app.auth.codeWrong": "Kod się nie zgadza. Zajrzyj jeszcze raz do e\u2011maila.",
+  "app.auth.codeExpired": "Kod wygasł. Poproś o nowy.",
+  "app.auth.codeFailed": "Za dużo błędnych kodów. Poproś o nowy.",
+  "app.auth.tooManyTries": "Za dużo prób. Odczekaj chwilę i spróbuj ponownie.",
+  "app.auth.locked": "Za dużo błędnych kodów. Logowanie jest zablokowane na godzinę.",
+  "app.auth.help": "Nie potrzebujesz hasła, wyślemy ci kod. Jeśli nie dojdzie, zajrzyj do spamu albo wyślij go ponownie. Jeśli to nie pomoże: {email}",
   "app.auth.closedBetaTitle": "Zamknięta beta.",
   "app.auth.closedBeta": "{title} Filmy możesz przesyłać tylko z zatwierdzonym adresem e\u2011mail. Zaloguj się tym adresem.",
   "app.access.title": "To konto nie jest w becie",
