@@ -1,0 +1,34 @@
+/* ./OtherAddress: below what says that the account isn't in the beta, in
+ * the middle of the start page's panel or at the start of the account's
+ * card (their containers say which). */
+
+.question {
+  margin-top: 22px;
+  font-size: 13px;
+  line-height: 1.45;
+  text-wrap: balance;
+  color: var(--text-muted);
+}
+.switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 10px;
+}
+.failed {
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  text-wrap: pretty;
+  color: var(--danger);
+}
+
+@media (min-width: 960px) {
+  .switch {
+    width: auto;
+  }
+}

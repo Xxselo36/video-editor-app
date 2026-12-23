@@ -86,6 +86,14 @@ test.describe("the closed beta, signed out", () => {
     await expect(note).toHaveText("Closed beta. Uploading only works with an approved email address. Sign in with that address.");
     // It says so and offers nothing: there is no way to ask for access.
     await expect(note.locator("a, button, input")).toHaveCount(0);
+    // Under the form: no password to forget, and what to do without a code.
+    const help = page.getByTestId("sign-in-help");
+    await expect(help).toHaveText(
+      /^You don't need a password: we email you a code\. If it doesn't arrive, check your spam folder or have it sent again\. Still stuck: \S+@\S+$/,
+    );
+    await expect(help.getByRole("link")).toHaveAttribute("href", /^mailto:\S+@\S+$/);
+    const [form, below] = [await page.getByTestId("mock-sign-in").boundingBox(), await help.boundingBox()];
+    expect(below!.y).toBeGreaterThanOrEqual(form!.y + form!.height);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
     await page.getByTestId("mock-user-id").fill(id);
@@ -96,12 +104,33 @@ test.describe("the closed beta, signed out", () => {
     await expect(page.getByTestId("start-minutes")).toHaveText("300 of 300 beta minutes left");
   });
 
+  test("a pasted address goes in as it looks, without the signs that came along", PHONE, async ({ page }) => {
+    await page.goto("/sign-in");
+    const paste = (field: Locator, text: string) =>
+      field.evaluate((el: HTMLInputElement, text) => {
+        el.focus();
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        return el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      }, text);
+    // (A contacts app's direction marks. False: it is done, the browser pastes nothing itself.)
+    const field = page.getByTestId("mock-user-email");
+    expect(await paste(field, `\u202a${testEmail()}\u202c`)).toBe(false);
+    await expect(field).toHaveValue(testEmail());
+    // What is clean, and what isn't for an address, is left to the browser.
+    expect(await paste(field, testEmail())).toBe(true);
+    expect(await paste(page.getByTestId("mock-user-id"), "\u202aid\u202c")).toBe(true);
+  });
+
   test("before anyone makes an account too, in the page's language", TAG, async ({ page }) => {
     await page.goto("/robots.txt");
     await page.evaluate(() => localStorage.setItem("cleocuts.lang", "de"));
     await page.goto("/sign-up");
     await expect(page.getByTestId("closed-beta-note")).toHaveText(
       /^Geschlossene Beta\. Hochladen geht nur mit einer freigeschalteten E.Mail-Adresse\. Melde dich mit dieser Adresse an\.$/,
+    );
+    await expect(page.getByTestId("sign-in-help")).toHaveText(
+      /^Du brauchst kein Passwort, wir schicken dir einen Code\. Kommt er nicht, schau im Spam.Ordner nach oder lass ihn noch einmal senden\. Klappt es nicht: \S+@\S+$/,
     );
   });
 });
@@ -155,6 +184,31 @@ test.describe("the closed beta: an account nobody approved", () => {
     await expect(page.getByTestId("start-minutes")).toHaveText("300 of 300 beta minutes left");
   });
 
+  // Clerk's window for the profile stands on this very page: the address in it
+  // is another one at once, while the server may still go by the old one.
+  test("another address made the main one, in the profile: the card opens by itself", TAG, async ({ page, stub }) => {
+    const [before, now] = [testEmail("before"), testEmail("now")];
+    await stub.approve(now);
+    let behind = true;
+    await page.route(`${API}/me`, async (route) => {
+      if (!behind || route.request().method() !== "GET") return route.fallback();
+      const answer = await route.fetch();
+      const me = (await answer.json()) as Me;
+      await route.fulfill({
+        response: answer,
+        json: { ...me, user: { ...me.user, email: before }, access: { ...me.access, can_process: false, sources: [], beta: null }, minutes: null },
+      });
+    });
+    await page.clock.install();
+    await signedIn(page, { email: now });
+    await page.goto("/app/new");
+    await expect(page.getByTestId("no-access-account")).toContainText(now, { timeout: 30_000 });
+    behind = false;
+    await page.clock.fastForward(16_000);
+    await expect(card(page)).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+  });
+
   test("the old start screen (?editor=v1) has the same panel, not its picker", TAG, async ({ page }) => {
     await signedIn(page, { email: testEmail() });
     await page.goto("/app/new?editor=v1");
@@ -175,6 +229,22 @@ test.describe("the closed beta: an account nobody approved", () => {
     await expect(access).toContainText("This account isn't in the beta");
     await expect(page.getByRole("main").getByRole("link")).toHaveCount(0);
     await expect(page.getByRole("main")).not.toContainText(/plan|free/i);
+    // The same way on as on the upload page, and back to here.
+    await expect(access).toContainText("Approved with a different address?");
+    await tappable(access.getByRole("button", { name: "Sign in with another email" }));
+    await access.getByRole("button", { name: "Sign in with another email" }).click();
+    await expect(page).toHaveURL(`${WEB}/sign-in?redirect_url=${encodeURIComponent(`${WEB}/app/account`)}`, { timeout: 30_000 });
+  });
+
+  test("approved while its account page is open: the next look shows what lets it in", TAG, async ({ page, stub }) => {
+    const user = await signedIn(page, { email: testEmail() });
+    await page.goto("/app/account");
+    const access = page.getByTestId("account-access");
+    await expect(access).toHaveAttribute("data-access", "none", { timeout: 30_000 });
+    await stub.approve(user.email!);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(access).toHaveAttribute("data-access", "beta");
+    await expect(access.getByRole("button")).toHaveCount(0);
   });
 
   test("a project it owns still opens and edits; its export says why not, on the preview and in the editor", TAG, async ({ page, stub }) => {

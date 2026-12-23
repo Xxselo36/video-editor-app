@@ -101,30 +101,6 @@
   line-height: 1.4;
   color: var(--text-muted);
 }
-.question {
-  margin-top: 22px;
-  font-size: 13px;
-  line-height: 1.45;
-  text-wrap: balance;
-  color: var(--text-muted);
-}
-.switch {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  margin-top: 10px;
-}
-.failed {
-  margin-top: 10px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-  text-wrap: pretty;
-  color: var(--danger);
-}
 /* As the terms line of the upload card: Japanese wraps at a phrase,
  * Korean between words. */
 .inner:lang(ja) {
@@ -140,8 +116,5 @@
   }
   .panel {
     min-height: 480px;
-  }
-  .switch {
-    width: auto;
   }
 }

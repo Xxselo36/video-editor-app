@@ -10,6 +10,7 @@ import { fmtCount } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
 import { minimumCharge } from "@/lib/minutes";
 import { AppPage } from "@/components/AppPage";
+import { OtherAddress } from "@/components/auth/OtherAddress";
 import { EMPTY_TINT } from "@/components/EmptyState";
 import { PageTitle } from "@/components/PageTitle";
 import { useInShell } from "@/components/shell/useShell";
@@ -62,6 +63,7 @@ function AccessCard({ me }: { me: Me }) {
         <div>
           <h2 className={HEADLINE}>{t("app.access.title")}</h2>
           <p className="mt-2 max-w-[65ch] text-pretty text-sm leading-relaxed text-[var(--text-body)]">{t("app.access.body")}</p>
+          <OtherAddress />
         </div>
       </div>
     );
