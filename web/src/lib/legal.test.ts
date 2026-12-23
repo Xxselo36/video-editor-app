@@ -129,8 +129,9 @@ describe("the legal pages' words", () => {
       vi.stubEnv("NEXT_PUBLIC_AUTH_TEST", auth);
       vi.stubEnv("NEXT_PUBLIC_BILLING_ENABLED", plans);
       const { BETA_DE, BETA_EN } = await import("@/app/terms/BetaTerms");
-      const pages = await Promise.all([import("@/app/privacy/page"), import("@/app/data/page"), import("@/app/imprint/page")]);
-      for (const text of [BETA_DE, BETA_EN, ...pages.map((p) => p.default())]) {
+      const { DataText } = await import("@/app/data/DataText");
+      const pages = await Promise.all([import("@/app/privacy/page"), import("@/app/imprint/page")]);
+      for (const text of [BETA_DE, BETA_EN, DataText(), ...pages.map((p) => p.default())]) {
         const html = renderToStaticMarkup(text);
         // (The compiler drops a space before a multi-line text with an
         // entity in it.)

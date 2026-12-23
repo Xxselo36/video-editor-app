@@ -33,7 +33,7 @@ VERSION = "2026-12-23"
 
 # The path of the page "Wo deine Daten liegen" (texts-rules.md 4.2: where
 # the servers are, how the data is protected, which formats there are):
-# web/src/app/data/page.tsx.
+# web/src/app/data/DataText.tsx.
 DATA_PAGE = "/data"
 # What a project is stored as (jobs.data, backend/pg.py).
 DATA_FORMAT = "JSON"

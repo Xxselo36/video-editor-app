@@ -964,7 +964,7 @@ aus 7.5 gelten).
   Impressum, der Datenschutzerklärung und den AGB.
 - **Server umziehen** (andere Region bei Railway oder Cloudflare, ein anderer
   Anbieter als Modal): am selben Tag die Seite „Wo deine Daten liegen“
-  ändern (`web/src/app/data/page.tsx`). Wo sie stehen, zeigt der Workflow
+  ändern (`web/src/app/data/DataText.tsx`). Wo sie stehen, zeigt der Workflow
   „Ops inspect“ (Actions) unter „places“.
 
 ---
