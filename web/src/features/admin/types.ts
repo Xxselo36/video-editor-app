@@ -255,6 +255,7 @@ export type Case = {
   /** Which contracts withdraw_now can be about. */
   orders: { order_id: string; label: string; user_id: string }[];
   handled_at: string | null;
+  /** The id of the owner's account, or "system". */
   handled_by: string | null;
   note: string | null;
 };

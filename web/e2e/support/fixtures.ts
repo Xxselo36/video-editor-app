@@ -313,6 +313,8 @@ const SHARED = ["reset", "env", "clear", "users", "beta", "spend", "failures", "
 
 /** The owner of the closed beta (Stub.closedBeta): signedIn(page, OWNER). */
 export const OWNER = { id: "owner", email: "e2e-owner@example.com" } as const;
+/** Its switches; they stay on when plans are sold. */
+const CLOSED_BETA = { CLEO_ACCESS_GATE: "on", CLEO_COST_GUARD: "on", CLEO_OWNER_EMAILS: OWNER.email } as const;
 
 export class Stub {
   /** The test changed what holds for the whole stub. */
@@ -380,16 +382,13 @@ export class Stub {
    * closedBeta({ CLEO_ACCESS_GATE: "shadow" }), closedBeta({ CLEO_BETA_MINUTES: 4 }).
    */
   async closedBeta(env: StubConfig["env"] = {}): Promise<void> {
-    await this.config({
-      reset: true,
-      env: { CLEO_ACCESS_GATE: "on", CLEO_COST_GUARD: "on", CLEO_OWNER_EMAILS: OWNER.email, ...env },
-    });
+    await this.config({ reset: true, env: { ...CLOSED_BETA, ...env } });
   }
 
   /**
    * Plans for sale in this test, as they will be: billing on with a live key,
-   * uploads only with a plan, OWNER the owner, and nobody and nothing else on
-   * the stub (call it before seeding). `what` adds customers and cases, or
+   * uploads only with a plan (or the beta's minutes), OWNER the owner, and
+   * nobody and nothing else on the stub (call it before seeding). `what` adds customers and cases, or
    * lets something fail: selling({ cases: ["late"] }), selling({ mail: { down:
    * true } }), selling({ env: { CLEO_SALE_PAUSED: 1 } }). Later changes in the
    * same test: config({ selling: … }) without `on`.
@@ -397,7 +396,7 @@ export class Stub {
   async selling(what: StubSelling = {}): Promise<SellingNow> {
     const { selling } = await this.config({
       reset: true,
-      env: { CLEO_COST_GUARD: "on", CLEO_OWNER_EMAILS: OWNER.email },
+      env: CLOSED_BETA,
       selling: { on: true, ...what, env: { CLEO_BILLING_ENFORCE: 1, ...what.env } },
     });
     return selling;
@@ -546,10 +545,15 @@ export async function signedInCustomer(
  * drops them silently, and the page's own error listeners never see them.
  * A request that really failed (refused by CORS, no connection) reads the
  * same but has a requestfailed event with the reason: it still counts
- * (pageErrors below). The URL such an error names, without its scheme
- * (Playwright cuts a line without a stack at its first colon), else null.
+ * (pageErrors below). The same goes for a chunk a page being left still
+ * asks for ("Failed to load chunk <path> from module …"): one that is
+ * missing has an answer that says so. The URL such an error names, without
+ * its scheme (Playwright cuts a line without a stack at its first colon),
+ * else null.
  */
-function unansweredFetch(e: Error): string | null {
+function unanswered(e: Error): string | null {
+  const chunk = /^Failed to load chunk (\/\S+) from module /.exec(e.message)?.[1];
+  if (chunk) return withoutScheme(WEB) + chunk;
   const first = (e.stack || e.message).split("\n")[0];
   return /(\/[^\s/]+\/\S*) due to access control checks\.$/.exec(first)?.[1] ?? null;
 }
@@ -572,19 +576,22 @@ export const test = base.extend<Fixtures>({
   pageErrors: [
     async ({ page }, use) => {
       const errors: string[] = [];
-      const unanswered: string[] = [];
+      const urls: string[] = [];
       const failed = new Set<string>();
       page.on("pageerror", (e) => {
-        const url = unansweredFetch(e);
+        const url = unanswered(e);
         if (url === null) errors.push(e.message);
-        else if (!isPrefetch(url)) unanswered.push(url);
+        else if (!isPrefetch(url)) urls.push(url);
       });
       page.on("requestfailed", (r) => {
         if (!r.failure()?.errorText.includes("cancelled")) failed.add(withoutScheme(r.url()));
       });
+      page.on("response", (r) => {
+        if (r.status() >= 400 && r.url().includes("/_next/static/")) failed.add(withoutScheme(r.url()));
+      });
       await use(errors);
       // (Judged now: the reason comes after the error.)
-      errors.push(...unanswered.filter((url) => failed.has(url)).map((url) => `${url}: the request failed`));
+      errors.push(...urls.filter((url) => failed.has(url)).map((url) => `${url}: the request failed`));
       expect(errors, "uncaught errors on the page").toEqual([]);
     },
     { auto: true },

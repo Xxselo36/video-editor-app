@@ -1,0 +1,36 @@
+"use client";
+/**
+ * window.__selling: the calls of the order page, the forms and the owner's
+ * list, as those pages make them (sign-in, CORS and all). The text is what
+ * the pages would go by: is anything for sale, who is signed in, which ways
+ * out of a contract are shown.
+ */
+import { useEffect } from "react";
+import * as owner from "@/features/admin/contracts";
+import { refreshMe, useBillingConfig, useMe } from "@/lib/account";
+import { newToken } from "@/lib/selling/ask";
+import * as forms from "@/lib/selling/forms";
+import * as orders from "@/lib/selling/orders";
+import { useWaysOut } from "@/lib/selling/waysOut";
+
+const calls = { ...orders, ...forms, ...owner, newToken, refreshMe };
+
+declare global {
+  interface Window {
+    __selling?: typeof calls;
+  }
+}
+
+export default function SellingCalls() {
+  const config = useBillingConfig();
+  const { me } = useMe();
+  const ways = useWaysOut();
+  useEffect(() => {
+    window.__selling = calls;
+  }, []);
+  return (
+    <pre data-testid="selling-state">
+      {JSON.stringify({ enabled: config?.enabled ?? null, sale: config?.sale ?? null, user: me?.user?.id ?? null, ways }, null, 1)}
+    </pre>
+  );
+}
