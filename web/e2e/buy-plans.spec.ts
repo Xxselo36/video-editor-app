@@ -7,7 +7,7 @@ import { fmtCents, contractDayShort } from "../src/lib/selling/format";
 import { chooseFile, horizontalOverflow, LANGS } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
-import { meOf, moved, PHONE, read, SALE, saleOf, speak } from "./support/selling";
+import { meOf, moved, PHONE, read, SALE, saleOf, speak, tappable } from "./support/selling";
 
 /** Also in the build of the closed beta, which has no word about plans. */
 const BETA_TOO = { tag: [...PHONE.tag, "@auth", "@editor-v2"] };
@@ -240,6 +240,32 @@ test.describe("every way to a plan", () => {
     await page.goto("/app/new");
     await expect(page.getByRole("link", { name: "Dein Tarif startet gleich" })).toHaveAttribute("href", "/app/account");
     await expect(page.getByRole("main")).not.toContainText("Wähle einen Tarif");
+  });
+
+  test("a video picked while a plan is ordered: nobody is asked to choose one, the dialog says how it stands", PHONE, async ({ page, stub }) => {
+    await stub.selling();
+    await speak(page, "de");
+    const picked = async () => {
+      await page.goto("/app/new");
+      await expect(page.getByTestId("start-minutes")).toBeVisible();
+      await chooseFile(page, { name: "urlaub.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(50_000, 1) });
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).not.toContainText("Wähle einen Tarif");
+      return dialog;
+    };
+    await signedInCustomer(page, stub, "paid", { id: "paid" });
+    const paid = await picked();
+    await expect(paid).toHaveAccessibleName("Dein Tarif startet gleich");
+    await expect(paid).toContainText("Deine Zahlung ist da. Versuch es in einem Moment noch einmal.");
+    await paid.getByRole("link", { name: "Zum Konto" }).click();
+    await expect(page).toHaveURL(`${WEB}/app/account`);
+    await signedInCustomer(page, stub, "open");
+    const open = await picked();
+    await expect(open).toHaveAccessibleName("Deine Bestellung ist noch nicht bezahlt");
+    await tappable(...(await open.getByRole("link").or(open.getByRole("button")).all()));
+    await open.getByRole("link", { name: "Zur Bestellung" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bestellt, noch nicht bezahlt");
   });
 
   test("too few minutes for a video lead to a bigger plan, if there is one", SALE, async ({ page, stub }) => {
