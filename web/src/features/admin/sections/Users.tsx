@@ -122,7 +122,16 @@ function UserName({ user }: { user: UserRow }) {
   const { t } = useStrings();
   const { myId } = useDashboard();
   if (user.id === myId) return t("you");
-  return user.email ?? t("noEmail");
+  if (!user.email) return t("noEmail");
+  // Too long for its column it goes on after the "@", not with its last letter.
+  const domain = user.email.lastIndexOf("@") + 1;
+  return (
+    <>
+      {user.email.slice(0, domain)}
+      <wbr />
+      {user.email.slice(domain)}
+    </>
+  );
 }
 
 function Badges({ user, waits }: { user: UserRow; waits: boolean }) {
