@@ -9,9 +9,9 @@
 import type { Page } from "@playwright/test";
 import { contractDayShort, contractToday } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
-import { cancelLink, contractOf, inLanguage, meOf, openKnown, PHONE, SALE, tappable, visit, withdrawLink } from "./support/contract";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, signedInCustomer, test, testEmail, type CustomerState, type Stub } from "./support/fixtures";
+import { cancelLink, contractOf, meOf, openKnown, PHONE, SALE, speak, tappable, visit, withdrawLink } from "./support/selling";
 
 const main = (page: Page) => page.getByRole("main");
 const plan = (page: Page) => page.getByTestId("account-plan");
@@ -24,7 +24,7 @@ const day = (at: string | null) => contractDayShort(at, "de");
 /** A customer in this state, in front of their account in German. */
 async function account(page: Page, stub: Stub, state: CustomerState, days?: number) {
   const user = await signedInCustomer(page, stub, state, { days });
-  await inLanguage(page, "de");
+  await speak(page, "de");
   await openKnown(page, "/app/account", { signedIn: true });
   return user;
 }
@@ -133,7 +133,7 @@ test("an order that isn't paid, or whose plan hasn't started, isn't shown as a p
 test("no contract any more, or never one: a plan to choose, and the old papers", SALE, async ({ page, stub }) => {
   for (const state of ["former", "withdrawn"] as const) {
     await signedInCustomer(page, stub, state, { id: state });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await openKnown(page, "/app/account", { signedIn: true });
     await expect(plan(page).getByRole("heading", { name: "Noch kein Tarif" })).toBeVisible();
     await expect(plan(page).getByRole("link", { name: "Tarif wählen" })).toHaveAttribute("href", "/pricing");
@@ -181,7 +181,7 @@ test("a file that doesn't come, a portal that doesn't open, an account that does
 test("the closed beta's minutes stand beside a plan, and the owner's account needs none", SALE, async ({ page, stub }) => {
   const user = await signedInCustomer(page, stub, "active", { days: 7 });
   await stub.approve(user.email);
-  await inLanguage(page, "de");
+  await speak(page, "de");
   await openKnown(page, "/app/account", { signedIn: true });
   const { access } = await meOf(stub, user);
   expect(access?.beta?.active).toBe(true);
@@ -197,7 +197,7 @@ test("the closed beta's minutes stand beside a plan, and the owner's account nee
 
 test("in English, for every language but German", SALE, async ({ page, stub }) => {
   const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
-  await inLanguage(page, "es");
+  await speak(page, "es");
   await openKnown(page, "/app/account", { signedIn: true });
   await expect(own(page).getByRole("heading", { name: "Your contract" })).toBeVisible();
   await expect(own(page)).toHaveAttribute("lang", "en");
@@ -212,7 +212,7 @@ test("in English, for every language but German", SALE, async ({ page, stub }) =
 
 test("on the narrowest phone nothing slides sideways", SALE, async ({ page, stub }) => {
   await signedInCustomer(page, stub, "smaller", { days: 7 });
-  await inLanguage(page, "de");
+  await speak(page, "de");
   await page.setViewportSize({ width: 320, height: 640 });
   await openKnown(page, "/app/account", { signedIn: true });
   await expect(files(page)).toHaveCount(2);

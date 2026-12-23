@@ -1,30 +1,26 @@
 /**
  * The card on top of the account (components/billing/OrderCard): how an order
- * stands after paying, what is left to do, and how it goes on by itself. Seen
- * alone at /__test__/order-card, in the app shell as the account has it.
+ * stands after paying, what is left to do, and how it goes on by itself, with
+ * the plan's own card below it. The account around it: contract-account.spec.
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { minutesOf } from "../src/lib/access";
-import { contractDay, contractDayShort, contractTime, fmtCents } from "../src/lib/selling/format";
+import { contractDayShort, contractMoment, fmtCents } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testEmail } from "./support/fixtures";
-import { atStripe, meOf, moved, order, read, speak } from "./support/selling";
+import { atStripe, meOf, moved, order, PHONE, read, SALE, speak } from "./support/selling";
 
-const TAG = { tag: "@selling" };
-/** The ones a phone depends on: also on an iPhone's WebKit. */
-const PHONE = { tag: ["@selling", "@safari"] };
-
-/** Where the account's card is, and as Stripe sends people back to it. */
-const ACCOUNT = "/__test__/order-card";
+const ACCOUNT = "/app/account";
+/** As Stripe sends people back to it. */
 const PAID = `${ACCOUNT}?billing=success`;
 
 const card = (page: Page) => page.getByTestId("message-card");
 const title = (page: Page) => card(page).getByRole("heading");
-/** Below the card: the account knows the plan, too. */
-const below = (page: Page) => page.getByTestId("below-the-card");
+/** Below the card: the plan the account has. */
+const plan = (page: Page) => page.getByTestId("account-plan").getByRole("heading");
 
 test("from the payment to the running plan: it follows by itself, and says what one has", PHONE, async ({ page, stub }) => {
   await stub.selling();
@@ -45,11 +41,11 @@ test("from the payment to the running plan: it follows by itself, and says what 
   await expect(card(page)).toContainText(
     `You have ${minutesOf(me)!.left} minutes until ${until}. Your contract is in your email and further down in your account.`,
   );
-  await expect(below(page)).toHaveText("pro");
+  await expect(plan(page)).toHaveText("Pro");
   await expect(card(page).getByRole("link", { name: "Upload video" })).toHaveAttribute("href", "/app/new");
   // It was news once.
   await page.reload();
-  await expect(below(page)).toHaveText("pro");
+  await expect(plan(page)).toHaveText("Pro");
   await expect(card(page)).toHaveCount(0);
 });
 
@@ -86,7 +82,7 @@ test("the contract's mail is stuck: saved as a file, the plan starts at once", P
   await expect(card(page)).toBeFocused();
 });
 
-test("back from Stripe before the server knows: it checks, and after a minute says what it knows", TAG, async ({ page, stub }) => {
+test("back from Stripe before the server knows: it checks, and after a minute says what it knows", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "open", { plan: "pro" });
   await page.clock.install();
@@ -117,11 +113,11 @@ test("an order that waits: paid from the account, and over when nobody pays", PH
   await expect(card(page)).toContainText("You owe nothing. If you paid just now, you get everything back.");
   // Known to the account from then on.
   await page.reload();
-  await expect(below(page)).toBeVisible();
+  await expect(plan(page)).toHaveText("No plan yet");
   await expect(card(page)).toHaveCount(0);
 });
 
-test("the button says no when the order has ended a moment ago", TAG, async ({ page, stub }) => {
+test("the button says no when the order has ended a moment ago", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "open", { plan: "pro" });
   await page.goto(ACCOUNT);
@@ -142,16 +138,13 @@ test("a bigger plan waits for the bank: approved on its page, and then it runs",
   await stub.selling();
   const user = await signedInCustomer(page, stub, "asking");
   const { order: waits, contract } = await meOf(stub, user);
-  const said = (key: "due" | "until") =>
-    key === "due"
-      ? fmtCents(waits!.due, "en")
-      : `${contractDay(waits!.pay_until, "en")}, ${contractTime(waits!.pay_until, "en")}`;
   await page.goto(ACCOUNT);
   await expect(title(page)).toHaveText("Your change is waiting for the payment");
   await expect(card(page)).toContainText(
     read(
-      `${said("due")} is due today for ${waits!.plan_name}; usually only your bank's approval is missing. ` +
-        `If that doesn't happen by ${said("until")}, your plan stays ${contract!.plan_name} and you owe nothing for the change.`,
+      `${fmtCents(waits!.due, "en")} is due today for ${waits!.plan_name}; usually only your bank's approval is missing. ` +
+        `If that doesn't happen by ${contractMoment(waits!.pay_until, "en")}, your plan stays ${contract!.plan_name} ` +
+        "and you owe nothing for the change.",
     ),
   );
   await card(page).getByRole("button", { name: "Approve payment" }).click();
@@ -160,10 +153,10 @@ test("a bigger plan waits for the bank: approved on its page, and then it runs",
   await expect(page.getByText("Invoice paid")).toBeVisible();
   await page.goto(ACCOUNT);
   // (What was paid is only told to whoever is there before it is through.)
-  await expect(below(page)).toHaveText(waits!.plan);
+  await expect(plan(page)).toHaveText(waits!.plan_name);
 });
 
-test("nobody approved it in time: the old plan goes on, and it can be tried again", TAG, async ({ page, stub, context }) => {
+test("nobody approved it in time: the old plan goes on, and it can be tried again", SALE, async ({ page, stub, context }) => {
   await stub.selling();
   const user = await signedInCustomer(page, stub, "asking");
   const { contract } = await meOf(stub, user);
@@ -185,7 +178,7 @@ test("nobody approved it in time: the old plan goes on, and it can be tried agai
   await expect(page.getByRole("link", { name: /^Continue with/ })).toBeVisible();
 });
 
-test("Stripe hasn't answered to a change yet: it is on its way", TAG, async ({ page, stub }) => {
+test("Stripe hasn't answered to a change yet: it is on its way", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
   await page.goto("/app/account/plan?plan=starter");
@@ -198,7 +191,7 @@ test("Stripe hasn't answered to a change yet: it is on its way", TAG, async ({ p
   await expect(card(page)).toContainText("This takes a moment. There is nothing you need to do.");
 });
 
-test("in German the card speaks German, the times as Germans write them", TAG, async ({ page, stub }) => {
+test("in German the card speaks German, the times as Germans write them", SALE, async ({ page, stub }) => {
   await stub.selling();
   const user = await signedInCustomer(page, stub, "asking");
   const { order: waits, contract } = await meOf(stub, user);
@@ -208,26 +201,26 @@ test("in German the card speaks German, the times as Germans write them", TAG, a
   await expect(card(page)).toContainText(
     read(
       `Für ${waits!.plan_name} sind heute ${fmtCents(waits!.due, "de")} fällig, meist fehlt nur die Freigabe deiner Bank. Passiert das bis ` +
-        `${contractDay(waits!.pay_until, "de")}, ${contractTime(waits!.pay_until, "de")} Uhr nicht, bleibt dein Tarif ${contract!.plan_name} ` +
+        `${contractMoment(waits!.pay_until, "de")} nicht, bleibt dein Tarif ${contract!.plan_name} ` +
         "und du schuldest für den Wechsel nichts.",
     ),
   );
 });
 
-test("nothing to say, no card: a running plan, no order at all, billing off", TAG, async ({ page, stub }) => {
+test("nothing to say, no card: a running plan, no order at all, billing off", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "active", { plan: "pro" });
   await page.goto(ACCOUNT);
-  await expect(below(page)).toHaveText("pro");
+  await expect(plan(page)).toHaveText("Pro");
   await expect(card(page)).toHaveCount(0);
   expect(await moved(page)).toBeLessThan(0.05);
   await signedIn(page, { id: "new", email: testEmail("new") });
   // (An address somebody kept: the server knows of no payment.)
   await page.goto(PAID);
-  await expect(below(page)).toBeVisible();
+  await expect(plan(page)).toHaveText("No plan yet");
   await expect(card(page)).toHaveCount(0);
   await stub.config({ reset: true });
   await page.goto(PAID);
-  await expect(below(page)).toBeVisible();
+  await expect(page.getByTestId("account-access")).toBeVisible();
   await expect(card(page)).toHaveCount(0);
 });

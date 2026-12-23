@@ -9,9 +9,9 @@
 import type { Locator, Page, Route } from "@playwright/test";
 import { contractDay, contractToday, fmtCents } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
-import { contractOf, inLanguage, meOf, PHONE, SALE, serverDay, tappable, visit } from "./support/contract";
 import { API } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
+import { contractOf, meOf, PHONE, SALE, serverDay, speak, tappable, visit } from "./support/selling";
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
 const cancelForm = (page: Page) => page.getByTestId("cancel-form");
@@ -43,7 +43,7 @@ test.beforeEach(({ stub }) => stub.selling());
 test.describe("cancelling, signed in", () => {
   test("everything is there already: one click, and it has arrived", PHONE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     const contract = await contractOf(stub, user);
     await visit(page, "/cancel");
     const form = cancelForm(page);
@@ -87,7 +87,7 @@ test.describe("cancelling, signed in", () => {
 
   test("for good cause it needs a reason, and we look at it", SALE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/cancel");
     const form = cancelForm(page);
     await form.getByLabel("Außerordentlich, aus wichtigem Grund").check();
@@ -108,7 +108,7 @@ test.describe("cancelling, signed in", () => {
 
   test("on a day of one's own: from today on, and it runs and is paid until then", PHONE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/cancel");
     const form = cancelForm(page);
     await form.getByLabel("Ende des Vertrags").selectOption({ label: "An einem Datum" });
@@ -133,7 +133,7 @@ test.describe("cancelling, signed in", () => {
 
   test("an order nobody has paid ends at once, and nothing is owed", SALE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "open");
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/cancel");
     await expect(cancelForm(page)).toContainText("CleoCuts Pro, bestellt am ");
     // Nobody has told us a name: who is signed in is enough.
@@ -147,7 +147,7 @@ test.describe("cancelling, signed in", () => {
 
   test("an account without any contract is told so", SALE, async ({ page }) => {
     await signedIn(page, { email: testEmail() });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/cancel");
     const form = cancelForm(page);
     await expect(form).toContainText("CleoCuts-Abo, monatlich");
@@ -161,7 +161,7 @@ test.describe("cancelling, signed in", () => {
 test.describe("withdrawing, signed in", () => {
   test("the plan is over at once, and the receipt names the sum that goes back", PHONE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     const contract = await contractOf(stub, user);
     await visit(page, "/withdraw");
     await expect(title(page)).toHaveText("Vertrag widerrufen");
@@ -186,7 +186,7 @@ test.describe("withdrawing, signed in", () => {
 
   test("of several one has to be picked, and each says what it means", PHONE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "changed", { days: 7 }); // from Pro to Studio
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/withdraw");
     const form = withdrawForm(page);
     const [change, whole] = [form.getByLabel(/^Wechsel zu CleoCuts Studio/), form.getByLabel(/^CleoCuts Pro, bestellt am/)];
@@ -209,7 +209,7 @@ test.describe("withdrawing, signed in", () => {
 
   test("a booked smaller plan is taken back from the account", PHONE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/app/account");
     await page.getByRole("link", { name: "Wechsel zurücknehmen" }).click({ timeout: 30_000 });
     await expect(title(page)).toHaveText("Vertrag widerrufen");
@@ -229,7 +229,7 @@ test.describe("withdrawing, signed in", () => {
 
   test("too late: it arrives all the same, and somebody looks at it", SALE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 20 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/withdraw");
     await go(page, "Widerruf bestätigen").click();
     await expect(title(page)).toHaveText("Widerruf eingegangen");
@@ -242,7 +242,7 @@ test.describe("signed out", () => {
   test("both forms take a name and an address, and say the same whoever it is", PHONE, async ({ page, stub }) => {
     const customer = testAccount("customer");
     await stub.selling({ customers: [{ id: customer, state: "active", days: 7 }] });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     const said: Record<string, string[]> = { "/cancel": [], "/withdraw": [] };
     for (const email of [testEmail("customer"), testEmail("stranger")]) {
       for (const path of ["/cancel", "/withdraw"] as const) {
@@ -272,7 +272,7 @@ test.describe("signed out", () => {
 
   test("what is wrong is said at its field, and the first one takes the focus", PHONE, async ({ page }) => {
     const posts = sent(page, "/contract/cancel");
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/cancel");
     const form = cancelForm(page);
     await go(page, "Jetzt kündigen").click();
@@ -299,7 +299,7 @@ test.describe("signed out", () => {
 test.describe("when it doesn't go through", () => {
   /** Signed out, with the form filled in. */
   async function filled(page: Page) {
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/cancel");
     await cancelForm(page).getByLabel("Name", { exact: true }).fill("Lena Beispiel");
     await cancelForm(page).getByLabel("E-Mail für die Bestätigung").fill(testEmail());
@@ -377,7 +377,7 @@ test.describe("when it doesn't go through", () => {
 test.describe("while something isn't known", () => {
   test("an account that is slow to answer never takes away what is typed", SALE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     let answer = () => {};
     const later = new Promise<void>((r) => (answer = r));
     await page.route(`${API}/me`, async (route) => {
@@ -402,7 +402,7 @@ test.describe("while something isn't known", () => {
 
   test("a server that doesn't say what it sells keeps nobody in a contract", PHONE, async ({ page }) => {
     await page.route(`${API}/billing/config`, (r) => r.abort());
-    await inLanguage(page, "de");
+    await speak(page, "de");
     for (const path of ["/cancel", "/withdraw"]) {
       await visit(page, path);
       const form = path === "/cancel" ? cancelForm(page) : withdrawForm(page);
@@ -417,7 +417,7 @@ test.describe("while something isn't known", () => {
 
 test("in any other language they are in English, with the server's words in English too", SALE, async ({ page, stub }) => {
   const user = await signedInCustomer(page, stub, "active", { days: 7 });
-  await inLanguage(page, "fr");
+  await speak(page, "fr");
   await visit(page, "/cancel");
   await expect(title(page)).toHaveText("Cancel contract");
   const { ordered_at } = await contractOf(stub, user);
@@ -433,7 +433,7 @@ test("in any other language they are in English, with the server's words in Engl
 
 test("on the narrowest phone nothing slides sideways, and everything can be tapped", SALE, async ({ page, stub }) => {
   const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
-  await inLanguage(page, "de");
+  await speak(page, "de");
   await page.setViewportSize({ width: 320, height: 640 });
   await visit(page, "/cancel");
   await cancelForm(page).getByLabel("Außerordentlich, aus wichtigem Grund").check();

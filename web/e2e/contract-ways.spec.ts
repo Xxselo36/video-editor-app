@@ -7,9 +7,9 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { horizontalOverflow } from "./support/app";
-import { cancelLink, inLanguage, openKnown, PHONE, SALE, tappable, visit, withdrawLink } from "./support/contract";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testEmail } from "./support/fixtures";
+import { cancelLink, openKnown, PHONE, SALE, speak, tappable, visit, withdrawLink } from "./support/selling";
 
 const footer = (page: Page) => page.locator("footer");
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -23,7 +23,7 @@ test.describe("while plans are sold", () => {
   test.beforeEach(({ stub }) => stub.selling());
 
   test("signed out, both stand in the footer of every page, each a click from its form", PHONE, async ({ page }) => {
-    await inLanguage(page, "de");
+    await speak(page, "de");
     for (const path of ["/", "/de", "/pricing", "/sign-in", "/imprint", "/privacy", "/terms", "/data", "/gibt-es-nicht"]) {
       await visit(page, path);
       const [cancel, withdraw] = [cancelLink(footer(page)), withdrawLink(footer(page))];
@@ -57,7 +57,7 @@ test.describe("while plans are sold", () => {
 
   test("whoever has ordered has both in the app and in the settings", PHONE, async ({ page, stub }) => {
     await signedInCustomer(page, stub, "active", { days: 7 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     for (const path of ["/app", "/app/account", "/"]) {
       await visit(page, path);
       await expect(cancelLink(footer(page)), path).toBeVisible({ timeout: 30_000 });
@@ -75,7 +75,7 @@ test.describe("while plans are sold", () => {
 
   test("an order that isn't paid yet is a contract too", SALE, async ({ page, stub }) => {
     await signedInCustomer(page, stub, "open");
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/app/settings");
     await expect(cancelLink(legal(page))).toBeVisible();
     await standsOut(withdrawLink(legal(page)));
@@ -83,7 +83,7 @@ test.describe("while plans are sold", () => {
 
   test("after the last day withdrawing is one more link, no button any more", SALE, async ({ page, stub }) => {
     await signedInCustomer(page, stub, "active", { days: 20 });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     await visit(page, "/app");
     await expect(cancelLink(footer(page))).toBeVisible({ timeout: 30_000 });
     await isPlain(withdrawLink(footer(page)));
@@ -97,7 +97,7 @@ test.describe("while plans are sold", () => {
 
   test("whoever never ordered isn't told of a contract", SALE, async ({ page }) => {
     await signedIn(page, { email: testEmail() });
-    await inLanguage(page, "de");
+    await speak(page, "de");
     for (const path of ["/", "/imprint", "/app", "/app/settings", "/app/account"]) {
       await openKnown(page, path, { signedIn: true });
       await expect(page.getByRole("link", { name: /kündigen|widerrufen/i }), path).toHaveCount(0);
@@ -130,7 +130,7 @@ test.describe("while plans are sold", () => {
 
 test("before plans are sold there is none of it: no link, no form, no page about the data", PHONE, async ({ page, stub }) => {
   await stub.closedBeta();
-  await inLanguage(page, "de");
+  await speak(page, "de");
   const NOTHING = /kündigen|widerrufen|Wo deine Daten liegen/i;
   for (const path of ["/", "/de", "/imprint", "/terms", "/privacy", "/sign-in"]) {
     await openKnown(page, path, { signedIn: false });

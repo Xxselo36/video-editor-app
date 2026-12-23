@@ -7,17 +7,14 @@ import { fmtCents, contractDayShort } from "../src/lib/selling/format";
 import { chooseFile, horizontalOverflow, LANGS } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
-import { meOf, moved, read, sale, speak } from "./support/selling";
+import { meOf, moved, PHONE, read, SALE, saleOf, speak } from "./support/selling";
 
-const TAG = { tag: "@selling" };
-/** The ones a phone depends on: also on an iPhone's WebKit. */
-const PHONE = { tag: ["@selling", "@safari"] };
 /** Also in the build of the closed beta, which has no word about plans. */
 const BETA_TOO = { tag: [...PHONE.tag, "@auth", "@editor-v2"] };
 
 test("three plans, one choice, one button, and from there through a new account to the order", PHONE, async ({ page, stub }) => {
   await stub.selling();
-  const { plans, notes } = await sale(stub);
+  const { plans, notes } = await saleOf(stub);
   await page.goto("/pricing");
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("Everything included. You pick the minutes.");
@@ -64,7 +61,7 @@ test("three plans, one choice, one button, and from there through a new account 
   await expect(main.getByRole("link", { name: "Continue with Studio" })).toHaveAttribute("href", "/pricing/order?plan=studio");
 });
 
-test("the list works with the keyboard alone, and shows where it is", TAG, async ({ page, stub }, info) => {
+test("the list works with the keyboard alone, and shows where it is", SALE, async ({ page, stub }, info) => {
   test.skip(info.project.name !== "desktop", "a keyboard");
   await stub.selling();
   await signedIn(page, { email: testEmail() });
@@ -84,7 +81,7 @@ test("the list works with the keyboard alone, and shows where it is", TAG, async
   await expect(page).toHaveURL(`${WEB}/pricing/order?plan=studio`);
 });
 
-test("nothing moves when the plans arrive", TAG, async ({ page, stub }) => {
+test("nothing moves when the plans arrive", SALE, async ({ page, stub }) => {
   await stub.selling();
   let arrive = () => {};
   const late = new Promise<void>((resolve) => (arrive = resolve));
@@ -104,7 +101,7 @@ test("nothing moves when the plans arrive", TAG, async ({ page, stub }) => {
   expect(await moved(page)).toBeLessThan(0.01);
 });
 
-test("a small phone shows all of it in every language, without scrolling sideways", TAG, async ({ page, stub }, info) => {
+test("a small phone shows all of it in every language, without scrolling sideways", SALE, async ({ page, stub }, info) => {
   test.skip(info.project.name !== "desktop", "once is enough: the size is set here");
   await stub.selling();
   await page.setViewportSize({ width: 320, height: 568 });
@@ -123,7 +120,7 @@ test("a small phone shows all of it in every language, without scrolling sideway
 
 test("while selling is paused the plans can be read, and nothing can be ordered", PHONE, async ({ page, stub }) => {
   await stub.selling({ env: { CLEO_SALE_PAUSED: 1 } });
-  const { plans } = await sale(stub);
+  const { plans } = await saleOf(stub);
   await page.goto("/pricing");
   const main = page.getByRole("main");
   await expect(main).toContainText("We aren't selling plans at the moment. If you already have one, it goes on as normal.");
@@ -132,7 +129,7 @@ test("while selling is paused the plans can be read, and nothing can be ordered"
   await expect(main.getByRole("link")).toHaveCount(0);
 });
 
-test("a customer's own plan can't be picked, the others lead to a change", TAG, async ({ page, stub }) => {
+test("a customer's own plan can't be picked, the others lead to a change", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "active", { plan: "pro" });
   await page.goto("/pricing");
@@ -146,7 +143,7 @@ test("a customer's own plan can't be picked, the others lead to a change", TAG, 
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Wechsel zu CleoCuts Starter");
 });
 
-test("a booked smaller plan can't be picked either, and says from when on it holds", TAG, async ({ page, stub }) => {
+test("a booked smaller plan can't be picked either, and says from when on it holds", SALE, async ({ page, stub }) => {
   await stub.selling();
   const user = await signedInCustomer(page, stub, "smaller", { plan: "pro" });
   const { change } = (await meOf(stub, user)).contract!;
@@ -158,7 +155,7 @@ test("a booked smaller plan can't be picked either, and says from when on it hol
   await expect(page.getByRole("link", { name: "Weiter mit Studio" })).toBeVisible();
 });
 
-test("the server can't be reached: it says so, and tries again", TAG, async ({ page, stub }) => {
+test("the server can't be reached: it says so, and tries again", SALE, async ({ page, stub }) => {
   await stub.selling();
   await page.route(`${API}/billing/config`, (route) => route.abort());
   await page.goto("/pricing");
@@ -185,7 +182,7 @@ test("while nothing is sold it says so, and no other address knows of a plan", B
 });
 
 test.describe("every way to a plan", () => {
-  test("an account without one is led to the plans, and with an order that waits to that", TAG, async ({ page, stub }) => {
+  test("an account without one is led to the plans, and with an order that waits to that", SALE, async ({ page, stub }) => {
     await stub.selling();
     await signedIn(page, { email: testEmail() });
     await page.goto("/app/new");
@@ -198,7 +195,7 @@ test.describe("every way to a plan", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bestellt, noch nicht bezahlt");
   });
 
-  test("too few minutes for a video lead to a bigger plan, if there is one", TAG, async ({ page, stub }) => {
+  test("too few minutes for a video lead to a bigger plan, if there is one", SALE, async ({ page, stub }) => {
     await stub.selling();
     // (The page doesn't know how long it is: the server says no.)
     const refused = async () => {

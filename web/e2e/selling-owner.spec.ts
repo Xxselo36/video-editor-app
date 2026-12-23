@@ -14,10 +14,7 @@ import { contractDayShort, contractToday, fmtCents } from "../src/lib/selling/fo
 import { horizontalOverflow, LANG_KEY } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail, type Stub, type StubSelling } from "./support/fixtures";
-
-const TAG = { tag: "@selling" };
-/** … and on WebKit as an iPhone: the owner's phone. */
-const PHONE = { tag: ["@selling", "@safari"] };
+import { PHONE, SALE } from "./support/selling";
 
 const section = (page: Page) => page.getByTestId("admin-contracts");
 const cases = (page: Page) => page.getByTestId("admin-case");
@@ -157,7 +154,7 @@ test.describe("the contracts", () => {
     expect(Math.abs((await warnings.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
   });
 
-  test("in English for an app in another language than German", TAG, async ({ page, stub }) => {
+  test("in English for an app in another language than German", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["late", "extraordinary"] }, "fr");
     await expect(section(page)).toContainText("2 are waiting for you");
     await expect(caseOf(page, "Withdrawal after the deadline").getByRole("button")).toHaveText(["Refund nothing", "Refund anyway"]);
@@ -167,7 +164,7 @@ test.describe("the contracts", () => {
     await expect(question(page).getByTestId("admin-yes")).toHaveText(`End and refund ${fmtCents(proposal.back, "en")}`);
   });
 
-  test("a list that doesn't load says so and tries again; the rest of the page is there", TAG, async ({ page, stub }) => {
+  test("a list that doesn't load says so and tries again; the rest of the page is there", SALE, async ({ page, stub }) => {
     let down = true;
     await page.route((url) => isContracts(url), (route) =>
       down ? route.fulfill({ status: 500, contentType: "application/json", headers: { "access-control-allow-origin": WEB }, body: "{}" }) : route.fallback(),
@@ -292,7 +289,7 @@ test.describe("a case", () => {
     await expect.poll(async () => (await stub.books("case_extraordinary")).stripe).toMatchObject([{ status: "canceled", paid: 6999, back: 2050 }]);
   });
 
-  test("a change of plan taken back: the old one holds again", TAG, async ({ page, stub }) => {
+  test("a change of plan taken back: the old one holds again", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["change_withdrawn"] });
     const { proposal } = await theCase(stub, "change_withdrawn");
     await cases(page).getByRole("button", { name: "Zurück zu Pro" }).click();
@@ -312,7 +309,7 @@ test.describe("a case", () => {
     const [first, second] = found.orders;
     const row = caseOf(page, "Passt zu mehreren Verträgen");
     await expect(row).toContainText("Zu dieser E-Mail gehören 2 Verträge");
-    const choices = row.getByRole("group", { name: "Welcher Vertrag?" }).getByRole("radio");
+    const choices = row.getByRole("radiogroup", { name: "Welcher Vertrag?" }).getByRole("radio");
     await expect(choices).toHaveCount(2);
     await expect(choices.first()).toBeChecked();
     await choices.nth(1).check();
@@ -339,7 +336,7 @@ test.describe("a case", () => {
     expect(await waiting(stub)).toEqual([]);
   });
 
-  test("one that fails again says so and stays", TAG, async ({ page, stub }) => {
+  test("one that fails again says so and stays", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["stripe_failed"], stripe: { refuse: { "POST /v1/subscriptions": 403 } } });
     const again = cases(page).getByRole("button", { name: "Noch einmal versuchen" });
     await again.click();
@@ -377,7 +374,7 @@ test.describe("a case", () => {
     expect((await stub.books("case_late")).stripe).toMatchObject([{ status: "active", back: 0 }]);
   });
 
-  test("a second tap does nothing twice", TAG, async ({ page, stub }) => {
+  test("a second tap does nothing twice", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["signed_out", "charged_after_end"] });
     const sent: string[] = [];
     page.on("request", (r) => {
@@ -391,7 +388,7 @@ test.describe("a case", () => {
     expect(sent.map((x) => JSON.parse(x).action)).toEqual(["dismiss", "withdraw_now"]);
   });
 
-  test("without a connection: it didn't work, nothing is lost", TAG, async ({ page, stub }) => {
+  test("without a connection: it didn't work, nothing is lost", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["late"] });
     await cases(page).getByRole("button", { name: "Nichts zurückgeben" }).click();
     await question(page).getByLabel("Notiz für dich (freiwillig)").fill("Bleibt stehen");
@@ -404,7 +401,7 @@ test.describe("a case", () => {
     await expect(done(page)).toBeVisible();
   });
 
-  test("the list stands still while a question is open, and goes on after it", TAG, async ({ page, stub }) => {
+  test("the list stands still while a question is open, and goes on after it", SALE, async ({ page, stub }) => {
     const asked: string[] = [];
     page.on("request", (r) => {
       if (r.url().startsWith(`${API}/admin/`)) asked.push(new URL(r.url()).pathname);
@@ -423,7 +420,7 @@ test.describe("a case", () => {
     await expect.poll(() => asked.includes("/admin/contracts")).toBe(true);
   });
 
-  test("an account with a plan was stopped: minutes back from the case itself", TAG, async ({ page, stub }) => {
+  test("an account with a plan was stopped: minutes back from the case itself", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["guard_stopped"] });
     const row = caseOf(page, "Ein Konto mit Tarif wurde gestoppt");
     await row.getByRole("button", { name: "Minuten geben" }).click();
@@ -496,12 +493,12 @@ test.describe("below the cases", () => {
     const form = page.getByTestId("admin-enter-form");
     await form.getByRole("radio", { name: "Kündigung" }).check();
     await form.getByRole("radio", { name: "Außerordentlich, aus wichtigem Grund" }).check();
-    await form.getByRole("radio", { name: "An einem Datum" }).check();
+    await form.getByLabel("Ende des Vertrags").selectOption("An einem Datum");
     await form.getByLabel("Angekommen am").fill(day(1));
     await form.getByLabel("E-Mail vom Kauf").fill("lena@example");
     await form.getByRole("button", { name: "Eintragen" }).click();
     await expect(form.getByRole("alert")).toHaveText([
-      "Wähl einen Tag bis heute.", "Trag den Namen ein.", "Das ist keine E-Mail-Adresse.", "Schreib kurz den Grund dazu.", "Wähl ein Datum ab heute.",
+      "Wähl einen Tag bis heute.", "Trag den Namen ein.", "Das ist keine E-Mail-Adresse.", "Schreib kurz den Grund dazu.", "Wähle ein Datum ab heute.",
     ]);
     await expect(form.getByLabel("Angekommen am")).toBeFocused();
     expect(sent).toEqual([]);
@@ -566,7 +563,7 @@ test.describe("at a user's row", () => {
     await expect(row).toContainText("64 / 270");
   });
 
-  test("an answer that doesn't come: look first, don't give twice", TAG, async ({ page, stub }) => {
+  test("an answer that doesn't come: look first, don't give twice", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { customers: [{ id: LENA(), state: "active" }] });
     // The server takes it, its answer is lost.
     await page.route(`${API}/admin/credits/minutes`, async (route) => {
@@ -629,7 +626,7 @@ test.describe("at a user's row", () => {
     expect((await stub.books(LENA())).stripe).toMatchObject([{ status: "canceled" }]);
   });
 
-  test("Stripe or Clerk doesn't answer: it says how far it got, and the same button finishes it", TAG, async ({ page, stub }) => {
+  test("Stripe or Clerk doesn't answer: it says how far it got, and the same button finishes it", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { customers: [{ id: LENA(), state: "active" }], stripe: { down: true } });
     await dots(page, LENAS()).click();
     await menu(page).getByRole("button", { name: "Konto löschen" }).click();
@@ -659,7 +656,7 @@ test.describe("at a user's row", () => {
     await expect(userRow(page, LENAS())).toHaveCount(0);
   });
 
-  test("only what makes sense: no minutes without a plan, no export without access, nothing at the owner's own", TAG, async ({ page, stub }) => {
+  test("only what makes sense: no minutes without a plan, no export without access, nothing at the owner's own", SALE, async ({ page, stub }) => {
     await stub.selling({ customers: [{ id: testAccount("former"), state: "former" }] });
     await stub.config({
       users: [{ id: testAccount("beta"), email: testEmail("beta") }],
@@ -687,7 +684,7 @@ test.describe("at a user's row", () => {
     await expect(menu(page)).toHaveCount(0);
   });
 
-  test("in a table on a wide screen, in rows on a narrower one; what is open spans it", TAG, async ({ page, stub }) => {
+  test("in a table on a wide screen, in rows on a narrower one; what is open spans it", SALE, async ({ page, stub }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await sellAndOpen(page, stub, { customers: [{ id: LENA(), state: "active" }, { id: testAccount("former"), state: "former" }] });
     const users = page.getByTestId("admin-users");
@@ -791,7 +788,7 @@ test.describe("on a phone", () => {
   });
 });
 
-test("with a test key the owner has the contracts too, though nothing is for sale", TAG, async ({ page, stub }) => {
+test("with a test key the owner has the contracts too, though nothing is for sale", SALE, async ({ page, stub }) => {
   const tester = testAccount("tester");
   await sellAndOpen(page, stub, { on: "sandbox", env: { CLEO_BILLING_TESTERS: tester } });
   await expect(section(page).getByRole("heading", { level: 2 })).toHaveText("Verträge");

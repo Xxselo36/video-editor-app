@@ -10,11 +10,7 @@ import type { OrderPage } from "../src/lib/selling/types";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail, type StubSelling } from "./support/fixtures";
-import { atStripe, meOf, moved, order, ORDER, read, speak } from "./support/selling";
-
-const TAG = { tag: "@selling" };
-/** The ones a phone depends on: also on an iPhone's WebKit. */
-const PHONE = { tag: ["@selling", "@safari"] };
+import { atStripe, meOf, moved, order, ORDER, PHONE, read, SALE, speak } from "./support/selling";
 
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const button = (page: Page) => page.getByRole("button", { name: ORDER, exact: true });
@@ -117,7 +113,7 @@ test("a plan is ordered once, paid after coming back, and no word of the server'
   await expect(page).toHaveURL(`${WEB}/app/account`);
 });
 
-test("while the click is on its way the button waits for it, and a second one does nothing", TAG, async ({ page, stub }) => {
+test("while the click is on its way the button waits for it, and a second one does nothing", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedIn(page, { email: testEmail() });
   const sent = clicks(page);
@@ -140,7 +136,7 @@ test("while the click is on its way the button waits for it, and a second one do
   expect(sent).toHaveLength(1);
 });
 
-test("in the system's own contrast colours one sees which box is ticked", TAG, async ({ page, stub }) => {
+test("in the system's own contrast colours one sees which box is ticked", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedIn(page, { email: testEmail() });
   await page.emulateMedia({ forcedColors: "active" });
@@ -157,7 +153,7 @@ test("in the system's own contrast colours one sees which box is ticked", TAG, a
   expect((await box(tick)).equals(empty), "ticked, it looks the same").toBe(false);
 });
 
-test("signed out, the address leads through the sign-in and back to it", TAG, async ({ page, stub }) => {
+test("signed out, the address leads through the sign-in and back to it", SALE, async ({ page, stub }) => {
   await stub.selling();
   await page.goto("/pricing/order?plan=starter");
   await expect(page).toHaveURL(`${WEB}/sign-in?redirect_url=${encodeURIComponent(`${WEB}/pricing/order?plan=starter`)}`);
@@ -198,7 +194,7 @@ test("what is ordered and the button are on one screen, also of a small phone", 
   await fits("/app/account/plan?plan=starter");
 });
 
-test("nothing moves when the page comes, and it fits a phone of 320 px", TAG, async ({ page, stub }, info) => {
+test("nothing moves when the page comes, and it fits a phone of 320 px", SALE, async ({ page, stub }, info) => {
   await stub.selling();
   await signedIn(page, { email: testEmail() });
   if (info.project.name === "desktop") await page.setViewportSize({ width: 320, height: 568 });
@@ -234,7 +230,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
     for (const tick of await page.getByRole("checkbox").all()) await expect(tick).toBeChecked();
   };
 
-  test("Stripe has an outage: nothing was ordered, and the next click is a new one", TAG, async ({ page, stub }) => {
+  test("Stripe has an outage: nothing was ordered, and the next click is a new one", SALE, async ({ page, stub }) => {
     await stub.selling({ stripe: { refuse: { "POST /v1/checkout/sessions": 500 } } });
     const { id } = await signedIn(page, { email: testEmail() });
     await openPage(page, "/pricing/order?plan=pro");
@@ -271,7 +267,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
     expect((await stub.books(id)).orders).toHaveLength(1);
   });
 
-  test("an account without a confirmed address, in German", TAG, async ({ page, stub }) => {
+  test("an account without a confirmed address, in German", SALE, async ({ page, stub }) => {
     await stub.selling();
     await signedIn(page);
     await speak(page, "de");
@@ -281,7 +277,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
     await kept(page);
   });
 
-  test("too many clicks in a row", TAG, async ({ page, stub }) => {
+  test("too many clicks in a row", SALE, async ({ page, stub }) => {
     await stub.selling();
     await signedIn(page, { email: testEmail() });
     await openPage(page, "/pricing/order?plan=pro");
@@ -294,7 +290,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
   });
 });
 
-test("a page shown again as it was left for Stripe looks how things stand, and no button goes on waiting", TAG, async ({
+test("a page shown again as it was left for Stripe looks how things stand, and no button goes on waiting", SALE, async ({
   page,
   stub,
   context,
@@ -344,7 +340,7 @@ test("a page shown again as it was left for Stripe looks how things stand, and n
   await expect(page.getByRole("link", { name: "Continue with Studio" })).toBeVisible();
 });
 
-test("another plan takes the place of the order that waits", TAG, async ({ page, stub }) => {
+test("another plan takes the place of the order that waits", SALE, async ({ page, stub }) => {
   await stub.selling();
   const { id } = await signedInCustomer(page, stub, "open", { plan: "pro" });
   await page.goto("/pricing/order?plan=pro");
@@ -357,7 +353,7 @@ test("another plan takes the place of the order that waits", TAG, async ({ page,
   expect((await stub.books(id)).orders.map((o) => `${o.plan} ${o.state}`).sort()).toEqual(["pro closed", "studio open"]);
 });
 
-test("an order that waits goes on by itself when it is paid elsewhere, and says when it is over", TAG, async ({ page, stub, context }) => {
+test("an order that waits goes on by itself when it is paid elsewhere, and says when it is over", SALE, async ({ page, stub, context }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "open", { plan: "pro" });
   await page.goto("/pricing/order");
@@ -380,7 +376,7 @@ test("an order that waits goes on by itself when it is paid elsewhere, and says 
 });
 
 test.describe("when nothing can be ordered", () => {
-  test("selling is paused, also while the page was open", TAG, async ({ page, stub }) => {
+  test("selling is paused, also while the page was open", SALE, async ({ page, stub }) => {
     await stub.selling({ env: { CLEO_SALE_PAUSED: 1 } });
     await signedIn(page, { email: testEmail() });
     await page.goto("/pricing/order?plan=pro");
@@ -396,7 +392,7 @@ test.describe("when nothing can be ordered", () => {
     await expect(page.getByRole("main")).toBeFocused();
   });
 
-  test("the pause after a withdrawal names its end and whom to write to", TAG, async ({ page, stub }) => {
+  test("the pause after a withdrawal names its end and whom to write to", SALE, async ({ page, stub }) => {
     await stub.selling({ env: { CLEO_REORDER_PAUSE_DAYS: 30 } });
     const user = await signedInCustomer(page, stub, "withdrawn");
     const refused = await stub.api.get("/billing/order?plan=pro", { headers: { "X-Test-User": user.header } });
@@ -408,7 +404,7 @@ test.describe("when nothing can be ordered", () => {
     await expect(page.getByRole("link", { name: "To your account" })).toHaveAttribute("href", "/app/account");
   });
 
-  test("with a test key only its testers find the page", TAG, async ({ page, stub }) => {
+  test("with a test key only its testers find the page", SALE, async ({ page, stub }) => {
     await stub.selling({ on: "sandbox", env: { CLEO_BILLING_TESTERS: testAccount("tester") } });
     await signedIn(page, { id: "other", email: testEmail("other") });
     await page.goto("/pricing/order?plan=pro");
@@ -420,7 +416,7 @@ test.describe("when nothing can be ordered", () => {
     expect(file.suggestedFilename()).toBe("terms.pdf");
   });
 
-  test("the page can't be loaded: it says so, and tries again", TAG, async ({ page, stub }) => {
+  test("the page can't be loaded: it says so, and tries again", SALE, async ({ page, stub }) => {
     await stub.selling();
     await signedIn(page, { email: testEmail() });
     await page.route(/\/billing\/order(s\/current|\?)/, (route) => route.abort());
@@ -457,7 +453,7 @@ test.describe("changing the plan", () => {
     await expect.poll(async () => (await stub.books(id)).orders[0]).toMatchObject({ kind: "upgrade", plan: "studio" });
   });
 
-  test("the bank wants to be asked: to its page, and this change isn't ordered a second time", TAG, async ({ page, stub }) => {
+  test("the bank wants to be asked: to its page, and this change isn't ordered a second time", SALE, async ({ page, stub }) => {
     await stub.selling({ stripe: { needs_approval: true } });
     await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
     await openPage(page, "/app/account/plan?plan=studio");
@@ -472,7 +468,7 @@ test.describe("changing the plan", () => {
     await expect(page.getByRole("main")).toContainText("Another change isn't finished yet.");
   });
 
-  test("a smaller one is booked for the next month, today costs nothing", TAG, async ({ page, stub }) => {
+  test("a smaller one is booked for the next month, today costs nothing", SALE, async ({ page, stub }) => {
     await stub.selling();
     const user = await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
     const shown = await openPage(page, "/app/account/plan?plan=starter");
@@ -493,7 +489,7 @@ test.describe("changing the plan", () => {
     ["paid", "studio", "Your plan is only just starting.", "To your account"],
     ["credited", "studio", "From {next} a bigger plan is possible again.", "To your account"],
   ] as const) {
-    test(`not possible (${state}): why, and one way on`, TAG, async ({ page, stub }) => {
+    test(`not possible (${state}): why, and one way on`, SALE, async ({ page, stub }) => {
       await stub.selling();
       const user = await signedInCustomer(page, stub, state);
       const { contract } = await meOf(stub, user);
@@ -516,7 +512,7 @@ test.describe("changing the plan", () => {
     });
   }
 
-  test("while selling is paused the running plan goes on, and can't be changed", TAG, async ({ page, stub }) => {
+  test("while selling is paused the running plan goes on, and can't be changed", SALE, async ({ page, stub }) => {
     await stub.selling();
     await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
     await stub.config({ selling: { env: { CLEO_SALE_PAUSED: 1 } } });
@@ -534,7 +530,7 @@ test.describe("changing the plan", () => {
     ["the change itself is refused", { refuse: { "POST /v1/subscriptions": 402 } }],
   ];
   for (const [what, stripe] of failing) {
-    test(`Stripe doesn't go along (${what}): nothing was charged, the plan stays, and it goes again`, TAG, async ({ page, stub }) => {
+    test(`Stripe doesn't go along (${what}): nothing was charged, the plan stays, and it goes again`, SALE, async ({ page, stub }) => {
       await stub.selling();
       const { id } = await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
       const said = "Nothing was charged and your Pro plan stays.";
@@ -555,7 +551,7 @@ test.describe("changing the plan", () => {
     });
   }
 
-  test("there is nothing to change without a plan, and to the plan one has", TAG, async ({ page, stub }) => {
+  test("there is nothing to change without a plan, and to the plan one has", SALE, async ({ page, stub }) => {
     await stub.selling();
     await signedIn(page, { email: testEmail() });
     for (const path of ["/app/account/plan", "/app/account/plan?plan=studio"]) {
