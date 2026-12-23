@@ -1,19 +1,23 @@
 /**
  * Test fixtures for the e2e suites:
  *   stub        the stub backend's test API (seed jobs, read server state,
- *               the closed beta's settings: stub.closedBeta())
+ *               the closed beta's settings: stub.closedBeta(), plans for
+ *               sale: stub.selling())
  *   pageErrors  collects uncaught page errors; a test fails if any occurred
  *               (every scratchpad suite ended with "no page errors")
  *
  * Seeds are per test (POST /_test/seed/{name}), so tests never share a job
- * and run in parallel. The closed beta's settings are the stub's, not a
- * test's: a test that changes them runs alone and leaves none behind
- * (Stub.config). See backend/tests/stub_server.py for the seeds, their
- * options and the settings.
+ * and run in parallel. The closed beta's settings, and whether plans are
+ * sold, are the stub's, not a test's: a test that changes them runs alone and
+ * leaves none behind (Stub.config). See backend/tests/stub_server.py for the
+ * seeds, their options and the settings.
  */
 import { test as base, expect, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 import { TEST_USER_KEY, testUserHeader } from "../../src/components/auth/testUser";
-import { API, MODE, WEB } from "./env";
+import type { Need } from "../../src/features/admin/types";
+import type { PlanId } from "../../src/lib/account";
+import type { Order } from "../../src/lib/selling/types";
+import { ACCOUNTS, API, MODE, WEB } from "./env";
 
 export type SeedName =
   | "review"
@@ -171,9 +175,53 @@ export type StubDoc = {
   read_only: boolean;
 };
 
+/** What a customer's pages have to show (backend/tests/stub_selling.py
+ *  STATES says what each is). */
+export type CustomerState =
+  | "open"
+  | "paid"
+  | "active"
+  | "ending"
+  | "unpaid"
+  | "smaller"
+  | "asking"
+  | "changed"
+  | "credited"
+  | "withdrawn"
+  | "former";
+
+/** Plans for sale at the stub: its own words are in stub_server.py's header.
+ *  Customers and cases are what was before; `env`, `stripe` and `mail` hold
+ *  from then on. */
+export type StubSelling = {
+  /** true: a live key; "sandbox": a test key, only CLEO_BILLING_TESTERS may
+   *  order; false: billing off again. */
+  on?: boolean | "sandbox";
+  /** Settings of the sale, null: gone (without CLEO_OPERATOR_PHONE nothing is
+   *  sold, without STRIPE_PRICE_PRO that plan isn't). */
+  env?: Partial<Record<`CLEO_${string}` | "RESEND_API_KEY" | `STRIPE_PRICE_${string}`, string | number | null>>;
+  stripe?: {
+    down?: boolean;
+    offline?: boolean;
+    /** A bigger plan waits for the bank's approval. */
+    needs_approval?: boolean;
+    card_declined?: boolean;
+    refund_status?: "succeeded" | "pending" | "failed";
+    /** A part of a call ("POST /v1/refunds") → the status it is refused with. */
+    refuse?: Record<string, number>;
+  };
+  mail?: { down?: boolean; offline?: boolean; refuse?: [status: number, name: string] | null };
+  /** Accounts by their whole id (testAccount(); signedInCustomer() does this
+   *  for one), ordered `days` ago (0 to 27). */
+  customers?: { id: string; state: CustomerState; plan?: PlanId; days?: number }[];
+  /** Rows for the owner's list, one of each kind. */
+  cases?: Need[] | "all";
+};
+
 /** POST /_test/config. The first two concern uploads by file name (tests
- *  use names of their own); all the others are the closed beta's, hold for
- *  the whole stub and are put back after the test (Stub.config). */
+ *  use names of their own); all the others are the closed beta's and the
+ *  sale's, hold for the whole stub and are put back after the test
+ *  (Stub.config). */
 export type StubConfig = {
   analysis_seconds?: number;
   by_filename?: Record<string, Record<string, unknown>>;
@@ -219,6 +267,35 @@ export type StubConfig = {
     ago_s?: number;
     test?: boolean;
   }[];
+  selling?: StubSelling;
+};
+
+/** What POST /_test/config says of the sale: why nothing can be ordered
+ *  (null: it can), each customer's newest order, each case. */
+export type SellingNow = {
+  on: "live" | "sandbox" | null;
+  sale: string | null;
+  customers: Record<string, string>;
+  cases: Partial<Record<Need, string>>;
+};
+
+/** A mail that went out (GET /_test/mails). */
+export type StubMail = {
+  id: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  attachments: { name: string; size: number; sha256: string }[];
+};
+
+/** An account as we and as Stripe have it (GET /_test/customer/{id}), in
+ *  cents. */
+export type StubBooks = {
+  /** What it may use now. */
+  plan: PlanId | null;
+  orders: (Pick<Order, "id" | "kind" | "state" | "plan"> & { end_reason: string | null })[];
+  stripe: { status: string; plan: PlanId; ends_at: string | null; paid: number; back: number }[];
 };
 
 /** GET /_test/info. */
@@ -228,10 +305,11 @@ export type StubInfo = {
   r2_endpoint: string | null;
   /** The closed beta's switches as they are now. */
   phase2: { access_gate: string; cost_guard: string; owner_configured: boolean };
+  selling: Pick<SellingNow, "on" | "sale">;
 };
 
 /** StubConfig's parts that hold for the whole stub. */
-const SHARED = ["reset", "env", "clear", "users", "beta", "spend", "failures"] as const satisfies readonly (keyof StubConfig)[];
+const SHARED = ["reset", "env", "clear", "users", "beta", "spend", "failures", "selling"] as const satisfies readonly (keyof StubConfig)[];
 
 /** The owner of the closed beta (Stub.closedBeta): signedIn(page, OWNER). */
 export const OWNER = { id: "owner", email: "e2e-owner@example.com" } as const;
@@ -270,27 +348,29 @@ export class Stub {
   }
 
   /**
-   * Settings of the stub. The closed beta's (everything but the uploads')
-   * hold for every test on it, so such a test needs the run for itself:
-   * the auth run of the v2 editor has one worker (playwright.config.ts);
-   * any other run is refused here, before a test beside this one finds the
-   * gate shut. The stub fixture resets them when the test ends (so set them
-   * in the test or a beforeEach: after a beforeAll they are gone again).
+   * Settings of the stub. The closed beta's and the sale's (everything but
+   * the uploads') hold for every test on it, so such a test needs the run for
+   * itself: the runs with accounts on in the v2 editor have one worker
+   * (playwright.config.ts); any other run is refused here, before a test
+   * beside this one finds the gate shut. The stub fixture resets them when
+   * the test ends (so set them in the test or a beforeEach: after a beforeAll
+   * they are gone again).
    */
-  async config(values: StubConfig): Promise<void> {
+  async config(values: StubConfig): Promise<{ selling: SellingNow }> {
     if (SHARED.some((k) => values[k] !== undefined)) {
       const { workers } = base.info().config;
-      if (MODE !== "auth" || workers !== 1) {
+      if (!ACCOUNTS || workers !== 1) {
         throw new Error(
-          `The closed beta's settings hold for the whole stub; this run (E2E_MODE=${MODE}, ${workers} workers) has tests ` +
+          `These settings hold for the whole stub; this run (E2E_MODE=${MODE}, ${workers} workers) has tests ` +
             "that rely on the defaults beside this one. Tag the suite @auth and @editor-v2 and run it with " +
-            "E2E_MODE=auth E2E_EDITOR_V2=1 (one worker).",
+            "E2E_MODE=auth E2E_EDITOR_V2=1, or @selling and E2E_MODE=selling (one worker each).",
         );
       }
       this.changed = true;
     }
     const r = await this.api.post("/_test/config", { data: values });
     expect(r.ok(), `config: ${r.status()} ${await r.text()}`).toBeTruthy();
+    return r.json();
   }
 
   /**
@@ -306,8 +386,46 @@ export class Stub {
     });
   }
 
+  /**
+   * Plans for sale in this test, as they will be: billing on with a live key,
+   * uploads only with a plan, OWNER the owner, and nobody and nothing else on
+   * the stub (call it before seeding). `what` adds customers and cases, or
+   * lets something fail: selling({ cases: ["late"] }), selling({ mail: { down:
+   * true } }), selling({ env: { CLEO_SALE_PAUSED: 1 } }). Later changes in the
+   * same test: config({ selling: … }) without `on`.
+   */
+  async selling(what: StubSelling = {}): Promise<SellingNow> {
+    const { selling } = await this.config({
+      reset: true,
+      env: { CLEO_COST_GUARD: "on", CLEO_OWNER_EMAILS: OWNER.email },
+      selling: { on: true, ...what, env: { CLEO_BILLING_ENFORCE: 1, ...what.env } },
+    });
+    return selling;
+  }
+
+  /** The mails that went to this address, oldest first. */
+  async mails(to: string): Promise<StubMail[]> {
+    const r = await this.api.get("/_test/mails", { params: { to } });
+    expect(r.ok(), `mails: ${r.status()}`).toBeTruthy();
+    return r.json();
+  }
+
+  /** The server's minute loop runs once, as if this many seconds had gone by:
+   *  60 sends the mails that wait, 90 000 ends an order nobody paid. */
+  async loop(aheadSeconds = 0): Promise<void> {
+    const r = await this.api.post("/_test/loop", { data: { ahead_s: aheadSeconds } });
+    expect(r.ok(), `loop: ${r.status()} ${await r.text()}`).toBeTruthy();
+  }
+
+  /** What an account has ordered, paid and got back (its whole id). */
+  async books(id: string): Promise<StubBooks> {
+    const r = await this.api.get(`/_test/customer/${id}`);
+    expect(r.ok(), `books: ${r.status()}`).toBeTruthy();
+    return r.json();
+  }
+
   /** The owner's admin API as the owner's own sign-in gets it (closedBeta()
-   *  first): GET, or POST with a body. */
+   *  or selling() first): GET, or POST with a body. */
   async admin<T = unknown>(path: `/admin/${string}`, body?: unknown): Promise<T> {
     const headers = { "X-Test-User": testUserHeader({ id: testAccount(OWNER.id), email: OWNER.email }) };
     const r = await (body === undefined ? this.api.get(path, { headers }) : this.api.post(path, { headers, data: body }));
@@ -399,6 +517,23 @@ export async function signedIn(
   await page.goto("/robots.txt");
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [TEST_USER_KEY, JSON.stringify(user)]);
   return { ...user, header: testUserHeader(user) };
+}
+
+/**
+ * Sign `page` in as a customer in `state` (after stub.selling()): this test's
+ * own account, or `id` as one of several. The account, its address and its
+ * newest order.
+ */
+export async function signedInCustomer(
+  page: Page,
+  stub: Stub,
+  state: CustomerState,
+  { id, ...opts }: { id?: string; plan?: PlanId; days?: number } = {},
+): Promise<TestUser & { email: string; order: string }> {
+  const account = testAccount(id);
+  const { selling } = await stub.config({ selling: { customers: [{ id: account, state, ...opts }] } });
+  const email = testEmail(id);
+  return { ...(await signedIn(page, { id, email })), email, order: selling.customers[account] };
 }
 
 /**
