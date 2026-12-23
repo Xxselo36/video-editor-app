@@ -29,7 +29,8 @@ async def _declare(kind: str, request: Request, after: BackgroundTasks
     what fails."""
     user = await contract_deps.maybe_user(request)
     contract_deps.check_sender(request, user)
-    form = declarations.read_form(kind, await contract_deps.json_body(request))
+    form = declarations.read_form(kind, await contract_deps.json_body(request),
+                                  signed_in=user is not None)
     got = await run_in_threadpool(
         declarations.declare, kind, form, user,
         via="account" if user else "web")

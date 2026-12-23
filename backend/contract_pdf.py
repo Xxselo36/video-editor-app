@@ -107,13 +107,14 @@ def _markup(text: str, bold: bool = False) -> str:
 # ── blocks to a file ─────────────────────────────────────────────────
 
 
-def render(title: str, blocks: Iterable[Block]) -> bytes:
-    """A4 pages with a footer (the title, "Seite 1 von 3")."""
+def render(title: str, blocks: Iterable[Block], lang: str = "de") -> bytes:
+    """A4 pages with a footer (the title, "Seite 1 von 3"). `lang`: only a
+    receipt can be in English."""
     with _LOCK:
-        return _render(title, list(blocks))
+        return _render(title, list(blocks), lang)
 
 
-def _render(title: str, blocks: list[Block]) -> bytes:
+def _render(title: str, blocks: list[Block], lang: str) -> bytes:
     from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -196,16 +197,17 @@ def _render(title: str, blocks: list[Block]) -> bytes:
                 self.drawString(margin, foot, title)
                 self.drawRightString(
                     A4[0] - margin, foot,
-                    f"Seite {self._pageNumber} von {len(self._done)}")
+                    f"{page_word} {self._pageNumber} {of} {len(self._done)}")
                 super().showPage()
             super().save()
 
+    page_word, of = ("Page", "of") if lang == "en" else ("Seite", "von")
     out = io.BytesIO()
     pad = 6     # what reportlab's frame keeps free inside its margins
     SimpleDocTemplate(
         out, pagesize=A4, leftMargin=margin - pad, rightMargin=margin - pad,
         topMargin=20 * mm - pad, bottomMargin=22 * mm - pad, title=title,
-        author=operator().name, creator="CleoCuts", lang="de",
+        author=operator().name, creator="CleoCuts", lang=lang,
         invariant=1).build(story, canvasmaker=Numbered)
     return out.getvalue()
 
