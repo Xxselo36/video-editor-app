@@ -14,21 +14,8 @@ import { useLang, useRouteLang } from "@/i18n";
 import { BILLING_COPY, useAuthState, useBillingConfig, useBillingLoadFailed, useMe } from "@/lib/account";
 import { CANCEL_PATH, WITHDRAW_PATH } from "@/lib/paths";
 import { useWaysOut, type WaysOut } from "@/lib/selling/waysOut";
-import { PRESS } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
-
-const CONTROL =
-  "touch-manipulation select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--brand-hover)]";
-const BUTTON =
-  "items-center justify-center gap-2 rounded-xl border border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_16%,var(--surface-1))] font-semibold whitespace-nowrap text-[var(--text-strong)] hover:bg-[color-mix(in_srgb,var(--brand)_24%,var(--surface-1))]";
-const SIZE = {
-  /** In a line of links. */
-  md: "inline-flex min-h-11 px-[18px] text-sm",
-  /** A row of its own: as wide as the cards around it on phones. */
-  row: "flex min-h-13 w-full px-[18px] text-[15px] min-[960px]:inline-flex min-[960px]:min-h-11 min-[960px]:w-auto min-[960px]:self-start",
-} as const;
-const LINK =
-  "inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-[var(--text-body)] underline decoration-[color-mix(in_srgb,currentColor_45%,transparent)] underline-offset-3 hover:text-[var(--text-strong)]";
+import s from "./ContractLinks.module.css";
 
 /** A form's address from here: a page whose own address fixes its language
  *  (/de) hands it on, or the form would go by the browser's. */
@@ -37,11 +24,12 @@ function useFormHref(path: string): string {
   return route ? `${path}?lang=${formLang(route)}` : path;
 }
 
-/** "Vertrag widerrufen", the button: the same one everywhere. */
-export function WithdrawButton({ size = "md" }: { size?: keyof typeof SIZE }) {
+/** "Vertrag widerrufen", the button: the same one everywhere. "row": not in a
+ *  line of links but in a row of its own. */
+export function WithdrawButton({ size }: { size?: "row" }) {
   const lang = formLang(useLang());
   return (
-    <Link href={useFormHref(WITHDRAW_PATH)} prefetch={false} lang={lang} className={cx(SIZE[size], BUTTON, PRESS, CONTROL)}>
+    <Link href={useFormHref(WITHDRAW_PATH)} prefetch={false} lang={lang} className={cx(s.button, size && s.row)}>
       {/* lucide "undo-2", inline: the footer is on every page, and
           lucide-react would weigh on each one's first load. */}
       <svg
@@ -54,7 +42,6 @@ export function WithdrawButton({ size = "md" }: { size?: keyof typeof SIZE }) {
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="shrink-0 text-[var(--brand-hover)]"
       >
         <path d="M9 14 4 9l5-5" />
         <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
@@ -71,7 +58,7 @@ function WayOutLink({ way }: { way: "cancel" | "withdraw" }) {
       href={useFormHref(way === "cancel" ? CANCEL_PATH : WITHDRAW_PATH)}
       prefetch={false}
       lang={lang}
-      className={cx(LINK, CONTROL)}
+      className={s.link}
     >
       {WAYS_OUT[lang][way]}
     </Link>

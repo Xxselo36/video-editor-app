@@ -73,7 +73,9 @@ function WithdrawForm() {
         {say("withdraw.say")}
       </p>
       <form
-        key={who.key}
+        // (Coming from the account the address is there a moment later than
+        // this page, and a field keeps what it started with.)
+        key={`${who.key} ${asked ?? ""}`}
         className={s.fields}
         noValidate
         aria-busy={it.busy}
