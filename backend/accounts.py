@@ -38,6 +38,11 @@ Tables (all CREATE TABLE IF NOT EXISTS, so adding them is migration-safe):
     billing_events(key, created_at)      webhook idempotency
     beta_emails(email_norm, grant_id, …) the closed beta's allowlist
                                          (see "closed beta" below)
+    orders, contracts, declarations, refunds, mails, documents,
+    minute_credits                       what was ordered, declared, sent
+                                         and granted (backend/contracts.py
+                                         reads and writes them; empty while
+                                         billing is off)
 
 users also caches the Clerk lookup of the primary address
 (email_verified, email_checked_at) and when the account was last seen.
@@ -188,6 +193,197 @@ CREATE TABLE IF NOT EXISTS beta_emails (
     last_seen_at REAL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    test_mode INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL,
+    state TEXT NOT NULL,
+    plan TEXT NOT NULL,
+    from_plan TEXT,
+    price_id TEXT,
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    due INTEGER NOT NULL,
+    credit INTEGER,
+    credit_days INTEGER,
+    month_days INTEGER,
+    carry_minutes INTEGER,
+    proration_at REAL,
+    email TEXT,
+    email_norm TEXT,
+    token TEXT,
+    texts TEXT NOT NULL,
+    texts_version TEXT NOT NULL,
+    ticks TEXT NOT NULL,
+    ordered_at REAL NOT NULL,
+    pay_until REAL,
+    checkout_session TEXT,
+    pay_url TEXT,
+    session_over INTEGER,
+    subscription_id TEXT,
+    customer_id TEXT,
+    invoice_id TEXT,
+    paid_at REAL,
+    paid_amount INTEGER,
+    paid_currency TEXT,
+    effective_at REAL,
+    notice_at REAL,
+    notice_how TEXT,
+    pdf_sha256 TEXT,
+    active_at REAL,
+    ended_at REAL,
+    end_reason TEXT,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at REAL,
+    updated_at REAL NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orders_one_pending
+    ON orders(user_id, test_mode) WHERE state IN ('open', 'paid');
+CREATE UNIQUE INDEX IF NOT EXISTS orders_one_booked
+    ON orders(user_id, test_mode) WHERE state = 'booked';
+CREATE UNIQUE INDEX IF NOT EXISTS orders_token ON orders(user_id, token);
+CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, ordered_at);
+CREATE INDEX IF NOT EXISTS orders_subscription ON orders(subscription_id);
+CREATE INDEX IF NOT EXISTS orders_email ON orders(email_norm);
+CREATE INDEX IF NOT EXISTS orders_due ON orders(next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS contracts (
+    subscription_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    test_mode INTEGER NOT NULL DEFAULT 0,
+    customer_id TEXT,
+    plan TEXT,
+    price_id TEXT,
+    amount INTEGER,
+    currency TEXT,
+    period_start REAL,
+    period_end REAL,
+    buyer_name TEXT,
+    buyer_email TEXT,
+    email_norm TEXT,
+    active_at REAL,
+    ends_at REAL,
+    ends_confirmed_at REAL,
+    ended_at REAL,
+    end_reason TEXT,
+    files_until REAL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS contracts_user ON contracts(user_id);
+CREATE INDEX IF NOT EXISTS contracts_email ON contracts(email_norm);
+CREATE TABLE IF NOT EXISTS declarations (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    via TEXT NOT NULL,
+    state TEXT NOT NULL,
+    effect TEXT,
+    needs TEXT,
+    received_at REAL NOT NULL,
+    user_id TEXT,
+    order_id TEXT,
+    subscription_id TEXT,
+    test_mode INTEGER NOT NULL DEFAULT 0,
+    name TEXT,
+    email TEXT,
+    lang TEXT,
+    cancel_type TEXT,
+    reason TEXT,
+    wish_day TEXT,
+    label TEXT,
+    numbers TEXT,
+    ends_at REAL,
+    refund_id TEXT,
+    dedupe_key TEXT NOT NULL UNIQUE,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at REAL,
+    last_error TEXT,
+    applied_at REAL,
+    noticed_at REAL,
+    handled_at REAL,
+    handled_by TEXT,
+    note TEXT,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS declarations_user
+    ON declarations(user_id, received_at);
+CREATE INDEX IF NOT EXISTS declarations_open ON declarations(received_at)
+    WHERE needs IS NOT NULL AND handled_at IS NULL;
+CREATE INDEX IF NOT EXISTS declarations_due ON declarations(next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS refunds (
+    id TEXT PRIMARY KEY,
+    order_id TEXT,
+    declaration_id TEXT,
+    user_id TEXT,
+    test_mode INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL,
+    invoice_id TEXT,
+    payment_intent TEXT,
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    state TEXT NOT NULL,
+    sent_amount INTEGER,
+    stripe_refund TEXT,
+    failure TEXT,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at REAL,
+    locked_until REAL,
+    created_at REAL NOT NULL,
+    settled_at REAL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refunds_order ON refunds(order_id);
+CREATE INDEX IF NOT EXISTS refunds_stripe ON refunds(stripe_refund);
+CREATE INDEX IF NOT EXISTS refunds_due ON refunds(next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS mails (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL UNIQUE,
+    order_id TEXT,
+    declaration_id TEXT,
+    user_id TEXT,
+    to_addr TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body_text TEXT NOT NULL,
+    body_html TEXT,
+    attachments TEXT,
+    state TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at REAL,
+    locked_until REAL,
+    last_error TEXT,
+    provider_id TEXT,
+    created_at REAL NOT NULL,
+    accepted_at REAL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mails_order ON mails(order_id, kind);
+CREATE INDEX IF NOT EXISTS mails_declaration ON mails(declaration_id);
+CREATE INDEX IF NOT EXISTS mails_due ON mails(next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS documents (
+    sha256 TEXT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    content_b64 TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS minute_credits (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    seconds REAL NOT NULL,
+    period TEXT NOT NULL,
+    reason TEXT,
+    created_by TEXT,
+    created_at REAL NOT NULL,
+    applied_at REAL
+);
+CREATE INDEX IF NOT EXISTS minute_credits_user
+    ON minute_credits(user_id, applied_at);
 """
 
 # Columns added to tables after their first release (phase 2; Postgres:
@@ -432,6 +628,7 @@ class _Preload:
     subs: dict[str, list[dict[str, Any]]]      # user_id → subscriptions_for
     beta: dict[str, dict[str, Any]]            # email_norm → beta_emails row
     members: dict[str, list[str]]              # grant_id → grant_accounts
+    contracts: dict[str, dict[str, Any]]       # subscription id → its contract
     usage: list[dict[str, Any]]                # not refunded, since usage_since
     usage_since: float
     pg: bool                                   # Postgres: times in microseconds
@@ -447,6 +644,8 @@ USAGE_PRELOAD_DAYS = 70.0
 
 _SUBS_ORDER = ("ORDER BY COALESCE(created_at, ls_updated_at, updated_at) "
                "DESC, id DESC")
+_CONTRACTS = ("SELECT subscription_id, plan, period_start, period_end, "
+              "ends_at FROM contracts")
 
 
 @contextmanager
@@ -495,12 +694,14 @@ def _read_all(now: float) -> _Preload:
                    "WHERE grant_id IS NOT NULL"):
         if r["user_id"]:
             members.setdefault(r["grant_id"], set()).add(r["user_id"])
+    contracts = {r["subscription_id"]: dict(r) for r in _read(_CONTRACTS)}
     usage = [dict(r) for r in _read(
         "SELECT user_id, grant_id, created_at, seconds_billed, beta_seconds "
         "FROM usage WHERE refunded = ? AND created_at >= ?",
         (False, ts(since)))]
     return _Preload(users=users, subs=subs, beta=beta,
                     members={g: sorted(u) for g, u in members.items()},
+                    contracts=contracts,
                     usage=usage, usage_since=since,
                     pg=not _is_sqlite(_db()))
 
@@ -895,6 +1096,31 @@ def subscriptions_for(user_id: str) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def _granted(sub: dict[str, Any], now: float | None = None
+             ) -> dict[str, Any] | None:
+    """`sub` with the plan and the paid month it grants, or None when it
+    grants nothing. One that came from an order (backend/contracts.py)
+    grants what its contract says: nothing before the customer has the
+    contract mail (or the whole PDF), the old plan until a change takes
+    effect, nothing after a withdrawal or past the end that was declared
+    to us, whatever Stripe says by then. One without a contract counts by
+    its price, as it always did."""
+    pre = _PRELOAD.get()
+    if pre is not None:
+        contract = pre.contracts.get(sub["id"])
+    else:
+        rows = _read(f"{_CONTRACTS} WHERE subscription_id = ?", (sub["id"],))
+        contract = dict(rows[0]) if rows else None
+    if contract is None:
+        return sub
+    now = time.time() if now is None else now
+    if not contract["plan"] or (contract["ends_at"] or now + 1) <= now:
+        return None
+    return {**sub, "plan": contract["plan"],
+            "period_start": contract["period_start"],
+            "period_end": contract["period_end"]}
+
+
 def all_subscription_ids() -> set[str]:
     return {r["id"] for r in _read("SELECT id FROM subscriptions")}
 
@@ -1040,9 +1266,11 @@ def _plan_entitlement(user_id: str, ident: identity.Identity,
     mode = test_mode()
     best: dict[str, Any] | None = None
     for sub in subscriptions_for(user_id):
-        if bool(sub.get("test_mode")) != mode:
+        if (bool(sub.get("test_mode")) != mode
+                or not grants_access(sub, now)):
             continue
-        if sub.get("plan") not in PLAN_ORDER or not grants_access(sub, now):
+        sub = _granted(sub, now)
+        if sub is None or sub.get("plan") not in PLAN_ORDER:
             continue
         if best is None or (PLAN_ORDER.index(sub["plan"])
                             > PLAN_ORDER.index(best["plan"])):
@@ -1123,7 +1351,9 @@ def period_for(ent: Entitlement, now: float | None = None
     invoice (set from webhooks / the API); without one, the subscription
     start advanced by whole months. A past_due user whose renewal hasn't
     been paid keeps the old period (and its remaining minutes) — it is
-    NOT reset just because the date passed. Comp: the calendar month.
+    NOT reset just because the date passed. One with a contract
+    (_granted): its paid month, to the end Stripe names (a month from the
+    31st ends on the 31st again). Comp: the calendar month.
     """
     now = time.time() if now is None else now
     sub = ent.subscription or {}
@@ -1136,7 +1366,7 @@ def period_for(ent: Entitlement, now: float | None = None
             d = datetime.fromtimestamp(now, tz=timezone.utc)
             start = datetime(d.year, d.month, 1, tzinfo=timezone.utc
                              ).timestamp()
-    return start, add_months(start, 1)
+    return start, sub.get("period_end") or add_months(start, 1)
 
 
 def limit_seconds(plan: str) -> float:

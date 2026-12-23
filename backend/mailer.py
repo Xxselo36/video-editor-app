@@ -1,0 +1,419 @@
+"""Our mails: the outbox and the way to the mail service (Resend).
+
+A mail is written into the outbox in the same transaction as what it is
+about (enqueue_tx) and sent after it (deliver): at once by whoever queued
+it, else by the minute loop (run_due), until the service has taken it. So
+no mail is lost because the service, the network or this process stopped,
+and no event has two.
+
+Two mails are more than mails: the contract mail and the one after a
+change of plan carry the withdrawal notice. When the service has taken one
+of them, its order's notice_at is set in the same transaction, and only
+then is the plan unlocked (backend/orders.py unlock, plan_change.py
+unlock).
+
+What the service answers (resend.com/docs/api-reference/errors) and what
+happens then:
+
+    200 with an id                accepted
+    no answer, 5xx, 409, 429      again: 20 s, 1, 5, 15, 30 min, then
+                                  hourly; "retry-after" if it says so
+    401, 403, "API key …", quota  our key, domain or plan: again hourly,
+                                  and an ERROR line
+    400, 422                      this mail is refused: failed, and a
+                                  case for the owner
+    48 hours without success      failed, and a case
+
+A mail about an order that ended before it went out is dropped: what it
+would say is no longer so.
+
+Every request carries an Idempotency-Key: the service keeps it for 24
+hours and sends a repeated mail once (resend.com/docs/dashboard/emails/
+idempotency-keys). It is built from the mail's id and its content, so the
+same mail always has the same key and a changed one another.
+
+Nothing is sent and nothing queued while billing is off. Logs say the
+mail's kind, its id and a code; never an address, a subject or a text.
+
+Settings: RESEND_API_KEY (one that may only send), CLEO_MAIL_FROM
+("CleoCuts <hallo@example.com>", of a domain the service has verified).
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import logging
+import os
+import re
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from typing import Any, Iterable
+
+from backend import accounts, billing, contracts, identity
+from backend.operator_data import has_placeholder, operator
+
+API_URL = "https://api.resend.com/emails"
+TIMEOUT_S = 10.0
+# Longer than a request can take: a mail that was being sent when its
+# process died is taken again.
+LOCK_S = 60.0
+GIVE_UP_S = 48 * 3600.0
+_REPEAT_S = (20.0, 60.0, 300.0, 900.0, 1800.0)
+_HOURLY_S = 3600.0
+# How many mails one run of the loop sends.
+_PER_RUN = 20
+
+KINDS = ("order_received", "contract", "plan_change", "cancellation",
+         "withdrawal", "owner_notice")
+# These carry the withdrawal notice: the order may be unlocked once the
+# service has taken them.
+NOTICE_KINDS = frozenset({"contract", "plan_change"})
+# These are void without our name and address in them.
+_NEED_OPERATOR = NOTICE_KINDS | {"order_received"}
+
+
+class MailRefused(ValueError):
+    """enqueue_tx won't take this mail (the message is a code, never
+    content)."""
+
+
+@dataclass(frozen=True)
+class Mail:
+    """A mail as it was written: one subject line, the same text plain and
+    as HTML, and the files it carries (name, content)."""
+    subject: str
+    text: str
+    html: str = ""
+    attachments: tuple[tuple[str, bytes], ...] = ()
+
+
+def configured() -> bool:
+    """Can mails be sent? Nothing is sold otherwise (orders.sale_problem):
+    a plan may only start once its contract mail is out."""
+    return bool(_key() and _from())
+
+
+def _key() -> str:
+    return os.environ.get("RESEND_API_KEY", "").strip()
+
+
+def _from() -> str:
+    """CLEO_MAIL_FROM, or "" when it isn't "Name <address>" or an
+    address: the service would refuse every single mail for it."""
+    raw = " ".join(os.environ.get("CLEO_MAIL_FROM", "").split())
+    bare = raw[raw.rfind("<") + 1:-1] if raw.endswith(">") else raw
+    return raw if address(bare) else ""
+
+
+# ── addresses and typed text ─────────────────────────────────────────
+
+# What an address may not hold here: "a <b@example.com>" or "a,b@…" would
+# name somebody else to the service.
+_ADDRESS_BAD = re.compile(r"[<>()\[\]\\,;:\"'`\s]")
+
+
+def address(raw: Any) -> str | None:
+    """`raw` as the address a mail goes to: as it was typed (its domain in
+    ASCII), or None when it isn't one. For comparing addresses use
+    identity.normalize_email."""
+    key = identity.normalize_email(raw)
+    if key is None:
+        return None
+    local = unicodedata.normalize("NFKC", raw).strip().split("@")[0]
+    if _ADDRESS_BAD.search(local):
+        return None
+    out = f"{local}@{key.split('@')[1]}"
+    return out if len(out) <= identity.MAX_EMAIL_LEN else None
+
+
+_DOT_WORD = re.compile(r"\.(?=[^\W\d_])")
+
+
+def quoted(text: str) -> str:
+    """Something a person typed, as a mail or a PDF may repeat it: one
+    line, and no mail program makes a link of it ("shop.example" →
+    "shop. example"). Anybody can type a stranger's address into the
+    public forms; what the stranger then gets must not advertise
+    anything. Escaping for HTML is as_html's job."""
+    line = " ".join(text.split())
+    return _DOT_WORD.sub(". ", line.replace("://", ": //"))
+
+
+# ── one text, three shapes ───────────────────────────────────────────
+# Blocks: ("h1" | "h2" | "p" | "li", text), ("row", label, text), and
+# ("link", text, address). contract_pdf.render takes the same ones.
+
+Block = tuple[str, ...]
+
+
+def as_text(blocks: Iterable[Block]) -> str:
+    """Blocks as plain text."""
+    out: list[str] = []
+    before = ""
+    for kind, *parts in blocks:
+        line = {"li": lambda: f"- {parts[0]}",
+                "row": lambda: f"{parts[0]}: {parts[1]}",
+                "link": lambda: f"{parts[0]}: {parts[1]}",
+                }.get(kind, lambda: parts[0])()
+        if out and not (kind == before and kind in ("li", "row")):
+            out.append("")
+        out.append(line)
+        before = kind
+    return "\n".join(out) + "\n"
+
+
+def as_html(blocks: Iterable[Block], lang: str = "de") -> str:
+    """Blocks as a plain HTML mail: no pictures, no scripts, no tracking.
+    Everything is escaped here and nowhere else."""
+    tags = {"h1": 'h1 style="font-size:20px;margin:0 0 16px"',
+            "h2": 'h2 style="font-size:16px;margin:24px 0 8px"',
+            "p": 'p style="margin:0 0 12px"',
+            "li": 'p style="margin:0 0 8px"',
+            "row": 'p style="margin:0 0 4px"',
+            "link": 'p style="margin:16px 0"'}
+    out = []
+    for kind, *parts in blocks:
+        text = [html.escape(p) for p in parts]
+        body = {"li": lambda: f"&bull; {text[0]}",
+                "row": lambda: f"{text[0]}: <strong>{text[1]}</strong>",
+                "link": lambda: f'<a href="{text[1]}">{text[0]}</a>',
+                }.get(kind, lambda: text[0])()
+        out.append(f"<{tags[kind]}>{body}</{tags[kind].split()[0]}>")
+    return (f'<!doctype html><html lang="{lang}"><meta charset="utf-8">'
+            '<body style="font-family:Arial,sans-serif;font-size:15px;'
+            'line-height:1.5;color:#1a1a1a;max-width:600px">'
+            + "".join(out) + "</body></html>")
+
+
+# ── the outbox ───────────────────────────────────────────────────────
+
+
+def enqueue_tx(conn: Any, kind: str, to: str, mail: Mail, *, key: str,
+               user_id: str | None = None, order_id: str | None = None,
+               declaration_id: str | None = None) -> dict[str, Any]:
+    """Queue a mail in the caller's transaction, or find the one this event
+    has already (`key`, e.g. "contract:<order id>"). Its row; send it with
+    deliver(row["id"]) after the transaction, the loop does it otherwise.
+
+    MailRefused, before anything is written: "address"; and, with a live
+    key, "placeholder": an order's mail without our name and address is no
+    contract confirmation. A receipt for a cancellation or a withdrawal is
+    never refused for that."""
+    if kind not in KINDS:
+        raise MailRefused("kind")
+    to_addr = address(to)
+    if to_addr is None:
+        raise MailRefused("address")
+    subject = " ".join(mail.subject.split())
+    if (kind in _NEED_OPERATOR and not accounts.test_mode()
+            and has_placeholder("\n".join((subject, mail.text, mail.html)))):
+        raise MailRefused("placeholder")
+    files = [contracts.document_put(content, name, conn=conn)
+             for name, content in mail.attachments]
+    row, _ = contracts.mail_add_tx(conn, {
+        "kind": kind, "dedupe_key": key, "to_addr": to_addr,
+        "subject": subject, "body_text": mail.text, "body_html": mail.html,
+        "attachments": files, "user_id": user_id, "order_id": order_id,
+        "declaration_id": declaration_id})
+    return row
+
+
+def deliver(mail_id: str) -> str:
+    """Send a queued mail now. What it is afterwards: "accepted", "queued"
+    (it will be tried again), "sending" (somebody else is at it),
+    "dropped" or "failed". Never raises for what the service says."""
+    now = time.time()
+    if not billing.enabled() or not configured():
+        return _state(mail_id)
+    mail = contracts.mail_claim(mail_id, now, LOCK_S)
+    if mail is None:
+        return _state(mail_id)
+    if mail["kind"] in _NEED_OPERATOR:
+        order = contracts.order_get(mail["order_id"])
+        if order is not None and order["state"] == "closed":
+            contracts.mail_move(mail_id, "sending", "dropped", next_at=None,
+                                locked_until=None)
+            return "dropped"
+    answer = _post(mail)
+    now = time.time()
+    if answer.verdict == "accepted":
+        _accepted(mail, answer.detail, now)
+        return "accepted"
+    late = now - mail["created_at"] >= GIVE_UP_S
+    if answer.verdict == "refused" or late:
+        contracts.mail_move(mail_id, "sending", "failed", next_at=None,
+                            locked_until=None, last_error=answer.detail)
+        contracts.case_add("mail_failed", key=mail_id,
+                           user_id=mail["user_id"], order_id=mail["order_id"],
+                           numbers={"kind": mail["kind"]})
+        _error(f"{mail['kind']} {mail_id} given up: {answer.detail}")
+        return "failed"
+    wait = (_HOURLY_S if answer.verdict == "setup"
+            else max(answer.retry_after, _repeat_after(mail["tries"])))
+    contracts.mail_move(mail_id, "sending", "queued", next_at=now + wait,
+                        locked_until=None, last_error=answer.detail)
+    if answer.verdict == "setup":
+        _error(f"the mail service refuses our key, domain or plan "
+               f"({answer.detail}): nothing is sent", every_s=600.0)
+    else:
+        print(f"[mail] {mail['kind']} {mail_id} not sent yet: "
+              f"{answer.detail}, again in {wait:.0f} s", flush=True)
+    return "queued"
+
+
+def _state(mail_id: str) -> str:
+    row = contracts.mail_get(mail_id)
+    return row["state"] if row else "failed"
+
+
+def _repeat_after(tries: int) -> float:
+    """`tries`: how often it was tried so far (1 after the first)."""
+    return (_REPEAT_S[tries - 1] if 0 < tries <= len(_REPEAT_S)
+            else _HOURLY_S)
+
+
+def _accepted(mail: dict[str, Any], provider_id: str, now: float) -> None:
+    """The service has it. For the two mails with the notice, in the same
+    transaction: the customer has the contract now; then unlock."""
+    def _do(conn: Any) -> None:
+        # From any state: that it was taken is a fact, also when another
+        # worker took the mail over meanwhile.
+        contracts.mail_move(
+            mail["id"], ("queued", "sending", "failed"), "accepted",
+            conn=conn, accepted_at=now, provider_id=provider_id[:100],
+            next_at=None, locked_until=None, last_error=None)
+        if mail["kind"] in NOTICE_KINDS and mail["order_id"]:
+            contracts.notice_tx(conn, mail["order_id"], now, "mail")
+    accounts._tx(_do)
+    if mail["kind"] in NOTICE_KINDS and mail["order_id"]:
+        unlock(mail["order_id"])
+
+
+def unlock(order_id: str) -> None:
+    """The customer has the contract (mail taken, or PDF downloaded): start
+    what was ordered. Fails quietly; the loop unlocks as well."""
+    from backend import orders, plan_change
+    order = contracts.order_get(order_id)
+    if order is None:
+        return
+    part = orders if order["kind"] == "new" else plan_change
+    billing._guarded("unlock", lambda: part.unlock(order_id))
+
+
+def run_due(now: float, until: float) -> int:
+    """The minute loop: send what is due, until time.monotonic() reaches
+    `until` or the service is down (three in a row not taken). How many
+    were taken."""
+    due = contracts.mails_due(now, _PER_RUN)
+    if due and not configured():
+        _error("mails are waiting, but RESEND_API_KEY or CLEO_MAIL_FROM is "
+               "missing or wrong", every_s=600.0)
+        return 0
+    taken = refused = 0
+    for mail in due:
+        if time.monotonic() >= until or refused >= 3:
+            break
+        if deliver(mail["id"]) == "accepted":
+            taken, refused = taken + 1, 0
+        else:
+            refused += 1
+    return taken
+
+
+# ── the service ──────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _Answer:
+    verdict: str            # accepted / later / setup / refused
+    detail: str             # the service's id of the mail, or a code
+    retry_after: float = 0.0
+
+
+def _payload(mail: dict[str, Any]) -> bytes:
+    """The request's body (resend.com/docs/api-reference/emails/
+    send-email). The same for every repeat of a mail, as long as the
+    settings stay."""
+    body: dict[str, Any] = {
+        "from": _from(), "to": [mail["to_addr"]], "subject": mail["subject"],
+        "text": mail["body_text"]}
+    if mail["body_html"]:
+        body["html"] = mail["body_html"]
+    reply_to = address(operator().email)
+    if reply_to:
+        body["reply_to"] = reply_to
+    files = [contracts.document_get(d) for d in mail["attachments"] or []]
+    if files:
+        body["attachments"] = [{"filename": f["filename"],
+                                "content": f["content_b64"]}
+                               for f in files if f]
+    return json.dumps(body, ensure_ascii=False, sort_keys=True).encode()
+
+
+def _post(mail: dict[str, Any]) -> _Answer:
+    data = _payload(mail)
+    req = urllib.request.Request(API_URL, data=data, method="POST", headers={
+        "Authorization": f"Bearer {_key()}",
+        "Content-Type": "application/json",
+        "User-Agent": identity.USER_AGENT,
+        "Idempotency-Key":
+            f"{mail['id']}-{hashlib.sha256(data).hexdigest()[:16]}"})
+    try:
+        got = json.loads(_send(req, TIMEOUT_S))
+    except urllib.error.HTTPError as e:
+        return _refusal(e)
+    except Exception as e:       # no connection, timed out, no JSON
+        return _Answer("later", f"no_answer:{type(e).__name__}")
+    mail_id = got.get("id") if isinstance(got, dict) else None
+    return (_Answer("accepted", str(mail_id)) if mail_id
+            else _Answer("later", "no_id"))
+
+
+def _refusal(e: urllib.error.HTTPError) -> _Answer:
+    """What a refusal means. The code is the service's own name for it; its
+    message isn't kept (it can quote the address)."""
+    try:
+        body = json.loads(e.read())
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    name = re.sub(r"[^a-z0-9_]", "", str(body.get("name") or "").lower())[:40]
+    detail = f"{e.code}:{name or 'unknown'}"
+    if (e.code in (401, 403) or name.endswith("quota_exceeded")
+            or "api key" in str(body.get("message")).lower()):
+        return _Answer("setup", detail)
+    if e.code in (408, 409, 429) or e.code >= 500:
+        try:
+            wait = min(float((e.headers or {}).get("retry-after") or 0),
+                       _HOURLY_S)
+        except ValueError:
+            wait = 0.0
+        return _Answer("later", detail, max(0.0, wait))
+    return _Answer("refused", detail)
+
+
+def _send(req: urllib.request.Request, timeout: float) -> bytes:
+    """The network call (tests replace it with a fake mail service)."""
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+_said: dict[str, float] = {}
+
+
+def _error(line: str, every_s: float = 0.0) -> None:
+    """One ERROR line; the same one at most every `every_s` seconds."""
+    now = time.monotonic()
+    if every_s and now - _said.get(line, float("-inf")) < every_s:
+        return
+    _said[line] = now
+    print(f"[mail] {line}", flush=True)
+    logging.getLogger("backend.mailer").error(f"[mail] {line}")
+
+
+def _reset_for_tests() -> None:
+    _said.clear()

@@ -436,7 +436,9 @@ def clean_state(monkeypatch):
         conn = accounts._db()
         with accounts._lock:
             for table in ("meta", "users", "subscriptions", "usage",
-                          "billing_events", "beta_emails"):
+                          "billing_events", "beta_emails", "orders",
+                          "contracts", "declarations", "refunds", "mails",
+                          "documents", "minute_credits"):
                 conn.execute(f"DELETE FROM {table}")
     # Never start real analysis threads from POST /jobs.
     started: list[str] = []

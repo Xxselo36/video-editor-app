@@ -34,14 +34,23 @@ dispute of a subscription payment (charge.refunded,
 charge.dispute.closed) cancels the subscription in Stripe at once: a
 refund alone keeps it running.
 
-Only backend/main.py imports this module; calls block (urllib), so they
-run in FastAPI's threadpool.
+Subscriptions that came from an order (their metadata names it) have a
+contract row (backend/contracts.py): it is made and followed in the
+transaction that stores the subscription (_store, process_event), and it
+says what they grant. The parts that sell, end and change contracts
+(backend/orders.py, declarations.py, refunds.py, plan_change.py) are only
+woken by events (_wake): they read Stripe themselves, and the minute loop
+does what an event didn't bring.
+
+Imported by backend/main.py, access.py and the modules above; calls block
+(urllib), so they run in FastAPI's threadpool.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import threading
@@ -50,9 +59,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
-from backend import accounts, identity
+from backend import accounts, contracts, identity
 from backend.accounts import PLAN_MINUTES, PLAN_ORDER
 from backend.auth import User, auth_enabled
 from backend.jobs import edit_days, keep_days, retention_days, storage_rule
@@ -68,9 +78,17 @@ SUBSCRIPTION_EVENTS = {
     "customer.subscription.created", "customer.subscription.updated",
     "customer.subscription.deleted", "customer.subscription.paused",
     "customer.subscription.resumed",
+    # A change of plan whose payment waited for the bank's approval.
+    "customer.subscription.pending_update_applied",
+    "customer.subscription.pending_update_expired",
 }
-INVOICE_EVENTS = {"invoice.paid", "invoice.payment_failed"}
+INVOICE_EVENTS = {"invoice.paid", "invoice.payment_failed",
+                  "invoice.payment_action_required"}
 CHECKOUT_EVENTS = {"checkout.session.completed"}
+# Nothing about a subscription to store: they only wake the part that
+# waits for them (_wake).
+WAKE_EVENTS = {"checkout.session.expired", "refund.created",
+               "refund.updated", "refund.failed"}
 # Money that comes back: a full refund (Link support approves "cooling
 # off period" refunds by default and may refund within 60 days whatever
 # our policy says) or a lost dispute ends the subscription at once; a
@@ -277,11 +295,18 @@ def _api_url(path: str) -> str:
 
 def _stripe_request(method: str, path: str,
                     params: dict[str, Any] | None = None,
-                    timeout: float = 15.0) -> dict[str, Any]:
+                    timeout: float = 15.0,
+                    key: str | None = None) -> dict[str, Any]:
     """One Stripe API call: params go into the query string (GET) or the
-    form body (POST); POSTs carry a fresh Idempotency-Key, so a network
-    retry inside Stripe's client never creates a second object. Raises
-    BillingProviderError."""
+    form body (POST); POSTs carry an Idempotency-Key, so a network retry
+    never creates a second object. Raises BillingProviderError.
+
+    `key` (request_key): for a call that may be repeated later; without
+    one every call has a fresh key. Stripe keeps the first answer to a key
+    for at least 24 hours, a 500 included, and refuses the key with other
+    parameters (docs.stripe.com/api/idempotent_requests). So: no answer
+    (status 0) → repeat with the same key; an answer that is an error →
+    look whether the object exists, then the next key."""
     url = _api_url(path)
     method = method.upper()
     headers = {
@@ -294,7 +319,7 @@ def _stripe_request(method: str, path: str,
     if method == "POST":
         data = _form_encode(params).encode()
         headers["Content-Type"] = "application/x-www-form-urlencoded"
-        headers["Idempotency-Key"] = str(uuid.uuid4())
+        headers["Idempotency-Key"] = key or str(uuid.uuid4())
     elif params:
         url += ("&" if "?" in url else "?") + _form_encode(params)
     req = urllib.request.Request(url, data=data, method=method,
@@ -309,6 +334,13 @@ def _stripe_request(method: str, path: str,
     if not isinstance(out, dict):
         raise BillingProviderError(0, "unexpected answer")
     return out
+
+
+def request_key(what: str, own_id: str, attempt: int = 1) -> str:
+    """The Idempotency-Key of a call that may be repeated: what it does,
+    for which of our own rows, and the how-manieth attempt (count up only
+    after Stripe answered). Never anything personal."""
+    return f"cleo-{what}-{own_id}-{attempt}"
 
 
 def _send(req: urllib.request.Request, timeout: float) -> bytes:
@@ -458,7 +490,30 @@ def _sync_known(row: dict[str, Any], prev: dict[str, Any] | None) -> bool:
               f"{row['variant_id']} is not mapped to a plan "
               "(STRIPE_PRICE_*) — it no longer grants "
               f"{prev['plan']}", flush=True)
-    return accounts.upsert_subscription(row)
+    return _store(row)
+
+
+def _store(row: dict[str, Any], why: str | None = None) -> bool:
+    """Store a fresh copy of a subscription and, in the same transaction,
+    what it means for its contract (contracts.follow_tx): one that came
+    from an order is never there without its contract row, which grants
+    nothing until the order is unlocked. False when a newer copy is
+    stored already."""
+    def _do(conn: Any) -> bool:
+        if not accounts.upsert_subscription_tx(conn, row):
+            return False
+        contracts.follow_tx(conn, row, why=why)
+        return True
+    return accounts._tx(_do)
+
+
+def store_subscription(sub: dict[str, Any], user_id: str,
+                       fetched_at: float) -> bool:
+    """Store a Subscription object that came with something else (an
+    expanded checkout session, the answer to an update). `fetched_at`:
+    when that call STARTED (_sub_row)."""
+    accounts.ensure_user(user_id)
+    return _store(_sub_row(sub, user_id, fetched_at))
 
 
 def _invoice_subscription(inv: dict[str, Any]) -> str:
@@ -477,17 +532,67 @@ def _invoice_period_start(inv: dict[str, Any]) -> float | None:
     subscription's current_period_start: Stripe moves that when it
     creates the renewal invoice, paid or not, which would reset a
     past_due user's minutes."""
-    best = None
+    return (_line_time(_month_line(inv), "start")
+            or accounts.parse_ts(inv.get("created")))
+
+
+def _month_line(inv: dict[str, Any]) -> dict[str, Any]:
+    """The invoice's line for a full month: the latest one that is no
+    proration ({} without one). A change of plan that starts a new month
+    has one too; Stripe calls only the credit for the old one a proration
+    (docs.stripe.com/billing/subscriptions/prorations)."""
+    best: dict[str, Any] = {}
     for line in (inv.get("lines") or {}).get("data") or []:
         if not isinstance(line, dict):
             continue
         item = (line.get("parent") or {}).get("subscription_item_details") or {}
         if line.get("proration") or item.get("proration"):
             continue
-        start = accounts.parse_ts((line.get("period") or {}).get("start"))
-        if start and (best is None or start > best):
-            best = start
-    return best or accounts.parse_ts(inv.get("created"))
+        start = _line_time(line, "start")
+        if start and start > (_line_time(best, "start") or 0.0):
+            best = line
+    return best
+
+
+def _line_time(line: dict[str, Any], which: str) -> float | None:
+    return accounts.parse_ts((line.get("period") or {}).get(which))
+
+
+@dataclass(frozen=True)
+class InvoiceFacts:
+    """What an invoice of a subscription says
+    (docs.stripe.com/api/invoices/object). start / end: the full month it
+    pays for, None when it pays for none (only the rest of one); price_id,
+    plan and amount: what that month is."""
+    id: str
+    subscription_id: str
+    reason: str                 # billing_reason
+    status: str                 # "paid", "open", …
+    start: float | None
+    end: float | None
+    price_id: str
+    plan: str | None
+    amount: int | None          # the month's price in cents
+    amount_paid: int
+    currency: str
+
+
+def invoice_facts(inv: dict[str, Any]) -> InvoiceFacts:
+    line = _month_line(inv)
+    reason = str(inv.get("billing_reason") or "")
+    start = (_invoice_period_start(inv) if reason in _PERIOD_REASONS
+             else _line_time(line, "start"))
+    price = _obj_id(((line.get("pricing") or {}).get("price_details")
+                     or {}).get("price") or line.get("price"))
+    amount = line.get("amount")
+    return InvoiceFacts(
+        id=_obj_id(inv), subscription_id=_invoice_subscription(inv),
+        reason=reason, status=str(inv.get("status") or "paid"), start=start,
+        end=_line_time(line, "end") if start else None, price_id=price,
+        plan=plan_for_price(price) if price else None,
+        amount=amount if isinstance(amount, int) else None,
+        amount_paid=int(inv.get("amount_paid") or 0),
+        currency=str(inv.get("currency") or "").upper())
 
 
 def _period_invoice(inv: dict[str, Any]) -> bool:
@@ -500,12 +605,32 @@ def refresh_period(sub_id: str, timeout: float = 15.0) -> None:
     resp = _stripe_request("GET", "/v1/invoices", {
         "subscription": sub_id, "status": "paid", "limit": 10},
         timeout=timeout)
-    best = 0.0
-    for inv in resp.get("data") or []:
-        if isinstance(inv, dict) and _period_invoice(inv):
-            best = max(best, _invoice_period_start(inv) or 0.0)
-    if best:
-        accounts.set_period_start(sub_id, best)
+    invoices = [inv for inv in resp.get("data") or []
+                if isinstance(inv, dict) and _period_invoice(inv)
+                and _invoice_period_start(inv)]
+    if not invoices:
+        return
+    newest = max(invoices, key=lambda inv: _invoice_period_start(inv) or 0.0)
+    accounts.set_period_start(sub_id, _invoice_period_start(newest) or 0.0)
+    # The contract's month too: the event that said it was paid was lost.
+    facts = invoice_facts(newest)
+    _month_paid(facts, accounts._tx(lambda conn: _month_tx(conn, sub_id,
+                                                           facts)))
+
+
+def _month_tx(conn: Any, sub_id: str, facts: InvoiceFacts) -> str:
+    """contracts.paid_month_tx with what a paid invoice says."""
+    return contracts.paid_month_tx(
+        conn, sub_id, reason=facts.reason, start=facts.start, end=facts.end,
+        plan=facts.plan, price_id=facts.price_id, amount=facts.amount)
+
+
+def _month_paid(facts: InvoiceFacts, moved: str | None) -> None:
+    """After that transaction: money that came after a declared end goes
+    back (backend/declarations.py)."""
+    if moved == "after_end":
+        from backend import declarations
+        _guarded("declarations", lambda: declarations.after_end(facts))
 
 
 def _period_stale(sub: dict[str, Any], now: float) -> bool:
@@ -753,6 +878,113 @@ def cancel_subscription(sub_id: str) -> dict[str, Any]:
         "DELETE", f"/v1/subscriptions/{urllib.parse.quote(sub_id, safe='')}")
 
 
+# ── what the contracts' parts ask of Stripe ──────────────────────────
+# Each may be repeated. All raise BillingProviderError while Stripe
+# doesn't answer or says no.
+
+_OVER = ("canceled", "incomplete_expired")
+
+
+def end_now(sub_id: str, why: str | None = None) -> None:
+    """End a subscription at once and store that: a withdrawal, a payment
+    that came too late, a deleted account. No credit and no last invoice
+    (docs.stripe.com/api/subscriptions/cancel: prorate and invoice_now are
+    off unless asked for). One that is over already, or that Stripe no
+    longer knows (a customer had their data deleted), is only stored as
+    over."""
+    known = accounts.get_subscription(sub_id)
+    started = time.time()
+    sub: dict[str, Any] | None
+    try:
+        sub = cancel_subscription(sub_id)
+    except BillingProviderError as refused:
+        if refused.status not in (400, 404):
+            raise
+        started = time.time()
+        try:
+            sub = fetch_subscription(sub_id)
+        except BillingProviderError as e:
+            if e.status != 404:
+                raise
+            sub = None
+        if sub is not None and sub.get("status") not in _OVER:
+            raise
+    if known is None:
+        return
+    _store(_sub_row(sub, known["user_id"], started) if sub is not None
+           else {**known, "status": "expired", "ends_at": started,
+                 "ls_updated_at": started}, why)
+
+
+def end_at(sub_id: str, at: float | None, key: str) -> None:
+    """Let a subscription end with its paid month (`at` None:
+    cancel_at_period_end), or at the end of a later one (cancel_at: a
+    month's end to the second, contract_math.month_end, so there is no
+    broken month to bill), and store that. Both keep it running until
+    then and can be taken back in the portal
+    (docs.stripe.com/billing/subscriptions/cancel)."""
+    params: dict[str, Any] = (
+        {"cancel_at_period_end": True} if at is None
+        else {"cancel_at": int(at), "proration_behavior": "none"})
+    started = time.time()
+    sub = _stripe_request(
+        "POST", f"/v1/subscriptions/{urllib.parse.quote(sub_id, safe='')}",
+        params, key=key)
+    known = accounts.get_subscription(sub_id)
+    if known is not None:
+        _store(_sub_row(sub, known["user_id"], started))
+
+
+def session_get(session_id: str, timeout: float = 15.0) -> dict[str, Any]:
+    """A checkout session with its subscription and invoice as objects.
+    status "open" / "complete" / "expired"; payment_status "paid"."""
+    return _stripe_request(
+        "GET", "/v1/checkout/sessions/"
+               + urllib.parse.quote(session_id, safe=""),
+        {"expand": ["subscription", "invoice"]}, timeout=timeout)
+
+
+def session_expire(session_id: str, key: str) -> dict[str, Any]:
+    """End a checkout session so that nobody can pay it any more. Stripe
+    refuses (400) one that isn't open: paid, or over already
+    (docs.stripe.com/api/checkout/sessions/expire): read it then."""
+    return _stripe_request(
+        "POST", "/v1/checkout/sessions/"
+                + urllib.parse.quote(session_id, safe="") + "/expire",
+        {}, key=key)
+
+
+def void_invoice(invoice_id: str, key: str) -> dict[str, Any]:
+    """Withdraw an open invoice, so that it is never collected: a change of
+    plan that isn't wanted any more (this drops the pending update too), a
+    renewal nobody paid before the contract ended."""
+    return _stripe_request(
+        "POST", f"/v1/invoices/{urllib.parse.quote(invoice_id, safe='')}/void",
+        {}, key=key)
+
+
+@dataclass(frozen=True)
+class Payment:
+    """How an invoice was paid: what a refund needs."""
+    payment_intent: str
+    amount: int
+    currency: str
+
+
+def invoice_payment(invoice_id: str) -> Payment | None:
+    """The payment that settled an invoice (docs.stripe.com/api/
+    invoice-payment/list); None while there is none."""
+    resp = _stripe_request("GET", "/v1/invoice_payments", {
+        "invoice": invoice_id, "status": "paid", "limit": 10})
+    for pay in resp.get("data") or []:
+        intent = _obj_id(((pay or {}).get("payment") or {}
+                          ).get("payment_intent"))
+        if intent:
+            return Payment(intent, int(pay.get("amount_paid") or 0),
+                           str(pay.get("currency") or "").upper())
+    return None
+
+
 def process_event(event: dict[str, Any]) -> dict[str, Any]:
     """Apply one verified Stripe event. Returns a small result for the
     log / response; raises when Stripe should retry (→ HTTP 500): also
@@ -766,12 +998,16 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     first / renewal payment cancels the subscription in Stripe at once
     and stores the canceled state (no access). A partial refund, a won
     dispute or a refunded proration payment changes nothing.
+
+    A subscription that came from an order: its contract follows in the
+    same transaction, and what sells, ends and changes contracts is woken
+    afterwards (_wake).
     """
     etype = str(event.get("type") or "")
     event_id = str(event.get("id") or "")
     obj = (event.get("data") or {}).get("object") or {}
     if etype not in (SUBSCRIPTION_EVENTS | INVOICE_EVENTS | CHECKOUT_EVENTS
-                     | RISK_EVENTS):
+                     | RISK_EVENTS | WAKE_EVENTS):
         return {"ignored": f"event {etype or '?'}"}
     if not event_id or not isinstance(obj, dict):
         return {"ignored": "invalid event"}
@@ -781,6 +1017,9 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
         print(f"[billing] webhook {etype} {event_id} from the other mode "
               "ignored", flush=True)
         return {"ignored": "other mode"}
+    if etype in WAKE_EVENTS:
+        _wake(etype, obj, "")
+        return {"woke": etype}
 
     signed = ""
     revoke = ""
@@ -869,18 +1108,51 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
         period = _invoice_period_start(obj)
 
     accounts.ensure_user(user_id)
+    facts = invoice_facts(obj) if etype == "invoice.paid" else None
+    moved: list[str] = []
 
     def _apply(conn):
-        accounts.upsert_subscription_tx(conn, row)
+        if accounts.upsert_subscription_tx(conn, row):
+            contracts.follow_tx(conn, row, why=revoke or None)
         if period:
             accounts.set_period_start_tx(conn, sub_id, period)
+        if facts is not None and facts.status == "paid":
+            moved.append(_month_tx(conn, sub_id, facts))
 
     applied = accounts.apply_event(event_id, _apply)
+    if applied:
+        if facts is not None and moved:
+            _month_paid(facts, moved[-1])
+        _wake(etype, obj, sub_id)
     out = {"applied": applied, "subscription": sub_id,
            "status": row["status"]}
     if revoke:
         out["revoked"] = revoke
     return out
+
+
+def _wake(etype: str, obj: dict[str, Any], sub_id: str) -> None:
+    """Tell the parts that something happened at Stripe. An event is only
+    a hint: they look at Stripe and their own rows themselves, what fails
+    here the minute loop does, and the event isn't sent again for it."""
+    from backend import orders, plan_change, refunds
+    for part in (orders, plan_change, refunds):
+        _guarded(part.__name__.rpartition(".")[2],
+                 lambda part=part: part.on_event(etype, obj, sub_id))
+
+
+def _guarded(what: str, fn: Any) -> Any:
+    """fn(); a failure is one ERROR line: what it was about and the
+    exception's class, never its text."""
+    try:
+        return fn()
+    except Exception as e:
+        line = f"[contracts] {what} failed: {type(e).__name__}" + (
+            f" (Stripe {e.status})" if isinstance(e, BillingProviderError)
+            else "")
+        print(line, flush=True)
+        logging.getLogger("backend.contracts").error(line)
+        return None
 
 
 # ── checkout / portal / config ───────────────────────────────────────
@@ -1037,10 +1309,43 @@ def _price_info(price_id: str) -> dict[str, Any]:
             timeout=5)
         cents = int(p["unit_amount"])
         currency = str(p["currency"]).upper()
+        recurring = p.get("recurring") or {}
         return {"price": cents, "currency": currency,
                 "price_formatted": format_price(cents, currency),
-                "interval": (p.get("recurring") or {}).get("interval")}
+                "interval": recurring.get("interval"),
+                "interval_count": recurring.get("interval_count") or 1,
+                "tax_behavior": p.get("tax_behavior")}
     return _cached(f"price:{price_id}", fetch)
+
+
+def price_problem(plan: str) -> str | None:
+    """Why `plan` must not be sold with the price it has at Stripe, or None:
+    price_missing (no STRIPE_PRICE_<PLAN>), price_unknown (Stripe didn't
+    say), price_tax (tax_behavior isn't "inclusive": Stripe would put the
+    VAT on top of the price our page names, docs.stripe.com/payments/
+    managed-payments/update-checkout), price_currency (not EUR),
+    price_interval (not one month). Every order and change of plan asks
+    (backend/orders.py sale_problem)."""
+    price_id = prices().get(plan)
+    if not price_id:
+        return "price_missing"
+    info = _price_info(price_id)
+    if not info:
+        return "price_unknown"
+    if info["tax_behavior"] != "inclusive":
+        return "price_tax"
+    if info["currency"] != "EUR":
+        return "price_currency"
+    if (info["interval"], info["interval_count"]) != ("month", 1):
+        return "price_interval"
+    return None
+
+
+def price_cents(plan: str) -> int | None:
+    """What a month of `plan` costs, from Stripe: the texts and the charge
+    can't differ. None while Stripe didn't say."""
+    price_id = prices().get(plan)
+    return _price_info(price_id).get("price") if price_id else None
 
 
 def config() -> dict[str, Any]:
@@ -1073,4 +1378,8 @@ def config() -> dict[str, Any]:
                            "test_mode": accounts.test_mode(), "plans": plans}
     if reason:
         out["reason"] = reason
+    if on:
+        # What the pages that sell need (backend/orders.py).
+        from backend import orders
+        out.update(_guarded("config", orders.config_fields) or {})
     return out
