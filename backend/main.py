@@ -2967,11 +2967,17 @@ def _analyses_failing(now: float) -> bool:
 
 def _breaker_open(now: float) -> bool:
     """A provider takes nothing (taskq.Breaker.away: Groq, Anthropic's
-    spend limit, Modal): analyses or renders wait or go without."""
+    spend limit, Modal): analyses or renders wait or go without. Or it was
+    away and has answered nobody since, and somebody waits (half-open)."""
     if not taskq.enabled():
         return False
     ts = _tasks()
-    return any(ts.breaker(p).away(now) for p in taskq.PROVIDERS)
+    breakers = [ts.breaker(p) for p in taskq.PROVIDERS]
+    if any(b.away(now) for b in breakers):
+        return True
+    waiting = [t for t in map(ts.oldest_queued, task_leader.KINDS) if t]
+    return (bool(waiting) and now - min(waiting) >= taskq.REFUSING_S
+            and any(b.state(now) == "half_open" for b in breakers))
 
 
 def status_alerts(now: float | None = None) -> list[str]:

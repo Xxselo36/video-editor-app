@@ -253,6 +253,33 @@ def test_a_provider_that_refuses_one_video_is_an_alert(client, keys_ok,
     assert M.queue_stats()["breakers"]["modal"]["state"] == "closed"
 
 
+@pytest.mark.parametrize("provider", ["groq", "anthropic", "modal"])
+def test_a_provider_that_answers_nobody_is_an_alert(client, keys_ok,
+                                                    monkeypatch, clock,
+                                                    provider):
+    """After an outage it takes calls again and answers none: no refusal any
+    more, no success either, and everybody waits. The owner hears of it once
+    somebody has waited ten minutes, not at night with nobody in line
+    (before: ALL_OK ten minutes after the last refusal)."""
+    from backend import leader
+    monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
+    now = time.time()
+    store.tasks.update_breaker(provider, lambda b: taskq.Breaker(
+        provider=provider, open_until=now - 1200, opens=3,
+        window_start=now - 3600, updated_at=now - 1500))
+    clock.forward(3600)
+    assert _status(client) == []
+    job = store.create(None, {})
+    store.tasks.enqueue(job.id, "ingest", {})
+    waits = store.tasks.oldest_queued("ingest")
+    clock.set(waits + 590)
+    assert _status(client) == []
+    clock.set(waits + 610)
+    assert _status(client) == ["breaker_open"]
+    leader.note_provider_success(store.tasks, provider)
+    assert _status(client) == []
+
+
 def test_no_backup_alert_without_postgres(client, monkeypatch):
     """The SQLite database is the file on the volume: no nightly dump to
     miss (the Postgres case: test_pg_backup)."""
