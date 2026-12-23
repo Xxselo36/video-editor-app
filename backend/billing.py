@@ -130,6 +130,14 @@ class BillingProviderError(Exception):
         return self.status in (0, 429) or self.status >= 500
 
 
+def _code(e: Exception) -> str:
+    """What a log line may say of a failed call: Stripe's status or the
+    exception's class. Stripe's messages quote ids of customers; an event
+    is named by its own id, which finds the rest in the Dashboard."""
+    return (f"Stripe {e.status}" if isinstance(e, BillingProviderError)
+            else type(e).__name__)
+
+
 _EMAIL_RE = re.compile(r"[^\s@'\"<>(),;:]+@[^\s@'\"<>(),;:]+")
 _KEY_RE = re.compile(r"\b(?:sk|rk|pk|whsec)_[A-Za-z0-9_*]+")
 
@@ -483,7 +491,7 @@ def _sync_known(row: dict[str, Any], prev: dict[str, Any] | None) -> bool:
     status changes (cancel, expiry, pause, failed payment) still apply
     and it stops granting the old plan instead of keeping it forever."""
     if row["plan"] is None and (prev or {}).get("plan"):
-        print(f"[billing] subscription {row['id']}: price "
+        print("[billing] a subscription: price "
               f"{row['variant_id']} is not mapped to a plan "
               "(STRIPE_PRICE_*) — it no longer grants "
               f"{prev['plan']}", flush=True)
@@ -703,8 +711,8 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
                 refresh_period(sub["id"], timeout=_REFRESH_TIMEOUT_S)
         except (BillingProviderError, KeyError, TypeError,
                 AttributeError) as e:
-            print(f"[billing] refresh of subscription {sub['id']} failed: "
-                  f"{e}", flush=True)
+            print(f"[billing] refresh of a subscription failed: {_code(e)}",
+                  flush=True)
             if isinstance(e, BillingProviderError) and (
                     e.status == 0 or e.status >= 500):
                 # Stripe unreachable: don't wait for the others (or for
@@ -744,8 +752,8 @@ def reconcile(now: float | None = None) -> int:
                 if not user_id:
                     continue
                 _ensure_account(user_id)
-                print(f"[billing] reconcile: attached subscription {sid} "
-                      f"to {user_id} (signed metadata)", flush=True)
+                print("[billing] reconcile: attached a subscription to its "
+                      "account (signed metadata)", flush=True)
             row = _sub_row(sub, user_id, fetched)
             if _sync_known(row, prev):
                 written += 1
@@ -754,7 +762,8 @@ def reconcile(now: float | None = None) -> int:
                 try:
                     refresh_period(sid)
                 except BillingProviderError as e:
-                    print(f"[billing] invoices of {sid}: {e}", flush=True)
+                    print(f"[billing] a subscription's invoices: {_code(e)}",
+                          flush=True)
         if not resp.get("has_more") or not data:
             break
         after = str(data[-1].get("id"))
@@ -772,7 +781,7 @@ def reconcile_loop() -> None:
                     print(f"[billing] reconcile updated {n} subscription(s)",
                           flush=True)
         except Exception as e:
-            print(f"[billing] reconcile failed: {e}", flush=True)
+            print(f"[billing] reconcile failed: {_code(e)}", flush=True)
         time.sleep(_SYNC_EVERY_S)
 
 
@@ -1061,8 +1070,7 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     revoke = ""
     if etype in RISK_EVENTS:
         if etype == "charge.dispute.created":
-            print(f"[billing] dispute {_obj_id(obj)} opened on charge "
-                  f"{_obj_id(obj.get('charge'))} (reason "
+            print(f"[billing] {event_id}: a dispute was opened (reason "
                   f"{obj.get('reason') or '?'}) — access ends only if it "
                   "is lost", flush=True)
             return {"ignored": "dispute opened (logged)"}
@@ -1077,7 +1085,7 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
         if inv is None:
             # A one-off payment, another product, or a proration payment
             # (plan switch): the subscription itself stays.
-            print(f"[billing] {etype} {_obj_id(obj)}: no first / renewal "
+            print(f"[billing] {etype} {event_id}: no first / renewal "
                   "invoice — nothing to revoke", flush=True)
             return {"ignored": "no subscription payment"}
         sub_id = _invoice_subscription(inv)
@@ -1086,7 +1094,7 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
         signed = _signed_user_id(obj.get("metadata"))
         ref = str(obj.get("client_reference_id") or "")
         if signed and ref and ref != signed:
-            print(f"[billing] checkout {_obj_id(obj)}: client_reference_id "
+            print(f"[billing] {etype} {event_id}: client_reference_id "
                   "doesn't match the signed user id — ignored", flush=True)
             signed = ""
     elif etype in INVOICE_EVENTS:
@@ -1111,19 +1119,19 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     if not user_id:
         # Other products of the account, purchases through Payment Links
         # or the dashboard (no signed user id): not ours.
-        print(f"[billing] webhook {etype} {sub_id} without user_id ignored",
+        print(f"[billing] webhook {etype} {event_id} without user_id ignored",
               flush=True)
         return {"ignored": "no user_id"}
 
     row = _sub_row(fresh, user_id, fetched)
     if row["plan"] is None:
         if existing is None:
-            print(f"[billing] webhook {etype} {sub_id}: unknown price "
+            print(f"[billing] webhook {etype} {event_id}: unknown price "
                   f"{row['variant_id']} ignored", flush=True)
             return {"ignored": "unknown price"}
         # A subscription we track moved to an unmapped price: still
         # apply it (plan None), or it would keep its old plan for good.
-        print(f"[billing] webhook {etype} {sub_id}: price "
+        print(f"[billing] webhook {etype} {event_id}: price "
               f"{row['variant_id']} is not mapped to a plan — it no longer "
               f"grants {existing.get('plan')}", flush=True)
 
@@ -1135,8 +1143,8 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
         # canceled and only stores that.
         fetched = time.time()
         fresh = cancel_subscription(sub_id)
-        print(f"[billing] {etype}: subscription {sub_id} of {user_id} "
-              f"cancelled ({revoke})", flush=True)
+        print(f"[billing] {etype} {event_id}: the subscription is ended "
+              f"({revoke})", flush=True)
         row = _sub_row(fresh, user_id, fetched)
 
     period = None

@@ -518,3 +518,38 @@ def test_billing_off_leaves_everything_as_it_is(lena, monkeypatch):
     lena.loops()
     assert lena.money() == (2999, 2322) and time.time() == lena.clock.now
     lena.settled()
+
+
+# ── the log ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("lena", ["twice"], indirect=True)
+def test_the_log_names_nobody(lena, client, capsys, caplog):
+    """The whole way, with everything going wrong on it: no line has a
+    name, an address, or an id of the customer's or of Stripe's objects
+    that belong to them."""
+    lena.buy()
+    lena.mail.down = True
+    lena.clock.set(at(22))
+    lena.change("studio")
+    lena.stripe.down = True
+    client.post("/contract/cancel", headers=lena._bearer(), json={
+        "name": "Lena Beispiel", "email": MAIL, "type": "extraordinary",
+        "reason": "a private matter", "token": contracts.new_id("t")})
+    lena.loops()
+    lena.stripe.down = lena.mail.down = False
+    lena.clock.forward(3700)
+    lena.loops()
+    [sub_id] = lena.stripe.subs
+    lena.stripe.link_refunds(lena.stripe.subs[sub_id]["latest_invoice"])
+    lena.events()
+    client.post("/admin/accounts/delete", headers=ADMIN, json={
+        "user_id": "user_a", "confirm": True})
+    lena.events()
+    said = capsys.readouterr().out + caplog.text
+    assert "[orders]" in said and "[contracts]" in said and "[mail]" in said
+    for word in ("Lena", "lena", "example.com", "private matter", "user_a",
+                 sub_id, *lena.stripe.sessions,
+                 *(s["customer"] for s in lena.stripe.subs.values()),
+                 *lena.stripe.payments, *lena.stripe.refunds):
+        assert word not in said, [x for x in said.splitlines() if word in x]

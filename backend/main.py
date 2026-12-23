@@ -6943,7 +6943,9 @@ async def billing_webhook(request: Request):
               flush=True)
         observability.capture(e, phase="billing_webhook")
         raise HTTPException(500, "webhook processing failed")
-    print(f"[billing] webhook {event}: {result}", flush=True)
+    # Without the subscription's id: the log names nobody's objects.
+    said = {k: v for k, v in result.items() if k != "subscription"}
+    print(f"[billing] webhook {event}: {said}", flush=True)
     return {"ok": True, **result}
 
 
