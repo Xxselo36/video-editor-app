@@ -262,6 +262,12 @@ PROTOCOL_CODES: frozenset[str] = frozenset({
     "billing_disabled", "unknown_plan", "test_mode_testers_only",
     "already_subscribed", "checkout_failed", "no_subscription",
     "bad_signature", "bad_admin_token", "webhook_failed", "presign_failed",
+    # ordering and changing a plan (backend/orders_api.py, change_api.py):
+    # their pages are German only and bring their own sentences
+    "sale_closed", "texts_changed", "tick_missing", "email_missing",
+    "order_busy", "order_ended", "order_pause", "order_required",
+    "no_order", "file_mismatch", "no_contract", "same_plan",
+    "change_blocked", "change_failed",
     # remembered upload defaults (UX6, backend/prefs.py)
     "bad_prefs",
 })

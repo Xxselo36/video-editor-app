@@ -849,6 +849,45 @@ verloren geht dabei nichts.
   beginnt mit der nächsten Anmeldung neu), der Kosten-Ledger fängt von
   vorn an.
 
+### 7.9 Verkaufen: Bestellung, Vertragsmails, Kündigen, Widerrufen
+
+Alles hier hängt am Schalter aus 7.2: Solange die Stripe-Variablen fehlen,
+antwortet keine der neuen Adressen, es geht keine Mail raus und es wird
+nichts gespeichert. Der Kunde bestellt auf unserer Seite („Zahlungspflichtig
+bestellen“), bei Stripe bezahlt er nur noch. Sein Tarif startet erst, wenn
+der Maildienst die Vertragsmail angenommen hat (oder der Kunde den ganzen
+Vertrag als PDF gespeichert hat).
+
+| Variable (Railway) | Was | Ohne sie |
+|---|---|---|
+| `RESEND_API_KEY` | Schlüssel des Maildiensts Resend, Recht nur „Sending access“ | kein Verkauf (Grund `mail`) |
+| `CLEO_MAIL_FROM` | Absender, zum Beispiel `CleoCuts <hallo@example.com>`, von einer Domain, die bei Resend bestätigt ist | kein Verkauf (Grund `mail`) |
+| `CLEO_OPERATOR_NAME`, `CLEO_OPERATOR_STREET`, `CLEO_OPERATOR_CITY`, `CLEO_OPERATOR_PHONE`, `CLEO_OPERATOR_EMAIL` | dein Name, Straße und Hausnummer, PLZ und Ort, Telefon, Support-Adresse. Sie stehen auf der Bestellseite, in den AGB, in der Widerrufsbelehrung und in jeder Mail. **Genau gleich ins Impressum** (`web/src/lib/legal.ts`) | Platzhalter in [Klammern]; mit einem Live-Schlüssel kein Verkauf (Grund `operator`) |
+| `CLEO_OPERATOR_HOURS` | wann jemand ans Telefon geht | „Mo bis Fr 10 bis 12 Uhr“ |
+| `CLEO_SALE_PAUSED` | `1` = keine neuen Bestellungen und Wechsel. Kündigen, Widerrufen, Mails und Erstattungen laufen weiter | Verkauf offen |
+| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet | `0` = keine Pause |
+| `CLEO_CHECKOUT_TERMS_BOX` | `0` = das Häkchen über Stripes Knopf weglassen. Mit Häkchen braucht Stripe den AGB-Link in den öffentlichen Angaben | Häkchen an |
+| `CLEO_CONTRACT_NOTICE_TO` | wohin die Nachricht geht, wenn auf der Vertragsliste etwas Neues steht | erste Adresse aus `CLEO_OWNER_EMAILS` |
+| `CLEO_GUARD_DAY_FACTOR_PAID` | Kostenbremse je Tag für Konten mit Tarif (US-Dollar je Tarifminute sind 0,10 mal dieser Wert) | `1.1` |
+
+- **Nie Billing ausschalten, sobald jemand einen Vertrag hat:** Dann wären
+  auch Kündigen und Widerrufen weg, und beides muss immer gehen. Zum Anhalten
+  des Verkaufs ist `CLEO_SALE_PAUSED=1` da.
+- **Verkauft wird auch nicht,** wenn eine Einstellung weniger erlaubt, als die
+  Bestellseite verspricht (Grund `rules`: 3 Exporte, 30 und 90 Tage, 60 und 30
+  Minuten, 10 GB, mindestens 1 Minute je Video), oder wenn der Preis bei Stripe
+  nicht passt (`price_tax`: nicht „inklusive Steuer“, `price_currency`: nicht
+  Euro, `price_interval`: nicht monatlich, `price_missing`, `price_unknown`).
+  Den Grund sagt `GET /billing/config` unter `sale`.
+- **Der eingeschränkte Stripe-Schlüssel** braucht zusätzlich: Refunds,
+  Invoices und Customer portal (Schreiben), Payment Intents und Charges
+  (Lesen).
+- **Der Webhook** braucht zusätzlich diese Events: `checkout.session.expired`,
+  `customer.subscription.pending_update_applied`,
+  `customer.subscription.pending_update_expired`,
+  `invoice.payment_action_required`, `refund.created`, `refund.updated`,
+  `refund.failed`.
+
 ---
 
 ## 8. Postgres (`DATABASE_URL`)
