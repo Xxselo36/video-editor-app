@@ -1109,6 +1109,8 @@ def _analyze_remote(ctx: Attempt, job: Any, source_key: str, where: str,
         progress=progress, cancel_check=ctx.cancelled, gate=gate,
         on_spawned=spawned)
     costs.merge(out.get("usage") or {})
+    # Billed like its time, whatever becomes of the result.
+    costs.record_modal_egress((out.get("stored") or {}).get("media_bytes"))
     _merge_observer(obs, out.get("obs"))
     if isinstance(out.get("error"), dict):
         raise em.rebuild_error(out["error"])

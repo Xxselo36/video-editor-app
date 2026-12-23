@@ -677,7 +677,7 @@ fertig.
 | `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu |
 | `CLEO_ANON_CLAIM_UNTIL` | leer | Datum (`2027-01-15`, ISO) oder Unix-Sekunden: danach kann niemand mehr Projekte der offenen Beta (ohne Besitzer) übernehmen. Leer = wie heute. Empfehlung: Tag der Umstellung + 14 Tage |
 | `CLEO_COST_GUARD` | `off` | `off`: der alte Tagesdeckel (`CLEO_SPEND_CAP_USD_PER_DAY`) für alle, wie heute. `shadow`: weiter der alte Deckel; was die Kostenbremse ablehnen würde, zählt das Dashboard. `on`: für angemeldete Konten ein Budget aus ihren Minuten (Beta: 22,50 USD in 24 h, 45 USD in 30 Tagen; dann 429 `usage_limit` mit Uhrzeit, wann es weitergeht) und die Notbremse (503 `beta_full_today`); Anonyme (Accounts aus) behalten den alten Deckel. Alle Konten einer freigegebenen Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes Konto) teilen sich die Minuten und **ein** Budget, nicht je eins. Mit einem neuen Freigabe-Monat beginnt auch ein neues Budget: die 24 h zählen nur ab seinem Beginn, die 30 Tage höchstens ab dem Vormonat; damit daraus kein doppeltes Budget wird, gelten über den Wechsel hinweg Obergrenzen: höchstens 31,50 USD in beliebigen 24 h und 51,75 USD in 30 Tagen. Andere Werte = `off` |
-| `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
+| `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal samt der Daten, die es nach R2 schickt) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
 | `CLEO_GUARD_USD_PER_MIN` / `CLEO_GUARD_DAY_FACTOR` / `CLEO_GUARD_MONTH_FACTOR` / `CLEO_GUARD_DAY_CEILING` / `CLEO_GUARD_MONTH_CEILING` | `0.10` / `0.75` / `1.5` / `1.4` / `1.15` | die Budgets: 24 h = Tagesfaktor × Minuten × Satz, 30 Tage = Monatsfaktor × Minuten × Satz (Minuten = Abo + Beta-Freigabe). Die Obergrenzen gelten auch über den Wechsel eines Freigabe-Monats hinweg: in beliebigen 24 h höchstens `CLEO_GUARD_DAY_CEILING` × 24-h-Budget, in beliebigen 30 Tagen `CLEO_GUARD_MONTH_CEILING` × 30-Tage-Budget (Beta: 31,50 / 51,75 USD); `0` (oder weniger) schaltet eine aus, Werte zwischen 0 und 1 zählen als 1 |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | `/status spend_high`; mit Guard `on` auf `50` |
 | GitHub-Secret `COST_ALERT_USD_PER_DAY` | leer | nur für eine eigene Schwelle von Ops watch; ohne das Secret gilt dort `CLEO_SPEND_ALERT_USD_PER_DAY` |
@@ -1995,8 +1995,9 @@ Nach drei Tagen ohne hängende Tasks und mit grünen Metriken ist P0 durch.
 braucht dort `CLEO_DISK_FACTOR` (3,5) × die Upload-Größe an Platte —
 große iPhone-Videos (1–4 GB) bekommen 507 `server_storage_full`, mehrere
 gleichzeitig passen nicht. Mit dem Schalter läuft jede Analyse in einem
-eigenen Modal-Container (8 Kerne, 16 GiB RAM, 512 GiB Platte (Modals Minimum), höchstens
-2 h); Railway braucht dafür **keine Platte und kaum CPU**.
+eigenen Modal-Container (8 Kerne, 16 GiB RAM, höchstens 2 h; bis
+512 GiB Platte hat jeder von selbst, bestellt würde Modal sie wie
+25,6 GiB RAM berechnen); Railway braucht dafür **keine Platte und kaum CPU**.
 
 **Was wo läuft:**
 
@@ -2125,6 +2126,14 @@ entfallen auf Railway die Analyse-CPU (≈ $0,002/min nach
 (≈ $0,015/min, 10.9). Groq (≈ $0,0037/min, zwei Durchgänge) und Claude
 bleiben gleich. Die echten Zahlen: `GET /admin/costs` (`usd_modal`,
 `modal_s`, `wall_s_analyze` je Job) bzw. die Tabelle des Kosten-Tests.
+
+**Daten, die Modal verlassen** (seit 1. Oktober 2026): Was ein Container
+nach R2 schreibt, kostet $0,04 pro GiB; das erste TiB im Monat ist frei,
+Modals eigenes Volume zählt nicht. Ein 10-Minuten-Handyvideo schickt etwa
+2,3 GB (Arbeitskopie 1,3, fertiges Video 0,8), also **$0,086**: so viel
+wie alles andere an ihm zusammen. `GET /admin/costs` nennt es
+`usd_egress` und rechnet, als wäre das freie TiB schon verbraucht;
+`usd_egress_est` ist die Schätzung für Railway.
 
 ## 12. Untertitel v2 im Export (UT4)
 

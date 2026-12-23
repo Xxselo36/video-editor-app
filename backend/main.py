@@ -6990,14 +6990,16 @@ def admin_costs(x_admin_token: str = Header(default=""),
     plus legacy local files. While the storage rule holds: what only
     editing needs for the edit days (also after its deletion: the job's
     costs remember its size, edit_stored_bytes), the finished video for
-    its own days. Egress: R2 serves for free; the API's uploads of the
-    analysis results (mezz / proxy / previews) and legacy local files
-    served from here are Railway egress.
+    its own days. Egress: R2 serves for free; what Modal stores there is
+    booked with its stage (usd_egress, costs.record_modal_egress); the
+    API's uploads of the analysis results (mezz / proxy / previews) and
+    legacy local files served from here are Railway egress, an estimate
+    (usd_egress_est).
 
     spend_last_24h_usd: what the last 24 h cost as booked when it
     happened (costs.tracking, every stage), deleted jobs included — the
     daily cost guard's number (.github/scripts/cost_guard.py). Providers
-    and Railway compute; no storage or egress estimate.
+    and Railway compute; neither storage nor the egress estimate.
     spend_ledger_complete: the ledger reaches back a whole day (its
     oldest booking is older; not so on the first day after the ledger
     came, or after a database cutover or restore — job_events moves

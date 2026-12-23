@@ -65,6 +65,11 @@ RATES: dict[str, float] = {
     # cpu=8, memory=16 GiB
     "modal_analyze_cores": 8,
     "modal_analyze_gib": 16,
+    # Data that leaves Modal, $ per GiB: billed since 2026-10-01, and what
+    # a container stores in R2 counts (its volume doesn't). The first TiB
+    # of a month is free; booked as if it were used up: what a video costs
+    # must not depend on the day of the month.
+    "modal_egress_gib": 0.04,
 }
 try:
     RATES.update(json.loads(os.environ.get("CLEO_COST_RATES", "") or "{}"))
@@ -149,6 +154,17 @@ def record_modal(wall_seconds: float, cores: float | None = None,
     if analysis:
         _add(bucket, "modal_analyze_s", wall_seconds)
     _add(bucket, "usd_modal", wall_seconds * per_s)
+
+
+def record_modal_egress(stored: dict[str, Any] | None) -> None:
+    """Add what a Modal call stored in R2 ({key: bytes}): data that left
+    Modal, which it bills besides the call's time."""
+    bucket = _current()
+    n = sum(v for v in (stored or {}).values() if isinstance(v, (int, float)))
+    if bucket is None or not n:
+        return
+    _add(bucket, "modal_egress_bytes", n)
+    _add(bucket, "usd_egress", n / 2**30 * RATES["modal_egress_gib"])
 
 
 def record_event(name: str) -> None:

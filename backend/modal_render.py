@@ -427,11 +427,10 @@ if WITH_ANALYZE:
         # (~1.3 GB for 30 min at 44.1 kHz).
         cpu=8.0,
         memory=16384,
-        # The upload, its mezz, the proxy and the previews: ~3.5 × the
-        # upload (4 GB → ~14 GB). Modal only accepts 512 GiB – 3 TiB
-        # here (a smaller request fails the whole deploy), so take the
-        # minimum.
-        ephemeral_disk=512 * 1024,
+        # No ephemeral_disk: a container may write 512 GiB without it (the
+        # upload, its mezz, the proxy and the previews: ~3.5 × the upload,
+        # 35 GB at most). Asking for those 512 — Modal takes no smaller
+        # number — is billed as memory at 20:1: 25.6 GiB instead of 16.
         # Up to CLEO_MAX_MINUTES of 4K source; the API waits at most this
         # + 5 min (backend/executor_modal.py FUNCTION_TIMEOUT_S).
         timeout=7200,

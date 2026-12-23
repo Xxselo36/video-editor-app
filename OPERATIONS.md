@@ -96,8 +96,12 @@ unabhängig vom Projekt:
   (gelöscht, abgebrochen, hängengeblieben), bucht, was ihr Container
   bis zum letzten Herzschlag (alle 20 s) für Groq/Claude gemeldet hat.
 - Test-Jobs (cost-test) zählen mit, es ist echtes Geld.
-- Nicht drin sind Speicher und Egress (Schätzungen pro Job in
-  `usd_all_in`, wenige Cent).
+- Drin ist auch, was Modal seit Oktober 2026 für Daten berechnet, die es
+  nach R2 schickt (0,04 USD pro GiB, Teil `usd_egress`) — gerechnet, als
+  wäre das freie TiB im Monat schon verbraucht. Bis dahin ist die echte
+  Rechnung kleiner.
+- Nicht drin sind Speicher und der Egress von Railway (Schätzungen pro
+  Job in `usd_all_in`, wenige Cent).
 - Gebucht wird seit dem Deploy vom 30.11.2026; Buchungen älter als
   90 Tage werden gelöscht.
 - Reichen die Buchungen noch keinen ganzen Tag zurück
@@ -353,9 +357,10 @@ curl -s -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" \
 `spend_last_24h_usd` ist die Zahl, die der Check vergleicht. Die
 `rows` (nur noch vorhandene Projekte) sind nach `usd_all_in` absteigend
 sortiert. `owner_id` zeigt, ob ein einzelner Account (Missbrauch?
-Endlosschleife?) dahintersteckt, `usd` die Aufteilung (Modal, Groq,
-Claude, Speicher, Egress). Ist `spend_last_24h_usd` hoch, die `rows`
-aber nicht: Die teuren Projekte wurden schon gelöscht.
+Endlosschleife?) dahintersteckt, `usd` die Aufteilung (Modal, Daten von
+Modal nach R2 = `usd_egress`, Groq, Claude, Speicher). Ist
+`spend_last_24h_usd` hoch, die `rows` aber nicht: Die teuren Projekte
+wurden schon gelöscht.
 - Missbrauch oder Fehler: Nutzer sperren bzw. Bug fixen. Ab
   `CLEO_SPEND_CAP_USD_PER_DAY` nimmt das Backend selbst keine neuen
   Uploads mehr an („Tagesdeckel für Ausgaben“ oben); die harte
