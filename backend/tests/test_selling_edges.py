@@ -504,14 +504,14 @@ def test_the_mail_carries_the_terms_that_were_agreed(lena, monkeypatch):
     lena.stripe.pay(email=MAIL)
     lena.events()
     mail = lena.mail.last()
-    assert "Unsere AGB, Stand 22. Dezember 2026 (PDF)" in mail.text
+    assert "Unsere AGB, Stand 23. Dezember 2026 (PDF)" in mail.text
     terms = pdf_text(mail.attachments["AGB.pdf"])
-    assert "Stand: 22. Dezember 2026" in terms
+    assert "Stand: 23. Dezember 2026" in terms
     assert "Ein neuer Absatz." not in terms
     order = contracts.orders_of("user_a")[0]
     file = pdf_text(lena.get(
         f"/billing/orders/{order['id']}/contract.pdf").content)
-    assert "Stand: 22. Dezember 2026" in file
+    assert "Stand: 23. Dezember 2026" in file
 
 
 @pytest.mark.parametrize("lang,words", [
@@ -548,9 +548,9 @@ def test_terms_are_public_with_the_sale(lena, monkeypatch):
     lena.buy()
     monkeypatch.setenv("CLEO_SALE_PAUSED", "1")
     assert seen() == 200                    # part of a contract now
-    monkeypatch.setattr(terms_text, "DATA_PAGE", "")
-    assert seen() == 404                    # a [placeholder]
-    monkeypatch.setattr(terms_text, "DATA_PAGE", "/data")
+    with monkeypatch.context() as m:
+        m.setattr(terms_text, "DATA_FORMAT", "[Format]")
+        assert seen() == 404                # a [placeholder]
     monkeypatch.delenv("CLEO_OPERATOR_PHONE")
     assert seen() == 404
 

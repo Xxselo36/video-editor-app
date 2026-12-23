@@ -14,10 +14,10 @@ from backend.operator_data import has_placeholder
 from fakes import pdf_text
 
 # Every sentence as it was compared with the reviewed document
-# (texts-rules.md 3; 2, 3, 4, 5, 6 and 15 with web/src/app/terms/page.tsx)
-# on 23 December 2026. A change here changes what customers agree to: then
+# (texts-rules.md 3; 2, 3, 4, 5, 6 and 15 with
+# web/src/app/terms/BetaTerms.tsx) on 23 December 2026. A change here changes what customers agree to: then
 # terms_text.VERSION changes, too.
-WORDING = "35776f8a21b13d80f50b628b3c6d080176526c2586e0537dbe82ba8f4e5bc08f"
+WORDING = "b1752f03de411f55d42d81f9621a8db2c515ad6f3971ccf8b9e4af20b358b6b9"
 
 KEYS = ["partner", "service", "account", "content", "assurances", "forbidden",
         "storage", "plans", "end", "widerruf", "defects", "liability",
@@ -36,7 +36,7 @@ def words() -> str:
 
 
 def test_the_wording(placeholders):
-    assert terms_text.VERSION == "2026-12-22"
+    assert terms_text.VERSION == "2026-12-23"
     assert hashlib.sha256(words().encode()).hexdigest() == WORDING
 
 
@@ -89,13 +89,16 @@ def test_the_numbers_are_the_servers(operator_set, monkeypatch):
     assert "startet dein neuer Monat mit 10 genutzten Minuten" in text
 
 
-def test_what_is_still_open(operator_set, monkeypatch):
-    """The page "Wo deine Daten liegen" doesn't exist yet: the terms say so
-    in brackets, and nothing is sold live before it does."""
-    assert terms_text.unfinished() and has_placeholder(words())
-    monkeypatch.setattr(terms_text, "DATA_PAGE", "/data")
-    assert not terms_text.unfinished() and not has_placeholder(words())
+@pytest.mark.parametrize("name", ["DATA_PAGE", "DATA_FORMAT",
+                                  "INTERNAL_DATA"])
+def test_nothing_is_open_any_more(operator_set, monkeypatch, name):
+    """The page "Wo deine Daten liegen" is there (the web app's own test
+    holds its address against ours, lib/paths.test.ts). A [placeholder]
+    that comes back makes the terms unfinished: nothing is sold live."""
     assert "steht hier: https://cleocuts.com/data." in words()
+    assert not terms_text.unfinished() and not has_placeholder(words())
+    monkeypatch.setattr(terms_text, name, "[noch offen]")
+    assert terms_text.unfinished() and has_placeholder(words())
 
 
 def test_the_page_and_the_pdf_say_the_same(client, shop):
@@ -106,7 +109,7 @@ def test_the_page_and_the_pdf_say_the_same(client, shop):
     text = pdf_text(pdf.content)
     # A sentence may go on on the next page, after the footer.
     flat = re.sub(r" AGB Seite \d+ von \d+", "", text).replace("\n", " ")
-    assert "Stand: 22. Dezember 2026" in flat
+    assert "Stand: 23. Dezember 2026" in flat
     for section in page["sections"]:
         for block in section["blocks"]:
             for part in block[1:]:

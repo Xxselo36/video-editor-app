@@ -844,7 +844,7 @@ def test_selling_on_is_a_deployment_that_may_sell(sells):
     """on: every plan can be ordered, with a live key or a test one; a
     setting taken away closes the sale for the reason the server names; off
     leaves every setting as it was."""
-    from backend import accounts, billing, orders, terms_text
+    from backend import accounts, billing, orders
     was = dict(os.environ)
     assert _sell(sells, on=True) == {"on": "live", "sale": None, "customers": {}, "cases": {}}
     assert [orders.sale_problem(p) for p in accounts.PLAN_ORDER] == [None] * 3
@@ -856,7 +856,7 @@ def test_selling_on_is_a_deployment_that_may_sell(sells):
     assert set(billing.prices()) == {"starter", "studio"}
     assert _sell(sells, on="sandbox")["on"] == "sandbox" and accounts.test_mode()
     assert _sell(sells, on=False) == {"on": None, "sale": None, "customers": {}, "cases": {}}
-    assert dict(os.environ) == was and terms_text.unfinished()
+    assert dict(os.environ) == was
 
 
 @pytest.mark.parametrize("bad", [

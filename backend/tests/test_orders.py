@@ -678,7 +678,7 @@ def test_a_click_that_does_not_count(client, shop, api, click, bearer,
 
 def test_unfinished_terms_sell_nothing_live(shop, monkeypatch):
     from backend import terms_text
-    monkeypatch.setattr(terms_text, "DATA_PAGE", "")
+    monkeypatch.setattr(terms_text, "DATA_FORMAT", "[Format]")
     assert orders.sale_problem("pro") == "terms"
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
     assert orders.sale_problem("pro") is None

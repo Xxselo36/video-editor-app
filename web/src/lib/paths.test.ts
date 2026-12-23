@@ -7,13 +7,16 @@ import { BUDGETS } from "../../scripts/bundle-budget.mjs";
 import * as paths from "./paths";
 import { SITE_URL } from "./site";
 
-const server = readFileSync(new URL("../../../backend/operator_data.py", import.meta.url), "utf8");
+const backend = (file: string) => readFileSync(new URL(`../../../backend/${file}`, import.meta.url), "utf8");
+const server = backend("operator_data.py");
 
 describe("the selling pages' addresses", () => {
   it("are the ones the server names", () => {
     for (const name of ["ORDER_PATH", "CANCEL_PATH", "WITHDRAW_PATH", "ACCOUNT_PATH"] as const) {
       expect(new RegExp(`^${name} = "(.+)"$`, "m").exec(server)?.[1], name).toBe(paths[name]);
     }
+    // The terms point to the page about the data.
+    expect(/^DATA_PAGE = "(.+)"$/m.exec(backend("terms_text.py"))?.[1]).toBe(paths.DATA_PATH);
   });
 
   it("carry the plan", () => {
