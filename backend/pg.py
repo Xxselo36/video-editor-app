@@ -315,6 +315,206 @@ CREATE INDEX IF NOT EXISTS spend_owner_at ON spend (owner_id, at);
 CREATE INDEX IF NOT EXISTS spend_at ON spend (at);
 """
 
+# Orders, contracts, declarations, refunds and mails (phase 3, behind the
+# billing switch: backend/contracts.py; empty while it is off). New tables
+# only, so that a container from before runs beside this one unharmed.
+# JSON (texts, ticks, numbers, attachments) is text here: what the
+# customer saw is kept letter by letter. All IF NOT EXISTS: it may run
+# again (_REAPPLY_IF_MISSING).
+_SCHEMA_V7 = """
+CREATE TABLE IF NOT EXISTS orders (
+    id text COLLATE "C" PRIMARY KEY,
+    user_id text COLLATE "C" NOT NULL,
+    test_mode boolean NOT NULL DEFAULT false,
+    kind text NOT NULL,
+    state text COLLATE "C" NOT NULL,
+    plan text NOT NULL,
+    from_plan text,
+    price_id text,
+    amount integer NOT NULL,
+    currency text NOT NULL,
+    due integer NOT NULL,
+    credit integer,
+    credit_days integer,
+    month_days integer,
+    carry_minutes integer,
+    proration_at timestamptz,
+    email text,
+    email_norm text COLLATE "C",
+    token text COLLATE "C",
+    texts text NOT NULL,
+    texts_version text NOT NULL,
+    ticks text NOT NULL,
+    ordered_at timestamptz NOT NULL,
+    pay_until timestamptz,
+    checkout_session text COLLATE "C",
+    pay_url text,
+    session_over boolean,
+    subscription_id text COLLATE "C",
+    customer_id text COLLATE "C",
+    invoice_id text COLLATE "C",
+    paid_at timestamptz,
+    paid_amount integer,
+    paid_currency text,
+    effective_at timestamptz,
+    notice_at timestamptz,
+    notice_how text,
+    pdf_sha256 text,
+    active_at timestamptz,
+    ended_at timestamptz,
+    end_reason text,
+    tries integer NOT NULL DEFAULT 0,
+    next_at timestamptz,
+    updated_at timestamptz NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orders_one_pending
+    ON orders (user_id, test_mode) WHERE state IN ('open', 'paid');
+CREATE UNIQUE INDEX IF NOT EXISTS orders_one_booked
+    ON orders (user_id, test_mode) WHERE state = 'booked';
+CREATE UNIQUE INDEX IF NOT EXISTS orders_token ON orders (user_id, token);
+CREATE INDEX IF NOT EXISTS orders_user ON orders (user_id, ordered_at);
+CREATE INDEX IF NOT EXISTS orders_subscription ON orders (subscription_id);
+CREATE INDEX IF NOT EXISTS orders_email ON orders (email_norm);
+CREATE INDEX IF NOT EXISTS orders_due ON orders (next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS contracts (
+    subscription_id text COLLATE "C" PRIMARY KEY,
+    user_id text COLLATE "C" NOT NULL,
+    order_id text COLLATE "C" NOT NULL,
+    test_mode boolean NOT NULL DEFAULT false,
+    customer_id text COLLATE "C",
+    plan text,
+    price_id text,
+    amount integer,
+    currency text,
+    period_start timestamptz,
+    period_end timestamptz,
+    buyer_name text,
+    buyer_email text,
+    email_norm text COLLATE "C",
+    active_at timestamptz,
+    ends_at timestamptz,
+    ends_confirmed_at timestamptz,
+    ended_at timestamptz,
+    end_reason text,
+    files_until timestamptz,
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS contracts_user ON contracts (user_id);
+CREATE INDEX IF NOT EXISTS contracts_email ON contracts (email_norm);
+CREATE TABLE IF NOT EXISTS declarations (
+    id text COLLATE "C" PRIMARY KEY,
+    kind text NOT NULL,
+    via text NOT NULL,
+    state text COLLATE "C" NOT NULL,
+    effect text,
+    needs text,
+    received_at timestamptz NOT NULL,
+    user_id text COLLATE "C",
+    order_id text COLLATE "C",
+    subscription_id text COLLATE "C",
+    test_mode boolean NOT NULL DEFAULT false,
+    name text,
+    email text,
+    lang text,
+    cancel_type text,
+    reason text,
+    wish_day text,
+    label text,
+    numbers text,
+    ends_at timestamptz,
+    refund_id text COLLATE "C",
+    dedupe_key text COLLATE "C" NOT NULL UNIQUE,
+    tries integer NOT NULL DEFAULT 0,
+    next_at timestamptz,
+    last_error text,
+    applied_at timestamptz,
+    noticed_at timestamptz,
+    handled_at timestamptz,
+    handled_by text,
+    note text,
+    updated_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS declarations_user
+    ON declarations (user_id, received_at);
+CREATE INDEX IF NOT EXISTS declarations_open ON declarations (received_at)
+    WHERE needs IS NOT NULL AND handled_at IS NULL;
+CREATE INDEX IF NOT EXISTS declarations_due ON declarations (next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS refunds (
+    id text COLLATE "C" PRIMARY KEY,
+    order_id text COLLATE "C",
+    declaration_id text COLLATE "C",
+    user_id text COLLATE "C",
+    test_mode boolean NOT NULL DEFAULT false,
+    reason text NOT NULL,
+    invoice_id text COLLATE "C",
+    payment_intent text COLLATE "C",
+    amount integer NOT NULL,
+    currency text NOT NULL,
+    state text COLLATE "C" NOT NULL,
+    sent_amount integer,
+    stripe_refund text COLLATE "C",
+    failure text,
+    tries integer NOT NULL DEFAULT 0,
+    next_at timestamptz,
+    locked_until timestamptz,
+    created_at timestamptz NOT NULL,
+    settled_at timestamptz,
+    updated_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refunds_order ON refunds (order_id);
+CREATE INDEX IF NOT EXISTS refunds_stripe ON refunds (stripe_refund);
+CREATE INDEX IF NOT EXISTS refunds_due ON refunds (next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS mails (
+    id text COLLATE "C" PRIMARY KEY,
+    kind text NOT NULL,
+    dedupe_key text COLLATE "C" NOT NULL UNIQUE,
+    order_id text COLLATE "C",
+    declaration_id text COLLATE "C",
+    user_id text COLLATE "C",
+    to_addr text NOT NULL,
+    subject text NOT NULL,
+    body_text text NOT NULL,
+    body_html text,
+    attachments text,
+    state text COLLATE "C" NOT NULL,
+    tries integer NOT NULL DEFAULT 0,
+    next_at timestamptz,
+    locked_until timestamptz,
+    last_error text,
+    provider_id text,
+    created_at timestamptz NOT NULL,
+    accepted_at timestamptz,
+    updated_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mails_order ON mails (order_id, kind);
+CREATE INDEX IF NOT EXISTS mails_declaration ON mails (declaration_id);
+CREATE INDEX IF NOT EXISTS mails_due ON mails (next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS documents (
+    sha256 text COLLATE "C" PRIMARY KEY,
+    filename text NOT NULL,
+    content_type text NOT NULL,
+    content_b64 text NOT NULL,
+    created_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS minute_credits (
+    id text COLLATE "C" PRIMARY KEY,
+    user_id text COLLATE "C" NOT NULL,
+    seconds double precision NOT NULL,
+    period text NOT NULL,
+    reason text,
+    created_by text,
+    created_at timestamptz NOT NULL,
+    applied_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS minute_credits_user
+    ON minute_credits (user_id, applied_at);
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, _SCHEMA_V1),
     (2, _SCHEMA_V2),
@@ -322,6 +522,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (4, _SCHEMA_V4),
     (5, _SCHEMA_V5),
     (6, _SCHEMA_V6),
+    (7, _SCHEMA_V7),
 ]
 
 _SCHEMA_MIGRATIONS_DDL = (
@@ -340,6 +541,9 @@ _REAPPLY_IF_MISSING: dict[int, tuple[str, ...]] = {
     6: ("beta_emails", "spend", "spend_owner_at", "spend_at", "usage_grant",
         "users.email_verified", "users.email_checked_at",
         "users.last_seen_at", "usage.beta_seconds", "usage.grant_id"),
+    7: ("orders", "orders_one_pending", "orders_one_booked", "orders_token",
+        "contracts", "declarations", "refunds", "mails", "documents",
+        "minute_credits"),
 }
 
 
@@ -360,7 +564,8 @@ def _lacks(conn: psycopg.Connection, names: tuple[str, ...]) -> bool:
 
 # Data tables, in restore order (backend/pg_backup.py, pg_cutover.py).
 TABLES = ("meta", "users", "subscriptions", "usage", "billing_events",
-          "jobs", "media_gc", "beta_emails", "spend")
+          "jobs", "media_gc", "beta_emails", "spend", "orders", "contracts",
+          "declarations", "refunds", "mails", "documents", "minute_credits")
 
 # Column lists (and which are timestamps / booleans / JSON), for copies
 # in and out. A SQLite file from before a column (the cutover) gives
@@ -387,17 +592,66 @@ COLUMNS: dict[str, tuple[str, ...]] = {
                     "user_id", "first_seen_at", "last_seen_at", "updated_at"),
     "spend": ("id", "at", "owner_id", "job_id", "stage", "usd_providers",
               "usd_railway", "test"),
+    # backend/contracts.py COLUMNS says the same (test_schema_v7.py).
+    "orders": (
+        "id", "user_id", "test_mode", "kind", "state", "plan", "from_plan",
+        "price_id", "amount", "currency", "due", "credit", "credit_days",
+        "month_days", "carry_minutes", "proration_at", "email", "email_norm",
+        "token", "texts", "texts_version", "ticks", "ordered_at",
+        "pay_until", "checkout_session", "pay_url", "session_over",
+        "subscription_id", "customer_id", "invoice_id", "paid_at",
+        "paid_amount", "paid_currency", "effective_at", "notice_at",
+        "notice_how", "pdf_sha256", "active_at", "ended_at", "end_reason",
+        "tries", "next_at", "updated_at"),
+    "contracts": (
+        "subscription_id", "user_id", "order_id", "test_mode",
+        "customer_id", "plan", "price_id", "amount", "currency",
+        "period_start", "period_end", "buyer_name", "buyer_email",
+        "email_norm", "active_at", "ends_at", "ends_confirmed_at",
+        "ended_at", "end_reason", "files_until", "created_at",
+        "updated_at"),
+    "declarations": (
+        "id", "kind", "via", "state", "effect", "needs", "received_at",
+        "user_id", "order_id", "subscription_id", "test_mode", "name",
+        "email", "lang", "cancel_type", "reason", "wish_day", "label",
+        "numbers", "ends_at", "refund_id", "dedupe_key", "tries", "next_at",
+        "last_error", "applied_at", "noticed_at", "handled_at",
+        "handled_by", "note", "updated_at"),
+    "refunds": (
+        "id", "order_id", "declaration_id", "user_id", "test_mode",
+        "reason", "invoice_id", "payment_intent", "amount", "currency",
+        "state", "sent_amount", "stripe_refund", "failure", "tries",
+        "next_at", "locked_until", "created_at", "settled_at",
+        "updated_at"),
+    "mails": (
+        "id", "kind", "dedupe_key", "order_id", "declaration_id", "user_id",
+        "to_addr", "subject", "body_text", "body_html", "attachments",
+        "state", "tries", "next_at", "locked_until", "last_error",
+        "provider_id", "created_at", "accepted_at", "updated_at"),
+    "documents": ("sha256", "filename", "content_type", "content_b64",
+                  "created_at"),
+    "minute_credits": ("id", "user_id", "seconds", "period", "reason",
+                       "created_by", "created_at", "applied_at"),
 }
 TIME_COLUMNS = {"created_at", "updated_at", "renews_at", "ends_at",
                 "period_start", "ls_updated_at", "not_before",
                 "email_checked_at", "last_seen_at", "added_at",
-                "activated_at", "removed_at", "first_seen_at", "at"}
-BOOL_COLUMNS = {"test_mode", "refunded", "email_verified", "test"}
+                "activated_at", "removed_at", "first_seen_at", "at",
+                "ordered_at", "pay_until", "proration_at", "paid_at",
+                "effective_at", "notice_at", "active_at", "ended_at",
+                "next_at", "period_end", "ends_confirmed_at", "files_until",
+                "received_at", "applied_at", "noticed_at", "handled_at",
+                "locked_until", "settled_at", "accepted_at"}
+BOOL_COLUMNS = {"test_mode", "refunded", "email_verified", "test",
+                "session_over"}
 JSON_COLUMNS = {"raw_json", "data"}
 PRIMARY_KEYS = {"meta": "key", "users": "id", "subscriptions": "id",
                 "usage": "job_id", "billing_events": "key", "jobs": "id",
                 "media_gc": "prefix, store", "beta_emails": "email_norm",
-                "spend": "id"}
+                "spend": "id", "orders": "id",
+                "contracts": "subscription_id", "declarations": "id",
+                "refunds": "id", "mails": "id", "documents": "sha256",
+                "minute_credits": "id"}
 
 
 def _configure(conn: psycopg.Connection) -> None:
@@ -1473,4 +1727,6 @@ class AccountsDB:
     def truncate_for_tests(self) -> None:
         with self._db.connection() as conn:
             conn.execute("TRUNCATE meta, users, subscriptions, usage, "
-                         "billing_events, beta_emails")
+                         "billing_events, beta_emails, orders, contracts, "
+                         "declarations, refunds, mails, documents, "
+                         "minute_credits")

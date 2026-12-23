@@ -38,6 +38,11 @@ Tables (all CREATE TABLE IF NOT EXISTS, so adding them is migration-safe):
     billing_events(key, created_at)      webhook idempotency
     beta_emails(email_norm, grant_id, …) the closed beta's allowlist
                                          (see "closed beta" below)
+    orders, contracts, declarations, refunds, mails, documents,
+    minute_credits                       what was ordered, declared, sent
+                                         and granted (backend/contracts.py
+                                         reads and writes them; empty while
+                                         billing is off)
 
 users also caches the Clerk lookup of the primary address
 (email_verified, email_checked_at) and when the account was last seen.
@@ -188,6 +193,197 @@ CREATE TABLE IF NOT EXISTS beta_emails (
     last_seen_at REAL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    test_mode INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL,
+    state TEXT NOT NULL,
+    plan TEXT NOT NULL,
+    from_plan TEXT,
+    price_id TEXT,
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    due INTEGER NOT NULL,
+    credit INTEGER,
+    credit_days INTEGER,
+    month_days INTEGER,
+    carry_minutes INTEGER,
+    proration_at REAL,
+    email TEXT,
+    email_norm TEXT,
+    token TEXT,
+    texts TEXT NOT NULL,
+    texts_version TEXT NOT NULL,
+    ticks TEXT NOT NULL,
+    ordered_at REAL NOT NULL,
+    pay_until REAL,
+    checkout_session TEXT,
+    pay_url TEXT,
+    session_over INTEGER,
+    subscription_id TEXT,
+    customer_id TEXT,
+    invoice_id TEXT,
+    paid_at REAL,
+    paid_amount INTEGER,
+    paid_currency TEXT,
+    effective_at REAL,
+    notice_at REAL,
+    notice_how TEXT,
+    pdf_sha256 TEXT,
+    active_at REAL,
+    ended_at REAL,
+    end_reason TEXT,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at REAL,
+    updated_at REAL NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orders_one_pending
+    ON orders(user_id, test_mode) WHERE state IN ('open', 'paid');
+CREATE UNIQUE INDEX IF NOT EXISTS orders_one_booked
+    ON orders(user_id, test_mode) WHERE state = 'booked';
+CREATE UNIQUE INDEX IF NOT EXISTS orders_token ON orders(user_id, token);
+CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, ordered_at);
+CREATE INDEX IF NOT EXISTS orders_subscription ON orders(subscription_id);
+CREATE INDEX IF NOT EXISTS orders_email ON orders(email_norm);
+CREATE INDEX IF NOT EXISTS orders_due ON orders(next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS contracts (
+    subscription_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    test_mode INTEGER NOT NULL DEFAULT 0,
+    customer_id TEXT,
+    plan TEXT,
+    price_id TEXT,
+    amount INTEGER,
+    currency TEXT,
+    period_start REAL,
+    period_end REAL,
+    buyer_name TEXT,
+    buyer_email TEXT,
+    email_norm TEXT,
+    active_at REAL,
+    ends_at REAL,
+    ends_confirmed_at REAL,
+    ended_at REAL,
+    end_reason TEXT,
+    files_until REAL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS contracts_user ON contracts(user_id);
+CREATE INDEX IF NOT EXISTS contracts_email ON contracts(email_norm);
+CREATE TABLE IF NOT EXISTS declarations (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    via TEXT NOT NULL,
+    state TEXT NOT NULL,
+    effect TEXT,
+    needs TEXT,
+    received_at REAL NOT NULL,
+    user_id TEXT,
+    order_id TEXT,
+    subscription_id TEXT,
+    test_mode INTEGER NOT NULL DEFAULT 0,
+    name TEXT,
+    email TEXT,
+    lang TEXT,
+    cancel_type TEXT,
+    reason TEXT,
+    wish_day TEXT,
+    label TEXT,
+    numbers TEXT,
+    ends_at REAL,
+    refund_id TEXT,
+    dedupe_key TEXT NOT NULL UNIQUE,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at REAL,
+    last_error TEXT,
+    applied_at REAL,
+    noticed_at REAL,
+    handled_at REAL,
+    handled_by TEXT,
+    note TEXT,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS declarations_user
+    ON declarations(user_id, received_at);
+CREATE INDEX IF NOT EXISTS declarations_open ON declarations(received_at)
+    WHERE needs IS NOT NULL AND handled_at IS NULL;
+CREATE INDEX IF NOT EXISTS declarations_due ON declarations(next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS refunds (
+    id TEXT PRIMARY KEY,
+    order_id TEXT,
+    declaration_id TEXT,
+    user_id TEXT,
+    test_mode INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL,
+    invoice_id TEXT,
+    payment_intent TEXT,
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    state TEXT NOT NULL,
+    sent_amount INTEGER,
+    stripe_refund TEXT,
+    failure TEXT,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at REAL,
+    locked_until REAL,
+    created_at REAL NOT NULL,
+    settled_at REAL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refunds_order ON refunds(order_id);
+CREATE INDEX IF NOT EXISTS refunds_stripe ON refunds(stripe_refund);
+CREATE INDEX IF NOT EXISTS refunds_due ON refunds(next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS mails (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL UNIQUE,
+    order_id TEXT,
+    declaration_id TEXT,
+    user_id TEXT,
+    to_addr TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body_text TEXT NOT NULL,
+    body_html TEXT,
+    attachments TEXT,
+    state TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at REAL,
+    locked_until REAL,
+    last_error TEXT,
+    provider_id TEXT,
+    created_at REAL NOT NULL,
+    accepted_at REAL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mails_order ON mails(order_id, kind);
+CREATE INDEX IF NOT EXISTS mails_declaration ON mails(declaration_id);
+CREATE INDEX IF NOT EXISTS mails_due ON mails(next_at)
+    WHERE next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS documents (
+    sha256 TEXT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    content_b64 TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS minute_credits (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    seconds REAL NOT NULL,
+    period TEXT NOT NULL,
+    reason TEXT,
+    created_by TEXT,
+    created_at REAL NOT NULL,
+    applied_at REAL
+);
+CREATE INDEX IF NOT EXISTS minute_credits_user
+    ON minute_credits(user_id, applied_at);
 """
 
 # Columns added to tables after their first release (phase 2; Postgres:
@@ -432,6 +628,9 @@ class _Preload:
     subs: dict[str, list[dict[str, Any]]]      # user_id → subscriptions_for
     beta: dict[str, dict[str, Any]]            # email_norm → beta_emails row
     members: dict[str, list[str]]              # grant_id → grant_accounts
+    contracts: dict[str, dict[str, Any]]       # subscription id → its contract
+    last: dict[str, dict[str, Any]]            # user_id → last_contract
+    credits: list[dict[str, Any]]              # minutes given back, started
     usage: list[dict[str, Any]]                # not refunded, since usage_since
     usage_since: float
     pg: bool                                   # Postgres: times in microseconds
@@ -447,6 +646,16 @@ USAGE_PRELOAD_DAYS = 70.0
 
 _SUBS_ORDER = ("ORDER BY COALESCE(created_at, ls_updated_at, updated_at) "
                "DESC, id DESC")
+_CONTRACTS = ("SELECT subscription_id, plan, period_start, period_end, "
+              "ends_at FROM contracts")
+# Every contract with the plans of its orders that took effect: the first
+# row of an account is its newest contract and the plan that had last.
+_LAST_CONTRACT = (
+    "SELECT c.user_id, c.ended_at, c.end_reason, c.ends_at, c.created_at, "
+    "c.period_start, c.period_end, o.plan FROM contracts c "
+    "LEFT JOIN orders o ON o.subscription_id = c.subscription_id AND "
+    "o.state = 'done' WHERE c.test_mode = ?{} ORDER BY c.created_at DESC, "
+    "c.subscription_id DESC, o.ordered_at DESC, o.id DESC")
 
 
 @contextmanager
@@ -495,12 +704,20 @@ def _read_all(now: float) -> _Preload:
                    "WHERE grant_id IS NOT NULL"):
         if r["user_id"]:
             members.setdefault(r["grant_id"], set()).add(r["user_id"])
+    contracts = {r["subscription_id"]: dict(r) for r in _read(_CONTRACTS)}
+    last: dict[str, dict[str, Any]] = {}
+    for r in _read(_LAST_CONTRACT.format(""), (test_mode(),)):
+        last.setdefault(r["user_id"], dict(r))
+    credits = [dict(r) for r in _read(
+        "SELECT user_id, seconds, applied_at FROM minute_credits "
+        "WHERE applied_at IS NOT NULL")]
     usage = [dict(r) for r in _read(
         "SELECT user_id, grant_id, created_at, seconds_billed, beta_seconds "
         "FROM usage WHERE refunded = ? AND created_at >= ?",
         (False, ts(since)))]
     return _Preload(users=users, subs=subs, beta=beta,
                     members={g: sorted(u) for g, u in members.items()},
+                    contracts=contracts, last=last, credits=credits,
                     usage=usage, usage_since=since,
                     pg=not _is_sqlite(_db()))
 
@@ -676,6 +893,21 @@ def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
     if changed:
         _identity_changed()
     return out
+
+
+def delete_user(user_id: str) -> None:
+    """An account's own rows go: its minutes, credits, the link from its
+    beta address and the account itself (the caller, backend/orders.py
+    delete_account, says what goes before and what stays)."""
+    def _do(conn: Any) -> None:
+        conn.execute("DELETE FROM usage WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM minute_credits WHERE user_id = ?",
+                     (user_id,))
+        conn.execute("UPDATE beta_emails SET user_id = NULL WHERE "
+                     "user_id = ?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    _tx(_do, lock_key=f"user:{user_id}")
+    _identity_changed()
 
 
 def _user_row(row: Any) -> dict[str, Any]:
@@ -895,6 +1127,45 @@ def subscriptions_for(user_id: str) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def _granted(sub: dict[str, Any], now: float | None = None
+             ) -> dict[str, Any] | None:
+    """`sub` with the plan and the paid month it grants, or None when it
+    grants nothing. One that came from an order (backend/contracts.py)
+    grants what its contract says: nothing before the customer has the
+    contract mail (or the whole PDF), the old plan until a change takes
+    effect, nothing after a withdrawal or past the end that was declared
+    to us, whatever Stripe says by then. One without a contract counts by
+    its price, as it always did."""
+    pre = _PRELOAD.get()
+    if pre is not None:
+        contract = pre.contracts.get(sub["id"])
+    else:
+        rows = _read(f"{_CONTRACTS} WHERE subscription_id = ?", (sub["id"],))
+        contract = dict(rows[0]) if rows else None
+    if contract is None:
+        return sub
+    now = time.time() if now is None else now
+    if not contract["plan"] or (contract["ends_at"] or now + 1) <= now:
+        return None
+    return {**sub, "plan": contract["plan"],
+            "period_start": contract["period_start"],
+            "period_end": contract["period_end"],
+            "contract_ends_at": contract["ends_at"]}
+
+
+def last_contract(user_id: str) -> dict[str, Any] | None:
+    """The account's newest contract, running or not: {ended_at, end_reason,
+    ends_at, created_at, period_start, period_end (its paid month), plan
+    (what it had last, None when that is undone or nothing had
+    started)}."""
+    pre = _PRELOAD.get()
+    if pre is not None:
+        return pre.last.get(user_id)
+    rows = _read(_LAST_CONTRACT.format(" AND c.user_id = ?"),
+                 (test_mode(), user_id))
+    return dict(rows[0]) if rows else None
+
+
 def all_subscription_ids() -> set[str]:
     return {r["id"] for r in _read("SELECT id FROM subscriptions")}
 
@@ -1040,9 +1311,11 @@ def _plan_entitlement(user_id: str, ident: identity.Identity,
     mode = test_mode()
     best: dict[str, Any] | None = None
     for sub in subscriptions_for(user_id):
-        if bool(sub.get("test_mode")) != mode:
+        if (bool(sub.get("test_mode")) != mode
+                or not grants_access(sub, now)):
             continue
-        if sub.get("plan") not in PLAN_ORDER or not grants_access(sub, now):
+        sub = _granted(sub, now)
+        if sub is None or sub.get("plan") not in PLAN_ORDER:
             continue
         if best is None or (PLAN_ORDER.index(sub["plan"])
                             > PLAN_ORDER.index(best["plan"])):
@@ -1123,7 +1396,9 @@ def period_for(ent: Entitlement, now: float | None = None
     invoice (set from webhooks / the API); without one, the subscription
     start advanced by whole months. A past_due user whose renewal hasn't
     been paid keeps the old period (and its remaining minutes) — it is
-    NOT reset just because the date passed. Comp: the calendar month.
+    NOT reset just because the date passed. One with a contract
+    (_granted): its paid month, to the end Stripe names (a month from the
+    31st ends on the 31st again). Comp: the calendar month.
     """
     now = time.time() if now is None else now
     sub = ent.subscription or {}
@@ -1136,7 +1411,7 @@ def period_for(ent: Entitlement, now: float | None = None
             d = datetime.fromtimestamp(now, tz=timezone.utc)
             start = datetime(d.year, d.month, 1, tzinfo=timezone.utc
                              ).timestamp()
-    return start, add_months(start, 1)
+    return start, sub.get("period_end") or add_months(start, 1)
 
 
 def limit_seconds(plan: str) -> float:
@@ -1235,20 +1510,60 @@ def all_used_seconds(user_id: str, since: float) -> float:
         return _all_used_tx(conn, user_id, since)
 
 
-def renews_at(ent: Entitlement, now: float | None = None) -> float | None:
-    """When the user gets new minutes next: the next grant month or plan
-    period, whichever comes first. None for the owner (unlimited) and
-    when nothing renews (the grant's last month and no plan)."""
+def ends_with_month(ends_at: float | None, period_end: float | None) -> bool:
+    """Does what ends at `ends_at` (None: nothing ends) end before another
+    month begins? (Stripe's ends are exact; an hour is for ours.)"""
+    return ends_at is not None and (period_end is None
+                                    or ends_at <= period_end + 3600.0)
+
+
+def renewals(ent: Entitlement, now: float | None = None) -> dict[str, float]:
+    """When new minutes come, by where from: "beta" (the next grant month)
+    and "plan" (the next paid one). A source that brings none any more is
+    missing: the grant in its last month, a plan that was cancelled to the
+    end of its month or whose payment is open; and both for the owner."""
+    out: dict[str, float] = {}
     if ent.unlimited:
-        return None
-    times: list[float] = []
+        return out
     if ent.beta is not None:
         nxt = ent.beta.renews_at(now)
         if nxt is not None:
-            times.append(nxt)
+            out["beta"] = nxt
     if ent.plan:
-        times.append(period_for(ent, now)[1])
-    return min(times) if times else None
+        end = period_for(ent, now)[1]
+        sub = ent.subscription or {}
+        over = sub.get("contract_ends_at") or (
+            sub.get("ends_at") if sub.get("status") == "cancelled" else None)
+        if (sub.get("status") != "past_due"
+                and not ends_with_month(over, end)):
+            out["plan"] = end
+    return out
+
+
+def renews_at(ent: Entitlement, now: float | None = None) -> float | None:
+    """When the user gets new minutes next: the next grant month or plan
+    period, whichever comes first. None for the owner (unlimited) and
+    when nothing renews (renewals)."""
+    return min(renewals(ent, now).values(), default=None)
+
+
+def _credit_tx(conn: Any, user_id: str, since: float) -> float:
+    """Seconds the owner gave the account for the plan's month that began
+    at `since` (POST /admin/credits/minutes): they add to its limit."""
+    from backend import contracts  # it imports this module
+    return contracts.credit_seconds_tx(conn, user_id, since)
+
+
+def credit_seconds(user_id: str, since: float) -> float:
+    """The same, for what is shown."""
+    pre = _PRELOAD.get()
+    if pre is not None:
+        return float(sum(float(r["seconds"]) for r in pre.credits
+                         if r["user_id"] == user_id
+                         and _at_or_after(pre, r["applied_at"], since)))
+    conn = _db()
+    with _local_lock(conn):
+        return _credit_tx(conn, user_id, since)
 
 
 def charge(job_id: str, user_id: str, seconds: float, *,
@@ -1291,6 +1606,7 @@ def charge(job_id: str, user_id: str, seconds: float, *,
                              - _beta_used_tx(conn, grant.id, beta_start))
                          if grant is not None else 0.0)
             plan_left = (max(0.0, limit_seconds(plan)
+                             + _credit_tx(conn, user_id, plan_start)
                              - _used_tx(conn, user_id, plan_start))
                          if plan else 0.0)
             if enforce and limited and seconds > beta_left + plan_left:
@@ -1412,7 +1728,8 @@ def minutes_summary(user_id: str, ent: Entitlement,
             renewing.append(parts[-1])
     if ent.plan:
         start, end = period_for(ent, now)
-        parts.append(("plan", limit_seconds(ent.plan),
+        parts.append(("plan", limit_seconds(ent.plan)
+                      + credit_seconds(user_id, start),
                       used_seconds(user_id, start), start, end))
         renewing.append(parts[-1])
     buckets = [_bucket(*p) for p in parts]

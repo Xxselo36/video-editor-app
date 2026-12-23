@@ -47,18 +47,15 @@ from __future__ import annotations
 
 import atexit
 import hashlib
-import hmac
-import io
 import json
 import os
 import shutil
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.parse
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import NamedTuple
+from types import SimpleNamespace
 
 import pytest
 
@@ -278,7 +275,13 @@ from fastapi.testclient import TestClient  # noqa: E402
 os.environ["SENTRY_DSN"] = ""
 import backend.main as M  # noqa: E402
 from backend import accounts, auth, billing, db, provider_keys  # noqa: E402
+from backend import contracts, mailer, terms_text  # noqa: E402
 from backend.jobs import store  # noqa: E402
+# Stripe and the mail service, and what else the tests of orders and
+# contracts share (the names tests import from here are among them).
+import fakes  # noqa: E402
+from fakes import (PRICES, WEBHOOK_SECRET, FakeMail,  # noqa: E402,F401
+                   FakeStripe, StripeCall, stripe_signature)
 
 # The real one (clean_state stubs it per test; a test that puts it back
 # wants its analyses to run — with the task queue: to be dispatched).
@@ -293,14 +296,10 @@ FIXTURES = Path(__file__).parent / "fixtures" / "stripe"
 ISSUER = "https://clerk.test.example"
 AZP = "http://localhost:3000"
 KID = "test-key-1"
-# Stripe price per plan (the fixtures' subscription is on the Pro one).
-PRICES = {"starter": "price_starter_1", "pro": "price_pro_1",
-          "studio": "price_studio_1"}
 # Live-shaped dummy key (not a real key): the test deployment runs in live
 # mode, so checkouts are open to everyone; tests of test mode set a
 # sk_test_ one.
 STRIPE_KEY = "sk_live_dummy"
-WEBHOOK_SECRET = "whsec_test"
 FIXTURE_SUB = "sub_1QcleoFixture0001"   # the subscription in the fixtures
 
 _FEATURE_ENV = (
@@ -326,6 +325,14 @@ _FEATURE_ENV = (
     # storage rule on (clean_state).
     "CLEO_STORAGE_RULE", "CLEO_EDIT_DAYS", "CLEO_KEEP_DAYS",
     "CLEO_RETENTION_DAYS",
+    # Phase 3 (orders and contracts): the mail service, who sells, and the
+    # settings of the sale (fixture shop sets what selling needs).
+    "RESEND_API_KEY", "CLEO_MAIL_FROM", "CLEO_OPERATOR_NAME",
+    "CLEO_OPERATOR_STREET", "CLEO_OPERATOR_CITY", "CLEO_OPERATOR_PHONE",
+    "CLEO_OPERATOR_HOURS", "CLEO_OPERATOR_EMAIL", "CLEO_SALE_PAUSED",
+    "CLEO_REORDER_PAUSE_DAYS", "CLEO_CHECKOUT_TERMS_BOX",
+    "CLEO_CONTRACT_NOTICE_TO", "CLEO_GUARD_DAY_FACTOR_PAID",
+    "CLEO_GUARD_MONTH_FACTOR_PAID",
 )
 
 # Phase 2 modules that keep state in the process (identity lookups and
@@ -334,7 +341,8 @@ _FEATURE_ENV = (
 # loaded and has one, so a module adds its reset without touching this
 # file.
 _RESETTABLE = ("backend.identity", "backend.access", "backend.guard",
-               "backend.admin_api")
+               "backend.admin_api", "backend.contract_deps",
+               "backend.mailer", "backend.stripe_setup")
 
 
 def _reset_phase2_modules() -> None:
@@ -438,7 +446,9 @@ def clean_state(monkeypatch):
         conn = accounts._db()
         with accounts._lock:
             for table in ("meta", "users", "subscriptions", "usage",
-                          "billing_events", "beta_emails"):
+                          "billing_events", "beta_emails", "orders",
+                          "contracts", "declarations", "refunds", "mails",
+                          "documents", "minute_credits"):
                 conn.execute(f"DELETE FROM {table}")
     # Never start real analysis threads from POST /jobs.
     started: list[str] = []
@@ -498,6 +508,18 @@ def client():
     return TestClient(M.app)
 
 
+@pytest.fixture
+def boot(monkeypatch):
+    """boot(): the app starts and stops once (its lifespan). The job slots
+    it closes at the end are the whole session's, so they stay open."""
+    def _boot() -> None:
+        for slots in (M._ANALYZE_SLOTS, M._RENDER_SLOTS):
+            monkeypatch.setattr(slots, "close", lambda: None)
+        with TestClient(M.app):
+            pass
+    return _boot
+
+
 class Clock:
     """time.time() of a test (fixture clock): it stands still until the
     test sets it or moves it on."""
@@ -519,8 +541,10 @@ class Clock:
 def clock(monkeypatch):
     """time.time() under the test's control (Clock), from the real time
     on: dates weeks ahead need no waiting. Threads and timeouts run on
-    time.monotonic(), which stays real."""
-    fake = Clock(time.time())
+    time.monotonic(), which stays real. A whole second, so that a stored
+    time compares equal on both databases (Postgres keeps
+    microseconds)."""
+    fake = Clock(int(time.time()))
     monkeypatch.setattr(time, "time", fake)
     return fake
 
@@ -634,7 +658,8 @@ def auth_on(monkeypatch, jwks_calls):
 @pytest.fixture
 def make_token(rsa_key):
     def _make(sub="user_a", key=None, headers=None, **overrides):
-        now = int(time.time())
+        # The real time, also under the fixture clock: PyJWT checks by it.
+        now = int(datetime.now(timezone.utc).timestamp())
         claims = {"iss": ISSUER, "sub": sub, "sid": "sess_1", "azp": AZP,
                   "iat": now, "nbf": now, "exp": now + 60}
         claims.update(overrides)
@@ -652,227 +677,6 @@ def bearer(make_token):
 
 
 # ── billing ──────────────────────────────────────────────────────────
-
-
-class FakeStripe:
-    """Stands in for the network under billing._stripe_request (it
-    replaces billing._send), so the request building — form encoding,
-    headers, the URL guard — runs for real. Serves subscriptions,
-    invoices (also by id and through their invoice payments), prices,
-    checkout and portal sessions and cancels from dicts and records every
-    request in `calls` (form-decoded). `down` makes every call fail with
-    503, `offline` with a network error; customers in `deleted_customers`
-    make a checkout that names them fail like Stripe (resource_missing)."""
-
-    def __init__(self):
-        self.subs: dict[str, dict] = {}
-        self.invoices: dict[str, list[dict]] = {}
-        self.payments: dict[str, str] = {}  # payment intent → invoice id
-        self.deleted_customers: set[str] = set()
-        self.prices: dict[str, dict] = {}
-        self.calls: list[StripeCall] = []
-        self.down = False
-        self.offline = False
-        self.portal_down = False
-        self.page_size = 100  # subscriptions per list page
-        self.checkout_url = "https://checkout.stripe.com/c/pay/cs_live_test"
-
-    # ── objects ──
-
-    def sub(self, sid, status="active", price=None, *, user=None,
-            signed=True, period_end=None, customer="cus_1", livemode=True,
-            **fields):
-        """A Subscription object as GET /v1/subscriptions/{id} returns it
-        (API version 2026-11-18.endive). user: our signed metadata."""
-        price = price or PRICES["pro"]
-        created = fields.pop("created", 1788256800)  # 2026-09-01 10:00 UTC
-        metadata = {}
-        if user is not None:
-            metadata["user_id"] = user
-            if signed:
-                metadata["sig"] = billing.checkout_signature(user)
-        sub = {
-            "id": sid, "object": "subscription", "livemode": livemode,
-            "status": status, "customer": customer, "created": created,
-            "start_date": created, "cancel_at": None,
-            "cancel_at_period_end": False, "canceled_at": None,
-            "ended_at": None, "trial_end": None, "metadata": metadata,
-            "managed_payments": {"enabled": True},
-            "items": {"object": "list", "has_more": False, "data": [{
-                "id": f"si_{sid}", "object": "subscription_item",
-                "price": {"id": price, "object": "price",
-                          "currency": "eur", "unit_amount": 1900,
-                          "recurring": {"interval": "month"}},
-                "quantity": 1, "current_period_start": created,
-                "current_period_end": (4070908800 if period_end is None
-                                       else period_end),  # 2099-01-01
-            }]},
-        }
-        sub.update(fields)
-        self.subs[sid] = sub
-        return sub
-
-    def invoice(self, sid, reason="subscription_cycle", status="paid",
-                period_start=None, created=None, proration_start=None,
-                proration_end=None, payment_intent=None):
-        """A paid invoice of subscription sid (newest first in lists).
-        payment_intent: the PaymentIntent that paid it (GET
-        /v1/invoice_payments finds the invoice by it)."""
-        lines = []
-        if proration_start is not None:
-            lines.append({"id": "il_p", "period": {
-                              "start": proration_start,
-                              "end": (period_start if proration_end is None
-                                      else proration_end)},
-                          "parent": {"subscription_item_details": {
-                              "proration": True, "subscription": sid}}})
-        if period_start is not None:
-            lines.append({"id": "il_s", "period": {"start": period_start,
-                                                   "end": period_start + 1},
-                          "parent": {"subscription_item_details": {
-                              "proration": False, "subscription": sid}}})
-        inv = {"id": f"in_{len(self.invoices.get(sid, []))}_{sid}",
-               "object": "invoice", "billing_reason": reason,
-               "status": status, "livemode": True,
-               "created": created or period_start or 1788256800,
-               "lines": {"object": "list", "data": lines},
-               "parent": {"type": "subscription_details",
-                          "subscription_details": {"subscription": sid}}}
-        self.invoices.setdefault(sid, []).insert(0, inv)
-        if payment_intent:
-            self.payments[payment_intent] = inv["id"]
-        return inv
-
-    def _invoice_by_id(self, inv_id):
-        for invs in self.invoices.values():
-            for inv in invs:
-                if inv["id"] == inv_id:
-                    return inv
-        return None
-
-    # ── transport ──
-
-    def paths(self, method=None):
-        return [c.path for c in self.calls
-                if method is None or c.method == method]
-
-    def last(self, path):
-        """The last request to `path`."""
-        return [c for c in self.calls if c.path == path][-1]
-
-    def __call__(self, req, timeout):
-        url = urllib.parse.urlsplit(req.full_url)
-        method = req.get_method()
-        body = req.data.decode() if req.data else url.query
-        params = dict(urllib.parse.parse_qsl(body, keep_blank_values=True))
-        headers = {k.lower(): v for k, v in req.header_items()}
-        self.calls.append(StripeCall(method, url.path, params, headers))
-        if self.offline:
-            raise urllib.error.URLError("connection refused")
-        if self.down:
-            raise self._error(req, 503, "api_error", "down")
-        path = url.path
-        if method == "GET" and path.startswith("/v1/subscriptions/"):
-            sid = urllib.parse.unquote(path.split("/")[3])
-            if sid not in self.subs:
-                raise self._error(req, 404, "invalid_request_error",
-                                  f"No such subscription: '{sid}'")
-            return self._json(self.subs[sid])
-        if method == "DELETE" and path.startswith("/v1/subscriptions/"):
-            sid = urllib.parse.unquote(path.split("/")[3])
-            if sid not in self.subs:
-                raise self._error(req, 404, "invalid_request_error",
-                                  f"No such subscription: '{sid}'",
-                                  code="resource_missing", param="id")
-            sub = self.subs[sid]
-            if sub["status"] in ("canceled", "incomplete_expired"):
-                raise self._error(req, 400, "invalid_request_error",
-                                  "This subscription is already canceled.")
-            now = int(time.time())
-            sub.update(status="canceled", canceled_at=now, ended_at=now,
-                       cancel_at=None, cancel_at_period_end=False)
-            return self._json(sub)
-        if method == "GET" and path == "/v1/invoice_payments":
-            pi = params.get("payment[payment_intent]")
-            assert params.get("payment[type]") == "payment_intent", params
-            inv_id = self.payments.get(pi)
-            data = [{"id": f"inpay_{inv_id}", "object": "invoice_payment",
-                     "invoice": inv_id, "is_default": True,
-                     "payment": {"type": "payment_intent",
-                                 "payment_intent": pi},
-                     "status": "paid"}] if inv_id else []
-            return self._json({"object": "list", "data": data,
-                               "has_more": False})
-        if method == "GET" and path.startswith("/v1/invoices/"):
-            inv = self._invoice_by_id(urllib.parse.unquote(path.split("/")[3]))
-            if inv is None:
-                raise self._error(req, 404, "invalid_request_error",
-                                  "No such invoice", code="resource_missing",
-                                  param="id")
-            return self._json(inv)
-        if method == "GET" and path == "/v1/subscriptions":
-            subs = list(self.subs.values())
-            after = params.get("starting_after")
-            if after:
-                ids = [s["id"] for s in subs]
-                subs = subs[ids.index(after) + 1:]
-            limit = min(int(params.get("limit", 10)), self.page_size)
-            return self._json({"object": "list", "data": subs[:limit],
-                               "has_more": len(subs) > limit,
-                               "url": "/v1/subscriptions"})
-        if method == "GET" and path == "/v1/invoices":
-            invs = [i for i in self.invoices.get(params.get("subscription"), [])
-                    if i["status"] == params.get("status", i["status"])]
-            return self._json({"object": "list",
-                               "data": invs[:int(params.get("limit", 10))],
-                               "has_more": False})
-        if method == "GET" and path.startswith("/v1/prices/"):
-            pid = path.split("/")[3]
-            if pid not in self.prices:
-                raise self._error(req, 404, "invalid_request_error",
-                                  f"No such price: '{pid}'")
-            return self._json({"id": pid, "object": "price",
-                               **self.prices[pid]})
-        if method == "POST" and path == "/v1/checkout/sessions":
-            if params.get("customer") in self.deleted_customers:
-                raise self._error(
-                    req, 400, "invalid_request_error",
-                    f"No such customer: '{params['customer']}'",
-                    code="resource_missing", param="customer")
-            return self._json({"id": "cs_live_test",
-                               "object": "checkout.session",
-                               "url": self.checkout_url})
-        if method == "POST" and path == "/v1/billing_portal/sessions":
-            if self.portal_down:
-                raise self._error(req, 500, "api_error", "portal down")
-            return self._json({
-                "id": "bps_test", "object": "billing_portal.session",
-                "url": f"https://billing.stripe.com/p/session/"
-                       f"{params['customer']}"})
-        raise self._error(req, 404, "invalid_request_error",
-                          f"Unrecognized request URL ({method}: {path})")
-
-    @staticmethod
-    def _json(obj) -> bytes:
-        return json.dumps(obj).encode()
-
-    @staticmethod
-    def _error(req, status, etype, message, code=None, param=None):
-        err = {"type": etype, "message": message}
-        if code:
-            err["code"] = code
-        if param:
-            err["param"] = param
-        body = json.dumps({"error": err})
-        return urllib.error.HTTPError(req.full_url, status, message, {},
-                                      io.BytesIO(body.encode()))
-
-
-class StripeCall(NamedTuple):
-    method: str
-    path: str
-    params: dict      # form-decoded body (POST) or query (GET)
-    headers: dict     # lower-case names
 
 
 @pytest.fixture
@@ -896,6 +700,87 @@ def billing_on(monkeypatch, auth_on, stripe_api):
 def enforce(monkeypatch, billing_on):
     monkeypatch.setenv("CLEO_BILLING_ENFORCE", "1")
     return billing_on
+
+
+# ── phase 3: orders, contracts, mails ────────────────────────────────
+
+# Who sells, in the tests (a number that is kept free for films).
+OPERATOR = {"NAME": "Vera Muster", "STREET": "Musterstraße 1",
+            "CITY": "12345 Musterstadt", "PHONE": "030 23125 000",
+            "EMAIL": "hallo@example.com"}
+
+
+@pytest.fixture
+def mail_api(monkeypatch):
+    """The mail service, faked (fakes.FakeMail), with the settings it
+    needs."""
+    fake = FakeMail()
+    monkeypatch.setattr(mailer, "_send", fake)
+    monkeypatch.setenv("RESEND_API_KEY", "re_dummy")
+    monkeypatch.setenv("CLEO_MAIL_FROM", "CleoCuts <hallo@example.com>")
+    return fake
+
+
+@pytest.fixture
+def operator_set(monkeypatch):
+    """Our name and address filled in; without it they are placeholders."""
+    for name, value in OPERATOR.items():
+        monkeypatch.setenv(f"CLEO_OPERATOR_{name}", value)
+    return OPERATOR
+
+
+@pytest.fixture
+def shop(monkeypatch, billing_on, mail_api, operator_set):
+    """Everything set so that plans can be sold (orders.sale_problem is
+    None): prices, mails, our address, and the rules the order page
+    promises. `.stripe` and `.mail` are the fakes. Accounts have no
+    address unless a test gives them one (fake_clerk)."""
+    billing_on.sell()
+    monkeypatch.setenv("CLEO_STORAGE_RULE", "on")
+    monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
+    # The terms' last open point: a page the web app doesn't have yet.
+    monkeypatch.setattr(terms_text, "DATA_PAGE", "/data")
+    return SimpleNamespace(stripe=billing_on, mail=mail_api)
+
+
+@pytest.fixture
+def click(client, bearer):
+    """click(user="user_a", plan="pro", email=…, **sent): what the web does
+    for "Zahlungspflichtig bestellen": loads the order page and sends it
+    back with every box ticked (POST /billing/orders); the response. The
+    page's own refusal comes back when there is no page. `email` is the
+    account's stored address (None: it has none), `sent` replaces fields
+    of the request."""
+    def _click(user: str = "user_a", plan: str = "pro",
+               email: str | None = "lena@example.com", **sent):
+        if email and not accounts.ensure_user(user)["email"]:
+            accounts.ensure_user(user, email)
+        page = client.get(f"/billing/order?plan={plan}",
+                          headers=bearer(user))
+        if page.status_code != 200:
+            return page
+        return client.post("/billing/orders", headers=bearer(user), json={
+            "plan": plan, "version": page.json()["version"],
+            "ticks": {t["key"]: True for t in page.json()["ticks"]},
+            "token": contracts.new_id("tab"), **sent})
+    return _click
+
+
+@pytest.fixture
+def add_order():
+    """add_order(user_id, plan, at=, **columns): an order nobody paid yet
+    (fakes.open_order)."""
+    return fakes.open_order
+
+
+@pytest.fixture
+def add_contract(stripe_api):
+    """add_contract(user_id, plan, at=, notice=, unlocked=, …): a customer
+    with a running plan (fakes.running_contract)."""
+    def _add(*args, **kwargs):
+        return fakes.running_contract(stripe_api, *args, **kwargs)
+    return _add
 
 
 # ── phase 2: closed beta, owner, cost guard ─────────────────────────
@@ -1023,16 +908,6 @@ def analysis_result(output_dir, duration: float = 1.0, segments=None,
            "duration": duration, "language": "en"}
     res.update(extra)
     return res
-
-
-def stripe_signature(raw: bytes, secret: str = WEBHOOK_SECRET,
-                     t: int | None = None, extra: str = "") -> str:
-    """A valid Stripe-Signature header for raw (signed at t, default
-    now). `extra` is appended as is (more v1 / v0 entries)."""
-    t = int(time.time()) if t is None else t
-    v1 = hmac.new(secret.encode(), f"{t}.".encode() + raw,
-                  hashlib.sha256).hexdigest()
-    return f"t={t},v1={v1}" + (f",{extra}" if extra else "")
 
 
 def event_payload(name: str, user_id: str | None = None,

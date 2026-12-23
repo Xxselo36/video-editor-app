@@ -29,6 +29,13 @@ psycopg_pool>=3.2
 # image never load it.
 sentry-sdk[fastapi]>=2.71,<3
 
+# ── Contracts as PDF (backend/contract_pdf.py) ──
+# The contract, the terms and the withdrawal notice that go with the
+# contract mail. BSD, one pure-Python wheel; only loaded when a PDF is
+# made. Pinned: the same text has to give the same bytes, a document is
+# kept once and known by its hash.
+reportlab==5.1.3
+
 # ── LLM ──
 anthropic==0.111.0
 
