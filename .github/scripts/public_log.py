@@ -84,7 +84,7 @@ NEXT_CLASS = re.compile(rf"^(: | \()({EXC})(: |\(|\)|$)")
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # (as backend/observability.py: also o'brien@… and jürgen@bücher.…)
-EMAIL = re.compile(r"[\w.%+'-]+@[\w.-]+\.[^\W\d_]{2,}")
+EMAIL = re.compile(r"[\w.%+'\u2019-]+@[\w.-]+\.[^\W\d_]{2,}")
 LOCATION = re.compile(
     r"[+-][0-9]{2,6}(?:\.[0-9]+)?[+-][0-9]{3,7}(?:\.[0-9]+)?(?:[+-][0-9.]+)?/")
 HEX = re.compile(r"[0-9a-fA-F]{12,}")

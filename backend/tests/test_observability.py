@@ -313,7 +313,8 @@ def test_scrub_text_subprocess_errors():
 
 
 @pytest.mark.parametrize("address", [
-    "sean.o'brien@example.com", "jürgen.müller@example.com",
+    "sean.o'brien@example.com", "sean.o\u2019brien@example.com",
+    "jürgen.müller@example.com",
     "lena@bücher.example", "a+b%c@mail.example.co.uk", "ali@例え.テスト"])
 def test_scrub_text_leaves_nothing_of_an_address(address):
     assert obs.scrub_text(f"Invalid email address: {address}, sorry") == \

@@ -398,7 +398,8 @@ def test_the_filter_masks_what_it_prints():
                    "fc-01JABCDEFGHJKMNPQRSTVWXYZ0") == (
         "job <id> of <user> (<email>) at <location> in <modal-id>")
     # Of an address nothing stays, whatever it is made of.
-    for address in ("sean.o'brien@example.com", "jürgen@example.com",
+    for address in ("sean.o'brien@example.com", "sean.o\u2019brien@example.com",
+                    "jürgen@example.com",
                     "lena@bücher.example"):
         assert pl.mask(f"mail to {address} failed") == (
             "mail to <email> failed")
