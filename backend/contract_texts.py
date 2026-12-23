@@ -39,7 +39,7 @@ from backend.operator_data import (CANCEL_PATH, PRIVACY_PATH, TERMS_PATH,
                                    WITHDRAW_PATH, app_url, operator)
 
 # The day the sentences below last changed.
-VERSION = "2026-12-22"
+VERSION = "2026-12-23"
 
 PLAN_NAMES = {"starter": "Starter", "pro": "Pro", "studio": "Studio"}
 
@@ -77,9 +77,11 @@ def german_day(day: date | float) -> str:
 
 
 def german_moment(at: float) -> str:
-    """"15. Dezember 2026, 10:12 Uhr", by German clocks."""
+    """"15. Dezember 2026, 10:12 Uhr (deutsche Zeit)", by German clocks. It
+    says so: a customer reads it wherever they are."""
     d = contract_math.berlin(at)
-    return f"{german_day(d.date())}, {d.hour:02d}:{d.minute:02d} Uhr"
+    return (f"{german_day(d.date())}, {d.hour:02d}:{d.minute:02d} Uhr "
+            "(deutsche Zeit)")
 
 
 def plan_minutes(plan: str) -> int:

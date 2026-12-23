@@ -160,8 +160,9 @@ def test_ordered_not_paid_yet():
     texts = T.open_order("pro", 1_797_325_920.0, 1_797_325_920.0 + 86400)
     assert texts["text"] == (
         "Deine Bestellung über CleoCuts Pro vom 15. Dezember 2026, 10:12 Uhr "
-        "wartet auf die Zahlung. Bezahlst du bis 16. Dezember 2026, 10:12 "
-        "Uhr nicht, endet der Vertrag von selbst und du schuldest nichts.")
+        "(deutsche Zeit) wartet auf die Zahlung. Bezahlst du bis 16. "
+        "Dezember 2026, 10:12 Uhr (deutsche Zeit) nicht, endet der Vertrag "
+        "von selbst und du schuldest nichts.")
 
 
 # ── at Stripe ────────────────────────────────────────────────────────
@@ -237,7 +238,8 @@ def test_eur(cents, text):
 
 def test_moments_are_german():
     # 23:30 UTC in winter is after midnight in Germany.
-    assert T.german_moment(1_797_377_400.0) == "16. Dezember 2026, 00:30 Uhr"
+    assert T.german_moment(1_797_377_400.0) == (
+        "16. Dezember 2026, 00:30 Uhr (deutsche Zeit)")
     assert T.german_day(1_797_377_400.0) == "16. Dezember 2026"
 
 

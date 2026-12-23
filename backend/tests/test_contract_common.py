@@ -212,13 +212,13 @@ def test_no_pause_after_a_withdrawal_unless_it_is_set(shop, add_contract,
         orders.refuse_pause("user_a")
     monkeypatch.setenv("CLEO_REORDER_PAUSE_DAYS", "30")
     until = accounts.iso(clock.now + 30 * 86400)
-    clock.forward(days=29.9)
+    clock.forward(days=28.5)
     with pytest.raises(HTTPException) as e:
         orders.refuse_pause("user_a")
     assert e.value.status_code == 409
     assert e.value.detail == {"code": "order_pause", "until": until}
     orders.refuse_pause("user_b")
-    clock.forward(days=0.2)
+    clock.forward(days=1.5)
     orders.refuse_pause("user_a")
 
 

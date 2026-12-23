@@ -187,14 +187,15 @@ def pause_days() -> float:
 
 def refuse_pause(user_id: str) -> None:
     """409 order_pause with `until` while that pause runs. Without it one
-    could use up a big plan's minutes every day and withdraw for
-    nothing."""
+    could use up a big plan's minutes every day and withdraw for nothing.
+    The page names the day of `until` only ("Neu bestellen geht ab 19.
+    Januar"), so the pause is over as soon as that day begins."""
     days = pause_days()
     undone = contracts.last_undone(user_id) if days else None
     if undone is None:
         return
     until = undone + days * 86400
-    if time.time() < until:
+    if not contract_math.has_begun(time.time(), contract_math.day_of(until)):
         raise contract_deps.refuse(409, "order_pause",
                                    until=accounts.iso(until))
 
