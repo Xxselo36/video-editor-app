@@ -9,7 +9,7 @@
 import { expect, test } from "../support/fixtures";
 import { openWithStorage } from "../support/app";
 
-test.describe("editor v2: long transcript", { tag: "@editor-v2" }, () => {
+test.describe("editor v2: long transcript", { tag: ["@editor-v2", "@alone"] }, () => {
   test("10 000 words: virtualised, scrolls at ≥ 50 fps", async ({ page, stub }, info) => {
     test.skip(info.project.name !== "desktop", "desktop Chromium frame timing (devices: UX18)");
     const job = await stub.seed("review_long");

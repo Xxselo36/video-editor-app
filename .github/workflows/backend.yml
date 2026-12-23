@@ -1,8 +1,9 @@
 name: Backend
 
-# The backend test suite (backend/tests, ~30 files; UX1, PLAN_TECH §3) on
-# every change to the backend or the code it imports (src/ and the
-# Premiere plugin's burn), in three parallel runs:
+# The backend test suite (backend/tests; UX1, PLAN_TECH §3) on every
+# change to the backend or the code it imports (src/ and the Premiere
+# plugin's burn), in three runs beside each other, each with as many pytest
+# processes as the machine has cores (backend/tests/parallel.py):
 #   SQLite         the default: SQLite job store, media on local disk
 #   Postgres       CLEO_TEST_DB=postgres: the whole suite on Postgres
 #   R2 (moto)      CLEO_TEST_MEDIA=r2: every job's media in R2, faked by
@@ -17,7 +18,7 @@ name: Backend
 # e2e suites run against that stub — and, once UX2 lands, the caption
 # burn golden test.
 #
-# Locally: python -m pytest backend/tests -q (see backend/tests/conftest.py).
+# Locally: python backend/tests/parallel.py (see backend/tests/conftest.py).
 
 on:
   push:
@@ -60,7 +61,7 @@ jobs:
   pytest:
     name: pytest (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -156,5 +157,17 @@ jobs:
         with:
           path: ${{ github.workspace }}/.stub-media
           key: stub-media-grid-${{ runner.os }}-${{ hashFiles('backend/tests/stub_media.py') }}
+      # Several processes share the server: more connections than its 100.
+      # And it need not survive a power cut: no waiting for the disk.
+      - name: Postgres for several test processes
+        env:
+          PG: ${{ job.services.postgres.id }}
+        run: |
+          for s in 'max_connections = 400' 'fsync = off' 'synchronous_commit = off' 'full_page_writes = off'; do
+            docker exec "$PG" psql -U cleo -d cleo -qc "ALTER SYSTEM SET $s"
+          done
+          docker restart "$PG" > /dev/null
+          for _ in $(seq 60); do docker exec "$PG" pg_isready -q -U cleo -d cleo && break; sleep 0.5; done
+          docker exec "$PG" psql -U cleo -d cleo -Atc 'SHOW max_connections'
       - name: pytest
-        run: python -m pytest backend/tests -q -p no:cacheprovider --durations=15
+        run: python backend/tests/parallel.py
