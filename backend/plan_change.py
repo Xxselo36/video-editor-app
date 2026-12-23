@@ -42,6 +42,8 @@ import urllib.parse
 from dataclasses import dataclass, replace
 from typing import Any
 
+from fastapi import HTTPException
+
 from backend import (accounts, billing, contract_deps, contract_math,
                      contract_texts, contracts, identity, mail_texts, mailer,
                      orders, refunds)
@@ -241,9 +243,17 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
     known = contracts.order_by_token(user.id, token)
     if known is not None:
         return _answer(_twin(known))
-    offer = _offer(user, body.get("plan"))
-    ticks = orders.check_click(offer.page, body.get("version"),
-                               body.get("ticks"))
+    try:
+        offer = _offer(user, body.get("plan"))
+        ticks = orders.check_click(offer.page, body.get("version"),
+                                   body.get("ticks"))
+    except HTTPException:
+        # The same request can arrive twice at once. What is in the way is
+        # then the other one's change, and that is the answer.
+        known = contracts.order_by_token(user.id, token)
+        if known is None:
+            raise
+        return _answer(_twin(known))
     address = orders.mail_address(user)
     contract_deps.check_orders(user.id)
     order = accounts._tx(lambda conn: _add_tx(

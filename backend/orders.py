@@ -370,10 +370,16 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
     texts = texts_to_store(shown)
     for _ in range(2):
         older = contracts.order_pending(user.id)
+        # Asked again, and after the older order was read: the same request
+        # can arrive twice at once, and must not end itself, or what another
+        # tab has ordered since.
+        twin = contracts.order_by_token(user.id, token)
+        if twin is not None:
+            return _same_order(twin["id"])
         if older is not None:
             _replace(older)
         now = time.time()
-        order = contracts.order_add({
+        order = _store({
             "user_id": user.id, "kind": "new", "plan": shown["plan"],
             "price_id": price_id, "amount": price,
             "currency": "EUR", "due": price, "email": email,
@@ -390,6 +396,20 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
         if twin is not None:
             return _same_order(twin["id"])
     raise contract_deps.refuse(409, "order_busy")
+
+
+def _store(row: dict[str, Any]) -> dict[str, Any] | None:
+    """contracts.order_add, but not beside a plan: it may have started since
+    _refuse_buyer looked, when another tab's payment came in just now. Asked
+    under the account's lock, which every start of a plan takes too
+    (unlock)."""
+    def _do(conn: Any) -> dict[str, Any] | None:
+        contracts.lock_tx(conn, user_id=row["user_id"])
+        if accounts.open_subscription(row["user_id"], conn=conn) is not None:
+            raise contract_deps.refuse(409, "already_subscribed",
+                                       portal_url=None)
+        return contracts.order_add(row, conn)
+    return accounts._tx(_do)
 
 
 def _replace(older: dict[str, Any]) -> None:
