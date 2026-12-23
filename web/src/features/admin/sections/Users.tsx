@@ -2,7 +2,9 @@
 /**
  * Users: every account, the most expensive first, with its access, minutes,
  * and costs against its limit; one without access is approved with a tap.
- * Rows on phones and narrow windows, a table from 1280 px: one of them is in
+ * While billing is on, three dots open what else can be done for an account
+ * (./AccountActions), in the row itself.
+ * Rows on phones and narrow windows, a table on wide ones: one of them is in
  * the page, not both. Addresses are never cut off (there is nowhere else to
  * read them) and stand in the page as text only.
  */
@@ -14,6 +16,7 @@ import r from "@/features/settings/settings.module.css";
 import { plural } from "@/lib/i18n/plural";
 import s from "../admin.module.css";
 import { approve as approveEmails, USERS_MAX } from "../api";
+import f from "../contracts.module.css";
 import type { DashLang } from "../entry";
 import { lastSeen, minutes as inMinutes, moment, ms, percent, upcoming, usd, usdRound } from "../format";
 import type { AdminKey, Say } from "../messages";
@@ -21,17 +24,28 @@ import { Facts, Load, Section, ShowAll, TINT_BUTTON, useDashboard, useSnapshot, 
 import { SkeletonRows } from "../Skeleton";
 import { partOf, USERS_FIRST } from "../store";
 import type { BetaList, UserFilter, UserRow, Users as List } from "../types";
+import { AccountActions, Dots, type Opened } from "./AccountActions";
 import { useApprovedText } from "./BetaList";
 
-const WIDE = "(min-width: 1280px)";
-let wide: MediaQueryList | null = null;
-const wideQuery = () => (wide ??= window.matchMedia(WIDE));
-function onWide(changed: () => void) {
-  const query = wideQuery();
-  query.addEventListener("change", changed);
-  return () => query.removeEventListener("change", changed);
+function mediaQuery(media: string) {
+  let list: MediaQueryList | null = null;
+  const query = () => (list ??= window.matchMedia(media));
+  return {
+    subscribe(changed: () => void) {
+      query().addEventListener("change", changed);
+      return () => query().removeEventListener("change", changed);
+    },
+    matches: () => query().matches,
+  };
 }
-const useWide = () => useSyncExternalStore(onWide, () => wideQuery().matches, () => false);
+const WIDE = mediaQuery("(min-width: 1280px)");
+/** With the dots in it, a narrower table leaves the addresses no room. */
+const WIDE_WITH_DOTS = mediaQuery("(min-width: 1440px)");
+function useWide(): boolean {
+  const { store } = useDashboard();
+  const { subscribe, matches } = store.selling ? WIDE_WITH_DOTS : WIDE;
+  return useSyncExternalStore(subscribe, matches, () => false);
+}
 
 /** Until when the cost brake holds the account back, or null. */
 function heldUntil({ budget }: UserRow, now: number): number | null {
@@ -183,17 +197,24 @@ const videos = (user: UserRow, t: Say, lang: DashLang) =>
     ? null
     : t(plural<AdminKey>(lang, user.jobs.total, { one: "users.videos.one", other: "users.videos.other" }), { count: user.jobs.total });
 
-type RowProps = { user: UserRow; now: number } & Approving;
+type RowProps = {
+  user: UserRow;
+  now: number;
+  /** What is open at this row. */
+  opened: Opened | null;
+  /** null: nothing to open here (billing is off, or it is the owner's own). */
+  onOpen: ((id: string, opened: Opened | null) => void) | null;
+} & Approving;
 
-const Row = memo(function Row({ user, now, ...approving }: RowProps) {
+const Row = memo(function Row({ user, now, opened, onOpen, ...approving }: RowProps) {
   const { t, lang } = useStrings();
   const { minutes: m, budget } = user;
   const access = user.access.sources.length > 0;
   const created = ms(user.created_at);
   const seen = ms(user.last_seen_at);
   const note = limitNote(user, now, t, lang);
-  return (
-    <li id={`admin-user-${user.id}`} tabIndex={-1} className={r.row} data-testid="admin-user">
+  const row = (
+    <>
       <span className={r.label}>
         <span id={`admin-name-${user.id}`} className={r.name}>
           <UserName user={user} />
@@ -236,11 +257,30 @@ const Row = memo(function Row({ user, now, ...approving }: RowProps) {
       ) : (
         <ApproveButton user={user} {...approving} />
       )}
+    </>
+  );
+  const li = { id: `admin-user-${user.id}`, tabIndex: -1, "data-testid": "admin-user" };
+  if (!onOpen) {
+    return (
+      <li {...li} className={r.row}>
+        {row}
+      </li>
+    );
+  }
+  return (
+    <li {...li}>
+      <div className={cx(r.row, f.userRow)}>
+        {row}
+        <Dots user={user} open={opened !== null} onToggle={() => onOpen(user.id, opened ? null : "menu")} />
+      </div>
+      {opened && <AccountActions user={user} open={opened} onOpen={(next) => onOpen(user.id, next)} />}
     </li>
   );
 });
 
-const TableRow = memo(function TableRow({ user, now, ...approving }: RowProps) {
+const COLUMNS = 9;
+
+const TableRow = memo(function TableRow({ user, now, opened, onOpen, ...approving }: RowProps) {
   const { t, lang } = useStrings();
   const { minutes: m, budget } = user;
   const limited = m && !m.unlimited && m.limit_seconds;
@@ -248,7 +288,8 @@ const TableRow = memo(function TableRow({ user, now, ...approving }: RowProps) {
   const note = noAccessNote(user, approving.waits, t);
   const nearLimit = limitNote(user, now, t, lang);
   const pct = limited ? Math.min(100, (used / limited) * 100) : 0;
-  return (
+  const approve = <ApproveButton user={user} {...approving} />;
+  const row = (
     <tr id={`admin-user-${user.id}`} tabIndex={-1} data-testid="admin-user">
       <th scope="row">
         <span id={`admin-name-${user.id}`}>
@@ -293,9 +334,27 @@ const TableRow = memo(function TableRow({ user, now, ...approving }: RowProps) {
       <td data-number="">{user.jobs.total ?? "–"}</td>
       <td>{lastSeen(ms(user.last_seen_at), now, t, lang)}</td>
       <td data-number="">
-        <ApproveButton user={user} {...approving} />
+        {onOpen ? (
+          <span className={f.dotsCell}>
+            {approve}
+            <Dots user={user} open={opened !== null} onToggle={() => onOpen(user.id, opened ? null : "menu")} />
+          </span>
+        ) : (
+          approve
+        )}
       </td>
     </tr>
+  );
+  if (!onOpen || !opened) return row;
+  return (
+    <>
+      {row}
+      <tr className={f.openRow}>
+        <td colSpan={COLUMNS}>
+          <AccountActions user={user} open={opened} onOpen={(next) => onOpen(user.id, next)} />
+        </td>
+      </tr>
+    </>
   );
 });
 
@@ -333,18 +392,36 @@ function Table({ children }: { children: ReactNode }) {
 
 function Rows({ list, now, other }: { list: List; now: number; other: boolean }) {
   const { t } = useStrings();
-  const { store } = useDashboard();
+  const { store, myId } = useDashboard();
   const approvingOf = useApproving();
   const wide = useWide();
+  // At one row at a time.
+  const [opened, setOpened] = useState<{ id: string; what: Opened } | null>(null);
+  const onOpen = useCallback((id: string, what: Opened | null) => setOpened(what && { id, what }), []);
+  const own = (user: UserRow) => user.id === myId || user.access.sources.includes("owner");
   const { filter, limit } = useSnapshot(store.users).query;
   const all = limit > USERS_FIRST;
   if (!list.users.length) {
     return <p className={cx(r.card, s.quiet)}>{t(filter === "all" ? "users.nobody" : "users.nobodyHere")}</p>;
   }
   const RowOf = wide ? TableRow : Row;
-  const rows = list.users.map((user) => <RowOf key={user.id} user={user} now={now} {...approvingOf(user)} />);
+  const rows = list.users.map((user) => (
+    <RowOf
+      key={user.id}
+      user={user}
+      now={now}
+      opened={opened?.id === user.id ? opened.what : null}
+      onOpen={store.selling && !own(user) ? onOpen : null}
+      {...approvingOf(user)}
+    />
+  ));
   return (
     <div className={cx(r.card, s.users)} aria-busy={other || undefined} data-testid="admin-users-list">
+      {store.selling && (
+        <span id="admin-more-word" hidden>
+          {t("users.more")}
+        </span>
+      )}
       {wide ? (
         <Table>{rows}</Table>
       ) : (
