@@ -4096,7 +4096,8 @@ def _queue_admit(job_id: str, user: User | None, parsed: dict, plan: str,
     payload = {"v": taskq.WORKER_PROTOCOL, "job_id": job_id,
                "source_key": source_key, "charged_s": seconds,
                "max_seconds": parsed.get("_max_seconds"),
-               "est_audio_s": taskq.est_audio_s(charged),
+               "est_audio_s": taskq.est_audio_s(
+                   charged, parsed.get("spoken_language")),
                "size": float(size or 0.0),
                # What _disk_need sized the admission by (local_room
                # dispatches by the same formula).
@@ -4205,14 +4206,16 @@ class _QueueOps:
             if has_input or has_src:
                 seconds = ((accounts.get_usage(job.id) or {}).get(
                     "seconds_billed") if auth.auth_enabled() else None)
-                cap = (job.settings or {}).get("_max_seconds")
+                settings = job.settings or {}
+                cap = settings.get("_max_seconds")
                 try:
                     tid, _ = ts.enqueue(
                         job.id, "ingest",
                         {"v": taskq.WORKER_PROTOCOL, "job_id": job.id,
                          "source_key": src, "charged_s": seconds,
                          "max_seconds": cap,
-                         "est_audio_s": taskq.est_audio_s(seconds or cap),
+                         "est_audio_s": taskq.est_audio_s(
+                             seconds or cap, settings.get("spoken_language")),
                          "size": 0.0, "requeued": "takeover"},
                         owner_id=job.owner_id, plan=job.plan,
                         sort_offset_s=taskq.priority_offset_s(job.plan),

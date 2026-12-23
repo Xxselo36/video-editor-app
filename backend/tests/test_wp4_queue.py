@@ -1237,6 +1237,34 @@ def test_groq_budget_gate_holds(leader, analysis, monkeypatch):
     assert leader.dispatch_once()["ingest"] == 0     # still in the hour
 
 
+def test_a_picked_language_counts_half(client, monkeypatch):
+    """Whisper hears a video twice, unless the uploader said what is
+    spoken (backend/whisper_groq.py): then once, and it takes half of the
+    hour's budget. Also once a new leader puts it in line again."""
+    monkeypatch.setattr(M, "_probe_duration", lambda p: 600.0)
+    assert [taskq.est_audio_s(600.0, said) for said in (
+        None, "", "auto", "xx", "de", "en")] == [1220.0] * 4 + [610.0] * 2
+    assert [taskq.est_audio_s(s, "de") for s in (0, 1, 300.2, None)] == [
+        0.0, 6.0, 311.0, 0.0]
+    for said, est in (("auto", 1220.0), ("de", 610.0)):
+        r = client.post("/jobs", data={
+            "settings": '{"spoken_language": "%s"}' % said},
+            files={"file": ("clip.mp4", b"x" * 64, "video/mp4")})
+        assert r.status_code == 200, r.text
+        job_id = r.json()["job_id"]
+        [t] = ts().for_job(job_id)
+        assert t.payload["est_audio_s"] == est
+        # Left without a task (a rollback, a restore): its length isn't
+        # known without accounts, the cap of the upload counts.
+        ts()._truncate_for_tests()
+        store.update(job_id, settings={**store.get(job_id).settings,
+                                       "_max_seconds": 600.0})
+        M._QueueOps(periodic=False).on_leadership()
+        [t] = ts().for_job(job_id)
+        assert (t.payload["requeued"], t.payload["est_audio_s"]) == (
+            "takeover", est)
+
+
 class RateLimitError(Exception):
     """Same class name as anthropic.RateLimitError."""
 
