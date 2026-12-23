@@ -1209,14 +1209,19 @@ def test_groq_long_retry_after_opens_the_breaker_and_holds(
 
 
 def test_groq_storm_opens_after_five_then_half_open_recovers(
-        leader, analysis):
+        leader, analysis, monkeypatch):
+    # (One after the other: a success beside the fifth refusal is counted
+    # before it now and then.)
+    monkeypatch.setenv("CLEO_MAX_RUNNING_INGEST", "1")
     for _ in range(5):
         _upload_job()
     analysis["plan"] = [_groq_error(None)] * 5
-    for _ in range(3):   # 2 at a time (the default limit)
+    for opens in (0, 0, 0, 0, 1):
         leader.dispatch_once()
-        _wait_for(lambda: not ts().counts("ingest")[1])
+        assert _wait_for(lambda: not ts().counts("ingest")[1])
         leader.finalize_once()
+        assert ts().breaker("groq").opens == opens
+    monkeypatch.delenv("CLEO_MAX_RUNNING_INGEST")
     b = ts().breaker("groq")
     assert b.state(time.time()) == "open" and b.opens == 1
     # The open period passes: half-open lets one probe through.
