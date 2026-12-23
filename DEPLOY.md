@@ -362,6 +362,8 @@ CLERK_SECRET_KEY         = sk_live_… — die E-Mail-Adresse der User (Clerk
                            Nötig für E-Mail-Einträge in CLEO_COMP_USERS /
                            CLEO_BILLING_TESTERS (ohne passen nur Clerk-IDs;
                            Log-Warnung beim Start) und vorbelegt im Checkout.
+                           Damit löscht auch „Konto löschen“ im Dashboard
+                           das Konto bei Clerk.
 CLEO_MEDIA_SECRET        = empfohlen: langer Zufallswert (openssl rand -hex 32)
                            für die ?t=-Tokens der Video-/Bild-URLs. Ohne:
                            wird einmal erzeugt und in der DB gespeichert.
