@@ -159,10 +159,9 @@ def test_the_version_is_a_fingerprint_of_all_of_it(operator_set,
 def test_ordered_not_paid_yet():
     texts = T.open_order("pro", 1_797_325_920.0, 1_797_325_920.0 + 86400)
     assert texts["text"] == (
-        "Deine Bestellung über CleoCuts Pro vom 15. Dezember 2026, 10:12 Uhr "
-        "(deutsche Zeit) wartet auf die Zahlung. Bezahlst du bis 16. "
-        "Dezember 2026, 10:12 Uhr (deutsche Zeit) nicht, endet der Vertrag "
-        "von selbst und du schuldest nichts.")
+        "Deine Bestellung über CleoCuts Pro vom 15. Dezember 2026 wartet auf "
+        "die Zahlung. Bezahlst du bis 16. Dezember 2026, 10:12 Uhr (deutsche "
+        "Zeit) nicht, endet der Vertrag von selbst und du schuldest nichts.")
 
 
 # ── at Stripe ────────────────────────────────────────────────────────

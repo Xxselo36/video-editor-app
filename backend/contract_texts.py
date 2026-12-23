@@ -311,7 +311,7 @@ def open_order(plan: str, ordered_at: float, pay_until: float
     return {
         "title": "Bestellt, noch nicht bezahlt",
         "text": f"Deine Bestellung über CleoCuts {PLAN_NAMES[plan]} vom "
-                f"{german_moment(ordered_at)} wartet auf die Zahlung. "
+                f"{german_day(ordered_at)} wartet auf die Zahlung. "
                 f"Bezahlst du bis {german_moment(pay_until)} nicht, endet "
                 "der Vertrag von selbst und du schuldest nichts.",
         "pay": "Jetzt bezahlen",
