@@ -21,6 +21,7 @@ import html
 import os
 import threading
 import time
+from datetime import timedelta
 from typing import Any, Callable, Iterator
 
 from fastapi import Body, FastAPI, Form, HTTPException
@@ -30,8 +31,8 @@ from fastapi.testclient import TestClient
 import fakes
 from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
-                     contracts, declarations, guard, identity, mailer, orders,
-                     plan_change, stripe_setup, terms_text)
+                     contract_math, contracts, declarations, guard, identity,
+                     mailer, orders, plan_change, stripe_setup, terms_text)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
@@ -39,7 +40,8 @@ from backend.auth import User
 STATES: dict[str, float | None] = {
     "open": None,       # ordered, not paid
     "paid": None,       # paid, the contract mail isn't out: no minutes yet
-    "active": 7,        # 64 minutes used; `days` from 15 on: too late to withdraw
+    "active": 7,        # 64 minutes used. `days` 14: the last one to withdraw
+                        # on, 20: too late, wherever weekends and holidays lie
     "ending": 21,       # cancelled, runs to the end of the paid month
     "unpaid": None,     # the month is over, the next one's payment failed
     "smaller": 7,       # a smaller plan is booked for the next month
@@ -340,7 +342,8 @@ class Selling:
         gone since: the customer of all documents' examples."""
         self.hear()                 # running_contract drops what waits
         now = time.time()
-        at = now - days * DAY if at is None else at
+        if at is None:      # by the calendar: summer time ends or begins
+            at = (contract_math.berlin(now) - timedelta(days=days)).timestamp()
         with self.lock:
             contract = fakes.running_contract(
                 self.stripe, user.id, plan, at=at, email=user.email,
@@ -514,8 +517,8 @@ class Selling:
 
     def _case_not_unlocked(self) -> None:
         user = self._lena("not_unlocked")
-        order_id = self._running(user, "pro", 2 / 24, notice=False, used=0
-                                 )["order_id"]
+        order_id = self._running(user, "pro", at=time.time() - 2 * 3600,
+                                 notice=False, used=0)["order_id"]
         with self._while(self.mail, down=True):
             orders._do_due(contracts.order_get(order_id), time.time())
 

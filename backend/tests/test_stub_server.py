@@ -895,7 +895,8 @@ def test_selling_needs_accounts(sells):
 
 
 # state → (the open order's state, the contract's status, orders that can be
-# withdrawn, the plan it may use, minutes left)
+# withdrawn, the plan it may use, minutes left: "carried" with what was used
+# beyond the seven days of the old plan)
 SEEN = {
     "open": ("open", None, 0, None, None),
     "paid": ("paid", "active", 1, None, None),
@@ -904,7 +905,7 @@ SEEN = {
     "unpaid": (None, "unpaid", 0, "pro", 176),
     "smaller": (None, "active", 2, "pro", 176),
     "asking": ("open", "active", 1, "pro", 176),
-    "changed": (None, "active", 2, "studio", 620),
+    "changed": (None, "active", 2, "studio", "carried"),
     "credited": (None, "active", 1, "pro", 176),
     "withdrawn": (None, None, 0, None, None),
     "former": (None, None, 0, None, None),
@@ -915,12 +916,19 @@ def test_customers_in_every_state(sells, client, capsys):
     """What GET /me says of each, the page of a change where one is blocked,
     and the money at Stripe."""
     import stub_selling
-    from backend import plan_change
+    from backend import accounts, contract_math, contracts, plan_change
     from fastapi import HTTPException
     got = _sell(sells, on=True, customers=[
         {"id": f"e2e_{state}", "state": state} for state in stub_selling.STATES])
+
+    def month_of(user: str) -> int:     # 28 to 31 days: when the test runs
+        first = contracts.orders_of(user)[-1]["ordered_at"]
+        return contract_math.month_days(first, accounts.add_months(first, 1))
+
+    carried = 64 - contract_math.fair_minutes(240, 7, month_of("e2e_changed"))
     assert set(SEEN) == set(stub_selling.STATES)
     for state, (order, status, withdraw, plan, minutes) in SEEN.items():
+        minutes = 630 - carried if minutes == "carried" else minutes
         me = client.get("/me", headers=_signed_in(f"e2e_{state}")).json()
         contract = me["contract"] or {"withdraw": []}
         assert ((me["order"] or {}).get("state"), contract.get("status"),
@@ -935,10 +943,11 @@ def test_customers_in_every_state(sells, client, capsys):
         with pytest.raises(HTTPException) as e:
             plan_change.page(sells._account(f"e2e_{state}", f"e2e_{state}@example.com"), "studio")
         assert e.value.detail["reason"] == reason
+    kept = contract_math.share_cents(2999, 3, month_of("e2e_withdrawn"))
     assert sells.books("e2e_withdrawn")["stripe"] == [{
-        "status": "canceled", "ends_at": None, "plan": "pro", "paid": 2999, "back": 2709}]
+        "status": "canceled", "ends_at": None, "plan": "pro", "paid": 2999, "back": 2999 - kept}]
     # Too late to withdraw, and the right to for the last time.
-    _sell(sells, customers=[{"id": "e2e_old", "state": "active", "days": 15},
+    _sell(sells, customers=[{"id": "e2e_old", "state": "active", "days": 20},
                             {"id": "e2e_new", "state": "active", "days": 14, "plan": "studio"}])
     assert client.get("/me", headers=_signed_in("e2e_old")).json()["contract"]["withdraw"] == []
     me = client.get("/me", headers=_signed_in("e2e_new")).json()
