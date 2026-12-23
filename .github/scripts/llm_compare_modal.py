@@ -37,8 +37,8 @@ def compare(argv: list[str]) -> int:
 
 
 @app.local_entrypoint()
-def main(steps: str = "commands,cleanup,hooks,social", repeat: int = 2,
-         max_usd: float = 1.5) -> None:
+def main(steps: str = "commands,long,cleanup,hooks,social",
+         repeat: int = 2, max_usd: float = 1.5) -> None:
     code = compare.remote(["--steps", steps, "--repeat", str(repeat),
                            "--max-usd", str(max_usd)])
     if code:

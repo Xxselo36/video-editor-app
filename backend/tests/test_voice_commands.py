@@ -1008,12 +1008,12 @@ def _fake_client(corrections):
 
 @pytest.mark.parametrize("tokens,corr,expect", [
     # one merged token → two words: crammed into one slot ("cleo keep")
-    ([("CleoKip.", 4.0, 4.6)], {"start_index": 7, "end_index": 7, "corrected_to": "cleo keep"}, "keep"),
-    ([("Kleokat.", 4.0, 4.6)], {"start_index": 7, "end_index": 7, "corrected_to": "cleo cut"}, "restart"),
-    ([("CleoKey.", 4.0, 4.6)], {"start_index": 7, "end_index": 7, "corrected_to": "Cleo keep"}, "keep"),
+    ([("CleoKip.", 4.0, 4.6)], {"line": 7, "heard": "CleoKip.", "command": "keep"}, "keep"),
+    ([("Kleokat.", 4.0, 4.6)], {"line": 7, "heard": "Kleokat.", "command": "cut"}, "restart"),
+    ([("CleoKey.", 4.0, 4.6)], {"line": 7, "heard": "CleoKey", "command": "keep"}, "keep"),
     # three tokens → two (the rest blanked); no punctuation, the LLM's
     # word is taken as said
-    ([("Clio", 4.0, 4.2), ("is", 4.2, 4.3), ("what", 4.3, 4.6)], {"start_index": 7, "end_index": 9, "corrected_to": "cleo cut"}, "restart"),
+    ([("Clio", 4.0, 4.2), ("is", 4.2, 4.3), ("what", 4.3, 4.6)], {"line": 7, "heard": "Clio is what", "command": "cut"}, "restart"),
 ], ids=["kip-cram", "kat-cram", "cleokey-cram", "three-to-two"])
 def test_the_llm_command_fix_is_read_back(monkeypatch, tokens, corr, expect):
     from backend import llm

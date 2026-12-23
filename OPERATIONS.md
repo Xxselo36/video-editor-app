@@ -188,7 +188,7 @@ Redeploy).
 | `spend_high` | Die Verarbeitung der letzten 24 h hat mindestens `CLEO_SPEND_ALERT_USD_PER_DAY` gekostet (Railway-Variable, Standard **10 USD**; Kosten-Tests nicht mitgezählt). Mit `CLEO_COST_GUARD=on`: die Provider-Kosten (Groq, Claude, Modal; deine eigenen mitgezählt, die Railway-Schätzung nicht) — dann die Variable auf **50** | wie „Spend above COST_ALERT_USD_PER_DAY“ unten: `/admin/costs` **lokal** ansehen. Erwartetes Wachstum: Variable anheben (dann neu deployen) |
 | `spend_cap` | Der Tagesdeckel ist erreicht (siehe **„Tagesdeckel für Ausgaben“** unten): neue Uploads bekommen 503 `beta_full_today` („Die Beta ist für heute voll“), ab dem doppelten Deckel auch neue Exporte. Was schon läuft, läuft zu Ende. Mit `CLEO_COST_GUARD=on` heißt der Code: die **Notbremse** hat ausgelöst (siehe „Geschlossene Beta (Phase 2)“ unten) | `/admin/costs` lokal ansehen: Missbrauch (ein Absender, viele Uploads) oder echtes Wachstum? Der Deckel löst sich von selbst, sobald die Ausgaben der letzten 24 h darunter fallen. Ist er zu knapp: `CLEO_SPEND_CAP_USD_PER_DAY` auf Railway anheben und neu deployen (`0` schaltet ihn aus, nur im Notfall) |
 | `analyses_failing` | In den letzten 24 h sind mindestens 3 Analysen aus **unseren** Gründen gescheitert, und das sind mehr als 20 % der beendeten (nicht mitgezählt: Kosten-Tests und Dateien, die nichts taugen: `no_audio`, `no_video`, `no_speech`, `unreadable_video`, zu kurz/zu lang; scheitert ffmpeg aus **unseren** Gründen, heißt das auch `unreadable_video` und zählt mit) | **Ops inspect** starten: „analyses and renders“ zeigt die Fehlercodes. `analyze_unavailable` / `modal_failed` → Modal (siehe die Modal-Alarme unten, `modal app logs cleocuts-render` **lokal**), `transcription_unavailable` → Groq, `processing_interrupted` → Neustarts / `→ dead` im Railway-Log. Kam es nach einem Deploy: den letzten guten Stand wieder deployen |
-| `breaker_open` | Ein Provider-Breaker der Warteschlange ist offen: Groq lehnt ab, Anthropics Ausgabenlimit ist erreicht oder Modal nimmt nichts an. Analysen warten (Anthropic: danach ohne LLM-Schritte), Renders ohne Hooks/Post-Text | **Ops inspect** → „task queue now“ zeigt, welcher; dann die passende Zeile unter „Task-Warteschlange“ unten (Groq-Kontingent, Anthropic Console → Limits, Modal → „Modal spend limit reached“) |
+| `breaker_open` | Ein Provider-Breaker der Warteschlange ist offen: Groq lehnt ab, bei Anthropic ist das Ausgabenlimit erreicht oder das Guthaben leer, oder Modal nimmt nichts an. Analysen warten (Anthropic: danach ohne LLM-Schritte), Renders ohne Hooks/Post-Text | **Ops inspect** → „task queue now“ zeigt, welcher; dann die passende Zeile unter „Task-Warteschlange“ unten (Groq-Kontingent, Anthropic Console → Billing und Limits, Modal → „Modal spend limit reached“) |
 | `backup_stale` | Nur mit Postgres: seit 36 h kein nächtlicher Dump in R2 (oder noch nie, oder R2 fehlt) | Railway-Log nach `[backup] Postgres backup FAILED` durchsuchen (ERROR, nennt den Grund); in der Railway-Shell `python -m backend.pg_backup run`; R2-Zugang/Bucket prüfen (DEPLOY.md 8.4) |
 | `anthropic_key` | `ANTHROPIC_API_KEY` fehlt auf Railway oder Anthropic lehnt ihn ab (401/403): **jeder Export kommt ohne Post-Text und Hashtags**, keine Bonus-Clips | Anthropic Console → API Keys → neuen Key anlegen, auf Railway eintragen, neu deployen. Denselben Key im Modal-Secret `cleocuts-ai` erneuern (die Analyse auf Modal nutzt ihn für die Text-Bereinigung; dieser Check sieht das Secret nicht) |
 | `groq_key` | `GROQ_API_KEY` fehlt auf Railway oder Groq lehnt ihn ab: die Nachtranskription im Editor und Analysen auf Railway (Rückfall, wenn Modal fehlt) scheitern | Groq-Konsole → neuen Key, auf Railway und im Modal-Secret `cleocuts-ai` eintragen, neu deployen |
@@ -785,7 +785,7 @@ Signale:
 | `[finalizer] task … not settled yet` | Abschluss eines Tasks scheiterte (meist DB), wird alle 2 s wiederholt | wiederholt über Minuten → Datenbank prüfen |
 | `[groq] BREAKER OPEN until …` (ERROR) | Groq lehnt ab (Stundenkontingent / 429-Serie); Analysen warten, nach 30 min Fehler + Erstattung | Groq-Konsole: Kontingent/Tier; `CLEO_GROQ_ASH_BUDGET` senken |
 | `[groq] audio budget: … analyses wait` | das eigene Stundenbudget ist voll, Analysen warten | nur Stoßzeiten; dauerhaft → Tier erhöhen, dann Budget anheben |
-| `[llm] SPEND LIMIT hit in …` / `[llm] SPEND LIMIT REACHED — breaker open` (ERROR) | Anthropic-Ausgabenlimit erreicht; Analysen warten (danach ohne LLM-Schritte, `processing_warnings`), Renders ohne Hooks/Caption | Anthropic Console → Limits/Billing erhöhen; der Breaker prüft stündlich selbst |
+| `[llm] SPEND LIMIT hit in …` / `[llm] SPEND LIMIT REACHED — breaker open` (ERROR) | Anthropic-Ausgabenlimit erreicht (das des Kontos oder ein selbst gesetztes) oder Guthaben leer; Analysen warten (danach ohne LLM-Schritte, `processing_warnings`), Renders ohne Hooks/Caption | Anthropic Console → Billing: Guthaben aufladen; Limits: erhöhen. Der Breaker prüft stündlich selbst |
 | `[llm] ANTHROPIC KEY REJECTED in …` (ERROR) | Anthropic lehnt den Key ab (401/403: gelöscht, widerrufen, keine Berechtigung); der Schritt fällt weg, am Job `processing_warnings` (`llm_skipped:caption` …): Exporte ohne Post-Text | wie `/status` `anthropic_key` |
 | `[llm] ANTHROPIC_API_KEY is not set` (ERROR, beim Start) | kein Anthropic-Key auf Railway: Exporte ohne Post-Text und Hashtags, keine Bonus-Clips | wie `/status` `anthropic_key` |
 | `[keys] … REJECTED by …` (ERROR) | die stündliche Key-Prüfung (Modell-Liste, kostet nichts): der Provider lehnt den Key ab | wie `/status` `anthropic_key` / `groq_key` |
@@ -844,11 +844,18 @@ zeigt je Modell eine Zeile (`.github/scripts/llm_compare.py`):
   danach findet, sauber verstanden (`clean`), bekannt verhört
   (`listed`) und neu verhört (`novel`). `false` und `speech rewritten`
   sind Schäden: Befehle, die niemand gesagt hat, und umgeschriebene
-  Sprache. Die erste Zeile zeigt die Analyse ganz ohne KI.
+  Sprache. Die erste Zeile zeigt die Analyse ganz ohne KI. Steht hinten
+  `llm_unplaced:command_fix`, hat das Modell Wörter genannt, die so
+  nicht im Text stehen; diese Vorschläge zählen nicht.
+- `long`: dasselbe bei Aufnahmen von 15 bis 20 Minuten, in Teilen (so
+  läuft es) und in einem Stück.
 - `cleanup`: wie viele eingebaute Fehler in den Untertiteln danach weg
   sind, und wie viele richtige Stellen andere Wörter bekommen haben.
 - `hooks`, `social`: ob die Antworten die Regeln halten, und die Texte
   zum Lesen.
+
+`as it is` ist, was gerade läuft. Lehnt ein neueres Modell einen Text ab
+(`refused`), fragt die Analyse das ältere (`_SETTINGS`, `instead`).
 
 Dahinter stehen Aufrufe, Fehler, Dauer und Kosten. Ein Modell wird nur
 gewechselt, wenn es bei `commands` und `cleanup` mindestens so viel
