@@ -4,7 +4,7 @@ import { SAY } from "./messages";
 
 describe("an address", () => {
   it("is told from what isn't one, without being clever about it", () => {
-    for (const ok of ["lena@example.com", "lena.b+cleo@mail.example.co.uk", "lena@müller.example"]) {
+    for (const ok of ["lena@example.com", "lena.b+cleo@mail.example.co.uk", "lena@müller.example", "jane.o'neil@example.com"]) {
       expect(isEmail(ok), ok).toBe(true);
     }
     for (const no of ["", "lena", "lena@example", "@example.com", "lena@example.", "lena@.com", "le na@example.com", "a@b@c.de"]) {
@@ -69,5 +69,28 @@ describe("a form as it is sent", () => {
     expect(wrongWho(nobody, false)).toEqual(["name", "email"]);
     expect(wrongWho(nobody, true)).toEqual(["email"]);
     expect(wrongWho(whoIs(form({ name: " Lena ", email: " lena@example.com " })), false)).toEqual([]);
+  });
+
+  // Copied, an address brings signs along that nobody sees; and a phone
+  // writes an apostrophe of its own. It looks right, so it is.
+  it("takes an address as it looks", () => {
+    const LENA = "lena.beispiel@example.com";
+    for (const pasted of [
+      `\u202a${LENA}\u202c`, // a contacts app's direction marks
+      `\u2068${LENA}\u2069`,
+      `\ufeff${LENA}\u200b`,
+      `\u00a0${LENA}\u200e`,
+      "lena.beispiel@exam\u00adple.com", // a web page's soft hyphen
+      `mailto:${LENA}`,
+      "lena.beispiel\uff20example.com", // a Japanese keyboard's @
+    ]) {
+      const who = whoIs(form({ name: "Lena", email: pasted }));
+      expect(who.email, JSON.stringify(pasted)).toBe(LENA);
+      expect(wrongWho(who, false), JSON.stringify(pasted)).toEqual([]);
+    }
+    for (const apostrophe of ["'", "\u2019", "\u2018", "\u02bc", "\u00b4"]) {
+      expect(whoIs(form({ email: `Jane.O${apostrophe}Neil@example.com` })).email).toBe("Jane.O'Neil@example.com");
+    }
+    expect(wrongWho(whoIs(form({ email: "\u202alena beispiel@example.com" })), true)).toEqual(["email"]);
   });
 });

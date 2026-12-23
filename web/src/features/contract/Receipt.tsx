@@ -9,6 +9,7 @@ import { useEffect, useRef } from "react";
 import { CircleCheck, FileDown } from "lucide-react";
 import { Tile } from "@/components/billing/Message";
 import { Unbroken } from "@/components/billing/Unbroken";
+import { WriteTo } from "@/components/billing/WriteTo";
 import { useDocumentTitle } from "@/components/DocumentTitle";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -36,7 +37,6 @@ export function Receipt({ declared, known }: { declared: Declared; known: Known 
     window.scrollTo(0, 0);
     top.current?.focus({ preventScroll: true });
   }, []);
-  const next = whatNext(declared, known, lang);
   return (
     <SitePage>
       <main className={cx("phase-fade", s.main)} data-testid="receipt" data-effect={declared.effect.code}>
@@ -57,16 +57,17 @@ export function Receipt({ declared, known }: { declared: Declared; known: Known 
           <Icon icon={FileDown} size={17} />
           {say(words.save)}
         </a>
-        {next.length > 0 && (
-          <section className={s.next} data-testid="receipt-next">
-            <h2>{say("next.title")}</h2>
-            {next.map((text) => (
-              <p key={text}>
-                <Unbroken>{text}</Unbroken>
-              </p>
-            ))}
-          </section>
-        )}
+        <section className={s.next} data-testid="receipt-next">
+          <h2>{say("next.title")}</h2>
+          {whatNext(declared, known, lang).map((text) => (
+            <p key={text}>
+              <Unbroken>{text}</Unbroken>
+            </p>
+          ))}
+          <p>
+            <WriteTo>{say("next.noMail")}</WriteTo>
+          </p>
+        </section>
       </main>
     </SitePage>
   );

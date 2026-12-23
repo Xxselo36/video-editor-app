@@ -4,7 +4,7 @@
  * arrived, minutes to give, the video a link leads to. The server checks all
  * of it again.
  */
-import { howItEnds, typed, wrongEnds, wrongWho } from "@/features/contract/check";
+import { howItEnds, typed, whoIs, wrongEnds, wrongWho } from "@/features/contract/check";
 import { parseEmails } from "./parseEmails";
 import type { Entered } from "./types";
 
@@ -22,12 +22,12 @@ export const arrivalDays = (today: string): { min: string; max: string } => ({
  *  form, whose fields have the server's names. The receipt is in German, as
  *  the contract is. */
 export function letterOf(data: FormData, token: string): Entered {
-  const typedEmail = typed(data, "email");
-  const { valid } = parseEmails(typedEmail); // ("Lena Beispiel <lena@example.com>" is one)
+  const { name, email } = whoIs(data);
+  const { valid } = parseEmails(email); // ("Lena Beispiel <lena@example.com>" is one)
   const who = {
     received_on: typed(data, "received_on"),
-    name: typed(data, "name"),
-    email: valid.length === 1 ? valid[0] : typedEmail,
+    name,
+    email: valid.length === 1 ? valid[0] : email,
     lang: "de" as const,
     token,
   };
