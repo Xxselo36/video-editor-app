@@ -77,7 +77,7 @@ def test_what_holds_in_production_while_nothing_is_set(monkeypatch):
     """Each step of switching the rule on (DEPLOY.md 14.1) is one word in
     backend/jobs.py and here."""
     monkeypatch.setattr(jobs, "STORAGE_RULE_DEFAULT", LIVE_DEFAULT)
-    assert jobs.storage_rule() == "off"
+    assert jobs.storage_rule() == "report"
     monkeypatch.setenv("CLEO_STORAGE_RULE", "on")
     assert jobs.storage_rule() == "on"
 
