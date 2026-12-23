@@ -3,9 +3,12 @@ import { cx } from "./cx";
 import { described, FIELD_LABEL, fieldFrame } from "./field";
 import { FieldError } from "./FieldError";
 
-/** A day: Safari centres it, and would give it the look of a button. */
+/** A day: Safari centres it, and would give it the look of a button. Chrome's
+ *  has a button of its own for the calendar: the ring stays while that has
+ *  the focus. */
 const DAY = cx(
   "appearance-none text-left leading-[calc(var(--field-height,2.75rem)-2px)]",
+  "focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-[var(--brand-hover)]",
   "[&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:text-left",
 );
 
