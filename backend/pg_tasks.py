@@ -247,7 +247,8 @@ class PgTaskStore:
                 (kind,)).fetchone()[0]
 
     def queued(self, kind: str | None = None, limit: int | None = None,
-               due: bool = False, probe: bool = False) -> list[taskq.Task]:
+               due: bool = False, probe: bool = False,
+               created_before: float | None = None) -> list[taskq.Task]:
         sql = f"SELECT {_COLS} FROM tasks WHERE state = 'queued'"
         args: list[Any] = []
         if kind is not None:
@@ -255,6 +256,9 @@ class PgTaskStore:
             args.append(kind)
         if due:
             sql += " AND run_after <= now()"
+        if created_before is not None:
+            sql += " AND created_at <= %s"
+            args.append(pg._dt(created_before))
         sql += " ORDER BY kind, " + taskq.dispatch_order(probe)
         if limit is not None:
             sql += " LIMIT %s"

@@ -10,7 +10,10 @@ Postgres the statements' now() is the test's clock too.
 
 What is not here: how long Modal and Groq really take to fail. The tests take
 5, 60 and 130 s, the three ways a call that Modal doesn't take ends (its API
-unreachable, throttled for a minute, a call never started).
+unreachable, throttled for a minute, a call never started). And nobody here
+hears of a call before it ends: that Modal and Groq are at work on it is known
+sooner in truth (worker.Attempt.served; test_wp4_modal_ingest.py and
+test_wp4_queue.py).
 """
 from __future__ import annotations
 
@@ -24,7 +27,8 @@ import types
 import pytest
 
 import backend.main as M
-from backend import accounts, jobs, leader as task_leader, taskq, worker
+from backend import (accounts, executor_modal, jobs, leader as task_leader,
+                     pipeline, taskq, worker)
 from backend.jobs import store
 from conftest import R2_ENV
 
@@ -222,8 +226,12 @@ class Day:
         self.crashes: set[str] = set()       # videos no container survives
         self.refused: set[str] = set()       # videos Groq never takes
         self.containers_live_on = False      # … while Modal is away
+        self.modal_mute = NOBODY     # takes calls, and no word comes back
+        self.lost_calls = 0          # … of the first ones once it is back
+        self.claude = lambda now: {}         # what its steps ran into
         self.handed: list[tuple[float, str]] = []
         self.arrivals: list[tuple] = []
+        self.seconds: dict[str, float] = {}  # job id → its video's length
         self.jobs: dict[str, str] = {}       # job id → kind
         self.born: dict[str, float] = {}
         self.ended: dict[str, float] = {}
@@ -247,8 +255,8 @@ class Day:
         self.handed.append((now, task.job_id))
         jobs.task_store().worker_claim(task.id, task.attempts, "fc-day",
                                        taskq.lease_s())
-        length = EXPORT_S if task.kind == "render" else (
-            WORK_S * task.payload["charged_s"] / 600.0)
+        length = (EXPORT_S if task.kind == "render" else WORK_S) * (
+            self.seconds[task.job_id] / 600.0)
         after, *outcomes = self._what_happens(task, now, length)
         heapq.heappush(self.flying, (now + after, task.id, task, outcomes))
 
@@ -262,6 +270,10 @@ class Day:
             return (self.modal_away.start - now + 180.0,
                     ExecutionError("the container is gone"),
                     REFUSALS[self.modal_away.after]())
+        lost = self.lost_calls > 0 and now >= self.modal_away.end
+        self.lost_calls -= lost
+        if lost or now in self.modal_mute:
+            return self._silence(task)
         if task.job_id in self.crashes:
             return 30.0, ExecutionError("out of memory")
         if task.kind == "ingest" and (
@@ -273,14 +285,24 @@ class Day:
                 "retry_after_s": self.groq_retry_after}}
         return length, self._result(task)
 
-    @staticmethod
-    def _result(task) -> dict:
+    def _silence(self, task):
+        """Modal took the call and nobody hears of it again, until we give
+        it up: an analysis after seven minutes, an export at its deadline
+        (an hour, for ten minutes of video)."""
+        if task.kind == "ingest":
+            return executor_modal.life_limits()[0], pipeline._ModalGiveUp(
+                "render_unavailable", "no sign of life")
+        return (pipeline._modal_deadline_s([(0.0, self.seconds[task.job_id])]),
+                pipeline._ModalGiveUp("render_timeout", "no result"))
+
+    def _result(self, task) -> dict:
         prefix = f"jobs/{task.job_id}/"
         if task.kind == "ingest":
             return {"res": {"segments": [[0.0, 600.0]], "subtitles": [],
                             "duration": 600.0, "language": "de"},
                     "stored": {"mezz_key": prefix + "mezz.mp4",
-                               "media_bytes": {prefix + "mezz.mp4": 1}}}
+                               "media_bytes": {prefix + "mezz.mp4": 1}},
+                    "obs": self.claude(self.t.now)}
         gen = task.payload.get("gen") or 1
         return {"outputs": {"primary": {
             "key": f"{prefix}r{gen}/primary.mp4", "size": 1}},
@@ -293,8 +315,8 @@ class Day:
         self._later(at, "ingest", seconds, self.crashes if crashes else
                     self.refused if refused else None)
 
-    def export(self, at: float) -> None:
-        self._later(at, "render", 600.0, None)
+    def export(self, at: float, seconds: float = 600.0) -> None:
+        self._later(at, "render", seconds, None)
 
     def _later(self, at: float, *what) -> None:
         heapq.heappush(self.arrivals, (at, next(self._n), *what))
@@ -321,7 +343,7 @@ class Day:
             change = dict(status="processing", render_gen=1)
         ts.enqueue(job.id, kind, payload, owner_id=self.owner,
                    max_attempts=taskq.max_attempts(), job_change=change)
-        self.jobs[job.id] = kind
+        self.jobs[job.id], self.seconds[job.id] = kind, seconds
         self.born[job.id] = self.t.now
         if fate is not None:
             fate.add(job.id)
@@ -372,8 +394,11 @@ class Day:
         return [i for i, kind in self.jobs.items()
                 if store.get(i).status != good[kind]]
 
-    def longest(self) -> float:
-        return max(self.ended[i] - self.born[i] for i in self.ended)
+    def longest(self, since: float = 0.0) -> float:
+        """The longest time from somebody's upload or press to its end;
+        `since`: of those who came then or later."""
+        return max(self.ended.get(i, self.t.now) - at
+                   for i, at in self.born.items() if at >= since)
 
     def looks(self, job_id: str) -> int:
         """How often this video was handed out."""
@@ -554,21 +579,22 @@ def test_a_video_groq_never_takes_ends_and_blocks_nobody(world):
 # ── who looks whether it is over ─────────────────────────────────────
 
 
-def test_one_call_at_a_time_asks_whether_modal_is_back(world):
+@pytest.mark.parametrize("after", [60, 130])
+def test_one_call_at_a_time_asks_whether_modal_is_back(world, after):
     """Once the breaker is open Modal gets one call after each open time,
-    an analysis or an export, never one of each and never a whole batch."""
-    world.modal_away = Away(MIN, 21 * MIN, 60)
+    an analysis or an export, never one of each and never a whole batch.
+    Also where it takes longest to hear that Modal is still away."""
+    world.modal_away = Away(MIN, 21 * MIN, after)
     for _ in range(40):
         world.upload(0.0)
         world.export(0.0)
     real, asked = world.spawn, []
 
     def spawn(task):
-        b = jobs.task_store().breaker("modal")
-        if b.opens:
-            asked.append(world.t.now)
-            assert not [f for f in world.flying if f[0] - 60.0 >= asked[-1]
-                        or f[0] - 60.0 in asked], "two calls ask at once"
+        if jobs.task_store().breaker("modal").opens:
+            at_work = {(t.id, t.attempts) for _at, _id, t, _o in world.flying}
+            assert not at_work & set(asked), "two calls ask at once"
+            asked.append((task.id, task.attempts))
         real(task)
     world.leader._executors = {k: types.SimpleNamespace(spawn=spawn)
                                for k in task_leader.KINDS}
@@ -595,6 +621,40 @@ def test_a_long_analysis_keeps_nobody_waiting(world, who):
     assert max(world.ended[i] for i in others) < 12 * MIN
 
 
+def test_a_lost_call_keeps_nobody_waiting(world):
+    """Modal is back after four minutes, and the call that asks first gets
+    lost: an export's, given up after an hour. The next one asks after three
+    minutes. (Before: whoever came after the outage waited 67 minutes for
+    the end of that one export, analyses too.)"""
+    world.modal_away = Away(0.0, 4 * MIN, 5)
+    world.lost_calls = 1
+    for i in range(6):
+        world.export(i)
+    for i in range(20):
+        world.upload(8 * MIN + i)
+        world.export(8 * MIN + i)
+    world.run(3 * HOUR)
+    [lost] = world.lost()
+    assert store.get(lost).error_code == "render_timeout"
+    assert world.longest(since=8 * MIN) < 11 * MIN
+
+
+def test_an_hour_long_video_asks_groq_and_keeps_nobody_waiting(world):
+    """Groq is back after four minutes, and the video that asks first is an
+    hour long: nobody hears for a quarter of an hour what came of it. The
+    next one asks after three minutes (before: ten short ones waited 18
+    minutes; three without the outage)."""
+    world.groq_away = Away(0.0, 4 * MIN, 5)
+    for i in range(6):
+        world.upload(i)
+    world.upload(5 * MIN, seconds=3600.0)
+    for i in range(10):
+        world.upload(8 * MIN + i)
+    world.run(3 * HOUR)
+    assert world.lost() == []
+    assert world.longest(since=8 * MIN) < 9 * MIN
+
+
 def test_a_refused_analysis_used_no_transcription(world):
     """20 videos of an hour, refused by Modal: Groq has heard none of
     their audio, so the budget of the hour lets all of them go on
@@ -619,6 +679,123 @@ def test_a_lone_video_looks_every_four_minutes(world, auth_on):
     assert 20 <= world.looks(job_id) <= 30
     assert 120 <= world.ended[job_id] / MIN <= 126
     assert accounts.get_usage(job_id)["refunded"]
+
+
+# ── an outage that goes on in another way ────────────────────────────
+
+
+@pytest.mark.parametrize("who", ["modal", "groq"])
+def test_calls_nobody_answers_after_an_outage_end_with_the_hold(world, who,
+                                                                auth_on):
+    """Ten minutes of refusals by Modal or Groq; then Modal takes every
+    call, and no word comes back from any. That is no refusal, so no breaker
+    opens again, and none closes either: one after the other asks. The two
+    hours go on meanwhile, for those behind it too (before: they stood
+    still, and the last of the 60 videos ended after 21 hours)."""
+    world.owner = "user_a"
+    setattr(world, f"{who}_away", Away(0.0, 10 * MIN, 5))
+    world.modal_mute = Away(10 * MIN, 1e9, 0)
+    for _ in range(60):
+        world.upload(0.0)
+    world.run(6 * HOUR)
+    assert len(world.lost()) == 60
+    assert world.longest() <= 130 * MIN
+    assert all(accounts.get_usage(i)["refunded"] for i in world.jobs)
+
+
+def test_exports_nobody_answers_after_an_outage_end_with_the_hold(world):
+    """The same for exports: whoever still waits after half an hour gets the
+    project back (before: one an hour, the last after 40 hours). Those that
+    asked wait for their own call, as without the outage."""
+    world.modal_away = Away(0.0, 5 * MIN, 5)
+    world.modal_mute = Away(5 * MIN, 1e9, 0)
+    for i in range(40):
+        world.export(i)
+    world.run(6 * HOUR)
+    codes = collections.Counter(store.get(i).error_code for i in world.jobs)
+    assert codes["render_timeout"] < 10
+    assert codes["render_timeout"] + codes["render_unavailable"] == 40
+    waited = [world.ended[i] - at for i, at in world.born.items()
+              if store.get(i).error_code == "render_unavailable"]
+    assert 30 * MIN <= min(waited) and max(waited) <= 32 * MIN
+    assert world.longest() <= 100 * MIN
+
+
+def test_who_waits_while_calls_go_unanswered_is_not_lost(world):
+    """That goes on for an hour, then all is well. Whoever only waited is
+    served, and no video uses up its three attempts by asking again and
+    again: each time it is another one's turn."""
+    world.modal_away = Away(0.0, 10 * MIN, 5)
+    world.modal_mute = Away(10 * MIN, 70 * MIN, 0)
+    for _ in range(60):
+        world.upload(0.0)
+    world.run(6 * HOUR)
+    assert world.lost() == []
+    assert world.longest() < 95 * MIN
+
+
+def test_claudes_other_troubles_hold_up_nobody_for_long(world):
+    """Anthropic's limit is reached, and after it was raised one step or
+    another fails in every analysis: no reason to wait, each comes out all
+    the same. One at a time asks, and who has waited half an hour goes on
+    (before: one after the other, 160 minutes for the last of 60)."""
+    world.claude = lambda now: ({"spend_limit": True} if now < 50 * MIN else
+                                {"failed": [["cleanup", "unavailable"]]})
+    for i in range(5):
+        world.upload(i)
+    for i in range(60):
+        world.upload(80 * MIN + i)
+    world.run(8 * HOUR)
+    assert world.lost() == []
+    assert world.longest(since=80 * MIN) < 45 * MIN
+
+
+def test_the_time_without_modal_does_not_count_for_groq(world):
+    """Groq is away for an hour, and before it is back Modal goes, for
+    longer. Nobody can ask Groq then, so its two hours stand still, and
+    Modal's end 40 minutes after it is back."""
+    world.groq_away = Away(0.0, 60 * MIN, 5)
+    world.modal_away = Away(30 * MIN, 130 * MIN, 5)
+    for i in range(30):
+        world.upload(i)
+    world.run(8 * HOUR)
+    assert world.lost() == []
+    assert world.longest() < 150 * MIN
+
+
+def test_back_when_the_two_hours_are_just_over(world):
+    """Groq is back after two hours less three minutes, and the video that
+    asks is an hour long. Those that have waited since the beginning are
+    past their two hours before anybody knows, and are served all the
+    same."""
+    world.groq_away = Away(0.0, 117 * MIN, 5)
+    for i in range(25):
+        world.upload(i)
+    world.run(100 * MIN)
+    for _ in range(3):
+        world.upload(100 * MIN, seconds=3600.0)
+    world.run(8 * HOUR)
+    assert world.lost() == []
+
+
+def test_two_outages_at_once(world):
+    """Anthropic is at its limit all day, and Groq is away for 50 minutes on
+    top. Only who has waited half an hour goes on without Claude, and one of
+    those asks Groq (before: the video uploaded last was to ask, as nobody
+    had refused it yet, and wasn't allowed to go: all stood behind it until
+    it had waited its half hour)."""
+    now = time.time()
+    jobs.task_store().update_breaker("anthropic", lambda b: taskq.Breaker(
+        "anthropic", open_until=now + 9 * HOUR, opens=1, window_start=now,
+        updated_at=now))
+    world.groq_away = Away(20 * MIN, 70 * MIN, 5)
+    for i in range(6):
+        world.upload(i)
+    world.upload(HOUR)
+    world.run(8 * HOUR)
+    assert world.lost() == []
+    old = list(world.jobs)[:6]
+    assert max(world.ended[i] for i in old) < 80 * MIN
 
 
 # ── a deploy in the middle ───────────────────────────────────────────

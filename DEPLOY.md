@@ -1938,7 +1938,7 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_REAPER_GRACE_S` | 200 | nach Übernahme der Führung so lange nichts zurückholen (laufende Worker bekommen eine volle Lease) |
 | `CLEO_PRIORITY_OFFSETS_S` | `{"studio":-120,"pro":-60,"starter":0,"service":600}` | Vorrang als Zeitgutschrift (Kosten-/Lasttests weichen 10 min) |
 | `CLEO_GROQ_ASH_BUDGET` | 160000 | geschätzte Groq-Audio-Sekunden pro Stunde, darüber warten Analysen. Ein Video zählt doppelt (Groq hört es zweimal), eines mit beim Upload gewählter Sprache einfach |
-| `CLEO_PROVIDER_HOLD_S` | 7200 | so lange wartet eine Analyse, wenn Groq oder Modal nichts annimmt oder die Platte voll ist, dann Fehler + Erstattung. Gezählt ab dem Beginn des Ausfalls (kam das Video später: ab dem Upload); die Zeit in der eigenen Schlange zählt nicht |
+| `CLEO_PROVIDER_HOLD_S` | 7200 | so lange wartet eine Analyse, wenn Groq oder Modal nichts annimmt oder die Platte voll ist, dann Fehler + Erstattung. Gezählt ab dem Beginn des Ausfalls (kam das Video später: ab dem Upload) und bis der Dienst wieder ein Video bedient hat; die Zeit in der eigenen Schlange zählt nicht |
 | `CLEO_RENDER_HOLD_S` | 1800 | dasselbe für einen Export, wenn Modal nichts annimmt, dann zurück in den Editor (`render_unavailable`) |
 | `CLEO_LLM_HOLD_S` | 1800 | so lange wartet eine Analyse bei Anthropic-Ausgabenlimit, dann läuft sie ohne LLM-Schritte weiter (mit `processing_warnings`) |
 | `CLEO_LLM_OUTAGE_POLICY` | `hold` | `degrade`: bei Anthropic-Ausgabenlimit sofort ohne LLM-Schritte weiter (mit `processing_warnings`) |
@@ -2052,8 +2052,10 @@ gerade laufender Upload nichts neu anlegt.
 **Fehler:** Nimmt Modal den Aufruf nicht an (Ausgabenlimit, Kontingent,
 gedrosselt, nicht erreichbar, nicht gestartet), **wartet** die Analyse,
 bis Modal wieder annimmt. Das kostet keinen Versuch; nach mehreren
-Absagen fragt immer nur noch ein Aufruf nach (Breaker `modal`). Dauert es
-länger als `CLEO_PROVIDER_HOLD_S` (2 h): Fehler + Erstattung. Ein
+Absagen fragt immer nur noch ein Aufruf nach (Breaker `modal`), und der
+nächste, wenn von ihm 3 min nichts zu hören ist. Dauert es länger als
+`CLEO_PROVIDER_HOLD_S` (2 h): Fehler + Erstattung, auch wenn Modal wieder
+annimmt, aber niemandem antwortet. Ein
 abgestürzter, verdrängter oder stummer Container ist ein
 Infrastruktur-Fehler: neuer Versuch (höchstens `CLEO_TASK_MAX_ATTEMPTS`,
 3), danach Fehler + Erstattung

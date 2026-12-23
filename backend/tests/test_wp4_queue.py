@@ -1453,22 +1453,53 @@ def test_a_wait_begins_where_it_is_told_to(leader):
     assert ts().held("ingest", now - 600) == ts().held("render", now) == []
 
 
-def test_the_one_that_asks_is_the_one_refused_least():
+def test_a_hold_stands_still_only_while_somebody_finds_out(leader, clock):
+    """Groq's open time is over and an analysis has waited three hours. As
+    long as nobody could ask Groq, and for ten minutes after somebody did,
+    it isn't given up; then the hold goes on, answer or none (before: not
+    until Groq had refused somebody again)."""
+    leader._executors["ingest"] = types.SimpleNamespace(
+        spawn=lambda task: None, shutdown=lambda grace_s: 0)
+    now = time.time()
+    (_, old), (_, fresh) = _upload_job(), _upload_job()
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[old])
+    ts().requeue(old, expect_states=("dispatching",), attempts=1, free=True,
+                 provider_wait=True, wait_since=now - 3 * 3600)
+    ts().update_breaker("groq", lambda b: taskq.Breaker(
+        "groq", open_until=now - 600, opens=3, window_start=now - 3 * 3600,
+        updated_at=now - 700))
+    assert leader.reap_once(force=True) == 0
+    assert leader.dispatch_once()["ingest"] == 1
+    assert ts().worker_claim(fresh, 1, "w", 24 * 3600)      # (it asks)
+    clock.forward(590)
+    assert leader.reap_once(force=True) == 0
+    clock.forward(20)
+    assert leader.reap_once(force=True) == 1
+    assert ts().get(old).state == "dead"
+
+
+def test_the_one_that_asks_is_the_one_tried_least():
     """queued / claim_for_dispatch (probe=True), and only who may go now
-    (due=True)."""
-    (_, a), (_, b), (_, c) = _upload_job(), _upload_job(), _upload_job()
+    (due=True, created_before). Refused, or taken and never answered: both
+    have had their turn."""
+    (_, a), (_, b), (_, c), (_, d) = [_upload_job() for _ in range(4)]
     ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[a])
     ts().requeue(a, expect_states=("dispatching",), attempts=1, free=True,
                  provider_wait=True)
     ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[b])
     ts().requeue(b, expect_states=("dispatching",), attempts=1, free=True,
                  delay_s=60)
-    assert [t.id for t in ts().queued("ingest")] == [a, b, c]
-    assert [t.id for t in ts().queued("ingest", due=True)] == [a, c]
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[c])
+    ts().requeue(c, expect_states=("dispatching",), attempts=1)
+    assert [t.id for t in ts().queued("ingest")] == [a, b, c, d]
+    assert [t.id for t in ts().queued("ingest", due=True)] == [a, c, d]
     assert [t.id for t in ts().queued("ingest", due=True, probe=True)] == [
-        c, a]
+        d, a, c]
+    before = ts().get(d).created_at - 0.0005
+    assert d not in [t.id for t in ts().queued(
+        "ingest", created_before=before)]
     [t] = ts().claim_for_dispatch("ingest", 1, "L", 300, "local", probe=True)
-    assert t.id == c
+    assert t.id == d
 
 
 def test_the_disk_hold_counts_from_when_the_disk_was_full(leader, clock,

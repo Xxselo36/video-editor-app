@@ -2222,9 +2222,11 @@ class SqliteTaskStore:
                          "state = 'queued' AND kind = ?", (kind,))
 
     def queued(self, kind: str | None = None, limit: int | None = None,
-               due: bool = False, probe: bool = False) -> list[taskq.Task]:
+               due: bool = False, probe: bool = False,
+               created_before: float | None = None) -> list[taskq.Task]:
         """Queued tasks in dispatch order (per kind: taskq.dispatch_order);
-        `due`: only those that may go now (run_after)."""
+        `due`: only those that may go now (run_after); `created_before`: as
+        claim_for_dispatch, or the first of them may be one it won't take."""
         sql = f"SELECT {_TASK_COLS} FROM tasks WHERE state = 'queued'"
         args: list[Any] = []
         if kind is not None:
@@ -2233,6 +2235,9 @@ class SqliteTaskStore:
         if due:
             sql += " AND run_after <= ?"
             args.append(time.time())
+        if created_before is not None:
+            sql += " AND created_at <= ?"
+            args.append(created_before)
         sql += " ORDER BY kind, " + taskq.dispatch_order(probe)
         if limit is not None:
             sql += " LIMIT ?"

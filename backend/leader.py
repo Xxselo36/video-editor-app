@@ -277,8 +277,10 @@ class Leader:
         # Since when the local disk has had no room for an analysis.
         self._disk_since: float | None = None
         self._disk_held = False
-        # Who finds out whether a provider is back (task id, attempt).
-        self._probes: dict[str, tuple[int, int]] = {}
+        # Who finds out whether a provider is back (task id, attempt, since
+        # when), and since when whoever asked it has had no answer.
+        self._probes: dict[str, tuple[int, int, float]] = {}
+        self._unanswered: dict[str, float] = {}
         self._executors: dict[str, LocalExecutor] = {
             kind: LocalExecutor(kind, ops.run_local) for kind in KINDS}
         self._errors: dict[str, float] = {}
@@ -442,18 +444,37 @@ class Leader:
     def _room(self, ts: Any, provider: str, now: float) -> float:
         """How many more tasks may go to `provider` now: as many as there
         are slots, none while its breaker is open, and once the open time
-        is over one at a time (to Modal: of analyses and exports together)
-        until one is served. Those from before the outage don't count:
-        they may run for a quarter of an hour, and say nothing about new
-        ones."""
+        is over one (to Modal: of analyses and exports together) after the
+        other until one is served. The next one asks when the last has
+        ended without a word on it, or has kept silent for taskq.PROBE_S:
+        one call that got lost must not cost everybody an hour. Those from
+        before the outage don't count: they may run for a quarter of an
+        hour, and say nothing about new ones."""
         state = ts.breaker(provider).state(now)
-        if state == "closed":
+        if state != "half_open":
+            self._unanswered.pop(provider, None)    # the answer was yes or no
+            if state == "open":
+                return 0
             self._probes.pop(provider, None)
             return math.inf
-        probe = self._probes.get(provider)
-        if state == "open" or (probe is not None and ts.under_way(*probe)):
-            return 0
+        if provider in self._probes:
+            task_id, attempt, since = self._probes[provider]
+            if (now - since < taskq.PROBE_S
+                    and ts.under_way(task_id, attempt)):
+                return 0
         return 1
+
+    def _keeps_waiting(self, b: taskq.Breaker, now: float) -> bool:
+        """Does the time count for those who wait for this provider (their
+        holds)? While its breaker is open; and half-open once nobody who
+        asked has had an answer for taskq.ANSWER_S: a provider that refuses
+        nobody and serves nobody, so nothing else would ever end the wait.
+        Not while nobody can ask it (Groq comes after Modal: when that one
+        is away, its own time counts)."""
+        state = b.state(now)
+        return state == "open" or (
+            state == "half_open"
+            and now - self._unanswered.get(b.provider, now) >= taskq.ANSWER_S)
 
     def _dispatch_kind(self, ts: Any, kind: str,
                        now: float) -> tuple[int, str | None]:
@@ -486,28 +507,36 @@ class Leader:
             return 0, hint
         created_before: float | None = None
         if kind == "ingest":
-            to_ask = ["groq", "anthropic"]
-            if ts.breaker("anthropic").state(now) == "open":
-                to_ask.remove("anthropic")      # an analysis can do without
-                if taskq.llm_outage_policy() == "hold":
-                    # Only analyses that waited past the hold go on (without
-                    # the LLM steps, backend/worker.py); the others wait.
-                    created_before = now - taskq.llm_hold_s()
-                    hint = "capacity"
-            for provider in to_ask:
+            for provider in ("groq", "anthropic"):
                 room = self._room(ts, provider, now)
-                if room < math.inf:
-                    asks.append(provider)
-                    hint = "capacity"
-                    free = min(free, int(room))
+                if room == math.inf:
+                    continue
+                if provider == "anthropic" and room == 0:
+                    # An analysis can do without.
+                    b = ts.breaker(provider)
+                    if (b.state(now) == "open"
+                            and taskq.llm_outage_policy() == "degrade"):
+                        continue
+                    if self._keeps_waiting(b, now):
+                        # Only analyses that waited past the hold go on
+                        # (backend/worker.py: without the LLM steps while it
+                        # is open, else they try them); the others wait.
+                        created_before = now - taskq.llm_hold_s()
+                        hint = "capacity"
+                        continue
+                asks.append(provider)
+                hint = "capacity"
+                free = min(free, int(room))
             if free <= 0:
                 return 0, hint
             if split:
                 head, targets = self._split_head(ts, kind, free, free_modal,
-                                                 free_local, bool(asks))
+                                                 free_local, bool(asks),
+                                                 created_before)
             else:
                 head = ts.queued(kind, limit=free, due=True,
-                                 probe=bool(asks))
+                                 probe=bool(asks),
+                                 created_before=created_before)
             budget = taskq.groq_budget_s()
             if budget > 0 and head:
                 used = ts.groq_window_s(now - 3600.0)
@@ -551,7 +580,7 @@ class Leader:
                         kind, len(ids), self.id, taskq.start_timeout_s(),
                         target, created_before=created_before, ids=ids)
                     self._probing(claimed, [p for p in asks if p != "modal"
-                                            or target == "modal"])
+                                            or target == "modal"], now)
                     for task in claimed:
                         self._spawn(ts, task)
                     n += len(claimed)
@@ -562,20 +591,22 @@ class Leader:
                                         taskq.start_timeout_s(), executor,
                                         created_before=created_before,
                                         probe=bool(asks))
-        self._probing(claimed, asks)
+        self._probing(claimed, asks, now)
         for task in claimed:
             self._spawn(ts, task)
         return len(claimed), hint
 
     def _probing(self, claimed: list[taskq.Task],
-                 providers: list[str]) -> None:
+                 providers: list[str], now: float) -> None:
         """The one task each of these was given to ask it (_room)."""
         for t in claimed[:1]:
             for provider in providers:
-                self._probes[provider] = (t.id, t.attempts)
+                self._probes[provider] = (t.id, t.attempts, now)
+                self._unanswered.setdefault(provider, now)
 
     def _split_head(self, ts: Any, kind: str, free: int, free_modal: int,
-                    free_local: int, probe: bool = False
+                    free_local: int, probe: bool = False,
+                    created_before: float | None = None
                     ) -> tuple[list[taskq.Task], dict[int, str]]:
         """The next tasks to dispatch with the Modal executor on, in
         queue order, each with where it runs ("modal" / "local"), at most
@@ -594,7 +625,8 @@ class Leader:
         n_modal = n_local = 0
         # (Only those that may go now: one that waits for its next attempt
         # must not stand in the place of the ones behind it.)
-        for t in ts.queued(kind, limit=free + 50, due=True, probe=probe):
+        for t in ts.queued(kind, limit=free + 50, due=True, probe=probe,
+                           created_before=created_before):
             seen.add(t.id)
             if len(head) >= free:
                 break
@@ -706,11 +738,9 @@ class Leader:
     def _outages(self, ts: Any, now: float
                  ) -> Iterator[tuple[str, str, float, Callable | None]]:
         """(who, kind, since, which): the outages that hold up tasks of
-        `kind` now, all of them or those `which` says yes to. A breaker
-        counts while it is open only: half-open, somebody is just finding
-        out whether the provider is back."""
+        `kind` now, all of them or those `which` says yes to."""
         out = {p: b.out_since for p in ("groq", "modal")
-               if (b := ts.breaker(p)).state(now) == "open"}
+               if self._keeps_waiting(b := ts.breaker(p), now)}
         if "groq" in out:
             yield "groq", "ingest", out["groq"], None
         remote = taskq.executor("ingest") == "modal"
@@ -820,6 +850,10 @@ class Leader:
         b = note_provider_failure(ts, provider, retry_after_s=retry_after,
                                   reason=t.last_error or t.error_code or "",
                                   spend_limit=provider == "anthropic")
+        for other, probe in list(self._probes.items()):
+            if other != provider and probe[:2] == (t.id, t.attempts):
+                # It got no further than `provider`: `other` wasn't asked.
+                self._unanswered.pop(other, None)
         first = t.first_wait_at or max(t.created_at, b.window_start or now)
         hold = taskq.hold_s(t.kind)
         if (now - max(first, b.out_since or 0.0) > hold

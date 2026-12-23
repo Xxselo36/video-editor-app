@@ -381,10 +381,11 @@ PAYLOAD_BULK = ("subtitles", "disabled_cuts")
 
 def dispatch_order(probe: bool = False) -> str:
     """ORDER BY of the queued tasks of a kind: by upload time (sort_at).
-    `probe`: the one that finds out whether a provider is back is one it
-    refused least, or a video it never takes would ask again and again
-    and keep everybody waiting."""
-    return "provider_waits, sort_at, id" if probe else "sort_at, id"
+    `probe`: whoever finds out whether a provider is back is the one tried
+    least, or a video it never takes would ask again and again and keep
+    everybody waiting, and one whose calls nobody answers would use up its
+    attempts while the others behind it have all of theirs."""
+    return "attempts, sort_at, id" if probe else "sort_at, id"
 
 
 def _json(value: Any, default: Any) -> Any:
@@ -499,7 +500,8 @@ class Breaker:
 
     def state(self, now: float) -> str:
         """closed / open / half_open. Half-open: the open period is over
-        but no success since — one task at a time probes the provider."""
+        but no success since — one task after the other probes the
+        provider (PROBE_S)."""
         if self.open_until is not None and now < self.open_until:
             return "open"
         if self.opens > 0:
@@ -518,6 +520,16 @@ BREAKER_MAX_EXP = 2
 # named says nothing any more.
 RETRY_AFTER_MAX_S = 900.0
 REFUSING_S = 600.0
+# How long the one that asks a provider which was away keeps the others
+# waiting. A refusal is known by then (the slowest: a call that Modal doesn't
+# start, after 130 s), and whoever was taken has mostly said so
+# (worker.Attempt.served). But an hour's video may still be on its way to
+# Groq, and a call can get lost: then the next one asks beside it.
+PROBE_S = 180.0
+# Nobody who asked has had an answer for this long: the holds go on
+# (Leader._keeps_waiting). Longer, because now and then the provider is back
+# just when two hours are over, and the first to ask is an hour's video.
+ANSWER_S = 600.0
 
 
 def breaker_failure(b: Breaker, now: float, *,
