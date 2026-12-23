@@ -657,7 +657,7 @@ stündlich:
 
 | Log-Zeile | Bedeutung | Tun |
 |---|---|---|
-| `[retention] storage rule report: would delete never_exported N project(s) B bytes, editing_over …, video_over …` | Probebetrieb: nichts wird gelöscht. Jetzt fällig wären N nie exportierte Projekte (ganz), exportierte (nur Aufnahme und Arbeitsdateien) und solche, deren fertiges Video abgelaufen ist (ganz) | nach zwei, drei Tagen auf `on` stellen — bis dahin löscht keine Regel |
+| `[retention] storage rule report: would delete never_exported N project(s) B bytes, editing_over …, video_over …` | Probebetrieb: nichts wird gelöscht. Jetzt fällig wären N nie exportierte Projekte (ganz), exportierte (nur Aufnahme und Arbeitsdateien) und solche, deren fertiges Video abgelaufen ist (ganz) | nach zwei, drei Tagen die Vorgabe auf `on` stellen (DEPLOY.md 14.1, Schritt 5) — bis dahin löscht keine Regel |
 | `[retention] storage rule on: deleted never_exported …` | das ist in diesem Lauf gegangen (keine Zeile = nichts war fällig) | — |
 | `[retention] storage rule: N project(s) failed (…), tried again at the next sweep` (ERROR) | bei N Projekten kam ein Fehler dazwischen; in der Klammer steht seine Art | einzeln: abwarten; jede Stunde wieder: Datenbank und R2-Zugang prüfen. `FinishedVideoMissing`: das fertige Video fehlt im Speicher, die Aufnahme bleibt liegen — nachsehen, warum es fehlt, bevor `on` weiterläuft (`report` hält alles an) |
 | `[media] GC STUCK — jobs/…/edit/ …` (ERROR) | Aufnahme oder Arbeitsdateien eines abgelaufenen Projekts lassen sich nicht löschen (10 Versuche) | R2-Zugang prüfen; es wird weiter versucht |

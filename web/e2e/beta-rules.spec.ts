@@ -27,6 +27,10 @@ const TAG = { tag: ["@auth", "@editor-v2"] };
 const PHONE = { tag: [...TAG.tag, "@safari"] };
 
 const DAY = 86_400;
+/** Uploaded so long ago that the last day to edit is over for everybody:
+ *  the server refuses from 26 hours after the date on, and the sweep
+ *  deletes from 36 on (backend/jobs.py). */
+const EDIT_OVER = 30 * DAY + 30 * 3600;
 
 const note = (page: Page) => page.getByTestId("exports-note");
 const exportButton = (page: Page) => page.getByTestId("preview-finish");
@@ -421,7 +425,7 @@ test.describe("30 days to edit, the finished video 90 days after the last export
 
   test("the time to edit is over: the date decides, whatever is left of the exports", TAG, async ({ page, stub }) => {
     const user = await member(page, stub);
-    const own = { owner: user.id, age_s: 31 * DAY };
+    const own = { owner: user.id, age_s: EDIT_OVER };
     // Not swept yet: the server still has everything, and says 2 of 3 left.
     const done = await stub.seed("done", { ...own, exported_ago_s: 20 * DAY });
     const reopened = posts(page, done.id, "reopen");
@@ -462,7 +466,7 @@ test.describe("30 days to edit, the finished video 90 days after the last export
 
   test("its time to edit ends while the page is open: Export gets the server's no, then the page as it is now", TAG, async ({ page, stub }) => {
     const user = await member(page, stub);
-    const job = await stub.seed("edited", { owner: user.id, age_s: 31 * DAY, exported_ago_s: 20 * DAY });
+    const job = await stub.seed("edited", { owner: user.id, age_s: EDIT_OVER, exported_ago_s: 20 * DAY });
     const before = { now: true };
     await readBefore(page, job.id, before, (j) => Object.assign(j, { edit_until: Date.now() / 1000 + 60 }));
     await open(page, job.id, "edited");
@@ -508,7 +512,7 @@ test.describe("30 days to edit, the finished video 90 days after the last export
     await expect(page.getByTestId("settings-data-retention")).toHaveCount(0);
 
     // (The account still lists it: the sweep comes a day and a half later.)
-    await stub.seed("review_speech", { owner: user.id, filename: "alt.mp4", age_s: 30 * DAY + 3600 });
+    await stub.seed("review_speech", { owner: user.id, filename: "alt.mp4", age_s: EDIT_OVER });
     await page.goto("/app");
     const empty = page.getByTestId("projects-all-expired");
     await expect(empty).toContainText("Your projects were deleted", { timeout: 30_000 });

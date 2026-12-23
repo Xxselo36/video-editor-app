@@ -21,6 +21,8 @@ from storage_project import analysed, export, fail_export, reopen
 
 DAY = 86400.0
 RULES = ("report", "on")
+# As it is in the code: conftest's clean_state sets it for the tests.
+LIVE_DEFAULT = jobs.STORAGE_RULE_DEFAULT
 
 # The projects are made by hand: a queue's leader would settle one that is
 # processing without a task.
@@ -69,6 +71,15 @@ def test_the_switch(monkeypatch, value, rule_is):
     if value is not None:
         monkeypatch.setenv("CLEO_STORAGE_RULE", value)
     assert jobs.storage_rule() == rule_is
+
+
+def test_what_holds_in_production_while_nothing_is_set(monkeypatch):
+    """Each step of switching the rule on (DEPLOY.md 14.1) is one word in
+    backend/jobs.py and here."""
+    monkeypatch.setattr(jobs, "STORAGE_RULE_DEFAULT", LIVE_DEFAULT)
+    assert jobs.storage_rule() == "off"
+    monkeypatch.setenv("CLEO_STORAGE_RULE", "on")
+    assert jobs.storage_rule() == "on"
 
 
 def test_no_deletion_at_all_stays_no_deletion_at_all(monkeypatch, rule, clock):
@@ -501,6 +512,10 @@ def test_the_plans_have_the_rules_days(client, billing_on, rule):
 
 
 # ── reopening and exporting after the 30 days ────────────────────────
+#
+# Until the day a screen names is over where the customer is: OPEN after
+# the upload the server refuses, 26 hours after edit_until.
+OPEN = 30 * DAY + jobs.EDIT_GRACE_S
 
 
 @pytest.fixture
@@ -518,17 +533,20 @@ def _refusal(r) -> tuple[int, str]:
 
 
 @pytest.mark.parametrize("mode", RULES)
-def test_reopen_until_the_date_410_from_it_on(client, rule, clock, mode):
+def test_reopen_until_the_day_is_over_410_from_then_on(client, rule, clock,
+                                                        mode):
     rule(mode)
     made = clock.now
     job = export(analysed(files=False).id, files=False)
-    clock.set(made + 30 * DAY - 1)
+    clock.set(made + OPEN - 1)
     r = client.post(f"/jobs/{job.id}/reopen")
     assert (r.status_code, r.json()["status"]) == (200, "awaiting_review")
+    # The date itself stays the one every screen names.
+    assert r.json()["edit_until"] == made + 30 * DAY
     # Open for editing: reopening it again answers it as it is …
     assert client.post(f"/jobs/{job.id}/reopen").status_code == 200
-    clock.set(made + 30 * DAY)
-    # … until the date, whether it is open or finished.
+    clock.set(made + OPEN)
+    # … until that day is over, whether it is open or finished.
     assert _refusal(client.post(f"/jobs/{job.id}/reopen")) == (
         410, "media_expired")
     store.update(job.id, status="done")
@@ -539,16 +557,16 @@ def test_reopen_until_the_date_410_from_it_on(client, rule, clock, mode):
 
 @pytest.mark.wp1_only("the render thread is stubbed")
 @pytest.mark.parametrize("mode", RULES)
-def test_export_until_the_date_410_from_it_on(client, rule, clock, started,
-                                              mode):
+def test_export_until_the_day_is_over_410_from_then_on(client, rule, clock,
+                                                       started, mode):
     rule(mode)
     made = clock.now
     body = {"client": "v2", "source": "stored"}
     in_time, late = analysed(files=False), analysed(files=False)
-    clock.set(made + 30 * DAY - 1)
+    clock.set(made + OPEN - 1)
     assert client.post(f"/jobs/{in_time.id}/render",
                        json=body).status_code == 200
-    clock.set(made + 30 * DAY)
+    clock.set(made + OPEN)
     assert _refusal(client.post(f"/jobs/{late.id}/render", json=body)) == (
         410, "media_expired")
     assert started == [in_time.id]
@@ -579,10 +597,10 @@ def test_an_export_that_broke_off_may_start_again(client, rule, clock,
                      error="container_restart",
                      error_code="container_restart")
     job, late = analysed(files=False), analysed(files=False)
-    clock.set(made + 30 * DAY - 60)
+    clock.set(made + OPEN - 60)
     assert post(job).status_code == 200
     breaks_off(job)
-    for hour in (1, 35):
+    for hour in (27, 35):
         clock.set(made + 30 * DAY + hour * 3600)
         assert post(job).status_code == 200, hour
         breaks_off(job)
@@ -594,12 +612,20 @@ def test_an_export_that_broke_off_may_start_again(client, rule, clock,
     assert _refusal(post(job)) == (410, "media_expired")
 
 
+def test_the_day_is_over_everywhere_before_the_server_refuses():
+    """edit_until just after midnight on the day the clocks go back (25
+    hours long): the last minute of that day is still in time, and the
+    sweep comes after the last refusal."""
+    assert 25 * 3600 < jobs.EDIT_GRACE_S < jobs.STORAGE_GRACE_S
+
+
 def test_an_open_editor_saves_until_the_end(client, rule, clock):
-    """Between the date and the sweep an edit is still stored (the web's
-    autosave of an open tab): only a new export and reopening are over."""
+    """Between the last day and the sweep an edit is still stored (the
+    web's autosave of an open tab): only a new export and reopening are
+    over."""
     rule("on")
     job = analysed(files=False)
-    clock.forward(days=30, seconds=60)
+    clock.forward(days=31, seconds=3 * 3600)
     r = client.patch(f"/jobs/{job.id}/doc", json={
         "base_rev": 0, "rev": 1, "format": {"aspect": "16:9"}})
     assert (r.status_code, r.json()) == (200, {"rev": 1})
@@ -618,7 +644,7 @@ def test_the_other_refusals_stay(client, rule, clock):
     store.update(gone.id, mezz_key=None)
     assert _refusal(client.post(f"/jobs/{gone.id}/reopen")) == (
         409, "media_unavailable")
-    clock.forward(days=31)
+    clock.forward(days=32)
     assert _refusal(client.post(f"/jobs/{failed.id}/reopen")) == (
         409, "not_editable")
 

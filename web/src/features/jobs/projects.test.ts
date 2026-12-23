@@ -82,16 +82,29 @@ describe("the storage rule's dates", () => {
   it("opened again and its time to edit over: it is its finished video", () => {
     const open = { status: "awaiting_review", has_output: true, keep_until: s(NOW + 60 * DAY), expires_at: s(NOW + 60 * DAY) };
     expect(stateAt({ ...open, edit_until: s(NOW + H) })).toBe("edited");
-    expect(stateAt({ ...open, edit_until: s(NOW - H) })).toBe("exported");
+    expect(stateAt({ ...open, edit_until: s(NOW - DAY) })).toBe("exported");
     // (also where that video is missing: the server keeps the project)
     expect(stateAt({ ...open, has_output: false, edit_until: s(NOW + H) })).toBe("ready");
-    expect(stateAt({ ...open, has_output: false, edit_until: s(NOW - H) })).toBe("exported");
+    expect(stateAt({ ...open, has_output: false, edit_until: s(NOW - DAY) })).toBe("exported");
   });
 
   it("never exported and its time to edit over: gone", () => {
     const never = { status: "awaiting_review", keep_until: null };
     expect(stateAt({ ...never, edit_until: s(NOW + H), expires_at: s(NOW + H) })).toBe("ready");
-    expect(stateAt({ ...never, edit_until: s(NOW - H), expires_at: s(NOW - H) })).toBe("expired");
+    expect(stateAt({ ...never, edit_until: s(NOW - DAY), expires_at: s(NOW - DAY) })).toBe("expired");
+  });
+
+  it("editing goes on until the named day is over, not to the minute", () => {
+    const now = new Date(2026, 11, 22, 14).getTime();
+    const today = s(new Date(2026, 11, 22, 9).getTime());
+    const yesterday = s(new Date(2026, 11, 21, 23, 59).getTime());
+    const never = (at: number) => ({ status: "awaiting_review", keep_until: null, edit_until: at, expires_at: at });
+    expect(stateAt(never(today), now)).toBe("ready");
+    expect(stateAt(never(yesterday), now)).toBe("expired");
+    const keep = s(now + 60 * DAY);
+    const open = (at: number) => ({ status: "awaiting_review", has_output: true, keep_until: keep, expires_at: keep, edit_until: at });
+    expect(stateAt(open(today), now)).toBe("edited");
+    expect(stateAt(open(yesterday), now)).toBe("exported");
   });
 
   it("a finished video stays until its day is over, not to the minute", () => {

@@ -22,8 +22,10 @@ export function daysUntil(ms: number, now: number): number {
   return dayNumber(ms) - dayNumber(now);
 }
 
-/** The time to edit is over: the server exports and reopens the project no
- *  more (410). Told from its date alone: it can have exports left. */
+/** The time to edit is over: the day the screens named has passed where the
+ *  viewer is. (The server exports and reopens the project a little longer,
+ *  until that day is over everywhere, then answers 410: backend/jobs.py
+ *  EDIT_GRACE_S.) Told from its date alone: it can have exports left. */
 export function editingOver(p: { editUntil?: number | null }, now: number): boolean {
-  return typeof p.editUntil === "number" && p.editUntil <= now;
+  return typeof p.editUntil === "number" && daysUntil(p.editUntil, now) < 0;
 }

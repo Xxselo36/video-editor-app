@@ -32,7 +32,7 @@ from backend import db, errors, exports, taskq
 # How long a project is kept. CLEO_STORAGE_RULE (storage_rule) picks one
 # of two rules (DEPLOY.md 14):
 #
-#   off (default)  the plan rule: the whole project goes N days after its
+#   off            the plan rule: the whole project goes N days after its
 #                  last change, N by its plan (PLAN_RETENTION_DAYS).
 #   report / on    the storage rule, the same for every plan: a project can
 #                  be edited for CLEO_EDIT_DAYS (30) after its upload, then
@@ -43,6 +43,10 @@ from backend import db, errors, exports, taskq
 #                  dates hold, but nothing is deleted, by either rule.
 #
 # storage_dates knows a project's dates under both.
+
+# What holds where CLEO_STORAGE_RULE isn't set: switching the rule on goes
+# "off", "report", "on" (DEPLOY.md 14.1), each a deploy of its own.
+STORAGE_RULE_DEFAULT = "off"
 
 # Subscription plans and how long an idle project is kept (days after
 # the last change). No free tier. Override per plan with e.g.
@@ -82,14 +86,21 @@ def expiry_time(plan: str | None, updated_at: float | None) -> float | None:
 # the customer was shown is over in every time zone.
 STORAGE_GRACE_S = 36 * 3600.0
 
+# Screens name the day of edit_until, not the minute ("Bearbeiten bis
+# 21. Januar"), so a project can be reopened and exported until that day is
+# over where the customer is: at most 25 hours later (the day the clocks go
+# back). Before the sweep, whose files an export needs.
+EDIT_GRACE_S = 26 * 3600.0
+
 
 def storage_rule() -> str:
-    """CLEO_STORAGE_RULE: "off" (unset too: the plan rule), "report" or
-    "on". Any other value reads as report: its dates hold, nothing is
-    deleted. "off" as well while CLEO_RETENTION_DAYS=0 stops every
-    deletion."""
-    raw = os.environ.get("CLEO_STORAGE_RULE", "").strip().lower()
-    if raw in ("", "off") or _never_delete():
+    """CLEO_STORAGE_RULE: "off" (the plan rule), "report" or "on"; unset:
+    STORAGE_RULE_DEFAULT. Any other value reads as report: its dates hold,
+    nothing is deleted. "off" as well while CLEO_RETENTION_DAYS=0 stops
+    every deletion."""
+    raw = (os.environ.get("CLEO_STORAGE_RULE", "").strip().lower()
+           or STORAGE_RULE_DEFAULT)
+    if raw == "off" or _never_delete():
         return "off"
     return "on" if raw == "on" else "report"
 

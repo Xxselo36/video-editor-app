@@ -647,6 +647,9 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
     import backend.pipeline as pipeline
     from backend import captions_v2, errors, exports, llm, media
     from backend import jobs as J
+    # Unset is the plan rule here, whatever production is at: the suites
+    # that are about the storage rule switch it on (CLEO_STORAGE_RULE).
+    J.STORAGE_RULE_DEFAULT = "off"
     from backend.auth import get_owned_job, media_user
     from backend.jobs import store
     from fastapi import Body, Depends, HTTPException, Request

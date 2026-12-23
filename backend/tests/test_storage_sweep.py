@@ -1348,7 +1348,7 @@ def test_switched_off_after_the_end(client, clock, monkeypatch):
     job, made = _exported(clock)
     clock.set(made + EDIT + GRACE)
     M.sweep_storage()
-    monkeypatch.delenv("CLEO_STORAGE_RULE")
+    monkeypatch.setenv("CLEO_STORAGE_RULE", "off")
     r = client.post(f"/jobs/{job.id}/reopen")
     assert (r.status_code, r.json()["code"]) == (410, "media_expired")
     # … also after a change, which starts the plan's days anew for others.

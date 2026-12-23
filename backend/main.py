@@ -122,10 +122,10 @@ from backend.auth import (
     User, current_user, get_owned_job, media_user, require_user,
 )
 from backend.jobs import (
-    DEFAULT_PLAN, EVENTS_KEEP_DAYS, PLAN_RETENTION_DAYS, RUNNING_STATUSES,
-    STORAGE_GRACE_S, DuplicateKey, Job, edit_days, end_of_editing, keep_days,
-    new_job_id, retention_days, storage_answer, storage_dates, storage_rule,
-    store, timeline_seconds, was_exported,
+    DEFAULT_PLAN, EDIT_GRACE_S, EVENTS_KEEP_DAYS, PLAN_RETENTION_DAYS,
+    RUNNING_STATUSES, STORAGE_GRACE_S, DuplicateKey, Job, edit_days,
+    end_of_editing, keep_days, new_job_id, retention_days, storage_answer,
+    storage_dates, storage_rule, store, timeline_seconds, was_exported,
 )
 from backend.pipeline import EXPORT_FORMATS, analyze_only
 from backend.security_headers import SecurityHeadersMiddleware
@@ -9409,16 +9409,18 @@ def _after_analysis(job_id: str) -> None:
 
 def _refuse_past_editing(job: Job) -> None:
     """410 media_expired for reopening or exporting a project whose time
-    for editing is over: the storage rule's edit_until has passed, or its
-    recording is gone (Job.edit_ended_at). While it is being analysed or
-    exported, and after a failed analysis, the routes' own refusals. An
-    export that began in time and broke off may start again until the
-    sweep comes, STORAGE_GRACE_S later: the video is paid for, and its
-    recording still there."""
+    for editing is over: the day of the storage rule's edit_until is
+    (EDIT_GRACE_S after it), or its recording is gone (Job.edit_ended_at).
+    While it is being analysed or exported, and after a failed analysis,
+    the routes' own refusals. An export that began in time and broke off
+    may start again until the sweep comes, STORAGE_GRACE_S after the date:
+    the video is paid for, and its recording still there."""
     if job.status not in ("awaiting_review", "done"):
         return
     until = (job.storage_dates().edit_until if storage_rule() != "off"
              else None)
+    if until is not None:
+        until += EDIT_GRACE_S
     if job.edit_ended_at or (until is not None and until <= time.time()
                              and not _export_broke_off(job, until)):
         raise ApiRefusal(410, "media_expired")
@@ -9626,7 +9628,8 @@ def reopen_job(job_id: str, user: User | None = Depends(current_user)):
     days again (expires_at follows updated_at), the storage rule doesn't.
     Already in review: the job as it is. 409 busy while it runs, 409
     media_unavailable without its source, 410 media_expired past its
-    retention (the storage rule: past edit_until, also in review), 409
+    retention (the storage rule: past the day of edit_until, also in
+    review), 409
     not_editable after a failed analysis, and 409 export_limit when the
     video has no export left (_ExportRules, as POST /render): nobody
     edits for nothing."""

@@ -191,10 +191,12 @@ describe("days", () => {
 });
 
 describe("editingOver", () => {
-  it("from the date alone, to the minute the server counts", () => {
-    expect(editingOver({ editUntil: NOW - 1 }, NOW)).toBe(true);
-    expect(editingOver({ editUntil: NOW }, NOW)).toBe(true);
-    expect(editingOver({ editUntil: NOW + 1 }, NOW)).toBe(false);
+  it("from the date alone, once the day it names is over for the viewer", () => {
+    const until = at(2027, 1, 21, 14, 3);
+    expect(editingOver({ editUntil: until }, at(2027, 1, 21, 14, 2))).toBe(false);
+    // "Nur noch heute bearbeiten" holds until midnight
+    expect(editingOver({ editUntil: until }, at(2027, 1, 21, 23, 59))).toBe(false);
+    expect(editingOver({ editUntil: until }, at(2027, 1, 22, 0, 0))).toBe(true);
     // it runs (null), or no rule (undefined)
     expect(editingOver({ editUntil: null }, NOW)).toBe(false);
     expect(editingOver({}, NOW)).toBe(false);

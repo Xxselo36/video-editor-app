@@ -244,13 +244,12 @@ function exporting(r: RemoteJob, exportHint: boolean): boolean {
   return exportHint || r.hasOutput || /render/i.test(r.message);
 }
 
-/** Past the day it goes. Under the storage rule a finished video stays
- *  until the day a screen named is over for the viewer (the server
- *  deletes it later still); a project never exported is over with its time
- *  to edit, as every one was before the rule. */
+/** Past the day it goes. Under the storage rule it stays until the day a
+ *  screen named is over for the viewer (the server deletes it later
+ *  still); without the rule, to the minute. */
 function isOver(r: RemoteJob, now: number): boolean {
   if (r.expiresAt === null) return false;
-  return typeof r.keepUntil === "number" ? daysUntil(r.expiresAt, now) < 0 : r.expiresAt <= now;
+  return r.keepUntil === undefined ? r.expiresAt <= now : daysUntil(r.expiresAt, now) < 0;
 }
 
 export function stateOf(

@@ -2256,18 +2256,19 @@ Für alle Pläne gleich:
 - **Niemand verliert Zeit:** ein Projekt, das beim Einschalten schon da
   ist, behält das spätere von beiden Daten — dem bisher zugesagten (letzte
   Änderung + 14/30/90 Tage je Plan) und dem neuen.
-- **Gelöscht wird erst 36 Stunden nach dem Datum.** Dann ist der gezeigte
-  Tag überall auf der Welt vorbei. Wiederöffnen und Exportieren lehnt der
-  Server ab dem Datum selbst ab (410 `media_expired`). Nur ein Export, der
-  vorher begann und abbrach (Fehler, Neustart), darf bis zum Löschen
-  nochmal starten.
+- **Es gilt der gezeigte Tag, nicht die Minute.** Wiederöffnen und
+  Exportieren geht, bis dieser Tag beim Kunden vorbei ist: die App macht
+  um Mitternacht seiner Zeit zu, der Server 26 Stunden nach dem Datum
+  (410 `media_expired`). **Gelöscht wird erst nach 36 Stunden.** Ein
+  Export, der vorher begann und abbrach (Fehler, Neustart), darf bis zum
+  Löschen nochmal starten.
 - Läuft gerade eine Analyse oder ein Export, wartet der Lauf, bis sie
   fertig sind. Ein zum Bearbeiten geöffnetes Projekt mit früherem Export
   wird wieder „fertig“ mit diesem Export.
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_STORAGE_RULE` | `off` | `off`: die bisherige Regel, nichts ändert sich. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
+| `CLEO_STORAGE_RULE` | `off` (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`) | `off`: die alte Regel, 14/30/90 Tage nach der letzten Änderung. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
 | `CLEO_EDIT_DAYS` | `30` | Tage zum Bearbeiten, ab dem Upload. Unsinn, 0 und weniger zählen als 30. Vorsicht: ein kleinerer Wert gilt sofort auch für vorhandene Projekte |
 | `CLEO_KEEP_DAYS` | `90` | Tage für das fertige Video, ab dem letzten erfolgreichen Export. Unsinn, 0 und weniger zählen als 90. Vorsicht wie oben |
 | `CLEO_RETENTION_DAYS` | leer | Notbremse für beide Regeln: `0` = kein Projekt wird je gelöscht (`GET /config` meldet dann `"storage": null`) |
@@ -2280,22 +2281,21 @@ und der Projektliste; `GET /config` → `"storage": {"edit_days": 30,
 
 ### 14.1 Einschalten — Schritt für Schritt
 
-Jede geänderte Variable startet das Backend neu (10.1): am besten nachts.
+Was gilt, steht im Code (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`); auf
+Railway muss nichts gesetzt werden. Eine gesetzte Variable geht vor und
+startet das Backend neu (10.1).
 
-1. **Code deployen, Variable nicht setzen.** Es ändert sich nichts; ab
-   jetzt merkt sich jedes Projekt, wann sein letzter Export fertig war.
-   Einen Tag warten und prüfen, dass das nächtliche Backup da ist (Log
-   `[backup] Postgres backup uploaded to R2: …`, 8.4).
-2. **Website:** die Version deployen, die beide Daten zeigt, am selben Tag
-   wie Schritt 3. Projektliste, Vorschau und Einstellungen richten sich
-   nach dem Backend (`GET /config`, `storage`): bis Schritt 3 sagen sie,
-   was sie heute sagen. AGB (§ 7) und Datenschutzerklärung (§ 4) nennen
-   dagegen sofort die neue Regel, 30 und 90 Tage (`STORAGE_DAYS` in
-   `web/src/lib/legal.ts`; wer `CLEO_EDIT_DAYS` oder `CLEO_KEEP_DAYS`
-   ändert, ändert sie mit).
-3. **`CLEO_STORAGE_RULE=report`** (nicht im selben Schritt wie der Code:
-   der alte Container, der noch kurz weiterläuft, kennt die Regel nicht).
-   Direkt nach dem Start und dann stündlich steht im Log eine Zeile:
+1. **Code mit der Vorgabe `off`** (jetzt, Dezember 2026). Ab da merkt
+   sich jedes Projekt, wann sein letzter Export fertig war. Ein eigener
+   Deploy, weil beim nächsten der alte Container noch kurz weiterläuft:
+   der muss die Regel schon kennen.
+2. **Website** (mit Schritt 1, am selben Tag wie Schritt 3): Projektliste,
+   Vorschau und Einstellungen richten sich nach dem Backend
+   (`GET /config`, `storage`). AGB (§ 7) und Datenschutzerklärung (§ 4)
+   nennen fest 30 und 90 Tage (`STORAGE_DAYS` in `web/src/lib/legal.ts`;
+   wer `CLEO_EDIT_DAYS` oder `CLEO_KEEP_DAYS` ändert, ändert sie mit).
+3. **Vorgabe `report`.** Direkt nach dem Start und dann stündlich steht im
+   Log eine Zeile:
    `[retention] storage rule report: would delete never_exported 3 project(s) 5123456789 bytes, editing_over 5 project(s) 9123456789 bytes, video_over 0 project(s) 0 bytes`
    — nie exportierte Projekte, die ganz gehen; exportierte, deren Aufnahme
    geht; Projekte, deren fertiges Video geht. Dieselben Zahlen druckt der
@@ -2305,9 +2305,12 @@ Jede geänderte Variable startet das Backend neu (10.1): am besten nachts.
    Regel, der Speicher wächst. Die Zahlen sollen zu dem passen, was du
    erwartest (Projekte, deren Datum mehr als 36 Stunden vorbei ist), und
    die Fehlerzeile aus 14.2 soll nicht kommen. Zwei Projekte in der App
-   ansehen: ein frisches, ein älteres mit späterem Datum.
-5. **`CLEO_STORAGE_RULE=on`.** Der erste Lauf direkt nach dem Start löscht
-   das, was die letzte `report`-Zeile nannte. Log:
+   ansehen: ein frisches, ein älteres mit späterem Datum. Prüfen, dass das
+   nächtliche Backup da ist (Log `[backup] Postgres backup uploaded to
+   R2: …`, 8.4).
+5. **Vorgabe `on`** (ein Wort in `backend/jobs.py`; ohne Deploy geht auch
+   `CLEO_STORAGE_RULE=on` auf Railway). Der erste Lauf direkt nach dem
+   Start löscht das, was die letzte `report`-Zeile nannte. Log:
    `[retention] storage rule on: deleted …` (gleiche Form; nur wenn etwas
    ging). Danach ein exportiertes Projekt prüfen, dessen 30 Tage vorbei
    sind: Ansehen, Download und Untertitel-Dateien gehen, „Weiter

@@ -321,7 +321,7 @@ _FEATURE_ENV = (
     "CLEO_GUARD_DAY_CEILING", "CLEO_GUARD_MONTH_FACTOR",
     "CLEO_GUARD_MONTH_CEILING", "CLEO_BREAKER_USD_PER_DAY",
     # How long a project is kept: the plan rule unless a test switches the
-    # storage rule on.
+    # storage rule on (clean_state).
     "CLEO_STORAGE_RULE", "CLEO_EDIT_DAYS", "CLEO_KEEP_DAYS",
     "CLEO_RETENTION_DAYS",
 )
@@ -386,6 +386,10 @@ def clean_state(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     for k in _OPT_IN_ENV:
         monkeypatch.delenv(k, raising=False)
+    # The default is wherever switching the storage rule on has got to
+    # (backend/jobs.py); the tests don't change with it.
+    from backend import jobs
+    monkeypatch.setattr(jobs, "STORAGE_RULE_DEFAULT", "off")
     if TEST_QUEUE:
         monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
         # WP1's stubbed analysis thread ends at once, so its jobs never
