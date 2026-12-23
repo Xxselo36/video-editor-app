@@ -1,9 +1,9 @@
 /**
- * The words of "Vertrag kündigen", "Vertrag widerrufen" and their receipts:
- * in German and English only, as the server's mails and PDFs about them are
- * (backend/mail_texts.py), so what the page says and what the mail says can be
- * held side by side. They load with these pages alone. messages.test.ts keeps
- * both languages in step.
+ * The words of "Vertrag kündigen", "Vertrag widerrufen", their receipts and
+ * "Dein Vertrag" in the account: in German and English only, as the server's
+ * mails and PDFs about them are (backend/mail_texts.py), so what the page
+ * says and what the mail says can be held side by side. They load with these
+ * pages alone. messages.test.ts keeps both languages in step.
  *
  * Never reword what the law prescribes: "Jetzt kündigen" (§ 312k BGB) and
  * "Widerruf bestätigen" (§ 356a BGB); a receipt says "eingegangen", never
@@ -102,6 +102,19 @@ export const en = {
   "next.changeCheck": "We check your withdrawal and write to you at {email}. Until then {plan} goes on.",
   "next.changeUndone": "You have withdrawn from your change to {plan}. Your {old} plan goes on.",
   "next.changeUndoneOnly": "You have withdrawn from your change to {plan}. Your plan goes on.",
+
+  // ── "Dein Vertrag" in the account ──
+  "own.title": "Your contract",
+  "own.pdf": "Contract as PDF",
+  "own.pdfOf": "Contract as PDF, ordered on {date}",
+  "own.saving": "Saving…",
+  "own.saveFailed": "Saving didn't work. Try again.",
+  "own.cancel": "At any time. Your plan runs to the end of the paid month.",
+  "own.cancelled": "Cancelled. Your plan runs until {date}.",
+  "own.withdraw": "Until {date}. Money back, minus the days until today.",
+  "own.withdrawFull": "You get the full price back.",
+  "own.withdrawBoth": "The contract until {date}, the change until {change}.",
+  "own.withdrawChange": "Only the change, until {change}.",
 };
 
 export type ContractKey = keyof typeof en;
@@ -198,6 +211,19 @@ export const de: ContractMessages = {
   "next.changeCheck": "Wir prüfen deinen Widerruf und schreiben dir an {email}. Bis dahin läuft {plan} weiter.",
   "next.changeUndone": "Dein Wechsel zu {plan} ist widerrufen. Dein Tarif {old} läuft weiter.",
   "next.changeUndoneOnly": "Dein Wechsel zu {plan} ist widerrufen. Dein Tarif läuft weiter.",
+
+  // ── "Dein Vertrag" in the account ──
+  "own.title": "Dein Vertrag",
+  "own.pdf": "Vertragstext als PDF",
+  "own.pdfOf": "Vertragstext als PDF, bestellt am {date}",
+  "own.saving": "Wird gespeichert…",
+  "own.saveFailed": "Das Speichern hat nicht geklappt. Versuch es noch einmal.",
+  "own.cancel": "Jederzeit. Dein Tarif läuft bis zum Ende des bezahlten Monats.",
+  "own.cancelled": "Gekündigt. Dein Tarif läuft bis {date}.",
+  "own.withdraw": "Noch bis {date}. Geld zurück, minus die Tage bis heute.",
+  "own.withdrawFull": "Du bekommst den vollen Preis zurück.",
+  "own.withdrawBoth": "Den Vertrag noch bis {date}, den Wechsel bis {change}.",
+  "own.withdrawChange": "Nur noch den Wechsel, bis {change}.",
 };
 
 export type Say = (key: ContractKey, vars?: Record<string, string | number>) => string;

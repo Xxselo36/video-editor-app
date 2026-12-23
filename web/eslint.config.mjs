@@ -23,7 +23,6 @@ const LEGACY_FILES = [
   "src/features/voice-test/VoiceTestDialog.tsx",
   // Moved verbatim out of app/app/library/page.tsx by UX12.
   "src/features/jobs/LibraryPage.legacy.tsx",
-  "src/components/billing/AccountView.tsx",
   "src/components/billing/PricingView.tsx",
 ];
 
