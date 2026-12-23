@@ -258,14 +258,19 @@ test.describe("every way to a plan", () => {
     const paid = await picked();
     await expect(paid).toHaveAccessibleName("Dein Tarif startet gleich");
     await expect(paid).toContainText("Deine Zahlung ist da. Versuch es in einem Moment noch einmal.");
+    // Its links lead on, and it doesn't come along.
     await paid.getByRole("link", { name: "Zum Konto" }).click();
     await expect(page).toHaveURL(`${WEB}/app/account`);
+    await expect(paid).toHaveCount(0);
     await signedInCustomer(page, stub, "open");
     const open = await picked();
     await expect(open).toHaveAccessibleName("Deine Bestellung ist noch nicht bezahlt");
     await tappable(...(await open.getByRole("link").or(open.getByRole("button")).all()));
     await open.getByRole("link", { name: "Zur Bestellung" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bestellt, noch nicht bezahlt");
+    await page.goBack();
+    await expect(page.getByTestId("start-minutes")).toBeVisible();
+    await expect(open).toHaveCount(0);
   });
 
   test("too few minutes for a video lead to a bigger plan, if there is one", SALE, async ({ page, stub }) => {
@@ -290,6 +295,7 @@ test.describe("every way to a plan", () => {
     await signedInCustomer(page, stub, "active", { plan: "pro" });
     await (await refused()).getByRole("link", { name: "Change plan" }).click();
     await expect(page).toHaveURL(`${WEB}/app/account/plan`);
+    await expect(page.getByTestId("dialog-paywall")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Continue with Studio" })).toBeVisible();
   });
 });

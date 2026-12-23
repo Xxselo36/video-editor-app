@@ -14,7 +14,9 @@ import { PHRASES } from "@/components/ui/phrases";
  *  closed beta nothing is sold, so only the minutes can be missing (the
  *  pick-time check usually said so already, on the card): how many, when
  *  new ones come, and no way to the plans. Nor for whoever has the biggest
- *  one. Whoever has ordered a plan already is told how that stands. */
+ *  one. Whoever has ordered a plan already is told how that stands. The way
+ *  on closes it: it lies over every /app page (features/upload/UploadPaywall),
+ *  the next one, too. */
 export function PaywallDialog({ paywall, onClose }: { paywall: Paywall; onClose: () => void }) {
   const t = useT();
   const lang = useLang();
@@ -52,6 +54,7 @@ export function PaywallDialog({ paywall, onClose }: { paywall: Paywall; onClose:
         {plans && (
           <Link
             href={ordered?.href ?? wayToPay(me)}
+            onClick={onClose}
             lang={ordered?.lang}
             className="flex-1 rounded-xl px-4 py-3 text-center text-sm font-semibold"
             style={{ background: "var(--brand-solid)", color: "white" }}
