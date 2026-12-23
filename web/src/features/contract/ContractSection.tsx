@@ -13,7 +13,7 @@ import { Icon } from "@/components/ui/Icon";
 import { cx } from "@/components/ui/cx";
 import { Label } from "@/features/settings/parts";
 import s from "@/features/settings/settings.module.css";
-import type { Me } from "@/lib/account";
+import { refreshMe, type Me } from "@/lib/account";
 import { CANCEL_PATH } from "@/lib/paths";
 import { contractDay, contractDayShort, contractToday } from "@/lib/selling/format";
 import { saveContract } from "@/lib/selling/orders";
@@ -93,6 +93,8 @@ function Files({ files }: { files: ContractFile[] }) {
     try {
       const day = contractToday(Date.parse(file.ordered_at));
       await saveContract(file.order_id, `CleoCuts-${isChange(file) ? "Tarifwechsel" : "Vertrag"}-${day}`);
+      // (A plan whose mail hasn't gone out yet starts with its file.)
+      void refreshMe();
     } catch {
       setFailed(true);
     } finally {

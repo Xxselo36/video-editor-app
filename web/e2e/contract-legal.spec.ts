@@ -140,9 +140,8 @@ test("the owner sees where the imprint and the contracts name somebody else, nob
   await expect(check).toHaveCount(0);
 });
 
-test("the server's own terms are readable where the page doesn't make them yet", SALE, async ({ page, stub }) => {
-  // With a test key they are a draft for the public: the page keeps the
-  // beta's, and a tester gets them signed in (e2e/selling-ground.spec.ts).
+test("while the owner tries the sale with a test key, the public reads the beta's terms", SALE, async ({ page, stub }) => {
+  // (A tester gets the new ones signed in: e2e/selling-ground.spec.ts.)
   await stub.selling({ on: "sandbox" });
   await inLanguage(page, "de");
   await openTerms(page, "beta");

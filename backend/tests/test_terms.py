@@ -15,8 +15,8 @@ from fakes import pdf_text
 
 # Every sentence as it was compared with the reviewed document
 # (texts-rules.md 3; 2, 3, 4, 5, 6 and 15 with
-# web/src/app/terms/BetaTerms.tsx) on 23 December 2026. A change here changes what customers agree to: then
-# terms_text.VERSION changes, too.
+# web/src/app/terms/BetaTerms.tsx) on 23 December 2026. A change here
+# changes what customers agree to: then terms_text.VERSION changes, too.
 WORDING = "b1752f03de411f55d42d81f9621a8db2c515ad6f3971ccf8b9e4af20b358b6b9"
 
 KEYS = ["partner", "service", "account", "content", "assurances", "forbidden",

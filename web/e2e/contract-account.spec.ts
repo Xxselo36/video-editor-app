@@ -125,6 +125,9 @@ test("an order that isn't paid, or whose plan hasn't started, isn't shown as a p
   await expect(files(page)).toHaveCount(1); // the contract is there already
   await expect(own(page)).toContainText("Du bekommst den vollen Preis zurück.");
   await expect(plan(page)).toHaveCount(0);
+  // Its mail hasn't gone out: with the file it starts all the same.
+  await Promise.all([page.waitForEvent("download"), files(page).click()]);
+  await expect(plan(page).getByRole("heading", { name: "Pro", exact: true })).toBeVisible();
 });
 
 test("no contract any more, or never one: a plan to choose, and the old papers", SALE, async ({ page, stub }) => {
