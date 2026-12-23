@@ -11,6 +11,9 @@ export const ORDER_PATH = "/pricing/order";
 export const CANCEL_PATH = "/cancel";
 export const WITHDRAW_PATH = "/withdraw";
 export const ACCOUNT_PATH = "/app/account";
+/** The account right after paying: Stripe sends people there, and a bigger
+ *  plan that is paid without a page of Stripe's goes there, too. */
+export const PAID_HREF = `${ACCOUNT_PATH}?billing=success`;
 /** Pick another plan, then (`?plan=`) the order page of the change. */
 export const PLAN_PATH = "/app/account/plan";
 /** "Wo deine Daten liegen", which the terms point to. */

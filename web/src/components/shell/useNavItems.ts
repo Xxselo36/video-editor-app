@@ -24,7 +24,7 @@ export function currentPlace(pathname: string): NavIconName | null {
   if (pathname === "/app" || pathname === "/app/library") return "projects";
   if (pathname === "/app/new") return "upload";
   if (pathname === "/app/preview" || pathname.startsWith("/app/p/")) return "preview";
-  if (pathname === "/app/settings" || pathname === "/app/account" || pathname === "/app/admin") return "settings";
+  if (["/app/settings", "/app/account", "/app/account/plan", "/app/admin"].includes(pathname)) return "settings";
   return null;
 }
 

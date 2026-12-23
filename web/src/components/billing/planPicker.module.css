@@ -1,0 +1,231 @@
+/* The one list of plans (./PlanPicker): a card per plan, one choice, one
+   button. The same on the price page and for a change. */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+
+.plan {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px [text] minmax(0, 1fr) [price] auto;
+  column-gap: 12px;
+  align-items: baseline;
+  padding: 14px 16px 15px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-1);
+  color: var(--text-strong);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+/* Nothing to pick while nothing is sold: plans to read. */
+.still .plan {
+  grid-template-columns: [text] minmax(0, 1fr) [price] auto;
+  cursor: auto;
+  user-select: auto;
+  -webkit-user-select: auto;
+}
+.plan:has(:checked) {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 11%, var(--surface-1));
+}
+.plan:has(:focus-visible) {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 3px;
+}
+/* One that can't be picked is read, not pressed: no dot. */
+.plan:has(:disabled) {
+  cursor: default;
+}
+.plan:has(:disabled) .dot {
+  visibility: hidden;
+}
+.plan:has(:enabled):active {
+  border-color: var(--border-strong);
+}
+.plan:has(:checked):active {
+  border-color: var(--brand);
+}
+
+/* The radio itself lies over the card and takes the taps. */
+.radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.dot {
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--text-faint);
+  border-radius: 50%;
+}
+.radio:checked + .dot {
+  border: 7px solid var(--brand);
+  background: var(--text-strong);
+}
+
+.name {
+  grid-column: text;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 21px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--brand-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent);
+  color: var(--brand-strong);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.price {
+  grid-column: price;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.minutes {
+  grid-column: text;
+  margin-top: 3px;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.per {
+  grid-column: price;
+  font-size: 13px;
+  text-align: right;
+  color: var(--text-muted);
+}
+.videos {
+  grid-column: text / -1;
+  margin-top: 1px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.key {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+.go {
+  margin-top: 18px;
+  text-align: center;
+}
+.under {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-body);
+  text-wrap: balance;
+}
+.closed {
+  margin: 18px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-body);
+  text-wrap: pretty;
+}
+.failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-body);
+}
+
+.go:focus-visible,
+.failed button:focus-visible {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 3px;
+}
+
+.skPlan {
+  height: 107px;
+  border-radius: 16px;
+}
+.skKey {
+  width: min(306px, 100%);
+  height: 13px;
+  margin: 15px 0 3px;
+}
+.skGo {
+  height: 56px;
+  margin-top: 18px;
+  border-radius: 12px;
+}
+.skUnder {
+  align-self: center;
+  width: min(326px, 100%);
+  height: 35px;
+  margin-top: 13px;
+}
+
+@media (min-width: 960px) {
+  .plan {
+    padding: 18px 20px;
+  }
+  .skPlan {
+    height: 114px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .plan:has(:enabled):hover {
+    border-color: var(--border-hover);
+  }
+  .plan:has(:checked):hover {
+    border-color: var(--brand);
+  }
+}
+
+/* Korean keeps its words whole and Japanese breaks at a phrase, as the
+   app's other screens do. */
+.picker:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.picker:lang(ja) :is(p, span, a) {
+  word-break: auto-phrase;
+}

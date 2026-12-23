@@ -1,0 +1,244 @@
+"use client";
+/**
+ * The card on top of the account that says how an order stands, and what
+ * there is to do about it: pay it, approve it, take the contract as a file
+ * (features/order/cardState: which one when). It follows the order by itself
+ * from the moment somebody comes back from paying, so it has to stay where it
+ * is while the account around it changes. Null when there is nothing to say.
+ *
+ * It owns `?billing=success`, with which Stripe sends people back.
+ */
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  CalendarClock,
+  CalendarX,
+  CircleAlert,
+  CircleCheck,
+  Download,
+  FileText,
+  LoaderCircle,
+  Plus,
+} from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
+import { cardOf, started, unsettled, type CardState } from "@/features/order/cardState";
+import {
+  ActionButton,
+  actionClass,
+  After,
+  ClickFailed,
+  Message,
+  MessageCard,
+  Say as Sentence,
+} from "@/features/order/Message";
+import { useSay } from "@/features/order/messages";
+import { OpenOrder } from "@/features/order/OpenOrder";
+import { useAsking, usePay } from "@/features/order/useOrder";
+import { translate } from "@/i18n";
+import { minutesOf } from "@/lib/access";
+import { fmtMinutes, planName, refreshMe, type Me } from "@/lib/account";
+import { track } from "@/lib/analytics";
+import { PLAN_PATH } from "@/lib/paths";
+import { contractDay, contractDayShort, contractTime, contractToday, fmtCents } from "@/lib/selling/format";
+import { currentOrder, saveContract } from "@/lib/selling/orders";
+import type { Order } from "@/lib/selling/types";
+
+/** After paying it goes on by itself within seconds. Longer than this, and the
+ *  bank isn't asking any more, or the mail is stuck. */
+const CHECKING_MS = 60_000;
+const WAITING_MS = 20_000;
+
+const cameFromPaying = () => new URLSearchParams(window.location.search).get("billing") === "success";
+
+/** `order`: the one GET /me names. */
+export function OrderCard({ me, order: named }: { me: Me; order: Order | null }) {
+  const [back] = useState(() => me.billing?.enabled === true && cameFromPaying());
+  // What the server said on this visit, undefined: it wasn't asked.
+  const [heard, setHeard] = useState<Order | null>();
+  // (GET /me can name a newer one, ordered in another tab.)
+  const order = heard === undefined || (unsettled(named) && named?.id !== heard?.id) ? named : heard;
+
+  // Once: the address stays clean when it is reloaded or shared.
+  useEffect(() => {
+    if (!back) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("billing");
+    window.history.replaceState(window.history.state, "", url);
+  }, [back]);
+
+  const bought = useRef(false);
+  const hear = async (now: Order | null) => {
+    if (back && !bought.current && now?.kind === "new" && (now.state === "paid" || now.state === "done")) {
+      bought.current = true;
+      track("checkout_done");
+    }
+    // Settled: the plan, its minutes and what is left to say come with the
+    // account, before the card speaks of them.
+    if (!unsettled(now)) await refreshMe();
+    // (One that ended a while ago has no name any more.)
+    setHeard(now ?? (unsettled(order) ? { ...order, state: "closed" } : null));
+  };
+  const asked = heard !== undefined;
+  const starting = asked && order?.state === "done" && order.kind !== "downgrade" && !started(order, me);
+  useAsking(unsettled(order) || (back && !asked) || starting, hear);
+
+  // How long it has been like this.
+  const now = order ? `${order.id} ${order.state}` : "";
+  const patience = order?.state === "paid" ? WAITING_MS : order?.state === "open" && back ? CHECKING_MS : null;
+  const [longSince, setLongSince] = useState<string | null>(null);
+  useEffect(() => {
+    if (patience === null) return;
+    const timer = setTimeout(() => setLongSince(now), patience);
+    return () => clearTimeout(timer);
+  }, [now, patience]);
+
+  // It can't be paid any more, says the server: it has ended, or is paid.
+  const lookAgain = () => {
+    currentOrder().then(hear, () => {}); // (else the next time it is asked)
+  };
+
+  const state = cardOf(order, { back, asked, long: longSince === now, me });
+  if (!state) return null;
+  return (
+    <MessageCard className="mb-4">
+      <Content state={state} order={order} me={me} onOver={lookAgain} onSaved={hear} />
+    </MessageCard>
+  );
+}
+
+function Content({
+  state,
+  order,
+  me,
+  onOver,
+  onSaved,
+}: {
+  state: CardState;
+  order: Order | null;
+  me: Me;
+  onOver: () => void;
+  onSaved: (order: Order) => Promise<void>;
+}) {
+  const { say, lang } = useSay();
+  if (state === "checking" || !order) return <Working title="checking.title" />;
+  const plan = order.plan_name;
+  switch (state) {
+    case "changing":
+      return <Working title="changing.title" />;
+    case "open":
+      return order.texts && <OpenOrder texts={order.texts} onOver={onOver} />;
+    case "approve":
+      return <Approve order={order} me={me} onOver={onOver} />;
+    case "waiting":
+      return (
+        <Message icon={LoaderCircle} tone="work" title={say("waiting.title")} lang={lang}>
+          <Sentence>{say("waiting.text", { email: me.user?.email ?? me.contract?.email ?? "" })}</Sentence>
+        </Message>
+      );
+    case "file":
+      return <SaveIt order={order} onSaved={onSaved} />;
+    case "done": {
+      const minutes = minutesOf(me);
+      const until = contractDayShort(me.contract?.next_payment_at ?? me.contract?.ends_at, lang);
+      return (
+        <Message icon={CircleCheck} tone="good" title={say("done.title", { plan })} lang={lang}>
+          {minutes && until && (
+            <Sentence>
+              {say(order.notice === "pdf" ? "done.textFile" : "done.text", {
+                minutes: fmtMinutes(minutes.left, lang),
+                date: until,
+              })}
+            </Sentence>
+          )}
+          <Link href="/app/new" className={actionClass("primary")}>
+            <Icon icon={Plus} size={19} />
+            {translate(lang, "app.nav.uploadVideo")}
+          </Link>
+        </Message>
+      );
+    }
+    case "late":
+      return (
+        <Message icon={CalendarX} tone="calm" title={say("late.title")} lang={lang}>
+          <Sentence>{say("late.text")}</Sentence>
+        </Message>
+      );
+    case "over":
+      return (
+        <Message icon={CircleAlert} tone="bad" title={say("over.title")} lang={lang}>
+          <Sentence>{say("over.text", { plan: oldPlan(me) })}</Sentence>
+          <Link href={PLAN_PATH} className={actionClass("primary")}>
+            {translate(lang, "app.errors.tryAgain")}
+          </Link>
+        </Message>
+      );
+  }
+}
+
+/** The plan that holds while a change isn't through. */
+const oldPlan = (me: Me): string => me.contract?.plan_name ?? planName(me.plan);
+
+function Working({ title }: { title: "checking.title" | "changing.title" }) {
+  const { say, lang } = useSay();
+  return (
+    <Message icon={LoaderCircle} tone="work" title={say(title)} lang={lang}>
+      <Sentence>{say("checking.text")}</Sentence>
+    </Message>
+  );
+}
+
+/** A bigger plan whose payment the bank wants approved, or whose card was
+ *  refused: the server doesn't say which, Stripe's page does. */
+function Approve({ order, me, onOver }: { order: Order; me: Me; onOver: () => void }) {
+  const { say, lang } = useSay();
+  const { pay, busy, said } = usePay(onOver);
+  return (
+    <Message icon={CalendarClock} tone="warn" title={say("approve.title")} lang={lang}>
+      <Sentence>
+        {say("approve.text", {
+          plan: order.plan_name,
+          amount: fmtCents(order.due, lang, order.currency),
+          until: say("time", {
+            day: contractDay(order.pay_until, lang),
+            time: contractTime(order.pay_until, lang),
+          }),
+          old: oldPlan(me),
+        })}
+      </Sentence>
+      <ActionButton busy={busy} onClick={pay}>
+        {say("approve.button")}
+      </ActionButton>
+      <ClickFailed said={said} lang={lang} />
+    </Message>
+  );
+}
+
+/** The mail with the contract doesn't come through: whoever has it as a file
+ *  has it (§ 312f BGB), and the plan starts. */
+function SaveIt({ order, onSaved }: { order: Order; onSaved: (order: Order) => Promise<void> }) {
+  const { say, lang } = useSay();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const what = order.kind === "new" ? "Vertrag" : "Tarifwechsel";
+      await onSaved(await saveContract(order.id, `CleoCuts-${what}-${contractToday(Date.parse(order.ordered_at))}`));
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  };
+  return (
+    <Message icon={FileText} tone="warn" title={say("file.title")} lang={lang}>
+      <Sentence>{say("file.text")}</Sentence>
+      <ActionButton busy={busy} onClick={() => void save()}>
+        {!busy && <Icon icon={Download} size={19} />}
+        {say(busy ? "file.busy" : "file.button")}
+      </ActionButton>
+      <ClickFailed said={failed ? say("file.failed") : null} lang={lang} />
+      <After>{say("file.wait")}</After>
+    </Message>
+  );
+}

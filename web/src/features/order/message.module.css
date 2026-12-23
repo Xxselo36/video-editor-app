@@ -1,0 +1,182 @@
+/* A message with its icon and its ways on (./Message): the pages that stand
+   where an order page can't, and the card on top of the account. */
+
+.page,
+.card {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-body);
+}
+.page {
+  position: relative;
+  z-index: 10;
+  flex: 1;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 24px max(16px, env(safe-area-inset-right, 0px)) 32px max(16px, env(safe-area-inset-left, 0px));
+}
+.card {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-1);
+}
+.page:focus,
+.card:focus {
+  outline: none;
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+}
+.tile[data-tone="warn"] {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+.tile[data-tone="good"] {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+}
+.tile[data-tone="bad"] {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+.tile[data-tone="work"] {
+  background: var(--brand-tint);
+  color: var(--brand-hover);
+}
+.tile[data-tone="calm"] {
+  background: var(--surface-2);
+  color: var(--text-body);
+}
+
+.title {
+  margin: 16px 0 0;
+  color: var(--text-strong);
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.page .title {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.card .title {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.say,
+.after {
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.say {
+  margin: 8px 0 0;
+}
+.page .say {
+  font-size: 15.5px;
+}
+.after {
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+.link {
+  color: var(--text-strong);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+.action {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 20px;
+  text-align: center;
+}
+.waiting {
+  position: absolute;
+  top: 0;
+  right: 18px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+}
+.other {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  margin: 8px auto 0;
+  font-weight: 600;
+}
+.other + .after {
+  margin-top: 0;
+  text-align: center;
+}
+
+.wrong {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  column-gap: 6px;
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.wrong > svg {
+  margin-top: 2px;
+}
+.below {
+  margin-top: 10px;
+}
+
+.page :focus-visible,
+.card :focus-visible {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 3px;
+}
+
+.turning {
+  animation: turning 0.9s linear infinite;
+}
+@keyframes turning {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turning {
+    animation: none;
+  }
+}
+
+@media (min-width: 960px) {
+  .page {
+    max-width: 520px;
+    padding: 56px 16px 72px;
+  }
+  .page .title {
+    font-size: 36px;
+  }
+}
