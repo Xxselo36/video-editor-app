@@ -130,17 +130,6 @@ class BillingProviderError(Exception):
         return self.status in (0, 429) or self.status >= 500
 
 
-class AlreadySubscribed(Exception):
-    def __init__(self, portal_url: str | None):
-        super().__init__("already_subscribed")
-        self.portal_url = portal_url
-
-
-class TestersOnly(Exception):
-    """A sandbox key is set (test mode) and the user isn't a billing
-    tester."""
-
-
 _EMAIL_RE = re.compile(r"[^\s@'\"<>(),;:]+@[^\s@'\"<>(),;:]+")
 _KEY_RE = re.compile(r"\b(?:sk|rk|pk|whsec)_[A-Za-z0-9_*]+")
 
@@ -515,12 +504,23 @@ def _store(row: dict[str, Any], why: str | None = None) -> bool:
     return accounts._tx(_do)
 
 
+def _ensure_account(user_id: str) -> None:
+    """The account's row, made when something of Stripe's is the first we
+    hear of it: but never again for an account that was deleted
+    (backend/orders.py delete_account). Its orders are still there, and
+    whoever orders has a row; the last events about its subscription come
+    after the deletion."""
+    if accounts.get_user(user_id) is None and contracts.orders_of(user_id):
+        return
+    accounts.ensure_user(user_id)
+
+
 def store_subscription(sub: dict[str, Any], user_id: str,
                        fetched_at: float) -> bool:
     """Store a Subscription object that came with something else (an
     expanded checkout session, the answer to an update). `fetched_at`:
     when that call STARTED (_sub_row)."""
-    accounts.ensure_user(user_id)
+    _ensure_account(user_id)
     return _store(_sub_row(sub, user_id, fetched_at))
 
 
@@ -743,7 +743,7 @@ def reconcile(now: float | None = None) -> int:
                 user_id = _signed_user_id(sub.get("metadata"))
                 if not user_id:
                     continue
-                accounts.ensure_user(user_id)
+                _ensure_account(user_id)
                 print(f"[billing] reconcile: attached subscription {sid} "
                       f"to {user_id} (signed metadata)", flush=True)
             row = _sub_row(sub, user_id, fetched)
@@ -1143,7 +1143,7 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     if etype == "invoice.paid" and _period_invoice(obj):
         period = _invoice_period_start(obj)
 
-    accounts.ensure_user(user_id)
+    _ensure_account(user_id)
     facts = invoice_facts(obj) if etype == "invoice.paid" else None
     after_end: list[str | None] = []
 
@@ -1237,73 +1237,83 @@ def portal_url(user_id: str, sub: dict[str, Any] | None = None
                            params)["url"]
 
 
-def create_checkout(user: User, plan: str,
-                    client_email: str | None = None) -> str:
-    """Stripe Checkout URL (Managed Payments) for `plan`. Raises KeyError
-    for an unknown plan, TestersOnly in test mode for everyone but the
-    billing testers, AlreadySubscribed when a subscription grants access
-    or can resume billing (paused / unpaid / first payment pending) —
-    also for comp users: plan changes, resuming and card updates go
-    through the portal, a second checkout would bill twice.
-    BillingProviderError on API errors.
+def create_checkout(order: dict[str, Any]) -> dict[str, Any]:
+    """Stripe's payment page (Managed Payments) for an order that was just
+    placed (backend/orders.py place, which has refused everybody who may
+    not order); the Checkout Session, its address in "url". It can be paid
+    until the order's pay_until (docs.stripe.com/api/checkout/sessions/
+    create: expires_at, 30 minutes to 24 hours after its creation).
+    BillingProviderError when Stripe makes none: nobody ever saw the
+    address of one whose answer got lost, so nothing can be paid.
 
     Managed Payments forbids automatic_tax, tax_id_collection,
     payment_method_types / _configuration, customer_update[name|address],
-    shipping options, invoice_creation, subscription_data[default_tax_rates]
-    and adaptive_pricing: Stripe decides those itself."""
-    price = prices()[plan]
-    if accounts.test_mode():
-        # Tester entries that are addresses match the verified primary
-        # address only (accounts._listed): looked up now when stale.
-        identity.resolve(user)
-        if not accounts.is_billing_tester(user.id, user.email):
-            raise TestersOnly()
-    sub = accounts.open_subscription(user.id)
-    if sub is not None:
-        try:
-            url = portal_url(user.id, sub)
-        except (BillingProviderError, KeyError, TypeError) as e:
-            print(f"[billing] portal session failed: "
-                  f"status={getattr(e, 'status', None)}", flush=True)
-            url = None
-        raise AlreadySubscribed(url)
-    sig = checkout_signature(user.id)
+    shipping options, invoice_creation, subscription_data[default_tax_rates],
+    custom_text[submit] and adaptive_pricing: Stripe decides those itself
+    (docs.stripe.com/payments/managed-payments/update-checkout)."""
+    from backend import contract_texts
+    from backend.operator_data import ORDER_PATH
+    user_id, plan = order["user_id"], order["plan"]
+    # The order's id beside our signature: with it the subscription finds
+    # its contract, whoever hears of it first (contracts.follow_tx).
+    ours = {"user_id": user_id, "sig": checkout_signature(user_id),
+            "order": order["id"]}
     params: dict[str, Any] = {
         "mode": "subscription",
         "managed_payments": {"enabled": True},
-        "line_items": [{"price": price, "quantity": 1}],
-        "client_reference_id": user.id,
-        "metadata": {"user_id": user.id, "sig": sig},
-        "subscription_data": {"metadata": {"user_id": user.id, "sig": sig}},
+        "line_items": [{"price": order["price_id"], "quantity": 1}],
+        "client_reference_id": user_id,
+        "metadata": ours,
+        "subscription_data": {"metadata": ours},
+        "locale": "de",
+        "expires_at": int(order["pay_until"]),
         "success_url": f"{_app_url()}/app/account?billing=success",
-        "cancel_url": f"{_app_url()}/pricing",
+        "cancel_url": f"{_app_url()}{ORDER_PATH}?plan={plan}",
     }
-    customer = _customer_id(user.id)
+    if _env("CLEO_CHECKOUT_TERMS_BOX") not in ("0", "false", "no", "off"):
+        # A second net: the order once more, beside a tick box right above
+        # Stripe's button (docs.stripe.com/payments/checkout/
+        # custom-components; needs the terms' address in the Dashboard).
+        params["consent_collection"] = {"terms_of_service": "required"}
+        params["custom_text"] = {"terms_of_service_acceptance": {
+            "message": contract_texts.stripe_terms_box(plan,
+                                                       order["amount"])}}
+    customer = _customer_id(user_id)
     if customer:
         # A returning customer: the same Stripe customer, so the portal
         # shows all of their subscriptions (customer and customer_email
         # exclude each other).
         params["customer"] = customer
     else:
-        email = user_email(user, client_email)
-        if email:
-            params["customer_email"] = email
-    try:
-        return _stripe_request("POST", "/v1/checkout/sessions",
-                               params)["url"]
-    except BillingProviderError as e:
-        if not ("customer" in params and _customer_missing(e)):
-            raise
-    # The stored customer is gone (deleted in the Dashboard, or by a
-    # customer data-deletion request): check out as a new customer.
-    # Logged without Stripe's message, which quotes the id.
-    print("[billing] checkout: stored Stripe customer no longer exists — "
-          "retrying with the e-mail", flush=True)
-    del params["customer"]
-    email = user_email(user, client_email)
-    if email:
-        params["customer_email"] = email
-    return _stripe_request("POST", "/v1/checkout/sessions", params)["url"]
+        params["customer_email"] = order["email"]
+    attempt, repeated = 1, False
+    while True:
+        try:
+            return _stripe_request("POST", "/v1/checkout/sessions", params,
+                                   key=request_key("order", order["id"],
+                                                   attempt))
+        except BillingProviderError as e:
+            if e.status in (0, 409) and not repeated:
+                # No answer, or the first call still runs: the same key
+                # gives the session that may have been made.
+                repeated = True
+                continue
+            if "customer" in params and _customer_missing(e):
+                # The stored customer is gone (deleted in the Dashboard, or
+                # by a customer data-deletion request): as a new customer.
+                # Logged without Stripe's message, which quotes the id.
+                print("[billing] checkout: stored Stripe customer no longer "
+                      "exists — retrying with the e-mail", flush=True)
+                del params["customer"]
+                params["customer_email"] = order["email"]
+            elif ("expires_at" in params and e.status == 400
+                    and "(param expires_at)" in e.detail):
+                # Our clock is ahead of Stripe's: 24 hours is its default,
+                # and the minute loop ends the page at pay_until anyway.
+                del params["expires_at"]
+            else:
+                raise
+            attempt, repeated = attempt + 1, False
 
 
 def _customer_missing(e: BillingProviderError) -> bool:

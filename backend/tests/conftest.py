@@ -272,7 +272,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 os.environ["SENTRY_DSN"] = ""
 import backend.main as M  # noqa: E402
 from backend import accounts, auth, billing, db, provider_keys  # noqa: E402
-from backend import mailer  # noqa: E402
+from backend import mailer, terms_text  # noqa: E402
 from backend.jobs import store  # noqa: E402
 # Stripe and the mail service, and what else the tests of orders and
 # contracts share (the names tests import from here are among them).
@@ -734,6 +734,8 @@ def shop(monkeypatch, billing_on, mail_api, operator_set):
     monkeypatch.setenv("CLEO_STORAGE_RULE", "on")
     monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
     monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
+    # The terms' last open point: a page the web app doesn't have yet.
+    monkeypatch.setattr(terms_text, "DATA_PAGE", "/data")
     return SimpleNamespace(stripe=billing_on, mail=mail_api)
 
 

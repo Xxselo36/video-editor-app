@@ -86,6 +86,14 @@ def plan_minutes(plan: str) -> int:
     return int(PLAN_MINUTES[plan])
 
 
+def order_label(order: dict[str, Any]) -> str:
+    """An order by its name: "CleoCuts Pro, bestellt am 15. Dezember 2026",
+    a change "Wechsel zu CleoCuts Studio, bestellt am …"."""
+    lead = "" if order["kind"] == "new" else "Wechsel zu "
+    return (f"{lead}CleoCuts {PLAN_NAMES[order['plan']]}, bestellt am "
+            f"{german_day(order['ordered_at'])}")
+
+
 def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
@@ -194,6 +202,8 @@ SELLER = ("Link verkauft dir das Abo in unserem Auftrag, bucht den Preis in "
           "eigenem Namen ab und stellt dir die Rechnung aus.")
 SELLER_NAME = ("Sold through Link, LLC, kurz Link, ein Unternehmen von "
                "Stripe (USA).")
+# How the charge begins on a bank statement.
+STATEMENT = "LINK.COM*"
 DEFECTS = ("Für CleoCuts gilt das gesetzliche Gewährleistungsrecht für "
            "digitale Dienstleistungen.")
 UPDATES = "Auch für die Sicherheit, solange dein Vertrag läuft."
