@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 import pytest
 
 import backend.main as M
-from backend import access, accounts, errors, exports
+from backend import access, accounts, billing, contracts, errors, exports
 from backend import doc as D
 from backend import guard as G
 from backend import storage
@@ -354,6 +354,92 @@ def test_a_beta_grant_on_top_of_a_plan_adds_its_minutes(spent,
     assert _check("user_a") is None
     spent("user_a", 0.01, ago=2 * DAY)
     assert _check("user_a").scope == "month"
+
+
+# The dearest honest footage, three exports of every video included, in
+# USD per uploaded minute (texts-rules.md 7, no. 4).
+_DEAREST = 0.110
+
+
+@pytest.mark.parametrize("plan,day", [
+    ("starter", 9.90), ("pro", 26.40), ("studio", 69.30)])
+def test_a_customer_can_use_a_whole_month_in_one_day(
+        spent, billing_on, add_contract, plan, day):
+    """What we sell must not be stopped: all minutes with 3 exports each
+    in one day, and the next month's within the same 30 days."""
+    add_contract("user_a", plan)
+    minutes = accounts.PLAN_MINUTES[plan]
+    assert G.budgets(minutes, access.paid_minutes("user_a")) == (
+        pytest.approx(day), pytest.approx(2 * day))
+    spent("user_a", minutes * _DEAREST - 0.01, ago=3600)
+    assert _check("user_a") is None
+    spent("user_a", 0.02, ago=60)
+    assert _check("user_a").scope == "day"
+    store._truncate_spend_for_tests()
+    for days in (20, 2):
+        spent("user_a", minutes * _DEAREST - 0.01, ago=days * DAY)
+    assert _check("user_a") is None
+    spent("user_a", 0.02, ago=60)
+    assert _check("user_a").scope == "month"
+
+
+def test_after_two_changes_in_a_day_it_is_the_biggest_plans(
+        spent, billing_on, add_contract):
+    """90, 150 more and 390 more minutes are 630: one Studio month."""
+    add_contract("user_a", "studio")
+    spent("user_a", 630 * _DEAREST - 0.01, ago=3600)
+    assert _check("user_a") is None
+
+
+def test_only_what_is_paid_for_has_the_higher_factors(monkeypatch,
+                                                      billing_on,
+                                                      add_contract):
+    """Testers, comp and test plans keep theirs; a grant beside a plan
+    adds its own; the settings reach one kind only."""
+    accounts.set_test_plan("user_b", "studio")
+    monkeypatch.setenv("CLEO_COMP_USERS", "user_c")
+    for user in ("user_b", "user_c", "nobody"):
+        assert access.paid_minutes(user) == 0
+    add_contract("user_a", "pro")
+    assert access.paid_minutes("user_a") == 240
+    assert G.budgets(540, 240) == (pytest.approx(22.5 + 26.4),
+                                   pytest.approx(45 + 52.8))
+    monkeypatch.setenv("CLEO_GUARD_DAY_FACTOR_PAID", "2")
+    monkeypatch.setenv("CLEO_GUARD_MONTH_FACTOR_PAID", "0")
+    assert G.budgets(240, 240) == (pytest.approx(48), None)
+    assert G.budgets(240) == (pytest.approx(18), pytest.approx(36))
+    assert G.user_spend("user_a")["day_budget_usd"] == 48
+
+
+@pytest.mark.parametrize("reason,minutes", [
+    ("stripe", 240), ("withdrawn", 0), ("refunded", 0)])
+def test_a_contract_that_ended_can_finish_its_videos(
+        monkeypatch, billing_on, add_contract, clock, reason, minutes):
+    """The exports were paid with the upload; not after a withdrawal."""
+    monkeypatch.setattr(access, "gate", lambda: "on")
+    sub = add_contract("user_a", "pro")["subscription_id"]
+    billing_on.subs[sub]["status"] = "canceled"
+    billing.store_subscription(billing_on.subs[sub], "user_a", clock.now + 1)
+    contracts_end(sub, reason, clock.now)
+    assert accounts.entitlement("user_a") is None
+    assert access.allowance_minutes("user_a") == minutes
+    assert access.paid_minutes("user_a") == minutes
+    clock.forward(days=61)
+    assert access.allowance_minutes("user_a") == 0
+    monkeypatch.delenv("STRIPE_SECRET_KEY")
+    clock.forward(days=-61)
+    assert access.allowance_minutes("user_a") == 0
+
+
+def contracts_end(sub, reason, now):
+    """The end with `reason`, whatever the stored copy already said."""
+    accounts._tx(lambda c: c.execute(
+        "UPDATE contracts SET end_reason = ? WHERE subscription_id = ?",
+        (reason, sub)))
+    if reason != "stripe":
+        for order in contracts.orders_of("user_a"):
+            contracts.order_move(order["id"], "done", "closed",
+                                 end_reason=reason)
 
 
 def test_what_never_counts(spent):

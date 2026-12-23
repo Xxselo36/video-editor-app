@@ -60,6 +60,7 @@ backend/admin_api.py code against:
                                "signed in, no access" (D3)
   identity_unknown(user_id)    wanted, but never read yet (Clerk fails)
   allowance_minutes(user_id)   the cost guard's monthly minutes M (D6)
+  paid_minutes(user_id)        and how many of them are paid for
   budget_scope(user_id)        whose spend those budgets count (the
                                accounts of one beta grant share them)
   key_accounts(email_norm)     the accounts verified with one address
@@ -100,7 +101,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from backend import accounts, billing, errors, identity
+from backend import accounts, billing, contracts, errors, identity
 from backend.accounts import BetaGrant, Entitlement  # noqa: F401 (re-exported)
 from backend.auth import (SERVICE_USER, User, anon_claim_until,
                           anon_claims_open, auth_enabled, test_auth_enabled)
@@ -273,6 +274,42 @@ def check(user: User | None, action: str) -> None:
         _record_shadow(user, action, refusal.status_code, _code_of(refusal))
         return
     raise refusal
+
+
+def check_video(user: User | None, action: str, job_id: str) -> None:
+    """check() for work on a video that is there already: an export
+    ("render") or a span ("span"). Its exports were paid with its upload,
+    so with orders and contracts they outlive the plan (terms, section 8);
+    an upload doesn't (POST /jobs and the upload routes ask check)."""
+    if (user is not None and gate() != "off"
+            and _paid_with_upload(user.id, job_id)):
+        return
+    check(user, action)
+
+
+def _paid_with_upload(user_id: str, job_id: str) -> bool:
+    """Was this video uploaded on a paid plan's minutes? Its exports are
+    paid for then, also after the contract has ended, but not when the
+    order that was in force was withdrawn or paid back."""
+    if not billing.enabled():
+        return False
+    row = accounts.get_usage(job_id)
+    if (row is None or row["user_id"] != user_id or row["refunded"]
+            or float(row["seconds_billed"] or 0) <= row["beta_seconds"]):
+        return False
+    at = float(row["created_at"])
+    # The orders that had started by then, the last one first: a change of
+    # plan takes the place of what was before it.
+    before = [o for o in contracts.orders_of(user_id)
+              if o["active_at"] is not None and o["active_at"] <= at]
+    if not before:
+        return False
+    order = max(before, key=lambda o: o["active_at"])
+    contract = contracts.contract_get(order["subscription_id"])
+    return (order["end_reason"] not in contracts.UNDONE
+            and contract is not None
+            and contract["end_reason"] not in contracts.UNDONE
+            and (contract["ended_at"] is None or at < contract["ended_at"]))
 
 
 def record_shadow(user: User | None, action: str, status: int,
@@ -481,7 +518,44 @@ def allowance_minutes(user_id: str) -> float | None:
         if ent.beta is not None:
             minutes += ent.beta.minutes
         return float(minutes)
-    return 0.0 if gate() == "on" else accounts.beta_minutes()
+    ended = _ended_minutes(user_id)
+    return ended if gate() == "on" else max(ended, accounts.beta_minutes())
+
+
+# How long the videos of an ended contract can still be exported at most:
+# 30 days from the upload, and 30 more after the end (texts-rules.md 7,
+# no. 3).
+_FINISH_DAYS = 60
+
+
+def _ended_minutes(user_id: str) -> float:
+    """The minutes of the plan an ended contract had last, while its videos
+    may still be finished (check_video): their exports were paid with the
+    upload, and without an allowance the guard would hold them to nothing
+    at all or refuse them. 0 when the paid month was undone (withdrawn,
+    refunded), and always while billing is off."""
+    if not billing.enabled():
+        return 0.0
+    last = accounts.last_contract(user_id)
+    if (last is None or last["ended_at"] is None
+            or last["end_reason"] in contracts.UNDONE
+            or time.time() - last["ended_at"] > _FINISH_DAYS * 86400):
+        return 0.0
+    return accounts.PLAN_MINUTES.get(last["plan"] or "", 0.0)
+
+
+def paid_minutes(user_id: str) -> float:
+    """The part of allowance_minutes that is paid for (a subscription's; no
+    comp plan, no beta grant): the cost guard holds it to factors of its
+    own (backend/guard.py day_factor_paid)."""
+    if user_id == SERVICE_USER.id or is_owner_id(user_id):
+        return 0.0
+    ent = accounts.entitlement(user_id)
+    if ent is None:
+        return _ended_minutes(user_id)
+    if ent.unlimited or ent.source != "subscription" or not ent.plan:
+        return 0.0
+    return float(accounts.PLAN_MINUTES.get(ent.plan, 0.0))
 
 
 @dataclass(frozen=True)
@@ -496,9 +570,15 @@ class BudgetScope:
               share the budget those minutes stand for: one person, one
               budget, however many accounts.
     grant:    the running beta grant, if any: its months bound the
-              budgets' windows (day_from, month_from)."""
+              budgets' windows (day_from, month_from).
+    paid:     the starts of the paid months of the account's running plan,
+              oldest first: the one before the month that runs, that one,
+              and the next (when none was paid or none comes: left out).
+              Empty before the first renewal: a plan bought, withdrawn and
+              bought again on one day is no new budget."""
     accounts: tuple[str, ...]
     grant: BetaGrant | None = None
+    paid: tuple[float, ...] = ()
 
     def _starts(self, t: float) -> tuple[float, float | None]:
         """(start of the grant month `t` is in, start of the one before
@@ -513,11 +593,16 @@ class BudgetScope:
         time `t`: the start of the grant month `t` is in, once the grant
         has renewed (new minutes, a new day: an honest account that used
         a whole month on its last day uses the next one's at once). None
-        in the grant's first month and without a grant."""
+        in the grant's first month and without a grant. A plan's paid months
+        do the same: whoever paid for the next month may use it right
+        after the last one. With both the later start counts (the
+        ceilings hold what that adds)."""
+        plan = max((p for p in self.paid[1:] if p <= t), default=None)
         if self.grant is None:
-            return None
+            return plan
         start, _ = self._starts(t)
-        return start if start > self.grant.activated_at else None
+        beta = start if start > self.grant.activated_at else None
+        return max((s for s in (beta, plan) if s is not None), default=None)
 
     def month_from(self, t: float) -> float | None:
         """The 30-day budget's window never reaches back before this:
@@ -525,15 +610,18 @@ class BudgetScope:
         on (there: the activation) — at most two grant months count (a
         28-day month would let 30 days hold three; spend from before the
         activation counts in the first month only). None in the first
-        month and without a grant."""
+        month and without a grant. A plan's paid months do the same."""
+        began = [p for p in self.paid if p <= t]
+        plan = began[-2] if len(began) > 1 else None
         if self.grant is None:
-            return None
-        return self._starts(t)[1]
+            return plan
+        beta = self._starts(t)[1]
+        return max((s for s in (beta, plan) if s is not None), default=None)
 
     def renewals(self, now: float, until: float) -> list[float]:
-        """The grant's month starts after `now`, up to `until` (the
-        windows' starts move there: guard's resets_at)."""
-        out: list[float] = []
+        """The grant's and the plan's month starts after `now`, up to
+        `until` (the windows' starts move there: guard's resets_at)."""
+        out = [p for p in self.paid if now < p <= until]
         if self.grant is None:
             return out
         t = now
@@ -561,7 +649,29 @@ def budget_scope(user_id: str, now: float | None = None) -> BudgetScope:
         shared.update(accounts.grant_accounts(grant.id))
         shared.update(key_accounts(grant.email_norm))
     shared.discard(user_id)
-    return BudgetScope((user_id, *sorted(shared)), grant)
+    paid = (_paid_months(user_id) if ent is not None and ent.plan
+            and ent.source == "subscription" and not ent.unlimited else ())
+    return BudgetScope((user_id, *sorted(shared)), grant, paid)
+
+
+def _paid_months(user_id: str) -> tuple[float, ...]:
+    """BudgetScope.paid of an account whose plan is in force."""
+    last = accounts.last_contract(user_id)
+    if last is None or not last["period_start"] or not last["period_end"]:
+        return ()
+    start, end = last["period_start"], last["period_end"]
+    if start <= last["created_at"] + 86400:
+        return ()               # the first month
+    # The month before began where the contract's months do: one from the
+    # 31st began on 31 January, not on the 28th. After a change of plan
+    # they begin on another day.
+    created, n = last["created_at"], 1
+    while accounts.add_months(created, n) < start - 86400:
+        n += 1
+    before = (accounts.add_months(created, n - 1)
+              if abs(accounts.add_months(created, n) - start) <= 86400
+              else max(created, accounts.add_months(start, -1)))
+    return (before, start, *(() if last["ends_at"] else (end,)))
 
 
 # key_accounts(): the verified addresses' keys → their accounts, as this

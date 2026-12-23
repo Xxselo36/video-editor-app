@@ -103,6 +103,11 @@ from backend import accounts, auth, billing, costs, db, media, observability
 # Phase 2 (backend plan §5): who may start paid work, the per-account
 # cost guard, the owner's admin API.
 from backend import access, admin_api, guard  # noqa: E402
+# Phase 3, behind the billing switch: ordering, changing and ending a
+# contract, and the owner's side of it.
+from backend import (admin_accounts, admin_contracts,  # noqa: E402
+                     admin_credits, change_api, contract_api, contract_loop,
+                     orders, orders_api)
 from backend import doc as edit_doc  # noqa: E402
 from backend import captions_v2  # noqa: E402
 from backend import font_subset  # noqa: E402
@@ -1149,6 +1154,7 @@ async def lifespan(app_: FastAPI):
               f"({auth.production()})", flush=True)
     if billing.enabled() and not queue:
         threading.Thread(target=billing.reconcile_loop, daemon=True).start()
+        threading.Thread(target=contract_loop.loop, daemon=True).start()
     yield
     if queue and _LEADER is not None:
         # SHUTDOWN: no new dispatches; running local tasks get the grace
@@ -4425,6 +4431,9 @@ class _QueueOps:
             task_leader.Periodic("media GC", _GC_TICK_S, run_media_gc),
             task_leader.Periodic("billing reconcile", billing._SYNC_EVERY_S,
                                  _reconcile_once, first_s=60.0),
+            task_leader.Periodic("contracts", contract_loop.PERIOD_S,
+                                 contract_loop.run_once,
+                                 first_s=contract_loop.PERIOD_S),
             task_leader.Periodic("queue stats", 300.0, _queue_stats_log,
                                  first_s=300.0),
         ]
@@ -6345,7 +6354,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     refusal = _doc_state_refusal(job)
     if refusal is not None:
         raise refusal
-    access.check(user, "span")
+    access.check_video(user, "span", job_id)
     try:
         span = span_tx.parse(payload, job.duration)
     except span_tx.SpanError as e:
@@ -6769,6 +6778,10 @@ def me(user: User | None = Depends(current_user)):
         out["subscription"] = accounts.subscription_public(sub)
         if ent is not None:
             out["comp"] = ent.source == "comp"
+        # Phase 3: the account's order and contract. Never fails the
+        # answer: the editor's media token is in it, too.
+        out.update(billing._guarded(
+            "me", lambda: orders.me_fields(user, ent)) or {})
     out.update(access.me_fields(user, ent))
     return out
 
@@ -6880,31 +6893,11 @@ def billing_config():
 
 @app.post("/billing/checkout")
 def billing_checkout(payload: dict, user: User = Depends(require_user)):
-    """{plan} → {url} of a Stripe Checkout session (Managed Payments).
-    409 already_subscribed (with a portal_url, null when no portal
-    session could be made) when a subscription already grants access —
-    plan changes happen in the customer portal."""
+    """The way to pay before there were orders. It would sell a plan without
+    a contract, so it only says where to go now: 409 order_required (GET
+    /billing/order, then POST /billing/orders)."""
     _require_billing()
-    plan = str(payload.get("plan") or "").strip().lower()
-    if user.is_service or plan not in billing.prices():
-        raise HTTPException(400, "unknown_plan")
-    client_email = payload.get("email")
-    client_email = (client_email.strip()[:254]
-                    if isinstance(client_email, str) else None)
-    try:
-        url = billing.create_checkout(user, plan, client_email=client_email)
-    except billing.TestersOnly:
-        raise HTTPException(403, {"code": "test_mode_testers_only"})
-    except billing.AlreadySubscribed as e:
-        raise HTTPException(409, {"code": "already_subscribed",
-                                  "portal_url": e.portal_url})
-    except (billing.BillingProviderError, KeyError, TypeError) as e:
-        # (never the message: Stripe's answer about a checkout that
-        # carried the customer's e-mail)
-        print(f"[billing] checkout failed: {type(e).__name__} "
-              f"status={getattr(e, 'status', None)}", flush=True)
-        raise HTTPException(502, "checkout_failed")
-    return {"url": url}
+    raise HTTPException(409, "order_required")
 
 
 @app.get("/billing/portal")
@@ -6950,7 +6943,9 @@ async def billing_webhook(request: Request):
               flush=True)
         observability.capture(e, phase="billing_webhook")
         raise HTTPException(500, "webhook processing failed")
-    print(f"[billing] webhook {event}: {result}", flush=True)
+    # Without the subscription's id: the log names nobody's objects.
+    said = {k: v for k, v in result.items() if k != "subscription"}
+    print(f"[billing] webhook {event}: {said}", flush=True)
     return {"ok": True, **result}
 
 
@@ -7425,6 +7420,12 @@ def admin_sentry_test(x_admin_token: str = Header(default="")):
 # The owner's admin API (backend/admin_api.py: the dashboard's overview,
 # beta list, users, videos), behind the owner's sign-in or the token.
 app.include_router(admin_api.router)
+# Orders, changes of plan, cancelling and withdrawing, and the owner's side
+# of them: 404 billing_disabled on every route while billing is off
+# (backend/contract_deps.py).
+for _part in (orders_api, change_api, contract_api, admin_contracts,
+              admin_credits, admin_accounts):
+    app.include_router(_part.router)
 
 
 @app.delete("/jobs/{job_id}")
@@ -8932,9 +8933,15 @@ class _ExportRules:
 
     def none_left(self, job: Job) -> ApiRefusal | None:
         """409 export_limit: the video has had all its exports."""
-        if self.limit is None or exports.exports_done(job) < self.limit:
+        limit = self.limit_of(job)
+        if limit is None or exports.exports_done(job) < limit:
             return None
-        return ApiRefusal(409, "export_limit", limit=self.limit)
+        return ApiRefusal(409, "export_limit", limit=limit)
+
+    def limit_of(self, job: Job) -> int | None:
+        """`limit` for this video: more where the owner gave one back."""
+        return (None if self.limit is None
+                else exports.exports_allowed(job, self.limit))
 
     def too_long(self, job: Job, disabled_cuts: list) -> ApiRefusal | None:
         """400 timeline_too_long: the finished video would play longer
@@ -8969,7 +8976,7 @@ def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
     job's exports: how many a video of the caller's gets and how many this
     one has left (both None when no limit holds for the caller: accounts
     off, the owner, …), and what the export sheet needs."""
-    limit = _ExportRules(user).limit
+    limit = _ExportRules(user).limit_of(job)
     try:
         ready = exports.spec_ready(job, captions_v2.style_for(job))
     except Exception:
@@ -9025,7 +9032,7 @@ def _render_caps(job: Job, user: User | None) -> None:
     cap: below it a project already analysed can still be finished), with
     the per-account guard on also 429 usage_limit."""
     rules = _ExportRules(user)
-    day = exports.max_renders_per_job_day(rules.limit if rules.binding
+    day = exports.max_renders_per_job_day(rules.limit_of(job) if rules.binding
                                           else None)
     if (day and len(exports.recent_renders(job.render_times)) >= day
             and not access.is_owner(user)):
@@ -9486,7 +9493,7 @@ def post_render(job_id: str, payload: dict,
     # Paid work needs access when it starts (D9): every export, the
     # instant one of a speculative render too (the access gate: 403
     # no_access, backend/access.py).
-    access.check(user, "render")
+    access.check_video(user, "render", job_id)
     rules = _ExportRules(user)
     rules.meet(rules.none_left(job), "render")
     # UX11 rules only for the v2 export sheet; without the marker the

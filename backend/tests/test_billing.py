@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import backend.main as M
-from backend import accounts, billing, pipeline
+from backend import accounts, billing, contract_texts, contracts, pipeline
 from backend.jobs import DEFAULT_PLAN, store
 from conftest import add_sub, analysis_result
 
@@ -569,17 +569,16 @@ _MP_FORBIDDEN = ("automatic_tax", "tax_id_collection", "payment_method_types",
                  "subscription_data[application_fee_percent]")
 
 
-def test_checkout(client, billing_on, bearer, monkeypatch):
+def test_checkout(client, shop, click, bearer, monkeypatch):
     monkeypatch.setenv("CLEO_APP_URL", "https://app.example/")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
     monkeypatch.setenv("CLEO_BILLING_TESTERS", "user_a")
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "starter", "email": "typed@example.com"})
+    r = click(plan="starter")
     assert r.status_code == 200, r.text
-    assert r.json() == {"url": billing_on.checkout_url}
-    call = billing_on.calls[-1]
-    assert (call.method, call.path) == ("POST", "/v1/checkout/sessions")
+    assert r.json()["url"] == shop.stripe.checkout_url
+    [call] = shop.stripe.posts("/v1/checkout/sessions")
     sig = billing.checkout_signature("user_a")
+    order = contracts.order_get(r.json()["order"]["id"])
     assert call.params == {
         "mode": "subscription",
         "managed_payments[enabled]": "true",
@@ -588,51 +587,70 @@ def test_checkout(client, billing_on, bearer, monkeypatch):
         "client_reference_id": "user_a",
         "metadata[user_id]": "user_a",
         "metadata[sig]": sig,
+        "metadata[order]": order["id"],
         "subscription_data[metadata][user_id]": "user_a",
         "subscription_data[metadata][sig]": sig,
+        "subscription_data[metadata][order]": order["id"],
+        "locale": "de",
+        "expires_at": str(int(order["ordered_at"] + 86400)),
+        "consent_collection[terms_of_service]": "required",
+        "custom_text[terms_of_service_acceptance][message]":
+            contract_texts.stripe_terms_box("starter", 1199),
         "success_url": "https://app.example/app/account?billing=success",
-        "cancel_url": "https://app.example/pricing",
-        "customer_email": "typed@example.com",
+        "cancel_url": "https://app.example/pricing/order?plan=starter",
+        "customer_email": "lena@example.com",
     }
     assert not [k for k in call.params
                 if k.startswith(_MP_FORBIDDEN)]
+    # Stripe's own tick box can be left out, should it look wrong.
+    monkeypatch.setenv("CLEO_CHECKOUT_TERMS_BOX", "0")
+    assert click(plan="starter").status_code == 200
+    params = shop.stripe.last("/v1/checkout/sessions").params
+    assert not [k for k in params if k.startswith(("consent", "custom_"))]
+    # The way to pay from before there were orders sells nothing any more.
+    r = client.post("/billing/checkout", headers=bearer(),
+                    json={"plan": "starter"})
+    assert (r.status_code, r.json()["code"]) == (409, "order_required")
+    assert len(shop.stripe.posts("/v1/checkout/sessions")) == 2
 
 
-def test_checkout_reuses_the_stripe_customer(client, billing_on, bearer):
+def test_checkout_reuses_the_stripe_customer(client, shop, click):
     """A returning customer checks out as the same Stripe customer
     (customer and customer_email exclude each other)."""
     add_sub("sub_old", status="expired", customer_id="cus_old")
     add_sub("sub_sandbox", status="expired", customer_id="cus_sandbox",
             test_mode=1, created_at=time.time())
     accounts.ensure_user("user_a", "a@example.com")
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "pro"})
+    r = click()
     assert r.status_code == 200
-    params = billing_on.last("/v1/checkout/sessions").params
+    params = shop.stripe.last("/v1/checkout/sessions").params
     assert params["customer"] == "cus_old"  # not the sandbox one
     assert "customer_email" not in params
-    # No customer, no e-mail: neither is sent.
-    r = client.post("/billing/checkout", headers=bearer("user_new"),
-                    json={"plan": "pro"})
-    assert r.status_code == 200
-    params = billing_on.last("/v1/checkout/sessions").params
-    assert "customer" not in params and "customer_email" not in params
+    # No customer: the address. No address either: no order, because its
+    # contract couldn't be confirmed.
+    assert click("user_new", email="new@example.com").status_code == 200
+    params = shop.stripe.last("/v1/checkout/sessions").params
+    assert "customer" not in params
+    assert params["customer_email"] == "new@example.com"
+    n = len(shop.stripe.calls)
+    r = click("user_nobody", email=None)
+    assert (r.status_code, r.json()["code"]) == (409, "email_missing")
+    assert len(shop.stripe.calls) == n
+    assert contracts.orders_of("user_nobody") == []
 
 
-def test_checkout_survives_a_deleted_stripe_customer(client, billing_on,
-                                                     bearer, capsys):
+def test_checkout_survives_a_deleted_stripe_customer(client, shop, click,
+                                                     capsys):
     """The stored customer was deleted (Dashboard clean-up, a customer
     data-deletion request): Stripe says resource_missing, so the checkout
     is made again once, as a new customer with the e-mail."""
     add_sub("sub_old", status="expired", customer_id="cus_gone")
     accounts.ensure_user("user_a", "a@example.com")
-    billing_on.deleted_customers.add("cus_gone")
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "pro"})
+    shop.stripe.deleted_customers.add("cus_gone")
+    r = click()
     assert r.status_code == 200, r.text
-    assert r.json() == {"url": billing_on.checkout_url}
-    posts = [c for c in billing_on.calls
-             if c.path == "/v1/checkout/sessions"]
+    assert r.json()["url"] == shop.stripe.checkout_url
+    posts = shop.stripe.posts("/v1/checkout/sessions")
     assert len(posts) == 2
     assert posts[0].params["customer"] == "cus_gone"
     assert "customer" not in posts[1].params
@@ -642,13 +660,12 @@ def test_checkout_survives_a_deleted_stripe_customer(client, billing_on,
     out = capsys.readouterr().out
     assert "no longer exists" in out and "cus_gone" not in out
     # Any other refusal is not retried.
-    billing_on.deleted_customers.clear()
-    billing_on.down = True
-    n = len(billing_on.calls)
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "pro"})
+    shop.stripe.deleted_customers.clear()
+    shop.stripe.down = True
+    n = len(shop.stripe.calls)
+    r = click("user_b")
     assert r.status_code == 502
-    assert len(billing_on.calls) == n + 1
+    assert len(shop.stripe.calls) == n + 1
 
 
 def test_only_a_missing_customer_triggers_the_fallback():
@@ -667,114 +684,122 @@ def test_only_a_missing_customer_triggers_the_fallback():
         500, "api_error/-: No such customer (param customer)"))
 
 
-def test_checkout_prefers_clerk_email(client, billing_on, bearer,
-                                      monkeypatch):
+def test_checkout_prefers_clerk_email(client, shop, click, monkeypatch):
     monkeypatch.setattr(billing, "clerk_email", lambda uid: "real@example.com")
-    client.post("/billing/checkout", headers=bearer(),
-                json={"plan": "pro", "email": "typed@example.com"})
-    params = billing_on.last("/v1/checkout/sessions").params
+    r = click(email=None)
+    assert r.status_code == 200
+    params = shop.stripe.last("/v1/checkout/sessions").params
     assert params["customer_email"] == "real@example.com"
     assert accounts.get_user("user_a")["email"] == "real@example.com"
+    # What a browser sends along is never taken for the address.
+    assert shop.mail.last().to == "real@example.com"
 
 
-def test_checkout_refused_when_subscribed(client, billing_on, bearer):
+def test_checkout_refused_when_subscribed(client, shop, click):
     add_sub("sub_1", plan="starter")
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "pro"})
+    r = click()
     assert r.status_code == 409
     assert r.json()["detail"] == {
         "code": "already_subscribed",
         "portal_url": "https://billing.stripe.com/p/session/cus_1"}
-    assert "/v1/checkout/sessions" not in billing_on.paths()
+    assert "/v1/checkout/sessions" not in shop.stripe.paths()
     # Portal session refused: still 409, the web then calls /billing/portal.
-    billing_on.portal_down = True
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "pro"})
+    shop.stripe.portal_down = True
+    r = click()
     assert r.status_code == 409
     assert r.json()["detail"] == {"code": "already_subscribed",
                                   "portal_url": None}
-    assert "/v1/checkout/sessions" not in billing_on.paths()
+    assert "/v1/checkout/sessions" not in shop.stripe.paths()
 
 
-def test_test_mode_checkout_is_for_testers_only(client, billing_on, bearer,
+def test_checkout_refused_when_subscribed_meanwhile(client, shop, click,
+                                                    bearer):
+    """The page was loaded before, the click comes after: refused as the
+    page is."""
+    page = client.get("/billing/order?plan=pro", headers=bearer()).json()
+    add_sub("sub_1", plan="starter")
+    r = client.post("/billing/orders", headers=bearer(), json={
+        "plan": "pro", "version": page["version"], "token": "t" * 20,
+        "ticks": {t["key"]: True for t in page["ticks"]}})
+    assert (r.status_code, r.json()["code"]) == (409, "already_subscribed")
+    assert "/v1/checkout/sessions" not in shop.stripe.paths()
+
+
+def test_test_mode_checkout_is_for_testers_only(client, shop, click,
                                                fake_clerk, monkeypatch):
     """With a sandbox key, the public must not get a plan for the public
     test card number."""
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_dummy")
     assert client.get("/billing/config").json()["test_mode"] is True
-    r = client.post("/billing/checkout", headers=bearer("user_stranger"),
-                    json={"plan": "pro"})
+    fake_clerk.set("user_stranger", "stranger@example.com")
+    r = click("user_stranger", email=None)
     assert r.status_code == 403
     assert r.json()["detail"] == {"code": "test_mode_testers_only"}
-    assert "/v1/checkout/sessions" not in billing_on.paths()
+    assert "/v1/checkout/sessions" not in shop.stripe.paths()
     monkeypatch.setenv("CLEO_BILLING_TESTERS", "owner@example.com")
     # An address entry matches the verified primary address only, read
     # from Clerk at the checkout (backend/identity.py) — not an
     # unverified one.
     fake_clerk.set("user_unverified", "owner@example.com", verified=False)
-    assert client.post("/billing/checkout", headers=bearer("user_unverified"),
-                       json={"plan": "pro"}).status_code == 403
+    assert click("user_unverified", email=None).status_code == 403
     fake_clerk.set("user_owner", "owner@example.com")
-    assert client.post("/billing/checkout", headers=bearer("user_owner"),
-                       json={"plan": "pro"}).status_code == 200
+    assert click("user_owner", email=None).status_code == 200
     monkeypatch.setenv("CLEO_COMP_USERS", "user_friend")
-    assert client.post("/billing/checkout", headers=bearer("user_friend"),
-                       json={"plan": "pro"}).status_code == 200
+    fake_clerk.set("user_friend", "friend@example.com")
+    assert click("user_friend", email=None).status_code == 200
     # Live key: everyone.
     monkeypatch.setenv("STRIPE_SECRET_KEY", "rk_live_dummy")
-    assert client.post("/billing/checkout", headers=bearer("user_stranger"),
-                       json={"plan": "pro"}).status_code == 200
+    assert click("user_stranger", email=None).status_code == 200
 
 
-def test_comp_user_with_subscription_cannot_buy_twice(client, billing_on,
-                                                      bearer, monkeypatch):
+def test_comp_user_with_subscription_cannot_buy_twice(client, shop, click,
+                                                      monkeypatch):
     monkeypatch.setenv("CLEO_COMP_USERS", "user_a")
     add_sub("sub_1", plan="pro")
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "starter"})
+    r = click(plan="starter")
     assert r.status_code == 409
     assert r.json()["detail"] == {
         "code": "already_subscribed",
         "portal_url": "https://billing.stripe.com/p/session/cus_1"}
-    assert "/v1/checkout/sessions" not in billing_on.paths()
+    assert "/v1/checkout/sessions" not in shop.stripe.paths()
 
 
 @pytest.mark.parametrize("status,blocked", [
     ("paused", True), ("unpaid", True), ("expired", False)])
-def test_paused_or_unpaid_subscription_blocks_checkout(client, billing_on,
-                                                       bearer, status,
-                                                       blocked):
+def test_paused_or_unpaid_subscription_blocks_checkout(client, shop, click,
+                                                       status, blocked):
     """Resuming / fixing the card goes through the portal — a second
     checkout would bill twice once the old one comes back. (Stripe's
     incomplete is stored as unpaid.)"""
     add_sub("sub_old", plan="pro", status=status, customer_id="cus_old")
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "pro"})
+    r = click()
     if blocked:
         assert r.status_code == 409
         assert r.json()["detail"]["portal_url"] == \
             "https://billing.stripe.com/p/session/cus_old"
     else:
         assert r.status_code == 200
-        assert billing_on.last("/v1/checkout/sessions").params[
+        assert shop.stripe.last("/v1/checkout/sessions").params[
             "customer"] == "cus_old"
 
 
-def test_checkout_errors(client, billing_on, bearer, monkeypatch, capsys):
-    assert client.post("/billing/checkout", headers=bearer(),
-                       json={"plan": "gold"}).status_code == 400
-    assert client.post("/billing/checkout",
+def test_checkout_errors(client, shop, click, bearer, monkeypatch, capsys):
+    for plan in ("gold", "", 3, None):
+        r = client.post("/billing/orders", headers=bearer(), json={
+            "plan": plan, "token": "t" * 20})
+        assert (r.status_code, r.json()["code"]) == (400, "unknown_plan")
+    assert click(plan="gold").status_code == 400
+    assert client.post("/billing/orders",
                        json={"plan": "pro"}).status_code == 401
-    billing_on.down = True
-    r = client.post("/billing/checkout", headers=bearer(),
-                    json={"plan": "pro", "email": "secret@example.com"})
+    client.get("/billing/config")           # the prices are known
+    shop.stripe.down = True
+    r = click(email="secret@example.com")
     assert r.status_code == 502 and r.json()["code"] == "checkout_failed"
     assert "secret@example.com" not in capsys.readouterr().out
     # Comp users may still buy.
-    billing_on.down = False
+    shop.stripe.down = False
     monkeypatch.setenv("CLEO_COMP_USERS", "user_a")
-    assert client.post("/billing/checkout", headers=bearer(),
-                       json={"plan": "pro"}).status_code == 200
+    assert click().status_code == 200
 
 
 def test_portal(client, billing_on, bearer, monkeypatch):
