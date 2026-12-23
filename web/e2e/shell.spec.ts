@@ -60,6 +60,9 @@ test("four places, the current one marked; the legal footer above the tab bar", 
     const bar = await page.getByTestId("tabbar").boundingBox();
     const link = await imprint.boundingBox();
     expect(link!.y + link!.height).toBeLessThanOrEqual(bar!.y);
+    // A finger hits each of the three.
+    for (const el of await page.locator("[data-site-footer]").getByRole("link").all())
+      expect((await el.boundingBox())!.height, await el.innerText()).toBeGreaterThanOrEqual(44);
   }
   await place(page, mobile, "/app/settings").click();
   await expect(page.getByTestId("settings")).toBeVisible();
