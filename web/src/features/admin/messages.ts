@@ -84,7 +84,7 @@ export const en = {
   "sale.needs.stripe_webhook": "Stripe can't send us its messages yet. It is tried again every few minutes.",
   "sale.needs.stripe_settings": "Part of the settings for Stripe is missing on Railway.",
   "sale.needs.price": "A price at Stripe doesn't match the price page.",
-  "sale.hints.mail_read": "You don't hear of a contract mail that comes back: the key from Resend may only send. Use one with “Full access” (RESEND_API_KEY on Railway).",
+  "sale.hints.mail_read": "You don't hear of a contract mail that comes back: the key from Resend may only send. Use one with “Full\u00a0access” (RESEND_API_KEY on Railway).",
 
   // ── contracts, only while billing is on ──
   "contracts.title": "Contracts",
@@ -693,7 +693,7 @@ export const de: AdminMessages = {
   "sale.needs.stripe_webhook": "Stripe kann uns noch keine Meldungen schicken. Alle paar Minuten wird es neu versucht.",
   "sale.needs.stripe_settings": "Auf Railway fehlt ein Teil der Einstellungen für Stripe.",
   "sale.needs.price": "Ein Preis bei Stripe passt nicht zur Preisseite.",
-  "sale.hints.mail_read": "Kommt eine Vertragsmail zurück, erfährst du es nicht: Der Schlüssel von Resend darf nur senden. Nimm einen mit „Full access“ (RESEND_API_KEY auf Railway).",
+  "sale.hints.mail_read": "Kommt eine Vertragsmail zurück, erfährst du es nicht: Der Schlüssel von Resend darf nur senden. Nimm einen mit „Full\u00a0access“ (RESEND_API_KEY auf Railway).",
 
   // ── Verträge, nur solange Billing an ist ──
   "contracts.title": "Verträge",
