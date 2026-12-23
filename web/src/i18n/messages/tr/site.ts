@@ -34,14 +34,12 @@ export const trSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "{plan} planına geç",
   "site.pricing.unavailable": "Henüz mevcut değil",
   "site.pricing.redirecting": "Ödeme sayfası açılıyor…",
-  "site.pricing.checkoutFailed": "Ödeme sayfası açılamadı. Lütfen birazdan tekrar dene.",
   "site.pricing.loadFailed": "Planlar yüklenemedi. Lütfen birazdan tekrar dene.",
   "site.pricing.minutesHint":
     "Dakikalar, yüklediğin videoların uzunluğuna göre sayılır. Kullanılmayan dakikalar sonraki aya devretmez.",
   "site.pricing.vatNote":
     "Fiyatlara KDV dahildir. Merchant of Record'umuz Link'tir (bir Stripe şirketi): ücreti tahsil eder, KDV'yi öder ve faturalarını gönderir.",
   "site.pricing.testMode": "Test modu — gerçek ödeme yok",
-  "site.pricing.testersOnly": "Planlar henüz satın alınamıyor — ödeme test modunda, yalnızca davetli test kullanıcıları için.",
   "site.pricing.betaTitle": "Kapalı beta",
   "site.pricing.betaBody": "Henüz satın alabileceğin bir plan yok.",
 

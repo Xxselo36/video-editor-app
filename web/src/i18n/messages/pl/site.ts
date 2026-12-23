@@ -33,14 +33,12 @@ export const plSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "Przejdź na {plan}",
   "site.pricing.unavailable": "Jeszcze niedostępny",
   "site.pricing.redirecting": "Otwieranie płatności…",
-  "site.pricing.checkoutFailed": "Nie udało się otworzyć płatności. Spróbuj ponownie za chwilę.",
   "site.pricing.loadFailed": "Nie udało się wczytać planów. Spróbuj ponownie za chwilę.",
   "site.pricing.minutesHint":
     "Minuty to łączna długość wgrywanych filmów. Niewykorzystane minuty nie przechodzą na kolejny miesiąc.",
   "site.pricing.vatNote":
     "Ceny zawierają VAT. Link (firma Stripe) jest naszym Merchant of Record: pobiera opłaty, rozlicza VAT i wysyła ci faktury.",
   "site.pricing.testMode": "Tryb testowy — bez prawdziwych płatności",
-  "site.pricing.testersOnly": "Planów nie można jeszcze kupić — płatność działa w trybie testowym, tylko dla zaproszonych testerów.",
   "site.pricing.betaTitle": "Zamknięta beta",
   "site.pricing.betaBody": "Nie ma jeszcze planów do kupienia.",
 

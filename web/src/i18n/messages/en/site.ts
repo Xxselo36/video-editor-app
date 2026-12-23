@@ -40,14 +40,12 @@ export const enSite = {
   "site.pricing.switch": "Switch to {plan}",
   "site.pricing.unavailable": "Not available yet",
   "site.pricing.redirecting": "Opening checkout…",
-  "site.pricing.checkoutFailed": "Couldn't open the checkout. Please try again in a moment.",
   "site.pricing.loadFailed": "Couldn't load the plans. Please try again in a moment.",
   "site.pricing.minutesHint":
     "Minutes count the length of the videos you upload. Unused minutes don't roll over to the next month.",
   "site.pricing.vatNote":
     "Prices include VAT. Link (a Stripe company) is our Merchant of Record: Link charges you, handles the VAT and sends your invoices.",
   "site.pricing.testMode": "Test mode — no real payments",
-  "site.pricing.testersOnly": "Plans can't be bought yet — checkout is in test mode for invited testers only.",
   "site.pricing.betaTitle": "Closed beta",
   "site.pricing.betaBody": "There are no plans to buy yet.",
 

@@ -34,14 +34,12 @@ export const esSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "Cambiar a {plan}",
   "site.pricing.unavailable": "Aún no disponible",
   "site.pricing.redirecting": "Abriendo el pago…",
-  "site.pricing.checkoutFailed": "No pudimos abrir el pago. Inténtalo de nuevo en un momento.",
   "site.pricing.loadFailed": "No pudimos cargar los planes. Inténtalo de nuevo en un momento.",
   "site.pricing.minutesHint":
     "Los minutos cuentan la duración de los videos que subes. Los minutos que no uses no se acumulan para el mes siguiente.",
   "site.pricing.vatNote":
     "Los precios incluyen IVA. Link (una empresa de Stripe) es nuestro Merchant of Record: Link te cobra, se encarga del IVA y te envía las facturas.",
   "site.pricing.testMode": "Modo de prueba — sin pagos reales",
-  "site.pricing.testersOnly": "Aún no se pueden comprar planes: el pago está en modo de prueba, solo para testers invitados.",
   "site.pricing.betaTitle": "Beta cerrada",
   "site.pricing.betaBody": "Todavía no hay planes a la venta.",
 

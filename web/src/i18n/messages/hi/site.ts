@@ -33,14 +33,12 @@ export const hiSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "{plan} पर स्विच करें",
   "site.pricing.unavailable": "अभी उपलब्ध नहीं",
   "site.pricing.redirecting": "चेकआउट खुल रहा है…",
-  "site.pricing.checkoutFailed": "चेकआउट नहीं खुल पाया। कृपया थोड़ी देर में फिर कोशिश करें।",
   "site.pricing.loadFailed": "प्लान लोड नहीं हो पाए। कृपया थोड़ी देर में फिर कोशिश करें।",
   "site.pricing.minutesHint":
     "मिनट आपके अपलोड किए गए वीडियो की लंबाई के हिसाब से गिने जाते हैं। बचे हुए मिनट अगले महीने में नहीं जुड़ते।",
   "site.pricing.vatNote":
     "कीमतों में VAT शामिल है। Link (Stripe की एक कंपनी) हमारा Merchant of Record है — वही आपसे पेमेंट लेता है, VAT संभालता है और आपको इनवॉइस भेजता है।",
   "site.pricing.testMode": "टेस्ट मोड — कोई असली पेमेंट नहीं",
-  "site.pricing.testersOnly": "प्लान अभी खरीदे नहीं जा सकते — चेकआउट टेस्ट मोड में है, सिर्फ़ आमंत्रित टेस्टर्स के लिए।",
   "site.pricing.betaTitle": "क्लोज़्ड बीटा",
   "site.pricing.betaBody": "अभी ख़रीदने के लिए कोई प्लान नहीं है।",
 
