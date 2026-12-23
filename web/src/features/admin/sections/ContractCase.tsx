@@ -8,6 +8,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CircleCheck } from "lucide-react";
+import { Unbroken } from "@/components/billing/Unbroken";
 import { Choices } from "@/components/ui/Choices";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
@@ -31,7 +32,7 @@ type Trouble = { failed?: string; wrong?: string };
 function Sentence({ line }: { line: Line }) {
   return line.text.split(/(\{\w+\})/).map((part, i) => {
     const amount = line.bold?.[part.slice(1, -1)];
-    return amount === undefined ? part : <b key={i}>{amount}</b>;
+    return amount === undefined ? <Unbroken key={i}>{part}</Unbroken> : <b key={i}>{amount}</b>;
   });
 }
 
@@ -213,7 +214,11 @@ function Settled({ done, email }: { done: Done; email: string | null }) {
         <h3 ref={title} tabIndex={-1} className={f.title}>
           {done.title}
         </h3>
-        {done.text && <p className={f.body}>{done.text}</p>}
+        {done.text && (
+          <p className={f.body}>
+            <Unbroken>{done.text}</Unbroken>
+          </p>
+        )}
       </div>
       {done.write && email && (
         <div className={f.acts}>
@@ -298,7 +303,7 @@ function Ask({
           <Facts items={question.facts} />
         </p>
         <p id={`${id}-text`} className={f.body}>
-          {question.text}
+          <Unbroken>{question.text}</Unbroken>
         </p>
       </div>
       <div className={f.askSide}>

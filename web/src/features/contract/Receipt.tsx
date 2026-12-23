@@ -8,6 +8,7 @@
 import { useEffect, useRef } from "react";
 import { CircleCheck, FileDown } from "lucide-react";
 import { Tile } from "@/components/billing/Message";
+import { Unbroken } from "@/components/billing/Unbroken";
 import { useDocumentTitle } from "@/components/DocumentTitle";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -60,7 +61,9 @@ export function Receipt({ declared, known }: { declared: Declared; known: Known 
           <section className={s.next} data-testid="receipt-next">
             <h2>{say("next.title")}</h2>
             {next.map((text) => (
-              <p key={text}>{text}</p>
+              <p key={text}>
+                <Unbroken>{text}</Unbroken>
+              </p>
             ))}
           </section>
         )}

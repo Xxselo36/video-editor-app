@@ -11,7 +11,6 @@ import { ActionButton, After, ClickFailed, Message, OTHER, Say } from "@/compone
 import type { Order } from "@/lib/selling/types";
 import { useSay } from "./messages";
 import { usePay } from "./useOrder";
-import { Words } from "./Words";
 
 export function OpenOrder({
   texts,
@@ -25,9 +24,7 @@ export function OpenOrder({
   const { pay, busy, said } = usePay(onOver);
   return (
     <Message icon={CalendarClock} tone="warn" title={texts.title} lang="de">
-      <Say>
-        <Words>{texts.text}</Words>
-      </Say>
+      <Say>{texts.text}</Say>
       <ActionButton busy={busy} onClick={pay}>
         {texts.pay}
       </ActionButton>

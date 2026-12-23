@@ -7,6 +7,7 @@
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ClockPlus, CopyPlus, Ellipsis, Trash2 } from "lucide-react";
+import { Unbroken } from "@/components/billing/Unbroken";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { TextField } from "@/components/ui/TextField";
@@ -267,7 +268,7 @@ function DeleteQuestion({ user, onClose }: { user: UserRow; onClose: () => void 
         )}
       </h3>
       <p id={`${id}-text`} className={f.body}>
-        {t(user.access.sources.includes("plan") ? "delete.plan" : "delete.noPlan")}
+        <Unbroken>{t(user.access.sources.includes("plan") ? "delete.plan" : "delete.noPlan")}</Unbroken>
       </p>
       <p className={f.body}>{t("delete.signIn")}</p>
       <Answer yes={t("users.delete")} danger busy={busy} onYes={() => void remove()} onCancel={onClose} cancelRef={cancel} />

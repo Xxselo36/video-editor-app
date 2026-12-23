@@ -23,6 +23,7 @@ import { cx } from "@/components/ui/cx";
 import { FieldError } from "@/components/ui/FieldError";
 import { Icon } from "@/components/ui/Icon";
 import { Turning } from "@/components/ui/Turning";
+import { Unbroken } from "./Unbroken";
 import s from "./message.module.css";
 
 /** How a message's title counts, and the name it gives what it is in. */
@@ -112,9 +113,10 @@ export function Message({
   );
 }
 
-export const Say = ({ children }: { children: ReactNode }) => <p className={s.say}>{children}</p>;
+const kept = (words: ReactNode) => (typeof words === "string" ? <Unbroken>{words}</Unbroken> : words);
+export const Say = ({ children }: { children: ReactNode }) => <p className={s.say}>{kept(children)}</p>;
 /** A sentence below the button. */
-export const After = ({ children }: { children: ReactNode }) => <p className={s.after}>{children}</p>;
+export const After = ({ children }: { children: ReactNode }) => <p className={s.after}>{kept(children)}</p>;
 
 /** The one button of a message, for a link too: filled where it is the view's
  *  main action, tinted where a page only sends people on. */

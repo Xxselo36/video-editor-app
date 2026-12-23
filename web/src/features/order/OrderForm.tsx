@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, Info } from "lucide-react";
 import { ClickFailed, LINK } from "@/components/billing/Message";
+import { Price, Unbroken } from "@/components/billing/Unbroken";
 import { CONTROL_TOUCH } from "@/components/EmptyState";
 import { BusyButton } from "@/components/ui/BusyButton";
 import { cx } from "@/components/ui/cx";
@@ -30,7 +31,6 @@ import { fetchDocument, hrefOf, placeOrder, saveFile } from "@/lib/selling/order
 import type { OrderPage, TextPart, TickKey } from "@/lib/selling/types";
 import { useSay } from "./messages";
 import { afterClick, type Refused } from "./refusals";
-import { Price, Words } from "./Words";
 import s from "./order.module.css";
 
 /** Why this isn't the page that was there a moment ago: its words have
@@ -127,7 +127,7 @@ export function OrderForm({
       <div className={s.cols}>
         <div>
           <p className={s.steps}>
-            <b>{page.steps.lead}</b> <Words>{page.steps.text}</Words>
+            <b>{page.steps.lead}</b> <Unbroken>{page.steps.text}</Unbroken>
           </p>
           <section className={s.facts} aria-label="Angaben">
             <dl>
@@ -179,7 +179,7 @@ export function OrderForm({
                   <span className={s.what}>
                     <b>{tick.title}</b>{" "}
                     <span>
-                      <Words>{tick.text}</Words>
+                      <Unbroken>{tick.text}</Unbroken>
                     </span>
                   </span>
                 </label>
@@ -191,7 +191,7 @@ export function OrderForm({
                 {/* No part of what is agreed to: outside the label. */}
                 {tick.note && (
                   <p className={s.note}>
-                    <Words>{tick.note}</Words>
+                    <Unbroken>{tick.note}</Unbroken>
                   </p>
                 )}
               </div>
@@ -202,7 +202,7 @@ export function OrderForm({
               <h2 id={`${id}-box`}>{page.box.title}</h2>
               {page.box.lines.map((line) => (
                 <p key={line}>
-                  <Words>{line}</Words>
+                  <Unbroken>{line}</Unbroken>
                 </p>
               ))}
               <div className={s.prices}>
@@ -259,7 +259,7 @@ function PriceLine({ children }: { children: string }) {
       </b>{" "}
       {why && (
         <span>
-          <Words>{why}</Words>
+          <Unbroken>{why}</Unbroken>
         </span>
       )}
     </p>
@@ -289,7 +289,7 @@ function Parts({
   };
   return parts.map((part, i) =>
     typeof part === "string" ? (
-      <Words key={i}>{part}</Words>
+      <Unbroken key={i}>{part}</Unbroken>
     ) : (
       <a
         key={i}

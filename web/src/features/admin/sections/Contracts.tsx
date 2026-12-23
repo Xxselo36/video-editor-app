@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { CircleCheck, Plus } from "lucide-react";
+import { Unbroken } from "@/components/billing/Unbroken";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import r from "@/features/settings/settings.module.css";
@@ -87,7 +88,9 @@ function List({ list, now }: { list: Cases; now: number }) {
           </span>
           <div className={f.text}>
             <h3 className={f.title}>{t("contracts.none")}</h3>
-            <p className={f.body}>{t("contracts.noneBody")}</p>
+            <p className={f.body}>
+              <Unbroken>{t("contracts.noneBody")}</Unbroken>
+            </p>
           </div>
         </div>
       )}
@@ -166,7 +169,9 @@ function Strangers({ cases, onGone }: { cases: Case[]; onGone: (why: string) => 
 
   return (
     <>
-      <p className={f.explain}>{t("contracts.strangersBody")}</p>
+      <p className={f.explain}>
+        <Unbroken>{t("contracts.strangersBody")}</Unbroken>
+      </p>
       <ul ref={list} className={cx(s.list, f.under)} role="list">
         {(all ? cases : cases.slice(0, FIRST)).map((c) => {
           const at = ms(c.received_at);

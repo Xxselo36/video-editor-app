@@ -16,7 +16,6 @@ import { buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { useSay } from "@/features/order/messages";
 import { pickOf, planRows, rememberPick, type PlanRow } from "@/features/order/plans";
-import { Words } from "@/features/order/Words";
 import { useLang, useT } from "@/i18n";
 import {
   fmtMinutes,
@@ -32,6 +31,7 @@ import { signUpHref } from "@/lib/auth";
 import { fmtCount } from "@/lib/i18n/plural";
 import { changeHref, orderHref } from "@/lib/paths";
 import { contractDayShort, fmtCents } from "@/lib/selling/format";
+import { Unbroken } from "./Unbroken";
 import s from "./planPicker.module.css";
 
 /** What a short and a long video is filmed, in minutes (videosKey says it). */
@@ -165,10 +165,10 @@ function BeforeOrdering({ config, change }: { config: BillingConfig; change: boo
       {!change && config.notes && (
         <div lang="de">
           <p>
-            <Words>{config.notes.pay}</Words>
+            <Unbroken>{config.notes.pay}</Unbroken>
           </p>
           <p>
-            <Words>{config.notes.countries}</Words>
+            <Unbroken>{config.notes.countries}</Unbroken>
           </p>
         </div>
       )}

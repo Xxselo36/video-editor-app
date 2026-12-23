@@ -12,7 +12,6 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { useT } from "@/i18n";
-import { Words } from "@/features/order/Words";
 import type { MessageKey } from "@/i18n/messages/en";
 import {
   BILLING_COPY,
@@ -23,6 +22,7 @@ import {
 } from "@/lib/account";
 import { PlanPicker } from "./PlanPicker";
 import { SubpageHeader } from "./SubpageHeader";
+import { Unbroken } from "./Unbroken";
 import s from "./pricing.module.css";
 
 export function PricingView() {
@@ -60,7 +60,7 @@ function Plans() {
           <p>{t("site.pricing.note")}</p>
           {config?.notes && (
             <p lang="de">
-              <Words>{config.notes.pay}</Words>
+              <Unbroken>{config.notes.pay}</Unbroken>
             </p>
           )}
         </PlanPicker>
@@ -81,10 +81,10 @@ function Plans() {
             config.notes && (
               <div className={s.fine} lang="de">
                 <p>
-                  <Words>{config.notes.minutes}</Words>
+                  <Unbroken>{config.notes.minutes}</Unbroken>
                 </p>
                 <p>
-                  <Words>{config.notes.countries}</Words>
+                  <Unbroken>{config.notes.countries}</Unbroken>
                 </p>
               </div>
             )
