@@ -67,6 +67,16 @@ each when enough of its oldest bookings have left it or, a budget's, at
 the next grant month, whichever is first. An honest account meets its
 visible minutes long before either (backend plan D6).
 
+Minutes that are paid for (access.paid_minutes: a subscription's) have
+factors of their own: CLEO_GUARD_DAY_FACTOR_PAID (1.1) and
+CLEO_GUARD_MONTH_FACTOR_PAID (2.2). A customer may use all minutes of a
+month, with three exports a video, in one day, and the next month's right
+after it: whoever sells that must not stop it. The dearest honest footage
+costs 0.110 USD a minute, so one paid month is 1.1 × M × 0.10 (Starter
+9.90, Pro 26.40, Studio 69.30 USD) and any 30 days hold two of them at
+most (the price of both was paid). An account with a grant beside its
+plan has the sum of both.
+
 The breaker (D7, the last resort for everyone): the provider spend of
 the last 24 h — anonymous jobs' included, the owner's and the cost
 tests' left out — from CLEO_BREAKER_USD_PER_DAY (100; 0 or below: off)
@@ -117,6 +127,8 @@ MONTH_S = 30 * DAY_S
 USD_PER_MIN = 0.10
 DAY_FACTOR = 0.75
 MONTH_FACTOR = 1.5
+DAY_FACTOR_PAID = 1.1
+MONTH_FACTOR_PAID = 2.2
 DAY_CEILING = 1.4
 MONTH_CEILING = 1.15
 BREAKER_USD_PER_DAY = 100.0
@@ -212,6 +224,19 @@ def day_factor() -> float:
     return _env_number("CLEO_GUARD_DAY_FACTOR", DAY_FACTOR)
 
 
+def day_factor_paid() -> float:
+    """day_factor() for the minutes that are paid for
+    (CLEO_GUARD_DAY_FACTOR_PAID, default 1.1; 0 or below: no budget for
+    the 24 h of an account that has some)."""
+    return _env_number("CLEO_GUARD_DAY_FACTOR_PAID", DAY_FACTOR_PAID)
+
+
+def month_factor_paid() -> float:
+    """month_factor() for the minutes that are paid for
+    (CLEO_GUARD_MONTH_FACTOR_PAID, default 2.2; as day_factor_paid)."""
+    return _env_number("CLEO_GUARD_MONTH_FACTOR_PAID", MONTH_FACTOR_PAID)
+
+
 def month_factor() -> float:
     """B30 = this × M × usd_per_minute() (CLEO_GUARD_MONTH_FACTOR,
     default 1.5; 0 or below: no budget for the 30 days)."""
@@ -246,13 +271,15 @@ def breaker_level_usd() -> float:
     return _env_number("CLEO_BREAKER_USD_PER_DAY", BREAKER_USD_PER_DAY)
 
 
-def budgets(minutes: float | None) -> tuple[float | None, float | None]:
+def budgets(minutes: float | None, paid: float = 0.0
+            ) -> tuple[float | None, float | None]:
     """(B1, B30): the USD an allowance of `minutes` a month may cause in
     any 24 h and in any 30 days (D6). None where there is no such limit:
     an unlimited allowance (None: the owner, the service user), none at
     all (0: nothing grants paid work — the access gate answers for that,
     not this guard), or that budget switched off (its factor, or the
-    rate, at 0 or below)."""
+    rate, at 0 or below). `paid`: how many of the minutes are paid for
+    (access.paid_minutes), with the factors of their own."""
     if minutes is None:
         return None, None
     try:
@@ -263,18 +290,24 @@ def budgets(minutes: float | None) -> tuple[float | None, float | None]:
     if not math.isfinite(m) or m <= 0 or rate <= 0:
         return None, None
 
-    def one(factor: float) -> float | None:
-        return factor * m * rate if factor > 0 else None
-    return one(day_factor()), one(month_factor())
+    paid = min(max(0.0, paid), m)
+
+    def one(factor: float, factor_paid: float) -> float | None:
+        if (paid < m and factor <= 0) or (paid and factor_paid <= 0):
+            return None
+        return (factor * (m - paid) + factor_paid * paid) * rate
+    return (one(day_factor(), day_factor_paid()),
+            one(month_factor(), month_factor_paid()))
 
 
-def ceilings(minutes: float | None) -> tuple[float | None, float | None]:
+def ceilings(minutes: float | None, paid: float = 0.0
+             ) -> tuple[float | None, float | None]:
     """(C1, C30): the USD an allowance of `minutes` may cause in any
     plain rolling 24 h and 30 days, whatever the grant months —
     day_ceiling() × B1 and month_ceiling() × B30 (a beta account 31.50
     and 51.75 USD). None where there is no such budget (budgets()) or
     the ceiling is off."""
-    return _ceilings_of(*budgets(minutes))
+    return _ceilings_of(*budgets(minutes, paid))
 
 
 def _ceilings_of(day: float | None, month: float | None
@@ -293,12 +326,12 @@ def _ceilings_of(day: float | None, month: float | None
 _Limit = tuple[str, float, float, bool]
 
 
-def _limits(minutes: float | None) -> list[_Limit]:
+def _limits(minutes: float | None, paid: float = 0.0) -> list[_Limit]:
     """What the spend of an allowance of `minutes` is held to: the
     budgets B1 and B30 in their bounded windows, then the ceilings in
     the plain rolling ones (of a budget and a ceiling that free at the
     same time, the budget is answered). Empty: no limit at all."""
-    day, month = budgets(minutes)
+    day, month = budgets(minutes, paid)
     day_c, month_c = _ceilings_of(day, month)
     return [(scope, span, usd, bounded) for scope, span, usd, bounded in (
         ("day", DAY_S, day, True), ("month", MONTH_S, month, True),
@@ -399,7 +432,8 @@ def _budget_refusal(user_id: str, minutes: float | None, now: float,
     its sum and its limit (`budget_usd`). Reads the scope and the ledger
     unless given (`counted`; `rows`: the scope's bookings of the last
     30 days); a read that fails raises."""
-    limits = _limits(minutes)
+    limits = _limits(minutes, access.paid_minutes(user_id)
+                     if minutes else 0.0)
     if not limits:
         return None
     if counted is None:
@@ -674,7 +708,8 @@ def user_spend(user_id: str, now: float | None = None, *,
     are picked); else read here. Reads raise."""
     now = time.time() if now is None else float(now)
     minutes = access.allowance_minutes(user_id)
-    day, month = budgets(minutes)
+    day, month = budgets(minutes, access.paid_minutes(user_id)
+                         if minutes else 0.0)
     counted = (access.budget_scope(user_id, now)
                if day is not None or month is not None
                else access.BudgetScope((user_id,)))
@@ -745,7 +780,8 @@ def _snapshot(now: float) -> dict[str, Any]:
             *(s.accounts for s in scopes.values()))
         half = full = 0
         for owner_id in sorted(accounts_):
-            limits = _limits(access.allowance_minutes(owner_id))
+            limits = _limits(access.allowance_minutes(owner_id),
+                             access.paid_minutes(owner_id))
             if not limits:
                 continue
             counted = scopes.get(owner_id) or access.budget_scope(

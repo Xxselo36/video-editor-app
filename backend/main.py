@@ -8951,9 +8951,15 @@ class _ExportRules:
 
     def none_left(self, job: Job) -> ApiRefusal | None:
         """409 export_limit: the video has had all its exports."""
-        if self.limit is None or exports.exports_done(job) < self.limit:
+        limit = self.limit_of(job)
+        if limit is None or exports.exports_done(job) < limit:
             return None
-        return ApiRefusal(409, "export_limit", limit=self.limit)
+        return ApiRefusal(409, "export_limit", limit=limit)
+
+    def limit_of(self, job: Job) -> int | None:
+        """`limit` for this video: more where the owner gave one back."""
+        return (None if self.limit is None
+                else exports.exports_allowed(job, self.limit))
 
     def too_long(self, job: Job, disabled_cuts: list) -> ApiRefusal | None:
         """400 timeline_too_long: the finished video would play longer
@@ -8988,7 +8994,7 @@ def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
     job's exports: how many a video of the caller's gets and how many this
     one has left (both None when no limit holds for the caller: accounts
     off, the owner, …), and what the export sheet needs."""
-    limit = _ExportRules(user).limit
+    limit = _ExportRules(user).limit_of(job)
     try:
         ready = exports.spec_ready(job, captions_v2.style_for(job))
     except Exception:
@@ -9044,7 +9050,7 @@ def _render_caps(job: Job, user: User | None) -> None:
     cap: below it a project already analysed can still be finished), with
     the per-account guard on also 429 usage_limit."""
     rules = _ExportRules(user)
-    day = exports.max_renders_per_job_day(rules.limit if rules.binding
+    day = exports.max_renders_per_job_day(rules.limit_of(job) if rules.binding
                                           else None)
     if (day and len(exports.recent_renders(job.render_times)) >= day
             and not access.is_owner(user)):

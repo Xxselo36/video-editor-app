@@ -1481,6 +1481,13 @@ def renews_at(ent: Entitlement, now: float | None = None) -> float | None:
     return min(times) if times else None
 
 
+def _credit_tx(conn: Any, user_id: str, since: float) -> float:
+    """Seconds the owner gave the account for the plan's month that began
+    at `since` (POST /admin/credits/minutes): they add to its limit."""
+    from backend import contracts  # it imports this module
+    return contracts.credit_seconds_tx(conn, user_id, since)
+
+
 def charge(job_id: str, user_id: str, seconds: float, *,
            email: str | None = None, enforce: bool = True,
            now: float | None = None) -> Entitlement | None:
@@ -1521,6 +1528,7 @@ def charge(job_id: str, user_id: str, seconds: float, *,
                              - _beta_used_tx(conn, grant.id, beta_start))
                          if grant is not None else 0.0)
             plan_left = (max(0.0, limit_seconds(plan)
+                             + _credit_tx(conn, user_id, plan_start)
                              - _used_tx(conn, user_id, plan_start))
                          if plan else 0.0)
             if enforce and limited and seconds > beta_left + plan_left:
@@ -1642,7 +1650,10 @@ def minutes_summary(user_id: str, ent: Entitlement,
             renewing.append(parts[-1])
     if ent.plan:
         start, end = period_for(ent, now)
-        parts.append(("plan", limit_seconds(ent.plan),
+        conn = _db()
+        with _local_lock(conn):
+            given = _credit_tx(conn, user_id, start)
+        parts.append(("plan", limit_seconds(ent.plan) + given,
                       used_seconds(user_id, start), start, end))
         renewing.append(parts[-1])
     buckets = [_bucket(*p) for p in parts]

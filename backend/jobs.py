@@ -386,6 +386,9 @@ class Job:
     # counts failed ones and speculative renders). With the instant one:
     # what the export limit counts (exports.exports_done).
     renders_ok: int = 0
+    # Exports the owner gave this video back, on top of those every video
+    # has (backend/admin_credits.py, exports.exports_allowed).
+    exports_extra: int = 0
     # Times of the user's export requests (the last 24 h are kept): the
     # per-video daily cap.
     render_times: list[float] = field(default_factory=list)
