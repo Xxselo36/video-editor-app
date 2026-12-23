@@ -658,7 +658,9 @@ eine Entscheidung braucht, steht auf der **Vertragsliste**
 (`GET /admin/contracts`; die Seite dafür im Dashboard kommt mit der Web-App).
 Steht etwas Neues darauf, bekommst du eine Mail, höchstens eine in 10
 Minuten, und das Dashboard zeigt die Warnung `contract_cases`. **Am selben Tag
-ansehen:** Für eine Erstattung lässt das Gesetz 14 Tage.
+ansehen:** Für eine Erstattung lässt das Gesetz 14 Tage. Erklärungen, die zu
+niemandem passen (`no_contract`), stehen immer ganz unten und werden als
+`strangers` für sich gezählt: Ausfüllen kann das Formular jeder.
 
 Bis es die Seite gibt, geht es so (`$A` = `https://api.cleocuts.com`):
 
@@ -674,20 +676,22 @@ nichts weiter; dazu gern `note`.
 
 | `needs` | Was los ist | Tun |
 |---|---|---|
-| `signed_out` | Widerruf ohne Anmeldung. Der Vertrag endet schon zum Monatsende | Passen Name und Adresse zum Vertrag? `withdraw_now` beendet sofort und erstattet; sonst dem Absender schreiben |
+| `signed_out` | Widerruf ohne Anmeldung, oder eine Kündigung ohne Anmeldung, während der laufende Monat noch nicht bezahlt ist. Der Vertrag verlängert sich schon nicht mehr | Passen Name und Adresse zum Vertrag? `withdraw_now` (Widerruf) beendet sofort und erstattet. `end_now` (Monat nicht bezahlt) beendet sofort, und was dafür noch abgebucht wurde, geht von selbst ganz zurück. Sonst dem Absender schreiben |
 | `late` | Widerruf nach der Frist | meist `dismiss` und kurz antworten: Der Vertrag endet zum Monatsende. Aus Kulanz `withdraw_now` |
 | `after_change` | der ganze Vertrag widerrufen, nachdem der Tarif gewechselt wurde | Zahlen ansehen, `withdraw_now` |
-| `change_withdrawn` | Wechsel auf einen größeren Tarif widerrufen | `undo_change`: der alte Tarif gilt wieder, der Rest geht zurück. Ohne Zahlen (Wechsel nach unten, der schon läuft): in Stripe von Hand, dann `dismiss` |
+| `change_withdrawn` | ein Tarifwechsel widerrufen, der schon läuft | `undo_change`: der alte Tarif gilt wieder. Nach oben gewechselt: der Rest geht zurück. Nach unten gewechselt: im laufenden Monat ohne Aufpreis, ab dem nächsten zum alten Preis. Ohne Zahlen (Wechsel bei Link, der den Monat nicht neu begonnen hat): in Stripe von Hand, dann `dismiss` und der Person schreiben |
 | `several` | mehrere Verträge zu einer Adresse | mit `order_id` aus `orders` den richtigen nehmen |
-| `no_contract` | zu der Adresse gibt es keinen Vertrag | nachfragen, mit welcher Adresse gekauft wurde |
+| `no_contract` | zu der Adresse gibt es keinen Vertrag | Die Mail fragt schon nach der Adresse oder der Rechnung vom Kauf. Kommt die Antwort: mit `/admin/contracts/enter` und dem **Tag der ersten Erklärung** eintragen (unten), dann `dismiss`. Was danach abgebucht wurde, geht dabei zurück |
 | `extraordinary` | Kündigung aus wichtigem Grund. Endet spätestens zum Monatsende | Grund lesen; hat die Person recht, `end_now` mit `amount` (Cent, die zurückgehen) |
-| `refund_failed` | Stripe hat eine Erstattung abgelehnt, oder die Bank hat sie zurückgeschickt, auch Wochen später | `why` lesen, Guthaben und Rechte des Schlüssels prüfen, `retry` |
-| `stripe_failed` | eine Erklärung ist seit einer Stunde bei Stripe nicht angekommen | Es wird weiter versucht. Dauert es an: Schlüssel und Log prüfen |
+| `refund_failed` | Stripe hat eine Erstattung abgelehnt, oder die Bank hat sie zurückgeschickt, auch Wochen später. `why` = `waiting`: Sie wartet seit zwei Stunden auf etwas davor | `why` lesen, Guthaben und Rechte des Schlüssels prüfen, `retry` (bei `waiting` geht sie damit los) |
+| `stripe_failed` | eine Erklärung ist seit einer Stunde bei Stripe nicht angekommen, oder Stripe nimmt nach einem widerrufenen Wechsel den alten Tarif nicht zurück (die Erstattung geht trotzdem raus) | Es wird weiter versucht. Dauert es an: Schlüssel und Log prüfen; beim Wechsel in Stripe den alten Preis von Hand setzen, dann `retry` |
 | `mail_failed` | eine Mail ist nicht rausgegangen (Adresse abgelehnt oder 48 Stunden ohne Erfolg) | Adresse prüfen, `retry`, sonst die Person anders erreichen |
-| `mail_held` | an eine Adresse gingen heute schon 10 Bestätigungen | die Erklärung zählt trotzdem. Meist Unfug, `dismiss` |
+| `mail_held` | an eine Adresse gingen heute schon 10 Bestätigungen, oder an Adressen, die niemandem bei uns gehören, zusammen 10 in einer Stunde oder 30 am Tag | die Erklärung zählt trotzdem. Meist Unfug, `dismiss` |
 | `not_unlocked` | bezahlt, aber seit einer Stunde ohne Vertragsmail, also ohne Tarif | Resend ansehen, `retry`. Geht es gar nicht: `end_now` gibt alles zurück |
 | `order_lost` | ein Abo bei Stripe, dessen Bestellung wir nicht kennen (zum Beispiel nach einem alten Backup) | Sicherung prüfen; sonst in Stripe kündigen und erstatten |
-| `foreign_refund` | Link oder jemand im Stripe-Dashboard hat einen Teil erstattet | prüfen, ob der Vertrag weiterlaufen soll |
+| `foreign_refund` | Link oder jemand im Stripe-Dashboard hat einen Teil erstattet, oder einen früheren Monat ganz. Der Vertrag läuft weiter | prüfen, ob er das soll; sonst `end_now`, mit `amount` für die Tage, die übrig sind |
+| `dispute_lost` | die Bank hat eine Zahlung zurückgeholt, aber nicht die für den laufenden Monat | wie `foreign_refund` |
+| `guard_stopped` | ein Kunde mit Tarif wurde von der Kostenbremse angehalten (`why`: `day`, `month`, oder `breaker` = die Notbremse für alle) | **Sofort schreiben**, das versprechen die AGB: was aufgefallen ist, oder dass es an uns lag. Dann Minuten gutschreiben (unten) und die Grenze anheben |
 | `outside_change` | der Tarif wurde bei Link oder in Stripe gewechselt | der neue gilt schon, Vertragsmail ist raus. Steht unter `why` `not_paid` oder `price_unknown`, gilt noch der alte: in Stripe nachsehen |
 | `charged_after_end` | nach dem Ende wurde noch ein Monat abgebucht | geht von selbst zurück, nur ansehen |
 | `portal_open` | das Stripe-Portal ließ sich nicht einstellen | Portal in Stripe einmal speichern, Recht „Customer portal“ des Schlüssels prüfen |

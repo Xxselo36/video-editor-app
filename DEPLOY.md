@@ -620,7 +620,7 @@ gewählt ist):
 | `GET /billing/orders/{id}/contract.pdf`, `POST …/saved` | der Vertrag als PDF; „ganz gespeichert“ schaltet frei, falls die Mail nicht rausgeht |
 | `GET /billing/change?plan=`, `POST /billing/change` | Tarif wechseln: Seite mit den Beträgen von heute, dann der Klick |
 | `POST /contract/cancel`, `POST /contract/withdraw`, `GET /contract/receipt?t=` | kündigen und widerrufen, auch ohne Anmeldung; die Bestätigung als PDF |
-| `GET /billing/terms`, `GET /billing/documents/terms.pdf`, `…/withdrawal.pdf` | AGB und Widerrufsbelehrung mit Formular |
+| `GET /billing/terms`, `GET /billing/documents/terms.pdf`, `…/withdrawal.pdf` | AGB und Widerrufsbelehrung mit Formular; 404, solange nicht verkauft wird (7.9) |
 | `GET /admin/contracts`, `POST /admin/contracts/act`, `…/enter` | die Vertragsliste, ihre Knöpfe, eine Erklärung per Brief oder Mail eintragen |
 | `POST /admin/credits/minutes`, `…/export`, `POST /admin/accounts/delete` | Minuten oder einen Export gutschreiben, ein Konto löschen |
 | `POST /billing/checkout` | alt: antwortet nur noch 409 `order_required` |
@@ -895,6 +895,12 @@ nach 24 Stunden.
 | `CLEO_GUARD_DAY_FACTOR_PAID` | Kostenbremse je Tag für Konten mit Tarif (US-Dollar je Tarifminute sind 0,10 mal dieser Wert) | `1.1` |
 | `CLEO_GUARD_MONTH_FACTOR_PAID` | dasselbe für 30 Tage. Reicht für zwei ganze Tarifmonate, die in 30 Tage fallen | `2.2` |
 
+Mit der ersten Verlängerung zählt die Bremse je Tag ab dem neuen bezahlten
+Monat, wie bei einer Beta-Freigabe: Alle Minuten am letzten Tag des einen und
+am ersten des nächsten Monats gehen. Darüber liegt für bezahlte Minuten eine
+Obergrenze von 2,1 Tages- und 1,6 Monatsbudgets (fest im Code; höhere Werte
+aus 7.5 gelten).
+
 **Reihenfolge**
 
 1. **Resend** (resend.com): Konto anlegen, Domain hinzufügen, die
@@ -922,7 +928,12 @@ nach 24 Stunden.
    etwas zu ändern war. `CLEO_SALE_PAUSED` weg und durchspielen: bestellen,
    zahlen, Mail mit zwei PDFs ansehen (Gmail und iCloud), Tarif rauf mit und
    ohne Bankfreigabe, runter, widerrufen, kündigen, erstatten.
-7. **Live:** Live-Schlüssel, Live-Secret, Live-Preise eintragen.
+   AGB und Widerrufsbelehrung (`/billing/terms`, `/billing/documents/…`)
+   sieht mit einem Sandbox-Schlüssel nur ein angemeldeter Tester, alle
+   anderen bekommen 404.
+7. **Live:** Live-Schlüssel, Live-Secret, Live-Preise eintragen. Die AGB
+   sind ab jetzt öffentlich, sobald nichts darin fehlt und verkauft wird
+   (mit `CLEO_SALE_PAUSED=1` erst nach der ersten Bestellung, dann immer).
    `GET /billing/config` muss `"sale": {"open": true}` sagen, sonst steht
    der Grund daneben:
 
