@@ -161,7 +161,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.account.status.next": "Ab {date}: {plan}, {price} im Monat",
   "app.account.undoChange": "Wechsel zurücknehmen",
   "app.account.status.cancelled": "Endet am {date}",
-  "app.account.status.pastDue": "Zahlung überfällig — bitte aktualisiere deine Zahlungsmethode.",
+  "app.account.status.pastDue": "Zahlung überfällig — bitte aktualisiere deine Zahlungsart.",
   "app.account.status.comp": "Gratis",
   "app.account.usage": "Minuten in diesem Zeitraum",
   "app.account.usageOf": "{used} von {limit} Min. genutzt",

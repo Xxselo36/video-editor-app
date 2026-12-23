@@ -24,7 +24,7 @@ export const hiSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.current": "आपका मौजूदा प्लान",
   "site.pricing.unavailable": "अभी उपलब्ध नहीं",
   "site.pricing.minutes": "{minutes} मिनट",
-  "site.pricing.perMonth": "हर महीने",
+  "site.pricing.perMonth": "प्रति महीना",
   "site.pricing.videos": "करीब {short} छोटे या {long} लंबे वीडियो",
   "site.pricing.videosKey": "छोटा: 3 मिनट की रिकॉर्डिंग। लंबा: 30 मिनट की रिकॉर्डिंग।",
   "site.pricing.continue": "{plan} के साथ आगे बढ़ें",

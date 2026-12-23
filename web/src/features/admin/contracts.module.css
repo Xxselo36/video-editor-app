@@ -113,13 +113,8 @@ div.caseBones {
 }
 .failed {
   grid-column: 1 / -1;
-  margin: 10px 0 0;
+  margin-top: 10px;
   max-width: 62ch;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--danger);
-  text-wrap: pretty;
 }
 
 /* ── the question, in the case's own place ── */
@@ -256,53 +251,16 @@ div.caseBones {
 .form .body {
   margin-top: -6px;
 }
-.label {
-  display: block;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text-strong);
-}
 .fields {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
-.fields > :last-child:not(.label) {
-  margin-top: 8px;
-}
-/* An iPhone centres a day in its field. */
-.form input::-webkit-date-and-time-value {
-  text-align: left;
-}
-.area {
-  display: block;
-  width: 100%;
-  min-height: 72px;
-  margin-top: 8px;
-  padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 60%, var(--text-faint));
-  border-radius: 12px;
-  background: var(--surface-0);
-  color: var(--text-strong);
-  font: inherit;
-  font-size: 16px;
-  line-height: 1.4;
-  resize: vertical;
-}
-.area:focus-visible {
-  outline: 2px solid var(--brand-hover);
-  outline-offset: 1px;
-}
-.area[aria-invalid] {
-  border-color: var(--danger);
-}
-
 /* One of two: side by side. */
 .segments {
   display: grid;
+  margin-top: 8px;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
@@ -348,62 +306,6 @@ div.caseBones {
 .segments input:focus-visible + span {
   outline: 2px solid var(--brand-hover);
   outline-offset: 2px;
-}
-
-/* One of several, each with a line of its own. */
-.choices {
-  overflow: hidden;
-  border: 1px solid var(--text-faint);
-  border-radius: 12px;
-  background: var(--surface-0);
-}
-.choice {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-height: 48px;
-  padding: 13px 14px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--text-strong);
-  cursor: pointer;
-}
-.choice + .choice {
-  border-top: 1px solid var(--border-hover);
-}
-.choice small {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.45;
-  color: var(--text-body);
-  font-variant-numeric: tabular-nums;
-}
-.choice input {
-  flex: none;
-  appearance: none;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  border: 1.5px solid var(--text-faint);
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-}
-.choice input:checked {
-  border: 6.5px solid var(--brand);
-  background: var(--text-strong);
-}
-.choice:has(input:focus-visible) {
-  outline: 2px solid var(--brand-hover);
-  outline-offset: -2px;
-  border-radius: 11px;
-}
-.choice input:focus-visible {
-  outline: none;
 }
 
 /* ── at a user's row ── */
@@ -527,9 +429,6 @@ tbody tr.openRow.openRow:hover {
   }
   .segments input:not(:checked):hover + span {
     color: var(--text-strong);
-  }
-  .choice:hover {
-    background: var(--surface-1);
   }
 }
 

@@ -4,23 +4,26 @@
  * lib/selling/types; the mail says the same, backend/mail_texts.py). Signed
  * out it is always the same, whether or not there is a contract.
  */
-import { toMs } from "@/lib/account";
+import { toMs, type Me } from "@/lib/account";
+import type { DeEn } from "@/lib/i18n/deEn";
 import { plural } from "@/lib/i18n/plural";
-import { contractDay, contractTime, fmtCents, unbroken } from "@/lib/selling/format";
-import type { Declared, FormLang } from "@/lib/selling/types";
+import { contractDay, contractMoment, fmtCents, unbroken } from "@/lib/selling/format";
+import type { Declared } from "@/lib/selling/types";
+import { changeTo } from "./contracts";
 import { SAY } from "./messages";
 
 /** What the page knew when the button was pressed, and the answer doesn't
  *  say: when the order was placed that nobody had paid, and the plan the
  *  account has. */
 export type Known = { orderedAt?: string; plan?: string };
+export const knownOf = (me: Me | null): Known => ({ orderedAt: me?.order?.ordered_at, plan: me?.contract?.plan_name });
 
 export type Row = { id: string; term: string; text: string; strong?: boolean };
 
-export function receiptRows({ kind, received_at, declared, effect }: Declared, lang: FormLang): Row[] {
+export function receiptRows({ kind, received_at, declared, effect }: Declared, lang: DeEn): Row[] {
   const say = SAY[lang];
   const row = (id: string, term: string, text: string | null): Row[] => (text ? [{ id, term, text }] : []);
-  const when = { date: contractDay(received_at, lang), time: contractTime(received_at, lang) };
+  const at = contractMoment(received_at, lang);
   const contract = row("contract", say("contract"), oneLineDates(declared.contract));
   const name = row("name", say("name"), declared.name);
   if (kind === "withdraw") {
@@ -28,7 +31,7 @@ export function receiptRows({ kind, received_at, declared, effect }: Declared, l
       ...row("declaration", say("row.declaration"), say("row.declared")),
       ...contract,
       ...name,
-      ...row("received", say("row.received"), say("row.receivedWithdraw", when)),
+      ...row("received", say("row.received"), at),
     ];
   }
   const type = say(declared.type === "extraordinary" ? "cancel.extraordinary" : "cancel.ordinary");
@@ -40,16 +43,16 @@ export function receiptRows({ kind, received_at, declared, effect }: Declared, l
     ...row("kind", say("row.kind"), day ? say("row.onDate", { kind: type, date: day }) : say("row.soon", { kind: type })),
     ...row("reason", say("cancel.reason"), declared.reason),
     ...name,
-    ...row("received", say("row.received"), say("row.receivedCancel", when)),
+    ...row("received", say("row.received"), say("row.receivedCancel", { at })),
   ];
 }
 
 /** What happens next, a paragraph each. */
-export function whatNext({ kind, received_at, declared, effect }: Declared, known: Known, lang: FormLang): string[] {
+export function whatNext({ kind, received_at, declared, effect }: Declared, known: Known, lang: DeEn): string[] {
   const say = SAY[lang];
   const { email } = declared;
   const latest = effect.ends_at ? [say("next.endsLatest", { date: contractDay(effect.ends_at, lang) })] : [];
-  const change = CHANGE_TO.exec(declared.contract)?.[1];
+  const change = changeTo(declared.contract);
   switch (effect.code) {
     case "in_mail":
       return [kind === "cancel" ? say("next.inMail") : say("next.check", { email })];
@@ -62,11 +65,10 @@ export function whatNext({ kind, received_at, declared, effect }: Declared, know
     case "ends_latest":
       return [...latest, say("next.checkReason", { email })];
     case "order_over": {
-      const at = known.orderedAt;
+      const at = contractMoment(known.orderedAt, lang);
       const paidNothing = effect.unsure === false;
       if (!at) return [say(paidNothing ? "next.anOrderOver" : "next.anOrderOverUnsure")];
-      const when = { date: contractDay(at, lang), time: contractTime(at, lang) };
-      return [say(paidNothing ? "next.orderOver" : "next.orderOverUnsure", when)];
+      return [say(paidNothing ? "next.orderOver" : "next.orderOverUnsure", { at })];
     }
     case "refund":
       return [refund(effect, lang), ...(effect.back ? [say("next.bank")] : []), say("next.after")];
@@ -89,7 +91,7 @@ export function whatNext({ kind, received_at, declared, effect }: Declared, know
   }
 }
 
-function refund(effect: Declared["effect"], lang: FormLang): string {
+function refund(effect: Declared["effect"], lang: DeEn): string {
   const say = SAY[lang];
   const { back, kept, price, days } = effect;
   const money = (cents: number) => fmtCents(cents, lang, effect.currency ?? undefined);
@@ -100,9 +102,6 @@ function refund(effect: Declared["effect"], lang: FormLang): string {
   const key = plural(lang, days, { one: "next.refund.one", other: "next.refund.other" } as const);
   return say(key, { amount: money(back), price: money(price), days });
 }
-
-// A change by its name in either language (backend/mail_texts.py label).
-const CHANGE_TO = /^(?:Wechsel zu|Change to) CleoCuts ([^,]+),/;
 
 /** The server's name of the contract, its day in one line in either
  *  language. */

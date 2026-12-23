@@ -60,181 +60,25 @@
   overflow-wrap: anywhere;
 }
 
-/* ── the fields ── */
+/* ── the fields (components/ui) ── */
 .fields {
+  --field-height: 48px;
+  --field-edge: var(--text-faint);
   display: flex;
   flex-direction: column;
   gap: 14px;
   margin-top: 18px;
 }
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.field[hidden] {
-  display: none;
-}
-.label {
-  padding: 0;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text-strong);
-}
-/* (A legend is no flex item: the gap doesn't reach it.) */
-legend.label {
-  margin-bottom: 6px;
-}
 .fixed {
+  margin-top: 6px;
   font-size: 16px;
   line-height: 1.45;
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
-/* 16 px text: an iPhone zooms the page into anything smaller. The edge is
-   5.2:1 against the page. */
-.input {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  min-height: 48px;
-  padding: 0 14px;
-  border: 1px solid var(--text-faint);
-  border-radius: 12px;
-  background: var(--surface-0);
-  font: inherit;
-  font-size: 16px;
-  color: var(--text-strong);
-}
-.input[data-wrong] {
-  border-color: var(--danger);
-}
-textarea.input {
-  min-height: 72px;
-  padding: 12px 14px;
-  line-height: 1.4;
-  resize: vertical;
-}
-/* Safari centres a date and lets an empty one collapse. */
-input[type="date"].input {
-  appearance: none;
-  line-height: 46px;
-  text-align: left;
-}
-.input::-webkit-date-and-time-value {
-  margin: 0;
-  text-align: left;
-}
-.input::-webkit-calendar-picker-indicator {
-  cursor: pointer;
-}
-.select {
-  position: relative;
-  display: block;
-}
-.select select {
-  padding-right: 40px;
-  appearance: none;
-  cursor: pointer;
-}
-.select svg {
-  position: absolute;
-  top: 15px;
-  right: 14px;
-  width: 18px;
-  height: 18px;
-  color: var(--text-muted);
-  pointer-events: none;
-}
-.wrong {
-  display: flex;
-  gap: 6px;
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--danger);
-}
-.wrong svg {
-  margin-top: 2px;
-}
-
-/* One of several: the whole line is the target. */
-.choices {
-  overflow: hidden;
-  border: 1px solid var(--text-faint);
-  border-radius: 12px;
-  background: var(--surface-0);
-}
-.choices[data-wrong] {
-  border-color: var(--danger);
-}
-.choice {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  padding: 8px 14px;
-  font-size: 15px;
-  line-height: 1.35;
-  color: var(--text-strong);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.choice + .choice {
-  border-top: 1px solid var(--border-hover);
-}
-.choice[data-tall] {
-  align-items: flex-start;
-  padding: 14px;
-}
-.choice input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  border: 1.5px solid var(--text-faint);
-  border-radius: 999px;
-  background: transparent;
-  appearance: none;
-  cursor: inherit;
-}
-.choice input:checked {
-  border: 6.5px solid var(--brand);
-  background: var(--text-strong);
-}
-.choice input:focus-visible {
-  outline: none;
-}
-.choice:has(input:focus-visible) {
-  border-radius: 11px;
-  outline: 2px solid var(--brand-hover);
-  outline-offset: -3px;
-}
-.choice small {
-  display: block;
-  margin-top: 2px;
-  font-size: 13.5px;
-  font-weight: 400;
-  line-height: 1.45;
-  color: var(--text-body);
-}
-.choice b {
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.site :is(a, button, input, select, textarea):focus-visible {
+.site :is(a, button):focus-visible {
   outline: 2px solid var(--brand-hover);
   outline-offset: 3px;
-}
-.site .input:focus-visible {
-  outline-offset: 1px;
 }
 
 .signedIn {
@@ -244,40 +88,8 @@ input[type="date"].input {
   overflow-wrap: anywhere;
 }
 .go {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
   width: 100%;
   margin-top: 8px;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.spin {
-  animation: turn 0.9s linear infinite;
-}
-@keyframes turn {
-  to {
-    rotate: 360deg;
-  }
-}
-.failed {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-  font-size: 14.5px;
-  line-height: 1.5;
-  color: var(--danger);
-  overflow-wrap: anywhere;
-}
-.failed svg {
-  margin-top: 4px;
-}
-.failed a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 /* Only what the law wants on every page stays under a form. */
@@ -297,15 +109,8 @@ input[type="date"].input {
 }
 
 /* ── the receipt ── */
-.mark {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 16px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--success) 14%, transparent);
-  color: var(--success);
+.received {
+  margin-top: 16px;
 }
 .record {
   margin: 18px 0 0;
@@ -368,9 +173,6 @@ input[type="date"].input {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .choice:hover {
-    background: var(--surface-1);
-  }
   .foot a:hover {
     color: var(--text-strong);
   }
@@ -400,10 +202,5 @@ input[type="date"].input {
   }
   .record > div {
     grid-template-columns: 112px minmax(0, 1fr);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
   }
 }

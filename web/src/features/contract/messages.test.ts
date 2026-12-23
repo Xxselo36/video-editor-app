@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { checkDicts, checkGlossary, parseGlossary, unusedKeys } from "../../../scripts/i18n-check.mjs";
-import { WAYS_OUT, formLang } from "./entry";
+import { WAYS_OUT } from "./entry";
 import { de, en, SAY } from "./messages";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -45,11 +45,5 @@ describe("a message with values", () => {
     expect(SAY.de("signedInAs", { email: "lena@example.com" })).toBe("Angemeldet als lena@example.com");
     expect(SAY.en("cancel.sent", { email: "$&@example.com" })).toBe("We're sending the confirmation to $&@example.com.");
     expect(SAY.de("cancel.go")).toBe("Jetzt kündigen");
-  });
-});
-
-describe("the forms' language", () => {
-  it("is German for the German app, else English", () => {
-    expect((["de", "en", "fr", "ja"] as const).map(formLang)).toEqual(["de", "en", "en", "en"]);
   });
 });

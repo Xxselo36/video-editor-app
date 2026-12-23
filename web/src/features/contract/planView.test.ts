@@ -98,6 +98,9 @@ describe("the plan card", () => {
       change: false,
       manage: "main",
     });
+    // A change of plan is still to be paid, too: that is its card's button.
+    const order = { id: "o_studio", kind: "upgrade", state: "open" } as Order;
+    expect(view({ ...m, order })).toMatchObject({ manage: "quiet" });
   });
 
   it("a smaller plan is booked: what comes, how many minutes, and the way back", () => {

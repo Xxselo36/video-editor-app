@@ -8,6 +8,7 @@ import type { TFn } from "@/i18n";
 import { minutesOf } from "@/lib/access";
 import { planName, toMs, type ApiTime, type BillingConfig, type Me } from "@/lib/account";
 import { contractDayShort, fmtCents } from "@/lib/selling/format";
+import { blockedBy, unsettled } from "@/lib/selling/wayToPay";
 
 export type PlanView = {
   /** null: no plan (then there is one to choose). */
@@ -19,8 +20,8 @@ export type PlanView = {
   minutes: string | null;
   /** "Tarif wechseln". */
   change: boolean;
-  /** "Abo verwalten", null: nothing to manage. The view's main button while
-   *  a payment is open: the way to pay it. */
+  /** "Abo verwalten", null: nothing to manage. The way to pay while a month
+   *  isn't paid: the view's main button then, unless an order's card has one. */
   manage: "main" | "quiet" | null;
   hint: string | null;
 };
@@ -64,14 +65,13 @@ export function planView(me: Me, t: TFn, lang: string, config: BillingConfig | n
     // (Also when it ends with a later month than the paid one.)
     lines.push({ text: t("app.account.status.active", { price: price(contract.amount), date: day(pays) }) });
   }
-  const settled = !order || order.state === "closed";
   return {
     name: contract.plan_name,
     status: lines,
     undo: change?.order_id ?? null,
     minutes,
-    change: status === "active" && settled,
-    manage: status === "unpaid" ? "main" : "quiet",
+    change: !blockedBy(me),
+    manage: status === "unpaid" && !unsettled(order) ? "main" : "quiet",
     hint: t(status === "ending" ? "app.account.manageHintCancelled" : "app.account.manageHint"),
   };
 }

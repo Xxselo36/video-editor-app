@@ -10,6 +10,7 @@ import { notFound, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { AppPage } from "@/components/AppPage";
+import { MessageCard } from "@/components/billing/Message";
 import { PlanPicker, PlanPickerSkeleton } from "@/components/billing/PlanPicker";
 import { CONTROL_TOUCH, EMPTY_TINT, EmptyState } from "@/components/EmptyState";
 import { PageTitle } from "@/components/PageTitle";
@@ -17,12 +18,11 @@ import { AppShell } from "@/components/shell/AppShell";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
-import { refreshMe, useForSale, useMe, type Me } from "@/lib/account";
+import { refreshMe, useForSale, useMe } from "@/lib/account";
 import { ACCOUNT_PATH } from "@/lib/paths";
-import type { Blocked } from "@/lib/selling/types";
+import { blockedBy } from "@/lib/selling/wayToPay";
 import { CantChange } from "./CantChange";
 import { OrderView, useOrderViewSoon } from "./lazy";
-import { MessageCard } from "./Message";
 import { planOf } from "./plans";
 import { SaleUnknown } from "./SaleUnknown";
 import s from "./order.module.css";
@@ -40,14 +40,6 @@ export function ChangeRoute() {
       <PickAnother />
     </AppShell>
   );
-}
-
-/** Why the server would say no whatever is picked, as far as GET /me tells. */
-function blockedBy(me: Me): Blocked | null {
-  const { contract, order } = me;
-  if (contract && contract.status !== "active") return contract.status;
-  if (contract && !contract.active_at) return "waiting";
-  return order?.state === "open" ? "pending" : null;
 }
 
 function PickAnother() {

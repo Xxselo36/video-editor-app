@@ -111,14 +111,6 @@
   margin-top: 20px;
   text-align: center;
 }
-.waiting {
-  position: absolute;
-  top: 0;
-  right: 18px;
-  bottom: 0;
-  display: grid;
-  place-items: center;
-}
 .other {
   display: flex;
   align-items: center;
@@ -132,43 +124,10 @@
   text-align: center;
 }
 
-.wrong {
-  display: grid;
-  grid-template-columns: 15px minmax(0, 1fr);
-  column-gap: 6px;
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--danger);
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-.wrong > svg {
-  margin-top: 2px;
-}
-.below {
-  margin-top: 10px;
-}
-
 .page :focus-visible,
 .card :focus-visible {
   outline: 2px solid var(--brand-hover);
   outline-offset: 3px;
-}
-
-.turning {
-  animation: turning 0.9s linear infinite;
-}
-@keyframes turning {
-  to {
-    rotate: 360deg;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .turning {
-    animation: none;
-  }
 }
 
 @media (min-width: 960px) {

@@ -5,10 +5,9 @@
  * (lib/operatorCheck). Nothing while no plans are sold: the server doesn't
  * name its own then.
  */
-import { formLang } from "@/features/contract/entry";
-import { useLang } from "@/i18n";
 import { accessOf } from "@/lib/access";
 import { useBillingConfig, useMe } from "@/lib/account";
+import { useDeEn } from "@/lib/i18n/deEn";
 import { operatorDiffers } from "@/lib/operatorCheck";
 
 const SAY = {
@@ -37,7 +36,7 @@ const SAY = {
 } as const;
 
 export function OperatorCheck() {
-  const lang = formLang(useLang());
+  const lang = useDeEn();
   const server = useBillingConfig()?.operator;
   const { me } = useMe();
   if (!server || accessOf(me) !== "owner") return null;

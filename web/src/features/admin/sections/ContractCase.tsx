@@ -8,6 +8,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CircleCheck } from "lucide-react";
+import { Choices } from "@/components/ui/Choices";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { TextField } from "@/components/ui/TextField";
@@ -18,7 +19,7 @@ import s from "../admin.module.css";
 import { doneOf, orderOf, parseCents, questionOf, sumOf, viewOf, type CaseButton, type Done, type Line, type Words } from "../cases";
 import f from "../contracts.module.css";
 import { act } from "../contracts";
-import { Answer, Choices, Failed, PLAIN_BUTTON } from "../forms";
+import { Answer, Failed, PLAIN_BUTTON } from "../forms";
 import { Facts, focusSection, intoView, TINT_BUTTON, useDashboard, useStrings } from "../parts";
 import type { Case, CaseAction } from "../types";
 import { GiveMinutes } from "./AccountActions";
@@ -162,8 +163,7 @@ export function ContractCase({
             {view.choices.length > 0 && (
               <Choices
                 className={f.pick}
-                label={t("c.several.pick")}
-                silent
+                aria-label={t("c.several.pick")}
                 value={orderOf(c, picked)?.order_id ?? ""}
                 options={view.choices.map((o) => ({ value: o.id, text: o.label, under: o.amount }))}
                 onChange={setPicked}

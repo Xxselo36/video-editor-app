@@ -8,8 +8,8 @@ import { describeError } from "@/lib/errors";
 import { Refusal, refusedWith } from "@/lib/selling/ask";
 import { currentOrder, payAgain } from "@/lib/selling/orders";
 import type { Order } from "@/lib/selling/types";
+import { useCameBack } from "@/lib/useCameBack";
 import { useSay } from "./messages";
-import { useCameBack } from "./useCameBack";
 
 const FIRST_MINUTE_MS = 60_000;
 const OFTEN_MS = 2_000;

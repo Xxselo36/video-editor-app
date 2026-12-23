@@ -1,26 +1,36 @@
-/** What both forms end with: who declares it, the button, and what went
- *  wrong when it was pressed. */
+/** What both forms are made of besides ./CancelFields: something that is only
+ *  said, who declares it, the button, and what went wrong when it was
+ *  pressed. */
 import type { ReactNode } from "react";
-import { CircleAlert, LoaderCircle } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { Icon } from "@/components/ui/Icon";
-import { useBillingConfig } from "@/lib/account";
-import { OPERATOR, mailto } from "@/lib/legal";
+import { ClickFailed } from "@/components/billing/Message";
+import { WriteTo } from "@/components/billing/WriteTo";
+import { BusyButton } from "@/components/ui/BusyButton";
+import { FIELD_LABEL } from "@/components/ui/field";
+import { TextField } from "@/components/ui/TextField";
+import { refusedWith } from "@/lib/selling/ask";
 import { NAME_MAX } from "@/lib/selling/forms";
-import { TextInput } from "./fields";
 import { useSay } from "./messages";
-import type { Wrong } from "./useDeclaration";
 import type { Who } from "./useWho";
 import s from "./contract.module.css";
 
-export function WhoFields({ who, wrong, emailLabel }: { who: Who; wrong: Wrong; emailLabel: string }) {
+/** Something the form says and nobody types. */
+export function Fixed({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <span className={FIELD_LABEL}>{label}</span>
+      <p className={s.fixed}>{children}</p>
+    </div>
+  );
+}
+
+export function WhoFields({ who, wrong, emailLabel }: { who: Who; wrong: { name?: string; email?: string }; emailLabel: string }) {
   const { say } = useSay();
   return (
     <>
       {who.nameless ? (
         <p className={s.signedIn}>{say("signedInAs", { email: who.email })}</p>
       ) : (
-        <TextInput
+        <TextField
           label={say("name")}
           name="name"
           autoComplete="name"
@@ -30,7 +40,7 @@ export function WhoFields({ who, wrong, emailLabel }: { who: Who; wrong: Wrong; 
           error={wrong.name}
         />
       )}
-      <TextInput
+      <TextField
         label={emailLabel}
         name="email"
         type="email"
@@ -44,30 +54,19 @@ export function WhoFields({ who, wrong, emailLabel }: { who: Who; wrong: Wrong; 
   );
 }
 
-/** The law gives its words and wants no others on it: while it works a ring
- *  turns beside them. */
-export function Declare({ busy, children }: { busy: boolean; children: ReactNode }) {
-  return (
-    <Button type="submit" size="lg" className={s.go} aria-disabled={busy || undefined}>
-      {busy && <Icon icon={LoaderCircle} size={18} className={s.spin} />}
-      {children}
-    </Button>
-  );
-}
+/** The law gives its words and wants no others on it. */
+export const Declare = ({ busy, children }: { busy: boolean; children: ReactNode }) => (
+  <BusyButton type="submit" size="lg" busy={busy} className={s.go}>
+    {children}
+  </BusyButton>
+);
 
 /** Not sent: how else to declare it, too (an e-mail counts as well). */
-export function NotSent({ why }: { why: "failed" | "tooMany" }) {
+export function NotSent({ why }: { why: unknown }) {
   const { say } = useSay();
-  const address = useBillingConfig()?.operator?.email ?? OPERATOR.email;
-  const [before, after] = say(why).split("{email}");
   return (
-    <p role="alert" className={s.failed} data-testid="form-failed">
-      <Icon icon={CircleAlert} size={16} />
-      <span>
-        {before}
-        <a href={mailto(address)}>{address}</a>
-        {after}
-      </span>
-    </p>
+    <ClickFailed data-testid="form-failed">
+      <WriteTo>{say(refusedWith(why, "too_many_requests") ? "tooMany" : "failed")}</WriteTo>
+    </ClickFailed>
   );
 }

@@ -5,19 +5,21 @@
  * "Vertrag widerrufen" leaves after its last day: the footer still has it.
  * Without a contract that runs only the files stay.
  */
-import { useState } from "react";
 import Link from "next/link";
-import { CalendarX2, ChevronRight, Download, FileText, LoaderCircle } from "lucide-react";
+import { CalendarX2, ChevronRight, Download, FileText } from "lucide-react";
+import { useSaveContract } from "@/components/billing/useSaveContract";
 import { WithdrawButton } from "@/components/site/ContractLinks";
+import { FieldError } from "@/components/ui/FieldError";
 import { Icon } from "@/components/ui/Icon";
+import { Turning } from "@/components/ui/Turning";
 import { cx } from "@/components/ui/cx";
 import { Label } from "@/features/settings/parts";
 import s from "@/features/settings/settings.module.css";
 import { refreshMe, type Me } from "@/lib/account";
+import type { DeEn } from "@/lib/i18n/deEn";
 import { CANCEL_PATH } from "@/lib/paths";
-import { contractDay, contractDayShort, contractToday } from "@/lib/selling/format";
-import { saveContract } from "@/lib/selling/orders";
-import type { ContractFile, FormLang } from "@/lib/selling/types";
+import { contractDay, contractDayShort } from "@/lib/selling/format";
+import type { ContractFile } from "@/lib/selling/types";
 import { useWaysOut } from "@/lib/selling/waysOut";
 import { isChange, nameOf, productOf, withdrawUntil } from "./contracts";
 import { WAYS_OUT } from "./entry";
@@ -71,7 +73,7 @@ export function ContractSection({ me }: { me: Me }) {
 
 /** Until when what can be withdrawn. null: nothing certain to say (an order
  *  that isn't paid yet). */
-function withdrawNote(entries: Parameters<typeof withdrawUntil>[0], say: Say, lang: FormLang): string | null {
+function withdrawNote(entries: Parameters<typeof withdrawUntil>[0], say: Say, lang: DeEn): string | null {
   const { contract, change } = withdrawUntil(entries);
   const day = (iso: string) => contractDayShort(iso, lang);
   if (contract === null) return say("own.withdrawFull");
@@ -84,23 +86,7 @@ function withdrawNote(entries: Parameters<typeof withdrawUntil>[0], say: Say, la
  *  ordered. */
 function Files({ files }: { files: ContractFile[] }) {
   const { say, lang } = useSay();
-  const [saving, setSaving] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const save = async (file: ContractFile) => {
-    if (saving) return;
-    setSaving(file.order_id);
-    setFailed(false);
-    try {
-      const day = contractToday(Date.parse(file.ordered_at));
-      await saveContract(file.order_id, `CleoCuts-${isChange(file) ? "Tarifwechsel" : "Vertrag"}-${day}`);
-      // (A plan whose mail hasn't gone out yet starts with its file.)
-      void refreshMe();
-    } catch {
-      setFailed(true);
-    } finally {
-      setSaving(null);
-    }
-  };
+  const { save, saving, failed, said } = useSaveContract(lang, refreshMe);
   return (
     <div>
       <div className={s.card}>
@@ -116,22 +102,22 @@ function Files({ files }: { files: ContractFile[] }) {
               type="button"
               className={s.row}
               aria-busy={busy || undefined}
-              onClick={() => void save(file)}
+              onClick={() => void save({ id: file.order_id, orderedAt: file.ordered_at, change: isChange(file) })}
               data-testid="account-contract-file"
             >
               <span className={s.tile} aria-hidden="true">
                 <Icon icon={FileText} />
               </span>
-              <Label name={name} sub={<span className="normal-nums">{busy ? say("own.saving") : sub}</span>} />
-              <Icon icon={busy ? LoaderCircle : Download} className={cx(s.chev, busy && a.spin)} />
+              <Label name={name} sub={<span className="normal-nums">{busy ? said.saving : sub}</span>} />
+              {busy ? <Turning size={18} className={s.chev} /> : <Icon icon={Download} className={s.chev} />}
             </button>
           );
         })}
       </div>
       {failed && (
-        <p role="alert" className={cx(a.note, a.noteFailed)}>
-          {say("own.saveFailed")}
-        </p>
+        <FieldError role="alert" className={a.noteFailed}>
+          {said.failed}
+        </FieldError>
       )}
     </div>
   );

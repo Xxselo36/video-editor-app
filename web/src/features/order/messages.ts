@@ -8,8 +8,7 @@
  * A sentence says what happened to the order and to the money: nobody may
  * wonder whether they have bought something or been charged.
  */
-import { useLang } from "@/i18n";
-import type { FormLang } from "@/lib/selling/types";
+import { sayIn, useDeEn, type DeEn, type Say as SayIn } from "@/lib/i18n/deEn";
 
 export const en = {
   // ── instead of the order page ──
@@ -52,9 +51,7 @@ export const en = {
   "file.text":
     "We have your payment, but the email with your contract is stuck. Save it here as a PDF and your plan starts right away.",
   "file.button": "Save contract",
-  "file.busy": "Saving…",
   "file.wait": "You can also wait. As soon as the email is out, it starts by itself.",
-  "file.failed": "Saving didn't work. Try again.",
   "done.title": "Your {plan} plan is running",
   "done.text":
     "You have {minutes}\u00a0minutes until {date}. Your contract is in your email and further down in your account.",
@@ -71,7 +68,6 @@ export const en = {
 
   // ── the list of plans ──
   booked: "From {date}",
-  time: "{day}, {time}",
 } as const;
 
 export type OrderKey = keyof typeof en;
@@ -118,9 +114,7 @@ export const de: OrderMessages = {
   "file.text":
     "Deine Zahlung ist da, aber die E-Mail mit dem Vertrag hängt gerade. Speichere ihn hier als PDF, dann startet dein Tarif sofort.",
   "file.button": "Vertrag speichern",
-  "file.busy": "Wird gespeichert…",
   "file.wait": "Du kannst auch warten. Sobald die E-Mail raus ist, startet er von selbst.",
-  "file.failed": "Das Speichern hat nicht geklappt. Versuch es noch einmal.",
   "done.title": "Dein Tarif {plan} läuft",
   "done.text": "Du hast {minutes}\u00a0Minuten bis {date}. Deinen Vertrag findest du in deinen E-Mails und unten im Konto.",
   "done.textFile": "Du hast {minutes}\u00a0Minuten bis {date}. Deinen Vertrag findest du auch unten im Konto.",
@@ -136,25 +130,13 @@ export const de: OrderMessages = {
 
   // ── die Liste der Tarife ──
   booked: "Ab {date}",
-  time: "{day}, {time}\u00a0Uhr",
 };
 
-export type Say = (key: OrderKey, vars?: Record<string, string | number>) => string;
+export type Say = SayIn<OrderKey>;
+export const SAY: Record<DeEn, Say> = { en: sayIn(en), de: sayIn(de) };
 
-const sayIn =
-  (messages: OrderMessages): Say =>
-  (key, vars) => {
-    let text = messages[key];
-    if (vars) for (const [name, value] of Object.entries(vars)) text = text.split(`{${name}}`).join(String(value));
-    return text;
-  };
-
-export const SAY: Record<FormLang, Say> = { en: sayIn(en), de: sayIn(de) };
-
-/** These words in the page's language, and which of the two that is: what
- *  stands around them (amounts, days, a button of the app's) has to be in
- *  the same one. */
-export function useSay(): { say: Say; lang: FormLang } {
-  const lang: FormLang = useLang() === "de" ? "de" : "en";
+/** These words in the page's language, and which of the two that is. */
+export function useSay(): { say: Say; lang: DeEn } {
+  const lang = useDeEn();
   return { say: SAY[lang], lang };
 }

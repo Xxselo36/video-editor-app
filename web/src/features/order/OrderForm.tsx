@@ -15,9 +15,11 @@ import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } f
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, Info } from "lucide-react";
+import { ClickFailed, LINK } from "@/components/billing/Message";
 import { CONTROL_TOUCH } from "@/components/EmptyState";
-import { buttonClass } from "@/components/ui/Button";
+import { BusyButton } from "@/components/ui/BusyButton";
 import { cx } from "@/components/ui/cx";
+import { FieldError } from "@/components/ui/FieldError";
 import { Icon } from "@/components/ui/Icon";
 import { translate } from "@/i18n";
 import { refreshMe, useBillingConfig, useMe } from "@/lib/account";
@@ -26,7 +28,6 @@ import { ACCOUNT_PATH, PAID_HREF } from "@/lib/paths";
 import { newToken } from "@/lib/selling/ask";
 import { fetchDocument, hrefOf, placeOrder, saveFile } from "@/lib/selling/orders";
 import type { OrderPage, TextPart, TickKey } from "@/lib/selling/types";
-import { ClickFailed, LINK, Turning, Wrong } from "./Message";
 import { useSay } from "./messages";
 import { afterClick, type Refused } from "./refusals";
 import { Price, Words } from "./Words";
@@ -183,9 +184,9 @@ export function OrderForm({
                   </span>
                 </label>
                 {wrong && (
-                  <Wrong id={errorId} className={s.wrong}>
+                  <FieldError id={errorId} className={s.wrong}>
                     {page.tick_missing}
-                  </Wrong>
+                  </FieldError>
                 )}
                 {/* No part of what is agreed to: outside the label. */}
                 {tick.note && (
@@ -211,14 +212,13 @@ export function OrderForm({
               </div>
             </section>
             {/* Only the law's words on it; busy, it keeps them. */}
-            <button type="submit" className={cx(buttonClass("primary", "lg"), CONTROL_TOUCH, s.go)} aria-disabled={busy || undefined}>
+            <BusyButton type="submit" size="lg" busy={busy} className={s.go}>
               {page.button}
-              {busy && <Turning />}
-            </button>
+            </BusyButton>
             <span role="status" className="sr-only" lang={lang}>
               {busy && say("busy")}
             </span>
-            <ClickFailed said={said} lang={lang} />
+            {said && <ClickFailed lang={lang}>{said}</ClickFailed>}
             <p className={s.under}>{page.under}</p>
           </div>
         </form>

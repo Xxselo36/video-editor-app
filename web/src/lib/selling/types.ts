@@ -6,6 +6,7 @@
  * are worded with ./format.
  */
 import type { PlanId } from "@/lib/account";
+import type { DeEn } from "@/lib/i18n/deEn";
 
 // ── the order page, the page of a change ─────────────────────────────
 
@@ -164,9 +165,6 @@ export const EFFECTS = [
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
-/** Both forms are there in German and English. */
-export type FormLang = "de" | "en";
-
 export type CancelForm = {
   name: string;
   email: string;
@@ -176,7 +174,8 @@ export type CancelForm = {
   /** "soon", or the day it should end ("2027-01-31", from today on: ./format
    *  contractToday). */
   end: string;
-  lang: FormLang;
+  /** The receipt's, too. */
+  lang: DeEn;
   token: string;
 };
 
@@ -187,7 +186,8 @@ export type WithdrawForm = {
   /** Which of the account's orders (Contract.withdraw); without one the newest
    *  that can be. */
   order?: string;
-  lang: FormLang;
+  /** The receipt's, too. */
+  lang: DeEn;
   token: string;
 };
 

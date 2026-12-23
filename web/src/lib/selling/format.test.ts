@@ -1,7 +1,7 @@
 // Money and days as the server's mails say them, on one line.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { contractDay, contractDayShort, contractTime, contractToday, fmtCents, unbroken } from "./format";
+import { contractDay, contractDayShort, contractMoment, contractToday, fmtCents, unbroken } from "./format";
 
 /** No-break spaces to look at. */
 const seen = (s: string) => s.replaceAll("\u00a0", "~");
@@ -24,8 +24,9 @@ describe("a contract's days are German ones", () => {
   it("whatever the clock says elsewhere", () => {
     // 15 December, 23:30 in London is the 16th in Germany.
     expect(seen(contractDay("2026-12-15T23:30:00Z", "de"))).toBe("16.~Dezember~2026");
-    expect(contractTime("2026-12-15T23:30:00Z", "de")).toBe("00:30");
-    expect(contractTime("2026-07-15T08:12:00Z", "en")).toBe("10:12");
+    expect(seen(contractMoment("2026-12-15T23:30:00Z", "de"))).toBe("16.~Dezember~2026, 00:30~Uhr");
+    // Whoever reads it in English may live by another clock.
+    expect(seen(contractMoment("2026-07-15T08:12:00Z", "en"))).toBe("15~July~2026, 10:12 (German time)");
   });
 
   it("a day without a time is that day", () => {
@@ -36,7 +37,7 @@ describe("a contract's days are German ones", () => {
   });
 
   it("nothing without one", () => {
-    expect([contractDay(null, "de"), contractDayShort(undefined, "de"), contractTime("", "en")]).toEqual(["", "", ""]);
+    expect([contractDay(null, "de"), contractDayShort(undefined, "de"), contractMoment("", "en")]).toEqual(["", "", ""]);
   });
 
   it("today, for the field of the wished end", () => {

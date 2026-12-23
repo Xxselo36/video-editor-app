@@ -9,9 +9,10 @@
  * label and nothing else.
  */
 import Link from "next/link";
-import { formLang, WAYS_OUT } from "@/features/contract/entry";
-import { useLang, useRouteLang } from "@/i18n";
+import { WAYS_OUT } from "@/features/contract/entry";
+import { useRouteLang } from "@/i18n";
 import { BILLING_COPY, useAuthState, useBillingConfig, useBillingLoadFailed, useMe } from "@/lib/account";
+import { deEn, useDeEn } from "@/lib/i18n/deEn";
 import { CANCEL_PATH, WITHDRAW_PATH } from "@/lib/paths";
 import { useWaysOut, type WaysOut } from "@/lib/selling/waysOut";
 import { cx } from "@/components/ui/cx";
@@ -21,13 +22,13 @@ import s from "./ContractLinks.module.css";
  *  (/de) hands it on, or the form would go by the browser's. */
 function useFormHref(path: string): string {
   const route = useRouteLang();
-  return route ? `${path}?lang=${formLang(route)}` : path;
+  return route ? `${path}?lang=${deEn(route)}` : path;
 }
 
 /** "Vertrag widerrufen", the button: the same one everywhere. "row": not in a
  *  line of links but in a row of its own. */
 export function WithdrawButton({ size }: { size?: "row" }) {
-  const lang = formLang(useLang());
+  const lang = useDeEn();
   return (
     <Link href={useFormHref(WITHDRAW_PATH)} prefetch={false} lang={lang} className={cx(s.button, size && s.row)}>
       {/* lucide "undo-2", inline: the footer is on every page, and
@@ -52,7 +53,7 @@ export function WithdrawButton({ size }: { size?: "row" }) {
 }
 
 function WayOutLink({ way }: { way: "cancel" | "withdraw" }) {
-  const lang = formLang(useLang());
+  const lang = useDeEn();
   return (
     <Link
       href={useFormHref(way === "cancel" ? CANCEL_PATH : WITHDRAW_PATH)}

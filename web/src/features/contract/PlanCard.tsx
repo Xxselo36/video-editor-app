@@ -3,18 +3,19 @@
  * The plan in the account: its name, what about it, the minutes, and the ways
  * to another plan and to the customer portal (./planView says which).
  */
-import { useState } from "react";
 import Link from "next/link";
 import { Undo2 } from "lucide-react";
 import { BetaBlock } from "@/components/billing/BetaBlock";
 import { MinutesBlock } from "@/components/billing/MinutesBlock";
+import { usePortal } from "@/components/billing/usePortal";
 import { Button, PRESS, buttonClass } from "@/components/ui/Button";
 import { SectionLabel } from "@/components/ui/Card";
+import { FieldError } from "@/components/ui/FieldError";
 import { Icon } from "@/components/ui/Icon";
 import { cx } from "@/components/ui/cx";
 import { useLang, useT } from "@/i18n";
 import { minutesOf } from "@/lib/access";
-import { openPortal, useBillingConfig, type Me } from "@/lib/account";
+import { useBillingConfig, type Me } from "@/lib/account";
 import { PLAN_PATH, WITHDRAW_PATH } from "@/lib/paths";
 import { planView } from "./planView";
 import a from "./account.module.css";
@@ -25,21 +26,8 @@ export function PlanCard({ me }: { me: Me }) {
   const view = planView(me, t, lang, useBillingConfig());
   const minutes = minutesOf(me);
   const beta = me.access?.beta?.active ? me.access.beta : null;
-  const [opening, setOpening] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const portal = usePortal();
   if (!view) return null;
-
-  const manage = async () => {
-    if (opening) return;
-    setOpening(true);
-    setFailed(false);
-    try {
-      await openPortal(); // leaves the page
-    } catch {
-      setFailed(true);
-      setOpening(false);
-    }
-  };
 
   return (
     <section className={a.card} aria-labelledby="account-plan" data-testid="account-plan">
@@ -75,26 +63,19 @@ export function PlanCard({ me }: { me: Me }) {
               {t("app.account.changePlan")}
             </Link>
           )}
-          {view.manage === "main" ? (
-            <Button className={cx(PRESS, a.action)} aria-disabled={opening || undefined} onClick={() => void manage()}>
+          {view.manage && (
+            <Button
+              className={cx(PRESS, a.action, view.manage === "quiet" && a.quiet)}
+              aria-disabled={portal.busy || undefined}
+              onClick={portal.open}
+            >
               {t("app.account.manage")}
             </Button>
-          ) : (
-            view.manage && (
-              <button
-                type="button"
-                className={cx(PRESS, a.action, a.quiet)}
-                aria-disabled={opening || undefined}
-                onClick={() => void manage()}
-              >
-                {t("app.account.manage")}
-              </button>
-            )
           )}
-          {failed && (
-            <p role="alert" className={a.failed}>
+          {portal.failed && (
+            <FieldError role="alert" className="w-full">
               {t("app.account.portalFailed")}
-            </p>
+            </FieldError>
           )}
           {view.hint && <p className={a.hint}>{view.hint}</p>}
         </div>

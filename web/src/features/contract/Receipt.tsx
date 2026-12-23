@@ -1,12 +1,13 @@
 "use client";
 /**
  * A declaration has arrived: said at once, with what was declared, when, and
- * what follows (./receipt), and to be kept as a PDF (§ 312k Abs. 4, § 356a
+ * what follows (./receiptText), and to be kept as a PDF (§ 312k Abs. 4, § 356a
  * Abs. 4 BGB; the e-mail says the same). It takes the form's place: the page
  * starts at its top again, and the focus on its title.
  */
 import { useEffect, useRef } from "react";
 import { CircleCheck, FileDown } from "lucide-react";
+import { Tile } from "@/components/billing/Message";
 import { useDocumentTitle } from "@/components/DocumentTitle";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -16,7 +17,7 @@ import type { Declared } from "@/lib/selling/types";
 import { screenTitle } from "@/lib/title";
 import { SitePage } from "./frame";
 import { useSay } from "./messages";
-import { receiptRows, whatNext, type Known } from "./receipt";
+import { receiptRows, whatNext, type Known } from "./receiptText";
 import s from "./contract.module.css";
 
 const WORDS = {
@@ -38,10 +39,8 @@ export function Receipt({ declared, known }: { declared: Declared; known: Known 
   return (
     <SitePage>
       <div className="phase-fade" data-testid="receipt" data-effect={declared.effect.code}>
-        <span className={s.mark} aria-hidden="true">
-          <Icon icon={CircleCheck} size={24} />
-        </span>
-        <h1 ref={top} tabIndex={-1} className={s.title}>
+        <Tile tone="good" icon={CircleCheck} />
+        <h1 ref={top} tabIndex={-1} className={cx(s.title, s.received)}>
           {title}
         </h1>
         <p className={s.say}>{say(words.sent, { email: declared.declared.email })}</p>

@@ -5,13 +5,14 @@
  */
 import Link from "next/link";
 import { ArrowLeftRight, CalendarClock, CircleAlert, CirclePause } from "lucide-react";
+import { ActionButton, actionClass, Message, Say } from "@/components/billing/Message";
+import { WriteTo } from "@/components/billing/WriteTo";
 import { translate } from "@/i18n";
-import { useBillingConfig, useMe } from "@/lib/account";
+import { useMe } from "@/lib/account";
 import { describeError } from "@/lib/errors";
 import { refusedWith } from "@/lib/selling/ask";
 import { contractDay } from "@/lib/selling/format";
 import { CantChange, ToAccount } from "./CantChange";
-import { ActionButton, actionClass, LINK, Message, Say } from "./Message";
 import { useSay } from "./messages";
 import type { Instead } from "./refusals";
 
@@ -27,7 +28,6 @@ export function InsteadOf({
 }) {
   const { say, lang } = useSay();
   const plan = useMe().me?.contract?.plan_name;
-  const support = useBillingConfig()?.operator?.email;
   switch (what.kind) {
     case "blocked":
       return <CantChange reason={what.reason} />;
@@ -52,8 +52,7 @@ export function InsteadOf({
           <ToAccount />
         </Message>
       );
-    case "pause": {
-      const [before, after] = say("pause.text").split("{email}");
+    case "pause":
       return (
         <Message
           icon={CalendarClock}
@@ -62,18 +61,11 @@ export function InsteadOf({
           lang={lang}
         >
           <Say>
-            {before}
-            {support && (
-              <a href={`mailto:${support}`} className={LINK}>
-                {support}
-              </a>
-            )}
-            {after}
+            <WriteTo>{say("pause.text")}</WriteTo>
           </Say>
           <ToAccount />
         </Message>
       );
-    }
     case "failed":
       return (
         <Message icon={CircleAlert} tone="bad" title={translate(lang, "common.error.title")} lang={lang}>

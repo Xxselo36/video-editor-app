@@ -22,25 +22,24 @@ import {
   useBillingLoadFailed,
   useMe,
 } from "@/lib/account";
-import type { FormLang } from "@/lib/selling/types";
-import { formLang } from "./entry";
+import { deEn, type DeEn } from "@/lib/i18n/deEn";
 import { BarePage } from "./frame";
 import s from "./contract.module.css";
 
 const PATIENCE_MS = 4_000;
 
 const never = () => () => {};
-const askedLang = (): FormLang | null => {
+const askedLang = (): DeEn | null => {
   const lang = new URLSearchParams(window.location.search).get("lang");
   return lang === "de" || lang === "en" ? lang : null;
 };
 
 /** The language of the page before: a page whose address fixes its language
  *  (/de) hands it on (components/site/ContractLinks), else the app's. */
-function useFormLang(): FormLang {
+function useFormLang(): DeEn {
   const asked = useSyncExternalStore(never, askedLang, () => null);
   const app = useLang();
-  return asked ?? formLang(app);
+  return asked ?? deEn(app);
 }
 
 type Gate = "wait" | "unreachable" | "open";

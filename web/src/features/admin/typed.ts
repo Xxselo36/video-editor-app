@@ -4,26 +4,9 @@
  * arrived, minutes to give, the video a link leads to. The server checks all
  * of it again.
  */
-import type { CancelForm } from "@/lib/selling/types";
-import type { AdminKey } from "./messages";
+import { howItEnds, typed, wrongEnds, wrongWho } from "@/features/contract/check";
 import { parseEmails } from "./parseEmails";
 import type { Entered } from "./types";
-
-/** A declaration that came by letter or e-mail, as it is typed. */
-export type Letter = {
-  kind: "withdraw" | "cancel";
-  /** The day it arrived. */
-  day: string;
-  name: string;
-  email: string;
-  type: CancelForm["type"];
-  reason: string;
-  /** End it as soon as possible, or on `date`. */
-  soon: boolean;
-  date: string;
-};
-export type LetterField = "day" | "name" | "email" | "reason" | "date";
-export const LETTER_FIELDS: readonly LetterField[] = ["day", "name", "email", "reason", "date"];
 
 /** How far back a day may lie (backend/declarations.py received_on). */
 const DAYS_BACK = 366;
@@ -35,37 +18,34 @@ export const arrivalDays = (today: string): { min: string; max: string } => ({
   max: today,
 });
 
-/** What is wrong with it, field by field. `today`: in Germany
- *  (lib/selling/format contractToday). */
-export function wrongIn(x: Letter, today: string): Partial<Record<LetterField, AdminKey>> {
-  const { min, max } = arrivalDays(today);
-  const wrong: Partial<Record<LetterField, AdminKey>> = {};
-  if (!DAY.test(x.day) || x.day < min || x.day > max) wrong.day = "enter.dayWrong";
-  if (!x.name.trim()) wrong.name = "enter.nameMissing";
-  const { valid, invalid } = parseEmails(x.email);
-  if (valid.length !== 1 || invalid.length) wrong.email = "enter.emailWrong";
-  if (x.kind === "cancel") {
-    if (x.type === "extraordinary" && !x.reason.trim()) wrong.reason = "enter.reasonMissing";
-    if (!x.soon && (!DAY.test(x.date) || x.date < today)) wrong.date = "enter.dateWrong";
-  }
-  return wrong;
+/** A declaration that came by letter or e-mail, as it is sent: out of its
+ *  form, whose fields have the server's names. The receipt is in German, as
+ *  the contract is. */
+export function letterOf(data: FormData, token: string): Entered {
+  const typedEmail = typed(data, "email");
+  const { valid } = parseEmails(typedEmail); // ("Lena Beispiel <lena@example.com>" is one)
+  const who = {
+    received_on: typed(data, "received_on"),
+    name: typed(data, "name"),
+    email: valid.length === 1 ? valid[0] : typedEmail,
+    lang: "de" as const,
+    token,
+  };
+  return data.get("kind") === "cancel" ? { kind: "cancel", ...who, ...howItEnds(data) } : { kind: "withdraw", ...who };
 }
 
-/** The field a refusal of the server's is about (params.field). */
-export const letterField = (theirs: string | undefined): LetterField | null =>
-  theirs === "received_on" ? "day" : theirs === "end" ? "date" : ((["name", "email", "reason"] as const).find((f) => f === theirs) ?? null);
+export type LetterField = "received_on" | "name" | "email" | "reason" | "end";
 
-/** … as it is sent. The receipt is in German, as the contract is. */
-export function entered(x: Letter, token: string): Entered {
-  const who = { received_on: x.day, name: x.name.trim(), email: parseEmails(x.email).valid[0] ?? "", lang: "de" as const, token };
-  if (x.kind === "withdraw") return { kind: "withdraw", ...who };
-  return {
-    kind: "cancel",
-    ...who,
-    type: x.type,
-    ...(x.type === "extraordinary" ? { reason: x.reason.trim() } : null),
-    end: x.soon ? "soon" : x.date,
-  };
+/** Which of its fields are wrong. `today`: in Germany (lib/selling/format
+ *  contractToday). */
+export function wrongIn(letter: Entered, today: string): LetterField[] {
+  const { min, max } = arrivalDays(today);
+  const day = letter.received_on;
+  return [
+    ...(!DAY.test(day) || day < min || day > max ? (["received_on"] as const) : []),
+    ...wrongWho(letter, false),
+    ...(letter.kind === "cancel" ? wrongEnds(letter, today) : []),
+  ];
 }
 
 /** Minutes to give: a whole number from 1 to 1000, else null. */

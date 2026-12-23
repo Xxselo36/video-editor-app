@@ -5,26 +5,36 @@
  * same contract before the button is pressed as the receipt does after it.
  */
 import type { Me } from "@/lib/account";
+import type { DeEn } from "@/lib/i18n/deEn";
 import { contractDay, unbroken } from "@/lib/selling/format";
-import type { Contract, ContractFile, FormLang, Order } from "@/lib/selling/types";
+import type { Contract, ContractFile, Order } from "@/lib/selling/types";
 import { SAY } from "./messages";
 
 type Named = { label: string; ordered_at?: string };
 
 // The server's labels are German: "CleoCuts Pro, bestellt am 15. Dezember
 // 2026", a change "Wechsel zu CleoCuts Studio, bestellt am …"
-// (backend/contract_texts.py order_label).
+// (backend/contract_texts.py order_label); only an English receipt has them
+// in English (mail_texts.py label).
 const CHANGE = "Wechsel zu ";
-export const isChange = ({ label }: Named): boolean => label.startsWith(CHANGE);
+const LABEL = /^(Wechsel zu |Change to )?CleoCuts ([^,]+),/;
+
+/** The plan a contract is a change to; undefined: it is no change. */
+export function changeTo(label: string): string | undefined {
+  const [, change, plan] = LABEL.exec(label) ?? [];
+  return change && plan;
+}
+export const isChange = ({ label }: Named): boolean => changeTo(label) !== undefined;
+const planOf = ({ label }: Named): string => LABEL.exec(label)?.[2] ?? "";
 
 /** What was ordered, without the day: "CleoCuts Pro", "Wechsel zu …". */
-export function productOf(file: Named, lang: FormLang): string {
-  const name = file.label.split(",")[0];
-  return lang === "en" && isChange(file) ? SAY.en("contract.change", { name: name.slice(CHANGE.length) }) : name;
+export function productOf(file: Named, lang: DeEn): string {
+  const change = lang === "en" && changeTo(file.label);
+  return change ? SAY.en("contract.change", { name: `CleoCuts ${change}` }) : file.label.split(",")[0];
 }
 
 /** The whole name, as the receipt in that language has it. */
-export function nameOf(file: Named, lang: FormLang): string {
+export function nameOf(file: Named, lang: DeEn): string {
   if (lang === "de") return unbroken(file.label);
   const name = productOf(file, lang);
   return file.ordered_at ? SAY.en("contract.of", { name, date: contractDay(file.ordered_at, "en") }) : name;
@@ -62,7 +72,7 @@ export function toCancel(me: Me | null): ContractFile | null {
 export type Choice = { order: string; name: string; means: string };
 
 /** What can be withdrawn, newest first. Several: the customer picks one. */
-export function toWithdraw(me: Me | null, lang: FormLang): Choice[] {
+export function toWithdraw(me: Me | null, lang: DeEn): Choice[] {
   if (!me) return [];
   const { contract } = me;
   const order = openOrder(me);
@@ -88,7 +98,7 @@ export function toWithdraw(me: Me | null, lang: FormLang): Choice[] {
   }));
 }
 
-function meaning(me: Me, contract: Contract, file: Named & { order_id: string; until: string | null }, lang: FormLang): string {
+function meaning(me: Me, contract: Contract, file: Named & { order_id: string; until: string | null }, lang: DeEn): string {
   const say = SAY[lang];
   const plan = contract.plan_name;
   if (isChange(file)) {
@@ -105,9 +115,6 @@ function meaning(me: Me, contract: Contract, file: Named & { order_id: string; u
   );
   return say(changed ? "pick.contractChanged" : "pick.contract");
 }
-
-/** "Pro" of "CleoCuts Pro, bestellt am …". */
-const planOf = ({ label }: Named): string => label.split(",")[0].replace(CHANGE, "").replace("CleoCuts ", "");
 
 /** The last days to withdraw the contract and a change of it: null, they
  *  haven't begun (the full price goes back then); undefined, nothing of the

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dayProblem, isEmail, lastDay } from "./check";
+import { dayProblem, howItEnds, isEmail, lastDay, whoIs, wrongEnd, wrongEnds, wrongWho } from "./check";
+import { SAY } from "./messages";
 
 describe("an address", () => {
   it("is told from what isn't one, without being clever about it", () => {
@@ -32,5 +33,41 @@ describe("the day a contract should end", () => {
     expect(lastDay("2026-12-23")).toBe("2031-12-23");
     expect(lastDay("2028-02-29")).toBe("2033-02-28");
     expect(lastDay("2026-12-31")).toBe("2031-12-28");
+  });
+});
+
+describe("a form as it is sent", () => {
+  const today = "2026-12-23";
+  const form = (typed: Record<string, string>) => {
+    const data = new FormData();
+    for (const [name, value] of Object.entries(typed)) data.set(name, value);
+    return data;
+  };
+
+  it("has no reason without good cause, and no day but the one that is wished", () => {
+    const both = { reason: " Der Export bricht ab. ", end: "2027-01-31" };
+    expect(howItEnds(form({ type: "ordinary", when: "soon", ...both }))).toEqual({ type: "ordinary", end: "soon" });
+    expect(howItEnds(form({ type: "extraordinary", when: "day", ...both }))).toEqual({
+      type: "extraordinary",
+      reason: "Der Export bricht ab.",
+      end: "2027-01-31",
+    });
+  });
+
+  it("each field that is wrong has its words", () => {
+    const how = howItEnds(form({ type: "extraordinary", reason: " ", when: "day", end: "" }));
+    expect(wrongEnds(how, today)).toEqual(["reason", "end"]);
+    const say = (field: "reason" | "end", end: string) => wrongEnd(field, { ...how, end }, today, SAY.de, "de").replace(/\s/g, " ");
+    expect(say("reason", "")).toBe("Schreib kurz den Grund dazu.");
+    expect(say("end", "2026-12-22")).toBe("Wähle ein Datum ab heute.");
+    expect(say("end", "2040-01-01")).toBe("Wähle ein Datum bis 23. Dezember 2031.");
+    expect(wrongEnds({ type: "ordinary", end: "soon" }, today)).toEqual([]);
+  });
+
+  it("asks nobody for a name who is known by the sign-in", () => {
+    const nobody = whoIs(form({ email: "lena@example" }));
+    expect(wrongWho(nobody, false)).toEqual(["name", "email"]);
+    expect(wrongWho(nobody, true)).toEqual(["email"]);
+    expect(wrongWho(whoIs(form({ name: " Lena ", email: " lena@example.com " })), false)).toEqual([]);
   });
 });

@@ -10,27 +10,9 @@
  */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  CalendarClock,
-  CalendarX,
-  CircleAlert,
-  CircleCheck,
-  Download,
-  FileText,
-  LoaderCircle,
-  Plus,
-} from "lucide-react";
+import { CalendarClock, CalendarX, CircleAlert, CircleCheck, Download, FileText, Plus } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
-import { cardOf, started, unsettled, type CardState } from "@/features/order/cardState";
-import {
-  ActionButton,
-  actionClass,
-  After,
-  ClickFailed,
-  Message,
-  MessageCard,
-  Say as Sentence,
-} from "@/features/order/Message";
+import { cardOf, started, type CardState } from "@/features/order/cardState";
 import { useSay } from "@/features/order/messages";
 import { OpenOrder } from "@/features/order/OpenOrder";
 import { useAsking, usePay } from "@/features/order/useOrder";
@@ -39,9 +21,12 @@ import { minutesOf } from "@/lib/access";
 import { fmtMinutes, planName, refreshMe, type Me } from "@/lib/account";
 import { track } from "@/lib/analytics";
 import { PLAN_PATH } from "@/lib/paths";
-import { contractDay, contractDayShort, contractTime, contractToday, fmtCents } from "@/lib/selling/format";
-import { currentOrder, saveContract } from "@/lib/selling/orders";
+import { contractDayShort, contractMoment, fmtCents } from "@/lib/selling/format";
+import { currentOrder } from "@/lib/selling/orders";
 import type { Order } from "@/lib/selling/types";
+import { unsettled } from "@/lib/selling/wayToPay";
+import { ActionButton, actionClass, After, ClickFailed, Message, MessageCard, Say as Sentence } from "./Message";
+import { useSaveContract } from "./useSaveContract";
 
 /** After paying it goes on by itself within seconds. Longer than this, and the
  *  bank isn't asking any more, or the mail is stuck. */
@@ -131,7 +116,7 @@ function Content({
       return <Approve order={order} me={me} onOver={onOver} />;
     case "waiting":
       return (
-        <Message icon={LoaderCircle} tone="work" title={say("waiting.title")} lang={lang}>
+        <Message tone="work" title={say("waiting.title")} lang={lang}>
           <Sentence>{say("waiting.text", { email: me.user?.email ?? me.contract?.email ?? "" })}</Sentence>
         </Message>
       );
@@ -181,7 +166,7 @@ const oldPlan = (me: Me): string => me.contract?.plan_name ?? planName(me.plan);
 function Working({ title }: { title: "checking.title" | "changing.title" }) {
   const { say, lang } = useSay();
   return (
-    <Message icon={LoaderCircle} tone="work" title={say(title)} lang={lang}>
+    <Message tone="work" title={say(title)} lang={lang}>
       <Sentence>{say("checking.text")}</Sentence>
     </Message>
   );
@@ -198,17 +183,14 @@ function Approve({ order, me, onOver }: { order: Order; me: Me; onOver: () => vo
         {say("approve.text", {
           plan: order.plan_name,
           amount: fmtCents(order.due, lang, order.currency),
-          until: say("time", {
-            day: contractDay(order.pay_until, lang),
-            time: contractTime(order.pay_until, lang),
-          }),
+          until: contractMoment(order.pay_until, lang),
           old: oldPlan(me),
         })}
       </Sentence>
       <ActionButton busy={busy} onClick={pay}>
         {say("approve.button")}
       </ActionButton>
-      <ClickFailed said={said} lang={lang} />
+      {said && <ClickFailed lang={lang}>{said}</ClickFailed>}
     </Message>
   );
 }
@@ -217,27 +199,16 @@ function Approve({ order, me, onOver }: { order: Order; me: Me; onOver: () => vo
  *  has it (§ 312f BGB), and the plan starts. */
 function SaveIt({ order, onSaved }: { order: Order; onSaved: (order: Order) => Promise<void> }) {
   const { say, lang } = useSay();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const save = async () => {
-    setBusy(true);
-    setFailed(false);
-    try {
-      const what = order.kind === "new" ? "Vertrag" : "Tarifwechsel";
-      await onSaved(await saveContract(order.id, `CleoCuts-${what}-${contractToday(Date.parse(order.ordered_at))}`));
-    } catch {
-      setFailed(true);
-    }
-    setBusy(false);
-  };
+  const { save, saving, failed, said } = useSaveContract(lang, onSaved);
+  const contract = { id: order.id, orderedAt: order.ordered_at, change: order.kind !== "new" };
   return (
     <Message icon={FileText} tone="warn" title={say("file.title")} lang={lang}>
       <Sentence>{say("file.text")}</Sentence>
-      <ActionButton busy={busy} onClick={() => void save()}>
-        {!busy && <Icon icon={Download} size={19} />}
-        {say(busy ? "file.busy" : "file.button")}
+      <ActionButton busy={saving !== null} onClick={() => void save(contract)}>
+        {!saving && <Icon icon={Download} size={19} />}
+        {saving ? said.saving : say("file.button")}
       </ActionButton>
-      <ClickFailed said={failed ? say("file.failed") : null} lang={lang} />
+      {failed && <ClickFailed lang={lang}>{said.failed}</ClickFailed>}
       <After>{say("file.wait")}</After>
     </Message>
   );

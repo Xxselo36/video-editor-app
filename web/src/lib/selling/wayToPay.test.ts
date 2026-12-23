@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Me } from "@/lib/account";
 import { ACCOUNT_PATH, ORDER_PATH, PLAN_PATH } from "@/lib/paths";
 import type { Contract, Order } from "./types";
-import { canGrow, wayToPay } from "./wayToPay";
+import { blockedBy, canGrow, wayToPay } from "./wayToPay";
 
 const me = (what: { order?: Partial<Order>; contract?: Partial<Contract> }) =>
   ({ auth_enabled: true, order: null, contract: null, ...what }) as Me;
@@ -29,4 +29,23 @@ it("nobody grows out of the biggest plan", () => {
   expect(canGrow(null)).toBe(true);
   expect(canGrow(me({ contract: { plan: "pro" } }))).toBe(true);
   expect(canGrow(me({ contract: { plan: "studio" } }))).toBe(false);
+});
+
+describe("why the plan can't be changed", () => {
+  const AT = "2026-12-15T09:12:00Z";
+  const runs = { status: "active", active_at: AT } as const;
+  it.each([
+    [null, { contract: runs }],
+    [null, {}],
+    // One that lapsed isn't in the way, nor a smaller plan that is booked.
+    [null, { contract: runs, order: { kind: "upgrade", state: "closed" } }],
+    [null, { contract: runs, order: { kind: "downgrade", state: "booked" } }],
+    ["pending", { contract: runs, order: { kind: "upgrade", state: "open" } }],
+    ["waiting", { contract: runs, order: { kind: "upgrade", state: "paid" } }],
+    ["waiting", { contract: { ...runs, active_at: null }, order: { kind: "new", state: "paid" } }],
+    ["ending", { contract: { ...runs, status: "ending" } }],
+    ["unpaid", { contract: { ...runs, status: "unpaid" } }],
+  ] as const)("%s", (reason, what) => {
+    expect(blockedBy(me(what))).toBe(reason);
+  });
 });

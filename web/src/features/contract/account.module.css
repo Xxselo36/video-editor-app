@@ -83,18 +83,16 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+.action[aria-disabled] {
+  opacity: 0.6;
+}
+/* Beside the way to another plan: there, and no more. */
 .quiet {
-  padding-block: 10px;
-  border: 1px solid var(--border-hover);
-  border-radius: 12px;
   background: var(--surface-2);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
+  box-shadow: inset 0 0 0 1px var(--border-hover);
   color: var(--text-body);
 }
-.hint,
-.failed {
+.hint {
   width: 100%;
   margin-top: 2px;
   font-size: 12.5px;
@@ -102,11 +100,6 @@
   text-wrap: pretty;
   color: var(--text-muted);
 }
-.failed {
-  font-size: 13px;
-  color: var(--danger);
-}
-
 .contract {
   gap: 20px;
   margin-top: 28px;
@@ -119,15 +112,7 @@
   color: var(--text-body);
 }
 .noteFailed {
-  color: var(--danger);
-}
-.spin {
-  animation: turn 0.9s linear infinite;
-}
-@keyframes turn {
-  to {
-    rotate: 360deg;
-  }
+  margin: 7px 16px 0;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -151,10 +136,5 @@
   /* (The button isn't as wide as a card there.) */
   .noteButton {
     margin-left: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
   }
 }

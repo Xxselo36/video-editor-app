@@ -7,6 +7,7 @@
  * Plain and short: the owner isn't technical. What is wrong first, then
  * what to do; a setting by the name it has on Railway.
  */
+import { sayIn, type Say as SayIn } from "@/lib/i18n/deEn";
 import type { DashLang } from "./entry";
 
 export const en = {
@@ -217,16 +218,6 @@ export const en = {
   "enter.email": "Email used for buying",
   "enter.emailHint": "The receipt goes there, too.",
   "enter.emailWrong": "This isn't an email address.",
-  "enter.kind": "Type of cancellation",
-  "enter.ordinary": "Ordinary",
-  "enter.extraordinary": "Extraordinary, for good cause",
-  "enter.reason": "Reason",
-  "enter.reasonMissing": "Add a short reason.",
-  "enter.end": "End of contract",
-  "enter.soon": "As soon as possible",
-  "enter.onDate": "On a date",
-  "enter.date": "Date",
-  "enter.dateWrong": "Pick a date from today on.",
   "enter.button": "Enter",
   "enter.done": "Entered. If it still needs you, it's at the top now.",
 
@@ -761,16 +752,6 @@ export const de: AdminMessages = {
   "enter.email": "E-Mail vom Kauf",
   "enter.emailHint": "Dorthin geht auch die Bestätigung.",
   "enter.emailWrong": "Das ist keine E-Mail-Adresse.",
-  "enter.kind": "Art der Kündigung",
-  "enter.ordinary": "Ordentlich",
-  "enter.extraordinary": "Außerordentlich, aus wichtigem Grund",
-  "enter.reason": "Grund",
-  "enter.reasonMissing": "Schreib kurz den Grund dazu.",
-  "enter.end": "Ende des Vertrags",
-  "enter.soon": "So bald wie möglich",
-  "enter.onDate": "An einem Datum",
-  "enter.date": "Datum",
-  "enter.dateWrong": "Wähl ein Datum ab heute.",
   "enter.button": "Eintragen",
   "enter.done": "Eingetragen. Braucht es noch dich, steht es jetzt oben.",
 
@@ -1094,15 +1075,7 @@ export const de: AdminMessages = {
   "revenue.later.body": "Die Abos sind an, aber diese Seite zählt sie noch nicht mit. Bis dahin findest du sie bei Stripe.",
 };
 
-export type Say = (key: AdminKey, vars?: Record<string, string | number>) => string;
-
-const sayIn =
-  (messages: AdminMessages): Say =>
-  (key, vars) => {
-    let text = messages[key];
-    if (vars) for (const [name, value] of Object.entries(vars)) text = text.split(`{${name}}`).join(String(value));
-    return text;
-  };
+export type Say = SayIn<AdminKey>;
 
 /** The dashboard's words in a language: the same function for a language each time. */
 export const SAY: Record<DashLang, Say> = { en: sayIn(en), de: sayIn(de) };

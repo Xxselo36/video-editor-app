@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EFFECTS, type Declared, type Effect } from "@/lib/selling/types";
-import { receiptRows, whatNext } from "./receipt";
+import { receiptRows, whatNext } from "./receiptText";
 
 const effect = (code: Effect, over: Partial<Declared["effect"]> = {}): Declared["effect"] => ({
   code,

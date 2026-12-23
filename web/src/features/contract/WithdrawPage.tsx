@@ -8,17 +8,18 @@
  */
 import { useId, useSyncExternalStore, type FormEvent } from "react";
 import { useDocumentTitle } from "@/components/DocumentTitle";
+import { Choices } from "@/components/ui/Choices";
 import { withdrawContract } from "@/lib/selling/forms";
 import { screenTitle } from "@/lib/title";
-import { isEmail } from "./check";
+import { typed, whoIs, wrongWho } from "./check";
 import { toWithdraw } from "./contracts";
-import { Choices, Fixed } from "./fields";
 import { FormRoute } from "./FormRoute";
 import { BarePage } from "./frame";
 import { useSay } from "./messages";
-import { Declare, NotSent, WhoFields } from "./parts";
+import { Declare, Fixed, NotSent, WhoFields } from "./parts";
 import { Receipt } from "./Receipt";
-import { useDeclaration, type FieldName, type Wrong } from "./useDeclaration";
+import { knownOf } from "./receiptText";
+import { useDeclaration } from "./useDeclaration";
 import { useWho } from "./useWho";
 import s from "./contract.module.css";
 
@@ -49,21 +50,19 @@ function WithdrawForm() {
     e.preventDefault();
     who.typing();
     const data = new FormData(e.currentTarget);
-    const typed = (name: FieldName) => String(data.get(name) ?? "").trim();
-    const said = (field: FieldName): string =>
-      field === "name" ? say("name.missing") : field === "email" ? say("email.invalid") : say("withdraw.pickMissing");
+    const by = whoIs(data);
     // The one that is named goes along: without it the server takes the
     // newest, which can be another.
-    const order = contracts.length > 1 ? typed("order") : contracts[0]?.order;
-    const found: Wrong = {
-      ...(contracts.length > 1 && !order && { order: said("order") }),
-      ...(!who.nameless && !typed("name") && { name: said("name") }),
-      ...(!isEmail(typed("email")) && { email: said("email") }),
-    };
-    const send = () =>
-      withdrawContract({ name: typed("name"), email: typed("email"), ...(order && { order }), lang, token: it.token });
-    const known = { orderedAt: who.me?.order?.ordered_at, plan: who.me?.contract?.plan_name };
-    void it.declare(e.currentTarget, { found, send, said, known });
+    const order = contracts.length > 1 ? typed(data, "order") : contracts[0]?.order;
+    void it.declare(e.currentTarget, knownOf(who.me), {
+      found: [...(contracts.length > 1 && !order ? (["order"] as const) : []), ...wrongWho(by, who.nameless)],
+      said: {
+        order: () => say("withdraw.pickMissing"),
+        name: () => say("name.missing"),
+        email: () => say("email.invalid"),
+      },
+      send: () => withdrawContract({ ...by, ...(order && { order }), lang, token: it.token }),
+    });
   };
 
   return (
@@ -82,16 +81,16 @@ function WithdrawForm() {
         onSubmit={submit}
         onInput={(e) => {
           who.typing();
-          it.corrected((e.target as HTMLInputElement).name);
+          it.corrected(e);
         }}
         data-testid="withdraw-form"
       >
         {contracts.length > 1 ? (
           <Choices
-            labelledBy={sayId}
+            aria-labelledby={sayId}
             name="order"
             defaultValue={asked ?? undefined}
-            options={contracts.map((c) => ({ value: c.order, label: c.name, text: c.means }))}
+            options={contracts.map((c) => ({ value: c.order, text: c.name, under: c.means }))}
             error={it.wrong.order}
           />
         ) : (
@@ -100,7 +99,7 @@ function WithdrawForm() {
         <WhoFields who={who} wrong={it.wrong} emailLabel={say("withdraw.email")} />
         <Declare busy={it.busy}>{say("withdraw.go")}</Declare>
       </form>
-      {it.failed && <NotSent why={it.failed} />}
+      {it.failed !== null && <NotSent why={it.failed} />}
     </BarePage>
   );
 }

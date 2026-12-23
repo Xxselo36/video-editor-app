@@ -9,9 +9,7 @@
  * "Widerruf bestätigen" (§ 356a BGB); a receipt says "eingegangen", never
  * that a withdrawal is accepted.
  */
-import { useLang } from "@/i18n";
-import type { FormLang } from "@/lib/selling/types";
-import { formLang } from "./entry";
+import { sayIn, useDeEn, type DeEn, type Say as SayIn } from "@/lib/i18n/deEn";
 
 export const en = {
   // ── both forms ──
@@ -69,8 +67,7 @@ export const en = {
   "row.soon": "{kind}, as soon as possible",
   "row.onDate": "{kind}, on {date}",
   "row.received": "Received",
-  "row.receivedCancel": "{date}, {time} (German time), by “Cancel\u00a0now”",
-  "row.receivedWithdraw": "{date}, {time} (German time)",
+  "row.receivedCancel": "{at}, by “Cancel\u00a0now”",
 
   // What follows, one sentence for each effect the server names.
   "next.title": "What happens next",
@@ -83,9 +80,9 @@ export const en = {
   "next.endsLatest": "Nothing more is charged. Your plan ends on {date} at the latest.",
   "next.checkReason": "We check your reason and write to you at {email}.",
   "next.inMail": "Your contract's end date is in the email.",
-  "next.orderOver": "Your order of {date}, {time} (German time) has ended. You paid nothing and owe nothing.",
+  "next.orderOver": "Your order of {at} has ended. You paid nothing and owe nothing.",
   "next.orderOverUnsure":
-    "Your order of {date}, {time} (German time) has ended. You owe nothing. If you paid just now, you get everything back.",
+    "Your order of {at} has ended. You owe nothing. If you paid just now, you get everything back.",
   "next.anOrderOver": "Your order has ended. You paid nothing and owe nothing.",
   "next.anOrderOverUnsure":
     "Your order has ended. You owe nothing. If you paid just now, you get everything back.",
@@ -107,8 +104,6 @@ export const en = {
   "own.title": "Your contract",
   "own.pdf": "Contract as PDF",
   "own.pdfOf": "Contract as PDF, ordered on {date}",
-  "own.saving": "Saving…",
-  "own.saveFailed": "Saving didn't work. Try again.",
   "own.cancel": "At any time. Your plan runs to the end of the paid month.",
   "own.cancelled": "Cancelled. Your plan runs until {date}.",
   "own.withdraw": "Until {date}. Money back, minus the days until today.",
@@ -177,8 +172,7 @@ export const de: ContractMessages = {
   "row.soon": "{kind}, so bald wie möglich",
   "row.onDate": "{kind}, zum {date}",
   "row.received": "Eingegangen",
-  "row.receivedCancel": "{date}, {time}\u00a0Uhr, über „Jetzt\u00a0kündigen“",
-  "row.receivedWithdraw": "{date}, {time}\u00a0Uhr",
+  "row.receivedCancel": "{at}, über „Jetzt\u00a0kündigen“",
 
   // What follows, one sentence for each effect the server names.
   "next.title": "So geht es weiter",
@@ -192,9 +186,9 @@ export const de: ContractMessages = {
   "next.checkReason": "Wir prüfen deinen Grund und schreiben dir an {email}.",
   "next.inMail": "Wann dein Vertrag endet, steht in der E-Mail.",
   "next.orderOver":
-    "Deine Bestellung vom {date}, {time}\u00a0Uhr ist beendet. Du hast nichts bezahlt und schuldest nichts.",
+    "Deine Bestellung vom {at} ist beendet. Du hast nichts bezahlt und schuldest nichts.",
   "next.orderOverUnsure":
-    "Deine Bestellung vom {date}, {time}\u00a0Uhr ist beendet. Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
+    "Deine Bestellung vom {at} ist beendet. Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
   "next.anOrderOver": "Deine Bestellung ist beendet. Du hast nichts bezahlt und schuldest nichts.",
   "next.anOrderOverUnsure":
     "Deine Bestellung ist beendet. Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
@@ -216,8 +210,6 @@ export const de: ContractMessages = {
   "own.title": "Dein Vertrag",
   "own.pdf": "Vertragstext als PDF",
   "own.pdfOf": "Vertragstext als PDF, bestellt am {date}",
-  "own.saving": "Wird gespeichert…",
-  "own.saveFailed": "Das Speichern hat nicht geklappt. Versuch es noch einmal.",
   "own.cancel": "Jederzeit. Dein Tarif läuft bis zum Ende des bezahlten Monats.",
   "own.cancelled": "Gekündigt. Dein Tarif läuft bis {date}.",
   "own.withdraw": "Noch bis {date}. Geld zurück, minus die Tage bis heute.",
@@ -226,20 +218,11 @@ export const de: ContractMessages = {
   "own.withdrawChange": "Nur noch den Wechsel, bis {change}.",
 };
 
-export type Say = (key: ContractKey, vars?: Record<string, string | number>) => string;
-
-const sayIn =
-  (messages: ContractMessages): Say =>
-  (key, vars) => {
-    let text = messages[key];
-    if (vars) for (const [name, value] of Object.entries(vars)) text = text.split(`{${name}}`).join(String(value));
-    return text;
-  };
-
-export const SAY: Record<FormLang, Say> = { en: sayIn(en), de: sayIn(de) };
+export type Say = SayIn<ContractKey>;
+export const SAY: Record<DeEn, Say> = { en: sayIn(en), de: sayIn(de) };
 
 /** These words in the page's language, and which of the two that is. */
-export function useSay(): { say: Say; lang: FormLang } {
-  const lang = formLang(useLang());
+export function useSay(): { say: Say; lang: DeEn } {
+  const lang = useDeEn();
   return { say: SAY[lang], lang };
 }

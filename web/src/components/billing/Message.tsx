@@ -15,11 +15,14 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { CircleAlert, LoaderCircle, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { CONTROL_TOUCH } from "@/components/EmptyState";
+import { BusyButton } from "@/components/ui/BusyButton";
 import { buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
+import { FieldError } from "@/components/ui/FieldError";
 import { Icon } from "@/components/ui/Icon";
+import { Turning } from "@/components/ui/Turning";
 import s from "./message.module.css";
 
 /** How a message's title counts, and the name it gives what it is in. */
@@ -71,17 +74,26 @@ export function MessageCard({ className, children }: { className?: string; child
   );
 }
 
+type Sign =
+  /** warn: something waits; good; bad: it didn't work; calm: it doesn't go
+   *  right now, and nothing is wrong. */
+  | { tone: "warn" | "good" | "bad" | "calm"; icon: LucideIcon }
+  /** We are at it. */
+  | { tone: "work"; icon?: undefined };
+
+/** The sign above a message's title. */
+export const Tile = ({ tone, icon }: Sign) => (
+  <span className={s.tile} data-tone={tone} aria-hidden="true">
+    {tone === "work" ? <Turning size={24} /> : <Icon icon={icon} size={24} />}
+  </span>
+);
+
 export function Message({
-  icon,
-  tone,
   title,
   lang,
   children,
-}: {
-  icon: LucideIcon;
-  /** warn: something waits; good; bad: it didn't work; work: we are at it;
-   *  calm: it doesn't go right now, and nothing is wrong. */
-  tone: "warn" | "good" | "bad" | "work" | "calm";
+  ...sign
+}: Sign & {
   title: ReactNode;
   /** What its words are written in, where that isn't the page's language. */
   lang?: string;
@@ -91,9 +103,7 @@ export function Message({
   const { as: Title, id } = use(Titled);
   return (
     <div lang={lang}>
-      <span className={s.tile} data-tone={tone}>
-        <Icon icon={icon} size={24} className={icon === LoaderCircle ? s.turning : undefined} />
-      </span>
+      <Tile {...sign} />
       <Title id={id} className={s.title}>
         {title}
       </Title>
@@ -110,65 +120,18 @@ export const After = ({ children }: { children: ReactNode }) => <p className={s.
  *  main action, tinted where a page only sends people on. */
 export const actionClass = (variant: "primary" | "tint") =>
   cx(buttonClass(variant, "lg"), CONTROL_TOUCH, s.action);
+export const ActionButton = ({ className, ...rest }: ComponentProps<typeof BusyButton>) => (
+  <BusyButton size="lg" className={cx(s.action, className)} {...rest} />
+);
 /** A quieter way on, below the button. */
 export const OTHER = cx(CONTROL_TOUCH, s.link, s.other);
 export const LINK = s.link;
 
-/** A button that waits for an answer keeps its words and its place, and a
- *  second tap does nothing. */
-export function ActionButton({
-  variant = "primary",
-  busy = false,
-  onClick,
-  children,
-}: {
-  variant?: "primary" | "tint";
-  busy?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className={actionClass(variant)}
-      aria-disabled={busy || undefined}
-      onClick={busy ? undefined : onClick}
-    >
-      {children}
-      {busy && <Turning />}
-    </button>
-  );
-}
-
-/** The ring at the end of a button that waits (the button is `relative`). */
-export const Turning = () => (
-  <span className={s.waiting} aria-hidden="true">
-    <LoaderCircle size={20} className={s.turning} />
-  </span>
-);
-
-/** What is wrong, as the app's fields say it (components/ui/TextField). */
-export function Wrong({ className, children, ...rest }: ComponentProps<"p">) {
-  return (
-    <p className={cx(s.wrong, className)} {...rest}>
-      <Icon icon={CircleAlert} size={15} />
-      <span>{children}</span>
-    </p>
-  );
-}
-
-/** … with a click, right below its button. An alert, and in view: on a phone
- *  the button can be the last thing on the screen. */
-export function ClickFailed({ said, lang }: { said: string | null; lang: string }) {
+/** What went wrong with a click, right below its button, while there is
+ *  something to say. An alert, and in view: on a phone the button can be the
+ *  last thing on the screen. */
+export function ClickFailed({ className, ...rest }: Omit<ComponentProps<typeof FieldError>, "ref" | "role">) {
   const ref = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (said) ref.current?.scrollIntoView({ block: "nearest" });
-  }, [said]);
-  return (
-    said && (
-      <Wrong ref={ref} role="alert" lang={lang} className={s.below}>
-        {said}
-      </Wrong>
-    )
-  );
+  useEffect(() => ref.current?.scrollIntoView({ block: "nearest" }), []);
+  return <FieldError ref={ref} role="alert" className={cx("mt-2.5", className)} {...rest} />;
 }

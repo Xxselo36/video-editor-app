@@ -5,10 +5,10 @@
  * reached, that.
  */
 import { CircleAlert } from "lucide-react";
+import { ActionButton, Message, MessagePage, Say } from "@/components/billing/Message";
 import { useT } from "@/i18n";
 import { loadBillingConfig, refreshMe, useBillingLoadFailed, useMe } from "@/lib/account";
 import { Frame, OrderSkeleton } from "./Frame";
-import { ActionButton, Message, MessagePage, Say } from "./Message";
 
 export function SaleUnknown() {
   const t = useT();

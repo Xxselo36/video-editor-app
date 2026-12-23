@@ -28,9 +28,6 @@ export type Visit = {
   me: Me;
 };
 
-/** It goes on by itself, or waits for the customer. */
-export const unsettled = (order: Order | null): order is Order => order?.state === "open" || order?.state === "paid";
-
 /** The account knows of it, too: the plan holds and its minutes are there. */
 export const started = (order: Order, { contract }: Me): boolean =>
   contract?.plan === order.plan && contract.active_at !== null;

@@ -9,6 +9,8 @@
  * writes dates, too.)
  */
 
+import type { DeEn } from "@/lib/i18n/deEn";
+
 /** An ISO string of the server's: a moment, or a day ("2026-12-30"). */
 type At = string | null | undefined;
 
@@ -41,8 +43,13 @@ export const contractDay = (at: At, lang: string): string => german(at, lang, { 
 /** "15. Dezember": where the year goes without saying. */
 export const contractDayShort = (at: At, lang: string): string => german(at, lang, DAY);
 
-/** "10:12", what a declaration's receipt adds to its day. */
-export const contractTime = (at: At, lang: string): string => german(at, lang, { hour: "2-digit", minute: "2-digit" });
+/** "15. Dezember 2026, 10:12 Uhr", with whose time it is for whoever reads
+ *  it in English, as the English mails say it: when a declaration arrived,
+ *  until when an order can be paid. */
+export function contractMoment(at: At, lang: DeEn): string {
+  const time = german(at, lang, { hour: "2-digit", minute: "2-digit" });
+  return time && `${contractDay(at, lang)}, ${time}${lang === "en" ? " (German time)" : `${NBSP}Uhr`}`;
+}
 
 /** Today in Germany as a form's field has it ("2026-12-23"): the first day a
  *  contract can be wished to end. */

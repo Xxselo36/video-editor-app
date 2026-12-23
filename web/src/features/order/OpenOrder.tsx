@@ -7,8 +7,8 @@
  */
 import Link from "next/link";
 import { CalendarClock } from "lucide-react";
+import { ActionButton, After, ClickFailed, Message, OTHER, Say } from "@/components/billing/Message";
 import type { Order } from "@/lib/selling/types";
-import { ActionButton, After, ClickFailed, Message, OTHER, Say } from "./Message";
 import { useSay } from "./messages";
 import { usePay } from "./useOrder";
 import { Words } from "./Words";
@@ -31,7 +31,7 @@ export function OpenOrder({
       <ActionButton busy={busy} onClick={pay}>
         {texts.pay}
       </ActionButton>
-      <ClickFailed said={said} lang={lang} />
+      {said && <ClickFailed lang={lang}>{said}</ClickFailed>}
       <Link href="/pricing" className={OTHER}>
         {texts.other}
       </Link>

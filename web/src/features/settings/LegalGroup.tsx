@@ -10,8 +10,9 @@ import Link from "next/link";
 import { CalendarX2, ChevronRight, FileText, Undo2, type LucideIcon } from "lucide-react";
 import { WithdrawButton } from "@/components/site/ContractLinks";
 import { Icon } from "@/components/ui/Icon";
-import { formLang, WAYS_OUT } from "@/features/contract/entry";
-import { useLang, useT } from "@/i18n";
+import { WAYS_OUT } from "@/features/contract/entry";
+import { useT } from "@/i18n";
+import { useDeEn } from "@/lib/i18n/deEn";
 import { CANCEL_PATH, WITHDRAW_PATH } from "@/lib/paths";
 import { useWaysOut } from "@/lib/selling/waysOut";
 import { Label } from "./parts";
@@ -37,7 +38,7 @@ function LegalRow({ href, icon, name, lang }: { href: string; icon: LucideIcon; 
 
 export function LegalGroup() {
   const t = useT();
-  const lang = formLang(useLang());
+  const lang = useDeEn();
   const ways = useWaysOut();
   return (
     <section className={s.group} aria-labelledby="settings-legal-h" data-testid="settings-legal" data-legal-links="">

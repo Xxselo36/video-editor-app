@@ -3,12 +3,12 @@
  * line in Einstellungen (./OwnerRow). Apart from the dashboard's own words
  * (./messages), which load only with it.
  */
-import type { Lang } from "@/i18n";
+import { deEn, type DeEn } from "@/lib/i18n/deEn";
 
 /** The dashboard is for one reader: German, and English as everywhere the
  *  fallback (the other languages of the app read it in English). */
-export type DashLang = "de" | "en";
-export const dashLang = (lang: Lang): DashLang => (lang === "de" ? "de" : "en");
+export type DashLang = DeEn;
+export const dashLang = deEn;
 
 export const ADMIN_PATH = "/app/admin";
 /** The same word in both languages. */
