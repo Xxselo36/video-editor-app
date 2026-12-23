@@ -228,16 +228,25 @@ def no_access_code(user_id: str | None = None) -> str:
     return "subscription_required" if on else "no_access"
 
 
+class IdentityUnknown(HTTPException):
+    """503 server_busy, try again once the lookup may run again: it isn't
+    known who the caller is (identity_unknown). To the caller the same as
+    a full queue, which it is not: the class is for the diagnosis
+    (backend/main.py _record_refusal)."""
+
+    def __init__(self) -> None:
+        super().__init__(503, "server_busy", headers={
+            "Retry-After": str(math.ceil(identity.LOOKUP_BACKOFF_S))})
+
+
 def no_access_error(user: User | None = None) -> HTTPException:
     """no_access_code() as the HTTP refusal: 403 no_access, or 402
     subscription_required with billing on (the body it always had). While
-    it isn't known who `user` is (identity_unknown): 503 server_busy,
-    try again once the lookup may run again."""
+    it isn't known who `user` is: IdentityUnknown."""
     if no_access_code(user and user.id) == "subscription_required":
         return _quota_error("subscription_required")
     if user is not None and identity_unknown(user.id):
-        return HTTPException(503, "server_busy", headers={
-            "Retry-After": str(math.ceil(identity.LOOKUP_BACKOFF_S))})
+        return IdentityUnknown()
     return HTTPException(403, "no_access")
 
 

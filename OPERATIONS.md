@@ -96,8 +96,12 @@ unabhängig vom Projekt:
   (gelöscht, abgebrochen, hängengeblieben), bucht, was ihr Container
   bis zum letzten Herzschlag (alle 20 s) für Groq/Claude gemeldet hat.
 - Test-Jobs (cost-test) zählen mit, es ist echtes Geld.
-- Nicht drin sind Speicher und Egress (Schätzungen pro Job in
-  `usd_all_in`, wenige Cent).
+- Drin ist auch, was Modal seit Oktober 2026 für Daten berechnet, die es
+  nach R2 schickt (0,04 USD pro GiB, Teil `usd_egress`) — gerechnet, als
+  wäre das freie TiB im Monat schon verbraucht. Bis dahin ist die echte
+  Rechnung kleiner.
+- Nicht drin sind Speicher und der Egress von Railway (Schätzungen pro
+  Job in `usd_all_in`, wenige Cent).
 - Gebucht wird seit dem Deploy vom 30.11.2026; Buchungen älter als
   90 Tage werden gelöscht.
 - Reichen die Buchungen noch keinen ganzen Tag zurück
@@ -357,9 +361,10 @@ curl -s -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" \
 `spend_last_24h_usd` ist die Zahl, die der Check vergleicht. Die
 `rows` (nur noch vorhandene Projekte) sind nach `usd_all_in` absteigend
 sortiert. `owner_id` zeigt, ob ein einzelner Account (Missbrauch?
-Endlosschleife?) dahintersteckt, `usd` die Aufteilung (Modal, Groq,
-Claude, Speicher, Egress). Ist `spend_last_24h_usd` hoch, die `rows`
-aber nicht: Die teuren Projekte wurden schon gelöscht.
+Endlosschleife?) dahintersteckt, `usd` die Aufteilung (Modal, Daten von
+Modal nach R2 = `usd_egress`, Groq, Claude, Speicher). Ist
+`spend_last_24h_usd` hoch, die `rows` aber nicht: Die teuren Projekte
+wurden schon gelöscht.
 - Missbrauch oder Fehler: Nutzer sperren bzw. Bug fixen. Ab
   `CLEO_SPEND_CAP_USD_PER_DAY` nimmt das Backend selbst keine neuen
   Uploads mehr an („Tagesdeckel für Ausgaben“ oben); die harte
@@ -400,6 +405,8 @@ mit dem Secret `CLEO_ADMIN_TOKEN`; das Log zeigt nur Zahlen und Codes).
 | `DISK: … server_storage_full`, `ROOM: … does not fit` | das Volume (`CLEO_TMP_ROOT`) ist für das Video zu klein | Railway-Volume vergrößern, oder `CLEO_TMP_ROOT` auf die Container-Platte legen (DEPLOY.md 10.6) |
 | `RATE: … too_many_uploads` | `CLEO_UPLOAD_INITS_PER_HOUR` erreicht (Standard 20 Upload-Starts pro Stunde und Besucher: multipart init, presign und `POST /jobs` mit Datei) | gehäuft von wenigen Absendern: Missbrauch, nichts tun; sonst Limit anheben |
 | `QUEUE: … server_busy` | mehr als `CLEO_MAX_QUEUE` Analysen warten (mit Warteschlange: der Wert unter „limits in effect“, mit Modal standardmäßig 200) | `CLEO_MAX_RUNNING_INGEST` / Queue prüfen |
+| `SIGN-IN: … server_busy` | der Anmeldedienst (Clerk) konnte die Adresse eines Kontos nicht bestätigen; die Warteschlange war **nicht** voll | die Zeile `clerk` unter „provider keys“ ansehen. Nicht `ok`: `CLERK_SECRET_KEY` auf Railway prüfen. `ok`: Clerk war kurz weg, nichts tun |
+| `BUSY: … server_busy without a cause` | ältere Einträge (bis Ende Dezember 2026): welche der beiden Ursachen es war, steht noch nicht dabei | nichts |
 | `SPEND CAP: … beta_full_today` | der Tagesdeckel `CLEO_SPEND_CAP_USD_PER_DAY` ist erreicht — mit `CLEO_COST_GUARD=on` die Notbremse `CLEO_BREAKER_USD_PER_DAY` | siehe „Tagesdeckel für Ausgaben“, „Geschlossene Beta (Phase 2)“ und `/status` `spend_cap` |
 | `LEAK?: …` | Upload-Plätze ohne Worker, älter als 10 min | verfallen nach `CLEO_UPLOAD_ENTRY_TTL_S` (2 h) von selbst |
 
@@ -837,6 +844,28 @@ Inhalte melden“, Anker `/imprint#melden`). Ablauf:
 7. **E-Mails löschen**, sobald der Fall erledigt ist (Datenschutz § 6), außer
    eine Aufbewahrungspflicht gilt. Projekt-IDs, IP-Adressen oder E-Mails nie
    öffentlich posten (nicht in Issues, nicht in Workflow-Logs).
+
+## Wenn viele Kunden kommen
+
+Welche Grenze zuerst kommt, von oben nach unten (Stand Dezember 2026).
+„Kunde“ heißt hier: nutzt alles, 8 Minuten Handyvideo am Tag. Wer weniger
+nutzt, zählt weniger; an einem vollen Tag kommt jede Grenze früher.
+
+| Grenze | Reicht für etwa | Danach | Ansehen | Tun |
+|---|---|---|---|---|
+| Groq, freier Zugang (100 Anfragen am Tag) | höchstens 25 Videos von 10 Minuten am Tag | Analysen warten, dann Abbruch (Minuten zurück) | Actions → **Compare AI models**, `steps`: `limits` | vor dem Verkauf auf „Developer“ umstellen (console.groq.com → Settings → Billing) |
+| Ausgabenlimit bei Modal | 35 Kunden je 100 USD im Monat (12 Cent je 10 Minuten) | keine Analyse, kein Export | modal.com/settings/usage | das Dreifache eines erwarteten Monats eintragen |
+| Freies TiB bei Modal | 480 Videos von 10 Minuten im Monat, 20 Kunden | alles läuft weiter, jedes Video kostet 8,6 Cent mehr | dort, „Network Egress“ | nichts: unsere Zahlen enthalten es von Anfang an. Ab etwa 120 Kunden Modals Team-Tarif vergleichen (10 TiB frei) |
+| Notbremse, `CLEO_BREAKER_USD_PER_DAY` = 100 (ohne Kostenbremse der Tagesdeckel, 25) | 700 Kunden; 500, wenn jeder dreimal exportiert | keine neuen Uploads, für alle | Dashboard → Kosten, `/status` `spend_high` | das Dreifache eines normalen Tages eintragen, `CLEO_SPEND_ALERT_USD_PER_DAY` auf die Hälfte davon |
+| Datenbank mit 5 GB | 30.000 Projekte (je 125 KB) | nichts lässt sich mehr speichern | Railway → Postgres → Volume | `CLEO_STORAGE_RULE=on`: reicht so für 1.200 Kunden. Mit `report` füllen 1.000 Kunden sie in gut fünf Wochen. Danach Volume vergrößern |
+| Groq „Developer“ | 130 Videos von 10 Minuten in der Stunde, 1.100 bis 1.600 Kunden | Analysen warten länger | Railway-Log `[groq] audio budget` | Wochen vorher bei Groq mehr beantragen, dann `CLEO_GROQ_ASH_BUDGET` auf 80 % davon |
+| Plätze auf Modal: 20 Analysen, 40 Exporte zugleich | in der Stunde 440 Analysen und 1.800 Exporte von 10 Minuten (gerechnet, nicht ausprobiert) | je 200 warten, dann „Unsere Server sind gerade ausgelastet“ | Actions → **Ops inspect**, „task queue now“ | `CLEO_MAX_RUNNING_INGEST`, `CLEO_MAX_RUNNING_RENDER`; Modal erlaubt 250 zugleich |
+| Unser Server | mehrere Tausend Kunden. Nur die Vorschau von 50/60-fps-Videos rechnet er selbst: 3 bis 4 Leute, die solche gleichzeitig schneiden | die Vorschau kommt später, gespeichert ist alles | Railway → Metrics | `CLEO_REBUILD_WORKERS` (2) erhöhen, wenn Kerne frei sind |
+
+Vor dem Verkauf außerdem: Vercel auf „Pro“ (der freie Tarif erlaubt kein
+Geschäft), Resend auf „Pro“ (frei: 100 Mails am Tag, und ohne Vertragsmail
+startet kein Tarif), bei Anthropic automatisches Aufladen an und kein
+niedriges Monatslimit (2 Cent je 10 Minuten).
 
 ## KI-Modell wechseln (Kosten, Abkündigung)
 

@@ -392,6 +392,43 @@ def test_the_modal_stored_bytes_are_the_analysis_that_stands():
     assert store.get(job.id).costs["modal_stored_bytes"] == 0.0
 
 
+def test_what_leaves_modal_is_a_cost_of_its_own(client, monkeypatch):
+    """Since October 2026 Modal bills the data its containers send, what
+    they store in R2 included: 0.04 USD per GiB, booked as if the free TiB
+    of the month were used up. A 10-minute phone video sends 2.3 GB, 8.6
+    cents — as much as everything else about it, and the server booked
+    none of it. A part of its own in GET /admin/costs, and in both sums
+    that hold spending back: the day's and the account's."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    job = store.create(None, {}, owner_id="user_a", filename="phone.mp4")
+    store.update(job.id, duration=600.0, segments=[(0.0, 600.0)])
+    p = f"jobs/{job.id}/"
+    with costs.tracking(job.id, "analyze"):
+        costs.record_modal_egress({p + "mezz.mp4": 1_310_000_000,
+                                   p + "proxy.mp4": 160_000_000})
+    with costs.tracking(job.id, "render"):
+        costs.record_modal_egress({p + "r1/primary.mp4": 830_000_000})
+        costs.record_modal_egress(None)          # a call that stored nothing
+    usd = 2.3e9 / 2**30 * costs.RATES["modal_egress_gib"]
+    assert usd == pytest.approx(0.0857, abs=1e-4)
+    got = store.get(job.id).costs
+    assert got["modal_egress_bytes"] == 2_300_000_000
+    assert got["usd_egress"] == pytest.approx(usd)
+    assert got["usd_total"] >= usd
+    body = _costs(client)
+    [row] = body["rows"]
+    assert row["usd"]["usd_egress"] == pytest.approx(usd, abs=1e-5)
+    assert body["usd_per_video_minute_by_part"]["usd_egress"] == \
+        pytest.approx(usd / 10, abs=1e-5)
+    assert body["spend_last_24h_usd"] == pytest.approx(
+        sum(b["usd"] for b in _booked(job.id)), abs=1e-4)
+    assert body["spend_last_24h_usd"] >= round(usd, 4)
+    assert store.spend_sum(0) == pytest.approx(usd)
+    # Outside a tracked stage nothing is booked (no job to book it on).
+    costs.record_modal_egress({p + "r2/primary.mp4": 1})
+    assert store.get(job.id).costs == got
+
+
 def test_record_modal_marks_the_analysis():
     usage: dict[str, float] = {}
     with costs.collecting(usage):

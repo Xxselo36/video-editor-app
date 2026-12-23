@@ -212,6 +212,9 @@ def test_render_r2_gets_keys_and_commits_outputs(client, modal_r2):
                                p + "r1/thumb.jpg": 3, p + "r1/hook_1.mp4": 4,
                                p + "r1/hook_2.mp4": 4}
     assert (got.social_caption, got.output_path) == ("cap", None)
+    # What it stored left Modal, which bills it: each file once (9:16 is
+    # the primary's).
+    assert got.costs["modal_egress_bytes"] == 7 + 2 + 3 + 4 + 4
     d = client.get(f"/jobs/{job.id}").json()
     assert d["has_output"] and d["outputs"][:3] == ["primary", "9:16", "1:1"]
     assert store.gc_all() == []
@@ -445,6 +448,8 @@ def test_local_fallback_uploads_to_the_same_keys(client, r2, llm, monkeypatch,
     assert sorted(puts) == sorted([p + "primary.mp4", p + "1x1.mp4",
                                    p + "thumb.jpg", p + "hook_2.mp4"])
     assert M.media.size(p + "primary.mp4") == 8
+    # Uploaded from here: nothing left Modal.
+    assert not any("egress" in k for k in got.costs)
     assert got.hook_clips == [{"key": "hook_2", "title": "B", "reason": "r",
                                "start": 1.0, "end": 2.0}]
     # (removed in the worker's finally, just after the status write)

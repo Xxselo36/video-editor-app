@@ -64,6 +64,7 @@ except ImportError:
 
 import asyncio
 import copy  # noqa: E402
+import errno
 import functools
 import hashlib
 import hmac
@@ -1276,15 +1277,17 @@ def _drop_workspace(path: Path) -> None:
 
 
 def _clean_workspaces() -> None:
-    """Boot: workspaces and spooled uploads older than this process
-    belong to work that died with the previous one."""
+    """Boot: workspaces, spooled uploads and half-fetched proxies older
+    than this process belong to work that died with the previous one."""
     removed = 0
-    for parent in (_TMP_ROOT / "jobs", _TMP_ROOT / "uploads"):
+    cache = _proxy_cache_dir()
+    for parent in (_TMP_ROOT / "jobs", _TMP_ROOT / "uploads", cache):
         if not parent.is_dir():
             continue
         for path in parent.iterdir():
             try:
-                if path.stat().st_mtime >= _PROCESS_START:
+                if (path.stat().st_mtime >= _PROCESS_START
+                        or (parent == cache and path.suffix == ".mp4")):
                     continue
                 if path.is_dir():
                     shutil.rmtree(path, ignore_errors=True)
@@ -1429,7 +1432,10 @@ def delete_user_media(user_id: str) -> dict[str, int]:
     if taskq.enabled():
         active |= _tasks().unsettled_job_ids()
     out = {"jobs": 0, "uploads": 0, "running": 0}
-    for job in store.list_by_owner(user_id):
+    for one in _owner_jobs(user_id):
+        job = store.get(one.id)     # whole, one at a time
+        if job is None:
+            continue
         if job.id in active or job.status in RUNNING_STATUSES:
             out["running"] += 1
             continue
@@ -1988,7 +1994,7 @@ def sweep_media_orphans(now: float | None = None) -> int:
     GC's order for those (media.edit_entry) is given once more."""
     now = time.time() if now is None else now
     stores = ["local"] + (["r2"] if storage.r2_available() else [])
-    ended = [media.edit_entry(job.id) for job in store.list_all()
+    ended = [media.edit_entry(job.id) for job in store.scan()
              if job.edit_ended_at]
     cap = _orphan_max()
     queued = 0
@@ -2328,8 +2334,8 @@ def _refund_interrupted() -> None:
     back (mark_stuck_as_error tagged them container_restart). Idempotent."""
     if not auth.auth_enabled():
         return
-    for job in store.list_by_status("error", error="container_restart"):
-        _refund(job.id, "container_restart")
+    for job_id in store.job_ids("error", error="container_restart"):
+        _refund(job_id, "container_restart")
 
 
 def _discard_upload(input_path: str | None, storage_key: str | None,
@@ -2413,7 +2419,7 @@ def _sweep_stale_claims(now: float | None = None) -> int:
     were settled."""
     cutoff = (time.time() if now is None else now) - _CLAIM_STALE_S
     settled = 0
-    for job in store.list_by_status("pending"):
+    for job in store.each("pending"):
         if not _is_claim(job) or (job.created_at or 0) > cutoff:
             continue
         if not _refund(job.id, "container_restart"):
@@ -2463,7 +2469,7 @@ def _mark_stuck() -> int:
     marked = store.mark_stuck_as_error(exports_idle_s=_ORPHAN_STALE_S)
     _LEFT_BY_BOOT.clear()
     _LEFT_BY_BOOT.update((j.id, int(j.render_gen or 0))
-                         for j in store.list_by_status("processing")
+                         for j in store.each("processing")
                          if j.segments)
     return marked
 
@@ -2478,7 +2484,7 @@ def _sweep_orphaned_jobs(now: float | None = None) -> int:
         live = set(_active_jobs)
     live |= _INFLIGHT.job_ids()
     settled = 0
-    for job in store.list_by_status(*RUNNING_STATUSES):
+    for job in store.each(*RUNNING_STATUSES):
         if (job.id in live or _is_claim(job)
                 or (job.updated_at or 0) > cutoff):
             continue
@@ -2524,7 +2530,7 @@ def _clean_interrupted() -> None:
     instead of keeping them for the whole retention period. Then delete
     files in uploads/ that no job refers to (a restart in the middle of
     POST /jobs). Idempotent."""
-    for job in store.list_by_status("error", error="container_restart"):
+    for job in store.each("error", error="container_restart"):
         job_dir = _WORK_ROOT / job.id
         if job.input_path or job.source_key or job_dir.exists():
             try:
@@ -4725,6 +4731,9 @@ def _record_refusal(where: str, exc: BaseException, user: User | None,
             "size_gb": _gb(size) if size else None,
             "seconds": round(float(seconds), 1) if seconds else None,
             "who": _who(user), **_INFLIGHT.counts()}
+        if code == "server_busy":
+            data["cause"] = ("sign_in" if isinstance(
+                exc, access.IdentityUnknown) else "queue")
         if isinstance(exc, DiskRefusal):
             data.update(free_gb=_gb(exc.free), reserved_gb=_gb(exc.reserved),
                         need_gb=_gb(exc.need))
@@ -5974,7 +5983,7 @@ def _owner_jobs(owner_id: str) -> list[Job]:
     """All jobs of one account (list fields only), page by page — or in
     one call where every page would scan the whole table (SQLite)."""
     if not store.PAGES_BY_INDEX:
-        return store.list_by_owner(owner_id)
+        return store.list_by_owner(owner_id, summary=True)
     rows: list[Job] = []
     before: tuple[float, str] | None = None
     while True:
@@ -6014,17 +6023,16 @@ def list_jobs(request: Request, fields: str = "",
     (_SUMMARY_FIELDS), with a weak ETag — send it back as If-None-Match
     and an unchanged list is an empty 304. Without it: the full rows
     (_LIST_FIELDS) as before."""
-    rows = (store.list_all() if user.is_service else
-            _owner_jobs(user.id))
-    rows.sort(key=lambda j: j.created_at or j.updated_at, reverse=True)
     out = []
     admin = _is_admin(user)
     keys = _SUMMARY_FIELDS if fields == "summary" else _LIST_FIELDS
     if storage_rule() != "off":
         keys += ("edit_until", "keep_until")
-    for job in rows:
+    for job in (store.scan() if user.is_service else _owner_jobs(user.id)):
         d = job.to_dict(admin=admin)
         out.append({k: d.get(k) for k in keys})
+    out.sort(key=lambda d: d["created_at"] or d["updated_at"] or 0,
+             reverse=True)
     if fields != "summary":
         return out
     raw = json.dumps(out, separators=(",", ":")).encode()
@@ -6994,14 +7002,16 @@ def admin_costs(x_admin_token: str = Header(default=""),
     plus legacy local files. While the storage rule holds: what only
     editing needs for the edit days (also after its deletion: the job's
     costs remember its size, edit_stored_bytes), the finished video for
-    its own days. Egress: R2 serves for free; the API's uploads of the
-    analysis results (mezz / proxy / previews) and legacy local files
-    served from here are Railway egress.
+    its own days. Egress: R2 serves for free; what Modal stores there is
+    booked with its stage (usd_egress, costs.record_modal_egress); the
+    API's uploads of the analysis results (mezz / proxy / previews) and
+    legacy local files served from here are Railway egress, an estimate
+    (usd_egress_est).
 
     spend_last_24h_usd: what the last 24 h cost as booked when it
     happened (costs.tracking, every stage), deleted jobs included — the
     daily cost guard's number (.github/scripts/cost_guard.py). Providers
-    and Railway compute; no storage or egress estimate.
+    and Railway compute; neither storage nor the egress estimate.
     spend_ledger_complete: the ledger reaches back a whole day (its
     oldest booking is older; not so on the first day after the ledger
     came, or after a database cutover or restore — job_events moves
@@ -7015,7 +7025,7 @@ def admin_costs(x_admin_token: str = Header(default=""),
     day_ago = time.time() - 86400
     active_24h = 0.0
     rows = []
-    for job in store.list_all():
+    for job in store.scan():
         c = dict(job.costs or {})
         if not c:
             continue
@@ -7291,7 +7301,7 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_MAX_ACTIVE_PER_USER": lambda: _env_int("CLEO_MAX_ACTIVE_PER_USER", 2),
     "CLEO_UPLOAD_INITS_PER_HOUR": _init_limit,
     "CLEO_UPLOAD_ENTRY_TTL_S": _upload_entry_ttl_s,
-    "CLEO_PROXY_CACHE_GB": lambda: _env_float("CLEO_PROXY_CACHE_GB", 5),
+    "CLEO_PROXY_CACHE_GB": lambda: _gb(_proxy_cache_limit()),
     "CLEO_UPLOAD_MODE": _upload_mode,
     "CLEO_TASK_QUEUE": lambda: taskq.enabled(),
 }
@@ -7320,9 +7330,9 @@ def limits_in_effect() -> dict[str, Any]:
     return out
 
 
-_REFUSAL_FIELDS = ("where", "code", "status", "size_gb", "seconds",
-                   "free_gb", "reserved_gb", "need_gb", "n_upload",
-                   "n_analyze", "n_render", "who")
+_REFUSAL_FIELDS = ("where", "code", "cause", "status", "size_gb",
+                   "seconds", "free_gb", "reserved_gb", "need_gb",
+                   "n_upload", "n_analyze", "n_render", "who")
 
 
 def _disk_of(path: Path) -> dict[str, Any]:
@@ -8174,7 +8184,7 @@ def _server_rev(cur: float) -> float:
 # rebuilds server-side; WP5's editor plays the proxy instead) ────────
 # The source comes from a local LRU cache of proxies
 # (CLEO_TMP_ROOT/proxy-cache/{id}.mp4, filled from proxy_key, else
-# mezz_key, on a miss; CLEO_PROXY_CACHE_GB, default 5); the preview is
+# mezz_key, on a miss; _proxy_cache_limit); the preview is
 # encoded in the job's workspace and stored as preview/v{n+1}.mp4; one
 # write then points the job at it; the old version is deleted a day
 # later (media_gc).
@@ -8223,23 +8233,33 @@ def _proxy_cache_drop(job_id: str) -> None:
         _PROXY_CACHE_LOCKS.pop(job_id, None)
 
 
-def _proxy_cache_trim(keep: Path) -> None:
-    """Oldest (mtime) first until the cache fits CLEO_PROXY_CACHE_GB."""
-    limit = _env_float("CLEO_PROXY_CACHE_GB", 5) * 1e9
-    try:
-        entries = sorted(((p.stat().st_mtime, p.stat().st_size, p)
-                          for p in _proxy_cache_dir().glob("*.mp4")),
-                         key=lambda e: e[0])
-    except OSError:
-        return
-    total = sum(size for _, size, _ in entries)
-    for _, size, path in entries:
-        if total <= limit:
+# The cache's share of the disk it is on, at most. The live server's has
+# 4.8 GB: with the 5 GB of the setting alone the cache filled it, and once
+# it was full every further preview failed.
+_PROXY_CACHE_SHARE = 0.4
+
+
+def _proxy_cache_limit() -> float:
+    """Bytes the cache may hold: CLEO_PROXY_CACHE_GB (default 5), and no
+    more than _PROXY_CACHE_SHARE of its disk."""
+    return min(_env_float("CLEO_PROXY_CACHE_GB", 5) * 1e9,
+               _PROXY_CACHE_SHARE * shutil.disk_usage(_TMP_ROOT).total)
+
+
+def _proxy_cache_trim(keep: Path, room: float = 0.0) -> int:
+    """Oldest (mtime) first until the cache, with `room` bytes more, fits
+    _proxy_cache_limit. Returns the bytes freed."""
+    files = _proxy_cache_files()
+    over = sum(size for _, size, _ in files) + room - _proxy_cache_limit()
+    freed = 0
+    for _, size, path in files:
+        if freed >= over:
             break
         if path == keep or _proxy_busy(path):
             continue
         path.unlink(missing_ok=True)
-        total -= size
+        freed += size
+    return freed
 
 
 def _proxy_cache_files() -> list[tuple[float, int, Path]]:
@@ -8322,14 +8342,32 @@ def _cached_proxy(job: Job) -> str:
         if path.is_file():
             os.utime(path)  # LRU by mtime
             return str(path)
-        tmp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
+        where = media.store_of(job)
+        _proxy_cache_trim(path, room=(job.media_bytes or {}).get(key)
+                          or media.size(key, store=where) or 0)
         try:
-            media.get_file(key, tmp, store=media.store_of(job))
-            os.replace(tmp, path)
-        finally:
-            tmp.unlink(missing_ok=True)
+            _fetch_proxy(key, path, where)
+        except OSError as e:
+            # Full all the same (whatever else is on this disk): the whole
+            # cache gives way, and if that made room, once more.
+            freed = (_proxy_cache_trim(path, room=math.inf)
+                     if e.errno == errno.ENOSPC else 0)
+            if not freed:
+                raise
+            print(f"[preview] disk full: {freed / 1e9:.2f} GB of cached "
+                  "proxies dropped, fetching once more", flush=True)
+            _fetch_proxy(key, path, where)
     _proxy_cache_trim(keep=path)
     return str(path)
+
+
+def _fetch_proxy(key: str, path: Path, where: str) -> None:
+    tmp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
+    try:
+        media.get_file(key, tmp, store=where)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _rebuild_preview(job_id: str, source: str | None, segments,
@@ -9158,7 +9196,13 @@ def _settle_stale_specs(older_than_s: float | None = None) -> int:
     limit = _render_gc_delay_s() if older_than_s is None else older_than_s
     now = time.time()
     n = 0
-    for job in store.list_by_status("awaiting_review", "done", "processing"):
+    # (Their ids only: it runs before the server answers, and hourly, and
+    # reading every finished project for it took all the memory there is.)
+    for job_id in store.spec_running_ids():
+        job = store.get(job_id)
+        if job is None or job.status not in ("awaiting_review", "done",
+                                             "processing"):
+            continue
         spec = job.spec if isinstance(job.spec, dict) else None
         if not spec or spec.get("status") != "running":
             continue

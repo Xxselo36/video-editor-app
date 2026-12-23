@@ -26,7 +26,8 @@ from datetime import datetime, timezone
 import pytest
 
 import backend.main as M
-from backend import access, accounts, billing, contracts, errors, exports
+from backend import (access, accounts, billing, contracts, costs, errors,
+                     exports)
 from backend import doc as D
 from backend import guard as G
 from backend import storage
@@ -381,6 +382,37 @@ def test_a_customer_can_use_a_whole_month_in_one_day(
     assert _check("user_a") is None
     spent("user_a", 0.02, ago=60)
     assert _check("user_a").scope == "month"
+
+
+def test_what_modal_bills_for_data_stops_no_honest_account():
+    """What leaves Modal counts towards the budgets
+    (costs.record_modal_egress), so an honest account must still fit in.
+    A minute of a 1080p phone video stores 131 MB as the working copy, 83
+    as each finished video, some 20 as the editor's files and the clips:
+    1.5 cents with three exports. (The working copy of 4K footage is 1080p
+    too.)"""
+    r = costs.RATES
+    data = (131 + 20 + 3 * 83) * 1e6 / 2**30 * r["modal_egress_gib"]
+    assert data == pytest.approx(0.0149, abs=1e-4)
+    # The dearest honest footage costs 0.0890 without it: speech, text,
+    # analysis and exports at their ceilings. (_DEAREST held 0.0095 for
+    # the data already, and 0.0118 for our server and storage, which this
+    # guard doesn't count.)
+    assert 0.0890 + data < _DEAREST
+    # A tester's minute, by what the live tests took: the container's
+    # seconds, two passes of speech, the text steps of an hour's video.
+    analysis = 17.2 * (r["modal_analyze_cores"] * r["modal_core_s"]
+                       + r["modal_analyze_gib"] * r["modal_gib_s"])
+    export = 8.1 * (r["modal_cores"] * r["modal_core_s"]
+                    + r["modal_gib"] * r["modal_gib_s"])
+    rest = 3 * export + 120 * r["groq_whisper_s"] + 0.0083 + data
+    assert analysis + rest == pytest.approx(0.0323, abs=2e-4)
+    # All of a month in a day, two months' around a renewal, three in 30
+    # days — of 4K at 60 frames too, whose analysis costs up to 1.94 cents.
+    (day, _), (day_top, month_top) = G.budgets(300), G.ceilings(300)
+    for minute in (analysis + rest, 0.0194 + rest):
+        assert 300 * minute < day
+        assert 600 * minute < day_top and 900 * minute < month_top
 
 
 def test_after_two_changes_in_a_day_it_is_the_biggest_plans(

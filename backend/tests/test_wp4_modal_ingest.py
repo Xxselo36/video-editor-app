@@ -393,8 +393,12 @@ def test_modal_analysis_dispatch_and_commit(leader, analysis, modal_on, r2,
     assert [e["kind"] for e in _events()] == ["analysis_done"]
     assert "modal_s" in got.costs and got.costs["usd_modal"] > 0
     # What the container stored is no upload from the API (GET
-    # /admin/costs' egress estimate).
-    assert got.costs["modal_stored_bytes"] == sum(got.media_bytes.values())
+    # /admin/costs' egress estimate): it left Modal, which bills it.
+    stored = sum(got.media_bytes.values())
+    assert got.costs["modal_stored_bytes"] == stored
+    assert got.costs["modal_egress_bytes"] == stored
+    assert got.costs["usd_egress"] == pytest.approx(
+        stored / 2**30 * costs.RATES["modal_egress_gib"])
     # The progress channel is cleaned up.
     assert not [k for k in modal_on.data if k.startswith("progress:")]
     assert modal_on.data[f"fence:{job.id}"] == f"{tid}:1"
@@ -1680,6 +1684,10 @@ def test_spend_limit_on_modal_holds(leader, analysis, modal_on, r2):
     t = ts().get(tid)
     assert t.error_code == taskq.PROVIDER_ANTHROPIC and t.provider_waits == 1
     assert ts().breaker("anthropic").state(time.time()) == "open"
+    # The result isn't used, but it was stored: Modal bills it all the same.
+    assert store.get(job.id).costs["modal_egress_bytes"] == sum(
+        media.size(f"jobs/{job.id}/{k}", store="r2")
+        for k in _keys(r2, job.id))
 
 
 # ── the container side ───────────────────────────────────────────────
@@ -1901,7 +1909,11 @@ def test_analyze_r2_definition():
     assert "Secret.from_name('cleocuts-r2')" in deco
     assert "Secret.from_name('cleocuts-ai')" in deco
     assert f"timeout={int(executor_modal.FUNCTION_TIMEOUT_S)}" in deco
-    assert "ephemeral_disk=" in deco and "image=analyze_image" in deco
+    assert "image=analyze_image" in deco
+    # No disk is asked for: Modal bills that as memory, 20:1 (the 512 GiB
+    # asked for until December 2026 as 25.6 GiB instead of 16), and gives
+    # a container 512 GiB anyway.
+    assert "ephemeral_disk" not in deco
     args = [a.arg for a in fns["analyze_r2"].args.args]
     assert args == ["job_id", "source_key", "settings", "token", "degraded",
                     "env", "bucket", "gate"]

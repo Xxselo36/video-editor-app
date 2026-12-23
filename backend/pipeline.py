@@ -4966,6 +4966,10 @@ def _try_modal_render_r2(
                   f"(attempt {attempt}/{attempts}) captions={drawn} "
                   f"(asked {'v2' if captions else 'v1'}) {timings}",
                   flush=True)
+            # (By key: a same-size format is the primary's file.)
+            costs.record_modal_egress({f.get("key"): f.get("size") for f in (
+                *result["outputs"].values(), result.get("thumb") or {},
+                *(result.get("hooks") or []))})
             return result
         except InterruptedError:
             raise

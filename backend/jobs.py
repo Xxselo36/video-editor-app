@@ -1169,6 +1169,20 @@ def job_to_dict(job: Job) -> dict[str, Any]:
     return d
 
 
+# The editor's big fields: left out of list_by_owner(summary=True) and, but
+# for the three GET /admin/costs needs, of scan(). They are nearly all of a
+# project: one of ten minutes takes 1.3 MB of memory, 33 KB without them.
+SUMMARY_DROP = ("settings", "subtitles", "segments", "cut_ranges",
+                "scene_events", "cut_suggestions", "preview_segments",
+                "edited_phrases",
+                "audio_levels", "audio_warnings", "costs", "doc",
+                "audio_loudness", "render_doc", "export_captions")
+SCAN_DROP = tuple(k for k in SUMMARY_DROP
+                  if k not in ("settings", "segments", "costs"))
+# How many projects one query of scan() reads.
+SCAN_ROWS = 200
+
+
 def _list_key(job: Job) -> tuple[bool, float, str]:
     """Sort key of list_by_owner, newest first when reversed: by
     created_at, legacy jobs (created_at 0) last, ties by id."""
@@ -1798,19 +1812,78 @@ class JobStore:
             self._conn.execute("DELETE FROM spend")
             self._conn.commit()
 
-    def list_all(self) -> list[Job]:
-        """Return every job in the store (unfiltered)."""
+    # ── through many projects ──
+    # Read whole they take about 2 MB each, 3,700 of them all the memory the
+    # container has (measured Dec 2026). So whoever goes through all, or all
+    # of a status, takes them one by one (each), without their big fields
+    # (scan) or asks for ids. list_all and list_by_status are for the tests.
+
+    def _rows(self, drop: Iterable[str] = ()) -> Iterator[Job]:
+        """Every job that can be read, oldest row first, one in memory at a
+        time (and the lock free in between); the fields in `drop` stay at
+        their defaults."""
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT data FROM jobs"
-            ).fetchall()
-        jobs: list[Job] = []
-        for r in rows:
+            ids = [r["id"] for r in self._conn.execute(
+                "SELECT id FROM jobs ORDER BY rowid").fetchall()]
+        for job_id in ids:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT data FROM jobs WHERE id = ?", (job_id,)
+                ).fetchone()
+            if row is None:
+                continue
             try:
-                jobs.append(self._deserialize(r["data"]))
+                d = json.loads(row["data"])
+                for k in drop:
+                    d.pop(k, None)
+                job = job_from_dict(d)
             except Exception:
                 continue
-        return jobs
+            yield job
+
+    def each(self, *statuses: str,
+             error: str | None = None) -> Iterator[Job]:
+        """The jobs in one of `statuses` (none given: all of them), with
+        job.error == `error` if given, one after the other. Each is read
+        when its turn comes: one that is gone or changed by then is left
+        out."""
+        for job in self._rows():
+            if ((not statuses or job.status in statuses)
+                    and (error is None or job.error == error)):
+                yield job
+
+    def job_ids(self, *statuses: str, error: str | None = None) -> list[str]:
+        """The ids of those jobs."""
+        return [j.id for j in self.each(*statuses, error=error)]
+
+    def scan(self) -> Iterator[Job]:
+        """Every job without its transcript and captions (SCAN_DROP), for
+        what looks at all of them. Not to be written back."""
+        return self._rows(SCAN_DROP)
+
+    def spec_running_ids(self) -> list[str]:
+        """The jobs whose speculative render is noted as running
+        (main._settle_stale_specs). A row SQLite can't read as JSON (Python
+        writes NaN) is among them: the caller looks at the job."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM jobs WHERE CASE WHEN json_valid(data) THEN "
+                "json_extract(data, '$.spec.status') = 'running' "
+                "ELSE 1 END").fetchall()
+        return [r["id"] for r in rows]
+
+    def count_by_owner(self, owner_ids: Iterable[str]) -> dict[str, int]:
+        """How many jobs each of these accounts has (none: left out)."""
+        wanted = set(owner_ids)
+        out: dict[str, int] = {}
+        for job in self._rows(SUMMARY_DROP) if wanted else ():
+            if job.owner_id in wanted:
+                out[job.owner_id] = out.get(job.owner_id, 0) + 1
+        return out
+
+    def list_all(self) -> list[Job]:
+        """Every job in the store at once (tests)."""
+        return list(self.each())
 
     def list_by_owner(self, owner_id: str, limit: int | None = None,
                       before: tuple[float, str] | None = None,
@@ -1818,9 +1891,9 @@ class JobStore:
         """Jobs of one account (GET /jobs). With `limit` / `before` (the
         (created_at, id) of the last job of the previous page): newest
         first by created_at (legacy jobs without one last), keyset-paged.
-        `summary` lets a store leave out the big editor fields (Postgres
-        does; SQLite returns whole jobs anyway)."""
-        rows = [j for j in self.list_all() if j.owner_id == owner_id]
+        `summary`: without the big editor fields (SUMMARY_DROP)."""
+        rows = [j for j in self._rows(SUMMARY_DROP if summary else ())
+                if j.owner_id == owner_id]
         for job in rows:
             if job.status in RUNNING_STATUSES:
                 self._with_position(job)
@@ -1834,33 +1907,32 @@ class JobStore:
 
     def list_by_status(self, *statuses: str,
                        error: str | None = None) -> list[Job]:
-        """Jobs in one of `statuses` (and with job.error == `error`, if
-        given) — the boot scans."""
-        return [j for j in self.list_all() if j.status in statuses
-                and (error is None or j.error == error)]
+        """each(), all of them at once (tests)."""
+        return list(self.each(*statuses, error=error))
 
-    def retention_candidates(self, before: float | None) -> list[Job]:
-        """Jobs the retention sweep has to look at: not running, and idle
-        since before `before` (None: none by age) or without updated_at
-        (legacy, to be stamped). The sweep checks each job's own
-        expires_at()."""
-        return [j for j in self.list_all()
+    def retention_candidates(self, before: float | None) -> Iterator[Job]:
+        """Jobs the retention sweep has to look at, one after the other
+        (each): not running, and idle since before `before` (None: none by
+        age) or without updated_at (legacy, to be stamped). The sweep
+        checks each job's own expires_at()."""
+        return (j for j in self._rows()
                 if j.status not in RUNNING_STATUSES
                 and (not j.updated_at
-                     or (before is not None and j.updated_at < before))]
+                     or (before is not None and j.updated_at < before)))
 
     def storage_candidates(self, before: float) -> list[str]:
         """Ids of the jobs the storage rule's sweep has to look at: not
         running, and uploaded before `before` (or without an upload time),
         or one whose promise isn't noted yet (Job.promised_until)."""
-        return [j.id for j in self.list_all()
+        return [j.id for j in self._rows(SUMMARY_DROP)
                 if j.status not in RUNNING_STATUSES
                 and (not j.created_at or j.created_at < before
                      or j.promised_until is None)]
 
     def input_paths(self) -> set[str]:
         """input_path of every job that still has one (uploads in use)."""
-        return {j.input_path for j in self.list_all() if j.input_path}
+        return {j.input_path for j in self._rows(SUMMARY_DROP)
+                if j.input_path}
 
     def mark_stuck_as_error(
         self,
@@ -1881,7 +1953,7 @@ class JobStore:
         Returns the number of jobs that got marked.
         """
         marked = 0
-        for job in self.list_all():
+        for job in self._rows():
             src_ok = job.has_mezz()
             if job.status in ("processing", "pending"):
                 if still_exporting(job, exports_idle_s):
