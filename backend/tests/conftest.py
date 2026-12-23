@@ -52,6 +52,7 @@ import shutil
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -272,7 +273,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 os.environ["SENTRY_DSN"] = ""
 import backend.main as M  # noqa: E402
 from backend import accounts, auth, billing, db, provider_keys  # noqa: E402
-from backend import mailer  # noqa: E402
+from backend import contracts, mailer, terms_text  # noqa: E402
 from backend.jobs import store  # noqa: E402
 # Stripe and the mail service, and what else the tests of orders and
 # contracts share (the names tests import from here are among them).
@@ -654,7 +655,8 @@ def auth_on(monkeypatch, jwks_calls):
 @pytest.fixture
 def make_token(rsa_key):
     def _make(sub="user_a", key=None, headers=None, **overrides):
-        now = int(time.time())
+        # The real time, also under the fixture clock: PyJWT checks by it.
+        now = int(datetime.now(timezone.utc).timestamp())
         claims = {"iss": ISSUER, "sub": sub, "sid": "sess_1", "azp": AZP,
                   "iat": now, "nbf": now, "exp": now + 60}
         claims.update(overrides)
@@ -734,7 +736,32 @@ def shop(monkeypatch, billing_on, mail_api, operator_set):
     monkeypatch.setenv("CLEO_STORAGE_RULE", "on")
     monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
     monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
+    # The terms' last open point: a page the web app doesn't have yet.
+    monkeypatch.setattr(terms_text, "DATA_PAGE", "/data")
     return SimpleNamespace(stripe=billing_on, mail=mail_api)
+
+
+@pytest.fixture
+def click(client, bearer):
+    """click(user="user_a", plan="pro", email=…, **sent): what the web does
+    for "Zahlungspflichtig bestellen": loads the order page and sends it
+    back with every box ticked (POST /billing/orders); the response. The
+    page's own refusal comes back when there is no page. `email` is the
+    account's stored address (None: it has none), `sent` replaces fields
+    of the request."""
+    def _click(user: str = "user_a", plan: str = "pro",
+               email: str | None = "lena@example.com", **sent):
+        if email and not accounts.ensure_user(user)["email"]:
+            accounts.ensure_user(user, email)
+        page = client.get(f"/billing/order?plan={plan}",
+                          headers=bearer(user))
+        if page.status_code != 200:
+            return page
+        return client.post("/billing/orders", headers=bearer(user), json={
+            "plan": plan, "version": page.json()["version"],
+            "ticks": {t["key"]: True for t in page.json()["ticks"]},
+            "token": contracts.new_id("tab"), **sent})
+    return _click
 
 
 @pytest.fixture

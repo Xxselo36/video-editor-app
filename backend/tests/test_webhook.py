@@ -763,8 +763,8 @@ def test_unmapped_price_applies_on_every_sync_path(billing_on, path):
     assert accounts.entitlement("user_a") is None
 
 
-def test_retired_prices_keep_their_plan(client, billing_on, monkeypatch,
-                                        bearer):
+def test_retired_prices_keep_their_plan(client, shop, billing_on,
+                                        monkeypatch, click):
     """After a price change: the new price first (sold), the old one
     still mapped for its subscribers."""
     monkeypatch.setenv("STRIPE_PRICE_PRO", "price_pro_2, price_pro_1")
@@ -772,9 +772,11 @@ def test_retired_prices_keep_their_plan(client, billing_on, monkeypatch,
     _post(client, event_payload("customer.subscription.created.json"))
     assert accounts.entitlement("user_a").plan == "pro"
     assert billing.prices()["pro"] == "price_pro_2"
-    r = client.post("/billing/checkout", headers=bearer("user_b"),
-                    json={"plan": "pro"})
+    billing_on.prices["price_pro_2"] = {**billing_on.prices["price_pro_1"],
+                                        "unit_amount": 3499}
+    r = click("user_b")
     assert r.status_code == 200
+    assert r.json()["order"]["amount"] == 3499
     call = billing_on.last("/v1/checkout/sessions")
     assert call.params["line_items[0][price]"] == "price_pro_2"
 

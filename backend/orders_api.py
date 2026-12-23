@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Depends, Request, Response
+from fastapi import BackgroundTasks, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from backend import contract_deps, contract_pdf, orders, terms_text
@@ -38,15 +38,17 @@ def order_page(plan: str = "", user: User = Depends(signed_in)
 
 
 @router.post("/billing/orders")
-async def place_order(request: Request, user: User = Depends(signed_in)
-                      ) -> dict[str, Any]:
+async def place_order(request: Request, after: BackgroundTasks,
+                      user: User = Depends(signed_in)) -> dict[str, Any]:
     """{plan, version, ticks: {start_now, exports, deletion}, token} →
     {order, url}. As the page's refusals, and 400 tick_missing {tick} ·
     409 texts_changed (load the page again) · 409 email_missing ·
     409 order_busy · 409 order_ended · 502 checkout_failed (nothing was
-    ordered)."""
+    ordered). The mail "order received" goes out after the answer."""
     body = await json_body(request)
-    return await run_in_threadpool(orders.place, user, body)
+    placed = await run_in_threadpool(orders.place, user, body)
+    after.add_task(orders.send_received, placed["order"]["id"])
+    return placed
 
 
 @router.get("/billing/orders/current")

@@ -20,9 +20,11 @@ router = contract_deps.router()
 @router.post("/admin/accounts/delete")
 async def delete_account(request: Request, who: User = Depends(require_owner)
                          ) -> dict[str, Any]:
-    """End the subscription, then delete → what went. 400 invalid_payload
-    {field} · 404 not_found · 502 bad_gateway (Stripe doesn't answer:
-    nothing was deleted)."""
+    """End the subscription, then delete → {done, subscriptions, projects,
+    uploads, running} (orders.delete_account; `done` false: ask again when
+    the `running` projects are finished). 400 invalid_payload {field} ·
+    404 not_found · 502 bad_gateway (Stripe doesn't answer: nothing was
+    deleted)."""
     body = await contract_deps.json_body(request)
     user_id = body.get("user_id")
     if not isinstance(user_id, str) or not user_id:
