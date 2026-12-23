@@ -1186,6 +1186,24 @@ def test_no_analysis_goes_to_a_modal_that_is_away(leader, analysis, modal_on,
     _settle(leader)
 
 
+@pytest.mark.parametrize("ends", ["no_speech", "groq"])
+def test_a_call_that_came_back_says_that_modal_is_back(leader, analysis,
+                                                       modal_on, r2, ends):
+    """Whatever it came back with, a video without speech or Groq's refusal:
+    Modal took the call. Also when nobody could hear its container (the
+    channel is down); before, only a finished analysis said so then."""
+    from backend.whisper_groq import GroqTranscriptionError
+    modal_on.dict_down = True
+    analysis["plan"] = [pipeline.NoSpeechError() if ends == "no_speech" else
+                        GroqTranscriptionError("transcription_unavailable")]
+    _job, tid = _r2_upload_job(r2)
+    _open("modal", -1)
+    _until_waiting(leader, tid)
+    assert ts().get(tid).error_code == {"no_speech": taskq.CONTENT_NO_SPEECH,
+                                        "groq": taskq.PROVIDER_GROQ}[ends]
+    assert ts().breaker("modal").opens == 0
+
+
 @pytest.mark.parametrize("where", ["modal", "here"])
 def test_a_video_past_its_transcription_says_that_groq_is_back(
         leader, modal_on, r2, monkeypatch, where):

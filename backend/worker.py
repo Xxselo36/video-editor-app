@@ -1137,6 +1137,7 @@ def _analyze_remote(ctx: Attempt, job: Any, source_key: str, where: str,
         size=_to_float(payload.get("size")) or None,
         progress=progress, cancel_check=ctx.cancelled, gate=gate,
         on_spawned=spawned, on_started=started)
+    ctx.served("modal")     # it came back, with whatever: Modal took it
     costs.merge(out.get("usage") or {})
     # Billed like its time, whatever becomes of the result.
     costs.record_modal_egress((out.get("stored") or {}).get("media_bytes"))
