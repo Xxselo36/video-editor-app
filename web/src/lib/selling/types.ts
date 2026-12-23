@@ -180,7 +180,7 @@ export type CancelForm = {
   /** Only, and always, for an extraordinary one. */
   reason?: string;
   /** "soon", or the day it should end ("2027-01-31", from today on: ./format
-   *  contractToday). */
+   *  wishedFrom). */
   end: string;
   /** The receipt's, too. */
   lang: DeEn;
