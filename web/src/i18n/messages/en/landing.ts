@@ -78,6 +78,7 @@ export const enLanding = {
   "site.faq.price.link": "See pricing",
   "site.faq.delete.q": "Can I delete my videos?",
   "site.faq.delete.a": "Yes. Delete a video's project at any time, even while Cleo is still working on it: the video and its edits are deleted from our servers right away, and the project's data leaves our database backups (which hold no videos) within 15\u00a0days. Details are in the privacy policy.",
+  "site.faq.delete.account": "You can delete your whole account in the settings, under “Your data”.",
   "site.final.title": "Film your next video with Cleo.",
   "site.final.beta": "Free during the open beta.",
   "site.final.closedBeta": "Closed beta: only for approved email addresses.",

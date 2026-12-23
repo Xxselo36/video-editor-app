@@ -22,7 +22,7 @@
  * goes unnoticed on the page.
  */
 
-import { BILLING_COPY } from "@/lib/auth";
+import { AUTH_ENABLED } from "@/lib/auth";
 
 export const OPERATOR = {
   /** Natural person, or the company with its legal form ("… UG (haftungsbeschränkt)"). */
@@ -70,7 +70,7 @@ const DEC_22 = { de: "22. Dezember 2026", en: "22 December 2026" };
 const DEC_23 = { de: "23. Dezember 2026", en: "23 December 2026" };
 export const LEGAL_UPDATED: Readonly<Record<LegalDoc, { de: string; en: string }>> = {
   imprint: NOV_30,
-  privacy: BILLING_COPY ? DEC_23 : DEC_22,
+  privacy: AUTH_ENABLED ? DEC_23 : DEC_22,
   terms: DEC_22,
   data: DEC_23,
 };

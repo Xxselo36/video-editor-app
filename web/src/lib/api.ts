@@ -36,6 +36,17 @@ export function notifyAuthRequired(): void {
   window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT));
 }
 
+/** Fired when the backend says that this account was deleted: here, in
+ *  another tab, on another device (its token outlives it by a minute).
+ *  AppGate takes the person to the page that says so. */
+export const ACCOUNT_DELETED_EVENT = "cleocuts:account-deleted";
+
+/** A 401: why? */
+async function unauthorized(r: Response): Promise<void> {
+  if ((await apiError(r)).code === "account_deleted") window.dispatchEvent(new CustomEvent(ACCOUNT_DELETED_EVENT));
+  else notifyAuthRequired();
+}
+
 export type ApiInit = RequestInit & {
   /** The page is going away: don't await anything before fetch(). */
   unloading?: boolean;
@@ -51,7 +62,7 @@ export async function apiFetch(path: string, init: ApiInit = {}): Promise<Respon
   const headers = new Headers(rest.headers);
   if (token) headers.set(...authHeader(token));
   const r = await fetch(url, { ...rest, headers });
-  if (r.status === 401) notifyAuthRequired();
+  if (r.status === 401) void unauthorized(r.clone());
   return r;
 }
 

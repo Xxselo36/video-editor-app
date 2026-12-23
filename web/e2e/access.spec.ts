@@ -641,11 +641,12 @@ test.describe("the closed beta on the pages around the app", () => {
         "We may withdraw an approval at any time."],
       ["Beta list: for the closed beta we keep, in our database, a list of the e-mail addresses we have approved",
         "including those of people who have no account yet",
-        "An approved e-mail address stays on the list until the closed beta ends or you ask us to take it off.",
+        "An approved e-mail address stays on the list until the closed beta ends, you delete your account or you ask us to take it off.",
         // The exports are counted per account, so the policy says so.
         "how many minutes of video you upload each month, how often you export a video",
-        // Nothing deletes an account's data by itself: only what is done is promised.
-        "Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted",
+        // What the button does, and where it is (account-delete.spec.ts).
+        "You can delete your account yourself at any time: in the settings, under “Your data”.",
+        "We then delete without delay your sign-in, all projects and videos, your remembered settings, the counted minutes of video and your entry on the beta list.",
         "loads that check (Turnstile) from Cloudflare"],
     ],
     [
@@ -658,9 +659,10 @@ test.describe("the closed beta on the pages around the app", () => {
         "Wir können eine Freischaltung jederzeit zurücknehmen."],
       ["Beta-Liste: Für die geschlossene Beta führen wir in unserer Datenbank eine Liste der E-Mail-Adressen",
         "auch von Personen, die noch kein Konto haben",
-        "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet oder du dich streichen lässt.",
+        "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet, du dein Konto löschst oder dich streichen lässt.",
         "wie viele Videominuten du je Monat hochlädst, wie oft du ein Video exportierst",
-        "Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen",
+        "Dein Konto kannst du jederzeit selbst löschen: in den Einstellungen unter „Deine Daten“.",
+        "Dann löschen wir umgehend deine Anmeldung, alle Projekte und Videos, deine gemerkten Einstellungen, die gezählten Videominuten und deinen Eintrag auf der Beta-Liste.",
         "lädt diese Prüfung (Turnstile) von Cloudflare"],
     ],
   ] as const) {

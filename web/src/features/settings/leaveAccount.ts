@@ -1,0 +1,112 @@
+/**
+ * The account is deleted (./DeleteAccount, or the server said so to a page
+ * that was still open): this browser forgets what it keeps about it, signs
+ * out, and goes to the page that says so (/deleted). That page comes whatever
+ * else fails.
+ */
+import { DELETED_PATH, farewell, markGone, readGone } from "@/lib/accountGone";
+import { ACTIVE_JOBS_KEY } from "@/lib/activeJobs";
+import { getAuthState, signOutTo } from "@/lib/auth";
+import { LIBRARY_KEY } from "@/lib/library";
+import { JOBS_KEY } from "@/lib/scopedStorage";
+import { forgetUploadsOf } from "@/lib/uploadResume";
+import { forgetJobs, knownJobIds } from "@/features/jobs/jobsStore";
+import { isUploadId } from "@/features/jobs/projects";
+import { PENDING_KEY, PREFS_KEY } from "@/features/start/captionDefault";
+import { controllers, retries } from "@/features/upload/uploadState";
+
+let leaving: Promise<void> | null = null;
+
+/** `plan`: one ended with the account. Once, however many tell of it. */
+export function leaveAccount({ plan = false }: { plan?: boolean } = {}): Promise<void> {
+  if (!leaving || plan) markGone({ id: readGone()?.id ?? getAuthState().userId, plan });
+  leaving ??= leave().finally(() => {
+    leaving = null;
+  });
+  return leaving;
+}
+
+async function leave(): Promise<void> {
+  await within(3_000, forgetAccount(getAuthState().userId));
+  const to = farewell() ?? DELETED_PATH;
+  // Clerk goes there itself. The session it would end may be gone already,
+  // with the account: when it can't, we go.
+  await within(5_000, signOutTo(to));
+  if (window.location.pathname !== DELETED_PATH) window.location.replace(to);
+}
+
+/** Until `p` is settled either way, but no longer than this. */
+const within = (ms: number, p: Promise<unknown>): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+    p.then(() => resolve(), () => resolve());
+  });
+
+/**
+ * What this browser keeps about the account: uploads (one that runs would
+ * have the browser ask whether to leave the page), its lists of projects,
+ * what the editor kept of them, the last choices, the records of interrupted
+ * uploads. What belongs to the browser stays: the language, which hints were
+ * seen. Every step on its own: storage can be blocked.
+ */
+export async function forgetAccount(userId: string | null): Promise<void> {
+  const ids = knownJobIds();
+  await stopUploads();
+  // First what the page itself holds: it would write its lists again.
+  forgetJobs(ids);
+  forgetStored({ local: () => localStorage, session: () => sessionStorage }, userId, ids);
+  if (userId) await forgetUploadsOf(userId);
+}
+
+async function stopUploads(): Promise<void> {
+  const running = new Set([...controllers.keys(), ...retries.keys()]);
+  if (!running.size) return;
+  const { cancelUpload } = await import("@/features/upload/uploadControls");
+  await Promise.allSettled(
+    [...running].map(async (id) => {
+      // (Not one whose project is just being made: here that one, too.)
+      if (!(await cancelUpload(id))) controllers.get(id)?.abort();
+    }),
+  );
+}
+
+type Stored = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
+
+const keysOf = (store: Stored): string[] => Array.from({ length: store.length }, (_, i) => store.key(i) ?? "");
+
+/** What the editor keeps of a project (features/editor/session/deviceCopy). */
+const COPY = /^cleocuts\.editor\.(?:unsaved\.v1|unsavedDoc\.v1|title)\.(.+)$/;
+
+/** The part of forgetAccount in localStorage and sessionStorage. */
+export function forgetStored(stores: { local: () => Stored; session: () => Stored }, userId: string | null, ids: readonly string[]): void {
+  const guard = (fn: () => void) => {
+    try {
+      fn();
+    } catch {
+      /* blocked: nothing is kept there */
+    }
+  };
+  // This tab was the account's.
+  guard(() => {
+    const session = stores.session();
+    for (const key of keysOf(session)) if (key.startsWith("cleocuts.")) session.removeItem(key);
+  });
+  guard(() => {
+    const local = stores.local();
+    const mine = new Set(ids.filter((id) => !isUploadId(id)));
+    // Another account has lists here, too: then only what is known to be this
+    // one's goes, else every project's.
+    const lists = [JOBS_KEY, LIBRARY_KEY, ACTIVE_JOBS_KEY].map((key) => `${key}:`);
+    const shared = keysOf(local).some((key) => lists.some((list) => key.startsWith(list) && key !== `${list}${userId}`));
+    const goes = (id: string) => !shared || mine.has(id);
+    for (const key of keysOf(local)) {
+      const copyOf = COPY.exec(key)?.[1];
+      if (copyOf ? goes(copyOf) : userId !== null && key.endsWith(`:${userId}`)) local.removeItem(key);
+    }
+    local.removeItem(PREFS_KEY);
+    const waiting = JSON.parse(local.getItem(PENDING_KEY) ?? "null") as Record<string, unknown> | null;
+    const rest = Object.entries(waiting ?? {}).filter(([id]) => !goes(id));
+    if (rest.length) local.setItem(PENDING_KEY, JSON.stringify(Object.fromEntries(rest)));
+    else local.removeItem(PENDING_KEY);
+  });
+}

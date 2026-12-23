@@ -199,6 +199,17 @@ const idbBackend: Backend = {
 
 let backend: Backend = idbBackend;
 
+/** An account was deleted: the records of its uploads go. What they point to
+ *  is gone on the server, with everything under the account's address there
+ *  (backend/auth.py upload_prefix). */
+export async function forgetUploadsOf(userId: string): Promise<void> {
+  const prefix = `uploads/${userId.replace(/[^A-Za-z0-9_-]/g, "-")}/`;
+  for (const rec of await backend.all()) {
+    if (rec.storage_key.startsWith(prefix)) await backend.delete(rec.fp);
+  }
+  changed();
+}
+
 /** Unit tests: records in a Map (vitest runs in node, no IndexedDB). */
 export function _useMemoryStoreForTests(): Map<string, UploadRecord> {
   const m = new Map<string, UploadRecord>();

@@ -68,6 +68,7 @@ export const itLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.link": "Vedi i prezzi",
   "site.faq.delete.q": "Posso eliminare i miei video?",
   "site.faq.delete.a": "Sì. Elimina il progetto quando vuoi, anche mentre Cleo ci sta ancora lavorando: il video e le modifiche vengono cancellati subito dai nostri server, e i dati del progetto spariscono dai backup del nostro database (che non contengono video) entro 15\u00a0giorni. Trovi i dettagli nell'informativa sulla privacy.",
+  "site.faq.delete.account": "Puoi eliminare tutto il tuo account nelle impostazioni, in “I tuoi dati”.",
   "site.final.title": "Gira il tuo prossimo video con Cleo.",
   "site.final.beta": "Gratis durante la beta aperta.",
   "site.final.closedBeta": "Beta chiusa: solo per indirizzi email approvati.",
