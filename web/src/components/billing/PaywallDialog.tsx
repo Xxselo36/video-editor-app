@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useLang, useT } from "@/i18n";
 import { plansOffered, useMe, type Paywall } from "@/lib/account";
 import { tooFewText } from "@/lib/minutes";
+import { canGrow, wayToPay } from "@/lib/selling/wayToPay";
 import { cx } from "@/components/ui/cx";
 import { Dialog } from "@/components/ui/Dialog";
 import { PHRASES } from "@/components/ui/phrases";
@@ -10,14 +11,15 @@ import { PHRASES } from "@/components/ui/phrases";
 /** Upload refused with 402: no plan, or not enough minutes left. In the
  *  closed beta nothing is sold, so only the minutes can be missing (the
  *  pick-time check usually said so already, on the card): how many, when
- *  new ones come, and no way to the plans. */
+ *  new ones come, and no way to the plans. Nor for whoever has the biggest
+ *  one. */
 export function PaywallDialog({ paywall, onClose }: { paywall: Paywall; onClose: () => void }) {
   const t = useT();
   const lang = useLang();
   const { me } = useMe();
 
   const quota = paywall.code === "quota_exceeded";
-  const plans = !quota || plansOffered(me);
+  const plans = !quota || (plansOffered(me) && canGrow(me));
 
   return (
     <Dialog
@@ -44,7 +46,7 @@ export function PaywallDialog({ paywall, onClose }: { paywall: Paywall; onClose:
       <div className="flex flex-col gap-2 sm:flex-row-reverse">
         {plans && (
           <Link
-            href="/pricing"
+            href={wayToPay(me)}
             className="flex-1 rounded-xl px-4 py-3 text-center text-sm font-semibold"
             style={{ background: "var(--brand-solid)", color: "white" }}
           >

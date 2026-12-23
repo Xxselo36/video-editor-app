@@ -24,7 +24,6 @@ const LEGACY_FILES = [
   // Moved verbatim out of app/app/library/page.tsx by UX12.
   "src/features/jobs/LibraryPage.legacy.tsx",
   "src/components/billing/AccountView.tsx",
-  "src/components/billing/PricingView.tsx",
 ];
 
 export default defineConfig([

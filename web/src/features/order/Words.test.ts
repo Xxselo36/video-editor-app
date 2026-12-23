@@ -1,0 +1,22 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vitest";
+import { Price, Words } from "./Words";
+
+const html = (part: typeof Words, text: string) => renderToStaticMarkup(createElement(part, null, text));
+/** What is shown: "_" is a space that doesn't break, "[…]" is in one line. */
+const shown = (markup: string) =>
+  markup.replace(/<span class="whitespace-nowrap">(.*?)<\/span>/g, "[$1]").replaceAll("\u00a0", "_");
+
+it("keeps in one line what belongs together, and every word", () => {
+  const text = "Wir schicken ihn per E-Mail: 14-tägig, höchstens 3-mal, aus EU-Ländern, bis 15. Januar 2027 für 29,99 €.";
+  expect(shown(html(Words, text))).toBe(
+    "Wir schicken ihn per [E-Mail]: [14-tägig], höchstens [3-mal], aus [EU-Ländern], bis 15._Januar_2027 für 29,99_€.",
+  );
+  expect(shown(html(Words, text)).replace(/[[\]]/g, "").replaceAll("_", " ")).toBe(text);
+});
+
+it("a price is one piece, and nothing in the words is markup", () => {
+  expect(shown(html(Price, "CleoCuts Pro, 29,99 € im Monat"))).toBe("CleoCuts Pro, 29,99_€_im_Monat");
+  expect(html(Words, "<b>&")).toBe("&lt;b&gt;&amp;");
+});
