@@ -9102,7 +9102,11 @@ def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
     }
 
 
-def _job_out(job: Job, user: User | None) -> dict[str, Any]:
+def _job_out(job: Job | None, user: User | None) -> dict[str, Any]:
+    """The project as its owner sees it. None (read again after a write,
+    and another device deleted it in between): 404 not_found."""
+    if job is None:
+        raise ApiRefusal(404, "not_found")
     out = job.to_dict(admin=_is_admin(user))
     out.update(_export_fields(job, user))
     out.update(_preview_fields(job))
@@ -9551,11 +9555,13 @@ def _export_broke_off(job: Job, before: float) -> bool:
 
 
 def _refuse_ended(job_id: str) -> None:
-    """The store refused an edit or an export: 410 when it is because the
-    sweep ended the project's editing meanwhile (jobs.editing_closed)."""
+    """The store refused an edit or an export: 404 when the project was
+    deleted meanwhile (another tab or device), 410 when it is because the
+    sweep ended its editing meanwhile (jobs.editing_closed)."""
     cur = store.get(job_id)
-    if cur is not None:
-        _refuse_past_editing(cur)
+    if cur is None:
+        raise ApiRefusal(404, "not_found")
+    _refuse_past_editing(cur)
 
 
 @app.post("/jobs/{job_id}/render")
@@ -9677,7 +9683,8 @@ def post_render(job_id: str, payload: dict,
                     **_render_start_fields(cur, v2, quality))
 
     def not_in_review() -> HTTPException:
-        # (410 when the sweep ended its editing meanwhile.)
+        # (404 when it was deleted, 410 when the sweep ended its editing
+        # meanwhile.)
         _refuse_ended(job_id)
         cur = store.get(job_id)
         return HTTPException(

@@ -10,9 +10,13 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 import backend.main as M
 from backend.jobs import store
 from conftest import REAL_RUN_ANALYZE, analysis_result
+from test_ux11_exports import (  # noqa: F401  (fixtures)
+    V2_BODY, _env, _review_job, render)
 
 
 def _upload_job():
@@ -264,3 +268,41 @@ def test_guard_keeps_stopping_what_the_job_starts_later(tmp_path,
         for p in procs:
             p.kill()
             p.wait(5)
+
+
+# ── one device exports or edits, another one deletes, in one moment ──
+
+
+def _deleted_at(monkeypatch, name: str, job) -> None:
+    """The other device's DELETE comes as the route calls M.`name`; with
+    get_owned_job, once it has read the project."""
+    real, once = getattr(M, name), []
+
+    def deleted(*args, **kw):
+        read = real(*args, **kw) if name == "get_owned_job" else None
+        if not once:
+            once.append(1)
+            assert M.delete_job(job.id, None) == {"deleted": job.id}
+        return read or real(*args, **kw)
+    monkeypatch.setattr(M, name, deleted)
+
+
+@pytest.mark.parametrize("path,status,when", [
+    ("render", "awaiting_review", "_render_caps"),      # before it starts
+    ("render", "awaiting_review", "_render_started"),   # and just after
+    ("reopen", "done", "_ExportRules"),
+    ("reopen", "done", "_record_event"),
+    ("phrases", "awaiting_review", "get_owned_job"),
+    ("edit-segments", "awaiting_review", "_timeline_limit"),
+])
+def test_a_project_deleted_meanwhile_is_not_found(client, render, monkeypatch,
+                                                  path, status, when):
+    """404 not_found, as a moment later: no server error, no word of a
+    state the project has no more, no save of it that says "ok"."""
+    job = _review_job(status=status)
+    _deleted_at(monkeypatch, when, job)
+    body = {"render": V2_BODY, "phrases": {"phrases": [], "rev": 1},
+            "edit-segments": {"segments": [{"start": 0, "end": 3}]}}
+    r = client.post(f"/jobs/{job.id}/{path}", json=body.get(path))
+    assert (r.status_code, r.json()["code"]) == (404, "not_found"), r.text
+    assert store.get(job.id) is None
