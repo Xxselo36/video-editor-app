@@ -124,7 +124,9 @@ def test_export_restores_identically(two_dbs, tmp_path):
     counts = pg_backup.export(src, str(dump))
     assert counts == {"meta": 1, "users": 2, "subscriptions": 1,
                       "usage": 2, "billing_events": 1, "jobs": 25,
-                      "media_gc": 3, "beta_emails": 2, "spend": 3}
+                      "media_gc": 3, "beta_emails": 2, "spend": 3,
+                      # phase 3 (test_schema_v7.py dumps some of theirs)
+                      **{t: 0 for t in _V7_TABLES}}
     text = gzip.open(dump, "rt", encoding="utf-8").read()
     assert text.startswith("-- CleoCuts Postgres backup")
     assert "COPY jobs (id, owner_id" in text and text.rstrip().endswith(
@@ -366,7 +368,9 @@ def test_restored_database_is_not_the_media_owner(two_dbs, tmp_path):
 
 # The release before phase 2 (schema v5): pg as it has it — no closed
 # beta tables (v6) and none of v6's columns.
-_V6_TABLES = ("beta_emails", "spend")
+_V7_TABLES = ("orders", "contracts", "declarations", "refunds", "mails",
+              "documents", "minute_credits")
+_V6_TABLES = ("beta_emails", "spend", *_V7_TABLES)
 _V6_COLUMNS = {"users": ("email_verified", "email_checked_at",
                          "last_seen_at"),
                "usage": ("beta_seconds", "grant_id")}
@@ -397,7 +401,7 @@ def test_a_dump_records_only_the_schema_versions_it_holds(
         _as_the_release_before_phase_2(m)
         counts = pg_backup.export(src, str(dump))
     assert set(counts).isdisjoint(_V6_TABLES)
-    assert "database schema v6 is newer than this code (v5)" in \
+    assert "database schema v7 is newer than this code (v5)" in \
         capsys.readouterr().out
     text = gzip.open(dump, "rt", encoding="utf-8").read()
     assert "CREATE TABLE IF NOT EXISTS spend" not in text
@@ -410,7 +414,7 @@ def test_a_dump_records_only_the_schema_versions_it_holds(
     dst = pg.Database(dst_url, max_size=2)
     try:
         assert dst.schema_version() == 5
-        assert dst.apply_schema() == [6]
+        assert dst.apply_schema() == [6, 7]
         st = pg.PgJobStore(dst)
         st.record_spend({"stage": "analyze", "owner_id": "user_1",
                          "usd_providers": 0.5})

@@ -20,7 +20,7 @@ const known = (key: string): key is AdminKey => Object.prototype.hasOwnProperty.
 function words(w: Warning, o: Overview, t: Say, lang: DashLang): { title: string; body: string } | null {
   const count = w.count ?? 0;
   const guardOn = o.guard?.mode === "on";
-  const counted = (key: "w.user_at_limit" | "w.user_near_limit" | "w.shadow_refusals", n: number) =>
+  const counted = (key: "w.user_at_limit" | "w.user_near_limit" | "w.shadow_refusals" | "w.contract_cases", n: number) =>
     t(plural<AdminKey>(lang, n, { one: `${key}.one`, other: `${key}.other` }), { count: n });
   switch (w.code) {
     case "spend_cap": {
@@ -48,6 +48,8 @@ function words(w: Warning, o: Overview, t: Say, lang: DashLang): { title: string
       if (near <= 0) return null;
       return { title: counted("w.user_near_limit", near), body: t(guardOn ? "w.user_near_limit.body" : "w.user_near_limit.idle") };
     }
+    case "contract_cases":
+      return { title: counted("w.contract_cases", count), body: t("w.contract_cases.body") };
     case "identity_lookup_failing":
       return {
         title: t("w.identity_lookup_failing"),

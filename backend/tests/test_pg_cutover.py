@@ -32,6 +32,8 @@ from backend import pg_cutover  # noqa: E402
 pytestmark = pytest.mark.no_task_leader
 
 UNREACHABLE = "postgresql://nobody:x@127.0.0.1:9/nothing"
+_V7_TABLES = ("orders", "contracts", "declarations", "refunds", "mails",
+              "documents", "minute_credits")
 
 
 @pytest.fixture
@@ -137,7 +139,9 @@ def build_sqlite(path: Path, monkeypatch, corrupt: bool = False) -> dict:
     return {"secret": secret, "counts": {
         "meta": 2, "users": 2, "subscriptions": 2, "usage": 3,
         "billing_events": 1, "jobs": 4 + corrupt, "job_keys": 2,
-        "media_gc": 2, "beta_emails": 3, "spend": 3}}
+        "media_gc": 2, "beta_emails": 3, "spend": 3,
+        # phase 3 (test_schema_v7.py moves some of theirs)
+        **{t: 0 for t in _V7_TABLES}}}
 
 
 def _sha(path: Path) -> str:
@@ -288,7 +292,7 @@ def test_a_file_from_before_the_closed_beta_cuts_over(pg_server, tmp_path,
         assert result.counts == {
             "meta": 0, "users": 1, "subscriptions": 0, "usage": 1,
             "billing_events": 0, "jobs": 1, "job_keys": 1, "media_gc": 0,
-            "beta_emails": 0, "spend": 0}
+            "beta_emails": 0, "spend": 0, **{t: 0 for t in _V7_TABLES}}
         adb = pg.AccountsDB(database)
         [user] = adb.read("SELECT * FROM users")
         assert (user["email"], user["email_verified"],

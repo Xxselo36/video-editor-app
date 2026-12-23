@@ -1,0 +1,464 @@
+{
+ "accounts off": {
+  "GET /admin/overview": [
+   404,
+   "{\"detail\":\"not_found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing": [
+   404,
+   "{\"detail\":\"Not Found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing/checkout": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /billing/config": [
+   200,
+   "{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"plans\":[{\"id\":\"starter\",\"name\":\"Starter\",\"minutes\":90.0,\"retention_days\":14.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"pro\",\"name\":\"Pro\",\"minutes\":240.0,\"retention_days\":30.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"studio\",\"name\":\"Studio\",\"minutes\":630.0,\"retention_days\":90.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false}],\"reason\":\"auth_disabled\"}"
+  ],
+  "GET /billing/portal": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "GET /billing/webhook": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /config": [
+   200,
+   "{\"limits\":{\"max_upload_bytes\":5000000000,\"max_seconds\":1800,\"min_seconds\":3,\"light\":{\"max_seconds\":1800,\"max_short_side\":1080,\"max_fps\":30},\"min_charge_seconds\":60},\"formats\":[\"9:16\",\"1:1\",\"16:9\"],\"caption_presets\":[{\"id\":\"clean\",\"name_key\":\"app.captions.clean\",\"status\":\"live\",\"scripts\":null},{\"id\":\"classic\",\"name_key\":\"app.captions.classic\",\"status\":\"live\",\"scripts\":null},{\"id\":\"clipper\",\"name_key\":\"app.captions.clipper\",\"status\":\"live\",\"scripts\":null},{\"id\":\"highlight\",\"name_key\":\"app.captions.highlight\",\"status\":\"live\",\"scripts\":null},{\"id\":\"flash\",\"name_key\":\"app.captions.flash\",\"status\":\"live\",\"scripts\":null},{\"id\":\"punch\",\"name_key\":\"app.captions.punch\",\"status\":\"live\",\"scripts\":null},{\"id\":\"elegant\",\"name_key\":\"app.captions.elegant\",\"status\":\"live\",\"scripts\":null},{\"id\":\"subtle\",\"name_key\":\"app.captions.subtle\",\"status\":\"live\",\"scripts\":null},{\"id\":\"none\",\"name_key\":\"app.captions.none\",\"status\":\"live\",\"scripts\":null}],\"caption_styles_live\":[\"power\",\"mega\",\"clipper\",\"karaoke\",\"boxed\",\"punch\",\"reveal\",\"neon\",\"gradient\",\"elegant\",\"subtitle\",\"minimal\",\"edge\",\"extrude\",\"marker\",\"underline\",\"metal\",\"glitch\",\"headline\",\"sticker\",\"banner\",\"comic\",\"pills\",\"scribble\",\"card\",\"chat\",\"news\",\"cinema\",\"lightbold\",\"serifmix\",\"magazine\",\"script\",\"notes\",\"retro\",\"typewriter\",\"pixel\",\"terminal\",\"none\"],\"spoken_languages\":[\"auto\",\"en\",\"de\",\"es\",\"fr\",\"pt\",\"it\",\"tr\",\"pl\",\"nl\",\"ru\",\"ja\",\"ko\",\"id\",\"hi\",\"zh\",\"ar\",\"sv\",\"ca\",\"fi\",\"vi\",\"he\",\"uk\",\"el\",\"ms\",\"cs\",\"ro\",\"da\",\"hu\",\"ta\",\"no\",\"th\",\"ur\",\"hr\",\"bg\",\"lt\",\"la\",\"mi\",\"ml\",\"cy\",\"sk\",\"te\",\"fa\",\"lv\",\"bn\",\"sr\",\"az\",\"sl\",\"kn\",\"et\",\"mk\",\"br\",\"eu\",\"is\",\"hy\",\"ne\",\"mn\",\"bs\",\"kk\",\"sq\",\"sw\",\"gl\",\"mr\",\"pa\",\"si\",\"km\",\"sn\",\"yo\",\"so\",\"af\",\"oc\",\"ka\",\"be\",\"tg\",\"sd\",\"gu\",\"am\",\"yi\",\"lo\",\"uz\",\"fo\",\"ht\",\"ps\",\"tk\",\"nn\",\"mt\",\"sa\",\"lb\",\"my\",\"bo\",\"tl\",\"mg\",\"as\",\"tt\",\"ln\",\"ha\",\"ba\",\"su\"],\"exports_per_video\":null,\"storage\":null,\"billing\":{\"enabled\":false},\"incident\":null}"
+  ],
+  "GET /jobs": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "GET /me": [
+   200,
+   "{\"auth_enabled\":false}"
+  ],
+  "GET /me/prefs": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"gold\"}": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"pro\"}": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {}": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /billing/webhook (signed)": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /me/claim {\"job_ids\": []}": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /uploads/presign {}": [
+   503,
+   "{\"detail\":\"Direct upload not available on this deployment. Contact support if you need multi-GB uploads.\",\"code\":\"service_unavailable\",\"params\":{}}"
+  ]
+ },
+ "accounts off, Stripe's keys set": {
+  "GET /admin/overview": [
+   404,
+   "{\"detail\":\"not_found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing": [
+   404,
+   "{\"detail\":\"Not Found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing/checkout": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /billing/config": [
+   200,
+   "{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"plans\":[{\"id\":\"starter\",\"name\":\"Starter\",\"minutes\":90.0,\"retention_days\":14.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"pro\",\"name\":\"Pro\",\"minutes\":240.0,\"retention_days\":30.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"studio\",\"name\":\"Studio\",\"minutes\":630.0,\"retention_days\":90.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false}],\"reason\":\"auth_disabled\"}"
+  ],
+  "GET /billing/portal": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "GET /billing/webhook": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /config": [
+   200,
+   "{\"limits\":{\"max_upload_bytes\":5000000000,\"max_seconds\":1800,\"min_seconds\":3,\"light\":{\"max_seconds\":1800,\"max_short_side\":1080,\"max_fps\":30},\"min_charge_seconds\":60},\"formats\":[\"9:16\",\"1:1\",\"16:9\"],\"caption_presets\":[{\"id\":\"clean\",\"name_key\":\"app.captions.clean\",\"status\":\"live\",\"scripts\":null},{\"id\":\"classic\",\"name_key\":\"app.captions.classic\",\"status\":\"live\",\"scripts\":null},{\"id\":\"clipper\",\"name_key\":\"app.captions.clipper\",\"status\":\"live\",\"scripts\":null},{\"id\":\"highlight\",\"name_key\":\"app.captions.highlight\",\"status\":\"live\",\"scripts\":null},{\"id\":\"flash\",\"name_key\":\"app.captions.flash\",\"status\":\"live\",\"scripts\":null},{\"id\":\"punch\",\"name_key\":\"app.captions.punch\",\"status\":\"live\",\"scripts\":null},{\"id\":\"elegant\",\"name_key\":\"app.captions.elegant\",\"status\":\"live\",\"scripts\":null},{\"id\":\"subtle\",\"name_key\":\"app.captions.subtle\",\"status\":\"live\",\"scripts\":null},{\"id\":\"none\",\"name_key\":\"app.captions.none\",\"status\":\"live\",\"scripts\":null}],\"caption_styles_live\":[\"power\",\"mega\",\"clipper\",\"karaoke\",\"boxed\",\"punch\",\"reveal\",\"neon\",\"gradient\",\"elegant\",\"subtitle\",\"minimal\",\"edge\",\"extrude\",\"marker\",\"underline\",\"metal\",\"glitch\",\"headline\",\"sticker\",\"banner\",\"comic\",\"pills\",\"scribble\",\"card\",\"chat\",\"news\",\"cinema\",\"lightbold\",\"serifmix\",\"magazine\",\"script\",\"notes\",\"retro\",\"typewriter\",\"pixel\",\"terminal\",\"none\"],\"spoken_languages\":[\"auto\",\"en\",\"de\",\"es\",\"fr\",\"pt\",\"it\",\"tr\",\"pl\",\"nl\",\"ru\",\"ja\",\"ko\",\"id\",\"hi\",\"zh\",\"ar\",\"sv\",\"ca\",\"fi\",\"vi\",\"he\",\"uk\",\"el\",\"ms\",\"cs\",\"ro\",\"da\",\"hu\",\"ta\",\"no\",\"th\",\"ur\",\"hr\",\"bg\",\"lt\",\"la\",\"mi\",\"ml\",\"cy\",\"sk\",\"te\",\"fa\",\"lv\",\"bn\",\"sr\",\"az\",\"sl\",\"kn\",\"et\",\"mk\",\"br\",\"eu\",\"is\",\"hy\",\"ne\",\"mn\",\"bs\",\"kk\",\"sq\",\"sw\",\"gl\",\"mr\",\"pa\",\"si\",\"km\",\"sn\",\"yo\",\"so\",\"af\",\"oc\",\"ka\",\"be\",\"tg\",\"sd\",\"gu\",\"am\",\"yi\",\"lo\",\"uz\",\"fo\",\"ht\",\"ps\",\"tk\",\"nn\",\"mt\",\"sa\",\"lb\",\"my\",\"bo\",\"tl\",\"mg\",\"as\",\"tt\",\"ln\",\"ha\",\"ba\",\"su\"],\"exports_per_video\":null,\"storage\":null,\"billing\":{\"enabled\":false},\"incident\":null}"
+  ],
+  "GET /jobs": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "GET /me": [
+   200,
+   "{\"auth_enabled\":false}"
+  ],
+  "GET /me/prefs": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"gold\"}": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"pro\"}": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {}": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /billing/webhook (signed)": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /me/claim {\"job_ids\": []}": [
+   404,
+   "{\"detail\":\"not_available\",\"code\":\"not_available\",\"params\":{}}"
+  ],
+  "POST /uploads/presign {}": [
+   503,
+   "{\"detail\":\"Direct upload not available on this deployment. Contact support if you need multi-GB uploads.\",\"code\":\"service_unavailable\",\"params\":{}}"
+  ]
+ },
+ "accounts on, Stripe's keys set": {
+  "GET /admin/overview": [
+   404,
+   "{\"detail\":\"not_found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing": [
+   404,
+   "{\"detail\":\"Not Found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing/checkout": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /billing/config": [
+   200,
+   "{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"plans\":[{\"id\":\"starter\",\"name\":\"Starter\",\"minutes\":90.0,\"retention_days\":14.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"pro\",\"name\":\"Pro\",\"minutes\":240.0,\"retention_days\":30.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"studio\",\"name\":\"Studio\",\"minutes\":630.0,\"retention_days\":90.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false}],\"reason\":\"missing STRIPE_PRICE_<PLAN>\"}"
+  ],
+  "GET /billing/portal": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "GET /billing/webhook": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /config": [
+   200,
+   "{\"limits\":{\"max_upload_bytes\":5000000000,\"max_seconds\":1800,\"min_seconds\":3,\"light\":{\"max_seconds\":1800,\"max_short_side\":1080,\"max_fps\":30},\"min_charge_seconds\":60},\"formats\":[\"9:16\",\"1:1\",\"16:9\"],\"caption_presets\":[{\"id\":\"clean\",\"name_key\":\"app.captions.clean\",\"status\":\"live\",\"scripts\":null},{\"id\":\"classic\",\"name_key\":\"app.captions.classic\",\"status\":\"live\",\"scripts\":null},{\"id\":\"clipper\",\"name_key\":\"app.captions.clipper\",\"status\":\"live\",\"scripts\":null},{\"id\":\"highlight\",\"name_key\":\"app.captions.highlight\",\"status\":\"live\",\"scripts\":null},{\"id\":\"flash\",\"name_key\":\"app.captions.flash\",\"status\":\"live\",\"scripts\":null},{\"id\":\"punch\",\"name_key\":\"app.captions.punch\",\"status\":\"live\",\"scripts\":null},{\"id\":\"elegant\",\"name_key\":\"app.captions.elegant\",\"status\":\"live\",\"scripts\":null},{\"id\":\"subtle\",\"name_key\":\"app.captions.subtle\",\"status\":\"live\",\"scripts\":null},{\"id\":\"none\",\"name_key\":\"app.captions.none\",\"status\":\"live\",\"scripts\":null}],\"caption_styles_live\":[\"power\",\"mega\",\"clipper\",\"karaoke\",\"boxed\",\"punch\",\"reveal\",\"neon\",\"gradient\",\"elegant\",\"subtitle\",\"minimal\",\"edge\",\"extrude\",\"marker\",\"underline\",\"metal\",\"glitch\",\"headline\",\"sticker\",\"banner\",\"comic\",\"pills\",\"scribble\",\"card\",\"chat\",\"news\",\"cinema\",\"lightbold\",\"serifmix\",\"magazine\",\"script\",\"notes\",\"retro\",\"typewriter\",\"pixel\",\"terminal\",\"none\"],\"spoken_languages\":[\"auto\",\"en\",\"de\",\"es\",\"fr\",\"pt\",\"it\",\"tr\",\"pl\",\"nl\",\"ru\",\"ja\",\"ko\",\"id\",\"hi\",\"zh\",\"ar\",\"sv\",\"ca\",\"fi\",\"vi\",\"he\",\"uk\",\"el\",\"ms\",\"cs\",\"ro\",\"da\",\"hu\",\"ta\",\"no\",\"th\",\"ur\",\"hr\",\"bg\",\"lt\",\"la\",\"mi\",\"ml\",\"cy\",\"sk\",\"te\",\"fa\",\"lv\",\"bn\",\"sr\",\"az\",\"sl\",\"kn\",\"et\",\"mk\",\"br\",\"eu\",\"is\",\"hy\",\"ne\",\"mn\",\"bs\",\"kk\",\"sq\",\"sw\",\"gl\",\"mr\",\"pa\",\"si\",\"km\",\"sn\",\"yo\",\"so\",\"af\",\"oc\",\"ka\",\"be\",\"tg\",\"sd\",\"gu\",\"am\",\"yi\",\"lo\",\"uz\",\"fo\",\"ht\",\"ps\",\"tk\",\"nn\",\"mt\",\"sa\",\"lb\",\"my\",\"bo\",\"tl\",\"mg\",\"as\",\"tt\",\"ln\",\"ha\",\"ba\",\"su\"],\"exports_per_video\":3,\"storage\":null,\"billing\":{\"enabled\":false},\"incident\":null}"
+  ],
+  "GET /jobs": [
+   200,
+   "[]"
+  ],
+  "GET /me": [
+   200,
+   "{\"user\":{\"id\":\"user_a\",\"email\":null},\"auth_enabled\":true,\"billing\":{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"reason\":\"missing STRIPE_PRICE_<PLAN>\"},\"plan\":null,\"subscription\":null,\"minutes\":null,\"media_token\":\"<token>\",\"access\":{\"gate\":\"off\",\"can_process\":true,\"sources\":[],\"owner\":false,\"beta\":null},\"admin\":false}"
+  ],
+  "GET /me/prefs": [
+   200,
+   "{}"
+  ],
+  "POST /billing/checkout {\"plan\": \"gold\"}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"pro\"}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/webhook (signed)": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /me/claim {\"job_ids\": []}": [
+   200,
+   "{\"claimed\":[],\"owned_elsewhere\":[],\"missing\":[]}"
+  ],
+  "POST /uploads/presign {}": [
+   503,
+   "{\"detail\":\"Direct upload not available on this deployment. Contact support if you need multi-GB uploads.\",\"code\":\"service_unavailable\",\"params\":{}}"
+  ]
+ },
+ "accounts on, signed in": {
+  "GET /admin/overview": [
+   404,
+   "{\"detail\":\"not_found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing": [
+   404,
+   "{\"detail\":\"Not Found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing/checkout": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /billing/config": [
+   200,
+   "{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"plans\":[{\"id\":\"starter\",\"name\":\"Starter\",\"minutes\":90.0,\"retention_days\":14.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"pro\",\"name\":\"Pro\",\"minutes\":240.0,\"retention_days\":30.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"studio\",\"name\":\"Studio\",\"minutes\":630.0,\"retention_days\":90.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false}],\"reason\":\"missing STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET\"}"
+  ],
+  "GET /billing/portal": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "GET /billing/webhook": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /config": [
+   200,
+   "{\"limits\":{\"max_upload_bytes\":5000000000,\"max_seconds\":1800,\"min_seconds\":3,\"light\":{\"max_seconds\":1800,\"max_short_side\":1080,\"max_fps\":30},\"min_charge_seconds\":60},\"formats\":[\"9:16\",\"1:1\",\"16:9\"],\"caption_presets\":[{\"id\":\"clean\",\"name_key\":\"app.captions.clean\",\"status\":\"live\",\"scripts\":null},{\"id\":\"classic\",\"name_key\":\"app.captions.classic\",\"status\":\"live\",\"scripts\":null},{\"id\":\"clipper\",\"name_key\":\"app.captions.clipper\",\"status\":\"live\",\"scripts\":null},{\"id\":\"highlight\",\"name_key\":\"app.captions.highlight\",\"status\":\"live\",\"scripts\":null},{\"id\":\"flash\",\"name_key\":\"app.captions.flash\",\"status\":\"live\",\"scripts\":null},{\"id\":\"punch\",\"name_key\":\"app.captions.punch\",\"status\":\"live\",\"scripts\":null},{\"id\":\"elegant\",\"name_key\":\"app.captions.elegant\",\"status\":\"live\",\"scripts\":null},{\"id\":\"subtle\",\"name_key\":\"app.captions.subtle\",\"status\":\"live\",\"scripts\":null},{\"id\":\"none\",\"name_key\":\"app.captions.none\",\"status\":\"live\",\"scripts\":null}],\"caption_styles_live\":[\"power\",\"mega\",\"clipper\",\"karaoke\",\"boxed\",\"punch\",\"reveal\",\"neon\",\"gradient\",\"elegant\",\"subtitle\",\"minimal\",\"edge\",\"extrude\",\"marker\",\"underline\",\"metal\",\"glitch\",\"headline\",\"sticker\",\"banner\",\"comic\",\"pills\",\"scribble\",\"card\",\"chat\",\"news\",\"cinema\",\"lightbold\",\"serifmix\",\"magazine\",\"script\",\"notes\",\"retro\",\"typewriter\",\"pixel\",\"terminal\",\"none\"],\"spoken_languages\":[\"auto\",\"en\",\"de\",\"es\",\"fr\",\"pt\",\"it\",\"tr\",\"pl\",\"nl\",\"ru\",\"ja\",\"ko\",\"id\",\"hi\",\"zh\",\"ar\",\"sv\",\"ca\",\"fi\",\"vi\",\"he\",\"uk\",\"el\",\"ms\",\"cs\",\"ro\",\"da\",\"hu\",\"ta\",\"no\",\"th\",\"ur\",\"hr\",\"bg\",\"lt\",\"la\",\"mi\",\"ml\",\"cy\",\"sk\",\"te\",\"fa\",\"lv\",\"bn\",\"sr\",\"az\",\"sl\",\"kn\",\"et\",\"mk\",\"br\",\"eu\",\"is\",\"hy\",\"ne\",\"mn\",\"bs\",\"kk\",\"sq\",\"sw\",\"gl\",\"mr\",\"pa\",\"si\",\"km\",\"sn\",\"yo\",\"so\",\"af\",\"oc\",\"ka\",\"be\",\"tg\",\"sd\",\"gu\",\"am\",\"yi\",\"lo\",\"uz\",\"fo\",\"ht\",\"ps\",\"tk\",\"nn\",\"mt\",\"sa\",\"lb\",\"my\",\"bo\",\"tl\",\"mg\",\"as\",\"tt\",\"ln\",\"ha\",\"ba\",\"su\"],\"exports_per_video\":3,\"storage\":null,\"billing\":{\"enabled\":false},\"incident\":null}"
+  ],
+  "GET /jobs": [
+   200,
+   "[]"
+  ],
+  "GET /me": [
+   200,
+   "{\"user\":{\"id\":\"user_a\",\"email\":null},\"auth_enabled\":true,\"billing\":{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"reason\":\"missing STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET\"},\"plan\":null,\"subscription\":null,\"minutes\":null,\"media_token\":\"<token>\",\"access\":{\"gate\":\"off\",\"can_process\":true,\"sources\":[],\"owner\":false,\"beta\":null},\"admin\":false}"
+  ],
+  "GET /me/prefs": [
+   200,
+   "{}"
+  ],
+  "POST /billing/checkout {\"plan\": \"gold\"}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"pro\"}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/webhook (signed)": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /me/claim {\"job_ids\": []}": [
+   200,
+   "{\"claimed\":[],\"owned_elsewhere\":[],\"missing\":[]}"
+  ],
+  "POST /uploads/presign {}": [
+   503,
+   "{\"detail\":\"Direct upload not available on this deployment. Contact support if you need multi-GB uploads.\",\"code\":\"service_unavailable\",\"params\":{}}"
+  ]
+ },
+ "accounts on, signed out": {
+  "GET /admin/overview": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "GET /billing": [
+   404,
+   "{\"detail\":\"Not Found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing/checkout": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /billing/config": [
+   200,
+   "{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"plans\":[{\"id\":\"starter\",\"name\":\"Starter\",\"minutes\":90.0,\"retention_days\":14.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"pro\",\"name\":\"Pro\",\"minutes\":240.0,\"retention_days\":30.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"studio\",\"name\":\"Studio\",\"minutes\":630.0,\"retention_days\":90.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false}],\"reason\":\"missing STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET\"}"
+  ],
+  "GET /billing/portal": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "GET /billing/webhook": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /config": [
+   200,
+   "{\"limits\":{\"max_upload_bytes\":5000000000,\"max_seconds\":1800,\"min_seconds\":3,\"light\":{\"max_seconds\":1800,\"max_short_side\":1080,\"max_fps\":30},\"min_charge_seconds\":60},\"formats\":[\"9:16\",\"1:1\",\"16:9\"],\"caption_presets\":[{\"id\":\"clean\",\"name_key\":\"app.captions.clean\",\"status\":\"live\",\"scripts\":null},{\"id\":\"classic\",\"name_key\":\"app.captions.classic\",\"status\":\"live\",\"scripts\":null},{\"id\":\"clipper\",\"name_key\":\"app.captions.clipper\",\"status\":\"live\",\"scripts\":null},{\"id\":\"highlight\",\"name_key\":\"app.captions.highlight\",\"status\":\"live\",\"scripts\":null},{\"id\":\"flash\",\"name_key\":\"app.captions.flash\",\"status\":\"live\",\"scripts\":null},{\"id\":\"punch\",\"name_key\":\"app.captions.punch\",\"status\":\"live\",\"scripts\":null},{\"id\":\"elegant\",\"name_key\":\"app.captions.elegant\",\"status\":\"live\",\"scripts\":null},{\"id\":\"subtle\",\"name_key\":\"app.captions.subtle\",\"status\":\"live\",\"scripts\":null},{\"id\":\"none\",\"name_key\":\"app.captions.none\",\"status\":\"live\",\"scripts\":null}],\"caption_styles_live\":[\"power\",\"mega\",\"clipper\",\"karaoke\",\"boxed\",\"punch\",\"reveal\",\"neon\",\"gradient\",\"elegant\",\"subtitle\",\"minimal\",\"edge\",\"extrude\",\"marker\",\"underline\",\"metal\",\"glitch\",\"headline\",\"sticker\",\"banner\",\"comic\",\"pills\",\"scribble\",\"card\",\"chat\",\"news\",\"cinema\",\"lightbold\",\"serifmix\",\"magazine\",\"script\",\"notes\",\"retro\",\"typewriter\",\"pixel\",\"terminal\",\"none\"],\"spoken_languages\":[\"auto\",\"en\",\"de\",\"es\",\"fr\",\"pt\",\"it\",\"tr\",\"pl\",\"nl\",\"ru\",\"ja\",\"ko\",\"id\",\"hi\",\"zh\",\"ar\",\"sv\",\"ca\",\"fi\",\"vi\",\"he\",\"uk\",\"el\",\"ms\",\"cs\",\"ro\",\"da\",\"hu\",\"ta\",\"no\",\"th\",\"ur\",\"hr\",\"bg\",\"lt\",\"la\",\"mi\",\"ml\",\"cy\",\"sk\",\"te\",\"fa\",\"lv\",\"bn\",\"sr\",\"az\",\"sl\",\"kn\",\"et\",\"mk\",\"br\",\"eu\",\"is\",\"hy\",\"ne\",\"mn\",\"bs\",\"kk\",\"sq\",\"sw\",\"gl\",\"mr\",\"pa\",\"si\",\"km\",\"sn\",\"yo\",\"so\",\"af\",\"oc\",\"ka\",\"be\",\"tg\",\"sd\",\"gu\",\"am\",\"yi\",\"lo\",\"uz\",\"fo\",\"ht\",\"ps\",\"tk\",\"nn\",\"mt\",\"sa\",\"lb\",\"my\",\"bo\",\"tl\",\"mg\",\"as\",\"tt\",\"ln\",\"ha\",\"ba\",\"su\"],\"exports_per_video\":3,\"storage\":null,\"billing\":{\"enabled\":false},\"incident\":null}"
+  ],
+  "GET /jobs": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "GET /me": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "GET /me/prefs": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"gold\"}": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"pro\"}": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {}": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "POST /billing/webhook (signed)": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /me/claim {\"job_ids\": []}": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ],
+  "POST /uploads/presign {}": [
+   401,
+   "{\"detail\":\"auth_required\",\"code\":\"auth_required\",\"params\":{}}"
+  ]
+ },
+ "closed beta, a tester": {
+  "GET /admin/overview": [
+   404,
+   "{\"detail\":\"not_found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing": [
+   404,
+   "{\"detail\":\"Not Found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing/checkout": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /billing/config": [
+   200,
+   "{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"plans\":[{\"id\":\"starter\",\"name\":\"Starter\",\"minutes\":90.0,\"retention_days\":14.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"pro\",\"name\":\"Pro\",\"minutes\":240.0,\"retention_days\":30.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"studio\",\"name\":\"Studio\",\"minutes\":630.0,\"retention_days\":90.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false}],\"reason\":\"missing STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET\"}"
+  ],
+  "GET /billing/portal": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "GET /billing/webhook": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /config": [
+   200,
+   "{\"limits\":{\"max_upload_bytes\":5000000000,\"max_seconds\":1800,\"min_seconds\":3,\"light\":{\"max_seconds\":1800,\"max_short_side\":1080,\"max_fps\":30},\"min_charge_seconds\":60},\"formats\":[\"9:16\",\"1:1\",\"16:9\"],\"caption_presets\":[{\"id\":\"clean\",\"name_key\":\"app.captions.clean\",\"status\":\"live\",\"scripts\":null},{\"id\":\"classic\",\"name_key\":\"app.captions.classic\",\"status\":\"live\",\"scripts\":null},{\"id\":\"clipper\",\"name_key\":\"app.captions.clipper\",\"status\":\"live\",\"scripts\":null},{\"id\":\"highlight\",\"name_key\":\"app.captions.highlight\",\"status\":\"live\",\"scripts\":null},{\"id\":\"flash\",\"name_key\":\"app.captions.flash\",\"status\":\"live\",\"scripts\":null},{\"id\":\"punch\",\"name_key\":\"app.captions.punch\",\"status\":\"live\",\"scripts\":null},{\"id\":\"elegant\",\"name_key\":\"app.captions.elegant\",\"status\":\"live\",\"scripts\":null},{\"id\":\"subtle\",\"name_key\":\"app.captions.subtle\",\"status\":\"live\",\"scripts\":null},{\"id\":\"none\",\"name_key\":\"app.captions.none\",\"status\":\"live\",\"scripts\":null}],\"caption_styles_live\":[\"power\",\"mega\",\"clipper\",\"karaoke\",\"boxed\",\"punch\",\"reveal\",\"neon\",\"gradient\",\"elegant\",\"subtitle\",\"minimal\",\"edge\",\"extrude\",\"marker\",\"underline\",\"metal\",\"glitch\",\"headline\",\"sticker\",\"banner\",\"comic\",\"pills\",\"scribble\",\"card\",\"chat\",\"news\",\"cinema\",\"lightbold\",\"serifmix\",\"magazine\",\"script\",\"notes\",\"retro\",\"typewriter\",\"pixel\",\"terminal\",\"none\"],\"spoken_languages\":[\"auto\",\"en\",\"de\",\"es\",\"fr\",\"pt\",\"it\",\"tr\",\"pl\",\"nl\",\"ru\",\"ja\",\"ko\",\"id\",\"hi\",\"zh\",\"ar\",\"sv\",\"ca\",\"fi\",\"vi\",\"he\",\"uk\",\"el\",\"ms\",\"cs\",\"ro\",\"da\",\"hu\",\"ta\",\"no\",\"th\",\"ur\",\"hr\",\"bg\",\"lt\",\"la\",\"mi\",\"ml\",\"cy\",\"sk\",\"te\",\"fa\",\"lv\",\"bn\",\"sr\",\"az\",\"sl\",\"kn\",\"et\",\"mk\",\"br\",\"eu\",\"is\",\"hy\",\"ne\",\"mn\",\"bs\",\"kk\",\"sq\",\"sw\",\"gl\",\"mr\",\"pa\",\"si\",\"km\",\"sn\",\"yo\",\"so\",\"af\",\"oc\",\"ka\",\"be\",\"tg\",\"sd\",\"gu\",\"am\",\"yi\",\"lo\",\"uz\",\"fo\",\"ht\",\"ps\",\"tk\",\"nn\",\"mt\",\"sa\",\"lb\",\"my\",\"bo\",\"tl\",\"mg\",\"as\",\"tt\",\"ln\",\"ha\",\"ba\",\"su\"],\"exports_per_video\":3,\"storage\":null,\"billing\":{\"enabled\":false},\"incident\":null}"
+  ],
+  "GET /jobs": [
+   200,
+   "[]"
+  ],
+  "GET /me": [
+   200,
+   "{\"user\":{\"id\":\"user_a\",\"email\":\"tester@example.com\",\"email_verified\":true},\"auth_enabled\":true,\"billing\":{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"reason\":\"missing STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET\"},\"plan\":null,\"subscription\":null,\"minutes\":{\"limit\":300.0,\"used\":0.0,\"remaining\":300.0,\"limit_seconds\":18000.0,\"used_seconds\":0.0,\"remaining_seconds\":18000.0,\"period_start\":\"<time>\",\"period_end\":\"<time>\",\"unlimited\":false,\"buckets\":[{\"kind\":\"beta\",\"limit_seconds\":18000.0,\"used_seconds\":0.0,\"remaining_seconds\":18000.0,\"period_start\":\"<time>\",\"period_end\":\"<time>\"}]},\"media_token\":\"<token>\",\"access\":{\"gate\":\"on\",\"can_process\":true,\"sources\":[\"beta\"],\"owner\":false,\"beta\":{\"active\":true,\"activated_at\":\"<time>\",\"until\":\"<time>\",\"minutes_per_month\":300.0}},\"admin\":false}"
+  ],
+  "GET /me/prefs": [
+   200,
+   "{}"
+  ],
+  "POST /billing/checkout {\"plan\": \"gold\"}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"pro\"}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/webhook (signed)": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /me/claim {\"job_ids\": []}": [
+   200,
+   "{\"claimed\":[],\"owned_elsewhere\":[],\"missing\":[]}"
+  ],
+  "POST /uploads/presign {}": [
+   503,
+   "{\"detail\":\"Direct upload not available on this deployment. Contact support if you need multi-GB uploads.\",\"code\":\"service_unavailable\",\"params\":{}}"
+  ]
+ },
+ "closed beta, not approved": {
+  "GET /admin/overview": [
+   404,
+   "{\"detail\":\"not_found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing": [
+   404,
+   "{\"detail\":\"Not Found\",\"code\":\"not_found\",\"params\":{}}"
+  ],
+  "GET /billing/checkout": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /billing/config": [
+   200,
+   "{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"plans\":[{\"id\":\"starter\",\"name\":\"Starter\",\"minutes\":90.0,\"retention_days\":14.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"pro\",\"name\":\"Pro\",\"minutes\":240.0,\"retention_days\":30.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false},{\"id\":\"studio\",\"name\":\"Studio\",\"minutes\":630.0,\"retention_days\":90.0,\"price_formatted\":null,\"price\":null,\"currency\":null,\"interval\":null,\"available\":false}],\"reason\":\"missing STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET\"}"
+  ],
+  "GET /billing/portal": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "GET /billing/webhook": [
+   405,
+   "{\"detail\":\"Method Not Allowed\",\"code\":\"method_not_allowed\",\"params\":{}}"
+  ],
+  "GET /config": [
+   200,
+   "{\"limits\":{\"max_upload_bytes\":5000000000,\"max_seconds\":1800,\"min_seconds\":3,\"light\":{\"max_seconds\":1800,\"max_short_side\":1080,\"max_fps\":30},\"min_charge_seconds\":60},\"formats\":[\"9:16\",\"1:1\",\"16:9\"],\"caption_presets\":[{\"id\":\"clean\",\"name_key\":\"app.captions.clean\",\"status\":\"live\",\"scripts\":null},{\"id\":\"classic\",\"name_key\":\"app.captions.classic\",\"status\":\"live\",\"scripts\":null},{\"id\":\"clipper\",\"name_key\":\"app.captions.clipper\",\"status\":\"live\",\"scripts\":null},{\"id\":\"highlight\",\"name_key\":\"app.captions.highlight\",\"status\":\"live\",\"scripts\":null},{\"id\":\"flash\",\"name_key\":\"app.captions.flash\",\"status\":\"live\",\"scripts\":null},{\"id\":\"punch\",\"name_key\":\"app.captions.punch\",\"status\":\"live\",\"scripts\":null},{\"id\":\"elegant\",\"name_key\":\"app.captions.elegant\",\"status\":\"live\",\"scripts\":null},{\"id\":\"subtle\",\"name_key\":\"app.captions.subtle\",\"status\":\"live\",\"scripts\":null},{\"id\":\"none\",\"name_key\":\"app.captions.none\",\"status\":\"live\",\"scripts\":null}],\"caption_styles_live\":[\"power\",\"mega\",\"clipper\",\"karaoke\",\"boxed\",\"punch\",\"reveal\",\"neon\",\"gradient\",\"elegant\",\"subtitle\",\"minimal\",\"edge\",\"extrude\",\"marker\",\"underline\",\"metal\",\"glitch\",\"headline\",\"sticker\",\"banner\",\"comic\",\"pills\",\"scribble\",\"card\",\"chat\",\"news\",\"cinema\",\"lightbold\",\"serifmix\",\"magazine\",\"script\",\"notes\",\"retro\",\"typewriter\",\"pixel\",\"terminal\",\"none\"],\"spoken_languages\":[\"auto\",\"en\",\"de\",\"es\",\"fr\",\"pt\",\"it\",\"tr\",\"pl\",\"nl\",\"ru\",\"ja\",\"ko\",\"id\",\"hi\",\"zh\",\"ar\",\"sv\",\"ca\",\"fi\",\"vi\",\"he\",\"uk\",\"el\",\"ms\",\"cs\",\"ro\",\"da\",\"hu\",\"ta\",\"no\",\"th\",\"ur\",\"hr\",\"bg\",\"lt\",\"la\",\"mi\",\"ml\",\"cy\",\"sk\",\"te\",\"fa\",\"lv\",\"bn\",\"sr\",\"az\",\"sl\",\"kn\",\"et\",\"mk\",\"br\",\"eu\",\"is\",\"hy\",\"ne\",\"mn\",\"bs\",\"kk\",\"sq\",\"sw\",\"gl\",\"mr\",\"pa\",\"si\",\"km\",\"sn\",\"yo\",\"so\",\"af\",\"oc\",\"ka\",\"be\",\"tg\",\"sd\",\"gu\",\"am\",\"yi\",\"lo\",\"uz\",\"fo\",\"ht\",\"ps\",\"tk\",\"nn\",\"mt\",\"sa\",\"lb\",\"my\",\"bo\",\"tl\",\"mg\",\"as\",\"tt\",\"ln\",\"ha\",\"ba\",\"su\"],\"exports_per_video\":3,\"storage\":null,\"billing\":{\"enabled\":false},\"incident\":null}"
+  ],
+  "GET /jobs": [
+   200,
+   "[]"
+  ],
+  "GET /me": [
+   200,
+   "{\"user\":{\"id\":\"user_b\",\"email\":\"stranger@example.com\",\"email_verified\":true},\"auth_enabled\":true,\"billing\":{\"enabled\":false,\"enforce\":false,\"test_mode\":false,\"reason\":\"missing STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET\"},\"plan\":null,\"subscription\":null,\"minutes\":null,\"media_token\":\"<token>\",\"access\":{\"gate\":\"on\",\"can_process\":false,\"sources\":[],\"owner\":false,\"beta\":null},\"admin\":false}"
+  ],
+  "GET /me/prefs": [
+   200,
+   "{}"
+  ],
+  "POST /billing/checkout {\"plan\": \"gold\"}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {\"plan\": \"pro\"}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/checkout {}": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /billing/webhook (signed)": [
+   404,
+   "{\"detail\":\"billing_disabled\",\"code\":\"billing_disabled\",\"params\":{}}"
+  ],
+  "POST /me/claim {\"job_ids\": []}": [
+   200,
+   "{\"claimed\":[],\"owned_elsewhere\":[],\"missing\":[]}"
+  ],
+  "POST /uploads/presign {}": [
+   403,
+   "{\"detail\":\"no_access\",\"code\":\"no_access\",\"params\":{}}"
+  ]
+ }
+}

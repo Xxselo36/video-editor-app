@@ -175,6 +175,7 @@ def test_nothing_of_it_stays_in_the_queue(both_stores, clock):
 KEPT_FIELDS = {
     "id", "status", "message", "progress", "input_path", "output_path",
     "outputs", "error", "error_code", "refunded", "error_params", "stage",
+    "exports_extra",
     "stage_params", "settings", "segments", "duration", "language",
     "social_caption", "social_hashtags", "hook_clips", "preview_version",
     "edit_rev", "output_seconds", "edited_phrases_rev", "updated_at", "plan",

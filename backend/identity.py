@@ -441,6 +441,12 @@ def resolve(user: Any, *, network: bool = True,
     return _identity(email, bool(verified), "clerk", now)
 
 
+def can_look_up() -> bool:
+    """Is there somebody to ask about addresses (Clerk's key, test auth)?"""
+    from backend import auth
+    return bool(_secret_key()) or auth.test_auth_enabled()
+
+
 # ── the owner list ───────────────────────────────────────────────────
 
 
