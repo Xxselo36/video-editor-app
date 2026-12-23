@@ -310,10 +310,28 @@ test.describe("the closed beta: an approved account's minutes", () => {
     // The clip has 30 seconds.
     await chooseFile(page, await mp4(stub, "kurz.mp4"));
     await expect(page.getByTestId("start-uses")).toHaveText(
-      "This video uses 1:00 of your 300 min. Every video counts as at least 1\u00a0min.",
+      "This video uses 1 of your 300\u00a0min. Every video counts as at least 1\u00a0min.",
       { timeout: 30_000 },
     );
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    // When it is done comes under it, on a line that is there already:
+    // neither this one nor a style below moves for it.
+    const at = () =>
+      page.evaluate(() => ["start-uses", "start-style-power"].map((id) => Math.round(document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top)));
+    let before: number[] = [];
+    // (The screen has come in.)
+    await expect(async () => {
+      const was = before;
+      before = await at();
+      expect(before).toEqual(was);
+    }).toPass();
+    await page.getByTestId("start-uses").evaluate((el) => {
+      const said = document.createElement("p");
+      said.textContent = "Uploaded in about 6 min";
+      [...el.parentElement!.children].find((c) => c !== el)!.replaceChildren(said);
+    });
+    expect(await at()).toEqual(before);
+    await page.getByTestId("start-uses").evaluate((el) => [...el.parentElement!.children].find((c) => c !== el)!.replaceChildren());
     await startGo(page);
     await expect(page).toHaveURL(`${WEB}/app`, { timeout: 30_000 });
     await expect.poll(async () => (await meOf(stub, user)).minutes!.remaining).toBe(299);

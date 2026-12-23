@@ -158,6 +158,18 @@ describe("the time an upload still takes", () => {
   }
 });
 
+describe("what stands while the connection is gone", () => {
+  for (const [lang, app] of Object.entries(APPS)) {
+    it(`${lang}: one line of the upload strip, on a small phone too`, () => {
+      const v = app["app.upload.paused"]!;
+      // (What fits is measured in e2e/upload-hints.spec; a Chinese, Japanese
+      // or Korean letter is about two Latin ones wide.)
+      const wide = [...v].reduce((n, c) => n + (/[\u3000-\u9fff\uac00-\ud7af]/.test(c) ? 2 : 1), 0);
+      expect(wide, v).toBeLessThanOrEqual(50);
+    });
+  }
+});
+
 describe("the legal line", () => {
   for (const [lang, app] of Object.entries(APPS)) {
     it(`${lang}: one short sentence with the terms link, the privacy link a word of its own after it`, () => {
@@ -222,11 +234,13 @@ describe("a refusal names the limit it hit", () => {
 describe("a limit's number and its unit", () => {
   const KEYS = [
     "app.errors.videoTooShort",
+    "app.errors.timelineTooLong",
     "app.errors.videoTooLong",
     "app.errors.videoTooLongLight",
     "app.errors.videoTooLongMax",
     "app.errors.fileTooLarge",
     "app.errors.fileTooLargeMax",
+    "app.start.usesMinutes",
     "app.start.countsAtLeast",
     "app.start.betaMinimum",
   ] as const;
@@ -234,9 +248,9 @@ describe("a limit's number and its unit", () => {
     it(`${lang}: never a plain space between them`, () => {
       for (const key of KEYS) {
         const v = app[key];
-        expect(v, key).toMatch(/\{(min|max|minutes)\}/);
+        expect(v, key).toMatch(/\{(min|max|minutes|left)\}/);
         // A no-break space, or none (Korean writes the unit on).
-        expect(v!.match(/\{(min|max|minutes|length|size|light)\} /g), `${key}: ${v}`).toBeNull();
+        expect(v!.match(/\{(min|max|minutes|length|size|light|left)\} /g), `${key}: ${v}`).toBeNull();
         // Japanese sets no space around a number in its sentence.
         if (lang === "ja") expect(v!.match(/ \{(min|max|minutes|length|size|light)\}/g), `${key}: ${v}`).toBeNull();
       }

@@ -2,15 +2,15 @@
 /**
  * The picked video's upload on "Untertitel wählen" (D2): "Wird
  * hochgeladen · 42 %", the file name, X (gives the video up: nothing was
- * started), and a thin bar in the uploading hue; under it when it will be
- * done ("Fertig hochgeladen in etwa 6 Min.", features/upload/uploadSpeed;
- * or that it waits for the connection, or resumes), and apart from that,
- * quieter, the minutes this video uses. The first of the two lines has its
- * room from the start, so nothing under the strip moves when it comes or
- * goes. Done: "Hochgeladen". X goes once POST /jobs is out, unless it
- * waits for the connection. Failed: "Upload gestoppt", why, "Nochmal
- * versuchen", or "Anderes Video wählen" when the server refused the video
- * itself (the screen's one primary action then: the go button rests).
+ * started), and a thin bar in the uploading hue; under it, quiet, the
+ * minutes this video uses, and apart from that when it will be done
+ * ("Fertig hochgeladen in etwa 6 Min.", features/upload/uploadSpeed; or
+ * that it waits for the connection, or resumes). That line comes and goes:
+ * it stands last and has its room from the start, so nothing moves. Done:
+ * "Hochgeladen". X goes once POST /jobs is out, unless it waits for the
+ * connection. Failed: "Upload gestoppt", why, "Nochmal versuchen", or
+ * "Anderes Video wählen" when the server refused the video itself (the
+ * screen's one primary action then: the go button rests).
  * On phones a strip that sticks to the top, opaque with a line once it
  * does; on desktop under the preview.
  */
@@ -25,11 +25,10 @@ import { useUploadLeft } from "@/features/upload/useUploadLeft";
 import { useLang, useT } from "@/i18n";
 import { minutesOf } from "@/lib/access";
 import { fmtMinutes, useMe } from "@/lib/account";
-import { fmtClock } from "@/lib/clock";
 import { describeError, refusesVideo } from "@/lib/errors";
 import { plural } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
-import { chargedSeconds, minimumCharge } from "@/lib/minutes";
+import { chargedSeconds, minimumCharge, needs } from "@/lib/minutes";
 import { formatPct } from "@/lib/percent";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { useBarHeight } from "./barHeight";
@@ -190,6 +189,18 @@ export function UploadStatus() {
               <span className={s.fill} style={{ "--p": pct / 100 } as CSSProperties} />
             </div>
             <div className={s.lines}>
+              {duration !== null && minutesLeft !== null && (
+                <p data-testid="start-uses">
+                  {sentences(
+                    lang,
+                    t("app.start.usesMinutes", {
+                      used: fmtMinutes(needs(chargedSeconds(duration, limits)), lang),
+                      left: fmtMinutes(minutesLeft, lang),
+                    }),
+                    duration < least ? t("app.start.countsAtLeast", { minutes: fmtMinutes(least / 60, lang) }) : null,
+                  )}
+                </p>
+              )}
               <div className={s.when}>
                 {live?.paused ? (
                   <p role="status" className={s.warn} data-testid="start-paused">
@@ -207,15 +218,6 @@ export function UploadStatus() {
                   state === "resuming" && <p data-testid="start-resuming">{t("app.upload.resuming")}</p>
                 )}
               </div>
-              {duration !== null && minutesLeft !== null && (
-                <p data-testid="start-uses">
-                  {sentences(
-                    lang,
-                    t("app.start.usesMinutes", { used: fmtClock(chargedSeconds(duration, limits)), left: fmtMinutes(minutesLeft, lang) }),
-                    duration < least ? t("app.start.countsAtLeast", { minutes: fmtMinutes(least / 60, lang) }) : null,
-                  )}
-                </p>
-              )}
             </div>
           </>
         )}
