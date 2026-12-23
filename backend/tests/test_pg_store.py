@@ -209,10 +209,9 @@ def test_list_by_owner_keyset_and_scans(backend, pgdb, tmp_path,
     assert [len(p) for p in pages] == [3, 3, 2]
     full = st.list_by_owner("user_a")
     assert sorted(j.id for j in full) == sorted(expected)
-    if backend == "postgres":
-        # summary rows skip the editor's big fields
-        assert st.list_by_owner("user_a", limit=1,
-                                summary=True)[0].subtitles == []
+    # summary rows skip the editor's big fields
+    assert st.list_by_owner("user_a", limit=1,
+                            summary=True)[0].subtitles == []
     # retention candidates: not running, idle before the cutoff or legacy
     st.update(ids[0], status="processing")
     cand = {j.id for j in st.retention_candidates(base + 1)}
@@ -573,12 +572,12 @@ def test_list_on_sqlite_scans_the_table_once(client, auth_on, bearer,
             st.update(job.id, created_at=1_790_000_000.0 + i)
         st.create(None, {}, owner_id="user_b")
         scans = []
-        real = st.list_all
+        real = st._rows
 
-        def list_all():
+        def counted(*drop):
             scans.append(1)
-            return real()
-        monkeypatch.setattr(st, "list_all", list_all)
+            return real(*drop)
+        monkeypatch.setattr(st, "_rows", counted)
         monkeypatch.setattr(M, "_LIST_LIMIT", 2)
         rows = client.get("/jobs", headers=bearer()).json()
         assert [r["filename"] for r in rows] == \

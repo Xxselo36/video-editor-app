@@ -201,6 +201,19 @@ def _retry_after(exc: BaseException) -> float | None:
     return None
 
 
+def _note_quota(response: Any) -> None:
+    """How many of the day's requests are left, from the headers of each
+    of Groq's answers (refusals too): the owner hears of it before an
+    account on the free level, with 100 a day, has none left."""
+    try:
+        limit = int(response.headers["x-ratelimit-limit-requests"])
+        left = int(response.headers["x-ratelimit-remaining-requests"])
+    except (KeyError, ValueError):
+        return
+    from backend import costs
+    costs.record_groq_quota(limit, left)
+
+
 def _max_retry_wait() -> float:
     """CLEO_GROQ_MAX_RETRY_WAIT (seconds, default 60)."""
     try:
@@ -410,7 +423,7 @@ def _transcribe_single(
         return None
 
     try:
-        from openai import OpenAI
+        from openai import DefaultHttpxClient, OpenAI
     except ImportError:
         print("[groq] openai package not installed — skipping cloud whisper",
               flush=True)
@@ -423,6 +436,8 @@ def _transcribe_single(
         base_url="https://api.groq.com/openai/v1",
         max_retries=0,
         timeout=timeout_s,
+        http_client=DefaultHttpxClient(
+            event_hooks={"response": [_note_quota]}),
     )
 
     kwargs: dict[str, Any] = {

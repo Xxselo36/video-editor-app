@@ -8,9 +8,9 @@ aren't out, orders nobody paid, declared ends Stripe doesn't have yet,
 refunds, changes of plan that wait for the bank.
 
 Runs in the leader only (backend/main.py _QueueOps.periodic, "contracts",
-every minute); without the task queue there is one process, and a thread
-of it runs loop(). Two of them side by side for a moment (a deploy) do no
-harm: every step is a claim or a compare-and-set.
+every minute, in a thread of its own); without the task queue there is one
+process, and a thread of it runs loop(). Two of them side by side for a
+moment (a deploy) do no harm: every step is a claim or a compare-and-set.
 
 Nothing happens while billing is off, but for one thing: with a new
 STRIPE_SECRET_KEY the server sets up Stripe first (stripe_setup.install_due),
@@ -25,8 +25,8 @@ from backend import (billing, declarations, mailer, orders, plan_change,
                      refunds, stripe_setup)
 
 PERIOD_S = 60.0
-# One run holds the leader's maintenance thread (the media GC and the
-# nightly backup wait for it), so it ends by then and goes on next minute.
+# One run ends by then and goes on next minute: a process that isn't the
+# leader any more is done with it soon (backend/leader.py asks before each).
 BUDGET_S = 40.0
 # In this order: a mail that gets out unlocks an order; a subscription has
 # to end before its refund goes.

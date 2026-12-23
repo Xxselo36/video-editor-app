@@ -6,8 +6,8 @@ original input back, the pipeline continues. This way the web app keeps
 working in dev without a key, and any feature using the LLM is opt-in
 from the env-config side.
 
-Cost (December 2026, measured with .github/scripts/llm_compare.py): an
-hour of speech about 0.15 USD, a third of it the voice commands.
+Cost (December 2026, measured live): about 0.2 cents a minute of video,
+most of it the voice commands.
 """
 from __future__ import annotations
 

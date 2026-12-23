@@ -3202,11 +3202,15 @@ class RenderUnavailableError(RuntimeError):
     and stores str(e) as the job's error — so with a `code` the text
     starts with it: "render_unavailable: …" (Modal can't run renders
     now: spend limit, quota, credentials, not deployed, nothing
-    scheduled) or "render_timeout: …" (no result in time)."""
+    scheduled) or "render_timeout: …" (no result in time). `refused`:
+    Modal didn't take the last call (modal_refused), so with the task
+    queue the export waits for it instead of failing."""
 
-    def __init__(self, message: str, code: str | None = None) -> None:
+    def __init__(self, message: str, code: str | None = None,
+                 refused: bool = False) -> None:
         super().__init__(f"{code}: {message}" if code else message)
         self.code = code
+        self.refused = refused
 
 
 def _env_flag(name: str) -> bool | None:
@@ -3270,6 +3274,29 @@ def longest_render_s() -> float:
 # downloading, where it is just a missing output file.
 _MODAL_UNAVAILABLE = frozenset(
     {"ResourceExhaustedError", "AuthError", "PermissionDeniedError"})
+# Modal's API can't be reached or doesn't answer, after the client's own
+# three retries (modal/_utils/grpc_utils.py): its ConnectionError, a gRPC
+# status UNAVAILABLE / DEADLINE_EXCEEDED (ServiceError) or INTERNAL, a
+# connection cut mid-request.
+_MODAL_AWAY = frozenset({"ConnectionError", "ServiceError", "InternalError",
+                         "StreamTerminatedError"})
+
+
+def modal_refused(exc: BaseException, called: bool) -> bool:
+    """Did Modal not take the call? Then nothing ran, nothing is billed and
+    every other video meets the same wall: no failure of this one, it
+    waits for free (taskq.PROVIDER_MODAL). `called`: spawn() returned a
+    call. Strict on purpose: a call that did run (a crashed or silent
+    container, a timeout, the work's own error) costs an attempt or is
+    final, or a video that kills every container would be tried for hours;
+    so does one we asked for wrongly (its arguments, not deployed)."""
+    if getattr(exc, "started", None) is False:
+        return True         # waited for, and never started
+    return not called and (
+        type(exc).__name__ in _MODAL_UNAVAILABLE | _MODAL_AWAY
+        or isinstance(exc, (ConnectionError, TimeoutError)))
+
+
 # modal's client retries a throttled RPC (RESOURCE_EXHAUSTED with a
 # server retry policy) for as long as the server keeps throttling: its
 # `max_throttle_wait` config defaults to None = no limit, and neither
@@ -3368,6 +3395,17 @@ def _modal_alert(code: str, reason: str) -> None:
     _log.error(line)
 
 
+def _out_of_attempts(attempt: int, last_exc: BaseException | None,
+                     refused: bool) -> RenderUnavailableError:
+    """The end of a render whose attempts all failed; loud when Modal
+    can't be reached (the owner hears of an outage from the log)."""
+    reason = (f"Modal render failed after {attempt} attempt(s): "
+              f"{type(last_exc).__name__}: {last_exc}")
+    if refused:
+        _modal_alert("render_unavailable", reason)
+    return RenderUnavailableError(reason, refused=refused)
+
+
 def _is_poll_timeout(exc: BaseException) -> bool:
     """FunctionCall.get(timeout=…) has no result yet. modal 1.x raises
     the builtin TimeoutError there (modal/_functions.py poll_function);
@@ -3410,6 +3448,7 @@ def _await_modal_call(
     n_clips: int,
     _stage,
     cancel_check: Callable[[], bool] | None = None,
+    on_started: Callable[[], None] | None = None,
 ):
     """call.get(), bounded. Polls every CLEO_MODAL_POLL_S (10 s). Every
     CLEO_MODAL_HEARTBEAT_S (300 s; 0 = never) it writes the elapsed time
@@ -3419,8 +3458,9 @@ def _await_modal_call(
     (it slows down after 60 s without a change). Raises _ModalGiveUp
     render_timeout at t0 + deadline_s, and render_unavailable when the
     call still hasn't started after CLEO_MODAL_START_TIMEOUT_S (120 s;
-    0 = don't check) on two probes in a row. The caller cancels the call
-    on any exception."""
+    0 = don't check) on two probes in a row. `on_started` hears once that
+    a container has the call: then it is probed from the first poll on.
+    The caller cancels the call on any exception."""
     poll_s = max(0.01, _env_seconds("CLEO_MODAL_POLL_S", 10.0))
     start_s = _env_seconds("CLEO_MODAL_START_TIMEOUT_S", 120.0)
     beat_s = _env_seconds("CLEO_MODAL_HEARTBEAT_S", 300.0)
@@ -3456,13 +3496,16 @@ def _await_modal_call(
             _stage(errors.stage_message(
                 "render.encode", f"Rendering {n_clips} clip(s) on Modal… "
                 f"{int(elapsed) // 60}:{int(elapsed) % 60:02d}", n=n_clips), 10)
-        if start_s > 0 and not started and elapsed >= start_s:
+        late = 0 < start_s <= elapsed
+        if not started and (late or on_started is not None):
             # A probe every poll until it is known; a failing one is
             # logged at most every 30th probe (~5 min), not every poll.
             state = _modal_call_state(fn, call, log=probes % 30 == 0)
             probes += 1
             started = state == "started"
-            stuck = stuck + 1 if state == "stuck" else 0
+            if started and on_started is not None:
+                on_started()
+            stuck = stuck + 1 if state == "stuck" and late else 0
             if stuck >= 2:
                 raise _ModalGiveUp(
                     "render_unavailable",
@@ -3708,6 +3751,7 @@ def _try_modal_render(
     touched = False     # something may be in /<job_id> on the volume
     abandoned = False   # a call that may still write there wasn't cancelled
     last_exc: BaseException | None = None
+    refused = False
     attempt = 0
     with _MODAL_LOCK:
         _MODAL_ACTIVE.add(job_id)
@@ -3715,6 +3759,7 @@ def _try_modal_render(
     try:
         for attempt in range(1, attempts + 1):
             phase = "upload"
+            call = None
             try:
                 if vol is None:
                     vol = modal.Volume.from_name(_MODAL_VOLUME)
@@ -3755,7 +3800,6 @@ def _try_modal_render(
                 fn = modal.Function.from_name(
                     "cleocuts-render", "render_burn_concat")
                 _modal_t0 = time.monotonic()
-                call = None
                 billed = True
                 try:
                     # spawn + get (not remote): a failed attempt's call can
@@ -3804,6 +3848,7 @@ def _try_modal_render(
                 raise   # cancelled by the user: no retry, no alert
             except Exception as e:
                 last_exc = e
+                refused = modal_refused(e, call is not None)
                 costs.record_event("modal_failed")
                 print(f"[modal] render attempt {attempt}/{attempts} failed: "
                       + errors.failure_summary(
@@ -3813,7 +3858,8 @@ def _try_modal_render(
                 if verdict is not None:
                     code, reason = verdict
                     _modal_alert(code, reason)
-                    raise RenderUnavailableError(reason, code=code) from e
+                    raise RenderUnavailableError(reason, code=code,
+                                                 refused=refused) from e
                 if attempt >= attempts:
                     break
                 delay = delays[attempt - 1]
@@ -3827,10 +3873,7 @@ def _try_modal_render(
                     step = min(1.0, delay - waited)
                     time.sleep(step)
                     waited += step
-        raise RenderUnavailableError(
-            f"Modal render failed after {attempt} attempt(s): "
-            f"{type(last_exc).__name__}: {last_exc}"
-        ) from last_exc
+        raise _out_of_attempts(attempt, last_exc, refused) from last_exc
     finally:
         # Drop this job's files from the volume so it doesn't accumulate
         # — after failures too, not only on success. Non-fatal: what
@@ -4682,6 +4725,27 @@ def _files_of(res: dict[str, Any], output_dir: str) -> dict[str, Any]:
             "formats": formats, "hooks": hooks}
 
 
+# Exports whose files pass through this server's disk (the volume path, a
+# render here): two at a time, however many may run (taskq.running_limit
+# counts on Modal doing all of it).
+_DISK_TURNS = threading.BoundedSemaphore(2)
+
+
+@contextlib.contextmanager
+def _disk_turn(workspace: Path, cancel_check: Callable[[], bool] | None):
+    """One of the two, and its folder is gone before the next one starts.
+    Who waits for a turn can still be cancelled."""
+    while not _DISK_TURNS.acquire(timeout=1.0):
+        if cancel_check and cancel_check():
+            raise InterruptedError("Cancelled")
+    try:
+        workspace.mkdir(parents=True, exist_ok=True)
+        yield
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+        _DISK_TURNS.release()
+
+
 def render_to_keys(
     *,
     job_id: str,
@@ -4702,6 +4766,7 @@ def render_to_keys(
     mezz_bytes: int | None = None,
     captions: dict[str, Any] | None = None,
     out_short: int | None = None,
+    on_started: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Render job `job_id` (generation `gen`) from its mezz object into
     keys under `out_prefix`, both in `store` (the job's, media.store_of).
@@ -4716,7 +4781,10 @@ def render_to_keys(
 
     `out_short` (exports.py out_short_side): the export's short side in
     px when its quality is below the mezz's; None renders at the mezz's
-    size, as before."""
+    size, as before.
+
+    `on_started` hears that Modal has started render_r2, long before the
+    end (_await_modal_call)."""
     import functools
     from backend import media
 
@@ -4742,7 +4810,7 @@ def render_to_keys(
                 language=language,
                 output_formats=settings.get("output_formats") or [],
                 hooks=hooks, _stage=_stage, cancel_check=cancel_check,
-                mezz_bytes=mezz_bytes,
+                mezz_bytes=mezz_bytes, on_started=on_started,
                 **({"captions": captions} if captions else {}),
                 **({"out_short": int(out_short)} if out_short else {}))
         except _RenderR2Missing as e:
@@ -4768,47 +4836,48 @@ def render_to_keys(
                   flush=True)
             captions = None
     ws = Path(workspace)
-    ws.mkdir(parents=True, exist_ok=True)
-    mezz = ws / "mezz.mp4"
-    _stage(errors.stage_message("render.prepare"), 2)
-    media.get_file(mezz_key, mezz, store=where)
-    out_dir = ws / "out"
-    if captions:
-        clips, effects = _prepare_render(segments, settings, cut_ranges,
-                                         disabled_cuts, duration)
-        timings: dict[str, float] = {}
-        files = render_to_dir(
-            str(mezz), str(out_dir), clips, effects, subtitles,
-            settings.get("caption_preset", "clean"),
-            settings.get("style", "balanced"), language,
-            settings.get("output_formats") or [], hooks,
-            progress_cb=progress_cb, cancel_check=cancel_check,
-            timings=timings, captions=captions,
-            fetch=functools.partial(media.get_file, store=where),
-            out_short=out_short)
+    with _disk_turn(ws, cancel_check):
+        mezz = ws / "mezz.mp4"
+        _stage(errors.stage_message("render.prepare"), 2)
+        media.get_file(mezz_key, mezz, store=where)
+        out_dir = ws / "out"
+        if captions:
+            clips, effects = _prepare_render(segments, settings, cut_ranges,
+                                             disabled_cuts, duration)
+            timings: dict[str, float] = {}
+            files = render_to_dir(
+                str(mezz), str(out_dir), clips, effects, subtitles,
+                settings.get("caption_preset", "clean"),
+                settings.get("style", "balanced"), language,
+                settings.get("output_formats") or [], hooks,
+                progress_cb=progress_cb, cancel_check=cancel_check,
+                timings=timings, captions=captions,
+                fetch=functools.partial(media.get_file, store=where),
+                out_short=out_short)
+            _stage(errors.stage_message("render.finish"), 99)
+            result = store_render_files(
+                files, out_prefix,
+                functools.partial(media.put_file, store=where))
+            result["timings"] = timings
+            return result
+        res = render_only(
+            normalized_path=str(mezz), output_dir=str(out_dir),
+            segments=segments, subtitles=subtitles, settings=settings,
+            language=language, cut_ranges=cut_ranges,
+            disabled_cuts=disabled_cuts, duration=duration,
+            progress_cb=progress_cb, cancel_check=cancel_check, hooks=hooks,
+            use_modal=use_modal)
+        files = _files_of(res, str(out_dir))
+        if out_short:
+            # render_only makes the extra formats and hook clips at the
+            # mezz's size too: every file follows the export's quality.
+            for path in dict.fromkeys(
+                    [files["primary"], *files["formats"].values(),
+                     *(h["path"] for h in files["hooks"])]):
+                _scale_down(Path(path), int(out_short))
         _stage(errors.stage_message("render.finish"), 99)
-        result = store_render_files(
-            files, out_prefix, functools.partial(media.put_file, store=where))
-        result["timings"] = timings
-        return result
-    res = render_only(
-        normalized_path=str(mezz), output_dir=str(out_dir),
-        segments=segments, subtitles=subtitles, settings=settings,
-        language=language, cut_ranges=cut_ranges,
-        disabled_cuts=disabled_cuts, duration=duration,
-        progress_cb=progress_cb, cancel_check=cancel_check, hooks=hooks,
-        use_modal=use_modal)
-    files = _files_of(res, str(out_dir))
-    if out_short:
-        # render_only makes the extra formats and hook clips at the
-        # mezz's size too: every file follows the export's quality.
-        for path in dict.fromkeys(
-                [files["primary"], *files["formats"].values(),
-                 *(h["path"] for h in files["hooks"])]):
-            _scale_down(Path(path), int(out_short))
-    _stage(errors.stage_message("render.finish"), 99)
-    return store_render_files(files, out_prefix,
-                              functools.partial(media.put_file, store=where))
+        return store_render_files(files, out_prefix,
+                                  functools.partial(media.put_file, store=where))
 
 
 def _try_modal_render_r2(
@@ -4830,6 +4899,7 @@ def _try_modal_render_r2(
     mezz_bytes: int | None = None,
     captions: dict[str, Any] | None = None,
     out_short: int | None = None,
+    on_started: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """render_r2 on Modal: reads the mezz from R2, writes every output
     under `out_prefix`, returns their keys and sizes. Same policy as
@@ -4850,9 +4920,11 @@ def _try_modal_render_r2(
     attempts = len(delays) + 1
     deadline_s = _modal_deadline_s(segments, mezz_bytes)
     last_exc: BaseException | None = None
+    refused = False
     attempt = 0
     for attempt in range(1, attempts + 1):
         phase = "render"
+        call = None
         try:
             _stage(errors.stage_message(
                 "render.encode", f"Rendering {len(segments)} clip(s) on Modal…",
@@ -4863,7 +4935,6 @@ def _try_modal_render_r2(
                 raise InterruptedError("Cancelled")
             fn = modal.Function.from_name("cleocuts-render", "render_r2")
             t0 = time.monotonic()
-            call = None
             billed = True
             try:
                 call = fn.spawn(
@@ -4884,7 +4955,7 @@ def _try_modal_render_r2(
                     **({"out_short": int(out_short)} if out_short else {}))
                 result = _await_modal_call(fn, call, t0, deadline_s,
                                            len(segments), _stage,
-                                           cancel_check)
+                                           cancel_check, on_started)
             except BaseException as e:
                 billed = call is not None and getattr(
                     e, "started", None) is not False
@@ -4905,6 +4976,10 @@ def _try_modal_render_r2(
                   f"(attempt {attempt}/{attempts}) captions={drawn} "
                   f"(asked {'v2' if captions else 'v1'}) {timings}",
                   flush=True)
+            # (By key: a same-size format is the primary's file.)
+            costs.record_modal_egress({f.get("key"): f.get("size") for f in (
+                *result["outputs"].values(), result.get("thumb") or {},
+                *(result.get("hooks") or []))})
             return result
         except InterruptedError:
             raise
@@ -4921,6 +4996,7 @@ def _try_modal_render_r2(
                       flush=True)
                 raise
             last_exc = e
+            refused = modal_refused(e, call is not None)
             costs.record_event("modal_failed")
             print(f"[modal] render attempt {attempt}/{attempts} failed: "
                   + errors.failure_summary(e, code=errors.render_error_code(e))
@@ -4929,7 +5005,8 @@ def _try_modal_render_r2(
             if verdict is not None:
                 code, reason = verdict
                 _modal_alert(code, reason)
-                raise RenderUnavailableError(reason, code=code) from e
+                raise RenderUnavailableError(reason, code=code,
+                                             refused=refused) from e
             if attempt >= attempts:
                 break
             delay = delays[attempt - 1]
@@ -4943,6 +5020,4 @@ def _try_modal_render_r2(
                 step = min(1.0, delay - waited)
                 time.sleep(step)
                 waited += step
-    raise RenderUnavailableError(
-        f"Modal render failed after {attempt} attempt(s): "
-        f"{type(last_exc).__name__}: {last_exc}") from last_exc
+    raise _out_of_attempts(attempt, last_exc, refused) from last_exc

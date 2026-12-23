@@ -24,6 +24,8 @@ image = (
                     f"{SCRIPTS}/llm_compare.py")
     .add_local_file(".github/scripts/llm_compare_texts.py",
                     f"{SCRIPTS}/llm_compare_texts.py")
+    .add_local_file(".github/scripts/provider_limits.py",
+                    f"{SCRIPTS}/provider_limits.py")
 )
 
 
@@ -32,6 +34,9 @@ image = (
 def compare(argv: list[str]) -> int:
     import sys
     sys.path[:0] = [SCRIPTS, "/app"]
+    if "limits" in argv:                   # --steps limits
+        import provider_limits
+        return provider_limits.main([])
     import llm_compare
     return llm_compare.main(argv)
 

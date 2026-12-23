@@ -33,13 +33,17 @@ _TIME_COLUMNS = frozenset({
     "started_at", "finished_at", "finalized_at", "created_at", "updated_at"})
 
 
-def _select(prefix: str = "") -> str:
-    """The task columns, times as Unix floats."""
+def _select(prefix: str = "", whole: bool = False) -> str:
+    """The task columns, times as Unix floats; the payload without
+    taskq.PAYLOAD_BULK unless `whole`."""
     out = []
     for c in taskq.TASK_COLUMNS:
         col = f"{prefix}{c}"
-        out.append(f"extract(epoch FROM {col})::float8 AS {c}"
-                   if c in _TIME_COLUMNS else f"{col} AS {c}")
+        if c in _TIME_COLUMNS:
+            col = f"extract(epoch FROM {col})::float8"
+        elif c == "payload" and not whole:
+            col += f" - '{{{','.join(taskq.PAYLOAD_BULK)}}}'::text[]"
+        out.append(f"{col} AS {c}")
     return ", ".join(out)
 
 
@@ -189,6 +193,15 @@ class PgTaskStore:
                 "'dispatching', 'running')").fetchone()
         return int(user), int(queued or 0), int(active or 0)
 
+    def exports_of(self, owner_id: str) -> list[tuple[str, int]]:
+        with self._db.connection() as conn:
+            rows = conn.execute(
+                "SELECT id, data->>'render_gen' FROM jobs WHERE "
+                "owner_id = %s AND status = 'processing' AND "
+                "coalesce(data->>'segments', '') NOT IN ('', '[]', 'null')",
+                (pg.clean_text(owner_id),)).fetchall()
+        return [(r[0], int(r[1] or 0)) for r in rows]
+
     # ── dispatcher ───────────────────────────────────────────────────
 
     def counts(self, kind: str) -> tuple[int, int]:
@@ -220,14 +233,33 @@ class PgTaskStore:
             "'dead', 'cancelled') AND coalesce(finished_at, updated_at) > "
             "%s)) ORDER BY id", (pg._dt(now), pg._dt(settled_since)))
 
-    def queued(self, kind: str | None = None, limit: int | None = None
-               ) -> list[taskq.Task]:
+    def waiting(self) -> list[tuple[str, str]]:
+        with self._db.connection() as conn:
+            return [(r[0], r[1]) for r in conn.execute(
+                "SELECT job_id, kind FROM tasks WHERE state = 'queued' "
+                "ORDER BY kind, " + taskq.dispatch_order()).fetchall()]
+
+    def oldest_queued(self, kind: str) -> float | None:
+        with self._db.connection() as conn:
+            return conn.execute(
+                "SELECT extract(epoch FROM min(created_at))::float8 FROM "
+                "tasks WHERE state = 'queued' AND kind = %s",
+                (kind,)).fetchone()[0]
+
+    def queued(self, kind: str | None = None, limit: int | None = None,
+               due: bool = False, probe: bool = False,
+               created_before: float | None = None) -> list[taskq.Task]:
         sql = f"SELECT {_COLS} FROM tasks WHERE state = 'queued'"
         args: list[Any] = []
         if kind is not None:
             sql += " AND kind = %s"
             args.append(kind)
-        sql += " ORDER BY kind, sort_at, id"
+        if due:
+            sql += " AND run_after <= now()"
+        if created_before is not None:
+            sql += " AND created_at <= %s"
+            args.append(pg._dt(created_before))
+        sql += " ORDER BY kind, " + taskq.dispatch_order(probe)
         if limit is not None:
             sql += " LIMIT %s"
             args.append(int(limit))
@@ -236,7 +268,7 @@ class PgTaskStore:
     def claim_for_dispatch(self, kind: str, limit: int, leader_id: str,
                            lease_s: float, executor: str, *,
                            created_before: float | None = None,
-                           ids: list[int] | None = None
+                           ids: list[int] | None = None, probe: bool = False
                            ) -> list[taskq.Task]:
         """The verified claim (WP4 §5.3): FOR UPDATE SKIP LOCKED over the
         tasks_queue index, attempts + 1, a start lease (only tasks of
@@ -256,7 +288,8 @@ class PgTaskStore:
             cur = conn.execute(
                 "WITH c AS (SELECT id FROM tasks WHERE state = 'queued' AND "
                 f"kind = %s AND run_after <= now(){extra} "
-                "ORDER BY sort_at, id FOR UPDATE SKIP LOCKED LIMIT %s) "
+                f"ORDER BY {taskq.dispatch_order(probe)} "
+                "FOR UPDATE SKIP LOCKED LIMIT %s) "
                 "UPDATE tasks t SET state = 'dispatching', "
                 "attempts = t.attempts + 1, locked_by = %s, "
                 "locked_until = now() + make_interval(secs => %s), "
@@ -267,6 +300,13 @@ class PgTaskStore:
             rows = self._rows(cur)
         rows.sort(key=lambda t: (t.sort_at, t.id))
         return rows
+
+    def under_way(self, task_id: int, attempt: int) -> bool:
+        with self._db.connection() as conn:
+            return conn.execute(
+                "SELECT 1 FROM tasks WHERE id = %s AND attempts = %s AND "
+                "state <> 'queued' AND finalized_at IS NULL",
+                (task_id, attempt)).fetchone() is not None
 
     def mark_spawned(self, task_id: int, attempt: int, call_id: str) -> bool:
         with self._db.connection() as conn:
@@ -296,7 +336,7 @@ class PgTaskStore:
                 "heartbeat_at = now(), started_at = coalesce(started_at, "
                 "now()), updated_at = now() WHERE id = %s AND attempts = %s "
                 "AND state IN ('dispatching', 'running') "
-                f"RETURNING {_COLS}",
+                f"RETURNING {_select(whole=True)}",
                 (call_id, call_id, float(lease_s), task_id, attempt)))
         return rows[0] if rows else None
 
@@ -369,7 +409,9 @@ class PgTaskStore:
 
     def requeue(self, task_id: int, *, expect_states: tuple[str, ...],
                 attempts: int, delay_s: float = 0.0, free: bool = False,
-                provider_wait: bool = False, error_code: str | None = None,
+                provider_wait: bool = False,
+                wait_since: float | None = None, unstarted: bool = False,
+                error_code: str | None = None,
                 last_error: str | None = None,
                 expired_before: float | None = None,
                 dead: bool = False) -> str | None:
@@ -407,14 +449,17 @@ class PgTaskStore:
                     "max_attempts = max_attempts + %s, "
                     "provider_waits = provider_waits + %s, "
                     "first_wait_at = CASE WHEN %s THEN coalesce("
-                    "first_wait_at, now()) ELSE first_wait_at END, "
+                    "first_wait_at, %s, now()) ELSE first_wait_at END, "
+                    "started_at = CASE WHEN %s THEN NULL ELSE started_at "
+                    "END, "
                     "locked_by = NULL, locked_until = NULL, "
                     "heartbeat_at = NULL, modal_call_id = NULL, "
                     "finished_at = NULL, result = NULL, error_code = %s, "
                     "last_error = %s, retryable = NULL, updated_at = now() "
                     "WHERE id = %s",
                     (max(0.0, float(delay_s)), 1 if free else 0,
-                     1 if provider_wait else 0, bool(provider_wait), code,
+                     1 if provider_wait else 0, bool(provider_wait),
+                     pg._dt(wait_since), bool(unstarted), code,
                      pg.clean_text((text or "")[:2000]) or None, task_id))
                 conn.execute("SELECT pg_notify('cleo_tasks', %s)", (t.kind,))
                 new_state = "queued"
@@ -424,20 +469,11 @@ class PgTaskStore:
             taskq.wake_finalizer()
         return new_state
 
-    def expire_held(self, kind: str, older_than: float, error_code: str,
-                    message: str) -> list[taskq.Task]:
-        with self._db.connection() as conn:
-            rows = self._rows(conn.execute(
-                "UPDATE tasks SET state = 'dead', finished_at = now(), "
-                "error_code = %s, last_error = %s, retryable = false, "
-                "updated_at = now() WHERE state = 'queued' AND kind = %s AND "
-                "coalesce(first_wait_at, created_at) < %s "
-                f"RETURNING {_COLS}",
-                (error_code, pg.clean_text(message)[:2000], kind,
-                 pg._dt(older_than))))
-        if rows:
-            taskq.wake_finalizer()
-        return rows
+    def held(self, kind: str, older_than: float) -> list[taskq.Task]:
+        return self._tasks(
+            f"SELECT {_COLS} FROM tasks WHERE state = 'queued' AND "
+            "kind = %s AND coalesce(first_wait_at, created_at) < %s "
+            "ORDER BY id", (kind, pg._dt(older_than)))
 
     def unfinalized(self, limit: int = 50) -> list[taskq.Task]:
         return self._tasks(

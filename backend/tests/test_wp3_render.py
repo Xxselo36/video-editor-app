@@ -41,6 +41,13 @@ def _settled(job_id: str, status: str, timeout=10.0) -> bool:
                      and job_id not in M._active_jobs, timeout)
 
 
+def _costs(job_id: str) -> dict:
+    """The job's costs with its first export in them: they are booked when
+    the stage ends (costs.tracking), just after the job says "done"."""
+    assert _wait_for(lambda: "wall_s_render" in store.get(job_id).costs)
+    return store.get(job_id).costs
+
+
 class AuthError(Exception):
     """Same class name as modal.exception.AuthError."""
 
@@ -212,6 +219,9 @@ def test_render_r2_gets_keys_and_commits_outputs(client, modal_r2):
                                p + "r1/thumb.jpg": 3, p + "r1/hook_1.mp4": 4,
                                p + "r1/hook_2.mp4": 4}
     assert (got.social_caption, got.output_path) == ("cap", None)
+    # What it stored left Modal, which bills it: each file once (9:16 is
+    # the primary's).
+    assert _costs(job.id)["modal_egress_bytes"] == 7 + 2 + 3 + 4 + 4
     d = client.get(f"/jobs/{job.id}").json()
     assert d["has_output"] and d["outputs"][:3] == ["primary", "9:16", "1:1"]
     assert store.gc_all() == []
@@ -290,6 +300,43 @@ def test_render_r2_missing_mezz_ends_the_render_at_once(client, modal_r2,
     out = capsys.readouterr().out
     assert "the mezz is gone" in out and "not retried" in out
     assert "RENDER UNAVAILABLE" not in out
+
+
+class _AtSpawn(dict):
+    """spawn() raises: Modal doesn't take the call."""
+
+
+@pytest.mark.parametrize("plan,refused", [
+    ([_AtSpawn(exc=AuthError("Token missing"))], True),
+    ([_AtSpawn(exc=ConnectionResetError("reset"))] * 2, True),
+    ([RuntimeError("container crashed"),
+      _AtSpawn(exc=ConnectionResetError("reset"))], True),
+    ([AuthError("Token missing")], False),
+    ([RuntimeError("container crashed")] * 2, False),
+    ([_AtSpawn(exc=ConnectionResetError("reset")),
+      RuntimeError("container crashed")], False),
+])
+def test_render_r2_says_whether_modal_took_the_call(modal_r2, monkeypatch,
+                                                    plan, refused):
+    """As the volume path (test_modal_robustness.py)."""
+    real = modal_r2.module.Function.from_name
+
+    def from_name(app, name):
+        fn = real(app, name)
+        spawn = fn.spawn
+
+        def maybe(**kw):
+            if isinstance(modal_r2.plan[0], _AtSpawn):
+                raise modal_r2.plan.pop(0)["exc"]
+            return spawn(**kw)
+        fn.spawn = maybe
+        return fn
+    monkeypatch.setattr(modal_r2.module.Function, "from_name",
+                        staticmethod(from_name))
+    modal_r2.plan[:] = plan
+    with pytest.raises(pipeline.RenderUnavailableError) as ei:
+        _r2_render(None)
+    assert ei.value.refused is refused and modal_r2.plan == []
 
 
 def _r2_render(cancel_check):
@@ -408,10 +455,121 @@ def test_local_fallback_uploads_to_the_same_keys(client, r2, llm, monkeypatch,
     assert sorted(puts) == sorted([p + "primary.mp4", p + "1x1.mp4",
                                    p + "thumb.jpg", p + "hook_2.mp4"])
     assert M.media.size(p + "primary.mp4") == 8
+    # Uploaded from here: nothing left Modal.
+    assert not any("egress" in k for k in _costs(job.id))
     assert got.hook_clips == [{"key": "hook_2", "title": "B", "reason": "r",
                                "start": 1.0, "end": 2.0}]
     # (removed in the worker's finally, just after the status write)
     assert _wait_for(lambda: not M._workspace(job.id).exists())
+
+
+class Box:
+    """Exports whose files pass through this server's disk: a stub for the
+    render itself, held open by `gate`; what lies on the disk meanwhile."""
+
+    def __init__(self, root: Path, monkeypatch) -> None:
+        self.root, self.gate = root, threading.Event()
+        self.lock = threading.Lock()
+        self.now = self.peak = self.most_files = 0
+        self.fail: set[str] = set()
+        self.ended: dict[str, str] = {}
+        self.cancelled: set[str] = set()
+        monkeypatch.setattr(M.media, "get_file", lambda key, path, store=None:
+                            Path(path).write_bytes(b"mezz"))
+        monkeypatch.setattr(M.media, "put_file",
+                            lambda path, key, store=None, **kw: 1)
+        monkeypatch.setattr(pipeline, "render_only", self.render_only)
+
+    def render_only(self, **kw):
+        out = Path(kw["output_dir"])
+        out.mkdir(parents=True)
+        (out / "cleo_output.mp4").write_bytes(b"video")
+        with self.lock:
+            self.now += 1
+            self.peak = max(self.peak, self.now)
+            self.most_files = max(self.most_files, len(
+                list(self.root.glob("*/mezz.mp4"))))
+        try:
+            assert self.gate.wait(20)
+            name = out.parent.name
+            if name in self.fail:
+                raise RuntimeError("ffmpeg failed")
+        finally:
+            with self.lock:
+                self.now -= 1
+        return {"outputs": {"primary": str(out / "cleo_output.mp4")}}
+
+    def export(self, name: str) -> threading.Thread:
+        def run():
+            try:
+                pipeline.render_to_keys(
+                    job_id="0123456789ab", gen=1, mezz_key="jobs/x/mezz.mp4",
+                    out_prefix="jobs/x/r1/", segments=[(0.0, 1.0)],
+                    subtitles=[], settings={}, language="en", cut_ranges=None,
+                    disabled_cuts=None, duration=1.0, store="local",
+                    workspace=str(self.root / name),
+                    cancel_check=lambda: name in self.cancelled)
+                self.ended[name] = "ok"
+            except Exception as e:
+                self.ended[name] = type(e).__name__
+        th = threading.Thread(target=run, daemon=True)
+        th.start()
+        return th
+
+
+@pytest.mark.parametrize("modal", [True, False], ids=["volume path", "here"])
+def test_two_exports_at_a_time_use_this_servers_disk(monkeypatch, tmp_path,
+                                                     modal):
+    """render_r2 missing, or rendered here: the working copy and the finished
+    files of an export pass through 4.8 GB of disk. Two at a time, however
+    many exports may run; the others wait and can still be cancelled. Who
+    is done, or failed, has cleared up before the next one starts."""
+    monkeypatch.setenv("CLEO_MODAL_RENDER_FN", "render_burn_concat")
+    if modal:
+        monkeypatch.setenv("MODAL_TOKEN_ID", "tok")
+    else:
+        monkeypatch.delenv("MODAL_TOKEN_ID", raising=False)
+    box = Box(tmp_path, monkeypatch)
+    first = [box.export(n) for n in ("a", "b")]
+    assert _wait_for(lambda: box.now == 2)
+    rest = [box.export(n) for n in ("c", "d", "e", "f")]
+    time.sleep(0.3)
+    assert box.peak == 2 and len(list(tmp_path.iterdir())) == 2
+    box.cancelled.add("c")
+    rest[0].join(5.0)
+    assert box.ended == {"c": "InterruptedError"} and box.now == 2
+    box.fail.add("a")
+    box.gate.set()
+    for th in [*first, *rest]:
+        th.join(10.0)
+    assert box.ended == {"a": "RuntimeError", "b": "ok",
+                         "c": "InterruptedError", "d": "ok", "e": "ok",
+                         "f": "ok"}
+    assert (box.peak, box.most_files) == (2, 2)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_exports_modal_reads_and_writes_itself_wait_for_no_turn(
+        r2, monkeypatch, tmp_path):
+    """render_r2: nothing of them touches this disk. All at once."""
+    monkeypatch.setenv("MODAL_TOKEN_ID", "tok")
+    monkeypatch.setenv("CLEO_MODAL_RENDER_FN", "render_r2")
+    together = threading.Barrier(12)
+    monkeypatch.setattr(pipeline, "_try_modal_render_r2",
+                        lambda **kw: together.wait(10) or {})
+    ended = []
+
+    def run():
+        pipeline.render_to_keys(
+            job_id="0123456789ab", gen=1, mezz_key="jobs/x/mezz.mp4",
+            out_prefix="jobs/x/r1/", segments=[(0.0, 1.0)], subtitles=[],
+            settings={}, language="en", cut_ranges=None, disabled_cuts=None,
+            duration=1.0, store="r2", workspace=str(tmp_path / "ws"))
+        ended.append(True)
+    threads = [threading.Thread(target=run, daemon=True) for _ in range(12)]
+    [t.start() for t in threads]
+    [t.join(15.0) for t in threads]
+    assert len(ended) == 12 and list(tmp_path.iterdir()) == []
 
 
 def test_legacy_job_mezz_is_backfilled_before_its_render(client, r2, llm,

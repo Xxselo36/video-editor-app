@@ -3,9 +3,10 @@
 Reads GET /admin/costs (X-Admin-Token) and compares its
 spend_last_24h_usd with the limit: the spend ledger, where every paid
 stage (analysis, render, …) books what it cost when it ends — Groq,
-Claude, Modal and Railway's CPU/RAM — whatever becomes of the job, so
-deleting a job, even while it runs, doesn't hide what it cost. Storage
-and egress (estimates of a few cents per job) aren't in it. One request.
+Claude, Modal (the data it sends to R2 too) and Railway's CPU/RAM —
+whatever becomes of the job, so deleting a job, even while it runs,
+doesn't hide what it cost. Storage and Railway's egress (estimates of a
+few cents per job) aren't in it. One request.
 While the ledger doesn't reach back a whole day yet
 (spend_ledger_complete false: the first day after it came, or after a
 database cutover or restore), active_last_24h_usd must be under the
