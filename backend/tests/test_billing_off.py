@@ -3,13 +3,13 @@ before orders, contracts and mails were built stays as it was, byte for
 byte.
 
 fixtures/billing/off_answers.json holds what the release before them
-answered (recorded at 778a830, status and raw body), with accounts off,
-with accounts on, and with the closed beta's gate on. Only what changes
-from run to run is masked: the media token and times. The file is not to
-be recorded again for a change here: an answer that differs is a change
-for everyone who uses the app while nothing is on sale. (A deliberate
-change of an answer elsewhere: rerun with CLEO_UPDATE_SNAPSHOTS=1 and read
-the diff.)
+answered (recorded at 778a830, status and raw body; the hour for 1080p
+videos in GET /config is from later), with accounts off, with accounts
+on, and with the closed beta's gate on. Only what changes from run to run
+is masked: the media token and times. The file is not to be recorded again
+for a change here: an answer that differs is a change for everyone who
+uses the app while nothing is on sale. (A deliberate change of an answer
+elsewhere: rerun with CLEO_UPDATE_SNAPSHOTS=1 and read the diff.)
 
 And what is new isn't there: no route answers, no row is written, nothing
 goes out to Stripe or the mail service, the minute loop returns at once."""

@@ -7,8 +7,8 @@
  * - how long the upload still takes, apart from the minutes it uses (those:
  *   e2e/access.spec.ts, accounts on).
  *
- * GET /config has one length limit on the stub, as production does until
- * CLEO_MAX_MINUTES_LIGHT is set; `twoLimits` answers as it does with 60.
+ * GET /config has both length limits, 60 and 30 minutes, as the server
+ * answers by default; `config` changes one for a page.
  */
 import fs from "node:fs";
 import type { Locator, Page } from "@playwright/test";
@@ -27,14 +27,14 @@ const refusal = (page: Page) => page.getByTestId("start-pick-error");
 /** New video on a device that never picked one here. */
 const firstVisit = (page: Page, storage: Record<string, unknown> = {}) => openWithStorage(page, "/app/new", { [TIP_SEEN]: null, ...storage });
 
-/** GET /config where 1080p at 30 fps may be 60 minutes long, any other
- *  video 30. */
-async function twoLimits(page: Page, limits: { max_upload_bytes?: number } = {}) {
+/** GET /config with another size limit, or the same length limit for every
+ *  video. */
+async function config(page: Page, change: { max_upload_bytes?: number; oneLength?: number }) {
   await page.route(`${API}/config`, async (route) => {
     const r = await route.fetch();
-    const body = (await r.json()) as { limits: { light: { max_seconds: number } } };
-    body.limits.light.max_seconds = 3600;
-    Object.assign(body.limits, limits);
+    const body = (await r.json()) as { limits: { max_upload_bytes: number; max_seconds: number; light: { max_seconds: number } } };
+    if (change.max_upload_bytes) body.limits.max_upload_bytes = change.max_upload_bytes;
+    if (change.oneLength) body.limits.max_seconds = body.limits.light.max_seconds = change.oneLength;
     await route.fulfill({ response: r, json: body });
   });
 }
@@ -57,6 +57,7 @@ async function clearOfBar(page: Page, el: Locator) {
 
 test.describe("the filming tip above New video's card", () => {
   test("on a first visit until Got it, then never again @editor-v2", async ({ page, isMobile }) => {
+    await config(page, { oneLength: 1800 });
     await firstVisit(page);
     await expect(tip(page).getByRole("heading", { level: 2 })).toHaveText("Film in 1080p at 30\u00a0fps");
     // One length limit: nothing of a longer one.
@@ -108,7 +109,6 @@ test.describe("the filming tip above New video's card", () => {
     test.use({ userAgent: IPHONE_UA });
 
     test("its own way through the settings, and 60 minutes where there are two limits @editor-v2", async ({ page }) => {
-      await twoLimits(page);
       await firstVisit(page, { [LANG_KEY]: "de" });
       await expect(tip(page).getByRole("heading", { level: 2 })).toHaveText("Film am besten in 1080p mit 30\u00a0fps");
       await expect(tip(page)).toContainText(
@@ -125,7 +125,6 @@ test.describe("the filming tip above New video's card", () => {
 
     test("never pushes Choose video or the terms under the tab bar @editor-v2", async ({ page, isMobile }) => {
       test.skip(!isMobile, "a phone's tab bar");
-      await twoLimits(page);
       await firstVisit(page, { [LANG_KEY]: "de" });
       await expect(page.getByTestId("start-limits-other")).toBeVisible();
       const terms = card(page).getByTestId("upload-terms");
@@ -164,7 +163,6 @@ test.describe("the filming tip above New video's card", () => {
 // Safari's engine as an iPhone (the iphone project; also a run on pixel7).
 test("in Safari on an iPhone: the tip, Choose video and the terms in one view, both limits without a stray dot @editor-v2 @safari", async ({ page, isMobile }) => {
   test.skip(!isMobile, "a phone's tab bar");
-  await twoLimits(page);
   await firstVisit(page, { [LANG_KEY]: "de" });
   await expect(tip(page)).toContainText("darf 60 statt 30 Minuten lang sein");
   await expect(page.getByTestId("start-limits-other")).toBeVisible();
@@ -209,7 +207,6 @@ test("phones: a first visit's tip and card take the skeleton's place, nothing ta
 
 test.describe("two length limits", () => {
   test("the caption names both, each on one line in every language @editor-v2", async ({ page, isMobile }) => {
-    await twoLimits(page);
     await openWithStorage(page, "/app/new", { [LANG_KEY]: "de" });
     const both = page.getByTestId("start-limits");
     await expect(both).toHaveText("1080p mit 30\u00a0fps: bis 60\u00a0Min. sonst bis 30\u00a0Min.");
@@ -247,7 +244,6 @@ test.describe("two length limits", () => {
   });
 
   test("a 4K video of 42 minutes is refused with both of them, one in 1080p at 30 fps only after 60 @editor-v2", async ({ page }) => {
-    await twoLimits(page);
     await openWithStorage(page, "/app/new", { [LANG_KEY]: "de" });
     const sent = uploads(page);
     await chooseFile(page, mov("IMG_4182.MOV", recording(42, UHD60)));
@@ -275,7 +271,7 @@ test.describe("a video over the size limit", () => {
   const TOO_BIG = "This video is 14.2\u00a0GB. The limit is 10\u00a0GB. Shorten it or export it smaller.";
 
   test("its size and the limit; that an hour of 1080p fits only where the video is above it @editor-v2", async ({ page }, info) => {
-    await twoLimits(page, { max_upload_bytes: 10e9 });
+    await config(page, { max_upload_bytes: 10e9 });
     await openWithStorage(page, "/app/new");
     await expect(page.getByTestId("start-limits-other")).toBeVisible();
     const sent = uploads(page);
@@ -291,7 +287,7 @@ test.describe("a video over the size limit", () => {
   test.describe("on an iPhone", () => {
     test.use({ userAgent: IPHONE_UA });
     test("Pick anyway stays: iOS makes a smaller copy @editor-v2", async ({ page }, info) => {
-      await twoLimits(page, { max_upload_bytes: 10e9 });
+      await config(page, { max_upload_bytes: 10e9 });
       await openWithStorage(page, "/app/new");
       await expect(page.getByTestId("start-limits-other")).toBeVisible();
       const file = await big(info.outputPath("gross.MOV"), recording(17, UHD60));
@@ -498,7 +494,6 @@ test.describe("how long the upload still takes", () => {
 test.describe("on Android", () => {
   test.use({ userAgent: ANDROID_UA });
   test("the filming tip leaves the iPhone's way out @editor-v2", async ({ page }) => {
-    await twoLimits(page);
     await firstVisit(page);
     await expect(tip(page)).toContainText("can be 60 minutes long instead of 30");
     await expect(page.getByTestId("film-tip-path")).toHaveCount(0);

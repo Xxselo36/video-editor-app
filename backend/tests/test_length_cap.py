@@ -33,8 +33,8 @@ ANON_KEY = "uploads/0123456789abcdef0123456789abcdef.mov"
 
 @pytest.fixture(autouse=True)
 def caps(monkeypatch):
-    """The production plan: 60 minutes for light sources, 30 for heavy
-    ones (tests of the defaults delete the variable)."""
+    """The defaults, spelled out: 60 minutes for light sources, 30 for
+    heavy ones."""
     for k in ("CLEO_MAX_UPLOAD_GB", "CLEO_MAX_QUEUE",
               "CLEO_MAX_ACTIVE_PER_USER", "CLEO_UPLOAD_INITS_PER_HOUR"):
         monkeypatch.delenv(k, raising=False)
@@ -201,11 +201,16 @@ def test_a_number_too_large_for_a_float_is_junk(value):
 def test_the_caps_follow_the_environment(monkeypatch):
     monkeypatch.delenv("CLEO_MAX_MINUTES", raising=False)
     monkeypatch.delenv("CLEO_MAX_MINUTES_LIGHT", raising=False)
-    # nothing set: both 30 — exactly what CLEO_MAX_MINUTES always did
-    assert (length_cap.minutes(False), length_cap.minutes(True)) == (30, 30)
-    assert length_cap.too_long(1801.5, True) and length_cap.too_long(1801.5)
-    monkeypatch.setenv("CLEO_MAX_MINUTES", "20")
-    assert (length_cap.minutes(False), length_cap.minutes(True)) == (20, 20)
+    # nothing set: what the plans promise
+    assert (length_cap.minutes(False), length_cap.minutes(True)) == (30, 60)
+    assert length_cap.too_long(1801.5) and not length_cap.too_long(1801.5, True)
+    assert length_cap.too_long(3601.5, True)
+    # CLEO_MAX_MINUTES alone: set to its default it changes nothing, above
+    # the light one it is for both, below its default it is a brake for both
+    for heavy, both in (("30", (30, 60)), ("45.5", (45.5, 60)),
+                        ("90", (90, 90)), ("0", (0, 0)), ("20", (20, 20))):
+        monkeypatch.setenv("CLEO_MAX_MINUTES", heavy)
+        assert (length_cap.minutes(False), length_cap.minutes(True)) == both
     monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "60")
     assert (length_cap.minutes(False), length_cap.minutes(True)) == (20, 60)
     monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "junk")
@@ -370,7 +375,7 @@ def test_config_tells_both_caps_and_the_rule(client, monkeypatch):
     assert limits["max_seconds"] == 1800
     assert limits["light"] == {"max_seconds": 3600, "max_short_side": 1080,
                                "max_fps": 30}
-    monkeypatch.delenv("CLEO_MAX_MINUTES_LIGHT")
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "30")
     limits = client.get("/config").json()["limits"]
     assert limits["max_seconds"] == limits["light"]["max_seconds"] == 1800
     monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "0")
@@ -384,7 +389,7 @@ def test_capacity_lists_both_caps(monkeypatch):
     limits = M.limits_in_effect()
     assert (limits["CLEO_MAX_MINUTES"], limits["CLEO_MAX_MINUTES_LIGHT"]) == (30, 60)
     monkeypatch.delenv("CLEO_MAX_MINUTES_LIGHT")
-    assert M.limits_in_effect()["CLEO_MAX_MINUTES_LIGHT"] == 30
+    assert M.limits_in_effect()["CLEO_MAX_MINUTES_LIGHT"] == 60
 
 
 # ── the upload starts: the browser's reading ─────────────────────────
@@ -453,9 +458,8 @@ def test_upload_start_takes_a_huge_duration_or_size_for_junk(client,
     assert (r.status_code, r.json()["detail"]) == (400, "empty_file")
 
 
-def test_upload_start_without_the_light_variable_changes_nothing(
-        client, start_route, monkeypatch):
-    monkeypatch.delenv("CLEO_MAX_MINUTES_LIGHT")
+def test_upload_start_with_one_cap_for_both(client, start_route, monkeypatch):
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "30")
     for reading in (LIGHT_READING, {}):
         r = _start(client, start_route, 31 * 60, **reading)
         assert (r.status_code, r.json()) == (413, _too_long(30))
@@ -591,13 +595,13 @@ def test_the_undecided_key():
 
 
 @pytest.mark.parametrize("heavy,light,loose,differ", [
-    ("30", None, 1801, False),      # one cap (production today)
-    ("30", "60", 3601, True),       # the plan
+    ("30", "30", 1801, False),      # one cap for both
+    ("30", None, 3601, True),       # the defaults
     # a light cap below the heavy one: unknown (heavy) is the looser
     ("30", "12.5", 1801, False),
     ("30", "0", None, True),        # no cap for light sources
     ("0", "60", None, False),       # none for heavy ones: nothing to lose
-], ids=["one-cap", "light-60", "light-below", "light-none", "heavy-none"])
+], ids=["one-cap", "defaults", "light-below", "light-none", "heavy-none"])
 def test_the_looser_cap(monkeypatch, heavy, light, loose, differ):
     """Only a light class that admits more than the heavy one leaves an
     unread class open; until it is read the looser cap holds."""
@@ -675,10 +679,10 @@ def test_an_unprobed_upload_of_unknown_length(client, unprobed,
 
 def test_with_one_cap_an_unprobed_upload_is_as_before(client, unprobed,
                                                       monkeypatch):
-    """CLEO_MAX_MINUTES_LIGHT unset (production today): the class can't
-    matter, nothing is left undecided — refused over the cap (the upload
-    goes) and accepted under it, exactly as before."""
-    monkeypatch.delenv("CLEO_MAX_MINUTES_LIGHT")
+    """One cap for both: the class can't matter, nothing is left undecided —
+    refused over the cap (the upload goes) and accepted under it, exactly
+    as before there were two."""
+    monkeypatch.setenv("CLEO_MAX_MINUTES_LIGHT", "30")
     r = _post(client, duration=str(31 * 60))
     assert (r.status_code, r.json()) == (413, _too_long(30))
     assert storage.head(ANON_KEY) is None

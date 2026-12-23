@@ -362,11 +362,11 @@ def test_config(client, monkeypatch):
                          "spoken_languages", "storage"]
     assert c["storage"] is None     # (the rule on: test_storage_dates.py)
     # CLEO_UPLOAD_MODE unset: single PUTs, so 5 GB (R2 takes at most
-    # 5 GiB in one PUT), not the 10 GB default. The light sources' cap
-    # is the heavy one until CLEO_MAX_MINUTES_LIGHT is set.
+    # 5 GiB in one PUT), not the 10 GB default. Light sources may be
+    # an hour long.
     assert c["limits"] == {"max_upload_bytes": 5_000_000_000, "max_seconds": 1800,
                            "min_seconds": 3, "min_charge_seconds": 60,
-                           "light": {"max_seconds": 1800, "max_short_side": 1080,
+                           "light": {"max_seconds": 3600, "max_short_side": 1080,
                                      "max_fps": 30}}
     assert c["formats"] == ["9:16", "1:1", "16:9"]
     assert c["caption_presets"][0] == {"id": "clean", "name_key": "app.captions.clean",
