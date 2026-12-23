@@ -39,6 +39,15 @@ export const BUDGETS = {
   // The landing in German: the German messages are part of its first load
   // (server-rendered German, no switch after hydration).
   "/de": 220,
+  // What sells and ends a contract (src/lib/paths.ts; a route that isn't
+  // built counts for nothing). The forms have to open on any phone.
+  "/pricing": 200,
+  "/pricing/order": 200,
+  "/cancel": 200,
+  "/withdraw": 200,
+  "/data": 200,
+  "/app/account": 200,
+  "/app/account/plan": 200,
 };
 
 /** The entry chunks listed in a page_client-reference-manifest.js. */

@@ -281,8 +281,8 @@ from backend.jobs import store  # noqa: E402
 # Stripe and the mail service, and what else the tests of orders and
 # contracts share (the names tests import from here are among them).
 import fakes  # noqa: E402
-from fakes import (PRICES, WEBHOOK_SECRET, FakeMail,  # noqa: E402,F401
-                   FakeStripe, StripeCall, stripe_signature)
+from fakes import (OPERATOR, PRICES, WEBHOOK_SECRET,  # noqa: E402,F401
+                   FakeMail, FakeStripe, StripeCall, stripe_signature)
 
 # The real one (clean_state stubs it per test; a test that puts it back
 # wants its analyses to run — with the task queue: to be dispatched).
@@ -715,11 +715,6 @@ def enforce(monkeypatch, billing_on):
 
 
 # ── phase 3: orders, contracts, mails ────────────────────────────────
-
-# Who sells, in the tests (a number that is kept free for films).
-OPERATOR = {"NAME": "Vera Muster", "STREET": "Musterstraße 1",
-            "CITY": "12345 Musterstadt", "PHONE": "030 23125 000",
-            "EMAIL": "hallo@example.com"}
 
 
 @pytest.fixture

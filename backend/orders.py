@@ -413,6 +413,9 @@ def send_received(order_id: str) -> None:
 _ASK_EVERY_S = 5.0
 # How long an order that is settled still counts as the current one.
 _SETTLED_S = 15 * 60.0
+# A bigger plan nobody approved in time ends by itself and without a mail:
+# the account says so for some days.
+_LAPSED_S = 3 * 86400.0
 _asked_lock = threading.Lock()
 _asked: dict[str, float] = {}       # order id → monotonic time
 
@@ -444,7 +447,7 @@ def current(user_id: str) -> dict[str, Any] | None:
     """GET /billing/orders/current: the account's order that isn't settled,
     read from Stripe first (at most every 5 seconds); else the one settled
     in the last minutes, so that the page after Stripe sees it become
-    "done". public()."""
+    "done", or a change that lapsed in the last days. public()."""
     order = contracts.order_pending(user_id)
     if order is not None:
         return public(_looked_up(order))
@@ -453,7 +456,19 @@ def current(user_id: str) -> dict[str, Any] | None:
         return None
     settled = max(newest[k] or 0.0 for k in ("active_at", "ended_at",
                                              "notice_at", "ordered_at"))
-    return public(newest) if time.time() - settled < _SETTLED_S else None
+    if time.time() - settled < _SETTLED_S:
+        return public(newest)
+    return public(_lapsed([newest]))
+
+
+def _lapsed(mine: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The newest of the account's orders, when it is a change that ended in
+    the last days because nobody approved its payment."""
+    o = next(iter(mine), None)
+    lapsed = (o is not None and o["kind"] == "upgrade"
+              and o["state"] == "closed" and o["end_reason"] == "unpaid"
+              and time.time() - (o["ended_at"] or 0.0) < _LAPSED_S)
+    return o if lapsed else None
 
 
 def pay_again(user_id: str) -> str:
@@ -1056,12 +1071,14 @@ def _keep_projects(contract: dict[str, Any]) -> bool:
 def me_fields(user: User, ent: Entitlement | None) -> dict[str, Any]:
     """What GET /me says of orders and contracts while billing is on
     (design 13): legal_buttons, order, contract, documents, new_minutes.
+    `order` isn't settled, or a change that has just lapsed (_lapsed).
     `ent`: the account's entitlement (None: nothing grants access)."""
     mine = contracts.orders_of(user.id)
     return {
         "legal_buttons": any(o["kind"] == "new" for o in mine),
         "order": public(next((o for o in mine
-                              if o["state"] in contracts.PENDING), None)),
+                              if o["state"] in contracts.PENDING),
+                             None) or _lapsed(mine)),
         "contract": _contract_view(user.id, mine),
         "documents": _documents(mine),
         "new_minutes": new_minutes(user.id, ent),

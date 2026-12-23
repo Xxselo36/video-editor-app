@@ -9,10 +9,14 @@
  *   auth  accounts on with test auth (CLEO_AUTH_TEST / NEXT_PUBLIC_AUTH_TEST):
  *         the suites tagged @auth
  *   r2    media + uploads in R2 (moto): the suites tagged @r2
+ *   selling  accounts on and plans for sale (NEXT_PUBLIC_BILLING_ENABLED=1):
+ *         the suites tagged @selling, in today's app
  */
-export type Mode = "anon" | "auth" | "r2";
+export type Mode = "anon" | "auth" | "r2" | "selling";
 
 export const MODE = (process.env.E2E_MODE ?? "anon") as Mode;
+/** Accounts are on, with test auth: here and at the stub (--auth). */
+export const ACCOUNTS = MODE === "auth" || MODE === "selling";
 export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3501);
 export const STUB_PORT = Number(process.env.E2E_STUB_PORT ?? 8501);
 export const WEB = `http://localhost:${WEB_PORT}`;
@@ -23,8 +27,9 @@ export const API = `http://localhost:${STUB_PORT}`;
  * suites only. Without it the run covers the v1 editor: the build must
  * have NEXT_PUBLIC_EDITOR_V2=optin (playwright.config.ts sets it for
  * `dev`/`build`; CI: web.yml), and the @editor-v2 suites are skipped.
- * With E2E_MODE=auth or r2 the run executes the suites tagged with both.
+ * With E2E_MODE=auth or r2 the run executes the suites tagged with both;
+ * E2E_MODE=selling is always this app.
  */
-export const EDITOR_V2 = process.env.E2E_EDITOR_V2 === "1";
+export const EDITOR_V2 = process.env.E2E_EDITOR_V2 === "1" || MODE === "selling";
 /** Suites tagged @nightly run only with E2E_NIGHTLY=1. */
 export const NIGHTLY = process.env.E2E_NIGHTLY === "1";

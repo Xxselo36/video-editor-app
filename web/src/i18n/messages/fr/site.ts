@@ -34,14 +34,12 @@ export const frSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "Passer à {plan}",
   "site.pricing.unavailable": "Pas encore disponible",
   "site.pricing.redirecting": "Ouverture du paiement…",
-  "site.pricing.checkoutFailed": "Impossible d'ouvrir la page de paiement. Réessaie dans un instant.",
   "site.pricing.loadFailed": "Impossible de charger les offres. Réessaie dans un instant.",
   "site.pricing.minutesHint":
     "Les minutes correspondent à la durée des vidéos que tu envoies. Les minutes non utilisées ne sont pas reportées au mois suivant.",
   "site.pricing.vatNote":
     "Prix TTC. Link (une société Stripe) est notre Merchant of Record\u00a0: c'est Link qui encaisse tes paiements, gère la TVA et t'envoie tes factures.",
   "site.pricing.testMode": "Mode test — aucun paiement réel",
-  "site.pricing.testersOnly": "Les forfaits ne sont pas encore en vente — le paiement est en mode test, réservé aux testeurs invités.",
   "site.pricing.betaTitle": "Bêta fermée",
   "site.pricing.betaBody": "Aucune offre n’est en vente pour l’instant.",
 

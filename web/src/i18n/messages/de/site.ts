@@ -34,14 +34,12 @@ export const deSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "Zu {plan} wechseln",
   "site.pricing.unavailable": "Noch nicht verfügbar",
   "site.pricing.redirecting": "Checkout wird geöffnet…",
-  "site.pricing.checkoutFailed": "Der Checkout konnte nicht geöffnet werden. Bitte versuch's gleich noch mal.",
   "site.pricing.loadFailed": "Die Tarife konnten nicht geladen werden. Bitte versuch's gleich noch mal.",
   "site.pricing.minutesHint":
     "Gezählt wird die Länge der Videos, die du hochlädst. Nicht genutzte Minuten werden nicht in den nächsten Monat übernommen.",
   "site.pricing.vatNote":
     "Preise inkl. MwSt. Link (ein Unternehmen von Stripe) ist unser Merchant of Record: Link bucht den Betrag ab, kümmert sich um die MwSt. und schickt dir die Rechnungen.",
   "site.pricing.testMode": "Testmodus — keine echten Zahlungen",
-  "site.pricing.testersOnly": "Pläne können noch nicht gekauft werden — der Checkout ist im Testmodus und nur für eingeladene Tester.",
   "site.pricing.betaTitle": "Geschlossene Beta",
   "site.pricing.betaBody": "Tarife zum Kaufen gibt es noch nicht.",
 

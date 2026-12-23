@@ -458,6 +458,41 @@ def test_nobody_approved(lena, client, clock, told):
     assert plan() == "pro" and lena.charged() == 2999
 
 
+def test_a_lapsed_change_is_named_for_some_days(lena, clock):
+    """It ends by itself and without a mail: the account says so."""
+    def named():
+        got = orders.current("user_a")
+        assert orders.me_fields(LENA, None)["order"] == got
+        return got and (got["plan"], got["state"])
+    lena.at(7)
+    lena.stripe.needs_approval = True
+    click("studio")
+    assert named() == ("studio", "open")
+    loop(clock, 23 * 3600 + 120)
+    assert named() == ("studio", "closed")
+    clock.forward(3 * DAY - 60)
+    assert named() == ("studio", "closed")
+    clock.forward(120)
+    assert named() is None
+
+
+def test_a_change_the_customer_ended_is_not_named(lena, clock):
+    """Only what went wrong behind their back."""
+    from backend import declarations
+    lena.at(7)
+    lena.stripe.needs_approval = True
+    click("studio")
+    form = declarations.read_form("cancel", {
+        "name": "Lena Beispiel", "email": "lena@example.com", "lang": "de",
+        "type": "ordinary", "end": "soon", "token": "t" * 20},
+        signed_in=True)
+    declarations.declare("cancel", form, LENA, via="account")
+    assert lena.order["end_reason"] == "cancelled"
+    assert orders.me_fields(LENA, None)["order"] is None
+    clock.forward(16 * 60)
+    assert orders.current("user_a") is None
+
+
 def test_past_its_time_it_is_made_unpayable(lena, clock):
     """Even if Stripe forgot to: nobody can pay it tomorrow."""
     lena.at(7)

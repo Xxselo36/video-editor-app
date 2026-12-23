@@ -915,7 +915,7 @@ def _answer(decl: dict[str, Any]) -> dict[str, Any]:
     n = decl["numbers"] or {}
     effect: dict[str, Any] = dict.fromkeys((
         "ends_at", "back", "kept", "price", "days", "month_days",
-        "currency", "later"))
+        "currency", "later", "unsure"))
     if decl["via"] == "web":
         effect["code"] = "in_mail"
     else:
@@ -1273,6 +1273,7 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         "name": about["name"] or (contract or {}).get("buyer_name"),
         "email": about["email"] or (user or {}).get("email")
         or (order or {}).get("email"),
+        "buyer": _buyer(order, contract),
         "contract": mail_texts.label(order) if order else None,
         "plan": (contract or {}).get("plan") or (order or {}).get("plan")
         or n.get("plan"),
@@ -1294,18 +1295,38 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         "handled_by": row["handled_by"], "note": row["note"]}
 
 
+def _buyer(order: dict[str, Any] | None, contract: dict[str, Any] | None
+           ) -> dict[str, Any] | None:
+    """Whose contract it is, beside the name and the address somebody typed:
+    the owner compares them before money goes back."""
+    if order is None and contract is None:
+        return None
+    return {"name": (contract or {}).get("buyer_name"),
+            "email": (contract or {}).get("buyer_email")
+            or (order or {}).get("email")}
+
+
 def _choices(row: dict[str, Any], about: dict[str, Any]
              ) -> list[dict[str, Any]]:
     """The orders withdraw_now can be about: those of the accounts the
-    declaration fits to."""
+    declaration fits to, each with its buyer and what it comes to."""
     if row["user_id"] and row["needs"] != "several":
         users = [row["user_id"]]
     else:
         typed = identity.normalize_email(about["email"] or "")
         users = _users_with(about["email"], typed) if typed else []
-    return [{"order_id": o["id"], "label": mail_texts.label(o),
-             "user_id": uid} for uid in users
-            for o in contracts.orders_of(uid) if _can_undo(o)]
+    return [_choice(o, mine, row["received_at"]) for mine in map(
+                contracts.orders_of, users) for o in mine if _can_undo(o)]
+
+
+def _choice(order: dict[str, Any], mine: list[dict[str, Any]],
+            received: float) -> dict[str, Any]:
+    contract = contracts.contract_get(order["subscription_id"])
+    return {"order_id": order["id"], "label": mail_texts.label(order),
+            "user_id": order["user_id"], "buyer": _buyer(order, contract),
+            "proposal": billing._guarded("proposal", lambda: asdict(
+                money_back(order, contract, mine, received)[0])
+                if contract is not None else None)}
 
 
 def _can_undo(order: dict[str, Any] | None) -> bool:

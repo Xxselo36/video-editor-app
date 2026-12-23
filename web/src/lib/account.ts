@@ -2,8 +2,8 @@
  * Account + billing state for the UI: GET /me (plan, media token, and what
  * the account may do and its minutes: read those through lib/access),
  * GET /billing/config (public plans/prices), the server-side project list,
- * and the checkout / portal hand-offs to Stripe (Managed Payments:
- * Stripe-hosted Checkout and the Stripe customer portal).
+ * and the way to the Stripe customer portal. Ordering, changing and ending
+ * a contract: lib/selling, which only the pages that do it load.
  *
  * All of it is inert with auth off: nothing is fetched, the hooks return
  * their "off" values and the app behaves like the anonymous beta.
@@ -23,7 +23,7 @@ import { apiError, apiFetch, backendUrl, detailCode, setMediaAccess } from "@/li
 import { LIBRARY_KEY, type LibraryEntry, type LibraryHookClip } from "@/lib/library";
 import { ACTIVE_JOBS_KEY } from "@/lib/activeJobs";
 import { JOBS_KEY, mergeStored, storedValue } from "@/lib/scopedStorage";
-import { track } from "@/lib/analytics";
+import type { ConfigSelling, MeSelling } from "@/lib/selling/types";
 
 /** Landing-page copy only ("Open beta · free" → pricing CTA). */
 export { BILLING_COPY } from "@/lib/auth";
@@ -93,16 +93,23 @@ export type MinutesBucket = {
 };
 
 /** GET /me (backend/main.py me). An older backend leaves out the fields
- *  it doesn't know: `access`, `admin` and the newer parts of `minutes`. */
-export type Me = {
+ *  it doesn't know: `access`, `admin` and the newer parts of `minutes`.
+ *  Orders and the contract (MeSelling) are there while billing is on, and
+ *  missing when the server couldn't read them. */
+export type Me = Partial<MeSelling> & {
   auth_enabled: boolean;
   user?: { id: string; email: string | null; email_verified?: boolean };
-  billing?: { enabled: boolean; enforce: boolean };
+  /** `enabled`: for this account (with a test key only its testers'). */
+  billing?: { enabled: boolean; enforce: boolean; test_mode?: boolean; reason?: string };
+  /** What the account may use now. */
   plan?: PlanId | null;
   /** Plan granted by CLEO_COMP_USERS, not by a Stripe subscription. */
   comp?: boolean;
+  /** As Stripe has it. Its plan can be another than the one that holds (paid
+   *  but not started, a booked smaller one): show `contract`. */
   subscription?: {
     status: string;
+    plan?: PlanId | null;
     renews_at?: ApiTime;
     ends_at?: ApiTime;
     test_mode?: boolean;
@@ -224,11 +231,16 @@ export type BillingPlan = {
   minutes: number;
   retention_days: number;
   price_formatted: string | null;
+  /** Cents a month (lib/selling/format fmtCents). */
+  price?: number | null;
+  currency?: string | null;
   interval: string | null;
   available: boolean;
 };
 
-export type BillingConfig = {
+/** ConfigSelling is there while billing is on; without `sale.open` nothing
+ *  can be ordered. */
+export type BillingConfig = Partial<ConfigSelling> & {
   enabled: boolean;
   enforce: boolean;
   test_mode: boolean;
@@ -253,6 +265,7 @@ export async function loadBillingConfig(): Promise<void> {
     else {
       const c = (await r.json()) as Partial<BillingConfig>;
       billingStore.set({
+        ...c,
         enabled: Boolean(c.enabled),
         enforce: Boolean(c.enforce),
         test_mode: Boolean(c.test_mode),
@@ -267,7 +280,8 @@ export async function loadBillingConfig(): Promise<void> {
   }
 }
 
-/** null while unknown (and always with auth off — no billing without accounts). */
+/** null while unknown (and always with auth off — no billing without accounts).
+ *  Whether anything is sold to this visitor: useForSale. */
 export function useBillingConfig(): BillingConfig | null {
   const c = useSyncExternalStore(billingStore.subscribe, billingStore.get, () => null);
   useEffect(() => {
@@ -280,40 +294,25 @@ export function useBillingLoadFailed(): boolean {
   return useSyncExternalStore(billingFailedStore.subscribe, billingFailedStore.get, () => false);
 }
 
+/** Are plans for sale to this visitor? null while it isn't known. With a test
+ *  key (the trial on the live server, DEPLOY.md 7.9) to its testers only: the
+ *  server tells each account in GET /me, and everybody else sees what is
+ *  there without billing. */
+export function useForSale(): boolean | null {
+  const config = useBillingConfig();
+  const { me } = useMe();
+  const { loaded, failed, signedIn } = useAuthState();
+  if (!config) return null;
+  if (!config.enabled || !config.test_mode) return config.enabled;
+  if (me) return me.billing?.enabled === true;
+  return signedIn || !(loaded || failed) ? null : false;
+}
+
 export function useBillingEnabled(): boolean {
-  return useBillingConfig()?.enabled === true;
+  return useForSale() === true;
 }
 
-// ── Checkout / portal ─────────────────────────────────────────────────
-/** Stripe-hosted Checkout (Managed Payments). Already subscribed (409)
- *  → the Stripe customer portal, where plans are switched. Navigates
- *  away on success. */
-export async function startCheckout(plan: PlanId, email?: string | null): Promise<void> {
-  track("checkout_started", { plan });
-  const r = await apiFetch("/billing/checkout", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(email ? { plan, email } : { plan }),
-  });
-  if (r.ok) {
-    const { url } = (await r.json()) as { url?: string };
-    if (!url) throw new Error("checkout: no url");
-    window.location.assign(url);
-    return;
-  }
-  const err = await apiError(r);
-  if (r.status === 409 && err.code === "already_subscribed") {
-    const d = err.detail as { portal_url?: unknown } | null;
-    if (d && typeof d.portal_url === "string" && d.portal_url) {
-      window.location.assign(d.portal_url);
-      return;
-    }
-    await openPortal();
-    return;
-  }
-  throw err;
-}
-
+// ── The customer portal ───────────────────────────────────────────────
 /** The portal URL is signed and expires — always fetch a fresh one. */
 export async function openPortal(): Promise<void> {
   const r = await apiFetch("/billing/portal");

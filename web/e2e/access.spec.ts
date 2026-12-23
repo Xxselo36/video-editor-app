@@ -601,6 +601,35 @@ test.describe("the closed beta on the pages around the app", () => {
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   });
 
+  test("while the owner tries the sale with a test key: nobody else sees a plan or a price", TAG, async ({ page, stub }) => {
+    // The public answer says that plans are sold then; GET /me says to each
+    // account whether they are for it (backend/billing.py enabled_for).
+    await stub.closedBeta();
+    let asked = 0;
+    await page.route(`${API}/billing/config`, async (route) => {
+      asked++;
+      const plans = [{ id: "pro", name: "Pro", minutes: 240, price: 2999, price_formatted: "€29.99", currency: "EUR", interval: "month", available: true }];
+      await route.fulfill({ json: { enabled: true, enforce: false, test_mode: true, plans, sale: { open: true, reason: null } } });
+    });
+    const nothingSold = async (path: string, there: Locator) => {
+      asked = 0;
+      await page.goto(path);
+      await expect(there).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => asked).toBeGreaterThan(0);
+      await expect(page.locator('a[href="/pricing"]')).toHaveCount(0);
+      await expect(page.locator("body")).not.toContainText(/29\.99|test mode|no plan yet|choose a plan/i);
+    };
+    const beta = page.getByRole("main").getByText("There are no plans to buy yet.");
+    await nothingSold("/", page.getByRole("main").getByRole("link", { name: "Sign in" }).first());
+    await nothingSold("/pricing", beta);
+    await approved(page, stub);
+    await nothingSold("/", page.locator("header").getByTestId("mock-user-button"));
+    await nothingSold("/pricing", beta);
+    await nothingSold("/app/new", card(page));
+    await nothingSold("/app/account", page.getByTestId("account-access"));
+    await expect(page.getByTestId("account-access")).toHaveAttribute("data-access", "beta");
+  });
+
   for (const [lang, terms, privacy] of [
     [
       "en",

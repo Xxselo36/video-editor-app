@@ -4,6 +4,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "@/lib/account";
 
+// The stores are read outside React here (useBillingConfig).
+vi.mock("react", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("react")>();
+  const useSyncExternalStore = <T,>(_sub: unknown, get: () => T) => get();
+  const useEffect = () => {};
+  return { ...orig, default: { ...orig, useSyncExternalStore, useEffect }, useSyncExternalStore, useEffect };
+});
+
 async function load(env: { accounts: boolean; plans?: boolean }) {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "");
@@ -30,6 +38,76 @@ describe("CLOSED_BETA", () => {
     expect(await prices({ accounts: false })).toBe(false);
     expect(await prices({ accounts: true })).toBe(false);
     expect(await prices({ accounts: true, plans: true })).toBe(true);
+  });
+});
+
+describe("GET /billing/config", () => {
+  /** What the app keeps of an answer. */
+  const kept = async (status: number, body: unknown) => {
+    const { account } = await load({ accounts: true });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { status }));
+    await account.loadBillingConfig();
+    vi.unstubAllGlobals();
+    return account.useBillingConfig();
+  };
+
+  it("while plans are sold: the sale, the notes, who sells", async () => {
+    const answer = {
+      enabled: true, enforce: false, test_mode: false,
+      plans: [{ id: "pro", name: "Pro", minutes: 240, price: 2999, currency: "EUR" }],
+      sale: { open: false, reason: "paused" },
+      notes: { pay: "Bezahlen mit Karte.", countries: "…", minutes: "…" },
+      operator: { name: "Vera Muster", address: "Musterstraße 1, 12345 Musterstadt", phone: "030 23125 000", hours: "Mo bis Fr 10 bis 12 Uhr", email: "hallo@example.com" },
+      order_hours: 24,
+    };
+    expect(await kept(200, answer)).toEqual(answer);
+  });
+
+  it("while billing is off, or for an older backend: off, and nothing to sell", async () => {
+    const off = { enabled: false, enforce: false, test_mode: false, plans: [] };
+    expect(await kept(200, { enabled: false, enforce: false })).toEqual(off);
+    expect(await kept(404, { detail: "Not Found" })).toEqual(off);
+    expect(await kept(503, {})).toBeNull();
+  });
+});
+
+describe("useForSale", () => {
+  /** What a visitor is told: the public answer, and GET /me once signed in
+   *  (null: it hasn't come). */
+  const told = async (config: { enabled: boolean; test_mode?: boolean }, who: "nobody knows" | "signed out" | { me: boolean | null }) => {
+    const { auth, account } = await load({ accounts: true });
+    vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "http://api");
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/billing/config")) return new Response(JSON.stringify(config));
+      const enabled = typeof who === "object" && who.me;
+      return new Response(JSON.stringify({ auth_enabled: true, billing: { enabled, enforce: false, test_mode: config.test_mode } }));
+    });
+    const before = account.useForSale();
+    await account.loadBillingConfig();
+    if (who !== "nobody knows") auth.publishAuthState({ loaded: true, signedIn: who !== "signed out", userId: who === "signed out" ? null : "u1" });
+    if (typeof who === "object" && who.me !== null) await account.refreshMe();
+    vi.unstubAllGlobals();
+    expect(before).toBeNull();
+    expect(account.useBillingEnabled()).toBe(account.useForSale() === true);
+    return account.useForSale();
+  };
+
+  it("with a live key the public answer holds for everybody", async () => {
+    for (const enabled of [true, false]) {
+      expect(await told({ enabled }, "nobody knows")).toBe(enabled);
+      expect(await told({ enabled }, "signed out")).toBe(enabled);
+      expect(await told({ enabled }, { me: enabled })).toBe(enabled);
+    }
+  });
+
+  it("with a test key to its testers only: everybody else sees no plans", async () => {
+    const sandbox = { enabled: true, test_mode: true };
+    expect(await told(sandbox, "nobody knows")).toBeNull();
+    expect(await told(sandbox, "signed out")).toBe(false);
+    expect(await told(sandbox, { me: null })).toBeNull();
+    expect(await told(sandbox, { me: false })).toBe(false);
+    expect(await told(sandbox, { me: true })).toBe(true);
   });
 });
 

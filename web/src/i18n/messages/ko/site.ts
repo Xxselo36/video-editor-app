@@ -33,14 +33,12 @@ export const koSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "{plan} 요금제로 변경",
   "site.pricing.unavailable": "아직 이용할 수 없어요",
   "site.pricing.redirecting": "결제 페이지를 여는 중…",
-  "site.pricing.checkoutFailed": "결제 페이지를 열 수 없어요. 잠시 후 다시 시도해 주세요.",
   "site.pricing.loadFailed": "요금제를 불러올 수 없어요. 잠시 후 다시 시도해 주세요.",
   "site.pricing.minutesHint":
     "이용 시간은 업로드한 영상의 길이로 계산돼요. 사용하지 않은 시간은 다음 달로 이월되지 않아요.",
   "site.pricing.vatNote":
     "가격에는 부가세가 포함돼 있어요. 결제는 저희 Merchant of Record인 Link(Stripe 계열사)가 처리해요 — 요금 청구, 부가세 처리, 청구서 발송도 Link가 맡아요.",
   "site.pricing.testMode": "테스트 모드 — 실제 결제 없음",
-  "site.pricing.testersOnly": "아직 플랜을 구매할 수 없습니다. 결제가 테스트 모드이며 초대된 테스터만 이용할 수 있습니다.",
   "site.pricing.betaTitle": "비공개 베타",
   "site.pricing.betaBody": "아직 구매할 수 있는 요금제가 없어요.",
 

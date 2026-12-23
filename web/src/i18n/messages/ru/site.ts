@@ -34,14 +34,12 @@ export const ruSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "Перейти на {plan}",
   "site.pricing.unavailable": "Пока недоступно",
   "site.pricing.redirecting": "Открываем оплату…",
-  "site.pricing.checkoutFailed": "Не удалось открыть оплату. Попробуй ещё раз через минуту.",
   "site.pricing.loadFailed": "Не удалось загрузить тарифы. Попробуй ещё раз через минуту.",
   "site.pricing.minutesHint":
     "Минуты считаются по длительности загруженных видео. Неиспользованные минуты не переносятся на следующий месяц.",
   "site.pricing.vatNote":
     "Цены указаны с НДС. Платежи обрабатывает Link (компания Stripe) — наш Merchant of Record: он списывает оплату, уплачивает НДС и присылает тебе счета.",
   "site.pricing.testMode": "Тестовый режим — без реальных платежей",
-  "site.pricing.testersOnly": "Тарифы пока нельзя купить — оплата в тестовом режиме, только для приглашённых тестировщиков.",
   "site.pricing.betaTitle": "Закрытая бета",
   "site.pricing.betaBody": "Тарифов в продаже пока нет.",
 

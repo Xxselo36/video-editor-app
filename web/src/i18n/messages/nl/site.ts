@@ -34,14 +34,12 @@ export const nlSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "Overstappen naar {plan}",
   "site.pricing.unavailable": "Nog niet beschikbaar",
   "site.pricing.redirecting": "Afrekenen wordt geopend…",
-  "site.pricing.checkoutFailed": "Afrekenen kon niet worden geopend. Probeer het straks nog eens.",
   "site.pricing.loadFailed": "De abonnementen konden niet worden geladen. Probeer het straks nog eens.",
   "site.pricing.minutesHint":
     "Minuten tellen de lengte van de video's die je uploadt. Ongebruikte minuten schuiven niet door naar de volgende maand.",
   "site.pricing.vatNote":
     "Prijzen zijn inclusief btw. Link (een bedrijf van Stripe) is onze Merchant of Record: Link brengt de kosten in rekening, regelt de btw en stuurt je facturen.",
   "site.pricing.testMode": "Testmodus — geen echte betalingen",
-  "site.pricing.testersOnly": "Abonnementen zijn nog niet te koop — de checkout staat in testmodus, alleen voor uitgenodigde testers.",
   "site.pricing.betaTitle": "Gesloten bèta",
   "site.pricing.betaBody": "Er zijn nog geen abonnementen te koop.",
 

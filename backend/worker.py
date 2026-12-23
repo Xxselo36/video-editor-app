@@ -806,7 +806,8 @@ def _length_gate(ctx: Attempt, job: Any, input_path: str,
                                           email=email, enforce=enforce)
                 except accounts.SubscriptionRequired:
                     # no_access (subscription_required with billing on)
-                    raise AnalysisRefused(access.no_access_code())
+                    raise AnalysisRefused(
+                        access.no_access_code(job.owner_id))
                 except accounts.QuotaExceeded as e:
                     raise AnalysisRefused(
                         "quota_exceeded",

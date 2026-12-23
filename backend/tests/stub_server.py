@@ -130,9 +130,53 @@ Test API (only this script registers it; never part of the backend):
                             → also {"phase2": {env, cleared, seeded}};
                             placeholder addresses only (example.com, .test,
                             …), 400 for anything else (nothing applied).
-                            For the whole process: a suite that changes
-                            these runs alone (web/e2e/support/fixtures.ts
-                            sees to it, and resets them after each test).
+                            Selling (stub_selling.py; needs --auth):
+                            {"selling": {
+                              "on": true (a live key and everything else a
+                                    deployment needs to sell) | "sandbox" (a
+                                    test key: only CLEO_BILLING_TESTERS may
+                                    order) | false (billing off again),
+                              "env": {CLEO_SALE_PAUSED, CLEO_BILLING_ENFORCE,
+                                    … (_SELLING_ENV): value | null; another
+                                    CLEO_OPERATOR_HOURS is another order page
+                                    than the one that is open (409
+                                    texts_changed); and null for one the sale
+                                    needs (_SALE_NEEDS): without
+                                    CLEO_OPERATOR_PHONE it is closed, reason
+                                    "operator", without RESEND_API_KEY
+                                    "mail", without STRIPE_PRICE_PRO that
+                                    plan is},
+                              "stripe": {down, offline (true: no call gets an
+                                    answer), needs_approval (a bigger plan
+                                    waits for the bank), card_declined,
+                                    refund_status: "succeeded" | "pending" |
+                                    "failed", refuse: {"POST /v1/refunds":
+                                    500, …}: a part of such a call → its
+                                    status, {} none},
+                              "mail": {down, offline, refuse: [422,
+                                    "validation_error"] | null},
+                              "customers": [{id, state, plan: "pro", days}]
+                                    (stub_selling.STATES: open, paid, active,
+                                    ending, unpaid, smaller, asking, changed,
+                                    credited, withdrawn, former; ordered
+                                    `days` ago, 0 to 27, where it isn't the
+                                    state that says when; the account's
+                                    address is <id>@example.com),
+                              "cases": [kinds] | "all": rows for the owner's
+                                    list, one of each kind (declarations.
+                                    NEEDS)}}
+                            Customers and cases come about while everything
+                            works; env, stripe and mail hold from then on.
+                            → also {"selling": {on: "live" | "sandbox" |
+                            null, sale: why it is closed, customers: {id:
+                            their newest order's id}, cases: {kind: id}}}.
+                            {"reset": true} ends it, too: billing off, no
+                            orders, contracts, declarations, refunds, mails
+                            or credits, both services as new.
+                            Phase 2 and selling hold for the whole process: a
+                            suite that changes them runs alone
+                            (web/e2e/support/fixtures.ts sees to it, and
+                            resets them after each test).
   GET  /_test/job/{id}      the job with internals (keys, owner, sizes)
   GET  /_test/media/{name}  a stub clip for uploads: grid.mp4,
                             speech.mp4, speech_land.mp4, long.webm (31 min),
@@ -142,7 +186,34 @@ Test API (only this script registers it; never part of the backend):
                             (no_video), silent.mp4 (no_audio), short.mp4
                             (video_too_short)
   GET  /_test/info          mode, R2 endpoint, seeds, phase2 {access_gate,
-                            cost_guard, owner_configured}
+                            cost_guard, owner_configured}, selling {on, sale}
+  POST /_test/loop          {"ahead_s": 0} one round of the contracts' minute
+                            loop (no thread runs it here), as if that many
+                            seconds had gone by: 60 sends the mails that
+                            wait, 90000 ends an unpaid order
+  GET  /_test/mails         ?to=<address>: the mails that went out, oldest
+                            first [{id, to, subject, text, html, attachments:
+                            [{name, size, sha256}]}]
+  GET  /_test/customer/{id} an account as we and as Stripe have it: {plan:
+                            what it may use now, orders: [{id, kind, state,
+                            plan, end_reason}], stripe: [{status, plan,
+                            ends_at, paid, back}]} (cents)
+  /_test/stripe/…           pages in the place of Stripe's; the addresses the
+                            server gives out lead there. Their buttons are
+                            data-testid stripe-<do>:
+                              pay/{session}: pay, bank (it asks first: then
+                                pay or unproven), refused, back; paid, it
+                                goes to the address the server named
+                              invoice/{n}: approve, unproven, expire (a
+                                change of plan the bank asks about)
+                              portal/{customer}: cancel, keep, settle (the
+                                month whose payment failed), back
+                            What happens there or in a seed is told the
+                            webhook at once; what the server did at Stripe by
+                            itself with the next of these or the loop.
+                            All of these and /_test/config first wait until
+                            the server has done what it does after an answer
+                            (mails, what Stripe hears of a cancellation).
   GET  /_test/uploads       (R2 mode) open multipart uploads + objects
 
 Run from the repo root (web: NEXT_PUBLIC_BACKEND_URL=http://localhost:8501):
@@ -154,7 +225,8 @@ Run from the repo root (web: NEXT_PUBLIC_BACKEND_URL=http://localhost:8501):
                  # port (CLEO_UPLOAD_MODE=multipart, CLEO_PROXY_VIDEO=1);
                  # CORS by the bucket's rules only, as R2 answers it
 
-Needs the backend requirements (+ moto for --r2), ffmpeg and espeak-ng.
+Needs the backend requirements (+ moto for --r2; httpx, which comes with
+them), ffmpeg and espeak-ng.
 """
 from __future__ import annotations
 
@@ -248,18 +320,32 @@ _PHASE2_ENV = frozenset({
     "CLEO_STORAGE_RULE", "CLEO_EDIT_DAYS", "CLEO_KEEP_DAYS"})
 
 
+# Selling (stub_selling.py): what a test may set, and what it may only take
+# away again. Also dropped from the developer's environment.
+_SELLING_ENV = frozenset({
+    "CLEO_SALE_PAUSED", "CLEO_REORDER_PAUSE_DAYS", "CLEO_BILLING_ENFORCE",
+    "CLEO_BILLING_TESTERS", "CLEO_CONTRACT_NOTICE_TO",
+    "CLEO_MAX_MINUTES_LIGHT", "CLEO_OPERATOR_HOURS"})
+_SALE_NEEDS = frozenset({
+    "RESEND_API_KEY", "CLEO_MAIL_FROM", "STRIPE_PRICE_STARTER",
+    "STRIPE_PRICE_PRO", "STRIPE_PRICE_STUDIO", "CLEO_OPERATOR_NAME",
+    "CLEO_OPERATOR_STREET", "CLEO_OPERATOR_CITY", "CLEO_OPERATOR_PHONE",
+    "CLEO_OPERATOR_EMAIL"})
+
+
 def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
     """Environment of a throwaway deployment — before backend.* is imported."""
     for k in list(os.environ):
         # STRIPE_*: a developer's own keys (or .env) must not switch
         # billing on in the e2e runs; _PHASE2_ENV: nor the access gate,
-        # the cost guard or an owner.
+        # the cost guard or an owner; _SELLING_ENV: nor may a sale go by
+        # their settings, or a mail out through their key.
         if (k.startswith(("R2_", "MODAL_", "ANTHROPIC", "GROQ", "CLERK_",
                           "STRIPE_", "LEMONSQUEEZY_"))
                 or k in ("DATABASE_URL", "CLEO_DB_BACKEND", "CLEO_MEDIA_BACKEND",
                          "CLEO_UPLOAD_MODE", "CLEO_MEDIA_ROOT", "CLEO_ENV",
-                         "CLEO_ADMIN_TOKEN", "CLEO_BILLING_ENFORCE", "CLEO_COMP_USERS")
-                or k in _PHASE2_ENV):
+                         "CLEO_ADMIN_TOKEN", "CLEO_COMP_USERS")
+                or k in _PHASE2_ENV | _SELLING_ENV | _SALE_NEEDS):
             del os.environ[k]
     origins = {args.web_origin, args.web_origin.replace("://localhost", "://127.0.0.1")}
     os.environ.update({
@@ -343,6 +429,13 @@ def _number(entry: dict, name: str, default: float | None = None) -> float | Non
     return float(value)
 
 
+def _object(values: dict, name: str) -> dict[str, Any]:
+    value = values.get(name) or {}
+    if not isinstance(value, dict):
+        raise ConfigError(f"{name} must be an object")
+    return dict(value)
+
+
 def _entries(values: dict, name: str) -> list[dict]:
     items = values.get(name) or []
     if not isinstance(items, list) or not all(isinstance(e, dict) for e in items):
@@ -371,11 +464,8 @@ def _check_phase2(values: dict) -> dict[str, Any]:
     reset = values.get("reset", False)
     if not isinstance(reset, bool):
         raise ConfigError("reset must be true or false")
-    env = values.get("env") or {}
-    if not isinstance(env, dict):
-        raise ConfigError("env must be an object")
     changes: list[tuple[str, str | None]] = []
-    for name, value in env.items():
+    for name, value in _object(values, "env").items():
         if name not in _PHASE2_ENV:
             raise ConfigError(f"env {name!r} is not a phase 2 setting the suites may set")
         if value is not None and (isinstance(value, bool)
@@ -581,6 +671,110 @@ def phase2_info() -> dict[str, Any]:
     from backend import access, guard, identity
     return {"access_gate": access.gate(), "cost_guard": guard.mode(),
             "owner_configured": bool(identity.owner_emails())}
+
+
+def _is_flag(value: Any) -> bool:
+    return isinstance(value, bool)
+
+
+# How the two services may be told to behave (fakes.FakeStripe, FakeMail).
+_STRIPE_KNOBS = {
+    "down": _is_flag, "offline": _is_flag, "needs_approval": _is_flag,
+    "card_declined": _is_flag,
+    "refund_status": lambda v: v in ("succeeded", "pending", "failed"),
+    "refuse": lambda v: isinstance(v, dict) and all(
+        type(status) is int for status in v.values())}
+_MAIL_KNOBS = {
+    "down": _is_flag, "offline": _is_flag,
+    "refuse": lambda v: v is None or (
+        isinstance(v, list) and [type(x) for x in v] == [int, str])}
+
+
+def _check_selling(values: dict) -> dict[str, Any] | None:
+    """The "selling" part of a POST /_test/config body, checked, as
+    stub_selling.Selling.apply takes it; None without one. Raises
+    ConfigError."""
+    import stub_selling
+    from backend import accounts, auth, billing, contracts, declarations, mailer
+    if "selling" not in values:
+        return None
+    raw = values["selling"]
+    names = ("on", "env", "stripe", "mail", "customers", "cases")
+    if not isinstance(raw, dict) or set(raw) - set(names):
+        raise ConfigError(f"selling: an object of {', '.join(names)}")
+    on = raw.get("on")
+    if on not in (None, True, False, "sandbox") or type(on) is int:
+        raise ConfigError('selling.on: true, "sandbox" or false')
+    if on and not auth.auth_enabled():
+        raise ConfigError("selling needs accounts: start the stub with --auth")
+    if not on and set(raw) - {"on"} and (
+            on is False or values.get("reset") or not billing.enabled()):
+        raise ConfigError('selling: only with "on": true')
+    env: list[tuple[str, str | None]] = []
+    for name, value in _object(raw, "env").items():
+        if name not in _SELLING_ENV | _SALE_NEEDS or (
+                value is not None and name in _SALE_NEEDS):
+            raise ConfigError(f"selling.env {name!r}: not a setting the suites "
+                              "may set (one the sale needs only to null)")
+        for part in str(value or "").split(","):
+            if "@" in part:
+                _address(part, f"an address in {name}")
+        env.append((name, None if value is None else str(value)))
+    knobs = {}
+    for fake, known in (("stripe", _STRIPE_KNOBS), ("mail", _MAIL_KNOBS)):
+        knobs[fake] = _object(raw, fake)
+        for name, value in knobs[fake].items():
+            if name not in known or not known[name](value):
+                raise ConfigError(f"selling.{fake}.{name}: one of "
+                                  f"{', '.join(known)}, as the header says")
+    if "refuse" in knobs["stripe"]:
+        knobs["stripe"]["_refuse"] = knobs["stripe"].pop("refuse")
+    customers: list[dict[str, Any]] = []
+    for e in _entries(raw, "customers"):
+        state, plan = e.get("state"), e.get("plan", "pro")
+        c = {"id": _account_id(e.get("id"), "selling.customers[].id"),
+             "state": state, "plan": plan, "days": _number(e, "days")}
+        if state not in stub_selling.STATES or plan not in accounts.PLAN_ORDER:
+            raise ConfigError("selling.customers[]: state one of "
+                              f"{', '.join(stub_selling.STATES)}; plan one of "
+                              f"{', '.join(accounts.PLAN_ORDER)}")
+        if c["days"] is not None and (stub_selling.STATES[state] is None
+                                      or c["days"] >= 28):
+            raise ConfigError("selling.customers[].days: 0 to 27, for "
+                              + ", ".join(k for k, v in stub_selling.STATES.items()
+                                          if v is not None))
+        if plan not in stub_selling.PLANS_FOR.get(state, accounts.PLAN_ORDER):
+            raise ConfigError(f"selling.customers[]: nobody on {plan} can be {state}")
+        if (mailer.address(f"{c['id']}@example.com") is None
+                or c["id"] in [o["id"] for o in customers]
+                or (contracts.orders_of(c["id"]) and not values.get("reset"))):
+            raise ConfigError("selling.customers[].id: a new account, the first "
+                              "part of an address")
+        customers.append(c)
+    cases = raw.get("cases") or []
+    if cases == "all":
+        cases = declarations.NEEDS
+    elif not isinstance(cases, list) or any(
+            c not in declarations.NEEDS for c in cases):
+        raise ConfigError(f'selling.cases: "all" or of {", ".join(declarations.NEEDS)}')
+    return {"on": on, "env": env, **knobs, "customers": customers,
+            "cases": list(dict.fromkeys(cases))}
+
+
+def apply_config(values: dict, selling: Any) -> dict[str, Any]:
+    """The parts of a POST /_test/config body that hold for the whole
+    process: phase 2 (phase2_config) and selling (stub_selling.Selling
+    `selling`). Checked whole first (ConfigError: nothing applied); what
+    ends comes before what begins."""
+    _check_phase2(values)
+    sell = _check_selling(values)
+    if values.get("reset"):
+        selling.reset()
+    elif sell is not None and sell["on"] is False:
+        selling.switch_off()
+    phase2 = phase2_config(values)
+    return {"phase2": phase2, "selling": selling.info() if sell is None
+            else selling.apply(sell)}
 
 
 def _start_moto(web_origins: list[str]) -> tuple[Any, str, Any]:
@@ -1312,6 +1506,9 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
 
     # ── test API ──────────────────────────────────────────────────────
     app = M.app
+    import stub_selling
+    selling = stub_selling.Selling(args.web_origin, f"http://localhost:{args.port}")
+    selling.routes(app)
 
     @app.post("/_test/seed/{name}")
     def _test_seed(name: str, opts: dict = Body(default={})):
@@ -1321,14 +1518,14 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
     def _test_config(values: dict = Body(default={})):
         values = values or {}
         try:
-            phase2 = phase2_config(values)   # checked whole first: nothing on a 400
+            whole = apply_config(values, selling)   # checked first: nothing on a 400
         except ConfigError as e:
             raise HTTPException(400, f"stub: {e}")
         if "analysis_seconds" in values:
             CONFIG["analysis_seconds"] = float(values["analysis_seconds"])
         for fname, v in (values.get("by_filename") or {}).items():
             CONFIG["by_filename"][fname] = dict(v or {})
-        return {**CONFIG, "phase2": phase2}
+        return {**CONFIG, **whole}
 
     @app.get("/_test/job/{job_id}")
     def _test_job(job_id: str):
@@ -1368,7 +1565,7 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
     def _test_info():
         return {"auth_test": args.auth, "r2": args.r2, "r2_endpoint": r2_endpoint,
                 "web_origins": web_origins, "speech": speech_state["ok"], "seeds": SEED_NAMES,
-                "phase2": phase2_info()}
+                "phase2": phase2_info(), "selling": selling.info()}
 
     if args.r2:
         @app.get("/_test/uploads")

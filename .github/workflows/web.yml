@@ -3,8 +3,9 @@ name: Web
 # Checks of the web app (web/) on every change to it (UX1, PLAN_TECH §3):
 #   checks  npm ci → typecheck → lint → vitest → i18n check
 #   caption-fonts  scripts/build-caption-fonts.py --check → font-coverage.py
-#   e2e     next build → bundle budget (desktop, editor-v2, auth-v2) → Playwright
-#           against the stub backend (backend/tests/stub_server.py), in parallel:
+#   e2e     next build → bundle budget (desktop, editor-v2, auth-v2, selling) →
+#           Playwright against the stub backend (backend/tests/stub_server.py),
+#           in parallel:
 #             desktop  Chromium 1440×900, anonymous beta
 #             pixel7   mobile emulation, anonymous beta
 #             auth     test auth (NEXT_PUBLIC_AUTH_TEST / CLEO_AUTH_TEST),
@@ -22,6 +23,10 @@ name: Web
 #                      change settings of the whole stub)
 #             auth-iphone  the same on WebKit as an iPhone: those that are
 #                      tagged @safari too
+#             selling  the default build with accounts on and plans for sale
+#                      (NEXT_PUBLIC_BILLING_ENABLED): the @selling suites on
+#                      desktop + pixel7, those tagged @safari too on WebKit
+#                      as an iPhone, one test at a time
 # Nightly (and "Run workflow" with nightly ticked):
 #             webkit   the anonymous suites on WebKit (required for release
 #                      from UX18)
@@ -47,7 +52,18 @@ on:
       # what the closed beta's screens and the owner's dashboard read (GET
       # /me, the /admin routes); unit tests hold their codes against ours
       - 'backend/access.py'
-      - 'backend/admin_api.py'
+      - 'backend/admin_*.py'
+      # what the selling pages read, held against ours the same way, and how
+      # the stub sells
+      - 'backend/billing.py'
+      - 'backend/orders*.py'
+      - 'backend/change_api.py'
+      - 'backend/plan_change.py'
+      - 'backend/contract*.py'
+      - 'backend/declarations.py'
+      - 'backend/operator_data.py'
+      - 'backend/tests/stub_selling.py'
+      - 'backend/tests/fakes.py'
       # the job CJK subset the caption parity suite makes (UT4)
       - 'backend/font_subset.py'
       - 'backend/font_metrics.py'
@@ -69,7 +85,18 @@ on:
       # what the closed beta's screens and the owner's dashboard read (GET
       # /me, the /admin routes); unit tests hold their codes against ours
       - 'backend/access.py'
-      - 'backend/admin_api.py'
+      - 'backend/admin_*.py'
+      # what the selling pages read, held against ours the same way, and how
+      # the stub sells
+      - 'backend/billing.py'
+      - 'backend/orders*.py'
+      - 'backend/change_api.py'
+      - 'backend/plan_change.py'
+      - 'backend/contract*.py'
+      - 'backend/declarations.py'
+      - 'backend/operator_data.py'
+      - 'backend/tests/stub_selling.py'
+      - 'backend/tests/fakes.py'
       # the job CJK subset the caption parity suite makes (UT4)
       - 'backend/font_subset.py'
       - 'backend/font_metrics.py'
@@ -268,10 +295,19 @@ jobs:
             projects: --project=iphone-auth
             editor_v2: '1'
             browsers: webkit
+          # Accounts on and plans for sale: the @selling suites, one worker
+          # too. The iPhone runs in the same entry: its few tests are shorter
+          # than the setup and the build of an entry of their own.
+          - name: selling
+            mode: selling
+            projects: --project=desktop --project=pixel7 --project=iphone-selling
+            editor_v2: '1'
+            browsers: chromium webkit
     env:
       E2E_MODE: ${{ matrix.mode }}
       E2E_WEB: start
-      NEXT_PUBLIC_AUTH_TEST: ${{ matrix.mode == 'auth' && '1' || '' }}
+      NEXT_PUBLIC_AUTH_TEST: ${{ (matrix.mode == 'auth' || matrix.mode == 'selling') && '1' || '' }}
+      NEXT_PUBLIC_BILLING_ENABLED: ${{ matrix.mode == 'selling' && '1' || '' }}
       # Empty for the editor-v2-* entries: the default (v2) build.
       NEXT_PUBLIC_EDITOR_V2: ${{ matrix.build_flag || '' }}
       E2E_EDITOR_V2: ${{ matrix.editor_v2 || '' }}
@@ -289,9 +325,9 @@ jobs:
         run: npm run build
       # First-load JS per route, gzipped (scripts/bundle-budget.mjs; /app
       # ≤ 200 KB). Once per build flavour: the v1 (optin) build, the
-      # default (v2) build, and that one with accounts on.
+      # default (v2) build, that one with accounts on, and with plans for sale.
       - name: Bundle budget
-        if: matrix.name == 'desktop' || matrix.name == 'editor-v2-1' || matrix.name == 'auth-v2'
+        if: matrix.name == 'desktop' || matrix.name == 'editor-v2-1' || matrix.name == 'auth-v2' || matrix.name == 'selling'
         run: npm run bundle:budget
       - name: Playwright
         run: npx playwright test ${{ matrix.projects }} ${{ matrix.args }}

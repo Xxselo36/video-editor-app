@@ -9,14 +9,17 @@ Needs ffmpeg (the grid clip); not espeak-ng.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -52,6 +55,20 @@ class Api:
         status, _, raw = self.call(method, path, body, **kw)
         assert status == 200, f"{method} {path}: {status} {raw[:400]!r}"
         return json.loads(raw)
+
+    def press(self, page: str, do: str, **fields: str) -> tuple[int, str | None, str]:
+        """A button on one of the stub's pages in Stripe's place: (status,
+        where it sends the browser, the page)."""
+        class Stay(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a):
+                return None
+        req = urllib.request.Request(page, data=urllib.parse.urlencode(
+            {"do": do, **fields}).encode())
+        try:
+            with urllib.request.build_opener(Stay).open(req, timeout=60) as r:
+                return r.status, None, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers["Location"], e.read().decode()
 
     def wait_status(self, job_id: str, want: str, timeout: float = 90) -> dict:
         end = time.monotonic() + timeout
@@ -798,3 +815,304 @@ def test_phase2_config_over_http(tmp_path):
         assert api.json("GET", "/admin/beta", headers=owner)["emails"] == []
         log = (tmp_path / "stub.log").read_text()
         assert "[stub] phase 2:" in log and "@" not in log
+
+
+# ── selling at run time (POST /_test/config "selling") ───────────────
+
+
+@pytest.fixture
+def sells(saved_env, monkeypatch):
+    """stub_selling.Selling in this process, with test auth; what it puts in
+    the place of the server's own is gone after the test."""
+    import stub_selling
+    for module, name in stub_selling.PATCHED:
+        monkeypatch.setattr(module, name, getattr(module, name))
+    os.environ["CLEO_AUTH_TEST"] = "1"
+    return stub_selling.Selling("http://localhost:3999", "http://localhost:8999")
+
+
+def _sell(sells, reset: bool = False, **selling) -> dict:
+    import stub_server
+    return stub_server.apply_config({"reset": reset, "selling": selling}, sells)["selling"]
+
+
+def _signed_in(user: str) -> dict[str, str]:
+    return {"X-Test-User": f"{user};email={user}@example.com"}
+
+
+def test_selling_on_is_a_deployment_that_may_sell(sells):
+    """on: every plan can be ordered, with a live key or a test one; a
+    setting taken away closes the sale for the reason the server names; off
+    leaves every setting as it was."""
+    from backend import accounts, billing, orders, terms_text
+    was = dict(os.environ)
+    assert _sell(sells, on=True) == {"on": "live", "sale": None, "customers": {}, "cases": {}}
+    assert [orders.sale_problem(p) for p in accounts.PLAN_ORDER] == [None] * 3
+    assert accounts.test_mode() is False
+    for name, reason in (("CLEO_OPERATOR_PHONE", "operator"), ("RESEND_API_KEY", "mail")):
+        assert _sell(sells, on=True, env={name: None})["sale"] == reason
+    assert _sell(sells, on=True, env={"CLEO_SALE_PAUSED": 1})["sale"] == "paused"
+    _sell(sells, env={"CLEO_SALE_PAUSED": None, "STRIPE_PRICE_PRO": None})
+    assert set(billing.prices()) == {"starter", "studio"}
+    assert _sell(sells, on="sandbox")["on"] == "sandbox" and accounts.test_mode()
+    assert _sell(sells, on=False) == {"on": None, "sale": None, "customers": {}, "cases": {}}
+    assert dict(os.environ) == was and terms_text.unfinished()
+
+
+@pytest.mark.parametrize("bad", [
+    True, {"on": "test"}, {"on": 1}, {"off": True}, {"on": False, "cases": "all"},
+    {"on": True, "env": ["CLEO_SALE_PAUSED"]},
+    {"on": True, "env": {"CLEO_ACCESS_GATE": "on"}},
+    {"on": True, "env": {"RESEND_API_KEY": "re_real"}},
+    {"on": True, "env": {"CLEO_CONTRACT_NOTICE_TO": "some_one@gmail.com"}},
+    {"on": True, "stripe": {"slow": True}}, {"on": True, "stripe": {"down": "yes"}},
+    {"on": True, "stripe": {"refuse": {"/v1/refunds": "500"}}},
+    {"on": True, "mail": {"refuse": [422]}},
+    {"on": True, "customers": [{"id": "lena", "state": "happy"}]},
+    {"on": True, "customers": [{"id": "lena", "state": "active", "plan": "gold"}]},
+    {"on": True, "customers": [{"id": "lena", "state": "active", "days": 28}]},
+    {"on": True, "customers": [{"id": "lena", "state": "open", "days": 1}]},
+    {"on": True, "customers": [{"id": "lena", "state": "asking", "plan": "studio"}]},
+    {"on": True, "customers": [{"id": "a@b", "state": "active"}]},
+    {"on": True, "customers": [{"id": "lena", "state": "active"},
+                               {"id": "lena", "state": "open"}]},
+    {"on": True, "cases": ["late", "early"]}])
+def test_selling_refuses_what_it_does_not_know(sells, bad):
+    """Checked whole first: nothing of a refused body is applied, the closed
+    beta's part of it neither."""
+    import stub_server
+    from backend import access, billing
+    with pytest.raises(stub_server.ConfigError):
+        stub_server.apply_config({"env": {"CLEO_ACCESS_GATE": "on"}, "selling": bad}, sells)
+    assert not billing.enabled() and access.gate() == "off"
+
+
+def test_selling_needs_accounts(sells):
+    import stub_server
+    del os.environ["CLEO_AUTH_TEST"]
+    with pytest.raises(stub_server.ConfigError, match="--auth"):
+        _sell(sells, on=True)
+    with pytest.raises(stub_server.ConfigError, match='"on": true'):
+        _sell(sells, cases=["late"])
+
+
+def test_a_look_waits_for_what_comes_after_the_answer(sells):
+    """The server answers first and sends mails and tells Stripe then: who
+    asks for the mails or the books must not be faster than that."""
+    from starlette.background import BackgroundTask
+    for look in (sells.mails, lambda: sells.books("nobody"), sells.hear, sells.reset):
+        sent: list[bool] = []
+
+        def late() -> None:
+            time.sleep(0.2)
+            sent.append(True)
+        task = BackgroundTask(late)
+        threading.Thread(target=lambda t=task: asyncio.run(t())).start()
+        look()
+        assert sent
+
+
+# state → (the open order's state, the contract's status, orders that can be
+# withdrawn, the plan it may use, minutes left: "carried" with what was used
+# beyond the seven days of the old plan)
+SEEN = {
+    "open": ("open", None, 0, None, None),
+    "paid": ("paid", "active", 1, None, None),
+    "active": (None, "active", 1, "pro", 176),
+    "ending": (None, "ending", 0, "pro", 176),
+    "unpaid": (None, "unpaid", 0, "pro", 176),
+    "smaller": (None, "active", 2, "pro", 176),
+    "asking": ("open", "active", 1, "pro", 176),
+    "changed": (None, "active", 2, "studio", "carried"),
+    "credited": (None, "active", 1, "pro", 176),
+    "withdrawn": (None, None, 0, None, None),
+    "former": (None, None, 0, None, None),
+}
+
+
+def test_customers_in_every_state(sells, client, capsys):
+    """What GET /me says of each, the page of a change where one is blocked,
+    and the money at Stripe."""
+    import stub_selling
+    from backend import accounts, contract_math, contracts, plan_change
+    from fastapi import HTTPException
+    got = _sell(sells, on=True, customers=[
+        {"id": f"e2e_{state}", "state": state} for state in stub_selling.STATES])
+
+    def month_of(user: str) -> int:     # 28 to 31 days: when the test runs
+        first = contracts.orders_of(user)[-1]["ordered_at"]
+        return contract_math.month_days(first, accounts.add_months(first, 1))
+
+    carried = 64 - contract_math.fair_minutes(240, 7, month_of("e2e_changed"))
+    assert set(SEEN) == set(stub_selling.STATES)
+    for state, (order, status, withdraw, plan, minutes) in SEEN.items():
+        minutes = 630 - carried if minutes == "carried" else minutes
+        me = client.get("/me", headers=_signed_in(f"e2e_{state}")).json()
+        contract = me["contract"] or {"withdraw": []}
+        assert ((me["order"] or {}).get("state"), contract.get("status"),
+                len(contract["withdraw"]), sells.books(f"e2e_{state}")["plan"],
+                me["minutes"] and me["minutes"]["remaining"]) == (
+            order, status, withdraw, plan, minutes), state
+        assert me["legal_buttons"] is True
+        newest = sells.books(f"e2e_{state}")["orders"][0]
+        assert newest["id"] == got["customers"][f"e2e_{state}"], state
+    for state, reason in (("ending", "ending"), ("unpaid", "unpaid"), ("asking", "pending"),
+                          ("paid", "waiting"), ("credited", "credited")):
+        with pytest.raises(HTTPException) as e:
+            plan_change.page(sells._account(f"e2e_{state}", f"e2e_{state}@example.com"), "studio")
+        assert e.value.detail["reason"] == reason
+    kept = contract_math.share_cents(2999, 3, month_of("e2e_withdrawn"))
+    assert sells.books("e2e_withdrawn")["stripe"] == [{
+        "status": "canceled", "ends_at": None, "plan": "pro", "paid": 2999, "back": 2999 - kept}]
+    # Too late to withdraw, and the right to for the last time.
+    _sell(sells, customers=[{"id": "e2e_old", "state": "active", "days": 20},
+                            {"id": "e2e_new", "state": "active", "days": 14, "plan": "studio"}])
+    assert client.get("/me", headers=_signed_in("e2e_old")).json()["contract"]["withdraw"] == []
+    me = client.get("/me", headers=_signed_in("e2e_new")).json()
+    assert (me["contract"]["plan"], len(me["contract"]["withdraw"])) == ("studio", 1)
+    assert "@" not in capsys.readouterr().out
+
+
+def test_a_case_of_every_kind(sells, client):
+    """The owner's list with one row of each, with the buttons it has; asked
+    for again it stays as it is."""
+    from backend import declarations
+    os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
+    cases = _sell(sells, on=True, cases="all")["cases"]
+    owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+    rows = client.get("/admin/contracts", headers=owner).json()["cases"]
+    assert {r["needs"]: r["id"] for r in rows} == cases
+    assert len(rows) == len(declarations.NEEDS) == len(cases)
+    assert {r["needs"]: r["actions"][0] for r in rows if len(r["actions"]) > 1} == {
+        **dict.fromkeys(("signed_out", "late", "after_change", "several", "no_contract"),
+                        "withdraw_now"),
+        **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost"), "end_now"),
+        **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"),
+                        "retry"), "change_withdrawn": "undo_change"}
+    several = next(r for r in rows if r["needs"] == "several")
+    assert len({o["user_id"] for o in several["orders"]}) == 2
+    assert _sell(sells, cases=["late", "price_wrong"])["cases"] == {
+        k: cases[k] for k in ("late", "price_wrong")}
+    # Everything works again: what failed goes through at the second try.
+    for kind in ("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"):
+        r = client.post("/admin/contracts/act", headers=owner,
+                        json={"id": cases[kind], "action": "retry"})
+        assert r.status_code == 200 and r.json()["handled_at"], (kind, r.text)
+    assert sells.books("case_mail_failed")["plan"] == "pro"
+
+
+def test_selling_reset_is_the_stub_as_it_started(sells):
+    import stub_server
+    from backend import accounts, billing, contracts
+    was = dict(os.environ)
+    _sell(sells, on=True, stripe={"needs_approval": True}, mail={"refuse": [422, "x"]},
+          customers=[{"id": "e2e_a", "state": "changed"}, {"id": "e2e_b", "state": "paid"}],
+          cases=["charged_after_end"])
+    contracts.credit_add("e2e_a", 60, period="now", reason="x", created_by="stub")
+    stub_server.apply_config({"reset": True}, sells)
+    assert dict(os.environ) == was and not billing.enabled()
+    for table in (*contracts.COLUMNS, "subscriptions", "billing_events", "users", "usage"):
+        assert accounts._read(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"] == 0, table
+    assert not (sells.stripe.subs or sells.stripe.calls or sells.mails())
+    # The same accounts can order again.
+    _sell(sells, on=True, customers=[{"id": "e2e_a", "state": "active"}])
+    assert sells.books("e2e_a")["stripe"][0]["paid"] == 2999
+
+
+def test_selling_over_http(tmp_path):
+    """The stub as the browser suites run it: ordered, paid on its page in
+    Stripe's place, the contract mail, the plan, a bigger one the bank asks
+    about, the portal, the mail service down for a while; then the clean
+    slate. Its log carries no address."""
+    with _running_stub(tmp_path, "--auth") as api:
+        lena = _signed_in("e2e_lena")
+        mail = "e2e_lena@example.com"
+
+        def click(page: str, to: str, plan: str) -> dict:
+            p = api.json("GET", f"{page}?plan={plan}", headers=lena)
+            return api.json("POST", to, {
+                "plan": plan, "version": p["version"], "token": uuid.uuid4().hex,
+                "ticks": {t["key"]: True for t in p["ticks"]}}, headers=lena)
+
+        def me() -> dict:
+            return api.json("GET", "/me", headers=lena)
+
+        assert api.json("GET", "/_test/info")["selling"] == {"on": None, "sale": None}
+        assert api.call("GET", "/billing/order?plan=pro", headers=lena)[0] == 404
+        api.json("POST", "/_test/config", {"selling": {"on": True}})
+        config = api.json("GET", "/billing/config")
+        assert config["enabled"] and config["sale"] == {"open": True, "reason": None}
+
+        # The page changes while it is open: read again, nothing ordered.
+        old = api.json("GET", "/billing/order?plan=pro", headers=lena)
+        api.json("POST", "/_test/config", {"selling": {
+            "env": {"CLEO_OPERATOR_HOURS": "Mo bis Do 9 bis 11 Uhr"}}})
+        status, _, raw = api.call("POST", "/billing/orders", {
+            "plan": "pro", "version": old["version"], "token": uuid.uuid4().hex,
+            "ticks": {t["key"]: True for t in old["ticks"]}}, headers=lena)
+        assert status == 409 and b"texts_changed" in raw and me()["order"] is None
+
+        # Paying: refused, the bank asks and hears no, then yes.
+        pay = click("/billing/order", "/billing/orders", "pro")["url"]
+        assert pay.startswith(f"{api.base.replace('127.0.0.1', 'localhost')}/_test/stripe/pay/")
+        page = api.call("GET", urllib.parse.urlsplit(pay).path)[2].decode()
+        assert "29.99 EUR" in page and mail in page
+        assert "http://localhost:3999/pricing/order?plan=pro" in page
+        [received] = api.json("GET", f"/_test/mails?to={mail}")
+        assert pay in received["text"] and pay in received["html"]
+        assert "declined" in api.press(pay, "refused")[2]
+        assert "is this you" in api.press(pay, "bank", email=mail)[2]
+        assert "unable to authenticate" in api.press(pay, "unproven")[2]
+        assert me()["order"]["state"] == "open"
+        assert api.press(pay, "pay", email=mail, name="Lena Beispiel")[:2] == (
+            303, "http://localhost:3999/app/account?billing=success")
+        assert "over" in api.press(pay, "pay")[2]
+        assert (me()["order"], me()["contract"]["name"], me()["minutes"]["limit"]) == (
+            None, "Lena Beispiel", 240)
+        contract = api.json("GET", f"/_test/mails?to={mail}")[1]
+        assert [a["name"] for a in contract["attachments"]] and contract["attachments"][0]["sha256"]
+
+        # A bigger plan the bank asks about.
+        api.json("POST", "/_test/config", {"selling": {"stripe": {"needs_approval": True}}})
+        bank = click("/billing/change", "/billing/change", "studio")["url"]
+        assert "/_test/stripe/invoice/" in bank
+        assert "Not approved" in api.press(bank, "unproven")[2]
+        assert me()["contract"]["plan"] == "pro"
+        assert "Invoice paid" in api.press(bank, "approve")[2]
+        assert me()["contract"]["plan"] == "studio"
+
+        # The portal: cancelled there, taken back there.
+        portal = api.json("GET", "/billing/portal", headers=lena)["url"]
+        page = api.call("GET", urllib.parse.urlsplit(portal).path)[2].decode()
+        sub = page.split('name="sub" value="')[1].split('"')[0]
+        api.press(portal, "cancel", sub=sub)
+        assert me()["contract"]["status"] == "ending"
+        api.press(portal, "keep", sub=sub)
+        assert me()["contract"]["status"] == "active"
+
+        # Paid while the mail service is down: the plan starts with the mail.
+        api.json("POST", "/_test/config", {"selling": {
+            "mail": {"down": True}, "customers": [{"id": "e2e_paid", "state": "paid"}]}})
+        paid = _signed_in("e2e_paid")
+        assert api.json("GET", "/me", headers=paid)["order"]["mail"] == "queued"
+        api.json("POST", "/_test/loop", {"ahead_s": 60})
+        assert api.json("GET", "/me", headers=paid)["order"]["state"] == "paid"
+        api.json("POST", "/_test/config", {"selling": {"mail": {"down": False}}})
+        assert api.json("POST", "/_test/loop", {"ahead_s": 120})["done"]["mailer"] == 1
+        assert api.json("GET", "/_test/customer/e2e_paid")["plan"] == "pro"
+
+        status, _, raw = api.call("POST", "/_test/config", {"selling": {"cases": ["never"]}})
+        assert status == 400 and b"selling.cases" in raw
+
+        # A test key: only its testers may order.
+        api.json("POST", "/_test/config", {"reset": True, "selling": {
+            "on": "sandbox", "env": {"CLEO_BILLING_TESTERS": "e2e_lena"}}})
+        assert api.call("GET", "/billing/order?plan=pro", headers=paid)[0] == 403
+        assert click("/billing/order", "/billing/orders", "pro")["order"]["state"] == "open"
+
+        api.json("POST", "/_test/config", {"reset": True})
+        assert api.json("GET", "/_test/info")["selling"] == {"on": None, "sale": None}
+        assert api.json("GET", "/_test/mails") == []
+        assert "contract" not in me()
+        log = (tmp_path / "stub.log").read_text()
+        assert "webhook checkout.session.completed" in log and "@" not in log

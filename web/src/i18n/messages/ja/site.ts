@@ -33,14 +33,12 @@ export const jaSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.switch": "{plan}に切り替え",
   "site.pricing.unavailable": "近日公開",
   "site.pricing.redirecting": "お支払い画面を開いています…",
-  "site.pricing.checkoutFailed": "お支払い画面を開けませんでした。少し時間をおいて、もう一度お試しください。",
   "site.pricing.loadFailed": "プランを読み込めませんでした。少し時間をおいて、もう一度お試しください。",
   "site.pricing.minutesHint":
     "分数はアップロードした動画の長さで計算されます。使わなかった分数は翌月に繰り越されません。",
   "site.pricing.vatNote":
     "価格はVAT(付加価値税)込みです。お支払いは、当社のMerchant of RecordであるLink(Stripeのグループ会社)が処理し、請求、VATの処理、請求書の発行を行います。",
   "site.pricing.testMode": "テストモード — 実際の請求は発生しません",
-  "site.pricing.testersOnly": "プランはまだ購入できません。チェックアウトはテストモードで、招待されたテスターのみ利用できます。",
   "site.pricing.betaTitle": "クローズドベータ",
   "site.pricing.betaBody": "購入できるプランはまだありません。",
 

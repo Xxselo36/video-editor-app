@@ -1,20 +1,20 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IconCheck } from "@/components/Icons";
 import { useLang, useT } from "@/i18n";
 import { CLOSED_BETA, signUpHref } from "@/lib/auth";
-import { ApiError } from "@/lib/api";
+import { orderHref } from "@/lib/paths";
 import {
   fmtMinutes,
   loadBillingConfig,
   openPortal,
   PLAN_ORDER,
-  startCheckout,
   useAuthState,
   useBillingConfig,
   useBillingLoadFailed,
+  useForSale,
   useMe,
   type BillingPlan,
   type PlanId,
@@ -25,72 +25,47 @@ import { SubpageHeader } from "./SubpageHeader";
 
 /**
  * /pricing — plans and prices come from GET /billing/config (never
- * hard-coded). Signed out: sign up first, then back here to continue
- * (?checkout=<plan>). Signed in: Stripe-hosted Checkout; already
- * subscribed → the Stripe customer portal, where plans are switched.
+ * hard-coded). A plan leads to its order page, signed out after signing up;
+ * already subscribed → the Stripe customer portal.
  */
 export function PricingView() {
   const t = useT();
   const lang = useLang();
   const router = useRouter();
   const config = useBillingConfig();
+  const open = useForSale();
   const loadFailed = useBillingLoadFailed();
   const auth = useAuthState();
-  const { status: meStatus, me } = useMe();
+  const { me } = useMe();
   const [busy, setBusy] = useState<PlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // A plan subscribed via Stripe (comp accounts have a plan but
   // usually no subscription behind it and may still buy one; if they do
-  // have one — or a paused / unpaid one — the backend answers 409 and
-  // startCheckout opens the portal instead).
+  // have one — or a paused / unpaid one — the order page's answer is 409).
   const subscribedPlan = me?.subscription && me.plan && !me.comp ? me.plan : null;
 
   const choose = async (p: BillingPlan) => {
-    if (!auth.signedIn) {
-      // Come back here after sign-up and continue with this plan.
-      router.push(signUpHref(`${window.location.origin}/pricing?checkout=${p.id}`));
+    if (!subscribedPlan) {
+      const order = orderHref(p.id);
+      router.push(auth.signedIn ? order : signUpHref(`${window.location.origin}${order}`));
       return;
     }
     setBusy(p.id);
     setError(null);
     try {
-      if (subscribedPlan) await openPortal();
-      else await startCheckout(p.id, auth.email);
+      await openPortal();
       // Navigating away — leave the button in its busy state.
-    } catch (e) {
-      setError(
-        t(
-          e instanceof ApiError && e.code === "test_mode_testers_only"
-            ? "site.pricing.testersOnly"
-            : subscribedPlan
-              ? "app.account.portalFailed"
-              : "site.pricing.checkoutFailed",
-        ),
-      );
+    } catch {
+      setError(t("app.account.portalFailed"));
       setBusy(null);
     }
   };
 
-  // Back from sign-up with ?checkout=<plan>: continue straight to it.
-  const autoRef = useRef(false);
-  useEffect(() => {
-    if (autoRef.current || !auth.signedIn || !config || meStatus !== "ready") return;
-    const url = new URL(window.location.href);
-    const want = url.searchParams.get("checkout");
-    if (!want) return;
-    autoRef.current = true;
-    url.searchParams.delete("checkout");
-    window.history.replaceState(window.history.state, "", url);
-    const plan = config.plans.find((p) => p.id === want && p.available);
-    if (plan && config.enabled && !subscribedPlan) void choose(plan);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth.signedIn, config, meStatus]);
-
   const plans = config
     ? [...config.plans].sort((a, b) => PLAN_ORDER.indexOf(a.id) - PLAN_ORDER.indexOf(b.id))
     : [];
-  const forSale = Boolean(config?.enabled) && plans.length > 0;
+  const forSale = open === true && plans.length > 0;
   // The closed beta sells no plans: the words about them come only with them.
   const planWords = forSale || !CLOSED_BETA;
 
@@ -108,7 +83,7 @@ export function PricingView() {
           </p>
         )}
 
-        {config === null ? (
+        {config === null || open === null ? (
           loadFailed ? (
             <div className="flex flex-col items-start gap-3">
               <p className="text-sm" style={{ color: "var(--text-body)" }}>
