@@ -504,6 +504,18 @@ def client():
     return TestClient(M.app)
 
 
+@pytest.fixture
+def boot(monkeypatch):
+    """boot(): the app starts and stops once (its lifespan). The job slots
+    it closes at the end are the whole session's, so they stay open."""
+    def _boot() -> None:
+        for slots in (M._ANALYZE_SLOTS, M._RENDER_SLOTS):
+            monkeypatch.setattr(slots, "close", lambda: None)
+        with TestClient(M.app):
+            pass
+    return _boot
+
+
 class Clock:
     """time.time() of a test (fixture clock): it stands still until the
     test sets it or moves it on."""
@@ -525,8 +537,10 @@ class Clock:
 def clock(monkeypatch):
     """time.time() under the test's control (Clock), from the real time
     on: dates weeks ahead need no waiting. Threads and timeouts run on
-    time.monotonic(), which stays real."""
-    fake = Clock(time.time())
+    time.monotonic(), which stays real. A whole second, so that a stored
+    time compares equal on both databases (Postgres keeps
+    microseconds)."""
+    fake = Clock(int(time.time()))
     monkeypatch.setattr(time, "time", fake)
     return fake
 

@@ -6743,10 +6743,7 @@ def me(user: User | None = Depends(current_user)):
     something grants access. While the gate or the owner list needs it,
     the e-mail is the Clerk-verified identity (`user.email_verified`),
     looked up once CLEO_IDENTITY_TTL_S has passed; the first sign-in
-    with an approved address starts its beta grant.
-
-    Phase 3, additive and only with billing on: the account's order and
-    contract (backend/orders.py me_fields)."""
+    with an approved address starts its beta grant."""
     if user is None:
         return {"auth_enabled": False}
     on, reason = billing.status()
@@ -6781,8 +6778,8 @@ def me(user: User | None = Depends(current_user)):
         out["subscription"] = accounts.subscription_public(sub)
         if ent is not None:
             out["comp"] = ent.source == "comp"
-        # The order and the contract. Never fails the answer: the editor's
-        # media token is in it, too.
+        # Phase 3: the account's order and contract. Never fails the
+        # answer: the editor's media token is in it, too.
         out.update(billing._guarded(
             "me", lambda: orders.me_fields(user, ent)) or {})
     out.update(access.me_fields(user, ent))
