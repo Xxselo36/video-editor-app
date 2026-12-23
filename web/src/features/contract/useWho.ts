@@ -16,7 +16,7 @@ export type Who = {
   nameless: boolean;
 };
 
-export function useWho(): Who & { key: string; typing: () => void } {
+export function useWho(): Who & { key: string; typing: () => void; askName: () => void } {
   const auth = useAuthState();
   const { me } = useMe();
   const now: Who = {
@@ -26,13 +26,17 @@ export function useWho(): Who & { key: string; typing: () => void } {
     nameless: auth.signedIn && Boolean(me?.legal_buttons) && !me?.contract?.name,
   };
   const [held, setHeld] = useState<Who | null>(null);
+  const [asked, setAsked] = useState(false);
   const who = held ?? now;
   return {
     ...who,
+    nameless: who.nameless && !asked,
     // The fields start from these: a new answer gives new fields.
     key: `${who.email} ${who.name} ${who.nameless}`,
     typing: () => {
       if (!held) setHeld(now);
     },
+    /** The server wants a name after all: the sign-in has ended meanwhile. */
+    askName: () => setAsked(true),
   };
 }

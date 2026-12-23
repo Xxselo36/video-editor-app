@@ -3,7 +3,6 @@
  * /cancel, "Verträge hier kündigen" (§ 312k BGB): kind, end, who, and the
  * one button. What was declared then stands in its place (./Receipt).
  */
-import type { FormEvent } from "react";
 import { useDocumentTitle } from "@/components/DocumentTitle";
 import { contractToday } from "@/lib/selling/format";
 import { cancelContract } from "@/lib/selling/forms";
@@ -14,7 +13,7 @@ import { nameOf, toCancel } from "./contracts";
 import { FormRoute } from "./FormRoute";
 import { BarePage } from "./frame";
 import { useSay } from "./messages";
-import { Declare, Fixed, NotSent, WhoFields } from "./parts";
+import { DeclarationForm, Fixed, NotSent, WhoFields } from "./parts";
 import { Receipt } from "./Receipt";
 import { knownOf } from "./receiptText";
 import { useDeclaration } from "./useDeclaration";
@@ -32,7 +31,7 @@ export function CancelPage() {
 function CancelForm() {
   const { say, lang } = useSay();
   const who = useWho();
-  const it = useDeclaration();
+  const it = useDeclaration("cancel");
   const title = say("cancel.title");
   useDocumentTitle(screenTitle(title));
   if (it.done) return <Receipt {...it.done} />;
@@ -40,13 +39,12 @@ function CancelForm() {
   const about = toCancel(who.me);
   const today = contractToday();
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const declare = (form: HTMLFormElement) => {
     who.typing();
-    const data = new FormData(e.currentTarget);
+    const data = new FormData(form);
     const how = howItEnds(data);
     const by = whoIs(data);
-    void it.declare(e.currentTarget, knownOf(who.me), {
+    void it.declare(form, knownOf(who.me), {
       found: [...wrongEnds(how, today), ...wrongWho(by, who.nameless)],
       said: {
         reason: () => wrongEnd("reason", how, today, say, lang),
@@ -54,6 +52,7 @@ function CancelForm() {
         name: () => say("name.missing"),
         email: () => say("email.invalid"),
       },
+      onRefused: (fields) => fields.includes("name") && who.askName(),
       send: () => cancelContract({ ...by, ...how, lang, token: it.token }),
     });
   };
@@ -61,12 +60,11 @@ function CancelForm() {
   return (
     <BarePage>
       <h1 className={s.title}>{title}</h1>
-      <form
+      <DeclarationForm
         key={who.key}
-        className={s.fields}
-        noValidate
-        aria-busy={it.busy}
-        onSubmit={submit}
+        go={say("cancel.go")}
+        busy={it.busy}
+        onDeclare={declare}
         onInput={(e) => {
           who.typing();
           it.corrected(e);
@@ -76,8 +74,7 @@ function CancelForm() {
         <Fixed label={say("contract")}>{about ? nameOf(about, lang) : say("contract.any")}</Fixed>
         <CancelFields today={today} wrong={it.wrong} />
         <WhoFields who={who} wrong={it.wrong} emailLabel={say("cancel.email")} />
-        <Declare busy={it.busy}>{say("cancel.go")}</Declare>
-      </form>
+      </DeclarationForm>
       {it.failed !== null && <NotSent why={it.failed} />}
     </BarePage>
   );

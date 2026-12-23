@@ -10,9 +10,12 @@
  * same.
  * Where the build itself says that plans are sold, it is there even when
  * the server can't be asked: a contract must always be easy to end.
+ *
+ * A form is about one account's contract: when another one signs in (in
+ * another tab, say) it begins anew.
  */
 import { notFound } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/components/ui/cx";
 import { EMPTY_TINT } from "@/components/EmptyState";
 import { RouteLang, useLang, useT } from "@/i18n";
@@ -69,6 +72,15 @@ function useFormGate(): Gate {
   return open ? "open" : failed || (forSale === null && status === "error") ? "unreachable" : "wait";
 }
 
+/** Another number for every account that follows another one. (Somebody who
+ *  signs in or out stays who they were: what is typed stays, too.) */
+function useAccountTurn(): number {
+  const { signedIn, userId } = useAuthState();
+  const [last, setLast] = useState<{ userId: string | null; turn: number }>({ userId: null, turn: 0 });
+  if (signedIn && userId !== last.userId) setLast({ userId, turn: last.userId === null ? last.turn : last.turn + 1 });
+  return last.turn;
+}
+
 export function FormRoute({ children }: { children: ReactNode }) {
   return (
     <RouteLang lang={useFormLang()}>
@@ -80,7 +92,8 @@ export function FormRoute({ children }: { children: ReactNode }) {
 function Gated({ children }: { children: ReactNode }) {
   const t = useT();
   const gate = useFormGate();
-  if (gate === "open") return children;
+  const turn = useAccountTurn();
+  if (gate === "open") return <Fragment key={turn}>{children}</Fragment>;
   return (
     <BarePage>
       {gate === "unreachable" ? (

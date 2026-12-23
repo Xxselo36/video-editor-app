@@ -39,7 +39,7 @@ export function Receipt({ declared, known }: { declared: Declared; known: Known 
   const next = whatNext(declared, known, lang);
   return (
     <SitePage>
-      <div className="phase-fade" data-testid="receipt" data-effect={declared.effect.code}>
+      <main className={cx("phase-fade", s.main)} data-testid="receipt" data-effect={declared.effect.code}>
         <Tile tone="good" icon={CircleCheck} />
         <h1 ref={top} tabIndex={-1} className={cx(s.title, s.received)}>
           {title}
@@ -67,7 +67,7 @@ export function Receipt({ declared, known }: { declared: Declared; known: Known 
             ))}
           </section>
         )}
-      </div>
+      </main>
     </SitePage>
   );
 }

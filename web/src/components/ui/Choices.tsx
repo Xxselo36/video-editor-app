@@ -43,8 +43,10 @@ export function Choices<T extends string>({
       aria-describedby={error ? `${id}-error` : undefined}
       className={cx("m-0 min-w-0 border-0 p-0", className)}
     >
-      {label && <legend className={cx(FIELD_LABEL, "mb-2")}>{label}</legend>}
-      <div className={s.choices} data-wrong={error ? "" : undefined}>
+      {/* (Floated: in a flex column Safari counts a legend twice until the
+          form is touched, and everything below it jumps.) */}
+      {label && <legend className={cx(FIELD_LABEL, "float-left mb-2 w-full")}>{label}</legend>}
+      <div className={cx(s.choices, "clear-both")} data-wrong={error ? "" : undefined}>
         {options.map((o, i) => (
           <label key={o.value} className={s.choice} data-tall={o.under ? "" : undefined}>
             <input

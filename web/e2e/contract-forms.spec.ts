@@ -2,8 +2,9 @@
  * "Vertrag kündigen" and "Vertrag widerrufen" (/cancel, /withdraw) and the
  * receipt that follows, answered by the real server of the stub: what is there
  * already for whoever is signed in, what the page says to somebody who isn't,
- * what is wrong at which field, what happens when nothing answers, and that a
- * declaration arrives once however often it is sent. The sentence for each
+ * what is wrong at which field, what happens when nothing answers, that a
+ * declaration goes only by its button, is about the contract that is shown,
+ * and arrives once however often it is sent. The sentence for each
  * effect is a pure function (features/contract/receiptText, its unit tests).
  */
 import type { Locator, Page, Route } from "@playwright/test";
@@ -11,7 +12,7 @@ import { contractDay, contractToday, fmtCents } from "../src/lib/selling/format"
 import { horizontalOverflow } from "./support/app";
 import { API } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
-import { contractOf, meOf, PHONE, SALE, serverDay, speak, tappable, visit } from "./support/selling";
+import { brokenWords, contractOf, meOf, PHONE, places, SALE, serverDay, signIn, speak, tappable, visit, withdrawLink } from "./support/selling";
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
 const cancelForm = (page: Page) => page.getByTestId("cancel-form");
@@ -167,6 +168,8 @@ test.describe("withdrawing, signed in", () => {
     await expect(title(page)).toHaveText("Vertrag widerrufen");
     await expect(page.getByText("Ich widerrufe diesen Vertrag:")).toBeVisible();
     await expect(withdrawForm(page)).toContainText(`CleoCuts Pro, bestellt am ${contractDay(contract.ordered_at, "de")}`);
+    // What one press does, before it is pressed.
+    await expect(withdrawForm(page)).toContainText("Dein Tarif endet sofort. Geld zurück, minus die Tage bis heute.");
     await expect(page.getByRole("link")).toHaveText(["Impressum", "Datenschutz"]);
     await go(page, "Widerruf bestätigen").click();
     await expect(title(page)).toHaveText("Widerruf eingegangen");
@@ -231,10 +234,181 @@ test.describe("withdrawing, signed in", () => {
     const user = await signedInCustomer(page, stub, "active", { days: 20 });
     await speak(page, "de");
     await visit(page, "/withdraw");
+    await expect(withdrawForm(page)).toContainText(
+      "Dein Tarif endet spätestens mit dem bezahlten Monat. Wir prüfen deinen Widerruf und schreiben dir.",
+    );
     await go(page, "Widerruf bestätigen").click();
     await expect(title(page)).toHaveText("Widerruf eingegangen");
     await expect(next(page)).toContainText(`Wir prüfen deinen Widerruf und schreiben dir an ${user.email}.`);
     expect((await stub.books(user.id)).plan).toBe("pro");
+  });
+
+  test("the smaller plan of a cancelled contract: the plan ends all the same, and nothing says it goes on", SALE, async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
+    await speak(page, "de");
+    await visit(page, "/cancel");
+    await go(page, "Jetzt kündigen").click();
+    await expect(title(page)).toHaveText("Kündigung eingegangen");
+    const ends = contractDay((await contractOf(stub, user)).ends_at, "de");
+    await visit(page, "/withdraw");
+    await expect(withdrawForm(page)).toContainText(`Nur der Wechsel. Dein Tarif Pro endet am ${ends.replace(/\s\d{4}$/, "")}.`);
+    await withdrawForm(page).getByLabel(/^Wechsel zu CleoCuts Starter/).check();
+    await go(page, "Widerruf bestätigen").click();
+    await expect(next(page)).toContainText(`Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am ${ends}.`);
+    await expect(receipt(page)).not.toContainText("läuft weiter");
+    expect((await stub.mails(user.email)).at(-1)!.text).toContain("Dein Tarif Pro endet am ");
+  });
+});
+
+test.describe("the contract that is shown is the one that ends", () => {
+  test("after a withdrawn change both forms name the plan that runs", SALE, async ({ page, stub }) => {
+    await signedInCustomer(page, stub, "credited", { days: 7 }); // from Pro to Studio, and back
+    await speak(page, "de");
+    await visit(page, "/withdraw");
+    await expect(withdrawForm(page)).toContainText("CleoCuts Pro, bestellt am ");
+    await visit(page, "/cancel");
+    await expect(cancelForm(page)).toContainText("CleoCuts Pro, bestellt am ");
+    await expect(cancelForm(page)).not.toContainText("Studio");
+    await go(page, "Jetzt kündigen").click();
+    await expect(row(page, "contract")).toContainText("CleoCuts Pro, bestellt am ");
+  });
+
+  test("taken back once, its address never offers the next contract", PHONE, async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
+    await speak(page, "de");
+    await visit(page, "/app/account");
+    await page.getByRole("link", { name: "Wechsel zurücknehmen" }).click({ timeout: 30_000 });
+    await page.waitForURL(/\/withdraw\?order=/);
+    const address = page.url();
+    await go(page, "Widerruf bestätigen").click();
+    const undone = "Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro läuft weiter.";
+    await expect(next(page)).toContainText(undone);
+    // Loaded again, or left and come back to: what was declared, as it was.
+    const said = await receipt(page).innerText();
+    await expect(async () => expect((await contractOf(stub, user)).change).toBeNull()).toPass();
+    await page.reload();
+    await expect(next(page)).toContainText(undone);
+    expect(await receipt(page).innerText()).toBe(said);
+    await page.goBack();
+    await expect(page.getByTestId("account-plan")).toBeVisible();
+    await page.goForward();
+    await expect(next(page)).toContainText(undone);
+    // Opened anew it says that this is done, and leads on. (In a new tab:
+    // Playwright's WebKit dies of a page it leaves after a step forward.)
+    const tab = await page.context().newPage();
+    const size = (p: Page) => title(p).evaluate((h) => getComputedStyle(h).fontSize);
+    for (const path of [address, "/withdraw?order=o_somebody_elses"]) {
+      await visit(tab, path);
+      await expect(title(tab)).toHaveText("Das ist schon widerrufen oder beendet");
+      expect(await size(tab)).toBe(await size(page));
+      await expect(tab.getByRole("button", { name: "Widerruf bestätigen" })).toHaveCount(0);
+    }
+    await tab.getByRole("link", { name: "Zum Konto" }).click();
+    await expect(tab.getByTestId("account-plan")).toBeVisible();
+    expect(await contractOf(stub, user)).toMatchObject({ plan: "pro", status: "active" });
+  });
+
+  test("the server can't read what somebody ordered: the order in the address is the one that is meant", SALE, async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
+    await speak(page, "de");
+    const address = `/withdraw?order=${(await contractOf(stub, user)).change!.order_id}`;
+    await visit(page, address);
+    await go(page, "Widerruf bestätigen").click();
+    await expect(row(page, "contract")).toContainText("Wechsel zu CleoCuts Starter, bestellt am ");
+    // Opened again: that is over, and the contract must not end in its place.
+    const tab = await page.context().newPage();
+    await tab.route(`${API}/me`, async (route) => {
+      const answer = await route.fetch();
+      const me = await answer.json();
+      for (const key of ["legal_buttons", "order", "contract", "documents", "new_minutes"]) delete me[key];
+      await route.fulfill({ response: answer, json: me });
+    });
+    await visit(tab, address);
+    await expect(withdrawForm(tab)).toContainText("CleoCuts-Abo, monatlich");
+    await withdrawForm(tab).getByLabel("Name", { exact: true }).fill("Lena Beispiel");
+    await go(tab, "Widerruf bestätigen").click();
+    await expect(row(tab, "contract")).toContainText("Wechsel zu CleoCuts Starter, bestellt am ");
+    expect(await contractOf(stub, user)).toMatchObject({ plan: "pro", status: "active" });
+    await tab.unrouteAll({ behavior: "ignoreErrors" }); // the account is asked again and again
+  });
+
+  test("a receipt is there until one leaves it, and the footer leads from it to a fresh form", PHONE, async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "active", { days: 7 });
+    await speak(page, "de");
+    await visit(page, "/cancel");
+    await go(page, "Jetzt kündigen").click();
+    await expect(title(page)).toHaveText("Kündigung eingegangen");
+    await page.reload();
+    await expect(title(page)).toHaveText("Kündigung eingegangen");
+    await expect(receipt(page).getByRole("link", { name: "Bestätigung speichern" })).toBeVisible();
+    expect(await stub.mails(user.email)).toHaveLength(1);
+    await page.locator("footer").getByRole("link", { name: "Verträge hier kündigen", exact: true }).click({ timeout: 30_000 });
+    await expect(title(page)).toHaveText("Vertrag kündigen");
+    await expect(go(page, "Jetzt kündigen")).toBeVisible();
+    // The other form has its own.
+    await visit(page, "/withdraw");
+    await go(page, "Widerruf bestätigen").click();
+    await expect(title(page)).toHaveText("Widerruf eingegangen");
+    await withdrawLink(page.locator("footer")).click({ timeout: 30_000 });
+    await expect(title(page)).toHaveText("Vertrag widerrufen");
+  });
+
+  test("another account signs in elsewhere: the form is about that one's contract, or none", SALE, async ({ page, stub }) => {
+    const other = await signedInCustomer(page, stub, "active", { id: "other", plan: "starter", days: 3 });
+    const user = await signedInCustomer(page, stub, "active", { plan: "studio", days: 7 });
+    await speak(page, "de");
+    await visit(page, "/cancel");
+    await expect(cancelForm(page)).toContainText("CleoCuts Studio, bestellt am ");
+    await cancelForm(page).getByLabel("Name", { exact: true }).fill("Lena B.");
+    const tab = await page.context().newPage();
+    await visit(tab, "/robots.txt");
+    await signIn(tab, null);
+    await signIn(tab, other);
+    await expect(cancelForm(page)).toContainText("CleoCuts Starter, bestellt am ");
+    await expect(cancelForm(page).getByLabel("Name", { exact: true })).toHaveValue("Lena Beispiel");
+    await expect(cancelForm(page).getByLabel("E-Mail für die Bestätigung")).toHaveValue(other.email);
+    await go(page, "Jetzt kündigen").click();
+    await expect(row(page, "contract")).toContainText("CleoCuts Starter, bestellt am ");
+    expect((await contractOf(stub, user)).status).toBe("active");
+    // And the receipt is nobody else's.
+    await signIn(tab, null);
+    await signIn(tab, user);
+    await expect(cancelForm(page)).toContainText("CleoCuts Studio, bestellt am ");
+    await expect(receipt(page)).toHaveCount(0);
+  });
+});
+
+test.describe("a declaration goes by its button", () => {
+  test("the return key declares nothing: a phone's keyboard goes, that is all", PHONE, async ({ page, stub, isMobile }) => {
+    const user = await signedInCustomer(page, stub, "active", { days: 7 });
+    await speak(page, "de");
+    const posts = [sent(page, "/contract/cancel"), sent(page, "/contract/withdraw")];
+    for (const path of ["/cancel", "/withdraw"] as const) {
+      await visit(page, path);
+      const form = path === "/cancel" ? cancelForm(page) : withdrawForm(page);
+      for (const field of [form.getByLabel(/^E-Mail/), form.getByLabel("Name", { exact: true })]) {
+        await expect(field).toHaveAttribute("enterkeyhint", "done");
+        await field.click();
+        await page.keyboard.press("Enter");
+        await (isMobile ? expect(field).not : expect(field)).toBeFocused();
+      }
+      await expect(title(page)).toHaveText(path === "/cancel" ? "Vertrag kündigen" : "Vertrag widerrufen");
+    }
+    // One field alone, which a browser would send by itself; and a choice.
+    await signedInCustomer(page, stub, "open", { id: "nameless" });
+    await visit(page, "/withdraw");
+    await withdrawForm(page).getByLabel(/^E-Mail/).click();
+    await page.keyboard.press("Enter");
+    await visit(page, "/cancel");
+    await cancelForm(page).getByLabel("Ordentlich", { exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(cancelForm(page).getByLabel("Ordentlich", { exact: true })).toBeFocused();
+    await page.waitForTimeout(400);
+    expect(posts.flat()).toEqual([]);
+    expect(await stub.mails(user.email)).toHaveLength(0);
+    await go(page, "Jetzt kündigen").focus();
+    await page.keyboard.press("Enter");
+    await expect(title(page)).toHaveText("Kündigung eingegangen");
   });
 });
 
@@ -282,7 +456,7 @@ test.describe("signed out", () => {
     await form.getByLabel("Name", { exact: true }).fill("Lena Beispiel");
     await expect(form.getByText("Gib deinen Namen ein.")).toHaveCount(0);
     await form.getByLabel("E-Mail für die Bestätigung").fill("lena@example");
-    await page.keyboard.press("Enter"); // sends it, too
+    await go(page, "Jetzt kündigen").click();
     await wrong(form, "E-Mail für die Bestätigung", "Gib eine gültige E-Mail-Adresse ein.");
     await expect(form.getByLabel("E-Mail für die Bestätigung")).toBeFocused();
     expect(posts).toEqual([]);
@@ -293,6 +467,49 @@ test.describe("signed out", () => {
     await expect(form.getByLabel("E-Mail für die Bestätigung")).toBeFocused();
     expect(posts).toHaveLength(1);
     await expect(form.getByLabel("Name", { exact: true })).toHaveValue("Lena Beispiel");
+  });
+});
+
+test.describe("the server asks for what the page doesn't show", () => {
+  for (const [path, button, done] of [
+    ["/cancel", "Jetzt kündigen", "Kündigung eingegangen"],
+    ["/withdraw", "Widerruf bestätigen", "Widerruf eingegangen"],
+  ] as const) {
+    test(`${path}: the sign-in ended, and nobody has told us a name`, SALE, async ({ page, stub }) => {
+      const user = await signedInCustomer(page, stub, "open");
+      await speak(page, "de");
+      await visit(page, path);
+      const form = path === "/cancel" ? cancelForm(page) : withdrawForm(page);
+      await expect(form).toContainText(`Angemeldet als ${user.email}`);
+      await form.getByLabel(/^E-Mail/).fill(testEmail("elsewhere"));
+      const tab = await page.context().newPage();
+      await visit(tab, "/robots.txt");
+      await signIn(tab, null);
+      await go(page, button).click();
+      const name = form.getByLabel("Name", { exact: true });
+      await wrong(form, "Name", "Gib deinen Namen ein.");
+      await expect(name).toBeFocused();
+      await expect(form).not.toContainText("Angemeldet als");
+      await expect(form.getByLabel(/^E-Mail/)).toHaveValue(testEmail("elsewhere"));
+      await name.fill("Lena Beispiel");
+      await expect(name).toBeVisible();
+      await go(page, button).click();
+      await expect(title(page)).toHaveText(done);
+      await expect(row(page, "name")).toHaveText("NameLena Beispiel");
+    });
+  }
+
+  test("a contract it doesn't take: not a word would be the worst answer", SALE, async ({ page, stub }) => {
+    await signedInCustomer(page, stub, "active", { days: 7 });
+    await speak(page, "de");
+    await visit(page, "/withdraw");
+    await page.route(`${API}/contract/withdraw`, async (route) => {
+      await route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), order: "o_unknown" }) });
+    });
+    await go(page, "Widerruf bestätigen").click();
+    await expect(page.getByTestId("form-failed")).toHaveText(
+      "Das hat nicht geklappt. Deine Angaben sind noch da. Versuch es gleich noch einmal oder schreib an hallo@example.com.",
+    );
   });
 });
 
@@ -429,6 +646,34 @@ test("in any other language they are in English, with the server's words in Engl
   expect((await stub.mails(user.email)).map((m) => m.subject)).toEqual(["We received your cancellation"]);
   // The links the law wants on every page are the app's own.
   await expect(page.locator("footer")).toContainText("Withdraw from contract");
+});
+
+test("nothing jumps at the first tap", PHONE, async ({ page, stub }) => {
+  await signedInCustomer(page, stub, "active", { days: 7 });
+  await speak(page, "de");
+  await visit(page, "/cancel");
+  const form = cancelForm(page);
+  await expect(go(page, "Jetzt kündigen")).toBeVisible();
+  const before = await places(form);
+  await form.getByLabel("Außerordentlich, aus wichtigem Grund").click();
+  await expect(form.getByLabel("Grund", { exact: true })).toBeVisible();
+  await form.getByLabel("Ordentlich", { exact: true }).click();
+  await expect(form.getByLabel("Grund", { exact: true })).toBeHidden();
+  expect(await places(form)).toEqual(before);
+});
+
+test("zoomed in as far as a browser goes, every word of a receipt stays whole", SALE, async ({ page, stub }) => {
+  await signedInCustomer(page, stub, "active", { days: 7 });
+  await speak(page, "de");
+  await visit(page, "/cancel");
+  await go(page, "Jetzt kündigen").click();
+  await expect(title(page)).toHaveText("Kündigung eingegangen");
+  // 200 % and 150 % of a phone that is 390 px wide leave this much.
+  for (const width of [195, 260, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    expect(await brokenWords(receipt(page).locator("dl")), `at ${width} px`).toEqual([]);
+    expect(await horizontalOverflow(page), `at ${width} px`).toBeLessThanOrEqual(0);
+  }
 });
 
 test("on the narrowest phone nothing slides sideways, and everything can be tapped", SALE, async ({ page, stub }) => {

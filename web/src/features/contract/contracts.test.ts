@@ -12,6 +12,7 @@ const until = ({ order_id, label }: ContractFile, day: string | null) => ({ orde
 
 const contract = (over: Partial<Contract>): Contract => ({
   order_id: PRO.order_id,
+  plan_order_id: PRO.order_id,
   plan: "pro",
   plan_name: "Pro",
   amount: 2999,
@@ -24,6 +25,7 @@ const contract = (over: Partial<Contract>): Contract => ({
   name: "Lena Beispiel",
   email: "lena@example.com",
   change: null,
+  withdrawal: null,
   withdraw: [until(PRO, "2026-12-29")],
   documents: [PRO],
   ...over,
@@ -72,7 +74,15 @@ describe("a contract's name", () => {
 describe("what a cancellation is about", () => {
   it("the contract, by the order that brought the plan it has now", () => {
     expect(toCancel(me({ contract: contract({}) }))).toBe(PRO);
-    expect(toCancel(me({ contract: contract({ plan_name: "Studio", documents: [STUDIO, PRO] }) }))).toBe(STUDIO);
+    const studio = contract({ plan_name: "Studio", plan_order_id: STUDIO.order_id, documents: [STUDIO, PRO] });
+    expect(toCancel(me({ contract: studio }))).toBe(STUDIO);
+  });
+
+  it("not a change that was withdrawn, though its contract is still among the files", () => {
+    expect(toCancel(me({ contract: contract({ documents: [STUDIO, PRO] }) }))).toBe(PRO);
+    // Smaller, then bigger, and the bigger one given back: the smaller one is what runs.
+    const c = contract({ plan_name: "Starter", plan_order_id: STARTER.order_id, documents: [STUDIO, STARTER, PRO] });
+    expect(toCancel(me({ contract: c }))).toBe(STARTER);
   });
 
   it("not a change that hasn't begun", () => {
@@ -99,12 +109,27 @@ describe("what a cancellation is about", () => {
 });
 
 describe("what can be withdrawn", () => {
-  const means = (m: Me, lang: "de" | "en" = "de") => toWithdraw(m, lang).map((c) => [c.order, c.means]);
+  const means = (m: Me, lang: "de" | "en" = "de") => toWithdraw(m, lang).map((c) => [c.order, c.means.replace(/\u00a0/g, " ")]);
 
-  it("one contract: nothing to choose, nothing to explain", () => {
+  it("one contract: nothing to choose, but what follows is said all the same", () => {
     expect(toWithdraw(me({ contract: contract({}) }), "de")).toEqual([
-      { order: "o_pro", name: "CleoCuts Pro, bestellt am 15.\u00a0Dezember\u00a02026", means: "" },
+      {
+        order: "o_pro",
+        name: "CleoCuts Pro, bestellt am 15.\u00a0Dezember\u00a02026",
+        means: "Dein Tarif endet sofort. Geld zurück, minus die Tage bis heute.",
+      },
     ]);
+    // Paid, and its 14 days haven't begun.
+    const fresh = contract({ active_at: null, withdraw: [until(PRO, null)] });
+    expect(means(me({ contract: fresh }), "en")).toEqual([
+      ["o_pro", "Your plan ends at once. You get the full price back."],
+    ]);
+  });
+
+  it("a change alone: that the plan stays", () => {
+    // The contract's own days are over, the change's aren't.
+    const c = contract({ change: booked, withdraw: [until(STARTER, "2027-01-05")], documents: [STARTER, PRO] });
+    expect(means(me({ contract: c }))).toEqual([["o_starter", "Nur der Wechsel. Dein Tarif Pro läuft weiter."]]);
   });
 
   it("a booked smaller plan, and the contract", () => {
@@ -128,6 +153,24 @@ describe("what can be withdrawn", () => {
     expect(toWithdraw(me({ contract: c }), "de").map((x) => x.order)).toEqual(["o_starter", "o_pro"]);
   });
 
+  it("in a contract that ends no plan goes on, and what never begins isn't kept in the list for that", () => {
+    const ending: Partial<Contract> = {
+      status: "ending",
+      ends_at: "2027-01-15T09:12:00Z",
+      next_payment_at: null,
+      documents: [STARTER, PRO],
+    };
+    const c = contract({
+      ...ending,
+      change: { ...booked, starts_at: null },
+      withdraw: [until(STARTER, "2027-01-05"), until(PRO, "2026-12-29")],
+    });
+    expect(means(me({ contract: c }))[0]).toEqual(["o_starter", "Nur der Wechsel. Dein Tarif Pro endet am 15. Januar."]);
+    expect(means(me({ contract: c }), "en")[0]).toEqual(["o_starter", "Only the change. Your Pro plan ends on 15 January."]);
+    const later = { ...c, withdraw: [until(PRO, "2026-12-29")] };
+    expect(toWithdraw(me({ contract: later }), "de").map((x) => x.order)).toEqual(["o_pro"]);
+  });
+
   it("a bigger plan that waits for the bank: the plan there is goes on", () => {
     const asking = order({ id: "o_ask", kind: "upgrade", plan: "studio", plan_name: "Studio" });
     expect(toWithdraw(me({ order: asking, contract: contract({}) }), "de")).toEqual([
@@ -143,6 +186,7 @@ describe("what can be withdrawn", () => {
   it("a bigger plan that runs: the one before comes back, and the whole contract has days in both", () => {
     const c = contract({
       plan_name: "Studio",
+      plan_order_id: STUDIO.order_id,
       withdraw: [until(STUDIO, "2027-01-07"), until(PRO, "2026-12-29")],
       documents: [STUDIO, PRO],
     });
@@ -155,6 +199,7 @@ describe("what can be withdrawn", () => {
   it("after more than one change it doesn't guess which plan comes back", () => {
     const c = contract({
       plan_name: "Studio",
+      plan_order_id: STUDIO.order_id,
       withdraw: [until(STUDIO, "2027-01-07"), until(PRO, "2026-12-29")],
       documents: [STUDIO, STARTER, PRO],
     });
@@ -170,9 +215,25 @@ describe("what can be withdrawn", () => {
     expect(means(me({ contract: c }))[1]).toEqual(["o_pro", "Dein Tarif endet sofort. Du bekommst den vollen Preis zurück."]);
   });
 
-  it("when all days are over the form still names the newest", () => {
-    expect(toWithdraw(me({ contract: contract({ withdraw: [], documents: [STUDIO, PRO] }) }), "de")).toEqual([
-      { order: "o_studio", name: "Wechsel zu CleoCuts Studio, bestellt am 24.\u00a0Dezember\u00a02026", means: "" },
+  it("when all days are over the form names the plan there is, and what it leads to", () => {
+    const studio = contract({ plan_name: "Studio", plan_order_id: STUDIO.order_id, withdraw: [], documents: [STUDIO, PRO] });
+    const late = "Dein Tarif endet spätestens mit dem bezahlten Monat. Wir prüfen deinen Widerruf und schreiben dir.";
+    expect(toWithdraw(me({ contract: studio }), "de")).toEqual([
+      { order: "o_studio", name: "Wechsel zu CleoCuts Studio, bestellt am 24.\u00a0Dezember\u00a02026", means: late },
+    ]);
+    // Not the change that was given back: the customer couldn't declare it for the plan they have.
+    expect(means(me({ contract: contract({ withdraw: [], documents: [STUDIO, PRO] }) }))).toEqual([["o_pro", late]]);
+  });
+
+  it("one that is withdrawn already and being looked at says so", () => {
+    const c = contract({
+      status: "ending",
+      ends_at: "2027-01-15T09:12:00Z",
+      withdraw: [],
+      withdrawal: { order_id: PRO.order_id, received_at: "2026-12-30T23:30:00Z", ends: true },
+    });
+    expect(means(me({ contract: c }))).toEqual([
+      ["o_pro", "Widerruf am 31. Dezember eingegangen. Wir prüfen ihn und schreiben dir."],
     ]);
   });
 

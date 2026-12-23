@@ -83,6 +83,9 @@ export type ContractFile = { order_id: string; label: string; ordered_at: string
 
 export type Contract = {
   order_id: string;
+  /** The order its plan comes from now: the contract's own, or a change that
+   *  has begun and wasn't withdrawn. */
+  plan_order_id: string;
   plan: PlanId;
   plan_name: string;
   amount: number;
@@ -97,15 +100,19 @@ export type Contract = {
   /** Who bought it, for the forms. */
   name: string | null;
   email: string | null;
-  /** A smaller plan is booked. */
+  /** A smaller plan is booked. `starts_at` null: the contract ends before. */
   change: {
     order_id: string;
     plan: PlanId;
     plan_name: string;
     amount: number;
-    starts_at: string;
+    starts_at: string | null;
     minutes: number;
   } | null;
+  /** A withdrawal has arrived and the owner looks at it: of a change
+   *  (`order_id`), or of the whole contract. `ends`: the contract only ends
+   *  because of it, nobody has cancelled. */
+  withdrawal: { order_id: string; received_at: string; ends: boolean } | null;
   /** What can still be withdrawn, newest first; `until` null: the days to do
    *  so haven't begun. */
   withdraw: { order_id: string; label: string; until: string | null }[];
@@ -150,7 +157,8 @@ export type ConfigSelling = {
  *    ends        ends at `ends_at` (it may lie in the past)
  *    ends_latest the same at the latest: the owner looks at the reason
  *    refund      withdrawn: over now, `back` goes back
- *    change_undone  a booked smaller plan is off again
+ *    change_undone  a booked smaller plan is off again; the plan there is
+ *                goes on, or ends at `ends_at`
  *    check       the owner looks at it and writes
  *    none        no contract */
 export const EFFECTS = [

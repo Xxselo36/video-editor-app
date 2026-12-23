@@ -46,12 +46,22 @@ export const en = {
   "withdraw.email": "Email for the receipt",
   "withdraw.go": "Confirm withdrawal",
   "withdraw.pickMissing": "Choose what you withdraw from.",
+  "gone.title": "This has been withdrawn already, or is over",
+  "gone.text": "Or it belongs to another account. Your account shows what you have now.",
+  "gone.account": "To your account",
   "pick.contract": "Your plan ends at once. Money back, minus the days until today.",
   "pick.contractFull": "Your plan ends at once. You get the full price back.",
   "pick.contractChanged": "The whole contract. Money back, minus the days until today.",
-  "pick.change": "Only the change. Your {plan} plan goes on.",
+  "pick.change": "Only the change. {after}",
   "pick.changeBack": "Only the change. {plan} applies again.",
   "pick.changeBackOlder": "Only the change. The plan before it applies again.",
+  "pick.late": "Your plan ends with the paid month at the latest. We check your withdrawal and write to you.",
+
+  // What a change that is taken back leaves.
+  "plan.goesOn": "Your {plan} plan goes on.",
+  "plan.ends": "Your {plan} plan ends on {date}.",
+  "plan.anyGoesOn": "Your plan goes on.",
+  "plan.anyEnds": "Your plan ends on {date}.",
 
   // ── the receipts ──
   "cancel.done": "Cancellation received",
@@ -97,8 +107,7 @@ export const en = {
   "next.after": "You can still download finished videos, but new exports no longer work.",
   "next.check": "We check your withdrawal and write to you at {email}.",
   "next.changeCheck": "We check your withdrawal and write to you at {email}. Until then {plan} goes on.",
-  "next.changeUndone": "You have withdrawn from your change to {plan}. Your {old} plan goes on.",
-  "next.changeUndoneOnly": "You have withdrawn from your change to {plan}. Your plan goes on.",
+  "next.changeUndone": "You have withdrawn from your change to {plan}. {after}",
 
   // ── "Dein Vertrag" in the account ──
   "own.title": "Your contract",
@@ -110,6 +119,8 @@ export const en = {
   "own.withdrawFull": "You get the full price back.",
   "own.withdrawBoth": "The contract until {date}, the change until {change}.",
   "own.withdrawChange": "Only the change, until {change}.",
+  "own.withdrawn": "We received your withdrawal on {date}. We check it and write to you.",
+  "own.withdrawnChange": "We received your withdrawal from the change to {plan} on {date}. We check it and write to you.",
 };
 
 export type ContractKey = keyof typeof en;
@@ -151,12 +162,22 @@ export const de: ContractMessages = {
   "withdraw.email": "E-Mail für die Eingangsbestätigung",
   "withdraw.go": "Widerruf bestätigen",
   "withdraw.pickMissing": "Wähl aus, was du widerrufst.",
+  "gone.title": "Das ist schon widerrufen oder beendet",
+  "gone.text": "Oder es gehört zu einem anderen Konto. Was du gerade hast, siehst du in deinem Konto.",
+  "gone.account": "Zum Konto",
   "pick.contract": "Dein Tarif endet sofort. Geld zurück, minus die Tage bis heute.",
   "pick.contractFull": "Dein Tarif endet sofort. Du bekommst den vollen Preis zurück.",
   "pick.contractChanged": "Der ganze Vertrag. Geld zurück, minus die Tage bis heute.",
-  "pick.change": "Nur der Wechsel. Dein Tarif {plan} läuft weiter.",
+  "pick.change": "Nur der Wechsel. {after}",
   "pick.changeBack": "Nur der Wechsel. Dann gilt wieder {plan}.",
   "pick.changeBackOlder": "Nur der Wechsel. Dann gilt wieder der Tarif davor.",
+  "pick.late": "Dein Tarif endet spätestens mit dem bezahlten Monat. Wir prüfen deinen Widerruf und schreiben dir.",
+
+  // What a change that is taken back leaves.
+  "plan.goesOn": "Dein Tarif {plan} läuft weiter.",
+  "plan.ends": "Dein Tarif {plan} endet am {date}.",
+  "plan.anyGoesOn": "Dein Tarif läuft weiter.",
+  "plan.anyEnds": "Dein Tarif endet am {date}.",
 
   // ── the receipts ──
   "cancel.done": "Kündigung eingegangen",
@@ -203,8 +224,7 @@ export const de: ContractMessages = {
   "next.after": "Fertige Videos kannst du weiter herunterladen, neue Exporte gehen nicht mehr.",
   "next.check": "Wir prüfen deinen Widerruf und schreiben dir an {email}.",
   "next.changeCheck": "Wir prüfen deinen Widerruf und schreiben dir an {email}. Bis dahin läuft {plan} weiter.",
-  "next.changeUndone": "Dein Wechsel zu {plan} ist widerrufen. Dein Tarif {old} läuft weiter.",
-  "next.changeUndoneOnly": "Dein Wechsel zu {plan} ist widerrufen. Dein Tarif läuft weiter.",
+  "next.changeUndone": "Dein Wechsel zu {plan} ist widerrufen. {after}",
 
   // ── "Dein Vertrag" in the account ──
   "own.title": "Dein Vertrag",
@@ -216,6 +236,8 @@ export const de: ContractMessages = {
   "own.withdrawFull": "Du bekommst den vollen Preis zurück.",
   "own.withdrawBoth": "Den Vertrag noch bis {date}, den Wechsel bis {change}.",
   "own.withdrawChange": "Nur noch den Wechsel, bis {change}.",
+  "own.withdrawn": "Widerruf am {date} eingegangen. Wir prüfen ihn und schreiben dir.",
+  "own.withdrawnChange": "Widerruf deines Wechsels zu {plan} am {date} eingegangen. Wir prüfen ihn und schreiben dir.",
 };
 
 export type Say = SayIn<ContractKey>;

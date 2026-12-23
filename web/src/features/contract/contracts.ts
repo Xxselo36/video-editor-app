@@ -6,9 +6,9 @@
  */
 import type { Me } from "@/lib/account";
 import type { DeEn } from "@/lib/i18n/deEn";
-import { contractDay, unbroken } from "@/lib/selling/format";
+import { contractDay, contractDayShort, unbroken } from "@/lib/selling/format";
 import type { Contract, ContractFile, Order } from "@/lib/selling/types";
-import { SAY } from "./messages";
+import { SAY, type Say } from "./messages";
 
 type Named = { label: string; ordered_at?: string };
 
@@ -52,23 +52,23 @@ const unpaid = (order: Order): ContractFile => ({
 
 const openOrder = (me: Me): Order | null => (me.order?.state === "open" ? me.order : null);
 
-/** What "Jetzt kündigen" ends: the plan the contract has now, by the order
- *  that brought it (a change that hasn't begun isn't it); without a contract
+const fileOf = (contract: Contract, order: string | undefined) => contract.documents.find((d) => d.order_id === order);
+/** The plan the contract has now, by the order that brought it: a change that
+ *  hasn't begun isn't it, nor one that was withdrawn. */
+const runs = (contract: Contract) => fileOf(contract, contract.plan_order_id) ?? contract.documents.at(-1) ?? null;
+
+/** What "Jetzt kündigen" ends: the contract by the plan it has; without one
  *  the order nobody has paid yet, else the last contract there was. null:
  *  the account never had one, or the server couldn't read them. */
 export function toCancel(me: Me | null): ContractFile | null {
   if (!me) return null;
-  const { contract } = me;
-  if (!contract) {
-    const order = openOrder(me);
-    return order ? unpaid(order) : (me.documents?.find((d) => !isChange(d)) ?? null);
-  }
-  const begun = contract.documents.filter((d) => d.order_id !== contract.change?.order_id && d.order_id !== me.order?.id);
-  return begun[0] ?? contract.documents.at(-1) ?? null;
+  if (me.contract) return runs(me.contract);
+  const order = openOrder(me);
+  return order ? unpaid(order) : (me.documents?.find((d) => !isChange(d)) ?? null);
 }
 
 /** One of the contracts a withdrawal can be about. `means`: what follows
- *  from it, "" where there is nothing to choose. */
+ *  from it, "" where nothing runs that could end. */
 export type Choice = { order: string; name: string; means: string };
 
 /** What can be withdrawn, newest first. Several: the customer picks one. */
@@ -81,29 +81,26 @@ export function toWithdraw(me: Me | null, lang: DeEn): Choice[] {
     const file = order ? unpaid(order) : me.documents?.find((d) => !isChange(d));
     return file ? [{ order: file.order_id, name: nameOf(file, lang), means: "" }] : [];
   }
-  const files = contract.withdraw.map((w) => ({
-    ...w,
-    ordered_at: contract.documents.find((d) => d.order_id === w.order_id)?.ordered_at,
-  }));
-  // A change that hasn't begun can be taken back however late, and one that
-  // waits for its payment has no file yet: both are newer than the rest.
-  const waiting = order ? unpaid(order) : contract.documents.find((d) => d.order_id === contract.change?.order_id);
+  const files = contract.withdraw.map((w) => ({ ...w, ordered_at: fileOf(contract, w.order_id)?.ordered_at }));
+  // A change that is still to begin can be taken back however late, and one
+  // that waits for its payment has no file yet: both are newer than the rest.
+  const { change, withdrawal } = contract;
+  const waiting = order ? unpaid(order) : change?.starts_at && fileOf(contract, change.order_id);
   if (waiting && !files.some((f) => f.order_id === waiting.order_id)) files.unshift({ ...waiting, until: null });
-  // All its days are over: the form works all the same.
-  if (!files.length && contract.documents[0]) files.push({ ...contract.documents[0], until: null });
-  return files.map((f) => ({
-    order: f.order_id,
-    name: nameOf(f, lang),
-    means: files.length > 1 ? meaning(me, contract, f, lang) : "",
-  }));
+  if (files.length) return files.map((f) => ({ order: f.order_id, name: nameOf(f, lang), means: meaning(me, contract, f, lang) }));
+  // All its days are over, or it is withdrawn already: the form works all the
+  // same.
+  const last = fileOf(contract, withdrawal?.order_id) ?? runs(contract);
+  return last ? [{ order: last.order_id, name: nameOf(last, lang), means: beingChecked(contract, lang) ?? SAY[lang]("pick.late") }] : [];
 }
 
 function meaning(me: Me, contract: Contract, file: Named & { order_id: string; until: string | null }, lang: DeEn): string {
   const say = SAY[lang];
-  const plan = contract.plan_name;
   if (isChange(file)) {
-    // Not begun: the plan there is now goes on.
-    if (file.order_id === contract.change?.order_id || file.order_id === me.order?.id) return say("pick.change", { plan });
+    // Not begun: the plan there is now stays.
+    if (file.order_id === contract.change?.order_id || file.order_id === me.order?.id) {
+      return say("pick.change", { after: afterChange(contract.plan_name, contractDayShort(contract.ends_at, lang), say) });
+    }
     // Begun: the plan before comes back. Which one that was is only sure
     // when there was just one.
     const older = contract.documents.slice(1 + contract.documents.findIndex((d) => d.order_id === file.order_id));
@@ -114,6 +111,21 @@ function meaning(me: Me, contract: Contract, file: Named & { order_id: string; u
     (d) => isChange(d) && d.order_id !== contract.change?.order_id && d.order_id !== me.order?.id,
   );
   return say(changed ? "pick.contractChanged" : "pick.contract");
+}
+
+/** What becomes of the plan when a change of it is taken back: it goes on, or
+ *  ends when its contract does (`ends`, "": it doesn't). */
+export function afterChange(plan: string | undefined, ends: string, say: Say): string {
+  if (!plan) return ends ? say("plan.anyEnds", { date: ends }) : say("plan.anyGoesOn");
+  return ends ? say("plan.ends", { plan, date: ends }) : say("plan.goesOn", { plan });
+}
+
+/** A withdrawal that has arrived and that we look at; null: there is none. */
+export function beingChecked({ withdrawal, documents }: Contract, lang: DeEn): string | null {
+  if (!withdrawal) return null;
+  const date = contractDayShort(withdrawal.received_at, lang);
+  const plan = changeTo(documents.find((d) => d.order_id === withdrawal.order_id)?.label ?? "");
+  return plan ? SAY[lang]("own.withdrawnChange", { plan, date }) : SAY[lang]("own.withdrawn", { date });
 }
 
 /** The last days to withdraw the contract and a change of it: null, they

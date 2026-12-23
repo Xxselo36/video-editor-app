@@ -8,7 +8,9 @@
  * the forms behind them (features/contract/entry), and a link holds its
  * label and nothing else.
  */
+import type { ComponentProps } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { WAYS_OUT } from "@/features/contract/entry";
 import { useRouteLang } from "@/i18n";
 import { BILLING_COPY, useAuthState, useBillingConfig, useBillingLoadFailed, useMe } from "@/lib/account";
@@ -18,11 +20,13 @@ import { useWaysOut, type WaysOut } from "@/lib/selling/waysOut";
 import { cx } from "@/components/ui/cx";
 import s from "./ContractLinks.module.css";
 
-/** A form's address from here: a page whose own address fixes its language
- *  (/de) hands it on, or the form would go by the browser's. */
-function useFormHref(path: string): string {
+/** To a form. A page whose own address fixes its language (/de) hands it on,
+ *  or the form would go by the browser's; and from a form's receipt to the
+ *  same form the page is loaded anew: Next would leave it as it is. */
+function FormLink({ path, ...link }: { path: string } & Omit<ComponentProps<"a">, "href">) {
   const route = useRouteLang();
-  return route ? `${path}?lang=${deEn(route)}` : path;
+  const href = route ? `${path}?lang=${deEn(route)}` : path;
+  return usePathname() === path ? <a href={href} {...link} /> : <Link href={href} prefetch={false} {...link} />;
 }
 
 /** "Vertrag widerrufen", the button: the same one everywhere. "row": not in a
@@ -30,7 +34,7 @@ function useFormHref(path: string): string {
 export function WithdrawButton({ size }: { size?: "row" }) {
   const lang = useDeEn();
   return (
-    <Link href={useFormHref(WITHDRAW_PATH)} prefetch={false} lang={lang} className={cx(s.button, size && s.row)}>
+    <FormLink path={WITHDRAW_PATH} lang={lang} className={cx(s.button, size && s.row)}>
       {/* lucide "undo-2", inline: the footer is on every page, and
           lucide-react would weigh on each one's first load. */}
       <svg
@@ -48,21 +52,16 @@ export function WithdrawButton({ size }: { size?: "row" }) {
         <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
       </svg>
       {WAYS_OUT[lang].withdraw}
-    </Link>
+    </FormLink>
   );
 }
 
 function WayOutLink({ way }: { way: "cancel" | "withdraw" }) {
   const lang = useDeEn();
   return (
-    <Link
-      href={useFormHref(way === "cancel" ? CANCEL_PATH : WITHDRAW_PATH)}
-      prefetch={false}
-      lang={lang}
-      className={s.link}
-    >
+    <FormLink path={way === "cancel" ? CANCEL_PATH : WITHDRAW_PATH} lang={lang} className={s.link}>
       {WAYS_OUT[lang][way]}
-    </Link>
+    </FormLink>
   );
 }
 

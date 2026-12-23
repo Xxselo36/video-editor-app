@@ -25,9 +25,9 @@ const order = (state: Order["state"]): Order => ({
   ordered_at: daysAgo(0), pay_until: null, effective_at: null, notice: null, mail: null, texts: null,
 });
 const contract = (withdraw: Contract["withdraw"]): Contract => ({
-  order_id: "o_1", plan: "pro", plan_name: "Pro", amount: 2999, currency: "EUR", status: "active", ordered_at: daysAgo(7),
-  active_at: daysAgo(7), next_payment_at: null, ends_at: null, name: "Lena Beispiel", email: "lena@example.com", change: null,
-  withdraw, documents: [],
+  order_id: "o_1", plan_order_id: "o_1", plan: "pro", plan_name: "Pro", amount: 2999, currency: "EUR", status: "active",
+  ordered_at: daysAgo(7), active_at: daysAgo(7), next_payment_at: null, ends_at: null, name: "Lena Beispiel",
+  email: "lena@example.com", change: null, withdrawal: null, withdraw, documents: [],
 });
 /** What GET /me says of somebody who has ordered. */
 const ordered = (over: Partial<Me> = {}): MeState => ({

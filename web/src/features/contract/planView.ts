@@ -52,7 +52,9 @@ export function planView(me: Me, t: TFn, lang: string, config: BillingConfig | n
     };
   }
 
-  const { change, status } = contract;
+  const { status, withdrawal } = contract;
+  // (One that would only start when the contract is over never does.)
+  const change = contract.change?.starts_at ? contract.change : null;
   const price = (cents: number) => fmtCents(cents, lang, contract.currency);
   const pays = contract.next_payment_at;
   const lines: PlanView["status"] = [];
@@ -72,7 +74,7 @@ export function planView(me: Me, t: TFn, lang: string, config: BillingConfig | n
     minutes,
     change: !blockedBy(me),
     manage: status === "unpaid" && !unsettled(order) ? "main" : "quiet",
-    hint: t(status === "ending" ? "app.account.manageHintCancelled" : "app.account.manageHint"),
+    hint: t(status === "ending" && !withdrawal?.ends ? "app.account.manageHintCancelled" : "app.account.manageHint"),
   };
 }
 

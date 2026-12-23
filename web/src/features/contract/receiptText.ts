@@ -9,7 +9,7 @@ import type { DeEn } from "@/lib/i18n/deEn";
 import { plural } from "@/lib/i18n/plural";
 import { contractDay, contractMoment, fmtCents, unbroken } from "@/lib/selling/format";
 import type { Declared } from "@/lib/selling/types";
-import { changeTo } from "./contracts";
+import { afterChange, changeTo } from "./contracts";
 import { SAY } from "./messages";
 
 /** What the page knew when the button was pressed, and the answer doesn't
@@ -73,11 +73,7 @@ export function whatNext({ kind, received_at, declared, effect }: Declared, know
     case "refund":
       return [refund(effect, lang), ...(effect.back ? [say("next.bank")] : []), say("next.after")];
     case "change_undone":
-      return [
-        known.plan
-          ? say("next.changeUndone", { plan: change ?? "", old: known.plan })
-          : say("next.changeUndoneOnly", { plan: change ?? "" }),
-      ];
+      return [say("next.changeUndone", { plan: change ?? "", after: afterChange(known.plan, contractDay(effect.ends_at, lang), say) })];
     case "check":
       // A change that is looked at: the plan goes on until then. Otherwise
       // the contract no longer renews, whatever comes of it.

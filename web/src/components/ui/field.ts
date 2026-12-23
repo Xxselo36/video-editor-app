@@ -26,7 +26,10 @@ export const described = (id: string, error: unknown, hint?: unknown) => ({
 });
 
 /** The first control of a form that is wrong takes the focus. (A choice is
- *  wrong as a whole: ./Choices marks where it begins.) */
-export function focusWrong(form: HTMLElement | null): void {
-  form?.querySelector<HTMLElement>(":is(input, select, textarea):is([aria-invalid], [data-wrong])")?.focus();
+ *  wrong as a whole: ./Choices marks where it begins.) false: there is none
+ *  to be seen. */
+export function focusWrong(form: HTMLElement | null): boolean {
+  const control = form?.querySelector<HTMLElement>(":is(input, select, textarea):is([aria-invalid], [data-wrong])");
+  control?.focus();
+  return Boolean(control) && control === document.activeElement;
 }

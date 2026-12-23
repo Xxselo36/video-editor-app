@@ -12,6 +12,7 @@ const AT = "2026-12-15T09:12:00Z";
 const NEXT = "2027-01-15T09:12:00Z";
 const contract = (over: Partial<Contract> = {}): Contract => ({
   order_id: "o_pro",
+  plan_order_id: "o_pro",
   plan: "pro",
   plan_name: "Pro",
   amount: 2999,
@@ -24,6 +25,7 @@ const contract = (over: Partial<Contract> = {}): Contract => ({
   name: "Lena Beispiel",
   email: "lena@example.com",
   change: null,
+  withdrawal: null,
   withdraw: [],
   documents: [],
   ...over,
@@ -113,6 +115,32 @@ describe("the plan card", () => {
       minutes: "Neue Minuten am 15. Januar: 90",
       change: true,
     });
+  });
+
+  it("a smaller plan is booked and the contract cancelled: what never starts isn't announced", () => {
+    const change = { order_id: "o_starter", plan: "starter", plan_name: "Starter", amount: 1199, starts_at: null, minutes: 90 } as const;
+    const ending = { status: "ending", ends_at: NEXT, next_payment_at: null } as const;
+    expect(view(me({ contract: contract({ ...ending, change }), new_minutes: null }))).toMatchObject({
+      status: [{ text: "Endet am 15. Januar", warn: true }],
+      undo: null,
+    });
+    // It ends a month later: until then the smaller one does start.
+    const m = me({ contract: contract({ ...ending, ends_at: "2027-02-15T09:12:00Z", change: { ...change, starts_at: NEXT } }) });
+    expect(view(m)).toMatchObject({
+      status: [{ text: "Endet am 15. Februar", warn: true }, { text: "Ab 15. Januar: Starter, 11,99 € im Monat" }],
+      undo: "o_starter",
+    });
+  });
+
+  it("a withdrawal is being checked: the end is said, but no cancellation there is to take back", () => {
+    const ending = { status: "ending", ends_at: NEXT, next_payment_at: null } as const;
+    const withdrawal = { order_id: "o_pro", received_at: AT, ends: true };
+    const hint = (m: Me) => view(m)?.hint;
+    const m = me({ contract: contract({ ...ending, withdrawal }), new_minutes: null });
+    expect(view(m)?.status).toEqual([{ text: "Endet am 15. Januar", warn: true }]);
+    expect(hint(m)).toBe("Rechnungen und Zahlungsart: unter „Abo verwalten“.");
+    const cancelled = me({ contract: contract({ ...ending, withdrawal: { ...withdrawal, ends: false } }) });
+    expect(hint(cancelled)).toMatch(/^Kündigung zurücknehmen/);
   });
 
   it("days are German ones, wherever the reader is", () => {

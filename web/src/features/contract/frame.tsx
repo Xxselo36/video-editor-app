@@ -31,6 +31,7 @@ export function BarePage({ children }: { children: ReactNode }) {
   );
 }
 
+/** `children`: the page's <main>. */
 export function SitePage({ children }: { children: ReactNode }) {
   const t = useT();
   return (
@@ -40,7 +41,7 @@ export function SitePage({ children }: { children: ReactNode }) {
           <LogoWord />
         </Link>
       </header>
-      <main className={s.main}>{children}</main>
+      {children}
       <SiteFooter />
     </div>
   );

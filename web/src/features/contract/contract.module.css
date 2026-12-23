@@ -76,6 +76,14 @@
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
+/* As what a choice comes to (components/ui/Choices). */
+.fixedUnder {
+  margin-top: 2px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+  color: var(--text-body);
+}
 .site :is(a, button):focus-visible {
   outline: 2px solid var(--brand-hover);
   outline-offset: 3px;
@@ -121,19 +129,24 @@
   font-size: 14px;
   line-height: 1.45;
 }
+/* What it is beside what it says; below each other where that has no room
+   for its words (a page that is zoomed in). */
 .record > div {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   column-gap: 12px;
   padding: 8px 0;
 }
 .record dt {
+  flex: 0 0 var(--term, 104px);
   color: var(--text-muted);
 }
 .record dd {
+  flex: 1 1 9.5em;
+  min-width: min(100%, 9.5em);
   margin: 0;
   color: var(--text-strong);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: pre-line;
 }
 .record [data-strong] {
@@ -172,6 +185,12 @@
   overflow-wrap: anywhere;
 }
 
+/* A phone zoomed in to 200 %: a date still fits in one line. */
+@media (max-width: 279px) {
+  .record {
+    padding-inline: 12px;
+  }
+}
 @media (hover: hover) and (pointer: fine) {
   .foot a:hover {
     color: var(--text-strong);
@@ -198,9 +217,7 @@
     margin-top: 26px;
   }
   .record {
+    --term: 112px;
     font-size: 15px;
-  }
-  .record > div {
-    grid-template-columns: 112px minmax(0, 1fr);
   }
 }

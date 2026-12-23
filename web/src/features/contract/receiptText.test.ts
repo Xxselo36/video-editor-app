@@ -158,6 +158,13 @@ describe("the receipt of a withdrawal", () => {
     expect(next(withdrawn(effect("change_undone"), CHANGE))).toEqual([
       "Dein Wechsel zu Starter ist widerrufen. Dein Tarif läuft weiter.",
     ]);
+    // In a contract that ends the plan doesn't go on.
+    expect(next(withdrawn(effect("change_undone", ENDS), CHANGE), PRO)).toEqual([
+      "Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am 15. Januar 2027.",
+    ]);
+    expect(next(withdrawn(effect("change_undone", ENDS), CHANGE))).toEqual([
+      "Dein Wechsel zu Starter ist widerrufen. Dein Tarif endet am 15. Januar 2027.",
+    ]);
     const check = "Wir prüfen deinen Widerruf und schreiben dir an lena@example.com.";
     expect(next(withdrawn(effect("check"), CHANGE), { plan: "Studio" })).toEqual([`${check} Bis dahin läuft Studio weiter.`]);
     expect(next(withdrawn(effect("check", ENDS)), PRO)).toEqual([

@@ -1,7 +1,7 @@
-/** What both forms are made of besides ./CancelFields: something that is only
- *  said, who declares it, the button, and what went wrong when it was
- *  pressed. */
-import type { ReactNode } from "react";
+/** What both forms are made of besides ./CancelFields: the form with its
+ *  button, something that is only said, who declares it, and what went wrong
+ *  when the button was pressed. */
+import { useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { ClickFailed } from "@/components/billing/Message";
 import { WriteTo } from "@/components/billing/WriteTo";
 import { BusyButton } from "@/components/ui/BusyButton";
@@ -13,12 +13,56 @@ import { useSay } from "./messages";
 import type { Who } from "./useWho";
 import s from "./contract.module.css";
 
-/** Something the form says and nobody types. */
-export function Fixed({ label, children }: { label: string; children: ReactNode }) {
+/** The form around a declaration. It goes by its button (`go`: the law gives
+ *  the words and wants no others on it) and by nothing else: the return key,
+ *  on a phone the way to be done with a field, must not end a contract. */
+export function DeclarationForm({
+  go,
+  busy,
+  onDeclare,
+  children,
+  ...form
+}: Pick<ComponentProps<"form">, "onInput" | "children"> & {
+  go: string;
+  busy: boolean;
+  onDeclare: (form: HTMLFormElement) => void;
+  "data-testid": string;
+}) {
+  const ref = useRef<HTMLFormElement>(null);
+  return (
+    <form
+      ref={ref}
+      className={s.fields}
+      noValidate
+      aria-busy={busy}
+      onSubmit={(e) => e.preventDefault()}
+      onKeyDown={putAway}
+      {...form}
+    >
+      {children}
+      <BusyButton type="button" size="lg" busy={busy} className={s.go} onClick={() => ref.current && onDeclare(ref.current)}>
+        {go}
+      </BusyButton>
+    </form>
+  );
+}
+
+/** The return key: a phone's keyboard goes. (Not while it picks a word of an
+ *  input method.) */
+function putAway(e: KeyboardEvent) {
+  const { target } = e;
+  if (e.key !== "Enter" || e.nativeEvent.isComposing || !(target instanceof HTMLInputElement)) return;
+  e.preventDefault();
+  if (target.type !== "radio" && window.matchMedia("(pointer: coarse)").matches) target.blur();
+}
+
+/** Something the form says and nobody types; `under`: what it comes to. */
+export function Fixed({ label, under, children }: { label: string; under?: string; children: ReactNode }) {
   return (
     <div>
       <span className={FIELD_LABEL}>{label}</span>
       <p className={s.fixed}>{children}</p>
+      {under && <p className={s.fixedUnder}>{under}</p>}
     </div>
   );
 }
@@ -34,6 +78,7 @@ export function WhoFields({ who, wrong, emailLabel }: { who: Who; wrong: { name?
           label={say("name")}
           name="name"
           autoComplete="name"
+          enterKeyHint="done"
           spellCheck={false}
           maxLength={NAME_MAX}
           defaultValue={who.name}
@@ -45,6 +90,7 @@ export function WhoFields({ who, wrong, emailLabel }: { who: Who; wrong: { name?
         name="email"
         type="email"
         autoComplete="email"
+        enterKeyHint="done"
         autoCapitalize="none"
         spellCheck={false}
         defaultValue={who.email}
@@ -53,13 +99,6 @@ export function WhoFields({ who, wrong, emailLabel }: { who: Who; wrong: { name?
     </>
   );
 }
-
-/** The law gives its words and wants no others on it. */
-export const Declare = ({ busy, children }: { busy: boolean; children: ReactNode }) => (
-  <BusyButton type="submit" size="lg" busy={busy} className={s.go}>
-    {children}
-  </BusyButton>
-);
 
 /** Not sent: how else to declare it, too (an e-mail counts as well). */
 export function NotSent({ why }: { why: unknown }) {
