@@ -10,7 +10,7 @@ import type { Terms } from "../src/lib/selling/types";
 import { horizontalOverflow } from "./support/app";
 import { API } from "./support/env";
 import { expect, OWNER, signedIn, signedInCustomer, test, type Stub } from "./support/fixtures";
-import { openKnown, PHONE, read, SALE, speak, tappable, visit } from "./support/selling";
+import { openKnown, PHONE, read, SALE, saleOf, speak, tappable, visit } from "./support/selling";
 
 const main = (page: Page) => page.getByRole("main");
 const footer = (page: Page) => page.locator("footer");
@@ -21,20 +21,24 @@ const LAST = { sold: "15. Schlussbestimmungen", beta: "12. Schlussbestimmungen" 
 const terms = async (stub: Stub): Promise<Terms> => (await stub.api.get("/billing/terms")).json();
 
 /** The page as it is made next: what the server said a moment ago may still
- *  be shown to one more visitor (Next's revalidation, a second in tests).
- *  From an empty page: with a hash the same address again loads nothing. */
-async function openTerms(page: Page, kind: keyof typeof LAST, hash = "") {
+ *  be shown to one more visitor (Next's revalidation, a second in tests), also
+ *  what it said while the test before put its settings back: a sale without an
+ *  operator. From an empty page: with a hash the same address again loads
+ *  nothing. */
+async function openTerms(page: Page, stub: Stub, kind: keyof typeof LAST, hash = "") {
+  const { operator } = await saleOf(stub);
   await expect(async () => {
     await visit(page, "about:blank");
     await visit(page, `/terms${hash}`);
     await expect(main(page).getByRole("heading", { name: LAST[kind] })).toBeVisible({ timeout: 1_000 });
+    if (kind === "sold") await expect(main(page)).toContainText(operator!.name, { timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
 }
 
 test("the terms are the server's while plans are sold, word for word, and the beta's again after it", PHONE, async ({ page, stub }) => {
   await stub.selling();
   await speak(page, "de");
-  await openTerms(page, "sold");
+  await openTerms(page, stub, "sold");
   const shown = (await main(page).locator("h1, h2, h3, h4, p, li").allInnerTexts()).map(read);
   const { version, sections } = await terms(stub);
   expect(version).toMatch(/^2026-/);
@@ -53,7 +57,7 @@ test("the terms are the server's while plans are sold, word for word, and the be
   expect([file.status(), file.headers()["content-type"]]).toEqual([200, "application/pdf"]);
 
   await stub.closedBeta();
-  await openTerms(page, "beta");
+  await openTerms(page, stub, "beta");
   await expect(main(page)).toContainText("In der geschlossenen Beta zahlst du nichts.");
   await expect(main(page)).not.toContainText(/Widerruf|Stripe|29,99/);
   expect((await stub.api.get("/billing/terms")).status()).toBe(404);
@@ -61,7 +65,7 @@ test("the terms are the server's while plans are sold, word for word, and the be
 
 test("the order page's link to the notice of the right to withdraw leads there, in any language", PHONE, async ({ page, stub }) => {
   await stub.selling();
-  await openTerms(page, "sold", "#widerruf"); // the app in English
+  await openTerms(page, stub, "sold", "#widerruf"); // the app in English
   const notice = main(page).getByRole("heading", { name: "Widerrufsbelehrung" });
   await expect(notice).toBeInViewport();
   const withdraw = main(page).getByRole("link", { name: /\/withdraw$/ });
@@ -84,7 +88,7 @@ test("the order page's link to the notice of the right to withdraw leads there, 
 test("where the data is: from the terms and from every legal page's footer", PHONE, async ({ page, stub }) => {
   await stub.selling();
   await speak(page, "de");
-  await openTerms(page, "sold");
+  await openTerms(page, stub, "sold");
   await main(page).getByRole("link", { name: /\/data$/ }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Wo deine Daten liegen");
   for (const said of ["Niederlanden", "Westeuropa", "USA", "verschlüsselt", "MP4", "SRT und VTT", "JSON"]) {
@@ -143,6 +147,6 @@ test("while the owner tries the sale with a test key, the public reads the beta'
   // (A tester gets the new ones signed in: e2e/selling-ground.spec.ts.)
   await stub.selling({ on: "sandbox" });
   await speak(page, "de");
-  await openTerms(page, "beta");
+  await openTerms(page, stub, "beta");
   expect((await page.request.get(`${API}/billing/terms`)).status()).toBe(404);
 });

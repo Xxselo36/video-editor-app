@@ -4,7 +4,7 @@
  * already for whoever is signed in, what the page says to somebody who isn't,
  * what is wrong at which field, what happens when nothing answers, and that a
  * declaration arrives once however often it is sent. The sentence for each
- * effect is a pure function (features/contract/receipt, its unit tests).
+ * effect is a pure function (features/contract/receiptText, its unit tests).
  */
 import type { Locator, Page, Route } from "@playwright/test";
 import { contractDay, contractToday, fmtCents } from "../src/lib/selling/format";
