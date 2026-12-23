@@ -12,6 +12,7 @@ import { fmtMinutes, plansOffered, toMs, type ApiTime, type Me, type TooFewMinut
 import { currentConfig, type Limits } from "@/lib/config";
 import { plural } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
+import { serverNow } from "@/lib/serverClock";
 
 /** The least an upload uses where minutes are counted, whole seconds (GET
  *  /config, CLEO_MIN_CHARGE_SECONDS; 0: just its length, also for a
@@ -49,7 +50,7 @@ export const fmtDay = (v: ApiTime, lang: string): string => inWords(v, lang, () 
 
 /** When something works again: "15:40" today, else "23. Dez., 15:40". */
 export const fmtWhen = (v: ApiTime, lang: string): string =>
-  inWords(v, lang, (at) => (at.toDateString() === new Date().toDateString() ? CLOCK : { ...DAY, ...CLOCK }));
+  inWords(v, lang, (at) => (at.toDateString() === new Date(serverNow()).toDateString() ? CLOCK : { ...DAY, ...CLOCK }));
 
 /** Why the video doesn't fit the minutes left. The closed beta's: how
  *  long it is, what is left, and when new minutes come; a video that needs

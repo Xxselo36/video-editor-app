@@ -48,6 +48,7 @@ import { describeError, refusesVideo, unexpectedFailure } from "@/lib/errors";
 import { OPERATOR } from "@/lib/legal";
 import { plural } from "@/lib/i18n/plural";
 import { formatPct } from "@/lib/percent";
+import { useNow } from "@/lib/useNow";
 import { PRESETS, type PresetId } from "@/features/start/presets.legacy";
 import { handOver } from "@/features/start/handoff";
 import { PickMissedHint } from "@/features/start/PickMissedHint";
@@ -235,11 +236,7 @@ export function ProjectRow({
   // The clock of the relative times, and of the percent and the time
   // left (every few seconds while Cleo works on it: they go on while the
   // server's percent stands still).
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), busy ? 5_000 : 60_000);
-    return () => clearInterval(id);
-  }, [busy]);
+  const now = useNow(busy ? 5_000 : 60_000);
   // When its analysis began: the server's, else when this page first saw
   // it out of the line (none while it waits there).
   const workStart = useWorkStart(p.id, p.analysisStartedAt, busy && !queued, now);

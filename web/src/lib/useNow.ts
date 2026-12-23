@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { serverAhead, subscribeServerClock } from "./serverClock";
 
-/** Date.now(), again every `ms`. */
+/** serverNow(), again every `ms` and as soon as the server's clock is known. */
 export function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [here, setHere] = useState(() => Date.now());
+  const ahead = useSyncExternalStore(subscribeServerClock, serverAhead, () => 0);
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), ms);
+    const id = setInterval(() => setHere(Date.now()), ms);
     return () => clearInterval(id);
   }, [ms]);
-  return now;
+  return here + ahead;
 }

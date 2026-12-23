@@ -393,7 +393,9 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
     const limit = new AbortController();
     const timer = setTimeout(() => limit.abort(), REQUEST_MS);
     try {
-      const r = await apiFetch(`/jobs/${jobId}`, { signal: limit.signal });
+      // (Past the browser's cache: a tab brought back the next day may be
+      // shown yesterday's project there, and wouldn't know what day it is.)
+      const r = await apiFetch(`/jobs/${jobId}`, { cache: "no-store", signal: limit.signal });
       if (stopped || asked !== shown) return null;
       if (r.status === 404) {
         setFailures(0);

@@ -22,6 +22,14 @@ export function daysUntil(ms: number, now: number): number {
   return dayNumber(ms) - dayNumber(now);
 }
 
+/** Whole months gone by since `ms`, by the viewer's calendar: from 1 to
+ *  31 December none, from 31 December to 1 February one. */
+export function monthsSince(ms: number, now: number): number {
+  const [from, to] = [new Date(ms), new Date(now)];
+  const months = (to.getFullYear() - from.getFullYear()) * 12 + to.getMonth() - from.getMonth();
+  return months - (to.getDate() < from.getDate() ? 1 : 0);
+}
+
 /** The time to edit is over: the day the screens named has passed where the
  *  viewer is. (The server exports and reopens the project a little longer,
  *  until that day is over everywhere, then answers 410: backend/jobs.py

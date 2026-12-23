@@ -10,6 +10,7 @@
  */
 
 import type { DeEn } from "@/lib/i18n/deEn";
+import { serverNow } from "@/lib/serverClock";
 
 /** An ISO string of the server's: a moment, or a day ("2026-12-30"). */
 type At = string | null | undefined;
@@ -53,7 +54,7 @@ export function contractMoment(at: At, lang: DeEn): string {
 
 /** Today in Germany as a form's field has it ("2026-12-23"): the first day a
  *  contract can be wished to end. */
-export function contractToday(now: number = Date.now()): string {
+export function contractToday(now: number = serverNow()): string {
   // Sweden writes dates as ISO does.
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
 }

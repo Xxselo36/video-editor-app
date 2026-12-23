@@ -10,6 +10,7 @@ import type { ApiInit } from "@/lib/api";
 import { refreshMe } from "@/lib/account";
 import { ask, post, Refusal } from "@/lib/selling/ask";
 import type { Declared } from "@/lib/selling/types";
+import { serverNow } from "@/lib/serverClock";
 import type { AccountGone, Case, CaseAction, Cases, Entered, MinuteCredit, Sale } from "./types";
 
 async function owner<T>(path: string, init?: ApiInit): Promise<T> {
@@ -26,7 +27,7 @@ async function owner<T>(path: string, init?: ApiInit): Promise<T> {
 export async function getCases(view: "open" | "recent", signal?: AbortSignal): Promise<Cases> {
   const got = await owner<Omit<Cases, "as_of">>(`/admin/contracts?view=${view}`, { signal });
   if (!Array.isArray(got.cases)) throw new Error("admin: unknown answer");
-  return { ...got, as_of: new Date().toISOString() };
+  return { ...got, as_of: new Date(serverNow()).toISOString() };
 }
 
 /** How a case stands, when the answer to a button got lost. null: that can't

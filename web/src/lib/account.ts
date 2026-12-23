@@ -19,7 +19,7 @@ import {
   subscribeAuth,
   type AuthState,
 } from "@/lib/auth";
-import { apiError, apiFetch, backendUrl, detailCode, setMediaAccess } from "@/lib/api";
+import { apiError, apiFetch, detailCode, serverFetch, setMediaAccess } from "@/lib/api";
 import { LIBRARY_KEY, type LibraryEntry, type LibraryHookClip } from "@/lib/library";
 import { ACTIVE_JOBS_KEY } from "@/lib/activeJobs";
 import { JOBS_KEY, mergeStored, storedValue } from "@/lib/scopedStorage";
@@ -189,7 +189,8 @@ export function refreshMe(): Promise<Me | null> {
 
 async function loadMe(gen: number): Promise<Me | null> {
   try {
-    const r = await apiFetch("/me");
+    // (Never a browser's old copy: it says what this account may do now.)
+    const r = await apiFetch("/me", { cache: "no-store" });
     let me: Me;
     if (r.status === 404) {
       // Backend without accounts yet (frontend deployed first): media
@@ -288,8 +289,8 @@ async function askBilling(): Promise<void> {
   }
   const before = billingStore.get();
   try {
-    // Plain fetch: public endpoint, no token → no CORS preflight.
-    const r = await fetch(`${backendUrl()}/billing/config`);
+    // No token: public endpoint → no CORS preflight.
+    const r = await serverFetch("/billing/config", { cache: "no-store" });
     if (!r.ok && r.status !== 404) throw r; // (404: older backend)
     const c = r.ok ? ((await r.json()) as Partial<BillingConfig>) : {};
     const now: BillingConfig = {

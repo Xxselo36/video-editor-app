@@ -31,6 +31,7 @@ import {
   type MeState,
 } from "@/lib/account";
 import type { AuthState } from "@/lib/auth";
+import { serverNow } from "@/lib/serverClock";
 
 export type WaysOut = { cancel: boolean; withdraw: "button" | "link" | null };
 
@@ -51,7 +52,7 @@ export function waysOut(
   config: Sale | null,
   auth: Pick<AuthState, "loaded" | "failed" | "signedIn">,
   { status, me, again }: MeState,
-  now: number = Date.now(),
+  now: number = serverNow(),
 ): WaysOut {
   if (config ? !config.enabled : !(auth.signedIn && me?.legal_buttons)) return NEITHER;
   // (A sign-in that can't load, blocked or offline, leaves nobody signed in.)
