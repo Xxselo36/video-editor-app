@@ -12,7 +12,9 @@ every minute); without the task queue there is one process, and a thread
 of it runs loop(). Two of them side by side for a moment (a deploy) do no
 harm: every step is a claim or a compare-and-set.
 
-Nothing happens while billing is off.
+Nothing happens while billing is off, but for one thing: with a new
+STRIPE_SECRET_KEY the server sets up Stripe first (stripe_setup.install_due),
+and that switches billing on.
 """
 from __future__ import annotations
 
@@ -41,9 +43,11 @@ def run_once(now: float | None = None) -> dict[str, int]:
     lets that through, and the round ends: the others would only wait for
     the same silence. Anything else that gets out of a part is a bug: one
     ERROR line, and the other parts still run."""
+    now = time.time() if now is None else now
+    billing._guarded("setting up Stripe",
+                     lambda: stripe_setup.install_due(now))
     if not billing.enabled():
         return {}
-    now = time.time() if now is None else now
     until = time.monotonic() + BUDGET_S
     done: dict[str, int] = {}
     for part in PARTS:

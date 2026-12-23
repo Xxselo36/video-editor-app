@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { accessOf, minutesOf } from "../src/lib/access";
+import type { Sale } from "../src/features/admin/types";
 import type { Me } from "../src/lib/account";
 import { NOINDEX_PATHS, orderHref } from "../src/lib/paths";
 import type { CancelForm, OrderPage } from "../src/lib/selling/types";
@@ -281,6 +282,33 @@ test.describe("while plans are for sale", () => {
     expect((await call(page, "getTerms", { headers: await call(page, "authHeaders") }))?.version).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect((await call(page, "fetchDocument", "/billing/documents/terms.pdf")).sha256).toHaveLength(64);
   });
+});
+
+test("the owner starts the sale: before that he alone sees plans, paused nobody can order", { tag: "@selling" }, async ({ page, stub }) => {
+  await stub.selling({ on: "ready" });
+  await open(page, { forSale: false, user: null, ways: NEITHER });
+  const { id } = await signedIn(page, { email: testEmail() });
+  await open(page, { forSale: false, user: id, ways: NEITHER });
+  await signedIn(page, OWNER);
+  await open(page, { forSale: true, user: testAccount(OWNER.id), ways: NEITHER });
+  expect((await call(page, "getOrderPage", "pro")).plan).toBe("pro");
+  const sale = async () => (await stub.admin<{ sale: Sale }>("/admin/overview")).sale;
+  expect(await sale()).toEqual({ mode: "live", state: "ready", started: false, missing: [], since: null });
+  expect(await call(page, "setSale", true)).toMatchObject({ state: "open", missing: [] });
+
+  await signedIn(page, { email: testEmail() });
+  await open(page, { forSale: true, user: id, ways: NEITHER });
+  expect((await call(page, "getOrderPage", "pro")).plan).toBe("pro");
+
+  await stub.admin("/admin/sale", { open: false });
+  await open(page, { forSale: true, user: id, ways: NEITHER });
+  expect(await refusal(page, "getOrderPage", "pro")).toMatchObject({ status: 503, code: "sale_closed", params: { reason: "paused" } });
+  // Nothing is started while something is missing.
+  await stub.config({ selling: { env: { CLEO_OPERATOR_PHONE: null } } });
+  expect(await sale()).toMatchObject({ state: "missing", started: true, missing: ["operator"] });
+  await signedIn(page, OWNER);
+  await open(page, { forSale: true, user: testAccount(OWNER.id), ways: NEITHER });
+  expect(await refusal(page, "setSale", true)).toMatchObject({ status: 409, code: "conflict", params: { missing: ["operator"] } });
 });
 
 test(

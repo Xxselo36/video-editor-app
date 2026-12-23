@@ -99,7 +99,7 @@ export type MinutesBucket = {
 export type Me = Partial<MeSelling> & {
   auth_enabled: boolean;
   user?: { id: string; email: string | null; email_verified?: boolean };
-  /** `enabled`: for this account (with a test key only its testers'). */
+  /** `enabled`: for this account (BillingConfig testers_only). */
   billing?: { enabled: boolean; enforce: boolean; test_mode?: boolean; reason?: string };
   /** What the account may use now. */
   plan?: PlanId | null;
@@ -243,11 +243,15 @@ export type BillingPlan = {
 export type BillingConfig = Partial<ConfigSelling> & {
   enabled: boolean;
   enforce: boolean;
+  /** Stripe's sandbox: nobody pays with real money. */
   test_mode: boolean;
+  /** Plans are there for the owner and his testers alone: with a test key,
+   *  and until the owner has started the sale. Ask useForSale. */
+  testers_only: boolean;
   plans: BillingPlan[];
 };
 
-const BILLING_OFF: BillingConfig = { enabled: false, enforce: false, test_mode: false, plans: [] };
+const BILLING_OFF: BillingConfig = { enabled: false, enforce: false, test_mode: false, testers_only: false, plans: [] };
 const billingStore = createStore<BillingConfig | null>(null);
 const billingFailedStore = createStore(false);
 let billingLoading = false;
@@ -269,6 +273,7 @@ export async function loadBillingConfig(): Promise<void> {
         enabled: Boolean(c.enabled),
         enforce: Boolean(c.enforce),
         test_mode: Boolean(c.test_mode),
+        testers_only: Boolean(c.testers_only ?? c.test_mode),
         plans: Array.isArray(c.plans) ? c.plans : [],
       });
     }
@@ -294,16 +299,16 @@ export function useBillingLoadFailed(): boolean {
   return useSyncExternalStore(billingFailedStore.subscribe, billingFailedStore.get, () => false);
 }
 
-/** Are plans for sale to this visitor? null while it isn't known. With a test
- *  key (the trial on the live server, DEPLOY.md 7.9) to its testers only: the
- *  server tells each account in GET /me, and everybody else sees what is
- *  there without billing. */
+/** Are plans for sale to this visitor? null while it isn't known. Before the
+ *  owner has started the sale, and with a test key (DEPLOY.md 7.9), to the
+ *  testers only: the server tells each account in GET /me, and everybody else
+ *  sees what is there without billing. */
 export function useForSale(): boolean | null {
   const config = useBillingConfig();
   const { me } = useMe();
   const { loaded, failed, signedIn } = useAuthState();
   if (!config) return null;
-  if (!config.enabled || !config.test_mode) return config.enabled;
+  if (!config.enabled || !config.testers_only) return config.enabled;
   if (me) return me.billing?.enabled === true;
   return signedIn || !(loaded || failed) ? null : false;
 }

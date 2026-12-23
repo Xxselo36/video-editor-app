@@ -133,7 +133,9 @@ Test API (only this script registers it; never part of the backend):
                             Selling (stub_selling.py; needs --auth):
                             {"selling": {
                               "on": true (a live key and everything else a
-                                    deployment needs to sell) | "sandbox" (a
+                                    deployment needs to sell, and the owner
+                                    has started the sale) | "ready" (the same,
+                                    not started: for testers) | "sandbox" (a
                                     test key: only CLEO_BILLING_TESTERS may
                                     order) | false (billing off again),
                               "env": {CLEO_SALE_PAUSED, CLEO_BILLING_ENFORCE,
@@ -703,8 +705,8 @@ def _check_selling(values: dict) -> dict[str, Any] | None:
     if not isinstance(raw, dict) or set(raw) - set(names):
         raise ConfigError(f"selling: an object of {', '.join(names)}")
     on = raw.get("on")
-    if on not in (None, True, False, "sandbox") or type(on) is int:
-        raise ConfigError('selling.on: true, "sandbox" or false')
+    if on not in (None, True, False, "ready", "sandbox") or type(on) is int:
+        raise ConfigError('selling.on: true, "ready", "sandbox" or false')
     if on and not auth.auth_enabled():
         raise ConfigError("selling needs accounts: start the stub with --auth")
     if not on and set(raw) - {"on"} and (

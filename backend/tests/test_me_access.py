@@ -70,7 +70,8 @@ def test_a_sandbox_key_sells_to_its_testers_only(client, people, bearer,
     for uid in ("user_n", "user_pb"):
         other = _me(client, bearer, uid)
         assert other["billing"] == {"enabled": False, "enforce": False,
-                                    "test_mode": True, "reason": "test_mode"}
+                                    "test_mode": True,
+                                    "reason": "testers_only"}
         assert (other["plan"], other["subscription"]) == (None, None)
         assert not {"order", "contract", "legal_buttons"} & set(other)
     # What grants minutes grants them still.
