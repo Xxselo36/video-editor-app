@@ -48,6 +48,12 @@ _CLEANUP_CHUNK = 100
 _CLEANUP_PARALLEL = 4
 _MAX_TOKENS_COMMAND_FIX = 800
 _MAX_TOKENS_SOCIAL = 800
+_MAX_TOKENS_HOOKS = 2000
+# What a model wants beside a step's own request: `send` goes along,
+# `room` is added to max_tokens (thinking counts there). A new model is
+# compared first (OPERATIONS.md, "KI-Modell wechseln"); the winner's
+# settings stand here as they do in .github/scripts/llm_compare.py.
+_SETTINGS: dict[str, dict[str, Any]] = {}
 # The voice-command fix sends every word with its index, in one call
 # for every take production's 30-minute cap admits: up to
 # _COMMAND_FIX_SINGLE words (30 minutes at 200 words a minute; speech
@@ -256,6 +262,37 @@ def _note_failure(step: str, exc: BaseException) -> None:
     logging.getLogger("backend.llm").error(line)
 
 
+def _ask(client, step: str, label: str, model: str, max_tokens: int,
+         system: str, content: str) -> tuple[str, str | None]:
+    """One request of `step`: (the answer's text, its stop_reason), its
+    cost booked. A failed one is noted (_note_failure) and answers
+    ("", None): every step here goes on without its answer."""
+    extra = _SETTINGS.get(model, {})
+    try:
+        resp = client.messages.create(
+            model=model,
+            max_tokens=max_tokens + extra.get("room", 0),
+            system=system,
+            messages=[{"role": "user", "content": content}],
+            **extra.get("send", {}),
+        )
+        costs.record_claude(model, getattr(resp, "usage", None))
+        # (By type: an answer can begin with a block of thinking.)
+        text = "".join(
+            getattr(b, "text", "") for b in (resp.content or [])
+            if getattr(b, "type", None) == "text"
+        )
+        stopped = getattr(resp, "stop_reason", None)
+        if stopped == "refusal":   # newer models may decline a text
+            print(f"[llm] {label} declined by the model", flush=True)
+            costs.record_event(f"llm_refused:{step}")
+        return text, stopped
+    except Exception as e:
+        print(f"[llm] {label} call failed: {_failure(e)}", flush=True)
+        _note_failure(step, e)
+        return "", None
+
+
 def _extract_json(text: str) -> Any | None:
     """Pull the first valid JSON object out of the model response.
 
@@ -397,29 +434,15 @@ def _command_fix_call(client, system: str, tokens: list[dict]) -> list[Any]:
     its order ([] when it fails or finds none). An answer cut at
     max_tokens keeps its complete corrections."""
     user_msg = json.dumps({"tokens": tokens}, ensure_ascii=False)
-    try:
-        resp = client.messages.create(
-            model=_MODEL_COMMAND_FIX,
-            max_tokens=_MAX_TOKENS_COMMAND_FIX,
-            system=system,
-            messages=[{"role": "user", "content": user_msg}],
-        )
-        costs.record_claude(_MODEL_COMMAND_FIX, getattr(resp, "usage", None))
-        text = "".join(
-            getattr(b, "text", "") for b in (resp.content or [])
-            if getattr(b, "type", None) == "text"
-        )
-    except Exception as e:
-        print(f"[llm] command-fix call failed: {_failure(e)}", flush=True)
-        _note_failure("command_fix", e)
-        return []
-
+    text, stopped = _ask(client, "command_fix", "command-fix",
+                         _MODEL_COMMAND_FIX, _MAX_TOKENS_COMMAND_FIX, system,
+                         user_msg)
     parsed = _extract_json(text)
     corrections = (parsed.get("corrections") or []
                    if isinstance(parsed, dict) else [])
     if not isinstance(corrections, list):
         corrections = []
-    if getattr(resp, "stop_reason", None) == "max_tokens":
+    if stopped == "max_tokens":
         if not isinstance(parsed, dict):
             corrections = _salvage_corrections(text)
         print(f"[llm] command-fix answer cut at max_tokens ({len(tokens)} "
@@ -705,23 +728,9 @@ def _cleanup_chunk(client, system: str, chunk: list[dict]) -> dict[int, str]:
     """One cleanup call: {phrase_id: cleaned_text} of the phrases of
     `chunk` the model changed; {} when it fails."""
     user_msg = json.dumps({"phrases": chunk}, ensure_ascii=False)
-    try:
-        resp = client.messages.create(
-            model=_MODEL_CLEANUP,
-            max_tokens=_MAX_TOKENS_CLEANUP,
-            system=system,
-            messages=[{"role": "user", "content": user_msg}],
-        )
-        costs.record_claude(_MODEL_CLEANUP, getattr(resp, "usage", None))
-        text = "".join(
-            getattr(b, "text", "") for b in (resp.content or [])
-            if getattr(b, "type", None) == "text"
-        )
-    except Exception as e:
-        print(f"[llm] cleanup call failed: {_failure(e)}", flush=True)
-        _note_failure("cleanup", e)
-        return {}
-    if getattr(resp, "stop_reason", None) == "max_tokens":
+    text, stopped = _ask(client, "cleanup", "cleanup", _MODEL_CLEANUP,
+                         _MAX_TOKENS_CLEANUP, system, user_msg)
+    if stopped == "max_tokens":
         print(f"[llm] cleanup answer cut at max_tokens ({len(chunk)} phrases)"
               " — those phrases stay as transcribed", flush=True)
         costs.record_event("llm_truncated:cleanup")
@@ -820,23 +829,8 @@ within {int(min_seconds)}-{int(max_seconds)} seconds total per clip.
 """
 
     user_msg = json.dumps({"phrases": payload}, ensure_ascii=False)
-    try:
-        resp = client.messages.create(
-            model=_MODEL,
-            max_tokens=2000,
-            system=system,
-            messages=[{"role": "user", "content": user_msg}],
-        )
-        costs.record_claude(_MODEL, getattr(resp, "usage", None))
-        text = "".join(
-            getattr(b, "text", "") for b in (resp.content or [])
-            if getattr(b, "type", None) == "text"
-        )
-    except Exception as e:
-        print(f"[llm] hook-detection call failed: {_failure(e)}", flush=True)
-        _note_failure("hooks", e)
-        return []
-
+    text, _stopped = _ask(client, "hooks", "hook-detection", _MODEL,
+                          _MAX_TOKENS_HOOKS, system, user_msg)
     parsed = _extract_json(text)
     if not isinstance(parsed, dict):
         return []
@@ -889,23 +883,8 @@ Respond with ONLY a JSON object:
 {{"caption": "...", "hashtags": ["tag", "tag"]}}
 """
 
-    try:
-        resp = client.messages.create(
-            model=_MODEL,
-            max_tokens=_MAX_TOKENS_SOCIAL,
-            system=system,
-            messages=[{"role": "user", "content": full_transcript[:6000]}],
-        )
-        costs.record_claude(_MODEL, getattr(resp, "usage", None))
-        text = "".join(
-            getattr(b, "text", "") for b in (resp.content or [])
-            if getattr(b, "type", None) == "text"
-        )
-    except Exception as e:
-        print(f"[llm] social-caption call failed: {_failure(e)}", flush=True)
-        _note_failure("caption", e)
-        return {"caption": "", "hashtags": []}
-
+    text, _stopped = _ask(client, "caption", "social-caption", _MODEL,
+                          _MAX_TOKENS_SOCIAL, system, full_transcript[:6000])
     parsed = _extract_json(text)
     if not isinstance(parsed, dict):
         return {"caption": "", "hashtags": []}

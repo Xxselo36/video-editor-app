@@ -105,3 +105,52 @@ def test_chunk_sizes(monkeypatch, n):
     llm.cleanup_transcript(_phrases(n))
     assert sorted(len(c) for c in calls) == sorted(
         [100] * (n // 100) + ([n % 100] if n % 100 else []))
+
+
+def test_a_declined_chunk_stays_as_it_is_and_is_counted(monkeypatch):
+    """Newer models may decline a text (HTTP 200, stop_reason "refusal",
+    nothing in it): no error, its phrases stay as transcribed."""
+    client, _calls = _client(lambda _p: _Resp("", stop_reason="refusal"))
+    monkeypatch.setattr(llm, "_client", lambda: client)
+    bucket: dict[str, float] = {}
+    with llm.observing(llm.Observer()) as obs, costs.collecting(bucket):
+        assert llm.cleanup_transcript(_phrases(3)) == {}
+    assert bucket["llm_refused:cleanup"] == 1
+    assert obs.warnings() == []
+
+
+def test_a_models_settings_go_along_with_every_step(monkeypatch):
+    """What a model wants beside the step's own request (_SETTINGS): sent
+    with it, and its room for thinking on top of max_tokens; a model
+    without any gets the request alone. Thinking that comes back before
+    the answer is no part of it."""
+    sent: list[dict] = []
+
+    class Messages:
+        def create(self, **kw):
+            sent.append(kw)
+            resp = _Resp('{"phrases": [{"id": 0, "cleaned": "Gut."}], '
+                         '"caption": "Gut.", "hashtags": []}')
+            resp.content.insert(0, types.SimpleNamespace(
+                type="thinking", thinking="", signature="x"))
+            return resp
+    monkeypatch.setattr(llm, "_client",
+                        lambda: types.SimpleNamespace(messages=Messages()))
+    keys = {"model", "max_tokens", "system", "messages"}
+    monkeypatch.setattr(llm, "_SETTINGS", {})
+    assert llm.cleanup_transcript(_phrases(1)) == {0: "Gut."}
+    assert set(sent[-1]) == keys
+    assert sent[-1]["max_tokens"] == llm._MAX_TOKENS_CLEANUP
+
+    monkeypatch.setattr(llm, "_SETTINGS", {
+        m: {"send": {"output_config": {"effort": "low"}}, "room": 1000}
+        for m in (llm._MODEL, llm._MODEL_CLEANUP, llm._MODEL_COMMAND_FIX)})
+    assert llm.cleanup_transcript(_phrases(1)) == {0: "Gut."}
+    assert llm.generate_social_caption("Hallo")["caption"] == "Gut."
+    llm.detect_hook_moments([{"id": 0, "text": "Hallo", "start": 0, "end": 2}])
+    llm.correct_voice_commands({"segments": [{"words": [
+        {"word": "Hallo", "start": 0, "end": 1}]}]})
+    assert [kw["max_tokens"] for kw in sent[1:]] == [
+        1000 + n for n in (llm._MAX_TOKENS_CLEANUP, llm._MAX_TOKENS_SOCIAL,
+                           llm._MAX_TOKENS_HOOKS, llm._MAX_TOKENS_COMMAND_FIX)]
+    assert all(set(kw) == keys | {"output_config"} for kw in sent[1:])
