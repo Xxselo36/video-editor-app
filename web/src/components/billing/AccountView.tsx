@@ -126,7 +126,7 @@ export function AccountView() {
   const content = (
     <>
       {email && (
-        <p className="mb-8 break-words text-sm" style={{ color: "var(--text-muted)" }}>
+        <p className={cx("break-words text-sm", sells ? "mb-4" : "mb-8")} style={{ color: "var(--text-muted)" }}>
           {t("app.account.signedInAs", { email })}
         </p>
       )}

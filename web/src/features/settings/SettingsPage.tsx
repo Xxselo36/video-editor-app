@@ -326,7 +326,7 @@ export function SettingsPage() {
   const router = useRouter();
   const v2 = useProjectsV2();
   const [voice, setVoice] = useState(false);
-  const billing = Boolean(useMe().me?.billing?.enabled);
+  const { me } = useMe();
 
   useEffect(() => {
     if (v2 === false) router.replace("/app");
@@ -363,13 +363,16 @@ export function SettingsPage() {
 
         {AUTH_ENABLED && <AccountRows />}
 
-        <p className={s.note}>
-          {billing ? (
-            <Link href="/pricing">{t("common.auth.pricing")}</Link>
-          ) : (
-            t(CLOSED_BETA ? "app.settings.closedBeta" : "app.settings.beta")
-          )}
-        </p>
+        {/* (Whoever has a contract finds the other plans in the account.) */}
+        {!me?.contract && (
+          <p className={s.note}>
+            {me?.billing?.enabled ? (
+              <Link href="/pricing">{t("common.auth.pricing")}</Link>
+            ) : (
+              t(CLOSED_BETA ? "app.settings.closedBeta" : "app.settings.beta")
+            )}
+          </p>
+        )}
       </div>
       {voice && <VoiceTestDialog onClose={closeVoice} />}
     </AppPage>
