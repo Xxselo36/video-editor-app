@@ -550,11 +550,12 @@ def test_a_refund_is_planned_once_and_never_above_the_payment(
     assert renewal["invoice_id"] == "in_renewal"
 
 
-def test_a_refund_that_waits_is_not_due(shop, add_contract):
+def test_a_refund_that_waits_is_not_due(shop, add_contract, monkeypatch):
     order = contracts.order_get(add_contract()["order_id"])
     waits = plan_refund(order, wait=True)
     assert waits["state"] == "waiting"
     assert contracts.refunds_due(time.time() + 1e6) == []
+    monkeypatch.setattr(refunds, "run", lambda refund_id: "planned")
     refunds.release(waits["id"])
     assert contracts.refund_get(waits["id"])["state"] == "planned"
     assert [r["id"] for r in contracts.refunds_due(time.time())] == [

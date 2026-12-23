@@ -32,7 +32,7 @@ def declared(monkeypatch):
     seen: list = []
     applied: list = []
     monkeypatch.setattr(declarations, "read_form",
-                        lambda kind, body: {**body, "kind": kind})
+                        lambda kind, body, signed_in: {**body, "kind": kind})
 
     def declare(kind, form, user, *, via):
         seen.append((kind, user.id if user else None, via))

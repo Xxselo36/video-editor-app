@@ -651,6 +651,22 @@ def declarations_of(user_id: str, conn: Any = None) -> list[dict[str, Any]]:
                    conn=conn, tail="ORDER BY received_at DESC, id DESC")
 
 
+def declaration_by_key(key: str, conn: Any = None) -> dict[str, Any] | None:
+    return _one("declarations", {"dedupe_key": key}, conn=conn)
+
+
+def declarations_since(kind: str, since: float, conn: Any = None
+                       ) -> list[dict[str, Any]]:
+    """The declarations of one kind that arrived from `since` on, newest
+    first: a double tap comes with a new token when the page was loaded
+    again."""
+    return _select("declarations", {"kind": kind,
+                                    "test_mode": accounts.test_mode()},
+                   conn=conn, tail="AND received_at >= ? ORDER BY "
+                                   "received_at DESC, id DESC LIMIT 200",
+                   args=(ts(since),))
+
+
 def declaration_note(decl_id: str, *, conn: Any = None,
                      where: dict[str, Any] | None = None,
                      **fields: Any) -> dict[str, Any] | None:

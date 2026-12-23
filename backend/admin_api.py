@@ -102,7 +102,7 @@ _WARNING_LEVELS: dict[str, str] = {
     "spend_high": "warn", "anthropic_key": "warn",
     "user_at_limit": "warn", "user_near_limit": "warn",
     "identity_lookup_failing": "warn", "shadow_refusals": "warn",
-    "guard_off": "warn",
+    "guard_off": "warn", "contract_cases": "warn",
 }
 _WARNING_ORDER = tuple(_WARNING_LEVELS)
 
@@ -537,6 +537,9 @@ def _overview(now: float, tz: int) -> dict[str, Any]:
     _put(out, unavailable, "jobs", lambda: jobs_block(now))
     _put(out, unavailable, "beta", lambda: beta_counts(now))
     _put(out, unavailable, "users", lambda: users_counts(now))
+    if billing.enabled():
+        from backend import declarations  # its routes import this module
+        _put(out, unavailable, "contracts", declarations.open_cases)
     out["warnings"] = warnings(out)
     out["revenue"] = revenue()
     out["unavailable"] = unavailable
@@ -791,6 +794,9 @@ def warnings(out: dict[str, Any]) -> list[dict]:
     sw = out.get("switches") or {}
     if sw.get("access_gate") == "on" and sw.get("cost_guard") == "off":
         add("guard_off")
+    waiting = (out.get("contracts") or {}).get("open") or 0
+    if waiting:
+        add("contract_cases", count=waiting)
 
     def order(w: dict[str, Any]) -> tuple:
         code = w["code"]

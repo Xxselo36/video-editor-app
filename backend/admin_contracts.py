@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import BackgroundTasks, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
-from backend import contract_deps, declarations
+from backend import billing, contract_deps, declarations
 from backend.admin_api import require_owner
 from backend.auth import User
 
@@ -56,7 +56,16 @@ async def contract_enter(request: Request, after: BackgroundTasks,
     form's fields} → as the public forms, signed out: it lands on the list
     with the day it arrived. A withdrawal may be sent by letter or
     e-mail, too, and one at Link's support counts as ours of that day
-    (texts-order.md 8, no. 10).
-
-    TODO (ENDING): received_on, then declarations.declare(via="owner")."""
-    raise contract_deps.not_built()
+    (texts-order.md 8, no. 10). 400 invalid_payload {field}."""
+    body = await contract_deps.json_body(request)
+    kind = body.get("kind")
+    if kind not in declarations.KINDS:
+        raise contract_deps.bad_field("kind", choices=list(declarations.KINDS))
+    received_at = declarations.received_on(body.get("received_on"))
+    form = declarations.read_form(kind, body)
+    got = await run_in_threadpool(declarations.declare, kind, form, None,
+                                  via="owner", received_at=received_at)
+    decl_id = got.pop("id")
+    after.add_task(billing._guarded, "declaration",
+                   lambda: declarations.apply(decl_id))
+    return got

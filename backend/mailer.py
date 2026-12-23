@@ -169,29 +169,44 @@ def as_text(blocks: Iterable[Block]) -> str:
     return "\n".join(out) + "\n"
 
 
+# Written into every element: mail programs drop style sheets.
+_STYLES = {
+    "h1": "font-size:20px;line-height:1.3;margin:28px 0 12px",
+    "h2": "font-size:17px;line-height:1.3;margin:28px 0 10px",
+    "p": "margin:0 0 14px", "li": "margin:0 0 10px;padding-left:18px;"
+                                  "text-indent:-18px",
+    "row": "margin:0 0 12px", "link": "margin:20px 0"}
+_LABEL = "color:#5f5b6b;font-size:14px"
+_BUTTON = ("display:inline-block;background:#7c3aed;color:#ffffff;"
+           "text-decoration:none;font-weight:bold;padding:12px 20px;"
+           "border-radius:10px")
+
+
 def as_html(blocks: Iterable[Block], lang: str = "de") -> str:
-    """Blocks as a plain HTML mail: no pictures, no scripts, no tracking.
-    Everything is escaped here and nowhere else."""
-    tags = {"h1": 'h1 style="font-size:20px;margin:0 0 16px"',
-            "h2": 'h2 style="font-size:16px;margin:24px 0 8px"',
-            "p": 'p style="margin:0 0 12px"',
-            "li": 'p style="margin:0 0 8px"',
-            "row": 'p style="margin:0 0 4px"',
-            "link": 'p style="margin:16px 0"'}
+    """Blocks as a plain HTML mail for any screen: no pictures, no scripts,
+    no tracking, one column. Everything is escaped here and nowhere
+    else."""
     out = []
     for kind, *parts in blocks:
         if kind == "break":
             continue
-        text = [html.escape(p) for p in parts]
-        body = {"li": lambda: f"&bull; {text[0]}",
-                "row": lambda: f"{text[0]}: <strong>{text[1]}</strong>",
-                "link": lambda: f'<a href="{text[1]}">{text[0]}</a>',
+        text = [html.escape(p).replace("\n", "<br>") for p in parts]
+        body = {"li": lambda: f"&bull;&nbsp; {text[0]}",
+                "row": lambda: f'<span style="{_LABEL}">{text[0]}</span><br>'
+                               f"{text[1]}",
+                "link": lambda: f'<a href="{text[1]}" style="{_BUTTON}">'
+                                f"{text[0]}</a>",
                 }.get(kind, lambda: text[0])()
-        out.append(f"<{tags[kind]}>{body}</{tags[kind].split()[0]}>")
-    return (f'<!doctype html><html lang="{lang}"><meta charset="utf-8">'
-            '<body style="font-family:Arial,sans-serif;font-size:15px;'
-            'line-height:1.5;color:#1a1a1a;max-width:600px">'
-            + "".join(out) + "</body></html>")
+        tag = kind if kind in ("h1", "h2") else "p"
+        out.append(f'<{tag} style="{_STYLES[kind]}">{body}</{tag}>')
+    return (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width">'
+            '<meta name="color-scheme" content="light"></head>'
+            '<body style="margin:0;background:#ffffff"><div style="'
+            "font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;"
+            "font-size:16px;line-height:1.5;color:#1a1a1a;max-width:600px;"
+            'margin:0 auto;padding:20px 16px;overflow-wrap:break-word">'
+            + "".join(out) + "</div></body></html>")
 
 
 # ── the outbox ───────────────────────────────────────────────────────
@@ -252,9 +267,14 @@ def deliver(mail_id: str) -> str:
     if answer.verdict == "refused" or late:
         contracts.mail_move(mail_id, "sending", "failed", next_at=None,
                             locked_until=None, last_error=answer.detail)
-        contracts.case_add("mail_failed", key=mail_id,
-                           user_id=mail["user_id"], order_id=mail["order_id"],
-                           numbers={"kind": mail["kind"]})
+        if mail["kind"] != "owner_notice":
+            # (A notice that fails would only make the next one.)
+            contracts.case_add(
+                "mail_failed", key=f"{mail_id}:{mail['tries']}",
+                user_id=mail["user_id"], order_id=mail["order_id"],
+                numbers={"kind": mail["kind"], "mail_id": mail_id,
+                         "why": answer.detail,
+                         "declaration_id": mail["declaration_id"]})
         _error(f"{mail['kind']} {mail_id} given up: {answer.detail}")
         return "failed"
     wait = (_HOURLY_S if answer.verdict == "setup"
@@ -268,6 +288,13 @@ def deliver(mail_id: str) -> str:
         print(f"[mail] {mail['kind']} {mail_id} not sent yet: "
               f"{answer.detail}, again in {wait:.0f} s", flush=True)
     return "queued"
+
+
+def retry(mail_id: str) -> str:
+    """The owner's button after "failed": once more, now. The new state."""
+    contracts.mail_move(mail_id, "failed", "queued", next_at=time.time(),
+                        last_error=None)
+    return deliver(mail_id)
 
 
 def _state(mail_id: str) -> str:
