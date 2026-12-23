@@ -35,8 +35,8 @@ import fakes
 from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
                      contract_math, contracts, declarations, guard, identity,
-                     mailer, orders, plan_change, sale_switch, stripe_setup,
-                     stripe_store)
+                     lost_sign_ins, mailer, orders, plan_change, sale_switch,
+                     stripe_setup, stripe_store)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
@@ -227,8 +227,8 @@ class Selling:
             accounts._tx(lambda conn, t=table: conn.execute(
                 f"DELETE FROM {t}"))
         accounts._tx(lambda conn: conn.execute(
-            "DELETE FROM meta WHERE key IN (?, ?)",
-            (plan_change._COMPARED, "sale")))
+            "DELETE FROM meta WHERE key IN (?, ?, ?)",
+            (plan_change._COMPARED, "sale", "lost_sign_ins")))
         self._new_fakes()
         self._forget()
 
@@ -238,7 +238,7 @@ class Selling:
         billing._price_cache.clear()
         billing._refresh_tried.clear()
         for module in (orders, contract_deps, mailer, stripe_setup,
-                       sale_switch):
+                       sale_switch, lost_sign_ins):
             module._reset_for_tests()
 
     def apply(self, plan: dict[str, Any]) -> dict[str, Any]:
@@ -621,6 +621,15 @@ class Selling:
         self.hear()
         with self.lock:
             self.stripe.dispute_lost(self._first_invoice(contract))
+
+    def _case_sign_in_gone(self) -> None:
+        user = self._lena("sign_in_gone")
+        self._running(user, "pro", 10)
+        self.clerk_gone.add(user.id)            # by hand, in its dashboard
+        with self._while(lost_sign_ins, _knows_the_owner=lambda: True):
+            for at in (time.time() - 3600, time.time()):
+                lost_sign_ins._reset_for_tests()
+                lost_sign_ins.run_due(at, time.monotonic() + 30)
 
     @staticmethod
     def _first_invoice(contract: dict[str, Any]) -> str:

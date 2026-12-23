@@ -90,6 +90,7 @@ const KINDS: Record<Exclude<Need, "no_contract">, [title: string, buttons: (stri
   order_lost: ["Ein Abo ohne Bestellung", ["Schon erledigt"]],
   foreign_refund: ["Link hat 5,00 € zurückgegeben", ["Weiterlaufen lassen", "Vertrag beenden"]],
   dispute_lost: ["Die Bank hat 29,99 € zurückgeholt", ["Weiterlaufen lassen", "Vertrag beenden"]],
+  sign_in_gone: ["Ein Kunde kann sich nicht mehr anmelden", ["Vertrag beenden", "E-Mail schreiben", "Schon erledigt"]],
   outside_change: ["Tarif bei Link gewechselt", ["Gesehen"]],
   charged_after_end: ["Nach dem Ende abgebucht", ["Gesehen"]],
   guard_stopped: ["Ein Konto mit Tarif wurde gestoppt", ["E-Mail schreiben", "Minuten geben", "Schon erledigt"]],

@@ -1009,7 +1009,8 @@ def test_a_case_of_every_kind(sells, client):
     assert {r["needs"]: r["actions"][0] for r in rows if len(r["actions"]) > 1} == {
         **dict.fromkeys(("signed_out", "late", "after_change", "several", "no_contract"),
                         "withdraw_now"),
-        **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost"), "end_now"),
+        **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost",
+                         "sign_in_gone"), "end_now"),
         **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"),
                         "retry"), "change_withdrawn": "undo_change"}
     several = next(r for r in rows if r["needs"] == "several")

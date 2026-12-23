@@ -234,6 +234,7 @@ export const NEEDS = [
   "order_lost",
   "foreign_refund",
   "dispute_lost",
+  "sign_in_gone",
   "outside_change",
   "charged_after_end",
   "guard_stopped",

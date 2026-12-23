@@ -22,8 +22,8 @@ from __future__ import annotations
 import logging
 import time
 
-from backend import (account_deletion, billing, declarations, mailer, orders,
-                     plan_change, refunds, stripe_setup)
+from backend import (account_deletion, billing, declarations, lost_sign_ins,
+                     mailer, orders, plan_change, refunds, stripe_setup)
 
 PERIOD_S = 60.0
 # One run ends by then and goes on next minute: a process that isn't the
@@ -33,7 +33,8 @@ BUDGET_S = 40.0
 DELETING_S = 10.0
 # In this order: a mail that gets out unlocks an order; a subscription has
 # to end before its refund goes.
-PARTS = (mailer, orders, plan_change, declarations, refunds, stripe_setup)
+PARTS = (mailer, orders, plan_change, declarations, refunds, stripe_setup,
+         lost_sign_ins)
 
 
 def run_once(now: float | None = None) -> dict[str, int]:

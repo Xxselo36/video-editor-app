@@ -403,6 +403,13 @@ def contract_of(user_id: str, conn: Any = None) -> dict[str, Any] | None:
                  if c["ended_at"] is None), None)
 
 
+def contracts_running() -> list[dict[str, Any]]:
+    """Every contract of this mode that hasn't ended, the oldest first."""
+    return _select("contracts", {"ended_at": None,
+                                 "test_mode": accounts.test_mode()},
+                   tail="ORDER BY created_at, subscription_id")
+
+
 def _sub_lock(conn: Any, sub_id: str) -> None:
     accounts._xact_lock(conn, f"sub:{sub_id}")
 

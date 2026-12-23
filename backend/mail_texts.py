@@ -775,6 +775,7 @@ _NEEDS = {
     "foreign_refund": "Link hat Geld erstattet",
     "dispute_lost": "Die Bank hat eine Zahlung zurückgeholt",
     "guard_stopped": "Kunde mit Tarif wurde von der Kostenbremse angehalten",
+    "sign_in_gone": "Kunde mit Tarif, dessen Anmeldung es nicht mehr gibt",
     "outside_change": "Tarifwechsel, der nicht über unsere Seite lief",
     "charged_after_end": "Abgebucht, obwohl gekündigt war",
     "portal_open": "Einstellungen im Stripe-Portal stimmen nicht",

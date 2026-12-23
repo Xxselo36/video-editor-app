@@ -318,7 +318,7 @@ def parts(monkeypatch):
 
 
 ORDER = ["mailer", "orders", "plan_change", "declarations", "refunds",
-         "stripe_setup"]
+         "stripe_setup", "lost_sign_ins"]
 
 
 def test_the_loop_runs_every_part(shop, parts, capsys):

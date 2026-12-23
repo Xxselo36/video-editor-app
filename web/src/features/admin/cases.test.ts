@@ -269,6 +269,15 @@ describe("what the server noticed itself", () => {
     expect(see({ ...c, needs: "dispute_lost", amount: 2999 }).title).toBe("Die Bank hat 29,99 € zurückgeholt");
   });
 
+  it("a customer whose sign-in is gone: the plan ends, with the days that are left", () => {
+    const c = own({ needs: "sign_in_gone", proposal: DAYS_LEFT, actions: ["end_now", "dismiss"] });
+    expect(see(c)).toMatchObject({ title: "Ein Kunde kann sich nicht mehr anmelden", buttons: ["Vertrag beenden", "E-Mail schreiben", "Schon erledigt"], does: ["end_now?", "write", "dismiss"] });
+    expect(viewOf(c, DE).recommended).toBe(true);
+    // Only seen: then it is said that it goes on.
+    expect(doneOf(c, { does: "dismiss" }, c, 0, DE).text).toBe("Der Vertrag läuft weiter.");
+    expect(see({ ...c, actions: ["dismiss"], proposal: null })).toMatchObject({ text: expect.stringContaining("schon zu Ende"), buttons: ["Gesehen"] });
+  });
+
   it("a refund that failed or waits, with its amount", () => {
     const refund = { state: "failed" as const, amount: 1006, currency: "EUR", failure: "insufficient_funds" };
     const c = own({ needs: "refund_failed", amount: 1006, refund, why: "insufficient_funds", actions: ["retry", "dismiss"] });
