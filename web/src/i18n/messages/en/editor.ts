@@ -324,6 +324,6 @@ export const enEditor = {
   // ── States ──────────────────────────────────────────────────────────
   "editor.loading": "Opening the editor…",
   "editor.expired.title": "This project no longer exists",
-  "editor.expired.text": "Projects are deleted after 14 days. Upload the video again to edit it.",
+  "editor.expired.text": "Projects are deleted after {days} days. Upload the video again to edit it.",
   "editor.expired.back": "Back to projects",
 };

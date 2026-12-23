@@ -57,12 +57,16 @@ test.describe("the export's quality and progress", V2, () => {
       // The video's own is 1080p: no 4K; 1080p picked.
       expect(await offered(page)).toEqual(["720p", "1080p"]);
       await expect(page.getByTestId("export-quality").getByRole("radiogroup")).toHaveAccessibleName("Quality");
-      // beside Exportieren on a computer; over it, as wide as it, on a phone
-      const [pick, button] = [await page.getByTestId("export-quality").boundingBox(), await page.getByTestId("preview-finish").boundingBox()];
-      if (info.project.name === "desktop") expect(Math.abs(pick!.y + pick!.height / 2 - (button!.y + button!.height / 2))).toBeLessThan(4);
-      else {
-        expect(pick!.y + pick!.height).toBeLessThanOrEqual(button!.y);
-        expect(Math.abs(pick!.width - button!.width)).toBeLessThan(1);
+      // Beside Exportieren on a computer and on a short phone (an iPhone's
+      // Safari: the video keeps 60 px more), over it, as wide as it, on a
+      // tall one (preview.module.css .exportRow, 760 px).
+      const [pick, button] = [(await page.getByTestId("export-quality").boundingBox())!, (await page.getByTestId("preview-finish").boundingBox())!];
+      if (info.project.name === "desktop" || page.viewportSize()!.height < 760) {
+        expect(Math.abs(pick.y + pick.height / 2 - (button.y + button.height / 2))).toBeLessThan(4);
+        expect(pick.x + pick.width).toBeLessThanOrEqual(button.x);
+      } else {
+        expect(pick.y + pick.height).toBeLessThanOrEqual(button.y);
+        expect(Math.abs(pick.width - button.width)).toBeLessThan(1);
       }
       await expect(option(page, "1080")).toHaveAttribute("aria-checked", "true");
       await expect(option(page, "720")).toHaveAttribute("aria-checked", "false");

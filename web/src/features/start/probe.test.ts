@@ -94,14 +94,20 @@ describe("probeVideo", () => {
     const { precheckUpload } = await import("@/features/upload/precheck");
     const f = iphone(45 * 60);
     const probe = await probeVideo(f, 60);
-    expect(await precheckUpload(f, probe, null, false)).toEqual({ code: "video_too_long", params: { max_minutes: 30 } });
+    expect(await precheckUpload(f, probe, null, false)).toEqual({
+      code: "video_too_long",
+      params: { max_minutes: 30, length_seconds: 45 * 60 },
+    });
     limits = { ...LIMITS, light: { max_seconds: 3600, max_short_side: 1080, max_fps: 30 } };
     expect(await precheckUpload(f, probe, null, false)).toBeNull();
     // A 4K60 header is heavy: the 30 minutes.
     const uhd = fileOf(
       headerMovie({ duration: 45 * 60 * 600, tracks: [{ kind: "video", width: 3840, height: 2160, rotation: 90, ...sttsFor(45 * 60, 60) }] }),
     );
-    expect(await precheckUpload(uhd, await probeVideo(uhd, 60), null, false)).toEqual({ code: "video_too_long", params: { max_minutes: 30 } });
+    expect(await precheckUpload(uhd, await probeVideo(uhd, 60), null, false)).toEqual({
+      code: "video_too_long",
+      params: { max_minutes: 30, length_seconds: 45 * 60, light_minutes: 60 },
+    });
   });
 
   it("a file that isn't MP4 / MOV (WebM): the element's length, no picture", async () => {

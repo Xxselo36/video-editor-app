@@ -311,6 +311,6 @@ export const idEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "Ayo mulai",
   "editor.loading": "Membuka editor…",
   "editor.expired.title": "Proyek ini sudah tidak ada",
-  "editor.expired.text": "Proyek dihapus setelah 14 hari. Unggah ulang videonya untuk mengeditnya.",
+  "editor.expired.text": "Proyek dihapus setelah {days} hari. Unggah ulang videonya untuk mengeditnya.",
   "editor.expired.back": "Kembali ke proyek",
 };

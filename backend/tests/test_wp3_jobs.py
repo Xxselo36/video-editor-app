@@ -110,11 +110,11 @@ def test_client_duration_when_the_header_has_none(client, enforce, bearer,
     is charged (the analysis never processes more than that)."""
     add_sub(plan="pro", period_start=time.time() - 60)
     upload.seconds = None
-    r = _post(client, bearer(), duration="42.4")
+    r = _post(client, bearer(), duration="72.4")
     assert r.status_code == 200, r.text
     job = store.get(r.json()["job_id"])
-    assert accounts.get_usage(job.id)["seconds_billed"] == 43
-    assert job.settings["_max_seconds"] == 43 + accounts.TRUE_UP_TOLERANCE_S
+    assert accounts.get_usage(job.id)["seconds_billed"] == 73
+    assert job.settings["_max_seconds"] == 73 + accounts.TRUE_UP_TOLERANCE_S
 
 
 def test_no_duration_at_all(client, enforce, bearer, upload):

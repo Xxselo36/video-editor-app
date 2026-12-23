@@ -15,6 +15,8 @@
  *             place in the history (Back never shows the editor of a
  *             done project); said once it is there, the focus on
  *             Herunterladen / Teilen; a later visit takes no focus
+ *   post text says that AI wrote it (EU AI Act, Art. 50) until it is
+ *             edited; what is copied is the text alone
  *
  * No test leaves the machine: the upload pages are answered here.
  */
@@ -96,9 +98,14 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
         expect(copyBox!.y).toBeGreaterThan(shareBox!.y);
         expect(copyBox!.width).toBeCloseTo(shareBox!.width, 0);
         // Copy text: the post text as the field holds it (edited here).
+        // While it is Cleo's own, the page says who wrote it (EU AI Act, Art. 50).
         const post = page.getByTestId("done-post");
+        const byAi = page.getByTestId("done-ai-text");
+        await expect(byAi).toHaveText("Written by AI");
+        await expect(post).toHaveAccessibleDescription("Written by AI");
         const text = `${await post.inputValue()} #mine`;
         await post.fill(text);
+        await expect(byAi).toHaveCount(0);
         await copyPost.click();
         await expect.poll(() => clipboardLog(page)).toEqual([`copy:${text}`]);
         await expect(copyPost).toHaveText("Copied");
@@ -132,6 +139,7 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
         await noPlatformRow(page);
         await expect(page.getByTestId("done-copy")).toBeDisabled();
         await expect(page.getByTestId("done-copy-post")).toHaveCount(0);
+        await expect(page.getByTestId("done-ai-text")).toHaveCount(0);
       },
     );
   });
@@ -155,6 +163,8 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
       const post = await page.getByTestId("done-post").inputValue();
       const [file] = await Promise.all([page.waitForEvent("download"), main.click()]);
       expect(file.suggestedFilename()).toBe(NAME);
+      // (The label beside it stays on the page: only the text is copied.)
+      await expect(page.getByTestId("done-ai-text")).toBeVisible();
       await page.getByTestId("done-copy-post").click();
       await expect.poll(() => clipboardLog(page)).toEqual([`copy:${post}`]);
       await expect(page.getByTestId("done-copy-post")).toHaveText("Copied");

@@ -119,7 +119,7 @@ def test_uploads_stop_at_the_level_exports_at_twice_it(
     assert store.get(other.id).status == "awaiting_review"
     assert len(render.calls) == 1 and len(groq.calls) == 1
     monkeypatch.setattr(M, "_promote_spec",
-                        lambda job_id, units_hash, quality: True)
+                        lambda *a: True)
     monkeypatch.setattr(exports, "out_short_side", lambda job, quality: None)
     spec = _review_job("user_b", spec={"gen": 1, "status": "done",
                                        "at": time.time()})

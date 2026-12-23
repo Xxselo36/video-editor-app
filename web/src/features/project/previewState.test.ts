@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { setExportHint } from "@/features/jobs/localJobs";
 import type { JobStatus } from "@/features/jobs/types";
-import { isExport, previewStateOf, renderFailed } from "./previewState";
+import { isExport, isGone, previewStateOf, renderFailed } from "./previewState";
 
 const job = (o: Partial<JobStatus> = {}): JobStatus => ({
   id: "j1",
@@ -29,6 +29,30 @@ describe("previewStateOf", () => {
   it("a failed export is back in review: ready or edited", () => {
     expect(previewStateOf(job({ status: "awaiting_review", error_code: "render_failed" }), true)).toBe("ready");
     expect(previewStateOf(job({ status: "awaiting_review", error_code: "render_timeout", has_output: true }), true)).toBe("edited");
+  });
+
+  it("its time to edit over: opened again it is its finished video, never exported it is gone", () => {
+    // The viewer's own days: it is over at midnight after the day it names.
+    const NOW = new Date(2027, 0, 21, 14, 3).getTime();
+    const at = (day: number, h = 9) =>
+      ({ status: "awaiting_review", edit_until: new Date(2027, 0, day, h).getTime() / 1000 }) as const;
+    const TODAY = at(21);
+    const OVER = at(20, 23);
+    expect(previewStateOf(job({ ...TODAY, has_output: true }), false, NOW)).toBe("edited");
+    expect(previewStateOf(job({ ...OVER, has_output: true }), false, NOW)).toBe("done");
+    expect(isGone(job(TODAY), NOW)).toBe(false);
+    expect(isGone(job(OVER), NOW)).toBe(true);
+    expect(isGone(job({ ...OVER, has_output: true }), NOW)).toBe(false);
+    // exported, but its finished video is missing: still not "never exported"
+    const lost = job({ ...OVER, keep_until: NOW / 1000 + 86_400 });
+    expect(isGone(lost, NOW)).toBe(false);
+    expect(previewStateOf(lost, false, NOW)).toBe("done");
+    expect(previewStateOf({ ...lost, ...TODAY }, false, NOW)).toBe("ready");
+    // running (the server names no date meanwhile), done, or no rule: as ever
+    expect(isGone(job({ status: "processing", edit_until: null }), NOW)).toBe(false);
+    expect(isGone(job({ ...OVER, status: "done" }), NOW)).toBe(false);
+    expect(isGone(job({ status: "awaiting_review" }), NOW)).toBe(false);
+    expect(previewStateOf(job({ status: "awaiting_review", has_output: true }), false, NOW)).toBe("edited");
   });
 
   it("waiting for a render slot is the export when this tab started one or saw it in review", () => {

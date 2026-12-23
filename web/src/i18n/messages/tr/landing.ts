@@ -35,7 +35,6 @@ export const trLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "Komut gerekmez. CleoCuts, duraklamaları ve {um} gibi dolgu kelimelerini videonun tamamından kaldırır. Videon zaten kurgulu mu? Yüklerken {none} seçeneğini seç.",
   "site.auto.sample": "Bugün {um} daha iyi bir {um} hook için {pause} üç ipucum var.",
   "site.auto.pause": "duraklama",
-  "site.auto.cleanup": "CleoCuts, altyazılarında yanlış duyulan kelimeleri de düzeltir.",
   "site.captions.title": "En viral altyazı stilleri.",
   "site.captions.body": "Editörde bir sürü stil, hep en yenileri.",
   "site.captions.line1": "Bunu kimse [bilmiyor]",

@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type { Paywall } from "@/lib/account";
+import type { SentBytes } from "@/lib/chunkedUpload";
 import type { VideoPicture } from "@/lib/mp4Header";
 import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import type { PresetId } from "@/features/start/presets.legacy";
@@ -99,6 +100,22 @@ export function subscribe(cb: () => void): () => void {
 /** The live state of an upload, or null (not uploading in this page). */
 export function getLiveUpload(id: string): LiveUpload | null {
   return live.get(id) ?? null;
+}
+
+// What each running upload reported last, up to five times a second. Apart
+// from `live`, whose readers draw anew with every change of it: only the
+// time left reads the bytes, once a second (./useUploadLeft).
+const bytes = new Map<string, SentBytes>();
+
+export function noteBytes(id: string, b: SentBytes | null): void {
+  if (b) bytes.set(id, b);
+  else bytes.delete(id);
+}
+
+/** The bytes upload `id` reported last, or null (none on their way yet, or
+ *  not uploading in this page). */
+export function sentBytes(id: string): SentBytes | null {
+  return bytes.get(id) ?? null;
 }
 
 /** Uploads running in this page. */

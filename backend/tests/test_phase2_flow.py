@@ -518,24 +518,24 @@ def test_used_up_minutes_answer_402_quota_exceeded(client, accounts_on, r2,
     /jobs; in the grant's last month no resets_at (no new minutes come,
     the grant ends)."""
     gate("on")
-    monkeypatch.setenv("CLEO_BETA_MINUTES", "1")          # 60 s a month
+    monkeypatch.setenv("CLEO_BETA_MINUTES", "3")          # 180 s a month
     _approve(client, PERSON)
     _me(client, PERSON_H)
     act = accounts.beta_get(_key(PERSON))["activated_at"]
-    probe["seconds"] = 45.0
+    probe["seconds"] = 105.0
     _uploaded(client, PERSON_H)
-    want = {"remaining_seconds": 15, "needed_seconds": 16,
+    want = {"remaining_seconds": 75, "needed_seconds": 76,
             "resets_at": _iso(accounts.add_months(act, 1))}
-    r = _presign(client, PERSON_H, duration=16)
+    r = _presign(client, PERSON_H, duration=76)
     assert (_answer(r), r.json()["params"]) == ((402, "quota_exceeded"),
                                                  want)
-    probe["seconds"] = 16.0
+    probe["seconds"] = 76.0
     jobs_before = len(store.list_all())
     r = _upload(client, PERSON_H)
     assert (_answer(r), r.json()["params"]) == ((402, "quota_exceeded"),
                                                  want)
     assert len(store.list_all()) == jobs_before
-    probe["seconds"] = 15.0
+    probe["seconds"] = 75.0
     _uploaded(client, PERSON_H)
     r = _presign(client, PERSON_H, duration=1)
     assert _answer(r) == (402, "quota_exceeded")

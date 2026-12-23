@@ -10,26 +10,32 @@
  *               "you can close this page"
  *   ready       the preview of the stored edit, with its captions;
  *               Exportieren (the server renders the edit as stored,
- *               useFinish) and Feinschliff (the editor; its back comes
- *               back here)
+ *               useFinish), under it how often this video can still be
+ *               exported (ExportsNote), and Feinschliff (the editor; its
+ *               back comes back here). None left (opened again before
+ *               that was counted): in their place a box that says so and
+ *               the last version's download
  *   edited      ready again after an export: the previous version stays
  *               downloadable until the new one is done
  *   finishing   Exportieren runs: the working button, "you can close
  *               this page", the place in line
  *   done        "Exportiert" (the top bar on phones, a header row on a
- *               desktop) and "Fertig" (to Projekte); the export (its
- *               frame always has a picture: ExportedVideo); "Teilen" on
- *               a phone or tablet whose browser can share the file
- *               (the share sheet; "Wird vorbereitet… 42 %" while the
- *               file comes in), else, or when that fails, "Herunterladen"
- *               (with a note why; "tap again" when the file came in
- *               too late for the tap); on a phone or tablet "Text
- *               kopieren" under it; on a computer "Teilen auf" (TikTok,
- *               Instagram, YouTube, WhatsApp: done/platforms.ts; phones
- *               and tablets have no row, "Teilen" is theirs); the quick
- *               actions (Neues Video, Weiter bearbeiten: POST /reopen,
- *               the downloads, SRT / VTT); post text, bonus clips;
- *               survey and tip
+ *               desktop) and "Fertig" (to Projekte); also what is left of
+ *               a project opened again once its time to edit is over
+ *               (previewState). The export (its frame always has a
+ *               picture: ExportedVideo); "Teilen" on a phone or tablet
+ *               whose browser can share the file (the share sheet; "Wird
+ *               vorbereitet… 42 %" while the file comes in), else, or
+ *               when that fails, "Herunterladen" (with a note why; "tap
+ *               again" when the file came in too late for the tap); that
+ *               instead of both where the finished video is missing
+ *               (has_output false); on a phone or tablet "Text kopieren"
+ *               under it; on a computer "Teilen auf" (TikTok, Instagram,
+ *               YouTube, WhatsApp: done/platforms.ts; phones and tablets
+ *               have no row, "Teilen" is theirs); the quick actions
+ *               (Neues Video, Weiter bearbeiten: POST /reopen, the
+ *               downloads, SRT / VTT); post text, bonus clips; survey and
+ *               tip
  *   failed      the reason, "Anderes Video probieren"
  *
  * Ready and edited also say when an export failed (Exportieren tries
@@ -43,7 +49,9 @@
  * start there is no Feinschliff; the button keeps its name until the
  * POST is out ("Änderungen werden gespeichert…" under it meanwhile).
  *
- * The title row (name, length, ⋯ to rename or delete) is in every state.
+ * The title row (name, length, ⋯ to rename or delete) is in every state,
+ * and while the storage rule holds, under it until when the project can
+ * be edited and how long its finished video stays (Dates).
  * ProjectPage loads this with next/dynamic: the players and the caption
  * layer come in this chunk, out of the route's first load. (Not a
  * next/dynamic of their own: one inside a dynamic chunk makes Turbopack
@@ -73,16 +81,18 @@ import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { track } from "@/lib/analytics";
 import { useMediaReady, useMediaUrl } from "@/lib/api";
-import { fmtClock } from "@/lib/clock";
+import { fmtLength } from "@/lib/clock";
 import { formatPct } from "@/lib/percent";
 import { describeError, jobErrorText } from "@/lib/errors";
 import { isHandheld } from "@/lib/installOffer";
 import { hasPendingSaves } from "@/lib/pendingSaves";
 import { useIsDesktop } from "@/lib/useIsDesktop";
+import { useNow } from "@/lib/useNow";
 import { readDocCopy, unsavedDocKey } from "@/features/editor/session/unsavedDoc";
 import { fetchDoc, type Fetched } from "@/features/editor/state/docFetch";
 import { copyIsStored, readUnsaved, unsavedKey } from "@/features/editor/session/unsavedKey";
 import { useOnline } from "@/features/editor/v2/hooks";
+import { deadlinesOf } from "@/features/jobs/deadlines";
 import { hasExportHint, readLocalJobs } from "@/features/jobs/localJobs";
 import { DeleteDialog, RenameDialog } from "@/features/jobs/ProjectDialogs";
 import { workLine } from "@/features/jobs/workProgress";
@@ -107,7 +117,9 @@ import {
   useShareFile,
   type Connection,
 } from "./done/useShareFile";
-import { costLine, downloadLabel } from "./exportsInfo";
+import { Dates } from "./Dates";
+import { downloadLabel, exportLine, exportsLeftOf } from "./exportsInfo";
+import { ExportsNote } from "./ExportsNote";
 import ExportedVideo from "./ExportedVideo";
 import { useExportProgress } from "./exportProgress";
 import { unsavedOnDevice } from "./finish";
@@ -117,9 +129,10 @@ import { isWide } from "./player";
 import { ProcessingFrame } from "./ProcessingView";
 import PreviewVideo from "./PreviewVideo";
 import { previewStateOf, renderFailed } from "./previewState";
-import { reopenJob } from "./projectApi";
+import { readJob, reopenJob } from "./projectApi";
 import { QualityPicker } from "./quality/QualityPicker";
 import { chosenQuality, qualitiesOf, renderedQuality, type Quality } from "./quality/quality";
+import { exportRefusal, refusedAsStale } from "./refusals";
 import { useFinish } from "./useFinish";
 import ps from "./player.module.css";
 import s from "./preview.module.css";
@@ -128,12 +141,16 @@ const TITLE_ID = "preview-title";
 const SAVE_ID = "preview-save";
 const OPEN_ID = "preview-open-refine";
 const WHY_ID = "preview-open-why";
+const EXPORTS_ID = "preview-exports";
 // The render failures Exportieren tries again ("your edits are saved");
 // another code says what it is (the rule of the editor's export sheet).
 const RENDER_FAILURES = new Set(["render_failed", "render_unavailable", "render_timeout"]);
 
 /** Another tab's copies (the storage event): read once they stop changing for this long. */
 const STORAGE_CHECK_MS = 250;
+
+/** The dates' clock: a day that ends while the page is open changes them. */
+const DATES_CHECK_MS = 60_000;
 
 /** "Teilen" fetches ahead once the frame has its picture, or this long after done. */
 const PICTURE_WAIT_MS = 2_500;
@@ -241,8 +258,9 @@ function useUnsavedHere(
   return { unsaved: unsaved && !hasPendingSaves(id), checking: checking && !hasPendingSaves(id), check };
 }
 
-/** A failed video's frame: its first frame, else the film. */
-function FailedFrame({ job, wide }: { job: JobStatus; wide: boolean }) {
+/** The frame where there is nothing to play (it failed, its finished
+ *  video is missing): its first frame, else the film. */
+function StillFrame({ job, wide }: { job: JobStatus; wide: boolean }) {
   const poster = useMediaUrl(job.id, "poster");
   return (
     <div className={ps.player} data-shape={wide ? "wide" : "tall"}>
@@ -436,7 +454,7 @@ function TitleRow({
       </h1>
       {seconds > 0 && (
         <span className={s.len} data-testid="preview-length">
-          {fmtClock(seconds)}
+          {fmtLength(seconds)}
         </span>
       )}
       {!inBar && <span className={s.menu}>{menu}</span>}
@@ -461,7 +479,8 @@ export default function PreviewScreen({
   const t = useT();
   const lang = useLang();
   const router = useRouter();
-  const state = previewStateOf(job);
+  const now = useNow(DATES_CHECK_MS);
+  const state = previewStateOf(job, undefined, now);
   const here = useUnsavedHere(job, settled);
   const finish = useFinish(job, setJob, here.check, settled);
   // The export's quality: the user's pick, else the server's default
@@ -544,7 +563,6 @@ export default function PreviewScreen({
   const wide = isWide(job, state === "processing" ? localWide : null);
   const watch = useRef<HTMLDivElement>(null);
   useRoomForInfo(watch, useIsDesktop() && wide, finish.busy || state === "finishing");
-  const [now] = useState(() => Date.now());
   const project = {
     ...buildProject(job.id, local, remoteFrom(job), { now, exportHint: hasExportHint(job.id) }),
     name: shownName,
@@ -569,7 +587,7 @@ export default function PreviewScreen({
   const files = exportFiles(job);
   const connection = (navigator as Navigator & { connection?: Connection }).connection;
   const share = useShareFile(job, files.primary, {
-    on: handheld && state === "done",
+    on: handheld && state === "done" && job.has_output,
     prefetch: prefetchAhead(finishedHere || handedOver, connection) && pictured === gen && !playing,
   });
 
@@ -609,15 +627,24 @@ export default function PreviewScreen({
   // Changes only Feinschliff can bring into the video (this device's, or
   // edits the server can't render as stored): only "Feinschliff öffnen".
   const editable = state === "ready" || state === "edited";
-  const toRefine = editable && !finish.busy && (here.unsaved || finish.needsEditor);
-  // Exportieren's button went away with the focus: on to "Feinschliff öffnen".
-  const wasToRefine = useRef(toRefine);
+  // Exported as often as it can be, and still open: nobody edits for
+  // nothing, so neither Exportieren nor Feinschliff, whatever this device keeps.
+  const exportsLine = exportLine(job, t, lang);
+  const usedUp = editable && !finish.busy && exportsLine?.kind === "none";
+  const toRefine = editable && !finish.busy && !usedUp && (here.unsaved || finish.needsEditor);
+  // Exportieren's button went away with the focus: on to what took its
+  // place ("Feinschliff öffnen", the last version's download).
+  const instead = usedUp ? (job.has_output ? SAVE_ID : TITLE_ID) : toRefine ? OPEN_ID : null;
+  const wasInstead = useRef(instead);
   useEffect(() => {
-    if (wasToRefine.current === toRefine) return;
-    wasToRefine.current = toRefine;
-    if (!toRefine || (document.activeElement && document.activeElement !== document.body)) return;
-    document.getElementById(OPEN_ID)?.focus({ preventScroll: true });
-  }, [toRefine]);
+    if (wasInstead.current === instead) return;
+    wasInstead.current = instead;
+    // (Safari gives a tapped button no focus: the page has it, or the
+    // <main> the router focused on the way here.)
+    const at = document.activeElement;
+    if (!instead || (at && at !== document.body && at.id !== "main")) return;
+    document.getElementById(instead)?.focus({ preventScroll: true });
+  }, [instead]);
 
   const openEditor = (href = `/app/edit/${job.id}`) => {
     // Not from the tap on Exportieren until its render runs or didn't
@@ -634,7 +661,11 @@ export default function PreviewScreen({
       await reopenJob(job.id, "done_view");
       openEditor();
     } catch (e) {
-      setReopen({ busy: false, error: describeError(e, t) });
+      setReopen({ busy: false, error: exportRefusal(e, t) });
+      // Exported in another tab meanwhile, or its time to edit is over:
+      // the project as it is now says so where the button is.
+      const fresh = refusedAsStale(e) ? await readJob(job.id) : null;
+      if (fresh) setJob(fresh);
     }
   };
 
@@ -657,10 +688,14 @@ export default function PreviewScreen({
     setHint(hintFor({ platform, first }));
   };
 
+  // (In review again when its time to edit ended: the timeline may be
+  // another cut than the finished video's.)
+  const seconds = state === "done" && job.status !== "done" ? 0 : timelineSeconds(job.edit_segments);
+  const dates = deadlinesOf(project, now, exportsLeftOf(job)?.left ?? null);
   const titleRow = (
     <TitleRow
       name={name}
-      seconds={timelineSeconds(job.edit_segments)}
+      seconds={seconds}
       project={project}
       done={state === "done"}
       onMenu={setDialog}
@@ -670,13 +705,11 @@ export default function PreviewScreen({
 
   let frame: ReactNode;
   if (state === "processing") frame = <ProcessingFrame job={job} project={project} wide={wide} />;
-  else if (state === "done")
+  else if (state === "done" && job.has_output)
     frame = <ExportedVideo key={gen} job={job} onPicture={() => setPictured(gen)} onPlaying={setPlaying} />;
-  else if (state === "failed") frame = <FailedFrame job={job} wide={wide} />;
+  else if (state === "failed" || state === "done") frame = <StillFrame job={job} wide={wide} />;
   else frame = <PreviewVideo job={job} settled={settled} failed={previewFailed} />;
 
-  // A billed export says what it costs; with billing off it is free.
-  const cost = job.fair_use?.billed ? costLine(job, t, lang).text : null;
   const failedCode = renderFailed(job);
   const failedText = failedCode
     ? RENDER_FAILURES.has(failedCode)
@@ -693,6 +726,26 @@ export default function PreviewScreen({
       <p key="close" className={s.note} data-testid="processing-close">
         {t("app.processing.closeTab")}
       </p>
+    );
+  } else if (usedUp && exportsLine) {
+    actions = (
+      <>
+        <ExportsNote key="exports" id={EXPORTS_ID} line={exportsLine} />
+        {job.has_output && (
+          <a
+            key="save"
+            id={SAVE_ID}
+            className={cx(buttonClass("primary", "lg"), s.act)}
+            href={mediaReady ? downloadHref(job, "primary") : undefined}
+            download={job.download_names?.primary ?? true}
+            aria-describedby={EXPORTS_ID}
+            data-testid="done-download-last"
+          >
+            <Icon icon={Download} size={19} />
+            {t("app.export.lastVersion")}
+          </a>
+        )}
+      </>
     );
   } else if (toRefine) {
     actions = (
@@ -752,6 +805,7 @@ export default function PreviewScreen({
             variant={working ? "tint" : "primary"}
             className={cx(s.act, working && s.working)}
             aria-disabled={working || waiting || off || undefined}
+            aria-describedby={exportsLine && !working ? EXPORTS_ID : undefined}
             onClick={working || waiting || off ? undefined : () => finish.finish(quality)}
             data-testid="preview-finish"
             data-state={working ? "working" : waiting ? "waiting" : "idle"}
@@ -794,11 +848,7 @@ export default function PreviewScreen({
             </p>
           )}
         </div>
-        {cost && !working && (
-          <p key="cost" className={s.note} data-testid="preview-cost">
-            {cost}
-          </p>
-        )}
+        {exportsLine && !working && <ExportsNote key="exports" id={EXPORTS_ID} line={exportsLine} className={s.exports} />}
         {finish.error && (
           <p key="error" className={s.error} role="alert" data-testid="preview-error">
             {finish.error}
@@ -830,6 +880,16 @@ export default function PreviewScreen({
             </p>
           </>
         )}
+      </>
+    );
+  } else if (state === "done" && !job.has_output) {
+    actions = (
+      <>
+        <p key="missing" className={s.notice} data-tone="warn" data-testid="done-video-missing">
+          <Icon icon={TriangleAlert} size={16} />
+          <span>{t("app.done.videoMissing")}</span>
+        </p>
+        {handheld && <CopyPostButton key="copyPost" text={post} className={s.act} />}
       </>
     );
   } else if (state === "done") {
@@ -874,7 +934,7 @@ export default function PreviewScreen({
             phone has it on its own download row). */}
         {!sharing && files.primary && (
           <p key="saveMeta" className={s.note} data-testid="done-download-meta">
-            {downloadLabel(files.primary.format, files.primary.bytes, job.output_aspect ?? null, t, renderedQuality(job))}
+            {downloadLabel(files.primary.format, files.primary.bytes, job.output_aspect ?? null, t, lang, renderedQuality(job))}
           </p>
         )}
         <div key="saveStatus" className={s.status} role="status">
@@ -916,11 +976,31 @@ export default function PreviewScreen({
   }
 
   // One Herunterladen per file: the main one is the big button unless that
-  // is Teilen.
-  const listed = sharing ? files.all : files.all.filter((d) => d.format !== primary);
+  // is Teilen; none for a finished video that is missing.
+  const listed = !job.has_output ? [] : sharing ? files.all : files.all.filter((d) => d.format !== primary);
+
+  // What a phone's frame leaves room for (preview.module.css --under).
+  // While Cleo works on it what it will have once it is ready, and while
+  // it exports (no dates then) what it had: the frame keeps its size.
+  const running = state === "processing" || state === "finishing";
+  const dateLines =
+    running && job.edit_until !== undefined
+      ? job.has_output
+        ? 2
+        : 1
+      : // ("Wird in 2 Tagen gelöscht. Noch nicht exportiert.": two sentences, on two lines of a phone in some languages)
+        dates.reduce((n, d) => n + (d.kind === "gone" && d.never ? 2 : 1), 0);
 
   return (
-    <section className={s.root} data-testid="preview" data-state={state} aria-labelledby={TITLE_ID}>
+    <section
+      className={s.root}
+      data-testid="preview"
+      data-state={state}
+      data-dates={dateLines || undefined}
+      data-exports={exportsLine?.kind}
+      data-quality={state === "processing" || qualitiesOf(job).length > 1 || undefined}
+      aria-labelledby={TITLE_ID}
+    >
       <div ref={watch} className={s.watch} data-shape={wide ? "wide" : "tall"}>
         {state === "done" && !inBar && (
           <div className={s.doneHead} data-testid="done-header">
@@ -934,13 +1014,15 @@ export default function PreviewScreen({
         <div className={s.media}>{frame}</div>
         <div className={s.info}>
           {titleRow}
+          <Dates dates={dates} />
           {actions && <div className={s.acts}>{actions}</div>}
         </div>
         {state === "done" && (
           <div className={s.after}>
-            {!handheld && <PlatformRow hint={hint ? t(hint.key, hint.params) : ""} onTile={onTile} />}
+            {!handheld && job.has_output && <PlatformRow hint={hint ? t(hint.key, hint.params) : ""} onTile={onTile} />}
             <QuickActions
               job={job}
+              now={now}
               downloads={listed}
               opening={reopen.busy}
               onEditAgain={() => void refineExport()}

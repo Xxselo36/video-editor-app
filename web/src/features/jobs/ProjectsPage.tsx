@@ -27,7 +27,12 @@ import { Button, PRESS } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
+import { exportsPerVideo } from "@/lib/access";
+import { useMe } from "@/lib/account";
 import { AUTH_ENABLED } from "@/lib/auth";
+import { useConfig } from "@/lib/config";
+import { BETA_RETENTION_DAYS } from "@/lib/legal";
+import { useStorageRule } from "@/lib/storageRule";
 import { getLocalJobs, markStaleUploads, refreshProjects, useProjects } from "./jobsStore";
 import { emptyListAction, type Project } from "./projects";
 import { ProjectRow } from "./ProjectRow";
@@ -42,10 +47,6 @@ export function legacyJobRedirect(search: string): string | null {
   const editor = q.get("editor");
   return `/app/edit/${id}${editor === "v1" || editor === "v2" ? `?editor=${editor}` : ""}`;
 }
-
-/** How long projects are kept after their last change (the default plan;
- *  backend PLAN_RETENTION_DAYS). */
-const RETENTION_DAYS = 14;
 
 /** The list's shape while it loads. */
 export function ProjectsSkeleton() {
@@ -65,11 +66,12 @@ export function ProjectsSkeleton() {
 }
 
 function Rows({ list, onOpen, onDeleted }: { list: Project[]; onOpen: (href: string) => void; onDeleted?: (name: string) => void }) {
+  const perVideo = exportsPerVideo(useMe().me, useConfig());
   return (
     <ul className={s.list}>
       {list.map((p) => (
         <li key={p.id}>
-          <ProjectRow p={p} onOpen={onOpen} onDeleted={onDeleted} />
+          <ProjectRow p={p} perVideo={perVideo} onOpen={onOpen} onDeleted={onDeleted} />
         </li>
       ))}
     </ul>
@@ -140,6 +142,11 @@ export function ProjectsPage() {
   const expired = useMemo(() => projects.filter((p) => p.state === "expired"), [projects]);
   const open = (href: string) => router.push(href);
   const title = t("app.projects.title");
+  // How long projects are kept: the storage rule's two times, or the days
+  // after the last change while it is off. Not known yet: no days named.
+  const rule = useStorageRule();
+  const byRule = rule && t("app.projects.storageNote", { edit: rule.edit, keep: rule.keep });
+  const byChange = { days: BETA_RETENTION_DAYS };
 
   const body =
     // This device's rows at once; the server's answers fill them in (and,
@@ -159,8 +166,18 @@ export function ProjectsPage() {
         ) : (
           <EmptyState
             testId={expired.length ? "projects-all-expired" : "projects-empty"}
-            title={expired.length ? t("app.projects.allExpired.title", { days: RETENTION_DAYS }) : t("app.projects.empty")}
-            body={expired.length ? t("app.projects.allExpired.body", { days: RETENTION_DAYS }) : t("app.projects.emptyBody")}
+            title={
+              !expired.length
+                ? t("app.projects.empty")
+                : rule === null
+                  ? t("app.projects.allExpired.title", byChange)
+                  : t("app.projects.allExpired.titleStorage")
+            }
+            body={
+              !expired.length
+                ? t("app.projects.emptyBody")
+                : (byRule ?? (rule === null ? t("app.projects.allExpired.body", byChange) : undefined))
+            }
           >
             <Link href="/app/new" className={EMPTY_PRIMARY}>
               {t("app.nav.uploadVideo")}
@@ -174,7 +191,10 @@ export function ProjectsPage() {
               <Icon icon={ChevronDown} className={s.expiredChevron} />
               {t("app.projects.expiredGroup", { count: expired.length })}
             </summary>
-            <p className={s.expiredNote}>{t("app.projects.expiredNote", { days: RETENTION_DAYS })}</p>
+            {/* (with every project expired, the storage rule's sentence stands above) */}
+            {rule !== undefined && !(byRule && live.length === 0) && (
+              <p className={s.expiredNote}>{byRule ?? t("app.projects.expiredNote", byChange)}</p>
+            )}
             <Rows list={expired} onOpen={open} />
           </details>
         )}

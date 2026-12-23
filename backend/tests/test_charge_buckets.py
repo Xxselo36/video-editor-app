@@ -111,13 +111,13 @@ def test_the_true_up_lands_in_the_rows_bucket(both):
 
 
 def test_a_charge_of_unknown_length_on_the_grant_is_trued_up_there(both):
-    """POST /jobs without a length (deferred): 0 s recorded on the grant,
-    the length gate's true-up lands there too."""
+    """An upload whose length nobody could read: the least an upload is
+    charged goes on the grant, what the analysis finds beyond it too."""
     accounts.set_test_plan("user_a", "none")
     gid = both["grant_id"]
     accounts.charge("j0", "user_a", 0, enforce=False, now=T)
-    assert _row("j0") == (0, 0.0, gid)
-    assert accounts.true_up("j0", 125.0) == 125
+    assert _row("j0") == (60, 60.0, gid)
+    assert accounts.true_up("j0", 125.0) == 65
     assert _row("j0") == (125, 125.0, gid)
 
 
@@ -201,7 +201,7 @@ def test_a_plan_alone_reads_as_before(monkeypatch):
     accounts.charge("j", "user_p", 90, enforce=True, now=T)
     ent = accounts.entitlement("user_p", now=T)
     s = accounts.minutes_summary("user_p", ent, now=T)
-    assert (s["limit"], s["used"], s["remaining"]) == (300.0, 1.5, 298.5)
+    assert (s["limit"], s["used"], s["remaining"]) == (240.0, 1.5, 238.5)
     assert [b["kind"] for b in s["buckets"]] == ["plan"]
     assert (s["period_start"], s["period_end"]) == (
         "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z")

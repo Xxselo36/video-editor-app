@@ -6,6 +6,8 @@
  */
 import { ChevronLeft, FileX } from "lucide-react";
 import { useT } from "@/i18n";
+import { BETA_RETENTION_DAYS } from "@/lib/legal";
+import { useStorageRule } from "@/lib/storageRule";
 import s from "./editor.module.css";
 
 export function EditorSkeleton({ phone, onBack }: { phone: boolean; onBack?: () => void }) {
@@ -60,11 +62,20 @@ export function EditorSkeleton({ phone, onBack }: { phone: boolean; onBack?: () 
 
 export function ExpiredView({ onExit }: { onExit: () => void }) {
   const t = useT();
+  // When projects go: the storage rule's days, else those after the last
+  // change; none named until the server has said which.
+  const rule = useStorageRule();
   return (
     <div className={s.center} data-testid="ed-expired" role="alert">
       <FileX size={32} strokeWidth={1.5} aria-hidden style={{ color: "var(--ed-text-3)" }} />
       <h1 className={s.centerTitle}>{t("editor.expired.title")}</h1>
-      <p className={s.centerText}>{t("editor.expired.text")}</p>
+      {rule !== undefined && (
+        <p className={s.centerText}>
+          {rule
+            ? t("app.projects.storageNote", { edit: rule.edit, keep: rule.keep })
+            : t("editor.expired.text", { days: BETA_RETENTION_DAYS })}
+        </p>
+      )}
       <button type="button" className={s.gb} style={{ marginTop: 8, color: "var(--ed-text-1)" }} onClick={onExit}>
         <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
         {t("editor.expired.back")}

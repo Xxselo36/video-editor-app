@@ -64,7 +64,7 @@ export type ActiveJobV2 = {
   // The same failure as a code (lib/errors.ts; backend/errors.py or a
   // browser-side code such as connection_lost), worded in the viewer's
   // language when the card renders (UX5). Older cards: none
-  // (lib/errors.ts legacyCardCode maps their sentence).
+  // (lib/legacyCards maps their sentence).
   errorCode?: string | null;
   errorParams?: Record<string, string | number | boolean | null>;
   // The job's minutes were credited back for the failure.

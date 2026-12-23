@@ -1,10 +1,12 @@
-// Too few minutes for a video, in words (lib/minutes), as each of the
-// three builds says it: the closed beta (accounts on, no plans for sale),
-// plans for sale, and accounts off, where nobody's minutes are counted.
+// What a video uses of the minutes, and too few of them for it, in words
+// (lib/minutes), as each of the three builds says it: the closed beta
+// (accounts on, no plans for sale), plans for sale, and accounts off, where
+// nobody's minutes are counted.
 // The switches are build-time, so each mode loads the modules anew.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TFn } from "@/i18n";
 import type { Me, TooFewMinutes } from "@/lib/account";
+import { DEFAULT_LIMITS, type Limits } from "@/lib/config";
 
 type Mode = "off" | "closed" | "plans";
 
@@ -53,6 +55,34 @@ const short = (left: number | null, needed: number | null, resetsAt: string | nu
   resetsAt,
 });
 
+describe("chargedSeconds: what an upload uses of the minutes (backend accounts.charged_seconds)", () => {
+  const L = DEFAULT_LIMITS;
+  const MINUTE: Limits = { ...L, min_charge_seconds: 60 };
+  beforeEach(() => load("closed"));
+
+  it("whole seconds rounded up, at least the minimum", () => {
+    expect(minutes.chargedSeconds(435.2, MINUTE)).toBe(436);
+    expect(minutes.chargedSeconds(60, MINUTE)).toBe(60);
+    expect(minutes.chargedSeconds(60.1, MINUTE)).toBe(61);
+    expect(minutes.chargedSeconds(36, MINUTE)).toBe(60);
+    // A length nobody could read costs at least that, too.
+    expect(minutes.chargedSeconds(null, MINUTE)).toBe(60);
+  });
+
+  it("just the length without the rule: switched off (0), or a server from before it", () => {
+    for (const limits of [L, { ...L, min_charge_seconds: 0 }, { ...L, min_charge_seconds: null }, { ...L, min_charge_seconds: "60" }]) {
+      expect(minutes.minimumCharge(limits as unknown as Limits)).toBe(0);
+      expect(minutes.chargedSeconds(36.4, limits as unknown as Limits)).toBe(37);
+      expect(minutes.chargedSeconds(null, limits as unknown as Limits)).toBe(0);
+    }
+  });
+
+  it("another minimum than a minute: whole seconds, as the server rounds it", () => {
+    expect(minutes.minimumCharge({ ...L, min_charge_seconds: 89.5 })).toBe(90);
+    expect(minutes.chargedSeconds(61, { ...L, min_charge_seconds: 89.5 })).toBe(90);
+  });
+});
+
 describe("tooFewText in the closed beta", () => {
   beforeEach(() => load("closed"));
 
@@ -79,6 +109,26 @@ describe("tooFewText in the closed beta", () => {
     expect(minutes.tooFewText(short(240, null), beta, tEn, "en")).toBe(
       "This video is longer than the minutes you have left this period. You get 300 new ones on Jan\u00a03.",
     );
+  });
+
+  it("a short video that needs the minimum of every one: that, not a length it doesn't have", async () => {
+    const config = await import("@/lib/config");
+    const limits = { ...config.DEFAULT_LIMITS, min_charge_seconds: 60 };
+    const stored = JSON.stringify({ ...config.DEFAULT_CONFIG, limits });
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "cleocuts.config.v1" ? stored : null) });
+    try {
+      expect(minutes.tooFewText(short(12, 60), beta, tDe, "de")).toBe(
+        "Jedes Video zählt mindestens 1\u00a0Min., so viel hast du nicht mehr. Am 3.\u00a0Jan. bekommst du wieder 300.",
+      );
+      expect(minutes.tooFewText(short(12, 60, null), beta, tEn, "en")).toBe("Every video counts as at least 1\u00a0min, more than you have left.");
+      // Longer than that: its own length, as before.
+      expect(minutes.tooFewText(short(60, 61), beta, tEn, "en")).toMatch(/^This video is 1\.1\u00a0min long and you have 1\u00a0beta minute left\. /);
+      // None left at all: used up, whatever the video.
+      expect(minutes.tooFewText(short(0, 60), beta, tDe, "de")).toMatch(/^Deine Beta-Minuten sind aufgebraucht\. /);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("the grant's last month: nothing new comes, so no day is named", () => {

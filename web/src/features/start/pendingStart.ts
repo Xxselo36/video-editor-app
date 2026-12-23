@@ -34,6 +34,7 @@ import { getLiveUpload, isAwaitingGo } from "@/features/upload/uploadState";
 import { markArriving } from "@/features/jobs/arrive";
 import type { MessageKey } from "@/i18n/messages/en";
 import type { PresetId } from "@/lib/captions/types";
+import type { Limits } from "@/lib/config";
 import { sameCaptionStyle } from "./captionDefault";
 import { lastUsedPrefs, settingsOf, type Choices, type StyleChoice } from "./choices";
 import { uploadSettings } from "./defaults";
@@ -306,6 +307,8 @@ export type StartView = {
   standard: StyleChoice | null;
   /** The spoken languages a video can be in (GET /config). */
   languages: readonly string[];
+  /** What a video uses of the minutes at least (GET /config). */
+  limits: Limits;
 };
 
 export const StartActionsContext = createContext<StartActions | null>(null);

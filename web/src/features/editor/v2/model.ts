@@ -79,7 +79,7 @@ export function cutTimeOfSource(segs: EditorSeg[], t: number): number {
   return next ?? acc;
 }
 
-/** m:ss for labels (shared with the Vorschau's length). */
+/** m:ss for labels (lib/clock: an edit's length reads the same outside the editor). */
 export { fmtClock } from "@/lib/clock";
 
 /** m:ss,t / m:ss.t with the language's decimal separator (player clock). */

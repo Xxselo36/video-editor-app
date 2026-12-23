@@ -35,7 +35,6 @@ export const ruLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "Никаких команд не нужно. CleoCuts убирает паузы и слова-паразиты вроде {um} из всего видео. Видео уже смонтировано? При загрузке выбери {none}.",
   "site.auto.sample": "Итак, {um} три совета {pause} для сильных {um} хуков.",
   "site.auto.pause": "пауза",
-  "site.auto.cleanup": "А ещё CleoCuts исправляет неверно распознанные слова в субтитрах.",
   "site.captions.title": "Самые вирусные стили субтитров.",
   "site.captions.body": "Много стилей в редакторе, всегда самые свежие.",
   "site.captions.line1": "Об этом никто не [говорит]",

@@ -35,7 +35,6 @@ export const esLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "No necesitas ningún comando. CleoCuts quita pausas y muletillas como {um} de todo el video. ¿Ya lo editaste? Elige {none} al subirlo.",
   "site.auto.sample": "Bueno, {um} tres trucos {pause} para mejores {um} ganchos.",
   "site.auto.pause": "pausa",
-  "site.auto.cleanup": "CleoCuts también corrige palabras mal entendidas en tus subtítulos.",
   "site.captions.title": "Los estilos de subtítulos más virales.",
   "site.captions.body": "Muchos estilos en el editor, siempre los más nuevos.",
   "site.captions.line1": "Nadie habla de [esto]",

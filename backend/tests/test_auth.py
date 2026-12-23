@@ -147,6 +147,13 @@ def test_a_local_web_app_counts_outside_production_only(
     assert client.get("/me", headers=live).status_code == 200
 
 
+def test_the_key_set_is_not_asked_for_under_pythons_default_name():
+    """Clerk's network refuses that name on its API (test_identity); were
+    it to do so here, nobody could sign in."""
+    made = auth._make_jwks_client("https://clerk.example/.well-known/x")
+    assert made.headers == {"User-Agent": "cleocuts-backend"}
+
+
 def test_jwks_outage_is_401(client, monkeypatch, bearer):
     monkeypatch.setenv("CLERK_ISSUER", ISSUER)
 

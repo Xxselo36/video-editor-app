@@ -2,12 +2,11 @@ import { pageMetadata } from "@/lib/seo";
 import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
 import {
   BACKUP_KEEP_DAYS,
-  BETA_RETENTION_DAYS,
   EVENTS_KEEP_DAYS,
   OPERATOR,
   PROCESSORS,
-  RETENTION_DAYS,
   SERVER_LOG_KEEP_DAYS,
+  STORAGE_DAYS,
   TRANSFER_BASIS,
   type ProcessorWhen,
 } from "@/lib/legal";
@@ -89,11 +88,6 @@ function Processors({ lang }: { lang: "de" | "en" }) {
   );
 }
 
-const retentionPerPlan = (lang: "de" | "en") =>
-  Object.entries(RETENTION_DAYS)
-    .map(([plan, days]) => (lang === "de" ? `${days} Tage (${plan})` : `${days} days (${plan})`))
-    .join(", ");
-
 const German = (
   <>
     <LegalTitle lang="de" title="Datenschutzerklärung" doc="privacy" />
@@ -165,9 +159,9 @@ const German = (
             Untertitelstile und wann du CleoCuts zuletzt genutzt hast.
           </li>
           <li>
-            <b>Nutzung deines Kontos</b>: wie viele Videominuten du je Monat hochlädst und was die Verarbeitung
-            deiner Videos bei unseren Dienstleistern kostet. Damit zählen wir deine Minuten und verhindern, dass ein
-            einzelnes Konto den Dienst für alle ausbremst.
+            <b>Nutzung deines Kontos</b>: wie viele Videominuten du je Monat hochlädst, wie oft du ein Video
+            exportierst und was die Verarbeitung deiner Videos bei unseren Dienstleistern kostet. Damit zählen wir deine
+            Minuten und Exporte und verhindern, dass ein einzelnes Konto den Dienst für alle ausbremst.
           </li>
           <li>
             <b>Beta-Liste</b>: Für die geschlossene Beta führen wir in unserer Datenbank eine Liste der E-Mail-Adressen,
@@ -228,11 +222,21 @@ const German = (
     )}
 
     <H>4. Speicherdauer</H>
-    <p>
-      {PLANS_LIVE
-        ? `Hochgeladene Videos, Vorschauen, fertige Videos und Transkripte samt den übrigen Projektdaten (Dateiname, Projektname, Bearbeitungen, Post-Text) werden nach der letzten Änderung an einem Projekt automatisch gelöscht, je nach Tarif nach ${retentionPerPlan("de")}.`
-        : `Während der Beta werden hochgeladene Videos, Vorschauen, fertige Videos und Transkripte samt den übrigen Projektdaten (Dateiname, Projektname, Bearbeitungen, Post-Text) ${BETA_RETENTION_DAYS} Tage nach der letzten Änderung an einem Projekt automatisch gelöscht.`}{" "}
-      Du kannst ein Projekt jederzeit selbst löschen; es wird dann sofort von unseren Servern entfernt.{" "}
+    <Ul>
+      <li>
+        <b>{STORAGE_DAYS.edit}&nbsp;Tage nach dem Hochladen</b> löschen wir dein hochgeladenes Video, die Vorschauen, das
+        Transkript und deine Bearbeitungen. Hast du das Projekt bis dahin nie exportiert, löschen wir es ganz, auch
+        Dateiname, Projektname und Post-Text.
+      </li>
+      <li>
+        <b>{STORAGE_DAYS.keep}&nbsp;Tage nach dem letzten Export</b> löschen wir das fertige Video samt Bonus-Clips,
+        Vorschaubild, Dateiname, Projektname, Post-Text und den Untertiteln als Datei (SRT, VTT).
+      </li>
+    </Ul>
+    <p className="mt-2">
+      Der genaue Tag steht am Projekt; bei älteren Projekten kann er später liegen. Gelöscht wird, wenn dieser Tag
+      vorbei ist, in der Regel innerhalb von zwei Tagen danach. Du kannst ein Projekt jederzeit selbst löschen; es wird
+      dann sofort von unseren Servern entfernt.{" "}
       {AUTH_ENABLED
         ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. ${
             PLANS_LIVE
@@ -393,9 +397,9 @@ const English = (
             last used CleoCuts.
           </li>
           <li>
-            <b>Use of your account</b>: how many minutes of video you upload each month and what processing your
-            videos costs at our service providers. We use this to count your minutes and to keep a single account
-            from slowing the service down for everyone.
+            <b>Use of your account</b>: how many minutes of video you upload each month, how often you export a video
+            and what processing your videos costs at our service providers. We use this to count your minutes and
+            exports and to keep a single account from slowing the service down for everyone.
           </li>
           <li>
             <b>Beta list</b>: for the closed beta we keep, in our database, a list of the e-mail addresses we have
@@ -454,11 +458,21 @@ const English = (
     )}
 
     <H>4. Storage period</H>
-    <p>
-      {PLANS_LIVE
-        ? `Uploaded videos, previews, finished videos and transcripts, together with the other project data (file name, project name, edits, post text), are deleted automatically after the last change to a project, depending on your plan: ${retentionPerPlan("en")}.`
-        : `During the beta, uploaded videos, previews, finished videos and transcripts, together with the other project data (file name, project name, edits, post text), are deleted automatically ${BETA_RETENTION_DAYS} days after the last change to a project.`}{" "}
-      You can delete a project yourself at any time; it is then removed from our servers immediately.{" "}
+    <Ul>
+      <li>
+        <b>{STORAGE_DAYS.edit}&nbsp;days after the upload</b> we delete the video you uploaded, the previews, the
+        transcript and your edits. If you never exported the project by then, we delete all of it, including the file
+        name, the project name and the post text.
+      </li>
+      <li>
+        <b>{STORAGE_DAYS.keep}&nbsp;days after the last export</b> we delete the finished video with its bonus clips,
+        preview picture, file name, project name, post text and the captions as a file (SRT, VTT).
+      </li>
+    </Ul>
+    <p className="mt-2">
+      The exact day is shown on the project; for older projects it can be later. We delete once that day is over,
+      usually within two days. You can delete a project yourself at any time; it is then removed from our servers
+      immediately.{" "}
       {AUTH_ENABLED
         ? `Your list of projects is stored with your account and removed together with each project. ${
             PLANS_LIVE

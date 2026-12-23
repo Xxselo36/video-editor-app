@@ -35,7 +35,6 @@ export const koLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "명령어는 필요 없어요. CleoCuts가 영상 전체에서 멈춤과 {um} 같은 군말을 지워요. 이미 편집한 영상이라면 업로드할 때 {none} 옵션을 고르세요.",
   "site.auto.sample": "자, {um} 훅 {pause} 잘 만드는 {um} 팁 세 가지예요.",
   "site.auto.pause": "멈춤",
-  "site.auto.cleanup": "CleoCuts는 자막에서 잘못 알아들은 단어도 고쳐 줘요.",
   "site.captions.title": "가장 바이럴한 자막 스타일.",
   "site.captions.body": "편집기에는 늘 최신 스타일이 가득해요.",
   "site.captions.line1": "아무도 안 알려주는 [진실]",

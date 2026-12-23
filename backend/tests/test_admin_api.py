@@ -523,8 +523,8 @@ def test_users_spend_windows_budgets_and_videos(client, monkeypatch):
                              "day_pct": 4.4, "month_pct": 15.6,
                              "limited_until": accounts.iso(1766425200.0)}
     m = row["minutes"]
-    assert (m["used_seconds"], m["limit_seconds"]) == (600.0, 18000.0)
-    assert (m["remaining_seconds"], m["unlimited"]) == (17400.0, False)
+    assert (m["used_seconds"], m["limit_seconds"]) == (600.0, 14400.0)
+    assert (m["remaining_seconds"], m["unlimited"]) == (13800.0, False)
     assert m["period_end"] and m["period_start"]
     assert row["jobs"] == {"total": 2, "running": 1, "failed_7d": 2}
     other = next(u for u in body["users"] if u["id"] == "user_b")

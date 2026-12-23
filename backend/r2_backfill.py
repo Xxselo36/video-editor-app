@@ -326,11 +326,15 @@ def _gc_uncommitted(job_id: str, uploaded: list[str],
     move's keys); the whole prefix if the job is gone. Other keys (mezz,
     proxy, r1/…) are fixed names: the next run uploads over them, and
     the job's delete takes them (it queues jobs/{id}/ in every store,
-    whatever the job's own). Returns what was queued."""
+    whatever the job's own) — unless the job's editing ended meanwhile
+    (main._end_editing): the next run uploads its finished video alone,
+    the copies of the recording go. Returns what was queued."""
     cur = store.get(job_id)
     if cur is None:
         entries = ([media.job_prefix(job_id)]
                    if media.valid_job_id(job_id) else [])
+    elif cur.edit_ended_at:
+        entries = [media.edit_entry(job_id)]
     else:
         used = set(media._job_keys(cur)) if media.store_of(cur) == "r2" \
             else set()
@@ -553,7 +557,7 @@ def delete_local(job: Job, *, dry_run: bool = False,
     if job.status in RUNNING_STATUSES:
         out.update(status="skipped", detail=job.status)
         return out
-    if not job.mezz_key or media.store_of(job) != "r2":
+    if not (job.mezz_key or job.edit_ended_at) or media.store_of(job) != "r2":
         out.update(status="skipped", detail="not backfilled")
         return out
     left = move_plan(job) + plan(job, make_proxy=False)
@@ -583,10 +587,13 @@ def delete_local(job: Job, *, dry_run: bool = False,
         if (cur.status, _path_fields(cur)) != before or \
                 media.store_of(cur) != "r2":
             return None
-        return {"input_path": None, "normalized_path": None,
-                "preview_path": None, "output_path": None, "outputs": {},
+        return {"input_path": None, "output_path": None, "outputs": {},
                 "hook_clips": [{k: v for k, v in c.items() if k != "path"}
                                for c in cur.hook_clips or []],
+                # (none left once its editing has ended, and closed then:
+                # jobs.editing_closed)
+                **({} if cur.edit_ended_at else
+                   {"normalized_path": None, "preview_path": None}),
                 "updated_at": cur.updated_at}
     if store.modify(job.id, _clear) is None:
         out.update(status="skipped", detail="job changed meanwhile")

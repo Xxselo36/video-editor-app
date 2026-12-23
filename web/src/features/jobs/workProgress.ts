@@ -40,7 +40,7 @@
  * not past twice the estimate; else that it takes longer than usual and
  * still runs.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { TFn } from "@/i18n";
 import { plural } from "@/lib/i18n/plural";
 import type { VideoPicture } from "@/lib/mp4Header";
@@ -282,14 +282,4 @@ export function workLine(left: TimeLeft | null, t: TFn, lang: string, on: "row" 
  *  place in line, on its row and in its Vorschau alike. */
 export function queueLine(position: number | null | undefined, t: TFn): string {
   return position ? t("app.card.queued.title", { n: position }) : t("app.card.queued.titleNoPos");
-}
-
-/** Date.now(), again every `ms`. */
-export function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(id);
-  }, [ms]);
-  return now;
 }

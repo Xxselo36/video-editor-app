@@ -32,6 +32,8 @@
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  /* (the editor's buttons are aligned as the text around them) */
+  text-align: center;
   color: var(--text-body);
   cursor: pointer;
   touch-action: manipulation;

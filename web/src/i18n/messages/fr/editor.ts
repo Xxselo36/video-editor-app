@@ -311,6 +311,6 @@ export const frEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "C’est parti",
   "editor.loading": "Ouverture de l’éditeur…",
   "editor.expired.title": "Ce projet n’existe plus",
-  "editor.expired.text": "Les projets sont supprimés après 14 jours. Importe à nouveau la vidéo pour la modifier.",
+  "editor.expired.text": "Les projets sont supprimés après {days} jours. Importe à nouveau la vidéo pour la modifier.",
   "editor.expired.back": "Retour aux projets",
 };

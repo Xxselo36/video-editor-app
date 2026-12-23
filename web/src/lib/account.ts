@@ -378,6 +378,9 @@ export type ServerJob = {
   created_at?: number | null;
   updated_at?: number | null;
   expires_at?: number | null;
+  /** While the storage rule holds (features/jobs/deadlines). */
+  edit_until?: number | null;
+  keep_until?: number | null;
   has_output?: boolean;
   outputs?: string[] | Record<string, string> | null;
   hook_clips?: LibraryHookClip[] | null;

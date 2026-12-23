@@ -106,6 +106,24 @@ def test_a_lookup_that_cant_say_is_none_and_logs_no_address(
     assert "@" not in out and "user_a" not in out
 
 
+def test_two_refusals_in_a_row_mean_clerk_refuses_the_server(clerk_http):
+    """refused(): 401 or 403, twice with no answer in between. A hiccup
+    (5xx, a timeout) neither counts nor ends it; an answer ends it."""
+    def asked(answer):
+        clerk_http.answer = answer
+        identity.lookup("user_a")
+        return identity.refused()
+    assert identity.refused() is False
+    assert asked(_http_error(401)) is False      # once can be a moment
+    assert asked(_http_error(503)) is False
+    assert asked(_http_error(403)) is True
+    assert asked(TimeoutError("timed out")) is True
+    assert asked(_clerk_user("user_a")) is False
+    assert asked(_http_error(401)) is False
+    for hiccup in (_http_error(503), _http_error(404), _http_error(500)):
+        assert asked(hiccup) is False
+
+
 class _CloudflareLike(http.server.BaseHTTPRequestHandler):
     """Answers as the network in front of Clerk's API does: a client that
     calls itself Python-urllib is refused (403, error 1010), whatever its

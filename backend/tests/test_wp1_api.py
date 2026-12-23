@@ -134,8 +134,10 @@ def test_settings_whitelist(client, probe):
 
 
 @pytest.mark.parametrize("value,kept", [
-    ("2160", "2160"), ("4K", "4k"), (1440, "1440"), ("720", None),
-    (True, None), ("../../x", None)])
+    ("1080", "1080"), (1080, "1080"),
+    # No 4K: who asks for more than 1080p gets that, not an error.
+    ("2160", "1080"), (" 4K ", "1080"), (1440, "1080"),
+    ("720", None), (True, None), ("../../x", None)])
 def test_settings_resolution_values(value, kept):
     out = M._clean_settings({"resolution": value, "smartcam_format": "x",
                              "voice_triggers": "yes"}, None)
@@ -390,7 +392,7 @@ def test_concurrent_posts_of_one_key_make_one_job(fake_r2, probe,
 def test_concurrent_render_posts_start_one_render(client, monkeypatch):
     started = []
     monkeypatch.setattr(M, "_run_render",
-                        lambda job_id, subs, cuts: started.append(job_id))
+                        lambda job_id, *a: started.append(job_id))
     for _ in range(3):
         job = store.create("/x.mp4", {})
         store.update(job.id, status="awaiting_review", normalized_path="/n",

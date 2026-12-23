@@ -169,6 +169,44 @@ def test_done_seed_and_proxy_modes(stub):
     assert "has_proxy" not in stub.json("GET", f"/jobs/{probe['id']}")
 
 
+def test_seeds_with_a_past_under_the_storage_rule(stub):
+    """CLEO_STORAGE_RULE set at run time, projects uploaded and exported
+    long ago, and the rule's own sweep: the dates and what is left of each
+    are the backend's (jobs.storage_dates, main.sweep_storage). Without
+    the rule no answer has them."""
+    day = 86400
+    now = time.time()
+    assert stub.json("GET", "/config")["storage"] is None
+    old = stub.json("POST", "/_test/seed/done", {"clip": "grid", "age_s": 40 * day})
+    assert "edit_until" not in stub.json("GET", f"/jobs/{old['id']}")
+    try:
+        stub.json("POST", "/_test/config", {"env": {"CLEO_STORAGE_RULE": "on"}})
+        assert stub.json("GET", "/config")["storage"] == {"edit_days": 30, "keep_days": 90}
+
+        def dates(job_id: str) -> tuple[int | None, int | None]:
+            job = stub.json("GET", f"/jobs/{job_id}")
+            return tuple(None if job[k] is None else round((job[k] - now) / day)
+                         for k in ("edit_until", "keep_until"))
+        new = stub.json("POST", "/_test/seed/review", {"age_s": 25 * day})
+        assert dates(new["id"]) == (5, None)
+        over = stub.json("POST", "/_test/seed/done", {
+            "clip": "grid", "age_s": 40 * day, "exported_ago_s": 20 * day, "sweep": True})
+        job = stub.json("GET", f"/jobs/{over['id']}")
+        assert dates(over["id"]) == (-10, 70)
+        assert (job["status"], job["has_output"]) == ("done", True)
+        assert stub.call("POST", f"/jobs/{over['id']}/reopen", {})[0] == 410
+        assert stub.call("GET", f"/jobs/{over['id']}/doc")[0] == 410
+        lost = stub.json("POST", "/_test/seed/done", {"clip": "grid", "video": False})
+        assert stub.json("GET", f"/jobs/{lost['id']}")["has_output"] is False
+        assert dates(lost["id"]) == (30, 90)
+        never = stub.json("POST", "/_test/seed/review", {"age_s": 40 * day, "sweep": True})
+        assert never["status"] == "deleted"
+        assert stub.call("GET", f"/jobs/{never['id']}")[0] == 404
+    finally:
+        stub.json("POST", "/_test/config", {"env": {"CLEO_STORAGE_RULE": None}})
+    assert stub.json("GET", "/config")["storage"] is None
+
+
 def test_a_review_without_a_first_preview_builds_it_on_demand(stub):
     """first_preview false: analysed like CLEO_PROXY_VIDEO=1 does — no
     preview/v1 until a player that fell back to the preview asks."""

@@ -35,7 +35,6 @@ export const frLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "Pas besoin de commande. CleoCuts retire les pauses et les mots de remplissage comme {um}, sur toute la vidéo. Ta vidéo est déjà montée ? Choisis {none} à l'envoi.",
   "site.auto.sample": "Alors {um} trois astuces {pause} pour de meilleures {um} accroches.",
   "site.auto.pause": "pause",
-  "site.auto.cleanup": "CleoCuts corrige aussi les mots mal transcrits dans tes sous-titres.",
   "site.captions.title": "Les styles de sous-titres les plus viraux.",
   "site.captions.body": "Plein de styles dans l'éditeur, toujours les plus récents.",
   "site.captions.line1": "Personne ne parle de [ça]",

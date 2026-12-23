@@ -311,6 +311,6 @@ export const koEditor: Partial<Record<EditorKey, string>> = {
   "editor.tour.done": "시작하기",
   "editor.loading": "편집기를 여는 중…",
   "editor.expired.title": "이 프로젝트는 더 이상 없습니다",
-  "editor.expired.text": "프로젝트는 14일 후 삭제됩니다. 편집하려면 영상을 다시 업로드하세요.",
+  "editor.expired.text": "프로젝트는 {days}일 후 삭제됩니다. 편집하려면 영상을 다시 업로드하세요.",
   "editor.expired.back": "프로젝트로 돌아가기",
 };

@@ -505,6 +505,32 @@ def test_ops_inspect_on_a_backend_from_before_the_keys():
         "  anthropic: ?"
 
 
+def test_ops_inspect_prints_the_storage_rule():
+    text = _ops_inspect().storage_rule
+    assert text(None) == ["== storage rule ==",
+                          "  not reported (a backend older than this check)"]
+    rule = {"rule": "report", "edit_days": 30, "keep_days": 90}
+    assert text({**rule, "last_sweep": None}) == [
+        "== storage rule ==",
+        "  CLEO_STORAGE_RULE = report: 30 days to edit, finished videos "
+        "90 days",
+        "  no sweep yet since the backend started, or the rule is off"]
+    last = {"rule": "report", "age_s": 312, "failed": 0,
+            "never_exported": {"projects": 3, "gb": 5.1},
+            "editing_over": {"projects": 2, "gb": 9},
+            "video_over": {"projects": 0, "gb": 0.0}}
+    lines = text({**rule, "last_sweep": last})
+    assert lines[2:] == [
+        "  last sweep 312 s ago would delete:",
+        "    never exported: 3 project(s), 5.1 GB",
+        "    recordings of exported projects: 2 project(s), 9 GB",
+        "    finished videos: 0 project(s), 0 GB",
+        "    failed: 0"]
+    assert text({**rule, "rule": "on",
+                 "last_sweep": {**last, "rule": "on"}})[2] == \
+        "  last sweep 312 s ago deleted:"
+
+
 # ── backups and retention sweeps fail as ERROR lines ─────────────────
 
 

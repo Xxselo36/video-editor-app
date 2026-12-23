@@ -49,7 +49,7 @@ eines Schritts im Klartext ins Log, maskiert werden nur Secrets.
 |---|---|---|---|
 | **Uptime** (`.github/workflows/uptime.yml`) | geplant alle 10 Min, tatsächlich 2–4-mal am Tag | `GET https://api.cleocuts.com/ready` (Backend **und** Datenbank) und die Startseite `https://cleocuts.com/` | eine der beiden URLs zweimal im Abstand von 30 s keinen 2xx liefert (Timeout 20 s pro Versuch) |
 | **Ops watch** → Job *Modal can render* (`.github/workflows/ops-watch.yml`, `.github/scripts/modal_probe.py`) | geplant alle 6 h (00:17, 06:17, 12:17, 18:17 UTC), tatsächlich etwa 2-mal am Tag | ob Modal einen Render-Aufruf überhaupt noch ausführt | Spend-Limit erreicht, Token ungültig, App nicht deployt, keine Antwort in 180 s |
-| **Ops watch** → Job *Spend in the last 24 h* (`.github/scripts/cost_guard.py`) | wie *Modal can render* | Verarbeitungskosten der letzten 24 h laut `/admin/costs` | Summe > Repo-Secret `COST_ALERT_USD_PER_DAY` (Standard **10 USD**), oder der Check kann nicht laufen |
+| **Ops watch** → Job *Spend in the last 24 h* (`.github/scripts/cost_guard.py`) | wie *Modal can render* | Verarbeitungskosten der letzten 24 h laut `/admin/costs` | Summe > `CLEO_SPEND_ALERT_USD_PER_DAY` von Railway (Standard **10 USD**; ein Repo-Secret `COST_ALERT_USD_PER_DAY` geht vor), oder der Check kann nicht laufen |
 | **Deploy Modal render**, *diagnose* angehakt (`.github/workflows/modal-deploy.yml`) | nur manuell | App-Status, Fehlerzeilen aus den Modal-Logs (Job-IDs darin als `<id>` maskiert), dann derselbe Probe wie oben | Probe schlägt fehl |
 
 Alle drei kannst du jederzeit von Hand starten: **Actions → Workflow
@@ -192,7 +192,7 @@ Redeploy).
 | `backup_stale` | Nur mit Postgres: seit 36 h kein nächtlicher Dump in R2 (oder noch nie, oder R2 fehlt) | Railway-Log nach `[backup] Postgres backup FAILED` durchsuchen (ERROR, nennt den Grund); in der Railway-Shell `python -m backend.pg_backup run`; R2-Zugang/Bucket prüfen (DEPLOY.md 8.4) |
 | `anthropic_key` | `ANTHROPIC_API_KEY` fehlt auf Railway oder Anthropic lehnt ihn ab (401/403): **jeder Export kommt ohne Post-Text und Hashtags**, keine Bonus-Clips | Anthropic Console → API Keys → neuen Key anlegen, auf Railway eintragen, neu deployen. Denselben Key im Modal-Secret `cleocuts-ai` erneuern (die Analyse auf Modal nutzt ihn für die Text-Bereinigung; dieser Check sieht das Secret nicht) |
 | `groq_key` | `GROQ_API_KEY` fehlt auf Railway oder Groq lehnt ihn ab: die Nachtranskription im Editor und Analysen auf Railway (Rückfall, wenn Modal fehlt) scheitern | Groq-Konsole → neuen Key, auf Railway und im Modal-Secret `cleocuts-ai` eintragen, neu deployen |
-| `access_config` | Die Zugangs-Schalter der geschlossenen Beta passen so nicht zusammen — meist kommt **niemand** an die Verarbeitung (auch du nicht). Den Grund nennt das Dashboard (Warnung `access_config` mit Detail) und die Startzeile im Railway-Log `[access] WARNING: access_config <detail>`: `identity_unavailable` (Gate oder Owner-Liste an, aber `CLERK_SECRET_KEY` fehlt: keine Adresse kann bestätigt werden), `auth_off` (Gate `on`, aber `CLERK_ISSUER` fehlt: alle bekommen 401), `gate_invalid` (Tippfehler in `CLEO_ACCESS_GATE`, gilt als `on`), `owner_invalid` (ein Eintrag in `CLEO_OWNER_EMAILS` ist keine Adresse), `claim_until_invalid` (`CLEO_ANON_CLAIM_UNTIL` unlesbar: Übernehmen alter Projekte gesperrt) | die genannte Variable auf Railway richtigstellen und neu deployen; eilt es, `CLEO_ACCESS_GATE=shadow` (niemand wird abgewiesen) und dann in Ruhe suchen. Siehe **„Geschlossene Beta (Phase 2): was tun?“** unten |
+| `access_config` | Die Zugangs-Schalter der geschlossenen Beta passen so nicht zusammen — meist kommt **niemand** an die Verarbeitung (auch du nicht). Den Grund nennt das Dashboard (Warnung `access_config` mit Detail) und die Startzeile im Railway-Log `[access] WARNING: access_config <detail>`: `identity_unavailable` (Gate oder Owner-Liste an, aber `CLERK_SECRET_KEY` fehlt: keine Adresse kann bestätigt werden), `identity_refused` (Clerk weist die Anfragen des Servers ab, meist ein falscher oder zurückgezogener `CLERK_SECRET_KEY`: wer noch nicht bekannt ist, kommt nicht rein, auch du nicht; das Railway-Log zeigt `[identity] Clerk user lookup failed: HTTP 401` oder `403`), `auth_off` (Gate `on`, aber `CLERK_ISSUER` fehlt: alle bekommen 401), `gate_invalid` (Tippfehler in `CLEO_ACCESS_GATE`, gilt als `on`), `owner_invalid` (ein Eintrag in `CLEO_OWNER_EMAILS` ist keine Adresse), `claim_until_invalid` (`CLEO_ANON_CLAIM_UNTIL` unlesbar: Übernehmen alter Projekte gesperrt) | die genannte Variable auf Railway richtigstellen und neu deployen; eilt es, `CLEO_ACCESS_GATE=shadow` (niemand wird abgewiesen) und dann in Ruhe suchen. Siehe **„Geschlossene Beta (Phase 2): was tun?“** unten |
 | `status_error` | Eine Prüfung konnte nicht laufen (meist die Datenbank) | `/ready` ansehen (Monitor „API bereit“); Railway-Log nach `[status]` durchsuchen (nennt die Prüfung und die Fehlerklasse) |
 
 Die Key-Zustände zeigt auch **Ops inspect** („provider keys“: ok,
@@ -360,13 +360,12 @@ aber nicht: Die teuren Projekte wurden schon gelöscht.
   `CLEO_SPEND_CAP_USD_PER_DAY` nimmt das Backend selbst keine neuen
   Uploads mehr an („Tagesdeckel für Ausgaben“ oben); die harte
   Kostengrenze für Modal bleibt das Modal-Spend-Limit.
-- Erwartetes Wachstum: Limit anheben unter **Settings → Secrets and
-  variables → Actions → Secrets → New repository secret** (bzw. das
-  vorhandene aktualisieren): `COST_ALERT_USD_PER_DAY`, Zahl in USD,
-  z. B. `25`. Ohne Secret gilt 10. **Keine Repo-Variable** nehmen: deren
-  Wert stünde bei jedem Run im öffentlichen Log. Nebenwirkung des
-  Secrets: GitHub zeigt dieselbe Zahl überall im Log dieses Jobs als
-  `***`. Das ist harmlos.
+- Erwartetes Wachstum: `CLEO_SPEND_ALERT_USD_PER_DAY` auf Railway
+  anheben, z. B. `50`: die Schwelle gilt für `/status` und für diesen
+  Check. Steht im Repo ein Secret `COST_ALERT_USD_PER_DAY`, gilt hier
+  dessen Zahl: löschen oder mit anheben (**Settings → Secrets and
+  variables → Actions**). **Keine Repo-Variable** nehmen: deren Wert
+  stünde bei jedem Run im öffentlichen Log.
 
 ### Cost guard could not run
 
@@ -489,7 +488,8 @@ Nach dem Anmelden fehlt „Admin“ in den Einstellungen, `GET /me` zeigt
 `CLEO_OWNER_EMAILS` genau die **primäre, bestätigte** Adresse deines
 Clerk-Kontos (Tippfehler? `/status` meldet `owner_invalid`, wenn ein
 Eintrag keine Adresse ist)? Ist `CLERK_SECRET_KEY` auf Railway gesetzt
-(sonst `access_config identity_unavailable`)? Bis es geht:
+(sonst `access_config identity_unavailable`) und nimmt Clerk ihn an
+(sonst `access_config identity_refused`)? Bis es geht:
 `CLEO_ACCESS_GATE=shadow` (niemand wird abgewiesen, auch du nicht), die
 Beta-Liste über den Notweg mit dem Admin-Token pflegen.
 
@@ -504,6 +504,28 @@ Bearbeiten und Exportieren kosten keine Minuten. Mehr für alle:
 Hebel außer Entfernen und neu Hinzufügen — ihre nächste Anmeldung
 startet dann neue 12 Monate mit vollen Minuten; nur bewusst einsetzen.
 Du selbst hast keine Minutengrenze.
+
+### Keine Exporte mehr (409 `export_limit`)
+
+Ein Video lässt sich dreimal exportieren (`CLEO_EXPORTS_PER_VIDEO`,
+DEPLOY.md 13), danach weder nochmal öffnen noch exportieren — auch mit
+vielen Minuten übrig. Der letzte Export bleibt herunterladbar, bis das
+Projekt gelöscht wird. Gewollt, kein Defekt: wer das Video noch anders
+will, lädt es neu hoch (kostet wieder seine Minuten). Gescheiterte Exporte
+zählen nicht; schreibt jemand „ich habe es nur einmal exportiert“, steht
+die Zahl der fertigen Exporte am Projekt (`renders_ok`, ein Sofort-Export
+kommt dazu). Lag es an uns, hilf einmalig selbst: mit dem Admin-Token gilt
+die Grenze nicht. Damit das Projekt öffnen (die Person bearbeitet es, ihr
+Export-Knopf bleibt zu) und exportieren:
+
+```bash
+curl -s -X POST -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" $A/jobs/<id>/reopen
+curl -s -X POST -H "X-Admin-Token: $CLEO_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"client": "v2", "source": "stored"}' $A/jobs/<id>/render
+```
+
+Für alle mehr: die Variable anheben (gilt sofort, auch für Videos, die
+schon am Ende sind); `0` schaltet die Grenze ab. Für dich gilt sie nicht.
 
 ### 429 `usage_limit` (Kostenbremse eines Kontos)
 
@@ -567,7 +589,9 @@ die Spend-Limits bei Modal, Anthropic und Groq.
 Mit `CLEO_ACCESS_GATE=shadow` und/oder `CLEO_COST_GUARD=shadow` wird
 niemand abgewiesen; das Dashboard zählt, was `on` abgelehnt hätte
 (Warnung `shadow_refusals`, darin nach Grund). Erwartet:
-`no_access` von Anmeldungen ohne Freigabe. Unerwartet: `no_access` von
+`no_access` von Anmeldungen ohne Freigabe, `export_limit` für Videos, die
+öfter als dreimal exportiert oder danach nochmal geöffnet wurden.
+Unerwartet: `no_access` von
 Leuten, die freigeschaltet sein sollten (→ „Ich bin freigeschaltet …“ oben),
 `quota_exceeded` bei normaler Nutzung, Treffer der Kostenbremse bei
 ehrlichen Konten. Erst wenn das ruhig ist, den Schalter auf `on`.
@@ -624,6 +648,25 @@ verspricht es umgehend):
 Projekte und Kostenbuchungen laufen wie in der Datenschutzerklärung von
 selbst ab. Solange es keine Abos gibt, ist das alles; mit Abos vorher
 klären (Tabelle `subscriptions`, Aufbewahrungspflichten).
+
+## Speicherregel (`CLEO_STORAGE_RULE`): was sagt das Log?
+
+30 Tage bearbeiten, 90 Tage fertiges Video (DEPLOY.md Abschnitt 14; dort
+auch Einschalten und Zurück). Der Lauf kommt nach jedem Start und dann
+stündlich:
+
+| Log-Zeile | Bedeutung | Tun |
+|---|---|---|
+| `[retention] storage rule report: would delete never_exported N project(s) B bytes, editing_over …, video_over …` | Probebetrieb: nichts wird gelöscht. Jetzt fällig wären N nie exportierte Projekte (ganz), exportierte (nur Aufnahme und Arbeitsdateien) und solche, deren fertiges Video abgelaufen ist (ganz) | nach zwei, drei Tagen die Vorgabe auf `on` stellen (DEPLOY.md 14.1, Schritt 5) — bis dahin löscht keine Regel |
+| `[retention] storage rule on: deleted never_exported …` | das ist in diesem Lauf gegangen (keine Zeile = nichts war fällig) | — |
+| `[retention] storage rule: N project(s) failed (…), tried again at the next sweep` (ERROR) | bei N Projekten kam ein Fehler dazwischen; in der Klammer steht seine Art | einzeln: abwarten; jede Stunde wieder: Datenbank und R2-Zugang prüfen. `FinishedVideoMissing`: das fertige Video fehlt im Speicher, die Aufnahme bleibt liegen — nachsehen, warum es fehlt, bevor `on` weiterläuft (`report` hält alles an) |
+| `[media] GC STUCK — jobs/…/edit/ …` (ERROR) | Aufnahme oder Arbeitsdateien eines abgelaufenen Projekts lassen sich nicht löschen (10 Versuche) | R2-Zugang prüfen; es wird weiter versucht |
+
+**Kunde: „Nochmal bearbeiten“ oder Exportieren geht nicht mehr**
+(`media_expired`): die 30 Tage seit dem Upload sind vorbei, die Aufnahme
+ist gelöscht oder wird es in den nächsten Stunden. Zurückholen geht nicht;
+das fertige Video bleibt bis `keep_until` herunterladbar. Zum Ändern das
+Video neu hochladen.
 
 ## Task-Warteschlange (WP4, nur mit `CLEO_TASK_QUEUE=1`)
 

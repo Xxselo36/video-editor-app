@@ -19,7 +19,12 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   doc_not_ready: "app.errors.docNotReady",
   // An upload of 0 bytes (400; also refused when picked, StartScreen).
   empty_file: "app.errors.emptyFile",
-  file_too_large: "app.errors.fileTooLarge",
+  // A video exported as often as it can be (409 of POST /render and
+  // /reopen, params.limit): final.
+  export_limit: "app.errors.exportLimit",
+  // With what the browser knows of the video, lib/errors says more: its
+  // size or length, and what goes (the same for video_too_long).
+  file_too_large: "app.errors.fileTooLargeMax",
   media_expired: "app.errors.expired",
   media_unavailable: "app.errors.mediaUnavailable",
   // Closed beta: signed in, but the account isn't approved (403; with
@@ -47,7 +52,7 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   unreadable_video: "app.errors.unreadableVideo",
   // The account's fair-use limit for now (429, params scope, resets_at).
   usage_limit: "app.errors.usageLimit",
-  video_too_long: "app.errors.videoTooLong",
+  video_too_long: "app.errors.videoTooLongMax",
   video_too_short: "app.errors.videoTooShort",
 };
 
@@ -63,6 +68,8 @@ export const CLIENT_ERROR_KEYS: Record<string, MessageKey> = {
   storage_unavailable: "app.errors.serverBusy",
   request_too_large: "app.errors.tooLarge",
   not_found: "app.errors.expired",
+  // An export that would play longer than one may (400, params.max_seconds).
+  timeline_too_long: "app.errors.timelineTooLong",
 };
 
 /** The v2 opt-in (Projects tiles) words these refusals on their own —

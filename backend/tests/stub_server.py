@@ -92,6 +92,15 @@ Test API (only this script registers it; never part of the backend):
               spec: "ready"  (UX11, review seeds) a finished speculative
                              render of the job as analysed: an export
                              without changes is instant
+              exported_ago_s (done seeds, edited: the last export was that
+                             long ago; its dates under CLEO_STORAGE_RULE)
+              video: false   (done seeds: exported, but its finished video
+                             is missing: has_output false)
+              sweep: true    (under CLEO_STORAGE_RULE=on: the storage
+                             rule's own sweep runs once then, over every
+                             project of the stub that is due: one exported
+                             past its time to edit is left with its
+                             finished video, one never exported goes)
   POST /_test/config        {"analysis_seconds": s, "by_filename":
                              {name: {analysis_seconds, clip, proxy, render,
                                      first_preview, …}}}
@@ -106,7 +115,8 @@ Test API (only this script registers it; never part of the backend):
                                      unset, no accounts, beta list, spend,
                                      projects or events, as at the start),
                              "env": {CLEO_ACCESS_GATE / CLEO_COST_GUARD /
-                                     CLEO_OWNER_EMAILS / … : value | null},
+                                     CLEO_OWNER_EMAILS / CLEO_STORAGE_RULE /
+                                     … (_PHASE2_ENV): value | null},
                              "clear": ["beta", "spend", "users"],
                              "users": [{id, email, verified, seen_ago_s,
                                         created_ago_s}],
@@ -232,7 +242,10 @@ _PHASE2_ENV = frozenset({
     "CLEO_ANON_CLAIM_UNTIL", "CLEO_BETA_MINUTES", "CLEO_BETA_MONTHS",
     "CLEO_IDENTITY_TTL_S", "CLEO_GUARD_USD_PER_MIN", "CLEO_GUARD_DAY_FACTOR",
     "CLEO_GUARD_MONTH_FACTOR", "CLEO_GUARD_DAY_CEILING",
-    "CLEO_GUARD_MONTH_CEILING", "CLEO_BREAKER_USD_PER_DAY"})
+    "CLEO_GUARD_MONTH_CEILING", "CLEO_BREAKER_USD_PER_DAY",
+    # the rules per video, and how long a project is kept
+    "CLEO_EXPORTS_PER_VIDEO", "CLEO_MIN_CHARGE_SECONDS",
+    "CLEO_STORAGE_RULE", "CLEO_EDIT_DAYS", "CLEO_KEEP_DAYS"})
 
 
 def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
@@ -634,6 +647,9 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
     import backend.pipeline as pipeline
     from backend import captions_v2, errors, exports, llm, media
     from backend import jobs as J
+    # Unset is the plan rule here, whatever production is at: the suites
+    # that are about the storage rule switch it on (CLEO_STORAGE_RULE).
+    J.STORAGE_RULE_DEFAULT = "off"
     from backend.auth import get_owned_job, media_user
     from backend.jobs import store
     from fastapi import Body, Depends, HTTPException, Request
@@ -1264,6 +1280,10 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             store.update(job.id, created_at=time.time() - float(opts["age_s"]))
         if opts.get("renders_ok") is not None:
             store.update(job.id, renders_ok=int(opts["renders_ok"]))
+        if opts.get("exported_ago_s") is not None:
+            store.update(job.id, exported_at=time.time() - float(opts["exported_ago_s"]))
+        if opts.get("video") is False:
+            store.update(job.id, output_keys={})
         if opts.get("doc_version") is not None and store.get(job.id).doc:
             # a project from before doc version 3 (the shipped presets' old rules)
             cur = store.get(job.id)
@@ -1280,7 +1300,12 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                 peaks=opts.get("peaks"), span=opts.get("span"),
                 render_seconds=opts.get("render_seconds"), slow_rebuild=opts.get("slow_rebuild"),
                 clip=clip or "grid", orientation=orientation)
+        if opts.get("sweep") is True:
+            M.sweep_storage()
         j = store.get(job.id)
+        if j is None:
+            print(f"[stub] seeded {name} {job.id} (gone with the sweep)", flush=True)
+            return {"id": job.id, "seed": name, "filename": job.filename, "status": "deleted"}
         print(f"[stub] seeded {name} {job.id} ({cfg(job.id)})", flush=True)
         return {"id": job.id, "seed": name, "filename": j.filename, "status": j.status,
                 "stub": cfg(job.id)}

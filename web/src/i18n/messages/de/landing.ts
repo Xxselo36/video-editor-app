@@ -35,7 +35,6 @@ export const deLanding: Partial<Record<LandingKey, string>> = {
   "site.auto.body": "Dafür brauchst du keinen Befehl. CleoCuts entfernt Pausen und Füllwörter wie {um} aus dem ganzen Video. Schon fertig geschnitten? Dann wähl beim Hochladen {none}.",
   "site.auto.sample": "Also {um} drei Tipps {pause} für bessere {um} Hooks.",
   "site.auto.pause": "Pause",
-  "site.auto.cleanup": "CleoCuts korrigiert auch falsch verstandene Wörter in deinen Untertiteln.",
   "site.captions.title": "Die viralsten Untertitel-Stile.",
   "site.captions.body": "Viele Stile im Editor, immer die neuesten.",
   "site.captions.line1": "Darüber redet [keiner]",
