@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from typing import Any
 
 from backend import (accounts, billing, contract_deps, contract_texts,
@@ -83,6 +84,32 @@ def refuse_sale(plan: str) -> None:
     problem = sale_problem(plan)
     if problem is not None:
         raise contract_deps.refuse(503, "sale_closed", reason=problem)
+
+
+def pause_days() -> float:
+    """CLEO_REORDER_PAUSE_DAYS: how long an account can't order again after
+    it withdrew something that had started. 0, the default, is no pause:
+    the owner hasn't decided it (decisions.md L5; proposed are 30). A
+    value that is no number reads as 0."""
+    try:
+        days = float(os.environ.get("CLEO_REORDER_PAUSE_DAYS") or 0)
+    except ValueError:
+        return 0.0
+    return days if 0 < days < 3660 else 0.0
+
+
+def refuse_pause(user_id: str) -> None:
+    """409 order_pause with `until` while that pause runs. Without it one
+    could use up a big plan's minutes every day and withdraw for
+    nothing."""
+    days = pause_days()
+    undone = contracts.last_undone(user_id) if days else None
+    if undone is None:
+        return
+    until = undone + days * 86400
+    if time.time() < until:
+        raise contract_deps.refuse(409, "order_pause",
+                                   until=accounts.iso(until))
 
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{16,64}")
@@ -171,9 +198,9 @@ def page(user: User, plan: str) -> dict[str, Any]:
     """GET /billing/order: the order page of `plan`
     (contract_texts.order_page at Stripe's price).
 
-    TODO (ORDERS): 400 unknown_plan, 503 sale_closed, 403
-    test_mode_testers_only, 409 already_subscribed with `portal_url`
-    (accounts.open_subscription), 409 order_pause with `until`."""
+    TODO (ORDERS): 400 unknown_plan, 403 test_mode_testers_only, 409
+    already_subscribed with `portal_url` (accounts.open_subscription),
+    refuse_pause, refuse_sale."""
     raise contract_deps.not_built()
 
 

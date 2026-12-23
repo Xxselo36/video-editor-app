@@ -201,6 +201,27 @@ def test_what_keeps_the_shop_closed(shop, monkeypatch):
     assert orders.sale_problem() is None
 
 
+def test_no_pause_after_a_withdrawal_unless_it_is_set(shop, add_contract,
+                                                      clock, monkeypatch):
+    row = add_contract()
+    accounts._tx(lambda conn: contracts.end_tx(
+        conn, row["subscription_id"], at=clock.now, reason="withdrawn"))
+    for value in (None, "", "0", "-5", "soon", "nan"):
+        if value is not None:
+            monkeypatch.setenv("CLEO_REORDER_PAUSE_DAYS", value)
+        orders.refuse_pause("user_a")
+    monkeypatch.setenv("CLEO_REORDER_PAUSE_DAYS", "30")
+    until = accounts.iso(clock.now + 30 * 86400)
+    clock.forward(days=29.9)
+    with pytest.raises(HTTPException) as e:
+        orders.refuse_pause("user_a")
+    assert e.value.status_code == 409
+    assert e.value.detail == {"code": "order_pause", "until": until}
+    orders.refuse_pause("user_b")
+    clock.forward(days=0.2)
+    orders.refuse_pause("user_a")
+
+
 ALL = {"start_now": True, "exports": True, "deletion": True}
 
 

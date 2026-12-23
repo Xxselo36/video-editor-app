@@ -39,7 +39,7 @@ def page(user: User, plan: str) -> dict[str, Any]:
     today.
 
     TODO (CHANGE, design 7.1): 400 unknown_plan, 409 no_contract /
-    same_plan / change_blocked / order_pause, orders.refuse_sale; for a
+    same_plan / change_blocked, orders.refuse_pause and refuse_sale; for a
     bigger plan contract_math.change_quote, checked against Stripe's
     invoice preview: a cent more than ours at most, else 502
     change_failed and an ERROR line, never a surprise charge."""
