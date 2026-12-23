@@ -62,7 +62,7 @@ import psycopg
 from psycopg.types.string import TextLoader
 from psycopg_pool import ConnectionPool
 
-from backend import db
+from backend import db, jobs
 from backend.jobs import (
     RUNNING_STATUSES, DuplicateKey, Job, _JSON_FIELDS, _STATUS_FIELDS,
     derive_fields, editing_closed, gc_backoff_s, gc_clean_entries, gc_store,
@@ -515,6 +515,16 @@ CREATE INDEX IF NOT EXISTS minute_credits_user
     ON minute_credits (user_id, applied_at);
 """
 
+# The jobs whose speculative render is noted as running (spec_running_ids:
+# at every start and every hour). An index only: hardly ever a row in it,
+# and without it Postgres unpacks every project to answer. Building it
+# holds up writes to jobs for as long: 7 s for 17,000 projects.
+_SPEC_RUNNING = "data->'spec'->>'status' = 'running'"
+_SCHEMA_V8 = f"""
+CREATE INDEX IF NOT EXISTS jobs_spec_running ON jobs (id)
+    WHERE {_SPEC_RUNNING};
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, _SCHEMA_V1),
     (2, _SCHEMA_V2),
@@ -523,6 +533,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (5, _SCHEMA_V5),
     (6, _SCHEMA_V6),
     (7, _SCHEMA_V7),
+    (8, _SCHEMA_V8),
 ]
 
 _SCHEMA_MIGRATIONS_DDL = (
@@ -953,13 +964,6 @@ _KEYED_SQL = [
         "media_store")),
     "coalesce(data->>'output_keys', '') NOT IN ('', '{}')",
 ]
-
-# Left out of list_by_owner(summary=True): the editor's big fields.
-_SUMMARY_DROP = ["settings", "subtitles", "segments", "cut_ranges",
-                 "scene_events", "cut_suggestions", "preview_segments",
-                 "edited_phrases",
-                 "audio_levels", "audio_warnings", "costs", "doc",
-                 "audio_loudness", "render_doc", "export_captions"]
 
 _UPDATE_SQL = (
     "UPDATE jobs SET data = %s::jsonb, owner_id = %s, status = %s, "
@@ -1473,8 +1477,65 @@ class PgJobStore:
         with self._db.connection() as conn:
             conn.execute("TRUNCATE spend")
 
+    # ── through many projects (backend.jobs.JobStore has the same) ──
+
+    def _ids(self, sql: str, args: Iterable[Any] = ()) -> list[str]:
+        with self._db.connection() as conn:
+            return [r[0] for r in conn.execute(sql, tuple(args)).fetchall()]
+
+    def _by_id(self, ids: Iterable[str]) -> Iterator[Job]:
+        """Those jobs whole, each read when its turn comes."""
+        for job_id in ids:
+            yield from self._jobs("SELECT id, data FROM jobs WHERE id = %s",
+                                  (job_id,))
+
+    def each(self, *statuses: str,
+             error: str | None = None) -> Iterator[Job]:
+        for job in self._by_id(self.job_ids(*statuses, error=error)):
+            if ((not statuses or job.status in statuses)
+                    and (error is None or job.error == error)):
+                yield job
+
+    def job_ids(self, *statuses: str, error: str | None = None) -> list[str]:
+        sql = "SELECT id FROM jobs WHERE true"
+        args: list[Any] = []
+        if statuses:
+            sql += " AND status = ANY(%s)"
+            args.append(list(statuses))
+        if error is not None:
+            sql += " AND data->>'error' = %s"
+            args.append(error)
+        return self._ids(sql, args)
+
+    def scan(self) -> Iterator[Job]:
+        """backend.jobs.JobStore.scan, by id, jobs.SCAN_ROWS a query. (A
+        row that holds no object can't be read, but doesn't end it.)"""
+        last, rows = "", None
+        while rows is None or len(rows) == jobs.SCAN_ROWS:
+            with self._db.connection() as conn:
+                rows = conn.execute(
+                    "SELECT id, CASE jsonb_typeof(data) WHEN 'object' THEN "
+                    "data - %s::text[] END FROM jobs WHERE id > %s "
+                    "ORDER BY id LIMIT %s",
+                    (list(jobs.SCAN_DROP), last, jobs.SCAN_ROWS)).fetchall()
+            for last, text in rows:
+                job = self._load(last, text)
+                if job is not None:
+                    yield job
+
+    def spec_running_ids(self) -> list[str]:
+        return self._ids(f"SELECT id FROM jobs WHERE {_SPEC_RUNNING}")
+
+    def count_by_owner(self, owner_ids: Iterable[str]) -> dict[str, int]:
+        with self._db.connection() as conn:
+            rows = conn.execute(
+                "SELECT owner_id, count(*) FROM jobs WHERE owner_id = ANY(%s) "
+                "GROUP BY owner_id",
+                ([o for o in owner_ids if _is_id(o)],)).fetchall()
+        return {r[0]: int(r[1]) for r in rows}
+
     def list_all(self) -> list[Job]:
-        return self._jobs("SELECT id, data FROM jobs")
+        return list(self.each())
 
     def list_by_owner(self, owner_id: str, limit: int | None = None,
                       before: tuple[float, str] | None = None,
@@ -1485,7 +1546,7 @@ class PgJobStore:
         fields out (they stay at their defaults) — enough for GET /jobs."""
         data = "data - %s::text[]" if summary else "data"
         sql = f"SELECT id, {data} FROM jobs WHERE owner_id = %s"
-        args: list[Any] = [_SUMMARY_DROP] if summary else []
+        args: list[Any] = [list(jobs.SUMMARY_DROP)] if summary else []
         args.append(owner_id)
         if before is not None:
             bound = _dt(before[0])
@@ -1511,31 +1572,24 @@ class PgJobStore:
 
     def list_by_status(self, *statuses: str,
                        error: str | None = None) -> list[Job]:
-        sql = "SELECT id, data FROM jobs WHERE status = ANY(%s)"
-        args: list[Any] = [list(statuses)]
-        if error is not None:
-            sql += " AND data->>'error' = %s"
-            args.append(error)
-        return self._jobs(sql, tuple(args))
+        return list(self.each(*statuses, error=error))
 
-    def retention_candidates(self, before: float | None) -> list[Job]:
-        sql = ("SELECT id, data FROM jobs WHERE status <> ALL(%s) "
+    def retention_candidates(self, before: float | None) -> Iterator[Job]:
+        sql = ("SELECT id FROM jobs WHERE status <> ALL(%s) "
                "AND (updated_at IS NULL")
         args: list[Any] = [list(RUNNING_STATUSES)]
         bound = _dt(before) if before is not None else None
         if bound is not None:
             sql += " OR updated_at < %s"
             args.append(bound)
-        return self._jobs(sql + ")", tuple(args))
+        return self._by_id(self._ids(sql + ")", args))
 
     def storage_candidates(self, before: float) -> list[str]:
-        with self._db.connection() as conn:
-            rows = conn.execute(
-                "SELECT id FROM jobs WHERE status <> ALL(%s) AND "
-                "(created_at IS NULL OR created_at < %s "
-                "OR data->>'promised_until' IS NULL)",
-                (list(RUNNING_STATUSES), _dt(before))).fetchall()
-        return [r[0] for r in rows]
+        return self._ids(
+            "SELECT id FROM jobs WHERE status <> ALL(%s) AND "
+            "(created_at IS NULL OR created_at < %s "
+            "OR data->>'promised_until' IS NULL)",
+            (list(RUNNING_STATUSES), _dt(before)))
 
     def input_paths(self) -> set[str]:
         with self._db.connection() as conn:
@@ -1554,7 +1608,7 @@ class PgJobStore:
         (running jobs via the partial status index; review jobs by their
         normalized_path only)."""
         marked = 0
-        for job in self.list_by_status(*RUNNING_STATUSES):
+        for job in self.each(*RUNNING_STATUSES):
             if still_exporting(job, exports_idle_s):
                 continue
             src_ok = job.has_mezz()

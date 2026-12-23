@@ -548,6 +548,7 @@ class Attempt:
         self._hb_stop = threading.Event()
         self._hb: threading.Thread | None = None
         self._db_down_logged = 0.0
+        self._served: set[str] = set()
 
     def cancelled(self) -> bool:
         """cancel_check of the pipeline: fenced out, or shutting down."""
@@ -593,6 +594,22 @@ class Attempt:
         self._hb_stop.set()
         if self._hb is not None:
             self._hb.join(5.0)
+
+    def served(self, provider: str) -> None:
+        """`provider` did its part of this attempt. If somebody waits to
+        hear that it is back (leader._room), they hear it now, not when an
+        hour's video is done. Only the first time: what this attempt does
+        later says nothing new about it. Never fails the work."""
+        if provider in self._served:
+            return
+        self._served.add(provider)
+        from backend.leader import note_provider_success
+        try:
+            if self.ts.breaker(provider).opens:
+                note_provider_success(self.ts, provider)
+        except Exception as e:
+            _log(f"[worker] task {self.task.id}: noting that {provider} is "
+                 f"back failed: {errors.failure_summary(e)}")
 
     # outcomes
 
@@ -715,7 +732,7 @@ def llm_degraded(ctx: Attempt, render: bool = False) -> bool:
     """Leave the LLM steps out? While the `anthropic` breaker is open: a
     render always (hooks and captions are optional); an analysis with
     CLEO_LLM_OUTAGE_POLICY=degrade, or once it waited past
-    CLEO_PROVIDER_HOLD_S. Half-open: the attempt probes normally."""
+    CLEO_LLM_HOLD_S. Half-open: the attempt probes normally."""
     if (ctx.task.payload or {}).get("degraded_llm"):
         return True
     try:
@@ -727,7 +744,7 @@ def llm_degraded(ctx: Attempt, render: bool = False) -> bool:
         return False
     if render or taskq.llm_outage_policy() == "degrade":
         return True
-    return now - ctx.task.created_at > taskq.provider_hold_s()
+    return now - ctx.task.created_at > taskq.llm_hold_s()
 
 
 def _fault_groq() -> None:
@@ -984,6 +1001,13 @@ def _ingest_failure(ctx: Attempt, exc: BaseException,
         result.update(refund=True)
         return ctx.fail(taskq.TIMEOUT, msg, False, result)
     if type(exc).__name__ == "ModalIngestError" and getattr(
+            exc, "refused", False):
+        # Modal didn't take the call: the next video would meet the same
+        # wall. This one waits, no attempt spent, and the breaker keeps
+        # the others back (leader._provider_wait).
+        result.update(refund=True, infra=True)
+        return ctx.fail(taskq.PROVIDER_MODAL, msg, True, result)
+    if type(exc).__name__ == "ModalIngestError" and getattr(
             exc, "missing", False):
         # analyze_r2 isn't deployed: not the job's failure — back to the
         # queue for free; the dispatcher runs it here meanwhile
@@ -1002,8 +1026,8 @@ def _ingest_failure(ctx: Attempt, exc: BaseException,
         result.update(refund=True, infra=True)
         return ctx.fail(taskq.TIMEOUT, msg, False, result)
     if type(exc).__name__ == "ModalIngestError":
-        # Modal didn't deliver (a crashed or preempted container, spend
-        # limit, not started): ours — another attempt, then failed and
+        # Modal took the call and didn't deliver (a crashed, preempted or
+        # silent container): ours — another attempt, then failed and
         # refunded by the finalizer.
         _capture(exc, job_id=job_id, phase="analyze")
         result.update(refund=True, infra=True)
@@ -1101,14 +1125,22 @@ def _analyze_remote(ctx: Attempt, job: Any, source_key: str, where: str,
     def spawned(call_id: str) -> None:
         ctx.ts.mark_spawned(t.id, t.attempts, call_id)
 
+    def started() -> None:
+        # Who waits for Modal need not wait for the end of this one.
+        from backend.leader import note_provider_success
+        note_provider_success(ctx.ts, "modal")
+
     out = em.analyze(
         job_id=job.id, source_key=source_key, settings=settings,
         token=_modal_analyze().attempt_token(t.id, t.attempts),
         degraded=degraded, seconds=seconds,
         size=_to_float(payload.get("size")) or None,
         progress=progress, cancel_check=ctx.cancelled, gate=gate,
-        on_spawned=spawned)
+        on_spawned=spawned, on_started=started)
+    ctx.served("modal")     # it came back, with whatever: Modal took it
     costs.merge(out.get("usage") or {})
+    # Billed like its time, whatever becomes of the result.
+    costs.record_modal_egress((out.get("stored") or {}).get("media_bytes"))
     _merge_observer(obs, out.get("obs"))
     if isinstance(out.get("error"), dict):
         raise em.rebuild_error(out["error"])
@@ -1125,6 +1157,11 @@ def _analyze_remote(ctx: Attempt, job: Any, source_key: str, where: str,
         v for v in fields["media_bytes"].values()
         if isinstance(v, (int, float))))})
     return dict(out["res"]), fields, dict(out.get("timings") or {})
+
+
+# The steps of an analysis that begin with its transcript
+# (pipeline.analyze_only).
+_TRANSCRIBED = ("analyze.cleanup", "analyze.cuts")
 
 
 def _ingest(ctx: Attempt) -> dict[str, Any]:
@@ -1155,7 +1192,13 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                   "analyze.normalize", "Starting…")), progress=1.0,
               analysis_started_at=time.time())
     ws = _fresh(workspace(job_id, f"a{t.attempts}"))
-    progress = ProgressWriter(job_id)
+    writer = ProgressWriter(job_id)
+
+    def progress(msg: Any, pct: float) -> None:
+        if getattr(msg, "code", None) in _TRANSCRIBED:
+            ctx.served("groq")
+        writer(msg, pct)
+
     degraded = llm_degraded(ctx)
     obs = llm.Observer(skip=degraded)
     work_started = time.time()
@@ -1236,12 +1279,12 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                     # uploaded from here (costs.LATEST)
                     costs.merge({"modal_stored_bytes": 0.0})
             except Exception as e:
-                progress.close()
+                writer.close()
                 if guard.tripped and not ctx.cancelled():
                     # Whatever the killed step raised: the disk was full.
                     e = guard.error(e)
                 return _ingest_failure(ctx, e, ws)
-            progress.close()
+            writer.close()
             fields = dict(
                 status="awaiting_review",
                 **errors.stage("analyze.done"),
@@ -1286,14 +1329,16 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
                             False)
         return {"skipped": "fenced"}
     finally:
-        progress.close()
+        writer.close()
         _drop(ws)
 
 
 # ── render ───────────────────────────────────────────────────────────
 
+# The post texts of 40 exports at once (taskq.running_limit), a few seconds
+# each: nobody stands in line here for the _SOCIAL_WAIT_S an export waits.
 _SOCIAL_POOL = ThreadPoolExecutor(
-    max_workers=max(1, int(_env_float("CLEO_SOCIAL_WORKERS", 4))),
+    max_workers=max(1, int(_env_float("CLEO_SOCIAL_WORKERS", 16))),
     thread_name_prefix="task-social")
 _SOCIAL_WAIT_S = 75.0
 SUPERSEDED_KEEP_S = 24 * 3600.0
@@ -1431,6 +1476,12 @@ def _render_failure(ctx: Attempt, exc: BaseException, gen: int,
          f"{errors.failure_frames(exc)}")
     result = {"job_code": job_code, "error": str(exc)[:500], "gen": gen,
               "out_prefix": out_prefix, "where": where}
+    if (type(exc).__name__ == "RenderUnavailableError"
+            and getattr(exc, "refused", False)):
+        # Modal didn't take the call: the export waits for it, up to
+        # CLEO_RENDER_HOLD_S (leader._provider_wait), then it ends as
+        # below: back in review, render_unavailable.
+        return ctx.fail(taskq.PROVIDER_MODAL, str(exc), True, result)
     if type(exc).__name__ == "RenderUnavailableError":
         _capture(exc, job_id=t.job_id, phase="render")
         code = (taskq.RENDER_TIMEOUT if job_code == "render_timeout"
@@ -1492,6 +1543,11 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                 short = exports.out_short_side(job, job.render_quality)
                 if short and _accepts(render_fn, "out_short"):
                     extra["out_short"] = short
+                if (_db_retry(job_id, "asking after Modal", ctx.ts.breaker,
+                              "modal").opens
+                        and _accepts(render_fn, "on_started")):
+                    # It was away, and this one finds out if it is back.
+                    extra["on_started"] = lambda: ctx.served("modal")
                 # A timeline the render can't read fails here: before the
                 # LLM calls (the post text, the hook moments) are paid.
                 pipeline._prepare_render(job.segments, job.settings,

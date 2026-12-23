@@ -65,6 +65,11 @@ RATES: dict[str, float] = {
     # cpu=8, memory=16 GiB
     "modal_analyze_cores": 8,
     "modal_analyze_gib": 16,
+    # Data that leaves Modal, $ per GiB: billed since 2026-10-01, and what
+    # a container stores in R2 counts (its volume doesn't). The first TiB
+    # of a month is free; booked as if it were used up: what a video costs
+    # must not depend on the day of the month.
+    "modal_egress_gib": 0.04,
 }
 try:
     RATES.update(json.loads(os.environ.get("CLEO_COST_RATES", "") or "{}"))
@@ -79,6 +84,11 @@ _local = threading.local()
 # (worker._analyze_remote; 0 after an analysis on this box) — a retry
 # doesn't count it twice.
 LATEST = frozenset({"modal_stored_bytes"})
+
+# What Groq says of our day's requests (record_groq_quota) comes along
+# with the usage, from Modal too, but is none: the newest word counts, and
+# _book makes an event of it instead of a cost of the job.
+_QUOTA = ("groq_day_limit", "groq_day_left")
 
 
 def _cpu_seconds() -> float:
@@ -133,6 +143,14 @@ def record_groq(audio_seconds: float) -> None:
     _add(bucket, "usd_groq", billed * RATES["groq_whisper_s"])
 
 
+def record_groq_quota(limit: int, left: int) -> None:
+    """How many requests a day Groq allows our account, and how many of
+    them are left by its newest answer (GET /status groq_low)."""
+    bucket = _current()
+    if bucket is not None:
+        bucket.update(zip(_QUOTA, (float(limit), float(left))))
+
+
 def record_modal(wall_seconds: float, cores: float | None = None,
                  gib: float | None = None, analysis: bool = False) -> None:
     """Add one Modal call (container time ≈ call wall time), by default
@@ -149,6 +167,17 @@ def record_modal(wall_seconds: float, cores: float | None = None,
     if analysis:
         _add(bucket, "modal_analyze_s", wall_seconds)
     _add(bucket, "usd_modal", wall_seconds * per_s)
+
+
+def record_modal_egress(stored: dict[str, Any] | None) -> None:
+    """Add what a Modal call stored in R2 ({key: bytes}): data that left
+    Modal, which it bills besides the call's time."""
+    bucket = _current()
+    n = sum(v for v in (stored or {}).values() if isinstance(v, (int, float)))
+    if bucket is None or not n:
+        return
+    _add(bucket, "modal_egress_bytes", n)
+    _add(bucket, "usd_egress", n / 2**30 * RATES["modal_egress_gib"])
 
 
 def record_event(name: str) -> None:
@@ -204,7 +233,10 @@ def merge(usage: dict[str, float] | None) -> None:
     if bucket is None or not usage:
         return
     for key, value in usage.items():
-        _add(bucket, key, value)
+        if key in _QUOTA:
+            bucket[key] = float(value)
+        else:
+            _add(bucket, key, value)
 
 
 @contextmanager
@@ -254,6 +286,15 @@ def _book(job_id: str, stage: str, bucket: dict[str, float],
     """What `stage` of a job used (`bucket`): added to the job's costs
     and booked as spend. Never raises."""
     from backend.jobs import store
+
+    limit, left = (bucket.pop(k, None) for k in _QUOTA)
+    if limit and left is not None:
+        try:
+            store.record_event("groq_quota", None,
+                               {"limit": int(limit), "left": int(left)})
+        except Exception as e:
+            print(f"[costs] noting Groq's quota failed: {type(e).__name__}",
+                  flush=True)
 
     def _merge(job):
         # On the stored job, under its row lock (store.modify): no

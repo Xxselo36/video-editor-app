@@ -13,14 +13,16 @@ the others:
 
   dispatcher  NOTIFY / in-process wake, else every 1 s: per kind the free
               slots (CLEO_MAX_RUNNING_*), the gates (Groq breaker and
-              audio budget, Anthropic hold, local disk), the claim
+              audio budget, Modal breaker — analyses and exports —,
+              Anthropic hold, local disk), the claim
               (SKIP LOCKED), the spawn outside the transaction — the
               `local` executor: a thread of this process running
               backend/worker.py — and the queue positions.
   reaper      every 15 s, once the leader has led CLEO_REAPER_GRACE_S:
               leases that ran out (a worker that died, a dispatch nobody
-              claimed) → requeue with backoff, or dead; tasks held past
-              CLEO_PROVIDER_HOLD_S → dead.
+              claimed) → requeue with backoff, or dead; tasks held by an
+              outage for longer than their hold (CLEO_PROVIDER_HOLD_S, an
+              export CLEO_RENDER_HOLD_S) → dead.
   finalizer   every 2 s / woken: terminal tasks → the job's state,
               refunds and true-ups, media GC and the job event
               (LeaderOps, backend/main.py), then finalized_at — the event
@@ -33,13 +35,14 @@ stdlib only (psycopg lives in backend/pg_tasks.py).
 """
 from __future__ import annotations
 
+import math
 import os
 import socket
 import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Iterator, Protocol
 
 from backend import db, errors, jobs, taskq
 
@@ -123,11 +126,14 @@ class LeaderOps(Protocol):
 @dataclass
 class Periodic:
     """A maintenance job: fn() every period_s, the first run first_s
-    after leadership began."""
+    after leadership began. They run one after the other in one thread;
+    `apart`: in a second one, not behind the hourly sweep and the nightly
+    backup (minutes, with many projects)."""
     name: str
     period_s: float
     fn: Callable[[], Any]
     first_s: float = 0.0
+    apart: bool = False
 
 
 def _log(line: str) -> None:
@@ -268,7 +274,13 @@ class Leader:
         self.leader_since: float | None = None   # monotonic
         self._pos_sig: tuple | None = None
         self._holding: dict[str, str] = {}
+        # Since when the local disk has had no room for an analysis.
+        self._disk_since: float | None = None
         self._disk_held = False
+        # Who finds out whether a provider is back (task id, attempt, since
+        # when), and since when whoever asked it has had no answer.
+        self._probes: dict[str, tuple[int, int, float]] = {}
+        self._unanswered: dict[str, float] = {}
         self._executors: dict[str, LocalExecutor] = {
             kind: LocalExecutor(kind, ops.run_local) for kind in KINDS}
         self._errors: dict[str, float] = {}
@@ -286,7 +298,8 @@ class Leader:
                          ("dispatcher", self._dispatch_loop),
                          ("reaper", self._reap_loop),
                          ("finalizer", self._finalize_loop),
-                         ("periodic", self._periodic_loop)):
+                         ("periodic", self._periodic_loop),
+                         ("contracts", self._apart_loop)):
             th = threading.Thread(target=fn, name=f"leader-{name}",
                                   daemon=True)
             th.start()
@@ -423,8 +436,45 @@ class Leader:
             if hint:
                 holds[kind] = hint
         self._holding = holds
+        self._disk_since = ((self._disk_since or now) if self._disk_held
+                            else None)
         self.update_positions(ts, holds)
         return out
+
+    def _room(self, ts: Any, provider: str, now: float) -> float:
+        """How many more tasks may go to `provider` now: as many as there
+        are slots, none while its breaker is open, and once the open time
+        is over one (to Modal: of analyses and exports together) after the
+        other until one is served. The next one asks when the last has
+        ended without a word on it, or has kept silent for taskq.PROBE_S:
+        one call that got lost must not cost everybody an hour. Those from
+        before the outage don't count: they may run for a quarter of an
+        hour, and say nothing about new ones."""
+        state = ts.breaker(provider).state(now)
+        if state != "half_open":
+            self._unanswered.pop(provider, None)    # the answer was yes or no
+            if state == "open":
+                return 0
+            self._probes.pop(provider, None)
+            return math.inf
+        if provider in self._probes:
+            task_id, attempt, since = self._probes[provider]
+            if (now - since < taskq.PROBE_S
+                    and ts.under_way(task_id, attempt)):
+                return 0
+        return 1
+
+    def _keeps_waiting(self, b: taskq.Breaker, now: float) -> bool:
+        """Does the time count for those who wait for this provider (their
+        holds)? While its breaker is open; and half-open once nobody who
+        asked has had an answer for taskq.ANSWER_S: a provider that refuses
+        nobody and serves nobody, so nothing else would ever end the wait.
+        Not while nobody can ask it (Groq comes after Modal: when that one
+        is away, its own time counts)."""
+        state = b.state(now)
+        return state == "open" or (
+            state == "half_open"
+            and now - self._unanswered.get(b.provider, now) >= taskq.ANSWER_S)
 
     def _dispatch_kind(self, ts: Any, kind: str,
                        now: float) -> tuple[int, str | None]:
@@ -436,41 +486,57 @@ class Leader:
         # under its limit; the others (a legacy upload file, analyze_r2
         # not deployed) under the local one, with the local disk check.
         split = kind == "ingest" and executor == "modal"
+        room = math.inf
+        if split or (kind == "render" and taskq.exports_wait_for_modal()):
+            room = self._room(ts, "modal", now)
         free_modal = free_local = 0
         if split:
             per = ts.active_by_executor(kind)
             on_modal = per.get("modal", 0)
-            free_modal = max(0, taskq.running_limit(kind) - on_modal)
+            free_modal = int(min(room, max(0, taskq.running_limit(kind)
+                                           - on_modal)))
             free_local = max(0, taskq.local_running_limit(kind)
                              - (active - on_modal))
             free = free_modal + free_local
         else:
-            free = taskq.running_limit(kind) - active
+            free = int(min(room, taskq.running_limit(kind) - active))
+        # The providers that were away: one task finds out if they are back.
+        asks = ["modal"] if room < math.inf else []
+        hint: str | None = "capacity" if asks else None
         if free <= 0:
-            return 0, None
-        hint: str | None = None
+            return 0, hint
         created_before: float | None = None
         if kind == "ingest":
-            groq = ts.breaker("groq").state(now)
-            if groq == "open":
-                return 0, "capacity"
-            if groq == "half_open":
-                free = min(free, 1 if active == 0 else 0)
-            llm = ts.breaker("anthropic").state(now)
-            if llm == "open" and taskq.llm_outage_policy() == "hold":
-                # Only analyses that waited past the hold go on (without
-                # the LLM steps, backend/worker.py); the others wait.
-                created_before = now - taskq.provider_hold_s()
+            for provider in ("groq", "anthropic"):
+                room = self._room(ts, provider, now)
+                if room == math.inf:
+                    continue
+                if provider == "anthropic" and room == 0:
+                    # An analysis can do without.
+                    b = ts.breaker(provider)
+                    if (b.state(now) == "open"
+                            and taskq.llm_outage_policy() == "degrade"):
+                        continue
+                    if self._keeps_waiting(b, now):
+                        # Only analyses that waited past the hold go on
+                        # (backend/worker.py: without the LLM steps while it
+                        # is open, else they try them); the others wait.
+                        created_before = now - taskq.llm_hold_s()
+                        hint = "capacity"
+                        continue
+                asks.append(provider)
                 hint = "capacity"
-            elif llm == "half_open":
-                free = min(free, 1 if active == 0 else 0)
+                free = min(free, int(room))
             if free <= 0:
-                return 0, "capacity"
+                return 0, hint
             if split:
                 head, targets = self._split_head(ts, kind, free, free_modal,
-                                                 free_local)
+                                                 free_local, bool(asks),
+                                                 created_before)
             else:
-                head = ts.queued(kind, limit=free)
+                head = ts.queued(kind, limit=free, due=True,
+                                 probe=bool(asks),
+                                 created_before=created_before)
             budget = taskq.groq_budget_s()
             if budget > 0 and head:
                 used = ts.groq_window_s(now - 3600.0)
@@ -513,6 +579,8 @@ class Leader:
                     claimed = ts.claim_for_dispatch(
                         kind, len(ids), self.id, taskq.start_timeout_s(),
                         target, created_before=created_before, ids=ids)
+                    self._probing(claimed, [p for p in asks if p != "modal"
+                                            or target == "modal"], now)
                     for task in claimed:
                         self._spawn(ts, task)
                     n += len(claimed)
@@ -521,13 +589,24 @@ class Leader:
             return 0, hint
         claimed = ts.claim_for_dispatch(kind, free, self.id,
                                         taskq.start_timeout_s(), executor,
-                                        created_before=created_before)
+                                        created_before=created_before,
+                                        probe=bool(asks))
+        self._probing(claimed, asks, now)
         for task in claimed:
             self._spawn(ts, task)
         return len(claimed), hint
 
+    def _probing(self, claimed: list[taskq.Task],
+                 providers: list[str], now: float) -> None:
+        """The one task each of these was given to ask it (_room)."""
+        for t in claimed[:1]:
+            for provider in providers:
+                self._probes[provider] = (t.id, t.attempts, now)
+                self._unanswered.setdefault(provider, now)
+
     def _split_head(self, ts: Any, kind: str, free: int, free_modal: int,
-                    free_local: int
+                    free_local: int, probe: bool = False,
+                    created_before: float | None = None
                     ) -> tuple[list[taskq.Task], dict[int, str]]:
         """The next tasks to dispatch with the Modal executor on, in
         queue order, each with where it runs ("modal" / "local"), at most
@@ -544,18 +623,14 @@ class Leader:
         targets: dict[int, str] = {}
         seen: set[int] = set()
         n_modal = n_local = 0
-        for t in ts.queued(kind, limit=free + 50):
+        # (Only those that may go now: one that waits for its next attempt
+        # must not stand in the place of the ones behind it.)
+        for t in ts.queued(kind, limit=free + 50, due=True, probe=probe,
+                           created_before=created_before):
             seen.add(t.id)
             if len(head) >= free:
                 break
-            ok = self._modal_ok.get(t.id)
-            if ok is None:
-                try:
-                    ok = executor_modal.job_eligible(jobs.store.get(t.job_id))
-                except Exception:
-                    ok = False
-                self._modal_ok[t.id] = ok
-            if ok and modal_up:
+            if self._fits_modal(t) and modal_up:
                 if n_modal < free_modal:
                     n_modal += 1
                     head.append(t)
@@ -565,9 +640,22 @@ class Leader:
                 head.append(t)
                 targets[t.id] = "local"
         if len(self._modal_ok) > 4 * (len(seen) + 50):
-            self._modal_ok = {k: v for k, v in self._modal_ok.items()
-                              if k in seen}
+            # (Not over the dict itself: the reaper asks _fits_modal too.)
+            self._modal_ok = {k: self._modal_ok[k] for k in seen
+                              if k in self._modal_ok}
         return head, targets
+
+    def _fits_modal(self, t: taskq.Task) -> bool:
+        """Can this analysis go to Modal (executor_modal.job_eligible)?"""
+        from backend import executor_modal
+        ok = self._modal_ok.get(t.id)
+        if ok is None:
+            try:
+                ok = executor_modal.job_eligible(jobs.store.get(t.job_id))
+            except Exception:
+                ok = False
+            self._modal_ok[t.id] = ok
+        return ok
 
     def _spawn(self, ts: Any, task: taskq.Task) -> None:
         """Outside the claim's transaction. A spawn that fails never ran:
@@ -581,7 +669,7 @@ class Leader:
                  "back to the queue")
             ts.requeue(task.id, expect_states=("dispatching",),
                        attempts=task.attempts, delay_s=10.0, free=True,
-                       error_code=taskq.INFRA,
+                       unstarted=True, error_code=taskq.INFRA,
                        last_error=f"spawn failed: {e}")
 
     def update_positions(self, ts: Any,
@@ -593,11 +681,11 @@ class Leader:
         rows: list[tuple[str, str, int, str | None]] = []
         seen: dict[str, int] = {}
         kinds = self.kinds()
-        for t in ts.queued():
-            if t.kind not in kinds:
+        for job_id, kind in ts.waiting():
+            if kind not in kinds:
                 continue
-            seen[t.kind] = seen.get(t.kind, 0) + 1
-            rows.append((t.job_id, t.kind, seen[t.kind], holds.get(t.kind)))
+            seen[kind] = seen.get(kind, 0) + 1
+            rows.append((job_id, kind, seen[kind], holds.get(kind)))
         sig = tuple(rows)
         if sig == self._pos_sig:
             return False
@@ -633,7 +721,7 @@ class Leader:
             new = ts.requeue(
                 t.id, expect_states=("dispatching", "running"),
                 attempts=t.attempts,
-                delay_s=taskq.retry_backoff_s(t.attempts),
+                delay_s=taskq.retry_backoff_s(t.counted),
                 error_code="lease_expired",
                 last_error=f"lease expired ({what}; {t.locked_by})",
                 expired_before=now)
@@ -647,25 +735,51 @@ class Leader:
         moved += self._expire_held(ts, now)
         return moved
 
+    def _outages(self, ts: Any, now: float
+                 ) -> Iterator[tuple[str, str, float, Callable | None]]:
+        """(who, kind, since, which): the outages that hold up tasks of
+        `kind` now, all of them or those `which` says yes to."""
+        out = {p: b.out_since for p in ("groq", "modal")
+               if self._keeps_waiting(b := ts.breaker(p), now)}
+        if "groq" in out:
+            yield "groq", "ingest", out["groq"], None
+        remote = taskq.executor("ingest") == "modal"
+        if remote:
+            from backend import executor_modal
+            remote = executor_modal.available()
+        if "modal" in out and remote:
+            yield "modal", "ingest", out["modal"], self._fits_modal
+        if "modal" in out and taskq.exports_wait_for_modal():
+            yield "modal", "render", out["modal"], None
+        if self._disk_since is not None:
+            yield ("disk space (server_storage_full)", "ingest",
+                   self._disk_since,
+                   (lambda t: not self._fits_modal(t)) if remote else None)
+
     def _expire_held(self, ts: Any, now: float) -> int:
-        hold = taskq.provider_hold_s()
+        """Give up what an outage has kept waiting for longer than its
+        hold. That counts from when the outage began (Breaker.out_since,
+        in the database: the next leader goes on counting) or, if later,
+        from when the task began to wait (its upload, or first_wait_at:
+        _provider_wait). So the time in our own line costs nobody a
+        video."""
         n = 0
-        if ts.breaker("groq").state(now) == "open":
-            for t in ts.expire_held("ingest", now - hold,
-                                    taskq.PROVIDER_HOLD,
-                                    "waited for Groq (breaker open) longer "
-                                    f"than {hold:.0f} s"):
-                n += 1
-                _log_error(f"[groq] task {t.id} (job {t.job_id}) given up "
-                           f"after waiting {hold:.0f} s for Groq")
-        if self._disk_held:
-            for t in ts.expire_held("ingest", now - hold,
-                                    taskq.PROVIDER_HOLD,
-                                    "server_storage_full: waited for disk "
-                                    f"space longer than {hold:.0f} s"):
-                n += 1
-                _log_error(f"[leader] task {t.id} (job {t.job_id}) given "
-                           f"up after waiting {hold:.0f} s for disk space")
+        for who, kind, since, which in self._outages(ts, now):
+            hold = taskq.hold_s(kind)
+            if now - since <= hold:
+                continue
+            for t in ts.held(kind, now - hold):
+                if which is not None and not which(t):
+                    continue
+                if ts.requeue(t.id, expect_states=("queued",),
+                              attempts=t.attempts, dead=True,
+                              error_code=taskq.PROVIDER_HOLD,
+                              last_error=f"waited for {who} longer than "
+                                         f"{hold:.0f} s") is not None:
+                    n += 1
+                    _log_error(f"[{who.split()[0]}] task {t.id} ({kind} of "
+                               f"job {t.job_id}) given up after waiting "
+                               f"{hold:.0f} s for {who}")
         return n
 
     # ── finalizer ────────────────────────────────────────────────────
@@ -705,14 +819,14 @@ class Leader:
                 return self._provider_wait(ts, t)
             new = ts.requeue(t.id, expect_states=("failed",),
                              attempts=t.attempts,
-                             delay_s=taskq.retry_backoff_s(t.attempts),
+                             delay_s=taskq.retry_backoff_s(t.counted),
                              free=(t.result or {}).get("free_retry") is True)
             if new is not None:
                 _log(f"[finalizer] task {t.id} ({t.kind} of job {t.job_id}) "
                      f"failed ({t.error_code}, last error "
                      f"{len(t.last_error or '')} chars) → {new}"
                      + (f", attempt {t.attempts + 1} in "
-                        f"{taskq.retry_backoff_s(t.attempts):.0f} s"
+                        f"{taskq.retry_backoff_s(t.counted):.0f} s"
                         if new == "queued" else ""))
             return new is not None
         _stop_modal(t, f"task {t.state}", settled=True)
@@ -721,32 +835,48 @@ class Leader:
 
     def _provider_wait(self, ts: Any, t: taskq.Task) -> bool:
         """A provider failure: the breaker learns about it, the task
-        waits (run_after = now + max(retry_after, 60 s)) without spending
-        an attempt — or, waiting past CLEO_PROVIDER_HOLD_S, is given up
-        (dead: the finalizer then refunds)."""
+        waits (taskq.provider_wait_s) without spending an attempt, in
+        line as the page shows it — or, waiting past its hold, is given
+        up (dead: the finalizer then refunds, an export goes back to
+        review). The hold counts as in _expire_held: a task refused for
+        the first time may have waited for an hour already, for others
+        to find out. Twice the hold after it began to wait it ends
+        whatever happened in between: a video the provider refuses while
+        it serves the others."""
         now = time.time()
         provider = (t.error_code or "provider:").split(":", 1)[1] or "?"
         provider = "anthropic" if provider.startswith("anthropic") else provider
         retry_after = float((t.result or {}).get("retry_after_s") or 0.0)
-        note_provider_failure(ts, provider, retry_after_s=retry_after,
-                              reason=t.last_error or t.error_code or "",
-                              spend_limit=provider == "anthropic")
-        waited_since = t.first_wait_at or now
-        if now - waited_since > taskq.provider_hold_s():
+        b = note_provider_failure(ts, provider, retry_after_s=retry_after,
+                                  reason=t.last_error or t.error_code or "",
+                                  spend_limit=provider == "anthropic")
+        for other, probe in list(self._probes.items()):
+            if other != provider and probe[:2] == (t.id, t.attempts):
+                # It got no further than `provider`: `other` wasn't asked.
+                self._unanswered.pop(other, None)
+        first = t.first_wait_at or max(t.created_at, b.window_start or now)
+        hold = taskq.hold_s(t.kind)
+        if (now - max(first, b.out_since or 0.0) > hold
+                or now - first > 2 * hold):
             new = ts.requeue(t.id, expect_states=("failed",),
                              attempts=t.attempts, dead=True,
                              error_code=taskq.PROVIDER_HOLD,
                              last_error=(f"gave up waiting for {provider} "
-                                         f"after {now - waited_since:.0f} s: "
+                                         f"after {now - first:.0f} s: "
                                          f"{t.last_error or ''}"))
             if new is not None:
-                _log_error(f"[{provider}] task {t.id} (job {t.job_id}) given "
-                           f"up after waiting {now - waited_since:.0f} s")
+                _log_error(f"[{provider}] task {t.id} ({t.kind} of job "
+                           f"{t.job_id}) given up after waiting "
+                           f"{now - first:.0f} s")
             return new is not None
-        wait = max(retry_after, taskq.provider_retry_min_s())
+        # Before it is in line again: nobody else writes the job now.
+        jobs.store.patch_status(t.job_id, ("processing",), progress=0.0,
+                                **errors.stage("queued"))
+        wait = taskq.provider_wait_s(t.provider_waits, retry_after)
         new = ts.requeue(t.id, expect_states=("failed",),
                          attempts=t.attempts, delay_s=wait, free=True,
-                         provider_wait=True)
+                         provider_wait=True, wait_since=first,
+                         unstarted=t.error_code == taskq.PROVIDER_MODAL)
         if new is not None:
             _log(f"[{provider}] task {t.id} (job {t.job_id}) waits "
                  f"{wait:.0f} s for {provider} ({t.error_code}, retry "
@@ -755,20 +885,27 @@ class Leader:
 
     # ── maintenance ──────────────────────────────────────────────────
 
-    def _periodic_loop(self) -> None:
+    def _periodic_loop(self, apart: bool = False) -> None:
         while not self._stop.wait(1.0):
-            if not self._leading.is_set() or self.leader_since is None:
-                continue
+            since = self.leader_since
             now = time.monotonic()
             for job in self.ops.periodic():
-                due = self._periodic_due.get(job.name)
-                if due is None:
-                    due = self.leader_since + job.first_s
-                    self._periodic_due[job.name] = due
-                if now < due or self._stop.is_set():
+                # (Asked before each one: the one before it may have taken
+                # minutes, and another process may lead by now.)
+                if (since is None or not self._leading.is_set()
+                        or self._stop.is_set()):
+                    break
+                if job.apart != apart:
+                    continue
+                due = self._periodic_due.setdefault(job.name,
+                                                    since + job.first_s)
+                if now < due:
                     continue
                 self._periodic_due[job.name] = now + job.period_s
                 self._guard(job.name, job.fn)
+
+    def _apart_loop(self) -> None:
+        self._periodic_loop(apart=True)
 
 
 # ── provider breakers ────────────────────────────────────────────────

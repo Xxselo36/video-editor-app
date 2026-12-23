@@ -629,7 +629,8 @@ Seite gewechselt. (Kunden können ihr Abo außerdem bei Link verwalten.)
   falsche Mail.
 - **Eine Minute, eine Schleife:** Was nicht gleich klappt (Stripe oder der
   Maildienst antwortet nicht), wiederholt das Backend jede Minute, nur im
-  Leader. Ein Neustart verliert nichts, denn alles steht vorher in der
+  Leader und dort für sich: das Aufräumen und das nächtliche Backup halten
+  es nicht auf. Ein Neustart verliert nichts, denn alles steht vorher in der
   Datenbank. Die Grenzen je Absender für die öffentlichen Formulare zählen
   im Speicher und beginnen nach einem Neustart neu.
 - **Was bleibt:** Bestellungen, Verträge, Erklärungen, Erstattungen, Mails
@@ -677,7 +678,7 @@ fertig.
 | `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu |
 | `CLEO_ANON_CLAIM_UNTIL` | leer | Datum (`2027-01-15`, ISO) oder Unix-Sekunden: danach kann niemand mehr Projekte der offenen Beta (ohne Besitzer) übernehmen. Leer = wie heute. Empfehlung: Tag der Umstellung + 14 Tage |
 | `CLEO_COST_GUARD` | `off` | `off`: der alte Tagesdeckel (`CLEO_SPEND_CAP_USD_PER_DAY`) für alle, wie heute. `shadow`: weiter der alte Deckel; was die Kostenbremse ablehnen würde, zählt das Dashboard. `on`: für angemeldete Konten ein Budget aus ihren Minuten (Beta: 22,50 USD in 24 h, 45 USD in 30 Tagen; dann 429 `usage_limit` mit Uhrzeit, wann es weitergeht) und die Notbremse (503 `beta_full_today`); Anonyme (Accounts aus) behalten den alten Deckel. Alle Konten einer freigegebenen Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes Konto) teilen sich die Minuten und **ein** Budget, nicht je eins. Mit einem neuen Freigabe-Monat beginnt auch ein neues Budget: die 24 h zählen nur ab seinem Beginn, die 30 Tage höchstens ab dem Vormonat; damit daraus kein doppeltes Budget wird, gelten über den Wechsel hinweg Obergrenzen: höchstens 31,50 USD in beliebigen 24 h und 51,75 USD in 30 Tagen. Andere Werte = `off` |
-| `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
+| `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal samt der Daten, die es nach R2 schickt) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
 | `CLEO_GUARD_USD_PER_MIN` / `CLEO_GUARD_DAY_FACTOR` / `CLEO_GUARD_MONTH_FACTOR` / `CLEO_GUARD_DAY_CEILING` / `CLEO_GUARD_MONTH_CEILING` | `0.10` / `0.75` / `1.5` / `1.4` / `1.15` | die Budgets: 24 h = Tagesfaktor × Minuten × Satz, 30 Tage = Monatsfaktor × Minuten × Satz (Minuten = Abo + Beta-Freigabe). Die Obergrenzen gelten auch über den Wechsel eines Freigabe-Monats hinweg: in beliebigen 24 h höchstens `CLEO_GUARD_DAY_CEILING` × 24-h-Budget, in beliebigen 30 Tagen `CLEO_GUARD_MONTH_CEILING` × 30-Tage-Budget (Beta: 31,50 / 51,75 USD); `0` (oder weniger) schaltet eine aus, Werte zwischen 0 und 1 zählen als 1 |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | `/status spend_high`; mit Guard `on` auf `50` |
 | GitHub-Secret `COST_ALERT_USD_PER_DAY` | leer | nur für eine eigene Schwelle von Ops watch; ohne das Secret gilt dort `CLEO_SPEND_ALERT_USD_PER_DAY` |
@@ -947,7 +948,8 @@ aus 7.5 gelten).
    `CLEO_CONTRACT_NOTICE_TO` erfährst du von neuen Fällen nichts.
    `CLEO_BREAKER_USD_PER_DAY` anheben, bevor viele kommen: Zwei
    Studio-Kunden mit dem teuersten Material an einem Tag (je 69,30 USD)
-   würden sonst die Uploads aller anhalten.
+   würden sonst die Uploads aller anhalten. Welche Grenze wann kommt:
+   OPERATIONS.md „Wenn viele Kunden kommen“.
 4. **Railway, dein Name:** `CLEO_OPERATOR_…`, `RESEND_API_KEY`,
    `CLEO_MAIL_FROM`.
 5. **Railway, der Sandbox-Schlüssel** als `STRIPE_SECRET_KEY` → binnen
@@ -1294,15 +1296,18 @@ der CSP in `web/next.config.ts` erlauben.
 |---|---|---|
 | `CLEO_MODAL_POLL_S` | 10 | so oft wird auf das Ergebnis gewartet/geprüft |
 | `CLEO_MODAL_DEADLINE_S_BASE` / `_PER_S` / `_PER_GB` / `_MAX` | 240 / 6 / 60 / 3720 | Render-Frist: 240 s + 6 × Videolänge + 60 s pro GB Mezzanine, höchstens 62 min → `render_timeout`. Modal selbst bricht `render_r2` nach 60 min ab, `render_burn_concat` (der Default-Weg) schon nach **30 min** |
-| `CLEO_MODAL_START_TIMEOUT_S` | 120 | Aufruf nach 120 s nicht gestartet → `render_unavailable` (0 = aus) |
+| `CLEO_MODAL_START_TIMEOUT_S` | 120 | Aufruf nach 120 s nicht gestartet → gilt als nicht angenommen (unten; 0 = aus) |
 | `CLEO_MODAL_HEARTBEAT_S` | 300 | Lebenszeichen am Job während langer Renders (0 = aus) |
 | `CLEO_MODAL_TRANSFER_S_MAX` | 3600 | Obergrenze für Upload/Download zu Modal |
 | `CLEO_MODAL_TRANSFER_IDLE_S` | 300 | Download bricht ab, wenn so lange keine Daten kommen |
 | `MODAL_MAX_THROTTLE_WAIT` | 60 | wie lange der Modal-Client bei Drosselung wartet |
 
-Ist das Modal-Budget erschöpft (Spend Limit), schlagen Renders sofort mit
-`render_unavailable` fehl, der Job geht zurück in den Editor, der Nutzer
-kann später erneut rendern. Überwachung und Alarme: `OPERATIONS.md`.
+Nimmt Modal nichts an (Ausgabenlimit, gedrosselt, nicht erreichbar),
+**wartet** ein Export mit der Warteschlange (Abschnitt 11) bis zu 30 min
+(`CLEO_RENDER_HOLD_S`) und läuft dann von selbst weiter. Dauert es länger,
+endet er mit `render_unavailable`: der Job geht zurück in den Editor, der
+Nutzer kann später erneut exportieren. Ohne Warteschlange passiert das
+sofort. Überwachung und Alarme: `OPERATIONS.md`.
 
 ### 9.4 Tagesdeckel, `/status`, API-Doku
 
@@ -1378,7 +1383,8 @@ Weitere, nur bei Bedarf: `CLEO_BACKFILL_BATCH` (5 Jobs pro Stunde),
 `CLEO_BACKFILL_MBPS` (40), `CLEO_BACKFILL_MAKE_PROXY` (1; 0 = fehlende
 Proxies nicht erzeugen), `CLEO_MEDIA_ORPHAN_MAX` (200 Präfixe pro Lauf),
 `CLEO_MEDIA_OWNER_REARM` (nur einmalig nach Umzug/Restore, 10.7),
-`CLEO_PROXY_CACHE_GB` (5), `CLEO_PROBE_WORKERS` (4),
+`CLEO_PROXY_CACHE_GB` (5, aber nie mehr als 40 % der Platte, auf der der
+Cache liegt; was gilt, zeigt `GET /admin/capacity`), `CLEO_PROBE_WORKERS` (4),
 `CLEO_MODAL_DEADLINE_S_PER_GB` (60, siehe 9.3), `CLEO_MEDIA_ROOT`
 (Ordner der lokalen Medien, Default `<CLEO_WORK_ROOT>/media`),
 `R2_ENDPOINT_URL` (nur Tests), `CLEO_UPLOAD_INITS_PER_HOUR` (20, bis
@@ -1647,10 +1653,10 @@ Weiterleitung; Download öffnet).
 - **Editor-Wiedergabe macht Ärger:** `CLEO_PROXY_VIDEO` löschen; bei
   Problemen mit R2-Links allgemein zusätzlich `CLEO_MEDIA_PRESIGN=standard`.
 - **Renders aus R2 machen Ärger:** `CLEO_MODAL_RENDER_FN` löschen → alter
-  Weg. Achtung: der alte Weg (`render_burn_concat`) hat auf Modal ein
-  hartes Limit von **30 min pro Render** (`render_r2`: 60 min) — sehr
-  lange Videos, die mit `render_r2` gingen, brechen dort mit
-  `render_timeout` ab.
+  Weg. Achtung: der alte Weg (`render_burn_concat`) macht nur **zwei
+  Exporte zugleich** statt 40 (11.1) und hat auf Modal ein hartes Limit
+  von **30 min pro Render** (`render_r2`: 60 min) — sehr lange Videos,
+  die mit `render_r2` gingen, brechen dort mit `render_timeout` ab.
 - **R2 selbst macht Ärger:** `CLEO_MEDIA_BACKEND` löschen → neue Jobs
   wieder aufs Volume. Jobs, die schon in R2 sind, brauchen R2 weiterhin
   (`R2_*` **nicht** löschen).
@@ -1921,7 +1927,8 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_EXECUTOR_INGEST` | `local` (auch wenn `MODAL_TOKEN_ID` gesetzt ist) | `modal`: Analysen laufen auf Modal statt auf Railway (Phase P1, **11.5**). Braucht `CLEO_TASK_QUEUE=1`, `CLEO_MEDIA_BACKEND=r2` und `MODAL_TOKEN_ID` — sonst startet das Backend nicht (`[queue] NOT STARTING`); ohne `CLEO_TASK_QUEUE` wird es ignoriert (Log-Hinweis) |
 | `CLEO_EXECUTOR_RENDER` | `local` | `modal` gibt es für Renders nicht (sie laufen schon vom `local`-Executor aus auf Modal, `CLEO_MODAL_RENDER_FN`) — gesetzt startet das Backend nicht |
 | `CLEO_MAX_RUNNING_INGEST` | `CLEO_MAX_ANALYZE`, sonst 2; mit `CLEO_EXECUTOR_INGEST=modal`: **20** | gleichzeitige Analysen (wie bisher `CLEO_MAX_ANALYZE`; mit Modal brauchen sie hier weder Platte noch CPU) |
-| `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst 4 mit Modal / 2 ohne | gleichzeitige Renders (wie bisher `CLEO_MAX_RENDER`) |
+| `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst **40** mit `CLEO_MODAL_RENDER_FN=render_r2` (10.1), 4 mit Modal ohne render_r2, 2 ohne Modal | gleichzeitige Exporte. Mit render_r2 liest und schreibt Modal selbst, Railway wartet nur. Exporte, deren Dateien über Railways Platte laufen (der alte Weg, render_r2 fehlt, Render auf Railway), sind immer nur zu zweit dran, die übrigen warten |
+| `CLEO_SOCIAL_WORKERS` | 16 (ohne Warteschlange 4) | so viele Post-Texte schreibt Claude gleichzeitig; ein Export wartet höchstens 75 s auf seinen und kommt sonst ohne |
 | `CLEO_MAX_QUEUE` | 20; mit `CLEO_EXECUTOR_INGEST=modal`: 200 | wartende Analysen, danach 503 `server_busy` (wie bisher) |
 | `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro **angemeldetem** Konto, danach 429 (wie bisher); für anonyme Besucher gilt keins (bewusst, OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_TASK_MAX_ATTEMPTS` | 3 | gezählte Versuche (verlorene Lease, Infrastruktur-Fehler) |
@@ -1930,10 +1937,12 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_START_TIMEOUT_S` | 300 | verteilt, aber von keinem Worker übernommen → zurück |
 | `CLEO_REAPER_GRACE_S` | 200 | nach Übernahme der Führung so lange nichts zurückholen (laufende Worker bekommen eine volle Lease) |
 | `CLEO_PRIORITY_OFFSETS_S` | `{"studio":-120,"pro":-60,"starter":0,"service":600}` | Vorrang als Zeitgutschrift (Kosten-/Lasttests weichen 10 min) |
-| `CLEO_GROQ_ASH_BUDGET` | 160000 | geschätzte Groq-Audio-Sekunden pro Stunde, darüber warten Analysen |
-| `CLEO_PROVIDER_HOLD_S` | 1800 | so lange wartet ein Task auf Groq / Anthropic-Ausgabenlimit / Plattenplatz, dann Fehler + Erstattung (Anthropic: danach ohne LLM-Schritte weiter) |
+| `CLEO_GROQ_ASH_BUDGET` | 160000 | geschätzte Groq-Audio-Sekunden pro Stunde, darüber warten Analysen. Ein Video zählt doppelt (Groq hört es zweimal), eines mit beim Upload gewählter Sprache einfach |
+| `CLEO_PROVIDER_HOLD_S` | 7200 | so lange wartet eine Analyse, wenn Groq oder Modal nichts annimmt oder die Platte voll ist, dann Fehler + Erstattung. Gezählt ab dem Beginn des Ausfalls (kam das Video später: ab dem Upload) und bis der Dienst wieder ein Video bedient hat; die Zeit in der eigenen Schlange zählt nicht |
+| `CLEO_RENDER_HOLD_S` | 1800 | dasselbe für einen Export, wenn Modal nichts annimmt, dann zurück in den Editor (`render_unavailable`) |
+| `CLEO_LLM_HOLD_S` | 1800 | so lange wartet eine Analyse bei Anthropic-Ausgabenlimit, dann läuft sie ohne LLM-Schritte weiter (mit `processing_warnings`) |
 | `CLEO_LLM_OUTAGE_POLICY` | `hold` | `degrade`: bei Anthropic-Ausgabenlimit sofort ohne LLM-Schritte weiter (mit `processing_warnings`) |
-| `CLEO_PROVIDER_RETRY_MIN_S` | 60 | kürzeste Wartezeit nach einem Provider-Fehler |
+| `CLEO_PROVIDER_RETRY_MIN_S` | 60 | Wartezeit nach dem ersten Provider-Fehler; danach doppelt, höchstens viermal so lang |
 | `DATABASE_DIRECT_URL` | = `DATABASE_URL` | nur falls `DATABASE_URL` über einen Transaction-Pooler geht: direkte URL für den Leader-Lock |
 | `CLEO_FAULT_GROQ_429` | aus | nur Staging/Tests: `1` bzw. `0.2` = jede bzw. jede fünfte Analyse scheitert wie ein Groq-429 |
 
@@ -1953,7 +1962,7 @@ Erstattung; Render → zurück in den Editor).
 3. Railway → Backend-Service → Variables → `CLEO_TASK_QUEUE` = `1` →
    Deploy.
 4. Im Log beim Start prüfen:
-   - `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=local render=local, running limits 2/4, queue cap 20`
+   - `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=local render=local, running limits 2/40, queue cap 20` (2/4 ohne `CLEO_MODAL_RENDER_FN=render_r2`)
    - `[leader] leader:… leads (dispatcher, reaper, finalizer, maintenance); executors ingest=local render=local`
    - falls es beim Umschalten laufende Jobs gab:
      `[leader] took over: N job(s) without a task re-queued or settled`.
@@ -1994,8 +2003,9 @@ Nach drei Tagen ohne hängende Tasks und mit grünen Metriken ist P0 durch.
 braucht dort `CLEO_DISK_FACTOR` (3,5) × die Upload-Größe an Platte —
 große iPhone-Videos (1–4 GB) bekommen 507 `server_storage_full`, mehrere
 gleichzeitig passen nicht. Mit dem Schalter läuft jede Analyse in einem
-eigenen Modal-Container (8 Kerne, 16 GiB RAM, 512 GiB Platte (Modals Minimum), höchstens
-2 h); Railway braucht dafür **keine Platte und kaum CPU**.
+eigenen Modal-Container (8 Kerne, 16 GiB RAM, höchstens 2 h; bis
+512 GiB Platte hat jeder von selbst, bestellt würde Modal sie wie
+25,6 GiB RAM berechnen); Railway braucht dafür **keine Platte und kaum CPU**.
 
 **Was wo läuft:**
 
@@ -2039,9 +2049,16 @@ Stopp-Zaun: der Container speichert danach nichts mehr. Das Präfix
 nach Modals Funktions-Timeout + 5 min (wie bei Renders), damit ein
 gerade laufender Upload nichts neu anlegt.
 
-**Fehler:** abgestürzter oder verdrängter Container, Ausgabenlimit, nicht
-gestartet → Infrastruktur-Fehler: neuer Versuch (höchstens
-`CLEO_TASK_MAX_ATTEMPTS`, 3), danach Fehler + Erstattung
+**Fehler:** Nimmt Modal den Aufruf nicht an (Ausgabenlimit, Kontingent,
+gedrosselt, nicht erreichbar, nicht gestartet), **wartet** die Analyse,
+bis Modal wieder annimmt. Das kostet keinen Versuch; nach mehreren
+Absagen fragt immer nur noch ein Aufruf nach (Breaker `modal`), und der
+nächste, wenn von ihm 3 min nichts zu hören ist. Dauert es länger als
+`CLEO_PROVIDER_HOLD_S` (2 h): Fehler + Erstattung, auch wenn Modal wieder
+annimmt, aber niemandem antwortet. Ein
+abgestürzter, verdrängter oder stummer Container ist ein
+Infrastruktur-Fehler: neuer Versuch (höchstens `CLEO_TASK_MAX_ATTEMPTS`,
+3), danach Fehler + Erstattung
 (`processing_interrupted`). **Modal-Timeout oder kein Ergebnis innerhalb
 der Frist → sofort Fehler + Erstattung, kein neuer Versuch** (wie der
 lokale Timeout: dasselbe Video liefe wieder hinein; im Task steht
@@ -2081,7 +2098,7 @@ und mehr als 2 Analysen laufen auf Railway nie gleichzeitig.
    10 min) — genau der Fall, der heute mit 507 abgelehnt wird.
 4. **Railway → Backend-Service → Variables:** `CLEO_EXECUTOR_INGEST` =
    `modal` → Deploy. Im Log beim Start:
-   `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=modal render=local, running limits 20/4, queue cap 200`.
+   `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=modal render=local, running limits 20/40, queue cap 200`.
    Pro Analyse: `[modal] analyze_r2 for job … spawned, deadline … s`.
    `GET /admin/queue` zeigt `"executor": "modal"`, `limit` 20,
    `max_queue` 200.
@@ -2104,7 +2121,7 @@ nicht mehr.)
 | Variable | Default | Wirkung |
 |---|---|---|
 | `CLEO_MODAL_ANALYZE_DEADLINE_S_BASE` / `_PER_S` / `_PER_GB` / `_MAX` | 900 / 3 / 120 / 7500 | Wartezeit auf einen Modal-Aufruf: 900 s + 3 × Videolänge + 120 s pro GB Upload, höchstens 2 h 5 min (Modals eigene Grenze für analyze_r2: 2 h); danach Abbruch, Fehler + Erstattung |
-| `CLEO_MODAL_POLL_S`, `CLEO_MODAL_START_TIMEOUT_S` | 10, 120 | wie beim Render (9.3); nicht gestartet nach 120 s und kein Container → neuer Versuch |
+| `CLEO_MODAL_POLL_S`, `CLEO_MODAL_START_TIMEOUT_S` | 10, 120 | wie beim Render (9.3); nicht gestartet nach 120 s und kein Container → nicht angenommen, die Analyse wartet (oben „Fehler“) |
 | `CLEO_MODAL_LIFE_START_S` | 420 | kein Lebenszeichen (kein Fortschritt, kein Herzschlag) so lange nach dem Start des Aufrufs → Versuch abgebrochen (`analyze_unavailable`), neuer Versuch auf frischem Container (0 = aus) |
 | `CLEO_MODAL_LIFE_SILENCE_S` | 180 | der Herzschlag des Containers (alle 20 s, `modal_analyze.ALIVE_EVERY_S`) bleibt so lange aus → Versuch abgebrochen (`analyze_stalled`), neuer Versuch (0 = aus). Vorher wartete ein hängender Aufruf die ganze Frist ab (~18 min bei 1 min Video) und scheiterte ohne zweiten Versuch. Beide Regeln gelten nur, solange der Kanal (Modal Dict `cleocuts-analyze`) antwortet: ist er weg oder nicht lesbar, gilt wie früher nur die Frist |
 | `CLEO_MODAL_STUCK_S` | Hälfte der Frist, mind. 900 | der Container lebt (Herzschlag kommt), aber die Analyse selbst meldet so lange keinen Fortschritt und prüft keinen Abbruch („idle“ im Herzschlag) → hängt, Versuch abgebrochen (`analyze_stalled`), neuer Versuch (0 = aus) |
@@ -2124,6 +2141,14 @@ entfallen auf Railway die Analyse-CPU (≈ $0,002/min nach
 (≈ $0,015/min, 10.9). Groq (≈ $0,0037/min, zwei Durchgänge) und Claude
 bleiben gleich. Die echten Zahlen: `GET /admin/costs` (`usd_modal`,
 `modal_s`, `wall_s_analyze` je Job) bzw. die Tabelle des Kosten-Tests.
+
+**Daten, die Modal verlassen** (seit 1. Oktober 2026): Was ein Container
+nach R2 schreibt, kostet $0,04 pro GiB; das erste TiB im Monat ist frei,
+Modals eigenes Volume zählt nicht. Ein 10-Minuten-Handyvideo schickt etwa
+2,3 GB (Arbeitskopie 1,3, fertiges Video 0,8), also **$0,086**: so viel
+wie alles andere an ihm zusammen. `GET /admin/costs` nennt es
+`usd_egress` und rechnet, als wäre das freie TiB schon verbraucht;
+`usd_egress_est` ist die Schätzung für Railway.
 
 ## 12. Untertitel v2 im Export (UT4)
 
@@ -2266,7 +2291,7 @@ ein (vorher sein Standard „clean“); am Job selbst ändert sich nichts.
 | `CLEO_EXPORTS_PER_VIDEO` | `3` | so oft lässt sich ein Video exportieren, danach 409 `export_limit` (unten). Nur `0` schaltet die Grenze aus; ein Wert, der keine solche Zahl ist, zählt als 3 |
 | `CLEO_MAX_RENDERS_PER_USER` | `1` | gleichzeitige Exporte pro Konto (mit Konten); mehr → 429 `too_many_renders` („Bitte warte …“). `0` = aus |
 | `CLEO_MAX_RENDERS_PER_JOB_DAY` | `20` | gestartete Exporte pro Video in 24 h → 429 `render_limit`. Wo die Export-Grenze greift, sind es Grenze + 5 (also 8; das erreichen nur Exporte, die scheitern), ein niedrigerer Wert der Variable gilt auch dort. `0` = aus |
-| `CLEO_MAX_RENDER_QUEUE` | `50` | wartende Exporte, darüber 503 `server_busy` + Retry-After. `0` = aus |
+| `CLEO_MAX_RENDER_QUEUE` | `200` | wartende Exporte, darüber 503 `server_busy` + Retry-After (ohne Task-Warteschlange, Abschnitt 11: `50`). `0` = aus |
 | `CLEO_SPECULATIVE_RENDER` | aus | `1`: Sofort-Export (unten) |
 | `CLEO_SPEC_WORKERS` | `1` | gleichzeitige Vorab-Renders (eigener Pool, nie ein Kunden-Slot) |
 

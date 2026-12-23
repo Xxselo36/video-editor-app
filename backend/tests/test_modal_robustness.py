@@ -268,6 +268,60 @@ def test_spend_limit_during_the_wait_is_not_retried(tmp_path, modal_env,
     assert list(modal_env.ledger.iterdir()) == []   # cancelled: marker gone
 
 
+class ConnectionError(Exception):  # noqa: A001 (the name is the point)
+    """Same class name as modal.exception.ConnectionError: Modal's API
+    can't be reached, after the client's own retries."""
+
+
+@pytest.mark.parametrize("plan,refused", [
+    # Never taken: at once (the spend limit), after our three tries (no
+    # connection), or taken and never started.
+    ([AtSpawn(ResourceExhaustedError("spend limit"))], True),
+    ([AtSpawn(AuthError("Token missing"))], True),
+    ([AtSpawn(ConnectionError("unreachable"))] * 3, True),
+    ([HANG], True),
+    # The container went with the outage, then nobody answered: what
+    # Modal says last counts.
+    ([ConnectionError("lost"), *[AtSpawn(ConnectionError("away"))] * 2],
+     True),
+    # The call ran, each time.
+    ([RuntimeError("container crashed")] * 3, False),
+    ([ConnectionError("lost")] * 3, False),
+    ([ResourceExhaustedError("spend limit")], False),
+    ([AtSpawn(ConnectionError("away")), *[RuntimeError("crash")] * 2], False),
+    # Not deployed: nobody waits for that.
+    ([AtSpawn(NotFoundError("render_burn_concat"))], False),
+])
+def test_a_failed_render_says_whether_modal_took_it(
+        tmp_path, modal_env, no_local_render, monkeypatch, caplog, plan,
+        refused):
+    """RenderUnavailableError.refused: with the task queue such an export
+    waits for Modal instead of failing. Each of them is one ERROR line."""
+    monkeypatch.setenv("CLEO_MODAL_START_TIMEOUT_S", "0.05")
+    caplog.set_level(logging.ERROR, logger="backend.pipeline")
+    modal_env(plan)
+    with pytest.raises(pipeline.RenderUnavailableError) as ei:
+        _render(tmp_path)
+    assert ei.value.refused is refused
+    if refused:
+        assert [r.getMessage()[:26] for r in caplog.records] == [
+            "[modal] RENDER UNAVAILABLE"]
+
+
+def test_a_volume_modal_doesnt_open_is_a_refusal(tmp_path, modal_env,
+                                                 no_local_render,
+                                                 monkeypatch):
+    """The source's upload to Modal's volume comes before the call."""
+    fake = modal_env([])
+
+    def batch_upload(self, force=False):
+        raise ConnectionError("unreachable")
+    monkeypatch.setattr(fake.module.Volume, "batch_upload", batch_upload)
+    with pytest.raises(pipeline.RenderUnavailableError) as ei:
+        _render(tmp_path)
+    assert ei.value.refused and fake.spawns == 0
+
+
 def test_missing_output_file_is_still_retried(tmp_path, modal_env,
                                               no_local_render, monkeypatch):
     """NotFoundError while downloading is a missing file, not a missing
@@ -315,6 +369,63 @@ def test_start_check_leaves_a_running_or_queued_call_alone(
     _render(tmp_path)
     assert fake.cancelled == 0 and fake.spawns == 1
     assert (tmp_path / "out" / "cleo_output.mp4").read_bytes() == b"primary"
+
+
+def test_whoever_asks_hears_as_soon_as_modal_has_started_the_call(
+        monkeypatch):
+    """on_started: asked from the first poll on, not only after the start
+    timeout, and told once; then nobody asks any more. (Simulated clock.)"""
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "10")
+    monkeypatch.setenv("CLEO_MODAL_START_TIMEOUT_S", "120")
+    clock, told, asked = [0.0], [], []
+    monkeypatch.setattr(pipeline, "time",
+                        types.SimpleNamespace(monotonic=lambda: clock[0]))
+
+    class Call:
+        def get(self, timeout=None):
+            clock[0] += timeout
+            if clock[0] >= 300:
+                return OK_RESULT
+            raise TimeoutError()
+
+        def get_call_graph(self):
+            asked.append(clock[0])
+            return [types.SimpleNamespace(
+                task_id="ta-1" if clock[0] >= 30 else "", status=0)]
+    fn = types.SimpleNamespace(get_current_stats=lambda:
+                               types.SimpleNamespace(num_total_runners=1))
+    args = (fn, Call(), 0.0, 1920.0, 1, lambda msg, pct: None)
+    assert pipeline._await_modal_call(
+        *args, on_started=lambda: told.append(clock[0])) == OK_RESULT
+    assert told == [30.0] and asked == [10.0, 20.0, 30.0]
+    # Nobody waits to hear it: Modal is asked as ever, after two minutes.
+    clock[0], asked[:] = 0.0, []
+    assert pipeline._await_modal_call(*args) == OK_RESULT
+    assert asked == [120.0]
+
+
+def test_a_call_modal_never_starts_is_refused_no_sooner_for_asking(
+        monkeypatch):
+    """No container for the first two minutes is no refusal yet, whoever
+    waits to hear."""
+    monkeypatch.setenv("CLEO_MODAL_POLL_S", "10")
+    monkeypatch.setenv("CLEO_MODAL_START_TIMEOUT_S", "120")
+    clock, told = [0.0], []
+    monkeypatch.setattr(pipeline, "time",
+                        types.SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def get(timeout=None):
+        clock[0] += timeout
+        raise TimeoutError()
+    call = types.SimpleNamespace(get=get, get_call_graph=lambda: [])
+    fn = types.SimpleNamespace(get_current_stats=lambda:
+                               types.SimpleNamespace(num_total_runners=0))
+    with pytest.raises(pipeline._ModalGiveUp) as ei:
+        pipeline._await_modal_call(fn, call, 0.0, 1920.0, 1,
+                                   lambda msg, pct: None,
+                                   on_started=lambda: told.append(1))
+    assert pipeline.modal_refused(ei.value, True)
+    assert (clock[0], told) == (130.0, [])
 
 
 # ── render_timeout: bounded wait ─────────────────────────────────────
@@ -641,11 +752,20 @@ def _wait_for(pred, timeout=5.0):
     return False
 
 
+@pytest.mark.parametrize("taken", [True, False])
 def test_job_ends_render_failed_with_code_and_frees_its_slot(
-        tmp_path, modal_env, client, monkeypatch):
+        tmp_path, modal_env, client, monkeypatch, taken):
+    """Modal ends the call at its spend limit, or doesn't take it. The
+    task queue waits in the second case, up to CLEO_RENDER_HOLD_S (here:
+    until it is refused again), then it ends the same way."""
     import backend.main as M
+    from backend import taskq
     from backend.jobs import store
-    fake = modal_env([AtSpawn(ResourceExhaustedError("spend limit reached"))])
+    limit = ResourceExhaustedError("spend limit reached")
+    waits = taskq.enabled() and not taken
+    fake = modal_env([limit] if taken else [AtSpawn(limit)] * (1 + waits))
+    monkeypatch.setenv("CLEO_RENDER_HOLD_S", "0")
+    monkeypatch.setenv("CLEO_PROVIDER_RETRY_MIN_S", "0")
     src = tmp_path / "normalized.mp4"
     src.write_bytes(b"x")
     job = store.create("/x.mp4", {})
@@ -657,10 +777,13 @@ def test_job_ends_render_failed_with_code_and_frees_its_slot(
     cur = store.get(job.id)
     assert (cur.status, cur.message, cur.progress) == (
         "awaiting_review", "render_failed", 100.0)
-    assert cur.error.startswith("render_unavailable: ResourceExhaustedError")
-    assert fake.spawns == 1 and modal_env.sleeps == []
+    assert cur.error_code == "render_unavailable"
+    assert cur.error.startswith("render_unavailable: ")
+    assert "ResourceExhaustedError: spend limit" in cur.error
+    assert fake.spawns == 1 + waits and modal_env.sleeps == []
     assert _wait_for(lambda: job.id not in M._RENDER_SLOTS._running
                      and job.id not in M._active_jobs)
+    fake.removed[:] = fake.removed[-1:]         # (a folder per attempt)
     assert _cleaned_up(fake)
     # The user can render again right away.
     fake.plan.append(OK_RESULT)

@@ -17,13 +17,16 @@ What runs where:
 A failure of the analysis itself (no speech, Groq down, an unreadable
 file, …) comes back described and is rebuilt here into the exception
 the local path would have raised, so backend/worker.py classifies it
-the same way (content / provider / infra). Modal not answering — spend
-limit, a crashed or preempted container — is ModalIngestError: ours,
-retried per CLEO_TASK_MAX_ATTEMPTS, then failed and refunded by the
-finalizer. Modal's function timeout or no result within the deadline
-(code analyze_timeout) fail at once, refunded, like the local
-executor's timeout: the same input would hit it again. analyze_r2 not
-deployed (NotFoundError) is no failure of the job: the attempt goes
+the same way (content / provider / infra). What Modal does wrong is
+ModalIngestError. `refused`: it didn't take the call (spend limit, quota,
+credentials, throttled, unreachable, never started: pipeline.modal_refused)
+— a provider failure, the task waits for free and the breaker `modal`
+learns about it. Else the call ran (a crashed, preempted or silent
+container): ours, retried per CLEO_TASK_MAX_ATTEMPTS, then failed and
+refunded by the finalizer. Modal's function timeout or no result within
+the deadline (code analyze_timeout) fail at once, refunded, like the
+local executor's timeout: the same input would hit it again. analyze_r2
+not deployed (NotFoundError) is no failure of the job: the attempt goes
 back to the queue for free and this process analyses locally (local
 limits, local disk check) until a later lookup finds the function
 (MISSING_RECHECK_S) — with a loud log line.
@@ -81,12 +84,15 @@ def is_modal_call(call_id: str | None) -> bool:
 
 class ModalIngestError(RuntimeError):
     """Modal couldn't run or finish the analysis — ours (infra): retried
-    per CLEO_TASK_MAX_ATTEMPTS, then the job fails and is refunded."""
+    per CLEO_TASK_MAX_ATTEMPTS, then the job fails and is refunded.
+    `refused`: it didn't even take the call (the task waits for it)."""
 
-    def __init__(self, reason: str, code: str = "modal_failed") -> None:
+    def __init__(self, reason: str, code: str = "modal_failed",
+                 refused: bool = False) -> None:
         super().__init__(f"{code}: {reason}")
         self.reason = reason
         self.modal_code = code
+        self.refused = refused
 
     @property
     def timeout(self) -> bool:
@@ -467,7 +473,8 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
             progress: Callable[[Any, float], None] | None = None,
             cancel_check: Callable[[], bool] | None = None,
             gate: Callable[..., dict[str, Any]] | None = None,
-            on_spawned: Callable[[str], None] | None = None
+            on_spawned: Callable[[str], None] | None = None,
+            on_started: Callable[[], None] | None = None
             ) -> dict[str, Any]:
     """One analysis on Modal: spawn analyze_r2, wait (bounded), copy its
     progress into the job. Returns the call's result (modal_analyze.run:
@@ -481,7 +488,8 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
     the API's length gate and returns the settings to analyse with —
     what it raises (a refusal) is raised here, the call cancelled.
     `on_spawned(call_id)` stores the call's id on the task (orphan
-    cleanup)."""
+    cleanup); `on_started()` hears of the container's first sign of
+    life, once: Modal took the call."""
     from backend import pipeline
     pipeline._bound_modal_throttling()
     try:
@@ -554,6 +562,7 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
                         and time.monotonic() - t_poll >= wait_s / 2):
                     raise
             now = time.monotonic()
+            began = life_at is None
             if ch.relay(progress):
                 life_at = now
             hb = ch.alive()
@@ -567,6 +576,12 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
                     beat, beat_at, life_at = hb.get("n"), now, now
                     if isinstance(hb.get("idle"), (int, float)):
                         idle = float(hb["idle"])
+            if began and life_at is not None and on_started is not None:
+                try:
+                    on_started()
+                except Exception as e:
+                    _log(f"[modal] job {job_id}: noting that Modal runs it "
+                         f"failed: {type(e).__name__}")
             if watch and hb is not UNREADABLE:
                 since = max(t0, blind_at or t0)
                 if life_at is None:
@@ -634,6 +649,9 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
             raise taskq.Stopped("Cancelled: stopped") from e
         no_bill = getattr(e, "started", None) is False
         code, reason = _give_up_reason(e)
+        refused = pipeline.modal_refused(e, call is not None)
+        if refused:
+            code = "analyze_unavailable"
         costs.record_event("modal_failed")
         _log_error(f"[modal] ANALYSIS {code.upper()} — job {job_id} "
                    f"(attempt {token}): {reason[:500]}")
@@ -643,7 +661,7 @@ def analyze(*, job_id: str, source_key: str, settings: dict[str, Any],
                        "analyses run on this box (local limits) for the "
                        f"next {MISSING_RECHECK_S:.0f} s; run 'Deploy Modal "
                        "render' with the secret cleocuts-ai (DEPLOY.md 11.5)")
-        raise ModalIngestError(reason, code) from e
+        raise ModalIngestError(reason, code, refused) from e
     finally:
         if not ok and call is not None:
             pipeline._cancel_modal_call(call)

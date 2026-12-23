@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 import backend.main as M
-from backend import (accounts, costs, executor_modal, jobs, leader as
+from backend import (accounts, costs, errors, executor_modal, jobs, leader as
                      task_leader, media, modal_analyze, pipeline, storage,
                      taskq, worker)
 from backend import doc as edit_doc
@@ -50,7 +50,8 @@ def queue_on(monkeypatch):
     for k in ("CLEO_MAX_ANALYZE", "CLEO_MAX_RENDER", "CLEO_MAX_QUEUE",
               "CLEO_MAX_ACTIVE_PER_USER", "CLEO_MAX_RUNNING_INGEST",
               "CLEO_MAX_RUNNING_RENDER", "CLEO_GROQ_ASH_BUDGET",
-              "CLEO_PROVIDER_HOLD_S", "CLEO_LLM_OUTAGE_POLICY",
+              "CLEO_PROVIDER_HOLD_S", "CLEO_RENDER_HOLD_S",
+              "CLEO_LLM_HOLD_S", "CLEO_LLM_OUTAGE_POLICY",
               "CLEO_FAULT_GROQ_429", "CLEO_TASK_LEASE_S", "MODAL_TOKEN_ID",
               "CLEO_DISK_FACTOR", "CLEO_EXECUTOR_INGEST",
               "CLEO_EXECUTOR_RENDER", "CLEO_MODAL_ANALYZE_DEADLINE_S_MAX"):
@@ -71,6 +72,13 @@ def leader():
     ld.stop(grace_s=5)
 
 
+def _at_work(ld) -> bool:
+    """A worker is still at it. It says first what came of its task, then
+    books what the attempt cost and clears up: a test that looks at the
+    costs, or for what isn't in them, waits for its end."""
+    return any(ex.running() for ex in ld._executors.values())
+
+
 def _settle(ld, timeout=15.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -78,7 +86,8 @@ def _settle(ld, timeout=15.0):
         ld.finalize_once()
         s = ts()
         if (not any(s.counts(k)[0] or s.counts(k)[1]
-                    for k in ("ingest", "render")) and not s.unfinalized()):
+                    for k in ("ingest", "render")) and not s.unfinalized()
+                and not _at_work(ld)):
             return
         time.sleep(0.02)
     raise AssertionError(f"queue didn't settle: {ts().queued()} "
@@ -171,13 +180,20 @@ class FunctionTimeoutError(Exception):
     """Same class name as modal.exception.FunctionTimeoutError."""
 
 
+class AtSpawn:
+    """spawn() itself raises `exc`: Modal didn't take the call."""
+
+    def __init__(self, exc: BaseException) -> None:
+        self.exc = exc
+
+
 class FakeModal:
     """modal.Function.from_name("cleocuts-render", "analyze_r2"),
     modal.FunctionCall.from_id and the modal.Dict channel. spawn() runs
     backend/modal_analyze.py in a thread, as the real analyze_r2 runs it
     in its container (unless `plan` says otherwise: an exception get()
-    raises, "hang" = never a result until cancelled, a callable(kw) =
-    its return value, run in the thread)."""
+    raises, AtSpawn(…), "hang" = never a result until cancelled, a
+    callable(kw) = its return value, run in the thread)."""
 
     def __init__(self):
         self.plan: list = []
@@ -189,6 +205,8 @@ class FakeModal:
         self.data: dict = {}
         # True: every Dict operation fails (a Modal Dict incident).
         self.dict_down = False
+        # Containers Modal says the function has (get_current_stats).
+        self.runners = 1
         self.dict_names: list[str] = []
         self.progress_seen: list = []
         fake = self
@@ -242,6 +260,8 @@ class FakeModal:
                 n = len(fake.spawns)
                 fake.spawns.append(kw)
                 out = fake.plan.pop(0) if fake.plan else "ok"
+                if isinstance(out, AtSpawn):
+                    raise out.exc
                 if out == "ok":
                     out = fake.run
                 call = _Call(out, n)
@@ -249,7 +269,8 @@ class FakeModal:
                 return call
 
             def get_current_stats(self):
-                return types.SimpleNamespace(num_total_runners=1, backlog=0)
+                return types.SimpleNamespace(num_total_runners=fake.runners,
+                                             backlog=0)
 
         class _Function:
             @staticmethod
@@ -380,8 +401,12 @@ def test_modal_analysis_dispatch_and_commit(leader, analysis, modal_on, r2,
     assert [e["kind"] for e in _events()] == ["analysis_done"]
     assert "modal_s" in got.costs and got.costs["usd_modal"] > 0
     # What the container stored is no upload from the API (GET
-    # /admin/costs' egress estimate).
-    assert got.costs["modal_stored_bytes"] == sum(got.media_bytes.values())
+    # /admin/costs' egress estimate): it left Modal, which bills it.
+    stored = sum(got.media_bytes.values())
+    assert got.costs["modal_stored_bytes"] == stored
+    assert got.costs["modal_egress_bytes"] == stored
+    assert got.costs["usd_egress"] == pytest.approx(
+        stored / 2**30 * costs.RATES["modal_egress_gib"])
     # The progress channel is cleaned up.
     assert not [k for k in modal_on.data if k.startswith("progress:")]
     assert modal_on.data[f"fence:{job.id}"] == f"{tid}:1"
@@ -1008,6 +1033,282 @@ def test_modal_unavailable_is_infra_retried(leader, analysis, modal_on, r2,
     assert store.get(job.id).error_code == "processing_interrupted"
 
 
+def _named(name: str, base: type = Exception) -> BaseException:
+    """An exception with the class name of one of Modal's client."""
+    return type(name, (base,), {})("not now")
+
+
+def _until_waiting(ld, tid):
+    for _ in range(200):
+        ld.dispatch_once()
+        ld.finalize_once()
+        t = ts().get(tid)
+        if t.provider_waits or t.finalized_at:
+            assert _wait_for(lambda: not _at_work(ld))
+            return t
+        time.sleep(0.02)
+    raise AssertionError(f"still under way: {t}")
+
+
+def _of_modal(job_id) -> dict:
+    """What a job pays Modal for: time, and the data it sent."""
+    booked = store.get(job_id).costs
+    assert "wall_s_analyze" in booked        # (its attempt is in there)
+    return {k: v for k, v in booked.items()
+            if k.startswith(("modal_", "usd_modal", "usd_egress"))
+            and k != "modal_failed"}
+
+
+@pytest.mark.parametrize("exc", [
+    # the spend limit, a quota, or throttled for a minute; the token
+    _named("ResourceExhaustedError"), _named("AuthError"),
+    _named("PermissionDeniedError"),
+    # its API can't be reached, or is in trouble itself
+    _named("ConnectionError"), _named("ServiceError"),
+    _named("InternalError"), _named("StreamTerminatedError"),
+    ConnectionRefusedError(111, "refused"), TimeoutError("connecting"),
+], ids=lambda e: type(e).__name__)
+def test_a_call_modal_doesnt_take_waits_for_free(leader, analysis, modal_on,
+                                                 r2, auth_on, exc):
+    """Nothing ran and nothing is billed: the task goes back in line, no
+    attempt spent, and the breaker hears of it. Nobody's failure: no
+    event, no error report; it goes on when Modal is back."""
+    job, tid = _r2_upload_job(r2, owner="user_a", seconds=40)
+    modal_on.plan = [AtSpawn(exc)]
+    t = _until_waiting(leader, tid)
+    assert (t.state, t.error_code, t.provider_waits, t.counted) == (
+        "queued", taskq.PROVIDER_MODAL, 1, 1)
+    assert "analyze_unavailable" in t.last_error
+    assert t.started_at is None              # no Groq audio
+    assert ts().breaker("modal").failures == 1
+    got = store.get(job.id)
+    assert (got.status, got.stage) == ("processing", "queued")
+    assert _of_modal(job.id) == {}
+    _settle(leader)
+    assert ts().get(tid).state == "succeeded"
+    # Paid for once: the call that was served.
+    sent = sum(store.get(job.id).media_bytes.values())
+    assert _of_modal(job.id)["modal_egress_bytes"] == sent
+    assert ts().breaker("modal").failures == 0
+    assert not accounts.get_usage(job.id)["refunded"]
+    assert [e["kind"] for e in _events()] == ["analysis_done"]
+
+
+def test_a_call_modal_never_starts_waits_for_free(leader, analysis, modal_on,
+                                                  r2, monkeypatch):
+    """Taken, but no container for it within the start timeout and none at
+    all for the function: cancelled, not billed, waits like the above."""
+    monkeypatch.setenv("CLEO_MODAL_START_TIMEOUT_S", "0.05")
+    job, tid = _r2_upload_job(r2)
+    modal_on.plan, modal_on.runners = ["hang"], 0
+    t = _until_waiting(leader, tid)
+    assert (t.state, t.error_code) == ("queued", taskq.PROVIDER_MODAL)
+    assert modal_on.cancelled_ids == ["fc-fake0"]
+    assert _of_modal(job.id) == {}
+
+
+@pytest.mark.parametrize("outcome", [
+    # The call ran: the same words from get() are a container that went
+    # away with the outage, or its end.
+    _named("ResourceExhaustedError"), _named("AuthError"),
+    _named("ConnectionError"), _named("InternalError"),
+    _named("ExecutionError"), RuntimeError("container exited (OOM)"),
+    # Ours: a call Modal can't make sense of.
+    AtSpawn(_named("InvalidError")), AtSpawn(TypeError("unexpected 'gate'")),
+    AtSpawn(_named("RequestSizeError")),
+], ids=lambda o: (f"at-spawn-{type(o.exc).__name__}"
+                  if isinstance(o, AtSpawn) else type(o).__name__))
+def test_every_other_failure_costs_an_attempt(leader, analysis, modal_on, r2,
+                                              outcome):
+    """A video that kills each container must not be tried for hours: three
+    attempts, and the breaker doesn't hear of it."""
+    job, tid = _r2_upload_job(r2)
+    modal_on.plan = [outcome] * 3
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.attempts, t.provider_waits) == (
+        "dead", taskq.ATTEMPTS_EXHAUSTED, 3, 0)
+    assert len(modal_on.spawns) == 3
+    assert store.get(job.id).status == "error"
+    b = ts().breaker("modal")
+    assert (b.failures, b.opens) == (0, 0)
+
+
+def test_a_container_without_a_word_costs_an_attempt(leader, analysis,
+                                                     modal_on, r2,
+                                                     monkeypatch):
+    """Not started, or gone before its first word: nobody can tell, so it
+    counts (its call may have been billed)."""
+    monkeypatch.setenv("CLEO_MODAL_LIFE_START_S", "0.2")
+    monkeypatch.setenv("CLEO_TASK_MAX_ATTEMPTS", "1")
+    _job, tid = _r2_upload_job(r2)
+    modal_on.plan = ["hang"]
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.provider_waits) == ("dead", 0)
+    assert "no sign of life" in t.last_error
+
+
+def _open(provider, seconds):
+    now = time.time()
+    ts().update_breaker(provider, lambda b: taskq.Breaker(
+        provider, open_until=now + seconds, opens=1, window_start=now - 60,
+        updated_at=now))
+
+
+def test_no_analysis_goes_to_a_modal_that_is_away(leader, analysis, modal_on,
+                                                  r2):
+    """While the breaker is open the analyses that need Modal wait; the
+    ones for this box go on. When the open time is over one asks, and as
+    soon as its container shows life the others follow: they don't wait
+    for the end of its analysis."""
+    analysis["gate"] = threading.Event()
+    remote = [_r2_upload_job(r2)[1] for _ in range(3)]
+    _job, local = _file_job()
+    _open("modal", 60)
+    try:
+        leader.dispatch_once()
+        assert [ts().get(t).state for t in remote] == ["queued"] * 3
+        assert ts().get(local).executor == "local"
+        assert ts().position(ts().get(remote[0]).job_id) == (1, "capacity")
+        ts().update_breaker("modal", lambda b: taskq.Breaker(
+            **{**b.__dict__, "open_until": time.time() - 1}))
+        leader.dispatch_once()
+        leader.dispatch_once()
+        assert [ts().get(t).state == "queued" for t in remote] == [
+            False, True, True]
+        assert _wait_for(lambda: ts().breaker("modal").opens == 0)
+        assert ts().get(remote[0]).state == "running"
+        leader.dispatch_once()
+        assert not any(ts().get(t).state == "queued" for t in remote)
+    finally:
+        analysis["gate"].set()
+    _settle(leader)
+
+
+@pytest.mark.parametrize("ends", ["no_speech", "groq"])
+def test_a_call_that_came_back_says_that_modal_is_back(leader, analysis,
+                                                       modal_on, r2, ends):
+    """Whatever it came back with, a video without speech or Groq's refusal:
+    Modal took the call. Also when nobody could hear its container (the
+    channel is down); before, only a finished analysis said so then."""
+    from backend.whisper_groq import GroqTranscriptionError
+    modal_on.dict_down = True
+    analysis["plan"] = [pipeline.NoSpeechError() if ends == "no_speech" else
+                        GroqTranscriptionError("transcription_unavailable")]
+    _job, tid = _r2_upload_job(r2)
+    _open("modal", -1)
+    _until_waiting(leader, tid)
+    assert ts().get(tid).error_code == {"no_speech": taskq.CONTENT_NO_SPEECH,
+                                        "groq": taskq.PROVIDER_GROQ}[ends]
+    assert ts().breaker("modal").opens == 0
+
+
+@pytest.mark.parametrize("where", ["modal", "here"])
+def test_a_video_past_its_transcription_says_that_groq_is_back(
+        leader, modal_on, r2, monkeypatch, where):
+    """Groq was away and one video asks. The others follow as soon as it
+    goes on with its transcript, on Modal or on this box (before: when all
+    of its analysis was done, a quarter of an hour after its upload for an
+    hour of video)."""
+    monkeypatch.setenv("CLEO_MAX_ANALYZE", "3")
+    monkeypatch.setattr(modal_analyze, "_PROGRESS_EVERY_S", 0.0)
+    begun, heard, go = (threading.Event() for _ in range(3))
+
+    def analyze(input_path, output_dir, settings, progress_cb, **kw):
+        progress_cb(errors.stage_message("analyze.transcribe"), 10)
+        begun.set()
+        assert heard.wait(20)
+        progress_cb(errors.stage_message("analyze.cleanup"), 85)
+        assert go.wait(20)
+        return _full_result(output_dir)
+    monkeypatch.setattr(M, "analyze_only", analyze)
+    monkeypatch.setattr(pipeline, "analyze_only", analyze)
+    tids = [(_r2_upload_job(r2) if where == "modal" else _file_job())[1]
+            for _ in range(3)]
+    _open("groq", -1)
+    try:
+        leader.dispatch_once()
+        assert begun.wait(10)
+        time.sleep(0.2)                  # (ten looks at the container)
+        leader.dispatch_once()
+        assert [ts().get(t).state == "queued" for t in tids] == [
+            False, True, True]
+        assert ts().breaker("groq").opens == 1
+        heard.set()
+        assert _wait_for(lambda: ts().breaker("groq").opens == 0)
+        assert ts().get(tids[0]).state == "running"
+        leader.dispatch_once()
+        assert not any(ts().get(t).state == "queued" for t in tids)
+    finally:
+        heard.set()
+        go.set()
+    _settle(leader)
+    assert {j.status for j in store.list_all()} == {"awaiting_review"}
+
+
+def test_a_transcript_from_before_the_outage_proves_nothing(
+        leader, modal_on, r2, monkeypatch):
+    """Groq goes away while a video is past its transcription. What it does
+    then is no sign that Groq is back."""
+    monkeypatch.setattr(modal_analyze, "_PROGRESS_EVERY_S", 0.0)
+    had, away, go = (threading.Event() for _ in range(3))
+
+    def analyze(input_path, output_dir, settings, progress_cb, **kw):
+        progress_cb(errors.stage_message("analyze.cleanup"), 85)
+        had.set()
+        assert away.wait(20)
+        progress_cb(errors.stage_message("analyze.cuts"), 95)
+        assert go.wait(20)
+        return _full_result(output_dir)
+    monkeypatch.setattr(pipeline, "analyze_only", analyze)
+    job, _tid = _r2_upload_job(r2)
+    try:
+        leader.dispatch_once()
+        assert had.wait(10)
+        assert _wait_for(lambda: store.get(job.id).stage == "analyze.cleanup")
+        _open("groq", -1)
+        away.set()
+        assert _wait_for(lambda: store.get(job.id).stage == "analyze.cuts")
+        assert ts().breaker("groq").opens == 1
+    finally:
+        away.set()
+        go.set()
+    _settle(leader)
+
+
+def test_the_steps_after_the_transcription_are_named_right():
+    """What worker._TRANSCRIBED takes for "Groq is done with it" comes after
+    the transcription in the real analysis, and nothing before does."""
+    source = (REPO / "backend" / "pipeline.py").read_text()
+    source = source[source.index("def analyze_only("):
+                    source.index("class NoSpeechError")]
+    before, after = source.split("result = analyze_video(")
+    for code in worker._TRANSCRIBED:
+        assert code in errors.STAGES
+        assert f'"{code}"' in after and f'"{code}"' not in before
+
+
+def test_who_waits_for_this_box_is_not_given_up_for_modal(
+        leader, analysis, modal_on, r2, clock, monkeypatch):
+    """Modal away for three hours: the analyses that need it end; one that
+    runs here (its upload a file on this box) only waits for its slot."""
+    _job, remote = _r2_upload_job(r2)
+    _job, local = _file_job()
+    now = time.time()
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        "modal", open_until=now + 4 * 3600, opens=9, window_start=now,
+        updated_at=now))
+    clock.forward(3 * 3600)
+    # (Postgres' own clock made the rows: as old as the test's time says.)
+    old = [t for t in (ts().get(remote), ts().get(local))]
+    monkeypatch.setattr(ts(), "held", lambda kind, before: (
+        old if kind == "ingest" else []))
+    assert leader.reap_once(force=True) == 1
+    assert ts().get(remote).error_code == taskq.PROVIDER_HOLD
+    assert ts().get(local).state == "queued"
+
+
 def test_analyze_r2_not_deployed_falls_back_to_this_box(leader, analysis,
                                                         modal_on, r2,
                                                         monkeypatch, caplog):
@@ -1498,15 +1799,13 @@ def test_spend_limit_on_modal_holds(leader, analysis, modal_on, r2):
         return _full_result(output_dir)
     job, tid = _r2_upload_job(r2)
     analysis["plan"] = [hit_limit]
-    for _ in range(50):
-        leader.dispatch_once()
-        leader.finalize_once()
-        if ts().get(tid).provider_waits:
-            break
-        time.sleep(0.02)
-    t = ts().get(tid)
+    t = _until_waiting(leader, tid)
     assert t.error_code == taskq.PROVIDER_ANTHROPIC and t.provider_waits == 1
     assert ts().breaker("anthropic").state(time.time()) == "open"
+    # The result isn't used, but it was stored: Modal bills it all the same.
+    assert store.get(job.id).costs["modal_egress_bytes"] == sum(
+        media.size(f"jobs/{job.id}/{k}", store="r2")
+        for k in _keys(r2, job.id))
 
 
 # ── the container side ───────────────────────────────────────────────
@@ -1728,7 +2027,11 @@ def test_analyze_r2_definition():
     assert "Secret.from_name('cleocuts-r2')" in deco
     assert "Secret.from_name('cleocuts-ai')" in deco
     assert f"timeout={int(executor_modal.FUNCTION_TIMEOUT_S)}" in deco
-    assert "ephemeral_disk=" in deco and "image=analyze_image" in deco
+    assert "image=analyze_image" in deco
+    # No disk is asked for: Modal bills that as memory, 20:1 (the 512 GiB
+    # asked for until December 2026 as 25.6 GiB instead of 16), and gives
+    # a container 512 GiB anyway.
+    assert "ephemeral_disk" not in deco
     args = [a.arg for a in fns["analyze_r2"].args.args]
     assert args == ["job_id", "source_key", "settings", "token", "degraded",
                     "env", "bucket", "gate"]

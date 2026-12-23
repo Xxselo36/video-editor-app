@@ -287,6 +287,24 @@ def test_render_queue_cap(client, render, monkeypatch):
     assert r.headers["retry-after"] == "120"
 
 
+@pytest.mark.parametrize("queue,cap", [("1", 200), ("", 50)],
+                         ids=["queue", "threads"])
+def test_how_many_exports_may_wait(client, render, monkeypatch, queue, cap):
+    """200 in the task queue, where a waiting export is a row in the
+    database. Without it each one waits in a thread of this process with
+    its captions in memory: 50, as ever."""
+    monkeypatch.setenv("CLEO_TASK_QUEUE", queue)
+    job = _review_job()
+    monkeypatch.setattr(M, "_render_backlog", lambda: cap)
+    r = client.post(f"/jobs/{job.id}/render", json=V2_BODY)
+    assert (r.status_code, r.json()["code"]) == (503, "server_busy")
+    monkeypatch.setattr(M, "_render_backlog", lambda: cap - 1)
+    M._render_caps(job, None)
+    monkeypatch.setenv("CLEO_MAX_RENDER_QUEUE", "0")
+    monkeypatch.setattr(M, "_render_backlog", lambda: 10_000)
+    M._render_caps(job, None)
+
+
 # ── speculative render: the instant export ──────────────────────────
 
 

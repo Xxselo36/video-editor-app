@@ -42,8 +42,9 @@ so a run meant for the Modal analysis can't silently measure the local
 one. The executor is printed either way (with the admin token).
 
 Known limits: the grain level is a guess, not calibrated against real
-footage (it strongly affects file sizes); egress is an estimate (every
-job file served once).
+footage (it strongly affects file sizes, and with them "egress": what
+Modal bills for storing them in R2); egress_est, Railway's, is an
+estimate (every job file served once).
 """
 from __future__ import annotations
 

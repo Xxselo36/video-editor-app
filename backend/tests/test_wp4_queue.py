@@ -15,6 +15,9 @@ connections, leader election) use a server of their own.
 """
 from __future__ import annotations
 
+import collections
+import dataclasses
+import sys
 import threading
 import time
 import types
@@ -26,7 +29,7 @@ import backend.main as M
 from backend import accounts, jobs, leader as task_leader, llm, pipeline
 from backend import errors, taskq, worker
 from backend.jobs import store
-from conftest import add_sub, analysis_result
+from conftest import R2_ENV, add_sub, analysis_result
 
 pytestmark = pytest.mark.no_task_leader
 
@@ -42,7 +45,8 @@ def queue_on(monkeypatch):
     for k in ("CLEO_MAX_ANALYZE", "CLEO_MAX_RENDER", "CLEO_MAX_QUEUE",
               "CLEO_MAX_ACTIVE_PER_USER", "CLEO_MAX_RUNNING_INGEST",
               "CLEO_MAX_RUNNING_RENDER", "CLEO_GROQ_ASH_BUDGET",
-              "CLEO_PROVIDER_HOLD_S", "CLEO_LLM_OUTAGE_POLICY",
+              "CLEO_PROVIDER_HOLD_S", "CLEO_RENDER_HOLD_S",
+              "CLEO_LLM_HOLD_S", "CLEO_LLM_OUTAGE_POLICY",
               "CLEO_FAULT_GROQ_429", "CLEO_TASK_LEASE_S", "MODAL_TOKEN_ID",
               "CLEO_DISK_FACTOR"):
         monkeypatch.delenv(k, raising=False)
@@ -207,6 +211,98 @@ def test_attempts_never_decrease():
     ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
     attempts()
     assert seen == sorted(seen) and seen[-1] == 3
+
+
+def _export_task(words=3, **payload):
+    """An export in line, with its captions like POST /render sends them."""
+    job = _review_job()
+    units = [{"start": i, "end": i + 0.5, "text": "Wort"}
+             for i in range(words)]
+    tid, _ = ts().enqueue(
+        job.id, "render", {"v": V, "job_id": job.id, "gen": 1,
+                           "subtitles": units, "disabled_cuts": [7],
+                           **payload},
+        job_change=dict(status="processing", message="queued"))
+    return job, tid
+
+
+def test_only_the_worker_reads_the_captions_of_an_export(leader, monkeypatch):
+    """An export's captions are a megabyte for a long video. The leader
+    looks at the whole line every second, the owner's view at all of it:
+    they leave the captions in the database (before, 200 waiting exports
+    were loaded whole, second by second)."""
+    monkeypatch.setenv("CLEO_MAX_RUNNING_RENDER", "1")
+    seen: list[dict] = []
+    real = taskq.task_from_row
+
+    def row(r):
+        t = real(r)
+        seen.append(t.payload)
+        return t
+    monkeypatch.setattr(taskq, "task_from_row", row)
+    handed = []
+    leader._executors["render"] = types.SimpleNamespace(
+        spawn=handed.append, shutdown=lambda grace_s: 0)
+    ids = [_export_task()[1] for _ in range(4)]
+    # A row SQLite can't take for JSON (accounts off: as the browser sent it).
+    odd = _export_task(at=float("nan"))[1]
+    leader.dispatch_once()
+    leader.dispatch_once()
+    M.queue_stats()
+    M._queue_position_now(ids[-1], "render")
+    [t] = handed
+    assert (t.id, t.payload["gen"], t.payload["v"]) == (ids[0], 1, V)
+    assert ts().get(ids[1]).payload["gen"] == 1
+    assert ts().requeue(ids[0], expect_states=("dispatching",), attempts=1,
+                        delay_s=0, provider_wait=True, wait_since=1.0,
+                        free=True) == "queued"
+    ts().held("render", time.time())
+    leader.dispatch_once()
+    leader.reap_once(force=True)
+    t = handed[-1]
+    assert not any("subtitles" in p or "disabled_cuts" in p for p in seen
+                   if "at" not in p)
+    # The worker's claim has them, and what it leaves behind has not.
+    claimed = ts().worker_claim(t.id, t.attempts, "w", 180)
+    assert (len(claimed.payload["subtitles"]),
+            claimed.payload["disabled_cuts"]) == (3, [7])
+    seen.clear()
+    assert ts().report_failure(t.id, t.attempts, taskq.INFRA, "x", True)
+    leader.finalize_once()
+    assert ts().get(t.id).state == "queued"
+    assert seen and not any("subtitles" in p for p in seen if "at" not in p)
+    assert ts().get(odd).payload["gen"] == 1
+
+
+def test_the_line_as_the_positions_and_the_owner_read_it(leader, monkeypatch):
+    """Places per kind by upload time and plan, the oldest by its upload."""
+    monkeypatch.setenv("CLEO_MAX_RUNNING_RENDER", "1")
+    monkeypatch.setenv("CLEO_MAX_RUNNING_INGEST", "1")
+    leader._executors = {k: types.SimpleNamespace(
+        spawn=lambda t: None, shutdown=lambda grace_s: 0)
+        for k in task_leader.KINDS}
+    a, b, c = (_review_job() for _ in range(3))
+    for job, offset in ((a, 0.0), (b, 0.0), (c, -120.0)):
+        ts().enqueue(job.id, "render", {"v": V}, sort_offset_s=offset)
+    up = [_upload_job()[0] for _ in range(3)]
+    line = [(up[0].id, "ingest"), (up[1].id, "ingest"), (up[2].id, "ingest"),
+            (c.id, "render"), (a.id, "render"), (b.id, "render")]
+    assert ts().waiting() == line == [(t.job_id, t.kind)
+                                      for t in ts().queued()]
+    kinds = M.queue_stats()["kinds"]
+    first = {k: min(t.created_at for t in ts().queued(k))
+             for k in ("ingest", "render")}
+    for kind, at in first.items():
+        assert ts().oldest_queued(kind) == pytest.approx(at, abs=0.01)
+        assert kinds[kind]["oldest_queued_s"] == pytest.approx(
+            time.time() - at, abs=2.0)
+    leader.dispatch_once()
+    assert [ts().position(j.id)[0] for j in (*up, c, a, b)] == [
+        None, 1, 2, None, 1, 2]
+    for t in ts().queued():
+        ts().requeue(t.id, expect_states=("queued",), attempts=0, dead=True)
+    assert ts().waiting() == [] and ts().oldest_queued("render") is None
+    assert M.queue_stats()["kinds"]["render"]["oldest_queued_s"] is None
 
 
 # ── the happy path through the queue ─────────────────────────────────
@@ -1098,6 +1194,11 @@ def test_groq_long_retry_after_opens_the_breaker_and_holds(
     # Held: nothing dispatched, positions carry the capacity hint.
     assert leader.dispatch_once()["ingest"] == 0
     assert ts().position(other.id)[1] == "capacity"
+    # The one that was refused is in line again, for its page too: no
+    # longer at the percent its attempt had got to.
+    got = store.get(job.id)
+    assert (got.stage, got.message, got.progress) == ("queued", "queued", 0.0)
+    assert got.queue_position == 1
     # Waiting past the hold → given up, refunded.
     monkeypatch.setenv("CLEO_PROVIDER_HOLD_S", "0")
     leader.reap_once(force=True)
@@ -1108,14 +1209,19 @@ def test_groq_long_retry_after_opens_the_breaker_and_holds(
 
 
 def test_groq_storm_opens_after_five_then_half_open_recovers(
-        leader, analysis):
+        leader, analysis, monkeypatch):
+    # (One after the other: a success beside the fifth refusal is counted
+    # before it now and then.)
+    monkeypatch.setenv("CLEO_MAX_RUNNING_INGEST", "1")
     for _ in range(5):
         _upload_job()
     analysis["plan"] = [_groq_error(None)] * 5
-    for _ in range(3):   # 2 at a time (the default limit)
+    for opens in (0, 0, 0, 0, 1):
         leader.dispatch_once()
-        _wait_for(lambda: not ts().counts("ingest")[1])
+        assert _wait_for(lambda: not ts().counts("ingest")[1])
         leader.finalize_once()
+        assert ts().breaker("groq").opens == opens
+    monkeypatch.delenv("CLEO_MAX_RUNNING_INGEST")
     b = ts().breaker("groq")
     assert b.state(time.time()) == "open" and b.opens == 1
     # The open period passes: half-open lets one probe through.
@@ -1137,6 +1243,34 @@ def test_groq_budget_gate_holds(leader, analysis, monkeypatch):
     analysis["gate"].set()
     _wait_for(lambda: not ts().counts("ingest")[1])
     assert leader.dispatch_once()["ingest"] == 0     # still in the hour
+
+
+def test_a_picked_language_counts_half(client, monkeypatch):
+    """Whisper hears a video twice, unless the uploader said what is
+    spoken (backend/whisper_groq.py): then once, and it takes half of the
+    hour's budget. Also once a new leader puts it in line again."""
+    monkeypatch.setattr(M, "_probe_duration", lambda p: 600.0)
+    assert [taskq.est_audio_s(600.0, said) for said in (
+        None, "", "auto", "xx", "de", "en")] == [1220.0] * 4 + [610.0] * 2
+    assert [taskq.est_audio_s(s, "de") for s in (0, 1, 300.2, None)] == [
+        0.0, 6.0, 311.0, 0.0]
+    for said, est in (("auto", 1220.0), ("de", 610.0)):
+        r = client.post("/jobs", data={
+            "settings": '{"spoken_language": "%s"}' % said},
+            files={"file": ("clip.mp4", b"x" * 64, "video/mp4")})
+        assert r.status_code == 200, r.text
+        job_id = r.json()["job_id"]
+        [t] = ts().for_job(job_id)
+        assert t.payload["est_audio_s"] == est
+        # Left without a task (a rollback, a restore): its length isn't
+        # known without accounts, the cap of the upload counts.
+        ts()._truncate_for_tests()
+        store.update(job_id, settings={**store.get(job_id).settings,
+                                       "_max_seconds": 600.0})
+        M._QueueOps(periodic=False).on_leadership()
+        [t] = ts().for_job(job_id)
+        assert (t.payload["requeued"], t.payload["est_audio_s"]) == (
+            "takeover", est)
 
 
 class RateLimitError(Exception):
@@ -1183,7 +1317,13 @@ def test_anthropic_spend_limit_holds_then_degrades(leader, analysis,
     assert ts().breaker("anthropic").state(time.time()) == "open"
     assert ts().get(tid).state == "queued"
     assert leader.dispatch_once()["ingest"] == 0     # held (hold policy)
-    monkeypatch.setenv("CLEO_PROVIDER_HOLD_S", "0")  # ... until it's over
+    # Its own hold, half an hour, not the providers' two: this wait ends
+    # with a result.
+    assert (taskq.llm_hold_s(), taskq.provider_hold_s()) == (1800.0, 7200.0)
+    monkeypatch.setenv("CLEO_PROVIDER_HOLD_S", "0")
+    assert leader.dispatch_once()["ingest"] == 0
+    monkeypatch.delenv("CLEO_PROVIDER_HOLD_S")
+    monkeypatch.setenv("CLEO_LLM_HOLD_S", "0")       # ... until it's over
     _settle(leader)
     got = store.get(job.id)
     assert got.status == "awaiting_review"
@@ -1230,6 +1370,358 @@ def test_breaker_math():
     b, opened = taskq.breaker_failure(taskq.Breaker("groq"), now,
                                       retry_after_s=900)
     assert opened and b.open_until == now + 900
+
+
+def test_a_breaker_looks_again_soon():
+    """Open for 1, 2, then 4 minutes, never longer; a provider that names
+    hours (a quota the owner has raised meanwhile) is asked again after a
+    quarter of an hour."""
+    b, now, spans = taskq.Breaker("groq"), 1000.0, []
+    b, opened = taskq.breaker_failure(b, now, retry_after_s=61)
+    assert opened
+    for _ in range(5):
+        now = b.open_until
+        b, opened = taskq.breaker_failure(b, now)
+        assert opened
+        spans.append(b.open_until - now)
+    assert spans == [120, 240, 240, 240, 240]
+    b, _ = taskq.breaker_failure(taskq.Breaker("groq"), now,
+                                 retry_after_s=5 * 3600)
+    assert b.open_until == now + 900
+    assert [taskq.provider_wait_s(n) for n in range(4)] == [0, 0, 0, 0]
+
+
+def test_the_wait_of_a_refused_task(monkeypatch):
+    monkeypatch.delenv("CLEO_PROVIDER_RETRY_MIN_S")
+    assert [taskq.provider_wait_s(n) for n in range(5)] == [
+        60, 120, 240, 240, 240]
+    assert taskq.provider_wait_s(0, 300) == 300
+    assert taskq.provider_wait_s(4, 100) == 240
+    assert taskq.provider_wait_s(0, 5 * 3600) == 900
+
+
+def test_an_outage_begins_with_the_first_failure():
+    """Not with the opening: with a few videos an hour the fifth failure
+    comes long after the first one. A success ends it; failures far apart
+    don't add up."""
+    b = taskq.Breaker("modal")
+    for at in (1000.0, 1100.0, 1200.0, 1300.0):
+        b, opened = taskq.breaker_failure(b, at)
+        assert not opened and b.out_since is None
+    b, opened = taskq.breaker_failure(b, 1400.0)
+    assert opened and b.out_since == 1000.0
+    b, _ = taskq.breaker_failure(b, 1500.0)              # a failed probe
+    assert b.out_since == 1000.0
+    b = taskq.breaker_success(b, 1600.0)
+    assert b.out_since is None
+    for i in range(12):
+        b, opened = taskq.breaker_failure(b, 2000.0 + 121 * i)
+        assert not opened
+    # (a row an earlier version wrote: the time of its last opening)
+    old = taskq.Breaker("groq", open_until=99.0, opens=3, updated_at=40.0)
+    assert old.out_since == 40.0
+
+
+def test_waits_for_a_provider_dont_count_as_attempts(leader):
+    """A task refused three times and then unlucky once waits the first
+    backoff for it, not the last one (its number of attempts is four)."""
+    job, tid = _upload_job()
+    for attempt in (1, 2, 3):
+        ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+        ts().requeue(tid, expect_states=("dispatching",), attempts=attempt,
+                     free=True, provider_wait=True)
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    t = ts().get(tid)
+    assert (t.attempts, t.max_attempts, t.counted) == (4, 6, 1)
+    ts().requeue(tid, expect_states=("dispatching",), attempts=4)
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    assert ts().get(tid).counted == 2
+
+
+def test_a_wait_begins_where_it_is_told_to(leader):
+    """requeue(provider_wait=, wait_since=): the first wait sets when the
+    task began to wait, later ones don't move it; a call that never ran
+    (unstarted) leaves the hour of the Groq budget."""
+    _job, tid = _upload_job()
+    now = time.time()
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    assert ts().groq_window_s(now - 60) == 10
+    ts().requeue(tid, expect_states=("dispatching",), attempts=1, free=True,
+                 provider_wait=True, wait_since=now - 500, unstarted=True)
+    assert ts().get(tid).first_wait_at == pytest.approx(now - 500, abs=0.01)
+    assert ts().groq_window_s(now - 60) == 0
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    ts().requeue(tid, expect_states=("dispatching",), attempts=2, free=True,
+                 provider_wait=True, wait_since=now)
+    t = ts().get(tid)
+    assert t.first_wait_at == pytest.approx(now - 500, abs=0.01)
+    assert ts().groq_window_s(now - 60) == 10
+    assert [h.id for h in ts().held("ingest", now - 400)] == [tid]
+    assert ts().held("ingest", now - 600) == ts().held("render", now) == []
+
+
+def test_a_hold_stands_still_only_while_somebody_finds_out(leader, clock):
+    """Groq's open time is over and an analysis has waited three hours. As
+    long as nobody could ask Groq, and for ten minutes after somebody did,
+    it isn't given up; then the hold goes on, answer or none (before: not
+    until Groq had refused somebody again)."""
+    leader._executors["ingest"] = types.SimpleNamespace(
+        spawn=lambda task: None, shutdown=lambda grace_s: 0)
+    now = time.time()
+    (_, old), (_, fresh) = _upload_job(), _upload_job()
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[old])
+    ts().requeue(old, expect_states=("dispatching",), attempts=1, free=True,
+                 provider_wait=True, wait_since=now - 3 * 3600)
+    ts().update_breaker("groq", lambda b: taskq.Breaker(
+        "groq", open_until=now - 600, opens=3, window_start=now - 3 * 3600,
+        updated_at=now - 700))
+    assert leader.reap_once(force=True) == 0
+    assert leader.dispatch_once()["ingest"] == 1
+    assert ts().worker_claim(fresh, 1, "w", 24 * 3600)      # (it asks)
+    clock.forward(590)
+    assert leader.reap_once(force=True) == 0
+    clock.forward(20)
+    assert leader.reap_once(force=True) == 1
+    assert ts().get(old).state == "dead"
+
+
+def test_the_one_that_asks_is_the_one_tried_least():
+    """queued / claim_for_dispatch (probe=True), and only who may go now
+    (due=True, created_before). Refused, or taken and never answered: both
+    have had their turn."""
+    (_, a), (_, b), (_, c), (_, d) = [_upload_job() for _ in range(4)]
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[a])
+    ts().requeue(a, expect_states=("dispatching",), attempts=1, free=True,
+                 provider_wait=True)
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[b])
+    ts().requeue(b, expect_states=("dispatching",), attempts=1, free=True,
+                 delay_s=60)
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[c])
+    ts().requeue(c, expect_states=("dispatching",), attempts=1)
+    assert [t.id for t in ts().queued("ingest")] == [a, b, c, d]
+    assert [t.id for t in ts().queued("ingest", due=True)] == [a, c, d]
+    assert [t.id for t in ts().queued("ingest", due=True, probe=True)] == [
+        d, a, c]
+    before = ts().get(d).created_at - 0.0005
+    assert d not in [t.id for t in ts().queued(
+        "ingest", created_before=before)]
+    [t] = ts().claim_for_dispatch("ingest", 1, "L", 300, "local", probe=True)
+    assert t.id == d
+
+
+def test_the_disk_hold_counts_from_when_the_disk_was_full(leader, clock,
+                                                         monkeypatch):
+    """Two hours in our own line and then no room on the disk for a
+    moment: nobody is given up for that. No room for two hours: they are."""
+    jobs_ = [_upload_job()[0] for _ in range(3)]
+    room = {"n": 0}
+    monkeypatch.setattr(leader.ops, "local_room", lambda tasks: room["n"])
+    clock.forward(3 * 3600)
+    assert leader.dispatch_once()["ingest"] == 0
+    assert leader.reap_once(force=True) == 0
+    clock.forward(7190)
+    leader.dispatch_once()
+    assert leader.reap_once(force=True) == 0
+    clock.forward(20)
+    leader.dispatch_once()
+    assert leader.reap_once(force=True) == 3
+    leader.finalize_once()
+    assert {store.get(j.id).status for j in jobs_} == {"error"}
+    [t] = ts().for_job(jobs_[0].id)
+    assert "server_storage_full" in t.last_error
+
+
+# ── exports and Modal ────────────────────────────────────────────────
+
+
+@pytest.fixture
+def exports_on_modal(monkeypatch):
+    monkeypatch.setenv("MODAL_TOKEN_ID", "tok")
+    monkeypatch.delenv("CLEO_LOCAL_RENDER_FALLBACK", raising=False)
+
+
+def _refused(**kw):
+    raise pipeline.RenderUnavailableError(
+        "ResourceExhaustedError: spend limit", code="render_unavailable",
+        refused=True)
+
+
+def test_an_export_modal_refuses_waits_and_then_goes_back(
+        leader, client, monkeypatch, exports_on_modal):
+    """Modal takes no call: the export stays in line, no attempt spent and
+    no event, the breaker knows. Past its hold it ends as ever: back in
+    review, render_unavailable, once."""
+    monkeypatch.setattr(pipeline, "render_to_keys", _refused)
+    job = _review_job()
+    assert client.post(f"/jobs/{job.id}/render",
+                       json={"subtitles": []}).status_code == 200
+    [task] = ts().for_job(job.id)
+    leader.dispatch_once()
+    assert _wait_for(lambda: ts().get(task.id).state == "failed")
+    leader.finalize_once()
+    t = ts().get(task.id)
+    assert (t.state, t.error_code, t.provider_waits, t.counted) == (
+        "queued", taskq.PROVIDER_MODAL, 1, 1)
+    leader.update_positions(ts())
+    got = store.get(job.id)
+    assert (got.status, got.stage, got.queue_position) == ("processing",
+                                                           "queued", 1)
+    assert ts().breaker("modal").failures == 1
+    assert _events("render_failed") == []
+    monkeypatch.setenv("CLEO_RENDER_HOLD_S", "0")
+    _settle(leader)
+    got = store.get(job.id)
+    assert (got.status, got.message, got.error_code) == (
+        "awaiting_review", "render_failed", "render_unavailable")
+    [ev] = _events("render_failed")
+    assert ev["data"]["code"] == "render_unavailable"
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_no_export_goes_to_a_modal_that_is_away(leader, client, monkeypatch,
+                                                exports_on_modal, fallback):
+    """While the breaker is open the exports wait, and one asks when the
+    open time is over; its success lets the others go. With
+    CLEO_LOCAL_RENDER_FALLBACK=1 this box makes them: nobody waits."""
+    if fallback:
+        monkeypatch.setenv("CLEO_LOCAL_RENDER_FALLBACK", "1")
+    go = threading.Event()
+
+    def render(**kw):
+        assert go.wait(20)
+        return _ok_render(**kw)
+    monkeypatch.setattr(pipeline, "render_to_keys", render)
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        "modal", open_until=time.time() + 60, opens=1,
+        window_start=time.time(), updated_at=time.time()))
+    for _ in range(3):
+        client.post(f"/jobs/{_review_job().id}/render", json={"subtitles": []})
+    if fallback:
+        assert leader.dispatch_once()["render"] == 3
+        go.set()
+        return _settle(leader)
+    assert leader.dispatch_once()["render"] == 0
+    assert ts().position(store.list_all()[0].id)[1] == "capacity"
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        **{**b.__dict__, "open_until": time.time() - 1}))
+    assert leader.dispatch_once()["render"] == 1
+    assert leader.dispatch_once()["render"] == 0        # it still asks
+    go.set()
+    assert _wait_for(lambda: ts().unfinalized())
+    leader.finalize_once()
+    assert ts().breaker("modal").state(time.time()) == "closed"
+    assert leader.dispatch_once()["render"] == 2
+    _settle(leader)
+    assert {j.status for j in store.list_all()} == {"done"}
+
+
+def test_an_export_at_work_says_that_modal_is_back(leader, monkeypatch,
+                                                   exports_on_modal):
+    """The export that asks says so as soon as Modal has a container for it,
+    and the others go while it is still at work (before: when it was done,
+    eight minutes later for an hour of video). Only for the one that asks is
+    Modal bothered with the question."""
+    for k, v in {**R2_ENV, "CLEO_MODAL_RENDER_FN": "render_r2",
+                 "CLEO_MODAL_POLL_S": "0.02"}.items():
+        monkeypatch.setenv(k, v)
+    go, spawned, asked = threading.Event(), [], collections.Counter()
+
+    class Call:
+        def __init__(self, kw):
+            self.kw = kw
+            spawned.append(kw["job_id"])
+
+        def get(self, timeout=None):
+            if not go.wait(timeout):
+                raise TimeoutError()
+            return _ok_render(**self.kw)
+
+        def get_call_graph(self):
+            asked[self.kw["job_id"]] += 1
+            return [types.SimpleNamespace(task_id="ta-1", status=0)]
+
+        def cancel(self):
+            pass
+    fn = types.SimpleNamespace(
+        spawn=lambda **kw: Call(kw), get_current_stats=lambda:
+        types.SimpleNamespace(num_total_runners=1, backlog=0))
+    monkeypatch.setitem(sys.modules, "modal", types.SimpleNamespace(
+        Function=types.SimpleNamespace(from_name=lambda app, name: fn)))
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        "modal", open_until=time.time() - 1, opens=1,
+        window_start=time.time() - 60, updated_at=time.time() - 60))
+    for _ in range(3):
+        job, _tid = _export_task()
+        store.update(job.id, media_store="r2")
+    try:
+        assert leader.dispatch_once()["render"] == 1
+        assert _wait_for(lambda: ts().breaker("modal").opens == 0)
+        assert leader.dispatch_once()["render"] == 2
+        assert _wait_for(lambda: len(spawned) == 3)
+        time.sleep(0.2)                         # (ten looks at each call)
+        assert ts().counts("render") == (0, 3)  # all of them still at work
+        assert asked == {spawned[0]: 1}
+    finally:
+        go.set()
+    _settle(leader)
+    assert {j.status for j in store.list_all()} == {"done"}
+
+
+@pytest.mark.parametrize("env,limit", [
+    ("", 2), ("CLEO_MODAL_RENDER_FN=render_r2", 2), ("MODAL_TOKEN_ID=t", 4),
+    ("MODAL_TOKEN_ID=t CLEO_MODAL_RENDER_FN=render_burn_concat", 4),
+    ("MODAL_TOKEN_ID=t CLEO_MODAL_RENDER_FN=render_r2", 40),
+    ("MODAL_TOKEN_ID=t CLEO_MODAL_RENDER_FN=render_r2 CLEO_MAX_RENDER=6", 6),
+    ("MODAL_TOKEN_ID=t CLEO_MODAL_RENDER_FN=render_r2 CLEO_MAX_RENDER=6 "
+     "CLEO_MAX_RUNNING_RENDER=70", 70)])
+def test_how_many_exports_run_at_once(monkeypatch, env, limit):
+    """40 where Modal reads and writes their files itself: this box only
+    waits for it. As ever where they pass through this box."""
+    monkeypatch.delenv("CLEO_MODAL_RENDER_FN", raising=False)
+    for pair in env.split():
+        monkeypatch.setenv(*pair.split("="))
+    assert taskq.running_limit("render") == limit
+
+
+def test_forty_exports_go_to_modal_together(leader, monkeypatch,
+                                            exports_on_modal):
+    monkeypatch.setenv("CLEO_MODAL_RENDER_FN", "render_r2")
+    handed = []
+    leader._executors["render"] = types.SimpleNamespace(
+        spawn=handed.append, shutdown=lambda grace_s: 0)
+    ids = [_export_task()[1] for _ in range(45)]
+    assert leader.dispatch_once()["render"] == 40
+    assert leader.dispatch_once()["render"] == 0
+    assert [t.id for t in handed] == ids[:40]
+    assert ts().counts("render") == (5, 40)
+
+
+def test_the_post_texts_of_many_exports_are_written_together():
+    """40 exports at once, each waits 75 s at most for its post text: with 4
+    writers the last ones went without."""
+    together = threading.Barrier(16)
+    done = [worker._SOCIAL_POOL.submit(together.wait, 10) for _ in range(16)]
+    assert sorted(f.result(15) for f in done) == list(range(16))
+
+
+def test_an_analysis_made_here_does_not_ask_modal(leader, analysis,
+                                                  monkeypatch,
+                                                  exports_on_modal):
+    """The open time is over: the first call to Modal finds out whether it
+    is back. An analysis on this box says nothing about that, however long
+    it takes, so the export goes at once."""
+    monkeypatch.setattr(pipeline, "render_to_keys", _ok_render)
+    analysis["gate"] = threading.Event()
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        "modal", open_until=time.time() - 1, opens=1,
+        window_start=time.time() - 60, updated_at=time.time() - 60))
+    _upload_job()
+    job = _review_job()
+    ts().enqueue(job.id, "render", {"v": V, "gen": 1},
+                 job_change=dict(status="processing", message="queued"))
+    assert leader.dispatch_once() == {"ingest": 1, "render": 1}
+    analysis["gate"].set()
+    _settle(leader)
 
 
 def test_llm_classification():
@@ -1515,6 +2007,104 @@ def test_two_leaders_in_one_process_elect_one():
     finally:
         a.stop()
         b.stop()
+
+
+class Lead:
+    """A leader's lock whose connection can be cut."""
+
+    def __init__(self):
+        self.free, self.cut, self.wake = True, False, threading.Event()
+
+    def try_acquire(self):
+        return self.free
+
+    def wait(self, timeout):
+        self.wake.wait(timeout)
+        if self.cut:
+            self.cut = False
+            raise OSError("connection lost")
+        return []
+
+    def release(self):
+        self.wake.set()
+
+
+def _maintenance(jobs_):
+    """The leader's periodic work: `jobs_` {name: fn}, all due at once,
+    then every tenth of a second; "contracts" as main.py has it."""
+    ops = M._QueueOps(periodic=False)
+    real = {p.name: p for p in M._QueueOps().periodic()}
+    ops.periodic = lambda: [dataclasses.replace(
+        real[name], fn=fn, period_s=0.1, first_s=0.0)
+        for name, fn in jobs_.items()]
+    return ops
+
+
+def test_the_contracts_dont_wait_for_the_nightly_backup():
+    """The hourly sweep and the backup take minutes with many projects.
+    Order mails, cancellations and refunds go every minute all the same;
+    a round that fails is no end of it."""
+    busy, go, rounds = threading.Event(), threading.Event(), []
+
+    def sweep():
+        busy.set()
+        assert go.wait(30)
+
+    def contracts():
+        rounds.append(threading.current_thread().name)
+        if len(rounds) == 1:
+            raise RuntimeError("a bug")
+    after = []
+    ld = task_leader.Leader(_maintenance({
+        "retention": sweep, "media GC": lambda: after.append(1),
+        "contracts": contracts}), lock=Lead()).start()
+    try:
+        assert busy.wait(10)
+        assert _wait_for(lambda: len(rounds) >= 3)
+        assert after == []              # the others one after the other
+        go.set()
+        assert _wait_for(lambda: after)
+    finally:
+        go.set()
+        ld.stop()
+    assert not any(t.is_alive() for t in ld._threads)
+    assert len(set(rounds)) == 1
+
+
+def test_who_lost_the_lead_starts_no_maintenance(monkeypatch):
+    """Neither the contracts nor what comes after the job that ran when it
+    was lost: another process does them now. Leading again, all go on."""
+    monkeypatch.setattr(task_leader, "ELECTION_RETRY_S", 0.2)
+    busy, go = threading.Event(), threading.Event()
+    ran = {"media GC": 0, "contracts": 0}
+
+    def sweep():
+        busy.set()
+        assert go.wait(30)
+
+    def count(name):
+        return lambda: ran.__setitem__(name, ran[name] + 1)
+    lock = Lead()
+    ld = task_leader.Leader(_maintenance({
+        "retention": sweep, "media GC": count("media GC"),
+        "contracts": count("contracts")}), lock=lock).start()
+    try:
+        assert busy.wait(10) and _wait_for(lambda: ran["contracts"])
+        lock.free, lock.cut = False, True
+        lock.wake.set()
+        assert _wait_for(lambda: not ld.leading)
+        time.sleep(0.2)                 # a round that had begun ends
+        before = dict(ran)
+        go.set()
+        time.sleep(2.3)
+        assert ran == before == {"media GC": 0,
+                                 "contracts": before["contracts"]}
+        lock.free = True
+        assert _wait_for(lambda: ran["media GC"]
+                         and ran["contracts"] > before["contracts"])
+    finally:
+        go.set()
+        ld.stop()
 
 
 @pytest.fixture

@@ -1,6 +1,6 @@
 name: Ops watch
 
-# Every 6 hours, two independent checks (details and what to do per
+# Every 6 hours, three independent checks (details and what to do per
 # alert: OPERATIONS.md):
 #   modal — can Modal still run a render? Spawns a call that fails fast
 #           with FileNotFoundError when Modal works; a reached spend
@@ -10,6 +10,9 @@ name: Ops watch
 #           CLEO_SPEND_ALERT_USD_PER_DAY (or the repo secret
 #           COST_ALERT_USD_PER_DAY, where there is one)?
 #           (.github/scripts/cost_guard.py)
+#   status — does the server itself report something (GET /status: a
+#           provider away, few requests left at Groq, no backup, …)?
+#           The second line behind an external monitor on that address.
 # A failed scheduled run is what makes GitHub email you. Logs are
 # public: OK / what's wrong only, never amounts or job ids. The
 # threshold comes from the backend, or from a secret, never a variable:
@@ -71,3 +74,22 @@ jobs:
           CLEO_ADMIN_TOKEN: ${{ secrets.CLEO_ADMIN_TOKEN }}
           COST_ALERT_USD_PER_DAY: ${{ secrets.COST_ALERT_USD_PER_DAY }}
         run: python3 .github/scripts/cost_guard.py
+
+  status:
+    name: What the server reports
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET /status
+        # The answer holds codes only (public, like this log).
+        env:
+          CLEO_API: ${{ vars.CLEO_API_URL || 'https://api.cleocuts.com' }}
+        run: |
+          body=$(curl -sS --max-time 30 --retry 3 --retry-delay 20 \
+                   --retry-all-errors \
+                   -A 'cleocuts-ops-watch (GitHub Actions)' \
+                   "${CLEO_API%/}/status") || body="no answer"
+          echo "$body"
+          case "$body" in *'"ALL_OK"'*) exit 0 ;; esac
+          echo "::error title=The server reports something::$body. What to do per code: OPERATIONS.md, /status-Codes."
+          exit 1

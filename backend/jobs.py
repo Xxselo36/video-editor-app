@@ -1169,6 +1169,20 @@ def job_to_dict(job: Job) -> dict[str, Any]:
     return d
 
 
+# The editor's big fields: left out of list_by_owner(summary=True) and, but
+# for the three GET /admin/costs needs, of scan(). They are nearly all of a
+# project: one of ten minutes takes 1.3 MB of memory, 33 KB without them.
+SUMMARY_DROP = ("settings", "subtitles", "segments", "cut_ranges",
+                "scene_events", "cut_suggestions", "preview_segments",
+                "edited_phrases",
+                "audio_levels", "audio_warnings", "costs", "doc",
+                "audio_loudness", "render_doc", "export_captions")
+SCAN_DROP = tuple(k for k in SUMMARY_DROP
+                  if k not in ("settings", "segments", "costs"))
+# How many projects one query of scan() reads.
+SCAN_ROWS = 200
+
+
 def _list_key(job: Job) -> tuple[bool, float, str]:
     """Sort key of list_by_owner, newest first when reversed: by
     created_at, legacy jobs (created_at 0) last, ties by id."""
@@ -1798,19 +1812,78 @@ class JobStore:
             self._conn.execute("DELETE FROM spend")
             self._conn.commit()
 
-    def list_all(self) -> list[Job]:
-        """Return every job in the store (unfiltered)."""
+    # ── through many projects ──
+    # Read whole they take about 2 MB each, 3,700 of them all the memory the
+    # container has (measured Dec 2026). So whoever goes through all, or all
+    # of a status, takes them one by one (each), without their big fields
+    # (scan) or asks for ids. list_all and list_by_status are for the tests.
+
+    def _rows(self, drop: Iterable[str] = ()) -> Iterator[Job]:
+        """Every job that can be read, oldest row first, one in memory at a
+        time (and the lock free in between); the fields in `drop` stay at
+        their defaults."""
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT data FROM jobs"
-            ).fetchall()
-        jobs: list[Job] = []
-        for r in rows:
+            ids = [r["id"] for r in self._conn.execute(
+                "SELECT id FROM jobs ORDER BY rowid").fetchall()]
+        for job_id in ids:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT data FROM jobs WHERE id = ?", (job_id,)
+                ).fetchone()
+            if row is None:
+                continue
             try:
-                jobs.append(self._deserialize(r["data"]))
+                d = json.loads(row["data"])
+                for k in drop:
+                    d.pop(k, None)
+                job = job_from_dict(d)
             except Exception:
                 continue
-        return jobs
+            yield job
+
+    def each(self, *statuses: str,
+             error: str | None = None) -> Iterator[Job]:
+        """The jobs in one of `statuses` (none given: all of them), with
+        job.error == `error` if given, one after the other. Each is read
+        when its turn comes: one that is gone or changed by then is left
+        out."""
+        for job in self._rows():
+            if ((not statuses or job.status in statuses)
+                    and (error is None or job.error == error)):
+                yield job
+
+    def job_ids(self, *statuses: str, error: str | None = None) -> list[str]:
+        """The ids of those jobs."""
+        return [j.id for j in self.each(*statuses, error=error)]
+
+    def scan(self) -> Iterator[Job]:
+        """Every job without its transcript and captions (SCAN_DROP), for
+        what looks at all of them. Not to be written back."""
+        return self._rows(SCAN_DROP)
+
+    def spec_running_ids(self) -> list[str]:
+        """The jobs whose speculative render is noted as running
+        (main._settle_stale_specs). A row SQLite can't read as JSON (Python
+        writes NaN) is among them: the caller looks at the job."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM jobs WHERE CASE WHEN json_valid(data) THEN "
+                "json_extract(data, '$.spec.status') = 'running' "
+                "ELSE 1 END").fetchall()
+        return [r["id"] for r in rows]
+
+    def count_by_owner(self, owner_ids: Iterable[str]) -> dict[str, int]:
+        """How many jobs each of these accounts has (none: left out)."""
+        wanted = set(owner_ids)
+        out: dict[str, int] = {}
+        for job in self._rows(SUMMARY_DROP) if wanted else ():
+            if job.owner_id in wanted:
+                out[job.owner_id] = out.get(job.owner_id, 0) + 1
+        return out
+
+    def list_all(self) -> list[Job]:
+        """Every job in the store at once (tests)."""
+        return list(self.each())
 
     def list_by_owner(self, owner_id: str, limit: int | None = None,
                       before: tuple[float, str] | None = None,
@@ -1818,9 +1891,9 @@ class JobStore:
         """Jobs of one account (GET /jobs). With `limit` / `before` (the
         (created_at, id) of the last job of the previous page): newest
         first by created_at (legacy jobs without one last), keyset-paged.
-        `summary` lets a store leave out the big editor fields (Postgres
-        does; SQLite returns whole jobs anyway)."""
-        rows = [j for j in self.list_all() if j.owner_id == owner_id]
+        `summary`: without the big editor fields (SUMMARY_DROP)."""
+        rows = [j for j in self._rows(SUMMARY_DROP if summary else ())
+                if j.owner_id == owner_id]
         for job in rows:
             if job.status in RUNNING_STATUSES:
                 self._with_position(job)
@@ -1834,33 +1907,32 @@ class JobStore:
 
     def list_by_status(self, *statuses: str,
                        error: str | None = None) -> list[Job]:
-        """Jobs in one of `statuses` (and with job.error == `error`, if
-        given) — the boot scans."""
-        return [j for j in self.list_all() if j.status in statuses
-                and (error is None or j.error == error)]
+        """each(), all of them at once (tests)."""
+        return list(self.each(*statuses, error=error))
 
-    def retention_candidates(self, before: float | None) -> list[Job]:
-        """Jobs the retention sweep has to look at: not running, and idle
-        since before `before` (None: none by age) or without updated_at
-        (legacy, to be stamped). The sweep checks each job's own
-        expires_at()."""
-        return [j for j in self.list_all()
+    def retention_candidates(self, before: float | None) -> Iterator[Job]:
+        """Jobs the retention sweep has to look at, one after the other
+        (each): not running, and idle since before `before` (None: none by
+        age) or without updated_at (legacy, to be stamped). The sweep
+        checks each job's own expires_at()."""
+        return (j for j in self._rows()
                 if j.status not in RUNNING_STATUSES
                 and (not j.updated_at
-                     or (before is not None and j.updated_at < before))]
+                     or (before is not None and j.updated_at < before)))
 
     def storage_candidates(self, before: float) -> list[str]:
         """Ids of the jobs the storage rule's sweep has to look at: not
         running, and uploaded before `before` (or without an upload time),
         or one whose promise isn't noted yet (Job.promised_until)."""
-        return [j.id for j in self.list_all()
+        return [j.id for j in self._rows(SUMMARY_DROP)
                 if j.status not in RUNNING_STATUSES
                 and (not j.created_at or j.created_at < before
                      or j.promised_until is None)]
 
     def input_paths(self) -> set[str]:
         """input_path of every job that still has one (uploads in use)."""
-        return {j.input_path for j in self.list_all() if j.input_path}
+        return {j.input_path for j in self._rows(SUMMARY_DROP)
+                if j.input_path}
 
     def mark_stuck_as_error(
         self,
@@ -1881,7 +1953,7 @@ class JobStore:
         Returns the number of jobs that got marked.
         """
         marked = 0
-        for job in self.list_all():
+        for job in self._rows():
             src_ok = job.has_mezz()
             if job.status in ("processing", "pending"):
                 if still_exporting(job, exports_idle_s):
@@ -1925,6 +1997,15 @@ class _Rollback(Exception):
 _NOT_A_CLAIM_SQLITE = (
     "AND coalesce(json_extract(json_extract(data, '$.settings'), "
     "'$._accepting'), 0) IS NOT 1")
+
+
+# The columns of a task without taskq.PAYLOAD_BULK. (A payload with a NaN —
+# accounts off, as the browser sent it — is no JSON to SQLite: whole.)
+_TASK_COLS = ", ".join(
+    "CASE WHEN json_valid(payload) THEN json_remove(payload, "
+    + ", ".join(f"'$.{k}'" for k in taskq.PAYLOAD_BULK)
+    + ") ELSE payload END AS payload" if c == "payload" else c
+    for c in taskq.TASK_COLUMNS)
 
 
 class SqliteTaskStore:
@@ -2078,6 +2159,19 @@ class SqliteTaskStore:
                 "'dispatching', 'running')").fetchone()
         return int(user), int(queued or 0), int(active or 0)
 
+    def exports_of(self, owner_id: str) -> list[tuple[str, int]]:
+        """(job id, generation) of an account's exports running or waiting
+        now: its jobs in work with a timeline (an analysis has none yet).
+        From the jobs, so it holds without the task queue too."""
+        with self._s._lock:
+            rows = self._s._conn.execute(
+                "SELECT id, json_extract(data, '$.render_gen') FROM jobs "
+                "WHERE json_extract(data, '$.owner_id') = ? AND "
+                "json_extract(data, '$.status') = 'processing' AND "
+                "coalesce(json_extract(data, '$.segments'), '') NOT IN "
+                "('', '[]', 'null')", (owner_id,)).fetchall()
+        return [(r[0], int(r[1] or 0)) for r in rows]
+
     # ── dispatcher ───────────────────────────────────────────────────
 
     def counts(self, kind: str) -> tuple[int, int]:
@@ -2107,21 +2201,44 @@ class SqliteTaskStore:
         """Ingest tasks with a stored Modal call nobody waits for: the
         lease ran out, or settled (not succeeded) after settled_since."""
         return self._tasks(
-            "SELECT * FROM tasks WHERE kind = 'ingest' AND modal_call_id "
-            "LIKE 'fc-%' AND ((state IN ('dispatching', 'running') AND "
-            "locked_until < ?) OR (state IN ('failed', 'dead', "
-            "'cancelled') AND coalesce(finished_at, updated_at) > ?)) "
-            "ORDER BY id", [now, settled_since])
+            f"SELECT {_TASK_COLS} FROM tasks WHERE kind = 'ingest' AND "
+            "modal_call_id LIKE 'fc-%' AND ((state IN ('dispatching', "
+            "'running') AND locked_until < ?) OR (state IN ('failed', "
+            "'dead', 'cancelled') AND coalesce(finished_at, updated_at) > "
+            "?)) ORDER BY id", [now, settled_since])
 
-    def queued(self, kind: str | None = None, limit: int | None = None
-               ) -> list[taskq.Task]:
-        """Queued tasks in dispatch order (per kind: sort_at, id)."""
-        sql = "SELECT * FROM tasks WHERE state = 'queued'"
+    def waiting(self) -> list[tuple[str, str]]:
+        """(job_id, kind) of the queued tasks, per kind in dispatch order:
+        the whole line, read every second (Leader.update_positions)."""
+        with self._s._lock:
+            rows = self._s._conn.execute(
+                "SELECT job_id, kind FROM tasks WHERE state = 'queued' "
+                "ORDER BY kind, " + taskq.dispatch_order()).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
+    def oldest_queued(self, kind: str) -> float | None:
+        """When the queued task of `kind` that waits longest was made."""
+        return self._one("SELECT min(created_at) FROM tasks WHERE "
+                         "state = 'queued' AND kind = ?", (kind,))
+
+    def queued(self, kind: str | None = None, limit: int | None = None,
+               due: bool = False, probe: bool = False,
+               created_before: float | None = None) -> list[taskq.Task]:
+        """Queued tasks in dispatch order (per kind: taskq.dispatch_order);
+        `due`: only those that may go now (run_after); `created_before`: as
+        claim_for_dispatch, or the first of them may be one it won't take."""
+        sql = f"SELECT {_TASK_COLS} FROM tasks WHERE state = 'queued'"
         args: list[Any] = []
         if kind is not None:
             sql += " AND kind = ?"
             args.append(kind)
-        sql += " ORDER BY kind, sort_at, id"
+        if due:
+            sql += " AND run_after <= ?"
+            args.append(time.time())
+        if created_before is not None:
+            sql += " AND created_at <= ?"
+            args.append(created_before)
+        sql += " ORDER BY kind, " + taskq.dispatch_order(probe)
         if limit is not None:
             sql += " LIMIT ?"
             args.append(int(limit))
@@ -2130,10 +2247,11 @@ class SqliteTaskStore:
     def claim_for_dispatch(self, kind: str, limit: int, leader_id: str,
                            lease_s: float, executor: str, *,
                            created_before: float | None = None,
-                           ids: list[int] | None = None
+                           ids: list[int] | None = None, probe: bool = False
                            ) -> list[taskq.Task]:
         """Take up to `limit` queued tasks of `kind` that are due, in
-        order (only those of `ids`, when given): state dispatching,
+        order (only those of `ids`, when given; `probe`: as queued()):
+        state dispatching,
         attempts + 1 (the fencing token), a start lease of lease_s;
         ingest tasks count against the Groq window from now
         (started_at)."""
@@ -2150,7 +2268,7 @@ class SqliteTaskStore:
             if ids is not None:
                 sql += f" AND id IN ({','.join('?' for _ in ids)})"
                 args += [int(i) for i in ids]
-            sql += " ORDER BY sort_at, id LIMIT ?"
+            sql += f" ORDER BY {taskq.dispatch_order(probe)} LIMIT ?"
             args.append(int(limit))
             ids = [r[0] for r in conn.execute(sql, args).fetchall()]
             for task_id in ids:
@@ -2165,9 +2283,16 @@ class SqliteTaskStore:
                 return []
             marks = ",".join("?" for _ in ids)
             rows = conn.execute(
-                f"SELECT * FROM tasks WHERE id IN ({marks}) "
+                f"SELECT {_TASK_COLS} FROM tasks WHERE id IN ({marks}) "
                 "ORDER BY sort_at, id", ids).fetchall()
         return [taskq.task_from_row(dict(r)) for r in rows]
+
+    def under_way(self, task_id: int, attempt: int) -> bool:
+        """This attempt was handed out and its outcome isn't settled yet."""
+        return self._one(
+            "SELECT 1 FROM tasks WHERE id = ? AND attempts = ? AND "
+            "state <> 'queued' AND finalized_at IS NULL",
+            (task_id, attempt)) is not None
 
     def mark_spawned(self, task_id: int, attempt: int, call_id: str) -> bool:
         with self._tx() as conn:
@@ -2190,7 +2315,7 @@ class SqliteTaskStore:
                      lease_s: float) -> taskq.Task | None:
         """running, leased to `call_id` — only while attempts == attempt
         (dispatching, or running: a rerun of the same attempt). None:
-        fenced out."""
+        fenced out. The one read with the whole payload."""
         now = time.time()
         with self._tx() as conn:
             cur = conn.execute(
@@ -2285,12 +2410,14 @@ class SqliteTaskStore:
         """Dispatched or running tasks whose lease ran out."""
         now = time.time() if now is None else now
         return self._tasks(
-            "SELECT * FROM tasks WHERE state IN ('dispatching', 'running') "
-            "AND locked_until < ? ORDER BY locked_until", (now,))
+            f"SELECT {_TASK_COLS} FROM tasks WHERE state IN ('dispatching', "
+            "'running') AND locked_until < ? ORDER BY locked_until", (now,))
 
     def requeue(self, task_id: int, *, expect_states: tuple[str, ...],
                 attempts: int, delay_s: float = 0.0, free: bool = False,
-                provider_wait: bool = False, error_code: str | None = None,
+                provider_wait: bool = False,
+                wait_since: float | None = None, unstarted: bool = False,
+                error_code: str | None = None,
                 last_error: str | None = None,
                 expired_before: float | None = None,
                 dead: bool = False) -> str | None:
@@ -2302,12 +2429,16 @@ class SqliteTaskStore:
         with dead=True (error_code / last_error as given). `free`: the
         attempt doesn't count (max_attempts + 1: a provider wait, a
         spawn that never ran, a shutdown); `provider_wait` also counts
-        the wait. Never lowers attempts (the fencing token). Returns
-        "queued", "dead" or None (changed meanwhile)."""
+        the wait, the first one as begun at `wait_since` (default now);
+        `unstarted`: its work never began, so it no longer
+        counts against the Groq window (groq_window_s). Never lowers
+        attempts (the fencing token). Returns "queued", "dead" or None
+        (changed meanwhile)."""
         now = time.time()
         with self._tx() as conn:
-            row = conn.execute("SELECT * FROM tasks WHERE id = ?",
-                               (task_id,)).fetchone()
+            row = conn.execute(
+                f"SELECT {_TASK_COLS} FROM tasks WHERE id = ?",
+                (task_id,)).fetchone()
             if row is None:
                 return None
             t = taskq.task_from_row(dict(row))
@@ -2337,6 +2468,7 @@ class SqliteTaskStore:
                     "provider_waits = provider_waits + ?, "
                     "first_wait_at = CASE WHEN ? THEN coalesce("
                     "first_wait_at, ?) ELSE first_wait_at END, "
+                    "started_at = CASE WHEN ? THEN NULL ELSE started_at END, "
                     "locked_by = NULL, locked_until = NULL, "
                     "heartbeat_at = NULL, modal_call_id = NULL, "
                     "finished_at = NULL, result = NULL, error_code = ?, "
@@ -2344,7 +2476,9 @@ class SqliteTaskStore:
                     "WHERE id = ?",
                     (now + max(0.0, delay_s), 1 if free else 0,
                      1 if provider_wait else 0, 1 if provider_wait else 0,
-                     now, code, (text or "")[:2000] or None, now, task_id))
+                     now if wait_since is None else wait_since,
+                     1 if unstarted else 0, code,
+                     (text or "")[:2000] or None, now, task_id))
                 new_state = "queued"
         if new_state == "queued":
             self.notify(t.kind)
@@ -2352,36 +2486,19 @@ class SqliteTaskStore:
             taskq.wake_finalizer()
         return new_state
 
-    def expire_held(self, kind: str, older_than: float, error_code: str,
-                    message: str) -> list[taskq.Task]:
-        """Queued tasks of `kind` waiting since before `older_than`
-        (their first provider wait, else their creation) → dead."""
-        now = time.time()
-        with self._tx() as conn:
-            rows = conn.execute(
-                "SELECT id FROM tasks WHERE state = 'queued' AND kind = ? "
-                "AND coalesce(first_wait_at, created_at) < ?",
-                (kind, older_than)).fetchall()
-            ids = [r[0] for r in rows]
-            for task_id in ids:
-                conn.execute(
-                    "UPDATE tasks SET state = 'dead', finished_at = ?, "
-                    "error_code = ?, last_error = ?, retryable = 0, "
-                    "updated_at = ? WHERE id = ? AND state = 'queued'",
-                    (now, error_code, message[:2000], now, task_id))
-            if not ids:
-                return []
-            marks = ",".join("?" for _ in ids)
-            out = conn.execute(f"SELECT * FROM tasks WHERE id IN ({marks})",
-                               ids).fetchall()
-        taskq.wake_finalizer()
-        return [taskq.task_from_row(dict(r)) for r in out]
+    def held(self, kind: str, older_than: float) -> list[taskq.Task]:
+        """Queued tasks of `kind` waiting since before `older_than`: since
+        a provider first refused them, else since their upload."""
+        return self._tasks(
+            f"SELECT {_TASK_COLS} FROM tasks WHERE state = 'queued' AND "
+            "kind = ? AND coalesce(first_wait_at, created_at) < ? "
+            "ORDER BY id", (kind, older_than))
 
     def unfinalized(self, limit: int = 50) -> list[taskq.Task]:
         """Terminal tasks the finalizer hasn't settled, oldest first."""
         return self._tasks(
-            "SELECT * FROM tasks WHERE finalized_at IS NULL AND state IN "
-            "('succeeded', 'failed', 'dead', 'cancelled') "
+            f"SELECT {_TASK_COLS} FROM tasks WHERE finalized_at IS NULL AND "
+            "state IN ('succeeded', 'failed', 'dead', 'cancelled') "
             "ORDER BY finished_at, id LIMIT ?", (int(limit),))
 
     def mark_finalized(self, task_id: int,
@@ -2445,17 +2562,18 @@ class SqliteTaskStore:
     # ── lookups ──────────────────────────────────────────────────────
 
     def get(self, task_id: int) -> taskq.Task | None:
-        rows = self._tasks("SELECT * FROM tasks WHERE id = ?", (task_id,))
+        rows = self._tasks(f"SELECT {_TASK_COLS} FROM tasks WHERE id = ?",
+                           (task_id,))
         return rows[0] if rows else None
 
     def for_job(self, job_id: str) -> list[taskq.Task]:
-        return self._tasks("SELECT * FROM tasks WHERE job_id = ? ORDER BY id",
-                           (job_id,))
+        return self._tasks(f"SELECT {_TASK_COLS} FROM tasks WHERE "
+                           "job_id = ? ORDER BY id", (job_id,))
 
     def active_task(self, job_id: str, kind: str | None = None
                     ) -> taskq.Task | None:
-        sql = ("SELECT * FROM tasks WHERE job_id = ? AND state IN "
-               "('queued', 'dispatching', 'running')")
+        sql = (f"SELECT {_TASK_COLS} FROM tasks WHERE job_id = ? AND state "
+               "IN ('queued', 'dispatching', 'running')")
         args: list[Any] = [job_id]
         if kind is not None:
             sql += " AND kind = ?"

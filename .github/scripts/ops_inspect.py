@@ -32,9 +32,17 @@ _CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 # An exception's class name, as the report gives errors (TimeoutError).
 _EXC = re.compile(r"^[A-Z][A-Za-z0-9]{0,63}$")
 # The fields of a refusal that are printed ("who" never is).
-REFUSAL_COLUMNS = ("age_s", "where", "code", "status", "size_gb", "seconds",
-                   "free_gb", "reserved_gb", "need_gb", "n_upload",
+REFUSAL_COLUMNS = ("age_s", "where", "code", "cause", "status", "size_gb",
+                   "seconds", "free_gb", "reserved_gb", "need_gb", "n_upload",
                    "n_analyze", "n_render")
+# Two causes answer server_busy (None: recorded before the cause was).
+BUSY = {
+    "queue": "QUEUE: {} refusal(s) server_busy (CLEO_MAX_QUEUE).",
+    "sign_in": "SIGN-IN: {} refusal(s) server_busy: the sign-in service "
+               "could not confirm an address (its key: above). Not the "
+               "queue.",
+    None: "BUSY: {} refusal(s) server_busy without a cause (older): the "
+          "queue was full, or an address could not be confirmed."}
 # Whom a limit holds, where not every caller (the report's limit_scope;
 # this for a backend from before it).
 LIMIT_SCOPE = {"CLEO_MAX_ACTIVE_PER_USER": "signed_in_only"}
@@ -185,9 +193,9 @@ def diagnose(c: dict) -> list[str]:
     if codes.get("too_many_uploads"):
         out.append(f"RATE: {codes['too_many_uploads']} refusal(s) "
                    "too_many_uploads (CLEO_UPLOAD_INITS_PER_HOUR).")
-    if codes.get("server_busy"):
-        out.append(f"QUEUE: {codes['server_busy']} refusal(s) server_busy "
-                   "(CLEO_MAX_QUEUE).")
+    busy = [r.get("cause") for r in recent if r.get("code") == "server_busy"]
+    out += [text.format(busy.count(cause)) for cause, text in BUSY.items()
+            if cause in busy]
     if codes.get("beta_full_today"):
         out.append(f"SPEND CAP: {codes['beta_full_today']} refusal(s) "
                    "beta_full_today (CLEO_SPEND_CAP_USD_PER_DAY reached).")

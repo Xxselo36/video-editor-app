@@ -25,11 +25,12 @@ the breaker holds back only from twice its level.
 
 What is counted: the spend ledger by account (backend/jobs.py, table
 spend: costs.tracking books each paid stage's provider USD — Groq,
-Claude, Modal — when the stage ends, under the job's owner at its
-start). Railway's estimate never counts towards a limit; the cost tests'
-own bookings (jobs tagged _cost_test) never count at all. The ledger
-lags one stage: what already runs is never stopped, so an account passes
-a budget by at most the work it has in flight.
+Claude, Modal, the data that leaves Modal too — when the stage ends,
+under the job's owner at its start). Railway's estimate never counts
+towards a limit; the cost tests' own bookings (jobs tagged _cost_test)
+never count at all. The ledger lags one stage: what already runs is
+never stopped, so an account passes a budget by at most the work it has
+in flight.
 
 The per-account budgets (D6, invisible fair use): an account's
 allowance is M minutes a month (access.allowance_minutes: its plan's,
@@ -54,10 +55,11 @@ the plain rolling windows, which nothing bounds: at most
 CLEO_GUARD_DAY_CEILING (1.4) × B1 in any 24 h and
 CLEO_GUARD_MONTH_CEILING (1.15) × B30 in any 30 days — 31.50 and 51.75
 USD for a beta account (0 or below: that ceiling off; between 0 and 1:
-1). At the heavy-but-honest rate (1.52 USD per 30 minutes) a grant
-month's 300 minutes on its last day and the next one's on its first are
-30.40 USD, three grant months within 30 days 45.60 USD: under the
-ceilings. Three addresses at their day ceiling on a shared renewal day
+1). At the heavy-but-honest rate (1.52 USD per 30 minutes; what such a
+video really costs, Modal's data included, is less: test_cost_guard) a
+grant month's 300 minutes on its last day and the next one's on its
+first are 30.40 USD, three grant months within 30 days 45.60 USD: under
+the ceilings. Three addresses at their day ceiling on a shared renewal day
 cause 94.50 USD (and what they have in flight), under the breaker; four
 could reach it. Without a grant nothing bounds the windows, so the
 budgets come first and the ceilings never bind. At a budget or a
@@ -72,9 +74,10 @@ factors of their own: CLEO_GUARD_DAY_FACTOR_PAID (1.1) and
 CLEO_GUARD_MONTH_FACTOR_PAID (2.2). A customer may use all minutes of a
 month, with three exports a video, in one day, and the next month's right
 after it: whoever sells that must not stop it. The dearest honest footage
-costs 0.110 USD a minute, so one paid month is 1.1 × M × 0.10 (Starter
-9.90, Pro 26.40, Studio 69.30 USD) and any 30 days hold two of them at
-most (the price of both was paid). From the first renewal on the paid
+costs 0.110 USD a minute (0.104 by what this ledger counts, 0.015 of it
+Modal's data), so one paid month is 1.1 × M × 0.10 (Starter 9.90, Pro
+26.40, Studio 69.30 USD) and any 30 days hold two of them at most (the
+price of both was paid). From the first renewal on the paid
 months bound the windows as a grant's do, and the ceilings of these
 minutes are wider: two paid months in 24 h (the last day of one, the first
 of the next) and three in 30 days across a February. An account with a

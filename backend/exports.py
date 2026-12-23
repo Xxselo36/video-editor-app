@@ -80,8 +80,11 @@ def max_renders_per_user() -> int:
 
 def max_render_queue() -> int:
     """CLEO_MAX_RENDER_QUEUE: exports that may wait for a render slot
-    (default 50, 0 = no cap)."""
-    return max(0, int(_env_num("CLEO_MAX_RENDER_QUEUE", 50)))
+    (default 200, 0 = no cap). Without the task queue 50: there each one
+    waits in a thread of this process, its captions in memory."""
+    from backend import taskq
+    return max(0, int(_env_num("CLEO_MAX_RENDER_QUEUE",
+                               200 if taskq.enabled() else 50)))
 
 
 # Starts per video in 24 h beyond the ones its export limit allows.
