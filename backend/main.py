@@ -2828,7 +2828,7 @@ def public_config() -> dict[str, Any]:
             # Sources within this rule (backend/length_cap.py): the short
             # side at most max_short_side px, the frame rate rounded to a
             # whole number at most max_fps; their cap
-            # (CLEO_MAX_MINUTES_LIGHT, by default the heavy one). Send the
+            # (CLEO_MAX_MINUTES_LIGHT, 60 minutes by default). Send the
             # reading with the upload start (width, height, fps), or the
             # server judges the upload heavy before POST /jobs probes it.
             "light": {

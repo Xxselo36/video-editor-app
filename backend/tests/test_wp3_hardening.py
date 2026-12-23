@@ -80,12 +80,14 @@ def _refused(job_id, code):
 
 def test_headerless_upload_is_capped_without_billing(client, headerless):
     """Auth / billing off (the repro): the job is accepted, the worker
-    measures its copy before transcribing and refuses 45 minutes."""
+    measures its copy before transcribing and refuses 45 minutes (of a
+    picture nobody can read: the heavy cap)."""
     r = _post(client, key=ANON_KEY)
     assert r.status_code == 200, r.text
     job = store.get(r.json()["job_id"])
     assert job.settings == {"_measure_length": True,
-                            "_max_seconds": 30 * 60 + 1}
+                            "_class_undecided": True,
+                            "_max_seconds": 60 * 60 + 1}
     headerless.seconds = 45 * 60
     M._run_analyze_inner(job.id)
     got = _refused(job.id, "video_too_long")

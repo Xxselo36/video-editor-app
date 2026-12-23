@@ -19,9 +19,11 @@ Two classes of source, by what the analysis costs per minute:
          source whose size or frame rate isn't known.
 
 CLEO_MAX_MINUTES (default 30) caps heavy sources, CLEO_MAX_MINUTES_LIGHT
-light ones; its default is CLEO_MAX_MINUTES, so nothing changes until it
-is set. <= 0: no cap for that class. As before, one second of slack for
-how containers and browsers round a length.
+light ones (default 60, what every plan promises:
+backend/contract_texts.py). A CLEO_MAX_MINUTES below its default is a
+brake and holds for light sources too, unless theirs is set as well.
+<= 0: no cap for that class. As before, one second of slack for how
+containers and browsers round a length.
 
 Who decides the class: POST /jobs, from the header probe of the upload
 itself (ffprobe: the video streams' width, height and frame rates), and
@@ -54,6 +56,9 @@ from typing import Any
 
 LIGHT_MAX_SHORT_SIDE = 1080
 LIGHT_MAX_FPS = 30
+# The caps in minutes while their variables are unset.
+HEAVY_MINUTES = 30.0
+LIGHT_MINUTES = 60.0
 # The job settings key POST /jobs sets for a light source.
 LIGHT_KEY = "_light"
 # ... and for a source whose class its header probe couldn't read (the
@@ -94,13 +99,16 @@ def _env_float(name: str, default: float) -> float:
 def heavy_minutes() -> float:
     """CLEO_MAX_MINUTES (default 30): the cap of heavy sources and of
     every source whose picture isn't known."""
-    return _env_float("CLEO_MAX_MINUTES", 30)
+    return _env_float("CLEO_MAX_MINUTES", HEAVY_MINUTES)
 
 
 def light_minutes() -> float:
-    """CLEO_MAX_MINUTES_LIGHT: the cap of light sources (default: the
-    heavy cap)."""
-    return _env_float("CLEO_MAX_MINUTES_LIGHT", heavy_minutes())
+    """CLEO_MAX_MINUTES_LIGHT (default 60): the cap of light sources.
+    Unset, it is never under the heavy cap, and a heavy cap under its
+    default (a brake) or none at all holds for both."""
+    heavy = heavy_minutes()
+    usual = max(LIGHT_MINUTES, heavy) if heavy >= HEAVY_MINUTES else heavy
+    return _env_float("CLEO_MAX_MINUTES_LIGHT", usual)
 
 
 def minutes(light: bool = False) -> float:

@@ -99,10 +99,10 @@ async function seedResume(page: Page, name: string, source: "picker" | "any" = "
 test("the defaults are preselected; Let’s go creates the job with them @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const posts = await watchJobPosts(page);
-  // The card's one caption names the length limit (Dec 2026: no formats
+  // The card's one caption names the length limits (Dec 2026: no formats
   // and no size cap any more; a file over the cap is refused with it,
   // below), its legal line the terms and the privacy notice.
-  await expect(page.getByTestId("start-limits")).toHaveText("up to 30 min");
+  await expect(page.getByTestId("start-limits")).toHaveText("1080p at 30 fps: up to 60 min otherwise up to 30 min");
   await expect(page.getByTestId("upload-privacy")).toHaveText("Privacy");
 
   await chooseFile(page, { name: "eins.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
@@ -702,6 +702,14 @@ test("New video's quiet links take a tap a little beyond their words (24 px or m
 });
 
 test("New video's one caption: the length limit (none without one), on desktop after or drop it here @editor-v2", async ({ page, isMobile }) => {
+  // (One limit for every format: two are upload-hints.spec's.)
+  let limit: number | null = 1800;
+  await page.route(`${API}/config`, async (route) => {
+    const r = await route.fetch();
+    const body = (await r.json()) as { limits: { max_seconds: number | null; light: { max_seconds: number | null } } };
+    body.limits.max_seconds = body.limits.light.max_seconds = limit;
+    await route.fulfill({ response: r, json: body });
+  });
   await openWithStorage(page, "/app/new");
   const caption = page.getByTestId("start-caption");
   // What it shows (its spaces plain), and how many dots between its parts:
@@ -719,12 +727,7 @@ test("New video's one caption: the length limit (none without one), on desktop a
   expect(await dots()).toBe(isMobile ? 0 : 1);
   // No length limit: no caption on a phone, "or drop it here" on desktop;
   // the card's button is still described by the terms.
-  await page.route(`${API}/config`, async (route) => {
-    const r = await route.fetch();
-    const body = (await r.json()) as { limits: { max_seconds: number | null } };
-    body.limits.max_seconds = null;
-    await route.fulfill({ response: r, json: body });
-  });
+  limit = null;
   await page.reload();
   await expect(page.getByTestId("upload-dropzone")).toBeVisible();
   await expect(page.getByTestId("start-limits")).toHaveCount(0);

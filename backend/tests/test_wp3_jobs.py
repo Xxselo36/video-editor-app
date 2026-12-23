@@ -120,7 +120,8 @@ def test_client_duration_when_the_header_has_none(client, enforce, bearer,
 def test_no_duration_at_all(client, enforce, bearer, upload):
     """Neither the header nor the browser knows the length (streamed
     WebM): accepted uncharged — the analysis worker measures and charges
-    it (test_wp3_hardening.py)."""
+    it (test_wp3_hardening.py). Nor its picture, so the looser cap holds
+    until then (test_length_cap.py)."""
     add_sub(plan="pro", period_start=time.time() - 60)
     upload.seconds = None
     r = _post(client, bearer())
@@ -128,7 +129,8 @@ def test_no_duration_at_all(client, enforce, bearer, upload):
     job = store.get(r.json()["job_id"])
     assert accounts.get_usage(job.id) is None
     assert job.settings == {"_measure_length": True, "_charge": "enforce",
-                            "_max_seconds": 30 * 60 + 1}
+                            "_class_undecided": True,
+                            "_max_seconds": 60 * 60 + 1}
     assert storage.head(KEY) == 10          # kept for the worker
 
 
