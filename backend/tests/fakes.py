@@ -290,6 +290,8 @@ class FakeStripe:
         item.update(current_period_start=end,
                     current_period_end=_next_month(
                         end, sub["billing_cycle_anchor"]))
+        if sub["status"] == "trialing":      # it ended with this period
+            sub["status"] = "active"
         if not paid:
             sub["status"] = "past_due"
         return self._bill(sub, "subscription_cycle", paid=paid)
@@ -624,7 +626,10 @@ class FakeStripe:
             sub.update(cancel_at=at, cancel_at_period_end=False)
         if "trial_end" in params:
             end = int(params["trial_end"])
-            sub.update(trial_end=end, billing_cycle_anchor=end)
+            sub.update(trial_end=end, billing_cycle_anchor=end,
+                       status="trialing" if end > time.time() else "active")
+            if sub["cancel_at_period_end"]:
+                sub["cancel_at"] = end
             item.update(current_period_start=int(time.time()),
                         current_period_end=end)
         price = ((params.get("items") or {}).get("0") or {}).get("price")

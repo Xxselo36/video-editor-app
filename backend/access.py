@@ -60,6 +60,7 @@ backend/admin_api.py code against:
                                "signed in, no access" (D3)
   identity_unknown(user_id)    wanted, but never read yet (Clerk fails)
   allowance_minutes(user_id)   the cost guard's monthly minutes M (D6)
+  paid_minutes(user_id)        and how many of them are paid for
   budget_scope(user_id)        whose spend those budgets count (the
                                accounts of one beta grant share them)
   key_accounts(email_norm)     the accounts verified with one address
@@ -517,7 +518,44 @@ def allowance_minutes(user_id: str) -> float | None:
         if ent.beta is not None:
             minutes += ent.beta.minutes
         return float(minutes)
-    return 0.0 if gate() == "on" else accounts.beta_minutes()
+    ended = _ended_minutes(user_id)
+    return ended if gate() == "on" else max(ended, accounts.beta_minutes())
+
+
+# How long the videos of an ended contract can still be exported at most:
+# 30 days from the upload, and 30 more after the end (texts-rules.md 7,
+# no. 3).
+_FINISH_DAYS = 60
+
+
+def _ended_minutes(user_id: str) -> float:
+    """The minutes of the plan an ended contract had last, while its videos
+    may still be finished (check_video): their exports were paid with the
+    upload, and without an allowance the guard would hold them to nothing
+    at all or refuse them. 0 when the paid month was undone (withdrawn,
+    refunded), and always while billing is off."""
+    if not billing.enabled():
+        return 0.0
+    last = accounts.last_contract(user_id)
+    if (last is None or last["ended_at"] is None
+            or last["end_reason"] in contracts.UNDONE
+            or time.time() - last["ended_at"] > _FINISH_DAYS * 86400):
+        return 0.0
+    return accounts.PLAN_MINUTES.get(last["plan"] or "", 0.0)
+
+
+def paid_minutes(user_id: str) -> float:
+    """The part of allowance_minutes that is paid for (a subscription's; no
+    comp plan, no beta grant): the cost guard holds it to factors of its
+    own (backend/guard.py day_factor_paid)."""
+    if user_id == SERVICE_USER.id or is_owner_id(user_id):
+        return 0.0
+    ent = accounts.entitlement(user_id)
+    if ent is None:
+        return _ended_minutes(user_id)
+    if ent.unlimited or ent.source != "subscription" or not ent.plan:
+        return 0.0
+    return float(accounts.PLAN_MINUTES.get(ent.plan, 0.0))
 
 
 @dataclass(frozen=True)

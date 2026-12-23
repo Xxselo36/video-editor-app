@@ -495,7 +495,9 @@ def test_reset_hooks_of_the_phase2_modules(monkeypatch):
         "backend.identity", "backend.access", "backend.guard",
         "backend.admin_api",
         # phase 3: the senders' limits, the lines said once
-        "backend.contract_deps", "backend.mailer"}
+        "backend.contract_deps", "backend.mailer",
+        # and when the settings at Stripe were looked at
+        "backend.stripe_setup"}
 
 
 def test_beta_rows_are_gone_in_the_next_test_1():

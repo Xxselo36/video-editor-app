@@ -330,6 +330,7 @@ _FEATURE_ENV = (
     "CLEO_OPERATOR_HOURS", "CLEO_OPERATOR_EMAIL", "CLEO_SALE_PAUSED",
     "CLEO_REORDER_PAUSE_DAYS", "CLEO_CHECKOUT_TERMS_BOX",
     "CLEO_CONTRACT_NOTICE_TO", "CLEO_GUARD_DAY_FACTOR_PAID",
+    "CLEO_GUARD_MONTH_FACTOR_PAID",
 )
 
 # Phase 2 modules that keep state in the process (identity lookups and
@@ -339,7 +340,7 @@ _FEATURE_ENV = (
 # file.
 _RESETTABLE = ("backend.identity", "backend.access", "backend.guard",
                "backend.admin_api", "backend.contract_deps",
-               "backend.mailer")
+               "backend.mailer", "backend.stripe_setup")
 
 
 def _reset_phase2_modules() -> None:

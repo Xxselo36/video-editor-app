@@ -25,7 +25,8 @@ import time
 import pytest
 
 import backend.main as M
-from backend import access, accounts, admin_api, errors, identity, pg_backup
+from backend import (access, accounts, admin_api, contracts, errors, identity,
+                     pg_backup)
 from backend import guard as guard_mod
 from backend.auth import User
 from backend.db import ts
@@ -1296,6 +1297,47 @@ def test_the_dashboards_reads_dont_grow_with_the_accounts(
     _population(6, 18, now)
     many = measured()
     assert many == few, (few, many)
+
+
+def test_customers_dont_make_the_dashboard_read_more(
+        client, monkeypatch, billing_on, add_contract, statements):
+    """The same with contracts: running ones with minutes given back, and
+    ended ones whose videos may still be finished."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", TOKEN)
+    monkeypatch.setenv("CLEO_ACCESS_GATE", "on")
+    monkeypatch.setenv("CLEO_COST_GUARD", "on")
+    now = time.time()
+
+    def customers(start: int, n: int) -> None:
+        for i in range(start, start + n):
+            uid = f"user_{i:03d}"
+            sub = add_contract(uid, "pro")["subscription_id"]
+            _spend(uid, 5.0, now - 60)
+            if i % 2:
+                contracts.credit_add(uid, 600, period="now", reason="x",
+                                     created_by="o")
+            else:
+                accounts._tx(lambda c, sub=sub: contracts.end_tx(
+                    c, sub, at=now, reason="stripe"))
+
+    def measured() -> int:
+        for _ in range(2):                 # the first round warms up
+            statements["n"] = 0
+            for path in ("/admin/users?limit=2&sort=minutes",
+                         "/admin/overview"):
+                assert client.get(path, headers=ADMIN).status_code == 200
+        return statements["n"]
+    customers(0, 4)
+    few = measured()
+    customers(4, 12)
+    many = measured()
+    assert many == few, (few, many)
+    users = [f"user_{i:03d}" for i in range(16)]
+    bulk = {u: guard_mod.user_spend(u)["day_budget_usd"] for u in users}
+    with accounts.preloaded():
+        assert bulk == {u: guard_mod.user_spend(u)["day_budget_usd"]
+                        for u in users}
+    assert set(bulk.values()) == {26.4}
 
 
 def test_the_bulk_read_changes_no_answer(monkeypatch):

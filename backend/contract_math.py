@@ -216,6 +216,13 @@ def change_quote(*, old_price: int, new_price: int, now: float,
                        proration_at=int(period_end - left * DAY_S))
 
 
+def fair_minutes(minutes: float, days_used: int, days_of_month: int) -> int:
+    """The part of a month's minutes that belongs to the days used, in
+    whole minutes: Pro, 7 of 31 days: 54 of 240."""
+    used = min(max(0, days_used), days_of_month)
+    return math.floor(minutes * used / days_of_month + 0.5)
+
+
 def carried_minutes(used_seconds: float, old_minutes: float, days_used: int,
                     days_of_month: int) -> int:
     """Whole minutes that count in the new month after a change to a bigger
@@ -223,9 +230,8 @@ def carried_minutes(used_seconds: float, old_minutes: float, days_used: int,
     minutes used after 7 of 31 days: 54 belong to those days, 10 are
     carried. "Used" includes what an earlier change carried over, so
     changing three times in a day gives nobody extra minutes."""
-    used = min(max(0, days_used), days_of_month)
-    fair = math.floor(old_minutes * used / days_of_month + 0.5)
-    return max(0, math.floor(used_seconds / 60 + 1e-6) - fair)
+    return max(0, math.floor(used_seconds / 60 + 1e-6)
+               - fair_minutes(old_minutes, days_used, days_of_month))
 
 
 # ── ends of months ───────────────────────────────────────────────────

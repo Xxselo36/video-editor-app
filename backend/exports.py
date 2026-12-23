@@ -108,6 +108,13 @@ def speculative_enabled() -> bool:
 # ── the export limit ─────────────────────────────────────────────────
 
 
+def exports_allowed(job: Any, limit: int) -> int:
+    """`limit`, the exports every video gets, and those the owner gave this
+    one back (POST /admin/credits/export): a finished video had a fault
+    of ours."""
+    return limit + int(getattr(job, "exports_extra", 0) or 0)
+
+
 def exports_done(job: Any) -> int:
     """The video's exports that ended with a finished video: the renders
     (renders_ok) and the instant one. A job has at most one speculative
