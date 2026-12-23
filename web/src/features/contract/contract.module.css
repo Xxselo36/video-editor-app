@@ -368,6 +368,9 @@ input[type="date"].input {
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .choice:hover {
+    background: var(--surface-1);
+  }
   .foot a:hover {
     color: var(--text-strong);
   }

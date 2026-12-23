@@ -9,7 +9,7 @@
 import type { Locator, Page, Route } from "@playwright/test";
 import { contractDay, contractToday, fmtCents } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
-import { contractOf, inLanguage, meOf, PHONE, SALE, tappable } from "./support/contract";
+import { contractOf, inLanguage, meOf, PHONE, SALE, serverDay, tappable, visit } from "./support/contract";
 import { API } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
 
@@ -38,8 +38,6 @@ function sent(page: Page, path: string): string[] {
   return out;
 }
 
-const inDays = (n: number) => contractToday(Date.now() + n * 86_400_000);
-
 test.beforeEach(({ stub }) => stub.selling());
 
 test.describe("cancelling, signed in", () => {
@@ -47,7 +45,7 @@ test.describe("cancelling, signed in", () => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
     await inLanguage(page, "de");
     const contract = await contractOf(stub, user);
-    await page.goto("/cancel");
+    await visit(page, "/cancel");
     const form = cancelForm(page);
     await expect(title(page)).toHaveText("Vertrag kündigen");
     await expect(form).toContainText(`CleoCuts Pro, bestellt am ${contractDay(contract.ordered_at, "de")}`);
@@ -73,7 +71,7 @@ test.describe("cancelling, signed in", () => {
     await expect(row(page, "kind")).toHaveText("ArtOrdentlich, so bald wie möglich");
     await expect(row(page, "name")).toHaveText("NameLena Beispiel");
     await expect(row(page, "received")).toHaveText(
-      new RegExp(`^Eingegangen${contractDay(new Date().toISOString(), "de").replaceAll("\u00a0", "\\s")}, \\d\\d:\\d\\d\\sUhr, über „Jetzt\\skündigen“$`),
+      new RegExp(`^Eingegangen${contractDay(await serverDay(stub), "de").replaceAll("\u00a0", "\\s")}, \\d\\d:\\d\\d\\sUhr, über „Jetzt\\skündigen“$`),
     );
     await expect(next(page)).toContainText("Bis dahin nutzt du alles wie bisher. Es wird nichts mehr abgebucht.");
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
@@ -90,7 +88,7 @@ test.describe("cancelling, signed in", () => {
   test("for good cause it needs a reason, and we look at it", SALE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
     await inLanguage(page, "de");
-    await page.goto("/cancel");
+    await visit(page, "/cancel");
     const form = cancelForm(page);
     await form.getByLabel("Außerordentlich, aus wichtigem Grund").check();
     await go(page, "Jetzt kündigen").click();
@@ -111,7 +109,7 @@ test.describe("cancelling, signed in", () => {
   test("on a day of one's own: from today on, and it runs and is paid until then", PHONE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
     await inLanguage(page, "de");
-    await page.goto("/cancel");
+    await visit(page, "/cancel");
     const form = cancelForm(page);
     await form.getByLabel("Ende des Vertrags").selectOption({ label: "An einem Datum" });
     const day = form.getByLabel("Datum", { exact: true });
@@ -119,15 +117,16 @@ test.describe("cancelling, signed in", () => {
     await go(page, "Jetzt kündigen").click(); // none picked
     await wrong(form, "Datum", "Wähle ein Datum ab heute.");
     await expect(day).toBeFocused();
-    await day.fill(inDays(-1));
+    await day.fill(await serverDay(stub, -1));
     await go(page, "Jetzt kündigen").click();
     await wrong(form, "Datum", "Wähle ein Datum ab heute.");
-    await day.fill(inDays(40));
+    const wanted = await serverDay(stub, 40);
+    await day.fill(wanted);
     await go(page, "Jetzt kündigen").click();
     await expect(title(page)).toHaveText("Kündigung eingegangen");
-    await expect(row(page, "kind")).toHaveText(`ArtOrdentlich, zum ${contractDay(inDays(40), "de")}`);
+    await expect(row(page, "kind")).toHaveText(`ArtOrdentlich, zum ${contractDay(wanted, "de")}`);
     const ends = (await contractOf(stub, user)).ends_at;
-    expect(Date.parse(ends!)).toBeGreaterThan(Date.now() + 39 * 86_400_000);
+    expect(contractToday(Date.parse(ends!)) >= wanted, `${ends} is before ${wanted}`).toBe(true);
     await expect(row(page, "ends")).toHaveText(`Vertrag endet${contractDay(ends, "de")}`);
     await expect(next(page)).toContainText("Bis dahin nutzt du alles wie bisher und zahlst wie bisher.");
   });
@@ -135,7 +134,7 @@ test.describe("cancelling, signed in", () => {
   test("an order nobody has paid ends at once, and nothing is owed", SALE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "open");
     await inLanguage(page, "de");
-    await page.goto("/cancel");
+    await visit(page, "/cancel");
     await expect(cancelForm(page)).toContainText("CleoCuts Pro, bestellt am ");
     // Nobody has told us a name: who is signed in is enough.
     await expect(cancelForm(page)).toContainText(`Angemeldet als ${user.email}`);
@@ -149,7 +148,7 @@ test.describe("cancelling, signed in", () => {
   test("an account without any contract is told so", SALE, async ({ page }) => {
     await signedIn(page, { email: testEmail() });
     await inLanguage(page, "de");
-    await page.goto("/cancel");
+    await visit(page, "/cancel");
     const form = cancelForm(page);
     await expect(form).toContainText("CleoCuts-Abo, monatlich");
     await expect(form.getByLabel("E-Mail für die Bestätigung")).toHaveValue(testEmail());
@@ -164,7 +163,7 @@ test.describe("withdrawing, signed in", () => {
     const user = await signedInCustomer(page, stub, "active", { days: 7 });
     await inLanguage(page, "de");
     const contract = await contractOf(stub, user);
-    await page.goto("/withdraw");
+    await visit(page, "/withdraw");
     await expect(title(page)).toHaveText("Vertrag widerrufen");
     await expect(page.getByText("Ich widerrufe diesen Vertrag:")).toBeVisible();
     await expect(withdrawForm(page)).toContainText(`CleoCuts Pro, bestellt am ${contractDay(contract.ordered_at, "de")}`);
@@ -188,7 +187,7 @@ test.describe("withdrawing, signed in", () => {
   test("of several one has to be picked, and each says what it means", PHONE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "changed", { days: 7 }); // from Pro to Studio
     await inLanguage(page, "de");
-    await page.goto("/withdraw");
+    await visit(page, "/withdraw");
     const form = withdrawForm(page);
     const [change, whole] = [form.getByLabel(/^Wechsel zu CleoCuts Studio/), form.getByLabel(/^CleoCuts Pro, bestellt am/)];
     await expect(form.getByRole("radio")).toHaveCount(2);
@@ -211,20 +210,27 @@ test.describe("withdrawing, signed in", () => {
   test("a booked smaller plan is taken back from the account", PHONE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
     await inLanguage(page, "de");
-    await page.goto("/app/account");
+    await visit(page, "/app/account");
     await page.getByRole("link", { name: "Wechsel zurücknehmen" }).click({ timeout: 30_000 });
     await expect(title(page)).toHaveText("Vertrag widerrufen");
     await expect(withdrawForm(page).getByLabel(/^Wechsel zu CleoCuts Starter/)).toBeChecked();
     await expect(withdrawForm(page)).toContainText("Nur der Wechsel. Dein Tarif Pro läuft weiter.");
     await go(page, "Widerruf bestätigen").click();
     await expect(next(page)).toContainText("Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro läuft weiter.");
+    // Back in the account it is gone, also when Stripe's part of it takes
+    // longer than the answer.
+    await page.goBack();
+    const plan = page.getByTestId("account-plan");
+    await expect(plan.getByRole("heading", { name: "Pro", exact: true })).toBeVisible();
+    await expect(plan).not.toContainText("Starter", { timeout: 15_000 });
+    await expect(plan.getByRole("link", { name: "Tarif wechseln", exact: true })).toBeVisible();
     expect(await contractOf(stub, user)).toMatchObject({ plan: "pro", status: "active", change: null });
   });
 
   test("too late: it arrives all the same, and somebody looks at it", SALE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "active", { days: 20 });
     await inLanguage(page, "de");
-    await page.goto("/withdraw");
+    await visit(page, "/withdraw");
     await go(page, "Widerruf bestätigen").click();
     await expect(title(page)).toHaveText("Widerruf eingegangen");
     await expect(next(page)).toContainText(`Wir prüfen deinen Widerruf und schreiben dir an ${user.email}.`);
@@ -240,7 +246,7 @@ test.describe("signed out", () => {
     const said: Record<string, string[]> = { "/cancel": [], "/withdraw": [] };
     for (const email of [testEmail("customer"), testEmail("stranger")]) {
       for (const path of ["/cancel", "/withdraw"] as const) {
-        await page.goto(path);
+        await visit(page, path);
         const form = path === "/cancel" ? cancelForm(page) : withdrawForm(page);
         await expect(form).toContainText("CleoCuts-Abo, monatlich");
         await form.getByLabel("Name", { exact: true }).fill("Lena Beispiel");
@@ -267,7 +273,7 @@ test.describe("signed out", () => {
   test("what is wrong is said at its field, and the first one takes the focus", PHONE, async ({ page }) => {
     const posts = sent(page, "/contract/cancel");
     await inLanguage(page, "de");
-    await page.goto("/cancel");
+    await visit(page, "/cancel");
     const form = cancelForm(page);
     await go(page, "Jetzt kündigen").click();
     await wrong(form, "Name", "Gib deinen Namen ein.");
@@ -294,7 +300,7 @@ test.describe("when it doesn't go through", () => {
   /** Signed out, with the form filled in. */
   async function filled(page: Page) {
     await inLanguage(page, "de");
-    await page.goto("/cancel");
+    await visit(page, "/cancel");
     await cancelForm(page).getByLabel("Name", { exact: true }).fill("Lena Beispiel");
     await cancelForm(page).getByLabel("E-Mail für die Bestätigung").fill(testEmail());
     await cancelForm(page).getByLabel("Außerordentlich, aus wichtigem Grund").check();
@@ -378,7 +384,7 @@ test.describe("while something isn't known", () => {
       await later;
       await route.continue();
     });
-    await page.goto("/cancel");
+    await visit(page, "/cancel");
     // The form comes without it after a moment, with what the sign-in knows.
     const form = cancelForm(page);
     await expect(form.getByLabel("E-Mail für die Bestätigung")).toHaveValue(user.email);
@@ -398,7 +404,7 @@ test.describe("while something isn't known", () => {
     await page.route(`${API}/billing/config`, (r) => r.abort());
     await inLanguage(page, "de");
     for (const path of ["/cancel", "/withdraw"]) {
-      await page.goto(path);
+      await visit(page, path);
       const form = path === "/cancel" ? cancelForm(page) : withdrawForm(page);
       await expect(form.getByLabel("Name", { exact: true })).toBeVisible();
     }
@@ -412,7 +418,7 @@ test.describe("while something isn't known", () => {
 test("in any other language they are in English, with the server's words in English too", SALE, async ({ page, stub }) => {
   const user = await signedInCustomer(page, stub, "active", { days: 7 });
   await inLanguage(page, "fr");
-  await page.goto("/cancel");
+  await visit(page, "/cancel");
   await expect(title(page)).toHaveText("Cancel contract");
   const { ordered_at } = await contractOf(stub, user);
   await expect(cancelForm(page)).toContainText(`CleoCuts Pro, ordered on ${contractDay(ordered_at, "en")}`);
@@ -429,7 +435,7 @@ test("on the narrowest phone nothing slides sideways, and everything can be tapp
   const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
   await inLanguage(page, "de");
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto("/cancel");
+  await visit(page, "/cancel");
   await cancelForm(page).getByLabel("Außerordentlich, aus wichtigem Grund").check();
   await cancelForm(page).getByLabel("Ende des Vertrags").selectOption({ label: "An einem Datum" });
   await go(page, "Jetzt kündigen").click(); // with both errors
@@ -437,7 +443,7 @@ test("on the narrowest phone nothing slides sideways, and everything can be tapp
   const controls = cancelForm(page).locator("input:visible:not([type=radio]), select:visible, textarea:visible, button, label:has(input[type=radio])");
   await tappable(...(await controls.all()));
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-  await page.goto("/withdraw");
+  await visit(page, "/withdraw");
   await tappable(...(await withdrawForm(page).locator("input:visible:not([type=radio]), button, label:has(input[type=radio])").all()));
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   await withdrawForm(page).getByLabel(/^CleoCuts Pro, bestellt am/).check();

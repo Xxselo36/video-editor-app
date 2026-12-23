@@ -1,6 +1,7 @@
 /** What the suites about a contract share (e2e/contract-*.spec.ts). */
 import type { Locator, Page } from "@playwright/test";
 import type { Me } from "../../src/lib/account";
+import { contractToday } from "../../src/lib/selling/format";
 import type { Contract } from "../../src/lib/selling/types";
 import { LANG_KEY } from "./app";
 import { API } from "./env";
@@ -11,9 +12,17 @@ import { expect, type Stub, type TestUser } from "./fixtures";
 export const SALE = { tag: "@selling" };
 export const PHONE = { tag: ["@selling", "@safari"] };
 
+/** The next page, on WebKit once this one has everything it was loading:
+ *  Playwright's sometimes fails a goto that cuts loads off ("internal
+ *  error"). */
+export async function visit(page: Page, path: string) {
+  if (page.context().browser()?.browserType().name() === "webkit") await page.waitForLoadState("networkidle");
+  await page.goto(path);
+}
+
 /** The app's language from the next page on. */
 export async function inLanguage(page: Page, lang: string) {
-  await page.goto("/robots.txt"); // our origin, without the app
+  await visit(page, "/robots.txt"); // our origin, without the app
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [LANG_KEY, lang]);
 }
 
@@ -31,9 +40,17 @@ export async function contractOf(stub: Stub, user: Pick<TestUser, "header">): Pr
   return contract!;
 }
 
+/** The day `days` from the server's today, "2026-12-23": a run may have it
+ *  live on another day than this browser, and its answers carry its time. */
+export async function serverDay(stub: Stub, days = 0): Promise<string> {
+  const now = Date.parse((await stub.api.get("/billing/config")).headers()["date"]);
+  return contractToday(now + days * 86_400_000);
+}
+
 /** `path`, with everything there the ways out of a contract go by: is
  *  anything sold, and what has whoever is signed in ordered. */
 export async function openKnown(page: Page, path: string, { signedIn }: { signedIn: boolean }) {
+  await visit(page, "about:blank"); // or an answer to the page before would count
   const answered = (url: string) => page.waitForResponse((r) => r.url() === url && r.request().method() === "GET");
   const answers = [answered(`${API}/billing/config`), ...(signedIn ? [answered(`${API}/me`)] : [])];
   await Promise.all([...answers, page.goto(path)]);

@@ -9,7 +9,7 @@
 import type { Page } from "@playwright/test";
 import { contractDayShort, contractToday } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
-import { cancelLink, contractOf, inLanguage, meOf, openKnown, PHONE, SALE, tappable, withdrawLink } from "./support/contract";
+import { cancelLink, contractOf, inLanguage, meOf, openKnown, PHONE, SALE, tappable, visit, withdrawLink } from "./support/contract";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, signedInCustomer, test, testEmail, type CustomerState, type Stub } from "./support/fixtures";
 
@@ -171,7 +171,7 @@ test("a file that doesn't come, a portal that doesn't open, an account that does
   await expect(page.getByTestId("stripe-cancel")).toBeVisible();
 
   await page.route(`${API}/me`, (r) => r.abort());
-  await page.goto("/app/account");
+  await visit(page, "/app/account");
   await expect(main(page)).toContainText("Dein Konto konnte gerade nicht geladen werden.", { timeout: 60_000 });
 });
 

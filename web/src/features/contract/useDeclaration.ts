@@ -56,9 +56,14 @@ export function useDeclaration() {
       try {
         const declared = await send();
         setDone({ declared, known });
-        // The footer and the account go by it. (Signed out it would lead
-        // away, to the sign-in page.)
-        if (getAuthState().signedIn) void refreshMe();
+        // The footer and the account go by it: at once, and again when the
+        // server has done its part at Stripe, which comes after its answer.
+        // (Signed out it would lead away, to the sign-in page.)
+        for (const wait of [0, 5_000]) {
+          setTimeout(() => {
+            if (getAuthState().signedIn) void refreshMe();
+          }, wait);
+        }
       } catch (e) {
         const field = refusedWith(e, "invalid_payload") && e.params.field;
         if (field && FIELDS.has(field)) refuse(form, { [field]: said(field as FieldName) });

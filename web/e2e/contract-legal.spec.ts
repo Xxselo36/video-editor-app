@@ -8,7 +8,7 @@
 import type { Page } from "@playwright/test";
 import type { Terms } from "../src/lib/selling/types";
 import { horizontalOverflow } from "./support/app";
-import { inLanguage, openKnown, PHONE, SALE, tappable } from "./support/contract";
+import { inLanguage, openKnown, PHONE, SALE, tappable, visit } from "./support/contract";
 import { API } from "./support/env";
 import { expect, OWNER, signedIn, signedInCustomer, test, type Stub } from "./support/fixtures";
 
@@ -26,8 +26,8 @@ const terms = async (stub: Stub): Promise<Terms> => (await stub.api.get("/billin
  *  From an empty page: with a hash the same address again loads nothing. */
 async function openTerms(page: Page, kind: keyof typeof LAST, hash = "") {
   await expect(async () => {
-    await page.goto("about:blank");
-    await page.goto(`/terms${hash}`);
+    await visit(page, "about:blank");
+    await visit(page, `/terms${hash}`);
     await expect(main(page).getByRole("heading", { name: LAST[kind] })).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
 }
@@ -69,7 +69,7 @@ test("the order page's link to the notice of the right to withdraw leads there, 
   await expect(withdraw).toHaveAttribute("href", (await withdraw.innerText()).trim());
 
   // Above it, in English: the general part, and which version counts.
-  await page.goto("/terms");
+  await visit(page, "/terms");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(["Terms of service", "AGB"]);
   await expect(main(page)).toContainText("Paid plans are sold in German only. The German version applies.");
   await expect(main(page)).not.toContainText(/closed beta|open beta/i);
@@ -77,7 +77,7 @@ test("the order page's link to the notice of the right to withdraw leads there, 
   await expect(main(page).getByRole("heading", { name: "AGB", exact: true })).toBeInViewport();
   // In French with the note that it is English and German.
   await inLanguage(page, "fr");
-  await page.goto("/terms");
+  await visit(page, "/terms");
   await expect(page.getByTestId("legal-lang-note")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(["Terms of service", "AGB"]);
 });
@@ -93,7 +93,7 @@ test("where the data is: from the terms and from every legal page's footer", PHO
   }
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   for (const path of ["/imprint", "/privacy", "/terms", "/data"]) {
-    await page.goto(path);
+    await visit(page, path);
     await expect(dataLink(page), path).toBeVisible();
     await expect(dataLink(page)).toHaveAttribute("href", "/data");
   }
@@ -101,7 +101,7 @@ test("where the data is: from the terms and from every legal page's footer", PHO
   await openKnown(page, "/pricing", { signedIn: false });
   await expect(dataLink(page)).toHaveCount(0);
   await inLanguage(page, "en");
-  await page.goto("/imprint");
+  await visit(page, "/imprint");
   await dataLink(page, "Where your data is").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Where your data is");
 });
@@ -109,7 +109,7 @@ test("where the data is: from the terms and from every legal page's footer", PHO
 test("the privacy policy says what an order leaves with us, who sends the mails, and for how long", SALE, async ({ page, stub }) => {
   await stub.selling();
   await inLanguage(page, "de");
-  await page.goto("/privacy");
+  await visit(page, "/privacy");
   for (const said of [
     "Bestellungen und Verträge: Bestellst du einen Tarif",
     "Kündigungen und Widerrufe: was du in den Formularen angibst",
@@ -125,7 +125,7 @@ test("the owner sees where the imprint and the contracts name somebody else, nob
   await stub.selling();
   await signedIn(page, OWNER);
   await inLanguage(page, "de");
-  await page.goto("/imprint");
+  await visit(page, "/imprint");
   const check = page.getByTestId("operator-check");
   await expect(check).toContainText("Nur du siehst das: Impressum und Verträge nennen nicht dasselbe.");
   await expect(check).toContainText("Verträge: Musterstraße 1, 12345 Musterstadt");

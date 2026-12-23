@@ -10,6 +10,9 @@
  *             country). ops-inspect prints them under "places". No region is
  *             set for Modal, which computes in several (backend/modal_render.py,
  *             modal.com/docs/guide/region-selection).
+ *   encrypted at rest as well, says each of them (docs.railway.com/enterprise/
+ *             security, developers.cloudflare.com/r2/reference/data-security,
+ *             modal.com/docs/guide/security).
  *   formats   downloads: MP4 (GET /jobs/{id}/download), SRT and VTT
  *             (captions.srt, .vtt), the text to copy. On request: what is
  *             stored, the edit document (backend/doc.py) and of the recording

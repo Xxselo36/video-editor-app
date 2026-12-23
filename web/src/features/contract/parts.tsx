@@ -24,6 +24,7 @@ export function WhoFields({ who, wrong, emailLabel }: { who: Who; wrong: Wrong; 
           label={say("name")}
           name="name"
           autoComplete="name"
+          spellCheck={false}
           maxLength={NAME_MAX}
           defaultValue={who.name}
           error={wrong.name}

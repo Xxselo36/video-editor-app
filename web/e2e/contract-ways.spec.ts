@@ -7,7 +7,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { horizontalOverflow } from "./support/app";
-import { cancelLink, inLanguage, openKnown, PHONE, SALE, tappable, withdrawLink } from "./support/contract";
+import { cancelLink, inLanguage, openKnown, PHONE, SALE, tappable, visit, withdrawLink } from "./support/contract";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testEmail } from "./support/fixtures";
 
@@ -25,7 +25,7 @@ test.describe("while plans are sold", () => {
   test("signed out, both stand in the footer of every page, each a click from its form", PHONE, async ({ page }) => {
     await inLanguage(page, "de");
     for (const path of ["/", "/de", "/pricing", "/sign-in", "/imprint", "/privacy", "/terms", "/data", "/gibt-es-nicht"]) {
-      await page.goto(path);
+      await visit(page, path);
       const [cancel, withdraw] = [cancelLink(footer(page)), withdrawLink(footer(page))];
       await expect(cancel, path).toBeVisible();
       await expect(withdraw, path).toBeVisible();
@@ -33,7 +33,7 @@ test.describe("while plans are sold", () => {
       await standsOut(withdraw);
       expect(await horizontalOverflow(page), path).toBeLessThanOrEqual(0);
     }
-    await page.goto("/imprint");
+    await visit(page, "/imprint");
     await cancelLink(footer(page)).click();
     await expect(page).toHaveURL(`${WEB}/cancel`);
     await expect(title(page)).toHaveText("Vertrag kündigen");
@@ -44,12 +44,12 @@ test.describe("while plans are sold", () => {
   });
 
   test("a page in German leads to the German form, also in an English browser", SALE, async ({ page }) => {
-    await page.goto("/de");
+    await visit(page, "/de");
     await cancelLink(footer(page)).click();
     await expect(title(page)).toHaveText("Vertrag kündigen");
     await expect(page.getByRole("button", { name: "Jetzt kündigen", exact: true })).toBeVisible();
     // The app itself stays as it was.
-    await page.goto("/");
+    await visit(page, "/");
     await withdrawLink(footer(page), "Withdraw from contract").click();
     await expect(title(page)).toHaveText("Withdraw from contract");
     await expect(page.getByRole("button", { name: "Confirm withdrawal", exact: true })).toBeVisible();
@@ -59,11 +59,11 @@ test.describe("while plans are sold", () => {
     await signedInCustomer(page, stub, "active", { days: 7 });
     await inLanguage(page, "de");
     for (const path of ["/app", "/app/account", "/"]) {
-      await page.goto(path);
+      await visit(page, path);
       await expect(cancelLink(footer(page)), path).toBeVisible({ timeout: 30_000 });
       await expect(withdrawLink(footer(page)), path).toBeVisible();
     }
-    await page.goto("/app/settings");
+    await visit(page, "/app/settings");
     const [cancel, withdraw] = [cancelLink(legal(page)), withdrawLink(legal(page))];
     await expect(cancel).toBeVisible();
     await standsOut(withdraw);
@@ -76,7 +76,7 @@ test.describe("while plans are sold", () => {
   test("an order that isn't paid yet is a contract too", SALE, async ({ page, stub }) => {
     await signedInCustomer(page, stub, "open");
     await inLanguage(page, "de");
-    await page.goto("/app/settings");
+    await visit(page, "/app/settings");
     await expect(cancelLink(legal(page))).toBeVisible();
     await standsOut(withdrawLink(legal(page)));
   });
@@ -84,10 +84,10 @@ test.describe("while plans are sold", () => {
   test("after the last day withdrawing is one more link, no button any more", SALE, async ({ page, stub }) => {
     await signedInCustomer(page, stub, "active", { days: 20 });
     await inLanguage(page, "de");
-    await page.goto("/app");
+    await visit(page, "/app");
     await expect(cancelLink(footer(page))).toBeVisible({ timeout: 30_000 });
     await isPlain(withdrawLink(footer(page)));
-    await page.goto("/app/settings");
+    await visit(page, "/app/settings");
     await expect(withdrawLink(legal(page))).toBeVisible();
     await isPlain(withdrawLink(legal(page)));
     // It still works: the server says what becomes of it.
@@ -103,7 +103,7 @@ test.describe("while plans are sold", () => {
       await expect(page.getByRole("link", { name: /kündigen|widerrufen/i }), path).toHaveCount(0);
     }
     // The page about the data is for everybody then.
-    await page.goto("/imprint");
+    await visit(page, "/imprint");
     await expect(footer(page).getByRole("link", { name: "Wo deine Daten liegen" })).toBeVisible();
   });
 
@@ -115,7 +115,9 @@ test.describe("while plans are sold", () => {
         await later;
         await route.continue();
       });
-      await page.goto(path);
+      await visit(page, path);
+      // (Somebody signs in with a form that comes later than the page.)
+      if (path === "/sign-in") await expect(page.getByRole("main").getByRole("button").last()).toBeVisible();
       const before = await footer(page).boundingBox();
       await expect(cancelLink(footer(page), "Cancel contracts here")).toHaveCount(0);
       answer();
@@ -140,7 +142,7 @@ test("before plans are sold there is none of it: no link, no form, no page about
     await expect(page.getByRole("link", { name: NOTHING }), path).toHaveCount(0);
   }
   for (const path of ["/cancel", "/withdraw"]) {
-    await page.goto(path);
+    await visit(page, path);
     await expect(title(page)).toHaveText("Seite nicht gefunden");
     await expect(page.locator("body")).not.toContainText(/Vertrag|kündig|widerr/i);
   }
