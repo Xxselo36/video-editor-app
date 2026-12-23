@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { execSync } from "node:child_process";
+import { NOINDEX_PATHS } from "./src/lib/paths";
 
 // ── Release (git SHA) ────────────────────────────────────────────────
 // Tags Sentry events (lib/sentryInit) with the deployed commit — the
@@ -201,6 +202,9 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // The order page and the forms to end a contract, whatever their
+      // pages say themselves.
+      ...NOINDEX_PATHS.map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex" }] })),
       // public/ files get max-age=0 by default: the landing's video
       // clips and caption fonts would be revalidated on every visit. A
       // day, then served stale while revalidating; `immutable` only
