@@ -48,6 +48,10 @@ PRICES = {"starter": "price_starter_1", "pro": "price_pro_1",
 # What they cost when everything is set up right (fixture shop).
 AMOUNTS = {"starter": 1199, "pro": 2999, "studio": 6999}
 WEBHOOK_SECRET = "whsec_test"
+# Who sells, in the tests (a number that is kept free for films).
+OPERATOR = {"NAME": "Vera Muster", "STREET": "Musterstraße 1",
+            "CITY": "12345 Musterstadt", "PHONE": "030 23125 000",
+            "EMAIL": "hallo@example.com"}
 
 
 class StripeCall(NamedTuple):
@@ -621,6 +625,8 @@ class FakeStripe:
              "customer_email": params.get("customer_email"),
              "customer_details": None, "subscription": None, "invoice": None,
              "client_reference_id": params.get("client_reference_id"),
+             "success_url": params.get("success_url"),
+             "cancel_url": params.get("cancel_url"),
              "metadata": nested(params).get("metadata") or {},
              "currency": "eur", "_price": price,
              "_metadata": (nested(params).get("subscription_data") or {}
