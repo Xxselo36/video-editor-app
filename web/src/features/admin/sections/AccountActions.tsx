@@ -254,7 +254,7 @@ function DeleteQuestion({ user, onClose }: { user: UserRow; onClose: () => void 
 
   const [before, after = ""] = t("delete.ask").split("{email}");
   return (
-    <div ref={box} className={f.form} data-tone="danger" role="group" aria-labelledby={id} onKeyDown={onKey} data-testid="admin-delete-question">
+    <div ref={box} className={f.form} data-tone="danger" role="group" aria-labelledby={id} aria-describedby={`${id}-text`} onKeyDown={onKey} data-testid="admin-delete-question">
       <h3 id={id} className={f.askTitle}>
         {user.email ? (
           <>
@@ -266,7 +266,9 @@ function DeleteQuestion({ user, onClose }: { user: UserRow; onClose: () => void 
           t("delete.askNoEmail")
         )}
       </h3>
-      <p className={f.body}>{t(user.access.sources.includes("plan") ? "delete.plan" : "delete.noPlan")}</p>
+      <p id={`${id}-text`} className={f.body}>
+        {t(user.access.sources.includes("plan") ? "delete.plan" : "delete.noPlan")}
+      </p>
       <p className={f.body}>{t("delete.signIn")}</p>
       <Answer yes={t("users.delete")} danger busy={busy} onYes={() => void remove()} onCancel={onClose} cancelRef={cancel} />
       <Failed>{failed}</Failed>

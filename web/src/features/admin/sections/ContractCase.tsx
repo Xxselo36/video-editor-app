@@ -128,7 +128,7 @@ export function ContractCase({
   const view = viewOf(c, words, picked);
   const id = `admin-case-${c.id}`;
   return (
-    <li ref={row} data-testid="admin-case" data-needs={c.needs}>
+    <li ref={row} data-testid="admin-case">
       {done ? (
         <Settled done={done} email={c.email} />
       ) : asked && asked.does !== "minutes" ? (
@@ -287,7 +287,7 @@ function Ask({
   };
 
   return (
-    <div ref={box} className={f.ask} role="group" aria-labelledby={id} onKeyDown={onKey} data-testid="admin-case-question">
+    <div ref={box} className={f.ask} role="group" aria-labelledby={id} aria-describedby={`${id}-text`} onKeyDown={onKey} data-testid="admin-case-question">
       <div className={f.text}>
         <h3 id={id} className={f.askTitle}>
           {question.title}
@@ -295,7 +295,9 @@ function Ask({
         <p className={cx(s.facts, f.who)}>
           <Facts items={question.facts} />
         </p>
-        <p className={f.body}>{question.text}</p>
+        <p id={`${id}-text`} className={f.body}>
+          {question.text}
+        </p>
       </div>
       <div className={f.askSide}>
         {question.sum.length > 0 && (
