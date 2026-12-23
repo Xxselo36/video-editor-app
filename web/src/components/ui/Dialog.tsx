@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useBackdrop } from "./backdrop";
 
 /* ── Modal dialog ──
  * Rendered into document.body through a portal, so no transformed or
@@ -13,10 +14,12 @@ import { createPortal } from "react-dom";
  *   focusable element, else the panel) and back to the element that had
  *   it on close
  * - Tab / Shift+Tab stay inside the dialog; Escape closes it
- * - a click on the backdrop closes it; the page behind doesn't scroll
+ * - a click on the backdrop closes it (not the second tap of a double tap
+ *   that opened it: ./backdrop); the page behind doesn't scroll
  *
  * The overlay covers the viewport and carries `testId`; `children` is
- * the panel (clicks inside it don't reach the backdrop).
+ * the panel (clicks inside it don't reach the backdrop, nor what the
+ * dialog stands in: a portal's events go up the tree of components).
  */
 
 const FOCUSABLE = [
@@ -116,6 +119,8 @@ export function Dialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const backdropProps = useBackdrop(true, onClose);
+
   if (typeof document === "undefined") return null;
   return createPortal(
     <div
@@ -127,7 +132,7 @@ export function Dialog({
       // Outside the shell and the landing, which draw the app's focus
       // ring: app/globals.css draws it for its buttons and links here.
       data-ui-dialog=""
-      onClick={() => onCloseRef.current()}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: backdrop, backdropFilter: "blur(6px)" }}
     >

@@ -26,6 +26,7 @@
  */
 import { CircleCheck, Download, X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
+import { useBackdrop } from "@/components/ui/backdrop";
 import { useLang, useT } from "@/i18n";
 import { useMediaReady } from "@/lib/api";
 import { AUTH_ENABLED } from "@/lib/auth";
@@ -114,6 +115,9 @@ export function ExportSheet({
     lastVersion.current?.focus({ preventScroll: true });
   }, [refused]);
 
+  // A click beside it closes it before the export and after a failed one.
+  const backdrop = useBackdrop(phase !== "closed", phase === "confirm" || phase === "failed" ? flow.close : null);
+
   if (phase === "closed") return null;
 
   // With accounts on it may be the last one: the button waits for the answer.
@@ -150,9 +154,7 @@ export function ExportSheet({
     <div
       className={s.scrim}
       data-phone={phone}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && (phase === "confirm" || phase === "failed")) flow.close();
-      }}
+      {...backdrop}
     >
       <div
         ref={box}
