@@ -4459,9 +4459,8 @@ def queue_stats() -> dict[str, Any]:
     out: dict[str, Any] = {"enabled": taskq.enabled(), "kinds": {},
                            "breakers": {}, "max_queue": taskq.max_queue()}
     for kind in task_leader.KINDS:
-        queued_tasks = ts.queued(kind)
         queued, active = ts.counts(kind)
-        oldest = min((t.created_at for t in queued_tasks), default=None)
+        oldest = ts.oldest_queued(kind)
         out["kinds"][kind] = {
             "executor": taskq.executor(kind), "queued": queued,
             "running": active, "limit": taskq.running_limit(kind),
@@ -9041,12 +9040,10 @@ def _job_out(job: Job, user: User | None) -> dict[str, Any]:
 
 
 def _running_renders_of(owner_id: str, exclude: str) -> int:
-    """Exports of one account running or waiting now (jobs processing
-    with a timeline: an analysis has none yet), without those of the
-    process before this one (_mark_stuck)."""
-    return sum(1 for j in store.list_by_status("processing")
-               if j.owner_id == owner_id and j.id != exclude and j.segments
-               and (j.id, int(j.render_gen or 0)) not in _LEFT_BY_BOOT)
+    """Exports of one account running or waiting now, without that of
+    `exclude` and those of the process before this one (_mark_stuck)."""
+    return sum(1 for job_id, gen in _tasks().exports_of(owner_id)
+               if job_id != exclude and (job_id, gen) not in _LEFT_BY_BOOT)
 
 
 def _render_backlog() -> int:

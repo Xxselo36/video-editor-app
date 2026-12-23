@@ -1927,6 +1927,15 @@ _NOT_A_CLAIM_SQLITE = (
     "'$._accepting'), 0) IS NOT 1")
 
 
+# The columns of a task without taskq.PAYLOAD_BULK. (A payload with a NaN —
+# accounts off, as the browser sent it — is no JSON to SQLite: whole.)
+_TASK_COLS = ", ".join(
+    "CASE WHEN json_valid(payload) THEN json_remove(payload, "
+    + ", ".join(f"'$.{k}'" for k in taskq.PAYLOAD_BULK)
+    + ") ELSE payload END AS payload" if c == "payload" else c
+    for c in taskq.TASK_COLUMNS)
+
+
 class SqliteTaskStore:
     """The WP4 task queue on SQLite (backend/taskq.py): the tasks,
     provider_state and queue_positions tables of the job DB, on the job
@@ -2078,6 +2087,19 @@ class SqliteTaskStore:
                 "'dispatching', 'running')").fetchone()
         return int(user), int(queued or 0), int(active or 0)
 
+    def exports_of(self, owner_id: str) -> list[tuple[str, int]]:
+        """(job id, generation) of an account's exports running or waiting
+        now: its jobs in work with a timeline (an analysis has none yet).
+        From the jobs, so it holds without the task queue too."""
+        with self._s._lock:
+            rows = self._s._conn.execute(
+                "SELECT id, json_extract(data, '$.render_gen') FROM jobs "
+                "WHERE json_extract(data, '$.owner_id') = ? AND "
+                "json_extract(data, '$.status') = 'processing' AND "
+                "coalesce(json_extract(data, '$.segments'), '') NOT IN "
+                "('', '[]', 'null')", (owner_id,)).fetchall()
+        return [(r[0], int(r[1] or 0)) for r in rows]
+
     # ── dispatcher ───────────────────────────────────────────────────
 
     def counts(self, kind: str) -> tuple[int, int]:
@@ -2107,17 +2129,31 @@ class SqliteTaskStore:
         """Ingest tasks with a stored Modal call nobody waits for: the
         lease ran out, or settled (not succeeded) after settled_since."""
         return self._tasks(
-            "SELECT * FROM tasks WHERE kind = 'ingest' AND modal_call_id "
-            "LIKE 'fc-%' AND ((state IN ('dispatching', 'running') AND "
-            "locked_until < ?) OR (state IN ('failed', 'dead', "
-            "'cancelled') AND coalesce(finished_at, updated_at) > ?)) "
-            "ORDER BY id", [now, settled_since])
+            f"SELECT {_TASK_COLS} FROM tasks WHERE kind = 'ingest' AND "
+            "modal_call_id LIKE 'fc-%' AND ((state IN ('dispatching', "
+            "'running') AND locked_until < ?) OR (state IN ('failed', "
+            "'dead', 'cancelled') AND coalesce(finished_at, updated_at) > "
+            "?)) ORDER BY id", [now, settled_since])
+
+    def waiting(self) -> list[tuple[str, str]]:
+        """(job_id, kind) of the queued tasks, per kind in dispatch order:
+        the whole line, read every second (Leader.update_positions)."""
+        with self._s._lock:
+            rows = self._s._conn.execute(
+                "SELECT job_id, kind FROM tasks WHERE state = 'queued' "
+                "ORDER BY kind, " + taskq.dispatch_order()).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
+    def oldest_queued(self, kind: str) -> float | None:
+        """When the queued task of `kind` that waits longest was made."""
+        return self._one("SELECT min(created_at) FROM tasks WHERE "
+                         "state = 'queued' AND kind = ?", (kind,))
 
     def queued(self, kind: str | None = None, limit: int | None = None,
                due: bool = False, probe: bool = False) -> list[taskq.Task]:
         """Queued tasks in dispatch order (per kind: taskq.dispatch_order);
         `due`: only those that may go now (run_after)."""
-        sql = "SELECT * FROM tasks WHERE state = 'queued'"
+        sql = f"SELECT {_TASK_COLS} FROM tasks WHERE state = 'queued'"
         args: list[Any] = []
         if kind is not None:
             sql += " AND kind = ?"
@@ -2170,7 +2206,7 @@ class SqliteTaskStore:
                 return []
             marks = ",".join("?" for _ in ids)
             rows = conn.execute(
-                f"SELECT * FROM tasks WHERE id IN ({marks}) "
+                f"SELECT {_TASK_COLS} FROM tasks WHERE id IN ({marks}) "
                 "ORDER BY sort_at, id", ids).fetchall()
         return [taskq.task_from_row(dict(r)) for r in rows]
 
@@ -2202,7 +2238,7 @@ class SqliteTaskStore:
                      lease_s: float) -> taskq.Task | None:
         """running, leased to `call_id` — only while attempts == attempt
         (dispatching, or running: a rerun of the same attempt). None:
-        fenced out."""
+        fenced out. The one read with the whole payload."""
         now = time.time()
         with self._tx() as conn:
             cur = conn.execute(
@@ -2297,8 +2333,8 @@ class SqliteTaskStore:
         """Dispatched or running tasks whose lease ran out."""
         now = time.time() if now is None else now
         return self._tasks(
-            "SELECT * FROM tasks WHERE state IN ('dispatching', 'running') "
-            "AND locked_until < ? ORDER BY locked_until", (now,))
+            f"SELECT {_TASK_COLS} FROM tasks WHERE state IN ('dispatching', "
+            "'running') AND locked_until < ? ORDER BY locked_until", (now,))
 
     def requeue(self, task_id: int, *, expect_states: tuple[str, ...],
                 attempts: int, delay_s: float = 0.0, free: bool = False,
@@ -2323,8 +2359,9 @@ class SqliteTaskStore:
         (changed meanwhile)."""
         now = time.time()
         with self._tx() as conn:
-            row = conn.execute("SELECT * FROM tasks WHERE id = ?",
-                               (task_id,)).fetchone()
+            row = conn.execute(
+                f"SELECT {_TASK_COLS} FROM tasks WHERE id = ?",
+                (task_id,)).fetchone()
             if row is None:
                 return None
             t = taskq.task_from_row(dict(row))
@@ -2376,15 +2413,15 @@ class SqliteTaskStore:
         """Queued tasks of `kind` waiting since before `older_than`: since
         a provider first refused them, else since their upload."""
         return self._tasks(
-            "SELECT * FROM tasks WHERE state = 'queued' AND kind = ? AND "
-            "coalesce(first_wait_at, created_at) < ? ORDER BY id",
-            (kind, older_than))
+            f"SELECT {_TASK_COLS} FROM tasks WHERE state = 'queued' AND "
+            "kind = ? AND coalesce(first_wait_at, created_at) < ? "
+            "ORDER BY id", (kind, older_than))
 
     def unfinalized(self, limit: int = 50) -> list[taskq.Task]:
         """Terminal tasks the finalizer hasn't settled, oldest first."""
         return self._tasks(
-            "SELECT * FROM tasks WHERE finalized_at IS NULL AND state IN "
-            "('succeeded', 'failed', 'dead', 'cancelled') "
+            f"SELECT {_TASK_COLS} FROM tasks WHERE finalized_at IS NULL AND "
+            "state IN ('succeeded', 'failed', 'dead', 'cancelled') "
             "ORDER BY finished_at, id LIMIT ?", (int(limit),))
 
     def mark_finalized(self, task_id: int,
@@ -2448,17 +2485,18 @@ class SqliteTaskStore:
     # ── lookups ──────────────────────────────────────────────────────
 
     def get(self, task_id: int) -> taskq.Task | None:
-        rows = self._tasks("SELECT * FROM tasks WHERE id = ?", (task_id,))
+        rows = self._tasks(f"SELECT {_TASK_COLS} FROM tasks WHERE id = ?",
+                           (task_id,))
         return rows[0] if rows else None
 
     def for_job(self, job_id: str) -> list[taskq.Task]:
-        return self._tasks("SELECT * FROM tasks WHERE job_id = ? ORDER BY id",
-                           (job_id,))
+        return self._tasks(f"SELECT {_TASK_COLS} FROM tasks WHERE "
+                           "job_id = ? ORDER BY id", (job_id,))
 
     def active_task(self, job_id: str, kind: str | None = None
                     ) -> taskq.Task | None:
-        sql = ("SELECT * FROM tasks WHERE job_id = ? AND state IN "
-               "('queued', 'dispatching', 'running')")
+        sql = (f"SELECT {_TASK_COLS} FROM tasks WHERE job_id = ? AND state "
+               "IN ('queued', 'dispatching', 'running')")
         args: list[Any] = [job_id]
         if kind is not None:
             sql += " AND kind = ?"

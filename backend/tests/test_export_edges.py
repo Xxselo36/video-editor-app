@@ -824,6 +824,42 @@ def test_what_the_boot_left_alone_is_settled_by_the_sweep(client, gate, left,
     assert _look(client, job.id, h) == (3, 2)
 
 
+@pytest.mark.no_task_leader
+@pytest.mark.parametrize("queue", ["", "1"], ids=["threads", "queue"])
+def test_an_accounts_running_exports_are_counted_in_the_database(
+        monkeypatch, queue):
+    """One export at a time: every POST /render counted them by loading all
+    projects in work whole, captions and timelines. The same count
+    without one: processing with a timeline (an analysis has none yet), of
+    this account, not this video, not what the boot left alone."""
+    monkeypatch.setenv("CLEO_TASK_QUEUE", queue)
+    work = dict(status="processing", render_gen=1)
+    mine = [_video(**work), _video(**{**work, "render_gen": 4}),
+            _video(**{**work, "segments": [(0.0, 1.5), (2.0, 3.0)]})]
+    lost = _video(**{**work, "render_gen": 2})
+    for fields in (dict(segments=[]), dict(segments=None),
+                   dict(status="pending"), dict(status="awaiting_review"),
+                   dict(status="done"), dict(owner_id="user_b"),
+                   dict(owner_id=None)):
+        _video(**{**work, **fields})
+    monkeypatch.setattr(M, "_LEFT_BY_BOOT", {(lost.id, 2), (mine[1].id, 3)})
+
+    def by_hand(owner, exclude):
+        return sum(1 for j in store.list_by_status("processing")
+                   if j.owner_id == owner and j.id != exclude and j.segments
+                   and (j.id, int(j.render_gen or 0)) not in M._LEFT_BY_BOOT)
+    asked = [("user_a", ""), ("user_a", mine[0].id), ("user_a", lost.id),
+             ("user_b", ""), ("user_c", "")]
+    want = [by_hand(*a) for a in asked]
+    assert want == [3, 2, 3, 1, 0]
+
+    def whole(*a, **kw):
+        raise AssertionError("a whole project was loaded")
+    for name in ("list_by_status", "list_all", "list_by_owner", "get"):
+        monkeypatch.setattr(store, name, whole)
+    assert [M._running_renders_of(*a) for a in asked] == want
+
+
 @_THREADS
 def test_an_export_the_boot_left_alone_holds_up_no_other_video(
         client, render, gate, left):

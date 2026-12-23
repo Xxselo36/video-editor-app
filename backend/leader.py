@@ -642,11 +642,11 @@ class Leader:
         rows: list[tuple[str, str, int, str | None]] = []
         seen: dict[str, int] = {}
         kinds = self.kinds()
-        for t in ts.queued():
-            if t.kind not in kinds:
+        for job_id, kind in ts.waiting():
+            if kind not in kinds:
                 continue
-            seen[t.kind] = seen.get(t.kind, 0) + 1
-            rows.append((t.job_id, t.kind, seen[t.kind], holds.get(t.kind)))
+            seen[kind] = seen.get(kind, 0) + 1
+            rows.append((job_id, kind, seen[kind], holds.get(kind)))
         sig = tuple(rows)
         if sig == self._pos_sig:
             return False

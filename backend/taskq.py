@@ -360,6 +360,11 @@ class Task:
 
 
 TASK_COLUMNS = tuple(f.name for f in fields(Task))
+# What only the worker needs of a payload: an export's captions, a megabyte
+# for a long video. Every read of a task leaves them in the database except
+# the worker's own (worker_claim), or a line of 200 exports would pass
+# through the leader again and again.
+PAYLOAD_BULK = ("subtitles", "disabled_cuts")
 
 
 def dispatch_order(probe: bool = False) -> str:

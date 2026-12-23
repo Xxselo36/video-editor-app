@@ -210,6 +210,98 @@ def test_attempts_never_decrease():
     assert seen == sorted(seen) and seen[-1] == 3
 
 
+def _export_task(words=3, **payload):
+    """An export in line, with its captions like POST /render sends them."""
+    job = _review_job()
+    units = [{"start": i, "end": i + 0.5, "text": "Wort"}
+             for i in range(words)]
+    tid, _ = ts().enqueue(
+        job.id, "render", {"v": V, "job_id": job.id, "gen": 1,
+                           "subtitles": units, "disabled_cuts": [7],
+                           **payload},
+        job_change=dict(status="processing", message="queued"))
+    return job, tid
+
+
+def test_only_the_worker_reads_the_captions_of_an_export(leader, monkeypatch):
+    """An export's captions are a megabyte for a long video. The leader
+    looks at the whole line every second, the owner's view at all of it:
+    they leave the captions in the database (before, 200 waiting exports
+    were loaded whole, second by second)."""
+    monkeypatch.setenv("CLEO_MAX_RUNNING_RENDER", "1")
+    seen: list[dict] = []
+    real = taskq.task_from_row
+
+    def row(r):
+        t = real(r)
+        seen.append(t.payload)
+        return t
+    monkeypatch.setattr(taskq, "task_from_row", row)
+    handed = []
+    leader._executors["render"] = types.SimpleNamespace(
+        spawn=handed.append, shutdown=lambda grace_s: 0)
+    ids = [_export_task()[1] for _ in range(4)]
+    # A row SQLite can't take for JSON (accounts off: as the browser sent it).
+    odd = _export_task(at=float("nan"))[1]
+    leader.dispatch_once()
+    leader.dispatch_once()
+    M.queue_stats()
+    M._queue_position_now(ids[-1], "render")
+    [t] = handed
+    assert (t.id, t.payload["gen"], t.payload["v"]) == (ids[0], 1, V)
+    assert ts().get(ids[1]).payload["gen"] == 1
+    assert ts().requeue(ids[0], expect_states=("dispatching",), attempts=1,
+                        delay_s=0, provider_wait=True, wait_since=1.0,
+                        free=True) == "queued"
+    ts().held("render", time.time())
+    leader.dispatch_once()
+    leader.reap_once(force=True)
+    t = handed[-1]
+    assert not any("subtitles" in p or "disabled_cuts" in p for p in seen
+                   if "at" not in p)
+    # The worker's claim has them, and what it leaves behind has not.
+    claimed = ts().worker_claim(t.id, t.attempts, "w", 180)
+    assert (len(claimed.payload["subtitles"]),
+            claimed.payload["disabled_cuts"]) == (3, [7])
+    seen.clear()
+    assert ts().report_failure(t.id, t.attempts, taskq.INFRA, "x", True)
+    leader.finalize_once()
+    assert ts().get(t.id).state == "queued"
+    assert seen and not any("subtitles" in p for p in seen if "at" not in p)
+    assert ts().get(odd).payload["gen"] == 1
+
+
+def test_the_line_as_the_positions_and_the_owner_read_it(leader, monkeypatch):
+    """Places per kind by upload time and plan, the oldest by its upload."""
+    monkeypatch.setenv("CLEO_MAX_RUNNING_RENDER", "1")
+    monkeypatch.setenv("CLEO_MAX_RUNNING_INGEST", "1")
+    leader._executors = {k: types.SimpleNamespace(
+        spawn=lambda t: None, shutdown=lambda grace_s: 0)
+        for k in task_leader.KINDS}
+    a, b, c = (_review_job() for _ in range(3))
+    for job, offset in ((a, 0.0), (b, 0.0), (c, -120.0)):
+        ts().enqueue(job.id, "render", {"v": V}, sort_offset_s=offset)
+    up = [_upload_job()[0] for _ in range(3)]
+    line = [(up[0].id, "ingest"), (up[1].id, "ingest"), (up[2].id, "ingest"),
+            (c.id, "render"), (a.id, "render"), (b.id, "render")]
+    assert ts().waiting() == line == [(t.job_id, t.kind)
+                                      for t in ts().queued()]
+    kinds = M.queue_stats()["kinds"]
+    first = {k: min(t.created_at for t in ts().queued(k))
+             for k in ("ingest", "render")}
+    for kind, at in first.items():
+        assert ts().oldest_queued(kind) == pytest.approx(at, abs=0.01)
+        assert kinds[kind]["oldest_queued_s"] == pytest.approx(
+            time.time() - at, abs=2.0)
+    leader.dispatch_once()
+    assert [ts().position(j.id)[0] for j in (*up, c, a, b)] == [
+        None, 1, 2, None, 1, 2]
+    for t in ts().queued():
+        ts().requeue(t.id, expect_states=("queued",), attempts=0, dead=True)
+    assert ts().waiting() == [] and ts().oldest_queued("render") is None
+    assert M.queue_stats()["kinds"]["render"]["oldest_queued_s"] is None
+
+
 # ── the happy path through the queue ─────────────────────────────────
 
 

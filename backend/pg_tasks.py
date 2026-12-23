@@ -33,13 +33,17 @@ _TIME_COLUMNS = frozenset({
     "started_at", "finished_at", "finalized_at", "created_at", "updated_at"})
 
 
-def _select(prefix: str = "") -> str:
-    """The task columns, times as Unix floats."""
+def _select(prefix: str = "", whole: bool = False) -> str:
+    """The task columns, times as Unix floats; the payload without
+    taskq.PAYLOAD_BULK unless `whole`."""
     out = []
     for c in taskq.TASK_COLUMNS:
         col = f"{prefix}{c}"
-        out.append(f"extract(epoch FROM {col})::float8 AS {c}"
-                   if c in _TIME_COLUMNS else f"{col} AS {c}")
+        if c in _TIME_COLUMNS:
+            col = f"extract(epoch FROM {col})::float8"
+        elif c == "payload" and not whole:
+            col += f" - '{{{','.join(taskq.PAYLOAD_BULK)}}}'::text[]"
+        out.append(f"{col} AS {c}")
     return ", ".join(out)
 
 
@@ -189,6 +193,15 @@ class PgTaskStore:
                 "'dispatching', 'running')").fetchone()
         return int(user), int(queued or 0), int(active or 0)
 
+    def exports_of(self, owner_id: str) -> list[tuple[str, int]]:
+        with self._db.connection() as conn:
+            rows = conn.execute(
+                "SELECT id, data->>'render_gen' FROM jobs WHERE "
+                "owner_id = %s AND status = 'processing' AND "
+                "coalesce(data->>'segments', '') NOT IN ('', '[]', 'null')",
+                (pg.clean_text(owner_id),)).fetchall()
+        return [(r[0], int(r[1] or 0)) for r in rows]
+
     # ── dispatcher ───────────────────────────────────────────────────
 
     def counts(self, kind: str) -> tuple[int, int]:
@@ -219,6 +232,19 @@ class PgTaskStore:
             "'running') AND locked_until < %s) OR (state IN ('failed', "
             "'dead', 'cancelled') AND coalesce(finished_at, updated_at) > "
             "%s)) ORDER BY id", (pg._dt(now), pg._dt(settled_since)))
+
+    def waiting(self) -> list[tuple[str, str]]:
+        with self._db.connection() as conn:
+            return [(r[0], r[1]) for r in conn.execute(
+                "SELECT job_id, kind FROM tasks WHERE state = 'queued' "
+                "ORDER BY kind, " + taskq.dispatch_order()).fetchall()]
+
+    def oldest_queued(self, kind: str) -> float | None:
+        with self._db.connection() as conn:
+            return conn.execute(
+                "SELECT extract(epoch FROM min(created_at))::float8 FROM "
+                "tasks WHERE state = 'queued' AND kind = %s",
+                (kind,)).fetchone()[0]
 
     def queued(self, kind: str | None = None, limit: int | None = None,
                due: bool = False, probe: bool = False) -> list[taskq.Task]:
@@ -306,7 +332,7 @@ class PgTaskStore:
                 "heartbeat_at = now(), started_at = coalesce(started_at, "
                 "now()), updated_at = now() WHERE id = %s AND attempts = %s "
                 "AND state IN ('dispatching', 'running') "
-                f"RETURNING {_COLS}",
+                f"RETURNING {_select(whole=True)}",
                 (call_id, call_id, float(lease_s), task_id, attempt)))
         return rows[0] if rows else None
 
