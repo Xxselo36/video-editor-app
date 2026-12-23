@@ -636,6 +636,13 @@ class Selling:
         price.update(was)
         billing._price_cache.clear()
 
+    def _case_stripe_broken(self) -> None:
+        """Managed Payments was switched off while the sale was on (and on
+        again: here orders go on)."""
+        with self._while(stripe_setup, wanted=lambda: True):
+            stripe_setup._not_yet("managed", "page", 400, time.time())
+        stripe_store.write(problem=None, stops=None, tried=None, case=None)
+
     # ── Stripe's pages ──
 
     def routes(self, app: FastAPI) -> None:

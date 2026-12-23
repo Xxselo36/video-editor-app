@@ -1,7 +1,8 @@
 """The owner's switch for the sale (POST /admin/sale, backend/orders.py
 set_sale): started once, paused and gone on with as often as needed. With
-a live key nobody but the testers hears of plans before it was started.
-A sandbox key doesn't ask it: there only testers buy anyway."""
+a live key nobody but the testers is shown plans or can order before it was
+started (GET /billing/config, which is public, names the prices and us all
+the same). A sandbox key doesn't ask it: there only testers buy anyway."""
 from __future__ import annotations
 
 from backend.meta_row import MetaRow

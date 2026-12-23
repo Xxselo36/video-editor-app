@@ -105,6 +105,11 @@ RISK_EVENTS = {"charge.refunded", "charge.dispute.closed",
 # All that the webhook has to be sent.
 EVENTS = (SUBSCRIPTION_EVENTS | INVOICE_EVENTS | CHECKOUT_EVENTS
           | WAKE_EVENTS | RISK_EVENTS)
+# What nothing but an event says: Link's support or somebody in the
+# Dashboard gave money back, a bank took it, a refund came back. Orders and
+# subscriptions are asked for anyway (orders.run_due, reconcile).
+ONLY_EVENTS = RISK_EVENTS | {"refund.created", "refund.updated",
+                             "refund.failed"}
 # Invoices that start a new quota period: the first one and the renewals
 # (not subscription_update = proration after a plan switch).
 _PERIOD_REASONS = ("subscription_create", "subscription_cycle")
@@ -119,6 +124,12 @@ _REFRESH_EVERY_S = 300
 _REFRESH_TIMEOUT_S = 5.0
 # reconcile: pages of 100 subscriptions at most (10 000 subscriptions).
 _RECONCILE_PAGES = 100
+# catch_up: how far back without a last time (as long as Stripe itself
+# tries again), how much earlier than the last time, and how many pages of
+# 100 events.
+_MISSED_S = 3 * 86400.0
+_OVERLAP_S = 900.0
+_EVENT_PAGES = 20
 
 
 class BillingProviderError(Exception):
@@ -195,10 +206,31 @@ def _webhook_secrets() -> list[str]:
     return [s.strip() for s in ours.split(",") if s.strip()]
 
 
+def owed() -> bool:
+    """Has anybody ordered, ever? From then on somebody may cancel or
+    withdraw at any time. Asked of the database; while that is silent we
+    can't know, and say yes."""
+    try:
+        return contracts.any_order(any_mode=True)
+    except Exception:
+        return True
+
+
 def status() -> tuple[bool, str | None]:
-    """(enabled, reason it isn't)."""
+    """(enabled, reason it isn't). May read the database: not on the event
+    loop.
+
+    With a new key the server has to find its prices and make a webhook
+    first (stripe_setup.py). Once somebody has ordered, billing stays on
+    meanwhile, however long that takes: cancelling, withdrawing and the
+    contracts' files have to work, and only the sale waits
+    (orders.sale_problem, "stripe")."""
+    from backend import stripe_setup
     if not auth_enabled():
         return False, "auth_disabled"
+    if not (_webhook_secrets() and prices()) and (
+            stripe_setup.wanted() and owed()):
+        return True, None
     missing = [k for k, there in (
         ("STRIPE_SECRET_KEY", _env("STRIPE_SECRET_KEY")),
         ("STRIPE_WEBHOOK_SECRET", _webhook_secrets())) if not there]
@@ -228,9 +260,14 @@ def testers_only() -> bool:
 
 def enabled_for(user_id: str) -> bool:
     """Is billing on for this account (testers_only)? From the cached
-    identity only (accounts.is_billing_tester)."""
-    return enabled() and (not testers_only()
-                          or accounts.is_billing_tester(user_id))
+    identity only (accounts.is_billing_tester). Whoever has ordered keeps
+    their contract in sight, also when they are no tester any more, or when
+    the sale's row got lost: they are charged."""
+    if not enabled():
+        return False
+    if not testers_only() or accounts.is_billing_tester(user_id):
+        return True
+    return contracts.ever_ordered(user_id)
 
 
 def enforce() -> bool:
@@ -333,10 +370,16 @@ def _api_url(path: str) -> str:
 def _stripe_request(method: str, path: str,
                     params: dict[str, Any] | None = None,
                     timeout: float = 15.0,
-                    key: str | None = None) -> dict[str, Any]:
+                    key: str | None = None,
+                    strange: bool = False) -> dict[str, Any]:
     """One Stripe API call: params go into the query string (GET) or the
     form body (POST); POSTs carry an Idempotency-Key, so a network retry
     never creates a second object. Raises BillingProviderError.
+
+    With a key that isn't known to be our account's, or that Stripe refuses
+    (stripe_setup.strange), Stripe counts as silent: whatever is due waits,
+    instead of believing another account that it knows none of our
+    contracts. `strange`: the set-up itself, which finds that out.
 
     `key` (request_key): for a call that may be repeated later; without
     one every call has a fresh key. Stripe keeps the first answer to a key
@@ -345,6 +388,9 @@ def _stripe_request(method: str, path: str,
     (status 0), or 409 because the first call is still running → repeat
     with the same key; any other error → look whether the object exists,
     then the next key."""
+    from backend import stripe_setup
+    if not strange and stripe_setup.strange():
+        raise BillingProviderError(0, "not with this key")
     url = _api_url(path)
     method = method.upper()
     headers = {
@@ -365,6 +411,8 @@ def _stripe_request(method: str, path: str,
     try:
         out = json.loads(_send(req, timeout) or b"{}")
     except urllib.error.HTTPError as e:
+        if e.code == 401 and not strange:
+            _guarded("the key", stripe_setup.look_again)
         raise BillingProviderError(e.code, _error_detail(e.read()[:2000])
                                    ) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
@@ -863,6 +911,23 @@ def verify_signature(raw: bytes, header: str,
     return ok
 
 
+_unsigned_said = 0.0
+
+
+def unsigned(now: float | None = None) -> None:
+    """A webhook call was refused: said once an hour at most, because
+    anybody can send one. Stripe's own ones look like this when the webhook
+    was made with another secret; the hourly look puts that right
+    (stripe_setup.run_due)."""
+    global _unsigned_said
+    now = time.time() if now is None else now
+    if 0 <= now - _unsigned_said < 3600.0:
+        return
+    _unsigned_said = now
+    print("[billing] a webhook call without our signature was refused",
+          flush=True)
+
+
 def checkout_signature(user_id: str) -> str:
     """Goes into our checkout sessions' metadata (and the subscription's)
     next to the user id: proof that this backend created the checkout for
@@ -1255,6 +1320,51 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
     if revoke:
         out["revoked"] = revoke
     return out
+
+
+def catch_up(now: float) -> int:
+    """ONLY_EVENTS that never reached us, because the webhook was gone,
+    switched off or another process's, or this one was away: asked for once
+    an hour (stripe_setup.run_due), oldest first. How many said something
+    new.
+
+    docs.stripe.com/api/events/list: 30 days back at most, each in the
+    account's API version, not in ours; what process_event reads of a
+    charge, a dispute and a refund is the same in both."""
+    last = stripe_store.read().get("events_until")
+    since = last - _OVERLAP_S if last else now - _MISSED_S
+    found: list[dict[str, Any]] = []
+    for _ in range(_EVENT_PAGES):
+        page = _stripe_request("GET", "/v1/events", {
+            "types": sorted(ONLY_EVENTS), "created": {"gte": int(since)},
+            "limit": 100,
+            "starting_after": found[-1]["id"] if found else None})
+        data = [e for e in page.get("data") or [] if isinstance(e, dict)]
+        found += data
+        if not page.get("has_more") or not data:
+            break
+    else:
+        print(f"[billing] more than {len(found)} missed events: the older "
+              "ones weren't looked at", flush=True)
+    new = 0
+    whole = True
+    for event in reversed(found):
+        etype = event.get("type")
+        try:
+            result = process_event(event)
+        except BillingProviderError:
+            raise
+        except Exception as e:
+            print(f"[billing] missed event {etype} FAILED: {_code(e)}",
+                  flush=True)
+            whole = False          # asked for again
+            continue
+        if result.get("applied"):
+            new += 1
+            print(f"[billing] a missed {etype} was made up for", flush=True)
+    if whole:
+        stripe_store.write(events_until=now)
+    return new
 
 
 def _wake(etype: str, obj: dict[str, Any], sub_id: str) -> bool:

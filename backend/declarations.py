@@ -70,7 +70,7 @@ NEEDS = (
     "extraordinary", "change_withdrawn", "refund_failed", "stripe_failed",
     "mail_failed", "mail_held", "not_unlocked", "order_lost",
     "foreign_refund", "dispute_lost", "outside_change", "charged_after_end",
-    "guard_stopped", "portal_open", "price_wrong")
+    "guard_stopped", "portal_open", "price_wrong", "stripe_broken")
 
 NAME_MAX, REASON_MAX = 100, 1000
 # The same declaration again within this time is the same one.
