@@ -14,6 +14,8 @@ by itself.
 """
 from __future__ import annotations
 
+import errno
+import os
 import re
 import time
 import weakref
@@ -335,3 +337,133 @@ def test_the_admins_list_is_what_it_was(client, auth_on, monkeypatch):
         assert rows == [{k: d.get(k) for k in fields} for d in want]
     assert legacy in {d["id"] for d in want}
     assert SERVICE_USER.is_service
+
+
+# ── the disk: the cache of editor proxies ────────────────────────────
+
+
+KB = 1000
+
+
+class _Disk:
+    """A disk of `total` bytes with `other` in use beside the proxy cache.
+    Fetching a proxy (media.get_file) writes `size` bytes, and fails as a
+    full disk does once they don't fit."""
+
+    def __init__(self, monkeypatch, total: int, other: int = 0,
+                 size: int = 150 * KB) -> None:
+        self.total, self.other, self.size = total, other, size
+        self.fetched: list[int] = []    # what the cache held each time
+        self.cache = M._proxy_cache_dir()
+        self.cache.mkdir(parents=True, exist_ok=True)
+        real = M.shutil.disk_usage
+        monkeypatch.setattr(M.shutil, "disk_usage", lambda path: real(
+            path)._replace(total=self.total, used=self.used(),
+                           free=max(0, self.total - self.used())))
+        monkeypatch.setattr(M.media, "get_file", self.get_file)
+
+    def held(self) -> int:
+        return sum(p.stat().st_size for p in self.cache.iterdir())
+
+    def used(self) -> int:
+        return self.other + self.held()
+
+    def get_file(self, key, path, *, store=None) -> None:
+        self.fetched.append(self.held())
+        room = self.total - self.used()
+        Path(path).write_bytes(b"x" * min(self.size, max(0, room)))
+        if room < self.size:
+            raise OSError(errno.ENOSPC, "No space left on device", str(path))
+
+
+def _with_proxy(size: int | None = 150 * KB):
+    job = store.create(None, {}, media_store="r2")
+    key = f"jobs/{job.id}/proxy.mp4"
+    store.update(job.id, proxy_key=key,
+                 media_bytes={key: size} if size else {})
+    return store.get(job.id)
+
+
+def test_the_proxy_cache_is_smaller_than_its_disk(monkeypatch):
+    """The setting of the live server (5 GB on a disk of 4.8), a thousand
+    times smaller: at the 33rd project it was full, and every further
+    preview failed from then on."""
+    monkeypatch.setenv("CLEO_PROXY_CACHE_GB", "0.005")
+    disk = _Disk(monkeypatch, total=4800 * KB)
+    for _ in range(40):
+        job = _with_proxy()
+        assert Path(M._cached_proxy(job)).stat().st_size == disk.size
+    assert len(disk.fetched) == 40          # nothing was tried twice
+    # 40 % of the disk, with the one being fetched: room is made first.
+    assert max(disk.fetched) + disk.size <= 0.4 * disk.total
+    assert disk.held() > 0.4 * disk.total - 2 * disk.size
+    # GET /admin/capacity shows the limit that holds.
+    assert M.limits_in_effect()["CLEO_PROXY_CACHE_GB"] == \
+        pytest.approx(0.4 * disk.total / 1e9, abs=5e-4)
+    disk.total = 10**12                     # on a big disk: the setting's
+    assert M._proxy_cache_limit() == 5_000_000
+
+
+def test_the_size_is_asked_for_where_the_project_doesnt_know_it(monkeypatch):
+    disk = _Disk(monkeypatch, total=1000 * KB)
+    monkeypatch.setattr(M.media, "size", lambda key, *, store: disk.size)
+    for _ in range(5):
+        M._cached_proxy(_with_proxy(size=None))
+    assert max(disk.fetched) + disk.size <= 0.4 * disk.total
+
+
+def test_a_full_disk_empties_the_cache_once(monkeypatch, capsys):
+    """Something else fills the disk: the whole cache gives way (but for
+    what is being read) and the fetch is tried once more."""
+    disk = _Disk(monkeypatch, total=2000 * KB)
+    reading, *others = [_with_proxy() for _ in range(3)]
+    for job in (reading, *others):
+        M._cached_proxy(job)
+    disk.other = 1500 * KB                  # 50 KB left, 450 in the cache
+    with M._proxy_in_use(reading.id):
+        job = _with_proxy()
+        assert Path(M._cached_proxy(job)).is_file()
+        assert sorted(p.name for p in disk.cache.iterdir()) == sorted(
+            [f"{reading.id}.mp4", f"{job.id}.mp4"])
+    assert len(disk.fetched) == 5
+    assert "disk full" in capsys.readouterr().out
+    # Full for good: tried twice, not for ever, and nothing half is left.
+    disk.other = disk.total
+    with pytest.raises(OSError) as e:
+        M._cached_proxy(_with_proxy())
+    assert e.value.errno == errno.ENOSPC
+    assert len(disk.fetched) == 7 and disk.held() == 0
+    # Nothing in the cache to give way: not fetched a second time.
+    with pytest.raises(OSError):
+        M._cached_proxy(_with_proxy())
+    assert len(disk.fetched) == 8
+
+
+def test_another_failure_is_not_tried_again(monkeypatch):
+    disk = _Disk(monkeypatch, total=1000 * KB)
+    M._cached_proxy(_with_proxy())
+    tried = []
+
+    def refused(key, path, *, store=None):
+        tried.append(key)
+        raise ConnectionError("down")
+    monkeypatch.setattr(M.media, "get_file", refused)
+    with pytest.raises(ConnectionError):
+        M._cached_proxy(_with_proxy())
+    assert len(tried) == 1 and disk.held() == disk.size
+
+
+def test_the_start_clears_what_a_killed_fetch_left(monkeypatch):
+    cache = M._proxy_cache_dir()
+    cache.mkdir(parents=True, exist_ok=True)
+    before = M._PROCESS_START - 60
+    # (.part.1a2B3c4D: boto3 writes beside its target, too.)
+    for name, at in (("aaaaaaaaaaaa.mp4", before),
+                     ("bbbbbbbbbbbb.0f0f0f0f.part", before),
+                     ("bbbbbbbbbbbb.0f0f0f0f.part.1a2B3c4D", before),
+                     ("cccccccccccc.1f1f1f1f.part", time.time())):
+        (cache / name).write_bytes(b"x")
+        os.utime(cache / name, (at, at))
+    M._clean_workspaces()
+    assert sorted(p.name for p in cache.iterdir()) == [
+        "aaaaaaaaaaaa.mp4", "cccccccccccc.1f1f1f1f.part"]

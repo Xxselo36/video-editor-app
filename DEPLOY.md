@@ -1378,7 +1378,8 @@ Weitere, nur bei Bedarf: `CLEO_BACKFILL_BATCH` (5 Jobs pro Stunde),
 `CLEO_BACKFILL_MBPS` (40), `CLEO_BACKFILL_MAKE_PROXY` (1; 0 = fehlende
 Proxies nicht erzeugen), `CLEO_MEDIA_ORPHAN_MAX` (200 Präfixe pro Lauf),
 `CLEO_MEDIA_OWNER_REARM` (nur einmalig nach Umzug/Restore, 10.7),
-`CLEO_PROXY_CACHE_GB` (5), `CLEO_PROBE_WORKERS` (4),
+`CLEO_PROXY_CACHE_GB` (5, aber nie mehr als 40 % der Platte, auf der der
+Cache liegt; was gilt, zeigt `GET /admin/capacity`), `CLEO_PROBE_WORKERS` (4),
 `CLEO_MODAL_DEADLINE_S_PER_GB` (60, siehe 9.3), `CLEO_MEDIA_ROOT`
 (Ordner der lokalen Medien, Default `<CLEO_WORK_ROOT>/media`),
 `R2_ENDPOINT_URL` (nur Tests), `CLEO_UPLOAD_INITS_PER_HOUR` (20, bis

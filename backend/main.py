@@ -64,6 +64,7 @@ except ImportError:
 
 import asyncio
 import copy  # noqa: E402
+import errno
 import functools
 import hashlib
 import hmac
@@ -1276,15 +1277,17 @@ def _drop_workspace(path: Path) -> None:
 
 
 def _clean_workspaces() -> None:
-    """Boot: workspaces and spooled uploads older than this process
-    belong to work that died with the previous one."""
+    """Boot: workspaces, spooled uploads and half-fetched proxies older
+    than this process belong to work that died with the previous one."""
     removed = 0
-    for parent in (_TMP_ROOT / "jobs", _TMP_ROOT / "uploads"):
+    cache = _proxy_cache_dir()
+    for parent in (_TMP_ROOT / "jobs", _TMP_ROOT / "uploads", cache):
         if not parent.is_dir():
             continue
         for path in parent.iterdir():
             try:
-                if path.stat().st_mtime >= _PROCESS_START:
+                if (path.stat().st_mtime >= _PROCESS_START
+                        or (parent == cache and path.suffix == ".mp4")):
                     continue
                 if path.is_dir():
                     shutil.rmtree(path, ignore_errors=True)
@@ -7284,7 +7287,7 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_MAX_ACTIVE_PER_USER": lambda: _env_int("CLEO_MAX_ACTIVE_PER_USER", 2),
     "CLEO_UPLOAD_INITS_PER_HOUR": _init_limit,
     "CLEO_UPLOAD_ENTRY_TTL_S": _upload_entry_ttl_s,
-    "CLEO_PROXY_CACHE_GB": lambda: _env_float("CLEO_PROXY_CACHE_GB", 5),
+    "CLEO_PROXY_CACHE_GB": lambda: _gb(_proxy_cache_limit()),
     "CLEO_UPLOAD_MODE": _upload_mode,
     "CLEO_TASK_QUEUE": lambda: taskq.enabled(),
 }
@@ -8167,7 +8170,7 @@ def _server_rev(cur: float) -> float:
 # rebuilds server-side; WP5's editor plays the proxy instead) ────────
 # The source comes from a local LRU cache of proxies
 # (CLEO_TMP_ROOT/proxy-cache/{id}.mp4, filled from proxy_key, else
-# mezz_key, on a miss; CLEO_PROXY_CACHE_GB, default 5); the preview is
+# mezz_key, on a miss; _proxy_cache_limit); the preview is
 # encoded in the job's workspace and stored as preview/v{n+1}.mp4; one
 # write then points the job at it; the old version is deleted a day
 # later (media_gc).
@@ -8216,23 +8219,33 @@ def _proxy_cache_drop(job_id: str) -> None:
         _PROXY_CACHE_LOCKS.pop(job_id, None)
 
 
-def _proxy_cache_trim(keep: Path) -> None:
-    """Oldest (mtime) first until the cache fits CLEO_PROXY_CACHE_GB."""
-    limit = _env_float("CLEO_PROXY_CACHE_GB", 5) * 1e9
-    try:
-        entries = sorted(((p.stat().st_mtime, p.stat().st_size, p)
-                          for p in _proxy_cache_dir().glob("*.mp4")),
-                         key=lambda e: e[0])
-    except OSError:
-        return
-    total = sum(size for _, size, _ in entries)
-    for _, size, path in entries:
-        if total <= limit:
+# The cache's share of the disk it is on, at most. The live server's has
+# 4.8 GB: with the 5 GB of the setting alone the cache filled it, and once
+# it was full every further preview failed.
+_PROXY_CACHE_SHARE = 0.4
+
+
+def _proxy_cache_limit() -> float:
+    """Bytes the cache may hold: CLEO_PROXY_CACHE_GB (default 5), and no
+    more than _PROXY_CACHE_SHARE of its disk."""
+    return min(_env_float("CLEO_PROXY_CACHE_GB", 5) * 1e9,
+               _PROXY_CACHE_SHARE * shutil.disk_usage(_TMP_ROOT).total)
+
+
+def _proxy_cache_trim(keep: Path, room: float = 0.0) -> int:
+    """Oldest (mtime) first until the cache, with `room` bytes more, fits
+    _proxy_cache_limit. Returns the bytes freed."""
+    files = _proxy_cache_files()
+    over = sum(size for _, size, _ in files) + room - _proxy_cache_limit()
+    freed = 0
+    for _, size, path in files:
+        if freed >= over:
             break
         if path == keep or _proxy_busy(path):
             continue
         path.unlink(missing_ok=True)
-        total -= size
+        freed += size
+    return freed
 
 
 def _proxy_cache_files() -> list[tuple[float, int, Path]]:
@@ -8315,14 +8328,32 @@ def _cached_proxy(job: Job) -> str:
         if path.is_file():
             os.utime(path)  # LRU by mtime
             return str(path)
-        tmp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
+        where = media.store_of(job)
+        _proxy_cache_trim(path, room=(job.media_bytes or {}).get(key)
+                          or media.size(key, store=where) or 0)
         try:
-            media.get_file(key, tmp, store=media.store_of(job))
-            os.replace(tmp, path)
-        finally:
-            tmp.unlink(missing_ok=True)
+            _fetch_proxy(key, path, where)
+        except OSError as e:
+            # Full all the same (whatever else is on this disk): the whole
+            # cache gives way, and if that made room, once more.
+            freed = (_proxy_cache_trim(path, room=math.inf)
+                     if e.errno == errno.ENOSPC else 0)
+            if not freed:
+                raise
+            print(f"[preview] disk full: {freed / 1e9:.2f} GB of cached "
+                  "proxies dropped, fetching once more", flush=True)
+            _fetch_proxy(key, path, where)
     _proxy_cache_trim(keep=path)
     return str(path)
+
+
+def _fetch_proxy(key: str, path: Path, where: str) -> None:
+    tmp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
+    try:
+        media.get_file(key, tmp, store=where)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _rebuild_preview(job_id: str, source: str | None, segments,
