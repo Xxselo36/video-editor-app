@@ -190,6 +190,8 @@ test.describe("the contracts", () => {
     const first = page.getByRole("navigation", { name: "Bereiche" }).getByRole("link").first();
     await expect(first).toHaveText(/^Verträge ?2$/);
     await page.getByRole("link", { name: "Umsatz" }).click();
+    // (A finger is no faster: until the strip sticks it moves with the page.)
+    await expect(page.getByTestId("admin-revenue").getByRole("heading", { level: 2 })).toBeInViewport();
     await first.click();
     await expect(section(page).getByRole("heading", { level: 2 })).toBeFocused();
     await expect(section(page).getByRole("heading", { level: 2 })).toBeInViewport();
