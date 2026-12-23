@@ -503,7 +503,7 @@ def test_one_mail_about_everything_new(world, add_contract, owner_email,
     [mail] = world.mail.sent
     assert (mail.to, mail.subject) == (OWNER_EMAIL,
                                        "3 Fälle warten auf dich")
-    assert "- Widerruf ohne Anmeldung\n" in mail.text
+    assert "- Kündigung oder Widerruf ohne Anmeldung\n" in mail.text
     assert "keinen Vertrag finden (2-mal)" in mail.text
     assert "https://cleocuts.com/app/admin" in mail.text
     for secret in ("Lena", "user", "nobody", "Pro"):
@@ -514,6 +514,9 @@ def test_one_mail_about_everything_new(world, add_contract, owner_email,
     loop(world, seconds=30)
     assert len(world.mail.to(OWNER_EMAIL)) == 1     # not every minute
     loop(world, seconds=600)
+    # What fits nobody waits for something that matters, or some hours.
+    assert len(world.mail.to(OWNER_EMAIL)) == 1
+    loop(world, seconds=6 * 3600)
     assert world.mail.last().subject == "Ein Fall wartet auf dich"
     monkeypatch.setenv("CLEO_CONTRACT_NOTICE_TO", "desk@example.com")
     world.clock.forward(601)
@@ -543,12 +546,13 @@ def test_the_overview_counts_them(client, world, admin_headers, monkeypatch):
     def overview():
         return client.get("/admin/overview", headers=admin_headers).json()
     got = overview()
-    assert got["contracts"] == {"open": 0, "oldest_at": None}
+    assert got["contracts"] == {"open": 0, "oldest_at": None, "strangers": 0}
     assert "contract_cases" not in [w["code"] for w in got["warnings"]]
     contracts.case_add("late", key="x")
     got = overview()
     assert got["contracts"] == {"open": 1,
-                                "oldest_at": "2026-12-15T09:12:00Z"}
+                                "oldest_at": "2026-12-15T09:12:00Z",
+                                "strangers": 0}
     assert {"code": "contract_cases", "level": "warn", "count": 1} in (
         got["warnings"])
     monkeypatch.delenv("STRIPE_SECRET_KEY")     # billing off

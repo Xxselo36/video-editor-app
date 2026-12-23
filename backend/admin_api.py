@@ -794,7 +794,8 @@ def warnings(out: dict[str, Any]) -> list[dict]:
     sw = out.get("switches") or {}
     if sw.get("access_gate") == "on" and sw.get("cost_guard") == "off":
         add("guard_off")
-    waiting = (out.get("contracts") or {}).get("open") or 0
+    contracts = out.get("contracts") or {}
+    waiting = (contracts.get("open") or 0) + (contracts.get("strangers") or 0)
     if waiting:
         add("contract_cases", count=waiting)
 

@@ -340,7 +340,7 @@ def test_an_ended_contract_grants_nothing_whatever_stripe_says(
     assert plan_of() is None
     # Stripe still calls it active, and a renewal comes in.
     shop.stripe.renew(row["subscription_id"])
-    deliver(client, shop.stripe)
+    deliver(client, shop.stripe, only="customer.subscription")
     assert accounts.get_subscription(row["subscription_id"])[
         "status"] == "active"
     assert plan_of() is None
@@ -350,6 +350,56 @@ def test_an_ended_contract_grants_nothing_whatever_stripe_says(
     assert end(row["subscription_id"], "stripe") is None
     assert contracts.contract_get(row["subscription_id"])[
         "end_reason"] == "withdrawn"
+
+
+@pytest.mark.parametrize("reason,back", [
+    ("cancelled", 2999), ("withdrawn", 2999), ("refunded", 0)])
+def test_a_month_paid_after_the_end_goes_back(client, shop, add_contract,
+                                              clock, reason, back):
+    """The payment was on its way when the contract ended."""
+    row = add_contract()
+    clock.set(row["period_end"] + 600)
+    inv = shop.stripe.renew(row["subscription_id"])
+    end(row["subscription_id"], reason)
+    deliver(client, shop.stripe, twice=True)
+    assert sum(r["amount"] for r in shop.stripe.refunds.values()) == back
+    assert all(shop.stripe.payments[r["payment_intent"]] == inv["id"]
+               for r in shop.stripe.refunds.values())
+
+
+def test_a_month_that_was_used_is_kept(client, shop, add_contract, clock):
+    """Its event only comes after the contract has ended with it."""
+    row = add_contract()
+    clock.set(row["period_end"] + 60)
+    shop.stripe.renew(row["subscription_id"])
+    late, shop.stripe.events = shop.stripe.events, []
+    sub = shop.stripe.subs[row["subscription_id"]]
+    sub["cancel_at_period_end"] = True
+    clock.set(sub["items"]["data"][0]["current_period_end"] + 60)
+    shop.stripe.renew(row["subscription_id"])
+    deliver(client, shop.stripe)
+    assert contracts.contract_get(row["subscription_id"])["ended_at"]
+    shop.stripe.events = late
+    deliver(client, shop.stripe)
+    assert shop.stripe.refunds == {} and contracts.cases() == []
+
+
+def test_the_list_shows_what_matters_first(shop, clock):
+    """Hundreds of declarations that fit nobody hide nothing."""
+    def stranger(n):
+        accounts._tx(lambda conn: contracts.declaration_add_tx(conn, {
+            "kind": "cancel", "via": "web", "needs": "no_contract",
+            "dedupe_key": f"s{n}", "received_at": clock.now - 5000 + n}))
+    for n in range(210):
+        stranger(n)
+    contracts.case_add("refund_failed", key="x")
+    rows = contracts.cases()
+    assert len(rows) == 200 and rows[0]["needs"] == "refund_failed"
+    assert contracts.cases(False, since=0)[0]["needs"] == "refund_failed"
+    assert contracts.cases_count() == {
+        "open": 1, "oldest_at": clock.now, "strangers": 210}
+    assert [c["needs"] for c in contracts.cases_unnoticed(False)] == [
+        "refund_failed"]
 
 
 def test_a_declared_end_holds_before_stripe_has_it(shop, add_contract,

@@ -142,6 +142,7 @@ class FakeStripe:
         self._before: list[tuple[str, Callable[[], Any]]] = []
         self._fail: list[tuple[str, int]] = []
         self._lose: list[str] = []
+        self._refuse: dict[str, int] = {}
         self._n = 0
 
     # ── objects ──
@@ -277,9 +278,13 @@ class FakeStripe:
         sub["pending_update"] = None
         self._note("customer.subscription.pending_update_expired", sub)
 
-    def renew(self, sub_id: str, *, paid: bool = True) -> dict | None:
+    def renew(self, sub_id: str, *, paid: bool = True, draft: bool = False
+              ) -> dict | None:
         """The paid month is over: the next one is charged (its invoice), or
-        the subscription ends because that was set (None)."""
+        the subscription ends because that was set (None). `draft`: its
+        first hour, in which nobody has been charged yet
+        (docs.stripe.com/billing/invoices/subscription); collect() comes
+        after it."""
         sub = self.subs[sub_id]
         item = sub["items"]["data"][0]
         end = item["current_period_end"]
@@ -292,9 +297,31 @@ class FakeStripe:
                         end, sub["billing_cycle_anchor"]))
         if sub["status"] == "trialing":      # it ended with this period
             sub["status"] = "active"
+        if draft:
+            inv = self._bill(sub, "subscription_cycle", paid=None)
+            self._note("customer.subscription.updated", sub)
+            return inv
         if not paid:
             sub["status"] = "past_due"
         return self._bill(sub, "subscription_cycle", paid=paid)
+
+    def collect(self, invoice_id: str) -> bool:
+        """The hour is over: Stripe charges a renewal's draft, unless it
+        stopped collecting because the subscription was cancelled
+        (docs.stripe.com/billing/subscriptions/cancel)."""
+        inv = self._invoice_by_id(invoice_id)
+        if inv["status"] != "draft" or not inv["auto_advance"]:
+            return False
+        self._settle_invoice(inv)
+        return True
+
+    def dispute_lost(self, invoice_id: str) -> None:
+        """The customer's bank took a payment back for good."""
+        pi = self._intent_of(invoice_id)
+        self._note("charge.dispute.closed", {
+            "id": f"du_{pi}", "object": "dispute", "livemode": True,
+            "status": "lost", "charge": f"ch_{pi}", "payment_intent": pi,
+            "amount": self._paid(pi)[0]})
 
     def link_refunds(self, invoice_id: str, amount: int | None = None
                      ) -> dict:
@@ -319,6 +346,12 @@ class FakeStripe:
         """The next such call is answered with this error (a 402: the card
         was declined)."""
         self._fail.append((call, status))
+
+    def refuse(self, call: str, status: int = 400) -> None:
+        """Every such call is answered with this error from now on; status
+        0: no more."""
+        self._refuse = {k: v for k, v in {**self._refuse, call: status
+                                          }.items() if v}
 
     def lose(self, call: str) -> None:
         """The next such call is done, but its answer never arrives."""
@@ -390,6 +423,10 @@ class FakeStripe:
             return failing[1], {"type": ("card_error" if failing[1] == 402
                                          else "api_error"),
                                 "message": "it didn't work"}
+        for part, status in self._refuse.items():
+            if part in f"{call.method} {call.path}":
+                return status, {"type": "invalid_request_error",
+                                "message": "not like this"}
         try:
             if any(call.path.startswith(p) for p in self.forbidden):
                 raise Refusal(403, "The provided key does not have the "
@@ -606,6 +643,9 @@ class FakeStripe:
         now = int(time.time()) if at is None else at
         sub.update(status="canceled", canceled_at=now, ended_at=now,
                    cancel_at=None, cancel_at_period_end=False)
+        for inv in self.invoices.get(sub["id"], []):
+            if inv["status"] in ("draft", "open"):
+                inv["auto_advance"] = False
         self._note("customer.subscription.deleted", sub)
         return sub
 
@@ -714,8 +754,9 @@ class FakeStripe:
             "unit_amount": self.prices[price]["unit_amount"],
             "recurring": {"interval": "month"}}
 
-    def _bill(self, sub: dict, reason: str, paid: bool = True) -> dict:
-        """The invoice of a whole month."""
+    def _bill(self, sub: dict, reason: str, paid: bool | None = True
+              ) -> dict:
+        """The invoice of a whole month; `paid` None: still a draft."""
         item = sub["items"]["data"][0]
         inv = self._invoice(sub, reason, [_line(
             sub, item["price"]["unit_amount"], item["current_period_start"],
@@ -723,7 +764,7 @@ class FakeStripe:
         self._add_invoice(sub, inv)
         if paid:
             self._settle_invoice(inv)
-        else:
+        elif paid is not None:
             inv["status"] = "open"
             self._note("invoice.payment_failed", inv)
         return inv
@@ -732,7 +773,7 @@ class FakeStripe:
         total = sum(line["amount"] for line in lines)
         return {"id": self._id("in"), "object": "invoice",
                 "billing_reason": reason, "status": "draft",
-                "livemode": sub["livemode"], "created": int(time.time()),
+                "auto_advance": True, "livemode": sub["livemode"], "created": int(time.time()),
                 "currency": "eur", "total": total, "amount_due": total,
                 "amount_paid": 0, "customer": sub["customer"],
                 "hosted_invoice_url":

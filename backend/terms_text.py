@@ -2,8 +2,10 @@
 (the reviewed text is texts-rules.md 3; 4, 5, 6 and 15 are what
 web/src/app/terms/page.tsx says for the beta).
 
-They are served only while billing is on: terms count as used as soon as
-they can be read on the website, even if nobody has bought anything yet.
+Terms count as used as soon as they can be read on the website, even if
+nobody has bought anything yet. So they are public only while billing is on
+with a live key, nothing in them is open and something can be ordered or
+was (orders_api._readable).
 Section 10 is contract_texts' withdrawal notice, form and the two
 paragraphs after it, not a copy of them; minutes and days come from where
 the server takes them.
@@ -47,9 +49,9 @@ LINK_TERMS = "https://link.com/de/terms"
 Block = tuple[str, ...]
 
 
-def version_day() -> str:
-    """"22. Dezember 2026"."""
-    return contract_texts.german_day(date.fromisoformat(VERSION))
+def version_day(version: str | None = None) -> str:
+    """"22. Dezember 2026": of these terms, or of an older `version`."""
+    return contract_texts.german_day(date.fromisoformat(version or VERSION))
 
 
 def _section(number: int, key: str, title: str, *blocks: Block

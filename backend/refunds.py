@@ -78,8 +78,9 @@ def plan_tx(conn: Any, *, order: dict[str, Any], amount: int, reason: str,
 def release(refund_id: str) -> str:
     """The subscription has ended: a refund that waited for that may go, now.
     Its state afterwards. For one that isn't waiting: run() as it is."""
-    contracts.refund_move(refund_id, "waiting", "planned",
-                          next_at=time.time())
+    if contracts.refund_move(refund_id, "waiting", "planned",
+                             next_at=time.time()) is not None:
+        contracts.case_settled("refund_failed", f"{refund_id}:waiting")
     return run(refund_id)
 
 
@@ -175,10 +176,25 @@ def _left(payment: billing.Payment, listed: list[dict[str, Any]]) -> int:
     return max(0, payment.amount - back)
 
 
+def _still_due(refund: dict[str, Any], payment: billing.Payment,
+               listed: list[dict[str, Any]]) -> int:
+    """How much of a planned refund still has to go. What somebody else
+    (Link's support, the Dashboard) gave back of the payment counts
+    towards what a withdrawal owes: the customer gets the sum they are
+    due, once. Other reasons name an amount of their own. Never more than
+    is left."""
+    amount = refund["amount"]
+    if refund["reason"] in ("withdrawal", "change_withdrawn"):
+        amount -= sum(int(r.get("amount") or 0) for r in listed
+                      if r.get("status") not in _DEAD
+                      and not (r.get("metadata") or {}).get("refund"))
+    return min(amount, _left(payment, listed))
+
+
 def _send(refund: dict[str, Any]) -> str:
     """A claimed refund ("sending") to Stripe. Looks first, always: our own
     from a try whose answer got lost is taken over, and never more than
-    the rest is sent."""
+    is still due (_still_due) is sent."""
     payment = billing.invoice_payment(refund["invoice_id"])
     if payment is None:
         return _failed(refund, "no_payment")
@@ -192,7 +208,7 @@ def _send(refund: dict[str, Any]) -> str:
                      == refund["id"]), None)
         if ours is not None:
             return _settle(refund, ours)
-        before, amount = amount, min(refund["amount"], _left(payment, listed))
+        before, amount = amount, _still_due(refund, payment, listed)
         if amount <= 0:
             return _moved(refund, "covered", next_at=None,
                           settled_at=time.time())
@@ -211,7 +227,7 @@ def _send(refund: dict[str, Any]) -> str:
             # Refused: Link may have been faster by a moment. Look once
             # more; only another rest is worth another try.
             listed = _refunds_at_stripe(payment.payment_intent)
-            if _left(payment, listed) >= amount:
+            if _still_due(refund, payment, listed) == amount:
                 raise
             continue
         return _settle(refund, sent)
@@ -266,9 +282,34 @@ def _failed(refund: dict[str, Any], why: str, **fields: Any) -> str:
     return _state(refund["id"])
 
 
+def _stuck(now: float) -> None:
+    """The net under release(): a refund nobody let go for hours, whatever
+    the reason, is on the owner's list. The customer was told that the
+    money comes; "retry" lets it go."""
+    for refund in contracts.refunds_waiting(now - _WAITING_S):
+        if contracts.case_add(
+                "refund_failed", key=f"{refund['id']}:waiting",
+                user_id=refund["user_id"], order_id=refund["order_id"],
+                numbers={"refund_id": refund["id"],
+                         "amount": refund["amount"],
+                         "currency": refund["currency"], "why": "waiting"},
+                now=now):
+            line = f"[contracts] refund {refund['id']} still waits"
+            print(line, flush=True)
+            logging.getLogger("backend.contracts").error(line)
+
+
+# Longer than the parts that release a refund take to put their own trouble
+# on the list (an hour).
+_WAITING_S = 2 * 3600.0
+
+
 def retry(refund_id: str) -> str:
-    """The owner's button after a failure: again, as a new refund at Stripe.
-    Its state afterwards."""
+    """The owner's button after a failure: again, as a new refund at Stripe;
+    or let one go that still waits. Its state afterwards."""
+    refund = contracts.refund_get(refund_id)
+    if refund is not None and refund["state"] == "waiting":
+        return release(refund_id)
     contracts.refund_move(refund_id, "failed", "planned", failure=None,
                           stripe_refund=None, sent_amount=None,
                           next_at=time.time())
@@ -287,9 +328,9 @@ def on_event(etype: str, obj: dict[str, Any], sub_id: str) -> None:
     One of ours is moved to where Stripe has it, also from done to failed
     weeks later (docs.stripe.com/refunds#failed-refunds). One we didn't
     make (Link's support, the Dashboard) that leaves a part of a paid
-    month, or that is about a change of plan, ends nothing by itself: a
-    case for the owner. A whole month's money ends the contract elsewhere
-    (billing._risk_revokes)."""
+    month, is about an older month or about a change of plan, ends nothing
+    by itself: a case for the owner. The running month's whole money ends
+    the contract elsewhere (billing._risk_revokes)."""
     stripe_refund = billing._obj_id(obj)
     if not etype.startswith("refund.") or not stripe_refund:
         return
@@ -306,8 +347,8 @@ def on_event(etype: str, obj: dict[str, Any], sub_id: str) -> None:
 
 
 def _foreign(at_stripe: dict[str, Any]) -> None:
-    """Somebody else gave money back: on the list, unless the whole month's
-    went (or the payment isn't one of our contracts')."""
+    """Somebody else gave money back: on the list, unless the running
+    month's went whole (or the payment isn't one of our contracts')."""
     intent = billing._obj_id(at_stripe.get("payment_intent"))
     if not intent:
         return
@@ -323,12 +364,17 @@ def _foreign(at_stripe: dict[str, Any]) -> None:
         payment = billing.Payment(intent, int(pay.get("amount_paid") or 0),
                                   str(pay.get("currency") or "").upper())
         whole = _left(payment, _refunds_at_stripe(intent)) == 0
-        if whole and billing._period_invoice(invoice):
+        older = (contract["ended_at"] is None
+                 and billing.older_month(invoice, contract))
+        if whole and billing._period_invoice(invoice) and not older:
             return
         order = next((o for o in contracts.orders_of(contract["user_id"])
                       if o["invoice_id"] == billing._obj_id(invoice)), None)
         contracts.case_add(
-            "foreign_refund", key=billing._obj_id(at_stripe),
+            "foreign_refund",
+            # An older month's: billing.process_event may have been first.
+            key=(billing._obj_id(invoice) if whole and older
+                 else billing._obj_id(at_stripe)),
             user_id=contract["user_id"],
             order_id=order["id"] if order else contract["order_id"],
             subscription_id=contract["subscription_id"],
@@ -341,6 +387,7 @@ def run_due(now: float, until: float) -> int:
     """The minute loop (contract_loop.py): refunds whose next_at has come;
     one that waits at Stripe is read again."""
     done = 0
+    _stuck(now)
     for refund in contracts.refunds_due(now):
         if time.monotonic() >= until:
             break

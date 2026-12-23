@@ -232,23 +232,24 @@ def _same_for_all(title: str, blocks: tuple[Block, ...], who: str) -> bytes:
     return render(title, blocks)
 
 
-def withdrawal() -> tuple[str, bytes]:
+def withdrawal(legal: dict[str, Any] | None = None) -> tuple[str, bytes]:
     """The withdrawal notice with the model form on a page of its own, so
     that it can be printed and sent: (file name, content). Nothing but the
     official texts and the one sentence that may stand before them. Goes
-    with every contract mail; also at GET
-    /billing/documents/withdrawal.pdf."""
+    with every contract mail, then as the order kept them (`legal`:
+    legal_texts); today's at GET /billing/documents/withdrawal.pdf."""
+    legal = legal or _today_legal()
     return "Widerrufsbelehrung.pdf", _same_for_all("Widerrufsbelehrung", (
-        ("p", contract_texts.NOTICE_INTRO),
-        *contract_texts.withdrawal_notice(), ("break",),
-        *contract_texts.model_form()), operator().name)
+        ("p", contract_texts.NOTICE_INTRO), *legal["notice"], ("break",),
+        *legal["form"]), operator().name)
 
 
-def terms() -> tuple[str, bytes]:
+def terms(legal: dict[str, Any] | None = None) -> tuple[str, bytes]:
     """The terms (backend/terms_text.py): (file name, content). Goes with
-    every contract mail; also at GET /billing/documents/terms.pdf."""
-    return "AGB.pdf", _same_for_all("AGB", tuple(terms_text.blocks()),
-                                    operator().name)
+    every contract mail, then as the order kept them (`legal`); today's at
+    GET /billing/documents/terms.pdf."""
+    return "AGB.pdf", _same_for_all(
+        "AGB", tuple((legal or _today_legal())["terms"]), operator().name)
 
 
 # ── what an order keeps of the law's texts and ours ──────────────────
@@ -259,29 +260,33 @@ def keep_legal(conn: Any = None) -> str:
     an order's texts name it ("legal"), so its contract can be printed
     years later as it was agreed. The same texts are kept once, however
     many orders there are."""
-    body = json.dumps({
-        "terms_version": terms_text.VERSION,
-        "notice": contract_texts.withdrawal_notice(),
-        "form": contract_texts.model_form(),
-        "after": contract_texts.after_the_form(),
-        "terms": terms_text.blocks()}, ensure_ascii=False, sort_keys=True)
+    today = _today_legal()
+    body = json.dumps({"terms_version": today.pop("version"), **today},
+                      ensure_ascii=False, sort_keys=True)
     return contracts.document_put(body.encode(), "Vertragstexte.json",
                                   "application/json", conn=conn)
 
 
-def legal_texts(order: dict[str, Any]) -> dict[str, list[Block]]:
-    """{notice, form, after, terms} as blocks: of the day the order was
-    placed, today's if it kept none."""
+def _today_legal() -> dict[str, Any]:
+    return {"version": terms_text.VERSION,
+            "notice": contract_texts.withdrawal_notice(),
+            "form": contract_texts.model_form(),
+            "after": contract_texts.after_the_form(),
+            "terms": terms_text.blocks()}
+
+
+def legal_texts(order: dict[str, Any]) -> dict[str, Any]:
+    """{notice, form, after, terms} as blocks, and `version`, the day of the
+    terms: as they were when the order was placed, today's if it kept
+    none."""
     digest = (order.get("texts") or {}).get("legal")
     kept = contracts.document_get(digest) if digest else None
     if kept is None:
-        return {"notice": contract_texts.withdrawal_notice(),
-                "form": contract_texts.model_form(),
-                "after": contract_texts.after_the_form(),
-                "terms": terms_text.blocks()}
+        return _today_legal()
     raw = json.loads(base64.b64decode(kept["content_b64"]))
-    return {name: [tuple(b) for b in raw[name]]
-            for name in ("notice", "form", "after", "terms")}
+    return {"version": raw["terms_version"],
+            **{name: [tuple(b) for b in raw[name]]
+               for name in ("notice", "form", "after", "terms")}}
 
 
 # ── a contract ───────────────────────────────────────────────────────

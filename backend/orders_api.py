@@ -20,7 +20,8 @@ from typing import Any
 from fastapi import BackgroundTasks, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from backend import contract_deps, contract_pdf, orders, terms_text
+from backend import (accounts, contract_deps, contract_pdf, contracts,
+                     identity, operator_data, orders, terms_text)
 from backend.auth import User
 from backend.contract_deps import json_body, signed_in
 
@@ -82,18 +83,49 @@ async def contract_saved(order_id: str, request: Request,
         orders.saved, user.id, order_id, body.get("sha256"))}
 
 
-@router.get("/billing/terms")
+async def _readable(request: Request) -> None:
+    """Who may read the terms and the notice before they are anybody's
+    contract. Terms count as used as soon as they stand on the website
+    (texts-rules.md 3, LG Düsseldorf 12 O 166/23), so nothing unfinished
+    and nothing before the sale is public: 404 not_available.
+
+    With a sandbox key only the testers, signed in. With a live key
+    everybody, once our name and the texts are complete and something can
+    be ordered; from the first order on for good, also while selling is
+    paused."""
+    if accounts.test_mode():
+        user = await contract_deps.maybe_user(request)
+        if user is None or not await run_in_threadpool(_tester, user):
+            raise contract_deps.refuse(404, "not_available")
+    elif not await run_in_threadpool(_public):
+        raise contract_deps.refuse(404, "not_available")
+
+
+def _tester(user: User) -> bool:
+    identity.resolve(user)
+    return accounts.is_billing_tester(user.id, user.email)
+
+
+def _public() -> bool:
+    if operator_data.missing() or terms_text.unfinished():
+        return False
+    return contracts.any_order() or orders.sale_problem() is None
+
+
+@router.get("/billing/terms", dependencies=[Depends(_readable)])
 def terms() -> dict[str, Any]:
-    """{version, sections: [{key, title, blocks}]}: public, as terms must
-    be (backend/terms_text.py)."""
+    """{version, sections: [{key, title, blocks}]} (backend/terms_text.py).
+    404 not_available before they may be read (_readable)."""
     return {"version": terms_text.VERSION, "sections": terms_text.sections()}
 
 
-@router.get("/billing/documents/terms.pdf")
+@router.get("/billing/documents/terms.pdf",
+            dependencies=[Depends(_readable)])
 def terms_file() -> Response:
     return contract_deps.pdf(*contract_pdf.terms(), inline=True)
 
 
-@router.get("/billing/documents/withdrawal.pdf")
+@router.get("/billing/documents/withdrawal.pdf",
+            dependencies=[Depends(_readable)])
 def withdrawal_file() -> Response:
     return contract_deps.pdf(*contract_pdf.withdrawal(), inline=True)

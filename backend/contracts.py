@@ -287,6 +287,13 @@ def ever_ordered(user_id: str) -> bool:
         "kind = ? LIMIT 1", (user_id, accounts.test_mode(), "new")))
 
 
+def any_order() -> bool:
+    """Has anybody ordered in this mode? From then on our terms are part of
+    somebody's contract and stay online."""
+    return bool(accounts._read("SELECT 1 FROM orders WHERE test_mode = ? "
+                               "LIMIT 1", (accounts.test_mode(),)))
+
+
 def orders_due(now: float, kinds: tuple[str, ...] = ORDER_KINDS,
                limit: int = 50) -> list[dict[str, Any]]:
     """Orders the minute loop should look at (next_at has come), the longest
@@ -497,17 +504,26 @@ def paid_month_tx(conn: Any, sub_id: str, *, reason: str,
     effect), and credits for the next month start.
 
     Returns "moved", "same" (nothing to do), "after_end" (charged although
-    an end was declared: the month doesn't move, the money goes back) or
-    "none" (no contract, or it has ended)."""
+    an end was declared, or for a month nobody can use any more: the month
+    doesn't move, the money goes back) or "none" (no contract, or it has
+    ended)."""
     now = time.time() if now is None else now
     _sub_lock(conn, sub_id)
     contract = contract_get(sub_id, conn)
-    if contract is None or contract["ended_at"] is not None:
+    if contract is None:
         return "none"
     if start is None or reason not in ("subscription_create",
                                        "subscription_cycle"):
-        return "same"
+        return "none" if contract["ended_at"] is not None else "same"
     end = end or accounts.add_months(start, 1)
+    if contract["ended_at"] is not None:
+        # Ended before we heard of this payment (it was on its way when the
+        # subscription ended). A renewal that runs past the end was for
+        # nothing. Not after Link or a bank gave the money back.
+        return ("after_end" if reason == "subscription_cycle"
+                and contract["end_reason"] not in ("refunded", "dispute_lost")
+                and start > (contract["period_start"] or start) + _END_SLACK_S
+                and end > contract["ended_at"] + _END_SLACK_S else "none")
     if reason == "subscription_create":
         if contract["period_start"] is not None:
             return "same"
@@ -655,12 +671,12 @@ def declaration_by_key(key: str, conn: Any = None) -> dict[str, Any] | None:
     return _one("declarations", {"dedupe_key": key}, conn=conn)
 
 
-def declarations_since(kind: str, since: float, conn: Any = None
-                       ) -> list[dict[str, Any]]:
-    """The declarations of one kind that arrived from `since` on, newest
-    first: a double tap comes with a new token when the page was loaded
-    again."""
-    return _select("declarations", {"kind": kind,
+def declarations_since(kind: str, email: str, since: float,
+                       conn: Any = None) -> list[dict[str, Any]]:
+    """The declarations of one kind with this typed address that arrived
+    from `since` on, newest first: a double tap comes with a new token
+    when the page was loaded again."""
+    return _select("declarations", {"kind": kind, "email": email,
                                     "test_mode": accounts.test_mode()},
                    conn=conn, tail="AND received_at >= ? ORDER BY "
                                    "received_at DESC, id DESC LIMIT 200",
@@ -713,19 +729,50 @@ def case_settled(needs: str, key: str, *, conn: Any = None) -> bool:
         handled_at=time.time(), handled_by="system") is not None
 
 
+# Declarations from the public forms that fit nobody we know. Anybody can
+# send them by the hundred, so they never stand in the way of the rest.
+_STRANGERS = "(needs = 'no_contract' AND via = 'web')"
+
+
 def cases(open_only: bool = True, since: float | None = None,
           limit: int = 200) -> list[dict[str, Any]]:
     """The dashboard's list: what needs a hand and hasn't had one, oldest
-    first; or everything since `since`, newest first."""
+    first; or everything since `since`, newest first. What fits nobody we
+    know (_STRANGERS) comes after all of it."""
     mode = {"test_mode": accounts.test_mode()}
+    last = f"ORDER BY CASE WHEN {_STRANGERS} THEN 1 ELSE 0 END, "
     if open_only:
         return _select("declarations", {**mode, "handled_at": None},
-                       tail="AND needs IS NOT NULL ORDER BY received_at, id "
+                       tail=f"AND needs IS NOT NULL {last}received_at, id "
                             "LIMIT ?", args=(int(limit),))
     return _select("declarations", mode,
-                   tail="AND received_at >= ? ORDER BY received_at DESC, "
+                   tail=f"AND received_at >= ? {last}received_at DESC, "
                         "id DESC LIMIT ?",
                    args=(ts(since or 0.0), int(limit)))
+
+
+def cases_unnoticed(strangers: bool, limit: int = 200
+                    ) -> list[dict[str, Any]]:
+    """Open cases the owner has had no mail about, oldest first: those that
+    fit nobody we know, or all others."""
+    return _select("declarations", {
+        "test_mode": accounts.test_mode(), "handled_at": None,
+        "noticed_at": None}, tail=f"""AND needs IS NOT NULL AND
+        {'' if strangers else 'NOT '}{_STRANGERS}
+        ORDER BY received_at, id LIMIT ?""", args=(int(limit),))
+
+
+def cases_count() -> dict[str, Any]:
+    """{open, oldest_at, strangers}: how many cases wait and since when,
+    and how many declarations that fit nobody we know."""
+    [row] = accounts._read(
+        f"""SELECT SUM(CASE WHEN {_STRANGERS} THEN 0 ELSE 1 END) AS n,
+        SUM(CASE WHEN {_STRANGERS} THEN 1 ELSE 0 END) AS strangers,
+        MIN(CASE WHEN {_STRANGERS} THEN NULL ELSE received_at END) AS oldest
+        FROM declarations WHERE needs IS NOT NULL AND handled_at IS NULL
+        AND test_mode = ?""", (accounts.test_mode(),))
+    return {"open": int(row["n"] or 0), "oldest_at": row["oldest"],
+            "strangers": int(row["strangers"] or 0)}
 
 
 # ── refunds ──────────────────────────────────────────────────────────
@@ -777,6 +824,15 @@ def refund_claim(refund_id: str, now: float, lock_s: float = 120.0
 
 def refunds_due(now: float, limit: int = 50) -> list[dict[str, Any]]:
     return _due("refunds", now, limit)
+
+
+def refunds_waiting(before: float, limit: int = 50) -> list[dict[str, Any]]:
+    """Refunds decided before `before` that still wait for somebody to let
+    them go."""
+    return _select("refunds", {"state": "waiting",
+                               "test_mode": accounts.test_mode()},
+                   tail="AND created_at <= ? ORDER BY created_at LIMIT ?",
+                   args=(ts(before), int(limit)))
 
 
 def _claim(table: str, row_id: str, waiting: str, now: float, lock_s: float
@@ -834,8 +890,9 @@ def mail_move(mail_id: str, frm: str | tuple[str, ...], to: str, *,
         c, "mails", mail_id, {"state": frm}, {"state": to, **fields}))
 
 
-def mails_due(now: float, limit: int = 20) -> list[dict[str, Any]]:
-    return _due("mails", now, limit)
+def mails_due(now: float, limit: int = 20,
+              kinds: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    return _due("mails", now, limit, **({"kind": kinds} if kinds else {}))
 
 
 # ── documents ────────────────────────────────────────────────────────

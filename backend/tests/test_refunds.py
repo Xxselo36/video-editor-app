@@ -139,23 +139,58 @@ def test_link_gave_everything_back_already(shop, plan):
 
 
 def test_link_gave_a_part_back_already(shop, plan):
+    """It counts towards the 23,22 € that are owed; the share for the days
+    used stays kept."""
     order, refund = plan()
     shop.stripe.link_refunds(order["invoice_id"], 1000)
     assert refunds.run(refund["id"]) == "done"
-    assert contracts.refund_get(refund["id"])["sent_amount"] == 1999
+    assert contracts.refund_get(refund["id"])["sent_amount"] == 1322
+    assert back(shop, order) == 2322
+
+
+def test_link_gave_more_back_than_is_owed(shop, plan):
+    order, refund = plan()
+    shop.stripe.link_refunds(order["invoice_id"], 2400)
+    assert refunds.run(refund["id"]) == "covered"
+    assert back(shop, order) == 2400
+
+
+def test_a_whole_month_goes_back_whole(shop, plan):
+    """What isn't a share but an amount of its own: the rest of it."""
+    order, _ = plan(wait=True)
+    whole = accounts._tx(lambda conn: refunds.plan_tx(
+        conn, order=order, amount=2999, reason="owner"))
+    shop.stripe.link_refunds(order["invoice_id"], 1000)
+    assert refunds.run(whole["id"]) == "done"
     assert back(shop, order) == 2999
 
 
+def test_a_refund_nobody_lets_go_is_listed(shop, plan, clock):
+    order, refund = plan(wait=True)
+    clock.forward(3600)
+    due(clock)
+    assert contracts.cases() == []
+    clock.forward(3700)
+    due(clock)
+    due(clock)
+    [case] = contracts.cases()
+    assert (case["needs"], case["numbers"]["why"]) == ("refund_failed",
+                                                       "waiting")
+    assert refunds.retry(refund["id"]) == "done"
+    assert contracts.cases() == [] and back(shop, order) == 2322
+
+
 @pytest.mark.parametrize("theirs,state,sent", [
-    (2999, "covered", None), (1000, "done", 1999), (100, "done", 2322)])
+    (2999, "covered", None), (1000, "done", 1322), (100, "done", 2322)])
 def test_link_is_faster_by_a_moment(shop, plan, theirs, state, sent):
-    """Between our look and our refund."""
+    """Between our look and our refund: what Stripe refuses is counted anew.
+    What it takes went through before anybody could know."""
     order, refund = plan()
     shop.stripe.before("POST /v1/refunds", lambda: shop.stripe.link_refunds(
         order["invoice_id"], theirs))
     assert refunds.run(refund["id"]) == state
     assert contracts.refund_get(refund["id"])["sent_amount"] == sent
-    assert back(shop, order) == min(2999, theirs + 2322)
+    assert back(shop, order) == theirs + (sent or 0)
 
 
 def test_two_refunds_of_one_payment(shop, plan):

@@ -340,7 +340,10 @@ def run_due(now: float, until: float) -> int:
     """The minute loop: send what is due, until time.monotonic() reaches
     `until` or the service is down (three in a row not taken). How many
     were taken."""
-    due = contracts.mails_due(now, _PER_RUN)
+    # What somebody paid for waits for its mail, so those go first.
+    due = contracts.mails_due(now, _PER_RUN, tuple(sorted(NOTICE_KINDS)))
+    due += contracts.mails_due(now, _PER_RUN - len(due), tuple(
+        k for k in KINDS if k not in NOTICE_KINDS))
     if due and not configured():
         _error("mails are waiting, but RESEND_API_KEY or CLEO_MAIL_FROM is "
                "missing or wrong", every_s=600.0)

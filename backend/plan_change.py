@@ -70,6 +70,9 @@ TWIN_WAIT_S = 8.0
 _AGAIN_S = (60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0)
 # Paid and not started: from then on the owner's business too.
 _STUCK_S = 3600.0
+# A closed change whose old plan Stripe doesn't take back by then: its
+# refund goes without waiting any longer.
+_LET_GO_TRIES = 3
 # How often all contracts are compared with the prices Stripe has.
 _COMPARE_EVERY_S = 3600.0
 _COMPARED = "plan_change_compared"
@@ -242,6 +245,7 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
     ticks = orders.check_click(offer.page, body.get("version"),
                                body.get("ticks"))
     address = orders.mail_address(user)
+    contract_deps.check_orders(user.id)
     order = accounts._tx(lambda conn: _add_tx(
         conn, offer, ticks, address, token), f"user:{user.id}")
     if order is None:
@@ -663,6 +667,7 @@ def _later(order: dict[str, Any]) -> None:
 
 
 def _over(order_id: str) -> None:
+    contracts.case_settled("stripe_failed", order_id)
     contracts.order_note(order_id, where={"state": "closed"},
                          session_over=True, next_at=None)
 
@@ -696,16 +701,29 @@ def _paid_too_late(order: dict[str, Any], facts: billing.InvoiceFacts
 def _bring_back(order: dict[str, Any]) -> bool:
     """A closed change Stripe has carried out: the plan the contract grants
     again at Stripe, without a charge, up to the end of the contract's
-    month; then the money that waited for that goes. True when Stripe has
-    it. Every step may be repeated."""
+    month; then the money that waited for that goes, also when Stripe
+    refuses the old plan. True when Stripe has it. Every step may be
+    repeated."""
     contract = contracts.contract_get(order["subscription_id"])
     if contract is not None and contract["ended_at"] is None:
-        _restore(order, contract, time.time())
+        try:
+            _restore(order, contract, time.time())
+        except BillingProviderError as e:
+            if not e.outage or order["tries"] >= _LET_GO_TRIES:
+                _let_go(order)
+            raise
     _over(order["id"])
+    _let_go(order)
+    return True
+
+
+def _let_go(order: dict[str, Any]) -> None:
+    """The money of a change that is undone goes back. It is owed whether or
+    not Stripe takes the old plan back; that is for the loop and, after an
+    hour, the owner (_step)."""
     for refund in contracts.refunds_of(order["id"]):
         if refund["state"] == "waiting":
             refunds.release(refund["id"])
-    return True
 
 
 def _restore(order: dict[str, Any], contract: dict[str, Any], now: float
@@ -788,9 +806,10 @@ def undo_quote(order_id: str, received_at: float) -> dict[str, Any] | None:
     """What withdrawing a bigger plan on `received_at` comes to, for the
     owner's list: {paid, price, kept, back, days, month_days, plan (the
     one that holds again), credit_days}. The share is counted at the new
-    plan's price, kept only with the stored tick and the notice. None for
-    anything the button can't undo: a smaller plan, a change that isn't
-    in force, one that kept the old month (made at Stripe or Link)."""
+    plan's price, kept only with the stored tick and the notice. A smaller
+    plan that has started costs nobody anything (_numbers). None for
+    anything the button can't undo: a change that isn't in force, one that
+    kept the old month (made at Stripe or Link)."""
     order = contracts.order_get(order_id)
     if order is None or order["state"] not in ("paid", "done"):
         return None
@@ -799,6 +818,16 @@ def undo_quote(order_id: str, received_at: float) -> dict[str, Any] | None:
 
 def _numbers(order: dict[str, Any], received_at: float
              ) -> dict[str, Any] | None:
+    if order["kind"] == "downgrade":
+        # The month was paid at the smaller price and stays paid: the
+        # customer has the bigger plan again and pays its price from the
+        # next month on. Charging the difference now would be a payment
+        # nobody ordered, and paying back and charging anew only moves
+        # money about.
+        price = _founding_price(order)[1]
+        return {"paid": 0, "price": price, "kept": 0, "back": 0, "days": 0,
+                "month_days": None, "plan": order["from_plan"],
+                "credit_days": 0, "currency": order["currency"]}
     if order["kind"] != "upgrade" or order["effective_at"] is None:
         return None
     start = order["effective_at"]
@@ -815,20 +844,36 @@ def _numbers(order: dict[str, Any], received_at: float
             "currency": order["paid_currency"] or order["currency"]}
 
 
+def _founding_price(order: dict[str, Any], conn: Any = None
+                    ) -> tuple[str | None, int | None]:
+    """(price id, cents) of the plan a change left, as that plan was
+    ordered; else what it costs now."""
+    was = next((o for o in contracts.orders_of(order["user_id"], conn)
+                if o["subscription_id"] == order["subscription_id"]
+                and o["active_at"] and o["plan"] == order["from_plan"]
+                and o["id"] != order["id"]), None)
+    return ((was["price_id"], was["amount"]) if was else
+            (billing.prices().get(order["from_plan"]),
+             billing.price_cents(order["from_plan"])))
+
+
 def undo_upgrade(order_id: str, received_at: float,
                  declaration_id: str | None = None) -> dict[str, Any]:
-    """The owner's button for a withdrawn upgrade: the old plan and price
-    again, first for the days that were credited; the change's payment
-    back but for the days used (refunds.plan_tx, reason
-    change_withdrawn). The numbers of undo_quote, with `refund` (its id).
+    """The owner's button for a withdrawn change of plan: the old plan and
+    price again. A bigger plan: first for the days that were credited; the
+    change's payment back but for the days used (refunds.plan_tx, reason
+    change_withdrawn). A smaller one that has started: at once, the paid
+    month goes on. The numbers of undo_quote, with `refund` (its id) and
+    `next_payment_at` (when the old price is charged next, None when the
+    contract ends before).
     By hand at first (decisions.md 2.1): contracts of customers aren't
     changed back on their own.
 
     Everything of ours is written in one transaction; Stripe follows at
     once or, if it doesn't answer, by the minute loop (shut). Called again
-    it changes nothing and gives the same numbers. 409 conflict when the contract has moved on
-    since (another change, a renewal, its end): that is for the
-    Dashboard."""
+    it changes nothing and gives the same numbers. 409 conflict when the
+    contract has moved on since (another change, a renewal, its end): that
+    is for the Dashboard."""
     quote = undo_quote(order_id, received_at)
     if quote is None:
         done = _undone(order_id, received_at)
@@ -847,7 +892,8 @@ def undo_upgrade(order_id: str, received_at: float,
         if (contract is None or contract["ended_at"] is not None
                 or order["state"] not in ("paid", "done")
                 or started and (contract["plan"] != order["plan"]
-                                or contract["period_start"]
+                                or order["kind"] == "upgrade"
+                                and contract["period_start"]
                                 != order["effective_at"])):
             return None
         pending = contracts.order_pending(order["user_id"], conn)
@@ -862,8 +908,9 @@ def undo_upgrade(order_id: str, received_at: float,
         refund = refunds.plan_tx(
             conn, order=closed, amount=quote["back"],
             reason="change_withdrawn", declaration_id=declaration_id,
-            wait=True)
-        return {**quote, "refund": refund and refund["id"]}
+            wait=True) if quote["back"] else None
+        return {**quote, "refund": refund and refund["id"],
+                "next_payment_at": _next_payment(sub_id, conn)}
     out = accounts._tx(_do)
     if out is None:
         out = _undone(order_id, received_at)     # two taps at once
@@ -880,13 +927,23 @@ def _undone(order_id: str, received_at: float) -> dict[str, Any] | None:
     crashed after the first time."""
     order = contracts.order_get(order_id)
     if (order is None or order["end_reason"] != "withdrawn"
-            or order["paid_at"] is None):
+            or (order["paid_at"] or order["active_at"]) is None):
         return None
     back = {r["reason"]: r["id"] for r in contracts.refunds_of(order_id)}
     if "late_payment" in back:
         return None                # closed before it was paid: no change
     numbers = _numbers(order, received_at)
-    return numbers and {**numbers, "refund": back.get("change_withdrawn")}
+    return numbers and {**numbers, "refund": back.get("change_withdrawn"),
+                        "next_payment_at": _next_payment(
+                            order["subscription_id"])}
+
+
+def _next_payment(sub_id: str, conn: Any = None) -> float | None:
+    contract = contracts.contract_get(sub_id, conn)
+    if (contract is None or contract["ended_at"] is not None
+            or contract["ends_at"] is not None):
+        return None
+    return contract["period_end"]
 
 
 def _old_plan_tx(conn: Any, order: dict[str, Any], contract: dict[str, Any],
@@ -896,21 +953,19 @@ def _old_plan_tx(conn: Any, order: dict[str, Any], contract: dict[str, Any],
     bigger plan began counts on; what was used in the bigger plan is paid
     for with that plan's days."""
     sub_id, user = order["subscription_id"], order["user_id"]
-    was = next((o for o in contracts.orders_of(user, conn)
-                if o["subscription_id"] == sub_id and o["active_at"]
-                and o["plan"] == order["from_plan"]
-                and o["id"] != order["id"]), None)
-    price_id = was["price_id"] if was else billing.prices().get(
-        order["from_plan"])
-    amount = was["amount"] if was else billing.price_cents(order["from_plan"])
+    price_id, amount = _founding_price(order, conn)
+    plan = {"plan": order["from_plan"], "price_id": price_id,
+            "amount": amount, "currency": contract["currency"]}
+    if order["kind"] == "downgrade":
+        # The bigger plan again, in the month that runs.
+        contracts.grant_tx(conn, sub_id, plan, at=now)
+        return
     used, of = _days(order)
     old_start = order["proration_at"] - used * contract_math.DAY_S
     before = (accounts._used_tx(conn, user, old_start)
               - accounts._used_tx(conn, user, order["effective_at"]))
     contracts.grant_tx(
-        conn, sub_id, {"plan": order["from_plan"], "price_id": price_id,
-                       "amount": amount, "currency": contract["currency"]},
-        at=now, start=now,
+        conn, sub_id, plan, at=now, start=now,
         end=now + max(1, order["credit_days"]) * contract_math.DAY_S)
     _usage_tx(conn, f"carry:{order['id']}:back", user, max(0.0, before), now)
     booked = contracts.order_booked(user, conn)
@@ -1140,7 +1195,23 @@ def _step(order: dict[str, Any], now: float) -> bool:
         got = settle(order["id"])
         return got is not None and got["state"] != "open"
     if order["state"] == "closed":
-        return shut(order)
+        why = "waits"
+        try:
+            if shut(order):
+                return True
+        except BillingProviderError as e:
+            why = f"stripe_{e.status}"
+            raise
+        finally:
+            left = contracts.order_get(order["id"]) or order
+            if (not left["session_over"]
+                    and now - (left["ended_at"] or now) >= _STUCK_S):
+                contracts.case_add(
+                    "stripe_failed", key=order["id"], now=now,
+                    user_id=order["user_id"], order_id=order["id"],
+                    subscription_id=order["subscription_id"],
+                    numbers={"why": why})
+        return False
     if order["state"] == "booked" and not orders.make_papers(order["id"]):
         # No mail yet, so the days to withdraw haven't begun. Nothing else
         # waits for it.

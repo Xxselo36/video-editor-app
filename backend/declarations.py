@@ -13,7 +13,7 @@ answer is the same whether or not we found a contract, and says so little
 that nobody learns who is a customer.
 
 What a declaration still has to do stands in its `numbers["todo"]`, a list
-of steps that are taken off one by one (_work):
+of steps that are taken off one by one (_step):
 
     ["shut", order]          an unpaid order was closed: nobody may be
                              able to pay it any more
@@ -21,7 +21,7 @@ of steps that are taken off one by one (_work):
                              (at null) or with a later one
     ["stop", sub, since]     the paid month was over and the next one isn't
                              paid: the subscription ends now, the open
-                             invoice goes
+                             invoice goes, what was paid since goes back
     ["over", sub]            withdrawn: the subscription ends now
     ["renewals", sub, since] every month charged from `since` on goes back
     ["undo", order]          a booked smaller plan is taken back
@@ -69,8 +69,8 @@ NEEDS = (
     "signed_out", "late", "after_change", "several", "no_contract",
     "extraordinary", "change_withdrawn", "refund_failed", "stripe_failed",
     "mail_failed", "mail_held", "not_unlocked", "order_lost",
-    "foreign_refund", "outside_change", "charged_after_end", "portal_open",
-    "price_wrong")
+    "foreign_refund", "dispute_lost", "outside_change", "charged_after_end",
+    "guard_stopped", "portal_open", "price_wrong")
 
 NAME_MAX, REASON_MAX = 100, 1000
 # The same declaration again within this time is the same one.
@@ -81,6 +81,7 @@ _SETTLE_S = 5.0
 _REPEAT_S = (60.0, 120.0, 300.0, 900.0)
 _ALARM_S = 3600.0
 _NOTICE_EVERY_S = 600.0
+_STRANGERS_EVERY_S = 6 * 3600.0
 _UNPAID = ("past_due", "unpaid", "paused")
 
 
@@ -196,7 +197,8 @@ def declare(kind: str, form: dict[str, Any], user: User | None, *,
         twin = _twin(conn, kind, form, key, who, users, received)
         if twin is not None:
             return twin
-        case = _Case(conn, kind, form, who, users, received, now, settled)
+        case = _Case(conn, kind, form, who, users, received, now, settled,
+                     trusted=via != "web")
         got = case.decide()
         row, _ = contracts.declaration_add_tx(conn, {
             "id": case.id, "kind": kind, "via": via, "received_at": received,
@@ -208,7 +210,8 @@ def declare(kind: str, form: dict[str, Any], user: User | None, *,
             # The first try comes right after the answer; the loop only if
             # that one was lost.
             "next_at": now + _REPEAT_S[0], "updated_at": now, **got})
-        return _receipts(conn, row, typed, own)
+        return _receipts(conn, row, typed, own, stranger=not users or (
+            user is not None and not _theirs(conn, user.id, typed)))
     decl = accounts._tx(_do)
     return _answer(decl)
 
@@ -224,26 +227,44 @@ def _somebody_else(user_id: str, typed: str) -> bool:
                          for a in _own_addresses([user_id]).values()}
 
 
+def _theirs(conn: Any, user_id: str, typed: str) -> bool:
+    """Is a typed address one this account goes by: its own, or one it
+    ordered or paid with?"""
+    known = {identity.normalize_email(a)
+             for a in _own_addresses([user_id]).values()}
+    known |= {o["email_norm"] for o in contracts.orders_of(user_id, conn)}
+    known |= {c["email_norm"] for c in contracts.contracts_of(user_id, conn)}
+    return typed in known
+
+
 def _settle(user_id: str) -> bool:
-    """A payment made a second ago counts: read the order that isn't
-    settled once. Not longer than a few seconds, and never a reason to
-    refuse: what comes later is given back (orders.shut). True when there
-    is nothing in doubt."""
-    order = contracts.order_pending(user_id)
-    if order is None or order["state"] != "open":
-        return True
+    """A payment made a second ago counts: read once at Stripe the order
+    that isn't settled, and whether the month after one that is over has
+    been paid. Not longer than a few seconds, and never a reason to
+    refuse: what comes later is given back (orders.shut, the step
+    "stop"). True when nothing is in doubt about the order."""
     from backend import orders, plan_change
+    order = contracts.order_pending(user_id)
+    waits = order is not None and order["state"] == "open"
+    over = [c["subscription_id"] for c in contracts.contracts_of(user_id)
+            if c["ended_at"] is None and c["ends_at"] is None
+            and c["period_end"] and c["period_end"] <= time.time()]
+    if not waits and not over:
+        return True
     ok: list[bool] = []
 
     def look() -> None:
-        (orders.sync if order["kind"] == "new"
-         else plan_change.settle)(order["id"])
-        ok.append(True)
+        if waits:
+            (orders.sync if order["kind"] == "new"
+             else plan_change.settle)(order["id"])
+            ok.append(True)
+        for sub_id in over:
+            billing.refresh_period(sub_id, timeout=_SETTLE_S)
     thread = threading.Thread(
         target=lambda: billing._guarded("settle", look), daemon=True)
     thread.start()
     thread.join(_SETTLE_S)
-    return bool(ok)
+    return bool(ok) or not waits
 
 
 def _users_with(email: str, typed: str) -> list[str]:
@@ -301,7 +322,8 @@ def _twin(conn: Any, kind: str, form: dict[str, Any], key: str, who: str,
     known = contracts.declaration_by_key(key, conn)
     if known is not None:
         return known
-    for old in contracts.declarations_since(kind, received - _TWIN_S, conn):
+    for old in contracts.declarations_since(kind, form["email"],
+                                            received - _TWIN_S, conn):
         numbers = old["numbers"] or {}
         if ([old["name"], old["email"], old["cancel_type"], old["reason"],
              old["wish_day"]] != _content(form)
@@ -336,10 +358,13 @@ class _Case:
 
     def __init__(self, conn: Any, kind: str, form: dict[str, Any], who: str,
                  users: list[str], received: float, now: float,
-                 settled: bool) -> None:
+                 settled: bool, trusted: bool) -> None:
         self.conn, self.kind, self.form = conn, kind, form
         self.signed_in = who.startswith("user:")
         self.received, self.now, self.settled = received, now, settled
+        # Signed in, or entered by the owner. Whoever isn't can end nothing
+        # that can't be taken back.
+        self.trusted = trusted
         self.id = contracts.new_id("d")
         self.orders = [o for u in users for o in contracts.orders_of(u, conn)]
         self.orders.sort(key=lambda o: -o["ordered_at"])
@@ -418,13 +443,13 @@ class _Case:
             self.todo.append(["shut", order["id"]])
 
     def _month(self, contract: dict[str, Any]) -> tuple[float, float, bool]:
-        """Start and end of the month that runs, and whether it is paid. A
-        renewal we haven't heard of yet counts: at Stripe the next month
-        has begun, and an end in the past would be none."""
+        """Start and end of the last month that was paid as far as we know,
+        and whether it still runs. False: it is over, and the next one's
+        payment failed, waits (Stripe leaves a renewal's invoice alone for
+        about an hour before it charges it, docs.stripe.com/billing/
+        invoices/subscription) or we haven't heard of it."""
         sub_id = contract["subscription_id"]
-        got = self.conn.execute("SELECT * FROM subscriptions WHERE id = ?",
-                                (sub_id,)).fetchone()
-        sub = dict(got) if got is not None else {}
+        sub = self._sub(sub_id)
         start = contract["period_start"] or contract["created_at"]
         end = contract["period_end"] or accounts.add_months(start, 1)
         for o in self.orders:       # paid, but its month starts with the mail
@@ -446,45 +471,66 @@ class _Case:
             return accounts.add_months(first, -1), first, True
         if sub.get("status") in _UNPAID:
             return start, end, False
+        if end <= self.received:
+            return start, end, False
         renews = accounts.parse_ts(sub.get("renews_at"))
-        if renews and renews > end + 1:
+        if renews and renews > end + 1:     # a change we haven't heard of
             start, end = end, renews
-        anchor = _anchor(sub) or start
-        n = 0
-        while end <= self.received:
-            n += 1
-            start, end = end, max(end, accounts.add_months(anchor, n))
         return start, end, True
 
     def _end_with_month(self, contract: dict[str, Any],
                         wish: date | None = None) -> float:
         """The contract ends with its paid month, or with the first one on or
-        after `wish`; now, when the running one isn't paid. When it
+        after `wish`. When the running one isn't paid it ends now, and
+        nobody pays for it any more; declared signed out it only doesn't
+        renew: ending it now can't be taken back, and anybody can type an
+        address. The owner does that then (needs "signed_out"). When it
         ends."""
         sub_id = contract["subscription_id"]
         start, end, paid = self._month(contract)
         ends = contract_math.month_end(start, end, wish, self._anchor(sub_id))
         later = ends > end + 1
         if not paid and not later:
-            contracts.ending_tx(self.conn, sub_id, self.received)
-            self.todo.append(["stop", sub_id, end])
-            self.numbers["unpaid"] = True
-            return self.received
+            if self.trusted:
+                contracts.ending_tx(self.conn, sub_id, self.received)
+                self.todo.append(["stop", sub_id, end])
+                self.numbers["unpaid" if self._status(sub_id) in _UNPAID
+                             else "month_over"] = True
+                return self.received
+            self.numbers.update(open_month=True, since={
+                **self.numbers.get("since", {}), sub_id: end})
+            ends = self._month_that_runs(sub_id, start, end)
         before = contract["ends_at"]
         contracts.ending_tx(self.conn, sub_id, ends)
         if before is not None and before <= ends:
             # Ending already, and not later: that stays, whoever set it.
             return before
         self.todo.append(["end", sub_id, ends if later else None])
-        self.numbers["later"] = later
+        self.numbers["later"] = later or bool(self.numbers.get("later"))
         if ends <= self.now:
             self.numbers.update(over=True, second_month=True)
         return ends
 
-    def _anchor(self, sub_id: str) -> float | None:
+    def _month_that_runs(self, sub_id: str, start: float, end: float
+                         ) -> float:
+        """The end of the month after the paid one, at Stripe the running
+        one already."""
+        anchor, n = self._anchor(sub_id) or start, 0
+        while end <= self.received:
+            n += 1
+            end = max(end, accounts.add_months(anchor, n))
+        return end
+
+    def _sub(self, sub_id: str) -> dict[str, Any]:
         got = self.conn.execute("SELECT * FROM subscriptions WHERE id = ?",
                                 (sub_id,)).fetchone()
-        return _anchor(dict(got)) if got is not None else None
+        return dict(got) if got is not None else {}
+
+    def _status(self, sub_id: str) -> str | None:
+        return self._sub(sub_id).get("status")
+
+    def _anchor(self, sub_id: str) -> float | None:
+        return _anchor(self._sub(sub_id))
 
     def _nothing_runs(self) -> None:
         """No contract and no order: say what became of the last one, or
@@ -516,13 +562,19 @@ class _Case:
             if self.fields["effect"] == "none":
                 self._nothing_runs()
             return
-        ends = [(self._end_with_month(c, self.form["wish"]), c)
-                for c in self.running]
+        special = self.form["cancel_type"] == "extraordinary"
+        # For good cause nothing more is charged, whatever day was wished:
+        # it ends with the paid month, or earlier once the owner has looked
+        # at the reason (ui-plan.md D). The day stays with what was
+        # declared.
+        wish = None if special else self.form["wish"]
+        ends = [(self._end_with_month(c, wish), c) for c in self.running]
         ends_at, contract = ends[0]
         self._about(self._in_force(contract), contract)
-        special = self.form["cancel_type"] == "extraordinary"
-        self._say("ends_latest" if special and not self.numbers.get("unpaid")
-                  else "ends", "extraordinary" if special else None,
+        ended = self.numbers.get("unpaid") or self.numbers.get("month_over")
+        self._say("ends_latest" if special and not ended else "ends",
+                  "extraordinary" if special else "signed_out"
+                  if self.numbers.get("open_month") else None,
                   ends_at=ends_at)
         # A change that waits for the bank isn't wanted any more; a booked
         # smaller plan that would begin after the end never does.
@@ -810,10 +862,10 @@ _MAIL = {"cancel": "cancellation", "withdraw": "withdrawal"}
 
 
 def _receipts(conn: Any, decl: dict[str, Any], typed: str,
-              own: dict[str, str]) -> dict[str, Any]:
+              own: dict[str, str], stranger: bool) -> dict[str, Any]:
     """Queue the receipt to the typed address and, when that isn't the
     account's own, one there too; and note how the declaration names its
-    contract."""
+    contract. `stranger`: the typed address fits nobody we know."""
     order = contracts.order_get(decl["order_id"], conn)
     contract = contracts.contract_get(decl["subscription_id"], conn)
     write = getattr(mail_texts, _MAIL[decl["kind"]])
@@ -826,23 +878,26 @@ def _receipts(conn: Any, decl: dict[str, Any], typed: str,
             to.append((address, True))
     mails, held = [], False
     for n, (address, copy) in enumerate(to):
+        unknown = stranger and not copy and decl["via"] != "owner"
         if not contract_deps.receipt_allowed(
-                identity.normalize_email(address) or address):
+                identity.normalize_email(address) or address,
+                stranger=unknown):
             held = True
             continue
         mails.append(mailer.enqueue_tx(
             conn, _MAIL[decl["kind"]], address,
-            write(decl, order, contract, copy=copy),
+            write(decl, order, contract, copy=copy, stranger=unknown),
             key=f"{decl['kind']}:{decl['id']}" + (f":copy{n}" if copy
                                                   else ""),
             user_id=decl["user_id"], order_id=decl["order_id"],
             declaration_id=decl["id"])["id"])
     if held:
-        # Once a day for an address, or this were the way to flood the
-        # list.
+        # Once a day for an address, and once for all that fit nobody, or
+        # this were the way to flood the list.
         day = contract_math.day_of(decl["received_at"])
         contracts.case_add(
-            "mail_held", key=f"{_who_mark(typed)}:{day}", conn=conn,
+            "mail_held", conn=conn,
+            key=f"{'strangers' if stranger else _who_mark(typed)}:{day}",
             user_id=decl["user_id"], order_id=decl["order_id"],
             subscription_id=decl["subscription_id"],
             numbers={"declaration_id": decl["id"]})
@@ -939,32 +994,46 @@ def apply(decl_id: str) -> bool:
 def _apply(decl_id: str) -> bool:
     """apply() without the mails; lets a silent Stripe through
     (BillingProviderError.outage) after writing down when to try again."""
-    decl = contracts.declaration_get(decl_id)
-    if decl is None:
-        return False
-    if decl["state"] == "applied":
-        return True
-    try:
-        if decl["needs"] == "charged_after_end":
-            _give_back(decl)
-        else:
-            _work(decl)
-    except billing.BillingProviderError as e:
-        _later(decl, f"stripe_{e.status}")
-        if e.outage:
-            raise
-        return False
-    except _NotYet as e:
-        _later(decl, str(e))
-        return False
-    except Exception as e:
-        _later(decl, type(e).__name__)
-        return False
-    contracts.declaration_note(decl_id, where={"state": "new"},
-                               state="applied", applied_at=time.time(),
-                               next_at=None, last_error=None)
-    contracts.case_settled("stripe_failed", decl_id)
-    return True
+    for _ in range(_ROUNDS):
+        decl = contracts.declaration_get(decl_id)
+        if decl is None:
+            return False
+        if decl["state"] == "applied":
+            return True
+        try:
+            if decl["needs"] == "charged_after_end":
+                _give_back(decl)
+            elif not _step(decl):
+                continue            # one step less, or somebody was faster
+        except billing.BillingProviderError as e:
+            _later(decl, f"stripe_{e.status}")
+            if e.outage:
+                raise
+            return False
+        except _NotYet as e:
+            _later(decl, str(e))
+            return False
+        except Exception as e:
+            _later(decl, type(e).__name__)
+            return False
+        if contracts.declaration_note(
+                decl_id, where=_as_read(decl), state="applied",
+                applied_at=time.time(), next_at=None,
+                last_error=None) is not None:
+            contracts.case_settled("stripe_failed", decl_id)
+            return True
+    return False                    # the loop goes on with it
+
+
+# More than any declaration has steps, with some to spare for the owner's.
+_ROUNDS = 100
+
+
+def _as_read(decl: dict[str, Any]) -> dict[str, Any]:
+    """Written is only over what was read: while a step waited for Stripe
+    the owner may have decided something, and with it given the
+    declaration other steps (_decided)."""
+    return {"state": "new", "numbers": decl["numbers"]}
 
 
 def _later(decl: dict[str, Any], code: str) -> None:
@@ -972,7 +1041,7 @@ def _later(decl: dict[str, Any], code: str) -> None:
     it."""
     now, tries = time.time(), decl["tries"] + 1
     wait = _REPEAT_S[tries - 1] if tries <= len(_REPEAT_S) else 3600.0
-    contracts.declaration_note(decl["id"], where={"state": "new"},
+    contracts.declaration_note(decl["id"], where=_as_read(decl),
                                tries=tries, next_at=now + wait,
                                last_error=code)
     line = f"[contracts] {decl['kind']} {decl['id']} not done yet: {code}"
@@ -986,16 +1055,20 @@ def _later(decl: dict[str, Any], code: str) -> None:
         logging.getLogger("backend.contracts").error(line)
 
 
-def _work(decl: dict[str, Any]) -> None:
-    """The steps that are left, one after the other."""
-    todo = list((decl["numbers"] or {}).get("todo") or [])
-    while todo:
-        step, target, *more = todo[0]
-        _STEPS[step](decl, target, *more)
-        todo.pop(0)
-        fresh = contracts.declaration_get(decl["id"]) or decl
-        contracts.declaration_note(
-            decl["id"], numbers={**(fresh["numbers"] or {}), "todo": todo})
+def _step(decl: dict[str, Any]) -> bool:
+    """Do the first step that is left and take it off. True when there was
+    none."""
+    numbers = decl["numbers"] or {}
+    todo = numbers.get("todo") or []
+    if not todo:
+        return True
+    step, target, *more = todo[0]
+    _STEPS[step](decl, target, *more)
+    # Not taken off when somebody changed the row meanwhile: every step may
+    # be repeated.
+    contracts.declaration_note(decl["id"], where=_as_read(decl),
+                               numbers={**numbers, "todo": todo[1:]})
+    return False
 
 
 def _shut(decl: dict[str, Any], order_id: str) -> None:
@@ -1045,9 +1118,12 @@ def _over_at_stripe(sub_id: str) -> bool:
 
 
 def _stop(decl: dict[str, Any], sub_id: str, since: float) -> None:
-    """End a subscription whose running month isn't paid. Ending it leaves
-    its open invoice, which Stripe could still collect: that is voided.
-    What was paid in the same moment goes back."""
+    """End a subscription whose running month isn't paid. With it Stripe
+    stops collecting its open and draft invoices by itself
+    (docs.stripe.com/billing/subscriptions/cancel); an open one is voided
+    as well, or its page could still be paid (a draft has none, and can't
+    be voided). What was paid in the same moment goes back; a payment that
+    is reported later, too (contracts.paid_month_tx)."""
     billing.end_now(sub_id, "cancelled")
     for inv in _invoices(sub_id, "open"):
         inv_id = billing._obj_id(inv)
@@ -1129,7 +1205,8 @@ _ACTIONS = {
     "no_contract": ("withdraw_now",), "extraordinary": ("end_now",),
     "change_withdrawn": ("undo_change",), "refund_failed": ("retry",),
     "stripe_failed": ("retry",), "mail_failed": ("retry",),
-    "not_unlocked": ("retry", "end_now")}
+    "not_unlocked": ("retry", "end_now"), "foreign_refund": ("end_now",),
+    "dispute_lost": ("end_now",)}
 _RECENT_S = 90 * 86400.0
 _NOTE_MAX = 500
 
@@ -1142,6 +1219,12 @@ def _actions(row: dict[str, Any]) -> list[str]:
            if a != "withdraw_now" or row["kind"] == "withdraw"]
     if "withdraw_now" in got and _long_over(row):
         got = ["end_now"]
+    if (row["numbers"] or {}).get("open_month") and "end_now" not in got:
+        got.append("end_now")
+    if row["needs"] in ("foreign_refund", "dispute_lost"):
+        contract = contracts.contract_get(row["subscription_id"])
+        if contract is None or contract["ended_at"] is not None:
+            got = []
     return [*got, "dismiss"]
 
 
@@ -1158,10 +1241,14 @@ def _long_over(row: dict[str, Any]) -> bool:
 
 def cases(view: str) -> dict[str, Any]:
     """GET /admin/contracts: what needs a hand ("open"), or everything of
-    the last 90 days ("recent"); the rows of design 16."""
+    the last 90 days ("recent"); the rows of design 16, 200 at most, those
+    that fit nobody we know last. `open` and `strangers`: how many wait in
+    all (open_cases)."""
     rows = (contracts.cases() if view == "open" else contracts.cases(
         False, since=time.time() - _RECENT_S))
-    return {"cases": [_case_row(r) for r in rows]}
+    n = contracts.cases_count()
+    return {"cases": [_case_row(r) for r in rows], "open": n["open"],
+            "strangers": n["strangers"]}
 
 
 def _case_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -1249,7 +1336,15 @@ def _proposal(row: dict[str, Any], order: dict[str, Any] | None,
     if row["needs"] == "not_unlocked":       # nothing was ever given
         paid = order["paid_amount"] or 0
         return {"back": paid, "kept": 0, "paid": paid, "days": 0}
-    if row["needs"] == "extraordinary" or _long_over(row):
+    n = row["numbers"] or {}
+    if n.get("open_month"):
+        # What is paid of the new month goes back whole, by itself.
+        since = min(n["since"].values()) - 3600
+        paid = ((contract["amount"] or order["amount"])
+                if (contract["period_start"] or 0) >= since else 0)
+        return {"back": paid, "kept": 0, "paid": paid, "days": 0}
+    if (row["needs"] in ("extraordinary", "foreign_refund", "dispute_lost")
+            or _long_over(row)):
         if contract["ended_at"] or not contract["period_start"]:
             return None
         start, end = contract["period_start"], contract["period_end"]
@@ -1337,6 +1432,10 @@ def _withdraw_now(row: dict[str, Any], body: dict[str, Any],
             conn, row["id"], fresh, contract, received=row["received_at"],
             now=now, todo=todo, numbers=numbers)
         fields.pop("needs")         # the list keeps why it was there
+        # A month that wasn't paid when it arrived is nobody's to pay.
+        todo.extend(["stop", sub_id, since] for sub_id, since in (
+            (row["numbers"] or {}).get("since") or {}).items()
+            if sub_id == fresh["subscription_id"])
         _decided(conn, row, done, fresh, {**numbers, "todo": todo}, fields)
     accounts._tx(_do)
     apply(row["id"])
@@ -1372,6 +1471,9 @@ def _end_now(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
              ) -> None:
     """The contract ends today; `amount` cents of what was paid last go
     back (without it: nothing; everything if the plan never started)."""
+    if (row["numbers"] or {}).get("open_month"):
+        _end_open(row, done)
+        return
     order = contracts.order_get(row["order_id"])
     sub_id = row["subscription_id"] or (order or {}).get("subscription_id")
     founding = _of_contract(order)
@@ -1418,6 +1520,33 @@ def _end_now(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
     apply(row["id"])
 
 
+def _end_open(row: dict[str, Any], done: dict[str, Any]) -> None:
+    """Declared signed out while the running month wasn't paid
+    (_end_with_month): it was the customer, so every contract it fits ends
+    now, and nobody pays for that month: what was charged goes back
+    whole."""
+    since = row["numbers"]["since"]
+    found = [c for c in map(contracts.contract_get, sorted(since))
+             if c is not None]
+    founding = contracts.order_get(found[0]["order_id"]) if found else None
+    if founding is None:
+        raise contract_deps.refuse(409, "conflict")
+    now = time.time()
+
+    def _do(conn: Any) -> None:
+        for user_id in sorted({c["user_id"] for c in found}):
+            contracts.lock_tx(conn, user_id=user_id)
+        for c in found:
+            contracts.end_tx(conn, c["subscription_id"], at=now,
+                             reason="owner")
+        _decided(conn, row, done, founding, {
+            **row["numbers"], "todo": [["stop", sub_id, at]
+                                       for sub_id, at in since.items()]},
+                 {"ends_at": now, "effect": "ends"})
+    accounts._tx(_do)
+    apply(row["id"])
+
+
 def _undo_change(row: dict[str, Any], body: dict[str, Any],
                  done: dict[str, Any]) -> None:
     from backend import plan_change
@@ -1438,7 +1567,7 @@ def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
            ) -> None:
     """Try again what failed. Done or on its way: off the list. A refund or
     a mail that fails again makes a row of its own, with the new reason."""
-    from backend import orders
+    from backend import orders, plan_change
     n, needs, ok = row["numbers"] or {}, row["needs"], True
     if needs == "refund_failed":
         refunds.retry(n["refund_id"])
@@ -1446,8 +1575,14 @@ def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
         mailer.retry(n["mail_id"])
     elif needs == "mail_failed":        # it couldn't even be made
         ok = orders.make_papers(row["order_id"])
-    elif needs == "stripe_failed":
+    elif needs == "stripe_failed" and n.get("declaration_id"):
         ok = apply(n["declaration_id"])
+    elif needs == "stripe_failed":      # a change of plan
+        order = contracts.order_get(row["order_id"])
+        if order is not None:       # Stripe keeps a 500 with its key
+            contracts.order_note(order["id"], tries=order["tries"] + 1)
+        ok = order is None or bool(billing._guarded(
+            "plan_change", lambda: plan_change.shut(order)))
     else:
         order = contracts.order_get(row["order_id"])
         if order is not None and order["notice_at"] is None:
@@ -1474,11 +1609,10 @@ _ACT = {"dismiss": _dismiss, "withdraw_now": _withdraw_now,
 
 
 def open_cases() -> dict[str, Any]:
-    """For GET /admin/overview: how many rows wait, and since when."""
-    rows = contracts.cases()
-    return {"open": len(rows),
-            "oldest_at": accounts.iso(rows[0]["received_at"]) if rows
-            else None}
+    """For GET /admin/overview: how many rows wait and since when, and how
+    many declarations from the public forms that fit nobody we know."""
+    n = contracts.cases_count()
+    return {**n, "oldest_at": accounts.iso(n["oldest_at"])}
 
 
 # ── hooks ────────────────────────────────────────────────────────────
@@ -1506,12 +1640,17 @@ def _notice_to() -> str | None:
 
 def _tell_owner(now: float) -> None:
     """One mail about everything that is new on the list, at most every ten
-    minutes: which kinds, and nothing about anybody."""
-    fresh = [c for c in contracts.cases() if c["noticed_at"] is None]
+    minutes: which kinds, and nothing about anybody. Declarations that fit
+    nobody we know go along; for themselves they are worth one every few
+    hours, or whoever fills in the form all day would fill the mailbox and
+    use up the mails of a day."""
+    fresh = contracts.cases_unnoticed(strangers=False)
+    every = _NOTICE_EVERY_S if fresh else _STRANGERS_EVERY_S
+    fresh += contracts.cases_unnoticed(strangers=True)
     if not fresh:
         return
     last = contracts.mail_for("owner_notice")
-    if last is not None and now - last["created_at"] < _NOTICE_EVERY_S:
+    if last is not None and now - last["created_at"] < every:
         return
     to = _notice_to()
     if to is None:

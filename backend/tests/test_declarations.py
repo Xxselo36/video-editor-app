@@ -288,7 +288,8 @@ def test_cancel_without_a_contract(world):
     assert got["declared"]["contract"] == "CleoCuts-Abo, monatlich"
     assert open_needs() == ["no_contract"]
     assert ("Unter dieser E-Mail-Adresse finden wir keinen Vertrag. Antworte "
-            "uns mit der Adresse, mit der du gekauft hast."
+            "uns mit der E-Mail-Adresse, mit der du gekauft hast, oder mit "
+            "der Rechnung von Link."
             ) in world.mail.last().text
 
 

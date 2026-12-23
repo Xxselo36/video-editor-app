@@ -878,8 +878,10 @@ def fetch_invoice(invoice_id: str, timeout: float = 15.0) -> dict[str, Any]:
         timeout=timeout)
 
 
-def _charge_period_invoice(payment_intent: str) -> dict[str, Any] | None:
-    """The first / renewal invoice a payment paid, else None. On the
+def _charge_period_invoice(payment_intent: str, changes: bool = False
+                           ) -> dict[str, Any] | None:
+    """The first / renewal invoice a payment paid, else None; with
+    `changes` also the invoice of a change of plan of a contract. On the
     pinned API version a charge has no `invoice`: the invoice comes from
     the invoice payments of its PaymentIntent."""
     resp = _stripe_request("GET", "/v1/invoice_payments", {
@@ -895,9 +897,50 @@ def _charge_period_invoice(payment_intent: str) -> dict[str, Any] | None:
             if not inv_id:
                 continue
             inv = fetch_invoice(inv_id)
-        if _period_invoice(inv) and _invoice_subscription(inv):
+        sub_id = _invoice_subscription(inv)
+        if sub_id and (_period_invoice(inv) or (
+                changes and inv.get("billing_reason") == "subscription_update"
+                and contracts.contract_get(sub_id) is not None)):
             return inv
     return None
+
+
+def older_month(inv: dict[str, Any], contract: dict[str, Any]) -> bool:
+    """Did this invoice pay a month before the one that runs? Money that
+    comes back of it says nothing about the month that is paid now."""
+    start = invoice_facts(inv).start
+    return bool(start and contract["period_start"]
+                and start < contract["period_start"] - 3600)
+
+
+def _runs_on(etype: str, inv: dict[str, Any], sub_id: str, revoke: str
+             ) -> bool:
+    """A payment of a contract's went back whole. Does the contract go on
+    all the same? Yes when a later month is paid (Link's support may give
+    money back for 60 days), or when only the rest of a month was billed:
+    then it is a case for the owner, who can end it. For the running month
+    it ends, as for a subscription without an order."""
+    contract = contracts.contract_get(sub_id)
+    if contract is None or contract["ended_at"] is not None:
+        return False
+    # The event about a renewal can have been lost.
+    refresh_period(sub_id)
+    contract = contracts.contract_get(sub_id) or contract
+    facts = invoice_facts(inv)
+    if facts.start and not older_month(inv, contract):
+        return False
+    order = next((o for o in contracts.orders_of(contract["user_id"])
+                  if o["invoice_id"] == facts.id), None)
+    contracts.case_add(
+        "foreign_refund" if revoke == "refunded" else "dispute_lost",
+        key=facts.id, user_id=contract["user_id"],
+        order_id=order["id"] if order else contract["order_id"],
+        subscription_id=sub_id,
+        numbers={"amount": facts.amount_paid, "currency": facts.currency,
+                 "paid": facts.amount_paid})
+    print(f"[billing] {etype}: not the month that runs, so the contract goes "
+          "on (on the owner's list)", flush=True)
+    return True
 
 
 def cancel_subscription(sub_id: str) -> dict[str, Any]:
@@ -1038,7 +1081,9 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
 
     Risk events (RISK_EVENTS): a full refund or a lost dispute of a
     first / renewal payment cancels the subscription in Stripe at once
-    and stores the canceled state (no access). A partial refund, a won
+    and stores the canceled state (no access); of a contract only when it
+    was the running month's, also one that began with a change of plan and
+    whose payment was disputed (_runs_on). A partial refund, a won
     dispute or a refunded proration payment changes nothing.
 
     A subscription that came from an order: its contract follows in the
@@ -1081,7 +1126,10 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
         if accounts.event_seen(event_id):
             return {"duplicate": True}
         pi = _obj_id(obj.get("payment_intent"))
-        inv = _charge_period_invoice(pi) if pi else None
+        # A change to a bigger plan pays a whole new month. (Money Link
+        # gives back for one is a case: refunds.on_event.)
+        inv = (_charge_period_invoice(pi, changes=revoke == "dispute_lost")
+               if pi else None)
         if inv is None:
             # A one-off payment, another product, or a proration payment
             # (plan switch): the subscription itself stays.
@@ -1089,6 +1137,8 @@ def process_event(event: dict[str, Any]) -> dict[str, Any]:
                   "invoice — nothing to revoke", flush=True)
             return {"ignored": "no subscription payment"}
         sub_id = _invoice_subscription(inv)
+        if _runs_on(etype, inv, sub_id, revoke):
+            return {"ignored": "not the running month (listed)"}
     elif etype in CHECKOUT_EVENTS:
         sub_id = _obj_id(obj.get("subscription"))
         signed = _signed_user_id(obj.get("metadata"))

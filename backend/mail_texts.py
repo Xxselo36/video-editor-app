@@ -91,10 +91,11 @@ def _confirmation(subject: str, lead: str, order: dict[str, Any],
     """The mail that is the contract: its data, both parties and every
     ticked sentence (contract_pdf.contract_blocks, as the order stored
     them), notice and form in the mail itself, the terms and the notice as
-    files. A link to them would not be enough (EuGH C-49/11)."""
+    files: all of the day of the order, also when a text has changed since.
+    A link to them would not be enough (EuGH C-49/11)."""
     first = quoted((contract.get("buyer_name") or "").split(" ")[0])
     legal = contract_pdf.legal_texts(order)
-    files = (contract_pdf.terms(), contract_pdf.withdrawal())
+    files = (contract_pdf.terms(legal), contract_pdf.withdrawal(legal))
     me = operator()
     return _mail(subject, [
         ("p", f"Hallo {first}," if first else "Hallo,"),
@@ -105,7 +106,8 @@ def _confirmation(subject: str, lead: str, order: dict[str, Any],
         # Ours, not part of the official texts above.
         ("h2", "Noch zum Widerruf"), *legal["after"],
         ("h2", "Im Anhang"),
-        ("li", f"Unsere AGB, Stand {terms_text.version_day()} (PDF)"),
+        ("li", "Unsere AGB, Stand "
+               f"{terms_text.version_day(legal['version'])} (PDF)"),
         ("li", "Widerrufsbelehrung mit Formular (PDF)"),
         ("p", f"Viele Grüße\n{me.name}, CleoCuts")], files)
 
@@ -160,6 +162,7 @@ _SAYS: dict[str, dict[str, str]] = {
         "via": "Abgegeben über", "to": "Empfänger",
         "cancel_button": "„Jetzt kündigen“ auf unserer Website",
         "withdraw_button": "„Widerruf bestätigen“ auf unserer Website",
+        "by_hand": "Brief, E-Mail oder Link",
         "cancel_subject": "Deine Kündigung ist eingegangen",
         "cancel_in": "deine Kündigung ist {when} eingegangen.",
         "withdraw_subject": "Dein Widerruf ist eingegangen",
@@ -183,6 +186,18 @@ _SAYS: dict[str, dict[str, str]] = {
         "ends_unpaid": "Dein Vertrag ist beendet. Die letzte Zahlung hat "
                        "nicht geklappt, du musst sie nicht mehr nachholen. "
                        "Es wird nichts mehr abgebucht.",
+        "month_over": "Dein Vertrag ist beendet. Dein bezahlter Monat war "
+                      "gerade vorbei, einen neuen gibt es nicht. Es wird "
+                      "nichts mehr abgebucht. Ist der neue Monat schon "
+                      "bezahlt, bekommst du dieses Geld ganz zurück.",
+        "ends_open": "Dein Vertrag verlängert sich nicht mehr. Er endet "
+                     "spätestens am {end}.",
+        "open_month": "Für den Monat, der gerade läuft, ist bei uns noch "
+                      "keine Zahlung angekommen. Du warst nicht angemeldet, "
+                      "deshalb prüfen wir erst, ob diese Erklärung von dir "
+                      "kommt, und schreiben dir. Ist sie von dir, endet dein "
+                      "Vertrag sofort. Was für diesen Monat noch abgebucht "
+                      "wird, bekommst du dann ganz zurück.",
         "over": "Dein Vertrag ist schon seit dem {end} beendet. Es wird "
                 "nichts mehr abgebucht.",
         "ends_latest": "Es wird nichts mehr abgebucht. Dein Vertrag endet "
@@ -197,11 +212,24 @@ _SAYS: dict[str, dict[str, str]] = {
         "plan_goes_on": "Dein Tarif {plan} läuft weiter.",
         "drops": "Dein Wechsel zu {plan} fällt damit weg.",
         "none": "Unter dieser E-Mail-Adresse finden wir keinen Vertrag. "
-                "Antworte uns mit der Adresse, mit der du gekauft hast.",
+                "Antworte uns mit der E-Mail-Adresse, mit der du gekauft "
+                "hast, oder mit der Rechnung von Link.",
+        "typed": "Was du außerdem eingegeben hast, steht nicht hier, weil wir "
+                 "die Adresse nicht kennen. Es steht in der Bestätigung, die "
+                 "du nach dem Absenden auf unserer Website herunterladen "
+                 "kannst.",
         "counts": "Es zählt trotzdem der Zeitpunkt, der oben steht.",
         "several": "Zu dieser E-Mail-Adresse gehören mehrere Verträge. Keiner "
                    "davon verlängert sich, es wird nichts mehr abgebucht. "
                    "Soll einer weiterlaufen? Dann antworte auf diese E-Mail.",
+        "several_later": "Zu dieser E-Mail-Adresse gehören mehrere Verträge. "
+                         "Jeder endet mit dem ersten bezahlten Monat, der am "
+                         "{wish} oder danach aufhört. Bis dahin zahlst du wie "
+                         "bisher, danach wird nichts mehr abgebucht. Soll "
+                         "einer weiterlaufen? Dann antworte auf diese E-Mail.",
+        "several_open": "Zu dieser E-Mail-Adresse gehören mehrere Verträge. "
+                        "Keiner davon verlängert sich. Soll einer "
+                        "weiterlaufen? Dann antworte auf diese E-Mail.",
         "refund": "Dein Tarif ist beendet. Wir erstatten {back} ({price} "
                   "minus {days}) auf das Zahlungsmittel, mit dem du bezahlt "
                   "hast.",
@@ -231,6 +259,12 @@ _SAYS: dict[str, dict[str, str]] = {
                        "gezahlt hast.",
         "ended_early": "Wir haben deinen Grund geprüft. Dein Vertrag ist "
                        "beendet, es wird nichts mehr abgebucht.",
+        "undone_month": "Im laufenden Monat hast du damit wieder alle Minuten "
+                        "von {old}, ohne dass du etwas nachzahlst.",
+        "undone_next": "Ab dem {day} zahlst du wieder {price} im Monat.",
+        "ended_open": "Dein Vertrag ist beendet, es wird nichts mehr "
+                      "abgebucht. Was du für den neuen Monat schon bezahlt "
+                      "hast, bekommst du ganz zurück.",
         "ended_back": "Wir erstatten {back} auf das Zahlungsmittel, mit dem "
                       "du bezahlt hast.",
         "done_withdraw": "Zu deinem Widerruf",
@@ -250,6 +284,7 @@ _SAYS: dict[str, dict[str, str]] = {
         "via": "Sent with", "to": "Recipient",
         "cancel_button": "“Cancel now” on our website",
         "withdraw_button": "“Confirm withdrawal” on our website",
+        "by_hand": "Letter, email or Link",
         "cancel_subject": "We received your cancellation",
         "cancel_in": "we received your cancellation {when}.",
         "withdraw_subject": "We received your withdrawal",
@@ -274,6 +309,18 @@ _SAYS: dict[str, dict[str, str]] = {
         "ends_unpaid": "Your contract has ended. The last payment didn't go "
                        "through and you no longer have to make it. Nothing "
                        "more is charged.",
+        "month_over": "Your contract has ended. The month you paid for was "
+                      "just over, and no new one begins. Nothing more is "
+                      "charged. If the new month is paid already, you get "
+                      "that money back in full.",
+        "ends_open": "Your contract no longer renews. It ends on {end} at "
+                     "the latest.",
+        "open_month": "We haven't received a payment for the current month "
+                      "yet. You weren't signed in, so we first check whether "
+                      "this declaration comes from you, and write to you. If "
+                      "it does, your contract ends at once. Whatever is "
+                      "still charged for this month then comes back to you "
+                      "in full.",
         "over": "Your contract ended on {end} already. Nothing more is "
                 "charged.",
         "ends_latest": "Nothing more is charged. Your contract ends on {end} "
@@ -288,11 +335,23 @@ _SAYS: dict[str, dict[str, str]] = {
         "plan_goes_on": "Your {plan} plan goes on.",
         "drops": "Your change to {plan} falls away with it.",
         "none": "We can't find a contract under this email address. Reply with "
-                "the address you used for buying.",
+                "the email address you used for buying, or with the invoice "
+                "from Link.",
+        "typed": "What else you entered isn't repeated here, because we don't "
+                 "know the address. It is in the confirmation you can "
+                 "download on our website after sending the form.",
         "counts": "The time above counts all the same.",
         "several": "Several contracts belong to this email address. None of "
                    "them renews, nothing more is charged. Should one go on? "
                    "Then reply to this email.",
+        "several_later": "Several contracts belong to this email address. "
+                         "Each ends with the first paid month that is over on "
+                         "or after {wish}. Until then you pay as before, "
+                         "after that nothing more is charged. Should one go "
+                         "on? Then reply to this email.",
+        "several_open": "Several contracts belong to this email address. None "
+                        "of them renews. Should one go on? Then reply to this "
+                        "email.",
         "refund": "Your plan has ended. We refund {back} ({price} minus "
                   "{days}) to the payment method you used.",
         "refund_full": "Your plan has ended. We refund {back}, the full "
@@ -318,6 +377,12 @@ _SAYS: dict[str, dict[str, str]] = {
         "undone_full": "We refund {back}, all you paid for the change.",
         "ended_early": "We have checked your reason. Your contract has ended, "
                        "nothing more is charged.",
+        "undone_month": "For the current month you have all minutes of {old} "
+                        "again, at no extra cost.",
+        "undone_next": "From {day} on you pay {price} per month again.",
+        "ended_open": "Your contract has ended, nothing more is charged. "
+                      "What you have already paid for the new month comes "
+                      "back in full.",
         "ended_back": "We refund {back} to the payment method you used.",
         "done_withdraw": "About your withdrawal",
         "done_cancel": "About your cancellation",
@@ -382,9 +447,11 @@ def label(order: dict[str, Any] | None, lang: str = "de") -> str:
     return _Say(lang).label(order)
 
 
-def declared_rows(decl: dict[str, Any], of: str) -> list[tuple[str, ...]]:
+def declared_rows(decl: dict[str, Any], of: str, typed: bool = True
+                  ) -> list[tuple[str, ...]]:
     """What was declared, line by line, as it was typed: in the mail and in
-    the receipt to download (declarations.receipt). `of`: the contract."""
+    the receipt to download (declarations.receipt). `of`: the contract.
+    `typed` False: without what somebody wrote in their own words."""
     say = _Say(decl["lang"])
     rows: list[tuple[str, ...]] = []
     if decl["kind"] == "withdraw":
@@ -392,11 +459,11 @@ def declared_rows(decl: dict[str, Any], of: str) -> list[tuple[str, ...]]:
     rows.append(("row", say("contract"), of))
     if decl["kind"] == "cancel":
         rows.append(("row", say("kind"), say(decl["cancel_type"])))
-        if decl["reason"]:
+        if decl["reason"] and typed:
             rows.append(("row", say("reason"), quoted(decl["reason"])))
         rows.append(("row", say("end"), say.wish(decl["wish_day"])
                      if decl["wish_day"] else say("soon")))
-    if decl["name"]:
+    if decl["name"] and typed:
         rows.append(("row", say("name"), quoted(decl["name"])))
     return rows
 
@@ -421,22 +488,28 @@ def receipt(decl: dict[str, Any]) -> tuple[str, list[tuple[str, ...]]]:
         ("row", say("received_at"), say("moment", day=say.day(
             decl["received_at"]), time=say.time(decl["received_at"]))
             if decl["via"] != "owner" else say.day(decl["received_at"])),
-        ("row", say("via"), say(f"{decl['kind']}_button")),
+        ("row", say("via"), say("by_hand" if decl["via"] == "owner"
+                                else f"{decl['kind']}_button")),
         *rows, ("row", say("email"), decl["email"]),
         ("row", say("to"), f"{operator().name}, {operator().address}")]
 
 
 def _receipt(decl: dict[str, Any], order: dict[str, Any] | None,
-             what_next: list[str], copy: bool) -> Mail:
+             what_next: list[str], copy: bool, stranger: bool) -> Mail:
     """`copy`: to the account's own address, because another one was typed:
-    it says which."""
+    it says which. `stranger`: the typed address fits nobody we know.
+    Whoever typed it could put anything into the name and the reason and
+    let us send it to anybody, so that mail leaves them out and says where
+    they are."""
     say, kind = _Say(decl["lang"]), decl["kind"]
     blocks: list[tuple[str, ...]] = [
         ("p", say("hello")), ("p", say(f"{kind}_in", when=received(decl)))]
     if copy:
         blocks.append(("p", say("by" if kind == "cancel" else "by_withdraw",
                                 email=quoted(decl["email"]))))
-    blocks += declared_rows(decl, say.label(order))
+    blocks += declared_rows(decl, say.label(order), typed=not stranger)
+    if stranger and (decl["name"] or decl["reason"]):
+        blocks.append(("p", say("typed")))
     blocks.append(("h2", say("next")))
     blocks += [("p", text) for text in what_next]
     blocks.append(("p", say("not_you")))
@@ -463,11 +536,13 @@ def _order_over(say: _Say, order: dict[str, Any], numbers: dict[str, Any]
 
 
 def cancellation(decl: dict[str, Any], order: dict[str, Any] | None,
-                 contract: dict[str, Any] | None, copy: bool = False) -> Mail:
+                 contract: dict[str, Any] | None, copy: bool = False,
+                 stranger: bool = False) -> Mail:
     """Mail 4: a cancellation arrived: what was declared, when, and when the
     contract ends. `order`, `contract`: what it was found to be about, None
     when nothing matched. `copy`: the one to the account's own address
-    when another one was typed ("Warst du das nicht?")."""
+    when another one was typed ("Warst du das nicht?"). `stranger`: see
+    _receipt."""
     say, numbers = _Say(decl["lang"]), decl["numbers"] or {}
     effect, ends = decl["effect"], decl["ends_at"]
     end = say.day(ends) if ends else ""
@@ -476,24 +551,39 @@ def cancellation(decl: dict[str, Any], order: dict[str, Any] | None,
     elif effect == "none":
         out = [say("none"), say("counts")]
     elif numbers.get("several"):
-        out = [say("several")]
+        out = _several(say, decl, numbers)
     elif numbers.get("over"):
         out = [say("over", end=end)]
         if numbers.get("second_month"):
             out.append(say("second_month"))
     elif numbers.get("unpaid"):
         out = [say("ends_unpaid")]
+    elif numbers.get("month_over"):
+        out = [say("month_over")]
+    elif numbers.get("open_month"):
+        out = [say("ends_open", end=end), say("open_month")]
     elif effect == "ends_latest":
         out = [say("ends_latest", end=end)]
     else:
         out = [say("ends_later" if numbers.get("later") else "ends",
                    end=end)]
-    if (decl["cancel_type"] == "extraordinary" and effect != "ends_latest"
-            and decl["needs"] == "extraordinary"):
+    if (decl["cancel_type"] == "extraordinary"
+            and decl["needs"] == "extraordinary"
+            and out != [say("ends_latest", end=end)]):
         out.append(say("check_reason"))
     out += [say("drops", plan=contract_texts.PLAN_NAMES[p])
             for p in numbers.get("drops") or []]
-    return _receipt(decl, order, out, copy)
+    return _receipt(decl, order, out, copy, stranger)
+
+
+def _several(say: _Say, decl: dict[str, Any], numbers: dict[str, Any]
+             ) -> list[str]:
+    """Several contracts fit: what becomes of all of them."""
+    if numbers.get("open_month"):
+        return [say("several_open"), say("open_month")]
+    if numbers.get("later"):
+        return [say("several_later", wish=say.wish(decl["wish_day"]))]
+    return [say("several")]
 
 
 def _refund(say: _Say, numbers: dict[str, Any]) -> list[str]:
@@ -515,7 +605,8 @@ def _refund(say: _Say, numbers: dict[str, Any]) -> list[str]:
 
 
 def withdrawal(decl: dict[str, Any], order: dict[str, Any] | None,
-               contract: dict[str, Any] | None, copy: bool = False) -> Mail:
+               contract: dict[str, Any] | None, copy: bool = False,
+               stranger: bool = False) -> Mail:
     """Mail 5: a withdrawal arrived, and what goes back (decl["numbers"]).
     As cancellation()."""
     say, numbers = _Say(decl["lang"]), decl["numbers"] or {}
@@ -533,23 +624,36 @@ def withdrawal(decl: dict[str, Any], order: dict[str, Any] | None,
     else:
         out = [say("check")]
         if numbers.get("several"):
-            out.append(say("several"))
+            out += _several(say, decl, numbers)
         elif numbers.get("over"):
             pass                 # over already: nothing ends or is charged
+        elif numbers.get("unpaid") or numbers.get("month_over"):
+            out.append(say("ends_unpaid" if numbers.get("unpaid")
+                           else "month_over"))
+        elif numbers.get("open_month"):
+            out += [say("ends_open", end=say.day(decl["ends_at"])),
+                    say("open_month")]
         elif decl["ends_at"]:
             out.append(say("stops", end=say.day(decl["ends_at"])))
-    return _receipt(decl, order, out, copy)
+    return _receipt(decl, order, out, copy, stranger)
 
 
 def outcome(decl: dict[str, Any], order: dict[str, Any], *,
             undone: bool = False) -> Mail:
     """What the owner's button did about a declaration we had promised to
-    check: a contract withdrawn after all ("refund"), a change to a bigger
-    plan undone (`undone`), a contract ended early for its reason. Its
-    numbers are in decl["numbers"]."""
+    check: a contract withdrawn after all ("refund"), a change of plan
+    undone (`undone`), a contract ended early. Its numbers are in
+    decl["numbers"]."""
     say, n = _Say(decl["lang"]), decl["numbers"] or {}
     names, kind = contract_texts.PLAN_NAMES, decl["kind"]
-    if undone:
+    if undone and order["kind"] == "downgrade":
+        plan, old = names[order["plan"]], names[order["from_plan"]]
+        out = [say("change_undone", plan=plan, old=old),
+               say("undone_month", old=old)]
+        if n.get("next_payment_at"):
+            out.append(say("undone_next", day=say.day(n["next_payment_at"]),
+                           price=say.money(n["price"])))
+    elif undone:
         plan, old = names[order["plan"]], names[order["from_plan"]]
         credited = order["credit_days"] or 0
         out = [say("undone", plan=plan, old=old,
@@ -561,6 +665,8 @@ def outcome(decl: dict[str, Any], order: dict[str, Any], *,
                            days=say.days(n["days"])) if n["kept"] else
                        say("undone_full", back=say.money(n["back"])))
             out.append(say("bank"))
+    elif n.get("open_month") and decl["effect"] != "refund":
+        out = [say("ended_open")]
     elif kind == "withdraw":
         out = _refund(say, n)
     else:
@@ -580,7 +686,7 @@ def outcome(decl: dict[str, Any], order: dict[str, Any], *,
 # ── to the owner ─────────────────────────────────────────────────────
 
 _NEEDS = {
-    "signed_out": "Widerruf ohne Anmeldung",
+    "signed_out": "Kündigung oder Widerruf ohne Anmeldung",
     "late": "Widerruf nach der Frist",
     "after_change": "Widerruf des Vertrags nach einem Tarifwechsel",
     "several": "Erklärung, die zu mehreren Verträgen passt",
@@ -594,7 +700,9 @@ _NEEDS = {
     "mail_held": "Zu viele Eingangsbestätigungen an eine Adresse",
     "not_unlocked": "Bezahlt, aber nicht freigeschaltet",
     "order_lost": "Abo ohne Bestellung in unserer Datenbank",
-    "foreign_refund": "Link hat einen Teil erstattet",
+    "foreign_refund": "Link hat Geld erstattet",
+    "dispute_lost": "Die Bank hat eine Zahlung zurückgeholt",
+    "guard_stopped": "Kunde mit Tarif wurde von der Kostenbremse angehalten",
     "outside_change": "Tarifwechsel, der nicht über unsere Seite lief",
     "charged_after_end": "Abgebucht, obwohl gekündigt war",
     "portal_open": "Einstellungen im Stripe-Portal stimmen nicht",

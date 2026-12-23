@@ -24,6 +24,7 @@ and says so, it never swallows a declaration.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 from typing import Any
 
@@ -41,6 +42,14 @@ SENDERS = uploads.RateLimit(10, 3600.0)
 # Receipts a day to one address that was typed into the public forms,
 # whoever sent them.
 RECEIPTS = uploads.RateLimit(10, 86400.0)
+# Receipts an hour and a day, together, to typed addresses that belong to
+# nobody we know. Resend's free plan takes 100 mails a day (resend.com/docs/
+# knowledge-base/account-quotas-and-limits), and the contract mails, without
+# which no plan starts, need most of them.
+STRANGERS = (uploads.RateLimit(10, 3600.0), uploads.RateLimit(30, 86400.0))
+# Clicks on an order button, new and change together, an hour and a day of
+# one account: each opens something at Stripe and sends mails.
+ORDERS = (uploads.RateLimit(10, 3600.0), uploads.RateLimit(30, 86400.0))
 
 
 async def require_billing() -> None:
@@ -118,21 +127,50 @@ def sender(request: Request) -> str:
     return main._client_ip(request) or "-"
 
 
+def _network(address: str) -> str:
+    """Who an address counts as: a household or a server gets a whole /64
+    of IPv6 addresses and can take a new one for every request."""
+    try:
+        ip = ipaddress.ip_address(address.partition("%")[0])
+    except ValueError:
+        return address
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)
+
+
+def _too_many(limit: uploads.RateLimit) -> HTTPException:
+    return HTTPException(429, "too_many_requests", headers={
+        **NO_STORE, "Retry-After": str(int(limit.window))})
+
+
 def check_sender(request: Request, user: User | None) -> None:
     """429 when this sender declared too often. Asked before the form is
     read, so it says nothing about whom it is about."""
     if not SENDERS.allow(f"u:{user.id}" if user
-                         else f"ip:{sender(request)}"):
-        raise HTTPException(429, "too_many_requests", headers={
-            **NO_STORE, "Retry-After": str(int(SENDERS.window))})
+                         else f"ip:{_network(sender(request))}"):
+        raise _too_many(SENDERS)
 
 
-def receipt_allowed(email_norm: str) -> bool:
+def check_orders(user_id: str) -> None:
+    """429 when an account clicks "Zahlungspflichtig bestellen" again and
+    again. Asked once everything else about the click is right."""
+    for limit in ORDERS:
+        if not limit.allow(user_id):
+            raise _too_many(limit)
+
+
+def receipt_allowed(email_norm: str, stranger: bool = False) -> bool:
     """May one more receipt go to this typed address today? Anybody can
-    type a stranger's into the forms again and again. Only the mail is
-    held back then, never the declaration: a refusal would let a stranger
-    keep a customer from cancelling."""
-    return RECEIPTS.allow(email_norm)
+    type a stranger's into the forms again and again; `stranger`: it fits
+    no account and no contract, and those share a budget (STRANGERS). Only
+    the mail is held back then, never the declaration: a refusal would let
+    a stranger keep a customer from cancelling."""
+    if not RECEIPTS.allow(email_norm):
+        return False
+    return not stranger or all(limit.allow("") for limit in STRANGERS)
 
 
 # Joiners some scripts need inside a word; every other invisible character
@@ -173,6 +211,6 @@ def text_field(body: dict[str, Any], name: str, *, limit: int,
 
 
 def _reset_for_tests() -> None:
-    for limit in (SENDERS, RECEIPTS):
+    for limit in (SENDERS, RECEIPTS, *STRANGERS, *ORDERS):
         with limit._lock:
             limit._events.clear()

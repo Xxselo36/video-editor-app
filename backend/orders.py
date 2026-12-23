@@ -160,11 +160,18 @@ def check_click(page: dict[str, Any], version: Any, ticks: Any
 
 
 def mail_address(user: User) -> str:
-    """Where our mails to this account go: its verified address at Clerk,
-    else the one we know. 409 email_missing without one: a contract we
-    can't confirm must not come about."""
+    """Where our mails to this account go: its verified address at Clerk.
+    409 email_missing without one: a contract we can't confirm must not
+    come about, and an address nobody proved may be a stranger's, who
+    would get mail after mail about orders. Without Clerk's key nothing
+    can be looked up (no deployment that sells): the address we know."""
     ident = identity.resolve(user)
-    known = ident.email if ident.verified else billing.user_email(user)
+    if ident.verified:
+        known = ident.email
+    elif ident.checked_at is None and not identity.can_look_up():
+        known = billing.user_email(user)
+    else:
+        known = None
     address = mailer.address(known or "")
     if address is None:
         raise contract_deps.refuse(409, "email_missing")
@@ -283,6 +290,7 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
                                     else "")
     ticks = check_click(shown, body.get("version"), body.get("ticks"))
     email = mail_address(user)
+    contract_deps.check_orders(user.id)
     # The account's row is there from here on: later its absence says that
     # the account was deleted (billing._ensure_account).
     accounts.ensure_user(user.id)
@@ -597,7 +605,10 @@ def _paid(order: dict[str, Any], session: dict[str, Any],
         raise RuntimeError("a paid session without its contract")
     if fresh["session_over"]:
         return                  # another worker was here in the meantime
-    if fresh["state"] == "closed" or contract["ended_at"] is not None:
+    if (fresh["state"] == "closed" or contract["ended_at"] is not None
+            or accounts.get_user(user_id) is None):
+        # (No account any more: it was deleted while this was paid, and
+        # nobody could use or cancel the plan.)
         _money_back(fresh, sub_id, facts, "late_payment")
         return
     if _has_other_plan(user_id, sub_id):
@@ -1218,7 +1229,12 @@ def _end_everything(user_id: str) -> int:
                 closed = contracts.order_get(pending["id"])
                 assert closed is not None
                 got = "closed" if plan_change.shut(closed) else "retry"
-            if got == "retry":
+            # "paid" may only mean that Stripe said so: as long as we haven't
+            # read which subscription it made, it would run on for an
+            # account that is gone.
+            settled = contracts.order_get(pending["id"]) or pending
+            if got == "retry" or (pending["kind"] == "new"
+                                  and not settled["session_over"]):
                 raise contract_deps.refuse(502, "bad_gateway")
         ended = 0
         mode = accounts.test_mode()

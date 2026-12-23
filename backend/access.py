@@ -570,9 +570,15 @@ class BudgetScope:
               share the budget those minutes stand for: one person, one
               budget, however many accounts.
     grant:    the running beta grant, if any: its months bound the
-              budgets' windows (day_from, month_from)."""
+              budgets' windows (day_from, month_from).
+    paid:     the starts of the paid months of the account's running plan,
+              oldest first: the one before the month that runs, that one,
+              and the next (when none was paid or none comes: left out).
+              Empty before the first renewal: a plan bought, withdrawn and
+              bought again on one day is no new budget."""
     accounts: tuple[str, ...]
     grant: BetaGrant | None = None
+    paid: tuple[float, ...] = ()
 
     def _starts(self, t: float) -> tuple[float, float | None]:
         """(start of the grant month `t` is in, start of the one before
@@ -587,11 +593,16 @@ class BudgetScope:
         time `t`: the start of the grant month `t` is in, once the grant
         has renewed (new minutes, a new day: an honest account that used
         a whole month on its last day uses the next one's at once). None
-        in the grant's first month and without a grant."""
+        in the grant's first month and without a grant. A plan's paid months
+        do the same: whoever paid for the next month may use it right
+        after the last one. With both the later start counts (the
+        ceilings hold what that adds)."""
+        plan = max((p for p in self.paid[1:] if p <= t), default=None)
         if self.grant is None:
-            return None
+            return plan
         start, _ = self._starts(t)
-        return start if start > self.grant.activated_at else None
+        beta = start if start > self.grant.activated_at else None
+        return max((s for s in (beta, plan) if s is not None), default=None)
 
     def month_from(self, t: float) -> float | None:
         """The 30-day budget's window never reaches back before this:
@@ -599,15 +610,18 @@ class BudgetScope:
         on (there: the activation) — at most two grant months count (a
         28-day month would let 30 days hold three; spend from before the
         activation counts in the first month only). None in the first
-        month and without a grant."""
+        month and without a grant. A plan's paid months do the same."""
+        began = [p for p in self.paid if p <= t]
+        plan = began[-2] if len(began) > 1 else None
         if self.grant is None:
-            return None
-        return self._starts(t)[1]
+            return plan
+        beta = self._starts(t)[1]
+        return max((s for s in (beta, plan) if s is not None), default=None)
 
     def renewals(self, now: float, until: float) -> list[float]:
-        """The grant's month starts after `now`, up to `until` (the
-        windows' starts move there: guard's resets_at)."""
-        out: list[float] = []
+        """The grant's and the plan's month starts after `now`, up to
+        `until` (the windows' starts move there: guard's resets_at)."""
+        out = [p for p in self.paid if now < p <= until]
         if self.grant is None:
             return out
         t = now
@@ -635,7 +649,29 @@ def budget_scope(user_id: str, now: float | None = None) -> BudgetScope:
         shared.update(accounts.grant_accounts(grant.id))
         shared.update(key_accounts(grant.email_norm))
     shared.discard(user_id)
-    return BudgetScope((user_id, *sorted(shared)), grant)
+    paid = (_paid_months(user_id) if ent is not None and ent.plan
+            and ent.source == "subscription" and not ent.unlimited else ())
+    return BudgetScope((user_id, *sorted(shared)), grant, paid)
+
+
+def _paid_months(user_id: str) -> tuple[float, ...]:
+    """BudgetScope.paid of an account whose plan is in force."""
+    last = accounts.last_contract(user_id)
+    if last is None or not last["period_start"] or not last["period_end"]:
+        return ()
+    start, end = last["period_start"], last["period_end"]
+    if start <= last["created_at"] + 86400:
+        return ()               # the first month
+    # The month before began where the contract's months do: one from the
+    # 31st began on 31 January, not on the 28th. After a change of plan
+    # they begin on another day.
+    created, n = last["created_at"], 1
+    while accounts.add_months(created, n) < start - 86400:
+        n += 1
+    before = (accounts.add_months(created, n - 1)
+              if abs(accounts.add_months(created, n) - start) <= 86400
+              else max(created, accounts.add_months(start, -1)))
+    return (before, start, *(() if last["ends_at"] else (end,)))
 
 
 # key_accounts(): the verified addresses' keys → their accounts, as this

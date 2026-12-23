@@ -651,7 +651,8 @@ _CONTRACTS = ("SELECT subscription_id, plan, period_start, period_end, "
 # Every contract with the plans of its orders that took effect: the first
 # row of an account is its newest contract and the plan that had last.
 _LAST_CONTRACT = (
-    "SELECT c.user_id, c.ended_at, c.end_reason, o.plan FROM contracts c "
+    "SELECT c.user_id, c.ended_at, c.end_reason, c.ends_at, c.created_at, "
+    "c.period_start, c.period_end, o.plan FROM contracts c "
     "LEFT JOIN orders o ON o.subscription_id = c.subscription_id AND "
     "o.state = 'done' WHERE c.test_mode = ?{} ORDER BY c.created_at DESC, "
     "c.subscription_id DESC, o.ordered_at DESC, o.id DESC")
@@ -1153,9 +1154,10 @@ def _granted(sub: dict[str, Any], now: float | None = None
 
 
 def last_contract(user_id: str) -> dict[str, Any] | None:
-    """The account's newest contract, running or not: {ended_at,
-    end_reason, plan (what it had last, None when that is undone or
-    nothing had started)}."""
+    """The account's newest contract, running or not: {ended_at, end_reason,
+    ends_at, created_at, period_start, period_end (its paid month), plan
+    (what it had last, None when that is undone or nothing had
+    started)}."""
     pre = _PRELOAD.get()
     if pre is not None:
         return pre.last.get(user_id)
