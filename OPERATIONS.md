@@ -696,6 +696,7 @@ nichts weiter; dazu gern `note`.
 | `charged_after_end` | nach dem Ende wurde noch ein Monat abgebucht | geht von selbst zurück, nur ansehen |
 | `portal_open` | das Stripe-Portal ließ sich nicht einstellen | Portal in Stripe einmal speichern, Recht „Customer portal“ des Schlüssels prüfen |
 | `price_wrong` | ein Preis passt nicht mehr (`why`), der Tarif in `plan` wird nicht verkauft | DEPLOY.md 7.9, Tabelle `reason` |
+| `stripe_broken` | bei Stripe klappt etwas nicht mehr, was schon ging (`why` wie `stripe_…` in DEPLOY.md 7.9). `stopped`: solange ruht der Verkauf | beheben, was `why` sagt. Geprüft wird alle fünf Minuten, der Fall erledigt sich dann von selbst |
 
 **Widerruf oder Kündigung per Brief, Mail oder über den Link-Support:** noch
 am selben Tag eintragen, mit dem Tag, an dem es ankam. Dann läuft es wie über

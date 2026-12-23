@@ -394,10 +394,27 @@ monatlich, Steuer inklusive; Beträge `PLAN_CENTS` in
 `backend/accounts.py`), den Webhook mit allen 18 Events und das
 Kundenportal. Danach ruft es zur Probe eine Bezahlseite ab und schließt
 sie wieder. Was dabei noch fehlt, steht im Dashboard. Das Signing Secret
-liegt mit dem Schlüssel verschlüsselt in der Datenbank. Ein neuer
-Schlüssel desselben Kontos findet die Preise wieder und bekommt einen
-neuen Webhook. `STRIPE_WEBHOOK_SECRET` und `STRIPE_PRICE_…` braucht nur,
-wer sie von Hand anlegen will: Was gesetzt ist, legt das Backend nicht an.
+liegt mit dem Schlüssel verschlüsselt in der Datenbank.
+`STRIPE_WEBHOOK_SECRET` und `STRIPE_PRICE_…` braucht nur, wer sie von Hand
+anlegen will: Was gesetzt ist, legt das Backend nicht an.
+
+**Den Schlüssel tauschen** (er war irgendwo zu sehen, oder du willst andere
+Rechte): in Stripe einen neuen anlegen, in Railway eintragen, danach den
+alten löschen. Der neue findet die Preise wieder und bekommt einen eigenen
+Webhook. Bis das fertig ist, meist eine Minute, ruht nur der Verkauf:
+Kündigen, Widerrufen und die Verträge gehen weiter, was dafür bei Stripe zu
+tun ist, wird nachgeholt. Der Schlüssel muss aus demselben Stripe-Konto
+sein. Bevor das Backend mit einem neuen etwas tut, fragt es nach einem
+unserer Verträge; kennt das Konto keinen, steht im Dashboard `stripe_other`,
+und es passiert dort nichts.
+
+**Danach sieht es jede Stunde nach dem Rechten:** Fehlt der Webhook oder hat
+Stripe ihn abgeschaltet, wird er neu angelegt oder wieder eingeschaltet, und
+Erstattungen und Rückbuchungen, von denen es nichts gehört hat, werden
+nachgeholt. Lehnt Stripe die Bezahlseite einer Bestellung ab (Managed
+Payments aus, AGB-Link weg), steht der Verkauf binnen einer Minute still und
+geht von selbst weiter, wenn es wieder stimmt. Du bekommst dazu einen Fall
+(`stripe_broken`, OPERATIONS.md) und eine Mail.
 
 ```
 STRIPE_SECRET_KEY            = sk_live_… (Developers → API keys → Secret key)
@@ -408,10 +425,12 @@ STRIPE_SECRET_KEY            = sk_live_… (Developers → API keys → Secret k
                                Konfiguration), Products, Prices, Webhook
                                Endpoints. Lesen: Customers,
                                Invoice Payments, Payment Intents,
-                               Charges. Fehlt „Refunds“, landet jede
-                               Erstattung auf deiner Liste; fehlt die
-                               Portal-Konfiguration, steht dort
-                               `portal_open`. Ein Sandbox-Key
+                               Charges, Events. Fehlt etwas, was zum
+                               Verkaufen, Beenden oder Erstatten nötig
+                               ist, startet der Verkauf nicht
+                               (`stripe_rights`); fehlt die
+                               Portal-Konfiguration, steht auf deiner
+                               Liste `portal_open`. Ein Sandbox-Key
                                (sk_test_… / rk_test_…) schaltet den
                                Test-Modus ein (siehe unten).
 STRIPE_WEBHOOK_SECRET        = optional: whsec_… — Signing Secret eines
@@ -941,7 +960,8 @@ aus 7.5 gelten).
    ohne Bankfreigabe, runter, widerrufen, kündigen, erstatten.
    Alle anderen merken davon nichts: Sie sehen weder Preise noch Tarife,
    ihr `GET /me` sagt weiter `billing.enabled: false` (`reason`
-   `testers_only`). Auch AGB und Widerrufsbelehrung (`/billing/terms`,
+   `testers_only`). Nur wer die Schnittstelle selbst aufruft, findet in
+   `GET /billing/config` schon Preise und Betreiberangaben. Auch AGB und Widerrufsbelehrung (`/billing/terms`,
    `/billing/documents/…`) sieht nur ein angemeldeter Tester, alle anderen
    bekommen 404.
 6. **Live:** den Live-Schlüssel an die Stelle des Sandbox-Schlüssels. Es
@@ -956,7 +976,7 @@ aus 7.5 gelten).
 | `reason` | Was fehlt |
 |---|---|
 | `paused` | im Dashboard pausiert, oder `CLEO_SALE_PAUSED` ist an |
-| `stripe` | Stripe macht noch keine Bezahlseite. Im Dashboard steht, warum: Das Backend ist noch dabei (`stripe_setting_up`), Schlüssel falsch oder ohne Rechte (`stripe_key`, `stripe_rights`), Managed Payments nicht an (`stripe_managed`), AGB-Link fehlt (`stripe_terms`), Konto nicht freigeschaltet (`stripe_account`), sonst der Schritt, der nicht ging |
+| `stripe` | Stripe macht noch keine Bezahlseite. Im Dashboard steht, warum: Das Backend ist noch dabei (`stripe_setting_up`), Schlüssel falsch oder ohne Rechte (`stripe_key`, `stripe_rights`), Schlüssel eines anderen Kontos als dem mit unseren Verträgen (`stripe_other`), Managed Payments nicht an (`stripe_managed`), AGB-Link fehlt (`stripe_terms`), Konto nicht freigeschaltet (`stripe_account`), sonst der Schritt, der nicht ging |
 | `operator` | Name, Anschrift, Telefon oder E-Mail fehlt (nur mit Live-Schlüssel) |
 | `mail` | `RESEND_API_KEY` oder `CLEO_MAIL_FROM` fehlt oder ist falsch geschrieben |
 | `rules` | eine Einstellung gibt weniger, als die Bestellseite verspricht (3 Exporte, 30 und 90 Tage, 60 und 30 Minuten, 10 GB, mindestens 1 Minute je Video): Schritt 3 |
@@ -968,7 +988,9 @@ aus 7.5 gelten).
   auch Kündigen und Widerrufen weg, und beides muss immer gehen. Zum Anhalten
   des Verkaufs ist der Schalter im Dashboard da (oder `CLEO_SALE_PAUSED=1`).
   Aus demselben Grund nie von Live auf Sandbox-Schlüssel zurück: Dann sieht
-  das Backend die echten Verträge nicht.
+  das Backend die echten Verträge nicht. Es richtet mit so einem Schlüssel
+  nichts ein (`stripe_other`), und was Kunden in der Zeit erklären, steht als
+  Fall auf deiner Liste.
 - **Betreiberangaben ändern** (Umzug, neue Nummer): die Variablen **und**
   `web/src/lib/legal.ts` am selben Tag. Alte Verträge behalten ihren Text.
 

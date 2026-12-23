@@ -89,7 +89,8 @@ export type Sale = {
 /** Ours first, then what only a person can do at Stripe (stripe_managed:
  *  Managed Payments isn't switched on; stripe_terms: the address of the terms
  *  is missing there; stripe_account: Stripe hasn't activated the account;
- *  stripe_key, stripe_rights: it refuses the key) and what the server is at. */
+ *  stripe_key, stripe_rights: it refuses the key; stripe_other: the key's
+ *  account isn't the one our customers are in) and what the server is at. */
 export const SALE_MISSING = [
   "operator",
   "mail",
@@ -97,6 +98,7 @@ export const SALE_MISSING = [
   "terms",
   "stripe_setting_up",
   "stripe_key",
+  "stripe_other",
   "stripe_rights",
   "stripe_managed",
   "stripe_terms",
@@ -237,6 +239,7 @@ export const NEEDS = [
   "guard_stopped",
   "portal_open",
   "price_wrong",
+  "stripe_broken",
 ] as const;
 export type Need = (typeof NEEDS)[number];
 

@@ -287,9 +287,12 @@ def ever_ordered(user_id: str) -> bool:
         "kind = ? LIMIT 1", (user_id, accounts.test_mode(), "new")))
 
 
-def any_order() -> bool:
-    """Has anybody ordered in this mode? From then on our terms are part of
-    somebody's contract and stay online."""
+def any_order(any_mode: bool = False) -> bool:
+    """Has anybody ordered in this mode (`any_mode`: or in the other one)?
+    From then on our terms are part of somebody's contract and stay
+    online."""
+    if any_mode:
+        return bool(accounts._read("SELECT 1 FROM orders LIMIT 1", ()))
     return bool(accounts._read("SELECT 1 FROM orders WHERE test_mode = ? "
                                "LIMIT 1", (accounts.test_mode(),)))
 
@@ -727,6 +730,16 @@ def case_settled(needs: str, key: str, *, conn: Any = None) -> bool:
     return case is not None and declaration_note(
         case["id"], conn=conn, where={"handled_at": None},
         handled_at=time.time(), handled_by="system") is not None
+
+
+def cases_settled(needs: str) -> int:
+    """case_settled for every open case of this kind; how many."""
+    rows = accounts._read(
+        "SELECT id FROM declarations WHERE kind = 'case' AND needs = ? AND "
+        "handled_at IS NULL AND test_mode = ?", (needs, accounts.test_mode()))
+    return sum(declaration_note(
+        row["id"], where={"handled_at": None}, handled_at=time.time(),
+        handled_by="system") is not None for row in rows)
 
 
 # Declarations from the public forms that fit nobody we know. Anybody can

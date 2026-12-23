@@ -14,10 +14,21 @@ processes (a deploy) or a second try share, so it may run again at any
 time. STRIPE_PRICE_… and STRIPE_WEBHOOK_SECRET in the environment win:
 what they name isn't made.
 
-run_due: the customer portal once an hour. Customers see their invoices,
-change their card and can cancel there; they can't change the plan (that
-is an order, on our page) nor the billing address (countries where Link
-takes no tax over are only kept out at the purchase).
+While customers have contracts a new key is first asked for one of them
+(_ours). Until it knows one, Stripe counts as silent for everything else
+(strange): another account would answer 404 to every contract, which reads
+as "over already". Cancelling and withdrawing go on all the time
+(billing.status): what they need of Stripe waits.
+
+run_due: once an hour what can go wrong later without a sound. The
+webhook: gone, switched off by Stripe after days of errors, or taken over;
+what it may have missed is asked for (billing.catch_up). The customer
+portal: customers see their invoices, change their card and can cancel
+there; they can't change the plan (that is an order, on our page) nor the
+billing address (countries where Link takes no tax over are only kept out
+at the purchase). And when Stripe refuses the payment page of an order
+(look_again), install looks at all of it again. The owner hears of
+whatever stays wrong while the sale is on (the case stripe_broken).
 
 Relied on: docs.stripe.com/api/products/create (an id of our own),
 api/prices/list (only active ones unless asked), api/webhook_endpoints/
@@ -71,10 +82,13 @@ def wanted() -> bool:
     a database that stays, where the environment doesn't name both prices
     and webhook. In production only, or where CLEO_API_URL says who we
     are: another machine with the same key would take the webhook away from
-    the real one."""
+    the real one. A copy of Railway's production environment has all its
+    settings, CLEO_ENV too, so there Railway's own name for it decides."""
     return (billing._env("STRIPE_SECRET_KEY").startswith(("sk_", "rk_"))
             and auth.auth_enabled() and accounts.db_is_persistent()
             and bool(auth.production() or billing._env("CLEO_API_URL"))
+            and billing._env("RAILWAY_ENVIRONMENT_NAME").lower() in (
+                "", "production")
             and (_makes_prices() or _makes_webhook()))
 
 
@@ -88,17 +102,39 @@ def _makes_webhook() -> bool:
 
 
 def problem() -> str | None:
-    """Why the payment page can't work yet, None once it was seen to with
-    this key: setting_up (being done), key (401), rights (403), managed
-    (Managed Payments isn't on), terms (the address of our terms is
-    missing), account (Stripe hasn't activated it), page (Stripe refuses
-    the page for another reason), else the step that failed: prices,
-    webhook. What a later deploy wants changed doesn't stop a sale that
-    runs."""
+    """Why nobody can pay now, None once the payment page was seen to with
+    this key: setting_up (being done), key (401), other (none of our
+    contracts is in its account), rights (403), managed (Managed Payments
+    isn't on), terms (the address of our terms is missing), account (Stripe
+    hasn't activated it), page (Stripe refuses the page for another
+    reason), else the step that failed: prices, webhook. A sale that runs
+    is only stopped by what keeps customers from paying (`stops`); the rest
+    is the owner's to see (stripe_broken)."""
+    if not wanted():
+        return None
     row = stripe_store.read()
-    if row.get("works") or not wanted():
+    if row.get("works") and not row.get("stops"):
         return None
     return row.get("problem") or "setting_up"
+
+
+def strange() -> bool:
+    """A key that nobody has seen to be our account's yet (_ours), or that
+    Stripe refuses, while there are contracts: only this module asks Stripe
+    with it (billing._stripe_request)."""
+    if not wanted():
+        return False
+    row = stripe_store.read()
+    return ((not row.get("ours") or row.get("problem") == "key")
+            and billing.owed())
+
+
+def look_again() -> None:
+    """Something that worked was refused (the payment page of an order, the
+    webhook, the key): the next minute goes through all of it again and says
+    what is wrong, instead of one customer after the other finding out."""
+    if wanted():
+        stripe_store.write(goal=None)
 
 
 def _goal() -> str:
@@ -118,36 +154,112 @@ def install_due(now: float) -> bool:
     if not wanted():
         return False
     goal, row = _goal(), stripe_store.read(fresh=True)
-    if row.get("goal") == goal or (
-            row.get("problem") and 0 <= now - row.get("tried", 0) < _AGAIN_S):
+    if row.get("problem"):
+        if 0 <= now - row.get("tried", 0) < _AGAIN_S:
+            return False
+    elif row.get("goal") == goal:
         return False
-    step = "prices"
+    step = "account"
     try:
+        if not row.get("ours"):
+            _ours()
+            stripe_store.write(ours=True)
+        step = "prices"
         if _makes_prices():
-            stripe_store.write(prices={
+            stripe_store.put_prices({
                 plan: _price_ids(plan, accounts.PLAN_CENTS[plan])
                 for plan in accounts.PLAN_ORDER})
         step = "webhook"
         if _makes_webhook():
             _webhook()
+        step = "rights"
+        _try_rights()
         step = "page"
         _try_payment_page(now)
     except billing.BillingProviderError as e:
-        if e.outage:
+        # 409: the same call of another process is still on its way.
+        if e.outage or e.status == 409:
             print(f"[billing] setting up Stripe: no answer ({e.status}), "
                   "again in a minute", flush=True)
+            if e.status >= 500:
+                # Stripe keeps this answer with the Idempotency-Key, too.
+                stripe_store.write(attempt=row.get("attempt", 0) + 1)
             return False
-        why = _why(step, e)
-        if why != row.get("problem"):
-            _error(f"Stripe isn't set up yet: {why} (Stripe {e.status})")
-        stripe_store.write(problem=why, tried=now,
-                           attempt=row.get("attempt", 0) + 1)
+        _not_yet(_why(step, e), step, e.status, now)
         return False
-    stripe_store.write(goal=goal, works=True, problem=None, tried=None)
+    stripe_store.write(goal=goal, works=True, problem=None, stops=None,
+                       tried=None, case=None)
+    contracts.cases_settled("stripe_broken")
     print("[billing] Stripe is set up: "
           f"{len(billing.prices())} plans, the webhook, a payment page "
           f"(test_mode={accounts.test_mode()})", flush=True)
     return True
+
+
+def _not_yet(why: str, step: str, status: int, now: float) -> None:
+    """Stripe said no: kept for the dashboard. While the sale is on, or when
+    a wrong key keeps our contracts from Stripe, the owner gets a case, and
+    with it a mail; it settles itself."""
+    row = stripe_store.read()
+    # Without these nobody can pay, or not to us.
+    stops = step in ("account", "page") or why == "key"
+    case = row.get("case")
+    if why != row.get("problem"):
+        _error(f"Stripe isn't set up yet: {why} (Stripe {status})")
+        contracts.cases_settled("stripe_broken")
+        case = None
+    case = case or f"{int(now)}:{why}"
+    stripe_store.write(problem=why, stops=stops or None, tried=now, case=case,
+                       attempt=row.get("attempt", 0) + 1)
+    if why == "other" or not billing.testers_only():
+        contracts.case_add("stripe_broken", key=case, now=now, numbers={
+            "why": why, "stopped": problem() is not None})
+
+
+def _ask(method: str, path: str, params: dict[str, Any] | None = None,
+         key: str | None = None) -> dict[str, Any]:
+    """Stripe, also with a key that is strange() to everybody else."""
+    return billing._stripe_request(method, path, params, key=key,
+                                   strange=True)
+
+
+def _ours() -> None:
+    """Is it the account our contracts are in? Asked for the newest of them
+    (Stripe keeps those that ended, too), before anything is made there. A
+    sandbox has none of them: where customers have contracts, its key is
+    another account's."""
+    ours = accounts._read(
+        "SELECT subscription_id FROM contracts WHERE test_mode = ? "
+        "ORDER BY created_at DESC LIMIT 3", (False,))
+    if not ours:
+        return
+    if not accounts.test_mode():
+        for contract in ours:
+            try:
+                _ask("GET", "/v1/subscriptions/" + urllib.parse.quote(
+                    contract["subscription_id"], safe=""))
+                return
+            except billing.BillingProviderError as e:
+                if e.status != 404:
+                    raise
+    raise billing.BillingProviderError(404, "none of our contracts")
+
+
+def _try_rights() -> None:
+    """May a restricted key do what a contract needs later, and what no
+    other step tries: end it, pay back, see what the webhook missed? Asked
+    for things that don't exist: 404 is a yes, 403 a no."""
+    if not billing._env("STRIPE_SECRET_KEY").startswith("rk_"):
+        return
+    for method, path, params in (
+            ("DELETE", "/v1/subscriptions/sub_none", None),
+            ("POST", "/v1/refunds", {"payment_intent": "pi_none"}),
+            ("GET", "/v1/events", {"limit": 1})):
+        try:
+            _ask(method, path, params)
+        except billing.BillingProviderError as e:
+            if e.status not in (400, 404):
+                raise
 
 
 def _make(path: str, params: dict[str, Any], *what: Any) -> dict[str, Any]:
@@ -158,9 +270,8 @@ def _make(path: str, params: dict[str, Any], *what: Any) -> dict[str, Any]:
     digest = hashlib.sha256(json.dumps(
         [path, params, *what], sort_keys=True).encode()).hexdigest()[:24]
     attempt = stripe_store.read().get("attempt", 0) + 1
-    return billing._stripe_request("POST", path, params,
-                                   key=billing.request_key("setup", digest,
-                                                           attempt))
+    return _ask("POST", path, params,
+                key=billing.request_key("setup", digest, attempt))
 
 
 def _why(step: str, e: billing.BillingProviderError) -> str:
@@ -168,6 +279,8 @@ def _why(step: str, e: billing.BillingProviderError) -> str:
     here: it can quote what we sent."""
     if e.status in (401, 403):
         return "key" if e.status == 401 else "rights"
+    if step == "account":
+        return "other"
     said = e.detail.lower()
     if step == "page":
         if "terms_of_service" in said or "terms of service" in said:
@@ -210,7 +323,7 @@ def _product(plan: str) -> str:
     product = f"cleocuts_{plan}"
     path = f"/v1/products/{product}"
     try:
-        has = billing._stripe_request("GET", path)
+        has = _ask("GET", path)
     except billing.BillingProviderError as e:
         if e.status != 404:
             raise
@@ -222,7 +335,7 @@ def _product(plan: str) -> str:
     change = {k: v for k, v in (("active", True), ("tax_code", TAX_CODE))
               if _id(has.get(k)) != v}
     if change:
-        billing._stripe_request("POST", path, change)
+        _ask("POST", path, change)
     return product
 
 
@@ -243,7 +356,9 @@ def _webhook() -> None:
         if ours.get("status") == "disabled":
             change["disabled"] = False
         if change:
-            billing._stripe_request("POST", _endpoint(ours["id"]), change)
+            _ask("POST", _endpoint(ours["id"]), change)
+            print("[billing] the webhook was put right: "
+                  f"{', '.join(sorted(change))}", flush=True)
         return
     new = _make("/v1/webhook_endpoints", {
         "url": url, "enabled_events": sorted(billing.EVENTS),
@@ -255,7 +370,7 @@ def _webhook() -> None:
     for old in has:
         if (old["id"] != new["id"]
                 and (old.get("metadata") or {}).get("made_by") == _MADE_BY):
-            billing._stripe_request("DELETE", _endpoint(old["id"]))
+            _ask("DELETE", _endpoint(old["id"]))
 
 
 def _endpoint(webhook_id: Any) -> str:
@@ -267,12 +382,11 @@ def _try_payment_page(now: float) -> None:
     """Does Stripe make the page an order leads to? It names nobody, and
     what comes of it finds no order (orders.on_event)."""
     plan = next(iter(billing.prices()))
-    page = billing._stripe_request(
-        "POST", "/v1/checkout/sessions", billing.payment_page(
-            plan, billing.prices()[plan], accounts.PLAN_CENTS[plan],
-            now + _TRY_S))
+    page = _ask("POST", "/v1/checkout/sessions", billing.payment_page(
+        plan, billing.prices()[plan], accounts.PLAN_CENTS[plan],
+        now + _TRY_S))
     try:
-        billing._stripe_request("POST", "/v1/checkout/sessions/" + (
+        _ask("POST", "/v1/checkout/sessions/" + (
             urllib.parse.quote(str(page["id"]), safe="") + "/expire"))
     except billing.BillingProviderError as e:
         # It ends by itself in 45 minutes, and nobody knows its address.
@@ -281,7 +395,7 @@ def _try_payment_page(now: float) -> None:
 
 
 def _list(path: str, **which: Any) -> list[dict[str, Any]]:
-    got = billing._stripe_request("GET", path, {**which, "limit": 100})
+    got = _ask("GET", path, {**which, "limit": 100})
     return [x for x in got.get("data") or [] if isinstance(x, dict)]
 
 
@@ -295,22 +409,37 @@ def _id(value: Any) -> Any:
 
 def run_due(now: float, until: float) -> int:
     """The minute loop (contract_loop.py), once an hour and after a start:
-    is the portal's configuration (_configuration) as it must be? Written
-    only when it differs. A key without the right to: one ERROR line and
-    the case portal_open. And is every price that is on sale still one we
-    may sell (billing.price_problem)? How many things were put right or
-    listed."""
+    does the webhook still reach us, and what has it missed
+    (billing.catch_up)? Is the portal's configuration (_configuration) as
+    it must be? Written only when it differs. A key without the right to:
+    one ERROR line and the case portal_open. And is every price that is on
+    sale still one we may sell (billing.price_problem)? How many things
+    were put right or listed."""
     global _looked
-    if 0 <= now - _looked < EVERY_S or time.monotonic() >= until:
+    if (0 <= now - _looked < EVERY_S or time.monotonic() >= until
+            or strange()):
         return 0
     done = 0
+    try:
+        if stripe_store.read().get("works") and _makes_webhook():
+            # (Before that it is install's, which runs every few minutes.)
+            _webhook()
+        done += billing.catch_up(now)
+    except billing.BillingProviderError as e:
+        if e.outage:
+            raise              # next minute again
+        _error(f"the webhook couldn't be looked at: Stripe {e.status}")
+        look_again()
     try:
         done += _portal()
     except billing.BillingProviderError as e:
         if e.outage:
-            raise              # next minute again
+            raise
         _error(f"the customer portal couldn't be set: Stripe {e.status}")
         done += contracts.case_add("portal_open", key=_day(now), now=now)
+    if problem() is None and not stripe_store.read().get("problem"):
+        # Also those of a key that was the wrong one.
+        contracts.cases_settled("stripe_broken")
     _looked = now
     return done + _prices(now)
 

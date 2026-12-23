@@ -149,6 +149,8 @@ class FakeStripe:
         # What Stripe would have told the webhook, in order: (type, object
         # as it was then). deliver() posts them.
         self.events: list[tuple[str, dict]] = []
+        # The same, all of them, whoever has heard: GET /v1/events.
+        self.told: list[dict] = []
         self._billed: dict[str, dict] = {}     # sub → what its month cost
         self._answers: dict[str, tuple] = {}   # Idempotency-Key → answer
         self._before: list[tuple[str, Callable[[], Any]]] = []
@@ -502,6 +504,15 @@ class FakeStripe:
             limit = min(int(params.get("limit", 10)), self.page_size)
             return {"object": "list", "data": subs[:limit],
                     "has_more": len(subs) > limit, "url": "/v1/subscriptions"}
+        if name == ("GET", "events"):
+            asked = nested(params)
+            types = set((asked.get("types") or {}).values())
+            assert len(types) <= 20
+            since = int((asked.get("created") or {}).get("gte", 0))
+            return self._list(
+                [e for e in reversed(self.told)
+                 if (e["type"] in types or not types)
+                 and e["created"] >= since], params)
         if name == ("GET", "invoices"):
             return self._list(
                 [i for i in self.invoices.get(params.get("subscription"), [])
@@ -570,6 +581,9 @@ class FakeStripe:
     @staticmethod
     def _list(data: list, params: dict) -> dict:
         limit = int(params.get("limit", 10))
+        if params.get("starting_after"):
+            ids = [x["id"] for x in data]
+            data = data[ids.index(params["starting_after"]) + 1:]
         return {"object": "list", "data": data[:limit],
                 "has_more": len(data) > limit}
 
@@ -599,6 +613,7 @@ class FakeStripe:
 
     def _note(self, etype: str, obj: dict) -> None:
         self.events.append((etype, _public(obj)))
+        self.told.append(event_object(etype, _public(obj)))
 
     # ── checkout sessions ──
 
@@ -1055,17 +1070,22 @@ def stripe_signature(raw: bytes, secret: str = WEBHOOK_SECRET,
     return f"t={t},v1={v1}" + (f",{extra}" if extra else "")
 
 
+def event_object(etype: str, obj: dict, event_id: str | None = None) -> dict:
+    """An Event as the webhook and GET /v1/events have it."""
+    return {
+        "id": event_id or "evt_" + hashlib.sha256(json.dumps(
+            [etype, obj], sort_keys=True).encode()).hexdigest()[:24],
+        "object": "event", "type": etype, "created": int(time.time()),
+        "livemode": not accounts.test_mode(),
+        "data": {"object": obj}}
+
+
 def post_event(client: Any, etype: str, obj: dict,
                event_id: str | None = None,
                secret: str = WEBHOOK_SECRET) -> Any:
     """One event to POST /billing/webhook, signed. The same event_id is the
     same event sent again."""
-    raw = json.dumps({
-        "id": event_id or "evt_" + hashlib.sha256(json.dumps(
-            [etype, obj], sort_keys=True).encode()).hexdigest()[:24],
-        "object": "event", "type": etype, "created": int(time.time()),
-        "livemode": not accounts.test_mode(),
-        "data": {"object": obj}}).encode()
+    raw = json.dumps(event_object(etype, obj, event_id)).encode()
     return client.post("/billing/webhook", content=raw,
                        headers={"Stripe-Signature": stripe_signature(
                            raw, secret)})

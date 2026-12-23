@@ -109,8 +109,9 @@ def _problems() -> Iterator[str]:
 # (web/src/features/admin/types.ts).
 SALE_MISSING = (
     "operator", "mail", "rules", "terms", "stripe_setting_up", "stripe_key",
-    "stripe_rights", "stripe_managed", "stripe_terms", "stripe_account",
-    "stripe_page", "stripe_prices", "stripe_webhook", "stripe_settings",
+    "stripe_other", "stripe_rights", "stripe_managed", "stripe_terms",
+    "stripe_account", "stripe_page", "stripe_prices", "stripe_webhook",
+    "stripe_settings",
     "price_missing", "price_unknown", "price_tax", "price_currency",
     "price_interval")
 
@@ -131,7 +132,9 @@ def sale_block() -> dict[str, Any] | None:
     from backend import stripe_setup
     missing = [f"stripe_{stripe_setup.problem()}" if p == "stripe" else p
                for p in _problems() if p != "paused"]
-    if billing.enabled():
+    if stripe_setup.problem():
+        pass                    # the prices come after that
+    elif billing.enabled():
         missing += sorted({p for p in map(billing.price_problem,
                                           billing.prices()) if p})
     elif not stripe_setup.wanted():
@@ -434,6 +437,10 @@ def _to_payment(order: dict[str, Any]) -> dict[str, Any]:
               f"status={getattr(e, 'status', None)}", flush=True)
         contracts.order_move(order["id"], "open", "closed",
                              end_reason="failed", session_over=True)
+        if isinstance(e, billing.BillingProviderError) and not e.outage:
+            # Something was switched off at Stripe, or it is this order's.
+            from backend import stripe_setup  # imports this module
+            billing._guarded("set-up", stripe_setup.look_again)
         raise contract_deps.refuse(502, "checkout_failed") from None
 
     def _do(conn: Any) -> dict[str, Any] | None:
