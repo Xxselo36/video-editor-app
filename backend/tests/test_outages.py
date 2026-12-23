@@ -753,7 +753,7 @@ def test_claudes_other_troubles_hold_up_nobody_for_long(world):
 def test_the_time_without_modal_does_not_count_for_groq(world):
     """Groq is away for an hour, and before it is back Modal goes, for
     longer. Nobody can ask Groq then, so its two hours stand still, and
-    Modal's end 40 minutes after it is back."""
+    Modal's own would end 20 minutes after it is back."""
     world.groq_away = Away(0.0, 60 * MIN, 5)
     world.modal_away = Away(30 * MIN, 130 * MIN, 5)
     for i in range(30):
@@ -771,11 +771,12 @@ def test_back_when_the_two_hours_are_just_over(world):
     world.groq_away = Away(0.0, 117 * MIN, 5)
     for i in range(25):
         world.upload(i)
-    world.run(100 * MIN)
-    for _ in range(3):
-        world.upload(100 * MIN, seconds=3600.0)
+    world.upload(116 * MIN, seconds=3600.0)
     world.run(8 * HOUR)
+    long = list(world.jobs)[-1]
+    assert [at for at, i in world.handed if i == long][0] > 117 * MIN
     assert world.lost() == []
+    assert max(world.ended[i] for i in world.jobs if i != long) > 2 * HOUR
 
 
 def test_two_outages_at_once(world):
