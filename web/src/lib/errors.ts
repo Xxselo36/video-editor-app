@@ -14,7 +14,7 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes, getMe, plansOffered, tooFewMinutes } from "@/lib/account";
 import { ApiError } from "@/lib/api";
 import { DEFAULT_LIMITS } from "@/lib/config";
-import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
+import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, UNTIL_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
 import { fmtCount } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
 import { legacyCardCode } from "@/lib/legacyCards";
@@ -232,6 +232,9 @@ export function describeError(e: unknown, t: TFn, opts?: { v2?: boolean; lang?: 
   if (code === "quota_exceeded" && !plansOffered(getMe())) return tooFewText(tooFewMinutes(p), getMe(), t, lang);
   const over = overLimitText(code, p, t, lang);
   if (over) return over;
+  const until = UNTIL_KEYS[code ?? ""];
+  const time = until && fmtWhen(tooFewMinutes(p).resetsAt, lang);
+  if (time) return t(until, { time });
   const v = vars(code ?? "", p, lang);
   // (The server always says from when on, how many, how long; no sentence
   // with a hole in it.)

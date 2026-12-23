@@ -48,9 +48,15 @@ function inWords(v: ApiTime, lang: string, parts: (at: Date) => Intl.DateTimeFor
 /** The day ("3. Jan."): something within the next weeks. */
 export const fmtDay = (v: ApiTime, lang: string): string => inWords(v, lang, () => DAY);
 
-/** When something works again: "15:40" today, else "23. Dez., 15:40". */
-export const fmtWhen = (v: ApiTime, lang: string): string =>
-  inWords(v, lang, (at) => (at.toDateString() === new Date(serverNow()).toDateString() ? CLOCK : { ...DAY, ...CLOCK }));
+/** When something works again: "15:40" today, else "23. Dez., 15:40". The
+ *  minute it starts in has to be over: at 15:40 it doesn't work before
+ *  15:40:31. */
+export function fmtWhen(v: ApiTime, lang: string): string {
+  const ms = toMs(v);
+  return inWords(ms && Math.ceil(ms / 60_000) * 60_000, lang, (at) =>
+    at.toDateString() === new Date(serverNow()).toDateString() ? CLOCK : { ...DAY, ...CLOCK },
+  );
+}
 
 /** Why the video doesn't fit the minutes left. The closed beta's: how
  *  long it is, what is left, and when new minutes come; a video that needs

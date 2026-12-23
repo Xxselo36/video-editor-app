@@ -686,10 +686,10 @@ test.describe("the Vorschau's screen", TAG, () => {
     await dialog.getByRole("button", { name: "Abbrechen" }).click();
     await expect(dialog).toHaveCount(0);
 
-    // Exportieren refused (429): too many at once, this video's limit for today.
+    // Exportieren refused (429): too many at once, this video too often.
     for (const [code, text] of [
       ["too_many_renders", "Gerade werden zu viele Videos exportiert. Bitte warte, bis eins fertig ist."],
-      ["render_limit", "Dieses Video hat sein Limit für heute erreicht. Versuch es morgen noch einmal."],
+      ["render_limit", "Zu viele Exporte dieses Videos in kurzer Zeit. Versuch es später noch einmal."],
     ]) {
       await page.route(`${API}/jobs/${job.id}/render`, (r) =>
         r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ detail: code, code, params: {} }) }),

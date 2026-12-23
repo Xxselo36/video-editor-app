@@ -97,7 +97,7 @@ JOB_ERRORS: dict[str, str] = {
     "too_many_renders": "Too many exports in progress. "
                         "Please wait until one is done.",
     # Counts the last 24 hours, too (params resets_at).
-    "render_limit": "This video was exported too often. "
+    "render_limit": "Too many exports of this video in a short time. "
                     "Please try again later.",
     # 409 of POST /render and /reopen with params.limit
     # (backend/exports.py): final, and the last export stays there.
