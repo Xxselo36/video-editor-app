@@ -41,8 +41,13 @@ export function OrderCard({ me, order: named }: { me: Me; order: Order | null })
   // What the server said on this visit, undefined: it wasn't asked.
   const [heard, setHeard] = useState<Order | null>();
   const [lost, setLost] = useState(false);
+  // GET /me names an order only until it is settled. What became of the one
+  // that stood here is still asked: it doesn't go without a word.
+  const [before, setBefore] = useState(named);
+  if (unsettled(named) && named !== before) setBefore(named);
+  const known = !named && unsettled(before) && !lost ? before : named;
   // (GET /me can name a newer one, ordered in another tab.)
-  const order = heard === undefined || (unsettled(named) && named?.id !== heard?.id) ? named : heard;
+  const order = heard === undefined || (unsettled(named) && named.id !== heard?.id) ? known : heard;
 
   // Once: the address stays clean when it is reloaded or shared.
   useEffect(() => {
