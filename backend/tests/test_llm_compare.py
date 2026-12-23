@@ -29,10 +29,10 @@ def compare(monkeypatch):
 
 
 def _model(answer, tokens=(1000, 100)):
-    """A client whose answer to a request is `answer(its JSON message)`."""
+    """A client whose answer to a request is `answer(its message)`."""
     class Messages:
         def create(self, **kw):
-            out = answer(json.loads(kw["messages"][0]["content"]))
+            out = answer(kw["messages"][0]["content"])
             return types.SimpleNamespace(
                 content=[types.SimpleNamespace(type="text", text=json.dumps(out))],
                 usage=types.SimpleNamespace(input_tokens=tokens[0],
@@ -59,17 +59,13 @@ def _knows_all(compare):
     forms = _forms(compare)
 
     def answer(message):
-        toks = [t["w"] for t in message["tokens"]]
-        first = message["tokens"][0]["i"]
         out = []
-        for i in range(len(toks)):
-            for n in (3, 2):
-                right = forms.get(tuple(toks[i:i + n]))
-                if right and i + n <= len(toks):
-                    out.append({"start_index": first + i,
-                                "end_index": first + i + n - 1,
-                                "original": "", "corrected_to": right})
-                    break
+        for text in message.split("\n"):
+            line, words = text.split(": ", 1)
+            right = forms.get(tuple(words.split()))
+            if right:
+                out.append({"line": int(line), "heard": words,
+                            "command": right.split()[1].rstrip(".")})
         return {"corrections": out}
     return answer
 
@@ -92,15 +88,16 @@ def test_without_an_answer_only_the_detectors_count(compare, monkeypatch):
 
 
 def test_a_model_that_rewrites_speech_is_seen(compare, monkeypatch):
-    # two words of the last sentence before the finish
+    # the last two words before the finish (a cut that follows another
+    # one within a second or two would count as the same)
     def answer(message):
-        n = len(message["tokens"])
-        return {"corrections": [{"start_index": n - 6, "end_index": n - 5,
-                                 "original": "", "corrected_to": "cleo cut"}]}
+        line, words = message.split("\n")[-2].split(": ", 1)
+        return {"corrections": [{"line": int(line), "command": "cut",
+                                 "heard": " ".join(words.split()[-2:])}]}
     _use(monkeypatch, _model(answer))
     total = compare.run_commands(1)
     assert total["speech_rewritten"] == len(compare.texts.SCRIPTS)
-    assert total["false"] >= len(compare.texts.SCRIPTS) - 1
+    assert total["false"] == len(compare.texts.SCRIPTS)
 
 
 def test_every_variant_gets_the_same_recordings(compare):
@@ -117,7 +114,8 @@ def test_the_cleanup_is_counted_against_the_right_text(compare, monkeypatch):
     right = {u.text: u.right for u in seen}
     assert {u.planted for u in seen} == {"", "filler", "brand", "homophone", "form"}
     _use(monkeypatch, _model(lambda m: {"phrases": [
-        {"id": p["id"], "cleaned": right[p["text"]]} for p in m["phrases"]]}))
+        {"id": p["id"], "cleaned": right[p["text"]]}
+        for p in json.loads(m)["phrases"]]}))
     total = compare.run_cleanup(1)
     for kind in ("filler", "brand", "homophone", "form"):
         assert total[f"{kind}:found"] == total[f"{kind}:said"] > 0, kind
@@ -129,32 +127,64 @@ def test_the_cleanup_is_counted_against_the_right_text(compare, monkeypatch):
     assert total["harmed"] == 0
     # other words in a unit that was right
     _use(monkeypatch, _model(lambda m: {"phrases": [
-        {"id": p["id"], "cleaned": p["text"] + " wirklich"} for p in m["phrases"]]}))
+        {"id": p["id"], "cleaned": p["text"] + " wirklich"}
+        for p in json.loads(m)["phrases"]]}))
     assert compare.run_cleanup(1)["harmed"] == total["untouched"]
 
 
-def test_it_sends_the_variant_and_stops_at_its_limit(compare):
+def test_it_runs_each_variant_and_stops_at_its_limit(compare, monkeypatch,
+                                                     capsys):
+    """"as it is" is the step's own request; another model comes with its
+    own settings, and everything is as before afterwards."""
+    from backend import llm
+    was = (llm._MODEL_COMMAND_FIX, llm._SETTINGS)
     sent = []
 
     class Messages:
         def create(self, **kw):
             sent.append(kw)
             return types.SimpleNamespace(
-                content=[], stop_reason="refusal",
-                usage=types.SimpleNamespace(input_tokens=1_000_000,
-                                            output_tokens=1_000_000))
-    meter = compare.Meter()
-    variant = compare.VARIANTS["commands"][2]
-    client = compare.Client(types.SimpleNamespace(messages=Messages()),
-                            variant, meter, max_usd=0.5)
-    client.messages.create(model="x", max_tokens=800, system="s", messages=[])
-    assert sent[0]["model"] == "claude-haiku-5-5"
-    assert sent[0]["max_tokens"] == 4800
-    assert sent[0]["output_config"] == {"effort": "low"}
-    assert meter.usd == pytest.approx(0.6) and meter.refused == 1
-    with pytest.raises(compare.SpentEnough):
-        client.messages.create(model="x", max_tokens=800, messages=[])
-    assert len(sent) == 1
+                content=[types.SimpleNamespace(type="text",
+                                               text='{"corrections": []}')],
+                stop_reason="end_turn", usage=types.SimpleNamespace(
+                    input_tokens=1000, output_tokens=1000))
+    real = types.SimpleNamespace(messages=Messages())
+    monkeypatch.setattr(llm, "_client", lambda: real)
+    assert compare.main(["--steps", "commands", "--repeat", "1"]) == 0
+    out = capsys.readouterr().out
+    n = len(compare.texts.SCRIPTS)
+    asks = {(kw["model"], str(kw.get("output_config")), kw["max_tokens"])
+            for kw in sent}
+    own = llm._MAX_TOKENS_COMMAND_FIX
+    assert len(sent) == 3 * n and asks == {
+        (was[0], "{'effort': 'low'}", own + 4000),
+        ("claude-sonnet-4-6", "None", own),
+        ("claude-haiku-5-5", "{'effort': 'medium'}", own + 8000)}
+    assert (llm._MODEL_COMMAND_FIX, llm._SETTINGS) == was
+    lines = out.strip().split("\n")
+    assert [x.split(" | ")[1] for x in lines[:-1]] == [
+        "the detectors alone", "as it is", "sonnet-4-6", "haiku-5-5 medium"]
+    # 1,000 tokens each way: 12 calls of Sonnet 5.6 at 2 and 10 USD
+    assert f"calls {n} failed 0" in lines[1] and "usd 0.1440" in lines[1]
+
+    sent.clear()
+    compare.Client.spent = 0.0
+    monkeypatch.setattr(llm, "_client", lambda: real)
+    assert compare.main(["--steps", "commands", "--max-usd", "0.05"]) == 1
+    assert len(sent) == 5                  # the fifth call passed the limit
+    assert "::warning::stopped" in capsys.readouterr().out
+
+
+def test_long_recordings_go_out_in_parts_or_at_once(compare):
+    from backend import llm
+    for _name, _lang, sentences in compare.long_scripts():
+        tr, said = compare.session(sentences, random.Random("x"))
+        n = len(tr["segments"][0]["words"])
+        assert n > 1900 and len(said) > 50
+        assert len(llm._command_windows(n)) > 1
+        with compare.using("long", compare.VARIANTS["long"][1]):
+            assert len(llm._command_windows(n)) == 1
+        assert len(llm._command_windows(n)) > 1
 
 
 def test_the_modal_run_has_all_it_needs(compare):

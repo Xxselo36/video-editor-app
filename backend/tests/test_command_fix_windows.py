@@ -2,15 +2,16 @@
 long transcripts. It sent every word in one call with a 30 s timeout and
 max_tokens 800: on a 60-minute take (~9,000 words) the call timed out or
 its answer was cut, and every "Cleo cut / keep" correction was lost
-without a word. Now a transcript of more than _COMMAND_FIX_SINGLE words
-(longer than any take the 30-minute cap admits: only once a cap is
-raised) goes out in overlapping windows of at most _COMMAND_FIX_WINDOW
-words, each correction counted once (by the window that owns its first
-word), a failing window costing only its own words, at most
+without a word. Now a transcript goes out in overlapping windows of at
+most _COMMAND_FIX_WINDOW words (up to ten minutes of speech is one), each
+correction counted once (by the window that owns its first word), a
+failing window costing only its own words, at most
 _COMMAND_FIX_MAX_WINDOWS calls and nothing started after
-_COMMAND_FIX_BUDGET_S. Up to _COMMAND_FIX_SINGLE words it is the very
-request it always was, with the same result (proved against the code
-before)."""
+_COMMAND_FIX_BUDGET_S.
+
+The model reads numbered lines, a sentence each, and names the line, the
+words it heard there and the command (llm._command_lines, _where_heard):
+an index for every word took seven times as many tokens."""
 from __future__ import annotations
 
 import copy
@@ -25,7 +26,6 @@ import pytest
 from backend import costs, llm
 
 N60 = 9000            # words of a 60-minute take (8,900 measured)
-N30_FAST = 6000       # 30 minutes at 200 words a minute: still one call
 
 
 class _Resp:
@@ -64,9 +64,27 @@ def _long(n, at):
     return words
 
 
+def _read(content):
+    """The lines as the model gets them, as words with their index and the
+    line they stand in."""
+    out = []
+    for text in content.split("\n"):
+        line, words = text.split(": ", 1)
+        out += [{"i": int(line) + k, "w": w, "line": int(line)}
+                for k, w in enumerate(words.split(" "))]
+    return out
+
+
+def _says(tokens, i, n, command):
+    """The model's correction of the `n` words from index `i` on."""
+    said = [t for t in tokens if i <= t["i"] < i + n]
+    return {"line": said[0]["line"],
+            "heard": " ".join(t["w"] for t in said), "command": command}
+
+
 class Model:
     """A stand-in for the model: finds every misheard command whose two
-    tokens it was shown and answers it with the indices it was given.
+    tokens it was shown and answers it with the line it was given.
     `fail` / `answer`: per call number (from 0, in window order)."""
 
     def __init__(self):
@@ -77,7 +95,7 @@ class Model:
         self.plan: list = []          # llm._command_windows of the run
 
     def create(self, **kw):
-        tokens = json.loads(kw["messages"][0]["content"])["tokens"]
+        tokens = _read(kw["messages"][0]["content"])
         with self.lock:
             self.calls.append({"tokens": tokens, "system": kw["system"],
                                "max_tokens": kw["max_tokens"],
@@ -93,14 +111,9 @@ class Model:
 
     @staticmethod
     def find(tokens):
-        out = []
-        for a, b in zip(tokens, tokens[1:]):
-            key = (a["w"].lower(), b["w"].lower())
-            if key in MISHEARD:
-                out.append({"start_index": a["i"], "end_index": b["i"],
-                            "original": f"{a['w']} {b['w']}",
-                            "corrected_to": MISHEARD[key]})
-        return out
+        return [_says(tokens, a["i"], 2, MISHEARD[key].split()[1])
+                for a, b in zip(tokens, tokens[1:])
+                if (key := (a["w"].lower(), b["w"].lower())) in MISHEARD]
 
 
 @pytest.fixture
@@ -123,10 +136,8 @@ def _run(model, words, **kw):
 
 
 @pytest.mark.parametrize("n,windows", [
-    # every take the 30-minute cap admits (production): one call
-    (1, 1), (1500, 1), (1501, 1), (3000, 1), (4500, 1), (N30_FAST, 1),
-    # longer ones: windows of at most _COMMAND_FIX_WINDOW words
-    (N30_FAST + 1, 5), (7500, 5), (7501, 6), (N60, 6),
+    (1, 1), (1499, 1), (1500, 1), (1501, 2), (3000, 2), (3001, 3), (4500, 3),
+    (6000, 4), (7500, 5), (7501, 6), (N60, 6),
     (24_000, 16), (24_001, 16), (40_000, 16)])
 def test_the_window_plan(n, windows):
     plan = llm._command_windows(n)
@@ -155,10 +166,9 @@ def test_the_window_plan(n, windows):
         assert max(sizes) - min(sizes) < len(plan)
 
 
-@pytest.mark.parametrize("n", [1501, 3000, 4500, N30_FAST])
-def test_every_take_the_30_minute_cap_admits_is_one_call(model, n):
-    """Ten to thirty minutes of speech (production's cap): the one call
-    with every word it always was, no part note, no window."""
+@pytest.mark.parametrize("n", [40, 750, 1500])
+def test_up_to_ten_minutes_of_speech_are_one_call(model, n):
+    """One call with every word, and no word about parts."""
     words = _long(n, [10, n // 2, n - 2])
     tr = _run(model, words)
     [call] = model.calls
@@ -174,14 +184,14 @@ def test_a_60_minute_take_goes_out_in_windows(model):
     _run(model, words)
     assert len(model.calls) == 6
     assert max(len(c["tokens"]) for c in model.calls) <= 1580
-    # every call: the same model and output cap as before, global indices
+    # every call: the same model and output cap, global indices
     for c in sorted(model.calls, key=lambda c: c["tokens"][0]["i"]):
         assert c["model"] == llm._MODEL_COMMAND_FIX
-        assert c["max_tokens"] == llm._MAX_TOKENS_COMMAND_FIX
+        assert c["max_tokens"] == llm._MAX_TOKENS_COMMAND_FIX + 4000
         ids = [t["i"] for t in c["tokens"]]
         assert ids == list(range(ids[0], ids[-1] + 1))
         # told where it is in the video
-        assert (f"this part holds tokens {ids[0]} to {ids[-1]} of {N60}"
+        assert (f"this part holds words {ids[0]} to {ids[-1]} of {N60}"
                 in c["system"])
         assert c["system"].startswith(
             "You correct misheard voice commands in a video transcript.")
@@ -222,17 +232,15 @@ def test_a_seam_command_counts_for_the_window_that_owns_its_first_word(
     model.plan = plan
 
     def second(tokens):
+        beyond = _says(tokens, plan[1].hi - 1, 1, "go")
         return _Resp(json.dumps({"corrections": [
             # the same command, read one token later: overlaps the first
             # window's correction
-            {"start_index": seam, "end_index": seam + 1,
-             "corrected_to": "cleo cut"},
+            _says(tokens, seam, 2, "cut"),
             # first word in the first window's part (only seen as overlap)
-            {"start_index": seam - 3, "end_index": seam - 2,
-             "corrected_to": "cleo start"},
-            # beyond what this window saw
-            {"start_index": plan[1].own_hi - 1, "end_index": plan[1].hi,
-             "corrected_to": "cleo go"},
+            _says(tokens, seam - 3, 2, "start"),
+            # a word this window didn't see
+            {**beyond, "heard": beyond["heard"] + f" wort{plan[1].hi}"},
         ]}))
     model.answer[1] = second
     tr = _transcript(words)
@@ -241,7 +249,7 @@ def test_a_seam_command_counts_for_the_window_that_owns_its_first_word(
     assert [got[seam - 1]["word"], got[seam]["word"]] == ["cleo", "finish"]
     assert got[seam + 1]["word"] == f"wort{seam + 1}"
     assert got[seam - 3]["word"] == f"wort{seam - 3}"
-    assert got[plan[1].own_hi - 1]["word"] == f"wort{plan[1].own_hi - 1}"
+    assert got[plan[1].hi - 1]["word"] == f"wort{plan[1].hi - 1}"
     assert [c["range"] for c in tr["_command_corrections"]] == [
         [seam - 1, seam]]
     assert "[cmd-fix] 1 correction(s) at a seam left to the window before" \
@@ -282,7 +290,8 @@ def test_a_window_that_times_out_leaves_only_its_own_words(model, capsys):
 @pytest.mark.parametrize("bad", [
     _Resp("Sorry, I can't tell."), _Resp(""), _Resp('{"corrections": "none"}'),
     _Resp('{"corrections": 5}'), _Resp('{"fixes": []}'),
-    _Resp('{"corrections": [null, 3, "x", {"start_index": "a"}]}'),
+    _Resp('{"corrections": [null, 3, "x", {"line": "a", "heard": "b", '
+          '"command": "cut"}, {"command": ["cut"]}, {"line": 1}]}'),
 ], ids=["prose", "empty", "string", "number", "other-key", "junk-entries"])
 def test_a_window_answering_junk_costs_only_its_own_words(model, bad):
     plan = llm._command_windows(N60)
@@ -317,13 +326,17 @@ def test_an_answer_cut_at_max_tokens_keeps_its_complete_corrections(model,
     lo = plan[1].own_lo
     at = [lo + 10, lo + 20, lo + 30]
     model.plan = plan
-    full = [{"start_index": i, "end_index": i + 1, "original": "x y",
-             "corrected_to": "cleo keep"} for i in at]
+    words = _long(N60, at)
+    seen = [{"i": i, "w": words[i], "line": lo + (i - lo) // 20 * 20}
+            for i in range(plan[1].lo, plan[1].hi)]
+    # (the lines begin where the window does, 40 words before its own part)
+    full = [{**_says(seen, i, 2, "keep"),
+             "line": plan[1].lo + (i - plan[1].lo) // 20 * 20} for i in at]
     text = json.dumps({"corrections": full})
-    cut_at = text.index('{"start_index": %d' % at[2]) + 25   # in the 3rd
+    cut_at = text.rindex('{"line"') + 25                       # in the 3rd
     model.answer[1] = _cut(full, cut_at)
     bucket: dict[str, float] = {}
-    tr = _transcript(_long(N60, at))
+    tr = _transcript(words)
     with costs.collecting(bucket):
         llm.correct_voice_commands(tr, language="de")
     assert [c["range"][0] for c in tr["_command_corrections"]] == at[:2]
@@ -341,7 +354,8 @@ def test_a_short_transcripts_answer_cut_at_max_tokens(model, keep, applied):
     """One window: what was complete before the cut still counts (it
     used to be lost with the rest)."""
     words = _long(40, [3, 7])
-    full = Model.find([{"i": i, "w": w} for i, w in enumerate(words)])
+    full = Model.find(_read(llm._command_lines(
+        [{"i": i, "w": w} for i, w in enumerate(words)])))
     text = json.dumps({"corrections": full})
     model.answer[0] = _Resp(text[:keep] if keep else text[:-2],
                             stop_reason="max_tokens")
@@ -435,21 +449,23 @@ def test_degraded_mode_and_no_key_call_nothing(model, monkeypatch):
 # ── a short transcript: the request and the result as before ─────────
 
 
-# SHA-256 of the request (json, sorted keys) for GOLDEN_WORDS, as the
-# code before windows sent it (computed at fab03c5).
+# SHA-256 of the request (json, sorted keys) for GOLDEN_WORDS: the one
+# "Compare AI models" measured (OPERATIONS.md, "KI-Modell wechseln"). Who
+# changes it (the prompt, the model, how the words go out) measures again
+# before it goes live, and then puts the new sums here.
 GOLDEN_WORDS = ["Clio", "ist", "ab.", "Hallo", "zusammen,", "heute",
                 "geht's", "um", "Kaffee.", "Klio", "kip.", "Danach", "kommt",
                 "mehr.", "Clear", "finish."]
 GOLDEN = {
-    ("Cleo", "de"): "97124d3d4ed5b6128da7b5057618fca22e0e0d42d330508d566aadedd0e3a053",
-    ("Cleo", None): "2b3a710ec2ff56fb2548238b8e3f188498af7e9453776e8dfe162a8e5710981d",
-    ("Max", "en"): "d028ce36245007824956119ba6f26845db972ce1e5ed1d7aeaed504f1d156086",
+    ("Cleo", "de"): "51ddbbf972e38a121d98b9bd042657ff5030589302bbd8d627f2cf55e9efaca7",
+    ("Cleo", None): "a3da5177786d60dc7664e49482b776fb6a87d20fde40dc885c51c24dc85ee415",
+    ("Max", "en"): "d576a71d773b8c7eda5b5c19c5bf3bd15522fa8581ccbf25b6f258d1953279de",
 }
 
 
 @pytest.mark.parametrize("brand,language", list(GOLDEN))
-def test_a_short_transcript_is_the_request_it_always_was(monkeypatch, brand,
-                                                         language):
+def test_the_request_is_the_one_that_was_measured(monkeypatch, brand,
+                                                  language):
     seen = []
 
     class Messages:
@@ -458,102 +474,96 @@ def test_a_short_transcript_is_the_request_it_always_was(monkeypatch, brand,
             return _Resp('{"corrections": []}')
     monkeypatch.setattr(llm, "_client",
                         lambda: types.SimpleNamespace(messages=Messages()))
-    tr = {"segments": [{"words": [{"word": w, "start": i, "end": i + 0.5}
-                                  for i, w in enumerate(GOLDEN_WORDS)]}]}
-    llm.correct_voice_commands(tr, language=language, brand=brand)
+    llm.correct_voice_commands(_transcript(GOLDEN_WORDS), language=language,
+                               brand=brand)
     [kw] = seen
+    assert kw["messages"] == [{"role": "user", "content": (
+        "0: Clio ist ab.\n3: Hallo zusammen, heute geht's um Kaffee.\n"
+        "9: Klio kip.\n11: Danach kommt mehr.\n14: Clear finish.")}]
     digest = hashlib.sha256(json.dumps(kw, sort_keys=True,
                                        ensure_ascii=False).encode()).hexdigest()
     assert digest == GOLDEN[(brand, language)]
 
 
 def _reference(transcription, text):
-    """What correct_voice_commands did with the model's answer `text`
-    before windows (backend/llm.py at fab03c5, everything after the
-    call), kept here to prove a short transcript ends the same."""
-    all_words = []
-    for seg in transcription.get("segments") or []:
-        for w in seg.get("words") or []:
-            all_words.append(w)
+    """What an answer `text` makes of a transcript of one window, written
+    out plainly: each correction in turn, where its words stand (the first
+    place from its line on that no other correction has taken)."""
+    all_words = _words(transcription)
+    heard = [llm.gate.normalize(w["word"]) for w in all_words]
     parsed = llm._extract_json(text)
-    if not isinstance(parsed, dict):
+    if not isinstance(parsed, dict) or not parsed.get("corrections"):
         return transcription
-    corrections = parsed.get("corrections") or []
-    if not corrections:
-        return transcription
-    applied = []
-    for c in corrections:
+    applied, taken = [], set()
+    for c in parsed["corrections"]:
+        want = [llm.gate.normalize(w) for w in str(c.get("heard") or "").split()]
         try:
-            s_i = int(c.get("start_index"))
-            e_i = int(c.get("end_index"))
-            corrected = str(c.get("corrected_to", "")).strip()
+            line = int(c.get("line"))
         except (TypeError, ValueError):
             continue
-        if not corrected or s_i < 0 or e_i >= len(all_words) or e_i < s_i:
+        if (c.get("command") not in ("start", "cut", "keep", "finish", "stop",
+                                     "go")
+                or not 1 <= len(want) <= 4 or not 0 <= line < len(heard)):
             continue
-        corr_tokens = corrected.split()
-        span = e_i - s_i + 1
-        if len(corr_tokens) == span:
-            for offset, tok in enumerate(corr_tokens):
-                all_words[s_i + offset]["word"] = tok
-        elif len(corr_tokens) < span:
-            for offset, tok in enumerate(corr_tokens):
-                all_words[s_i + offset]["word"] = tok
-            for offset in range(len(corr_tokens), span):
-                all_words[s_i + offset]["word"] = ""
-        else:
-            for offset in range(span - 1):
-                all_words[s_i + offset]["word"] = corr_tokens[offset]
-            all_words[s_i + span - 1]["word"] = " ".join(corr_tokens[span - 1:])
-        for offset in range(span):
-            all_words[s_i + offset]["cmd_fix"] = True
-        applied.append({"range": [s_i, e_i], "from": c.get("original", ""),
-                        "to": corrected})
+        at = next((i for i in range(line, min(line + 40, len(heard)) - len(want) + 1)
+                   if heard[i:i + len(want)] == want
+                   and not taken & set(range(i, i + len(want)))), None)
+        if at is None:
+            continue
+        span = range(at, at + len(want))
+        taken |= set(span)
+        # one word: both go there; more: one each, and nothing in the rest
+        texts = ([f"cleo {c['command']}"] if len(want) == 1
+                 else ["cleo", c["command"]] + [""] * (len(want) - 2))
+        for i, new in zip(span, texts):
+            all_words[i].update(word=new, cmd_fix=True)
+        applied.append({"range": [span[0], span[-1]], "from": c["heard"],
+                        "to": f"cleo {c['command']}"})
     if applied:
+        transcription["_command_corrections"] = applied
         print(f"[cmd-fix] applied {len(applied)} correction(s) at token "
               f"ranges {[c['range'] for c in applied]}", flush=True)
-    transcription["_command_corrections"] = applied
     return transcription
 
 
-def _random_answer(rng, n):
-    """A model's answer, well-formed or not, about a transcript of n
-    tokens."""
+def _random_answer(rng, words):
+    """A model's answer, well-formed or not, about a transcript of
+    `words`."""
+    n = len(words)
     kind = rng.random()
     if kind < 0.05:
         return rng.choice(["", "no commands here", "{", "[]", "{\"x\": 1}",
                            '{"corrections": []}', '{"corrections": null}'])
 
-    def index():
+    def entry():
+        i = rng.randrange(n)
+        said = " ".join(words[i:i + rng.choice([1, 2, 2, 2, 3, 4, 5])])
+        line = max(0, i - rng.choice([0, 0, 0, 1, 7, 30, 45, -2]))
+        out = {"line": line, "heard": said,
+               "command": rng.choice(["start", "cut", "keep", "finish", "stop",
+                                      "go"])}
         r = rng.random()
-        if r < 0.75:
-            return rng.randrange(n)
-        return rng.choice([-1, n, n + 3, None, "x", str(rng.randrange(n)),
-                           rng.randrange(n) + 0.7, True])
-    entries = []
-    for _ in range(rng.randrange(0, 8)):
-        s = index()
-        e = (s + rng.choice([0, 1, 1, 2, -1, 3])
-             if isinstance(s, int) and not isinstance(s, bool) else index())
-        entry = {"start_index": s, "end_index": e,
-                 "corrected_to": rng.choice([
-                     "cleo keep", "cleo cut", "Cleo", "cleo finish now",
-                     "", "   ", "cleo  start", None, 7])}
-        if rng.random() < 0.7:
-            entry["original"] = "clear finish"
-        if rng.random() < 0.1:
-            entry.pop("start_index")
-        entries.append(entry)
-    text = json.dumps({"corrections": entries})
+        if r < 0.08:
+            out["line"] = rng.choice([-1, n, n + 3, None, "x", str(line),
+                                      line + 0.7, True])
+        elif r < 0.16:
+            out["heard"] = rng.choice(["", "   ", None, 7, "nicht da", "…"])
+        elif r < 0.24:
+            out["command"] = rng.choice(["", "restart", None, 7, "Cut", ["cut"]])
+        elif r < 0.28:
+            out.pop(rng.choice(list(out)))
+        elif r < 0.4:
+            out["heard"] = said.upper()
+        return out
+    text = json.dumps({"corrections": [entry()
+                                       for _ in range(rng.randrange(0, 8))]})
     return rng.choice([text, f"```json\n{text}\n```",
                        f"Here you go:\n{text}\nDone."])
 
 
-def test_a_short_transcript_ends_as_it_always_did(monkeypatch, capsys):
-    """400 transcripts of up to one call (_COMMAND_FIX_SINGLE, 6,000
-    words: every take the 30-minute cap admits) and model answers of
-    every shape: the new code leaves exactly the transcript and the log
-    line the code before windows did."""
+def test_answers_of_every_shape_end_as_they_should(monkeypatch, capsys):
+    """400 transcripts of one window and a model's answers, right and
+    wrong ones: exactly the transcript and the log line of _reference."""
     rng = random.Random(20261219)
     answer = {}
 
@@ -562,17 +572,85 @@ def test_a_short_transcript_ends_as_it_always_did(monkeypatch, capsys):
             return _Resp(answer["text"])
     monkeypatch.setattr(llm, "_client",
                         lambda: types.SimpleNamespace(messages=Messages()))
-    sizes = ([1, 2, 3, 1500, 1499, 1501, N30_FAST - 1, N30_FAST]
-             + [rng.randrange(1, N30_FAST + 1) for _ in range(392)])
-    for n in sizes:
+    corrected = 0
+    for n in [1, 2, 3, 1499, 1500] + [rng.randrange(1, 1501)
+                                      for _ in range(395)]:
         words = [rng.choice(["clear", "finish.", "Klio", "kip.", "Hallo",
                              "wir", "gehen", "los", "Kaffee", "äh"])
                  for _ in range(n)]
         base = _transcript(words)
-        answer["text"] = _random_answer(rng, n)
+        answer["text"] = _random_answer(rng, words)
         want = _reference(copy.deepcopy(base), answer["text"])
         want_log = capsys.readouterr().out
         got = llm.correct_voice_commands(copy.deepcopy(base), language="de")
         got_log = capsys.readouterr().out
+        # (no correction that counts: an empty list, or none at all)
+        if not got.get("_command_corrections"):
+            got.pop("_command_corrections", None)
         assert got == want, (n, answer["text"][:200])
         assert got_log == want_log
+        corrected += len(want.get("_command_corrections", []))
+    assert corrected > 600
+
+
+# ── the lines ────────────────────────────────────────────────────────
+
+
+def _tokens(text, first=0):
+    return [{"i": first + k, "w": w} for k, w in enumerate(text.split())]
+
+
+def test_a_sentence_is_a_line_with_the_place_of_its_first_word():
+    text = ("Cleo ist ab. Hallo zusammen! Heute, sagte er „los.“ und ging "
+            + " ".join(f"w{k}" for k in range(25)))
+    assert llm._command_lines(_tokens(text, 100)).split("\n") == [
+        "100: Cleo ist ab.", "103: Hallo zusammen!",
+        "105: Heute, sagte er „los.“",
+        "109: und ging " + " ".join(f"w{k}" for k in range(18)),
+        "129: " + " ".join(f"w{k}" for k in range(18, 25))]
+    # every word is there once, in order
+    assert [(t["i"], t["w"]) for t in _read(llm._command_lines(
+        _tokens(text, 100)))] == [(t["i"], t["w"]) for t in _tokens(text, 100)]
+
+
+@pytest.mark.parametrize("line,heard,found", [
+    (4, "Klick hat.", (4, 5)),
+    (4, "klick, HAT", (4, 5)),           # as it writes them
+    (0, "Klick hat.", (4, 5)),           # one line off
+    (6, "Kleo. Kutt.", (6, 7)),          # Whisper ended a sentence inside
+    (0, "Cleo Kiew.", None),             # not there
+    (4, "Klick", (4, 4)), ("4", "Klick hat.", (4, 5)),
+    (4, "", None), (4, None, None), (None, "Klick hat.", None),
+    (99, "Klick hat.", None), (-1, "Klick hat.", None),
+    # more words than a command has: that would cost speech
+    (0, "Das war gut so. Klick", None)])
+def test_where_the_words_stand(line, heard, found):
+    tokens = _tokens("Das war gut so. Klick hat. Kleo. Kutt. Weiter geht es.")
+    assert llm._where_heard(tokens, line, heard, set()) == found
+
+
+def test_words_that_stand_nowhere_near_are_counted(model):
+    model.plan = [llm._Window(0, 8, 0, 8)]
+    model.answer[0] = _Resp(json.dumps({"corrections": [
+        {"line": 0, "heard": "Kleo kutt", "command": "cut"},
+        {"line": 0, "heard": "Kleo Kot", "command": "cut"}]}))
+    tr = _transcript("Kleo kutt wir gehen los und fangen an".split())
+    bucket: dict[str, float] = {}
+    with costs.collecting(bucket):
+        llm.correct_voice_commands(tr, language="de")
+    assert [c["range"] for c in tr["_command_corrections"]] == [[0, 1]]
+    assert bucket["llm_unplaced:command_fix"] == 1
+
+
+def test_the_same_mishearing_twice_is_two_commands(model):
+    model.plan = [llm._Window(0, 8, 0, 8)]
+    model.answer[0] = _Resp(json.dumps({"corrections": [
+        {"line": 0, "heard": "Kleo kutt", "command": "cut"},
+        {"line": 0, "heard": "Kleo kutt", "command": "cut"},
+        {"line": 0, "heard": "Kleo kutt", "command": "cut"},
+        {"line": 0, "heard": "und weiter", "command": "restart"}]}))
+    tr = _transcript("Kleo kutt Kleo kutt und weiter geht es".split())
+    llm.correct_voice_commands(tr, language="de")
+    assert [c["range"] for c in tr["_command_corrections"]] == [[0, 1], [2, 3]]
+    assert [w["word"] for w in _words(tr)] == (
+        "cleo cut cleo cut und weiter geht es".split())

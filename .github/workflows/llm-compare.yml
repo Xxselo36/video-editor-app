@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: Which steps, comma-separated (commands, cleanup, hooks, social)
+        description: Which steps, comma-separated (commands, long, cleanup, hooks, social)
         required: false
-        default: 'commands,cleanup,hooks,social'
+        default: 'commands,long,cleanup,hooks,social'
       repeat:
         description: How often each script is recorded with other commands and mistakes
         required: false

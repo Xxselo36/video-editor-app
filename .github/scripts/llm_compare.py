@@ -10,8 +10,10 @@ model and how hard it thinks), and counts:
             detectors: src/scene_triggers.py, src/voice_triggers.py), by
             how Whisper wrote them: clean, "listed" (a mishearing the
             prompt or the keyword lists name), "novel" (neither). And
-            what does harm: commands found where none was said, and
-            speech the model rewrote.
+            what does harm: commands found where none was said (or
+            another one than was said), and speech the model rewrote.
+  long      the same in recordings of 15 to 20 minutes, in parts (as it
+            is) and in one call.
   cleanup   caption units with a planted mistake (a filler, the product's
             name, a homophone, a lost capital or full stop) that come
             out right, and units that were right and got other words.
@@ -30,7 +32,6 @@ is public: it holds counts, and the made-up texts' captions only.
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import os
 import random
@@ -38,6 +39,7 @@ import re
 import statistics
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -48,57 +50,58 @@ for p in (HERE, HERE.parent.parent):
 
 import llm_compare_texts as texts  # noqa: E402
 
-from backend import llm  # noqa: E402
+from backend import costs, llm  # noqa: E402
 
-# USD per million tokens (input, output). Haiku 5.5 costs five times as
-# much for a prompt over 100,000 tokens: no call here is that long.
-USD = {
-    "claude-haiku-4-5": (1.0, 5.0),
-    "claude-haiku-5-5": (0.10, 0.50),
-    "claude-sonnet-4-6": (3.0, 15.0),
-    "claude-sonnet-5-6": (2.0, 10.0),
-}
+# USD per million tokens (input, output) of models backend/costs.py has no
+# price for, because nothing here uses them.
+USD: dict[str, tuple[float, float]] = {}
 
 
 class Variant(NamedTuple):
     name: str
-    model: str
-    # sent along with the step's own request
-    extra: dict[str, Any] = {}
-    # tokens on top of the step's max_tokens (thinking counts there)
-    room: int = 0
+    # "": the step as it is (backend/llm.py)
+    model: str = ""
+    # its entry in llm._SETTINGS
+    settings: dict[str, Any] = {}
+    # other constants of backend/llm.py
+    more: dict[str, Any] = {}
 
 
-_OFF = {"thinking": {"type": "disabled"}, "output_config": {"effort": "low"}}
+def _think(effort: str, room: int = 4000) -> dict[str, Any]:
+    return {"send": {"thinking": {"type": "adaptive"},
+                     "output_config": {"effort": effort}}, "room": room}
 
 
-def _think(effort: str) -> dict[str, Any]:
-    return {"thinking": {"type": "adaptive"},
-            "output_config": {"effort": effort}}
-
-
+# Which constant of backend/llm.py names a step's model.
+MODEL_OF = {"commands": "_MODEL_COMMAND_FIX", "long": "_MODEL_COMMAND_FIX",
+            "cleanup": "_MODEL_CLEANUP", "hooks": "_MODEL", "social": "_MODEL"}
+_COMMANDS = [
+    Variant("as it is"),
+    Variant("sonnet-4-6", "claude-sonnet-4-6"),
+    Variant("haiku-5-5 medium", "claude-haiku-5-5", _think("medium", 8000)),
+]
+_REST = [Variant("as it is"), Variant("haiku-4-5", "claude-haiku-4-5")]
 VARIANTS: dict[str, list[Variant]] = {
-    "commands": [
-        Variant("sonnet-4-6 (now)", "claude-sonnet-4-6"),
-        Variant("haiku-5-5 no thinking", "claude-haiku-5-5", _OFF),
-        Variant("haiku-5-5 low", "claude-haiku-5-5", _think("low"), 4000),
-        Variant("haiku-5-5 medium", "claude-haiku-5-5", _think("medium"), 8000),
-        Variant("sonnet-5-6 low", "claude-sonnet-5-6", _think("low"), 4000),
-    ],
-    "cleanup": [
-        Variant("haiku-4-5 (now)", "claude-haiku-4-5"),
-        Variant("haiku-5-5 no thinking", "claude-haiku-5-5", _OFF),
-        Variant("haiku-5-5 low", "claude-haiku-5-5", _think("low"), 4000),
-    ],
-    "hooks": [
-        Variant("haiku-4-5 (now)", "claude-haiku-4-5"),
-        Variant("haiku-5-5 low", "claude-haiku-5-5", _think("low"), 4000),
-    ],
-    "social": [
-        Variant("haiku-4-5 (now)", "claude-haiku-4-5"),
-        Variant("haiku-5-5 low", "claude-haiku-5-5", _think("low"), 4000),
-    ],
+    "commands": _COMMANDS,
+    "long": [Variant("as it is"),
+             Variant("in one call", more={"_COMMAND_FIX_WINDOW": 100_000})],
+    "cleanup": _REST, "hooks": _REST, "social": _REST,
 }
+
+
+@contextmanager
+def using(step: str, variant: Variant):
+    """backend/llm.py as the variant has it."""
+    new = dict(variant.more)
+    if variant.model:
+        new[MODEL_OF[step]] = variant.model
+        new["_SETTINGS"] = {variant.model: variant.settings}
+    was = {name: getattr(llm, name) for name in new}
+    vars(llm).update(new)
+    try:
+        yield
+    finally:
+        vars(llm).update(was)
 
 
 class SpentEnough(RuntimeError):
@@ -112,35 +115,39 @@ class Meter:
         self.calls = self.failed = self.cut = self.refused = 0
         self.tokens_in = self.tokens_out = 0
         self.usd = 0.0
+        self.models: set[str] = set()
         self.seconds: list[float] = []
+        # what the steps booked (backend/costs.py): "llm_unplaced:…" are
+        # corrections whose words weren't in the text
+        self.booked: dict[str, float] = {}
 
     def line(self) -> str:
         s = sorted(self.seconds) or [0.0]
-        return (f"calls {self.calls} failed {self.failed} cut {self.cut} "
+        return (f"{'+'.join(sorted(self.models))} "
+                f"calls {self.calls} failed {self.failed} cut {self.cut} "
                 f"refused {self.refused} tokens {self.tokens_in}/"
                 f"{self.tokens_out} usd {self.usd:.4f} seconds "
-                f"median {statistics.median(s):.1f} longest {s[-1]:.1f}")
+                f"median {statistics.median(s):.1f} longest {s[-1]:.1f}"
+                + "".join(f" {k} {n:.0f}" for k, n in sorted(
+                    self.booked.items()) if k.startswith("llm_")))
 
 
 class Client:
-    """Stands in for backend.llm's client: the step's own request, with
-    the variant's model and settings."""
+    """Stands in for backend.llm's client: sends what it is given, counts
+    it, and stops when enough is spent."""
 
     spent = 0.0
 
-    def __init__(self, real, variant: Variant, meter: Meter,
-                 max_usd: float) -> None:
-        self._real, self._v, self._m = real, variant, meter
-        self._max = max_usd
+    def __init__(self, real, meter: Meter, max_usd: float) -> None:
+        self._real, self._m, self._max = real, meter, max_usd
         self.messages = self
 
     def create(self, **kw):
         if Client.spent >= self._max:
             raise SpentEnough(f"{Client.spent:.2f} USD")
-        kw.update(copy.deepcopy(self._v.extra), model=self._v.model)
-        kw["max_tokens"] += self._v.room
         t0 = time.monotonic()
         self._m.calls += 1
+        self._m.models.add(kw["model"].removeprefix("claude-"))
         try:
             resp = self._real.messages.create(**kw)
         except Exception:
@@ -149,7 +156,9 @@ class Client:
         finally:
             self._m.seconds.append(time.monotonic() - t0)
         used = resp.usage
-        rate_in, rate_out = USD[self._v.model]
+        rate_in, rate_out = USD.get(kw["model"]) or (
+            costs.RATES[f"{kw['model']}:in"] * 1e6,
+            costs.RATES[f"{kw['model']}:out"] * 1e6)
         usd = (used.input_tokens * rate_in + used.output_tokens * rate_out) / 1e6
         self._m.tokens_in += used.input_tokens
         self._m.tokens_out += used.output_tokens
@@ -274,12 +283,21 @@ def commands_line(total: dict[str, int]) -> str:
                      f"speech rewritten {total.get('speech_rewritten', 0)}"])
 
 
-def run_commands(repeat: int, fix: bool = True) -> dict[str, int]:
+def long_scripts() -> list[tuple[str, str, list[str]]]:
+    """All German scripts after one another, three times, and the English
+    ones: 3,000 and 2,100 words with their commands."""
+    return [(f"long-{lang}", lang, 3 * [
+        s for _sid, lg, sentences in texts.SCRIPTS if lg == lang
+        for s in sentences]) for lang in ("de", "en")]
+
+
+def run_commands(repeat: int, fix: bool = True, scripts=texts.SCRIPTS
+                 ) -> dict[str, int]:
     """Every script `repeat` times, each time with other commands (the
     same ones for every variant). fix=False: the detectors alone."""
     total: dict[str, int] = {}
     for r in range(repeat):
-        for sid, lang, sentences in texts.SCRIPTS:
+        for sid, lang, sentences in scripts:
             tr, said = session(sentences, random.Random(f"{sid}:{r}"))
             if fix:
                 llm.correct_voice_commands(tr, language=lang)
@@ -404,7 +422,7 @@ def run_social() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--steps", default="commands,cleanup,hooks,social")
+    ap.add_argument("--steps", default="commands,long,cleanup,hooks,social")
     ap.add_argument("--repeat", type=int, default=2)
     ap.add_argument("--max-usd", type=float, default=1.5)
     args = ap.parse_args(argv)
@@ -413,23 +431,31 @@ def main(argv: list[str] | None = None) -> int:
     if real is None:
         print("no ANTHROPIC_API_KEY", flush=True)
         return 2
-    if "commands" in steps:
-        print(f"commands | the detectors alone | "
-              f"{commands_line(run_commands(args.repeat, fix=False))}", flush=True)
     quiet = open(os.devnull, "w")
+    run = {
+        "commands": lambda **k: commands_line(run_commands(args.repeat, **k)),
+        "long": lambda **k: commands_line(run_commands(
+            args.repeat, scripts=long_scripts(), **k)),
+        "cleanup": lambda: cleanup_line(run_cleanup(args.repeat)),
+        "hooks": run_hooks, "social": run_social}
+
+    def silently(fn, **k) -> str:
+        """Without the steps' own lines."""
+        shown, sys.stdout = sys.stdout, quiet
+        try:
+            return fn(**k)
+        finally:
+            sys.stdout = shown
     for step in steps:
+        if step in ("commands", "long"):
+            print(f"{step} | the detectors alone | "
+                  f"{silently(run[step], fix=False)}", flush=True)
         for variant in VARIANTS[step]:
             meter = Meter()
-            client = Client(real, variant, meter, args.max_usd)
+            client = Client(real, meter, args.max_usd)
             llm._client = lambda c=client: c  # type: ignore[assignment]
-            shown, sys.stdout = sys.stdout, quiet   # the steps' own lines
-            try:
-                result = {
-                    "commands": lambda: commands_line(run_commands(args.repeat)),
-                    "cleanup": lambda: cleanup_line(run_cleanup(args.repeat)),
-                    "hooks": run_hooks, "social": run_social}[step]()
-            finally:
-                sys.stdout = shown
+            with using(step, variant), costs.collecting(meter.booked):
+                result = silently(run[step])
             print(f"{step} | {variant.name} | {result} | {meter.line()}",
                   flush=True)
     print(json.dumps({"usd": round(Client.spent, 4)}), flush=True)

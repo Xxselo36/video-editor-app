@@ -95,7 +95,6 @@ def test_the_prompt_asks_only_for_changes(monkeypatch):
     monkeypatch.setattr(llm, "_client", lambda: types.SimpleNamespace(messages=Messages()))
     assert llm.cleanup_transcript(_phrases(2)) == {}
     assert "ONLY the" in seen["system"] and "phrases you changed" in seen["system"]
-    assert seen["max_tokens"] == llm._MAX_TOKENS_CLEANUP
 
 
 @pytest.mark.parametrize("n", [1, 100, 101])
@@ -107,16 +106,85 @@ def test_chunk_sizes(monkeypatch, n):
         [100] * (n // 100) + ([n % 100] if n % 100 else []))
 
 
-def test_a_declined_chunk_stays_as_it_is_and_is_counted(monkeypatch):
-    """Newer models may decline a text (HTTP 200, stop_reason "refusal",
-    nothing in it): no error, its phrases stay as transcribed."""
-    client, _calls = _client(lambda _p: _Resp("", stop_reason="refusal"))
+def _declining(*names):
+    """A client whose models `names` decline every text (HTTP 200,
+    stop_reason "refusal", nothing in it); the others fix phrase 0."""
+    asked: list[dict] = []
+
+    class Messages:
+        def create(self, **kw):
+            asked.append(kw)
+            if kw["model"] in names:
+                return _Resp("", stop_reason="refusal")
+            return _Resp('{"phrases": [{"id": 0, "cleaned": "Gut."}]}')
+    return types.SimpleNamespace(messages=Messages()), asked
+
+
+def test_what_a_newer_model_declines_goes_to_the_older_one(monkeypatch):
+    """The check for misuse in the newer models can be wrong about a
+    harmless video: the older one answers, with its own settings, and is
+    paid at its own price."""
+    client, asked = _declining("claude-haiku-5-5")
+    monkeypatch.setattr(llm, "_client", lambda: client)
+    bucket: dict[str, float] = {}
+    with llm.observing(llm.Observer()) as obs, costs.collecting(bucket):
+        assert llm.cleanup_transcript(_phrases(3)) == {0: "Gut."}
+    new, old = asked
+    assert (new["model"], old["model"]) == ("claude-haiku-5-5",
+                                            "claude-haiku-4-5")
+    assert old["messages"] == new["messages"] and old["system"] == new["system"]
+    assert old["max_tokens"] == llm._MAX_TOKENS_CLEANUP
+    assert "thinking" in new and not {"thinking", "output_config"} & set(old)
+    assert bucket["llm_refused:cleanup"] == 1
+    assert bucket["usd_claude"] == pytest.approx(
+        100 * (0.10 + 1.00) / 1e6 + 10 * (0.50 + 5.00) / 1e6)
+    assert obs.warnings() == []
+
+
+def test_a_chunk_both_decline_stays_as_it_is_and_is_counted(monkeypatch):
+    client, asked = _declining("claude-haiku-5-5", "claude-haiku-4-5")
     monkeypatch.setattr(llm, "_client", lambda: client)
     bucket: dict[str, float] = {}
     with llm.observing(llm.Observer()) as obs, costs.collecting(bucket):
         assert llm.cleanup_transcript(_phrases(3)) == {}
-    assert bucket["llm_refused:cleanup"] == 1
+    assert len(asked) == 2 and bucket["llm_refused:cleanup"] == 2
     assert obs.warnings() == []
+
+
+@pytest.mark.parametrize("answered,clip", [
+    ((3.0, 27.0), (3.0, 27.0)),            # from phrase to phrase
+    ((4.1, 26.2), (3.0, 27.0)),            # inside words: to the nearest
+    ((-5, 1e9), None),                     # the whole video: too long
+    ((3.0, 9.0), None),                    # too short
+    ((float("nan"), 30.0), (0.0, 30.0))])
+def test_a_clip_goes_from_phrase_to_phrase(monkeypatch, answered, clip):
+    """Models mostly give a phrase's start and end, as asked; other times
+    would cut a clip inside a word."""
+    phrases = [{"id": i, "text": f"Satz {i}.", "start": 3.0 * i,
+                "end": 3.0 * i + 3.0} for i in range(40)]
+    text = json.dumps({"clips": [{"start": answered[0], "end": answered[1],
+                                  "title": "T", "reason": "R"}]})
+
+    class Messages:
+        def create(self, **kw):
+            return _Resp(text)
+    monkeypatch.setattr(llm, "_client",
+                        lambda: types.SimpleNamespace(messages=Messages()))
+    got = llm.detect_hook_moments(phrases, language="de")
+    assert [(c["start"], c["end"]) for c in got] == ([clip] if clip else [])
+
+
+def test_a_prompt_over_100000_tokens_costs_haiku_five_times_as_much():
+    """(The hook search of an hour's video comes near it.)"""
+    def usd(model, tokens_in):
+        bucket: dict[str, float] = {}
+        with costs.collecting(bucket):
+            costs.record_claude(model, types.SimpleNamespace(
+                input_tokens=tokens_in, output_tokens=1000))
+        return bucket["usd_claude"]
+    assert usd("claude-haiku-5-5", 100_000) == pytest.approx(0.0105)
+    assert usd("claude-haiku-5-5", 100_001) == pytest.approx(0.0525, rel=1e-3)
+    assert usd("claude-sonnet-5-6", 200_000) == pytest.approx(0.41)
 
 
 def test_a_models_settings_go_along_with_every_step(monkeypatch):

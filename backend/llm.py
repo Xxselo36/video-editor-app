@@ -1,14 +1,13 @@
-"""LLM helper layer — Claude Haiku for transcript polish + bad-take
-detection + social-media caption generation.
+"""LLM helper layer — Claude for misheard voice commands, transcript
+polish, hook moments and social-media captions.
 
 Soft-fails when ANTHROPIC_API_KEY is missing: callers just get the
 original input back, the pipeline continues. This way the web app keeps
 working in dev without a key, and any feature using the LLM is opt-in
 from the env-config side.
 
-Cost per call (Haiku, June 2026):
-  - cleanup + bad-take : ~$0.003 per 10-min video
-  - social caption     : ~$0.001
+Cost (December 2026, measured with .github/scripts/llm_compare.py): an
+hour of speech about 0.15 USD, a third of it the voice commands.
 """
 from __future__ import annotations
 
@@ -24,6 +23,7 @@ from pathlib import Path
 from typing import Any, Iterator, NamedTuple
 
 from backend import costs, errors
+from src import command_gate as gate
 
 # Auto-load repo-root .env so direct imports of this module (not just
 # via FastAPI) pick up ANTHROPIC_API_KEY.
@@ -33,40 +33,44 @@ try:
 except ImportError:
     pass
 
-_MODEL = "claude-haiku-4-5"
-_MODEL_CLEANUP = "claude-haiku-4-5"       # fast + cheap, good enough for typo/filler fix
-_MODEL_COMMAND_FIX = "claude-sonnet-4-6"  # Sonnet handles phonetic mishears
-                                          # (e.g. 'Klick hat' → 'Cleo keep')
-                                          # far better than Haiku. +$0.01/video
-                                          # for launch-critical reliability.
+# Chosen by measuring (OPERATIONS.md, "KI-Modell wechseln"; Dec 2026).
+# The voice commands: Sonnet 5.6 finds more of the unusual mishearings
+# ("Klick hat." for "Cleo keep.") than Sonnet 4.6 did and far more than
+# Haiku 5.5, whose guesses are as good only where the prompt names them.
+# The rest: Haiku 5.5, better than Haiku 4.5 at a third of its cost.
+_MODEL = "claude-haiku-5-5"
+_MODEL_CLEANUP = "claude-haiku-5-5"
+_MODEL_COMMAND_FIX = "claude-sonnet-5-6"
 _MAX_TOKENS_CLEANUP = 4000
 # The caption cleanup goes out in chunks of this many phrases, at most
 # _CLEANUP_PARALLEL at a time, and asks back only for the phrases it
 # changed: one call with every unit of a 10-min video (~500 units, ~6k
 # output tokens) never fit _MAX_TOKENS_CLEANUP nor the 30 s timeout.
+# (A chunk takes about 5 s; an hour of speech has some 30 of them.)
 _CLEANUP_CHUNK = 100
-_CLEANUP_PARALLEL = 4
-_MAX_TOKENS_COMMAND_FIX = 800
+_CLEANUP_PARALLEL = 8
+_MAX_TOKENS_COMMAND_FIX = 2000
 _MAX_TOKENS_SOCIAL = 800
 _MAX_TOKENS_HOOKS = 2000
 # What a model wants beside a step's own request: `send` goes along,
-# `room` is added to max_tokens (thinking counts there). A new model is
-# compared first (OPERATIONS.md, "KI-Modell wechseln"); the winner's
-# settings stand here as they do in .github/scripts/llm_compare.py.
-_SETTINGS: dict[str, dict[str, Any]] = {}
-# The voice-command fix sends every word with its index, in one call
-# for every take production's 30-minute cap admits: up to
-# _COMMAND_FIX_SINGLE words (30 minutes at 200 words a minute; speech
-# runs about 150) it is the very request it always was. A 60-minute take
-# (~9,000 words) ran into the 30 s timeout or _MAX_TOKENS_COMMAND_FIX,
-# and its "Cleo cut / keep" corrections were lost without a word. So a
-# longer transcript (only once a length cap is raised) goes out in
-# windows of at most _COMMAND_FIX_WINDOW words, about ten minutes of
-# speech (each its own call, _COMMAND_FIX_PARALLEL at a time), every
-# window also seeing _COMMAND_FIX_OVERLAP words on each side: a command
-# said across a seam is whole in the window that owns its first word,
-# and only that window's correction of it counts.
-_COMMAND_FIX_SINGLE = 6000
+# `room` is added to max_tokens (thinking counts there), `instead` is asked
+# when the model declines a text: newer ones check for misuse and can be
+# wrong about a harmless video.
+_THINK_A_LITTLE = {"thinking": {"type": "adaptive"},
+                   "output_config": {"effort": "low"}}
+_SETTINGS: dict[str, dict[str, Any]] = {
+    "claude-sonnet-5-6": {"send": _THINK_A_LITTLE, "room": 4000,
+                          "instead": "claude-sonnet-4-6"},
+    "claude-haiku-5-5": {"send": _THINK_A_LITTLE, "room": 4000,
+                         "instead": "claude-haiku-4-5"},
+}
+# The voice-command fix goes out in windows of at most _COMMAND_FIX_WINDOW
+# words, about ten minutes of speech (most videos are one), each its own
+# call, _COMMAND_FIX_PARALLEL at a time: an hour in one call (~9,000 words)
+# once ran into the 30 s timeout, and all its "Cleo cut / keep" corrections
+# were lost without a word. Every window also sees _COMMAND_FIX_OVERLAP
+# words on each side: a command said across a seam is whole in the window
+# that owns its first word, and only that window's correction of it counts.
 _COMMAND_FIX_WINDOW = 1500
 _COMMAND_FIX_OVERLAP = 40
 _COMMAND_FIX_PARALLEL = 4
@@ -135,14 +139,19 @@ _UNAVAILABLE_ERRORS = frozenset({
     "InternalServerError", "APIConnectionError", "APITimeoutError",
     "DeadlineExceededError"})
 _AUTH_ERRORS = frozenset({"AuthenticationError", "PermissionDeniedError"})
+# "You have reached your specified API usage limits: …" (the limit set in
+# the Console), "Your credit balance is too low to access …".
+_SPEND_LIMIT_WORDS = ("enforced_spend_limit_reached", "spend limit",
+                      "api usage limits", "credit balance")
 
 
 def classify_error(exc: BaseException) -> str:
-    """SPEND_LIMIT (a 429 enforced_spend_limit_reached / "spend limit",
-    a billing_error / 402), AUTH (401 authentication_error / 403
-    permission_error: the key), UNAVAILABLE (rate limits, overload,
-    5xx, connection problems, timeouts) or OTHER (keeps today's soft
-    skip)."""
+    """SPEND_LIMIT (the account's: a 429 enforced_spend_limit_reached, a
+    billing_error / 402, or a 400 that only its words tell from a bad
+    request: the limit the owner set, an empty balance), AUTH (401
+    authentication_error / 403 permission_error: the key), UNAVAILABLE
+    (rate limits, overload, 5xx, connection problems, timeouts) or OTHER
+    (keeps today's soft skip)."""
     status = getattr(exc, "status_code", None)
     body = getattr(exc, "body", None)
     etype = getattr(exc, "type", None)
@@ -151,7 +160,7 @@ def classify_error(exc: BaseException) -> str:
         etype = etype or err.get("type")
     text = " ".join(str(x) for x in (getattr(exc, "message", ""), body, exc)
                     if x).lower()
-    if "enforced_spend_limit_reached" in text or "spend limit" in text:
+    if any(words in text for words in _SPEND_LIMIT_WORDS):
         return SPEND_LIMIT
     if etype == "billing_error" or status == 402:
         return SPEND_LIMIT
@@ -266,7 +275,8 @@ def _ask(client, step: str, label: str, model: str, max_tokens: int,
          system: str, content: str) -> tuple[str, str | None]:
     """One request of `step`: (the answer's text, its stop_reason), its
     cost booked. A failed one is noted (_note_failure) and answers
-    ("", None): every step here goes on without its answer."""
+    ("", None): every step here goes on without its answer. One the model
+    declines goes to the model named `instead` (_SETTINGS)."""
     extra = _SETTINGS.get(model, {})
     try:
         resp = client.messages.create(
@@ -283,14 +293,18 @@ def _ask(client, step: str, label: str, model: str, max_tokens: int,
             if getattr(b, "type", None) == "text"
         )
         stopped = getattr(resp, "stop_reason", None)
-        if stopped == "refusal":   # newer models may decline a text
-            print(f"[llm] {label} declined by the model", flush=True)
-            costs.record_event(f"llm_refused:{step}")
-        return text, stopped
     except Exception as e:
         print(f"[llm] {label} call failed: {_failure(e)}", flush=True)
         _note_failure(step, e)
         return "", None
+    if stopped != "refusal":
+        return text, stopped
+    print(f"[llm] {label} declined by the model", flush=True)
+    costs.record_event(f"llm_refused:{step}")
+    if not extra.get("instead"):
+        return "", stopped
+    return _ask(client, step, label, extra["instead"], max_tokens, system,
+                content)
 
 
 def _extract_json(text: str) -> Any | None:
@@ -337,12 +351,13 @@ Whisper often mishears these in mixed English/German audio. Known patterns:
   - 'stop'    → 'stopp', 'top', 'halt'
   - 'go'      → 'goes', 'los', 'weiter', 'gone'
 
-You get the transcript as an array of tokens with indices. Find spots
+You get the transcript as numbered lines, one sentence each. Find spots
 where the user LIKELY said a voice command but Whisper misheard. A
-strong signal is 2-3 consecutive tokens where:
-  1. The first token phonetically resembles '{brand}' (starts with 'k'
+strong signal is a sentence of its own, 2-3 words long and out of place
+where it stands, in which:
+  1. The first word phonetically resembles '{brand}' (starts with 'k'
      or 'cl' sound, ends in vowel), AND
-  2. The following 1-2 tokens phonetically resemble a command word
+  2. The following 1-2 words phonetically resemble a command word
 
 Also consider position: video intros often START with a command
 ('Cleo start'), video ends often FINISH with one ('Cleo finish').
@@ -356,13 +371,14 @@ correction cuts real content out of the video.
 Respond with ONLY a JSON object:
 {{
   "corrections": [
-    {{"start_index": 42, "end_index": 43, "original": "clear finish",
-      "corrected_to": "cleo finish"}},
+    {{"line": 42, "heard": "Clear finish.", "command": "finish"}},
     ...
   ]
 }}
 
-Empty corrections list is a valid answer.
+"line" is the number of the line it begins in, "heard" the misheard
+words exactly as they stand there, "command" one of start, cut, keep,
+finish, stop, go. Empty corrections list is a valid answer.
 """
 
 
@@ -371,10 +387,10 @@ def _command_fix_part(lo: int, hi: int, n: int) -> str:
     (appended to the system prompt; a transcript of one window gets
     nothing)."""
     return (f"\nThis transcript is long, so it comes in parts: this part "
-            f"holds tokens {lo} to {hi - 1} of {n}. Use the indices as "
-            f"given. The video starts at token 0 and ends at token {n - 1}; "
-            f"a part that begins or ends elsewhere begins or ends in the "
-            f"middle of the video.\n")
+            f"holds words {lo} to {hi - 1} of {n}. A line's number is the "
+            f"position of its first word; use it as given. The video starts "
+            f"at word 0 and ends at word {n - 1}; a part that begins or ends "
+            f"elsewhere begins or ends in the middle of the video.\n")
 
 
 class _Window(NamedTuple):
@@ -388,12 +404,10 @@ class _Window(NamedTuple):
 
 
 def _command_windows(n: int) -> list[_Window]:
-    """The calls for a transcript of `n` tokens: one up to
-    _COMMAND_FIX_SINGLE; else equal parts of at most _COMMAND_FIX_WINDOW
-    (at most _COMMAND_FIX_MAX_WINDOWS of them — tokens after those go
-    nowhere), each seeing _COMMAND_FIX_OVERLAP tokens on either side."""
-    if n <= _COMMAND_FIX_SINGLE:
-        return [_Window(0, n, 0, n)]
+    """The calls for a transcript of `n` tokens: equal parts of at most
+    _COMMAND_FIX_WINDOW (at most _COMMAND_FIX_MAX_WINDOWS of them — tokens
+    after those go nowhere), each seeing _COMMAND_FIX_OVERLAP tokens on
+    either side."""
     k = math.ceil(n / _COMMAND_FIX_WINDOW)
     size = (math.ceil(n / k) if k <= _COMMAND_FIX_MAX_WINDOWS
             else _COMMAND_FIX_WINDOW)
@@ -429,39 +443,98 @@ def _salvage_corrections(text: str) -> list[Any]:
         out.append(entry)
 
 
-def _command_fix_call(client, system: str, tokens: list[dict]) -> list[Any]:
+# A line the model reads: a sentence, or this many words of a longer one.
+_LINE_WORDS = 20
+_LINE_END = re.compile(r"[.!?…]+[\"'»«“”‘’)\]]*$")
+_COMMANDS = ("start", "cut", "keep", "finish", "stop", "go")
+
+
+def _command_lines(tokens: list[dict]) -> str:
+    """`tokens` as the model reads them: a sentence a line, because a
+    command is said as one, with the index of its first word in front. (An
+    index for every word took seven times as much.)"""
+    lines: list[str] = []
+    line: list[dict] = []
+    for token in tokens:
+        line.append(token)
+        if len(line) == _LINE_WORDS or _LINE_END.search(token["w"]):
+            lines.append(f"{line[0]['i']}: {' '.join(t['w'] for t in line)}")
+            line = []
+    if line:
+        lines.append(f"{line[0]['i']}: {' '.join(t['w'] for t in line)}")
+    return "\n".join(lines)
+
+
+def _where_heard(tokens: list[dict], line: Any, heard: Any,
+                 taken: set[int]) -> tuple[int, int] | None:
+    """The first and last index of the words `heard`, from the line `line`
+    on (Whisper can end a sentence inside a command: the next line counts,
+    too). None when they aren't there: then nothing is corrected."""
+    want = [w for w in map(gate.normalize, str(heard or "").split()) if w]
+    try:
+        at = int(line) - tokens[0]["i"]
+    except (TypeError, ValueError):
+        return None
+    # (A command has two or three words: a longer one would cost speech.)
+    if not 0 < len(want) <= 4 or not 0 <= at < len(tokens):
+        return None
+    near = [(t["i"], w) for t in tokens[at:at + 2 * _LINE_WORDS]
+            if (w := gate.normalize(t["w"]))]
+    for k in range(len(near) - len(want) + 1):
+        found = near[k:k + len(want)]
+        if ([w for _i, w in found] == want
+                and not taken.intersection(i for i, _w in found)):
+            return found[0][0], found[-1][0]
+    return None
+
+
+def _command_fix_call(client, system: str, tokens: list[dict],
+                      brand: str) -> list[dict[str, Any]]:
     """One command-fix call on `tokens`: the corrections it answered, in
-    its order ([] when it fails or finds none). An answer cut at
-    max_tokens keeps its complete corrections."""
-    user_msg = json.dumps({"tokens": tokens}, ensure_ascii=False)
+    its order ([] when it fails or finds none), as {start_index, end_index,
+    original, corrected_to}. An answer cut at max_tokens keeps its complete
+    corrections; one whose words stand nowhere near its line is left out."""
     text, stopped = _ask(client, "command_fix", "command-fix",
                          _MODEL_COMMAND_FIX, _MAX_TOKENS_COMMAND_FIX, system,
-                         user_msg)
+                         _command_lines(tokens))
     parsed = _extract_json(text)
-    corrections = (parsed.get("corrections") or []
-                   if isinstance(parsed, dict) else [])
-    if not isinstance(corrections, list):
-        corrections = []
+    answered = (parsed.get("corrections") or []
+                if isinstance(parsed, dict) else [])
+    if not isinstance(answered, list):
+        answered = []
     if stopped == "max_tokens":
         if not isinstance(parsed, dict):
-            corrections = _salvage_corrections(text)
+            answered = _salvage_corrections(text)
         print(f"[llm] command-fix answer cut at max_tokens ({len(tokens)} "
-              f"tokens): {len(corrections)} complete correction(s) kept",
+              f"tokens): {len(answered)} complete correction(s) kept",
               flush=True)
         costs.record_event("llm_truncated:command_fix")
-    return corrections
+    out: list[dict[str, Any]] = []
+    taken: set[int] = set()
+    for c in answered:
+        if not isinstance(c, dict) or c.get("command") not in _COMMANDS:
+            continue
+        found = _where_heard(tokens, c.get("line"), c.get("heard"), taken)
+        if found is None:
+            costs.record_event("llm_unplaced:command_fix")
+            continue
+        taken.update(range(found[0], found[1] + 1))
+        out.append({"start_index": found[0], "end_index": found[1],
+                    "original": str(c["heard"]),
+                    "corrected_to": f"{brand} {c['command']}".lower()})
+    return out
 
 
 def _command_fix_answers(client, system: str, indexed: list[dict],
-                         windows: list[_Window]) -> list[list[Any]]:
-    """Each window's corrections, in window order: one call for one
-    window (the request it always was); else up to _COMMAND_FIX_PARALLEL
-    at a time, each its own call and timeout, reporting to the caller's
-    observer and cost bucket — a window not started within
-    _COMMAND_FIX_BUDGET_S of the first is left out."""
+                         windows: list[_Window], brand: str
+                         ) -> list[list[dict[str, Any]]]:
+    """Each window's corrections, in window order: up to
+    _COMMAND_FIX_PARALLEL at a time, each its own call and timeout,
+    reporting to the caller's observer and cost bucket — a window not
+    started within _COMMAND_FIX_BUDGET_S of the first is left out."""
     if len(windows) == 1:
         w = windows[0]
-        return [_command_fix_call(client, system, indexed[w.lo:w.hi])]
+        return [_command_fix_call(client, system, indexed[w.lo:w.hi], brand)]
     from concurrent.futures import ThreadPoolExecutor
     n = len(indexed)
     obs = _observer()
@@ -477,11 +550,11 @@ def _command_fix_answers(client, system: str, indexed: list[dict],
         usage: dict[str, float] = {}
         with costs.collecting(usage):
             if obs is None:
-                return _command_fix_call(client, part,
-                                         indexed[w.lo:w.hi]), usage
+                return _command_fix_call(client, part, indexed[w.lo:w.hi],
+                                         brand), usage
             with observing(obs):
-                return _command_fix_call(client, part,
-                                         indexed[w.lo:w.hi]), usage
+                return _command_fix_call(client, part, indexed[w.lo:w.hi],
+                                         brand), usage
 
     with ThreadPoolExecutor(
             max_workers=min(_COMMAND_FIX_PARALLEL, len(windows)),
@@ -516,16 +589,13 @@ def correct_voice_commands(
     word tokens IN PLACE so downstream voice-trigger / scene-trigger
     detection sees clean command phrases.
 
-    A transcript of up to _COMMAND_FIX_SINGLE tokens (every take the
-    30-minute cap admits) is one call, as it always was; a longer one
-    goes out in overlapping windows
+    It goes out in overlapping windows of about ten minutes
     (_command_windows, _command_fix_answers): a window's correction
-    counts only when its first token is in the window's own part and
-    its last within what the window saw, and none touches tokens an
-    earlier window corrected. A window that fails (timeout, an error, an
-    answer that isn't JSON) leaves its tokens as transcribed — the
-    others still count; one cut at max_tokens keeps its complete
-    corrections.
+    counts only when its first token is in the window's own part, and
+    none touches tokens an earlier window corrected. A window that fails
+    (timeout, an error, an answer that isn't JSON) leaves its tokens as
+    transcribed — the others still count; one cut at max_tokens keeps its
+    complete corrections.
 
     Args:
         transcription: Whisper output {segments: [{words: [...]}]}.
@@ -568,7 +638,7 @@ def correct_voice_commands(
             print(f"[cmd-fix] tokens {windows[-1].own_hi} to "
                   f"{len(indexed) - 1} left out: more than "
                   f"{_COMMAND_FIX_MAX_WINDOWS} windows", flush=True)
-    answers = _command_fix_answers(client, system, indexed, windows)
+    answers = _command_fix_answers(client, system, indexed, windows, brand)
     if not any(answers):
         return transcription
 
@@ -585,19 +655,10 @@ def correct_voice_commands(
     for win, corrections in zip(windows, answers):
         mine: set[int] = set()
         for c in corrections:
-            if not isinstance(c, dict):
-                continue
-            try:
-                s_i = int(c.get("start_index"))
-                e_i = int(c.get("end_index"))
-                corrected = str(c.get("corrected_to", "")).strip()
-            except (TypeError, ValueError):
-                continue
-            if not corrected or s_i < 0 or e_i >= len(all_words) or e_i < s_i:
-                continue
-            # The window's own command, and all of it in what it saw.
-            if not (win.own_lo <= s_i < win.own_hi and e_i < win.hi):
-                continue
+            s_i, e_i = c["start_index"], c["end_index"]
+            corrected = c["corrected_to"]
+            if not win.own_lo <= s_i < win.own_hi:
+                continue            # the window's own commands only
             if taken.intersection(range(s_i, e_i + 1)):
                 dropped += 1
                 continue
@@ -629,7 +690,7 @@ def correct_voice_commands(
             mine.update(range(s_i, e_i + 1))
             applied.append({
                 "range": [s_i, e_i],
-                "from": c.get("original", ""),
+                "from": c["original"],
                 "to": corrected,
             })
         taken |= mine
@@ -653,8 +714,7 @@ def cleanup_transcript(
 ) -> dict[int, str]:
     """Text-only cleanup — typos, brand canonicalization, filler removal.
 
-    Runs on Haiku (fast + cheap). Does NOT decide anything about cuts.
-    Long transcripts go out in chunks of _CLEANUP_CHUNK phrases (each its
+    Does NOT decide anything about cuts. Long transcripts go out in chunks of _CLEANUP_CHUNK phrases (each its
     own call and timeout, _CLEANUP_PARALLEL at a time); the model answers
     only the phrases it changed. A chunk that fails or is cut short
     leaves its phrases as they are.
@@ -752,6 +812,10 @@ def _cleanup_chunk(client, system: str, chunk: list[dict]) -> dict[int, str]:
     return cleaned
 
 
+def _nearest(times: list[float], t: float) -> float:
+    return min(times, key=lambda x: abs(x - t))
+
+
 def detect_hook_moments(
     phrases: list[dict],
     language: str | None = None,
@@ -837,8 +901,10 @@ within {int(min_seconds)}-{int(max_seconds)} seconds total per clip.
     out: list[dict] = []
     for c in parsed.get("clips", []) or []:
         try:
-            s = float(c["start"])
-            e = float(c["end"])
+            # (from phrase to phrase, as asked: most answers are, and the
+            # others would begin or end inside a word)
+            s = _nearest([p["start"] for p in payload], float(c["start"]))
+            e = _nearest([p["end"] for p in payload], float(c["end"]))
             if e - s < min_seconds * 0.7 or e - s > max_seconds * 1.3:
                 continue  # outside acceptable bounds
             out.append({
