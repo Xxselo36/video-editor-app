@@ -1294,15 +1294,18 @@ der CSP in `web/next.config.ts` erlauben.
 |---|---|---|
 | `CLEO_MODAL_POLL_S` | 10 | so oft wird auf das Ergebnis gewartet/geprüft |
 | `CLEO_MODAL_DEADLINE_S_BASE` / `_PER_S` / `_PER_GB` / `_MAX` | 240 / 6 / 60 / 3720 | Render-Frist: 240 s + 6 × Videolänge + 60 s pro GB Mezzanine, höchstens 62 min → `render_timeout`. Modal selbst bricht `render_r2` nach 60 min ab, `render_burn_concat` (der Default-Weg) schon nach **30 min** |
-| `CLEO_MODAL_START_TIMEOUT_S` | 120 | Aufruf nach 120 s nicht gestartet → `render_unavailable` (0 = aus) |
+| `CLEO_MODAL_START_TIMEOUT_S` | 120 | Aufruf nach 120 s nicht gestartet → gilt als nicht angenommen (unten; 0 = aus) |
 | `CLEO_MODAL_HEARTBEAT_S` | 300 | Lebenszeichen am Job während langer Renders (0 = aus) |
 | `CLEO_MODAL_TRANSFER_S_MAX` | 3600 | Obergrenze für Upload/Download zu Modal |
 | `CLEO_MODAL_TRANSFER_IDLE_S` | 300 | Download bricht ab, wenn so lange keine Daten kommen |
 | `MODAL_MAX_THROTTLE_WAIT` | 60 | wie lange der Modal-Client bei Drosselung wartet |
 
-Ist das Modal-Budget erschöpft (Spend Limit), schlagen Renders sofort mit
-`render_unavailable` fehl, der Job geht zurück in den Editor, der Nutzer
-kann später erneut rendern. Überwachung und Alarme: `OPERATIONS.md`.
+Nimmt Modal nichts an (Ausgabenlimit, gedrosselt, nicht erreichbar),
+**wartet** ein Export mit der Warteschlange (Abschnitt 11) bis zu 30 min
+(`CLEO_RENDER_HOLD_S`) und läuft dann von selbst weiter. Dauert es länger,
+endet er mit `render_unavailable`: der Job geht zurück in den Editor, der
+Nutzer kann später erneut exportieren. Ohne Warteschlange passiert das
+sofort. Überwachung und Alarme: `OPERATIONS.md`.
 
 ### 9.4 Tagesdeckel, `/status`, API-Doku
 
@@ -1931,9 +1934,11 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_REAPER_GRACE_S` | 200 | nach Übernahme der Führung so lange nichts zurückholen (laufende Worker bekommen eine volle Lease) |
 | `CLEO_PRIORITY_OFFSETS_S` | `{"studio":-120,"pro":-60,"starter":0,"service":600}` | Vorrang als Zeitgutschrift (Kosten-/Lasttests weichen 10 min) |
 | `CLEO_GROQ_ASH_BUDGET` | 160000 | geschätzte Groq-Audio-Sekunden pro Stunde, darüber warten Analysen |
-| `CLEO_PROVIDER_HOLD_S` | 1800 | so lange wartet ein Task auf Groq / Anthropic-Ausgabenlimit / Plattenplatz, dann Fehler + Erstattung (Anthropic: danach ohne LLM-Schritte weiter) |
+| `CLEO_PROVIDER_HOLD_S` | 7200 | so lange wartet eine Analyse, wenn Groq oder Modal nichts annimmt oder die Platte voll ist, dann Fehler + Erstattung. Gezählt ab dem Beginn des Ausfalls (kam das Video später: ab dem Upload); die Zeit in der eigenen Schlange zählt nicht |
+| `CLEO_RENDER_HOLD_S` | 1800 | dasselbe für einen Export, wenn Modal nichts annimmt, dann zurück in den Editor (`render_unavailable`) |
+| `CLEO_LLM_HOLD_S` | 1800 | so lange wartet eine Analyse bei Anthropic-Ausgabenlimit, dann läuft sie ohne LLM-Schritte weiter (mit `processing_warnings`) |
 | `CLEO_LLM_OUTAGE_POLICY` | `hold` | `degrade`: bei Anthropic-Ausgabenlimit sofort ohne LLM-Schritte weiter (mit `processing_warnings`) |
-| `CLEO_PROVIDER_RETRY_MIN_S` | 60 | kürzeste Wartezeit nach einem Provider-Fehler |
+| `CLEO_PROVIDER_RETRY_MIN_S` | 60 | Wartezeit nach dem ersten Provider-Fehler; danach doppelt, höchstens viermal so lang |
 | `DATABASE_DIRECT_URL` | = `DATABASE_URL` | nur falls `DATABASE_URL` über einen Transaction-Pooler geht: direkte URL für den Leader-Lock |
 | `CLEO_FAULT_GROQ_429` | aus | nur Staging/Tests: `1` bzw. `0.2` = jede bzw. jede fünfte Analyse scheitert wie ein Groq-429 |
 
@@ -2039,9 +2044,14 @@ Stopp-Zaun: der Container speichert danach nichts mehr. Das Präfix
 nach Modals Funktions-Timeout + 5 min (wie bei Renders), damit ein
 gerade laufender Upload nichts neu anlegt.
 
-**Fehler:** abgestürzter oder verdrängter Container, Ausgabenlimit, nicht
-gestartet → Infrastruktur-Fehler: neuer Versuch (höchstens
-`CLEO_TASK_MAX_ATTEMPTS`, 3), danach Fehler + Erstattung
+**Fehler:** Nimmt Modal den Aufruf nicht an (Ausgabenlimit, Kontingent,
+gedrosselt, nicht erreichbar, nicht gestartet), **wartet** die Analyse,
+bis Modal wieder annimmt. Das kostet keinen Versuch; nach mehreren
+Absagen fragt immer nur noch ein Aufruf nach (Breaker `modal`). Dauert es
+länger als `CLEO_PROVIDER_HOLD_S` (2 h): Fehler + Erstattung. Ein
+abgestürzter, verdrängter oder stummer Container ist ein
+Infrastruktur-Fehler: neuer Versuch (höchstens `CLEO_TASK_MAX_ATTEMPTS`,
+3), danach Fehler + Erstattung
 (`processing_interrupted`). **Modal-Timeout oder kein Ergebnis innerhalb
 der Frist → sofort Fehler + Erstattung, kein neuer Versuch** (wie der
 lokale Timeout: dasselbe Video liefe wieder hinein; im Task steht
@@ -2104,7 +2114,7 @@ nicht mehr.)
 | Variable | Default | Wirkung |
 |---|---|---|
 | `CLEO_MODAL_ANALYZE_DEADLINE_S_BASE` / `_PER_S` / `_PER_GB` / `_MAX` | 900 / 3 / 120 / 7500 | Wartezeit auf einen Modal-Aufruf: 900 s + 3 × Videolänge + 120 s pro GB Upload, höchstens 2 h 5 min (Modals eigene Grenze für analyze_r2: 2 h); danach Abbruch, Fehler + Erstattung |
-| `CLEO_MODAL_POLL_S`, `CLEO_MODAL_START_TIMEOUT_S` | 10, 120 | wie beim Render (9.3); nicht gestartet nach 120 s und kein Container → neuer Versuch |
+| `CLEO_MODAL_POLL_S`, `CLEO_MODAL_START_TIMEOUT_S` | 10, 120 | wie beim Render (9.3); nicht gestartet nach 120 s und kein Container → nicht angenommen, die Analyse wartet (oben „Fehler“) |
 | `CLEO_MODAL_LIFE_START_S` | 420 | kein Lebenszeichen (kein Fortschritt, kein Herzschlag) so lange nach dem Start des Aufrufs → Versuch abgebrochen (`analyze_unavailable`), neuer Versuch auf frischem Container (0 = aus) |
 | `CLEO_MODAL_LIFE_SILENCE_S` | 180 | der Herzschlag des Containers (alle 20 s, `modal_analyze.ALIVE_EVERY_S`) bleibt so lange aus → Versuch abgebrochen (`analyze_stalled`), neuer Versuch (0 = aus). Vorher wartete ein hängender Aufruf die ganze Frist ab (~18 min bei 1 min Video) und scheiterte ohne zweiten Versuch. Beide Regeln gelten nur, solange der Kanal (Modal Dict `cleocuts-analyze`) antwortet: ist er weg oder nicht lesbar, gilt wie früher nur die Frist |
 | `CLEO_MODAL_STUCK_S` | Hälfte der Frist, mind. 900 | der Container lebt (Herzschlag kommt), aber die Analyse selbst meldet so lange keinen Fortschritt und prüft keinen Abbruch („idle“ im Herzschlag) → hängt, Versuch abgebrochen (`analyze_stalled`), neuer Versuch (0 = aus) |

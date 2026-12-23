@@ -292,6 +292,43 @@ def test_render_r2_missing_mezz_ends_the_render_at_once(client, modal_r2,
     assert "RENDER UNAVAILABLE" not in out
 
 
+class _AtSpawn(dict):
+    """spawn() raises: Modal doesn't take the call."""
+
+
+@pytest.mark.parametrize("plan,refused", [
+    ([_AtSpawn(exc=AuthError("Token missing"))], True),
+    ([_AtSpawn(exc=ConnectionResetError("reset"))] * 2, True),
+    ([RuntimeError("container crashed"),
+      _AtSpawn(exc=ConnectionResetError("reset"))], True),
+    ([AuthError("Token missing")], False),
+    ([RuntimeError("container crashed")] * 2, False),
+    ([_AtSpawn(exc=ConnectionResetError("reset")),
+      RuntimeError("container crashed")], False),
+])
+def test_render_r2_says_whether_modal_took_the_call(modal_r2, monkeypatch,
+                                                    plan, refused):
+    """As the volume path (test_modal_robustness.py)."""
+    real = modal_r2.module.Function.from_name
+
+    def from_name(app, name):
+        fn = real(app, name)
+        spawn = fn.spawn
+
+        def maybe(**kw):
+            if isinstance(modal_r2.plan[0], _AtSpawn):
+                raise modal_r2.plan.pop(0)["exc"]
+            return spawn(**kw)
+        fn.spawn = maybe
+        return fn
+    monkeypatch.setattr(modal_r2.module.Function, "from_name",
+                        staticmethod(from_name))
+    modal_r2.plan[:] = plan
+    with pytest.raises(pipeline.RenderUnavailableError) as ei:
+        _r2_render(None)
+    assert ei.value.refused is refused and modal_r2.plan == []
+
+
 def _r2_render(cancel_check):
     return pipeline._try_modal_render_r2(
         job_id="0123456789ab", gen=1, mezz_key="jobs/0123456789ab/mezz.mp4",

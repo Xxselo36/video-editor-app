@@ -210,16 +210,40 @@ def test_the_monitor_may_ask_with_head(client, keys_ok):
     assert set(paths["/ready"]) == {"get"} and set(paths["/status"]) == {"get"}
 
 
-def test_an_open_breaker_is_an_alert(client, keys_ok, monkeypatch):
+@pytest.mark.parametrize("provider", ["groq", "anthropic", "modal"])
+def test_an_open_breaker_is_an_alert(client, keys_ok, monkeypatch, provider):
     assert _status(client) == []
     monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
     now = time.time()
-    store.tasks.update_breaker("groq", lambda b: taskq.Breaker(
-        provider="groq", open_until=now + 600, opens=1, updated_at=now))
+    store.tasks.update_breaker(provider, lambda b: taskq.Breaker(
+        provider=provider, open_until=now + 600, opens=1, updated_at=now))
     assert _status(client) == ["breaker_open"]
     # half-open (the open time is over, a task probes): no alert
-    store.tasks.update_breaker("groq", lambda b: taskq.Breaker(
-        provider="groq", open_until=now - 1, opens=1, updated_at=now))
+    store.tasks.update_breaker(provider, lambda b: taskq.Breaker(
+        provider=provider, open_until=now - 1, opens=1, updated_at=now))
+    assert _status(client) == []
+
+
+def test_a_provider_that_refuses_one_video_is_an_alert(client, keys_ok,
+                                                      monkeypatch, clock):
+    """One video at night opens no breaker (five failures do), and it
+    waits up to two hours: after ten minutes of refusals the owner hears
+    of it. A success ends that, and so does nobody asking any more."""
+    from backend import leader
+    monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
+    for wait, alerts in ((0, []), (65, []), (125, []), (245, []),
+                         (245, ["breaker_open"])):
+        clock.forward(wait)
+        leader.note_provider_failure(store.tasks, "modal", reason="limit")
+        assert _status(client) == alerts
+    assert store.tasks.breaker("modal").opens == 0
+    clock.forward(599)
+    assert _status(client) == ["breaker_open"]
+    clock.forward(2)
+    assert _status(client) == []
+    leader.note_provider_failure(store.tasks, "modal")
+    assert _status(client) == ["breaker_open"]
+    leader.note_provider_success(store.tasks, "modal")
     assert _status(client) == []
 
 

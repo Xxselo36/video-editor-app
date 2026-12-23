@@ -2960,12 +2960,12 @@ def _analyses_failing(now: float) -> bool:
 
 
 def _breaker_open(now: float) -> bool:
-    """A provider breaker of the task queue is open (Groq, Anthropic's
+    """A provider takes nothing (taskq.Breaker.away: Groq, Anthropic's
     spend limit, Modal): analyses or renders wait or go without."""
     if not taskq.enabled():
         return False
     ts = _tasks()
-    return any(ts.breaker(p).state(now) == "open" for p in taskq.PROVIDERS)
+    return any(ts.breaker(p).away(now) for p in taskq.PROVIDERS)
 
 
 def status_alerts(now: float | None = None) -> list[str]:
@@ -4266,6 +4266,8 @@ class _QueueOps:
                     # Committed: the upload object isn't needed any more.
                     _discard_upload(None, src, media.store_of(job))
             task_leader.note_provider_success(ts, "groq")
+            if r.get("executor") == "modal":
+                task_leader.note_provider_success(ts, "modal")
             if r.get("llm_ok"):
                 task_leader.note_provider_success(ts, "anthropic")
             _after_analysis(t.job_id)
@@ -4274,6 +4276,8 @@ class _QueueOps:
                 "duration_s": round(float(r.get("duration") or 0.0), 3),
                 "test": bool(r.get("test"))})
         if t.kind == "render":
+            if taskq.exports_wait_for_modal():
+                task_leader.note_provider_success(ts, "modal")
             return ("render_done", t.job_id, {
                 "gen": r.get("gen"), "wall_s": _wall_s(t),
                 "work_s": r.get("work_s"), "output_s": r.get("output_s"),

@@ -42,7 +42,8 @@ def queue_on(monkeypatch):
     for k in ("CLEO_MAX_ANALYZE", "CLEO_MAX_RENDER", "CLEO_MAX_QUEUE",
               "CLEO_MAX_ACTIVE_PER_USER", "CLEO_MAX_RUNNING_INGEST",
               "CLEO_MAX_RUNNING_RENDER", "CLEO_GROQ_ASH_BUDGET",
-              "CLEO_PROVIDER_HOLD_S", "CLEO_LLM_OUTAGE_POLICY",
+              "CLEO_PROVIDER_HOLD_S", "CLEO_RENDER_HOLD_S",
+              "CLEO_LLM_HOLD_S", "CLEO_LLM_OUTAGE_POLICY",
               "CLEO_FAULT_GROQ_429", "CLEO_TASK_LEASE_S", "MODAL_TOKEN_ID",
               "CLEO_DISK_FACTOR"):
         monkeypatch.delenv(k, raising=False)
@@ -1098,6 +1099,11 @@ def test_groq_long_retry_after_opens_the_breaker_and_holds(
     # Held: nothing dispatched, positions carry the capacity hint.
     assert leader.dispatch_once()["ingest"] == 0
     assert ts().position(other.id)[1] == "capacity"
+    # The one that was refused is in line again, for its page too: no
+    # longer at the percent its attempt had got to.
+    got = store.get(job.id)
+    assert (got.stage, got.message, got.progress) == ("queued", "queued", 0.0)
+    assert got.queue_position == 1
     # Waiting past the hold → given up, refunded.
     monkeypatch.setenv("CLEO_PROVIDER_HOLD_S", "0")
     leader.reap_once(force=True)
@@ -1183,7 +1189,13 @@ def test_anthropic_spend_limit_holds_then_degrades(leader, analysis,
     assert ts().breaker("anthropic").state(time.time()) == "open"
     assert ts().get(tid).state == "queued"
     assert leader.dispatch_once()["ingest"] == 0     # held (hold policy)
-    monkeypatch.setenv("CLEO_PROVIDER_HOLD_S", "0")  # ... until it's over
+    # Its own hold, half an hour, not the providers' two: this wait ends
+    # with a result.
+    assert (taskq.llm_hold_s(), taskq.provider_hold_s()) == (1800.0, 7200.0)
+    monkeypatch.setenv("CLEO_PROVIDER_HOLD_S", "0")
+    assert leader.dispatch_once()["ingest"] == 0
+    monkeypatch.delenv("CLEO_PROVIDER_HOLD_S")
+    monkeypatch.setenv("CLEO_LLM_HOLD_S", "0")       # ... until it's over
     _settle(leader)
     got = store.get(job.id)
     assert got.status == "awaiting_review"
@@ -1230,6 +1242,238 @@ def test_breaker_math():
     b, opened = taskq.breaker_failure(taskq.Breaker("groq"), now,
                                       retry_after_s=900)
     assert opened and b.open_until == now + 900
+
+
+def test_a_breaker_looks_again_soon():
+    """Open for 1, 2, then 4 minutes, never longer; a provider that names
+    hours (a quota the owner has raised meanwhile) is asked again after a
+    quarter of an hour."""
+    b, now, spans = taskq.Breaker("groq"), 1000.0, []
+    b, opened = taskq.breaker_failure(b, now, retry_after_s=61)
+    assert opened
+    for _ in range(5):
+        now = b.open_until
+        b, opened = taskq.breaker_failure(b, now)
+        assert opened
+        spans.append(b.open_until - now)
+    assert spans == [120, 240, 240, 240, 240]
+    b, _ = taskq.breaker_failure(taskq.Breaker("groq"), now,
+                                 retry_after_s=5 * 3600)
+    assert b.open_until == now + 900
+    assert [taskq.provider_wait_s(n) for n in range(4)] == [0, 0, 0, 0]
+
+
+def test_the_wait_of_a_refused_task(monkeypatch):
+    monkeypatch.delenv("CLEO_PROVIDER_RETRY_MIN_S")
+    assert [taskq.provider_wait_s(n) for n in range(5)] == [
+        60, 120, 240, 240, 240]
+    assert taskq.provider_wait_s(0, 300) == 300
+    assert taskq.provider_wait_s(4, 100) == 240
+    assert taskq.provider_wait_s(0, 5 * 3600) == 900
+
+
+def test_an_outage_begins_with_the_first_failure():
+    """Not with the opening: with a few videos an hour the fifth failure
+    comes long after the first one. A success ends it; failures far apart
+    don't add up."""
+    b = taskq.Breaker("modal")
+    for at in (1000.0, 1100.0, 1200.0, 1300.0):
+        b, opened = taskq.breaker_failure(b, at)
+        assert not opened and b.out_since is None
+    b, opened = taskq.breaker_failure(b, 1400.0)
+    assert opened and b.out_since == 1000.0
+    b, _ = taskq.breaker_failure(b, 1500.0)              # a failed probe
+    assert b.out_since == 1000.0
+    b = taskq.breaker_success(b, 1600.0)
+    assert b.out_since is None
+    for i in range(12):
+        b, opened = taskq.breaker_failure(b, 2000.0 + 121 * i)
+        assert not opened
+    # (a row an earlier version wrote: the time of its last opening)
+    old = taskq.Breaker("groq", open_until=99.0, opens=3, updated_at=40.0)
+    assert old.out_since == 40.0
+
+
+def test_waits_for_a_provider_dont_count_as_attempts(leader):
+    """A task refused three times and then unlucky once waits the first
+    backoff for it, not the last one (its number of attempts is four)."""
+    job, tid = _upload_job()
+    for attempt in (1, 2, 3):
+        ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+        ts().requeue(tid, expect_states=("dispatching",), attempts=attempt,
+                     free=True, provider_wait=True)
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    t = ts().get(tid)
+    assert (t.attempts, t.max_attempts, t.counted) == (4, 6, 1)
+    ts().requeue(tid, expect_states=("dispatching",), attempts=4)
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    assert ts().get(tid).counted == 2
+
+
+def test_a_wait_begins_where_it_is_told_to(leader):
+    """requeue(provider_wait=, wait_since=): the first wait sets when the
+    task began to wait, later ones don't move it; a call that never ran
+    (unstarted) leaves the hour of the Groq budget."""
+    _job, tid = _upload_job()
+    now = time.time()
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    assert ts().groq_window_s(now - 60) == 10
+    ts().requeue(tid, expect_states=("dispatching",), attempts=1, free=True,
+                 provider_wait=True, wait_since=now - 500, unstarted=True)
+    assert ts().get(tid).first_wait_at == pytest.approx(now - 500, abs=0.01)
+    assert ts().groq_window_s(now - 60) == 0
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    ts().requeue(tid, expect_states=("dispatching",), attempts=2, free=True,
+                 provider_wait=True, wait_since=now)
+    t = ts().get(tid)
+    assert t.first_wait_at == pytest.approx(now - 500, abs=0.01)
+    assert ts().groq_window_s(now - 60) == 10
+    assert [h.id for h in ts().held("ingest", now - 400)] == [tid]
+    assert ts().held("ingest", now - 600) == ts().held("render", now) == []
+
+
+def test_the_one_that_asks_is_the_one_refused_least():
+    """queued / claim_for_dispatch (probe=True), and only who may go now
+    (due=True)."""
+    (_, a), (_, b), (_, c) = _upload_job(), _upload_job(), _upload_job()
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[a])
+    ts().requeue(a, expect_states=("dispatching",), attempts=1, free=True,
+                 provider_wait=True)
+    ts().claim_for_dispatch("ingest", 1, "L", 300, "local", ids=[b])
+    ts().requeue(b, expect_states=("dispatching",), attempts=1, free=True,
+                 delay_s=60)
+    assert [t.id for t in ts().queued("ingest")] == [a, b, c]
+    assert [t.id for t in ts().queued("ingest", due=True)] == [a, c]
+    assert [t.id for t in ts().queued("ingest", due=True, probe=True)] == [
+        c, a]
+    [t] = ts().claim_for_dispatch("ingest", 1, "L", 300, "local", probe=True)
+    assert t.id == c
+
+
+def test_the_disk_hold_counts_from_when_the_disk_was_full(leader, clock,
+                                                         monkeypatch):
+    """Two hours in our own line and then no room on the disk for a
+    moment: nobody is given up for that. No room for two hours: they are."""
+    jobs_ = [_upload_job()[0] for _ in range(3)]
+    room = {"n": 0}
+    monkeypatch.setattr(leader.ops, "local_room", lambda tasks: room["n"])
+    clock.forward(3 * 3600)
+    assert leader.dispatch_once()["ingest"] == 0
+    assert leader.reap_once(force=True) == 0
+    clock.forward(7190)
+    leader.dispatch_once()
+    assert leader.reap_once(force=True) == 0
+    clock.forward(20)
+    leader.dispatch_once()
+    assert leader.reap_once(force=True) == 3
+    leader.finalize_once()
+    assert {store.get(j.id).status for j in jobs_} == {"error"}
+    [t] = ts().for_job(jobs_[0].id)
+    assert "server_storage_full" in t.last_error
+
+
+# ── exports and Modal ────────────────────────────────────────────────
+
+
+@pytest.fixture
+def exports_on_modal(monkeypatch):
+    monkeypatch.setenv("MODAL_TOKEN_ID", "tok")
+    monkeypatch.delenv("CLEO_LOCAL_RENDER_FALLBACK", raising=False)
+
+
+def _refused(**kw):
+    raise pipeline.RenderUnavailableError(
+        "ResourceExhaustedError: spend limit", code="render_unavailable",
+        refused=True)
+
+
+def test_an_export_modal_refuses_waits_and_then_goes_back(
+        leader, client, monkeypatch, exports_on_modal):
+    """Modal takes no call: the export stays in line, no attempt spent and
+    no event, the breaker knows. Past its hold it ends as ever: back in
+    review, render_unavailable, once."""
+    monkeypatch.setattr(pipeline, "render_to_keys", _refused)
+    job = _review_job()
+    assert client.post(f"/jobs/{job.id}/render",
+                       json={"subtitles": []}).status_code == 200
+    [task] = ts().for_job(job.id)
+    leader.dispatch_once()
+    assert _wait_for(lambda: ts().get(task.id).state == "failed")
+    leader.finalize_once()
+    t = ts().get(task.id)
+    assert (t.state, t.error_code, t.provider_waits, t.counted) == (
+        "queued", taskq.PROVIDER_MODAL, 1, 1)
+    leader.update_positions(ts())
+    got = store.get(job.id)
+    assert (got.status, got.stage, got.queue_position) == ("processing",
+                                                           "queued", 1)
+    assert ts().breaker("modal").failures == 1
+    assert _events("render_failed") == []
+    monkeypatch.setenv("CLEO_RENDER_HOLD_S", "0")
+    _settle(leader)
+    got = store.get(job.id)
+    assert (got.status, got.message, got.error_code) == (
+        "awaiting_review", "render_failed", "render_unavailable")
+    [ev] = _events("render_failed")
+    assert ev["data"]["code"] == "render_unavailable"
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_no_export_goes_to_a_modal_that_is_away(leader, client, monkeypatch,
+                                                exports_on_modal, fallback):
+    """While the breaker is open the exports wait, and one asks when the
+    open time is over; its success lets the others go. With
+    CLEO_LOCAL_RENDER_FALLBACK=1 this box makes them: nobody waits."""
+    if fallback:
+        monkeypatch.setenv("CLEO_LOCAL_RENDER_FALLBACK", "1")
+    go = threading.Event()
+
+    def render(**kw):
+        assert go.wait(20)
+        return _ok_render(**kw)
+    monkeypatch.setattr(pipeline, "render_to_keys", render)
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        "modal", open_until=time.time() + 60, opens=1,
+        window_start=time.time(), updated_at=time.time()))
+    for _ in range(3):
+        client.post(f"/jobs/{_review_job().id}/render", json={"subtitles": []})
+    if fallback:
+        assert leader.dispatch_once()["render"] == 3
+        go.set()
+        return _settle(leader)
+    assert leader.dispatch_once()["render"] == 0
+    assert ts().position(store.list_all()[0].id)[1] == "capacity"
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        **{**b.__dict__, "open_until": time.time() - 1}))
+    assert leader.dispatch_once()["render"] == 1
+    assert leader.dispatch_once()["render"] == 0        # it still asks
+    go.set()
+    assert _wait_for(lambda: ts().unfinalized())
+    leader.finalize_once()
+    assert ts().breaker("modal").state(time.time()) == "closed"
+    assert leader.dispatch_once()["render"] == 2
+    _settle(leader)
+    assert {j.status for j in store.list_all()} == {"done"}
+
+
+def test_an_analysis_made_here_does_not_ask_modal(leader, analysis,
+                                                  monkeypatch,
+                                                  exports_on_modal):
+    """The open time is over: the first call to Modal finds out whether it
+    is back. An analysis on this box says nothing about that, however long
+    it takes, so the export goes at once."""
+    monkeypatch.setattr(pipeline, "render_to_keys", _ok_render)
+    analysis["gate"] = threading.Event()
+    ts().update_breaker("modal", lambda b: taskq.Breaker(
+        "modal", open_until=time.time() - 1, opens=1,
+        window_start=time.time() - 60, updated_at=time.time() - 60))
+    _upload_job()
+    job = _review_job()
+    ts().enqueue(job.id, "render", {"v": V, "gen": 1},
+                 job_change=dict(status="processing", message="queued"))
+    assert leader.dispatch_once() == {"ingest": 1, "render": 1}
+    analysis["gate"].set()
+    _settle(leader)
 
 
 def test_llm_classification():

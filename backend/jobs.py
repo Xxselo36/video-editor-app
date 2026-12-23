@@ -2113,15 +2113,19 @@ class SqliteTaskStore:
             "'cancelled') AND coalesce(finished_at, updated_at) > ?)) "
             "ORDER BY id", [now, settled_since])
 
-    def queued(self, kind: str | None = None, limit: int | None = None
-               ) -> list[taskq.Task]:
-        """Queued tasks in dispatch order (per kind: sort_at, id)."""
+    def queued(self, kind: str | None = None, limit: int | None = None,
+               due: bool = False, probe: bool = False) -> list[taskq.Task]:
+        """Queued tasks in dispatch order (per kind: taskq.dispatch_order);
+        `due`: only those that may go now (run_after)."""
         sql = "SELECT * FROM tasks WHERE state = 'queued'"
         args: list[Any] = []
         if kind is not None:
             sql += " AND kind = ?"
             args.append(kind)
-        sql += " ORDER BY kind, sort_at, id"
+        if due:
+            sql += " AND run_after <= ?"
+            args.append(time.time())
+        sql += " ORDER BY kind, " + taskq.dispatch_order(probe)
         if limit is not None:
             sql += " LIMIT ?"
             args.append(int(limit))
@@ -2130,10 +2134,11 @@ class SqliteTaskStore:
     def claim_for_dispatch(self, kind: str, limit: int, leader_id: str,
                            lease_s: float, executor: str, *,
                            created_before: float | None = None,
-                           ids: list[int] | None = None
+                           ids: list[int] | None = None, probe: bool = False
                            ) -> list[taskq.Task]:
         """Take up to `limit` queued tasks of `kind` that are due, in
-        order (only those of `ids`, when given): state dispatching,
+        order (only those of `ids`, when given; `probe`: as queued()):
+        state dispatching,
         attempts + 1 (the fencing token), a start lease of lease_s;
         ingest tasks count against the Groq window from now
         (started_at)."""
@@ -2150,7 +2155,7 @@ class SqliteTaskStore:
             if ids is not None:
                 sql += f" AND id IN ({','.join('?' for _ in ids)})"
                 args += [int(i) for i in ids]
-            sql += " ORDER BY sort_at, id LIMIT ?"
+            sql += f" ORDER BY {taskq.dispatch_order(probe)} LIMIT ?"
             args.append(int(limit))
             ids = [r[0] for r in conn.execute(sql, args).fetchall()]
             for task_id in ids:
@@ -2168,6 +2173,13 @@ class SqliteTaskStore:
                 f"SELECT * FROM tasks WHERE id IN ({marks}) "
                 "ORDER BY sort_at, id", ids).fetchall()
         return [taskq.task_from_row(dict(r)) for r in rows]
+
+    def under_way(self, task_id: int, attempt: int) -> bool:
+        """This attempt was handed out and its outcome isn't settled yet."""
+        return self._one(
+            "SELECT 1 FROM tasks WHERE id = ? AND attempts = ? AND "
+            "state <> 'queued' AND finalized_at IS NULL",
+            (task_id, attempt)) is not None
 
     def mark_spawned(self, task_id: int, attempt: int, call_id: str) -> bool:
         with self._tx() as conn:
@@ -2290,7 +2302,9 @@ class SqliteTaskStore:
 
     def requeue(self, task_id: int, *, expect_states: tuple[str, ...],
                 attempts: int, delay_s: float = 0.0, free: bool = False,
-                provider_wait: bool = False, error_code: str | None = None,
+                provider_wait: bool = False,
+                wait_since: float | None = None, unstarted: bool = False,
+                error_code: str | None = None,
                 last_error: str | None = None,
                 expired_before: float | None = None,
                 dead: bool = False) -> str | None:
@@ -2302,8 +2316,11 @@ class SqliteTaskStore:
         with dead=True (error_code / last_error as given). `free`: the
         attempt doesn't count (max_attempts + 1: a provider wait, a
         spawn that never ran, a shutdown); `provider_wait` also counts
-        the wait. Never lowers attempts (the fencing token). Returns
-        "queued", "dead" or None (changed meanwhile)."""
+        the wait, the first one as begun at `wait_since` (default now);
+        `unstarted`: its work never began, so it no longer
+        counts against the Groq window (groq_window_s). Never lowers
+        attempts (the fencing token). Returns "queued", "dead" or None
+        (changed meanwhile)."""
         now = time.time()
         with self._tx() as conn:
             row = conn.execute("SELECT * FROM tasks WHERE id = ?",
@@ -2337,6 +2354,7 @@ class SqliteTaskStore:
                     "provider_waits = provider_waits + ?, "
                     "first_wait_at = CASE WHEN ? THEN coalesce("
                     "first_wait_at, ?) ELSE first_wait_at END, "
+                    "started_at = CASE WHEN ? THEN NULL ELSE started_at END, "
                     "locked_by = NULL, locked_until = NULL, "
                     "heartbeat_at = NULL, modal_call_id = NULL, "
                     "finished_at = NULL, result = NULL, error_code = ?, "
@@ -2344,7 +2362,9 @@ class SqliteTaskStore:
                     "WHERE id = ?",
                     (now + max(0.0, delay_s), 1 if free else 0,
                      1 if provider_wait else 0, 1 if provider_wait else 0,
-                     now, code, (text or "")[:2000] or None, now, task_id))
+                     now if wait_since is None else wait_since,
+                     1 if unstarted else 0, code,
+                     (text or "")[:2000] or None, now, task_id))
                 new_state = "queued"
         if new_state == "queued":
             self.notify(t.kind)
@@ -2352,30 +2372,13 @@ class SqliteTaskStore:
             taskq.wake_finalizer()
         return new_state
 
-    def expire_held(self, kind: str, older_than: float, error_code: str,
-                    message: str) -> list[taskq.Task]:
-        """Queued tasks of `kind` waiting since before `older_than`
-        (their first provider wait, else their creation) → dead."""
-        now = time.time()
-        with self._tx() as conn:
-            rows = conn.execute(
-                "SELECT id FROM tasks WHERE state = 'queued' AND kind = ? "
-                "AND coalesce(first_wait_at, created_at) < ?",
-                (kind, older_than)).fetchall()
-            ids = [r[0] for r in rows]
-            for task_id in ids:
-                conn.execute(
-                    "UPDATE tasks SET state = 'dead', finished_at = ?, "
-                    "error_code = ?, last_error = ?, retryable = 0, "
-                    "updated_at = ? WHERE id = ? AND state = 'queued'",
-                    (now, error_code, message[:2000], now, task_id))
-            if not ids:
-                return []
-            marks = ",".join("?" for _ in ids)
-            out = conn.execute(f"SELECT * FROM tasks WHERE id IN ({marks})",
-                               ids).fetchall()
-        taskq.wake_finalizer()
-        return [taskq.task_from_row(dict(r)) for r in out]
+    def held(self, kind: str, older_than: float) -> list[taskq.Task]:
+        """Queued tasks of `kind` waiting since before `older_than`: since
+        a provider first refused them, else since their upload."""
+        return self._tasks(
+            "SELECT * FROM tasks WHERE state = 'queued' AND kind = ? AND "
+            "coalesce(first_wait_at, created_at) < ? ORDER BY id",
+            (kind, older_than))
 
     def unfinalized(self, limit: int = 50) -> list[taskq.Task]:
         """Terminal tasks the finalizer hasn't settled, oldest first."""

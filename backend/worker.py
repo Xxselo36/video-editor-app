@@ -715,7 +715,7 @@ def llm_degraded(ctx: Attempt, render: bool = False) -> bool:
     """Leave the LLM steps out? While the `anthropic` breaker is open: a
     render always (hooks and captions are optional); an analysis with
     CLEO_LLM_OUTAGE_POLICY=degrade, or once it waited past
-    CLEO_PROVIDER_HOLD_S. Half-open: the attempt probes normally."""
+    CLEO_LLM_HOLD_S. Half-open: the attempt probes normally."""
     if (ctx.task.payload or {}).get("degraded_llm"):
         return True
     try:
@@ -727,7 +727,7 @@ def llm_degraded(ctx: Attempt, render: bool = False) -> bool:
         return False
     if render or taskq.llm_outage_policy() == "degrade":
         return True
-    return now - ctx.task.created_at > taskq.provider_hold_s()
+    return now - ctx.task.created_at > taskq.llm_hold_s()
 
 
 def _fault_groq() -> None:
@@ -984,6 +984,13 @@ def _ingest_failure(ctx: Attempt, exc: BaseException,
         result.update(refund=True)
         return ctx.fail(taskq.TIMEOUT, msg, False, result)
     if type(exc).__name__ == "ModalIngestError" and getattr(
+            exc, "refused", False):
+        # Modal didn't take the call: the next video would meet the same
+        # wall. This one waits, no attempt spent, and the breaker keeps
+        # the others back (leader._provider_wait).
+        result.update(refund=True, infra=True)
+        return ctx.fail(taskq.PROVIDER_MODAL, msg, True, result)
+    if type(exc).__name__ == "ModalIngestError" and getattr(
             exc, "missing", False):
         # analyze_r2 isn't deployed: not the job's failure — back to the
         # queue for free; the dispatcher runs it here meanwhile
@@ -1002,8 +1009,8 @@ def _ingest_failure(ctx: Attempt, exc: BaseException,
         result.update(refund=True, infra=True)
         return ctx.fail(taskq.TIMEOUT, msg, False, result)
     if type(exc).__name__ == "ModalIngestError":
-        # Modal didn't deliver (a crashed or preempted container, spend
-        # limit, not started): ours — another attempt, then failed and
+        # Modal took the call and didn't deliver (a crashed, preempted or
+        # silent container): ours — another attempt, then failed and
         # refunded by the finalizer.
         _capture(exc, job_id=job_id, phase="analyze")
         result.update(refund=True, infra=True)
@@ -1101,13 +1108,18 @@ def _analyze_remote(ctx: Attempt, job: Any, source_key: str, where: str,
     def spawned(call_id: str) -> None:
         ctx.ts.mark_spawned(t.id, t.attempts, call_id)
 
+    def started() -> None:
+        # Who waits for Modal need not wait for the end of this one.
+        from backend.leader import note_provider_success
+        note_provider_success(ctx.ts, "modal")
+
     out = em.analyze(
         job_id=job.id, source_key=source_key, settings=settings,
         token=_modal_analyze().attempt_token(t.id, t.attempts),
         degraded=degraded, seconds=seconds,
         size=_to_float(payload.get("size")) or None,
         progress=progress, cancel_check=ctx.cancelled, gate=gate,
-        on_spawned=spawned)
+        on_spawned=spawned, on_started=started)
     costs.merge(out.get("usage") or {})
     _merge_observer(obs, out.get("obs"))
     if isinstance(out.get("error"), dict):
@@ -1431,6 +1443,12 @@ def _render_failure(ctx: Attempt, exc: BaseException, gen: int,
          f"{errors.failure_frames(exc)}")
     result = {"job_code": job_code, "error": str(exc)[:500], "gen": gen,
               "out_prefix": out_prefix, "where": where}
+    if (type(exc).__name__ == "RenderUnavailableError"
+            and getattr(exc, "refused", False)):
+        # Modal didn't take the call: the export waits for it, up to
+        # CLEO_RENDER_HOLD_S (leader._provider_wait), then it ends as
+        # below: back in review, render_unavailable.
+        return ctx.fail(taskq.PROVIDER_MODAL, str(exc), True, result)
     if type(exc).__name__ == "RenderUnavailableError":
         _capture(exc, job_id=t.job_id, phase="render")
         code = (taskq.RENDER_TIMEOUT if job_code == "render_timeout"

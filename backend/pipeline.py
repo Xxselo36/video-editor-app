@@ -3202,11 +3202,15 @@ class RenderUnavailableError(RuntimeError):
     and stores str(e) as the job's error — so with a `code` the text
     starts with it: "render_unavailable: …" (Modal can't run renders
     now: spend limit, quota, credentials, not deployed, nothing
-    scheduled) or "render_timeout: …" (no result in time)."""
+    scheduled) or "render_timeout: …" (no result in time). `refused`:
+    Modal didn't take the last call (modal_refused), so with the task
+    queue the export waits for it instead of failing."""
 
-    def __init__(self, message: str, code: str | None = None) -> None:
+    def __init__(self, message: str, code: str | None = None,
+                 refused: bool = False) -> None:
         super().__init__(f"{code}: {message}" if code else message)
         self.code = code
+        self.refused = refused
 
 
 def _env_flag(name: str) -> bool | None:
@@ -3270,6 +3274,29 @@ def longest_render_s() -> float:
 # downloading, where it is just a missing output file.
 _MODAL_UNAVAILABLE = frozenset(
     {"ResourceExhaustedError", "AuthError", "PermissionDeniedError"})
+# Modal's API can't be reached or doesn't answer, after the client's own
+# three retries (modal/_utils/grpc_utils.py): its ConnectionError, a gRPC
+# status UNAVAILABLE / DEADLINE_EXCEEDED (ServiceError) or INTERNAL, a
+# connection cut mid-request.
+_MODAL_AWAY = frozenset({"ConnectionError", "ServiceError", "InternalError",
+                         "StreamTerminatedError"})
+
+
+def modal_refused(exc: BaseException, called: bool) -> bool:
+    """Did Modal not take the call? Then nothing ran, nothing is billed and
+    every other video meets the same wall: no failure of this one, it
+    waits for free (taskq.PROVIDER_MODAL). `called`: spawn() returned a
+    call. Strict on purpose: a call that did run (a crashed or silent
+    container, a timeout, the work's own error) costs an attempt or is
+    final, or a video that kills every container would be tried for hours;
+    so does one we asked for wrongly (its arguments, not deployed)."""
+    if getattr(exc, "started", None) is False:
+        return True         # waited for, and never started
+    return not called and (
+        type(exc).__name__ in _MODAL_UNAVAILABLE | _MODAL_AWAY
+        or isinstance(exc, (ConnectionError, TimeoutError)))
+
+
 # modal's client retries a throttled RPC (RESOURCE_EXHAUSTED with a
 # server retry policy) for as long as the server keeps throttling: its
 # `max_throttle_wait` config defaults to None = no limit, and neither
@@ -3366,6 +3393,17 @@ def _modal_alert(code: str, reason: str) -> None:
     line = f"[modal] {title} — {reason}"
     print(line, flush=True)
     _log.error(line)
+
+
+def _out_of_attempts(attempt: int, last_exc: BaseException | None,
+                     refused: bool) -> RenderUnavailableError:
+    """The end of a render whose attempts all failed; loud when Modal
+    can't be reached (the owner hears of an outage from the log)."""
+    reason = (f"Modal render failed after {attempt} attempt(s): "
+              f"{type(last_exc).__name__}: {last_exc}")
+    if refused:
+        _modal_alert("render_unavailable", reason)
+    return RenderUnavailableError(reason, refused=refused)
 
 
 def _is_poll_timeout(exc: BaseException) -> bool:
@@ -3708,6 +3746,7 @@ def _try_modal_render(
     touched = False     # something may be in /<job_id> on the volume
     abandoned = False   # a call that may still write there wasn't cancelled
     last_exc: BaseException | None = None
+    refused = False
     attempt = 0
     with _MODAL_LOCK:
         _MODAL_ACTIVE.add(job_id)
@@ -3715,6 +3754,7 @@ def _try_modal_render(
     try:
         for attempt in range(1, attempts + 1):
             phase = "upload"
+            call = None
             try:
                 if vol is None:
                     vol = modal.Volume.from_name(_MODAL_VOLUME)
@@ -3755,7 +3795,6 @@ def _try_modal_render(
                 fn = modal.Function.from_name(
                     "cleocuts-render", "render_burn_concat")
                 _modal_t0 = time.monotonic()
-                call = None
                 billed = True
                 try:
                     # spawn + get (not remote): a failed attempt's call can
@@ -3804,6 +3843,7 @@ def _try_modal_render(
                 raise   # cancelled by the user: no retry, no alert
             except Exception as e:
                 last_exc = e
+                refused = modal_refused(e, call is not None)
                 costs.record_event("modal_failed")
                 print(f"[modal] render attempt {attempt}/{attempts} failed: "
                       + errors.failure_summary(
@@ -3813,7 +3853,8 @@ def _try_modal_render(
                 if verdict is not None:
                     code, reason = verdict
                     _modal_alert(code, reason)
-                    raise RenderUnavailableError(reason, code=code) from e
+                    raise RenderUnavailableError(reason, code=code,
+                                                 refused=refused) from e
                 if attempt >= attempts:
                     break
                 delay = delays[attempt - 1]
@@ -3827,10 +3868,7 @@ def _try_modal_render(
                     step = min(1.0, delay - waited)
                     time.sleep(step)
                     waited += step
-        raise RenderUnavailableError(
-            f"Modal render failed after {attempt} attempt(s): "
-            f"{type(last_exc).__name__}: {last_exc}"
-        ) from last_exc
+        raise _out_of_attempts(attempt, last_exc, refused) from last_exc
     finally:
         # Drop this job's files from the volume so it doesn't accumulate
         # — after failures too, not only on success. Non-fatal: what
@@ -4850,9 +4888,11 @@ def _try_modal_render_r2(
     attempts = len(delays) + 1
     deadline_s = _modal_deadline_s(segments, mezz_bytes)
     last_exc: BaseException | None = None
+    refused = False
     attempt = 0
     for attempt in range(1, attempts + 1):
         phase = "render"
+        call = None
         try:
             _stage(errors.stage_message(
                 "render.encode", f"Rendering {len(segments)} clip(s) on Modal…",
@@ -4863,7 +4903,6 @@ def _try_modal_render_r2(
                 raise InterruptedError("Cancelled")
             fn = modal.Function.from_name("cleocuts-render", "render_r2")
             t0 = time.monotonic()
-            call = None
             billed = True
             try:
                 call = fn.spawn(
@@ -4921,6 +4960,7 @@ def _try_modal_render_r2(
                       flush=True)
                 raise
             last_exc = e
+            refused = modal_refused(e, call is not None)
             costs.record_event("modal_failed")
             print(f"[modal] render attempt {attempt}/{attempts} failed: "
                   + errors.failure_summary(e, code=errors.render_error_code(e))
@@ -4929,7 +4969,8 @@ def _try_modal_render_r2(
             if verdict is not None:
                 code, reason = verdict
                 _modal_alert(code, reason)
-                raise RenderUnavailableError(reason, code=code) from e
+                raise RenderUnavailableError(reason, code=code,
+                                             refused=refused) from e
             if attempt >= attempts:
                 break
             delay = delays[attempt - 1]
@@ -4943,6 +4984,4 @@ def _try_modal_render_r2(
                 step = min(1.0, delay - waited)
                 time.sleep(step)
                 waited += step
-    raise RenderUnavailableError(
-        f"Modal render failed after {attempt} attempt(s): "
-        f"{type(last_exc).__name__}: {last_exc}") from last_exc
+    raise _out_of_attempts(attempt, last_exc, refused) from last_exc

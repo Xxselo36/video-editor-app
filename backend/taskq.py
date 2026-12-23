@@ -100,6 +100,15 @@ def running_limit(kind: str) -> int:
     return max(1, value)
 
 
+def exports_wait_for_modal() -> bool:
+    """Exports are made on Modal and nowhere else: while it takes nothing
+    they wait. With CLEO_LOCAL_RENDER_FALLBACK=1 this box makes them then
+    (pipeline.local_render_fallback_enabled)."""
+    return bool(_env("MODAL_TOKEN_ID")) and _env(
+        "CLEO_LOCAL_RENDER_FALLBACK").lower() not in ("1", "true", "yes",
+                                                      "on")
+
+
 def local_running_limit(kind: str) -> int:
     """With the Modal executor: how many tasks of `kind` that can't go
     to Modal (a legacy upload file, analyze_r2 not deployed) may run on
@@ -194,9 +203,30 @@ def reaper_grace_s() -> float:
 
 
 def provider_hold_s() -> float:
-    """CLEO_PROVIDER_HOLD_S (1800): longest a task waits for a provider
-    (Groq, Anthropic's spend limit, local disk) before it is given up."""
-    return max(0.0, _float("CLEO_PROVIDER_HOLD_S", 1800.0))
+    """CLEO_PROVIDER_HOLD_S (7200): longest an analysis waits for a
+    provider (Groq, Modal, the local disk) before it is given up and its
+    minutes go back. Counted from when the outage began or the task began
+    to wait, whichever is later (Leader._expire_held): the time it stood
+    in our own line is not the provider's fault."""
+    return max(0.0, _float("CLEO_PROVIDER_HOLD_S", 7200.0))
+
+
+def render_hold_s() -> float:
+    """CLEO_RENDER_HOLD_S (1800): the same for an export while Modal takes
+    nothing; then the project goes back to review."""
+    return max(0.0, _float("CLEO_RENDER_HOLD_S", 1800.0))
+
+
+def hold_s(kind: str) -> float:
+    """How long a task of `kind` waits for a provider."""
+    return render_hold_s() if kind == "render" else provider_hold_s()
+
+
+def llm_hold_s() -> float:
+    """CLEO_LLM_HOLD_S (1800): how long an analysis waits for Anthropic's
+    spend limit to lift before it goes on without the LLM steps. Not the
+    providers' hold: this wait ends with a result."""
+    return max(0.0, _float("CLEO_LLM_HOLD_S", 1800.0))
 
 
 def provider_retry_min_s() -> float:
@@ -205,15 +235,18 @@ def provider_retry_min_s() -> float:
     return max(0.0, _float("CLEO_PROVIDER_RETRY_MIN_S", 60.0))
 
 
-def render_hold_s() -> float:
-    """CLEO_RENDER_HOLD_S (600): longest a render waits while the Modal
-    breaker is open (modal executor only)."""
-    return max(0.0, _float("CLEO_RENDER_HOLD_S", 600.0))
+def provider_wait_s(waits: int, retry_after_s: float | None = None) -> float:
+    """The wait of a task a provider refused, after `waits` earlier ones:
+    1, 2, then 4 minutes, as its breaker's open times (a lone video never
+    opens one, and each look at Groq pays for a container that gets as
+    far), or as long as the provider asks for."""
+    own = provider_retry_min_s() * 2 ** min(max(0, waits), BREAKER_MAX_EXP)
+    return max(own, min(float(retry_after_s or 0.0), RETRY_AFTER_MAX_S))
 
 
 def llm_outage_policy() -> str:
     """CLEO_LLM_OUTAGE_POLICY: `hold` (default) — analyses wait for
-    Anthropic's spend limit to lift, up to CLEO_PROVIDER_HOLD_S, then
+    Anthropic's spend limit to lift, up to CLEO_LLM_HOLD_S, then
     run without the LLM steps; `degrade` — run without them at once."""
     value = _env("CLEO_LLM_OUTAGE_POLICY").lower()
     return value if value in ("hold", "degrade") else "hold"
@@ -318,8 +351,23 @@ class Task:
     def active(self) -> bool:
         return self.state in ACTIVE_STATES
 
+    @property
+    def counted(self) -> int:
+        """Its attempts without the free ones (a provider's refusal, a
+        shutdown): each of those raised max_attempts by one."""
+        free = max(0, self.max_attempts - max_attempts())
+        return max(1, self.attempts - free)
+
 
 TASK_COLUMNS = tuple(f.name for f in fields(Task))
+
+
+def dispatch_order(probe: bool = False) -> str:
+    """ORDER BY of the queued tasks of a kind: by upload time (sort_at).
+    `probe`: the one that finds out whether a provider is back is one it
+    refused least, or a video it never takes would ask again and again
+    and keep everybody waiting."""
+    return "provider_waits, sort_at, id" if probe else "sort_at, id"
 
 
 def _json(value: Any, default: Any) -> Any:
@@ -374,6 +422,11 @@ CONTENT_NO_AUDIO = "content:no_audio"
 REFUSED = "refused"                  # refused:<code> — the length gate
 PROVIDER_GROQ = "provider:groq"
 PROVIDER_ANTHROPIC = "provider:anthropic_spend"
+# Modal didn't take the call: it never started and nothing is billed
+# (spend limit, quota, credentials, throttled, its API unreachable:
+# pipeline.modal_refused). A call that did run, however it ended, is
+# INFRA (counted) or final.
+PROVIDER_MODAL = "provider:modal"
 TIMEOUT = "timeout"                  # the same input hits it again
 INTERRUPTED = "interrupted"          # fenced out, cancelled, shut down
 INFRA = "infra"                      # ours: OSError, R2 / DB, ffmpeg
@@ -389,7 +442,7 @@ RENDER_TIMEOUT = "render_timeout"
 
 RETRYABLE_CODES = frozenset({INFRA, INTERRUPTED, SCHEMA_BEHIND,
                              PROTOCOL_MISMATCH, PROVIDER_GROQ,
-                             PROVIDER_ANTHROPIC})
+                             PROVIDER_ANTHROPIC, PROVIDER_MODAL})
 
 
 def is_provider(code: str | None) -> bool:
@@ -401,7 +454,9 @@ def is_provider(code: str | None) -> bool:
 
 @dataclass
 class Breaker:
-    """One provider_state row."""
+    """One provider_state row. `failures`: those since the last opening or
+    success, `window_start`: the first one since the provider last served
+    a task."""
     provider: str
     open_until: float | None = None
     reason: str | None = None
@@ -409,6 +464,21 @@ class Breaker:
     window_start: float | None = None
     opens: int = 0
     updated_at: float = 0.0
+
+    @property
+    def out_since(self) -> float | None:
+        """Since when the provider has been away: its first failure after
+        the last task it served, not the opening (with few videos that
+        comes much later). None while it isn't."""
+        return (self.window_start or self.updated_at) if self.opens else None
+
+    def away(self, now: float) -> bool:
+        """For the owner (GET /status): it is open, or whoever asked in
+        REFUSING_S and more was refused. One video at night opens no
+        breaker, and waits for hours all the same."""
+        since = self.window_start or self.updated_at
+        return self.state(now) == "open" or (
+            self.updated_at - since >= REFUSING_S > now - self.updated_at)
 
     def state(self, now: float) -> str:
         """closed / open / half_open. Half-open: the open period is over
@@ -423,7 +493,14 @@ class Breaker:
 BREAKER_WINDOW_S = 120.0
 BREAKER_THRESHOLD = 5
 BREAKER_BASE_S = 60.0
-BREAKER_MAX_EXP = 4
+# Open for 1, 2, then 4 minutes at a time: whoever waits must not wait
+# much longer than the provider is away.
+BREAKER_MAX_EXP = 2
+# A provider that names a longer time (Groq's quotas) is asked again after
+# this at the latest: once the owner has raised a limit there, the time it
+# named says nothing any more.
+RETRY_AFTER_MAX_S = 900.0
+REFUSING_S = 600.0
 
 
 def breaker_failure(b: Breaker, now: float, *,
@@ -433,21 +510,23 @@ def breaker_failure(b: Breaker, now: float, *,
     """Count one failure; returns (new state, opened now). Opens when
     `open_for_s` is given (a spend limit: that long), the provider asked
     for more than a minute (retry_after_s > 60 — Groq's hourly audio
-    quota), BREAKER_THRESHOLD failures fell into BREAKER_WINDOW_S, or a
-    half-open probe failed. Open for max(retry_after, 60 s × 2^opens),
-    so repeated opens back off up to 16 min."""
+    quota), BREAKER_THRESHOLD failures came without a success and no more
+    than BREAKER_WINDOW_S apart, or a half-open probe failed. Open for
+    max(retry_after, 60 s × 2^opens): repeated opens back off up to 4 min,
+    a retry-after counts up to RETRY_AFTER_MAX_S."""
     b = Breaker(**{f.name: getattr(b, f.name) for f in fields(Breaker)})
-    half_open = b.state(now) == "half_open"
-    if b.window_start is None or now - b.window_start > BREAKER_WINDOW_S:
-        b.window_start, b.failures = now, 0
+    state = b.state(now)
+    if state == "closed" and now - b.updated_at > BREAKER_WINDOW_S:
+        b.failures = 0
+    b.window_start = b.window_start or now
     b.failures += 1
     b.updated_at = now
-    wait = float(retry_after_s or 0.0)
-    should = (open_for_s is not None or wait > 60.0 or half_open
+    wait = min(float(retry_after_s or 0.0), RETRY_AFTER_MAX_S)
+    should = (open_for_s is not None or wait > 60.0 or state == "half_open"
               or b.failures >= BREAKER_THRESHOLD)
     if not should:
         return b, False
-    if b.state(now) == "open" and open_for_s is None and wait <= 60.0:
+    if state == "open" and open_for_s is None and wait <= 60.0:
         return b, False  # already open: nothing to extend
     if open_for_s is not None:
         duration = float(open_for_s)
@@ -457,7 +536,6 @@ def breaker_failure(b: Breaker, now: float, *,
     b.open_until = max(b.open_until or 0.0, now + duration)
     b.opens += 1
     b.failures = 0
-    b.window_start = now
     b.reason = (reason or b.reason or "")[:500]
     return b, True
 
