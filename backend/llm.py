@@ -445,7 +445,7 @@ def _salvage_corrections(text: str) -> list[Any]:
 
 # A line the model reads: a sentence, or this many words of a longer one.
 _LINE_WORDS = 20
-_LINE_END = re.compile(r"[.!?…]+[\"'»«“”‘’)\]]*$")
+_LINE_END = re.compile(r"[.!?…。！？]+[\"'»«“”‘’)\]]*$")
 _COMMANDS = ("start", "cut", "keep", "finish", "stop", "go")
 
 

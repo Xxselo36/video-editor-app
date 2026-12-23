@@ -252,7 +252,7 @@ iPhone Safari → `https://cleo.video` → fertig:
 | Vercel Hobby | $0 |
 | Cloudflare Domain | ~$1 (jährlich abgerechnet) |
 | Cloudflare DNS | $0 |
-| Anthropic API (~100 Videos) | ~$0.40 |
+| Anthropic API (~100 Videos zu 10 Minuten) | ~$3 |
 | **Total** | **~$10-15** |
 
 Für **Test-Phase mit <50 Usern** völlig safe.

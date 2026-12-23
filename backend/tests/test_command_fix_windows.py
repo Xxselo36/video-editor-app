@@ -608,6 +608,8 @@ def test_a_sentence_is_a_line_with_the_place_of_its_first_word():
         "105: Heute, sagte er „los.“",
         "109: und ging " + " ".join(f"w{k}" for k in range(18)),
         "129: " + " ".join(f"w{k}" for k in range(18, 25))]
+    assert llm._command_lines(_tokens("今日は 晴れ です。 クレオ カット。")) == (
+        "0: 今日は 晴れ です。\n3: クレオ カット。")
     # every word is there once, in order
     assert [(t["i"], t["w"]) for t in _read(llm._command_lines(
         _tokens(text, 100)))] == [(t["i"], t["w"]) for t in _tokens(text, 100)]
