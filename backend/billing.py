@@ -516,7 +516,7 @@ def _sub_status(sub: dict[str, Any]) -> tuple[Any, float | None,
         if sub.get("cancel_at_period_end") or cancel_at:
             return "cancelled", renews, cancel_at or period_end or renews
         return ("on_trial" if st == "trialing" else "active"), renews, None
-    if st in ("past_due", "unpaid", "paused"):
+    if st in contracts.UNPAID:
         return st, period_end, None
     if st == "incomplete":
         return "unpaid", period_end, None
@@ -714,6 +714,19 @@ def refresh_period(sub_id: str, timeout: float = 15.0) -> None:
     _give_back(accounts._tx(lambda conn: _month_tx(conn, sub_id, facts)))
 
 
+def heard_all(contract: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A contract as it is, its month asked of Stripe when it is over by our
+    books: the next one can be paid, and the event about it late or lost.
+    Whoever ends, changes or undoes something about a contract asks this
+    before deciding, or the month somebody has just paid is taken for an
+    unpaid one. Raises BillingProviderError while Stripe doesn't answer."""
+    if (contract is None or contract["ended_at"] is not None
+            or (contract["period_end"] or 0) > time.time()):
+        return contract
+    refresh_period(contract["subscription_id"])
+    return contracts.contract_get(contract["subscription_id"])
+
+
 def _month_tx(conn: Any, sub_id: str, facts: InvoiceFacts) -> str | None:
     """contracts.paid_month_tx with what a paid invoice says. Money that
     came after a declared end has to go back: written down in the same
@@ -747,6 +760,10 @@ def _period_stale(sub: dict[str, Any], now: float) -> bool:
     return not start or accounts.add_months(start, 1) <= now
 
 
+# Somebody whose payment is open and who opens the app has probably just made
+# up for it: read again this soon, not after _REFRESH_EVERY_S.
+_REFRESH_UNPAID_S = 20
+
 _refresh_lock = threading.Lock()
 _refresh_tried: dict[str, float] = {}  # subscription id → last attempt
 _REFRESH_OUTAGE = "*"  # key in _refresh_tried: Stripe last found unreachable
@@ -754,13 +771,15 @@ _REFRESH_OUTAGE = "*"  # key in _refresh_tried: Stripe last found unreachable
 
 def refresh_user(user_id: str, now: float | None = None) -> None:
     """Re-read a user's subscriptions from Stripe when the local copy
-    looks stale (renewal/end date passed, or last sync > 1 h) — covers
-    lost webhooks. Never raises; the local state is used on errors.
+    looks stale (renewal/end date passed, its paid month over, a payment
+    open, or last sync > 1 h) — covers lost webhooks. Never raises; the
+    local state is used on errors.
 
     Runs inside GET /me, so it is cheap to call: each subscription is
-    tried at most every _REFRESH_EVERY_S whether the call worked or not
-    (a failure bumps no `updated_at`), with a short timeout, and a
-    Stripe outage pauses all refreshes for _REFRESH_EVERY_S."""
+    tried at most every _REFRESH_EVERY_S (_REFRESH_UNPAID_S) whether the
+    call worked or not (a failure bumps no `updated_at`), with a short
+    timeout, and a Stripe outage pauses all refreshes for
+    _REFRESH_EVERY_S."""
     now = time.time() if now is None else now
     with _refresh_lock:
         outage = now - _refresh_tried.get(_REFRESH_OUTAGE, 0.0)
@@ -775,9 +794,13 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
         synced = now - (sub.get("updated_at") or 0)
         with _refresh_lock:
             tried = now - _refresh_tried.get(sub["id"], 0.0)
-        passed = sub.get("status") != "expired" and any(
-            (sub.get(k) or now + 1) < now for k in ("renews_at", "ends_at"))
-        if (min(synced, tried) < _REFRESH_EVERY_S
+        unpaid = sub.get("status") in contracts.UNPAID
+        passed = sub.get("status") != "expired" and (
+            unpaid or bool(sub.get("period_start")) and _period_stale(
+                sub, now) or any((sub.get(k) or now + 1) < now
+                                 for k in ("renews_at", "ends_at")))
+        every = _REFRESH_UNPAID_S if unpaid else _REFRESH_EVERY_S
+        if (min(synced, tried) < every
                 or not (passed or synced > _SYNC_EVERY_S)):
             continue
         with _refresh_lock:

@@ -63,14 +63,15 @@ def busy(shop, monkeypatch):
 
 
 def at_once(*work, gap=0.0):
-    """All of `work` at once, or `gap` seconds one after the other; what they
-    gave, in order. Nobody may hang or raise."""
+    """All of `work` at once, or `gap` seconds one after the other (below 0:
+    the last one first); what they gave, in order. Nobody may hang or
+    raise."""
     got = [None] * len(work)
     gate = threading.Barrier(len(work))
 
     def run(i, fn):
         gate.wait()
-        time.sleep(gap * i)
+        time.sleep(gap * i if gap >= 0 else -gap * (len(work) - 1 - i))
         try:
             got[i] = fn()
         except BaseException as e:      # told by the assert below
@@ -405,3 +406,63 @@ def test_again_twice_with_the_loop_and_an_old_word(lena, busy, fake_clerk):
             "refund") == refund["id"] and r["status"] == "succeeded"]
         assert len(alive) == 1
         assert [c for c in contracts.cases() if c["user_id"] == user] == []
+
+
+# ── an overdue month is paid while its contract is cancelled ─────────
+
+
+def customers(lena, busy, fake_clerk, n):
+    """n accounts with a running plan, bought right now: [(user, their
+    subscription's id)]."""
+    out = []
+    for i in range(n):
+        user = f"user_{i}"
+        fake_clerk.set(user, f"{user}@example.com")
+        assert tap(lena, user=user)().status_code == 200
+        order = contracts.order_pending(user)
+        busy.pay(order["checkout_session"], email=f"{user}@example.com")
+        orders.sync(order["id"])
+        assert accounts.entitlement(user).plan == "pro"
+        out.append((user, contracts.contract_of(user)["subscription_id"]))
+    events_of(busy)
+    return out
+
+
+def test_the_month_is_kept_or_comes_back(lena, busy, fake_clerk):
+    """Whoever is first: either the plan goes on to the end of the month that
+    was paid, or the contract is over and that month's money comes back."""
+    everybody = customers(lena, busy, fake_clerk, 10)
+    lena.clock.set(busy.subs[everybody[0][1]]["items"]["data"][0][
+        "current_period_end"] + 600)
+    seen = set()
+    for user, sub_id in everybody:
+        inv = busy.renew(sub_id, paid=False)
+        for etype, obj in events_of(busy):
+            assert post_event(lena.client, etype, obj).status_code == 200
+
+        def pay():
+            with busy.lock:
+                if inv["status"] != "open":
+                    return "nothing to pay"
+                busy.pay_invoice(inv["id"])
+                return "paid"
+
+        def cancel():
+            r = lena.client.post(
+                "/contract/cancel", headers=lena._bearer(user),
+                json={"name": "Lena", "email": f"{user}@example.com"})
+            assert r.status_code == 200, r.text
+        paid, _ = at_once(pay, cancel, gap=random.uniform(-0.02, 0.02))
+        for etype, obj in events_of(busy):
+            assert post_event(lena.client, etype, obj).status_code == 200
+        lena.loops(2)
+        runs = accounts.entitlement(user) is not None
+        month = [r for r in busy.refunds.values()
+                 if r["payment_intent"] == f"pi_{inv['id']}"]
+        assert runs == (busy.subs[sub_id]["status"] != "canceled")
+        if paid == "paid" and not runs:
+            assert [r["amount"] for r in month] == [2999], user
+        else:
+            assert month == [] and runs == (paid == "paid"), user
+        seen.add((paid, runs))
+    assert seen

@@ -82,7 +82,6 @@ _REPEAT_S = (60.0, 120.0, 300.0, 900.0)
 _ALARM_S = 3600.0
 _NOTICE_EVERY_S = 600.0
 _STRANGERS_EVERY_S = 6 * 3600.0
-_UNPAID = ("past_due", "unpaid", "paused")
 
 
 # ── the form ─────────────────────────────────────────────────────────
@@ -443,6 +442,7 @@ class _Case:
         invoices/subscription) or we haven't heard of it."""
         sub_id = contract["subscription_id"]
         sub = self._sub(sub_id)
+        status = sub.get("status")
         start = contract["period_start"] or contract["created_at"]
         end = contract["period_end"] or accounts.add_months(start, 1)
         for o in self.orders:       # paid, but its month starts with the mail
@@ -462,13 +462,12 @@ class _Case:
             # (A month that began with a change of plan was ordered after
             # it.)
             return accounts.add_months(first, -1), first, True
-        if sub.get("status") in _UNPAID:
-            return start, end, False
-        if end <= self.received:
+        if (end <= self.received
+                or contracts.overdue(contract, status, self.received)):
             return start, end, False
         renews = accounts.parse_ts(sub.get("renews_at"))
-        if renews and renews > end + 1:     # a change we haven't heard of
-            start, end = end, renews
+        if renews and renews > end + 1 and status not in contracts.UNPAID:
+            start, end = end, renews        # a change we haven't heard of
         return start, end, True
 
     def _end_with_month(self, contract: dict[str, Any],
@@ -487,8 +486,8 @@ class _Case:
             if self.trusted:
                 contracts.ending_tx(self.conn, sub_id, self.received)
                 self.todo.append(["stop", sub_id, end])
-                self.numbers["unpaid" if self._status(sub_id) in _UNPAID
-                             else "month_over"] = True
+                self.numbers["unpaid" if self._status(sub_id)
+                             in contracts.UNPAID else "month_over"] = True
                 return self.received
             self.numbers.update(open_month=True, since={
                 **self.numbers.get("since", {}), sub_id: end})
@@ -1256,6 +1255,13 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
     order = contracts.order_get(row["order_id"] or about["order_id"])
     contract = contracts.contract_get(row["subscription_id"]
                                       or about["subscription_id"])
+    if (contract is not None and contract["ended_at"] is None
+            and not row["handled_at"]
+            and (contract["period_end"] or 0) <= time.time()):
+        # The next month may be paid without our knowing. Which buttons
+        # there are, and what they come to, is counted in that one.
+        billing.refresh_user(contract["user_id"])
+        contract = contracts.contract_get(contract["subscription_id"])
     refund = contracts.refund_get(row["refund_id"] or n.get("refund_id"))
     actions = _actions(row)
     proposal = None
@@ -1392,13 +1398,18 @@ def act(case_id: str, action: str, body: dict[str, Any], by: str
         raise contract_deps.refuse(404, "not_found")
     if row["handled_at"] is not None:
         raise contract_deps.refuse(409, "conflict")
-    choices = _actions(row)
-    if action not in choices:
-        raise contract_deps.bad_field("action", choices=choices)
     note = contract_deps.text_field(body, "note", limit=_NOTE_MAX,
                                     required=False, lines=True) or None
     done = {"handled_at": time.time(), "handled_by": by, "note": note}
     try:
+        if action in ("withdraw_now", "end_now", "undo_change"):
+            # (As _case_row, but nothing is decided on a guess.)
+            billing.heard_all(contracts.contract_get(
+                row["subscription_id"] or (contracts.order_get(
+                    row["order_id"]) or {}).get("subscription_id")))
+        choices = _actions(row)
+        if action not in choices:
+            raise contract_deps.bad_field("action", choices=choices)
         _ACT[action](row, body, done)
     except billing.BillingProviderError as e:
         print(f"[contracts] {action} {case_id}: Stripe {e.status}",
@@ -1434,6 +1445,7 @@ def _withdraw_now(row: dict[str, Any], body: dict[str, Any],
     order = _of_contract(order)
     if not _can_undo(order) or order["test_mode"] != accounts.test_mode():
         raise contract_deps.bad_field("order_id")
+    billing.heard_all(contracts.contract_get(order["subscription_id"]))
     now = time.time()
 
     def _do(conn: Any) -> None:

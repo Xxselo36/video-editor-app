@@ -1204,7 +1204,7 @@ def _contract_view(user_id: str, mine: list[dict[str, Any]]
     of_it = [o for o in mine
              if o["subscription_id"] == contract["subscription_id"]]
     sub = accounts.get_subscription(contract["subscription_id"]) or {}
-    unpaid = sub.get("status") in ("past_due", "unpaid", "paused")
+    unpaid = contracts.overdue(contract, sub.get("status"), now)
     booked = next((o for o in of_it if o["state"] == "booked"), None)
     withdrawal, gone = _being_checked(contract, of_it)
     return {
@@ -1407,6 +1407,17 @@ def _off_the_beta_list(user: dict[str, Any]) -> None:
         accounts.beta_remove(rows, forget=True)
 
 
+def _never_used(order_id: str) -> None:
+    """Paid in the very moment its account goes. Nobody was told of a running
+    plan, and nobody will ever use it: everything goes back (the
+    subscription ends right after this)."""
+    order = contracts.order_get(order_id)
+    if order is not None and order["invoice_id"] and order["paid_amount"]:
+        accounts._tx(lambda conn: refunds.plan_tx(
+            conn, order=order, amount=order["paid_amount"],
+            reason="late_payment"))
+
+
 def _end_everything(user_id: str) -> int:
     """No order of the account can be paid any more and no subscription
     runs: how many were ended."""
@@ -1416,6 +1427,8 @@ def _end_everything(user_id: str) -> int:
         if pending is not None and pending["state"] == "open":
             if pending["kind"] == "new":
                 got = close(pending["id"], "cancelled")
+                if got == "paid":
+                    _never_used(pending["id"])
             else:
                 contracts.order_move(pending["id"], "open", "closed",
                                      end_reason="cancelled",

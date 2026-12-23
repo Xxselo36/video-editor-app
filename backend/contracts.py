@@ -112,6 +112,8 @@ ORDER_STATES = ("open", "paid", "booked", "done", "closed")
 # A renewal this close to a declared end already belongs to the time after
 # it (Stripe's own month ends are exact to the second).
 _END_SLACK_S = 3600.0
+# Stripe's words for a subscription whose renewal didn't go through.
+UNPAID = ("past_due", "unpaid", "paused")
 # How contracts end that take the paid month with them: what was uploaded
 # in it is no longer paid for, and the pause before ordering again counts
 # from here.
@@ -401,6 +403,15 @@ def contract_of(user_id: str, conn: Any = None) -> dict[str, Any] | None:
     waiting for its notice."""
     return next((c for c in contracts_of(user_id, conn)
                  if c["ended_at"] is None), None)
+
+
+def overdue(contract: dict[str, Any], status: str | None, at: float) -> bool:
+    """Did the payment for the month that runs at `at` fail? `status` is our
+    copy of what Stripe says of the subscription, and can be from before the
+    customer made up for it: a month we know to be paid (paid_month_tx)
+    outweighs it."""
+    return status in UNPAID and not (contract["period_end"]
+                                     and contract["period_end"] > at)
 
 
 def _sub_lock(conn: Any, sub_id: str) -> None:

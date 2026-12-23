@@ -661,6 +661,10 @@ def test_delete_while_somebody_pays(client, shop, api, click, delete):
     assert [s["status"] for s in api.subs.values()] == ["canceled"]
     deliver(client, api)
     assert accounts.get_user("user_a") is None
+    # Nobody told them that a plan was running, and nobody ever used it.
+    contract_loop.run_once()
+    assert [r["amount"] for r in api.refunds.values()] == [2999]
+    assert contracts.cases() == []
 
 
 def test_a_payment_that_comes_after_the_deletion(client, shop, api, click,

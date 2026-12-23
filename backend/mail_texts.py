@@ -185,7 +185,9 @@ _SAYS: dict[str, dict[str, str]] = {
                       "mehr abgebucht.",
         "ends_unpaid": "Dein Vertrag ist beendet. Die letzte Zahlung hat "
                        "nicht geklappt, du musst sie nicht mehr nachholen. "
-                       "Es wird nichts mehr abgebucht.",
+                       "Es wird nichts mehr abgebucht. Hast du sie gerade "
+                       "erst nachgeholt, bekommst du dieses Geld ganz "
+                       "zurück.",
         "month_over": "Dein Vertrag ist beendet. Dein bezahlter Monat war "
                       "gerade vorbei, einen neuen gibt es nicht. Es wird "
                       "nichts mehr abgebucht. Ist der neue Monat schon "
@@ -308,7 +310,8 @@ _SAYS: dict[str, dict[str, str]] = {
                       "nothing more is charged.",
         "ends_unpaid": "Your contract has ended. The last payment didn't go "
                        "through and you no longer have to make it. Nothing "
-                       "more is charged.",
+                       "more is charged. If you have only just made it, you "
+                       "get that money back in full.",
         "month_over": "Your contract has ended. The month you paid for was "
                       "just over, and no new one begins. Nothing more is "
                       "charged. If the new month is paid already, you get "

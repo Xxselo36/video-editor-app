@@ -127,7 +127,8 @@ def _offer(user: User, plan: Any) -> _Offer:
     orders.refuse_sale(plan)
     try:
         sub = _read(contract["subscription_id"], contract["user_id"])
-        contract = contracts.contract_get(contract["subscription_id"])
+        contract = billing.heard_all(contracts.contract_get(
+            contract["subscription_id"]))
         if contract is None or contract["ended_at"] is not None:
             raise contract_deps.refuse(409, "no_contract")
         _refuse_blocked(contract)
