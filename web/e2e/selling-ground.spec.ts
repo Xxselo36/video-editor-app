@@ -70,7 +70,7 @@ async function open(page: Page, says: { enabled: boolean; user: string | null; w
 
 /** Which terms a page on the server gets: the day they last changed. */
 const termsOnTheServer = (page: Page) => page.getByTestId("selling-terms");
-const A_DAY = /^\d{4}-\d\d-\d\d$/;
+const A_GERMAN_DAY = /^\d+\.\s\p{L}+\s\d{4}$/u;
 
 const allTicked = ({ ticks }: OrderPage) => Object.fromEntries(ticks.map((t) => [t.key, true]));
 const me = async (page: Page): Promise<Me> => (await call(page, "refreshMe"))!;
@@ -93,7 +93,7 @@ test.describe("while plans are for sale", () => {
       const email = testEmail();
       const { id } = await signedIn(page, { email });
       await open(page, { enabled: true, user: id, ways: NEITHER });
-      await expect(termsOnTheServer(page)).toHaveText(A_DAY);
+      await expect(termsOnTheServer(page)).toHaveText(A_GERMAN_DAY);
 
       const shown = await call(page, "getOrderPage", "pro");
       const [token, ticks] = [await call(page, "newToken"), allTicked(shown)];
@@ -275,7 +275,7 @@ test.describe("while plans are for sale", () => {
     await open(page, { enabled: true, user: tester, ways: BOTH });
     // The terms are a draft for the public, not for them.
     await expect(termsOnTheServer(page)).toHaveText("none");
-    expect((await call(page, "getTerms", { headers: await call(page, "authHeaders") }))?.version).toMatch(A_DAY);
+    expect((await call(page, "getTerms", { headers: await call(page, "authHeaders") }))?.version).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect((await call(page, "fetchDocument", "/billing/documents/terms.pdf")).sha256).toHaveLength(64);
   });
 });

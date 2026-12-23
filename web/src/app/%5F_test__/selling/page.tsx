@@ -9,6 +9,7 @@
  */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { contractDay } from "@/lib/selling/format";
 import { getTerms } from "@/lib/selling/terms";
 import SellingCalls from "./SellingCalls";
 
@@ -22,7 +23,7 @@ export default async function SellingTestPage() {
   const terms = await getTerms({ cache: "no-store" });
   return (
     <>
-      <p data-testid="selling-terms">{terms?.version ?? "none"}</p>
+      <p data-testid="selling-terms">{terms ? contractDay(terms.version, "de") : "none"}</p>
       <SellingCalls />
     </>
   );
