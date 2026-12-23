@@ -250,6 +250,9 @@ def test_a_setting_that_gives_less_is_named(shop, monkeypatch):
             ("CLEO_EXPORTS_PER_VIDEO", "2", "CLEO_EXPORTS_PER_VIDEO"),
             ("CLEO_EDIT_DAYS", "14", "CLEO_STORAGE_RULE / CLEO_EDIT_DAYS"),
             ("CLEO_STORAGE_RULE", "off", "CLEO_STORAGE_RULE / CLEO_EDIT_DAYS"),
+            # Every page would say 30 and 90 days, and nothing be deleted.
+            ("CLEO_STORAGE_RULE", "report",
+             "CLEO_STORAGE_RULE / CLEO_EDIT_DAYS"),
             ("CLEO_KEEP_DAYS", "60", "CLEO_KEEP_DAYS"),
             ("CLEO_MAX_MINUTES_LIGHT", "45", "CLEO_MAX_MINUTES_LIGHT"),
             ("CLEO_MIN_CHARGE_SECONDS", "120", "CLEO_MIN_CHARGE_SECONDS")):
