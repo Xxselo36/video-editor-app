@@ -4995,6 +4995,13 @@ def _try_modal_render_r2(
                       "mezz is gone (project deleted?) — not retried",
                       flush=True)
                 raise
+            if errors.render_error_code(e) == "caption_characters":
+                # A word no caption font can draw: the next container has
+                # the same fonts, and Modal did nothing wrong.
+                print(f"[modal] render_r2 for job {job_id} r{gen}: a "
+                      "character no caption font has — not retried",
+                      flush=True)
+                raise
             last_exc = e
             refused = modal_refused(e, call is not None)
             costs.record_event("modal_failed")

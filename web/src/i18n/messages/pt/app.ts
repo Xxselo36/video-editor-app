@@ -437,6 +437,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "Este vídeo atingiu o limite de exportações de hoje. Tente novamente amanhã.",
   "app.errors.exportLimit": "Todas as {limit} exportações deste vídeo já foram usadas.",
   "app.errors.timelineTooLong": "Seu vídeo é longo demais para exportar. O máximo é {max}\u00a0min. Encurte-o e exporte de novo.",
+  "app.errors.captionCharacters": "Nossas legendas não conseguem mostrar “{chars}”. Altere a palavra ou oculte-a.",
   "app.errors.staleRev": "Este projeto foi alterado em outra aba. Recarregue para ver a versão mais recente.",
   "app.errors.docNotReady": "Este projeto ainda não está pronto. Tente novamente em instantes.",
   "app.errors.refunded": "Os minutos foram devolvidos.",

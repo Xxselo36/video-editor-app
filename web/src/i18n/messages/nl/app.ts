@@ -439,6 +439,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "Deze video heeft de exportlimiet voor vandaag bereikt. Probeer het morgen opnieuw.",
   "app.errors.exportLimit": "Alle {limit} exports voor deze video zijn gebruikt.",
   "app.errors.timelineTooLong": "Je video is te lang om te exporteren. Het maximum is {max}\u00a0min. Kort hem in en exporteer opnieuw.",
+  "app.errors.captionCharacters": "Onze ondertitels kunnen “{chars}” niet tonen. Verander het woord of verberg het.",
   "app.errors.staleRev": "Dit project is in een ander tabblad gewijzigd. Herlaad om de nieuwste versie te zien.",
   "app.errors.docNotReady": "Dit project is nog niet klaar. Probeer het zo meteen opnieuw.",
   "app.errors.refunded": "De minuten zijn teruggestort.",

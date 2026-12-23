@@ -29,7 +29,7 @@ beforeAll(() => {
 });
 
 describe("fonts.json manifest", () => {
-  it("lists the ten launch fonts, the four of wave 2, the eight of wave 3a, their subsets and the deferred CJK fonts", () => {
+  it("lists the ten launch fonts, the four of wave 2, the eight of wave 3a, the last resort, their subsets and the deferred CJK fonts", () => {
     const t = fontTables()!;
     expect(Object.keys(t.fonts).sort()).toEqual(
       [
@@ -57,11 +57,13 @@ describe("fonts.json manifest", () => {
         "courier-prime-700",
         "jersey-10-400",
         "vt323-400",
+        // behind every chain (last-resort.test.ts)
+        "last-resort-700",
       ].sort(),
     );
     expect(Object.keys(t.deferred).sort()).toEqual(["noto-sans-jp-800", "noto-sans-kr-800", "noto-sans-sc-800"]);
     for (const [id, f] of Object.entries(t.fonts)) {
-      expect(f.subsets.latin, id).toBeDefined();
+      expect(f.subsets[id === "last-resort-700" ? "letters" : "latin"], id).toBeDefined();
       for (const s of Object.values(f.subsets)) {
         expect(fs.existsSync(path.join(FONTS_DIR, s.file)), s.file).toBe(true);
         expect(fs.statSync(path.join(FONTS_DIR, s.file)).size).toBe(s.bytes);
@@ -83,7 +85,8 @@ describe("fonts.json manifest", () => {
     // the latin subsets still carry none of Ạ…ỹ (U+1EA0-1EF9) or Ơ / Ư (they'd cost every Latin user);
     // the Vietnamese ones carry all of them and no letter the latin subset has
     const VI = [0x1a0, 0x1a1, 0x1af, 0x1b0, ...Array.from({ length: 0x1efa - 0x1ea0 }, (_, i) => 0x1ea0 + i)];
-    for (const f of Object.values(t.fonts)) {
+    for (const [id, f] of Object.entries(t.fonts)) {
+      if (id === "last-resort-700") continue; // its two files hold what no style's font has
       const latin = parseUnicodeRange(f.subsets.latin.unicodeRange);
       expect(VI.some((cp) => latin.has(cp)), f.name).toBe(false);
       if (!f.subsets.vietnamese) continue;
@@ -133,8 +136,12 @@ describe("fonts.json manifest", () => {
   it("keeps the budgets: default style ≤ 60 KB, all latin tile fonts ≤ 600 KB", () => {
     const t = fontTables()!;
     expect(t.fonts[t.defaultFont].subsets.latin.bytes).toBeLessThanOrEqual(60 * 1024);
-    const latin = Object.values(t.fonts).reduce((s, f) => s + f.subsets.latin.bytes, 0);
+    const latin = Object.values(t.fonts).reduce((s, f) => s + (f.subsets.latin?.bytes ?? 0), 0);
     expect(latin).toBeLessThanOrEqual(600 * 1024);
+    // the last resort, loaded only by a text that needs it
+    const { signs, letters } = t.fonts["last-resort-700"].subsets;
+    expect(signs.bytes).toBeLessThanOrEqual(20 * 1024);
+    expect(signs.bytes + letters.bytes).toBeLessThanOrEqual(90 * 1024);
   });
 });
 
@@ -180,9 +187,9 @@ describe("ensureFonts", () => {
     const tile = fakeLoader();
     await ensureFonts(style("elegant"), { lang: "vi", loader: tile.loader });
     expect(tile.calls.sort()).toEqual(["elegant-serif-800i:latin", "elegant-serif-800i:vietnamese"]);
-    // a face without the letters: uncovered, never a fallback's Vietnamese face (Karaoke: Poppins)
+    // a face without the letters (Karaoke: Poppins): the last resort's, never another font's Vietnamese face
     const none = await ensureFonts(style("karaoke"), { lang: "vi", text: "cảm ơn", loader: fakeLoader().loader });
-    expect(none.uncovered.sort()).toEqual(["ơ", "ả"]);
+    expect([none.uncovered, none.loaded]).toEqual([[], ["last-resort-700:letters"]]);
   });
 
   it("measures a Vietnamese word as runs of the latin and the Vietnamese face, kerned inside each", () => {

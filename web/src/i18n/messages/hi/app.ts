@@ -439,6 +439,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "इस वीडियो की आज की एक्सपोर्ट सीमा पूरी हो गई है। कृपया कल फिर कोशिश करें।",
   "app.errors.exportLimit": "इस वीडियो के सभी {limit} एक्सपोर्ट इस्तेमाल हो चुके हैं।",
   "app.errors.timelineTooLong": "आपका वीडियो एक्सपोर्ट के लिए बहुत लंबा है। सीमा {max}\u00a0मिनट है। इसे छोटा करें और फिर से एक्सपोर्ट करें।",
+  "app.errors.captionCharacters": "हमारे कैप्शन “{chars}” नहीं दिखा सकते। शब्द बदलें या छिपाएँ।",
   "app.errors.staleRev": "यह प्रोजेक्ट किसी दूसरे टैब में बदला गया है। नया वर्शन देखने के लिए पेज रीलोड करें।",
   "app.errors.docNotReady": "यह प्रोजेक्ट अभी तैयार नहीं है। कृपया थोड़ी देर में फिर कोशिश करें।",
   "app.errors.refunded": "मिनट वापस जमा कर दिए गए हैं।",

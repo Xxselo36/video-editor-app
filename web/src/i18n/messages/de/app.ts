@@ -439,6 +439,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "Dieses Video hat sein Limit für heute erreicht. Versuch es morgen noch einmal.",
   "app.errors.exportLimit": "Alle {limit} Exporte für dieses Video sind genutzt.",
   "app.errors.timelineTooLong": "Dein Video ist zu lang für den Export. Es gehen bis zu {max}\u00a0Min. Kürze es und exportiere noch einmal.",
+  "app.errors.captionCharacters": "Unsere Untertitel können „{chars}“ nicht zeigen. Ändere das Wort oder blende es aus.",
   "app.errors.staleRev": "Dieses Projekt wurde in einem anderen Tab geändert. Lade die Seite neu, um den neuesten Stand zu sehen.",
   "app.errors.docNotReady": "Dieses Projekt ist noch nicht bereit. Bitte versuch es gleich noch einmal.",
   "app.errors.refunded": "Die Minuten wurden dir wieder gutgeschrieben.",

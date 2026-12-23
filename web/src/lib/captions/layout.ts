@@ -19,12 +19,13 @@
  * and re-cut into words with Intl.Segmenter (times interpolated by
  * characters inside a token), and no space is put between two CJK words.
  */
+import { caseText } from "./case";
 import { isEmphasis } from "./emphasis";
-import { faceChain, highlightFontId, stripUndrawable } from "./fonts";
+import { faceChain, highlightFontId, lastFontReady, setScript, stripUndrawable } from "./fonts";
 import { FONT_OVERFLOW, INK_PAD } from "./draw";
 import { devanagariInkBoxes, inkOf, measureText, requireFont } from "./metrics";
-import { joinsWithoutSpace, lowerText, scriptOfLang, segmentsWithoutSpaces, wordScript } from "./scripts";
-import type { CaptionStyle, CaptionWord, LineBox, Page, PageLayout, PageWord, Script, WordBox } from "./types";
+import { joinsWithoutSpace, segmentsWithoutSpaces } from "./scripts";
+import type { CaptionStyle, CaptionWord, LineBox, Page, PageLayout, PageWord, WordBox } from "./types";
 
 export type LayoutOptions = {
   W: number;
@@ -68,6 +69,8 @@ export type PagesMemo = {
   W?: number;
   H?: number;
   lang?: string;
+  /** The last resort's tables were in (they come with the first text that needs them, and measure its words anew). */
+  last?: boolean;
   units?: Unit[];
   chunks: Map<string, ChunkPages>;
   /** The Page made for each chunk page last time (reused when unchanged). */
@@ -89,16 +92,6 @@ function breakIndex(breaks: readonly number[]): (x: number) => number | undefine
     }
     return sorted[lo];
   };
-}
-
-export function caseText(text: string, mode: CaptionStyle["font"]["case"], lang?: string): string {
-  if (mode === "lower") return lowerText(text, lang);
-  if (mode !== "upper") return text;
-  try {
-    return text.toLocaleUpperCase(lang ? lang.split(/[-_]/)[0] : undefined);
-  } catch {
-    return text.toUpperCase();
-  }
 }
 
 function clean(text: string): string {
@@ -241,7 +234,6 @@ export type Geometry = {
   spaceEm: number;
   /** Box mode "word": the least space between two words in em (two pills never touch), also between two CJK words. */
   pillGapEm?: number;
-  langScript: Script;
 };
 
 /**
@@ -259,7 +251,7 @@ export function snapPx(px: number, down = false): number {
   return Math.max(PX_STEP, v);
 }
 
-export function geometry(style: CaptionStyle, W: number, H: number, lang?: string): Geometry {
+export function geometry(style: CaptionStyle, W: number, H: number): Geometry {
   const font = requireFont(style.font.id);
   const pxExact = style.font.size * Math.min(W, H);
   const px = snapPx(pxExact);
@@ -270,7 +262,7 @@ export function geometry(style: CaptionStyle, W: number, H: number, lang?: strin
   const spaceEm = space * style.layout.wordSpacing + grow;
   const pills = pillShape(style);
   // box mode "word": two pills never touch, whatever the font's space
-  const out: Geometry = { px, pxExact, maxEm, spaceEm, langScript: scriptOfLang(lang) };
+  const out: Geometry = { px, pxExact, maxEm, spaceEm };
   if (pills) {
     out.spaceEm = Math.max(spaceEm, pills.gap);
     out.pillGapEm = pills.gap;
@@ -358,7 +350,7 @@ function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: s
   const alt = highlightFontId(style);
   const words = units.map((u): PageWord => {
     const text = caseText(u.source, style.font.case, lang);
-    const script = wordScript(text, geo.langScript);
+    const script = setScript(text, style.font.id, lang, alt, style.font.fallbacks);
     const chain = faceChain(style.font.id, lang, script, style.font.fallbacks);
     const m = measureText(text, chain);
     // "font" highlight: the word measured in the spoken face too (both
@@ -440,9 +432,16 @@ export function buildPages(
   memo?: PagesMemo,
 ): Page[] {
   const { W, H, lang, breaks = [] } = opts;
-  const geo = geometry(style, W, H, lang);
+  const geo = geometry(style, W, H);
   const L = style.layout;
-  const same = !!memo?.units && memo.words === words && memo.style === style && memo.W === W && memo.H === H && memo.lang === lang;
+  const same =
+    !!memo?.units &&
+    memo.words === words &&
+    memo.style === style &&
+    memo.W === W &&
+    memo.H === H &&
+    memo.lang === lang &&
+    memo.last === lastFontReady();
   let units: Unit[];
   if (same) units = memo!.units!;
   else {
@@ -454,7 +453,7 @@ export function buildPages(
     });
     units.sort((a, b) => a.start - b.start || a.index - b.index);
     units.forEach((u, pos) => (u.pos = pos));
-    if (memo) Object.assign(memo, { words, style, W, H, lang, units, chunks: new Map(), pages: undefined });
+    if (memo) Object.assign(memo, { words, style, W, H, lang, last: lastFontReady(), units, chunks: new Map(), pages: undefined });
   }
   const used = memo ? new Map<string, ChunkPages>() : null;
   const segment = segmentsWithoutSpaces(lang);
@@ -578,7 +577,7 @@ export function layoutPage(page: Page, style: CaptionStyle, opts: { W: number; H
   if (hit && hit.key === key) return hit.layout;
   const L = style.layout;
   const font = requireFont(style.font.id);
-  const geo = geometry(style, W, H, opts.lang);
+  const geo = geometry(style, W, H);
   // Decisions in em (size-independent); only the drawn px is snapped.
   let exact = geo.pxExact;
   let down = false;

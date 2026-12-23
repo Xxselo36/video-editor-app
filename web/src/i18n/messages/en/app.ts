@@ -476,6 +476,8 @@ export const enApp = {
   // {limit}: how often one video can be exported (3). {max}: the longest export in minutes (66).
   "app.errors.exportLimit": "All {limit} exports for this video are used.",
   "app.errors.timelineTooLong": "Your video is too long to export. The limit is {max}\u00a0min. Shorten it and export again.",
+  // An export that stopped at a character no caption font has. {chars}: the characters
+  "app.errors.captionCharacters": "Our captions can't show “{chars}”. Change the word or hide it.",
   "app.errors.staleRev": "This project was changed in another tab. Reload to see the latest version.",
   "app.errors.docNotReady": "This project isn't ready yet. Please try again in a moment.",
   "app.errors.refunded": "The minutes were credited back.",

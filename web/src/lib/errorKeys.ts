@@ -16,6 +16,8 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   beta_full_today: "app.errors.betaFullToday",
   // 409s of POST /jobs/{id}/reopen (UX11): running, or a failed analysis
   busy: "app.errors.busy",
+  // An export stopped at a character no caption font has (params.chars).
+  caption_characters: "app.errors.captionCharacters",
   doc_not_ready: "app.errors.docNotReady",
   // An upload of 0 bytes (400; also refused when picked, StartScreen).
   empty_file: "app.errors.emptyFile",

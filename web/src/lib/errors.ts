@@ -19,6 +19,7 @@ import { fmtCount } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
 import { legacyCardCode } from "@/lib/legacyCards";
 import { fmtWhen, tooFewText } from "@/lib/minutes";
+import { charList } from "@/lib/missingChars";
 
 /** English translator (analytics labels, notifications' fallbacks). */
 export const tEn: TFn = (key, vars) => translate("en", key, vars);
@@ -91,6 +92,7 @@ const EXPLAINED_CODES: ReadonlySet<string> = new Set([
   "auth_required",
   "subscription_required",
   "quota_exceeded",
+  "caption_characters",
 ]);
 
 /** A failure the user can't fix from its message (a generic one, the
@@ -158,6 +160,8 @@ function vars(code: string, p: ErrorParams, lang: string): Record<string, string
       const limit = num(p.limit);
       return { limit: limit === null ? "" : fmtCount(limit, lang) };
     }
+    case "caption_characters":
+      return { chars: typeof p.chars === "string" && p.chars ? charList(p.chars) : "" };
     case "timeline_too_long": {
       const max = num(p.max_seconds);
       return { max: max === null ? "" : fmtMinutes(limitMinutes(max), lang) };

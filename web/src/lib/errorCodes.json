@@ -4,6 +4,7 @@
     "audio_silent",
     "auth_required",
     "beta_full_today",
+    "caption_characters",
     "doc_not_ready",
     "empty_file",
     "export_limit",

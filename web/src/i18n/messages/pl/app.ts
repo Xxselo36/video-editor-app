@@ -439,6 +439,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "To wideo osiągnęło dzisiejszy limit eksportów. Spróbuj ponownie jutro.",
   "app.errors.exportLimit": "Eksporty tego filmu są już wykorzystane: {limit} z {limit}.",
   "app.errors.timelineTooLong": "Twój film jest za długi na eksport. Maksimum to {max}\u00a0min. Skróć go i wyeksportuj ponownie.",
+  "app.errors.captionCharacters": "Nasze napisy nie pokażą „{chars}”. Zmień to słowo lub je ukryj.",
   "app.errors.staleRev": "Ten projekt został zmieniony w innej karcie. Odśwież, aby zobaczyć najnowszą wersję.",
   "app.errors.docNotReady": "Ten projekt nie jest jeszcze gotowy. Spróbuj ponownie za chwilę.",
   "app.errors.refunded": "Minuty zostały zwrócone.",

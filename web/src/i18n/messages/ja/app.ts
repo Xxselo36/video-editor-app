@@ -437,6 +437,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "この動画は本日の書き出し上限に達しました。明日もう一度お試しください。",
   "app.errors.exportLimit": "この動画の書き出し{limit}回はすべて使用済みです。",
   "app.errors.timelineTooLong": "動画が長すぎて書き出せません。上限は{max}分です。短くしてからもう一度書き出してください。",
+  "app.errors.captionCharacters": "字幕では「{chars}」を表示できません。単語を変更するか、非表示にしてください。",
   "app.errors.staleRev": "このプロジェクトは別のタブで変更されました。再読み込みして最新の状態を表示してください。",
   "app.errors.docNotReady": "このプロジェクトはまだ準備ができていません。少し待ってからもう一度お試しください。",
   "app.errors.refunded": "利用時間（分）は払い戻されました。",

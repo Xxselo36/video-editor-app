@@ -2,9 +2,29 @@
  * Writing systems: language → script, character → script, and which
  * preset can caption which script (review C6, C7).
  *
- * The support table lives in script-support.json so that
- * scripts/font-coverage.py can verify it against the fonts' real coverage
- * (0 missing glyphs for every supported preset × language).
+ * The support table is script-support.json: read here and by
+ * backend/doc.py, and checked against the fonts' real coverage by
+ * scripts/font-coverage.py. What stands in it:
+ *
+ *   languages  every language a video can be in (backend/whisper_groq.py
+ *              SPOKEN_LANGUAGES) with its script; one that is missing
+ *              counts as latin. "wide": Latin, Cyrillic or Greek with
+ *              letters no style's font has; the whole caption is drawn in
+ *              lastFont, by the styles that keep their look in a plain
+ *              sans (their cjk column). "rtl", "none": no captions
+ *              (right-to-left scripts, and scripts no font of ours has).
+ *   presets    per script native (the preset's own font), fallback (one of
+ *              the same weight keeps the look) or unavailable (tile
+ *              greyed, never picked for that script). gaps: languages of a
+ *              supported script the font lacks letters for, greyed too
+ *              (Vietnamese letters come from a font's own "vietnamese"
+ *              subset, which only fonts with every one of them have).
+ *              highlightFont: the face of the spoken word (highlight
+ *              "font"); a level holds for both faces. Catalan ŀ is not a
+ *              gap (font-coverage.py NOT_GAPS).
+ *   lastResort per script, for a character the font and its fallback lack.
+ *   lastFont   behind every font, for a letter or a sign (₂ ≥ √) none of
+ *              them has; loaded only for a text that needs it (fonts.ts).
  */
 import { docRules } from "./presetIds";
 import supportJson from "./script-support.json";
@@ -23,6 +43,8 @@ type SupportJson = {
   /** Docs of version 3 and later: fallbacks and levels that replace the ones above. */
   v3: { fallbacks: Record<string, FontFallbacks>; presets: Record<string, Level4> };
   lastResort: Record<FontScript, string>;
+  /** The font behind every chain (fonts.ts): what no other one has. */
+  lastFont: string;
   presets: Record<
     string,
     {
@@ -49,28 +71,15 @@ export function normLang(lang?: string | null): string {
   return base || "en";
 }
 
-/**
- * Lower case as captions draw it ("aa"). Turkish and Azeri lower with
- * their locale (İ → i, I → ı). Every other language first turns İ into a
- * plain i: the default mapping (and Lithuanian's) makes it i + U+0307, a
- * combining dot no served subset has. The layout and ensureFonts both
- * call this, so the faces loaded are the faces drawn.
- */
-export function lowerText(text: string, lang?: string | null): string {
-  const l = normLang(lang);
-  if (l === "tr" || l === "az") {
-    try {
-      return text.toLocaleLowerCase(l);
-    } catch {
-      // no locale data: the plain mapping below
-    }
-  }
-  return text.replace(/\u0130/g, "i").toLowerCase();
-}
-
 /** Script of a transcript language; unknown languages are treated as Latin. */
 export function scriptOfLang(lang?: string | null): Script {
   return SUPPORT.languages[normLang(lang)] ?? "latin";
+}
+
+/** Can a transcript in `lang` have captions? (Not in a right-to-left script, nor in one no font of ours has.) */
+export function hasCaptions(lang?: string | null): boolean {
+  const script = scriptOfLang(lang);
+  return script !== "rtl" && script !== "none";
 }
 
 /** Script of a character; null for script-neutral ones (digits, punctuation, symbols, spaces). */
@@ -162,15 +171,19 @@ export function fontFallbacks(fontId: string, docVersion?: number): FontFallback
 
 /**
  * Can `presetId` caption a transcript in `lang`, in a doc of version
- * `docVersion` (default: the rules of version-2 docs)? RTL scripts: no
- * preset at launch (captions default to "none" with the
- * script_unsupported notice).
+ * `docVersion` (default: the rules of version-2 docs)? Languages without
+ * captions (hasCaptions): no preset, their captions are "none". A "wide"
+ * one is drawn in the last resort's font: by the styles that keep their
+ * look in a plain sans, which is what the CJK column says of each.
  */
 export function presetSupport(presetId: string, lang?: string | null, docVersion?: number): PresetSupport {
   const script = scriptOfLang(lang);
   if (presetId === "none") return { level: "native", script, font: null, deferred: false };
   const row = SUPPORT.presets[presetId];
-  if (!row || script === "rtl") return { level: "unavailable", script, font: null, deferred: false };
+  if (!row || script === "rtl" || script === "none") return { level: "unavailable", script, font: null, deferred: false };
+  if (script === "wide") {
+    return { level: row.cjk, script, font: row.cjk === "unavailable" ? null : SUPPORT.lastFont, deferred: false };
+  }
   const v3 = docRules(docVersion) >= 3 ? SUPPORT.v3.presets[presetId]?.[script] : undefined;
   // a language the font lacks letters for (Word Pills and Cinema have no Vietnamese) is greyed too
   const level = row.gaps?.includes(normLang(lang)) ? "unavailable" : (v3 ?? row[script]);

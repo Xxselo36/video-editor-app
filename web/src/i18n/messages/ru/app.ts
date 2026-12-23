@@ -438,6 +438,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "Для этого видео достигнут лимит экспортов на сегодня. Попробуй завтра.",
   "app.errors.exportLimit": "Экспорты этого видео закончились: {limit} из {limit}.",
   "app.errors.timelineTooLong": "Твоё видео слишком длинное для экспорта. Максимум\u00a0— {max}\u00a0мин. Сократи его и экспортируй снова.",
+  "app.errors.captionCharacters": "Наши субтитры не могут показать «{chars}». Измени слово или скрой его.",
   "app.errors.staleRev": "Этот проект изменили в другой вкладке. Перезагрузи страницу, чтобы увидеть последнюю версию.",
   "app.errors.docNotReady": "Этот проект ещё не готов. Попробуй через минуту.",
   "app.errors.refunded": "Минуты вернули на твой счёт.",

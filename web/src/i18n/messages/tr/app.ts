@@ -439,6 +439,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "Bu video bugünkü dışa aktarma sınırına ulaştı. Lütfen yarın tekrar dene.",
   "app.errors.exportLimit": "Bu video için {limit} dışa aktarmanın tümü kullanıldı.",
   "app.errors.timelineTooLong": "Videon dışa aktarmak için çok uzun. En fazla {max}\u00a0dk olabilir. Kısalt ve yeniden dışa aktar.",
+  "app.errors.captionCharacters": "Altyazılarımızda “{chars}” gösterilemiyor. Kelimeyi değiştir ya da gizle.",
   "app.errors.staleRev": "Bu proje başka bir sekmede değiştirildi. En son sürümü görmek için sayfayı yenile.",
   "app.errors.docNotReady": "Bu proje henüz hazır değil. Lütfen birazdan tekrar dene.",
   "app.errors.refunded": "Dakikalar hesabına geri yüklendi.",

@@ -24,4 +24,5 @@ export const FACE_METRICS: Record<string, () => Promise<unknown>> = {
   "courier-prime-700": () => import("./courier-prime-700.json"),
   "jersey-10-400": () => import("./jersey-10-400.json"),
   "vt323-400": () => import("./vt323-400.json"),
+  "last-resort-700": () => import("./last-resort-700.json"),
 };

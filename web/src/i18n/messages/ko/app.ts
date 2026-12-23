@@ -436,6 +436,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.errors.renderLimit": "이 동영상은 오늘의 내보내기 한도에 도달했어요. 내일 다시 시도해 주세요.",
   "app.errors.exportLimit": "이 영상의 내보내기 {limit}회를 모두 사용했어요.",
   "app.errors.timelineTooLong": "영상이 너무 길어 내보낼 수 없어요. 최대 {max}분까지 가능해요. 줄인 다음 다시 내보내 주세요.",
+  "app.errors.captionCharacters": "자막에 ‘{chars}’을(를) 표시할 수 없어요. 단어를 바꾸거나 숨겨 주세요.",
   "app.errors.staleRev": "이 프로젝트가 다른 탭에서 변경되었어요. 새로고침하여 최신 버전을 확인하세요.",
   "app.errors.docNotReady": "이 프로젝트는 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.",
   "app.errors.refunded": "사용한 분을 돌려드렸어요.",

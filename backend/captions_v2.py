@@ -114,7 +114,8 @@ _SPAN_EPS = 0.002
 
 class CaptionLayerError(RuntimeError):
     """The caption layer or the v2 encode failed (the job gets
-    render_failed, errors.render_error_code)."""
+    render_failed, errors.render_error_code; CaptionCharactersError has a
+    code of its own)."""
 
 
 # ── switches ────────────────────────────────────────────────────────
@@ -177,9 +178,14 @@ def layer_available() -> bool:
 
 
 def style_for(job: Any) -> dict[str, Any]:
-    """{presetId, overrides} the v2 render draws (module doc)."""
+    """{presetId, overrides} the v2 render draws (module doc). "none" for a
+    transcript in a script no caption font has (Thai, Georgian …), whatever
+    was picked: every export would stop at its first word, and v1 burns
+    boxes for it."""
     doc = job.doc or {}
     settings = job.settings or {}
+    if edit_doc.script_of_lang(doc.get("language") or job.language) == "none":
+        return {"presetId": "none", "overrides": {}}
     doc_style = edit_doc.style_ref(doc.get("style"))
     if settings.get("caption_style") is not None or float(job.doc_rev or 0) > 0:
         if doc_style is not None:
@@ -209,6 +215,16 @@ def exported_before(job: Any) -> bool:
                 or job.hook_clips or int(job.render_gen or 0) > 1 + spec_gens)
 
 
+def _v2_draws(job: Any, preset_id: str) -> bool:
+    """Can v2 caption the job's transcript in this style? In a "wide"
+    language (Greek, Azeri …) in every one, also one that isn't offered for
+    it: picked before those languages had a font of their own, when the
+    project could not be exported at all."""
+    lang = job.doc.get("language") or job.language
+    return edit_doc.script_of_lang(lang) == "wide" or edit_doc.support_level(
+        preset_id, lang, edit_doc.doc_version(job.doc)) != "unavailable"
+
+
 def decide(job: Any, style: dict[str, Any] | None = None) -> tuple[str, str]:
     """(engine, reason): the job's pinned engine, or the one its first
     render pins, and why — for the render log line."""
@@ -228,8 +244,8 @@ def decide(job: Any, style: dict[str, Any] | None = None) -> tuple[str, str]:
     pid = style["presetId"]
     if pid not in edit_doc.live_presets():
         return "v1", f"preset_not_live:{pid}"
-    lang = job.doc.get("language") or job.language
-    if edit_doc.support_level(pid, lang, edit_doc.doc_version(job.doc)) == "unavailable":
+    if not _v2_draws(job, pid):
+        lang = job.doc.get("language") or job.language
         return "v1", f"script_unsupported:{pid}/{edit_doc.norm_lang(lang)}"
     return "v2", f"{mode}:{pid}"
 
@@ -250,9 +266,7 @@ def editor_engine(job: Any) -> str:
     if mode == "v1":
         return "v1"
     pid = style_for(job)["presetId"]
-    lang = job.doc.get("language") or job.language
-    if pid not in edit_doc.live_presets() or edit_doc.support_level(
-            pid, lang, edit_doc.doc_version(job.doc)) == "unavailable":
+    if pid not in edit_doc.live_presets() or not _v2_draws(job, pid):
         return "v1"
     return mode
 
@@ -392,6 +406,19 @@ def build_spec(job: Any, subtitles: list | None, style: dict[str, Any]) -> dict[
 class CaptionFontError(CaptionLayerError):
     """The job's CJK font subset can't cover the captions of this render
     (and couldn't be re-made): the layer would draw tofu."""
+
+
+class CaptionCharactersError(CaptionLayerError):
+    """Captions with a character no caption font has, not even the last
+    resort's: this render fails every time, so it is not tried again
+    (pipeline._try_modal_render_r2). `chars`: which ones, for the answer to
+    the person (errors.render_error_params); they are their words, so the
+    message, which reaches the logs, only counts them. (Kept through
+    Modal's pickling: an attribute besides args.)"""
+
+    def __init__(self, message: str, chars: str = "") -> None:
+        super().__init__(message)
+        self.chars = chars
 
 
 def drawable_text(text: str) -> str:
@@ -872,14 +899,23 @@ def layer_plan(layer_in: dict[str, Any], timeout: float = 120) -> dict[str, Any]
     r = subprocess.run(_node_cmd("plan"), input=json.dumps(layer_in).encode(),
                        capture_output=True, timeout=timeout)
     if r.returncode != 0:
-        # 3: a font file failed to load; 4: characters no font covers
-        # (counted, never named: render-layer.ts). The first line only —
-        # what the layer says of itself, not a stack of the captions.
-        cls = CaptionFontError if r.returncode in (3, 4) else CaptionLayerError
+        # 3: a font file failed to load; 4: characters no font covers, or
+        # the job's CJK font isn't there (render-layer.ts: counted on
+        # stderr, named on stdout). The first line only — what the layer
+        # says of itself, not a stack of the captions.
         first = (r.stderr.decode(errors="replace").strip().splitlines()
                  or [""])[0][:300]
-        raise cls(f"caption layer plan failed (exit {r.returncode}): "
-                  f"{first}")
+        msg = f"caption layer plan failed (exit {r.returncode}): {first}"
+        if r.returncode == 4:
+            try:
+                missing = json.loads(r.stdout.decode())
+                chars = "".join(str(c) for c in missing["chars"])
+            except (ValueError, KeyError, TypeError):
+                missing, chars = {}, ""
+            if chars and not missing.get("fonts"):
+                raise CaptionCharactersError(msg, chars)
+        cls = CaptionFontError if r.returncode in (3, 4) else CaptionLayerError
+        raise cls(msg)
     return json.loads(r.stdout.decode())
 
 

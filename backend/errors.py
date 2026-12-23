@@ -30,6 +30,9 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+# How many of the characters no caption font has are named.
+_CHARS_NAMED = 12
+
 # ── job errors (job.error_code) ──────────────────────────────────────
 # code → the English text a job's `message` and (for everyone but
 # admins) `error` get for it. New web builds translate the code; builds
@@ -74,6 +77,11 @@ JOB_ERRORS: dict[str, str] = {
     "render_unavailable": "The render service is unavailable. "
                           "Please try again later.",
     "render_timeout": "The render took too long. Please try again.",
+    # A character no caption font has (captions_v2.CaptionCharactersError;
+    # the editor says so before the export, fonts.ts `missing`).
+    "caption_characters": "Our captions can't draw {chars}. Please change "
+                          "that word or turn the captions off, then export "
+                          "again.",
     # Media and billing.
     "media_expired": "This project's files have expired. "
                      "Please upload the video again.",
@@ -424,11 +432,24 @@ def analysis_error_code(exc: BaseException, msg: str) -> str | None:
 def render_error_code(exc: BaseException) -> str:
     """job.error_code of a failed render: render_timeout /
     render_unavailable when the render worker gave up
-    (pipeline.RenderUnavailableError), else render_failed."""
-    if type(exc).__name__ == "RenderUnavailableError":
+    (pipeline.RenderUnavailableError), caption_characters when the
+    captions hold a character no font has, else render_failed."""
+    name = type(exc).__name__
+    if name == "RenderUnavailableError":
         return ("render_timeout" if getattr(exc, "code", None) == "render_timeout"
                 else "render_unavailable")
+    if name == "CaptionCharactersError":
+        return "caption_characters"
     return "render_failed"
+
+
+def render_error_params(exc: BaseException) -> dict[str, Any]:
+    """job.error_params of a failed render: which characters the captions
+    can't be drawn with. For the person's own answer only: they are their
+    words, so no message and no log line carries them."""
+    if render_error_code(exc) != "caption_characters":
+        return {}
+    return {"chars": str(getattr(exc, "chars", "") or "?")[:_CHARS_NAMED]}
 
 
 def is_infra_failure(exc: BaseException, msg: str) -> bool:

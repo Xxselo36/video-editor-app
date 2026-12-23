@@ -1475,6 +1475,7 @@ def _render_failure(ctx: Attempt, exc: BaseException, gen: int,
          f"{errors.failure_summary(exc, code=job_code)}\n"
          f"{errors.failure_frames(exc)}")
     result = {"job_code": job_code, "error": str(exc)[:500], "gen": gen,
+              "job_params": errors.render_error_params(exc),
               "out_prefix": out_prefix, "where": where}
     if (type(exc).__name__ == "RenderUnavailableError"
             and getattr(exc, "refused", False)):

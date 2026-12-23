@@ -3427,7 +3427,8 @@ def _render_failed(job_id: str, exc: Exception, gen: int,
     _write_export(job_id, gen, "saving the failure",
                   status="awaiting_review", progress=100.0,
                   message="render_failed", error=str(exc)[:500],
-                  error_code=code, error_params={})
+                  error_code=code,
+                  error_params=errors.render_error_params(exc))
     _record_event("render_failed", job_id, code=code, gen=gen,
                   wall_s=_since(started_at))
 
@@ -4429,7 +4430,8 @@ class _QueueOps:
         # next export already: that one goes on.)
         store.modify(job.id, lambda cur: dict(
             status="awaiting_review", progress=100.0, message="render_failed",
-            error=error[:500], error_code=code, error_params={})
+            error=error[:500], error_code=code,
+            error_params=r.get("job_params") or {})
             if _runs_export(cur, gen) else None)
         return ("render_failed", job.id, {
             "code": code, "gen": gen, "wall_s": _wall_s(t),
@@ -6248,11 +6250,14 @@ def _no_doc(job: Job) -> ApiRefusal:
 @app.get("/jobs/{job_id}/doc")
 def get_doc(job_id: str, user: User | None = Depends(current_user)):
     """{doc, rev, read_only}. 409 doc_not_ready while the analysis runs,
-    404 no_doc for a job analysed before the doc existed."""
+    404 no_doc for a job analysed before the doc existed. A transcript in a
+    script no caption font has: style "none", as its export."""
     job = get_owned_job(job_id, user)
     if job.doc is None:
         raise _no_doc(job)
     doc = job.doc
+    if edit_doc.script_of_lang(doc.get("language") or job.language) == "none":
+        doc = {**doc, "style": captions_v2.style_for(job)}
     # UX10: a doc from before hid the words of every filler range; they
     # become cut: "filler" words (captioned once a clip plays them) — on
     # the first read, stored under the row lock while in review.
