@@ -16,7 +16,8 @@ import urllib.error
 import pytest
 
 import backend.main as M
-from backend import access, accounts, exports, identity, storage
+from backend import access, accounts, exports, identity, provider_keys
+from backend import storage
 from backend import doc as D
 from backend import worker as task_worker
 from backend.auth import User
@@ -493,6 +494,43 @@ def test_a_refused_clerk_key_is_a_config_problem(monkeypatch, gate, auth_on):
     identity.lookup("user_a")
     assert access.config_problem() is None
     assert "access_config" not in M.status_alerts()
+
+
+def test_a_refused_clerk_key_shows_before_anybody_signs_in(monkeypatch, gate,
+                                                           auth_on):
+    """The first evening with accounts on, GET /status said ALL_OK while
+    Clerk refused the server: it came out when the first one tried. The
+    hourly look at the key says it from the start; what Clerk answers for
+    an account counts more."""
+    asked = []
+
+    def probe(provider, key):
+        asked.append((provider, key))
+        return "rejected"
+    monkeypatch.setattr(provider_keys, "probe", probe)
+    monkeypatch.setenv("CLERK_SECRET_KEY", "clerk-test-key")
+    # Nothing is asked while accounts aren't used for access.
+    assert access.config_problem() is None and asked == []
+    gate("on")
+    access.log_status()                     # the startup starts the look
+    assert provider_keys.state("clerk", wait=True) == "rejected"
+    assert asked == [("clerk", "clerk-test-key")]
+    assert access.config_problem() == "identity_refused"
+    assert "access_config" in M.status_alerts()
+    monkeypatch.setattr(identity, "_send", lambda req, timeout: json.dumps(
+        {"id": "user_a", "email_addresses": []}).encode())
+    identity.lookup("user_a")
+    assert access.config_problem() is None
+
+
+@pytest.mark.parametrize("state", ["ok", "error"])
+def test_a_key_that_is_taken_or_not_known_is_no_problem(monkeypatch, gate,
+                                                        auth_on, state):
+    gate("on")
+    monkeypatch.setenv("CLERK_SECRET_KEY", "clerk-test-key")
+    monkeypatch.setattr(provider_keys, "probe", lambda provider, key: state)
+    assert provider_keys.state("clerk", wait=True) == state
+    assert access.config_problem() is None
 
 
 def test_the_startup_line_is_silent_while_everything_is_off(capsys):

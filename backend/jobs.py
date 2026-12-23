@@ -46,7 +46,7 @@ from backend import db, errors, exports, taskq
 
 # What holds where CLEO_STORAGE_RULE isn't set: switching the rule on goes
 # "off", "report", "on" (DEPLOY.md 14.1), each a deploy of its own.
-STORAGE_RULE_DEFAULT = "off"
+STORAGE_RULE_DEFAULT = "report"
 
 # Subscription plans and how long an idle project is kept (days after
 # the last change). No free tier. Override per plan with e.g.

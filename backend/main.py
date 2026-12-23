@@ -7371,8 +7371,12 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         "database": _database_report(now),
         "storage_rule": _storage_rule_report(now),
         # The providers' API keys of this process: ok / missing /
-        # rejected / error / unchecked (backend/provider_keys.py).
-        "keys": provider_keys.states(),
+        # rejected / error / unchecked (backend/provider_keys.py); while
+        # accounts are on also the sign-in service's.
+        "keys": {**provider_keys.states(),
+                 **({provider_keys.CLERK:
+                     provider_keys.state(provider_keys.CLERK)}
+                    if auth.auth_enabled() else {})},
     }
 
 
