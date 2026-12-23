@@ -100,7 +100,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from backend import accounts, billing, errors, identity
+from backend import accounts, billing, contracts, errors, identity
 from backend.accounts import BetaGrant, Entitlement  # noqa: F401 (re-exported)
 from backend.auth import (SERVICE_USER, User, anon_claim_until,
                           anon_claims_open, auth_enabled, test_auth_enabled)
@@ -278,13 +278,37 @@ def check(user: User | None, action: str) -> None:
 def check_video(user: User | None, action: str, job_id: str) -> None:
     """check() for work on a video that is there already: an export
     ("render") or a span ("span"). Its exports were paid with its upload,
-    so with orders and contracts they outlive the plan; an upload doesn't
-    (POST /jobs and the upload routes ask check).
-
-    TODO (ORDERS, design 18): let the caller through when this upload was
-    charged to a plan, unless the order in force then ended as withdrawn
-    or refunded."""
+    so with orders and contracts they outlive the plan (terms, section 8);
+    an upload doesn't (POST /jobs and the upload routes ask check)."""
+    if (user is not None and gate() != "off"
+            and _paid_with_upload(user.id, job_id)):
+        return
     check(user, action)
+
+
+def _paid_with_upload(user_id: str, job_id: str) -> bool:
+    """Was this video uploaded on a paid plan's minutes? Its exports are
+    paid for then, also after the contract has ended, but not when the
+    order that was in force was withdrawn or paid back."""
+    if not billing.enabled():
+        return False
+    row = accounts.get_usage(job_id)
+    if (row is None or row["user_id"] != user_id or row["refunded"]
+            or float(row["seconds_billed"] or 0) <= row["beta_seconds"]):
+        return False
+    at = float(row["created_at"])
+    # The orders that had started by then, the last one first: a change of
+    # plan takes the place of what was before it.
+    before = [o for o in contracts.orders_of(user_id)
+              if o["active_at"] is not None and o["active_at"] <= at]
+    if not before:
+        return False
+    order = max(before, key=lambda o: o["active_at"])
+    contract = contracts.contract_get(order["subscription_id"])
+    return (order["end_reason"] not in contracts.UNDONE
+            and contract is not None
+            and contract["end_reason"] not in contracts.UNDONE
+            and (contract["ended_at"] is None or at < contract["ended_at"]))
 
 
 def record_shadow(user: User | None, action: str, status: int,

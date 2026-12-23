@@ -879,6 +879,21 @@ def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
     return out
 
 
+def delete_user(user_id: str) -> None:
+    """An account's own rows go: its minutes, credits, the link from its
+    beta address and the account itself (the caller, backend/orders.py
+    delete_account, says what goes before and what stays)."""
+    def _do(conn: Any) -> None:
+        conn.execute("DELETE FROM usage WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM minute_credits WHERE user_id = ?",
+                     (user_id,))
+        conn.execute("UPDATE beta_emails SET user_id = NULL WHERE "
+                     "user_id = ?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    _tx(_do, lock_key=f"user:{user_id}")
+    _identity_changed()
+
+
 def _user_row(row: Any) -> dict[str, Any]:
     """A users row as a dict, email_verified as True / False / None
     (SQLite stores 1 / 0)."""
@@ -1118,7 +1133,8 @@ def _granted(sub: dict[str, Any], now: float | None = None
         return None
     return {**sub, "plan": contract["plan"],
             "period_start": contract["period_start"],
-            "period_end": contract["period_end"]}
+            "period_end": contract["period_end"],
+            "contract_ends_at": contract["ends_at"]}
 
 
 def all_subscription_ids() -> set[str]:
@@ -1465,20 +1481,41 @@ def all_used_seconds(user_id: str, since: float) -> float:
         return _all_used_tx(conn, user_id, since)
 
 
-def renews_at(ent: Entitlement, now: float | None = None) -> float | None:
-    """When the user gets new minutes next: the next grant month or plan
-    period, whichever comes first. None for the owner (unlimited) and
-    when nothing renews (the grant's last month and no plan)."""
+def ends_with_month(ends_at: float | None, period_end: float | None) -> bool:
+    """Does what ends at `ends_at` (None: nothing ends) end before another
+    month begins? (Stripe's ends are exact; an hour is for ours.)"""
+    return ends_at is not None and (period_end is None
+                                    or ends_at <= period_end + 3600.0)
+
+
+def renewals(ent: Entitlement, now: float | None = None) -> dict[str, float]:
+    """When new minutes come, by where from: "beta" (the next grant month)
+    and "plan" (the next paid one). A source that brings none any more is
+    missing: the grant in its last month, a plan that was cancelled to the
+    end of its month or whose payment is open; and both for the owner."""
+    out: dict[str, float] = {}
     if ent.unlimited:
-        return None
-    times: list[float] = []
+        return out
     if ent.beta is not None:
         nxt = ent.beta.renews_at(now)
         if nxt is not None:
-            times.append(nxt)
+            out["beta"] = nxt
     if ent.plan:
-        times.append(period_for(ent, now)[1])
-    return min(times) if times else None
+        end = period_for(ent, now)[1]
+        sub = ent.subscription or {}
+        over = sub.get("contract_ends_at") or (
+            sub.get("ends_at") if sub.get("status") == "cancelled" else None)
+        if (sub.get("status") != "past_due"
+                and not ends_with_month(over, end)):
+            out["plan"] = end
+    return out
+
+
+def renews_at(ent: Entitlement, now: float | None = None) -> float | None:
+    """When the user gets new minutes next: the next grant month or plan
+    period, whichever comes first. None for the owner (unlimited) and
+    when nothing renews (renewals)."""
+    return min(renewals(ent, now).values(), default=None)
 
 
 def charge(job_id: str, user_id: str, seconds: float, *,

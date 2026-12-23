@@ -6893,31 +6893,11 @@ def billing_config():
 
 @app.post("/billing/checkout")
 def billing_checkout(payload: dict, user: User = Depends(require_user)):
-    """{plan} → {url} of a Stripe Checkout session (Managed Payments).
-    409 already_subscribed (with a portal_url, null when no portal
-    session could be made) when a subscription already grants access —
-    plan changes happen in the customer portal."""
+    """The way to pay before there were orders. It would sell a plan without
+    a contract, so it only says where to go now: 409 order_required (GET
+    /billing/order, then POST /billing/orders)."""
     _require_billing()
-    plan = str(payload.get("plan") or "").strip().lower()
-    if user.is_service or plan not in billing.prices():
-        raise HTTPException(400, "unknown_plan")
-    client_email = payload.get("email")
-    client_email = (client_email.strip()[:254]
-                    if isinstance(client_email, str) else None)
-    try:
-        url = billing.create_checkout(user, plan, client_email=client_email)
-    except billing.TestersOnly:
-        raise HTTPException(403, {"code": "test_mode_testers_only"})
-    except billing.AlreadySubscribed as e:
-        raise HTTPException(409, {"code": "already_subscribed",
-                                  "portal_url": e.portal_url})
-    except (billing.BillingProviderError, KeyError, TypeError) as e:
-        # (never the message: Stripe's answer about a checkout that
-        # carried the customer's e-mail)
-        print(f"[billing] checkout failed: {type(e).__name__} "
-              f"status={getattr(e, 'status', None)}", flush=True)
-        raise HTTPException(502, "checkout_failed")
-    return {"url": url}
+    raise HTTPException(409, "order_required")
 
 
 @app.get("/billing/portal")
