@@ -20,8 +20,10 @@ import { expect, OWNER, signedIn, signedInCustomer, test, testAccount, testEmail
 type Modules = typeof import("../src/lib/selling/orders") &
   typeof import("../src/lib/selling/forms") &
   typeof import("../src/features/admin/contracts") &
+  typeof import("../src/lib/selling/terms") &
   Pick<typeof import("../src/lib/selling/ask"), "newToken"> &
-  Pick<typeof import("../src/lib/account"), "refreshMe">;
+  Pick<typeof import("../src/lib/account"), "refreshMe"> &
+  Pick<typeof import("../src/lib/api"), "authHeaders">;
 type Calls = { [K in keyof Modules as Modules[K] extends (...args: never[]) => unknown ? K : never]: Modules[K] };
 type Refused = { status: number; code: string; params: Record<string, unknown> };
 
@@ -66,6 +68,10 @@ async function open(page: Page, says: { enabled: boolean; user: string | null; w
     .toMatchObject(says);
 }
 
+/** Which terms a page on the server gets: the day they last changed. */
+const termsOnTheServer = (page: Page) => page.getByTestId("selling-terms");
+const A_DAY = /^\d{4}-\d\d-\d\d$/;
+
 const allTicked = ({ ticks }: OrderPage) => Object.fromEntries(ticks.map((t) => [t.key, true]));
 const me = async (page: Page): Promise<Me> => (await call(page, "refreshMe"))!;
 
@@ -87,6 +93,7 @@ test.describe("while plans are for sale", () => {
       const email = testEmail();
       const { id } = await signedIn(page, { email });
       await open(page, { enabled: true, user: id, ways: NEITHER });
+      await expect(termsOnTheServer(page)).toHaveText(A_DAY);
 
       const shown = await call(page, "getOrderPage", "pro");
       const [token, ticks] = [await call(page, "newToken"), allTicked(shown)];
@@ -143,6 +150,29 @@ test.describe("while plans are for sale", () => {
       expect(await stub.mails(email)).toHaveLength(3);
     },
   );
+
+  test("paid, but the contract's mail is stuck: the plan starts once the file is saved", { tag: "@selling" }, async ({ page, stub }) => {
+    await stub.selling();
+    const { id, order } = await signedInCustomer(page, stub, "paid");
+    await stub.config({ selling: { mail: { down: true } } });
+    await open(page, { enabled: true, user: id, ways: BOTH });
+    expect(await call(page, "currentOrder")).toMatchObject({ id: order, state: "paid", notice: null, mail: "queued" });
+    expect((await stub.books(id)).plan).toBeNull();
+    const [, started] = await Promise.all([page.waitForEvent("download"), call(page, "saveContract", order, "Vertrag")]);
+    expect(started).toMatchObject({ id: order, state: "done", notice: "pdf" });
+    expect((await stub.books(id)).plan).toBe("pro");
+  });
+
+  test("an order nobody pays is over after a day, and nothing is owed", { tag: "@selling" }, async ({ page, stub }) => {
+    await stub.selling();
+    const { id } = await signedInCustomer(page, stub, "open");
+    await open(page, { enabled: true, user: id, ways: BOTH });
+    expect((await me(page)).order).toMatchObject({ state: "open", texts: { pay: "Jetzt bezahlen" } });
+    await stub.loop(90_000);
+    // Whoever has ordered once keeps the ways out.
+    expect(await me(page)).toMatchObject({ order: null, contract: null, legal_buttons: true });
+    expect(await stub.books(id)).toMatchObject({ plan: null, orders: [{ state: "closed", end_reason: "unpaid" }], stripe: [] });
+  });
 
   test("a contract is withdrawn: over at once, all but the days used goes back", { tag: ["@selling", "@safari"] }, async ({ page, stub }) => {
     await stub.selling();
@@ -244,6 +274,8 @@ test.describe("while plans are for sale", () => {
     await call(page, "placeOrder", shown, allTicked(shown), await call(page, "newToken"));
     await open(page, { enabled: true, user: tester, ways: BOTH });
     // The terms are a draft for the public, not for them.
+    await expect(termsOnTheServer(page)).toHaveText("none");
+    expect((await call(page, "getTerms", { headers: await call(page, "authHeaders") }))?.version).toMatch(A_DAY);
     expect((await call(page, "fetchDocument", "/billing/documents/terms.pdf")).sha256).toHaveLength(64);
   });
 });
@@ -269,6 +301,7 @@ test(
     ]) {
       expect(refused).toMatchObject({ status: 404, code: "billing_disabled" });
     }
+    await expect(termsOnTheServer(page)).toHaveText("none");
     expect(await call(page, "getTerms")).toBeNull();
     for (const field of ["legal_buttons", "order", "contract", "documents", "new_minutes"]) {
       expect(await me(page)).not.toHaveProperty(field);

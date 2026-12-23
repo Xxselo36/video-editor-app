@@ -198,7 +198,8 @@ export type StubSelling = {
    *  order; false: billing off again. */
   on?: boolean | "sandbox";
   /** Settings of the sale, null: gone (without CLEO_OPERATOR_PHONE nothing is
-   *  sold, without STRIPE_PRICE_PRO that plan isn't). */
+   *  sold, without STRIPE_PRICE_PRO that plan isn't). Other
+   *  CLEO_OPERATOR_HOURS change an order page that is open. */
   env?: Partial<Record<`CLEO_${string}` | "RESEND_API_KEY" | `STRIPE_PRICE_${string}`, string | number | null>>;
   stripe?: {
     down?: boolean;
@@ -388,10 +389,10 @@ export class Stub {
   /**
    * Plans for sale in this test, as they will be: billing on with a live key,
    * uploads only with a plan (or the beta's minutes), OWNER the owner, and
-   * nobody and nothing else on the stub (call it before seeding). `what` adds customers and cases, or
-   * lets something fail: selling({ cases: ["late"] }), selling({ mail: { down:
-   * true } }), selling({ env: { CLEO_SALE_PAUSED: 1 } }). Later changes in the
-   * same test: config({ selling: … }) without `on`.
+   * nobody and nothing else on the stub (call it before seeding). `what` adds
+   * customers and cases, or lets something fail: selling({ cases: ["late"] }),
+   * selling({ mail: { down: true } }), selling({ env: { CLEO_SALE_PAUSED: 1 }
+   * }). Later changes in the same test: config({ selling: … }) without `on`.
    */
   async selling(what: StubSelling = {}): Promise<SellingNow> {
     const { selling } = await this.config({
