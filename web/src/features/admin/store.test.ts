@@ -2,14 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiInit } from "@/lib/api";
 import { approve, removeFromBeta } from "./api";
 import { blockOf, createAdminStore, holdOverview, overviewOf, partOf, USERS_FIRST } from "./store";
-import type { Overview } from "./types";
+import type { Case, Cases, Overview } from "./types";
 
 type Reply = { status?: number; body?: unknown };
 const calls: { path: string; init?: ApiInit }[] = [];
 let reply: (path: string) => Reply;
 const refreshMe = vi.fn();
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (original) => ({
+  ...(await original<typeof import("@/lib/api")>()),
   apiFetch: async (path: string, init?: ApiInit) => {
     calls.push({ path, init });
     const { status = 200, body } = reply(path);
@@ -91,6 +92,63 @@ describe("the parts of the dashboard", () => {
     reply = () => ({ status: 503 });
     await store.beta.load();
     expect(refreshMe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the contracts, while billing is on", () => {
+  const LIST: Omit<Cases, "as_of"> = {
+    cases: [{ id: "d_1", needs: "late", via: "account" }, { id: "d_2", needs: "no_contract", via: "web" }] as Case[],
+    open: 1,
+    strangers: 1,
+  };
+  const withList = (path: string): Reply => (path.startsWith("/admin/contracts") ? { body: LIST } : answer(path));
+  const asked = () => calls.filter((c) => c.path.startsWith("/admin/contracts")).map((c) => c.path);
+  beforeEach(() => {
+    reply = withList;
+  });
+
+  it("are asked with everything else, and never while it is off", async () => {
+    await createAdminStore(true).refresh();
+    expect(asked()).toEqual(["/admin/contracts?view=open"]);
+    calls.length = 0;
+    await createAdminStore().refresh();
+    expect(asked()).toEqual([]);
+  });
+
+  it("a case that is dealt with stays to be read, for half a minute at least", async () => {
+    vi.useFakeTimers();
+    const store = createAdminStore(true);
+    await store.refresh();
+    store.caseDone(LIST.cases[0]);
+    expect(store.contracts.get().data).toMatchObject({ open: 0, strangers: 1, cases: [{ id: "d_1" }, { id: "d_2" }] });
+    // The minute's own reload leaves it alone, the owner's doesn't.
+    calls.length = 0;
+    await store.refresh(true);
+    expect(asked()).toEqual([]);
+    await store.refresh();
+    expect(asked()).toHaveLength(1);
+    vi.advanceTimersByTime(30_000);
+    await store.refresh(true);
+    expect(asked()).toHaveLength(2);
+    vi.useRealTimers();
+  });
+
+  it("one that fits nobody is off the list at once", async () => {
+    const store = createAdminStore(true);
+    await store.refresh();
+    store.caseDone(LIST.cases[1]);
+    expect(store.contracts.get().data).toMatchObject({ open: 1, strangers: 0, cases: [{ id: "d_1" }] });
+  });
+
+  it("an account that was deleted is gone from the users, and its address from the beta list", async () => {
+    const store = createAdminStore(true);
+    ANSWERS["/admin/users"] = { as_of: AT, users: [{ id: "user_1" }, { id: "user_2" }], total: 2, counts: {} };
+    await store.refresh();
+    calls.length = 0;
+    store.accountGone("user_1");
+    expect(store.users.get().data?.users).toEqual([{ id: "user_2" }]);
+    expect(calls.map((c) => c.path.split("?")[0]).sort()).toEqual(["/admin/beta", "/admin/overview", "/admin/users"]);
+    ANSWERS["/admin/users"] = { as_of: AT, users: [], total: 0, counts: {} };
   });
 });
 

@@ -1,7 +1,8 @@
 """The stub backend sells (stub_server.py, whose header says what a test may
 set and ask): the server's own orders, contracts, declarations and mails,
 with fakes.FakeStripe and fakes.FakeMail where Stripe and the mail service
-would be, for the whole process.
+would be, for the whole process. Clerk is asked only when the owner deletes an
+account, and answers that it is gone.
 
 Customers and the owner's cases come about as real ones do, through the
 functions the routes call; made up is only their past, the day they ordered
@@ -68,7 +69,8 @@ _PAGES = (("https://checkout.stripe.com/c/pay/", "pay"),
 _GIVE_ADDRESSES = ((orders, "place"), (orders, "pay_again"),
                    (plan_change, "place"), (billing, "portal_url"))
 # Everything of the server a Selling replaces.
-PATCHED = ((billing, "_send"), (mailer, "_send"), *_GIVE_ADDRESSES,
+PATCHED = ((billing, "_send"), (mailer, "_send"), (identity, "_ask"),
+           *_GIVE_ADDRESSES,
            (BackgroundTask, "__init__"), (BackgroundTask, "__call__"))
 # Everything works: what a test may change of the two services.
 _STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
@@ -109,6 +111,8 @@ class Selling:
         self._new_fakes()
         billing._send = self._one_by_one(lambda: self.stripe)
         mailer._send = self._one_by_one(lambda: self.mail)
+        identity._ask = lambda user_id, method, timeout: (
+            None if self.clerk_down else {"deleted": True})
         for module, name in _GIVE_ADDRESSES:
             setattr(module, name, self._to_ours(getattr(module, name)))
         self._after: weakref.WeakSet[BackgroundTask] = weakref.WeakSet()
@@ -144,6 +148,7 @@ class Selling:
     def _new_fakes(self) -> None:
         self.stripe, self.mail = fakes.FakeStripe(), fakes.FakeMail()
         self.stripe.sell()
+        self.clerk_down = False
 
     def _one_by_one(self, fake: Callable[[], Any]) -> Callable[..., Any]:
         def send(req: Any, timeout: float) -> Any:
@@ -240,6 +245,7 @@ class Selling:
         with self.lock:
             vars(self.stripe).update(plan["stripe"])
             vars(self.mail).update(plan["mail"])
+        self.clerk_down = plan["clerk"].get("down", self.clerk_down)
         billing._price_cache.clear()
         if customers or cases:
             # What an account and an address may do in an hour is the

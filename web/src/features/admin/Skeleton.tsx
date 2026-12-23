@@ -7,6 +7,7 @@ import type { CSSProperties } from "react";
 import { cx } from "@/components/ui/cx";
 import r from "@/features/settings/settings.module.css";
 import s from "./admin.module.css";
+import f from "./contracts.module.css";
 
 const bone = (width: CSSProperties["width"], height: number) => <span className="skeleton" style={{ display: "block", width, height }} />;
 
@@ -23,6 +24,28 @@ export function SkeletonRows({ count, tile = false }: { count: number; tile?: bo
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The contracts when nothing waits, as mostly. */
+export function SkeletonContracts() {
+  return (
+    <div className={cx(r.card, s.bones)} aria-hidden="true" data-testid="admin-skeleton">
+      <div className={cx(s.skeletonRow, f.caseBones)}>
+        <span className={cx("skeleton", s.skeletonTile)} />
+        <span className={s.skeletonLines}>
+          {bone("35%", 14)}
+          {bone("90%", 12)}
+          {bone("60%", 12)}
+        </span>
+      </div>
+      <div className={s.skeletonRow} style={{ minHeight: 49 }}>
+        {bone("46%", 14)}
+      </div>
+      <div className={s.skeletonRow} style={{ minHeight: 48 }}>
+        {bone("40%", 14)}
+      </div>
     </div>
   );
 }

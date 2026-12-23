@@ -155,6 +155,9 @@ Test API (only this script registers it; never part of the backend):
                                     status, {} none},
                               "mail": {down, offline, refuse: [422,
                                     "validation_error"] | null},
+                              "clerk": {down}: asked when the owner deletes an
+                                    account. Only one with an id like Clerk's
+                                    ("user_…") can be deleted,
                               "customers": [{id, state, plan: "pro", days}]
                                     (stub_selling.STATES: open, paid, active,
                                     ending, unpaid, smaller, asking, changed,
@@ -166,7 +169,8 @@ Test API (only this script registers it; never part of the backend):
                                     list, one of each kind (declarations.
                                     NEEDS)}}
                             Customers and cases come about while everything
-                            works; env, stripe and mail hold from then on.
+                            works; env, stripe, mail and clerk hold from then
+                            on.
                             → also {"selling": {on: "live" | "sandbox" |
                             null, sale: why it is closed, customers: {id:
                             their newest order's id}, cases: {kind: id}}}.
@@ -688,6 +692,7 @@ _MAIL_KNOBS = {
     "down": _is_flag, "offline": _is_flag,
     "refuse": lambda v: v is None or (
         isinstance(v, list) and [type(x) for x in v] == [int, str])}
+_CLERK_KNOBS = {"down": _is_flag}
 
 
 def _check_selling(values: dict) -> dict[str, Any] | None:
@@ -699,7 +704,7 @@ def _check_selling(values: dict) -> dict[str, Any] | None:
     if "selling" not in values:
         return None
     raw = values["selling"]
-    names = ("on", "env", "stripe", "mail", "customers", "cases")
+    names = ("on", "env", "stripe", "mail", "clerk", "customers", "cases")
     if not isinstance(raw, dict) or set(raw) - set(names):
         raise ConfigError(f"selling: an object of {', '.join(names)}")
     on = raw.get("on")
@@ -721,7 +726,8 @@ def _check_selling(values: dict) -> dict[str, Any] | None:
                 _address(part, f"an address in {name}")
         env.append((name, None if value is None else str(value)))
     knobs = {}
-    for fake, known in (("stripe", _STRIPE_KNOBS), ("mail", _MAIL_KNOBS)):
+    for fake, known in (("stripe", _STRIPE_KNOBS), ("mail", _MAIL_KNOBS),
+                        ("clerk", _CLERK_KNOBS)):
         knobs[fake] = _object(raw, fake)
         for name, value in knobs[fake].items():
             if name not in known or not known[name](value):

@@ -867,7 +867,7 @@ def test_selling_on_is_a_deployment_that_may_sell(sells):
     {"on": True, "env": {"CLEO_CONTRACT_NOTICE_TO": "some_one@gmail.com"}},
     {"on": True, "stripe": {"slow": True}}, {"on": True, "stripe": {"down": "yes"}},
     {"on": True, "stripe": {"refuse": {"/v1/refunds": "500"}}},
-    {"on": True, "mail": {"refuse": [422]}},
+    {"on": True, "mail": {"refuse": [422]}}, {"on": True, "clerk": {"down": 1}},
     {"on": True, "customers": [{"id": "lena", "state": "happy"}]},
     {"on": True, "customers": [{"id": "lena", "state": "active", "plan": "gold"}]},
     {"on": True, "customers": [{"id": "lena", "state": "active", "days": 28}]},
@@ -1001,11 +1001,34 @@ def test_a_case_of_every_kind(sells, client):
     assert sells.books("case_mail_failed")["plan"] == "pro"
 
 
+def test_an_account_is_deleted(sells, client):
+    """Clerk answers for accounts with ids like its own, unless it is told
+    not to."""
+    from backend import accounts
+    os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
+    owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+    _sell(sells, on=True, clerk={"down": True}, customers=[
+        {"id": user, "state": "active"} for user in ("user_e2e", "e2e_a")])
+
+    def delete(user: str) -> tuple[int, str | None]:
+        r = client.post("/admin/accounts/delete", headers=owner,
+                        json={"user_id": user, "confirm": True})
+        return r.status_code, r.json().get("code")
+
+    assert delete("user_e2e") == (502, "clerk_unavailable")
+    _sell(sells, clerk={"down": False})
+    assert delete("user_e2e") == (200, None)
+    assert accounts.get_user("user_e2e") is None
+    assert sells.books("user_e2e")["stripe"][0]["status"] == "canceled"
+    assert delete("e2e_a") == (409, "not_deletable")
+
+
 def test_selling_reset_is_the_stub_as_it_started(sells):
     import stub_server
     from backend import accounts, billing, contracts
     was = dict(os.environ)
     _sell(sells, on=True, stripe={"needs_approval": True}, mail={"refuse": [422, "x"]},
+          clerk={"down": True},
           customers=[{"id": "e2e_a", "state": "changed"}, {"id": "e2e_b", "state": "paid"}],
           cases=["charged_after_end"])
     contracts.credit_add("e2e_a", 60, period="now", reason="x", created_by="stub")
@@ -1013,7 +1036,8 @@ def test_selling_reset_is_the_stub_as_it_started(sells):
     assert dict(os.environ) == was and not billing.enabled()
     for table in (*contracts.COLUMNS, "subscriptions", "billing_events", "users", "usage"):
         assert accounts._read(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"] == 0, table
-    assert not (sells.stripe.subs or sells.stripe.calls or sells.mails())
+    assert not (sells.stripe.subs or sells.stripe.calls or sells.mails()
+                or sells.clerk_down)
     # The same accounts can order again.
     _sell(sells, on=True, customers=[{"id": "e2e_a", "state": "active"}])
     assert sells.books("e2e_a")["stripe"][0]["paid"] == 2999

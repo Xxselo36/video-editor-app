@@ -191,8 +191,8 @@ export type CustomerState =
   | "former";
 
 /** Plans for sale at the stub: its own words are in stub_server.py's header.
- *  Customers and cases are what was before; `env`, `stripe` and `mail` hold
- *  from then on. */
+ *  Customers and cases are what was before; `env`, `stripe`, `mail` and
+ *  `clerk` hold from then on. */
 export type StubSelling = {
   /** true: a live key; "sandbox": a test key, only CLEO_BILLING_TESTERS may
    *  order; false: billing off again. */
@@ -212,6 +212,9 @@ export type StubSelling = {
     refuse?: Record<string, number>;
   };
   mail?: { down?: boolean; offline?: boolean; refuse?: [status: number, name: string] | null };
+  /** Asked when the owner deletes an account (only one with an id like
+   *  Clerk's can be: `user_${testAccount("lena")}`). */
+  clerk?: { down?: boolean };
   /** Accounts by their whole id (testAccount(); signedInCustomer() does this
    *  for one), ordered `days` ago (0 to 27). */
   customers?: { id: string; state: CustomerState; plan?: PlanId; days?: number }[];

@@ -4,15 +4,16 @@ contract's end, exports after it, and deleting the account."""
 from __future__ import annotations
 
 import time
+import urllib.error
 
 import pytest
 from fastapi import HTTPException
 
 from backend import (access, accounts, billing, contract_loop, contracts,
-                     main as M, orders, plan_change, prefs)
+                     identity, main as M, orders, plan_change, prefs)
 from backend.auth import User
 from backend.jobs import store
-from conftest import add_sub
+from conftest import add_sub, clerk_error
 from fakes import deliver, post_event
 
 DAY = 86400.0
@@ -373,17 +374,20 @@ def test_billing_off_checks_as_before(monkeypatch, auth_on, gate,
 
 
 @pytest.fixture
-def delete(client, monkeypatch):
+def delete(client, monkeypatch, fake_clerk):
+    """What the owner's button does; at Clerk it is Lena's account."""
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", "admin-token")
+    fake_clerk.set("user_a", "lena@example.com")
     return lambda user="user_a": client.post(
         "/admin/accounts/delete", headers=ADMIN,
         json={"user_id": user, "confirm": True})
 
 
 def test_delete_a_customer(client, shop, api, click, delete, beta_add, clock,
-                           capsys):
-    """Nobody is charged any more, the data is gone, the proof of the
-    contract stays, and Stripe's last word doesn't bring it back."""
+                           capsys, fake_clerk):
+    """Nobody is charged any more, the sign-in and the data are gone, the
+    proof of the contract stays, and Stripe's last word doesn't bring it
+    back."""
     click(email="lena@example.com")
     api.pay()
     deliver(client, api)
@@ -403,7 +407,8 @@ def test_delete_a_customer(client, shop, api, click, delete, beta_add, clock,
     assert accounts.get_user("user_a") is None
     assert accounts.get_usage("j1") is None and prefs.get("user_a") is None
     assert contracts.credits_of("user_a") == []
-    assert accounts.beta_get("lena@example.com")["user_id"] is None
+    assert accounts.beta_get("lena@example.com") is None
+    assert fake_clerk.gone == {"user_a"}
     [o] = contracts.orders_of("user_a")
     assert contracts.document_get(o["pdf_sha256"])
     [c] = contracts.contracts_of("user_a")
@@ -416,7 +421,8 @@ def test_delete_a_customer(client, shop, api, click, delete, beta_add, clock,
     contract_loop.run_once()
     assert accounts.get_user("user_a") is None
     assert delete().status_code == 404          # already gone
-    assert "lena@example.com" not in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "lena@example.com" not in said and "user_a" not in said
 
 
 def test_nothing_is_deleted_while_stripe_is_out(client, shop, api, delete,
@@ -429,6 +435,160 @@ def test_nothing_is_deleted_while_stripe_is_out(client, shop, api, delete,
     assert accounts.get_user("user_a") and store.get(job)
     assert contracts.contract_get(c["subscription_id"])["ended_at"] is None
     api.down = False
+    assert delete().json()["done"] is True
+
+
+@pytest.fixture
+def whole(shop, api, add_contract, beta_add, clock):
+    """Lena's account with a bit of everything; whole(): is all of it still
+    there? And does her subscription run?"""
+    c = add_contract("user_a", "pro", email="lena@example.com",
+                     email_norm="lena@example.com")
+    accounts.set_identity("user_a", "lena@example.com", True)
+    beta_add("lena@example.com", activated_at=clock.now, user_id="user_a")
+    prefs.put("user_a", {"remove_fillers": True})
+    contracts.credit_add("user_a", 60, period="now", reason="x",
+                         created_by="svc")
+    job = project()
+
+    def _whole() -> tuple[bool, str]:
+        there = [accounts.get_user("user_a"), store.get(job),
+                 accounts.beta_get("lena@example.com"), prefs.get("user_a"),
+                 contracts.credits_of("user_a")]
+        assert all(there) or not any(there), there
+        return all(there), api.subs[c["subscription_id"]]["status"]
+    return _whole
+
+
+def test_the_sign_in_goes_before_the_data(whole, delete, fake_clerk):
+    """In between somebody could sign in, and their row be made anew. And
+    when Clerk is asked nothing is charged any more."""
+    fake_clerk.says["DELETE"] = lambda: then.append(whole())
+    then: list = []
+    assert whole() == (True, "active")
+    assert delete().json()["done"] is True
+    assert then == [(True, "canceled")] and whole() == (False, "canceled")
+    assert fake_clerk.asked == [("GET", "user_a"), ("DELETE", "user_a")]
+
+
+def test_an_account_somebody_deleted_at_clerk(whole, delete, fake_clerk):
+    fake_clerk.gone.add("user_a")
+    assert delete().json()["done"] is True and whole()[0] is False
+
+
+NO_ANSWER = [clerk_error(401), clerk_error(403), clerk_error(429),
+             clerk_error(500), TimeoutError("timed out"),
+             urllib.error.URLError("connection refused"), b"<html>", b"[]"]
+
+
+@pytest.mark.parametrize("said", NO_ANSWER, ids=repr)
+def test_nothing_happens_while_clerk_is_out(whole, delete, fake_clerk, said,
+                                            capsys):
+    """Asked first, so that nobody's plan ends for a deletion that can't be
+    done."""
+    fake_clerk.says["GET"] = said
+    r = delete()
+    assert (r.status_code, r.json()["code"]) == (502, "clerk_unavailable")
+    assert whole() == (True, "active")
+    assert [method for method, _ in fake_clerk.asked] == ["GET"]
+    log = capsys.readouterr().out
+    assert "[identity] Clerk doesn't answer a GET" in log
+    assert "@" not in log and "user_a" not in log
+    fake_clerk.says.clear()
+    assert delete().json()["done"] is True and whole()[0] is False
+
+
+@pytest.mark.parametrize("said", [
+    *NO_ANSWER, b'{"object": "user", "id": "user_a", "deleted": false}',
+    b"{}"], ids=repr)
+def test_nothing_of_ours_is_deleted_when_clerk_doesnt(whole, delete,
+                                                      fake_clerk, said):
+    """It answered before, but not now: only the plan is over, and the page
+    can say so."""
+    fake_clerk.says["DELETE"] = said
+    r = delete()
+    assert (r.status_code, r.json()["code"], r.json()["params"]) == (
+        502, "clerk_unavailable", {"subscriptions": 1})
+    assert whole() == (True, "canceled")
+    assert not identity.just_deleted("user_a")
+    fake_clerk.says.clear()
+    got = delete().json()
+    assert (got["done"], got["subscriptions"]) == (True, 0)
+    assert whole()[0] is False
+
+
+def test_nothing_is_deleted_without_a_key_for_clerk(whole, delete,
+                                                    monkeypatch):
+    monkeypatch.delenv("CLERK_SECRET_KEY")
+    r = delete()
+    assert (r.status_code, r.json()["code"]) == (502, "clerk_unavailable")
+    assert whole() == (True, "active")
+
+
+def test_an_open_page_doesnt_bring_it_back(whole, delete, client, bearer,
+                                           monkeypatch):
+    """Its token is good for another minute."""
+    assert client.get("/me", headers=bearer("user_a")).status_code == 200
+    delete()
+    for method, path in (("GET", "/me"), ("GET", "/jobs"),
+                         ("PUT", "/me/prefs")):
+        r = client.request(method, path, headers=bearer("user_a"), json={})
+        assert (r.status_code, r.json()["code"]) == (401, "auth_required")
+    assert accounts.get_user("user_a") is None
+    assert client.get("/me", headers=bearer("user_b")).status_code == 200
+    # Not remembered for good.
+    monkeypatch.setattr(identity, "_JUST_DELETED_S", 0.0)
+    assert not identity.just_deleted("user_a")
+
+
+def test_which_addresses_leave_the_beta_list(shop, delete, beta_add, clock):
+    """Every one the account signed in with, and its own even if it never
+    did; nobody else's, not even one that is the same mailbox."""
+    def account(user_id: str, email: str) -> None:
+        accounts.set_identity(user_id, email, True)
+
+    account("user_a", "lena.b@gmail.com")
+    account("user_c", "carla@example.com")
+    beta_add("before@example.com", activated_at=clock.now, user_id="user_a")
+    beta_add("lenab@gmail.com")
+    beta_add("carla@example.com", activated_at=clock.now, user_id="user_c")
+    beta_add("nobody@example.com")
+    assert delete().json()["done"] is True
+    assert {b["email_norm"] for b in accounts.beta_list()} == {
+        "carla@example.com", "nobody@example.com"}
+    # Two accounts, one mailbox: the other one goes on.
+    account("user_d", "c.a.r.l.a.x@gmail.com")
+    account("user_e", "carlax@gmail.com")
+    beta_add("carlax@gmail.com", activated_at=clock.now, user_id="user_e")
+    assert delete("user_d").json()["done"] is True
+    assert accounts.beta_get("carlax@gmail.com")["user_id"] == "user_e"
+    # And whoever comes last takes it along.
+    accounts.delete_user("user_e")
+    accounts.beta_touch("carlax@gmail.com", "user_gone")
+    account("user_f", "carlax@gmail.com")
+    assert delete("user_f").json()["done"] is True
+    assert accounts.beta_get("carlax@gmail.com") is None
+
+
+def test_the_owners_own_account_stays(whole, delete, fake_clerk, monkeypatch):
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", "lena@example.com")
+    r = delete()
+    assert (r.status_code, r.json()["code"], r.json()["params"]) == (
+        409, "not_deletable", {"reason": "owner"})
+    assert whole() == (True, "active") and fake_clerk.asked == []
+
+
+def test_an_account_of_the_test_sign_in_stays(shop, delete, fake_clerk,
+                                              monkeypatch):
+    """Clerk doesn't know it, and its next request would make it again."""
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    for user_id in ("lena", "user_a"):
+        accounts.set_identity(user_id, f"{user_id}@example.com", True)
+    r = delete("lena")
+    assert (r.status_code, r.json()["code"], r.json()["params"]) == (
+        409, "not_deletable", {"reason": "test"})
+    assert accounts.get_user("lena") and fake_clerk.asked == []
+    # Next to it, real ones can be tried out.
     assert delete().json()["done"] is True
 
 

@@ -72,7 +72,7 @@ from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from backend import accounts
-from backend.identity import USER_AGENT, normalize_email
+from backend.identity import USER_AGENT, just_deleted, normalize_email
 from backend.jobs import Job, store
 
 DEFAULT_AUTHORIZED_PARTIES = "https://cleocuts.com,https://www.cleocuts.com"
@@ -402,6 +402,8 @@ async def _bearer_user(request: Request) -> User | None:
             print(f"[auth] token rejected: {type(e).__name__}: "
                   f"{str(e)[:120]!r}", flush=True)
         raise _auth_required() from None
+    if just_deleted(claims["sub"]):
+        raise _auth_required()
     email = claims.get("email")
     return User(id=claims["sub"],
                 email=email if isinstance(email, str) else None)

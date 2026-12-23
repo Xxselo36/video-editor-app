@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import s from "./admin.module.css";
-import { focusSection, SECTION_IDS, sectionElement, useDashboard, useSnapshot, useStrings, type SectionId } from "./parts";
+import { focusSection, sectionElement, sectionsOf, useDashboard, useSnapshot, useStrings, type SectionId } from "./parts";
 import { shownWarnings } from "./warnings";
 
 export function Jumps() {
@@ -17,6 +17,7 @@ export function Jumps() {
   const beta = useSnapshot(store.beta).data?.counts;
   const running = useSnapshot(store.running).data?.total;
   const users = useSnapshot(store.users).data?.counts.all;
+  const cases = useSnapshot(store.contracts).data?.open;
   const warnings = overview ? shownWarnings(overview, lang) : [];
   const mark = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLElement>(null);
@@ -35,10 +36,16 @@ export function Jumps() {
   }, []);
 
   const counts: Partial<Record<SectionId, number>> = {
+    contracts: cases || undefined,
     warnings: warnings.length || undefined,
     beta: beta && beta.active + beta.pending,
     videos: running,
     users,
+  };
+  /** Something is wrong there, or waits for the owner. */
+  const flags: Partial<Record<SectionId, "danger" | "warn">> = {
+    contracts: cases ? "warn" : undefined,
+    warnings: warnings.length ? (warnings.some((w) => w.level === "danger") ? "danger" : "warn") : undefined,
   };
   const jump = (e: MouseEvent, id: SectionId) => {
     // (In a new tab, the link is a link.)
@@ -54,12 +61,10 @@ export function Jumps() {
       <div ref={mark} className={s.stripMark} aria-hidden="true" />
       <nav ref={strip} className={s.strip} aria-label={t("page.sections")} data-shell-bar="strip" data-stuck={stuck || undefined} data-testid="admin-jumps">
         <ul className={s.jumps} role="list">
-          {SECTION_IDS.map((id) => (
+          {sectionsOf(store.selling).map((id) => (
             <li key={id}>
               <a href={`#admin-${id}`} className={s.jump} onClick={(e) => jump(e, id)}>
-                {id === "warnings" && warnings.length > 0 && (
-                  <span className={s.flag} data-level={warnings.some((w) => w.level === "danger") ? "danger" : "warn"} aria-hidden="true" />
-                )}
+                {flags[id] && <span className={s.flag} data-level={flags[id]} aria-hidden="true" />}
                 {t(`${id}.title`)}
                 {counts[id] !== undefined && <span className={s.count}>{counts[id]}</span>}
               </a>

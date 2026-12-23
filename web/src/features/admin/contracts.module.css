@@ -1,0 +1,599 @@
+/* The contracts' list (./sections/Contracts, ContractCase) and what opens in
+   place, in it and at a user's row: questions and forms (./forms, EnterForm,
+   AccountActions). Cards, tiles and rows are Einstellungen's
+   (features/settings/settings.module.css); facts, "Show all" and the table
+   are ./admin.module.css. (A rule that changes one of theirs is written the
+   more specific of the two.) */
+
+/* ── a case: what it is, then its buttons ── */
+.case {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  column-gap: 14px;
+  padding: 16px;
+}
+.text {
+  min-width: 0;
+}
+.title {
+  margin: 0;
+  border-radius: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+/* What came of it takes the focus: its own words say where one is, a ring
+   only for the keyboard. */
+.title:focus:not(:focus-visible) {
+  outline: none;
+}
+.who {
+  --gap: 12px;
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.body {
+  margin: 6px 0 0;
+  max-width: 62ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.body + .body {
+  margin-top: 4px;
+}
+.body b {
+  font-weight: 650;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.deadline {
+  white-space: nowrap;
+}
+.deadline[data-soon] {
+  font-weight: 550;
+  color: var(--warn);
+}
+.quote {
+  margin: 6px 0 0;
+  max-width: 62ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.pick {
+  margin-top: 10px;
+}
+
+/* While it loads: as high as "Nichts zu tun", which is there most of the time. */
+div.caseBones {
+  align-items: flex-start;
+  min-height: 99px;
+  padding-block: 16px;
+}
+
+/* Buttons side by side, as wide as the card on a phone. */
+.acts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+/* ("23,22 € zurückgeben" and "Nichts zurückgeben" just fit beside each other.) */
+.acts > button {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.plainButton {
+  padding-block: 6px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-body);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.plainButton:active:not([aria-disabled]) {
+  background: var(--surface-tint);
+}
+.acts > [aria-disabled] {
+  opacity: 0.6;
+}
+.failed {
+  grid-column: 1 / -1;
+  margin: 10px 0 0;
+  max-width: 62ch;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--danger);
+  text-wrap: pretty;
+}
+
+/* ── the question, in the case's own place ── */
+.ask {
+  padding: 16px;
+  background: color-mix(in srgb, var(--brand) 9%, var(--surface-1));
+  animation: in-place 0.16s ease;
+}
+@keyframes in-place {
+  from {
+    opacity: 0;
+  }
+}
+.askTitle {
+  margin: 0;
+  border-radius: 4px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.askSide {
+  margin-top: 12px;
+}
+/* Too long for one line: the yes stands on top, "Abbrechen" below it. */
+.answer {
+  flex-wrap: wrap-reverse;
+}
+.answer > .plainButton {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.sum {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+.sum > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+}
+.sum dd {
+  margin: 0;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+.sum > div:last-child {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.sum > div + div:last-child {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--brand) 45%, var(--border));
+}
+/* An amount of euros: the sign stands in the field (TextField's own row). */
+.euros > div {
+  position: relative;
+}
+.euros > div::after {
+  content: "€";
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  translate: 0 -50%;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.euros input {
+  padding-right: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── the lines that open below the cases ── */
+.line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.lead {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.lead > svg {
+  color: var(--brand-hover);
+}
+.explain {
+  margin: 0;
+  padding: 0 16px 14px;
+  max-width: calc(62ch + 32px);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-body);
+  text-wrap: pretty;
+}
+.under {
+  border-top: 1px solid var(--border);
+}
+.under .name {
+  font-weight: 550;
+}
+.under .rowText {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── forms in place, under the row they belong to ── */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--brand) 6%, var(--surface-1));
+  animation: in-place 0.16s ease;
+}
+.form[data-tone="danger"] {
+  background: color-mix(in srgb, var(--danger) 6%, var(--surface-1));
+}
+.form .acts {
+  margin-top: 2px;
+}
+.form .failed {
+  margin-top: 0;
+}
+.form .body {
+  margin-top: -6px;
+}
+.label {
+  display: block;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-strong);
+}
+.fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fields > :last-child:not(.label) {
+  margin-top: 8px;
+}
+/* An iPhone centres a day in its field. */
+.form input::-webkit-date-and-time-value {
+  text-align: left;
+}
+.area {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 60%, var(--text-faint));
+  border-radius: 12px;
+  background: var(--surface-0);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.area:focus-visible {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 1px;
+}
+.area[aria-invalid] {
+  border-color: var(--danger);
+}
+
+/* One of two: side by side. */
+.segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 60%, var(--text-faint));
+  border-radius: 12px;
+  background: var(--surface-0);
+}
+.segments > label {
+  position: relative;
+  display: grid;
+}
+.segments input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.segments span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-body);
+  text-align: center;
+  text-wrap: balance;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.segments input:checked + span {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+  color: var(--brand-strong);
+}
+.segments input:focus-visible + span {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 2px;
+}
+
+/* One of several, each with a line of its own. */
+.choices {
+  overflow: hidden;
+  border: 1px solid var(--text-faint);
+  border-radius: 12px;
+  background: var(--surface-0);
+}
+.choice {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 48px;
+  padding: 13px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-strong);
+  cursor: pointer;
+}
+.choice + .choice {
+  border-top: 1px solid var(--border-hover);
+}
+.choice small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+.choice input {
+  flex: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1.5px solid var(--text-faint);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.choice input:checked {
+  border: 6.5px solid var(--brand);
+  background: var(--text-strong);
+}
+.choice:has(input:focus-visible) {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: -2px;
+  border-radius: 11px;
+}
+.choice input:focus-visible {
+  outline: none;
+}
+
+/* ── at a user's row ── */
+/* The address has the row's whole width, the dots stand at its end, the
+   amount (or "Freischalten") under them. */
+div.userRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name dots" "facts side" "error error";
+  gap: 2px 12px;
+  align-items: start;
+}
+.userRow > :first-child {
+  display: contents;
+}
+.userRow > :first-child > :nth-child(1) {
+  grid-area: name;
+}
+.userRow > :first-child > :nth-child(2) {
+  grid-area: facts;
+}
+.userRow > :first-child > [role="alert"] {
+  grid-area: error;
+}
+.userRow > :nth-child(2) {
+  grid-area: side;
+}
+.userRow > .dots {
+  grid-area: dots;
+  justify-self: end;
+  margin: -12px -10px;
+}
+.dots[aria-expanded="true"] {
+  color: var(--brand-hover);
+}
+/* (The dots have air of their own on every side.) */
+.dotsCell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin: -8px -6px -8px 0;
+}
+.menu {
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface-1));
+}
+.menu > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text-strong);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 0.15s ease;
+}
+.menu > button + button {
+  border-top: 1px solid var(--border);
+}
+.menu > button:active {
+  background: var(--surface-2);
+}
+.menu > button:focus-visible {
+  outline-offset: -2px;
+}
+.menu svg {
+  color: var(--text-muted);
+}
+.menu > [data-tone="danger"],
+.menu > [data-tone="danger"] svg {
+  color: var(--danger);
+}
+/* In a row of the list the form has an edge above it, in the table it goes on
+   from its row. */
+li > .form {
+  border-top: 1px solid var(--border);
+}
+tr.openRow.openRow > td {
+  padding: 0;
+  border-top: 0;
+  font-variant-numeric: normal;
+}
+tbody tr.openRow.openRow:hover {
+  background: none;
+}
+
+@media (max-width: 479px) {
+  div.caseBones {
+    min-height: 119px;
+  }
+}
+
+@media (max-width: 959px) {
+  /* A lone button is no choice: under the text, as wide as its word. */
+  .acts:has(> :only-child) {
+    grid-column: 2;
+  }
+  .acts > :only-child {
+    flex: none;
+    padding-inline: 16px;
+  }
+  /* The longest ("Beenden und 122,25 € zurückgeben") on the narrowest phones. */
+  .acts > button {
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .plainButton:hover:not([aria-disabled]) {
+    background: var(--surface-tint);
+  }
+  .menu > button:hover {
+    background: var(--surface-2);
+  }
+  .segments input:not(:checked):hover + span {
+    color: var(--text-strong);
+  }
+  .choice:hover {
+    background: var(--surface-1);
+  }
+}
+
+@media (min-width: 960px) {
+  .acts {
+    grid-column: 2;
+  }
+  .acts > button {
+    flex: none;
+    padding-inline: 12px;
+  }
+  .failed {
+    grid-column: 2;
+  }
+  .ask {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 372px;
+    gap: 32px;
+  }
+  .askSide {
+    margin-top: 0;
+  }
+  .answer {
+    justify-content: flex-end;
+  }
+  .form {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px 20px;
+    align-items: start;
+  }
+  .form[data-columns="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .form > :is(.askTitle, .body, .acts, .failed) {
+    grid-column: 1 / -1;
+  }
+  .form > .wide {
+    grid-column: span 2;
+  }
+  .segments span {
+    min-height: 36px;
+  }
+}
+
+@media (min-width: 1100px) {
+  /* One line per case: what it is, then its buttons. */
+  .case {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+  .case > .acts {
+    grid-column: 3;
+    flex-wrap: nowrap;
+    align-self: center;
+    margin: 0 0 0 18px;
+  }
+  .form[data-columns="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask,
+  .form {
+    animation: none;
+  }
+}

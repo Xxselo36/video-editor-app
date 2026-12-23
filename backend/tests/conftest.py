@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -54,6 +55,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -275,7 +278,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 # can't fill it in from a local .env.
 os.environ["SENTRY_DSN"] = ""
 import backend.main as M  # noqa: E402
-from backend import accounts, auth, billing, db, provider_keys  # noqa: E402
+from backend import (accounts, auth, billing, db, identity,  # noqa: E402
+                     provider_keys)
 from backend import contracts, mailer  # noqa: E402
 from backend.jobs import store  # noqa: E402
 # Stripe and the mail service, and what else the tests of orders and
@@ -826,12 +830,20 @@ class FakeClerk:
     (fixture fake_clerk): user id → (primary address, verified). An
     unknown id has no address — (None, False); `down` makes every lookup
     fail (None, as a timeout or a 5xx would); `calls` lists the ids
-    asked for (background paths must not ask)."""
+    asked for (background paths must not ask).
+
+    An account that is deleted goes over identity._send: `asked` lists
+    these requests (method, id). Clerk has every account until it is
+    deleted (`gone`: 404 from then on). `says[method]` comes before that:
+    an exception it ends in, a body, or a function to call first."""
 
     def __init__(self) -> None:
         self.users: dict[str, tuple[str | None, bool]] = {}
         self.calls: list[str] = []
         self.down = False
+        self.asked: list[tuple[str, str]] = []
+        self.gone: set[str] = set()
+        self.says: dict[str, object] = {}
 
     def set(self, user_id: str, email: str | None,
             verified: bool = True) -> None:
@@ -843,18 +855,51 @@ class FakeClerk:
             return None
         return self.users.get(user_id, (None, False))
 
+    def send(self, req, timeout: float) -> bytes:
+        headers = {k.lower(): v for k, v in req.header_items()}
+        # Without it: 403, error code 1010, as for Python's default.
+        assert headers["user-agent"] == identity.USER_AGENT, headers
+        assert headers["authorization"] == "Bearer clerk-test-key"
+        assert 0 < timeout <= 10 and req.data is None
+        where, _, quoted = req.full_url.rpartition("/")
+        assert where == "https://api.clerk.com/v1/users"
+        method, user_id = req.get_method(), urllib.parse.unquote(quoted)
+        self.asked.append((method, user_id))
+        said = self.says.get(method)
+        if isinstance(said, BaseException):
+            raise said
+        if isinstance(said, bytes):
+            return said
+        if callable(said):
+            said()
+        if user_id in self.gone:
+            raise clerk_error(404)
+        if method == "DELETE":
+            self.gone.add(user_id)
+            return json.dumps({"object": "user", "id": user_id,
+                               "deleted": True}).encode()
+        assert method == "GET"
+        return json.dumps({"object": "user", "id": user_id}).encode()
+
+
+def clerk_error(status: int) -> urllib.error.HTTPError:
+    """Clerk's refusal; what it says names somebody."""
+    return urllib.error.HTTPError(
+        "https://api.clerk.com/v1/users/x", status, "error", {},
+        io.BytesIO(b'{"errors": [{"message": "about lena@example.com"}]}'))
+
 
 @pytest.fixture
 def fake_clerk(monkeypatch):
-    """identity.lookup answered by a FakeClerk (returned), with a
-    placeholder CLERK_SECRET_KEY set (the lookup needs one).
+    """identity.lookup and what a deletion asks answered by a FakeClerk
+    (returned), with a placeholder CLERK_SECRET_KEY set (both need one).
     billing.clerk_email is left alone: it reaches the fake once it
     delegates to identity.lookup (backend plan §5.1) — patching it here
     would hide a delegation that doesn't."""
-    from backend import identity
     fake = FakeClerk()
     monkeypatch.setenv("CLERK_SECRET_KEY", "clerk-test-key")
     monkeypatch.setattr(identity, "lookup", fake.lookup, raising=False)
+    monkeypatch.setattr(identity, "_send", fake.send)
     return fake
 
 
@@ -864,8 +909,6 @@ def beta_add():
     note=None): approve `addr` (accounts.beta_upsert, as the admin API
     does); with `activated_at`, also its first sign-in then (the grant's
     months start). Returns the beta row."""
-    from backend import identity
-
     def _add(addr: str, *, now: float | None = None,
              activated_at: float | None = None,
              user_id: str = "user_beta", note: str | None = None) -> dict:
