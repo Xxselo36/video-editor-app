@@ -61,6 +61,8 @@ PLANS_FOR = {"smaller": SMALLER, "asking": BIGGER, "changed": BIGGER,
              "credited": BIGGER}
 
 DAY = 86400.0
+# The machine's own clock (Selling.later() puts another in its place).
+_clock = time.time
 # Stripe's pages → ours (FakeStripe's addresses, fakes.py).
 _PAGES = (("https://checkout.stripe.com/c/pay/", "pay"),
           ("https://invoice.stripe.com/i/", "invoice"),
@@ -70,7 +72,7 @@ _GIVE_ADDRESSES = ((orders, "place"), (orders, "pay_again"),
                    (plan_change, "place"), (billing, "portal_url"))
 # Everything of the server a Selling replaces.
 PATCHED = ((billing, "_send"), (mailer, "_send"), (identity, "_ask"),
-           *_GIVE_ADDRESSES,
+           (time, "time"), *_GIVE_ADDRESSES,
            (BackgroundTask, "__init__"), (BackgroundTask, "__call__"))
 # Everything works: what a test may change of the two services.
 _STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
@@ -107,6 +109,7 @@ class Selling:
         # The fakes aren't made for two requests at once. Never held while
         # events go out: the webhook asks Stripe from another thread.
         self.lock = threading.RLock()
+        self.ahead = 0.0
         self._before: dict[str, str | None] = {}
         self._new_fakes()
         billing._send = self._one_by_one(lambda: self.stripe)
@@ -205,6 +208,7 @@ class Selling:
         """As the stub started: off, nobody has ever ordered, Stripe and the
         mail service know nothing."""
         self.switch_off()
+        self.ahead, time.time = 0.0, _clock
         for table in (*contracts.COLUMNS, "subscriptions", "billing_events"):
             accounts._tx(lambda conn, t=table: conn.execute(
                 f"DELETE FROM {t}"))
@@ -282,6 +286,21 @@ class Selling:
         done = contract_loop.run_once(time.time() + ahead_s)
         self.hear()
         return done
+
+    def later(self, days: float) -> None:
+        """From now on it is `days` days later, for the server and at Stripe:
+        every paid month that is over by then is charged anew or was the last
+        one, and what is due is done. (The loop only looks ahead; here the
+        time has gone by.)"""
+        self._settle()
+        self.ahead += days * DAY
+        time.time = lambda: _clock() + self.ahead
+        with self.lock:
+            for sub in list(self.stripe.subs.values()):
+                while (sub["status"] != "canceled" and time.time()
+                       >= sub["items"]["data"][0]["current_period_end"]):
+                    self.stripe.renew(sub["id"])
+        self.loop()
 
     # ── what a test looks at ──
 
@@ -636,6 +655,7 @@ class Selling:
     def routes(self, app: FastAPI) -> None:
         for path, method, fn in (
                 ("/_test/loop", "POST", self._post_loop),
+                ("/_test/later", "POST", self._post_later),
                 ("/_test/mails", "GET", self.mails),
                 ("/_test/customer/{user_id}", "GET", self.books),
                 ("/_test/stripe/pay/{session_id}", "GET", self._pay_page),
@@ -650,6 +670,10 @@ class Selling:
 
     def _post_loop(self, body: dict = Body(default={})) -> dict[str, Any]:
         return {"done": self.loop(float(body.get("ahead_s") or 0))}
+
+    def _post_later(self, body: dict = Body(...)) -> dict[str, Any]:
+        self.later(float(body["days"]))
+        return {"now": accounts.iso(time.time())}
 
     def _pay_page(self, session_id: str) -> Response:
         return self._to_pay(self._session(session_id))

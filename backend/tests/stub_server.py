@@ -195,6 +195,10 @@ Test API (only this script registers it; never part of the backend):
                             loop (no thread runs it here), as if that many
                             seconds had gone by: 60 sends the mails that
                             wait, 90000 ends an unpaid order
+  POST /_test/later         {"days": 32} from now on, until the reset, it is
+                            that many days later for the server and at Stripe:
+                            a paid month that is over by then is charged anew
+                            or was the last one → {now}
   GET  /_test/mails         ?to=<address>: the mails that went out, oldest
                             first [{id, to, subject, text, html, attachments:
                             [{name, size, sha256}]}]

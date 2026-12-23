@@ -973,6 +973,29 @@ def test_customers_in_every_state(sells, client, capsys):
     assert "@" not in capsys.readouterr().out
 
 
+def test_a_month_goes_by(sells, client):
+    """Whoever goes on is charged and has new minutes, a booked smaller plan
+    has begun, a cancelled one is over; with the reset it is today again."""
+    import stub_server
+    _sell(sells, on=True, customers=[
+        {"id": "e2e_a", "state": "active"}, {"id": "e2e_b", "state": "smaller"},
+        {"id": "e2e_c", "state": "ending"}])
+    today = time.time()
+    sells.later(31)
+    assert time.time() - today >= 31 * 86400
+    paid = {"e2e_a": 2 * 2999, "e2e_b": 2999 + 1199, "e2e_c": 2999}
+    for user, (plan, minutes) in {"e2e_a": ("pro", 240), "e2e_b": ("starter", 90),
+                                  "e2e_c": (None, None)}.items():
+        books = sells.books(user)
+        assert (books["plan"], [s["paid"] for s in books["stripe"]]) == (plan, [paid[user]]), user
+        me = client.get("/me", headers=_signed_in(user)).json()
+        assert (me["minutes"] and me["minutes"]["remaining"]) == minutes, user
+        assert (me["contract"] and me["contract"]["plan"]) == plan, user
+    assert sells.books("e2e_c")["stripe"][0]["status"] == "canceled"
+    stub_server.apply_config({"reset": True}, sells)
+    assert time.time() - today < 86400
+
+
 def test_a_case_of_every_kind(sells, client):
     """The owner's list with one row of each, with the buttons it has; asked
     for again it stays as it is."""

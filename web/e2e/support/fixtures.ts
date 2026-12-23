@@ -420,6 +420,16 @@ export class Stub {
     expect(r.ok(), `loop: ${r.status()} ${await r.text()}`).toBeTruthy();
   }
 
+  /** From now on, until the test ends, it is this many days later for the
+   *  server and at Stripe: a paid month that is over by then is charged anew
+   *  or was the last one. The pages of `page` live on that day too. */
+  async later(days: number, page: Page): Promise<void> {
+    this.changed = true;
+    const r = await this.api.post("/_test/later", { data: { days } });
+    expect(r.ok(), `later: ${r.status()} ${await r.text()}`).toBeTruthy();
+    await page.clock.setSystemTime(((await r.json()) as { now: string }).now);
+  }
+
   /** What an account has ordered, paid and got back (its whole id). */
   async books(id: string): Promise<StubBooks> {
     const r = await this.api.get(`/_test/customer/${id}`);
