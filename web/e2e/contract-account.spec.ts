@@ -103,6 +103,7 @@ test("a smaller plan is booked: from when, how many minutes then, and the way ba
   await expect(files(page)).toHaveText([/^Wechsel zu CleoCuts StarterVertragstext als PDF, bestellt am /, /^CleoCuts ProVertragstext als PDF, bestellt am /]);
   const [file] = await Promise.all([page.waitForEvent("download"), files(page).first().click()]);
   expect(file.suggestedFilename()).toMatch(/^CleoCuts-Tarifwechsel-\d{4}-\d\d-\d\d\.pdf$/);
+  await expect(files(page).first()).not.toHaveAttribute("aria-busy"); // the server has heard, too
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 });
 

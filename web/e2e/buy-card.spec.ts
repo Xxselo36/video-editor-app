@@ -157,6 +157,25 @@ test("an order that waits: paid from the account, and over when nobody pays", PH
   await expect(card(page)).toHaveCount(0);
 });
 
+test("an order that ends before it could be asked about: the card stays and says so", SALE, async ({ page, stub }) => {
+  await stub.selling();
+  await signedInCustomer(page, stub, "open", { plan: "starter" });
+  // The account named it. A moment later, asked again, it knows of none.
+  let seen = 0;
+  await page.route(`${API}/me`, async (route) => {
+    if (++seen === 2) await stub.loop(90_000);
+    await route.continue();
+  });
+  let answers = false;
+  await page.route(`${API}/billing/orders/current`, (route) => (answers ? route.continue() : route.abort()));
+  const without = page.waitForResponse(async (r) => r.url() === `${API}/me` && (await r.json()).order === null);
+  await page.goto(ACCOUNT);
+  await without;
+  answers = true;
+  await expect(title(page)).toHaveText("This order had already ended");
+  await expect(plan(page)).toHaveText("No plan yet");
+});
+
 test("the button says no when the order has ended a moment ago", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "open", { plan: "pro" });
