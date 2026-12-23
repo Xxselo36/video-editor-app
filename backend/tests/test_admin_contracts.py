@@ -1,0 +1,472 @@
+"""The owner's list (backend/declarations.py cases and act, admin_contracts
+.py): every kind of case has its buttons, a button works once, and the
+owner hears of new cases without a word about anybody."""
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from backend import accounts, billing, contracts, declarations, plan_change
+from conftest import OWNER_EMAIL
+from test_declarations import (JAN_15, LENA, at, came_back, cancel,
+                               change, fresh, granted, loop, open_needs,
+                               order_of, sub_of, withdraw, world)  # noqa: F401
+
+
+@pytest.fixture
+def admin_headers(monkeypatch):
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "a" * 40)
+    return {"X-Admin-Token": "a" * 40}
+
+
+@pytest.fixture
+def owner(client, world, monkeypatch, admin_headers):  # noqa: F811
+    """owner.list(view) and owner.act(id, action, …), as the dashboard
+    calls them."""
+    class Owner:
+        def list(self, view="open"):
+            r = client.get(f"/admin/contracts?view={view}",
+                           headers=admin_headers)
+            assert r.status_code == 200, r.text
+            return r.json()["cases"]
+
+        def act(self, case_id, action, status=200, **more):
+            r = client.post("/admin/contracts/act", headers=admin_headers,
+                            json={"id": case_id, "action": action, **more})
+            assert r.status_code == status, r.text
+            return r.json()
+
+        def enter(self, status=200, **body):
+            r = client.post("/admin/contracts/enter", headers=admin_headers,
+                            json={"name": "Lena Beispiel", "email": LENA,
+                                  "lang": "de", **body})
+            assert r.status_code == status, r.text
+            return r.json()
+    return Owner()
+
+
+# ── the rows ─────────────────────────────────────────────────────────
+
+
+def test_a_row_says_what_the_owner_needs(owner, world, add_contract):
+    contract = add_contract()
+    world.clock.forward(days=7)
+    withdraw(None)
+    [row] = owner.list()
+    assert row["needs"] == "signed_out" and row["kind"] == "withdraw"
+    assert (row["name"], row["email"], row["user_id"]) == (
+        "Lena Beispiel", LENA, "user_a")
+    assert row["contract"] == "CleoCuts Pro, bestellt am 15. Dezember 2026"
+    assert (row["plan"], row["ends_at"]) == ("pro", "2027-01-15T09:12:00Z")
+    assert row["actions"] == ["withdraw_now", "dismiss"]
+    assert row["proposal"] == {"paid": 2999, "price": 2999, "kept": 677,
+                               "back": 2322, "days": 7, "month_days": 31}
+    assert row["orders"] == [{"order_id": contract["order_id"],
+                              "label": row["contract"], "user_id": "user_a"}]
+    assert row["refund"] is None and row["declared"]["end"] is None
+
+
+def test_recent_shows_what_needed_no_hand(owner, world, add_contract):
+    add_contract()
+    cancel(end="2027-02-01")
+    assert owner.list() == []
+    [row] = owner.list("recent")
+    assert row["effect"] == "ends" and row["actions"] == []
+    assert row["declared"] == {"type": "ordinary", "reason": None,
+                               "end": "2027-02-01"}
+    world.clock.forward(days=91)
+    assert owner.list("recent") == []
+
+
+def test_only_the_owner(client, world, bearer):
+    for method, path in (("get", "/admin/contracts"),
+                         ("post", "/admin/contracts/act"),
+                         ("post", "/admin/contracts/enter")):
+        for headers in ({}, bearer()):
+            r = getattr(client, method)(path, headers=headers)
+            assert r.status_code in (401, 403, 404), path
+
+
+def test_every_kind_of_case_can_be_shown_and_dismissed(owner, world,
+                                                       add_contract):
+    order_id = add_contract()["order_id"]
+    for needs in declarations.NEEDS:
+        contracts.case_add(needs, key=needs, order_id=order_id)
+        # One about nothing we still have.
+        contracts.case_add(needs, key=f"{needs}-2")
+    rows = owner.list()
+    assert len(rows) == 2 * len(declarations.NEEDS)
+    for row in rows:
+        assert row["actions"][-1] == "dismiss"
+        done = owner.act(row["id"], "dismiss", note="Angerufen.\nAlles gut.")
+        assert done["handled_at"] and done["note"] == "Angerufen.\nAlles gut."
+        assert done["handled_by"] and done["actions"] == []
+        owner.act(row["id"], "dismiss", 409)
+    assert owner.list() == []
+
+
+def test_wrong_taps(owner, world, add_contract):
+    add_contract()
+    cancel()
+    done = contracts.cases(False)[0]["id"]
+    owner.act("d_nothing", "dismiss", 404)
+    owner.act(done, "dismiss", 404)             # it never needed a hand
+    cancel(type="extraordinary", reason="x")
+    [row] = owner.list()
+    got = owner.act(row["id"], "withdraw_now", 400)
+    assert got["params"]["choices"] == ["end_now", "dismiss"]
+    owner.act(row["id"], "dismiss", 400, note="x" * 501)
+    owner.act(row["id"], "end_now", 400, amount=-1)
+    owner.act(row["id"], "end_now", 400, amount=3000)   # more than was paid
+    owner.act(row["id"], "end_now", 400, amount="5")
+    assert came_back(world) == 0 and granted() == "pro"
+
+
+# ── withdraw_now ─────────────────────────────────────────────────────
+
+
+def test_a_withdrawal_signed_out_is_carried_out(owner, world, add_contract):
+    contract = add_contract()
+    world.clock.forward(days=7)
+    _, decl = withdraw(None)
+    world.clock.forward(days=2)     # the owner is slow: the day it arrived
+    row = owner.act(decl["id"], "withdraw_now")
+    assert (row["refund"]["state"], row["refund"]["amount"]) == ("done", 2322)
+    assert row["handled_at"] and row["needs"] == "signed_out"
+    assert came_back(world) == 2322 and granted() is None
+    assert sub_of(world, contract)["status"] == "canceled"
+    mail = world.mail.last()
+    assert mail.subject == ("Zu deinem Widerruf: CleoCuts Pro, bestellt am "
+                            "15. Dezember 2026")
+    assert "Wir erstatten 23,22 € (29,99 € minus 7 Tage)" in mail.text
+    owner.act(decl["id"], "withdraw_now", 409)
+    assert came_back(world) == 2322
+
+
+def test_stripe_is_silent_at_the_button(owner, world, add_contract):
+    """Written down first: the loop does the rest."""
+    add_contract()
+    _, decl = withdraw(None)
+    world.stripe.down = True
+    row = owner.act(decl["id"], "withdraw_now")
+    assert row["state"] == "new" and row["refund"]["state"] == "waiting"
+    world.stripe.down = False
+    assert loop(world, seconds=61) == 1
+    assert came_back(world) == 2999
+
+
+def test_a_withdrawal_after_changes_counts_every_plan(owner, world,
+                                                      add_contract):
+    """Pro for 7 days (6,77 €), Studio for 3 (6,77 €): 76,76 € were paid."""
+    contract = add_contract()
+    world.clock.forward(days=7)
+    world.stripe.needs_approval = False
+    start = world.clock.now
+    up = change(contract, "upgrade", "studio", state="paid", paid_at=start,
+                paid_amount=4677, paid_currency="EUR", invoice_id="in_up",
+                effective_at=start, notice_at=start)
+    inv = dict(world.stripe.invoices[contract["subscription_id"]][0],
+               id="in_up", total=4677)
+    world.stripe._add_invoice(sub_of(world, contract), inv)
+    world.stripe._settle_invoice(inv)
+    contracts.order_move(up["id"], "paid", "done", active_at=start)
+    world.clock.forward(days=3)
+    withdraw(order=contract["order_id"])
+    [row] = owner.list()
+    assert row["needs"] == "after_change"
+    assert (row["proposal"]["kept"], row["proposal"]["back"]) == (
+        677 + 677, 7676 - 1354)
+    owner.act(row["id"], "withdraw_now")
+    assert came_back(world) == 7676 - 1354
+    assert world.stripe._paid("pi_in_up")[1] == 4677
+    assert {o["state"] for o in contracts.orders_of("user_a")} == {"closed"}
+    assert "Wir erstatten 63,22 € auf das Zahlungsmittel" in (
+        world.mail.last().text)
+
+
+def test_one_of_several_is_named(owner, world, add_contract):
+    add_contract()
+    two = add_contract("user_b")
+    for uid in ("user_a", "user_b"):
+        contracts.contract_note(
+            contracts.contract_of(uid)["subscription_id"],
+            email_norm="both@example.com")
+    withdraw(None, email="both@example.com")
+    [row] = owner.list()
+    assert {o["user_id"] for o in row["orders"]} == {"user_a", "user_b"}
+    owner.act(row["id"], "withdraw_now", order_id=two["order_id"])
+    assert fresh(two)["ended_at"] and granted("user_a") == "pro"
+
+
+def test_no_contract_found_and_then_found(owner, world, add_contract):
+    contract = add_contract()
+    withdraw(None, email="typo@example.com")
+    [row] = owner.list()
+    assert row["needs"] == "no_contract"
+    owner.act(row["id"], "withdraw_now", 400)
+    owner.act(row["id"], "withdraw_now", 400, order_id="o_unknown")
+    owner.act(row["id"], "withdraw_now", order_id=contract["order_id"])
+    assert came_back(world) == 2999
+    # To the address typed, and to the one that ordered.
+    assert [m.to for m in world.mail.sent[-2:]] == ["typo@example.com", LENA]
+
+
+# ── the other buttons ────────────────────────────────────────────────
+
+
+def test_ended_for_good_cause(owner, world, add_contract):
+    contract = add_contract()
+    world.clock.forward(days=7)
+    cancel(type="extraordinary", reason="Nichts geht.")
+    [row] = owner.list()
+    assert (row["proposal"]["back"], row["proposal"]["days"]) == (2322, 7)
+    done = owner.act(row["id"], "end_now", amount=2322)
+    assert done["refund"]["state"] == "done"
+    assert came_back(world) == 2322 and granted() is None
+    assert fresh(contract)["end_reason"] == "owner"
+    text = world.mail.last().text
+    assert "Dein Vertrag ist beendet" in text and "23,22 €" in text
+
+
+def test_ended_without_money(owner, world, add_contract):
+    add_contract()
+    cancel(type="extraordinary", reason="x")
+    owner.act(owner.list()[0]["id"], "end_now")
+    assert came_back(world) == 0 and granted() is None
+    assert "erstatten" not in world.mail.last().text
+
+
+def test_ended_in_a_later_month(owner, world, add_contract):
+    """The money goes back from the month that runs."""
+    contract = add_contract()
+    world.clock.set(JAN_15 + 60)
+    inv = world.stripe.renew(contract["subscription_id"])
+    accounts._tx(lambda conn: billing._month_tx(
+        conn, contract["subscription_id"], billing.invoice_facts(inv)))
+    cancel(type="extraordinary", reason="x")
+    owner.act(owner.list()[0]["id"], "end_now", amount=2000)
+    assert world.stripe._paid(f"pi_{inv['id']}")[1] == 2000
+
+
+def test_stripe_must_say_what_was_paid(owner, world, add_contract):
+    add_contract()
+    cancel(type="extraordinary", reason="x")
+    [row] = owner.list()
+    world.stripe.down = True
+    owner.act(row["id"], "end_now", 502, amount=100)
+    assert open_needs() == ["extraordinary"] and granted() == "pro"
+
+
+def test_paid_and_never_unlocked(owner, world, add_contract, monkeypatch):
+    contract = add_contract(notice=False, unlocked=False)
+    order = order_of(contract)
+    contracts.case_add("not_unlocked", key=order["id"], user_id="user_a",
+                       order_id=order["id"],
+                       subscription_id=contract["subscription_id"])
+    [row] = owner.list()
+    assert row["actions"] == ["retry", "end_now", "dismiss"]
+    owner.act(row["id"], "retry")
+    assert open_needs() == ["not_unlocked"]     # still nothing sent
+    done = owner.act(row["id"], "end_now")
+    assert done["refund"]["amount"] == 2999 and came_back(world) == 2999
+    assert open_needs() == []
+
+
+def test_a_change_is_undone(owner, world, add_contract, monkeypatch):
+    contract = add_contract()
+    world.clock.forward(days=7)
+    start = world.clock.now
+    up = change(contract, "upgrade", "studio", state="done", credit_days=24,
+                paid_at=start, paid_amount=4677, active_at=start)
+    numbers = {"paid": 4677, "price": 6999, "kept": 1580, "back": 3097,
+               "days": 7, "month_days": 31}
+    monkeypatch.setattr(plan_change, "undo_quote",
+                        lambda order_id, received: numbers)
+    calls = []
+
+    def undo(order_id, received, declaration_id):
+        calls.append((order_id, received, declaration_id))
+        if world.stripe.down:
+            raise billing.BillingProviderError(503, "down")
+        return numbers
+    monkeypatch.setattr(plan_change, "undo_upgrade", undo)
+    world.clock.forward(days=7)
+    _, decl = withdraw(order=up["id"])
+    [row] = owner.list()
+    assert row["proposal"] == numbers
+    world.stripe.down = True
+    owner.act(row["id"], "undo_change", 502)
+    assert open_needs() == ["change_withdrawn"]
+    world.stripe.down = False
+    owner.act(row["id"], "undo_change")
+    assert calls[-1] == (up["id"], decl["received_at"], decl["id"])
+    text = world.mail.last().text
+    assert ("Dein Wechsel zu Studio ist widerrufen. Es gilt wieder Pro, "
+            "zuerst für die 24 Tage, die wir dir angerechnet haben.") in text
+    assert "Wir erstatten 30,97 € (46,77 € minus 7 Tage Studio)." in text
+
+
+def test_a_failed_refund_is_repeated(owner, world, add_contract):
+    add_contract()
+    world.stripe.refund_status = "failed"
+    withdraw()
+    [row] = owner.list()
+    assert (row["needs"], row["refund"]["state"]) == ("refund_failed",
+                                                      "failed")
+    owner.act(row["id"], "retry")           # fails again: a row of its own
+    [again] = owner.list()
+    assert again["id"] != row["id"] and again["needs"] == "refund_failed"
+    world.stripe.refund_status = "succeeded"
+    owner.act(again["id"], "retry")
+    assert came_back(world) == 2999 and owner.list() == []
+
+
+def test_a_failed_mail_is_repeated(owner, world, add_contract):
+    add_contract()
+    world.mail.refuse = (422, "invalid_attachment")
+    cancel()
+    [row] = owner.list()
+    assert row["needs"] == "mail_failed"
+    assert row["why"] == "422:invalid_attachment"
+    assert (row["name"], row["email"]) == ("Lena Beispiel", LENA)
+    world.mail.refuse = None
+    owner.act(row["id"], "retry")
+    assert len(world.mail.sent) == 1 and owner.list() == []
+
+
+def test_what_stripe_would_not_take_is_repeated(owner, world, add_contract):
+    contract = add_contract()
+    world.stripe.forbidden = {"/v1/subscriptions"}
+    _, decl = cancel()
+    for _ in range(6):
+        loop(world, seconds=3600)
+    [row] = owner.list()
+    assert (row["needs"], row["why"]) == ("stripe_failed", "stripe_403")
+    owner.act(row["id"], "retry")
+    assert open_needs() == ["stripe_failed"]
+    world.stripe.forbidden = set()
+    owner.act(row["id"], "retry")
+    assert owner.list() == []
+    assert sub_of(world, contract)["cancel_at_period_end"] is True
+
+
+# ── entered by hand ──────────────────────────────────────────────────
+
+
+def test_a_letter_counts_from_the_day_it_arrived(owner, world, add_contract):
+    contract = add_contract()
+    world.clock.set(at(30, 12))                 # the day after the last one
+    got = owner.enter(kind="withdraw", received_on="2026-12-22")
+    assert got["received_at"].startswith("2026-12-22")
+    assert "id" not in got and got["effect"]["code"] == "check"
+    [row] = owner.list()
+    assert row["proposal"]["days"] == 7 and row["via"] == "owner"
+    text = world.mail.last().text
+    assert "dein Widerruf ist am 22. Dezember 2026 eingegangen." in text
+    owner.act(row["id"], "withdraw_now")
+    assert came_back(world) == 2322 and fresh(contract)["ended_at"]
+
+
+def test_a_letter_from_before_the_renewal(owner, world, add_contract):
+    """It arrived on 14 January, the month was renewed on the 15th and it is
+    typed in on the 18th: over since the 15th, that payment goes back."""
+    contract = add_contract()
+    world.clock.set(JAN_15 + 60)
+    inv = world.stripe.renew(contract["subscription_id"])
+    accounts._tx(lambda conn: billing._month_tx(
+        conn, contract["subscription_id"], billing.invoice_facts(inv)))
+    world.clock.forward(days=3)
+    got = owner.enter(kind="cancel", received_on="2027-01-14")
+    assert got["effect"]["ends_at"] == "2027-01-15T09:12:00Z"
+    assert came_back(world) == 2999 and granted() is None
+    text = world.mail.last().text
+    assert "schon seit dem 15. Januar 2027 beendet" in text
+    assert "bekommst du ganz zurück" in text
+
+
+def test_a_letter_from_the_day_of_the_purchase(owner, world, add_contract):
+    """Noon stands for a day we know no time of: it must not come before the
+    purchase."""
+    contract = add_contract(at=at(15, 15))
+    world.clock.set(at(16, 9))
+    got = owner.enter(kind="cancel", received_on="2026-12-15")
+    assert got["effect"]["ends_at"] == "2027-01-15T15:12:00Z"
+    assert came_back(world) == 0 and granted() == "pro"
+    assert sub_of(world, contract)["cancel_at_period_end"] is True
+
+
+@pytest.mark.parametrize("body,field", [
+    ({"kind": "case", "received_on": "2026-12-15"}, "kind"),
+    ({"kind": "cancel"}, "received_on"),
+    ({"kind": "cancel", "received_on": "2026-12-16"}, "received_on"),
+    ({"kind": "cancel", "received_on": "2025-12-01"}, "received_on"),
+    ({"kind": "cancel", "received_on": "2026-12-15", "name": ""}, "name")])
+def test_a_wrong_entry(owner, world, body, field):
+    assert owner.enter(400, **body)["params"]["field"] == field
+
+
+# ── the owner hears of it ────────────────────────────────────────────
+
+
+def test_one_mail_about_everything_new(world, add_contract, owner_email,
+                                       monkeypatch):
+    add_contract()
+    withdraw(None)
+    cancel(None, email="nobody@example.com")
+    cancel(None, email="nobody2@example.com")
+    world.mail.sent.clear()
+    loop(world)
+    [mail] = world.mail.sent
+    assert (mail.to, mail.subject) == (OWNER_EMAIL,
+                                       "3 Fälle warten auf dich")
+    assert "- Widerruf ohne Anmeldung\n" in mail.text
+    assert "keinen Vertrag finden (2-mal)" in mail.text
+    assert "https://cleocuts.com/app/admin" in mail.text
+    for secret in ("Lena", "user", "nobody", "Pro"):
+        assert secret not in mail.text
+    loop(world)
+    assert len(world.mail.sent) == 1            # told once
+    cancel(None, email="nobody3@example.com")
+    loop(world, seconds=30)
+    assert len(world.mail.to(OWNER_EMAIL)) == 1     # not every minute
+    loop(world, seconds=600)
+    assert world.mail.last().subject == "Ein Fall wartet auf dich"
+    monkeypatch.setenv("CLEO_CONTRACT_NOTICE_TO", "desk@example.com")
+    world.clock.forward(601)
+    contracts.case_add("late", key="x")
+    loop(world)
+    assert world.mail.last().to == "desk@example.com"
+
+
+def test_nobody_to_tell(world, caplog):
+    contracts.case_add("late", key="x")
+    loop(world)
+    loop(world)
+    lines = [r for r in caplog.records if "CLEO_CONTRACT_NOTICE_TO"
+             in r.message]
+    assert len(lines) == 1 and contracts.cases()[0]["noticed_at"] is None
+
+
+def test_a_notice_that_fails_makes_no_new_case(world, owner_email):
+    contracts.case_add("late", key="x")
+    world.mail.refuse = (422, "invalid_to_address")
+    loop(world)
+    assert contracts.mail_for("owner_notice")["state"] == "failed"
+    assert open_needs() == ["late"]
+
+
+def test_the_overview_counts_them(client, world, admin_headers, monkeypatch):
+    def overview():
+        return client.get("/admin/overview", headers=admin_headers).json()
+    got = overview()
+    assert got["contracts"] == {"open": 0, "oldest_at": None}
+    assert "contract_cases" not in [w["code"] for w in got["warnings"]]
+    contracts.case_add("late", key="x")
+    got = overview()
+    assert got["contracts"] == {"open": 1,
+                                "oldest_at": "2026-12-15T09:12:00Z"}
+    assert {"code": "contract_cases", "level": "warn", "count": 1} in (
+        got["warnings"])
+    monkeypatch.delenv("STRIPE_SECRET_KEY")     # billing off
+    assert "contracts" not in overview()

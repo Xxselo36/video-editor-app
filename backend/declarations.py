@@ -1005,7 +1005,7 @@ def _end(decl: dict[str, Any], sub_id: str, at: float | None) -> None:
         return
     try:
         billing.end_at(sub_id, at, billing.request_key(
-            "end", decl["id"], decl["tries"] + 1))
+            "end", f"{decl['id']}-{sub_id}", decl["tries"] + 1))
     except billing.BillingProviderError as e:
         if e.outage or not _over_at_stripe(sub_id):
             raise
@@ -1178,7 +1178,7 @@ def _choices(row: dict[str, Any], about: dict[str, Any]
              ) -> list[dict[str, Any]]:
     """The orders withdraw_now can be about: those of the accounts the
     declaration fits to."""
-    if row["user_id"]:
+    if row["user_id"] and row["needs"] != "several":
         users = [row["user_id"]]
     else:
         typed = identity.normalize_email(about["email"] or "")
@@ -1238,8 +1238,8 @@ def act(case_id: str, action: str, body: dict[str, Any], by: str
         ) -> dict[str, Any]:
     """POST /admin/contracts/act: withdraw_now, end_now, undo_change,
     retry, dismiss (design 16). `by`: the owner's account. The row
-    afterwards; 409 conflict when it was dealt with already. A `retry`
-    that fails again leaves the row open."""
+    afterwards; 409 conflict when it was dealt with already. After a
+    `retry` that fails again there still is an open row."""
     row = contracts.declaration_get(case_id)
     if (row is None or not row["needs"]
             or row["test_mode"] != accounts.test_mode()):
@@ -1401,13 +1401,14 @@ def _undo_change(row: dict[str, Any], body: dict[str, Any],
 
 def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
            ) -> None:
-    """Try again what failed. Done or on its way: off the list."""
+    """Try again what failed. Done or on its way: off the list. A refund or
+    a mail that fails again makes a row of its own, with the new reason."""
     from backend import orders
-    n, needs = row["numbers"] or {}, row["needs"]
+    n, needs, ok = row["numbers"] or {}, row["needs"], True
     if needs == "refund_failed":
-        ok = refunds.retry(n["refund_id"]) != "failed"
+        refunds.retry(n["refund_id"])
     elif needs == "mail_failed":
-        ok = mailer.retry(n["mail_id"]) != "failed"
+        mailer.retry(n["mail_id"])
     elif needs == "stripe_failed":
         ok = apply(n["declaration_id"])
     else:
