@@ -184,8 +184,8 @@ jobs:
     if: github.event_name != 'schedule'
     # ubuntu-24.04: see the checks job.
     runs-on: ubuntu-24.04
-    # editor-v2 takes about 22 min (the done page's tests, Nov 2026).
-    timeout-minutes: 35
+    # An entry takes 4 to 11 min, 3 of them its setup (Dec 2026).
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -205,10 +205,40 @@ jobs:
             projects: --project=desktop --project=pixel7
             build_flag: optin
           # UX7: the default build (NEXT_PUBLIC_EDITOR_V2 unset: the v2
-          # editor shell), its @editor-v2 suites only
-          - name: editor-v2
+          # editor shell), its @editor-v2 suites only. An hour of tests: five
+          # parts beside each other (in one entry they took 32 min, all the
+          # others at most 9) …
+          - name: editor-v2-1
             mode: anon
             projects: --project=desktop --project=pixel7
+            args: --grep-invert=@alone --shard=1/5
+            editor_v2: '1'
+          - name: editor-v2-2
+            mode: anon
+            projects: --project=desktop --project=pixel7
+            args: --grep-invert=@alone --shard=2/5
+            editor_v2: '1'
+          - name: editor-v2-3
+            mode: anon
+            projects: --project=desktop --project=pixel7
+            args: --grep-invert=@alone --shard=3/5
+            editor_v2: '1'
+          - name: editor-v2-4
+            mode: anon
+            projects: --project=desktop --project=pixel7
+            args: --grep-invert=@alone --shard=4/5
+            editor_v2: '1'
+          - name: editor-v2-5
+            mode: anon
+            projects: --project=desktop --project=pixel7
+            args: --grep-invert=@alone --shard=5/5
+            editor_v2: '1'
+          # … and what measures time by itself, one test at a time (@alone,
+          # playwright.config.ts)
+          - name: editor-v2-alone
+            mode: anon
+            projects: --project=desktop --project=pixel7
+            args: --grep=@alone --workers=1
             editor_v2: '1'
           # The v2 suites on the R2 multipart path (@editor-v2 + @r2: an
           # interrupted upload resumes from the parts R2 lists)
@@ -242,7 +272,7 @@ jobs:
       E2E_MODE: ${{ matrix.mode }}
       E2E_WEB: start
       NEXT_PUBLIC_AUTH_TEST: ${{ matrix.mode == 'auth' && '1' || '' }}
-      # Empty for the editor-v2 entries: the default (v2) build.
+      # Empty for the editor-v2-* entries: the default (v2) build.
       NEXT_PUBLIC_EDITOR_V2: ${{ matrix.build_flag || '' }}
       E2E_EDITOR_V2: ${{ matrix.editor_v2 || '' }}
       # UT1 interim captions + their test hook (e2e/captions-interim.spec.ts)
@@ -261,10 +291,10 @@ jobs:
       # ≤ 200 KB). Once per build flavour: the v1 (optin) build, the
       # default (v2) build, and that one with accounts on.
       - name: Bundle budget
-        if: matrix.name == 'desktop' || matrix.name == 'editor-v2' || matrix.name == 'auth-v2'
+        if: matrix.name == 'desktop' || matrix.name == 'editor-v2-1' || matrix.name == 'auth-v2'
         run: npm run bundle:budget
       - name: Playwright
-        run: npx playwright test ${{ matrix.projects }}
+        run: npx playwright test ${{ matrix.projects }} ${{ matrix.args }}
       - name: Keep the report
         if: failure()
         uses: actions/upload-artifact@v4
