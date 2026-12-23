@@ -79,7 +79,7 @@ def test_the_buyer_stands_beside_what_somebody_typed(owner, add_contract):
     [row] = owner.list()
     assert (row["needs"], row["name"]) == ("signed_out", "Max Muster")
     assert row["buyer"] == {"name": "Lena Beispiel", "email": LENA}
-    withdraw(None, email="typo@example.com")
+    withdraw(None, name="Max Muster", email="typo@example.com")
     [_, stranger] = owner.list()
     assert stranger["needs"] == "no_contract" and stranger["buyer"] is None
 
@@ -276,7 +276,7 @@ def test_a_letter_with_a_copied_address(owner, add_contract, copied):
 
 def test_no_contract_found_and_then_found(owner, world, add_contract):
     contract = add_contract()
-    withdraw(None, email="typo@example.com")
+    withdraw(None, name="Max Muster", email="typo@example.com")
     [row] = owner.list()
     assert row["needs"] == "no_contract"
     owner.act(row["id"], "withdraw_now", 400)
@@ -285,6 +285,126 @@ def test_no_contract_found_and_then_found(owner, world, add_contract):
     assert came_back(world) == 2999
     # To the address typed, and to the one that ordered.
     assert [m.to for m in world.mail.sent[-2:]] == ["typo@example.com", LENA]
+
+
+# ── whose contract it may be ─────────────────────────────────────────
+
+HIDDEN = "hollow.lobbies@icloud.example"
+
+
+@pytest.fixture
+def hidden(add_contract):
+    """Bought with a hidden address."""
+    return add_contract(email=HIDDEN, email_norm=HIDDEN)
+
+
+def test_the_owner_says_whose_cancellation_it_is(owner, world, hidden):
+    """One tap instead of entering it all again. It counts from the day it
+    arrived: the month charged since goes back."""
+    cancel(None, email="lena@example.com", reason=None)
+    [row] = owner.list()
+    assert (row["needs"], row["kind"]) == ("similar", "cancel")
+    assert row["actions"] == ["assign", "dismiss"]
+    assert row["orders"] == [{
+        "order_id": hidden["order_id"], "user_id": "user_a",
+        "label": "CleoCuts Pro, bestellt am 15. Dezember 2026",
+        "buyer": {"name": "Lena Beispiel", "email": HIDDEN},
+        "proposal": None}]
+    world.clock.set(JAN_15 + 3 * 86400)
+    inv = world.stripe.renew(hidden["subscription_id"])
+    accounts._tx(lambda conn: billing._month_tx(
+        conn, hidden["subscription_id"], billing.invoice_facts(inv)))
+    world.mail.sent.clear()
+    done = owner.act(row["id"], "assign")
+    assert done["handled_at"] and done["actions"] == []
+    assert fresh(hidden)["ended_at"] and came_back(world) == 2999
+    # Both addresses hear of it, and no other row waits.
+    assert {m.to for m in world.mail.sent} == {"lena@example.com", HIDDEN}
+    assert all("schon seit dem 15. Januar 2027 beendet" in m.text
+               for m in world.mail.sent)
+    assert owner.list() == []
+    both = {c["via"]: c for c in owner.list("recent")}
+    assert (both["owner"]["effect"], both["owner"]["user_id"]) == (
+        "ends", "user_a")
+    assert (both["web"]["effect"], both["web"]["why"]) == ("none",
+                                                           "assigned")
+    owner.act(row["id"], "assign", 409)
+
+
+def test_a_withdrawal_goes_on_as_one_that_came_by_letter(owner, world,
+                                                         hidden):
+    withdraw(None, email="lena@example.com")
+    world.clock.forward(days=3)
+    [row] = owner.list()
+    owner.act(row["id"], "assign", order_id=hidden["order_id"])
+    [now] = owner.list()
+    assert (now["needs"], now["user_id"]) == ("signed_out", "user_a")
+    assert now["received_at"] == row["received_at"]
+    assert fresh(hidden)["ends_at"] and came_back(world) == 0
+    owner.act(now["id"], "withdraw_now")
+    assert came_back(world) == 2999
+
+
+def test_a_wish_and_a_reason_come_along(owner, world, hidden):
+    cancel(None, email="lena@example.com", end="2027-03-10")
+    [row] = owner.list()
+    owner.act(row["id"], "assign")
+    assert fresh(hidden)["ends_at"] == at(15, 9, 3, 2027)
+    world.clock.forward(days=1)
+    contracts.contract_note(hidden["subscription_id"], ends_at=None,
+                            ends_confirmed_at=None)
+    cancel(None, email="lena@example.com", type="extraordinary",
+           reason="Kein Ton.")
+    [row] = owner.list()
+    owner.act(row["id"], "assign")
+    [now] = owner.list()
+    assert (now["needs"], now["declared"]["reason"]) == ("extraordinary",
+                                                         "Kein Ton.")
+
+
+def test_two_of_that_name_and_only_those(owner, world, hidden, add_contract):
+    other = add_contract("user_b", "starter")
+    stranger = add_contract("user_c", name="Kim Muster")
+    cancel(None, email="lena@example.com")
+    [row] = owner.list()
+    assert {o["order_id"] for o in row["orders"]} == {hidden["order_id"],
+                                                      other["order_id"]}
+    for wrong in ({}, {"order_id": stranger["order_id"]},
+                  {"order_id": "o_unknown"}, {"order_id": 7}):
+        owner.act(row["id"], "assign", 400, **wrong)
+    assert owner.list() == [row]
+    owner.act(row["id"], "assign", order_id=other["order_id"])
+    assert fresh(other)["ends_at"] and not fresh(hidden)["ends_at"]
+    assert not fresh(stranger)["ends_at"]
+
+
+def test_a_hint_that_came_to_nothing(owner, world, hidden):
+    """She has written again since, with the right address."""
+    cancel(None, email="lena@example.com")
+    cancel(None, email=HIDDEN)
+    [row] = owner.list()
+    assert (row["needs"], row["orders"], row["actions"]) == (
+        "similar", [], ["dismiss"])
+    owner.act(row["id"], "assign", 400)
+    owner.act(row["id"], "dismiss")
+
+
+def test_assigned_once_however_often_it_is_tapped(owner, world, hidden,
+                                                  monkeypatch):
+    """Two taps at once: the second finds it dealt with, and there is one
+    declaration more, not two."""
+    cancel(None, email="lena@example.com")
+    [row] = owner.list()
+    real, seen = declarations.declare, []
+
+    def slow(*args, **kwargs):
+        if not seen:
+            seen.append(1)
+            owner.act(row["id"], "assign")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(declarations, "declare", slow)
+    owner.act(row["id"], "assign", 409)
+    assert len(contracts.cases(False, since=0)) == 2
 
 
 # ── the other buttons ────────────────────────────────────────────────

@@ -190,6 +190,14 @@ def normalize_email(raw: Any) -> str | None:
     return address
 
 
+def untagged(key: str) -> str:
+    """A matching key without the "+…" in it: with most mail services both
+    arrive in one mailbox. A hint for a person to look at, never a match:
+    with some they are two people's."""
+    local, _, domain = key.partition("@")
+    return f"{local.partition('+')[0] or local}@{domain}"
+
+
 # ── an account's identity ────────────────────────────────────────────
 
 CLERK_API = "https://api.clerk.com/v1"

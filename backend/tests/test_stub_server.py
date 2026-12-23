@@ -1011,7 +1011,10 @@ def test_a_case_of_every_kind(sells, client):
                         "withdraw_now"),
         **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost"), "end_now"),
         **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"),
-                        "retry"), "change_withdrawn": "undo_change"}
+                        "retry"), "change_withdrawn": "undo_change",
+        "similar": "assign"}
+    similar = next(r for r in rows if r["needs"] == "similar")
+    assert [o["buyer"]["name"] for o in similar["orders"]] == ["Mia Muster"]
     several = next(r for r in rows if r["needs"] == "several")
     assert len({o["user_id"] for o in several["orders"]}) == 2
     assert _sell(sells, cases=["late", "price_wrong"])["cases"] == {

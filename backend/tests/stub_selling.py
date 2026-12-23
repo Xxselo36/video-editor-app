@@ -536,8 +536,15 @@ class Selling:
             self._running(user, "starter", 5)
         self._declare("withdraw", None, email=user.email)
 
+    def _case_similar(self) -> None:
+        """Bought with a hidden address, cancelled with her own one."""
+        self._running(self._lena("similar"), "pro", 10, name="Mia Muster")
+        self._declare("cancel", None, name="Mia Muster",
+                      email="mia.muster@example.com")
+
     def _case_no_contract(self) -> None:
-        self._declare("withdraw", None, email="lena.unknown@example.com")
+        self._declare("withdraw", None, name="Kim Unbekannt",
+                      email="lena.unknown@example.com")
 
     def _case_extraordinary(self) -> None:
         user = self._lena("extraordinary")

@@ -40,9 +40,10 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from dataclasses import asdict
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from backend import (accounts, billing, contract_deps, contract_math,
                      contract_pdf, contracts, identity, mail_texts, mailer,
@@ -66,7 +67,7 @@ EFFECTS = (
     "in_mail")        # signed out: always this one
 # Why something is on the owner's list (declarations.needs; design 16).
 NEEDS = (
-    "signed_out", "late", "after_change", "several", "no_contract",
+    "signed_out", "late", "after_change", "several", "similar", "no_contract",
     "extraordinary", "change_withdrawn", "refund_failed", "stripe_failed",
     "mail_failed", "mail_held", "not_unlocked", "order_lost",
     "foreign_refund", "dispute_lost", "outside_change", "charged_after_end",
@@ -167,29 +168,37 @@ def received_on(value: Any) -> float:
 
 
 def declare(kind: str, form: dict[str, Any], user: User | None, *,
-            via: str = "web", received_at: float | None = None
-            ) -> dict[str, Any]:
+            via: str = "web", received_at: float | None = None,
+            about: str | None = None,
+            also: Callable[[Any], Any] | None = None) -> dict[str, Any]:
     """Store a declaration and decide it. `via`: "account" (signed in),
     "web" (signed out), "owner" (came by letter, e-mail or through Link's
     support and is entered on the dashboard: with the day it arrived).
     The answer of design 11.1, with `id` for the caller to apply(). A
     typed address that has had too many receipts today
     (contract_deps.receipt_allowed) gets none, and the owner sees it
-    (mail_held); the declaration counts all the same."""
+    (mail_held); the declaration counts all the same. `about`: the account
+    it is about, whatever address was typed, because the owner said so
+    (_assign); `also`: done with it, in the same transaction."""
     now = time.time()
     received = now if received_at is None else received_at
     typed = identity.normalize_email(form["email"]) or form["email"]
     if user is not None and _somebody_else(user.id, typed):
         user, via = None, "web"
-    if user is not None:
+    if about is not None:
+        users, settled = [about], _settle(about)
+    elif user is not None:
         users, settled = [user.id], _settle(user.id)
     else:
         users, settled = _users_with(form["email"], typed), False
     own = _own_addresses(users)
-    who = f"user:{user.id}" if user else f"decl:{typed}"
+    who = (f"for:{about}" if about else f"user:{user.id}" if user
+           else f"decl:{typed}")
     key = _dedupe_key(kind, form, who)
 
     def _do(conn: Any) -> dict[str, Any]:
+        if also is not None:
+            also(conn)
         if user is None:
             accounts._xact_lock(conn, who)
         for uid in sorted(users):
@@ -277,6 +286,51 @@ def _users_with(email: str, typed: str) -> list[str]:
         found |= {u["id"] for u in accounts.users_by_email(address)
                   if _may_be_theirs(u)}
     return sorted(found)
+
+
+# How long after its end a contract can still be withdrawn in time, with
+# some to spare; and how many a hint names.
+_STILL_S = 30 * 86400.0
+_SIMILAR_MAX = 10
+
+
+def _similar(conn: Any, kind: str, form: dict[str, Any], received: float
+             ) -> list[str]:
+    """The contracts (their founding orders) that a declaration may be about
+    although its address fits none: bought with the same address but for
+    its "+…", or by somebody of that name. Whoever bought with a hidden or
+    a tagged address and declares with their own one would go on paying
+    until they answer our mail. A hint for the owner: nothing is decided by
+    it, and nobody else learns of it."""
+    typed = identity.untagged(identity.normalize_email(form["email"]) or "")
+    name, near, named = _words(form["name"]), [], []
+    for c in contracts.buyers(received - _STILL_S, conn):
+        known = {c["email_norm"], c["ordered_with"],
+                 identity.normalize_email(c["account"])} - {None}
+        if typed in map(identity.untagged, known):
+            near.append(c)
+        elif name and name == _words(c["buyer_name"]):
+            named.append(c)
+    return [c["order_id"] for c in near + named
+            if _open_to(kind, c, received, conn)][:_SIMILAR_MAX]
+
+
+def _words(name: str | None) -> list[str]:
+    """A name to compare: "Beispiel, Lena" is "lena  beispiel"."""
+    return sorted(re.findall(r"\w+", unicodedata.normalize(
+        "NFKC", name or "").casefold()))
+
+
+def _open_to(kind: str, contract: dict[str, Any], received: float,
+             conn: Any = None) -> bool:
+    """Would a declaration still change something about a contract? One that
+    runs on would end; one that ends anyway or has ended can be withdrawn,
+    in time."""
+    if contract["ended_at"] is None and contract["ends_at"] is None:
+        return True
+    order = contracts.order_get(contract["order_id"], conn)
+    return (kind == "withdraw" and _can_undo(order)
+            and _in_time(order, received))
 
 
 def _may_be_theirs(user: dict[str, Any]) -> bool:
@@ -542,7 +596,14 @@ class _Case:
             self.numbers["unsure"] = _maybe_paid(newest)
             self._say("order_over")
         else:
-            self._say("none", "no_contract")
+            self._nobody()
+
+    def _nobody(self) -> None:
+        """Fits no contract we know; but whose it may be, the owner hears."""
+        found = _similar(self.conn, self.kind, self.form, self.received)
+        if found:
+            self.numbers["similar"] = found
+        self._say("none", "similar" if found else "no_contract")
 
     # ── cancelling (design 8.2) ──
 
@@ -636,7 +697,7 @@ class _Case:
                 self._say("check", "order_lost", ends_at=self._end_with_month(
                     self.running[0]))
             else:
-                self._say("none", "no_contract")
+                self._nobody()
             return
         contract = next((c for c in self.contracts if c["subscription_id"]
                          == order["subscription_id"]), None)
@@ -1199,6 +1260,7 @@ def _give_back(case: dict[str, Any]) -> None:
 _ACTIONS = {
     "signed_out": ("withdraw_now",), "late": ("withdraw_now",),
     "after_change": ("withdraw_now",), "several": ("withdraw_now",),
+    "similar": ("assign",),
     "no_contract": ("withdraw_now",), "extraordinary": ("end_now",),
     "change_withdrawn": ("undo_change",), "refund_failed": ("retry",),
     "stripe_failed": ("retry",), "mail_failed": ("retry",),
@@ -1218,11 +1280,26 @@ def _actions(row: dict[str, Any]) -> list[str]:
         got = ["end_now"]
     if (row["numbers"] or {}).get("open_month") and "end_now" not in got:
         got.append("end_now")
+    if row["needs"] == "similar" and not _meant(row):
+        got = []
     if row["needs"] in ("foreign_refund", "dispute_lost"):
         contract = contracts.contract_get(row["subscription_id"])
         if contract is None or contract["ended_at"] is not None:
             got = []
     return [*got, "dismiss"]
+
+
+def _meant(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """The contracts (their founding orders) that a declaration without one
+    may still be about (_similar)."""
+    out = []
+    for order_id in (row["numbers"] or {}).get("similar") or ():
+        order = contracts.order_get(order_id)
+        contract = contracts.contract_get((order or {}).get(
+            "subscription_id"))
+        if contract and _open_to(row["kind"], contract, row["received_at"]):
+            out.append(order)
+    return out
 
 
 def _long_over(row: dict[str, Any]) -> bool:
@@ -1287,7 +1364,9 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         "amount": n.get("amount"), "why": n.get("why") or row["last_error"],
         "receipt_held": bool(n.get("held")),
         "proposal": proposal, "actions": actions,
-        "orders": _choices(row, about) if "withdraw_now" in actions else [],
+        "orders": (_choices(row, about) if "withdraw_now" in actions else
+                   [_choice(o) for o in _meant(row)] if "assign" in actions
+                   else []),
         "handled_at": accounts.iso(row["handled_at"]),
         "handled_by": row["handled_by"], "note": row["note"]}
 
@@ -1316,14 +1395,15 @@ def _choices(row: dict[str, Any], about: dict[str, Any]
                 contracts.orders_of, users) for o in mine if _can_undo(o)]
 
 
-def _choice(order: dict[str, Any], mine: list[dict[str, Any]],
-            received: float) -> dict[str, Any]:
+def _choice(order: dict[str, Any], mine: list[dict[str, Any]] | None = None,
+            received: float = 0.0) -> dict[str, Any]:
+    """`mine`: the account's orders; without them no proposal."""
     contract = contracts.contract_get(order["subscription_id"])
     return {"order_id": order["id"], "label": mail_texts.label(order),
             "user_id": order["user_id"], "buyer": _buyer(order, contract),
             "proposal": billing._guarded("proposal", lambda: asdict(
                 money_back(order, contract, mine, received)[0])
-                if contract is not None else None)}
+                if contract is not None and mine is not None else None)}
 
 
 def _can_undo(order: dict[str, Any] | None) -> bool:
@@ -1383,7 +1463,7 @@ def _proposal(row: dict[str, Any], order: dict[str, Any] | None,
 def act(case_id: str, action: str, body: dict[str, Any], by: str
         ) -> dict[str, Any]:
     """POST /admin/contracts/act: withdraw_now, end_now, undo_change,
-    retry, dismiss (design 16). `by`: the owner's account. The row
+    assign, retry, dismiss (design 16). `by`: the owner's account. The row
     afterwards; 409 conflict when it was dealt with already. After a
     `retry` that fails again there still is an open row."""
     row = contracts.declaration_get(case_id)
@@ -1457,6 +1537,28 @@ def _withdraw_now(row: dict[str, Any], body: dict[str, Any],
         _decided(conn, row, done, fresh, {**numbers, "todo": todo}, fields)
     accounts._tx(_do)
     apply(row["id"])
+
+
+def _assign(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
+            ) -> None:
+    """The owner knows which contract is meant: the declaration counts for
+    it from the day it arrived, as one that came by letter and was entered
+    with the right address. It gets a row of its own, with all that follows
+    from it and a receipt to both addresses; this one is dealt with in the
+    same transaction."""
+    meant = {o["id"]: o["user_id"] for o in _meant(row)}
+    order_id = body.get("order_id", next(iter(meant), None)
+                        if len(meant) == 1 else None)
+    if not isinstance(order_id, str) or order_id not in meant:
+        raise contract_deps.bad_field("order_id")
+    got = declare(
+        row["kind"], {**{k: row[k] for k in (
+            "name", "email", "lang", "cancel_type", "reason")},
+            "wish": _date(row["wish_day"]), "token": None, "order": None},
+        None, via="owner", received_at=row["received_at"],
+        about=meant[order_id], also=lambda conn: _handled(
+            row, done, conn, numbers={**row["numbers"], "why": "assigned"}))
+    apply(got["id"])
 
 
 def _decided(conn: Any, row: dict[str, Any], done: dict[str, Any],
@@ -1623,7 +1725,8 @@ def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
 
 
 _ACT = {"dismiss": _dismiss, "withdraw_now": _withdraw_now,
-        "end_now": _end_now, "undo_change": _undo_change, "retry": _retry}
+        "end_now": _end_now, "undo_change": _undo_change,
+        "assign": _assign, "retry": _retry}
 
 
 def open_cases() -> dict[str, Any]:

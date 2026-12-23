@@ -702,6 +702,7 @@ _NEEDS = {
     "late": "Widerruf nach der Frist",
     "after_change": "Widerruf des Vertrags nach einem Tarifwechsel",
     "several": "Erklärung, die zu mehreren Verträgen passt",
+    "similar": "Erklärung mit einer anderen E-Mail als beim Kauf",
     "no_contract": "Erklärung, zu der wir keinen Vertrag finden",
     "extraordinary": "Kündigung aus wichtigem Grund",
     "change_withdrawn": "Widerruf eines Tarifwechsels",
