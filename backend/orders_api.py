@@ -93,7 +93,7 @@ async def _readable(request: Request) -> None:
     signed in (billing.testers_only). Then everybody, once our name and the
     texts are complete and something can be ordered; from the first order on
     for good, also while selling is paused."""
-    if billing.testers_only():
+    if await run_in_threadpool(billing.testers_only):
         user = await contract_deps.maybe_user(request)
         if user is None or not await run_in_threadpool(_tester, user):
             raise contract_deps.refuse(404, "not_available")

@@ -52,8 +52,9 @@ STRANGERS = (uploads.RateLimit(10, 3600.0), uploads.RateLimit(30, 86400.0))
 ORDERS = (uploads.RateLimit(10, 3600.0), uploads.RateLimit(30, 86400.0))
 
 
-async def require_billing() -> None:
-    """The first thing every route here asks."""
+def require_billing() -> None:
+    """The first thing every route here asks. (Not async: it may have to
+    wait for the database, and FastAPI then asks it in a thread.)"""
     if not billing.enabled():
         raise refuse(404, "billing_disabled")
 

@@ -12,38 +12,53 @@ from typing import Any
 from backend import accounts
 
 READ_EVERY_S = 30.0
+# Never read yet and the database didn't answer: no knowledge, so ask again
+# soon.
+_UNKNOWN_S = 2.0
 
 
 class MetaRow:
     """`name`: the row's key in `meta`, or None while there is none. The
     process that writes sees the change at once, others after READ_EVERY_S
-    at the latest."""
+    at the latest.
+
+    A read may wait as long as the database does (30 s for a connection):
+    never on the event loop. While one thread waits the others go on with
+    what was known."""
 
     def __init__(self, name: Callable[[], str | None]) -> None:
         self._name = name
         self._lock = threading.Lock()
-        # (when, the row's key, the object): the last one read.
+        # (good until, the row's key, the object): the last one read.
         self._last: tuple[float, str, dict[str, Any]] | None = None
+        self._asking = False
 
     def read(self, fresh: bool = False) -> dict[str, Any]:
         """{} when there is no row, and while the database doesn't answer
         and we never knew it. Never raises."""
-        name, now = self._name(), time.monotonic()
+        name = self._name()
         if name is None:
             return {}
         with self._lock:
             had = self._last if self._last and self._last[1] == name else None
-        if had and not fresh and now - had[0] < READ_EVERY_S:
-            return had[2]
+            if had and not fresh and (time.monotonic() < had[0]
+                                      or self._asking):
+                return had[2]
+            self._asking = True
+        row, good_for = had[2] if had else {}, READ_EVERY_S
         try:
             got = json.loads(accounts.meta_get(name) or "{}")
             row = got if isinstance(got, dict) else {}
         except Exception as e:
             print(f"[billing] settings not read: {type(e).__name__}",
                   flush=True)
-            row = had[2] if had else {}
+            if had is None:
+                good_for = _UNKNOWN_S
+        finally:
+            with self._lock:
+                self._asking = False
         with self._lock:
-            self._last = (now, name, row)
+            self._last = (time.monotonic() + good_for, name, row)
         return row
 
     def write(self, **fields: Any) -> dict[str, Any]:
@@ -55,7 +70,7 @@ class MetaRow:
                if v is not None}
         accounts.meta_set(name, json.dumps(row, sort_keys=True))
         with self._lock:
-            self._last = (time.monotonic(), name, row)
+            self._last = (time.monotonic() + READ_EVERY_S, name, row)
         return row
 
     def forget(self) -> None:

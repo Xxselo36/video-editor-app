@@ -35,7 +35,7 @@ from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
                      contract_math, contracts, declarations, guard, identity,
                      mailer, orders, plan_change, sale_switch, stripe_setup,
-                     terms_text)
+                     stripe_store, terms_text)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
@@ -635,6 +635,13 @@ class Selling:
         stripe_setup._prices(time.time())
         price.update(was)
         billing._price_cache.clear()
+
+    def _case_stripe_broken(self) -> None:
+        """Managed Payments was switched off while the sale was on (and on
+        again: here orders go on)."""
+        with self._while(stripe_setup, wanted=lambda: True):
+            stripe_setup._not_yet("managed", "page", 400, time.time())
+        stripe_store.write(problem=None, stops=None, tried=None, case=None)
 
     # ── Stripe's pages ──
 
