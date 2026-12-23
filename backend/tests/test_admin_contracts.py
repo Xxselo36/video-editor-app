@@ -63,9 +63,25 @@ def test_a_row_says_what_the_owner_needs(owner, world, add_contract):
     assert row["actions"] == ["withdraw_now", "dismiss"]
     assert row["proposal"] == {"paid": 2999, "price": 2999, "kept": 677,
                                "back": 2322, "days": 7, "month_days": 31}
+    buyer = {"name": "Lena Beispiel", "email": LENA}
+    assert row["buyer"] == buyer
     assert row["orders"] == [{"order_id": contract["order_id"],
-                              "label": row["contract"], "user_id": "user_a"}]
+                              "label": row["contract"], "user_id": "user_a",
+                              "buyer": buyer, "proposal": row["proposal"]}]
     assert row["refund"] is None and row["declared"]["end"] is None
+
+
+def test_the_buyer_stands_beside_what_somebody_typed(owner, add_contract):
+    """Signed out anybody can type an address: the owner sees whose contract
+    it is before money goes back."""
+    add_contract()
+    withdraw(None, name="Max Muster")
+    [row] = owner.list()
+    assert (row["needs"], row["name"]) == ("signed_out", "Max Muster")
+    assert row["buyer"] == {"name": "Lena Beispiel", "email": LENA}
+    withdraw(None, email="typo@example.com")
+    [_, stranger] = owner.list()
+    assert stranger["needs"] == "no_contract" and stranger["buyer"] is None
 
 
 def test_recent_shows_what_needed_no_hand(owner, world, add_contract):
@@ -231,14 +247,18 @@ def test_a_withdrawal_weeks_too_late(owner, world, add_contract):
 
 def test_one_of_several_is_named(owner, world, add_contract):
     add_contract()
-    two = add_contract("user_b")
+    two = add_contract("user_b", "starter")
+    world.clock.forward(days=7)
     for uid in ("user_a", "user_b"):
         contracts.contract_note(
             contracts.contract_of(uid)["subscription_id"],
             email_norm="both@example.com")
     withdraw(None, email="both@example.com")
     [row] = owner.list()
-    assert {o["user_id"] for o in row["orders"]} == {"user_a", "user_b"}
+    got = {o["user_id"]: (o["buyer"]["email"], o["proposal"]["price"],
+                          o["proposal"]["back"]) for o in row["orders"]}
+    assert got == {"user_a": (LENA, 2999, 2322),        # 7 of 31 days
+                   "user_b": ("user.b@example.com", 1199, 928)}
     owner.act(row["id"], "withdraw_now", order_id=two["order_id"])
     assert fresh(two)["ended_at"] and granted("user_a") == "pro"
 

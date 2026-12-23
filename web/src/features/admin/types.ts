@@ -204,6 +204,23 @@ export type Need = (typeof NEEDS)[number];
 export const CASE_ACTIONS = ["withdraw_now", "end_now", "undo_change", "retry", "dismiss"] as const;
 export type CaseAction = (typeof CASE_ACTIONS)[number];
 
+/** Whose contract it is. */
+export type Buyer = { name: string | null; email: string | null };
+
+/** In cents: `back` of what was paid, `kept` for `days` of `month_days`. */
+export type Proposal = {
+  back: number;
+  kept: number;
+  days: number;
+  month_days?: number | null;
+  paid?: number;
+  price?: number;
+  /** undo_change: the plan that holds again, for this many days first. */
+  plan?: PlanId;
+  credit_days?: number;
+  currency?: string;
+};
+
 export type Case = {
   id: string;
   /** What somebody declared, or something the server noticed itself. */
@@ -214,8 +231,10 @@ export type Case = {
   received_at: string;
   user_id: string | null;
   order_id: string | null;
+  /** As somebody typed them; `buyer`: as they stand in the contract. */
   name: string | null;
   email: string | null;
+  buyer: Buyer | null;
   /** "CleoCuts Pro, bestellt am 16. Dezember 2026" */
   contract: string | null;
   plan: PlanId | null;
@@ -236,24 +255,13 @@ export type Case = {
   why: string | null;
   /** The receipt wasn't sent: too many to this address today. */
   receipt_held: boolean;
-  /** What withdraw_now, end_now or undo_change comes to, in cents; null: only
-   *  Stripe can say (then the owner does it there). */
-  proposal: {
-    back: number;
-    kept: number;
-    days: number;
-    month_days?: number | null;
-    paid?: number;
-    price?: number;
-    /** undo_change: the plan that holds again, for this many days first. */
-    plan?: PlanId;
-    credit_days?: number;
-    currency?: string;
-  } | null;
+  /** What withdraw_now, end_now or undo_change comes to; null: only Stripe can
+   *  say (then the owner does it there). */
+  proposal: Proposal | null;
   /** None once it is dealt with. */
   actions: CaseAction[];
-  /** Which contracts withdraw_now can be about. */
-  orders: { order_id: string; label: string; user_id: string }[];
+  /** Which contracts withdraw_now can be about, and what each comes to. */
+  orders: { order_id: string; label: string; user_id: string; buyer: Buyer | null; proposal: Proposal | null }[];
   handled_at: string | null;
   /** The id of the owner's account, or "system". */
   handled_by: string | null;

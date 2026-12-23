@@ -115,7 +115,9 @@ export type Contract = {
 export type MeSelling = {
   /** Has clicked "Zahlungspflichtig bestellen" once (./waysOut). */
   legal_buttons: boolean;
-  /** The order that isn't settled (open, paid). */
+  /** The order that isn't settled (open, paid); or, `closed`, a bigger plan
+   *  nobody approved in time: it ended by itself, without a mail, and is
+   *  named for three days. */
   order: Order | null;
   /** The running contract, also one that hasn't started. */
   contract: Contract | null;
@@ -217,6 +219,9 @@ export type Declared = {
     /** It ends with a later month than the paid one: until then it is still
      *  charged. */
     later: boolean | null;
+    /** order_over: somebody may have paid a moment ago (then all of it comes
+     *  back); false: nothing was paid. */
+    unsure: boolean | null;
   };
 };
 

@@ -86,6 +86,12 @@ describe("while plans are sold", () => {
     expect(seen(auth(), ordered({ documents: [file(40)] }))).toEqual(LATER);
   });
 
+  it("a change that lapsed is no order: nothing of it can be withdrawn", () => {
+    const lapsed = { ...order("closed"), kind: "upgrade" as const };
+    expect(seen(auth(), ordered({ order: lapsed, contract: contract([]), documents: [file(40)] }))).toEqual(LATER);
+    expect(seen(auth(), { ...can, me: { ...can.me!, order: lapsed } })).toEqual(BOTH);
+  });
+
   it("a contract that ended early keeps the button for as long as it might be withdrawn", () => {
     expect(seen(auth(), ordered({ documents: [file(3)] }))).toEqual(BOTH);
     expect(seen(auth(), ordered({ documents: [file(20)] }))).toEqual(BOTH);

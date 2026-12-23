@@ -28,7 +28,8 @@ export function placeOrder(page: OrderPage, ticks: Partial<Record<TickKey, boole
 
 /** The order that isn't settled, or the one settled in the last minutes, read
  *  from Stripe (the server looks every 5 s at most): asked every 2 s by the
- *  page after Stripe until it is "done". null: there is none. */
+ *  page after Stripe until it is "done". A change that lapsed is named for
+ *  three days, as in GET /me. null: there is none. */
 export const currentOrder = async (): Promise<Order | null> =>
   (await ask<{ order: Order | null }>("/billing/orders/current")).order;
 

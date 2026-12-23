@@ -43,7 +43,8 @@ export function waysOut(
 }
 
 function canWithdraw(me: Me, now: number): boolean {
-  if (me.order) return true;
+  // (A change that lapsed is still named for some days: nothing was ordered.)
+  if (me.order && me.order.state !== "closed") return true;
   if (me.contract) return me.contract.withdraw.length > 0;
   // Nothing runs: an order that was never paid, or a contract that is over.
   // The server names no last day for either.

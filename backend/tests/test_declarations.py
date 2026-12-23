@@ -125,7 +125,7 @@ def test_cancel_as_soon_as_possible(world, add_contract):
     assert got["effect"] == {
         "code": "ends", "ends_at": "2027-01-15T09:12:00Z", "later": False,
         "back": None, "kept": None, "price": None, "days": None,
-        "month_days": None, "currency": None}
+        "month_days": None, "currency": None, "unsure": None}
     assert got["declared"] == {
         "name": "Lena Beispiel", "email": LENA,
         "contract": "CleoCuts Pro, bestellt am 15. Dezember 2026",
@@ -201,6 +201,7 @@ def test_cancel_before_the_payment(world, add_order):
     got, row = cancel()
     assert world.synced == [order["id"]]        # paid a second ago counts
     assert got["effect"]["code"] == "order_over"
+    assert got["effect"]["unsure"] is False
     after = contracts.order_get(order["id"])
     assert (after["state"], after["end_reason"]) == ("closed", "cancelled")
     assert after["next_at"] and world.shut == [order["id"]]
@@ -241,6 +242,7 @@ def test_stripe_silent_before_the_payment(world, add_order, monkeypatch):
     monkeypatch.setattr(orders, "sync", silent)
     got, _ = cancel()
     assert got["effect"]["code"] == "order_over"
+    assert got["effect"]["unsure"] is True      # the page is as careful
     text = world.mail.last().text
     assert "Du hast nichts bezahlt" not in text
     assert "bekommst du alles zurück" in text
@@ -591,7 +593,7 @@ def test_signed_out_the_answer_is_always_the_same(world, client,
         assert first["effect"] == {
             "code": "in_mail", "ends_at": None, "back": None, "kept": None,
             "price": None, "days": None, "month_days": None,
-            "currency": None, "later": None}
+            "currency": None, "later": None, "unsure": None}
         assert others == [first, first]
 
 
