@@ -266,12 +266,33 @@ def test_no_contract_with_a_placeholder_in_it(shop, monkeypatch):
     ("Lena.B@Example.com", "Lena.B@example.com"),
     ("  lena@example.com ", "lena@example.com"),
     ("lena@bücher.example", "lena@xn--bcher-kva.example"),
+    # Copied with direction marks around it; an apostrophe is a letter like
+    # any other there, also the one a word processor makes of it.
+    ("\u202aLena.B@example.com\u202c", "Lena.B@example.com"),
+    ("\ufeff lena@example.com\u200b", "lena@example.com"),
+    ("Sean.O'Brien@example.com", "Sean.O'Brien@example.com"),
+    ("sean.o\u2019brien@example.com", "sean.o'brien@example.com"),
+    ("a`b@example.com", "a`b@example.com"),
+    ("'a@example.com','b@example.com'", None), ("'a@example.com'", None),
+    ("lena\u200b.b@example.com", None),
     ("Lena <lena@example.com>", None), ("a@example.com,b@example.com", None),
     ("lena@example.com\nBcc: x@example.com", None), ("lena", None),
     ("", None), (None, None), (7, None), ("l" * 250 + "@example.com", None),
 ])
 def test_only_one_plain_address(raw, ok):
     assert mailer.address(raw) == ok
+
+
+@pytest.mark.parametrize("raw", [
+    "CleoCuts <\u202ahallo@example.com\u202c>", "CleoCuts <hallo@example.com>"
+    "\u200b", " CleoCuts  <hallo@example.com> "])
+def test_the_sender_is_sent_without_what_was_copied_along(shop, monkeypatch,
+                                                          raw):
+    """The service would refuse every mail for a sign nobody sees."""
+    monkeypatch.setenv("CLEO_MAIL_FROM", raw)
+    assert mailer.configured()
+    assert mailer.deliver(queue()["id"]) == "accepted"
+    assert shop.mail.last().sender == "CleoCuts <hallo@example.com>"
 
 
 def test_a_mail_to_nobody_is_refused(shop):

@@ -120,6 +120,8 @@ _GATE_ON = frozenset({"on", "1", "true", "yes"})
 _SHADOW_EVENTS_PER_MIN = 120
 # owner_ids(): how long the list of the owner's accounts is reused.
 _OWNER_IDS_TTL_S = 300.0
+# The oldest answer about an address that keeps somebody out (_signed_in).
+_LOOK_AGAIN_S = 30.0
 
 
 def _gate_raw() -> str:
@@ -189,12 +191,23 @@ def _signed_in(user: User, now: float | None = None) -> identity.Identity:
     CLEO_IDENTITY_TTL_S has passed), and — a verified address on the
     beta list — the sighting of its row (accounts.beta_touch: first /
     last seen, the account) with the grant's activation on its first
-    sign-in."""
+    sign-in. Whom nothing lets in is looked up again after _LOOK_AGAIN_S:
+    they may have made the approved address their main one since."""
     ident = identity.resolve(user, now=now)
+    _sighted(user, ident, now)
+    if gate() == "on" and accounts.entitlement(user.id, None, now) is None:
+        known, ident = ident, identity.resolve(user, now=now,
+                                               max_age=_LOOK_AGAIN_S)
+        if ident.email_norm != known.email_norm:
+            _sighted(user, ident, now)
+    return ident
+
+
+def _sighted(user: User, ident: identity.Identity, now: float | None
+             ) -> None:
     if ident.verified and ident.email_norm:
         accounts.beta_touch(ident.email_norm, user.id, now=now,
                             activate=True)
-    return ident
 
 
 def _entitlement_of(user: User,

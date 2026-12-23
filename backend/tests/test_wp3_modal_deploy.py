@@ -397,6 +397,13 @@ def test_the_filter_masks_what_it_prints():
                    "(max@example.com) at +52.5163+013.3777/ in "
                    "fc-01JABCDEFGHJKMNPQRSTVWXYZ0") == (
         "job <id> of <user> (<email>) at <location> in <modal-id>")
+    # Of an address nothing stays, whatever it is made of.
+    for address in ("sean.o'brien@example.com", "jürgen@example.com",
+                    "lena@bücher.example"):
+        assert pl.mask(f"mail to {address} failed") == (
+            "mail to <email> failed")
+        assert _probe_module()._redact(f"mail to {address} failed") == (
+            "mail to <email> failed")
     assert pl.mask("can't open 'Zoom mit Anna' or \"two words\"") == (
         "can't open '<text>' or \"<text>\"")
     assert pl.mask("Stream map '' and option 'map'") == (

@@ -236,8 +236,9 @@ def mail_address(user: User) -> str:
     409 email_missing without one: a contract we can't confirm must not
     come about, and an address nobody proved may be a stranger's, who
     would get mail after mail about orders. Without Clerk's key nothing
-    can be looked up (no deployment that sells): the address we know."""
-    ident = identity.resolve(user)
+    can be looked up (no deployment that sells): the address we know. One
+    that was put right a minute ago counts already."""
+    ident = identity.resolve(user, max_age=60.0)
     if ident.verified:
         known = ident.email
     elif ident.checked_at is None and not identity.can_look_up():

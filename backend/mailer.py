@@ -47,7 +47,6 @@ import logging
 import os
 import re
 import time
-import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -104,26 +103,32 @@ def _key() -> str:
 def _from() -> str:
     """CLEO_MAIL_FROM, or "" when it isn't "Name <address>" or an
     address: the service would refuse every single mail for it."""
-    raw = " ".join(os.environ.get("CLEO_MAIL_FROM", "").split())
-    bare = raw[raw.rfind("<") + 1:-1] if raw.endswith(">") else raw
-    return raw if address(bare) else ""
+    raw = " ".join(identity.as_typed(
+        os.environ.get("CLEO_MAIL_FROM", "")).split())
+    if not raw.endswith(">"):
+        return address(raw) or ""
+    name, _, bare = raw[:-1].rpartition("<")
+    sender = address(bare)
+    return f"{name}<{sender}>" if sender else ""
 
 
 # ── addresses and typed text ─────────────────────────────────────────
 
 # What an address may not hold here: "a <b@example.com>" or "a,b@…" would
-# name somebody else to the service.
-_ADDRESS_BAD = re.compile(r"[<>()\[\]\\,;:\"'`\s]")
+# name somebody else to the service. Everything else is a letter like any
+# other there (RFC 5322 atext), an apostrophe too: whoever has a valid
+# address can order, cancel and withdraw with it.
+_ADDRESS_BAD = re.compile(r"[<>()\[\]\\,;:\"\s]")
 
 
 def address(raw: Any) -> str | None:
-    """`raw` as the address a mail goes to: as it was typed (its domain in
-    ASCII), or None when it isn't one. For comparing addresses use
+    """`raw` as the address a mail goes to: identity.as_typed, its domain in
+    ASCII; None when it isn't one. For comparing addresses use
     identity.normalize_email."""
     key = identity.normalize_email(raw)
     if key is None:
         return None
-    local = unicodedata.normalize("NFKC", raw).strip().split("@")[0]
+    local = identity.as_typed(raw).split("@")[0]
     if _ADDRESS_BAD.search(local):
         return None
     out = f"{local}@{key.split('@')[1]}"

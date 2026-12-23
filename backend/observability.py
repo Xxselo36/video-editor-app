@@ -119,8 +119,9 @@ _API_KEY = re.compile(
     r"\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{16,}"
     r"|whsec_[A-Za-z0-9+/=_-]{8,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}"
     r"|AKIA[0-9A-Z]{16})")
-_EMAIL = re.compile(
-    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+# Also o'brien@… and jürgen@bücher.… : of an address nothing may stay (the
+# same in .github/scripts/public_log.py and modal_probe.py).
+_EMAIL = re.compile(r"[\w.%+'-]+@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}")
 
 
 def scrub_text(s: str) -> str:

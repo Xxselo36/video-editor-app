@@ -158,7 +158,8 @@ def _code(e: Exception) -> str:
             else type(e).__name__)
 
 
-_EMAIL_RE = re.compile(r"[^\s@'\"<>(),;:]+@[^\s@'\"<>(),;:]+")
+# (o'brien@… is an address; the quote after one isn't part of it.)
+_EMAIL_RE = re.compile(r"[^\s@\"<>(),;:]+@[^\s@'\"<>(),;:]+")
 _KEY_RE = re.compile(r"\b(?:sk|rk|pk|whsec)_[A-Za-z0-9_*]+")
 
 

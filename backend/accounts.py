@@ -73,7 +73,7 @@ from typing import Any, Callable, Iterator
 
 from backend import db, identity, jobs
 from backend.db import ts
-from backend.identity import normalize_email
+from backend.identity import as_typed, normalize_email
 
 # Minutes of video per billing period (one calendar month). Override per
 # plan with e.g. CLEO_PLAN_MINUTES_PRO=400. Retention per plan stays in
@@ -1898,7 +1898,7 @@ def beta_upsert(emails: Any, note: str | None = None,
         for i, key in enumerate(keys):
             if key is None:
                 continue
-            shown = str(emails[i]).strip()[:_BETA_EMAIL_MAX]
+            shown = as_typed(emails[i])[:_BETA_EMAIL_MAX]
             row = conn.execute("SELECT * FROM beta_emails WHERE "
                                "email_norm = ?", (key,)).fetchone()
             if row is None:

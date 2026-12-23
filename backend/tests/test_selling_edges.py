@@ -13,7 +13,7 @@ import re
 import pytest
 
 from backend import (accounts, contract_deps, contract_loop, contract_pdf,
-                     contracts, declarations, guard, terms_text)
+                     contracts, declarations, guard, identity, terms_text)
 from backend.auth import User
 from fakes import pdf_text
 from test_selling_flow import ADMIN, MAIL, Customer, at
@@ -261,6 +261,48 @@ def test_a_customer_types_somebody_elses_address(lena):
     lena.say("cancel", email="victim@example.org", name="SPARKASSE")
     assert "SPARKASSE" not in lena.mail.to("victim@example.org")[0].text
     assert "SPARKASSE" in lena.mail.to(MAIL)[0].text
+
+
+# ── an address as people have it and as they paste it ─────────────────
+
+LRE, PDF = "\u202a", "\u202c"        # around an address in Windows contacts
+
+
+@pytest.mark.parametrize("bought, typed", [
+    (MAIL, f"{LRE}{MAIL}{PDF}"), (MAIL, f"{MAIL}\u200b"),
+    (MAIL, f"\ufeff{MAIL} "), ("sean.o'brien@example.com",) * 2,
+    ("sean.o'brien@example.com", "Sean.O\u2019Brien@example.com"),
+], ids=["direction marks", "zero-width space", "byte order mark",
+        "apostrophe", "curly apostrophe"])
+@pytest.mark.parametrize("kind", ["cancel", "withdraw"])
+def test_a_valid_address_is_never_refused(lena, fake_clerk, bought, typed,
+                                          kind):
+    """The law wants both buttons to work for everybody (§ 312k, § 356a
+    BGB), and "enter a valid address" about one that is right helps
+    nobody: ordered with it, then ended without signing in."""
+    fake_clerk.set("user_a", bought)
+    lena.order()
+    lena.stripe.pay(email=bought)
+    lena.events()
+    assert lena.plan() == "pro"
+    assert [m.to for m in lena.mail.sent] == [bought] * 2
+    stranger(lena, kind, email=typed)
+    assert contracts.contract_of("user_a")["ends_at"]
+    [mail] = lena.mail.sent[2:]
+    assert identity.normalize_email(mail.to) == bought
+
+
+def test_the_contract_goes_to_the_address_she_has_now(lena, fake_clerk, gate,
+                                                      beta_add):
+    """Forwarding is off, so another address was made the main one in the
+    profile: minutes later the order's mails must not go to the dead one."""
+    gate("on")
+    beta_add(MAIL)
+    assert lena.me()["access"]["can_process"]   # known for six hours
+    fake_clerk.set("user_a", "lena.new@example.com")
+    lena.clock.forward(90)
+    lena.buy()
+    assert {m.to for m in lena.mail.sent} == {"lena.new@example.com"}
 
 
 def test_no_contract_asks_for_the_invoice(lena):

@@ -263,6 +263,17 @@ def test_one_of_several_is_named(owner, world, add_contract):
     assert fresh(two)["ended_at"] and granted("user_a") == "pro"
 
 
+@pytest.mark.parametrize("copied", [
+    f"\u202a{LENA}\u202c", f"{LENA}\u200b", f"\ufeff{LENA}"])
+def test_a_letter_with_a_copied_address(owner, add_contract, copied):
+    """Copied out of a mail program into "Brief oder E-Mail eintragen"."""
+    contract = add_contract()
+    got = owner.enter(kind="cancel", received_on="2026-12-15", email=copied)
+    assert got["effect"]["code"] == "ends"
+    assert got["declared"]["email"] == LENA
+    assert fresh(contract)["ends_at"]
+
+
 def test_no_contract_found_and_then_found(owner, world, add_contract):
     contract = add_contract()
     withdraw(None, email="typo@example.com")

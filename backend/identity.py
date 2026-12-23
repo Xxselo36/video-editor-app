@@ -3,11 +3,12 @@ backend plan §5.1, decision D2).
 
 normalize_email gives the matching key of the beta list
 (backend/accounts.py beta_*) and of the owner list (CLEO_OWNER_EMAILS).
-The same address typed in another case, with spaces around it, in
-full-width characters, with Unicode or punycode in its domain, or as a
-Gmail variant gives the same key, so the owner's list and the address a
-person signs in with meet. Two domains that are two registrable domains
-never share a key (IDNA 2008: straße.example is not strasse.example).
+The same address typed in another case, with spaces or invisible signs
+around it (as_typed), in full-width characters, with Unicode or punycode
+in its domain, or as a Gmail variant gives the same key, so the owner's
+list and the address a person signs in with meet. Two domains that are two
+registrable domains never share a key (IDNA 2008: straße.example is not
+strasse.example).
 
 An account's identity is the primary address the Clerk Backend API holds
 for it (CLERK_SECRET_KEY) and whether that address is verified. Session
@@ -19,12 +20,13 @@ shown (GET /me).
   lookup(user_id)       the Clerk Backend API: (address, verified); None
                         when it can't say (no key, network, HTTP error)
   resolve(user)         the cached identity while it is younger than
-                        CLEO_IDENTITY_TTL_S (6 h), else lookup() and the
-                        answer cached (accounts.set_identity). A failed
-                        lookup keeps the cache, even a stale one, and no
-                        new lookup for that account for LOOKUP_BACKOFF_S
-                        (per process). Without CLERK_SECRET_KEY: the
-                        cache only — nothing for an account never seen.
+                        CLEO_IDENTITY_TTL_S (6 h; `max_age`: sooner), else
+                        lookup() and the answer cached
+                        (accounts.set_identity). A failed lookup keeps the
+                        cache, even a stale one, and no new lookup for
+                        that account for LOOKUP_BACKOFF_S (per process).
+                        Without CLERK_SECRET_KEY: the cache only —
+                        nothing for an account never seen.
   cached(user_id)       the users row only, never the network: the
                         background paths (length gates, speculative
                         render, cost guard, admin rows)
@@ -75,6 +77,24 @@ _GMAIL_DOMAINS = frozenset({"gmail.com", "googlemail.com"})
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
+# What stands for an apostrophe where a phone, a word processor or a
+# German keyboard wrote it: ’ ‘ ʼ ´. No mailbox has one of these.
+_APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u02bc\u00b4", "'"))
+
+
+def as_typed(raw: str) -> str:
+    """An address as somebody typed or pasted it, without what isn't theirs:
+    in plain characters (NFKC: full-width letters and "＠"), its apostrophe
+    an apostrophe, and around it neither white space nor the invisible
+    signs that come along when it is copied (Unicode's format characters:
+    the direction marks of a contacts app, a zero-width space, a byte order
+    mark). Inside they stay, and normalize_email refuses them: joiners
+    belong to some scripts, and nobody's address is guessed."""
+    s = unicodedata.normalize("NFKC", raw.translate(_APOSTROPHES))
+    around = {c for c in s if c.isspace() or unicodedata.category(c) == "Cf"}
+    return s.strip("".join(around)) if around else s
+
+
 def _bad_char(ch: str) -> bool:
     """Whitespace, or a control / format / unassigned / private-use /
     surrogate code point (Unicode category C*): never part of an address
@@ -115,13 +135,12 @@ def normalize_email(raw: Any) -> str | None:
     """The matching key of an e-mail address, or None when `raw` is not
     one.
 
-    NFKC (full-width "＠" and letters become plain ones), surrounding
-    whitespace stripped; then exactly one "@", nothing empty, no
-    whitespace or control characters anywhere, at most MAX_EMAIL_LEN
-    characters (as typed and as normalized). The domain loses a trailing
-    dot; every label becomes its matching form (_label_key: IDNA 2008,
-    UTS #46 non-transitional — straße.example and strasse.example stay
-    two keys, a punycode and a Unicode spelling of one domain are one)
+    as_typed; then exactly one "@", nothing empty, no whitespace or
+    control characters anywhere, at most MAX_EMAIL_LEN characters (as
+    typed and as normalized). The domain loses a trailing dot; every
+    label becomes its matching form (_label_key: IDNA 2008, UTS #46
+    non-transitional — straße.example and strasse.example stay two
+    keys, a punycode and a Unicode spelling of one domain are one)
     and must be a host name label; at least two labels, the last one not
     all digits. The local part is lower-cased; for gmail.com /
     googlemail.com its dots and a "+suffix" are dropped and the domain
@@ -130,7 +149,7 @@ def normalize_email(raw: Any) -> str | None:
     Never logs (the value is an e-mail address)."""
     if not isinstance(raw, str):
         return None
-    s = unicodedata.normalize("NFKC", raw).strip()
+    s = as_typed(raw)
     if not s or len(s) > MAX_EMAIL_LEN:
         return None
     if any(_bad_char(ch) for ch in s):
@@ -194,6 +213,9 @@ DEFAULT_TTL_S = 21600.0
 # Failed lookups are counted for this long (summary(): the admin
 # overview's identity_lookup_failing warning).
 _FAILURES_WINDOW_S = 3600.0
+# How often resolve(max_age=) asks again before the time is up, per process:
+# that is for people who wait to get in, and they can come in crowds.
+SOONER_A_MINUTE = 60
 
 
 @dataclass(frozen=True)
@@ -387,6 +409,7 @@ def just_deleted(user_id: str) -> bool:
 _lock = threading.Lock()
 _failed_at: dict[str, float] = {}
 _failures: deque[float] = deque()
+_sooner: deque[float] = deque()     # _may_ask_sooner's, wall times
 # Accounts deleted here (monotonic time, just_deleted()).
 _deleted_at: dict[str, float] = {}
 # Clerk's refusals (401, 403) in a row since it last named an account, and
@@ -478,16 +501,32 @@ def _test_identity(user: Any, now: float) -> Identity | None:
     return ident
 
 
-def resolve(user: Any, *, network: bool = True,
-            now: float | None = None) -> Identity:
+def _may_ask_sooner(now: float) -> bool:
+    """One of the minute's lookups before their time (SOONER_A_MINUTE); none
+    within a minute of a failed one. An account's first lookup doesn't ask
+    this."""
+    with _lock:
+        if _failures and _failures[-1] > now - LOOKUP_BACKOFF_S:
+            return False
+        while _sooner and _sooner[0] <= now - 60.0:
+            _sooner.popleft()
+        if len(_sooner) >= SOONER_A_MINUTE:
+            return False
+        _sooner.append(now)
+        return True
+
+
+def resolve(user: Any, *, network: bool = True, now: float | None = None,
+            max_age: float | None = None) -> Identity:
     """The identity of signed-in `user` (backend.auth.User) for an access
     decision: test auth's address; else the cache while it is younger
     than ttl_s(); else — with `network` and CLERK_SECRET_KEY — lookup(),
     its answer cached (accounts.set_identity) and returned; when the
     lookup fails (or this account's last one failed under
     LOOKUP_BACKOFF_S ago) the cache, even a stale one. Without `network`
-    or without a key: the cache. Blocking (the database, maybe Clerk):
-    the threadpool."""
+    or without a key: the cache. `max_age`: an answer this old (seconds)
+    is asked for again if it may (_may_ask_sooner), for whoever it keeps
+    out. Blocking (the database, maybe Clerk): the threadpool."""
     if user is None or getattr(user, "is_service", False):
         return NO_IDENTITY
     now = time.time() if now is None else float(now)
@@ -495,9 +534,11 @@ def resolve(user: Any, *, network: bool = True,
     if test is not None:
         return test
     have = cached(user.id)
-    fresh = (have.checked_at is not None
-             and now - have.checked_at < ttl_s())
-    if fresh or not network or not _secret_key():
+    if not network or not _secret_key():
+        return have
+    age = math.inf if have.checked_at is None else now - have.checked_at
+    if age < ttl_s() and (max_age is None or age < max_age
+                          or not _may_ask_sooner(now)):
         return have
     mono = time.monotonic()
     if _backing_off(user.id, mono):
@@ -523,7 +564,7 @@ def can_look_up() -> bool:
 
 def _owner_entries() -> list[str]:
     raw = os.environ.get("CLEO_OWNER_EMAILS", "")
-    return [e for e in (p.strip() for p in raw.split(",")) if e]
+    return [e for e in map(as_typed, raw.split(",")) if e]
 
 
 def owner_emails() -> frozenset[str]:
@@ -562,6 +603,7 @@ def _reset_for_tests() -> None:
     with _lock:
         _failed_at.clear()
         _failures.clear()
+        _sooner.clear()
         _deleted_at.clear()
         _refusals = 0
         _answered = False

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from backend import access, accounts
+from backend import access, accounts, identity
 from backend.auth import User
 
 NOBODY, BETA, BOTH = ("nobody@example.com", "beta@example.com",
@@ -247,3 +247,73 @@ def test_last_seen_is_written_at_most_hourly(client, people, bearer, gate):
     # GET /me writes it too (every signed-in account, the gate off too)
     _me(client, bearer, "user_n")
     assert accounts.get_user("user_n")["last_seen_at"] is not None
+
+
+# ── the address is put right at the sign-in service ──────────────────
+
+
+def test_another_main_address_counts_within_half_a_minute(
+        client, people, bearer, gate, clock):
+    """Signed up with a hidden address, approved with the real one: whoever
+    makes that one the main address in the profile read "not in the beta"
+    for up to six hours more."""
+    gate("on")
+    assert _me(client, bearer, "user_n")["access"]["can_process"] is False
+    people.set("user_n", BETA)
+    clock.forward(29)
+    assert _me(client, bearer, "user_n")["access"]["can_process"] is False
+    assert people.calls == ["user_n"]
+    clock.forward(1)
+    me = _me(client, bearer, "user_n")
+    assert me["user"]["email"] == BETA
+    assert me["access"]["sources"] == ["beta"]
+    assert me["access"]["beta"]["active"] is True   # its months run from now
+    assert people.calls == ["user_n"] * 2
+    # And whoever is in is asked about as rarely as before.
+    clock.forward(6 * 3600 - 1)
+    _me(client, bearer, "user_n")
+    assert people.calls == ["user_n"] * 2
+
+
+def test_paid_work_starts_with_the_new_address_too(people, gate, clock):
+    gate("on")
+    user = User(id="user_n")
+    assert not access.entitled(user)
+    people.set("user_n", BETA)
+    clock.forward(30)
+    access.check(user, "upload")
+
+
+@pytest.mark.parametrize("mode", ["off", "shadow"])
+def test_nobody_is_looked_up_again_where_nobody_is_refused(
+        client, people, bearer, gate, clock, owner_email, monkeypatch, mode):
+    monkeypatch.setenv("CLEO_OWNER_EMAILS", owner_email)
+    gate(mode)
+    for _ in range(3):
+        _me(client, bearer, "user_n")
+        clock.forward(600)
+    assert people.calls == ["user_n"]
+
+
+def test_a_crowd_that_waits_costs_nobody_the_first_look(people, gate, clock):
+    """Thousands may sign up who aren't in the beta. Looking again is a
+    favour: so many a minute, and none while the service fails."""
+    gate("on")
+    crowd = [User(id=f"user_{n}") for n in range(100)]
+    for user in crowd:
+        access.entitled(user)
+    clock.forward(60)
+    people.calls.clear()
+    for user in crowd:
+        access.entitled(user)
+    assert len(people.calls) == identity.SOONER_A_MINUTE == 60
+    clock.forward(61)
+    people.down = True
+    people.calls.clear()
+    for user in crowd:
+        access.entitled(user)
+    assert len(people.calls) == 1
+    people.down = False
+    clock.forward(61)
+    people.set("user_99", BETA)
+    assert access.entitled(crowd[99])
