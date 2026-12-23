@@ -10,7 +10,7 @@
 import type { Locator, Page, Route } from "@playwright/test";
 import { contractDay, contractToday, fmtCents } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
-import { API } from "./support/env";
+import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
 import {
   brokenWords,
@@ -358,10 +358,16 @@ test.describe("the contract that is shown is the one that ends", () => {
     await expect(title(page)).toHaveText("Kündigung eingegangen");
     await expect(receipt(page).getByRole("link", { name: "Bestätigung speichern" })).toBeVisible();
     expect(await stub.mails(user.email)).toHaveLength(1);
-    await settled(page);
-    await cancelLink(page.locator("footer")).click({ timeout: 30_000 });
-    await expect(title(page)).toHaveText("Vertrag kündigen");
-    await expect(go(page, "Jetzt kündigen")).toBeVisible();
+    // The second time from the very address it leads to: a browser keeps what
+    // it has of one that is opened again.
+    for (const from of ["/cancel", "/cancel?lang=de"]) {
+      await expect(page).toHaveURL(WEB + from);
+      await settled(page);
+      await cancelLink(page.locator("footer")).click({ timeout: 30_000 });
+      await expect(title(page)).toHaveText("Vertrag kündigen");
+      await go(page, "Jetzt kündigen").click();
+      await expect(title(page)).toHaveText("Kündigung eingegangen");
+    }
     // The other form has its own.
     await visit(page, "/withdraw");
     await go(page, "Widerruf bestätigen").click();
