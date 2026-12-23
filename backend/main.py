@@ -5405,8 +5405,8 @@ async def _accept_upload(
     # Metered: the upload's minutes count (the usage ledger); enforced:
     # binding (refused without access or minutes) — the access gate or
     # billing (backend/access.py).
-    bills = access.metered(user)
-    enforce = access.enforced(user)
+    bills = await run_in_threadpool(access.metered, user)
+    enforce = await run_in_threadpool(access.enforced, user)
     try:
         exempt = await run_in_threadpool(_upload_access, user, enforce)
     except (ApiRefusal, HTTPException) as e:
@@ -6932,10 +6932,12 @@ async def billing_webhook(request: Request):
     """Stripe webhook (snapshot events). Stripe-Signature over the raw
     body; 200 once applied (or deliberately ignored), 400 bad signature,
     500 when processing failed so Stripe retries."""
-    _require_billing()
+    await run_in_threadpool(_require_billing)
     raw = await request.body()
-    if not billing.verify_signature(
-            raw, request.headers.get("stripe-signature", "")):
+    if not await run_in_threadpool(
+            billing.verify_signature, raw,
+            request.headers.get("stripe-signature", "")):
+        billing.unsigned()
         raise HTTPException(400, "bad signature")
     try:
         payload = json.loads(raw)
