@@ -527,9 +527,11 @@ REFUSING_S = 600.0
 # Groq, and a call can get lost: then the next one asks beside it.
 PROBE_S = 180.0
 # Nobody who asked has had an answer for this long: the holds go on
-# (Leader._keeps_waiting). Longer, because now and then the provider is back
-# just when two hours are over, and the first to ask is an hour's video.
-ANSWER_S = 600.0
+# (Leader._keeps_waiting). Longer than the analysis of an hour's video takes
+# (17 minutes): now and then the provider is back just before the others' time
+# is over, and there is nothing shorter in line to ask it. (Exports wait for
+# the answer to an analysis too.)
+ANSWER_S = 1200.0
 
 
 def breaker_failure(b: Breaker, now: float, *,
