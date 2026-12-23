@@ -910,8 +910,10 @@ aus 7.5 gelten).
 2. **Stripe** wie in 7.2 „Einmal in Stripe einrichten“, erst in der
    Sandbox: Produkte, Preise mit Steuer inklusive, Portal einmal speichern,
    AGB-Link, 18 Webhook-Events, Schlüssel mit den Rechten aus 7.2.
-3. **Railway, Grundeinstellungen:** `CLEO_MAX_MINUTES_LIGHT=60`,
-   `CLEO_UPLOAD_MODE=multipart`, `CLEO_STORAGE_RULE=on` (Abschnitt 14).
+3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`,
+   `CLEO_STORAGE_RULE=on` (Abschnitt 14). Die Längen (60 und 30 Minuten)
+   gelten von selbst, solange `CLEO_MAX_MINUTES` und
+   `CLEO_MAX_MINUTES_LIGHT` nichts Kleineres sagen.
    `CLEO_OWNER_EMAILS` steht seit der Beta; ohne sie oder
    `CLEO_CONTRACT_NOTICE_TO` erfährst du von neuen Fällen nichts.
    `CLEO_BREAKER_USD_PER_DAY` anheben, bevor viele kommen: Zwei
@@ -1737,11 +1739,11 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
 - **Längengrenze nach Bildformat** (`backend/length_cap.py`): „leichte"
   Videos — kurze Seite höchstens 1080 px und höchstens 30 Bilder/s (auf
   ganze Zahl gerundet, 29,97 zählt als 30; hochkant wie quer) — dürfen
-  `CLEO_MAX_MINUTES_LIGHT` Minuten lang sein, alle anderen (4K, 1440p,
-  50/60 fps) und jedes Video, dessen Größe oder Bildrate unbekannt ist,
-  `CLEO_MAX_MINUTES`. Ohne `CLEO_MAX_MINUTES_LIGHT` gilt für beide
-  `CLEO_MAX_MINUTES` — es ändert sich nichts, bis die Variable gesetzt
-  ist (geplant: 60). `<= 0` = keine Grenze für diese Klasse. Die Klasse
+  `CLEO_MAX_MINUTES_LIGHT` Minuten lang sein (Standard 60), alle anderen
+  (4K, 1440p, 50/60 fps) und jedes Video, dessen Größe oder Bildrate
+  unbekannt ist, `CLEO_MAX_MINUTES` (Standard 30). Wird nur
+  `CLEO_MAX_MINUTES` unter 30 gesetzt, gilt das als Bremse für beide.
+  `<= 0` = keine Grenze für diese Klasse. Die Klasse
   bestimmt `POST /jobs` aus dem Header-Probe des Uploads (ffprobe: Breite,
   Höhe, Bildraten) und merkt sie sich im Job; Analyse-Schranke,
   `_max_seconds`, Modal-Deadline und Groq-Schätzung folgen ihr. Vor dem
@@ -1762,7 +1764,7 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   meldet) und wendet die Grenze der Klasse an.
 - **Grenzen fürs Web (UX5)**: das Frontend liest `CLEO_MAX_UPLOAD_GB`
   (Standard 10), `CLEO_MAX_MINUTES` (Standard 30; `limits.max_seconds`),
-  `CLEO_MAX_MINUTES_LIGHT` mit der Regel (`limits.light`: `max_seconds`,
+  `CLEO_MAX_MINUTES_LIGHT` (Standard 60) mit der Regel (`limits.light`: `max_seconds`,
   `max_short_side`, `max_fps`) und `CLEO_MIN_SECONDS`
   (Standard 3; `0` = aus) über
   `GET /config` — keine `NEXT_PUBLIC_MAX_*`-Variablen und kein Web-Build

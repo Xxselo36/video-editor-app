@@ -440,6 +440,13 @@ def presign_upload(
     }
 
 
+def location(bucket_name: str) -> str | None:
+    """Where Cloudflare keeps a bucket ("weur": Western Europe, "enam":
+    eastern North America, …); None when it names no place."""
+    r = _client().get_bucket_location(Bucket=bucket_name)
+    return str(r.get("LocationConstraint") or "").lower() or None
+
+
 # ── Database backups (backend/pg_backup.py) ──────────────────────────
 # R2_BACKUP_BUCKET (optional, recommended): a bucket of its own for the
 # dumps (same account and credentials). The Modal render token

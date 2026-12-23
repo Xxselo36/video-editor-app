@@ -52,6 +52,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -495,9 +496,20 @@ def task_leader(request, clean_state):
     def kinds():
         return (("ingest", "render") if M._run_analyze is REAL_RUN_ANALYZE
                 else ("render",))
-    ld = task_leader_mod.Leader(M._QueueOps(periodic=False), kinds=kinds)
+    ops = M._QueueOps(periodic=False)
+    on_leadership, took_over = ops.on_leadership, threading.Event()
+
+    def take_over():
+        try:
+            on_leadership()
+        finally:
+            took_over.set()
+    ops.on_leadership = take_over
+    ld = task_leader_mod.Leader(ops, kinds=kinds)
     ld.start()
-    assert ld.wait_leading(10), "the test leader didn't get leadership"
+    # (Not wait_leading: only then it looks for jobs without a task, and
+    # one that the test has made meanwhile, by hand, would be failed.)
+    assert took_over.wait(10), "the test leader didn't get leadership"
     yield ld
     ld.stop(grace_s=10)
 

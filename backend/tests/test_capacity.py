@@ -478,6 +478,31 @@ def test_admin_capacity_report(client, r2, auth_on, bearer, monkeypatch):
         assert "  SQLite file from before the cutover: " in text
 
 
+def test_capacity_says_where_the_servers_stand(r2, monkeypatch):
+    """The API's region and the buckets' (Cloudflare's codes): the country
+    our customers read must be the one that is true."""
+    monkeypatch.setenv("RAILWAY_REPLICA_REGION", "europe-west4-drams3a")
+    monkeypatch.setenv("R2_BACKUP_BUCKET", "backups-elsewhere")
+    # (moto's answer to the real call: it names no place, or one)
+    assert (storage.location(storage.bucket()) or "auto").isalnum()
+    asked = []
+
+    def where(Bucket):
+        asked.append(Bucket)
+        if Bucket == "backups-elsewhere":
+            raise ConnectionError("no answer")
+        return {"LocationConstraint": "WEUR"}
+    monkeypatch.setattr(storage._client(), "get_bucket_location", where,
+                        raising=False)
+    places = M.capacity_report()["places"]
+    assert places == {"api": "europe_west4_drams3a", "media": "weur",
+                      "backups": "ConnectionError"}
+    assert asked == [storage.bucket(), "backups-elsewhere"]
+    assert _ops_inspect().places(places)[1:] == [
+        "  api: europe_west4_drams3a", "  backups: ConnectionError",
+        "  media: weur"]
+
+
 def test_capacity_reports_the_postgres_backups_in_numbers(monkeypatch):
     """Postgres + R2: how many dumps, how old, the days kept (the privacy
     policy names how long a deleted project stays in them)."""

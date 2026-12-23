@@ -99,10 +99,10 @@ async function seedResume(page: Page, name: string, source: "picker" | "any" = "
 test("the defaults are preselected; Let’s go creates the job with them @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const posts = await watchJobPosts(page);
-  // The card's one caption names the length limit (Dec 2026: no formats
+  // The card's one caption names the length limits (Dec 2026: no formats
   // and no size cap any more; a file over the cap is refused with it,
   // below), its legal line the terms and the privacy notice.
-  await expect(page.getByTestId("start-limits")).toHaveText("up to 30 min");
+  await expect(page.getByTestId("start-limits")).toHaveText("1080p at 30 fps: up to 60 min otherwise up to 30 min");
   await expect(page.getByTestId("upload-privacy")).toHaveText("Privacy");
 
   await chooseFile(page, { name: "eins.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
@@ -470,10 +470,10 @@ test("a video over the limits is refused on New video: nothing uploads, nothing 
   page.on("request", (r) => {
     if (r.url().startsWith(`${API}/uploads/`) || (r.method() === "POST" && r.url() === `${API}/jobs`)) sent.push(r.url());
   });
-  // 31 minutes: over the 30-minute cap.
+  // 31 minutes, and no telling its format: over the 30-minute cap.
   await chooseFile(page, { name: "lang.webm", mimeType: "video/webm", buffer: await stub.media("long.webm") });
   const error = page.getByTestId("start-pick-error");
-  await expect(error).toHaveText("This video is 31\u00a0min long. The limit is\u00a030. Shorten or split it.");
+  await expect(error).toHaveText("This video is 31\u00a0min long. Up to 60\u00a0min only works in 1080p at 30\u00a0fps, otherwise up to\u00a030. Shorten or split it.");
   await expect(error).toHaveAttribute("role", "alert");
   await expect(screen(page)).toHaveAttribute("data-screen", "pick");
   await page.waitForTimeout(1000);
@@ -510,7 +510,7 @@ test("a refusal on New video follows a switch of the language @editor-v2", async
   await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
   await chooseFile(page, { name: "lang.webm", mimeType: "video/webm", buffer: await stub.media("long.webm") });
   const error = page.getByTestId("start-pick-error");
-  await expect(error).toHaveText("Dieses Video ist 31\u00a0Min. lang. Es gehen bis zu\u00a030. Kürze es oder teil es auf.");
+  await expect(error).toHaveText("Dieses Video ist 31\u00a0Min. lang. Bis 60\u00a0Min. gehen nur in 1080p mit 30\u00a0fps, sonst bis\u00a030. Kürze es oder teil es auf.");
   // English picked in Settings, in another tab: this one follows. (Its
   // choice says German once the page has read what is stored; the server's
   // HTML says English, and picking that again would change nothing.)
@@ -520,7 +520,7 @@ test("a refusal on New video follows a switch of the language @editor-v2", async
   await expect(languages).toHaveValue("de");
   await languages.selectOption("en");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("New video");
-  await expect(error).toHaveText("This video is 31\u00a0min long. The limit is\u00a030. Shorten or split it.");
+  await expect(error).toHaveText("This video is 31\u00a0min long. Up to 60\u00a0min only works in 1080p at 30\u00a0fps, otherwise up to\u00a030. Shorten or split it.");
   await other.close();
 });
 
@@ -579,19 +579,19 @@ test("New video names the terms before a pick: one line at the card's foot, abov
     await page.setViewportSize({ width: 375, height: 548 });
     await expect.poll(() => legalClear(page)).toBeGreaterThanOrEqual(0);
   }
-  // The card's button says the length limit and the terms (a screen
+  // The card's button says the length limits and the terms (a screen
   // reader hears them before the pick), not the privacy link's word.
   // (Playwright's own accessible-name model puts a space before the full
   // stop, for the link's absolutely positioned tap area; Chrome's
   // accessibility tree, below, reads "…die AGB.".)
-  await expect(page.locator("#start-choose")).toHaveAccessibleDescription(/^bis 30\sMin\. Mit dem Hochladen akzeptierst du die AGB ?\.$/);
+  await expect(page.locator("#start-choose")).toHaveAccessibleDescription(/^1080p mit 30\sfps: bis 60\sMin\. sonst bis 30\sMin\. Mit dem Hochladen akzeptierst du die AGB ?\.$/);
   if (browserName === "chromium") {
     const cdp = await page.context().newCDPSession(page);
     const { nodes } = (await cdp.send("Accessibility.getFullAXTree")) as {
       nodes: { role?: { value?: string }; name?: { value?: string }; description?: { value?: string } }[];
     };
     const button = nodes.find((n) => n.role?.value === "button" && n.name?.value === "Video wählen");
-    expect(button?.description?.value).toMatch(/^bis 30\sMin\. Mit dem Hochladen akzeptierst du die AGB\.$/);
+    expect(button?.description?.value).toMatch(/^1080p mit 30\sfps: bis 60\sMin\. sonst bis 30\sMin\. Mit dem Hochladen akzeptierst du die AGB\.$/);
   }
   // The privacy link under the card is gone: the screen's one privacy
   // link is the line's.
@@ -702,6 +702,14 @@ test("New video's quiet links take a tap a little beyond their words (24 px or m
 });
 
 test("New video's one caption: the length limit (none without one), on desktop after or drop it here @editor-v2", async ({ page, isMobile }) => {
+  // (One limit for every format: two are upload-hints.spec's.)
+  let limit: number | null = 1800;
+  await page.route(`${API}/config`, async (route) => {
+    const r = await route.fetch();
+    const body = (await r.json()) as { limits: { max_seconds: number | null; light: { max_seconds: number | null } } };
+    body.limits.max_seconds = body.limits.light.max_seconds = limit;
+    await route.fulfill({ response: r, json: body });
+  });
   await openWithStorage(page, "/app/new");
   const caption = page.getByTestId("start-caption");
   // What it shows (its spaces plain), and how many dots between its parts:
@@ -719,12 +727,7 @@ test("New video's one caption: the length limit (none without one), on desktop a
   expect(await dots()).toBe(isMobile ? 0 : 1);
   // No length limit: no caption on a phone, "or drop it here" on desktop;
   // the card's button is still described by the terms.
-  await page.route(`${API}/config`, async (route) => {
-    const r = await route.fetch();
-    const body = (await r.json()) as { limits: { max_seconds: number | null } };
-    body.limits.max_seconds = null;
-    await route.fulfill({ response: r, json: body });
-  });
+  limit = null;
   await page.reload();
   await expect(page.getByTestId("upload-dropzone")).toBeVisible();
   await expect(page.getByTestId("start-limits")).toHaveCount(0);
@@ -809,7 +812,7 @@ test("New video's legal line stays above a phone's tab bar while the card says s
   // Refused at the pick (31 minutes: over the limit, which it names).
   await page.setViewportSize({ width: 412, height: 839 });
   await chooseFile(page, { name: "lang.webm", mimeType: "video/webm", buffer: await stub.media("long.webm") });
-  await expect(page.getByTestId("start-pick-error")).toContainText("Es gehen bis zu\u00a030.");
+  await expect(page.getByTestId("start-pick-error")).toContainText("sonst bis\u00a030.");
   for (const [width, height] of [
     [412, 839],
     [390, 664],

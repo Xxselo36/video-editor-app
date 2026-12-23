@@ -2834,7 +2834,7 @@ def public_config() -> dict[str, Any]:
             # Sources within this rule (backend/length_cap.py): the short
             # side at most max_short_side px, the frame rate rounded to a
             # whole number at most max_fps; their cap
-            # (CLEO_MAX_MINUTES_LIGHT, by default the heavy one). Send the
+            # (CLEO_MAX_MINUTES_LIGHT, 60 minutes by default). Send the
             # reading with the upload start (width, height, fps), or the
             # server judges the upload heavy before POST /jobs probes it.
             "light": {
@@ -7365,6 +7365,7 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         "refusals": {"by_code": by_code, "recent": recent},
         "database": _database_report(now),
         "storage_rule": _storage_rule_report(now),
+        "places": _places(),
         # The providers' API keys of this process: ok / missing /
         # rejected / error / unchecked (backend/provider_keys.py); while
         # accounts are on also the sign-in service's.
@@ -7373,6 +7374,22 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
                      provider_keys.state(provider_keys.CLERK)}
                     if auth.auth_enabled() else {})},
     }
+
+
+def _places() -> dict[str, str | None]:
+    """The regions this deployment stands in (codes of Railway and
+    Cloudflare): the page that tells customers where their data is names
+    the country (backend/terms_text.py DATA_PAGE)."""
+    out = {"api": (os.environ.get("RAILWAY_REPLICA_REGION", "").strip()
+                   .lower().replace("-", "_") or None)}
+    if storage.r2_available():
+        for name, bucket in (("media", storage.bucket),
+                             ("backups", storage.backup_bucket)):
+            try:
+                out[name] = storage.location(bucket())
+            except Exception as e:  # never fail the report over it
+                out[name] = type(e).__name__
+    return out
 
 
 def _database_report(now: float) -> dict[str, Any]:
