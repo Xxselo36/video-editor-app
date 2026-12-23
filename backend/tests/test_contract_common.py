@@ -8,9 +8,9 @@ import pytest
 from fastapi import HTTPException
 
 import backend.main as M
-from backend import (accounts, billing, contract_deps, contract_loop,
-                     contract_texts, contracts, declarations, mailer, orders,
-                     plan_change, refunds)
+from backend import (account_deletion, accounts, billing, contract_deps,
+                     contract_loop, contract_texts, contracts, declarations,
+                     mailer, orders, plan_change, refunds)
 from backend.auth import User
 from fakes import deliver, open_order, post_event
 
@@ -339,6 +339,29 @@ def test_one_broken_part_does_not_stop_the_others(shop, parts, capsys):
     assert "lena" not in out and "sub_1" not in out
 
 
+@pytest.mark.parametrize("sold", [True, False])
+def test_accounts_are_deleted_first_and_always(shop, parts, monkeypatch,
+                                               capsys, sold):
+    """Also while nothing is sold, and whatever becomes of it, the others
+    have their turn."""
+    if not sold:
+        monkeypatch.delenv("STRIPE_SECRET_KEY")
+    monkeypatch.setattr(account_deletion, "run_due", lambda now, until:
+                        parts.ran.append("account_deletion") or 1)
+    assert contract_loop.run_once() == {"account_deletion": 1}
+    assert parts.ran == ["account_deletion"] + (ORDER if sold else [])
+
+    def fails(now, until):
+        raise ValueError("user_a")
+    monkeypatch.setattr(account_deletion, "run_due", fails)
+    parts.ran.clear()
+    assert contract_loop.run_once() == {}
+    assert parts.ran == (ORDER if sold else [])
+    out = capsys.readouterr().out
+    assert "deleting accounts failed: ValueError" in out
+    assert "user_a" not in out
+
+
 @pytest.mark.parametrize("status", [0, 429, 500, 503])
 def test_it_stops_while_stripe_is_out(shop, parts, status):
     parts.box["orders"] = billing.BillingProviderError(status, "down")
@@ -369,6 +392,10 @@ def test_without_the_queue_a_thread_has_it(shop, monkeypatch, boot):
     monkeypatch.setattr(billing, "reconcile_loop", lambda: None)
     boot()
     assert started == ["contracts"]
+    # Accounts are deleted, too, while nothing is sold.
+    monkeypatch.delenv("STRIPE_SECRET_KEY")
+    boot()
+    assert started == ["contracts"] * 2
 
 
 # ── events wake the parts ────────────────────────────────────────────

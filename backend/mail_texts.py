@@ -7,11 +7,13 @@ three mails" with decisions.md 2.1).
     cancellation     a cancellation arrived
     withdrawal       a withdrawal arrived ("eingegangen", never
                      "bestätigt")
+    account_deleted  the account is gone, and its plan with it
     owner_notice     something is on the owner's list
 
 Each returns a mailer.Mail: blocks (as contract_pdf.render takes them)
 through mailer.as_text and as_html, so both say the same. The first three
-are German only, the two receipts German or English (decl["lang"]). The
+are German only, the two receipts (decl["lang"]) and what we say after a
+deletion German or English. The
 sentences about a plan, the ticks, the notice and the form come from
 contract_texts, for an order from what it stored. No advertising, no
 invoice number, no tax amount: Link writes the invoice.
@@ -26,7 +28,8 @@ from typing import Any, Iterable
 
 from backend import contract_math, contract_pdf, contract_texts, terms_text
 from backend.mailer import Mail, as_html, as_text, quoted
-from backend.operator_data import ADMIN_PATH, app_url, operator
+from backend.operator_data import (ADMIN_PATH, WITHDRAW_PATH, app_url,
+                                   operator)
 
 
 def _mail(subject: str, blocks: Iterable[tuple[str, ...]],
@@ -270,6 +273,23 @@ _SAYS: dict[str, dict[str, str]] = {
         "done_withdraw": "Zu deinem Widerruf",
         "done_cancel": "Zu deiner Kündigung",
         "done_withdraw_in": "wir haben deinen Widerruf vom {day} geprüft.",
+        "gone_subject": "Dein Konto ist gelöscht, dein Tarif ist beendet",
+        "gone": "dein Konto bei CleoCuts ist gelöscht, mit allen Projekten "
+                "und Videos.",
+        "gone_plan": "Dein Tarif {plan} ist damit beendet. Es wird nichts "
+                     "mehr abgebucht.",
+        "gone_kept": "Deinen Vertrag und die E-Mails dazu behalten wir, "
+                     "solange das Gesetz es verlangt.",
+        "gone_title": "Doch noch widerrufen?",
+        "gone_until": "Deinen Vertrag kannst du noch bis zum {day} "
+                      "widerrufen.",
+        "gone_open": "Deinen Vertrag kannst du noch widerrufen.",
+        "gone_back": "Dann behalten wir nur den Anteil für die Tage, an "
+                     "denen dein Tarif lief, und erstatten dir den Rest.",
+        "gone_how": "Das geht auf unserer Website, ohne Anmeldung. Gib dort "
+                    "die E-Mail-Adresse an, mit der du gekauft hast: "
+                    "{email}",
+        "gone_link": "Vertrag widerrufen",
         "not_you": "Warst du das nicht? Dann antworte auf diese E-Mail.",
         "questions": "Fragen? Antworte auf diese E-Mail oder ruf an: "
                      "{phone}.",
@@ -387,6 +407,21 @@ _SAYS: dict[str, dict[str, str]] = {
         "done_withdraw": "About your withdrawal",
         "done_cancel": "About your cancellation",
         "done_withdraw_in": "we have checked your withdrawal of {day}.",
+        "gone_subject": "Your account is deleted, your plan has ended",
+        "gone": "your CleoCuts account is deleted, with all projects and "
+                "videos.",
+        "gone_plan": "Your {plan} plan has ended with it. Nothing more is "
+                     "charged.",
+        "gone_kept": "We keep your contract and the emails about it for as "
+                     "long as the law requires.",
+        "gone_title": "Changed your mind about the contract?",
+        "gone_until": "You can still withdraw from it until {day}.",
+        "gone_open": "You can still withdraw from it.",
+        "gone_back": "We then keep only the share for the days your plan ran, "
+                     "and refund the rest.",
+        "gone_how": "You do that on our website, without signing in. Enter "
+                    "the email address you bought with there: {email}",
+        "gone_link": "Withdraw from contract",
         "not_you": "Wasn't this you? Then reply to this email.",
         "questions": "Questions? Reply to this email or call: {phone}.",
         "bye": "Best regards", "day": "1 day", "days": "{n} days",
@@ -693,6 +728,31 @@ def outcome(decl: dict[str, Any], order: dict[str, Any], *,
     blocks += [("p", text) for text in out]
     return _mail(f"{say(f'done_{kind}')}: {say.label(order)}",
                  [*blocks, *_bye(say)], lang=say.lang)
+
+
+def account_deleted(order: dict[str, Any], lang: str, *, withdraw: bool,
+                    until: date | None) -> Mail:
+    """An account went and ended its plan with it (backend/
+    account_deletion.py). `order`: the contract's. `withdraw`: it still can
+    be withdrawn, `until` that day (None: the 14 days haven't begun). Nobody
+    can sign in for it any more, so the way there is the form that works
+    without."""
+    say = _Say(lang)
+    blocks: list[tuple[str, ...]] = [
+        ("p", say("hello")), ("p", say("gone")),
+        ("p", say("gone_plan", plan=contract_texts.PLAN_NAMES[
+            order["plan"]])),
+        ("p", say("gone_kept"))]
+    if withdraw:
+        blocks += [
+            ("h2", say("gone_title")),
+            ("p", (say("gone_until", day=say.wish(until.isoformat()))
+                   if until else say("gone_open"))
+             + " " + say("gone_back")),
+            ("p", say("gone_how", email=order["email"])),
+            ("link", say("gone_link"), app_url(WITHDRAW_PATH))]
+    return _mail(say("gone_subject"), [*blocks, ("p", say("not_you")),
+                                       *_bye(say)], lang=say.lang)
 
 
 # ── to the owner ─────────────────────────────────────────────────────

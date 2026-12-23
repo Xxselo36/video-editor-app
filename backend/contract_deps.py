@@ -9,7 +9,8 @@ gives a router on which
 
   * every route answers 404 billing_disabled while billing is off, before
     anything else: before the sign-in, before a body is read or a field
-    checked (require_billing);
+    checked (require_billing); not with router(selling=False), which is for
+    deleting an account;
   * every answer says Cache-Control: no-store, refusals too;
   * nothing shows up in /openapi.json.
 
@@ -59,9 +60,10 @@ def require_billing() -> None:
         raise refuse(404, "billing_disabled")
 
 
-def router() -> APIRouter:
+def router(selling: bool = True) -> APIRouter:
     return APIRouter(route_class=_NoStore, include_in_schema=False,
-                     dependencies=[Depends(require_billing)])
+                     dependencies=[Depends(require_billing)] if selling
+                     else [])
 
 
 def refuse(status: int, code: str, **params: Any) -> HTTPException:

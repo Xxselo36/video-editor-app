@@ -1025,8 +1025,9 @@ def test_a_case_of_every_kind(sells, client):
 
 
 def test_an_account_is_deleted(sells, client):
-    """Clerk answers for accounts with ids like its own, unless it is told
-    not to."""
+    """Clerk is asked about accounts with ids like its own and answers,
+    unless it is told not to."""
+    import stub_server
     from backend import accounts
     os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
     owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
@@ -1043,7 +1044,29 @@ def test_an_account_is_deleted(sells, client):
     assert delete("user_e2e") == (200, None)
     assert accounts.get_user("user_e2e") is None
     assert sells.books("user_e2e")["stripe"][0]["status"] == "canceled"
-    assert delete("e2e_a") == (409, "not_deletable")
+    assert delete("e2e_a") == (200, None)
+    # Gone is gone, until the stub starts afresh.
+    lena = {"X-Test-User": "e2e_a;email=e2e-a@example.com"}
+    r = client.get("/me", headers=lena)
+    assert (r.status_code, r.json()["code"]) == (401, "account_deleted")
+    stub_server.apply_config({"reset": True}, sells)
+    assert client.get("/me", headers=lena).status_code == 200
+
+
+def test_an_account_is_deleted_while_nothing_is_sold(sells, client):
+    import stub_server
+    headers = {"X-Test-User": "user_e2e;email=e2e@example.com"}
+    assert client.get("/me", headers=headers).status_code == 200
+
+    def delete() -> tuple[int, dict]:
+        r = client.post("/me/delete", headers=headers, json={"confirm": True})
+        return r.status_code, r.json()
+
+    stub_server.apply_config({"selling": {"clerk": {"down": True}}}, sells)
+    status, body = delete()
+    assert (status, body["code"]) == (502, "clerk_unavailable")
+    stub_server.apply_config({"selling": {"clerk": {"down": False}}}, sells)
+    assert delete() == (200, {"done": True})
 
 
 def test_selling_reset_is_the_stub_as_it_started(sells):

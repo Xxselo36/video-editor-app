@@ -31,8 +31,8 @@ shown (GET /me).
   owner_emails()        CLEO_OWNER_EMAILS as matching keys (read per call,
                         so a change applies at once; never logged)
   delete_user(user_id)  the account goes at Clerk, and with it the sign-in
-                        (answers() before it: does Clerk say anything at
-                        all?); just_deleted() for the tokens that are left
+                        (known(): does Clerk have it, or say nothing?);
+                        backend/account_deletion.py
 
 Test auth (CLEO_AUTH_TEST, backend/auth.py, refused in production):
 `X-Test-User: <id>;email=<address>` signs in with that address as a
@@ -185,9 +185,6 @@ LOOKUP_TIMEOUT_S = 5.0
 LOOKUP_BACKOFF_S = 60.0
 # Deleting may take Clerk longer than reading.
 DELETE_TIMEOUT_S = 10.0
-# A session token outlives its session by up to a minute, and auth takes it
-# a minute longer. Longer than both: how long just_deleted() remembers.
-_JUST_DELETED_S = 300.0
 # CLEO_IDENTITY_TTL_S: how long a lookup is trusted before resolve()
 # asks again.
 DEFAULT_TTL_S = 21600.0
@@ -350,10 +347,13 @@ def _ask(user_id: str, method: str, timeout: float
     return None
 
 
-def answers(user_id: str) -> bool:
-    """Does Clerk say whether it has this account? Asked before a deletion
-    ends anything for good (backend/orders.py delete_account). Blocking."""
-    return _ask(user_id, "GET", LOOKUP_TIMEOUT_S) is not None
+def known(user_id: str) -> bool | None:
+    """Does Clerk have this account? None when it doesn't say. Asked before
+    a deletion ends anything for good (backend/account_deletion.py), and
+    about customers whose sign-in may be gone (lost_sign_ins.py).
+    Blocking."""
+    got = _ask(user_id, "GET", LOOKUP_TIMEOUT_S)
+    return None if got is None else got.get("deleted") is not True
 
 
 def delete_user(user_id: str) -> bool:
@@ -362,24 +362,7 @@ def delete_user(user_id: str) -> bool:
     any more, also when somebody deleted it there before; False when Clerk
     didn't say so. Blocking."""
     got = _ask(user_id, "DELETE", DELETE_TIMEOUT_S)
-    if got is None or got.get("deleted") is not True:
-        return False
-    mono = time.monotonic()
-    with _lock:
-        for uid in [u for u, t in _deleted_at.items()
-                    if mono - t >= _JUST_DELETED_S]:
-            del _deleted_at[uid]
-        _deleted_at[user_id] = mono
-    return True
-
-
-def just_deleted(user_id: str) -> bool:
-    """Has this process deleted the account within the last minutes? Its
-    session tokens still look good then, but sign nobody in any more
-    (auth._bearer_user): a page left open would make its row anew."""
-    with _lock:
-        at = _deleted_at.get(user_id)
-    return at is not None and time.monotonic() - at < _JUST_DELETED_S
+    return got is not None and got.get("deleted") is True
 
 
 # Failed lookups (per process): the account's last failure (monotonic
@@ -387,8 +370,6 @@ def just_deleted(user_id: str) -> bool:
 _lock = threading.Lock()
 _failed_at: dict[str, float] = {}
 _failures: deque[float] = deque()
-# Accounts deleted here (monotonic time, just_deleted()).
-_deleted_at: dict[str, float] = {}
 # Clerk's refusals (401, 403) in a row since it last named an account, and
 # whether it has named one at all.
 _REFUSED_AFTER = 2
@@ -562,6 +543,5 @@ def _reset_for_tests() -> None:
     with _lock:
         _failed_at.clear()
         _failures.clear()
-        _deleted_at.clear()
         _refusals = 0
         _answered = False

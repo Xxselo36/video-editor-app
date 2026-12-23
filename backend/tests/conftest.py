@@ -348,7 +348,8 @@ _FEATURE_ENV = (
 _RESETTABLE = ("backend.identity", "backend.access", "backend.guard",
                "backend.admin_api", "backend.contract_deps",
                "backend.mailer", "backend.stripe_setup",
-               "backend.stripe_store", "backend.sale_switch")
+               "backend.stripe_store", "backend.sale_switch",
+               "backend.gone_accounts")
 
 
 def _reset_phase2_modules() -> None:

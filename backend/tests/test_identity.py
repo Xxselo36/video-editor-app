@@ -161,7 +161,8 @@ def test_the_real_request_is_not_refused_for_its_client_name(monkeypatch):
         monkeypatch.setattr(identity, "CLERK_API",
                             f"http://127.0.0.1:{server.server_port}/v1")
         assert identity.lookup("user_a") == (ADDR, True)
-        assert identity.answers("user_a") and identity.delete_user("user_a")
+        assert identity.known("user_a") is True
+        assert identity.delete_user("user_a")
     finally:
         server.shutdown()
         server.server_close()
@@ -183,14 +184,14 @@ def test_without_a_key_nothing_is_asked(clerk_http, monkeypatch):
     monkeypatch.delenv("CLERK_SECRET_KEY")
     clerk_http.answer = _clerk_user("user_a")
     assert identity.lookup("user_a") is None
-    assert not identity.answers("user_a")
+    assert identity.known("user_a") is None
     assert not identity.delete_user("user_a")
     assert clerk_http.calls == []
 
 
 def test_the_account_a_deletion_asks_for(clerk_http):
     """The id is part of the address, so it is quoted; the rest is in
-    test_orders_account.py."""
+    test_account_deletion.py."""
     clerk_http.answer = {"object": "user", "id": "user_a/b", "deleted": True}
     assert identity.delete_user("user_a/b")
     url, _, timeout = clerk_http.calls[-1]

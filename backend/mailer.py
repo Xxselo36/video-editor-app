@@ -68,7 +68,7 @@ _HOURLY_S = 3600.0
 _PER_RUN = 20
 
 KINDS = ("order_received", "contract", "plan_change", "cancellation",
-         "withdrawal", "owner_notice")
+         "withdrawal", "account_deleted", "owner_notice")
 # These carry the withdrawal notice: the order may be unlocked once the
 # service has taken them.
 NOTICE_KINDS = frozenset({"contract", "plan_change"})

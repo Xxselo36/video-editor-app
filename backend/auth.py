@@ -71,8 +71,8 @@ from typing import Any
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
-from backend import accounts
-from backend.identity import USER_AGENT, just_deleted, normalize_email
+from backend import accounts, gone_accounts
+from backend.identity import USER_AGENT, normalize_email
 from backend.jobs import Job, store
 
 DEFAULT_AUTHORIZED_PARTIES = "https://cleocuts.com,https://www.cleocuts.com"
@@ -402,8 +402,6 @@ async def _bearer_user(request: Request) -> User | None:
             print(f"[auth] token rejected: {type(e).__name__}: "
                   f"{str(e)[:120]!r}", flush=True)
         raise _auth_required() from None
-    if just_deleted(claims["sub"]):
-        raise _auth_required()
     email = claims.get("email")
     return User(id=claims["sub"],
                 email=email if isinstance(email, str) else None)
@@ -436,15 +434,28 @@ def log_status() -> None:
 # ── FastAPI dependencies (async, see the module docstring) ───────────
 
 
+async def _refuse_gone(user: User) -> None:
+    """401 account_deleted for an account whose deletion has begun
+    (backend/gone_accounts.py). A token outlives the sign-in by up to a
+    minute, and _LEEWAY_S; a page left open goes on asking. A code of its
+    own, so that the page can say why it is signed out."""
+    if gone_accounts.time_to_read():
+        await run_in_threadpool(gone_accounts.refresh)
+    if gone_accounts.known(user.id):
+        raise HTTPException(401, "account_deleted")
+
+
 async def current_user(request: Request) -> User | None:
     """The caller. None only while auth is off (anonymous, as before
-    accounts); otherwise a verified user or 401 auth_required."""
+    accounts); otherwise a verified user or 401 auth_required (401
+    account_deleted: _refuse_gone)."""
     if not auth_enabled():
         return None
     user = (_admin_user(request) or _test_user(request)
             or await _bearer_user(request))
     if user is None:
         raise _auth_required()
+    await _refuse_gone(user)
     return user
 
 
@@ -461,19 +472,18 @@ async def media_user(request: Request) -> User | None:
     if not auth_enabled():
         return None
     user = _admin_user(request) or _test_user(request)
-    if user is not None:
-        return user
-    try:
-        user = await _bearer_user(request)
-    except HTTPException:
-        if not request.query_params.get("t"):
-            raise
-        user = None
+    if user is None:
+        try:
+            user = await _bearer_user(request)
+        except HTTPException:
+            if not request.query_params.get("t"):
+                raise
     if user is None and request.query_params.get("t"):
         # The media secret may have to be read from the accounts DB.
         user = await run_in_threadpool(_media_token_user, request)
     if user is None:
         raise _auth_required()
+    await _refuse_gone(user)
     return user
 
 
