@@ -23,6 +23,7 @@ export const en = {
   "blocked.title": "You can't change right now",
   "blocked.ending":
     "Your plan is cancelled and ends on {date}. Take the cancellation back under “Manage subscription”, then you can change.",
+  withdrawn: "Your withdrawal has arrived and we're checking it. Until then you can't change.",
   "blocked.unpaid":
     "The payment for your new month is still missing. Once it's there, you can change. If it takes longer, check your card under “Manage subscription”.",
   "blocked.pending": "Another change isn't finished yet. Your account shows how it stands.",
@@ -37,6 +38,8 @@ export const en = {
   "changed.text": "Nothing has been ordered yet. Please read it again and tick the boxes anew.",
   failed: "That didn't work, and nothing was ordered. Try again in a moment.",
   changeFailed: "That didn't work. Nothing was charged and your {plan} plan stays. Try again in a moment.",
+  unsure:
+    "There was no answer, so we don't know yet whether your order arrived. Press the button again: nothing is ordered twice.",
   busy: "Your order is already on its way. One moment.",
   ended: "This order is over and you owe nothing. Just order again.",
   emailMissing: "First confirm your email address. We send the contract there.",
@@ -86,6 +89,7 @@ export const de: OrderMessages = {
   "blocked.title": "Wechseln geht gerade nicht",
   "blocked.ending":
     "Dein Tarif ist gekündigt und endet am {date}. Nimm die Kündigung unter „Abo verwalten“ zurück, dann kannst du wechseln.",
+  withdrawn: "Dein Widerruf ist angekommen, wir prüfen ihn gerade. So lange kannst du nicht wechseln.",
   "blocked.unpaid":
     "Die Zahlung für deinen neuen Monat fehlt noch. Sobald sie da ist, kannst du wechseln. Dauert es länger, prüf deine Karte unter „Abo verwalten“.",
   "blocked.pending": "Ein anderer Wechsel ist noch nicht fertig. Wie er steht, siehst du in deinem Konto.",
@@ -100,6 +104,8 @@ export const de: OrderMessages = {
   "changed.text": "Bestellt ist noch nichts. Lies sie bitte noch einmal und setz die Häkchen neu.",
   failed: "Das hat nicht geklappt, bestellt ist nichts. Versuch es gleich noch einmal.",
   changeFailed: "Das hat nicht geklappt. Abgebucht wurde nichts, dein Tarif {plan} bleibt. Versuch es gleich noch einmal.",
+  unsure:
+    "Es kam keine Antwort. Ob deine Bestellung angekommen ist, wissen wir noch nicht. Drück noch einmal auf den Knopf: Doppelt bestellt wird nichts.",
   busy: "Deine Bestellung läuft schon. Einen Moment noch.",
   ended: "Diese Bestellung ist vorbei, du schuldest nichts. Bestell einfach neu.",
   emailMissing: "Bestätige zuerst deine E-Mail-Adresse. Dorthin schicken wir den Vertrag.",

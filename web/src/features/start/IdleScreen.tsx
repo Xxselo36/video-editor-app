@@ -49,6 +49,7 @@ export function IdleScreen({
       {minutesHint && (
         <Link
           href={minutesHint.href}
+          lang={minutesHint.lang}
           className="-mt-5 mb-6 w-fit text-xs font-medium transition-opacity hover:opacity-80"
           style={{ color: "var(--brand-strong)" }}
         >

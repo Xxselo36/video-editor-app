@@ -256,7 +256,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
         {hint && legal}
         <div className={s.extras}>
           {minutes && (
-            <Link href={minutes.href} data-testid="start-minutes" className={s.minutes}>
+            <Link href={minutes.href} lang={minutes.lang} data-testid="start-minutes" className={s.minutes}>
               {minutes.text}
               <Icon icon={ChevronRight} size={14} />
             </Link>

@@ -14,6 +14,7 @@ import Link from "next/link";
 import { CONTROL_TOUCH, EMPTY_TINT } from "@/components/EmptyState";
 import { buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
+import { GermanOnly } from "@/features/order/GermanOnly";
 import { useSay } from "@/features/order/messages";
 import { pickOf, planRows, rememberPick, type PlanRow } from "@/features/order/plans";
 import { useLang, useT } from "@/i18n";
@@ -91,10 +92,12 @@ function Picker({ config, children }: { config: BillingConfig; children: ReactNo
         )}
       </span>{" "}
       {typeof plan.price === "number" && (
-        <span className={s.price}>{fmtCents(plan.price, lang, plan.currency ?? undefined)}</span>
+        <>
+          <span className={s.price}>{fmtCents(plan.price, lang, plan.currency ?? undefined)}</span>{" "}
+          <span className={s.per}>{t("site.pricing.perMonth")}</span>
+        </>
       )}{" "}
       <span className={s.minutes}>{t("site.pricing.minutes", { minutes: fmtMinutes(plan.minutes, lang) })}</span>{" "}
-      {typeof plan.price === "number" && <span className={s.per}>{t("site.pricing.perMonth")}</span>}{" "}
       <span className={s.videos}>
         {t("site.pricing.videos", {
           short: fmtCount(Math.floor(plan.minutes / SHORT), lang),
@@ -162,6 +165,7 @@ function BeforeOrdering({ config, change }: { config: BillingConfig; change: boo
   return (
     <>
       <p>{t("site.pricing.note")}</p>
+      <GermanOnly />
       {!change && config.notes && (
         <div lang="de">
           <p>
@@ -190,6 +194,8 @@ function Failed() {
 
 /** The list's place while the plans, or whose they are, aren't known. */
 export function PlanPickerSkeleton() {
+  // (One line more under the button: GermanOnly.)
+  const more = useLang() !== "de";
   return (
     <div className={s.picker} aria-hidden="true">
       <div className={s.list}>
@@ -199,7 +205,7 @@ export function PlanPickerSkeleton() {
       </div>
       <div className={cx("skeleton", s.skKey)} />
       <div className={cx("skeleton", s.skGo)} />
-      <div className={cx("skeleton", s.skUnder)} />
+      <div className={cx("skeleton", s.skUnder)} data-more={more ? "" : undefined} />
     </div>
   );
 }

@@ -9,9 +9,10 @@
  *
  * What was shown is what is ordered: the page's `version` goes back with the
  * click, and so does one token for this view of it, however often the button
- * is tapped.
+ * is tapped. It is ordered with that button and with nothing else: a return
+ * key in one of the boxes is no order.
  */
-import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, Info } from "lucide-react";
@@ -29,6 +30,7 @@ import { ACCOUNT_PATH, PAID_HREF } from "@/lib/paths";
 import { newToken } from "@/lib/selling/ask";
 import { fetchDocument, hrefOf, placeOrder, saveFile } from "@/lib/selling/orders";
 import type { OrderPage, TextPart, TickKey } from "@/lib/selling/types";
+import { GermanOnly } from "./GermanOnly";
 import { useSay } from "./messages";
 import { afterClick, type Refused } from "./refusals";
 import s from "./order.module.css";
@@ -90,8 +92,7 @@ export function OrderForm({
     }
   };
 
-  const order = async (e: FormEvent) => {
-    e.preventDefault();
+  const order = async () => {
     if (sending.current) return;
     setSaid(null);
     const open = page.ticks.map((t) => t.key).filter((key) => !ticks[key]);
@@ -121,6 +122,7 @@ export function OrderForm({
         Zurück
       </Link>
       {notice && <Noticed notice={notice} />}
+      <GermanOnly className={s.germanOnly} />
       <h1 className={s.title}>
         <Price>{page.title}</Price>
       </h1>
@@ -153,7 +155,7 @@ export function OrderForm({
               ),
           )}
         </div>
-        <form className={s.act} onSubmit={order} noValidate autoComplete="off" aria-busy={busy}>
+        <form className={s.act} onSubmit={(e) => e.preventDefault()} noValidate autoComplete="off" aria-busy={busy}>
           {page.ticks.map((tick) => {
             const wrong = missing.includes(tick.key) && !ticks[tick.key];
             const errorId = `${id}-${tick.key}`;
@@ -212,7 +214,7 @@ export function OrderForm({
               </div>
             </section>
             {/* Only the law's words on it; busy, it keeps them. */}
-            <BusyButton type="submit" size="lg" busy={busy} className={s.go}>
+            <BusyButton type="button" size="lg" busy={busy} className={s.go} onClick={() => void order()}>
               {page.button}
             </BusyButton>
             <span role="status" className="sr-only" lang={lang}>

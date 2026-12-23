@@ -3,7 +3,7 @@
  * (backend/orders_api.py, change_api.py: their docstrings name every code).
  */
 import { ACCOUNT_PATH } from "@/lib/paths";
-import { Refusal, refusedWith } from "@/lib/selling/ask";
+import { outcomeUnknown, Refusal, refusedWith } from "@/lib/selling/ask";
 import { BLOCKED, type Blocked, type TickKey } from "@/lib/selling/types";
 import type { OrderKey } from "./messages";
 
@@ -65,7 +65,7 @@ export type Refused =
    *  next one is another (a new token). Without it the same click is sent
    *  again, so it is never ordered twice. */
   | { kind: "say"; key: OrderKey; anew: boolean }
-  /** Nobody knows (no answer, the session): in the words of lib/errors. */
+  /** Anything else (the session): in the words of lib/errors. */
   | { kind: "error"; error: unknown };
 
 const SAYS: Record<string, [key: OrderKey, anew: boolean]> = {
@@ -81,5 +81,6 @@ export function afterClick(error: unknown): Refused {
   if (refusedWith(error, "texts_changed") || refusedPage(error)) return { kind: "changed" };
   if (refusedWith(error, "tick_missing") && error.params.tick) return { kind: "tick", tick: error.params.tick };
   const said = error instanceof Refusal ? SAYS[error.code] : undefined;
-  return said ? { kind: "say", key: said[0], anew: said[1] } : { kind: "error", error };
+  if (said) return { kind: "say", key: said[0], anew: said[1] };
+  return outcomeUnknown(error) ? { kind: "say", key: "unsure", anew: false } : { kind: "error", error };
 }

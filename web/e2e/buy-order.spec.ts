@@ -10,7 +10,7 @@ import type { OrderPage } from "../src/lib/selling/types";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail, type StubSelling } from "./support/fixtures";
-import { atStripe, meOf, moved, order, ORDER, PHONE, read, SALE, speak } from "./support/selling";
+import { atStripe, meOf, moved, order, ORDER, PHONE, read, SALE, speak, visit } from "./support/selling";
 
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const button = (page: Page) => page.getByRole("button", { name: ORDER, exact: true });
@@ -67,6 +67,10 @@ test("a plan is ordered once, paid after coming back, and no word of the server'
   const shown = await openPage(page, "/pricing/order?plan=pro");
   await showsAll(page, shown);
   await expect(page.getByRole("main")).toHaveAttribute("lang", "de");
+  // (This browser reads the app in English.)
+  const german = page.getByText("Orders and contracts are in German only.");
+  await expect(german).toHaveAttribute("lang", "en");
+  expect((await german.boundingBox())!.y).toBeLessThan((await h1(page).boundingBox())!.y);
   // Nothing between what is ordered and the button (§ 312j BGB).
   expect(read(await button(page).evaluate((b) => b.previousElementSibling!.textContent!))).toBe(
     read([shown.box.title, ...shown.box.lines, ...shown.box.prices].join("")),
@@ -100,6 +104,7 @@ test("a plan is ordered once, paid after coming back, and no word of the server'
   // Back without paying: it is ordered, not paid.
   await page.getByTestId("stripe-back").click();
   await expect(h1(page)).toHaveText("Bestellt, noch nicht bezahlt");
+  await expect(german).toBeVisible();
   await expect(button(page)).toHaveCount(0);
   await expect(page.getByRole("main")).toContainText("endet der Vertrag von selbst und du schuldest nichts");
   await page.getByRole("button", { name: "Jetzt bezahlen" }).click();
@@ -111,6 +116,42 @@ test("a plan is ordered once, paid after coming back, and no word of the server'
   // Its order page is over: nobody orders the same twice.
   await page.goto("/pricing/order?plan=pro");
   await expect(page).toHaveURL(`${WEB}/app/account`);
+});
+
+test("only the button orders: the return key in a box does nothing, for a new plan and for a change", PHONE, async ({ page, stub }) => {
+  await stub.selling();
+  const { id } = await signedIn(page, { email: testEmail() });
+  const sent = clicks(page);
+  /** Every box with the keyboard, and the return key in each. */
+  const tickAll = async () => {
+    for (const tick of await page.getByRole("checkbox").all()) {
+      await tick.focus();
+      await page.keyboard.press("Space");
+      await expect(tick).toBeChecked();
+      await page.keyboard.press("Enter");
+    }
+    await page.waitForTimeout(400);
+    expect(sent).toEqual([]);
+  };
+  await openPage(page, "/pricing/order?plan=pro");
+  await tickAll();
+  expect((await stub.books(id)).orders).toEqual([]);
+  // On the button both keys do what a tap does.
+  await button(page).focus();
+  await page.keyboard.press("Enter");
+  await atStripe(page);
+  expect(sent.splice(0)).toHaveLength(1);
+
+  // A bigger plan is charged with the click: there it would cost money at once.
+  const customer = await signedInCustomer(page, stub, "active", { id: "customer", plan: "pro", days: 7 });
+  await openPage(page, "/app/account/plan?plan=studio");
+  await tickAll();
+  expect((await stub.books(customer.id)).plan).toBe("pro");
+  await button(page).focus();
+  await page.keyboard.press("Space");
+  await expect(page).toHaveURL(/\/app\/account(\?billing=success)?$/);
+  expect(sent).toHaveLength(1);
+  await expect.poll(async () => (await stub.books(customer.id)).plan).toBe("studio");
 });
 
 test("while the click is on its way the button waits for it, and a second one does nothing", SALE, async ({ page, stub }) => {
@@ -206,6 +247,28 @@ test("nothing moves when the page comes, and it fits a phone of 320 px", SALE, a
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 });
 
+test("the header is as high from the first moment on as it stays", PHONE, async ({ page, stub }) => {
+  await stub.selling();
+  for (const path of ["/pricing/order?plan=pro", "/app/account/plan?plan=studio"]) {
+    if (path.startsWith("/app")) await signedInCustomer(page, stub, "active", { id: "customer", plan: "pro" });
+    else await signedIn(page, { email: testEmail() });
+    let answer = () => {};
+    const later = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(`${API}/**`, async (route) => {
+      await later;
+      await route.continue();
+    });
+    await visit(page, path);
+    const height = async () => (await page.getByRole("banner").boundingBox())!.height;
+    const before = await height();
+    answer();
+    await expect(page.getByRole("banner").getByRole("button")).toBeVisible();
+    await expect(h1(page)).toBeVisible();
+    expect(await height(), path).toBe(before);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
 test("the page changed while it was open: it comes anew, with empty ticks, and nothing is ordered", PHONE, async ({ page, stub }) => {
   await stub.selling();
   const { id } = await signedIn(page, { email: testEmail() });
@@ -249,7 +312,8 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
     await openPage(page, "/pricing/order?plan=pro");
     await page.route(`${API}/billing/orders`, (route) => route.abort());
     await order(page);
-    await says(page, "The connection dropped. Check your internet and try again.");
+    const unsure = "There was no answer, so we don't know yet whether your order arrived. Press the button again: nothing is ordered twice.";
+    await says(page, unsure);
     await kept(page);
     expect((await stub.books(id)).orders).toEqual([]);
     // It gets there now, and its answer doesn't come back.
@@ -260,7 +324,7 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
     });
     await button(page).click();
     await expect.poll(async () => (await stub.books(id)).orders.length).toBe(1);
-    await says(page, "The connection dropped.");
+    await says(page, unsure);
     await page.unroute(`${API}/billing/orders`);
     await button(page).click();
     await atStripe(page);

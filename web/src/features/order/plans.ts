@@ -16,7 +16,8 @@ export function planRows(config: Pick<BillingConfig, "plans">, me: Me | null): P
   // The contract's plan is the one that was paid; without a contract it can
   // be one the owner gave (`comp`).
   const own = me?.contract?.plan ?? me?.plan;
-  const booked = me?.contract?.change?.plan;
+  const change = me?.contract?.change;
+  const booked = change?.starts_at ? change.plan : undefined;
   return [...config.plans]
     .sort((a, b) => PLAN_ORDER.indexOf(a.id) - PLAN_ORDER.indexOf(b.id))
     .map((plan) => ({

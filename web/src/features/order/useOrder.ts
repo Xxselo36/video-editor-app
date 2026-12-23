@@ -14,18 +14,23 @@ import { useSay } from "./messages";
 const FIRST_MINUTE_MS = 60_000;
 const OFTEN_MS = 2_000;
 const SELDOM_MS = 10_000;
+/** One failure is a hiccup, a sign-in that is renewed for example. */
+const HICCUPS = 3;
 
 /** Asks what has become of the account's order while `on`: every 2 s in the
  *  first minute, then every 10 s, only while the page is in view, and at once
- *  when it comes back into view (from the bank's app, from another tab). */
-export function useAsking(on: boolean, hear: (order: Order | null) => void | Promise<void>): void {
+ *  when it comes back into view (from the bank's app, from another tab).
+ *  `lost`: several times in a row there was no answer. */
+export function useAsking(on: boolean, hear: (order: Order | null) => void | Promise<void>, lost?: () => void): void {
   const heard = useEffectEvent(hear);
+  const silence = useEffectEvent(() => lost?.());
   useEffect(() => {
     if (!on) return;
     const since = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let asking = false;
     let over = false;
+    let failures = 0;
     const ask = async () => {
       clearTimeout(timer);
       if (asking || over || document.hidden) return;
@@ -33,11 +38,16 @@ export function useAsking(on: boolean, hear: (order: Order | null) => void | Pro
       let again = true;
       try {
         const order = await currentOrder();
+        failures = 0;
         if (!over) await heard(order);
       } catch (e) {
         // Most failures pass, and the next answer says how it stands. Not
         // when nobody is signed in any more, or billing went off.
-        again = !(e instanceof Refusal && [401, 403, 404].includes(e.status));
+        failures += 1;
+        if (failures >= HICCUPS && !over) {
+          silence();
+          again = !(e instanceof Refusal && [401, 403, 404].includes(e.status));
+        }
       }
       asking = false;
       if (again && !over && !document.hidden) {

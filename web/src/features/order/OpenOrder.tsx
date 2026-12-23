@@ -9,6 +9,7 @@ import Link from "next/link";
 import { CalendarClock } from "lucide-react";
 import { ActionButton, After, ClickFailed, Message, OTHER, Say } from "@/components/billing/Message";
 import type { Order } from "@/lib/selling/types";
+import { GermanOnly } from "./GermanOnly";
 import { useSay } from "./messages";
 import { usePay } from "./useOrder";
 
@@ -33,6 +34,7 @@ export function OpenOrder({
         {texts.other}
       </Link>
       <After>{texts.note}</After>
+      <GermanOnly className="mt-2 text-center text-[13px]/[1.45] text-[var(--text-muted)]" />
     </Message>
   );
 }

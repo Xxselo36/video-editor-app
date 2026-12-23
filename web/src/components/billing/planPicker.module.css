@@ -73,7 +73,10 @@
   opacity: 0;
   cursor: inherit;
 }
+/* (The rows by number: read out, the price comes with what it is for, before
+   the minutes that stand beside it.) */
 .dot {
+  grid-row: 1;
   align-self: center;
   width: 22px;
   height: 22px;
@@ -86,7 +89,7 @@
 }
 
 .name {
-  grid-column: text;
+  grid-area: 1 / text;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -110,7 +113,7 @@
   letter-spacing: 0;
 }
 .price {
-  grid-column: price;
+  grid-area: 1 / price;
   font-size: 20px;
   font-weight: 750;
   letter-spacing: -0.02em;
@@ -119,20 +122,20 @@
   font-variant-numeric: tabular-nums;
 }
 .minutes {
-  grid-column: text;
+  grid-area: 2 / text;
   margin-top: 3px;
   font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .per {
-  grid-column: price;
+  grid-area: 2 / price;
   font-size: 13px;
   text-align: right;
   color: var(--text-muted);
 }
 .videos {
-  grid-column: text / -1;
+  grid-area: 3 / text / auto / -1;
   margin-top: 1px;
   font-size: 13.5px;
   line-height: 1.45;
@@ -202,7 +205,23 @@
   height: 35px;
   margin-top: 13px;
 }
+.skUnder[data-more] {
+  height: 54px;
+}
 
+/* Zoomed in a phone is this narrow: all of it below each other. */
+@media (max-width: 279px) {
+  .plan {
+    grid-template-columns: 22px [text price] minmax(0, 1fr);
+  }
+  .still .plan {
+    grid-template-columns: [text price] minmax(0, 1fr);
+  }
+  .plan > :is(.price, .minutes, .per, .videos) {
+    grid-row: auto;
+    text-align: left;
+  }
+}
 @media (min-width: 960px) {
   .plan {
     padding: 18px 20px;

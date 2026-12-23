@@ -30,8 +30,10 @@ describe("the list of plans", () => {
 
   it("offers neither the plan one has nor the one that is booked", () => {
     expect(states(customer({ plan: "pro" }))).toEqual(["starter open", "pro current", "studio open"]);
-    const booked = customer({ plan: "studio", change: { plan: "starter" } as Contract["change"] });
-    expect(states(booked)).toEqual(["starter booked", "pro open", "studio current"]);
+    const change = { plan: "starter", starts_at: "2027-01-15T09:12:00Z" } as NonNullable<Contract["change"]>;
+    expect(states(customer({ plan: "studio", change }))).toEqual(["starter booked", "pro open", "studio current"]);
+    // The contract ends before it would start.
+    expect(states(customer({ plan: "studio", change: { ...change, starts_at: null } }))[0]).toBe("starter open");
   });
 
   it("takes the contract's plan for one's own, not the one Stripe has already", () => {

@@ -23,7 +23,8 @@ test("three plans, one choice, one button, and from there through a new account 
   await expect(list.getByRole("radio")).toHaveCount(3);
   for (const { name, price, minutes } of plans) {
     await expect(radio(name)).toHaveAccessibleName(
-      new RegExp(`${fmtCents(price!, "en").replace(/[$.]/g, "\\$&")}.*\\b${minutes} minutes.*per month.*about ${minutes / 3} short or ${minutes / 30} long`),
+      // The price with what it is for, then what one gets.
+      new RegExp(`${fmtCents(price!, "en").replace(/[$.]/g, "\\$&")} per month.*\\b${minutes} minutes.*about ${minutes / 3} short or ${minutes / 30} long`),
     );
   }
   await expect(radio("Pro")).toHaveAccessibleName(/Recommended/);
@@ -37,6 +38,7 @@ test("three plans, one choice, one button, and from there through a new account 
     await expect(said.last()).toBeVisible();
   }
   await expect(main).toContainText("Cancel any month. Prices include VAT.");
+  await expect(main).toContainText("Orders and contracts are in German only.");
   await expect(main.getByRole("heading", { name: "In every plan" })).toBeVisible();
   await expect(main).toContainText("3 exports per video");
 
@@ -118,6 +120,43 @@ test("a small phone shows all of it in every language, without scrolling sideway
   }
 });
 
+test("zoomed in the price stands below the plan's name, never over it", SALE, async ({ page, stub }) => {
+  await stub.selling();
+  await page.goto("/pricing");
+  const radio = page.getByRole("radio", { name: /^Studio/ });
+  const card = page.locator("label").filter({ has: radio });
+  for (const width of [195, 260, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    const [name, price] = [card.getByText("Studio", { exact: true }), card.getByText("€69.99")];
+    const [a, b] = [(await name.boundingBox())!, (await price.boundingBox())!];
+    const apart = a.x + a.width <= b.x || a.y + a.height <= b.y + 1;
+    expect(apart, `at ${width} px: ${JSON.stringify([a, b])}`).toBe(true);
+  }
+});
+
+test("whoever reads the app in German needs no word on the language of a contract", SALE, async ({ page, stub }) => {
+  await stub.selling();
+  await speak(page, "de");
+  await page.goto("/pricing");
+  await expect(page.getByRole("link", { name: "Weiter mit Pro" })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("in German only");
+});
+
+test("a tab that was open before the sale began learns of it when it is looked at again", SALE, async ({ page, stub }) => {
+  await page.clock.install();
+  await page.goto("/pricing");
+  const main = page.getByRole("main");
+  await expect(main).toContainText("There are no plans to buy yet.");
+  await stub.selling();
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.clock.fastForward("05:00");
+  await look();
+  await expect(main).toContainText("There are no plans to buy yet.");
+  await page.clock.fastForward("06:00");
+  await look();
+  await expect(main.getByRole("link", { name: "Continue with Pro" })).toBeVisible();
+});
+
 test("while selling is paused the plans can be read, and nothing can be ordered", PHONE, async ({ page, stub }) => {
   await stub.selling({ env: { CLEO_SALE_PAUSED: 1 } });
   const { plans } = await saleOf(stub);
@@ -188,11 +227,19 @@ test.describe("every way to a plan", () => {
     await page.goto("/app/new");
     const way = page.getByRole("link", { name: "Choose a plan to upload" });
     await expect(way).toHaveAttribute("href", "/pricing");
+    // Ordered already: nobody is asked to choose once more.
     await signedInCustomer(page, stub, "open");
     await page.goto("/app/new");
-    await way.click();
+    const pay = page.getByRole("link", { name: "Your order isn't paid yet" });
+    await expect(way).toHaveCount(0);
+    await pay.click();
     await expect(page).toHaveURL(`${WEB}/pricing/order`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bestellt, noch nicht bezahlt");
+    await signedInCustomer(page, stub, "paid", { id: "paid" });
+    await speak(page, "de");
+    await page.goto("/app/new");
+    await expect(page.getByRole("link", { name: "Dein Tarif startet gleich" })).toHaveAttribute("href", "/app/account");
+    await expect(page.getByRole("main")).not.toContainText("Wähle einen Tarif");
   });
 
   test("too few minutes for a video lead to a bigger plan, if there is one", SALE, async ({ page, stub }) => {

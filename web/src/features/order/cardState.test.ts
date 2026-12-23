@@ -10,7 +10,7 @@ const me = (contract: Partial<Contract> | null = null, named: Order | null = nul
   ({ auth_enabled: true, contract, order: named }) as Me;
 const RUNS = me({ plan: "pro", active_at: "2026-12-15T09:12:00Z" });
 
-const visit = (more: Partial<Visit> = {}): Visit => ({ back: false, asked: true, long: false, me: me(), ...more });
+const visit = (more: Partial<Visit> = {}): Visit => ({ back: false, asked: true, lost: false, long: false, me: me(), ...more });
 
 describe("the card of a new plan", () => {
   it("doesn't ask for money that may be on its way", () => {
@@ -21,6 +21,14 @@ describe("the card of a new plan", () => {
     expect(cardOf(open, visit())).toBe("open");
     // Stripe's page is still being made.
     expect(cardOf(order("new", "open", { texts: null }), visit())).toBe("checking");
+  });
+
+  it("doesn't check for ever what the account knows already", () => {
+    // The server doesn't answer how the order stands, and the plan runs.
+    expect(cardOf(null, visit({ back: true, asked: false, me: RUNS }))).toBe("checking");
+    expect(cardOf(null, visit({ back: true, asked: false, lost: true }))).toBe("checking");
+    expect(cardOf(null, visit({ back: true, asked: false, lost: true, me: RUNS }))).toBeNull();
+    expect(cardOf(order("new", "done"), visit({ back: true, asked: false, lost: true, me: RUNS }))).toBeNull();
   });
 
   it("waits for the contract's mail, but not for ever and not when it failed", () => {
@@ -48,9 +56,13 @@ describe("the card of a new plan", () => {
 describe("the card of a change", () => {
   it("lets a bigger plan be approved, and says when nobody did", () => {
     const over = order("upgrade", "closed");
+    const running = { plan: "starter", plan_name: "Starter", status: "active", active_at: "2026-12-15T09:12:00Z" } as const;
     expect(cardOf(order("upgrade", "open"), visit({ asked: false }))).toBe("approve");
     expect(cardOf(order("upgrade", "open"), visit({ back: true }))).toBe("approve");
-    expect(cardOf(over, visit({ asked: false, me: me(null, over) }))).toBe("over");
+    expect(cardOf(over, visit({ asked: false, me: me(running, over) }))).toBe("over");
+    // It invites to try again: not when no change is possible, nor says that a cancelled plan goes on.
+    expect(cardOf(over, visit({ asked: false, me: me({ ...running, status: "ending" }, over) }))).toBeNull();
+    expect(cardOf(over, visit({ asked: false, me: me(null, over) }))).toBeNull();
     // Withdrawn, not refused by the bank: GET /me doesn't name it.
     expect(cardOf(over, visit())).toBeNull();
     // What was known of the account is older than the answer.

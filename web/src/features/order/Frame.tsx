@@ -13,7 +13,16 @@ import s from "./order.module.css";
 export function Frame({ crumb, children }: { crumb?: string; children: ReactNode }) {
   return (
     <div className={s.frame}>
-      <SubpageHeader homeHref="/app" title={crumb} tools={<AvatarButton large />} />
+      <SubpageHeader
+        homeHref="/app"
+        title={crumb}
+        // (As high before it is known who is signed in.)
+        tools={
+          <div className="flex min-h-11 items-center">
+            <AvatarButton large />
+          </div>
+        }
+      />
       {children}
     </div>
   );

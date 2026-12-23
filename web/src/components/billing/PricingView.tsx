@@ -12,6 +12,7 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { useT } from "@/i18n";
+import { GermanOnly } from "@/features/order/GermanOnly";
 import type { MessageKey } from "@/i18n/messages/en";
 import {
   BILLING_COPY,
@@ -58,6 +59,7 @@ function Plans() {
       <div className={s.cols}>
         <PlanPicker>
           <p>{t("site.pricing.note")}</p>
+          <GermanOnly />
           {config?.notes && (
             <p lang="de">
               <Unbroken>{config.notes.pay}</Unbroken>

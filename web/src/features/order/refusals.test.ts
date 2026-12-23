@@ -64,9 +64,18 @@ describe("a click that is no order", () => {
     expect(anew("too_many_requests")).toEqual(["tooMany", false]);
   });
 
-  it("nobody knows what came of it: the same click can be sent again", () => {
-    for (const e of [ownRefusal("connection_lost"), new Refusal(new ApiError(502, "Bad gateway")), new Error("a bug")]) {
-      expect(afterClick(e)).toEqual({ kind: "error", error: e });
+  it("nobody knows what came of it: that is said, and the same click can be sent again", () => {
+    for (const e of [
+      ownRefusal("connection_lost"),
+      new Refusal(new ApiError(502, "Bad gateway")),
+      refusal(500, "server_error"),
+      refusal(503, "service_unavailable"),
+      new Error("a bug"),
+    ]) {
+      expect(afterClick(e)).toEqual({ kind: "say", key: "unsure", anew: false });
     }
+    // The server said no before it looked at the order.
+    const signedOut = refusal(401, "auth_required");
+    expect(afterClick(signedOut)).toEqual({ kind: "error", error: signedOut });
   });
 });

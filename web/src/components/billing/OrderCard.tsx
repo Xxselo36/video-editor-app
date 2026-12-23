@@ -40,6 +40,7 @@ export function OrderCard({ me, order: named }: { me: Me; order: Order | null })
   const [back] = useState(() => me.billing?.enabled === true && cameFromPaying());
   // What the server said on this visit, undefined: it wasn't asked.
   const [heard, setHeard] = useState<Order | null>();
+  const [lost, setLost] = useState(false);
   // (GET /me can name a newer one, ordered in another tab.)
   const order = heard === undefined || (unsettled(named) && named?.id !== heard?.id) ? named : heard;
 
@@ -65,7 +66,7 @@ export function OrderCard({ me, order: named }: { me: Me; order: Order | null })
   };
   const asked = heard !== undefined;
   const starting = asked && order?.state === "done" && order.kind !== "downgrade" && !started(order, me);
-  useAsking(unsettled(order) || (back && !asked) || starting, hear);
+  useAsking(unsettled(order) || (back && !asked) || starting, hear, () => setLost(true));
 
   // How long it has been like this.
   const now = order ? `${order.id} ${order.state}` : "";
@@ -82,7 +83,7 @@ export function OrderCard({ me, order: named }: { me: Me; order: Order | null })
     currentOrder().then(hear, () => {}); // (else the next time it is asked)
   };
 
-  const state = cardOf(order, { back, asked, long: longSince === now, me });
+  const state = cardOf(order, { back, asked, lost, long: longSince === now, me });
   if (!state) return null;
   return (
     <MessageCard className="mb-4">

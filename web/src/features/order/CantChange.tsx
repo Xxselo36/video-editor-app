@@ -19,6 +19,15 @@ export function CantChange({ reason }: { reason: Blocked }) {
   const { say, lang } = useSay();
   const contract = useMe().me?.contract;
   const portal = usePortal();
+  // Nobody has cancelled: there is nothing to take back in the portal.
+  if (reason === "ending" && contract?.withdrawal?.ends) {
+    return (
+      <Message icon={ArrowLeftRight} tone="calm" title={say("blocked.title")} lang={lang}>
+        <Say>{say("withdrawn")}</Say>
+        <ToAccount />
+      </Message>
+    );
+  }
   // The day two of the sentences name: the last one, or the next payment's.
   // Without it (GET /me couldn't be read) the title has to do.
   const date = contractDayShort(reason === "ending" ? contract?.ends_at : contract?.next_payment_at, lang);
