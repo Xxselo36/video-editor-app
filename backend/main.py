@@ -1429,7 +1429,10 @@ def delete_user_media(user_id: str) -> dict[str, int]:
     if taskq.enabled():
         active |= _tasks().unsettled_job_ids()
     out = {"jobs": 0, "uploads": 0, "running": 0}
-    for job in store.list_by_owner(user_id):
+    for one in _owner_jobs(user_id):
+        job = store.get(one.id)     # whole, one at a time
+        if job is None:
+            continue
         if job.id in active or job.status in RUNNING_STATUSES:
             out["running"] += 1
             continue
@@ -1988,7 +1991,7 @@ def sweep_media_orphans(now: float | None = None) -> int:
     GC's order for those (media.edit_entry) is given once more."""
     now = time.time() if now is None else now
     stores = ["local"] + (["r2"] if storage.r2_available() else [])
-    ended = [media.edit_entry(job.id) for job in store.list_all()
+    ended = [media.edit_entry(job.id) for job in store.scan()
              if job.edit_ended_at]
     cap = _orphan_max()
     queued = 0
@@ -2328,8 +2331,8 @@ def _refund_interrupted() -> None:
     back (mark_stuck_as_error tagged them container_restart). Idempotent."""
     if not auth.auth_enabled():
         return
-    for job in store.list_by_status("error", error="container_restart"):
-        _refund(job.id, "container_restart")
+    for job_id in store.job_ids("error", error="container_restart"):
+        _refund(job_id, "container_restart")
 
 
 def _discard_upload(input_path: str | None, storage_key: str | None,
@@ -2413,7 +2416,7 @@ def _sweep_stale_claims(now: float | None = None) -> int:
     were settled."""
     cutoff = (time.time() if now is None else now) - _CLAIM_STALE_S
     settled = 0
-    for job in store.list_by_status("pending"):
+    for job in store.each("pending"):
         if not _is_claim(job) or (job.created_at or 0) > cutoff:
             continue
         if not _refund(job.id, "container_restart"):
@@ -2463,7 +2466,7 @@ def _mark_stuck() -> int:
     marked = store.mark_stuck_as_error(exports_idle_s=_ORPHAN_STALE_S)
     _LEFT_BY_BOOT.clear()
     _LEFT_BY_BOOT.update((j.id, int(j.render_gen or 0))
-                         for j in store.list_by_status("processing")
+                         for j in store.each("processing")
                          if j.segments)
     return marked
 
@@ -2478,7 +2481,7 @@ def _sweep_orphaned_jobs(now: float | None = None) -> int:
         live = set(_active_jobs)
     live |= _INFLIGHT.job_ids()
     settled = 0
-    for job in store.list_by_status(*RUNNING_STATUSES):
+    for job in store.each(*RUNNING_STATUSES):
         if (job.id in live or _is_claim(job)
                 or (job.updated_at or 0) > cutoff):
             continue
@@ -2524,7 +2527,7 @@ def _clean_interrupted() -> None:
     instead of keeping them for the whole retention period. Then delete
     files in uploads/ that no job refers to (a restart in the middle of
     POST /jobs). Idempotent."""
-    for job in store.list_by_status("error", error="container_restart"):
+    for job in store.each("error", error="container_restart"):
         job_dir = _WORK_ROOT / job.id
         if job.input_path or job.source_key or job_dir.exists():
             try:
@@ -5965,7 +5968,7 @@ def _owner_jobs(owner_id: str) -> list[Job]:
     """All jobs of one account (list fields only), page by page — or in
     one call where every page would scan the whole table (SQLite)."""
     if not store.PAGES_BY_INDEX:
-        return store.list_by_owner(owner_id)
+        return store.list_by_owner(owner_id, summary=True)
     rows: list[Job] = []
     before: tuple[float, str] | None = None
     while True:
@@ -6005,17 +6008,16 @@ def list_jobs(request: Request, fields: str = "",
     (_SUMMARY_FIELDS), with a weak ETag — send it back as If-None-Match
     and an unchanged list is an empty 304. Without it: the full rows
     (_LIST_FIELDS) as before."""
-    rows = (store.list_all() if user.is_service else
-            _owner_jobs(user.id))
-    rows.sort(key=lambda j: j.created_at or j.updated_at, reverse=True)
     out = []
     admin = _is_admin(user)
     keys = _SUMMARY_FIELDS if fields == "summary" else _LIST_FIELDS
     if storage_rule() != "off":
         keys += ("edit_until", "keep_until")
-    for job in rows:
+    for job in (store.scan() if user.is_service else _owner_jobs(user.id)):
         d = job.to_dict(admin=admin)
         out.append({k: d.get(k) for k in keys})
+    out.sort(key=lambda d: d["created_at"] or d["updated_at"] or 0,
+             reverse=True)
     if fields != "summary":
         return out
     raw = json.dumps(out, separators=(",", ":")).encode()
@@ -7006,7 +7008,7 @@ def admin_costs(x_admin_token: str = Header(default=""),
     day_ago = time.time() - 86400
     active_24h = 0.0
     rows = []
-    for job in store.list_all():
+    for job in store.scan():
         c = dict(job.costs or {})
         if not c:
             continue
@@ -9151,7 +9153,13 @@ def _settle_stale_specs(older_than_s: float | None = None) -> int:
     limit = _render_gc_delay_s() if older_than_s is None else older_than_s
     now = time.time()
     n = 0
-    for job in store.list_by_status("awaiting_review", "done", "processing"):
+    # (Their ids only: it runs before the server answers, and hourly, and
+    # reading every finished project for it took all the memory there is.)
+    for job_id in store.spec_running_ids():
+        job = store.get(job_id)
+        if job is None or job.status not in ("awaiting_review", "done",
+                                             "processing"):
+            continue
         spec = job.spec if isinstance(job.spec, dict) else None
         if not spec or spec.get("status") != "running":
             continue

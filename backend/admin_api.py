@@ -699,19 +699,23 @@ def _code_counts(counts: dict[Any, int]) -> list[dict[str, Any]]:
                                   key=lambda kv: (-kv[1], str(kv[0])))]
 
 
-def _waiting(job: Any, positions: dict[str, Any]) -> bool:
-    return (job.stage == "queued"
-            or positions.get(job.id, job.queue_position) is not None)
+def _waiting(stage: Any, position: Any) -> bool:
+    return stage == "queued" or position is not None
+
+
+def _running_rows() -> dict[str, dict[str, Any]]:
+    """The status rows (store.status_many) of the videos being worked on
+    or waiting: hundreds, with an edit doc each once they are exported."""
+    return store.status_many(store.job_ids(*RUNNING_STATUSES))
 
 
 def jobs_block(now: float) -> dict[str, Any]:
     """Videos: being worked on, waiting in line, and the failures of the
     last 24 h / 7 days (cost tests left out) and how many of them were
     ours."""
-    running = store.list_by_status(*RUNNING_STATUSES)
-    positions = {i: r.get("queue_position") for i, r in
-                 store.status_many([j.id for j in running]).items()}
-    waiting = sum(_waiting(j, positions) for j in running)
+    running = _running_rows()
+    waiting = sum(_waiting(r["stage"], r["queue_position"])
+                  for r in running.values())
     fails = [f for f in _failures(now - 7 * DAY) if not f["test"]]
     day = [f for f in fails if f["at"] >= now - DAY]
     return {"running": len(running) - waiting, "queued": waiting,
@@ -1092,19 +1096,12 @@ def job_counts(user_ids: list[str], now: float) -> dict[str, dict]:
     """Per account: its stored videos (total), those being worked on, and
     its failures of the last 7 days (cost tests left out)."""
     wanted = set(user_ids)
-    running = Counter(j.owner_id for j in store.list_by_status(
-        *RUNNING_STATUSES) if j.owner_id in wanted)
+    running = Counter(r["owner_id"] for r in _running_rows().values()
+                      if r["owner_id"] in wanted)
     fails = [f for f in _failures(now - 7 * DAY) if not f["test"]]
     owners, _ = _owners_of([f["job_id"] for f in fails], now - 8 * DAY)
     failed = Counter(owners.get(f["job_id"]) for f in fails)
-    if getattr(store, "PAGES_BY_INDEX", False):
-        # Postgres: an indexed query per account (the big fields left out).
-        totals = {u: len(store.list_by_owner(u, summary=True))
-                  for u in user_ids}
-    else:
-        # SQLite reads every job per list_by_owner: once for all.
-        totals = Counter(j.owner_id for j in store.list_all()
-                         if j.owner_id in wanted)
+    totals = store.count_by_owner(user_ids)
     return {u: {"total": int(totals.get(u, 0)),
                 "running": int(running.get(u, 0)),
                 "failed_7d": int(failed.get(u, 0))} for u in user_ids}
@@ -1251,15 +1248,16 @@ def running_report(now: float, limit: int = 50) -> dict[str, Any]:
     in line. Each: id, owner {id, e-mail} (null: anonymous), status,
     kind, waiting, stage (a code), progress, queue_position, since / age
     of the work, the video's minutes (and the export's), test."""
-    jobs = store.list_by_status(*RUNNING_STATUSES)
-    positions = {i: r.get("queue_position") for i, r in
-                 store.status_many([j.id for j in jobs]).items()}
+    running = _running_rows()
     with accounts.preloaded(now):
-        emails = _emails_of({j.owner_id for j in jobs if j.owner_id})
+        emails = _emails_of({r["owner_id"] for r in running.values()
+                             if r["owner_id"]})
     rows = []
-    for job in jobs:
+    for job in store.each(*RUNNING_STATUSES):
         kind = _running_kind(job)
-        waiting = _waiting(job, positions)
+        position = running.get(job.id, {}).get("queue_position",
+                                               job.queue_position)
+        waiting = _waiting(job.stage, position)
         since = _since(job, kind, waiting)
         out_s = _num(job.output_seconds)
         rows.append({
@@ -1270,8 +1268,7 @@ def running_report(now: float, limit: int = 50) -> dict[str, Any]:
             "waiting": waiting,
             "stage": _text(job.stage, errors.STAGES),
             "progress": round(_num(job.progress) or 0.0, 1),
-            "queue_position": _count(positions.get(job.id,
-                                                   job.queue_position)),
+            "queue_position": _count(position),
             "since": _iso(since),
             "age_s": round(max(0.0, now - since)) if since else None,
             "video_minutes": (round(job.duration / 60, 2)

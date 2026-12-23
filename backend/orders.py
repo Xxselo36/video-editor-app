@@ -1132,7 +1132,7 @@ def _keep_projects(contract: dict[str, Any]) -> bool:
                     else cur.promised_until)
         return {"promised_until": max(promised, keep),
                 "updated_at": cur.updated_at}
-    for job in store.list_by_owner(contract["user_id"]):
+    for job in store.list_by_owner(contract["user_id"], summary=True):
         if job.promised_until is None:
             # From before the storage rule: any write notes what it was
             # promised until then (jobs._note_storage).

@@ -63,7 +63,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 _REPO = Path(__file__).resolve().parent.parent
 if str(_REPO) not in sys.path:
@@ -612,13 +612,15 @@ def delete_local(job: Job, *, dry_run: bool = False,
     return out
 
 
-def _candidates(job_id: str | None) -> list[Job]:
-    if job_id:
-        job = store.get(job_id)
-        return [job] if job is not None else []
-    jobs = store.list_all()
-    jobs.sort(key=lambda j: j.updated_at or 0, reverse=True)
-    return jobs
+def _candidates(job_id: str | None) -> Iterator[Job]:
+    """The jobs to look at, the last changed first, each read when its
+    turn comes (all at once don't fit into memory)."""
+    ids = [job_id] if job_id else [i for _at, i in sorted(
+        ((j.updated_at or 0, j.id) for j in store.scan()), reverse=True)]
+    for one in ids:
+        job = store.get(one)
+        if job is not None:
+            yield job
 
 
 def run(*, dry_run: bool = False, delete_local_files: bool = False,
@@ -668,7 +670,7 @@ def run(*, dry_run: bool = False, delete_local_files: bool = False,
             summary["egress_usd_est"] = round(
                 summary["bytes"] / 1e9 * EGRESS_USD_PER_GB, 4)
         summary["local_only_left"] = sum(
-            1 for j in store.list_all()
+            1 for j in store.scan()
             if j.status not in RUNNING_STATUSES
             and (move_plan(j) or plan(j, make_proxy=False)))
         return summary
