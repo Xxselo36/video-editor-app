@@ -65,10 +65,30 @@ const LINK_TERMS = "https://link.com/terms#sold-through-link-terms";
 // Without paid plans there is no withdrawal section, so the sections after
 // § 9 move up one.
 // § 7 is the storage rule being on (CLEO_STORAGE_RULE=on, the same for every
-// plan and with accounts off), § 8 of the closed beta names what the server
-// refuses at its defaults (lib/legal STORAGE_DAYS, VIDEO_RULES).
+// plan and with accounts off), § 8 with accounts on (the closed beta's and
+// the paid plans') names what the server refuses at its defaults (lib/legal
+// STORAGE_DAYS, VIDEO_RULES).
 const PLANS_LIVE = BILLING_COPY;
 const AFTER_PLANS = PLANS_LIVE ? 11 : 10;
+
+/** How often a video can be exported: the same for the closed beta and for
+ *  every plan. */
+const EXPORTS_RULE = {
+  de: (
+    <li>
+      Jedes Video kannst du {VIDEO_RULES.exports}-mal exportieren. Fehlgeschlagene und abgebrochene Exporte zählen
+      nicht. Danach kannst du das fertige Video weiter herunterladen, bis es gelöscht wird (Abschnitt 7). Für eine
+      neue Version lädst du das Video noch einmal hoch; seine Länge zählt dann erneut.
+    </li>
+  ),
+  en: (
+    <li>
+      You can export each video {VIDEO_RULES.exports}&nbsp;times. Failed and cancelled exports don&apos;t count.
+      After that you can still download the finished video until it is deleted (section 7). For a new version you
+      upload the video again; its length then counts again.
+    </li>
+  ),
+};
 
 const German = (
   <>
@@ -198,10 +218,12 @@ const German = (
             selbst – die Leistung, die du kaufst – sind wir verantwortlich.
           </li>
           <li>
-            Jeder Tarif enthält Videominuten pro Abrechnungsmonat, gezählt nach der Länge der hochgeladenen Videos.
+            Jeder Tarif enthält Videominuten pro Abrechnungsmonat, gezählt nach der Länge der hochgeladenen Videos,
+            mindestens {VIDEO_RULES.minMinutes}&nbsp;Minute pro Video; Bearbeiten und Exportieren kosten keine Minuten.
             Nicht genutzte Minuten verfallen am Ende des Monats. Ein Video, das länger ist als deine restlichen
             Minuten, kann erst im nächsten Zeitraum oder nach einem Upgrade hochgeladen werden.
           </li>
+          {EXPORTS_RULE.de}
           <li>
             Scheitert die Verarbeitung aus einem technischen Grund auf unserer Seite, oder enthält ein Video keine
             oder kaum Sprache (weniger als 10 Sekunden), werden die Minuten automatisch gutgeschrieben.
@@ -241,11 +263,7 @@ const German = (
             Länge der hochgeladenen Videos, mindestens {VIDEO_RULES.minMinutes}&nbsp;Minute pro Video; Bearbeiten und
             Exportieren kosten keine Minuten. Nicht genutzte Minuten verfallen am Ende des Monats.
           </li>
-          <li>
-            Jedes Video kannst du {VIDEO_RULES.exports}-mal exportieren. Fehlgeschlagene und abgebrochene Exporte zählen
-            nicht. Danach kannst du das fertige Video weiter herunterladen, bis es gelöscht wird (Abschnitt 7). Für eine
-            neue Version lädst du das Video noch einmal hoch; seine Länge zählt dann erneut.
-          </li>
+          {EXPORTS_RULE.de}
           <li>
             Scheitert die Verarbeitung aus einem technischen Grund auf unserer Seite, oder enthält ein Video keine
             oder kaum Sprache (weniger als 10 Sekunden), werden die Minuten automatisch gutgeschrieben.
@@ -422,10 +440,11 @@ const English = (
             also apply to the purchase. We are responsible for CleoCuts itself – the service you buy.
           </li>
           <li>
-            Each plan includes minutes of video per billing month, counted by the length of the videos you upload.
-            Unused minutes expire at the end of the month. A video longer than your remaining minutes can only be
+            Each plan includes minutes of video per billing month, counted by the length of the videos you upload,
+            at least {VIDEO_RULES.minMinutes}&nbsp;minute per video; editing and exporting cost no minutes. Unused minutes expire at the end of the month. A video longer than your remaining minutes can only be
             uploaded in the next period or after an upgrade.
           </li>
+          {EXPORTS_RULE.en}
           <li>
             If processing fails for a technical reason on our side, or a video contains no or hardly any speech
             (less than 10 seconds), the minutes are credited back automatically.
@@ -464,11 +483,7 @@ const English = (
             you upload, at least {VIDEO_RULES.minMinutes}&nbsp;minute per video; editing and exporting cost no minutes.
             Unused minutes expire at the end of the month.
           </li>
-          <li>
-            You can export each video {VIDEO_RULES.exports}&nbsp;times. Failed and cancelled exports don&apos;t count.
-            After that you can still download the finished video until it is deleted (section 7). For a new version you
-            upload the video again; its length then counts again.
-          </li>
+          {EXPORTS_RULE.en}
           <li>
             If processing fails for a technical reason on our side, or a video contains no or hardly any speech
             (less than 10 seconds), the minutes are credited back automatically.
