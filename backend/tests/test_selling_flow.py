@@ -212,10 +212,8 @@ def test_paid_while_the_mail_service_is_down(lena):
     lena.mail.down = False
     lena.clock.forward(3700)
     lena.loops(1)
-    assert lena.plan() == "pro" and sorted(lena.mails()) == sorted(
-        [*BOUGHT, "Etwas wartet auf dich"]
-        if "Etwas wartet auf dich" in lena.mails() else lena.mails())
-    assert lena.mails().count("Dein CleoCuts-Vertrag") == 1
+    assert lena.plan() == "pro"
+    assert sorted(lena.mails()) == sorted(BOUGHT)
     assert lena.cases() == []           # it settled by itself
 
 
@@ -357,10 +355,10 @@ def test_a_bigger_plan_and_back(lena):
     lena.loops(1)
     assert lena.plan() == "pro" and lena.price() == PRICES["pro"]
     assert lena.money() == (7676, 3097)
+    # The receipt, and the answer it promises once the owner has looked.
     assert lena.mails() == [
         *BOUGHT, "Dein Tarifwechsel", "Dein Widerruf ist eingegangen",
-        *lena.mails()[4:]]
-    assert len(lena.mails()) in (5, 6)  # the answer; a note to the owner
+        "Zu deinem Widerruf"]
     lena.settled()
     inv = lena.renew()
     assert inv["total"] == 2999 and lena.plan() == "pro"

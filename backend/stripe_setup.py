@@ -117,7 +117,7 @@ def _prices(now: float) -> int:
             continue           # Stripe just didn't say
         _error(f"{plan} can't be sold: {problem}")
         done += contracts.case_add("price_wrong", key=f"{price_id}:{problem}",
-                                   numbers={"plan": plan, "problem": problem},
+                                   numbers={"plan": plan, "why": problem},
                                    now=now)
     return done
 

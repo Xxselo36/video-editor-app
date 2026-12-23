@@ -1187,7 +1187,8 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         "email": about["email"] or (user or {}).get("email")
         or (order or {}).get("email"),
         "contract": mail_texts.label(order) if order else None,
-        "plan": (contract or {}).get("plan") or (order or {}).get("plan"),
+        "plan": (contract or {}).get("plan") or (order or {}).get("plan")
+        or n.get("plan"),
         "ends_at": accounts.iso(row["ends_at"]
                                 or (contract or {}).get("ends_at")),
         "ended_at": accounts.iso((contract or {}).get("ended_at")),

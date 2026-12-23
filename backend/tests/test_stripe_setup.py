@@ -7,7 +7,8 @@ import time
 
 import pytest
 
-from backend import billing, contract_loop, contracts, stripe_setup
+from backend import (billing, contract_loop, contracts, declarations,
+                     stripe_setup)
 
 PORTAL = "/v1/billing_portal/configurations"
 
@@ -106,7 +107,11 @@ def test_a_price_without_the_tax_in_it(shop, clock, capsys):
     assert look(clock, 3600) == 1
     [case] = contracts.cases()
     assert (case["needs"], case["numbers"]) == (
-        "price_wrong", {"plan": "pro", "problem": "price_tax"})
+        "price_wrong", {"plan": "pro", "why": "price_tax"})
+    # So that the owner sees which one and why.
+    [row] = declarations.cases("open")["cases"]
+    assert (row["plan"], row["why"], row["actions"]) == (
+        "pro", "price_tax", ["dismiss"])
     assert "pro can't be sold: price_tax" in capsys.readouterr().out
     look(clock, 3600)
     assert len(contracts.cases()) == 1

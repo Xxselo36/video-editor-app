@@ -957,7 +957,8 @@ def _look_outside(sub_id: str, thorough: bool = False) -> bool:
     return thorough and contracts.case_add(
         "outside_change", key=f"{sub_id}:{price_id}",
         user_id=contract["user_id"], order_id=contract["order_id"],
-        subscription_id=sub_id, numbers={"plan": plan, "paid": False})
+        subscription_id=sub_id, numbers={"plan": plan, "why": "not_paid" if known
+                                     else "price_unknown"})
 
 
 def _differs(contract: dict[str, Any] | None) -> bool:
