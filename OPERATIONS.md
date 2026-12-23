@@ -839,6 +839,28 @@ Inhalte melden“, Anker `/imprint#melden`). Ablauf:
    eine Aufbewahrungspflicht gilt. Projekt-IDs, IP-Adressen oder E-Mails nie
    öffentlich posten (nicht in Issues, nicht in Workflow-Logs).
 
+## Wenn viele Kunden kommen
+
+Welche Grenze zuerst kommt, von oben nach unten (Stand Dezember 2026).
+„Kunde“ heißt hier: nutzt alles, 8 Minuten Handyvideo am Tag. Wer weniger
+nutzt, zählt weniger; an einem vollen Tag kommt jede Grenze früher.
+
+| Grenze | Reicht für etwa | Danach | Ansehen | Tun |
+|---|---|---|---|---|
+| Groq, freier Zugang (100 Anfragen am Tag) | höchstens 25 Videos von 10 Minuten am Tag | Analysen warten | Actions → **Compare AI models**, `steps`: `limits` | vor dem Verkauf auf „Developer“ umstellen (console.groq.com → Billing) |
+| Ausgabenlimit bei Modal | 35 Kunden je 100 USD im Monat (12 Cent je 10 Minuten) | keine Analyse, kein Export | modal.com/settings/usage | das Dreifache eines erwarteten Monats eintragen |
+| Freies TiB bei Modal | 480 Videos von 10 Minuten im Monat, 20 Kunden | alles läuft weiter, jedes Video kostet 8,6 Cent mehr | dort, „Network Egress“ | nichts: unsere Zahlen enthalten es von Anfang an |
+| Notbremse, `CLEO_BREAKER_USD_PER_DAY` = 100 (ohne Kostenbremse der Tagesdeckel, 25) | 700 Kunden; 500, wenn jeder dreimal exportiert | keine neuen Uploads, für alle | Dashboard → Kosten, `/status` `spend_high` | das Dreifache eines normalen Tages eintragen |
+| Datenbank mit 5 GB | 30.000 Projekte (je 125 KB) | nichts lässt sich mehr speichern | Railway → Postgres → Volume | `CLEO_STORAGE_RULE=on`: reicht so für 1.500 Kunden. Mit `report` füllen 1.000 Kunden sie in sechs Wochen. Sonst Volume vergrößern |
+| Groq „Developer“ | 130 Videos von 10 Minuten in der Stunde, 1.100 bis 1.600 Kunden | Analysen warten länger | Railway-Log `[groq] audio budget` | Wochen vorher bei Groq mehr beantragen, dann `CLEO_GROQ_ASH_BUDGET` auf 80 % davon |
+| Plätze auf Modal: 20 Analysen, 40 Exporte zugleich | in der Stunde 440 Analysen und 1.800 Exporte von 10 Minuten | je 200 warten, dann „Unsere Server sind gerade ausgelastet“ | Actions → **Ops inspect**, „task queue now“ | `CLEO_MAX_RUNNING_INGEST`, `CLEO_MAX_RUNNING_RENDER`; Modal erlaubt 250 zugleich |
+| Unser Server | mehrere Tausend Kunden. Nur die Vorschau von 50/60-fps-Videos rechnet er selbst: 3 bis 4 Leute, die solche gleichzeitig schneiden | die Vorschau kommt später, gespeichert ist alles | Railway → Metrics | `CLEO_REBUILD_WORKERS` (2) erhöhen, wenn Kerne frei sind |
+
+Vor dem Verkauf außerdem: Vercel auf „Pro“ (der freie Tarif erlaubt kein
+Geschäft), Resend auf „Pro“ (frei: 100 Mails am Tag, und ohne Vertragsmail
+startet kein Tarif), Guthaben und Monatslimit bei Anthropic (2 Cent je 10
+Minuten).
+
 ## KI-Modell wechseln (Kosten, Abkündigung)
 
 Welche Modelle die Analyse nutzt, steht oben in `backend/llm.py`

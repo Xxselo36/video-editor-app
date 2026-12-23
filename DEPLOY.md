@@ -947,7 +947,8 @@ aus 7.5 gelten).
    `CLEO_CONTRACT_NOTICE_TO` erfährst du von neuen Fällen nichts.
    `CLEO_BREAKER_USD_PER_DAY` anheben, bevor viele kommen: Zwei
    Studio-Kunden mit dem teuersten Material an einem Tag (je 69,30 USD)
-   würden sonst die Uploads aller anhalten.
+   würden sonst die Uploads aller anhalten. Welche Grenze wann kommt:
+   OPERATIONS.md „Wenn viele Kunden kommen“.
 4. **Railway, dein Name:** `CLEO_OPERATOR_…`, `RESEND_API_KEY`,
    `CLEO_MAIL_FROM`.
 5. **Railway, der Sandbox-Schlüssel** als `STRIPE_SECRET_KEY` → binnen
