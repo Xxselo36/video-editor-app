@@ -1,10 +1,10 @@
 "use client";
 /**
- * The one list of plans: on /pricing, in the account without a plan, and as
- * the first step of a change (/app/account/plan). Names, minutes and prices
- * are the server's (GET /billing/config). It only chooses: the button leads
- * to the plan's order page, which says everything that counts before anything
- * is ordered; signed out, by way of signing up.
+ * The one list of plans: on /pricing, and as the first step of a change
+ * (/app/account/plan). Names, minutes and prices are the server's (GET
+ * /billing/config). It only chooses: the button leads to the plan's order
+ * page, which says everything that counts before anything is ordered; signed
+ * out, by way of signing up.
  *
  * For places where plans are for sale (lib/account useForSale). When nothing
  * can be ordered for the moment (`sale`), the list stays and says so.

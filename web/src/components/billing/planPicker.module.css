@@ -1,5 +1,5 @@
 /* The one list of plans (./PlanPicker): a card per plan, one choice, one
-   button. The same on the price page, in the account and for a change. */
+   button. The same on the price page and for a change. */
 
 .picker {
   display: flex;
