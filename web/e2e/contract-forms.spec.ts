@@ -12,7 +12,23 @@ import { contractDay, contractToday, fmtCents } from "../src/lib/selling/format"
 import { horizontalOverflow } from "./support/app";
 import { API } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
-import { brokenWords, contractOf, meOf, PHONE, places, SALE, serverDay, signIn, speak, tappable, visit, withdrawLink } from "./support/selling";
+import {
+  brokenWords,
+  cancelLink,
+  contractOf,
+  meOf,
+  PHONE,
+  places,
+  reload,
+  SALE,
+  serverDay,
+  settled,
+  signIn,
+  speak,
+  tappable,
+  visit,
+  withdrawLink,
+} from "./support/selling";
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
 const cancelForm = (page: Page) => page.getByTestId("cancel-form");
@@ -286,7 +302,7 @@ test.describe("the contract that is shown is the one that ends", () => {
     // Loaded again, or left and come back to: what was declared, as it was.
     const said = await receipt(page).innerText();
     await expect(async () => expect((await contractOf(stub, user)).change).toBeNull()).toPass();
-    await page.reload();
+    await reload(page);
     await expect(next(page)).toContainText(undone);
     expect(await receipt(page).innerText()).toBe(said);
     await page.goBack();
@@ -338,17 +354,19 @@ test.describe("the contract that is shown is the one that ends", () => {
     await visit(page, "/cancel");
     await go(page, "Jetzt kündigen").click();
     await expect(title(page)).toHaveText("Kündigung eingegangen");
-    await page.reload();
+    await reload(page);
     await expect(title(page)).toHaveText("Kündigung eingegangen");
     await expect(receipt(page).getByRole("link", { name: "Bestätigung speichern" })).toBeVisible();
     expect(await stub.mails(user.email)).toHaveLength(1);
-    await page.locator("footer").getByRole("link", { name: "Verträge hier kündigen", exact: true }).click({ timeout: 30_000 });
+    await settled(page);
+    await cancelLink(page.locator("footer")).click({ timeout: 30_000 });
     await expect(title(page)).toHaveText("Vertrag kündigen");
     await expect(go(page, "Jetzt kündigen")).toBeVisible();
     // The other form has its own.
     await visit(page, "/withdraw");
     await go(page, "Widerruf bestätigen").click();
     await expect(title(page)).toHaveText("Widerruf eingegangen");
+    await settled(page);
     await withdrawLink(page.locator("footer")).click({ timeout: 30_000 });
     await expect(title(page)).toHaveText("Vertrag widerrufen");
   });
