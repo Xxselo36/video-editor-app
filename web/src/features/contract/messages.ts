@@ -1,0 +1,219 @@
+/**
+ * The words of "Vertrag kündigen", "Vertrag widerrufen" and their receipts:
+ * in German and English only, as the server's mails and PDFs about them are
+ * (backend/mail_texts.py), so what the page says and what the mail says can be
+ * held side by side. They load with these pages alone. messages.test.ts keeps
+ * both languages in step.
+ *
+ * Never reword what the law prescribes: "Jetzt kündigen" (§ 312k BGB) and
+ * "Widerruf bestätigen" (§ 356a BGB); a receipt says "eingegangen", never
+ * that a withdrawal is accepted.
+ */
+import { useLang } from "@/i18n";
+import type { FormLang } from "@/lib/selling/types";
+import { formLang } from "./entry";
+
+export const en = {
+  // ── both forms ──
+  contract: "Contract",
+  "contract.any": "CleoCuts subscription, monthly",
+  "contract.of": "{name}, ordered on {date}",
+  "contract.change": "Change to {name}",
+  name: "Name",
+  "name.missing": "Enter your name.",
+  signedInAs: "Signed in as {email}",
+  "email.invalid": "Enter a valid email address.",
+  failed: "That didn't work. What you typed is still here. Try again in a moment or write to {email}.",
+  tooMany: "That was too many tries in a row. Try again later or write to {email}.",
+
+  // ── Vertrag kündigen ──
+  "cancel.title": "Cancel contract",
+  "cancel.kind": "Type of cancellation",
+  "cancel.ordinary": "Ordinary",
+  "cancel.extraordinary": "Extraordinary, for good cause",
+  "cancel.reason": "Reason",
+  "cancel.reasonMissing": "Add a short reason.",
+  "cancel.end": "End of contract",
+  "cancel.soon": "As soon as possible",
+  "cancel.onDate": "On a date",
+  "cancel.date": "Date",
+  "cancel.dateInvalid": "Pick a date from today on.",
+  "cancel.dateTooFar": "Pick a date up to {date}.",
+  "cancel.email": "Email for the confirmation",
+  "cancel.go": "Cancel now",
+
+  // ── Vertrag widerrufen ──
+  "withdraw.title": "Withdraw from contract",
+  "withdraw.say": "I withdraw from this contract:",
+  "withdraw.email": "Email for the receipt",
+  "withdraw.go": "Confirm withdrawal",
+  "withdraw.pickMissing": "Choose what you withdraw from.",
+  "pick.contract": "Your plan ends at once. Money back, minus the days until today.",
+  "pick.contractFull": "Your plan ends at once. You get the full price back.",
+  "pick.contractChanged": "The whole contract. Money back, minus the days until today.",
+  "pick.change": "Only the change. Your {plan} plan goes on.",
+  "pick.changeBack": "Only the change. {plan} applies again.",
+  "pick.changeBackOlder": "Only the change. The plan before it applies again.",
+
+  // ── the receipts ──
+  "cancel.done": "Cancellation received",
+  "cancel.sent": "We're sending the confirmation to {email}.",
+  "cancel.save": "Save confirmation",
+  "withdraw.done": "Withdrawal received",
+  "withdraw.sent": "We're sending the receipt to {email}.",
+  "withdraw.save": "Save receipt",
+  "row.ends": "Contract ends",
+  "row.declaration": "Declaration",
+  "row.declared": "“I withdraw from this contract.”",
+  "row.kind": "Type",
+  "row.soon": "{kind}, as soon as possible",
+  "row.onDate": "{kind}, on {date}",
+  "row.received": "Received",
+  "row.receivedCancel": "{date}, {time} (German time), by “Cancel\u00a0now”",
+  "row.receivedWithdraw": "{date}, {time} (German time)",
+
+  // What follows, one sentence for each effect the server names.
+  "next.title": "What happens next",
+  "next.asBefore": "Until then everything works as before. Nothing more is charged.",
+  "next.later": "Until then everything works as before and you pay as before. After that nothing more is charged.",
+  "next.projects":
+    "You can still finish projects you have started, until their date. The 3 exports per video are already paid for.",
+  "next.videos": "Finished videos stay for 90 days after the last export.",
+  "next.over": "Your contract has ended. Nothing more is charged.",
+  "next.endsLatest": "Nothing more is charged. Your plan ends on {date} at the latest.",
+  "next.checkReason": "We check your reason and write to you at {email}.",
+  "next.inMail": "Your contract's end date is in the email.",
+  "next.orderOver": "Your order of {date}, {time} (German time) has ended. You paid nothing and owe nothing.",
+  "next.orderOverUnsure":
+    "Your order of {date}, {time} (German time) has ended. You owe nothing. If you paid just now, you get everything back.",
+  "next.anOrderOver": "Your order has ended. You paid nothing and owe nothing.",
+  "next.anOrderOverUnsure":
+    "Your order has ended. You owe nothing. If you paid just now, you get everything back.",
+  "next.none":
+    "We can't find a contract for your account. If you bought with another email address, reply to our email.",
+  "next.refund.one": "Your plan has ended. We refund {amount} ({price} minus {days} day).",
+  "next.refund.other": "Your plan has ended. We refund {amount} ({price} minus {days} days).",
+  "next.refundFull": "Your plan has ended. We refund {price}, the full price.",
+  "next.refundSum": "Your plan has ended. We refund {amount}.",
+  "next.ended": "Your plan has ended.",
+  "next.bank": "Depending on your bank, you will see the money in about 5 to 10 business days.",
+  "next.after": "You can still download finished videos, but new exports no longer work.",
+  "next.check": "We check your withdrawal and write to you at {email}.",
+  "next.changeCheck": "We check your withdrawal and write to you at {email}. Until then {plan} goes on.",
+  "next.changeUndone": "You have withdrawn from your change to {plan}. Your {old} plan goes on.",
+  "next.changeUndoneOnly": "You have withdrawn from your change to {plan}. Your plan goes on.",
+};
+
+export type ContractKey = keyof typeof en;
+export type ContractMessages = Record<ContractKey, string>;
+
+export const de: ContractMessages = {
+  // ── both forms ──
+  contract: "Vertrag",
+  "contract.any": "CleoCuts-Abo, monatlich",
+  "contract.of": "{name}, bestellt am {date}",
+  "contract.change": "Wechsel zu {name}",
+  name: "Name",
+  "name.missing": "Gib deinen Namen ein.",
+  signedInAs: "Angemeldet als {email}",
+  "email.invalid": "Gib eine gültige E-Mail-Adresse ein.",
+  failed:
+    "Das hat nicht geklappt. Deine Angaben sind noch da. Versuch es gleich noch einmal oder schreib an {email}.",
+  tooMany: "Das waren zu viele Versuche hintereinander. Probier es später noch einmal oder schreib an {email}.",
+
+  // ── Vertrag kündigen ──
+  "cancel.title": "Vertrag kündigen",
+  "cancel.kind": "Art der Kündigung",
+  "cancel.ordinary": "Ordentlich",
+  "cancel.extraordinary": "Außerordentlich, aus wichtigem Grund",
+  "cancel.reason": "Grund",
+  "cancel.reasonMissing": "Schreib kurz den Grund dazu.",
+  "cancel.end": "Ende des Vertrags",
+  "cancel.soon": "So bald wie möglich",
+  "cancel.onDate": "An einem Datum",
+  "cancel.date": "Datum",
+  "cancel.dateInvalid": "Wähle ein Datum ab heute.",
+  "cancel.dateTooFar": "Wähle ein Datum bis {date}.",
+  "cancel.email": "E-Mail für die Bestätigung",
+  "cancel.go": "Jetzt kündigen",
+
+  // ── Vertrag widerrufen ──
+  "withdraw.title": "Vertrag widerrufen",
+  "withdraw.say": "Ich widerrufe diesen Vertrag:",
+  "withdraw.email": "E-Mail für die Eingangsbestätigung",
+  "withdraw.go": "Widerruf bestätigen",
+  "withdraw.pickMissing": "Wähl aus, was du widerrufst.",
+  "pick.contract": "Dein Tarif endet sofort. Geld zurück, minus die Tage bis heute.",
+  "pick.contractFull": "Dein Tarif endet sofort. Du bekommst den vollen Preis zurück.",
+  "pick.contractChanged": "Der ganze Vertrag. Geld zurück, minus die Tage bis heute.",
+  "pick.change": "Nur der Wechsel. Dein Tarif {plan} läuft weiter.",
+  "pick.changeBack": "Nur der Wechsel. Dann gilt wieder {plan}.",
+  "pick.changeBackOlder": "Nur der Wechsel. Dann gilt wieder der Tarif davor.",
+
+  // ── the receipts ──
+  "cancel.done": "Kündigung eingegangen",
+  "cancel.sent": "Wir schicken dir die Bestätigung an {email}.",
+  "cancel.save": "Bestätigung speichern",
+  "withdraw.done": "Widerruf eingegangen",
+  "withdraw.sent": "Wir schicken dir die Eingangsbestätigung an {email}.",
+  "withdraw.save": "Eingangsbestätigung speichern",
+  "row.ends": "Vertrag endet",
+  "row.declaration": "Erklärung",
+  "row.declared": "„Ich widerrufe diesen Vertrag.“",
+  "row.kind": "Art",
+  "row.soon": "{kind}, so bald wie möglich",
+  "row.onDate": "{kind}, zum {date}",
+  "row.received": "Eingegangen",
+  "row.receivedCancel": "{date}, {time}\u00a0Uhr, über „Jetzt\u00a0kündigen“",
+  "row.receivedWithdraw": "{date}, {time}\u00a0Uhr",
+
+  // What follows, one sentence for each effect the server names.
+  "next.title": "So geht es weiter",
+  "next.asBefore": "Bis dahin nutzt du alles wie bisher. Es wird nichts mehr abgebucht.",
+  "next.later": "Bis dahin nutzt du alles wie bisher und zahlst wie bisher. Danach wird nichts mehr abgebucht.",
+  "next.projects":
+    "Angefangene Projekte kannst du bis zu ihrem Datum noch fertig machen. Die 3\u00a0Exporte pro Video sind schon bezahlt.",
+  "next.videos": "Fertige Videos bleiben 90\u00a0Tage nach dem letzten Export.",
+  "next.over": "Dein Vertrag ist beendet. Es wird nichts mehr abgebucht.",
+  "next.endsLatest": "Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am {date}.",
+  "next.checkReason": "Wir prüfen deinen Grund und schreiben dir an {email}.",
+  "next.inMail": "Wann dein Vertrag endet, steht in der E-Mail.",
+  "next.orderOver":
+    "Deine Bestellung vom {date}, {time}\u00a0Uhr ist beendet. Du hast nichts bezahlt und schuldest nichts.",
+  "next.orderOverUnsure":
+    "Deine Bestellung vom {date}, {time}\u00a0Uhr ist beendet. Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
+  "next.anOrderOver": "Deine Bestellung ist beendet. Du hast nichts bezahlt und schuldest nichts.",
+  "next.anOrderOverUnsure":
+    "Deine Bestellung ist beendet. Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
+  "next.none":
+    "Zu deinem Konto finden wir keinen Vertrag. Hast du mit einer anderen E-Mail-Adresse gekauft, antworte auf unsere E-Mail.",
+  "next.refund.one": "Dein Tarif ist beendet. Wir erstatten {amount} ({price} minus {days}\u00a0Tag).",
+  "next.refund.other": "Dein Tarif ist beendet. Wir erstatten {amount} ({price} minus {days}\u00a0Tage).",
+  "next.refundFull": "Dein Tarif ist beendet. Wir erstatten {price}, den vollen Preis.",
+  "next.refundSum": "Dein Tarif ist beendet. Wir erstatten {amount}.",
+  "next.ended": "Dein Tarif ist beendet.",
+  "next.bank": "Je nach Bank siehst du das Geld in etwa 5 bis 10\u00a0Werktagen.",
+  "next.after": "Fertige Videos kannst du weiter herunterladen, neue Exporte gehen nicht mehr.",
+  "next.check": "Wir prüfen deinen Widerruf und schreiben dir an {email}.",
+  "next.changeCheck": "Wir prüfen deinen Widerruf und schreiben dir an {email}. Bis dahin läuft {plan} weiter.",
+  "next.changeUndone": "Dein Wechsel zu {plan} ist widerrufen. Dein Tarif {old} läuft weiter.",
+  "next.changeUndoneOnly": "Dein Wechsel zu {plan} ist widerrufen. Dein Tarif läuft weiter.",
+};
+
+export type Say = (key: ContractKey, vars?: Record<string, string | number>) => string;
+
+const sayIn =
+  (messages: ContractMessages): Say =>
+  (key, vars) => {
+    let text = messages[key];
+    if (vars) for (const [name, value] of Object.entries(vars)) text = text.split(`{${name}}`).join(String(value));
+    return text;
+  };
+
+export const SAY: Record<FormLang, Say> = { en: sayIn(en), de: sayIn(de) };
+
+/** These words in the page's language, and which of the two that is. */
+export function useSay(): { say: Say; lang: FormLang } {
+  const lang = formLang(useLang());
+  return { say: SAY[lang], lang };
+}
