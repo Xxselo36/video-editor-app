@@ -44,6 +44,7 @@ describe("every warning the server can send", () => {
     expect(CODES).toEqual([
       "status_error", "spend_cap", "breaker_open", "analyses_failing", "access_config", "groq_key", "backup_stale",
       "spend_high", "anthropic_key", "user_at_limit", "user_near_limit", "identity_lookup_failing", "shadow_refusals", "guard_off",
+      "contract_cases",
     ]);
   });
 
