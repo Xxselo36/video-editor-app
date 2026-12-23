@@ -9,6 +9,7 @@ import { Refusal, refusedWith } from "@/lib/selling/ask";
 import { currentOrder, payAgain } from "@/lib/selling/orders";
 import type { Order } from "@/lib/selling/types";
 import { useSay } from "./messages";
+import { useCameBack } from "./useCameBack";
 
 const FIRST_MINUTE_MS = 60_000;
 const OFTEN_MS = 2_000;
@@ -52,19 +53,6 @@ export function useAsking(on: boolean, hear: (order: Order | null) => void | Pro
       document.removeEventListener("visibilitychange", look);
     };
   }, [on]);
-}
-
-/** The page comes back from the browser's cache as it was left, on the way to
- *  Stripe: with a button that waits. */
-export function useCameBack(then: () => void): void {
-  const back = useEffectEvent(then);
-  useEffect(() => {
-    const shown = (e: PageTransitionEvent) => {
-      if (e.persisted) back();
-    };
-    window.addEventListener("pageshow", shown);
-    return () => window.removeEventListener("pageshow", shown);
-  }, []);
 }
 
 /** "Jetzt bezahlen" and "Zahlung freigeben": to Stripe's page of the order.

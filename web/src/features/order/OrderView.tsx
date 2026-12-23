@@ -18,7 +18,8 @@ import { MessagePage } from "./Message";
 import { OpenOrder } from "./OpenOrder";
 import { OrderForm, type Notice } from "./OrderForm";
 import { rememberPick } from "./plans";
-import { useAsking, useCameBack } from "./useOrder";
+import { useCameBack } from "./useCameBack";
+import { useAsking } from "./useOrder";
 
 /** Every answer of ./look is a new view: empty ticks, a new token. */
 type View = { found: Found; notice?: Notice; nth: number };

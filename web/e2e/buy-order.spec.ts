@@ -294,6 +294,56 @@ test.describe("a click that is no order says why, and keeps the ticks", () => {
   });
 });
 
+test("a page shown again as it was left for Stripe looks how things stand, and no button goes on waiting", TAG, async ({
+  page,
+  stub,
+  context,
+}) => {
+  await stub.selling();
+  // (Browsers in tests keep no pages: the way to Stripe is cut, and the page
+  // is told that it is shown again.)
+  const ways: string[] = [];
+  await page.route(
+    (url) => url.href.startsWith(`${API}/`),
+    async (route) => {
+      if (!route.request().isNavigationRequest()) return route.fallback();
+      ways.push(route.request().url());
+      await route.fulfill({ status: 204 });
+    },
+  );
+  const shownAgain = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+
+  await signedIn(page, { email: testEmail() });
+  await openPage(page, "/pricing/order?plan=pro");
+  await order(page);
+  await expect.poll(() => ways.length).toBe(1);
+  await expect(button(page)).toBeDisabled();
+  await shownAgain();
+  await expect(h1(page)).toHaveText("Bestellt, noch nicht bezahlt");
+  const pay = page.getByRole("button", { name: "Jetzt bezahlen" });
+  await pay.click();
+  await expect.poll(() => ways.length).toBe(2);
+  await expect(pay).toBeDisabled();
+  await shownAgain();
+  await expect(pay).toBeEnabled();
+
+  await signedInCustomer(page, stub, "ending", { id: "ending", plan: "pro" });
+  await page.goto("/app/account/plan");
+  const manage = page.getByRole("button", { name: "Manage subscription" });
+  await manage.click();
+  await expect.poll(() => ways.length).toBe(3);
+  await expect(manage).toBeDisabled();
+  await shownAgain();
+  await expect(manage).toBeEnabled();
+  // The cancellation is taken back there: now another plan can be picked.
+  const portal = await context.newPage();
+  await portal.goto(ways[2]);
+  await portal.getByTestId("stripe-keep").click();
+  await expect(portal.getByTestId("stripe-said")).toBeVisible();
+  await shownAgain();
+  await expect(page.getByRole("link", { name: "Continue with Studio" })).toBeVisible();
+});
+
 test("another plan takes the place of the order that waits", TAG, async ({ page, stub }) => {
   await stub.selling();
   const { id } = await signedInCustomer(page, stub, "open", { plan: "pro" });

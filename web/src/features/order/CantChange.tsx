@@ -9,18 +9,24 @@ import Link from "next/link";
 import { ArrowLeftRight } from "lucide-react";
 import { translate } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
-import { openPortal, useMe } from "@/lib/account";
+import { openPortal, refreshMe, useMe } from "@/lib/account";
 import { ACCOUNT_PATH } from "@/lib/paths";
 import { contractDayShort } from "@/lib/selling/format";
 import type { Blocked } from "@/lib/selling/types";
 import { ActionButton, actionClass, ClickFailed, Message, OTHER, Say } from "./Message";
 import { useSay } from "./messages";
+import { useCameBack } from "./useCameBack";
 
 export function CantChange({ reason }: { reason: Blocked }) {
   const { say, lang } = useSay();
   const contract = useMe().me?.contract;
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
+  // Back from the portal, where it may have been put right.
+  useCameBack(() => {
+    setBusy(false);
+    void refreshMe();
+  });
   const portal = reason === "ending" || reason === "unpaid";
   // The day two of the sentences name: the last one, or the next payment's.
   // Without it (GET /me couldn't be read) the title has to do.
