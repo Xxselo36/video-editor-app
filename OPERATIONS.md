@@ -847,19 +847,19 @@ nutzt, zählt weniger; an einem vollen Tag kommt jede Grenze früher.
 
 | Grenze | Reicht für etwa | Danach | Ansehen | Tun |
 |---|---|---|---|---|
-| Groq, freier Zugang (100 Anfragen am Tag) | höchstens 25 Videos von 10 Minuten am Tag | Analysen warten, dann Abbruch (Minuten zurück) | Actions → **Compare AI models**, `steps`: `limits` | vor dem Verkauf auf „Developer“ umstellen (console.groq.com → Billing) |
+| Groq, freier Zugang (100 Anfragen am Tag) | höchstens 25 Videos von 10 Minuten am Tag | Analysen warten, dann Abbruch (Minuten zurück) | Actions → **Compare AI models**, `steps`: `limits` | vor dem Verkauf auf „Developer“ umstellen (console.groq.com → Settings → Billing) |
 | Ausgabenlimit bei Modal | 35 Kunden je 100 USD im Monat (12 Cent je 10 Minuten) | keine Analyse, kein Export | modal.com/settings/usage | das Dreifache eines erwarteten Monats eintragen |
-| Freies TiB bei Modal | 480 Videos von 10 Minuten im Monat, 20 Kunden | alles läuft weiter, jedes Video kostet 8,6 Cent mehr | dort, „Network Egress“ | nichts: unsere Zahlen enthalten es von Anfang an |
-| Notbremse, `CLEO_BREAKER_USD_PER_DAY` = 100 (ohne Kostenbremse der Tagesdeckel, 25) | 700 Kunden; 500, wenn jeder dreimal exportiert | keine neuen Uploads, für alle | Dashboard → Kosten, `/status` `spend_high` | das Dreifache eines normalen Tages eintragen |
-| Datenbank mit 5 GB | 30.000 Projekte (je 125 KB) | nichts lässt sich mehr speichern | Railway → Postgres → Volume | `CLEO_STORAGE_RULE=on`: reicht so für 1.500 Kunden. Mit `report` füllen 1.000 Kunden sie in sechs Wochen. Sonst Volume vergrößern |
+| Freies TiB bei Modal | 480 Videos von 10 Minuten im Monat, 20 Kunden | alles läuft weiter, jedes Video kostet 8,6 Cent mehr | dort, „Network Egress“ | nichts: unsere Zahlen enthalten es von Anfang an. Ab etwa 120 Kunden Modals Team-Tarif vergleichen (10 TiB frei) |
+| Notbremse, `CLEO_BREAKER_USD_PER_DAY` = 100 (ohne Kostenbremse der Tagesdeckel, 25) | 700 Kunden; 500, wenn jeder dreimal exportiert | keine neuen Uploads, für alle | Dashboard → Kosten, `/status` `spend_high` | das Dreifache eines normalen Tages eintragen, `CLEO_SPEND_ALERT_USD_PER_DAY` auf die Hälfte davon |
+| Datenbank mit 5 GB | 30.000 Projekte (je 125 KB) | nichts lässt sich mehr speichern | Railway → Postgres → Volume | `CLEO_STORAGE_RULE=on`: reicht so für 1.200 Kunden. Mit `report` füllen 1.000 Kunden sie in gut fünf Wochen. Danach Volume vergrößern |
 | Groq „Developer“ | 130 Videos von 10 Minuten in der Stunde, 1.100 bis 1.600 Kunden | Analysen warten länger | Railway-Log `[groq] audio budget` | Wochen vorher bei Groq mehr beantragen, dann `CLEO_GROQ_ASH_BUDGET` auf 80 % davon |
-| Plätze auf Modal: 20 Analysen, 40 Exporte zugleich | in der Stunde 440 Analysen und 1.800 Exporte von 10 Minuten | je 200 warten, dann „Unsere Server sind gerade ausgelastet“ | Actions → **Ops inspect**, „task queue now“ | `CLEO_MAX_RUNNING_INGEST`, `CLEO_MAX_RUNNING_RENDER`; Modal erlaubt 250 zugleich |
+| Plätze auf Modal: 20 Analysen, 40 Exporte zugleich | in der Stunde 440 Analysen und 1.800 Exporte von 10 Minuten (gerechnet, nicht ausprobiert) | je 200 warten, dann „Unsere Server sind gerade ausgelastet“ | Actions → **Ops inspect**, „task queue now“ | `CLEO_MAX_RUNNING_INGEST`, `CLEO_MAX_RUNNING_RENDER`; Modal erlaubt 250 zugleich |
 | Unser Server | mehrere Tausend Kunden. Nur die Vorschau von 50/60-fps-Videos rechnet er selbst: 3 bis 4 Leute, die solche gleichzeitig schneiden | die Vorschau kommt später, gespeichert ist alles | Railway → Metrics | `CLEO_REBUILD_WORKERS` (2) erhöhen, wenn Kerne frei sind |
 
 Vor dem Verkauf außerdem: Vercel auf „Pro“ (der freie Tarif erlaubt kein
 Geschäft), Resend auf „Pro“ (frei: 100 Mails am Tag, und ohne Vertragsmail
-startet kein Tarif), Guthaben und Monatslimit bei Anthropic (2 Cent je 10
-Minuten).
+startet kein Tarif), bei Anthropic automatisches Aufladen an und kein
+niedriges Monatslimit (2 Cent je 10 Minuten).
 
 ## KI-Modell wechseln (Kosten, Abkündigung)
 
