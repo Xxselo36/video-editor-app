@@ -109,6 +109,9 @@ export type Contract = {
     starts_at: string | null;
     minutes: number;
   } | null;
+  /** A change of plan has begun, also if it was withdrawn again: the days
+   *  belong to two plans, and the owner looks at a withdrawal of all of it. */
+  changed: boolean;
   /** A withdrawal has arrived and the owner looks at it: of a change
    *  (`order_id`), or of the whole contract. `ends`: the contract only ends
    *  because of it, nobody has cancelled. */

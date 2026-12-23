@@ -213,7 +213,7 @@ test.describe("withdrawing, signed in", () => {
     await expect(change).not.toBeChecked();
     await expect(whole).not.toBeChecked();
     await expect(form).toContainText("Nur der Wechsel. Dann gilt wieder Pro.");
-    await expect(form).toContainText("Der ganze Vertrag. Geld zurück, minus die Tage bis heute.");
+    await expect(form).toContainText("Der ganze Vertrag endet. Geld zurück, minus die Tage bis heute.");
     await go(page, "Widerruf bestätigen").click();
     await expect(form.getByText("Wähl aus, was du widerrufst.")).toBeVisible();
     await expect(change).toBeFocused();

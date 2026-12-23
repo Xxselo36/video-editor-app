@@ -25,6 +25,7 @@ const contract = (over: Partial<Contract>): Contract => ({
   name: "Lena Beispiel",
   email: "lena@example.com",
   change: null,
+  changed: false,
   withdrawal: null,
   withdraw: [until(PRO, "2026-12-29")],
   documents: [PRO],
@@ -183,16 +184,26 @@ describe("what can be withdrawn", () => {
     ]);
   });
 
+  it("a change taken back before it began: the contract ends at once, as if there had been none", () => {
+    const c = contract({ documents: [STARTER, PRO] });
+    expect(means(me({ contract: c }))).toEqual([["o_pro", "Dein Tarif endet sofort. Geld zurück, minus die Tage bis heute."]]);
+    // One that had begun: its days are in both plans, so we look at it.
+    expect(means(me({ contract: { ...c, changed: true } }), "en")).toEqual([
+      ["o_pro", "The whole contract ends. Money back, minus the days until today."],
+    ]);
+  });
+
   it("a bigger plan that runs: the one before comes back, and the whole contract has days in both", () => {
     const c = contract({
       plan_name: "Studio",
       plan_order_id: STUDIO.order_id,
+      changed: true,
       withdraw: [until(STUDIO, "2027-01-07"), until(PRO, "2026-12-29")],
       documents: [STUDIO, PRO],
     });
     expect(means(me({ contract: c }))).toEqual([
       ["o_studio", "Nur der Wechsel. Dann gilt wieder Pro."],
-      ["o_pro", "Der ganze Vertrag. Geld zurück, minus die Tage bis heute."],
+      ["o_pro", "Der ganze Vertrag endet. Geld zurück, minus die Tage bis heute."],
     ]);
   });
 

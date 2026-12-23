@@ -62,7 +62,7 @@ def test_a_customer(client, shop, add_contract, clock, me):
         "active_at": "2026-12-15T09:12:00Z",
         "next_payment_at": "2027-01-15T09:12:00Z", "ends_at": None,
         "name": "Lena Beispiel", "email": "user.a@example.com",
-        "change": None, "withdrawal": None,
+        "change": None, "changed": False, "withdrawal": None,
         "withdraw": [{"order_id": c["order_id"], "label": label,
                       "until": "2026-12-29"}],
         "documents": [{"order_id": c["order_id"], "label": label,
@@ -216,6 +216,28 @@ def test_the_order_of_the_plan_it_has(shop, add_contract, add_order, clock,
             contracts.order_move(o["id"], "open", "closed", paid_at=clock.now,
                                  end_reason="withdrawn")
     assert me()["contract"]["plan_order_id"] == ids[plan_of]
+
+
+@pytest.mark.parametrize("way,changed", [
+    ("open", False), ("booked", False), ("taken back", False), ("paid", True),
+    ("done", True), ("withdrawn", True)])
+def test_whether_a_change_has_begun(shop, add_contract, add_order, clock, me,
+                                    way, changed):
+    """Withdrawing the whole contract ends it at once, unless its days
+    belong to two plans: the same rule as a withdrawal's (declarations)."""
+    c = add_contract("user_a", "pro", at=clock.now)
+    clock.forward(60)
+    o = add_order("user_a", "studio", kind="upgrade", from_plan="pro",
+                  subscription_id=c["subscription_id"])
+    if way in ("booked", "paid", "done"):
+        contracts.order_move(o["id"], "open", way)
+    elif way == "taken back":
+        contracts.order_move(o["id"], "open", "closed",
+                             end_reason="withdrawn")
+    elif way == "withdrawn":
+        contracts.order_move(o["id"], "open", "closed", active_at=clock.now,
+                             end_reason="withdrawn")
+    assert me()["contract"]["changed"] is changed
 
 
 def test_new_minutes_of_the_beta(client, shop, add_contract, fake_clerk,

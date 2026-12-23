@@ -458,6 +458,19 @@ def test_a_contract_withdrawn_after_a_change(lena):
 # ── what the account says of it ──────────────────────────────────────
 
 
+def test_after_a_change_that_never_began_all_of_it_ends_at_once(lena):
+    """A smaller plan was booked and taken back: the days belong to one plan,
+    so nobody has to look at the withdrawal of the contract."""
+    order = lena.buy()
+    lena.clock.set(at(18))
+    down = lena.change("starter")["order"]["id"]
+    assert lena.me()["contract"]["changed"] is False
+    assert lena.say("withdraw", order=down)["code"] == "change_undone"
+    assert lena.me()["contract"]["changed"] is False
+    assert lena.say("withdraw", order=order)["code"] == "refund"
+    assert lena.plan() is None and lena.cases() == []
+
+
 def test_a_withdrawn_change_is_being_checked(lena):
     """The plan goes on, and the account names the withdrawal until the
     owner has answered. What is withdrawn isn't offered again."""
