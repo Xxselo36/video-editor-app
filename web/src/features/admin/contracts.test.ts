@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as account from "@/lib/account";
 import { act, caseNow, deleteAccount, enterDeclaration, getCases, giveExport, giveMinutes, setSale } from "./contracts";
-import { CASE_ACTIONS, NEEDS, SALE_MISSING } from "./types";
+import { CASE_ACTIONS, NEEDS, SALE_HINTS, SALE_MISSING } from "./types";
 
 let sent: { path: string; method: string; body: unknown }[] = [];
 
@@ -92,6 +92,10 @@ describe("the server's words", () => {
 
   it("everything the sale can still lack", () => {
     expect(strings(/^SALE_MISSING = \(([\s\S]*?)\)$/m.exec(source("orders.py"))?.[1])).toEqual([...SALE_MISSING]);
+  });
+
+  it("everything that is worth doing beside it", () => {
+    expect(strings(/^SALE_HINTS = \(([\s\S]*?)\)$/m.exec(source("orders.py"))?.[1])).toEqual([...SALE_HINTS]);
   });
 
   it("every button", () => {

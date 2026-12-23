@@ -98,6 +98,11 @@ function Card({ sale }: { sale: NonNullable<Overview["sale"]> }) {
               ))}
             </ul>
           )}
+          {view.hints.map((hint) => (
+            <p key={hint} className={f.hint} data-testid="admin-sale-hint">
+              {hint}
+            </p>
+          ))}
         </div>
         {does && (
           <div className={f.acts}>

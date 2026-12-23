@@ -52,12 +52,15 @@ export const getFailures = async (signal: AbortSignal) =>
   // (The single failures aren't shown: the groups count all of them.)
   dated<Failures>(await ask("/admin/jobs?view=failed&limit=1", { signal }), "groups_24h");
 
-export type UsersQuery = { filter: UserFilter; limit: number };
+/** `q`: what the owner looks for, as he typed it. */
+export type UsersQuery = { filter: UserFilter; limit: number; q?: string };
 /** The most rows one answer holds (backend USERS_MAX_LIMIT). */
 export const USERS_MAX = 500;
 
-export const getUsers = async ({ filter, limit }: UsersQuery, signal: AbortSignal) =>
-  dated<Users>(await ask(`/admin/users?access=${filter}&limit=${limit}&tz_offset_min=${tz()}`, { signal }), "users");
+export const getUsers = async ({ filter, limit, q }: UsersQuery, signal: AbortSignal) => {
+  const which = `access=${filter}&limit=${limit}&tz_offset_min=${tz()}`;
+  return dated<Users>(await (q ? ask(`/admin/users/search?${which}`, { ...post({ q }), signal }) : ask(`/admin/users?${which}`, { signal })), "users");
+};
 
 /** Approve addresses: what became of each, in their order. */
 export async function approve(emails: string[]): Promise<ApproveResult[]> {

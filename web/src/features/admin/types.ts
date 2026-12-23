@@ -83,9 +83,15 @@ export type Sale = {
   /** He has started it: with something missing it stands still. */
   started: boolean;
   missing: SaleMissing[];
+  /** Worth doing, and nothing waits for it. */
+  hints?: SaleHint[];
   /** Since when it is open or paused. */
   since: string | null;
 };
+/** mail_read: the mail service's key may only send, so nobody hears of a
+ *  contract that came back. */
+export const SALE_HINTS = ["mail_read"] as const;
+export type SaleHint = (typeof SALE_HINTS)[number];
 /** Ours first, then what only a person can do at Stripe (stripe_managed:
  *  Managed Payments isn't switched on; stripe_terms: the address of the terms
  *  is missing there; stripe_account: Stripe hasn't activated the account;
@@ -199,6 +205,8 @@ export type UserRow = {
     limited_until?: string | number | null;
   };
   jobs: { total: number | null; running: number | null; failed_7d: number | null };
+  /** In a search only: who bought with it, null without an order. */
+  buyer?: Buyer | null;
 };
 export type UserFilter = "all" | "plan" | "beta" | "none";
 export type Users = {
@@ -207,6 +215,7 @@ export type Users = {
   users: UserRow[];
   /** Accounts the filter matches. */
   total: number;
+  /** Of all of them; in a search, of those it finds. */
   counts: Record<UserFilter | "owner", number>;
 };
 
@@ -223,6 +232,7 @@ export const NEEDS = [
   "late",
   "after_change",
   "several",
+  "similar",
   "no_contract",
   "extraordinary",
   "change_withdrawn",
@@ -247,9 +257,10 @@ export type Need = (typeof NEEDS)[number];
  *    withdraw_now  the whole contract is withdrawn after all, money back
  *    end_now       it ends today, with as much money back as named
  *    undo_change   the old plan holds again
+ *    assign        it is about this contract, from the day it arrived
  *    retry         what failed, once more
  *    dismiss       seen, nothing more to do */
-export const CASE_ACTIONS = ["withdraw_now", "end_now", "undo_change", "retry", "dismiss"] as const;
+export const CASE_ACTIONS = ["withdraw_now", "end_now", "undo_change", "assign", "retry", "dismiss"] as const;
 export type CaseAction = (typeof CASE_ACTIONS)[number];
 
 /** Whose contract it is. */
@@ -308,7 +319,8 @@ export type Case = {
   proposal: Proposal | null;
   /** None once it is dealt with. */
   actions: CaseAction[];
-  /** Which contracts withdraw_now can be about, and what each comes to. */
+  /** Which contracts withdraw_now can be about, and what each comes to; or
+   *  assign (without an amount). */
   orders: { order_id: string; label: string; user_id: string; buyer: Buyer | null; proposal: Proposal | null }[];
   handled_at: string | null;
   /** The id of the owner's account, or "system". */
