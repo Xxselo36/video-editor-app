@@ -8,7 +8,7 @@ works again for a while; then the books have to be right:
   Stripe belongs to a contract that grants its plan;
 - nothing hangs: no order, declaration, refund or mail waits for ever.
 
-CLEO_WALKS=2000 walks more of them.
+CLEO_WALKS=2000 walks more of them, CLEO_WALKS_FROM=2000 others.
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from fakes import post_event
 from test_selling_flow import ADMIN, MAIL, Customer, at
 
 WALKS = int(os.environ.get("CLEO_WALKS", "40"))
+FROM = int(os.environ.get("CLEO_WALKS_FROM", "0"))
 PLANS = ("starter", "pro", "studio")
 STRIPE_CALLS = ("POST /v1/subscriptions", "POST /v1/refunds", "/expire",
                 "POST /v1/checkout/sessions", "/void", "GET /v1/invoices",
@@ -245,7 +246,7 @@ def check(walk):
     assert len(texts) <= len([o for o in orders if o["kind"] == "new"])
 
 
-@pytest.mark.parametrize("seed", range(WALKS))
+@pytest.mark.parametrize("seed", range(FROM, FROM + WALKS))
 def test_walk(client, shop, clock, bearer, fake_clerk, monkeypatch, capsys,
               seed):
     clock.set(at(15))

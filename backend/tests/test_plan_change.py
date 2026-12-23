@@ -959,6 +959,26 @@ def test_smaller_elsewhere(lena, client, clock):
     assert plan() == "starter" and lena.order["state"] == "done"
 
 
+@pytest.mark.parametrize("wrong", [500, 400, 0, 429])
+def test_taking_back_a_smaller_plan_survives_stripe(lena, clock, wrong):
+    """Stripe keeps an error with the key for a day, a 500 too: the next
+    try needs another one, or the smaller plan would start after all."""
+    lena.at(7)
+    click("starter")
+    order = lena.order["id"]
+    if wrong:
+        lena.stripe.fail("POST /v1/subscriptions", wrong)
+    else:
+        lena.stripe.lose("POST /v1/subscriptions")
+    with pytest.raises(billing.BillingProviderError):
+        plan_change.undo_booked(order)
+    assert contracts.order_get(order)["state"] == "booked"
+    clock.forward(60)
+    assert plan_change.undo_booked(order)
+    assert contracts.order_get(order)["end_reason"] == "withdrawn"
+    assert lena.price == PRICES["pro"]
+
+
 def test_a_price_nobody_knows(lena, clock):
     """Nothing is granted for it, and it stands on the list once."""
     lena.at(7)

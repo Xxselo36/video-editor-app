@@ -774,7 +774,9 @@ def undo_booked(order_id: str) -> bool:
                     key=billing.request_key("change-back", order_id,
                                             order["tries"] + 1))
             except BillingProviderError as e:
-                if not e.outage:
+                if e.status not in (0, 409, 429):
+                    # That answer stays with the key for a day, a 500 too
+                    # (docs.stripe.com/api/idempotent_requests).
                     contracts.order_note(order_id, tries=order["tries"] + 1)
                 raise
             billing.store_subscription(sub, order["user_id"], started)
