@@ -574,10 +574,10 @@ def test_list_on_sqlite_scans_the_table_once(client, auth_on, bearer,
         scans = []
         real = st._rows
 
-        def rows(*drop):
+        def counted(*drop):
             scans.append(1)
             return real(*drop)
-        monkeypatch.setattr(st, "_rows", rows)
+        monkeypatch.setattr(st, "_rows", counted)
         monkeypatch.setattr(M, "_LIST_LIMIT", 2)
         rows = client.get("/jobs", headers=bearer()).json()
         assert [r["filename"] for r in rows] == \

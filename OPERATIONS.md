@@ -847,7 +847,7 @@ nutzt, zählt weniger; an einem vollen Tag kommt jede Grenze früher.
 
 | Grenze | Reicht für etwa | Danach | Ansehen | Tun |
 |---|---|---|---|---|
-| Groq, freier Zugang (100 Anfragen am Tag) | höchstens 25 Videos von 10 Minuten am Tag | Analysen warten | Actions → **Compare AI models**, `steps`: `limits` | vor dem Verkauf auf „Developer“ umstellen (console.groq.com → Billing) |
+| Groq, freier Zugang (100 Anfragen am Tag) | höchstens 25 Videos von 10 Minuten am Tag | Analysen warten, dann Abbruch (Minuten zurück) | Actions → **Compare AI models**, `steps`: `limits` | vor dem Verkauf auf „Developer“ umstellen (console.groq.com → Billing) |
 | Ausgabenlimit bei Modal | 35 Kunden je 100 USD im Monat (12 Cent je 10 Minuten) | keine Analyse, kein Export | modal.com/settings/usage | das Dreifache eines erwarteten Monats eintragen |
 | Freies TiB bei Modal | 480 Videos von 10 Minuten im Monat, 20 Kunden | alles läuft weiter, jedes Video kostet 8,6 Cent mehr | dort, „Network Egress“ | nichts: unsere Zahlen enthalten es von Anfang an |
 | Notbremse, `CLEO_BREAKER_USD_PER_DAY` = 100 (ohne Kostenbremse der Tagesdeckel, 25) | 700 Kunden; 500, wenn jeder dreimal exportiert | keine neuen Uploads, für alle | Dashboard → Kosten, `/status` `spend_high` | das Dreifache eines normalen Tages eintragen |
