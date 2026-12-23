@@ -6,8 +6,8 @@
  * Both open for anybody, signed in or not, while the server sells; without
  * plans there is no such page, and while only testers can buy nobody else
  * finds one (lib/account useForSale). A sign-in or a GET /me that doesn't come
- * only leaves the fields empty: after PATIENCE_MS the form is there all the
- * same.
+ * only leaves the fields empty: once it is late (lib/selling/waysOut) the form
+ * is there all the same.
  * Where the build itself says that plans are sold, it is there even when
  * the server can't be asked: a contract must always be easy to end.
  *
@@ -15,7 +15,7 @@
  * another tab, say) it begins anew.
  */
 import { notFound } from "next/navigation";
-import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/components/ui/cx";
 import { EMPTY_TINT } from "@/components/EmptyState";
 import { RouteLang, useLang, useT } from "@/i18n";
@@ -30,10 +30,9 @@ import {
 } from "@/lib/account";
 import { getAuthState } from "@/lib/auth";
 import { deEn, type DeEn } from "@/lib/i18n/deEn";
+import { useLate } from "@/lib/selling/waysOut";
 import { BarePage } from "./frame";
 import s from "./contract.module.css";
-
-const PATIENCE_MS = 4_000;
 
 const never = () => () => {};
 const askedLang = (): DeEn | null => {
@@ -56,18 +55,14 @@ function useFormGate(): Gate {
   const failed = useBillingLoadFailed();
   const auth = useAuthState();
   const { me, status } = useMe();
-  const [patient, setPatient] = useState(true);
+  const late = useLate();
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const id = setTimeout(() => setPatient(false), PATIENCE_MS);
-    return () => clearTimeout(id);
-  }, []);
 
   if (forSale === false) notFound();
-  const sells = forSale ?? (BILLING_COPY && (failed || !patient));
+  const sells = forSale ?? (BILLING_COPY && (failed || late));
   const known = auth.signedIn ? me !== null || status === "error" : auth.loaded || auth.failed;
   // Once there, a form stays: something may be typed in it.
-  if (!open && sells && (known || !patient)) setOpen(true);
+  if (!open && sells && (known || late)) setOpen(true);
   // (Only the account knows whether it is a tester's.)
   return open ? "open" : failed || (forSale === null && status === "error") ? "unreachable" : "wait";
 }
