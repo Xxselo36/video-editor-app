@@ -9,7 +9,8 @@ import time
 
 import pytest
 
-from backend import accounts, billing, contracts, db, pg, refunds
+from backend import (accounts, billing, contract_loop, contracts, db, pg,
+                     refunds)
 from conftest import PRICES, add_sub
 from fakes import deliver, open_order, post_event
 
@@ -489,13 +490,25 @@ def test_a_change_falls_away_with_its_contract(shop, add_contract):
     assert contracts.last_undone("user_a") is None
 
 
-def test_paid_but_over_before_it_started(shop, add_contract):
+@pytest.mark.parametrize("reason", ["stripe", "cancelled", "owner",
+                                    "account_deleted"])
+def test_paid_but_over_before_it_started(shop, add_contract, reason):
     """Nobody stays between two chairs: the order is closed (they can order
-    again), and the owner sees that money came in for nothing."""
+    again), and the money that came in for nothing goes back by itself."""
     row = add_contract(notice=False)
-    end(row["subscription_id"], "stripe")
+    contracts.case_add("not_unlocked", key=row["order_id"],
+                       order_id=row["order_id"])
+    end(row["subscription_id"], reason)
     assert contracts.order_pending("user_a") is None
-    assert [c["needs"] for c in contracts.cases()] == ["not_unlocked"]
+    contract_loop.run_once()
+    got = contracts.order_get(row["order_id"])
+    assert (got["end_reason"], got["session_over"]) == ("not_started", True)
+    assert [r["amount"] for r in shop.stripe.refunds.values()] == [2999]
+    sub = shop.stripe.subs[row["subscription_id"]]
+    assert sub["status"] == "canceled"
+    assert contracts.cases() == []
+    contract_loop.run_once()
+    assert len(shop.stripe.refunds) == 1
 
 
 @pytest.mark.parametrize("reason,why", [("stripe", "contract_over"),
@@ -521,9 +534,13 @@ def test_a_change_that_was_paid_but_not_started(shop, add_contract):
     up = open_order(kind="upgrade", plan="studio", state="paid",
                     subscription_id=row["subscription_id"])
     end(row["subscription_id"], "stripe")
-    assert contracts.order_get(up["id"])["end_reason"] == "contract_over"
-    assert [(c["needs"], c["order_id"]) for c in contracts.cases()] == [
-        ("not_unlocked", up["id"])]
+    got = contracts.order_get(up["id"])
+    assert got["end_reason"] == "not_started" and not got["session_over"]
+    # Both are the loop's now: its money goes back, and of the contract that
+    # is over no invoice stays open (orders.nothing_to_pay).
+    assert {o["id"] for o in contracts.orders_due(time.time())} == {
+        up["id"], row["order_id"]}
+    assert contracts.cases() == []
 
 
 def test_grant_refuses_a_contract_that_is_over(shop, add_contract):

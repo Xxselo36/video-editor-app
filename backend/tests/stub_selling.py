@@ -636,6 +636,18 @@ class Selling:
         with self.lock:
             self.stripe.renew(sub_id)
 
+    def _case_invoice_open(self) -> None:
+        """Stripe gave up charging a renewal and ended the subscription, but
+        won't withdraw its invoice."""
+        sub_id = self._running(self._lena("invoice_open"), "pro",
+                               at=self._a_month_ago(21))["subscription_id"]
+        with self.lock:
+            open_one = self.stripe.renew(sub_id, paid=False)["id"]
+            self.stripe.give_up(sub_id)
+        self.hear()
+        with self._while(self.stripe, _refuse={f"{open_one}/void": 400}):
+            orders.nothing_to_pay(contracts.contract_get(sub_id)["order_id"])
+
     def _case_guard_stopped(self) -> None:
         user = self._lena("guard_stopped")
         self._running(user, "studio", 10)

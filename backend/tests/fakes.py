@@ -853,7 +853,8 @@ class FakeStripe:
 
     def _settle_invoice(self, inv: dict) -> None:
         """Paid: by a payment intent of its own."""
-        inv.update(status="paid", amount_paid=inv["total"])
+        inv.update(status="paid", amount_paid=inv["total"],
+                   status_transitions={"paid_at": int(time.time())})
         self.payments[f"pi_{inv['id']}"] = inv["id"]
         sub_id = inv["parent"]["subscription_details"]["subscription"]
         line = inv["lines"]["data"][-1]

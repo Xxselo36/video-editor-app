@@ -4,6 +4,8 @@ three mails" with decisions.md 2.1).
     order_received   at the click, for the payment page
     contract         after the payment, before the plan starts
     plan_change      the same for a change of plan
+    not_started      paid for a week, and none of those two got out: the
+                     money goes back
     cancellation     a cancellation arrived
     withdrawal       a withdrawal arrived ("eingegangen", never
                      "bestätigt")
@@ -145,6 +147,34 @@ def plan_change(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
         f"{lead}Seit heute hast du CleoCuts {name}.", order, contract)
 
 
+def not_started(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
+    """Nothing started for a week, because the contract didn't get out: it is
+    over, and all that was paid for it comes back (orders.GIVE_BACK_S)."""
+    T = contract_texts
+    first = quoted((contract.get("buyer_name") or "").split(" ")[0])
+    name, new = T.PLAN_NAMES[order["plan"]], order["kind"] == "new"
+    at, back = T.german_moment(order["ordered_at"]), T.eur(
+        order["paid_amount"] or 0)
+    what = (f"dein Tarif {name}" if new else f"dein Wechsel zu {name}")
+    return _mail(
+        f"{what[0].upper()}{what[1:]} konnte nicht starten, du bekommst "
+        "dein Geld zurück", [
+            ("p", f"Hallo {first}," if first else "Hallo,"),
+            ("p", f"{what} vom {at} ist bezahlt, konnte aber nicht starten: "
+                  "Die E-Mail mit deinem Vertrag ging eine Woche lang nicht "
+                  "raus, und ohne sie fangen wir nicht an."),
+            ("p", "Deshalb haben wir den Vertrag beendet. Es wird nichts mehr "
+                  "abgebucht." if new else
+                  "Deshalb haben wir den Wechsel zurückgenommen. Dein Tarif "
+                  f"{T.PLAN_NAMES.get(order['from_plan'], '')} läuft weiter "
+                  "wie bisher."),
+            ("p", f"Wir erstatten {back}, alles, was du dafür bezahlt hast, "
+                  "auf das Zahlungsmittel, mit dem du bezahlt hast. "
+                  + _SAYS["de"]["bank"]),
+            ("p", "Willst du es noch einmal versuchen? Schau vorher nach, ob "
+                  "die E-Mail-Adresse in deinem Konto stimmt."), *_signed()])
+
+
 # ── the two receipts ─────────────────────────────────────────────────
 # German and English, sentence by sentence. ui-plan.md "The three mails" and
 # "Cancel and withdraw", decisions.md 2.1 and L3; what they don't cover
@@ -183,6 +213,11 @@ _SAYS: dict[str, dict[str, str]] = {
         "ends_later": "Dein Vertrag endet am {end}. Bis dahin nutzt du alles "
                       "wie bisher und zahlst wie bisher. Danach wird nichts "
                       "mehr abgebucht.",
+        "ends_waiting": "Dein Vertrag endet am {end}. Es wird nichts mehr "
+                        "abgebucht. Dein Tarif läuft noch nicht, weil die "
+                        "E-Mail mit deinem Vertrag noch nicht raus ist. Startet "
+                        "er bis zum {by} nicht, bekommst du alles zurück, was "
+                        "du bezahlt hast.",
         "ends_unpaid": "Dein Vertrag ist beendet. Die letzte Zahlung hat "
                        "nicht geklappt, du musst sie nicht mehr nachholen. "
                        "Es wird nichts mehr abgebucht. Hast du sie gerade "
@@ -308,6 +343,10 @@ _SAYS: dict[str, dict[str, str]] = {
         "ends_later": "Your contract ends on {end}. Until then everything "
                       "works as before and you pay as before. After that "
                       "nothing more is charged.",
+        "ends_waiting": "Your contract ends on {end}. Nothing more is "
+                        "charged. Your plan isn't running yet because the "
+                        "email with your contract isn't out. If it doesn't "
+                        "start by {by}, you get back everything you paid.",
         "ends_unpaid": "Your contract has ended. The last payment didn't go "
                        "through and you no longer have to make it. Nothing "
                        "more is charged. If you have only just made it, you "
@@ -582,6 +621,8 @@ def cancellation(decl: dict[str, Any], order: dict[str, Any] | None,
         out = [say("ends_open", end=end), say("open_month")]
     elif effect == "ends_latest":
         out = [say("ends_latest", end=end)]
+    elif numbers.get("start_by") and not numbers.get("later"):
+        out = [say("ends_waiting", end=end, by=say.day(numbers["start_by"]))]
     else:
         out = [say("ends_later" if numbers.get("later") else "ends",
                    end=end)]
@@ -720,6 +761,7 @@ _NEEDS = {
     "guard_stopped": "Kunde mit Tarif wurde von der Kostenbremse angehalten",
     "outside_change": "Tarifwechsel, der nicht über unsere Seite lief",
     "charged_after_end": "Abgebucht, obwohl gekündigt war",
+    "invoice_open": "Rechnung eines beendeten Vertrags ist noch offen",
     "portal_open": "Einstellungen im Stripe-Portal stimmen nicht",
     "price_wrong": "Preis bei Stripe stimmt nicht",
     "stripe_broken": "Bei Stripe klappt etwas nicht mehr",

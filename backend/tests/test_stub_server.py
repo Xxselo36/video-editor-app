@@ -1010,14 +1010,15 @@ def test_a_case_of_every_kind(sells, client):
         **dict.fromkeys(("signed_out", "late", "after_change", "several", "no_contract"),
                         "withdraw_now"),
         **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost"), "end_now"),
-        **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"),
-                        "retry"), "change_withdrawn": "undo_change"}
+        **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked",
+                         "invoice_open"), "retry"), "change_withdrawn": "undo_change"}
     several = next(r for r in rows if r["needs"] == "several")
     assert len({o["user_id"] for o in several["orders"]}) == 2
     assert _sell(sells, cases=["late", "price_wrong"])["cases"] == {
         k: cases[k] for k in ("late", "price_wrong")}
     # Everything works again: what failed goes through at the second try.
-    for kind in ("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"):
+    for kind in ("refund_failed", "stripe_failed", "mail_failed", "not_unlocked",
+                 "invoice_open"):
         r = client.post("/admin/contracts/act", headers=owner,
                         json={"id": cases[kind], "action": "retry"})
         assert r.status_code == 200 and r.json()["handled_at"], (kind, r.text)

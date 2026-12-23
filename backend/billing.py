@@ -672,6 +672,7 @@ class InvoiceFacts:
     amount: int | None          # the month's price in cents
     amount_paid: int
     currency: str
+    paid_at: float | None = None
 
 
 def invoice_facts(inv: dict[str, Any]) -> InvoiceFacts:
@@ -689,7 +690,9 @@ def invoice_facts(inv: dict[str, Any]) -> InvoiceFacts:
         plan=plan_for_price(price) if price else None,
         amount=amount if isinstance(amount, int) else None,
         amount_paid=int(inv.get("amount_paid") or 0),
-        currency=str(inv.get("currency") or "").upper())
+        currency=str(inv.get("currency") or "").upper(),
+        paid_at=accounts.parse_ts((inv.get("status_transitions") or {}
+                                   ).get("paid_at")))
 
 
 def _period_invoice(inv: dict[str, Any]) -> bool:
@@ -734,7 +737,8 @@ def _month_tx(conn: Any, sub_id: str, facts: InvoiceFacts) -> str | None:
     numbers. The id of that case, else None."""
     moved = contracts.paid_month_tx(
         conn, sub_id, reason=facts.reason, start=facts.start, end=facts.end,
-        plan=facts.plan, price_id=facts.price_id, amount=facts.amount)
+        plan=facts.plan, price_id=facts.price_id, amount=facts.amount,
+        paid_at=facts.paid_at)
     if moved != "after_end":
         return None
     contract = contracts.contract_get(sub_id, conn) or {}
@@ -1160,6 +1164,15 @@ def session_expire(session_id: str, key: str) -> dict[str, Any]:
         {}, key=key)
 
 
+def invoices_of(sub_id: str, status: str | None = None
+                ) -> list[dict[str, Any]]:
+    """A subscription's invoices, newest first, of one status or of any
+    (docs.stripe.com/api/invoices/list)."""
+    resp = _stripe_request("GET", "/v1/invoices", {
+        "subscription": sub_id, "status": status, "limit": 100})
+    return [i for i in resp.get("data") or [] if isinstance(i, dict)]
+
+
 def void_invoice(invoice_id: str, key: str) -> dict[str, Any]:
     """Withdraw an open invoice, so that it is never collected: a change of
     plan that isn't wanted any more (this drops the pending update too), a
@@ -1167,6 +1180,51 @@ def void_invoice(invoice_id: str, key: str) -> dict[str, Any]:
     return _stripe_request(
         "POST", f"/v1/invoices/{urllib.parse.quote(invoice_id, safe='')}/void",
         {}, key=key)
+
+
+# What can still be paid, and voided (docs.stripe.com/invoicing/overview). A
+# draft can be neither: nobody has a page to pay it on.
+PAYABLE = ("open", "uncollectible")
+
+
+def void_open(sub_id: str, own_id: str, attempt: int = 1) -> list[str]:
+    """A subscription is over, but what it still had to bill can be paid on:
+    Stripe only stops collecting it (docs.stripe.com/billing/subscriptions/
+    cancel), and the page in its mails goes on taking money for a month
+    nobody gets. Voids all of it; the invoices Stripe keeps open all the
+    same (whether Managed Payments lets us, its documents don't say).
+    Raises BillingProviderError while Stripe doesn't answer."""
+    left = []
+    for inv in invoices_of(sub_id):
+        if inv.get("status") not in PAYABLE:
+            continue
+        inv_id = _obj_id(inv)
+        try:
+            void_invoice(inv_id, request_key("void", f"{own_id}-{inv_id}",
+                                             attempt))
+        except BillingProviderError as e:
+            if e.outage:
+                raise
+            if fetch_invoice(inv_id).get("status") in PAYABLE:
+                left.append(inv_id)     # (else: just paid, or void by now)
+    return left
+
+
+def paid_after_end(sub_id: str) -> None:
+    """What was paid on an ended contract's invoices after its end, or for a
+    month beyond it, goes back (_month_tx): also when the event about it got
+    lost. What is on its way back already stays as it is."""
+    contract = contracts.contract_get(sub_id)
+    if contract is None:
+        return
+    back = {r["invoice_id"] for o in contracts.orders_of(contract["user_id"])
+            if o["subscription_id"] == sub_id
+            for r in contracts.refunds_of(o["id"])}
+    for inv in invoices_of(sub_id, "paid"):
+        facts = invoice_facts(inv)
+        if facts.id not in back:
+            _give_back(accounts._tx(
+                lambda conn, f=facts: _month_tx(conn, sub_id, f)))
 
 
 @dataclass(frozen=True)

@@ -1531,7 +1531,9 @@ def renewals(ent: Entitlement, now: float | None = None) -> dict[str, float]:
     """When new minutes come, by where from: "beta" (the next grant month)
     and "plan" (the next paid one). A source that brings none any more is
     missing: the grant in its last month, a plan that was cancelled to the
-    end of its month or whose payment is open; and both for the owner."""
+    end of its month or whose payment is open; and both for the owner. So is
+    a day that has gone by without any: a paid change of plan hangs, or
+    Stripe doesn't answer, and nobody can say when."""
     out: dict[str, float] = {}
     if ent.unlimited:
         return out
@@ -1545,7 +1547,8 @@ def renewals(ent: Entitlement, now: float | None = None) -> dict[str, float]:
         over = sub.get("contract_ends_at") or (
             sub.get("ends_at") if sub.get("status") == "cancelled" else None)
         if (sub.get("status") != "past_due"
-                and not ends_with_month(over, end)):
+                and not ends_with_month(over, end)
+                and end > (time.time() if now is None else now) - 86400.0):
             out["plan"] = end
     return out
 

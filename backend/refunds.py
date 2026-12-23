@@ -35,6 +35,7 @@ REASONS = ("withdrawal",        # a contract withdrawn in time
            "late_payment",      # paid after the order had ended
            "double_order",      # paid although another contract runs
            "after_end",         # charged after a declared end
+           "not_started",       # paid, and over before it started
            "owner")             # decided on the dashboard
 
 
@@ -73,6 +74,19 @@ def plan_tx(conn: Any, *, order: dict[str, Any], amount: int, reason: str,
         "currency": order["paid_currency"] or order["currency"],
         "state": "waiting" if wait else "planned",
         **({"next_at": None} if wait else {})})
+
+
+def rest_tx(conn: Any, order: dict[str, Any], invoice_id: str, paid: int
+            ) -> None:
+    """Write down that a whole payment goes back, of an order nobody got
+    anything for: `paid` cents, less what was planned before (the owner's
+    button, a withdrawal). It waits for release()."""
+    accounts._xact_lock(conn, f"refund:{invoice_id}")
+    before = sum(r["amount"] for r in contracts.refunds_of(order["id"], conn)
+                 if r["invoice_id"] == invoice_id)
+    if paid > before:
+        plan_tx(conn, order=order, amount=paid - before, reason="not_started",
+                invoice_id=invoice_id, wait=True)
 
 
 def release(refund_id: str) -> str:
