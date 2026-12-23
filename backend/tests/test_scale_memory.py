@@ -243,8 +243,7 @@ def test_no_page_holds_all_projects(client, whole, monkeypatch, page,
 
 def test_the_server_never_asks_for_all_projects_at_once():
     """store.list_all / list_by_status hold what they find all together:
-    for the tests. (_running_renders_of asks for one account's exports;
-    it may count them in the database instead.)"""
+    for the tests."""
     found = []
     for path in sorted(Path(M.__file__).parent.glob("*.py")):
         inside = "?"
@@ -255,7 +254,7 @@ def test_the_server_never_asks_for_all_projects_at_once():
             if re.search(r"\b(store|self|_store)\.(list_all|list_by_status)\(",
                          line):
                 found.append(f"{path.name}:{inside}")
-    assert set(found) <= {"main.py:_running_renders_of"}
+    assert found == []
 
 
 # ── the store's two ways through many projects ───────────────────────
