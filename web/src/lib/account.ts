@@ -138,7 +138,8 @@ export type Me = Partial<MeSelling> & {
   media_token?: string;
 };
 
-export type MeState = { status: "idle" | "loading" | "ready" | "error"; me: Me | null };
+/** `again`: asked once more after a failure. */
+export type MeState = { status: "idle" | "loading" | "ready" | "error"; me: Me | null; again?: boolean };
 
 const meStore = createStore<MeState>({ status: "idle", me: null });
 const ME_OFF: MeState = { status: "idle", me: null };
@@ -177,7 +178,7 @@ export function refreshMe(): Promise<Me | null> {
   if (meInflight && meInflight.gen === meGeneration) return meInflight.promise;
   const gen = meGeneration;
   const cur = meStore.get();
-  if (!cur.me) meStore.set({ status: "loading", me: null });
+  if (!cur.me) meStore.set({ status: "loading", me: null, again: cur.status === "error" });
   const promise = loadMe(gen);
   meInflight = { gen, promise };
   void promise.finally(() => {
@@ -247,46 +248,72 @@ export type BillingConfig = Partial<ConfigSelling> & {
   plans: BillingPlan[];
 };
 
-const BILLING_OFF: BillingConfig = { enabled: false, enforce: false, test_mode: false, plans: [] };
 const billingStore = createStore<BillingConfig | null>(null);
 const billingFailedStore = createStore(false);
+/** How long an answer is good for: a sale can begin while a tab is open. */
+const BILLING_FRESH_MS = 10 * 60_000;
+let billingAt = 0;
 let billingLoading = false;
+let billingFailures = 0;
+let billingTimer: ReturnType<typeof setTimeout> | undefined;
+let billingWatched = false;
 
-/** Loads once per page life; `retry` after a failure. */
-export async function loadBillingConfig(): Promise<void> {
-  if (!AUTH_ENABLED || billingLoading || billingStore.get()) return;
-  billingLoading = true;
+/** "Try again" (it goes on by itself as well: askBilling). */
+export function loadBillingConfig(): Promise<void> {
   billingFailedStore.set(false);
+  return askBilling();
+}
+
+/** Asks unless the answer is still good. After a failure again and again,
+ *  while somebody looks; and at once when they look again, or the connection
+ *  is back. (It stays "failed" meanwhile: nothing flickers.) */
+async function askBilling(): Promise<void> {
+  if (!AUTH_ENABLED || billingLoading || Date.now() - billingAt < BILLING_FRESH_MS) return;
+  billingLoading = true;
+  clearTimeout(billingTimer);
+  if (!billingWatched && typeof document !== "undefined") {
+    billingWatched = true;
+    document.addEventListener("visibilitychange", lookBilling);
+    window.addEventListener("online", lookBilling);
+  }
+  const before = billingStore.get();
   try {
     // Plain fetch: public endpoint, no token → no CORS preflight.
     const r = await fetch(`${backendUrl()}/billing/config`);
-    if (r.status === 404) billingStore.set(BILLING_OFF); // older backend
-    else if (!r.ok) billingFailedStore.set(true);
-    else {
-      const c = (await r.json()) as Partial<BillingConfig>;
-      billingStore.set({
-        ...c,
-        enabled: Boolean(c.enabled),
-        enforce: Boolean(c.enforce),
-        test_mode: Boolean(c.test_mode),
-        plans: Array.isArray(c.plans) ? c.plans : [],
-      });
-    }
+    if (!r.ok && r.status !== 404) throw r; // (404: older backend)
+    const c = r.ok ? ((await r.json()) as Partial<BillingConfig>) : {};
+    const now: BillingConfig = {
+      ...c,
+      enabled: Boolean(c.enabled),
+      enforce: Boolean(c.enforce),
+      test_mode: Boolean(c.test_mode),
+      plans: Array.isArray(c.plans) ? c.plans : [],
+    };
+    billingAt = Date.now();
+    billingFailures = 0;
+    billingFailedStore.set(false);
+    if (JSON.stringify(now) === JSON.stringify(before)) return;
+    billingStore.set(now);
+    // What the account says of it is as old as the answer before.
+    if (before && getAuthState().signedIn) void refreshMe();
   } catch {
-    // Offline: stays null (= "not known"); the next mount retries.
-    billingFailedStore.set(true);
+    // Offline: what is known stays, else it stays null (= "not known").
+    billingFailedStore.set(!before);
+    billingTimer = setTimeout(lookBilling, Math.min(60_000, 5_000 * 2 ** billingFailures++));
   } finally {
     billingLoading = false;
   }
 }
 
+const lookBilling = () => {
+  if (globalThis.document?.visibilityState !== "hidden") void askBilling();
+};
+
 /** null while unknown (and always with auth off — no billing without accounts).
  *  Whether anything is sold to this visitor: useForSale. */
 export function useBillingConfig(): BillingConfig | null {
   const c = useSyncExternalStore(billingStore.subscribe, billingStore.get, () => null);
-  useEffect(() => {
-    if (AUTH_ENABLED) void loadBillingConfig();
-  }, []);
+  useEffect(() => void askBilling(), []);
   return AUTH_ENABLED ? c : null;
 }
 

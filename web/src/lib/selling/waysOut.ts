@@ -4,7 +4,10 @@
  * may have a contract, and nobody who never ordered should think they have
  * one:
  *
- *   billing off, or the server hasn't said     neither
+ *   billing off                                neither
+ *   the server hasn't said whether it's on     who has ordered both, else
+ *                                              neither
+ *   it can't be asked, in a build that sells   as if it had said yes
  *   the server sells with a test key           as signed in, else neither
  *   not signed in                              both
  *   signed in, never ordered                   neither
@@ -13,9 +16,20 @@
  *
  * Withdrawing is a button while something can still be withdrawn and in
  * doubt; after the last day a plain link in the footer, and none in the
- * account. The server's answer decides, never the build (BILLING_COPY).
+ * account. The server's answer decides; the build's word (BILLING_COPY)
+ * counts only while there is none to be had, as on the forms themselves.
  */
-import { toMs, useAuthState, useBillingConfig, useMe, type BillingConfig, type Me, type MeState } from "@/lib/account";
+import {
+  BILLING_COPY,
+  toMs,
+  useAuthState,
+  useBillingConfig,
+  useBillingLoadFailed,
+  useMe,
+  type BillingConfig,
+  type Me,
+  type MeState,
+} from "@/lib/account";
 import type { AuthState } from "@/lib/auth";
 
 export type WaysOut = { cancel: boolean; withdraw: "button" | "link" | null };
@@ -27,17 +41,23 @@ const BOTH: WaysOut = { cancel: true, withdraw: "button" };
  *  the next working day after holidays. */
 const PAST_WITHDRAWING_MS = 21 * 86_400_000;
 
+type Sale = Pick<BillingConfig, "enabled" | "test_mode">;
+
+/** What the server says of the sale, or the build where it can't be asked. */
+export const saleOrBuild = (config: Sale | null, failed: boolean, copy: boolean = BILLING_COPY): Sale | null =>
+  config ?? (failed && copy ? { enabled: true, test_mode: false } : null);
+
 export function waysOut(
-  config: Pick<BillingConfig, "enabled" | "test_mode"> | null,
+  config: Sale | null,
   auth: Pick<AuthState, "loaded" | "failed" | "signedIn">,
-  { status, me }: MeState,
+  { status, me, again }: MeState,
   now: number = Date.now(),
 ): WaysOut {
-  if (!config?.enabled) return NEITHER;
+  if (config ? !config.enabled : !(auth.signedIn && me?.legal_buttons)) return NEITHER;
   // (A sign-in that can't load, blocked or offline, leaves nobody signed in.)
-  if (!auth.signedIn) return config.test_mode || !(auth.loaded || auth.failed) ? NEITHER : BOTH;
-  if (!me && status !== "error") return NEITHER; // it is on its way
-  if (me?.legal_buttons === undefined) return config.test_mode ? NEITHER : BOTH;
+  if (!auth.signedIn) return config?.test_mode || !(auth.loaded || auth.failed) ? NEITHER : BOTH;
+  if (!me && status !== "error" && !again) return NEITHER; // it is on its way
+  if (me?.legal_buttons === undefined) return config?.test_mode ? NEITHER : BOTH;
   if (!me.legal_buttons) return NEITHER;
   return { cancel: true, withdraw: canWithdraw(me, now) ? "button" : "link" };
 }
@@ -53,5 +73,5 @@ function canWithdraw(me: Me, now: number): boolean {
 }
 
 export function useWaysOut(): WaysOut {
-  return waysOut(useBillingConfig(), useAuthState(), useMe());
+  return waysOut(saleOrBuild(useBillingConfig(), useBillingLoadFailed()), useAuthState(), useMe());
 }

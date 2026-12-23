@@ -71,6 +71,96 @@ describe("GET /billing/config", () => {
   });
 });
 
+describe("asking GET /billing/config again", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const MINUTE = 60_000;
+
+  /** A tab, and a server that can be down: how often it was asked. */
+  async function open(answer: { enabled: boolean } | null) {
+    vi.useFakeTimers();
+    const heard: Record<string, () => void> = {};
+    const listen = (event: string, f: () => void) => (heard[event] = f);
+    const document = { visibilityState: "visible", addEventListener: listen };
+    vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "http://api");
+    vi.stubGlobal("window", { addEventListener: listen });
+    vi.stubGlobal("document", document);
+    const server = { answer, asked: 0 };
+    vi.stubGlobal("fetch", async () => {
+      server.asked++;
+      if (!server.answer) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(server.answer));
+    });
+    const { account } = await load({ accounts: true, plans: true });
+    await account.loadBillingConfig();
+    return {
+      account,
+      server,
+      online: () => heard.online(),
+      look: (visible: boolean) => {
+        document.visibilityState = visible ? "visible" : "hidden";
+        heard.visibilitychange();
+      },
+      wait: (ms: number) => vi.advanceTimersByTimeAsync(ms),
+    };
+  }
+
+  it("goes on by itself after a failure, ever more seldom, and says it failed until it hasn't", async () => {
+    const { account, server, wait } = await open(null);
+    expect(account.useBillingLoadFailed()).toBe(true);
+    await wait(4_900);
+    expect(server.asked).toBe(1);
+    for (const [ms, asked] of [[100, 2], [9_900, 2], [100, 3], [5 * MINUTE, 9]] as const) {
+      await wait(ms);
+      expect(server.asked, `after ${ms} ms more`).toBe(asked);
+      expect(account.useBillingLoadFailed()).toBe(true);
+    }
+    server.answer = { enabled: true };
+    await wait(MINUTE);
+    expect([account.useBillingLoadFailed(), account.useBillingConfig()?.enabled]).toEqual([false, true]);
+    expect(server.asked).toBe(10);
+  });
+
+  it("only while somebody looks, and at once when they do or the connection is back", async () => {
+    const { account, server, look, online, wait } = await open(null);
+    look(false);
+    await wait(30 * MINUTE);
+    expect(server.asked).toBe(1);
+    look(true);
+    await wait(0);
+    expect(server.asked).toBe(2);
+    server.answer = { enabled: true };
+    online();
+    await wait(0);
+    expect([server.asked, account.useBillingConfig()?.enabled]).toEqual([3, true]);
+    online();
+    await wait(30 * MINUTE);
+    expect(server.asked).toBe(3);
+  });
+
+  it("a tab from before the sale learns of it when it is looked at after a while", async () => {
+    const { account, server, look, wait } = await open({ enabled: false });
+    server.answer = { enabled: true };
+    await wait(9 * MINUTE);
+    look(true);
+    await wait(0);
+    expect([server.asked, account.useBillingConfig()?.enabled]).toEqual([1, false]);
+    await wait(2 * MINUTE);
+    look(true);
+    await wait(0);
+    expect([server.asked, account.useBillingConfig()?.enabled]).toEqual([2, true]);
+    // What is known stays when nobody answers.
+    server.answer = null;
+    await wait(11 * MINUTE);
+    look(true);
+    await wait(0);
+    expect(server.asked).toBe(3);
+    expect([account.useBillingLoadFailed(), account.useBillingConfig()?.enabled]).toEqual([false, true]);
+  });
+});
+
 describe("useForSale", () => {
   /** What a visitor is told: the public answer, and GET /me once signed in
    *  (null: it hasn't come). */

@@ -78,8 +78,8 @@ export function useFooterWays(): FooterWays {
   const auth = useAuthState();
   const { me, status } = useMe();
   if (ways.cancel) return ways;
-  if (!BILLING_COPY || failed || config?.enabled === false) return null;
-  const answered = config && (auth.signedIn ? me !== null || status === "error" : auth.loaded || auth.failed);
+  if (!BILLING_COPY || config?.enabled === false) return null;
+  const answered = (config || failed) && (auth.signedIn ? me !== null || status === "error" : auth.loaded || auth.failed);
   return answered ? null : "wait";
 }
 

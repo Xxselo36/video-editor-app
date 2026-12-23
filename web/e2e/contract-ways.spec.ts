@@ -107,6 +107,32 @@ test.describe("while plans are sold", () => {
     await expect(footer(page).getByRole("link", { name: "Wo deine Daten liegen" })).toBeVisible();
   });
 
+  test("the server can't say whether plans are sold: whoever may have a contract keeps both", PHONE, async ({ page, stub }) => {
+    const config = `${API}/billing/config`;
+    await page.route(config, (r) => r.abort());
+    await speak(page, "de");
+    await visit(page, "/imprint");
+    await expect(cancelLink(footer(page))).toBeVisible();
+    await standsOut(withdrawLink(footer(page)));
+    await signedInCustomer(page, stub, "active", { days: 7 });
+    await visit(page, "/app/account");
+    const own = page.getByTestId("account-contract");
+    await expect(cancelLink(own)).toBeVisible({ timeout: 30_000 });
+    await expect(withdrawLink(own)).toBeVisible();
+    await expect(cancelLink(footer(page))).toBeVisible();
+    await visit(page, "/app/settings");
+    await expect(cancelLink(legal(page))).toBeVisible({ timeout: 30_000 });
+    // Nobody is told of a contract who never had one; and it is asked again.
+    await signedIn(page, { id: "new", email: testEmail("new") });
+    const failed = page.waitForEvent("requestfailed", (r) => r.url() === config);
+    await visit(page, "/app/account");
+    await failed;
+    await page.waitForTimeout(400);
+    await expect(page.getByRole("link", { name: /kündigen|widerrufen/i })).toHaveCount(0);
+    await page.unroute(config);
+    await page.waitForResponse(config, { timeout: 15_000 });
+  });
+
   test("they come without moving anything", SALE, async ({ page }) => {
     for (const path of ["/", "/imprint", "/sign-in"]) {
       let answer = () => {};
