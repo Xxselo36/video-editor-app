@@ -303,19 +303,29 @@ test.describe("while nothing is sold", () => {
     }
   });
 
-  test("while the owner tries the sale with a test key, a tester's terms lead to the page about the data, nobody else's do", BETA, async ({
+  test("while the owner tries the sale with a test key, its pages are there for a tester, and for nobody else", BETA, async ({
     page,
     stub,
   }) => {
     await stub.selling({ on: "sandbox", env: { CLEO_BILLING_TESTERS: testAccount("tester") } });
     await speak(page, "de");
-    await visit(page, DATA_PATH);
-    await expect(h1(page)).toHaveText("Seite nicht gefunden");
+    const pages = { [DATA_PATH]: "Wo deine Daten liegen", [CANCEL_PATH]: "Vertrag kündigen", [WITHDRAW_PATH]: "Vertrag widerrufen" };
+    for (const who of [null, { id: "other", email: testEmail("other") }]) {
+      if (who) await signedIn(page, who);
+      for (const path of Object.keys(pages)) {
+        await visit(page, path);
+        await expect(h1(page), path).toHaveText("Seite nicht gefunden");
+      }
+    }
     await signedIn(page, { id: "tester", email: testEmail("tester") });
+    for (const [path, title] of Object.entries(pages)) {
+      await visit(page, path);
+      await expect(h1(page), path).toHaveText(title);
+    }
+    // The tester's terms point to the page about the data, and so do these.
     await visit(page, "/imprint");
     await page.getByRole("link", { name: "Wo deine Daten liegen" }).click();
     await expect(page).toHaveURL(`${WEB}${DATA_PATH}`);
-    await expect(page.getByRole("heading", { name: "Wo deine Daten liegen" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "In welchem Land" })).toBeVisible();
   });
 });

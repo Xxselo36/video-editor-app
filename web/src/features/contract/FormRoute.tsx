@@ -4,8 +4,10 @@
  * anything to end, who is asking, and in which language.
  *
  * Both open for anybody, signed in or not, while the server sells; without
- * plans there is no such page. A sign-in or a GET /me that doesn't come only
- * leaves the fields empty: after PATIENCE_MS the form is there all the same.
+ * plans there is no such page, and while only testers can buy nobody else
+ * finds one (lib/account useForSale). A sign-in or a GET /me that doesn't come
+ * only leaves the fields empty: after PATIENCE_MS the form is there all the
+ * same.
  * Where the build itself says that plans are sold, it is there even when
  * the server can't be asked: a contract must always be easy to end.
  */
@@ -17,11 +19,13 @@ import { RouteLang, useLang, useT } from "@/i18n";
 import {
   BILLING_COPY,
   loadBillingConfig,
+  refreshMe,
   useAuthState,
-  useBillingConfig,
   useBillingLoadFailed,
+  useForSale,
   useMe,
 } from "@/lib/account";
+import { getAuthState } from "@/lib/auth";
 import { deEn, type DeEn } from "@/lib/i18n/deEn";
 import { BarePage } from "./frame";
 import s from "./contract.module.css";
@@ -45,7 +49,7 @@ function useFormLang(): DeEn {
 type Gate = "wait" | "unreachable" | "open";
 
 function useFormGate(): Gate {
-  const config = useBillingConfig();
+  const forSale = useForSale();
   const failed = useBillingLoadFailed();
   const auth = useAuthState();
   const { me, status } = useMe();
@@ -56,12 +60,13 @@ function useFormGate(): Gate {
     return () => clearTimeout(id);
   }, []);
 
-  if (config && !config.enabled) notFound();
-  const sells = config !== null || (BILLING_COPY && (failed || !patient));
+  if (forSale === false) notFound();
+  const sells = forSale ?? (BILLING_COPY && (failed || !patient));
   const known = auth.signedIn ? me !== null || status === "error" : auth.loaded || auth.failed;
   // Once there, a form stays: something may be typed in it.
   if (!open && sells && (known || !patient)) setOpen(true);
-  return open ? "open" : failed ? "unreachable" : "wait";
+  // (Only the account knows whether it is a tester's.)
+  return open ? "open" : failed || (forSale === null && status === "error") ? "unreachable" : "wait";
 }
 
 export function FormRoute({ children }: { children: ReactNode }) {
@@ -82,7 +87,15 @@ function Gated({ children }: { children: ReactNode }) {
         <div role="alert">
           <h1 className={s.title}>{t("common.error.title")}</h1>
           <p className={s.say}>{t("app.notice.offline")}</p>
-          <button type="button" className={cx(EMPTY_TINT, "mt-5")} onClick={() => void loadBillingConfig()}>
+          <button
+            type="button"
+            className={cx(EMPTY_TINT, "mt-5")}
+            onClick={() => {
+              void loadBillingConfig();
+              // (Signed out it would lead away, to the sign-in page.)
+              if (getAuthState().signedIn) void refreshMe();
+            }}
+          >
             {t("common.error.retry")}
           </button>
         </div>
