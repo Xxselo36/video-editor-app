@@ -509,6 +509,20 @@ def test_a_late_withdrawal_is_being_checked(lena, signed_in):
     assert lena.me()["contract"]["withdrawal"] is None
 
 
+def test_withdrawn_signed_out_after_a_change(lena):
+    """It is about all of it, whatever order the plan comes from; and
+    signed in she can still declare more than that."""
+    order = lena.buy()
+    lena.clock.set(at(22))
+    lena.change("studio")
+    lena.client.post("/contract/withdraw", json={
+        "name": "Lena Beispiel", "email": MAIL, "lang": "de",
+        "token": contracts.new_id("t")})
+    got = lena.me()["contract"]
+    assert (got["withdrawal"]["order_id"], got["withdrawal"]["ends"],
+            len(got["withdraw"])) == (order, True, 2)
+
+
 def test_cancelled_then_withdrawn_late(lena):
     lena.buy()
     lena.clock.set(at(20))

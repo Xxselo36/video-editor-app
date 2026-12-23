@@ -1146,9 +1146,10 @@ def _contract_view(user_id: str, mine: list[dict[str, Any]]
 def _being_checked(contract: dict[str, Any], of_it: list[dict[str, Any]]
                    ) -> tuple[dict[str, Any] | None, set[str]]:
     """The withdrawal of a contract that the owner still has to look at, or
-    of a change of it, as GET /me names it; and which of its orders `of_it`
-    are withdrawn with that already. `ends`: the contract only ends because
-    of this withdrawal, nobody has cancelled it."""
+    of a change of it (`order_id` says which), as GET /me names it; and
+    which of its orders `of_it` are withdrawn with that already. `ends`: the
+    contract only ends because of this withdrawal, nobody has cancelled
+    it."""
     sub_id = contract["subscription_id"]
     said = [d for d in contracts.declarations_of(contract["user_id"])
             if d["subscription_id"] == sub_id]
@@ -1167,7 +1168,7 @@ def _being_checked(contract: dict[str, Any], of_it: list[dict[str, Any]]
     sure = [d for d in waiting if d["via"] != "web"]
     gone = {o["id"] for o in of_it} if any(d in whole for d in sure) else {
         d["order_id"] for d in sure}
-    return {"order_id": shown["order_id"],
+    return {"order_id": contract["order_id"] if whole else shown["order_id"],
             "received_at": accounts.iso(shown["received_at"]),
             "ends": ends and not cancelled}, gone
 
