@@ -263,16 +263,11 @@ def check(user: User | None, action: str) -> None:
     nothing grants access; in shadow the refusal is only recorded (an
     access_shadow event: action, code, who); off: nothing. The service
     user is never refused. Blocking (identity, accounts database)."""
-    _check(user, action, None)
-
-
-def _check(user: User | None, action: str, job_id: str | None) -> None:
     mode = gate()
     if mode == "off":
         return
     refusal = _access_refusal(user)
-    if refusal is None or (user is not None and job_id is not None
-                           and _paid_with_upload(user.id, job_id)):
+    if refusal is None:
         return
     if mode == "shadow":
         _record_shadow(user, action, refusal.status_code, _code_of(refusal))
@@ -285,7 +280,10 @@ def check_video(user: User | None, action: str, job_id: str) -> None:
     ("render") or a span ("span"). Its exports were paid with its upload,
     so with orders and contracts they outlive the plan (terms, section 8);
     an upload doesn't (POST /jobs and the upload routes ask check)."""
-    _check(user, action, job_id)
+    if (user is not None and gate() != "off"
+            and _paid_with_upload(user.id, job_id)):
+        return
+    check(user, action)
 
 
 def _paid_with_upload(user_id: str, job_id: str) -> bool:
