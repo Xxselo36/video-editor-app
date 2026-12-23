@@ -55,7 +55,7 @@ function Plans() {
     <main className={cx("phase-fade", s.page)}>
       <h1 className={s.title}>{t("site.pricing.title")}</h1>
       <p className={s.lead}>{t("site.pricing.subtitle")}</p>
-      {config?.test_mode && <p className={s.test}>{t("site.pricing.testMode")}</p>}
+      {config?.testers_only && <p className={s.test}>{t(config.test_mode ? "site.pricing.testMode" : "site.pricing.notStarted")}</p>}
       <div className={s.cols}>
         <PlanPicker>
           <p>{t("site.pricing.note")}</p>

@@ -40,6 +40,7 @@ export const idSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "Ekspor dalam 720p atau 1080p.",
   "site.pricing.loadFailed": "Paket tidak bisa dimuat. Coba lagi sebentar lagi.",
   "site.pricing.testMode": "Mode tes — tanpa pembayaran sungguhan",
+  "site.pricing.notStarted": "Belum untuk umum: penjualan belum dimulai.",
   "site.pricing.betaTitle": "Beta tertutup",
   "site.pricing.betaBody": "Belum ada paket yang bisa dibeli.",
 

@@ -39,6 +39,7 @@ export const jaSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "書き出しは720pまたは1080pです。",
   "site.pricing.loadFailed": "プランを読み込めませんでした。少し時間をおいて、もう一度お試しください。",
   "site.pricing.testMode": "テストモード — 実際の請求は発生しません",
+  "site.pricing.notStarted": "まだ公開前です。販売は始まっていません。",
   "site.pricing.betaTitle": "クローズドベータ",
   "site.pricing.betaBody": "購入できるプランはまだありません。",
 

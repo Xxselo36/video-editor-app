@@ -40,6 +40,7 @@ export const nlSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "Exporteren gaat in 720p of 1080p.",
   "site.pricing.loadFailed": "De abonnementen konden niet worden geladen. Probeer het straks nog eens.",
   "site.pricing.testMode": "Testmodus — geen echte betalingen",
+  "site.pricing.notStarted": "Nog niet openbaar: de verkoop is nog niet begonnen.",
   "site.pricing.betaTitle": "Gesloten bèta",
   "site.pricing.betaBody": "Er zijn nog geen abonnementen te koop.",
 

@@ -40,6 +40,7 @@ export const ruSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "Экспорт в 720p или 1080p.",
   "site.pricing.loadFailed": "Не удалось загрузить тарифы. Попробуй ещё раз через минуту.",
   "site.pricing.testMode": "Тестовый режим — без реальных платежей",
+  "site.pricing.notStarted": "Пока не для всех: продажи ещё не начались.",
   "site.pricing.betaTitle": "Закрытая бета",
   "site.pricing.betaBody": "Тарифов в продаже пока нет.",
 

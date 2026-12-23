@@ -268,6 +268,12 @@ export function loadBillingConfig(): Promise<void> {
   return askBilling();
 }
 
+/** The owner has just started or paused the sale: the answer is old. */
+export function reloadBillingConfig(): Promise<void> {
+  billingAt = 0;
+  return askBilling();
+}
+
 /** Asks unless the answer is still good. After a failure again and again,
  *  while somebody looks; and at once when they look again, or the connection
  *  is back. (It stays "failed" meanwhile: nothing flickers.) */

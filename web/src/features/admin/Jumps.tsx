@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import s from "./admin.module.css";
 import { focusSection, sectionElement, sectionsOf, useDashboard, useSnapshot, useStrings, type SectionId } from "./parts";
+import { saleShown } from "./sale";
 import { shownWarnings } from "./warnings";
 
 export function Jumps() {
@@ -61,7 +62,7 @@ export function Jumps() {
       <div ref={mark} className={s.stripMark} aria-hidden="true" />
       <nav ref={strip} className={s.strip} aria-label={t("page.sections")} data-shell-bar="strip" data-stuck={stuck || undefined} data-testid="admin-jumps">
         <ul className={s.jumps} role="list">
-          {sectionsOf(store.selling).map((id) => (
+          {sectionsOf({ sale: saleShown(overview, store.selling), contracts: store.selling }).map((id) => (
             <li key={id}>
               <a href={`#admin-${id}`} className={s.jump} onClick={(e) => jump(e, id)}>
                 {flags[id] && <span className={s.flag} data-level={flags[id]} aria-hidden="true" />}

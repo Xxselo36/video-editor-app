@@ -28,6 +28,21 @@ export function SkeletonRows({ count, tile = false }: { count: number; tile?: bo
   );
 }
 
+/** The sale while it runs, as mostly. */
+export function SkeletonSale() {
+  return (
+    <div className={cx(r.card, s.bones)} aria-hidden="true" data-testid="admin-skeleton">
+      <div className={cx(s.skeletonRow, f.saleBones)}>
+        <span className={cx("skeleton", s.skeletonTile)} />
+        <span className={s.skeletonLines}>
+          {bone("35%", 14)}
+          {bone("70%", 12)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** The contracts when nothing waits, as mostly. */
 export function SkeletonContracts() {
   return (

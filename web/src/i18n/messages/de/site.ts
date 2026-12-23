@@ -40,6 +40,7 @@ export const deSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "Exportiert wird in 720p oder 1080p.",
   "site.pricing.loadFailed": "Die Tarife konnten nicht geladen werden. Bitte versuch's gleich noch mal.",
   "site.pricing.testMode": "Testmodus — keine echten Zahlungen",
+  "site.pricing.notStarted": "Noch nicht öffentlich: Der Verkauf hat noch nicht begonnen.",
   "site.pricing.betaTitle": "Geschlossene Beta",
   "site.pricing.betaBody": "Tarife zum Kaufen gibt es noch nicht.",
 

@@ -1,5 +1,6 @@
 /**
- * The owner's dashboard while plans are sold (E2E_MODE=selling): "Verträge"
+ * The owner's dashboard while plans are sold (E2E_MODE=selling): "Verkauf",
+ * which starts and pauses the sale and says what is missing; "Verträge"
  * with a case of every kind the server knows, what is asked before money
  * moves and what came of it, letters, what fits nobody and what was; at a
  * user's row minutes, an export and deleting the account. The cases are the
@@ -102,7 +103,7 @@ test.describe("the contracts", () => {
   test("one of every kind stands first on the page: what happened, what to do, its buttons", PHONE, async ({ page, stub }, info) => {
     await sellAndOpen(page, stub, { cases: "all" });
     await expect(page.getByTestId("admin").getByRole("heading", { level: 2 })).toHaveText([
-      "Verträge", "Warnungen", "Beta-Liste", "Kosten", "Videos", "Nutzer", "Umsatz",
+      "Verkauf", "Verträge", "Warnungen", "Beta-Liste", "Kosten", "Videos", "Nutzer", "Umsatz",
     ]);
     await expect(section(page)).toContainText(`${HOW_MANY} warten auf dich`);
     await expect(cases(page)).toHaveCount(HOW_MANY);
@@ -182,10 +183,12 @@ test.describe("the contracts", () => {
     await expect(section(page).getByRole("heading", { level: 2 })).toBeFocused();
   });
 
-  test("the strip of jumps begins with them and counts what waits", PHONE, async ({ page, stub }, info) => {
+  test("the strip of jumps has them near its start and counts what waits", PHONE, async ({ page, stub }, info) => {
     test.skip(!info.project.use.isMobile, "the strip is the phone's");
     await sellAndOpen(page, stub, { cases: ["late", "mail_held"] });
-    const first = page.getByRole("navigation", { name: "Bereiche" }).getByRole("link").first();
+    const jumps = page.getByRole("navigation", { name: "Bereiche" }).getByRole("link");
+    await expect(jumps.first()).toHaveText("Verkauf");
+    const first = jumps.nth(1);
     await expect(first).toHaveText(/^Verträge ?2$/);
     await page.getByRole("link", { name: "Umsatz" }).click();
     // (A finger is no faster: until the strip sticks it moves with the page.)
@@ -193,6 +196,91 @@ test.describe("the contracts", () => {
     await first.click();
     await expect(section(page).getByRole("heading", { level: 2 })).toBeFocused();
     await expect(section(page).getByRole("heading", { level: 2 })).toBeInViewport();
+  });
+});
+
+// ── the sale ─────────────────────────────────────────────────────────
+
+const sale = (page: Page) => page.getByTestId("admin-sale-card");
+/** What somebody without an account is told about plans. */
+const publicly = async (stub: Stub) => (await stub.api.get("/billing/config")).json() as Promise<{ testers_only: boolean; plans: unknown[]; sale?: { open: boolean } }>;
+
+test.describe("the sale", () => {
+  test("starts for everybody by one button and its question, is paused by another, and goes on", PHONE, async ({ page, stub }, info) => {
+    await sellAndOpen(page, stub, { on: "ready" });
+    await expect(sale(page)).toHaveAttribute("data-state", "ready");
+    await expect(sale(page).getByRole("heading")).toHaveText("Der Verkauf kann starten");
+    await expect(sale(page)).toContainText("Noch siehst nur du die Preise.");
+    expect((await publicly(stub)).testers_only).toBe(true);
+    if (info.project.use.isMobile) for (const b of await sale(page).getByRole("button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    // Asked first: nothing happens by "Abbrechen", and the button has the focus again.
+    const start = sale(page).getByRole("button", { name: "Verkauf starten" });
+    const asked = page.getByTestId("admin-sale-question");
+    await start.click();
+    await expect(asked.getByRole("heading")).toHaveText("Verkauf für alle starten?");
+    await expect(asked.getByTestId("admin-cancel")).toBeFocused();
+    await asked.getByTestId("admin-cancel").click();
+    await expect(start).toBeFocused();
+    expect((await publicly(stub)).testers_only).toBe(true);
+
+    await start.click();
+    await asked.getByRole("button", { name: "Jetzt starten" }).click();
+    await expect(toast(page)).toHaveText("Der Verkauf läuft.");
+    await expect(sale(page).getByRole("heading")).toHaveText("Der Verkauf läuft");
+    await expect(sale(page)).toContainText(/Seit \d+\. .+ 20\d\d kann jeder bestellen\./);
+    await expect(page.getByTestId("admin-sale").getByRole("heading", { level: 2 })).toBeFocused();
+    expect(await publicly(stub)).toMatchObject({ testers_only: false, sale: { open: true } });
+
+    await sale(page).getByRole("button", { name: "Pausieren" }).click();
+    await expect(asked).toContainText("Laufende Verträge gehen weiter.");
+    await asked.getByRole("button", { name: "Pausieren" }).click();
+    await expect(sale(page).getByRole("heading")).toHaveText("Der Verkauf ist pausiert");
+    expect(await publicly(stub)).toMatchObject({ testers_only: false, sale: { open: false } });
+
+    // Going on needs no question.
+    await sale(page).getByRole("button", { name: "Weiter verkaufen" }).click();
+    await expect(sale(page).getByRole("heading")).toHaveText("Der Verkauf läuft");
+    expect((await publicly(stub)).sale?.open).toBe(true);
+    expect(await horizontalOverflow(page)).toBe(0);
+  });
+
+  test("says what is missing instead of a button; what goes missing while the question is open, too", SALE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { on: "ready", env: { CLEO_OPERATOR_PHONE: null, RESEND_API_KEY: null } });
+    await expect(sale(page).getByRole("heading")).toHaveText("Das fehlt noch für den Verkauf");
+    await expect(sale(page).getByRole("listitem")).toHaveText([/^Dein Name, deine Anschrift/, /^Der Dienst, der die Vertragsmails/]);
+    await expect(sale(page).getByRole("button")).toHaveCount(0);
+
+    await stub.selling({ on: "ready" });
+    await refresh(page);
+    await sale(page).getByRole("button", { name: "Verkauf starten" }).click();
+    await stub.config({ selling: { env: { CLEO_OPERATOR_PHONE: null } } });
+    await page.getByTestId("admin-sale-question").getByRole("button", { name: "Jetzt starten" }).click();
+    await expect(toast(page)).toHaveText("Es fehlt noch etwas. In der Karte steht, was.");
+    await expect(sale(page).getByRole("listitem")).toHaveCount(1);
+    expect((await publicly(stub)).testers_only).toBe(true);
+  });
+
+  test("with a test key there is nothing to start", SALE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { on: "sandbox" });
+    await expect(sale(page).getByRole("heading")).toHaveText("Verkauf im Testmodus");
+    await expect(sale(page).getByRole("button")).toHaveCount(0);
+  });
+
+  test("a sale that ran and lacks something stands still, loudly", SALE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { env: { RESEND_API_KEY: null } });
+    await expect(sale(page).getByRole("heading")).toHaveText("Der Verkauf steht still");
+    await expect(sale(page).getByRole("listitem")).toHaveCount(1);
+    await expect(sale(page).getByRole("button")).toHaveText(["Pausieren"]);
+  });
+
+  test("the price page tells the owner that nobody else sees it yet", PHONE, async ({ page, stub }) => {
+    await stub.selling({ on: "ready" });
+    await signedIn(page, OWNER);
+    await page.evaluate((k) => localStorage.setItem(k, "de"), LANG_KEY);
+    await page.goto("/pricing");
+    await expect(page.getByText("Noch nicht öffentlich: Der Verkauf hat noch nicht begonnen.")).toBeVisible();
+    expect(await horizontalOverflow(page)).toBe(0);
   });
 });
 

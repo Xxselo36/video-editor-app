@@ -46,6 +46,7 @@ export const enSite = {
   "site.pricing.allText": "Exports are 720p or 1080p.",
   "site.pricing.loadFailed": "Couldn't load the plans. Please try again in a moment.",
   "site.pricing.testMode": "Test mode — no real payments",
+  "site.pricing.notStarted": "Not public yet: the sale hasn't started.",
   "site.pricing.betaTitle": "Closed beta",
   "site.pricing.betaBody": "There are no plans to buy yet.",
 

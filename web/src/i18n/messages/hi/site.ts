@@ -40,6 +40,7 @@ export const hiSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "एक्सपोर्ट 720p या 1080p में होता है।",
   "site.pricing.loadFailed": "प्लान लोड नहीं हो पाए। कृपया थोड़ी देर में फिर कोशिश करें।",
   "site.pricing.testMode": "टेस्ट मोड — कोई असली पेमेंट नहीं",
+  "site.pricing.notStarted": "अभी सबके लिए नहीं: बिक्री अभी शुरू नहीं हुई है।",
   "site.pricing.betaTitle": "क्लोज़्ड बीटा",
   "site.pricing.betaBody": "अभी ख़रीदने के लिए कोई प्लान नहीं है।",
 

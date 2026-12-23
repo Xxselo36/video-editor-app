@@ -39,6 +39,7 @@ export const plSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "Eksport w 720p lub 1080p.",
   "site.pricing.loadFailed": "Nie udało się wczytać planów. Spróbuj ponownie za chwilę.",
   "site.pricing.testMode": "Tryb testowy — bez prawdziwych płatności",
+  "site.pricing.notStarted": "Jeszcze niepubliczne: sprzedaż jeszcze się nie zaczęła.",
   "site.pricing.betaTitle": "Zamknięta beta",
   "site.pricing.betaBody": "Nie ma jeszcze planów do kupienia.",
 

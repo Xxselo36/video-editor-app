@@ -8,7 +8,7 @@ import { getBeta, getFailures, getOverview, getRunning, getUsers, type UsersQuer
 import { getCases, isStranger } from "./contracts";
 import { ms } from "./format";
 import { createResource, type Snapshot } from "./resource";
-import type { BetaList, BlockName, Blocks, Case, Cases, Failures, Overview, RunningJobs, Users } from "./types";
+import type { BetaList, BlockName, Blocks, Case, Cases, Failures, Overview, RunningJobs, Sale, Users } from "./types";
 
 const BLOCKS: readonly BlockName[] = ["switches", "identity", "costs", "guard", "access", "jobs", "beta", "users"];
 
@@ -101,6 +101,8 @@ export function createAdminStore(selling = false) {
       }));
       void users.load();
     },
+    /** The sale was started, paused or gone on with: how it stands now. */
+    saleIs: (sale: Sale) => overview.patch((d) => ({ ...d, last: { ...d.last, sale } })),
     /** The list changed: what counts it, too. */
     betaChanged: () => {
       void beta.load();

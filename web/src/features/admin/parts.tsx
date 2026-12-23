@@ -56,11 +56,13 @@ export function useReload(load: () => Promise<void>): () => void {
 export const SMALL_BUTTON = cx(PRESS, "pointer-coarse:min-h-11 touch-manipulation select-none whitespace-nowrap");
 export const TINT_BUTTON = cx(buttonClass("tint", "sm"), SMALL_BUTTON, "disabled:opacity-60");
 
-const SECTION_IDS = ["contracts", "warnings", "beta", "costs", "videos", "users", "revenue"] as const;
+const SECTION_IDS = ["sale", "contracts", "warnings", "beta", "costs", "videos", "users", "revenue"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
-/** The sections, in the page's order; the jumps lead to them. The contracts
- *  come first (a refund has a deadline), and only while billing is on. */
-export const sectionsOf = (selling: boolean): readonly SectionId[] => (selling ? SECTION_IDS : SECTION_IDS.slice(1));
+/** The sections, in the page's order; the jumps lead to them. First whether
+ *  plans can be ordered (once there is a key of Stripe's), then the contracts
+ *  (a refund has a deadline), only while billing is on. */
+export const sectionsOf = (there: { sale: boolean; contracts: boolean }): readonly SectionId[] =>
+  SECTION_IDS.filter((id) => (id === "sale" || id === "contracts" ? there[id] : true));
 export const sectionElement = (id: SectionId) => document.getElementById(`admin-${id}`);
 /** The focus to a section's heading, where it doesn't move the page. */
 export const focusSection = (id: SectionId) => sectionElement(id)?.querySelector("h2")?.focus({ preventScroll: true });

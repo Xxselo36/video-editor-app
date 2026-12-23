@@ -40,6 +40,7 @@ export const frSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "L’export se fait en 720p ou 1080p.",
   "site.pricing.loadFailed": "Impossible de charger les offres. Réessaie dans un instant.",
   "site.pricing.testMode": "Mode test — aucun paiement réel",
+  "site.pricing.notStarted": "Pas encore public : la vente n’a pas commencé.",
   "site.pricing.betaTitle": "Bêta fermée",
   "site.pricing.betaBody": "Aucune offre n’est en vente pour l’instant.",
 

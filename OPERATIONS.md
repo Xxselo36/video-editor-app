@@ -738,7 +738,10 @@ mit `note`. Genauso per `POST`:
 | `/admin/credits/export` | `{"job_id": "…"}` |
 | `/admin/accounts/delete` | `{"user_id": "user_…", "confirm": true}`. `"done": false`: Cleo arbeitet noch an Videos, später noch einmal. 502: Stripe (`bad_gateway`) oder Clerk (`clerk_unavailable`) antwortet nicht, noch einmal versuchen. 409: das eigene Konto |
 
-**Den Verkauf anhalten:** `CLEO_SALE_PAUSED=1`. Nie Billing ausschalten.
+**Den Verkauf anhalten:** Dashboard → „Verkauf“ → „Pausieren“, genauso geht er
+weiter. Laufende Verträge merken davon nichts. Steht dort „Der Verkauf steht
+still“, nennt die Karte, was fehlt. Geht das Dashboard nicht:
+`CLEO_SALE_PAUSED=1` auf Railway. Nie Billing ausschalten.
 
 ### Was das Log dazu sagt
 

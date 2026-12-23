@@ -40,6 +40,7 @@ export const trSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "Dışa aktarma 720p veya 1080p olur.",
   "site.pricing.loadFailed": "Planlar yüklenemedi. Lütfen birazdan tekrar dene.",
   "site.pricing.testMode": "Test modu — gerçek ödeme yok",
+  "site.pricing.notStarted": "Henüz herkese açık değil: Satış daha başlamadı.",
   "site.pricing.betaTitle": "Kapalı beta",
   "site.pricing.betaBody": "Henüz satın alabileceğin bir plan yok.",
 

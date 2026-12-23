@@ -39,6 +39,7 @@ export const koSite: Partial<Record<SiteKey, string>> = {
   "site.pricing.allText": "720p 또는 1080p로 내보내요.",
   "site.pricing.loadFailed": "요금제를 불러올 수 없어요. 잠시 후 다시 시도해 주세요.",
   "site.pricing.testMode": "테스트 모드 — 실제 결제 없음",
+  "site.pricing.notStarted": "아직 공개 전입니다. 판매가 시작되지 않았습니다.",
   "site.pricing.betaTitle": "비공개 베타",
   "site.pricing.betaBody": "아직 구매할 수 있는 요금제가 없어요.",
 

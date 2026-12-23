@@ -55,6 +55,24 @@
   color: var(--text-strong);
   font-variant-numeric: tabular-nums;
 }
+/* What is still to be done, a line each. */
+.needs {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+  max-width: 62ch;
+  list-style: disc;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.needs > li + li {
+  margin-top: 6px;
+}
+.needs > li::marker {
+  color: var(--text-muted);
+}
 .deadline {
   white-space: nowrap;
 }
@@ -75,11 +93,16 @@
   margin-top: 10px;
 }
 
-/* While it loads: as high as "Nichts zu tun", which is there most of the time. */
-div.caseBones {
+/* While they load: as high as "Nichts zu tun" and "Der Verkauf läuft", which
+   are there most of the time. */
+div.caseBones,
+div.saleBones {
   align-items: flex-start;
   min-height: 99px;
   padding-block: 16px;
+}
+div.saleBones {
+  min-height: 134px;
 }
 
 /* Buttons side by side, as wide as the card on a phone. */
@@ -475,6 +498,9 @@ tbody tr.openRow.openRow:hover {
 }
 
 @media (min-width: 1100px) {
+  div.saleBones {
+    min-height: 76px;
+  }
   /* One line per case: what it is, then its buttons. */
   .case {
     grid-template-columns: 36px minmax(0, 1fr) auto;
