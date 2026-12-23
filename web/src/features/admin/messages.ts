@@ -127,10 +127,9 @@ export const en = {
   "w.guard_off": "No cost limit per account",
   "w.guard_off.body":
     "Only approved accounts can process videos, but the cost brake is off: only the old daily limit for everyone together holds. Set CLEO_COST_GUARD to on, on Railway.",
-  "w.contract_cases.one": "1 case with the contracts is waiting for you",
-  "w.contract_cases.other": "{count} cases with the contracts are waiting for you",
-  "w.contract_cases.body":
-    "A cancellation, a withdrawal or a payment needs your decision. Look at the contracts today: for a refund the law gives 14 days.",
+  "w.contract_cases.one": "1 contract case is waiting for you",
+  "w.contract_cases.other": "{count} contract cases are waiting for you",
+  "w.contract_cases.body": "For example a withdrawal, or a refund that didn't go through. Look at them today.",
   "w.partial": "Not everything loaded",
   "w.partial.body": "Missing right now: {list}. The page tries again every minute.",
   "w.unknown": "New warning: {code}",
@@ -445,8 +444,7 @@ export const de: AdminMessages = {
     "Videos verarbeiten können nur Freigeschaltete, aber die Kostenbremse ist aus: Es gilt nur das alte Tageslimit für alle zusammen. Stell bei Railway CLEO_COST_GUARD auf on.",
   "w.contract_cases.one": "1 Fall bei den Verträgen wartet auf dich",
   "w.contract_cases.other": "{count} Fälle bei den Verträgen warten auf dich",
-  "w.contract_cases.body":
-    "Eine Kündigung, ein Widerruf oder eine Zahlung braucht deine Entscheidung. Schau heute noch bei den Verträgen nach: Für eine Erstattung lässt das Gesetz 14 Tage.",
+  "w.contract_cases.body": "Zum Beispiel ein Widerruf oder eine Erstattung, die nicht durchging. Sieh sie dir heute noch an.",
   "w.partial": "Nicht alles geladen",
   "w.partial.body": "Gerade fehlt: {list}. Die Seite versucht es jede Minute neu.",
   "w.unknown": "Neue Warnung: {code}",
