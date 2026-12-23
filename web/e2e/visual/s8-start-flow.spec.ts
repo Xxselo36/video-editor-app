@@ -71,17 +71,10 @@ async function open(page: Page, size: Size, storage: Record<string, unknown> = {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** "Neues Video" on a first visit (the filming tip), where a video in
- *  1080p at 30 fps may be 60 minutes long (CLEO_MAX_MINUTES_LIGHT). */
+/** "Neues Video" on a first visit (the filming tip). */
 async function openFirst(page: Page, size: Size) {
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.setViewportSize(size);
-  await page.route(`${API}/config`, async (route) => {
-    const r = await route.fetch();
-    const body = (await r.json()) as { limits: { light: { max_seconds: number } } };
-    body.limits.light.max_seconds = 3600;
-    await route.fulfill({ response: r, json: body });
-  });
   await openWithStorage(page, "/app/new", { [LANG_KEY]: "de", [TIP_SEEN]: null });
   await expect(page.getByTestId("film-tip")).toContainText("darf 60 statt 30 Minuten lang sein");
   await page.evaluate(() => document.fonts.ready);

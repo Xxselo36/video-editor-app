@@ -201,6 +201,16 @@ def diagnose(c: dict) -> list[str]:
     return out
 
 
+def places(p) -> list[str]:
+    """Which regions the API and the buckets stand in."""
+    lines = ["== places =="]
+    if not isinstance(p, dict):
+        return lines + ["  not reported (a backend older than this check)"]
+    for name, code in sorted(p.items()):
+        lines.append(f"  {safe(name)}: {exc(code)}")
+    return lines
+
+
 def report(c: dict) -> list[str]:
     lines: list[str] = []
     tmp, work = c.get("tmp_root") or {}, c.get("work_root") or {}
@@ -248,6 +258,7 @@ def report(c: dict) -> list[str]:
                          + (f" ({SCOPE_TEXT.get(note, safe(note))})"
                             if note else ""))
     lines.extend(keys(c.get("keys")))
+    lines.extend(places(c.get("places")))
     ref = c.get("refusals") or {}
     by_code = ref.get("by_code") or {}
     lines.append("== upload refusals ==")
