@@ -53,6 +53,34 @@ describe("one part of the dashboard", () => {
     expect(resource.get()).toMatchObject({ data: "three", failed: false });
   });
 
+  it("stands still while somebody answers a question about it", async () => {
+    const { asked, resource } = server();
+    const first = resource.load();
+    asked[0].answer("one");
+    await first;
+    const late = resource.load();
+    const release = resource.hold();
+    // What was on its way is dropped, and nothing is asked.
+    expect([asked[1].signal.aborted, resource.get().loading]).toEqual([true, false]);
+    await late;
+    await resource.load();
+    expect(asked).toHaveLength(2);
+    expect(resource.get()).toMatchObject({ data: "one", failed: false });
+    // Two hold it: it goes on when both have let go, each once.
+    const other = resource.hold();
+    release();
+    release();
+    await resource.load();
+    expect(asked).toHaveLength(2);
+    other();
+    void resource.load();
+    expect(asked).toHaveLength(3);
+    // Another question is the owner's own.
+    resource.hold();
+    void resource.ask("beta");
+    expect(asked.at(-1)?.query).toBe("beta");
+  });
+
   it("listens to the newest question only", async () => {
     const { asked, resource } = server();
     const first = resource.load();

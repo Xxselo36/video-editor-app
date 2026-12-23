@@ -27,6 +27,11 @@ export type Resource<T, Q> = {
   ask: (query: Q) => Promise<void>;
   /** Change what is shown at once (a removed address), until the next answer. */
   patch: (change: (data: T) => T) => void;
+  /** Keep what is shown as it is, until the returned function is called:
+   *  somebody answers a question about a row, which must not move or change
+   *  under the finger. An answer on its way is dropped and `load` asks
+   *  nothing; `ask` does. */
+  hold: () => () => void;
   /** Drop what is on its way; nothing changes any more. */
   stop: () => void;
 };
@@ -47,6 +52,7 @@ export function createResource<A, T, Q>({
 }): Resource<T, Q> {
   let snapshot: Snapshot<T, Q> = { query, data: null, other: false, loading: false, failed: false };
   let turn = 0;
+  let held = 0;
   let running: AbortController | null = null;
   const listeners = new Set<() => void>();
 
@@ -55,7 +61,13 @@ export function createResource<A, T, Q>({
     listeners.forEach((f) => f());
   };
 
-  const load = async () => {
+  const drop = () => {
+    turn++;
+    running?.abort();
+    running = null;
+  };
+
+  const send = async () => {
     const mine = ++turn;
     running?.abort();
     const controller = new AbortController();
@@ -81,19 +93,27 @@ export function createResource<A, T, Q>({
         listeners.delete(changed);
       };
     },
-    load,
+    load: () => (held ? Promise.resolve() : send()),
     ask: (next) => {
       set({ query: next, other: snapshot.data !== null });
-      return load();
+      return send();
     },
     patch: (change) => {
       if (snapshot.data !== null) set({ data: change(snapshot.data) });
     },
-    stop: () => {
-      turn++;
-      running?.abort();
-      running = null;
+    hold: () => {
+      held++;
+      if (snapshot.loading) {
+        drop();
+        set({ loading: false });
+      }
+      let mine = true;
+      return () => {
+        if (mine) held--;
+        mine = false;
+      };
     },
+    stop: drop,
   };
 }
 

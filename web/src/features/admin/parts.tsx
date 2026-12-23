@@ -6,7 +6,7 @@
  * again when it didn't, and the last good numbers with their time when only
  * the newest reload failed.
  */
-import { createContext, use, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { buttonClass, PRESS } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
@@ -42,13 +42,25 @@ export function useDashboard(): DashboardValue {
 export const useSnapshot = <T, Q>(resource: Resource<T, Q>): Snapshot<T, Q> =>
   useSyncExternalStore(resource.subscribe, resource.get, resource.get);
 
+/** Ask for a list again once what is open in it has closed (a form keeps the
+ *  list still until then). */
+export function useReload(load: () => Promise<void>): () => void {
+  const [times, setTimes] = useState(0);
+  useEffect(() => {
+    if (times) void load();
+  }, [times, load]);
+  return useCallback(() => setTimes((n) => n + 1), []);
+}
+
 /** A small button of a card: 44 px to a finger. */
 export const SMALL_BUTTON = cx(PRESS, "pointer-coarse:min-h-11 touch-manipulation select-none whitespace-nowrap");
 export const TINT_BUTTON = cx(buttonClass("tint", "sm"), SMALL_BUTTON, "disabled:opacity-60");
 
-/** The sections, in the page's order; the jumps lead to them. */
-export const SECTION_IDS = ["warnings", "beta", "costs", "videos", "users", "revenue"] as const;
+const SECTION_IDS = ["contracts", "warnings", "beta", "costs", "videos", "users", "revenue"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
+/** The sections, in the page's order; the jumps lead to them. The contracts
+ *  come first (a refund has a deadline), and only while billing is on. */
+export const sectionsOf = (selling: boolean): readonly SectionId[] => (selling ? SECTION_IDS : SECTION_IDS.slice(1));
 export const sectionElement = (id: SectionId) => document.getElementById(`admin-${id}`);
 /** The focus to a section's heading, where it doesn't move the page. */
 export const focusSection = (id: SectionId) => sectionElement(id)?.querySelector("h2")?.focus({ preventScroll: true });

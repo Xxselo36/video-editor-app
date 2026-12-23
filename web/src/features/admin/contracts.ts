@@ -29,6 +29,10 @@ export async function getCases(view: "open" | "recent", signal?: AbortSignal): P
   return { ...got, as_of: new Date().toISOString() };
 }
 
+/** Fits nobody we know, and anybody can have filled in the form: such a case
+ *  doesn't wait for the owner, it stands apart (Cases `strangers`). */
+export const isStranger = (c: Case): boolean => c.needs === "no_contract" && c.via === "web";
+
 /** One of the case's `actions`; the case as it is then. `order_id`: which
  *  contract withdraw_now is about; `amount`: the cents end_now gives back
  *  (without it none, or all if the plan never started). A retry that fails
