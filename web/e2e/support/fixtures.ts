@@ -188,7 +188,8 @@ export type CustomerState =
   | "changed"
   | "credited"
   | "withdrawn"
-  | "former";
+  | "former"
+  | "bounced";
 
 /** Plans for sale at the stub: its own words are in stub_server.py's header.
  *  Customers and cases are what was before; `env`, `stripe`, `mail` and
@@ -212,7 +213,8 @@ export type StubSelling = {
     /** A part of a call ("POST /v1/refunds") → the status it is refused with. */
     refuse?: Record<string, number>;
   };
-  mail?: { down?: boolean; offline?: boolean; refuse?: [status: number, name: string] | null };
+  /** only_sends: its key has "Sending access". */
+  mail?: { down?: boolean; offline?: boolean; refuse?: [status: number, name: string] | null; only_sends?: boolean };
   /** Asked when the owner deletes an account (only one with an id like
    *  Clerk's can be: `user_${testAccount("lena")}`). */
   clerk?: { down?: boolean };

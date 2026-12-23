@@ -27,6 +27,14 @@ happens then:
 A mail about an order that ended before it went out is dropped: what it
 would say is no longer so.
 
+Taken isn't arrived. What became of the two mails with the notice the loop
+asks the service itself, for three days (_follow; GET /emails/{id},
+last_event). One that came back is a case for the owner; the plan goes on.
+There is no address of ours for the service's messages: one more thing that
+everybody could call. Asking takes a key that may read ("Full access"); with
+one that may only send, everything else works, and the sale's card in the
+dashboard says so (reads).
+
 Every request carries an Idempotency-Key: the service keeps it for 24
 hours and sends a repeated mail once (resend.com/docs/dashboard/emails/
 idempotency-keys). It is built from the mail's id and its content, so the
@@ -35,8 +43,8 @@ same mail always has the same key and a changed one another.
 Nothing is sent and nothing queued while billing is off. Logs say the
 mail's kind, its id and a code; never an address, a subject or a text.
 
-Settings: RESEND_API_KEY (one that may only send), CLEO_MAIL_FROM
-("CleoCuts <hallo@example.com>", of a domain the service has verified).
+Settings: RESEND_API_KEY (with "Full access"), CLEO_MAIL_FROM ("CleoCuts
+<hallo@example.com>", of a domain the service has verified).
 """
 from __future__ import annotations
 
@@ -48,14 +56,18 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Iterable
 
 from backend import accounts, billing, contracts, identity
+from backend.auth import User
+from backend.meta_row import MetaRow
 from backend.operator_data import has_placeholder, operator
 
-API_URL = "https://api.resend.com/emails"
+API = "https://api.resend.com"
+API_URL = f"{API}/emails"
 TIMEOUT_S = 10.0
 # Longer than a request can take: a mail that was being sent when its
 # process died is taken again.
@@ -296,10 +308,30 @@ def deliver(mail_id: str) -> str:
 
 
 def retry(mail_id: str) -> str:
-    """The owner's button after "failed": once more, now. The new state."""
-    contracts.mail_move(mail_id, "failed", "queued", next_at=time.time(),
-                        last_error=None)
+    """The owner's button after "failed", or when it came back: once more,
+    now. The new state. One that came back goes to the address its account
+    has by then."""
+    mail = contracts.mail_get(mail_id)
+    to = {}
+    if mail is not None and mail["state"] == "returned":
+        to = {"to_addr": _address_now(mail)}
+    contracts.mail_move(mail_id, ("failed", "returned"), "queued",
+                        next_at=time.time(), last_error=None, **to)
     return deliver(mail_id)
+
+
+def _address_now(mail: dict[str, Any]) -> str:
+    """The verified address of the mail's account, else the mail's own.
+    Is it still the one the mail came back from, the service holds back
+    whatever goes there (its suppression list): taken off it, because
+    somebody says that it works again."""
+    ident = (identity.resolve(User(id=mail["user_id"]), max_age=0.0)
+             if mail["user_id"] else identity.NO_IDENTITY)
+    now = address(ident.email) if ident.verified else None
+    if now is None or now == mail["to_addr"]:
+        now = mail["to_addr"]
+        _ask("DELETE", f"/suppressions/{urllib.parse.quote(now, safe='')}")
+    return now
 
 
 def _state(mail_id: str) -> str:
@@ -322,7 +354,8 @@ def _accepted(mail: dict[str, Any], provider_id: str, now: float) -> None:
         contracts.mail_move(
             mail["id"], ("queued", "sending", "failed"), "accepted",
             conn=conn, accepted_at=now, provider_id=provider_id[:100],
-            next_at=None, locked_until=None, last_error=None)
+            next_at=(now + _FIRST_ASK_S if mail["kind"] in NOTICE_KINDS
+                     else None), locked_until=None, last_error=None)
         if mail["kind"] in NOTICE_KINDS and mail["order_id"]:
             contracts.notice_tx(conn, mail["order_id"], now, "mail")
     accounts._tx(_do)
@@ -343,8 +376,8 @@ def unlock(order_id: str) -> None:
 
 def run_due(now: float, until: float) -> int:
     """The minute loop: send what is due, until time.monotonic() reaches
-    `until` or the service is down (three in a row not taken). How many
-    were taken."""
+    `until` or the service is down (three in a row not taken), then ask what
+    became of the contracts it took. How many were taken."""
     # What somebody paid for waits for its mail, so those go first.
     due = contracts.mails_due(now, _PER_RUN, tuple(sorted(NOTICE_KINDS)))
     due += contracts.mails_due(now, _PER_RUN - len(due), tuple(
@@ -361,7 +394,108 @@ def run_due(now: float, until: float) -> int:
             taken, refused = taken + 1, 0
         else:
             refused += 1
+    if configured() and not refused:
+        _follow(now, until)
     return taken
+
+
+# ── what became of it ────────────────────────────────────────────────
+
+# The service's last word on a mail (resend.com/docs/dashboard/emails/
+# manage-emails): it is there; or it isn't, or its reader called it spam,
+# and then the service sends nothing more to that address. Anything else
+# isn't the last word: it tries for 14 hours.
+_ARRIVED = frozenset({"delivered", "opened", "clicked"})
+_CAME_BACK = frozenset({"bounced", "complained", "failed", "suppressed"})
+# A mailbox that doesn't exist says so at once.
+_FIRST_ASK_S = 600.0
+_FOLLOW_S = 3 * 86400.0
+# How much of the loop's round this may take: orders wait behind it.
+_ASKING_S = 10.0
+
+
+def _follow(now: float, until: float) -> None:
+    """Ask the service what became of the contract mails it took: every hour
+    until one is there or came back, for three days at most; and once more
+    when they are over, because a complaint comes after the delivery."""
+    until = min(until, time.monotonic() + _ASKING_S)
+    _look_at_key(now)
+    for mail in contracts.mails_to_follow(now, _PER_RUN) if reads() else ():
+        if time.monotonic() >= until:
+            return
+        got = _ask("GET", f"/emails/{urllib.parse.quote(mail['provider_id'])}")
+        event = str((got or {}).get("last_event") or "")
+        end = mail["accepted_at"] + _FOLLOW_S
+        if event in _CAME_BACK:
+            _came_back(mail, event)
+            continue
+        # {}: it doesn't know this mail (another account's key since then).
+        contracts.mail_note(
+            mail["id"], where={"state": "accepted"},
+            next_at=None if now >= end or got == {} else end
+            if event in _ARRIVED else min(now + _HOURLY_S, end))
+        if got is None:
+            return              # nobody else gets an answer now either
+
+
+def _came_back(mail: dict[str, Any], event: str) -> None:
+    """The customer hasn't got the contract, or won't get our next mails.
+    What was paid for goes on; the owner has to reach them another way."""
+    def _do(conn: Any) -> bool:
+        if contracts.mail_move(mail["id"], "accepted", "returned", conn=conn,
+                               next_at=None, last_error=event) is None:
+            return False
+        order = contracts.order_get(mail["order_id"], conn)
+        return (order is not None and order["state"] != "closed"
+                and order["test_mode"] == accounts.test_mode()
+                and contracts.case_add(
+                    "mail_failed", key=f"{mail['id']}:{mail['tries']}",
+                    user_id=mail["user_id"], order_id=mail["order_id"],
+                    numbers={"kind": mail["kind"], "mail_id": mail["id"],
+                             "why": "bounced"}, conn=conn))
+    if accounts._tx(_do):
+        _error(f"{mail['kind']} {mail['id']} came back: {event}")
+
+
+# What our key may do, as the service last said: {reads, asked_at}.
+_rights = MetaRow(lambda: "mail_key:" + hashlib.sha256(
+    _key().encode()).hexdigest()[:16] if _key() else None)
+
+
+def reads() -> bool:
+    """May our key ask about mails? Yes, until the service has said that it
+    is "restricted to only send emails"."""
+    return _rights.read().get("reads") is not False
+
+
+def _look_at_key(now: float) -> None:
+    """Once a day, and every hour while it may only send: the owner is told
+    before the first contract goes out, and soon that it is right."""
+    known = _rights.read()
+    every = _HOURLY_S if known.get("reads") is False else 86400.0
+    if now - (known.get("asked_at") or 0.0) >= every:
+        got = _ask("GET", "/domains?limit=1")
+        _rights.write(asked_at=now, **({} if got is None else
+                                       {"reads": True}))
+
+
+def _ask(method: str, path: str) -> dict[str, Any] | None:
+    """The service's answer, {} when it knows nothing about that; None when
+    it doesn't say. A key that may only send is noted (reads). Fails quietly:
+    nothing here holds up a mail."""
+    req = urllib.request.Request(API + path, method=method, headers={
+        "Authorization": f"Bearer {_key()}", "Accept": "application/json",
+        "User-Agent": identity.USER_AGENT})
+    try:
+        got = json.loads(_send(req, TIMEOUT_S))
+        return got if isinstance(got, dict) else None
+    except urllib.error.HTTPError as e:
+        refusal = _refusal(e)
+        if refusal.detail == "401:restricted_api_key":
+            _rights.write(reads=False, asked_at=time.time())
+        return {} if e.code in (404, 422) else None
+    except Exception:           # no connection, timed out, no JSON
+        return None
 
 
 # ── the service ──────────────────────────────────────────────────────
@@ -401,7 +535,10 @@ def _post(mail: dict[str, Any]) -> _Answer:
         "Content-Type": "application/json",
         "User-Agent": identity.USER_AGENT,
         "Idempotency-Key":
-            f"{mail['id']}-{hashlib.sha256(data).hexdigest()[:16]}"})
+            f"{mail['id']}-{hashlib.sha256(data).hexdigest()[:16]}"
+            # Taken before and sent back: a new mail, not a repeat.
+            + (f"-{mail['accepted_at']:.0f}" if mail["accepted_at"]
+               else "")})
     try:
         got = json.loads(_send(req, TIMEOUT_S))
     except urllib.error.HTTPError as e:
@@ -457,3 +594,4 @@ def _error(line: str, every_s: float = 0.0) -> None:
 
 def _reset_for_tests() -> None:
     _said.clear()
+    _rights.forget()

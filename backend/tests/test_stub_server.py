@@ -927,6 +927,7 @@ SEEN = {
     "credited": (None, "active", 1, "pro", 176),
     "withdrawn": (None, None, 0, None, None),
     "former": (None, None, 0, None, None),
+    "bounced": (None, "active", 1, "pro", 240),
 }
 
 
@@ -971,6 +972,21 @@ def test_customers_in_every_state(sells, client, capsys):
     me = client.get("/me", headers=_signed_in("e2e_new")).json()
     assert (me["contract"]["plan"], len(me["contract"]["withdraw"])) == ("studio", 1)
     assert "@" not in capsys.readouterr().out
+
+
+def test_a_mail_that_comes_back_and_a_key_that_may_only_send(sells, client):
+    os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
+    owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+    _sell(sells, on=True, customers=[{"id": "e2e_bounced", "state": "bounced"}],
+          mail={"only_sends": True})
+    [row] = client.get("/admin/contracts", headers=owner).json()["cases"]
+    assert (row["needs"], row["why"]) == ("mail_failed", "bounced")
+
+    def hints():
+        return client.get("/admin/overview", headers=owner).json()["sale"]["hints"]
+    assert hints() == ["mail_read"]
+    _sell(sells, mail={"only_sends": False})
+    assert hints() == []
 
 
 def test_a_month_goes_by(sells, client):

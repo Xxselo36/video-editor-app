@@ -12,6 +12,7 @@ A purchase, from the click on:
     shop.stripe.pay()                   the customer pays on Stripe's page
     deliver(client, shop.stripe)        Stripe's events arrive, signed
     shop.mail.sent[-1].text             the mail that went out
+    shop.mail.became("bounced")         its mailbox sent it back
 
 and what goes wrong:
 
@@ -1136,11 +1137,22 @@ class FakeMail:
     Keys as documented (resend.com/docs/dashboard/emails/
     idempotency-keys): kept for 24 hours; a repeat gives the first answer
     without a second mail, another content under the same key is
-    refused."""
+    refused.
+
+    Asked what became of a mail (GET /emails/{id}, `last_event`) it says
+    "delivered", or what became() said. An address whose mailbox sent one
+    back or whose owner called one spam is on its list then (`held`): it
+    takes further mails to it and doesn't send them, until the address is
+    taken off (DELETE /suppressions/{address}). `asked`: every such
+    request, (method, path). `only_sends`: the key has "Sending access"."""
 
     def __init__(self) -> None:
         self.sent: list[SentMail] = []
         self.calls: list[dict] = []
+        self.asked: list[tuple[str, str]] = []
+        self.only_sends = False
+        self.held: set[str] = set()
+        self._events: dict[str, str] = {}
         self.down = False
         self.offline = False
         self.lose_next = False
@@ -1153,16 +1165,51 @@ class FakeMail:
     def last(self) -> SentMail:
         return self.sent[-1]
 
+    def became(self, event: str, mail: SentMail | None = None) -> None:
+        """What became of a mail (the last one that was sent)."""
+        mail = mail or self.sent[-1]
+        self._events[mail.id] = event
+        if event in ("bounced", "complained"):
+            self.held.add(mail.to)
+
+    def _ask(self, req: Any) -> bytes:
+        method = req.get_method()
+        path = urllib.parse.unquote(urllib.parse.urlsplit(req.full_url).path)
+        self.asked.append((method, path))
+        assert req.full_url.startswith("https://api.resend.com/")
+        if self.offline:
+            raise urllib.error.URLError("connection refused")
+        if self.down:
+            raise self._error(req, 500, "internal_server_error")
+        if self.only_sends:
+            raise self._error(req, 401, "restricted_api_key")
+        what, _, name = path.strip("/").partition("/")
+        if (method, what, name) == ("GET", "domains", ""):
+            return b'{"object": "list", "has_more": false, "data": []}'
+        if (method, what) == ("DELETE", "suppressions") and (
+                name in self.held):
+            self.held.discard(name)
+            return b'{"object": "suppression", "deleted": true}'
+        mail = next((m for m in self.sent if m.id == name), None)
+        if (method, what) == ("GET", "emails") and mail is not None:
+            return json.dumps({
+                "object": "email", "id": name, "to": [mail.to],
+                "subject": mail.subject, "text": mail.text,
+                "last_event": self._events.get(name, "delivered")}).encode()
+        raise self._error(req, 404, "not_found")
+
     def __call__(self, req: Any, timeout: float) -> bytes:
         headers = {k.lower(): v for k, v in req.header_items()}
-        body = json.loads(req.data)
-        self.calls.append(body)
-        assert req.full_url == "https://api.resend.com/emails"
-        assert req.get_method() == "POST" and 0 < timeout <= 30
         # Without one: 403, error code 1010 (resend.com/docs/api-reference/
         # introduction), like Cloudflare for Python's default.
         assert headers.get("user-agent") == identity.USER_AGENT, headers
         assert headers.get("authorization", "").startswith("Bearer re_")
+        assert 0 < timeout <= 30
+        if req.get_method() != "POST":
+            return self._ask(req)
+        body = json.loads(req.data)
+        self.calls.append(body)
+        assert req.full_url == "https://api.resend.com/emails"
         key = headers.get("idempotency-key") or ""
         assert 1 <= len(key) <= 256
         if self.offline:
@@ -1189,6 +1236,8 @@ class FakeMail:
             {a["filename"]: base64.b64decode(a["content"], validate=True)
              for a in body.get("attachments", [])},
             body.get("reply_to"), body["from"], key))
+        if body["to"][0] in self.held:
+            self._events[mail_id] = "suppressed"
         if self.lose_next:
             self.lose_next = False
             raise urllib.error.URLError("timed out")

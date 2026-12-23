@@ -156,14 +156,16 @@ Test API (only this script registers it; never part of the backend):
                                     500, …}: a part of such a call → its
                                     status, {} none},
                               "mail": {down, offline, refuse: [422,
-                                    "validation_error"] | null},
+                                    "validation_error"] | null, only_sends
+                                    (the key has "Sending access")},
                               "clerk": {down}: asked when the owner deletes an
                                     account. Only one with an id like Clerk's
                                     ("user_…") can be deleted,
                               "customers": [{id, state, plan: "pro", days}]
                                     (stub_selling.STATES: open, paid, active,
                                     ending, unpaid, smaller, asking, changed,
-                                    credited, withdrawn, former; ordered
+                                    credited, withdrawn, former, bounced;
+                                    ordered
                                     `days` ago, 0 to 27, where it isn't the
                                     state that says when; the account's
                                     address is <id>@example.com),
@@ -695,7 +697,7 @@ _STRIPE_KNOBS = {
     "refuse": lambda v: isinstance(v, dict) and all(
         type(status) is int for status in v.values())}
 _MAIL_KNOBS = {
-    "down": _is_flag, "offline": _is_flag,
+    "down": _is_flag, "offline": _is_flag, "only_sends": _is_flag,
     "refuse": lambda v: v is None or (
         isinstance(v, list) and [type(x) for x in v] == [int, str])}
 _CLERK_KNOBS = {"down": _is_flag}

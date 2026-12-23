@@ -937,9 +937,25 @@ def mail_move(mail_id: str, frm: str | tuple[str, ...], to: str, *,
         c, "mails", mail_id, {"state": frm}, {"state": to, **fields}))
 
 
+def mail_note(mail_id: str, *, where: dict[str, Any] | None = None,
+              **fields: Any) -> dict[str, Any] | None:
+    """Write other fields of a mail (as order_note). Never the state."""
+    if "state" in fields:
+        raise ValueError("a state moves by mail_move only")
+    return accounts._tx(lambda c: _update(c, "mails", mail_id, where or {},
+                                          fields))
+
+
 def mails_due(now: float, limit: int = 20,
               kinds: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
-    return _due("mails", now, limit, **({"kind": kinds} if kinds else {}))
+    """What has to be sent by now ("sending": its worker may have died)."""
+    return _due("mails", now, limit, state=("queued", "sending"),
+                **({"kind": kinds} if kinds else {}))
+
+
+def mails_to_follow(now: float, limit: int = 20) -> list[dict[str, Any]]:
+    """Mails the service took and may have more to say about (next_at)."""
+    return _due("mails", now, limit, state="accepted")
 
 
 # ── documents ────────────────────────────────────────────────────────

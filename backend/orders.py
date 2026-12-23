@@ -116,9 +116,15 @@ SALE_MISSING = (
     "price_interval")
 
 
+# All that its `hints` can say: worth doing, and nothing waits for it.
+#   mail_read   the mail service's key may only send, so nobody hears of a
+#               contract that came back (mailer.reads)
+SALE_HINTS = ("mail_read",)
+
+
 def sale_block() -> dict[str, Any] | None:
     """GET /admin/overview `sale`, once there is a key of Stripe's:
-    {mode: "test" | "live", state, started, missing, since}.
+    {mode: "test" | "live", state, started, missing, hints, since}.
 
     state: "missing" (what of `missing` is still to be done, SALE_MISSING:
     sale_problem's reasons, Stripe's as "stripe_" and stripe_setup.problem,
@@ -148,6 +154,7 @@ def sale_block() -> dict[str, Any] | None:
                   else "open" if sale_problem() is None else "paused"),
         "started": not test and sale_switch.started(),
         "missing": missing,
+        "hints": [] if mailer.reads() else ["mail_read"],
         "since": accounts.iso(switch.get("changed_at")),
     }
 
@@ -277,8 +284,10 @@ def public(order: dict[str, Any] | None) -> dict[str, Any] | None:
         "pay_until": accounts.iso(order["pay_until"]),
         "effective_at": accounts.iso(order["effective_at"]),
         "notice": order["notice_how"],
-        "mail": {"accepted": "accepted", "failed": "failed",
-                 "dropped": "failed"}.get(state, "queued") if state else None,
+        # ("returned" was taken, too: the plan started with it.)
+        "mail": {"accepted": "accepted", "returned": "accepted",
+                 "failed": "failed", "dropped": "failed"
+                 }.get(state, "queued") if state else None,
         "texts": (contract_texts.open_order(
                       order["plan"], order["ordered_at"], order["pay_until"])
                   if order["state"] == "open" and order["kind"] == "new"

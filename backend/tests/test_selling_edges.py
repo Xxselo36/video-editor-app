@@ -305,6 +305,30 @@ def test_the_contract_goes_to_the_address_she_has_now(lena, fake_clerk, gate,
     assert {m.to for m in lena.mail.sent} == {"lena.new@example.com"}
 
 
+def test_a_contract_nobody_got(lena, fake_clerk):
+    """Bought with a hidden address whose forwarding is off: the service
+    takes the contract, the mailbox sends it back. The plan runs on, the
+    owner sees it the same hour, and once there is an address that works
+    the contract goes there."""
+    lena.buy()
+    lena.mail.became("bounced")
+    lena.clock.forward(660)
+    contract_loop.run_once()
+    assert lena.plan() == "pro" and sub_of(lena)["status"] == "active"
+    [row] = lena.cases()
+    assert (row["needs"], row["why"], row["email"]) == ("mail_failed",
+                                                        "bounced", MAIL)
+    assert row["actions"] == ["retry", "dismiss"]
+    lena.mail.sent.clear()
+    contract_loop.run_once()        # tells the owner, and nobody else
+    fake_clerk.set("user_a", "lena.new@example.com")
+    lena.act("mail_failed", "retry")
+    [contract] = lena.mail.to("lena.new@example.com")
+    assert set(contract.attachments) == {"AGB.pdf",
+                                         "Widerrufsbelehrung.pdf"}
+    assert lena.mail.to(MAIL) == [] and needs(lena) == []
+
+
 def test_no_contract_asks_for_the_invoice(lena):
     for lang, words in (("de", "oder mit der Rechnung von Link"),
                         ("en", "or with the invoice from Link")):
