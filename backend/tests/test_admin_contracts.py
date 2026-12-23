@@ -428,6 +428,22 @@ def test_a_letter_from_before_the_renewal(owner, world, add_contract):
     assert "bekommst du ganz zurück" in text
 
 
+def test_a_letter_from_before_a_change_of_plan(owner, world, add_contract):
+    """The customer ordered a bigger plan after sending it: that month is
+    wanted and paid, it ends with it."""
+    contract = add_contract()
+    world.clock.forward(days=7)
+    start = world.clock.now
+    up = change(contract, "upgrade", "studio", state="done",
+                effective_at=start, active_at=start, paid_at=start,
+                paid_amount=4677, invoice_id="in_up")
+    accounts._tx(lambda conn: contracts.grant_tx(
+        conn, contract["subscription_id"], up, at=start, start=start))
+    got = owner.enter(kind="cancel", received_on="2026-12-20")
+    assert got["effect"]["ends_at"] == "2027-01-22T09:12:00Z"
+    assert came_back(world) == 0 and granted() == "studio"
+
+
 def test_a_letter_from_the_day_of_the_purchase(owner, world, add_contract):
     """Noon stands for a day we know no time of: it must not come before the
     purchase."""

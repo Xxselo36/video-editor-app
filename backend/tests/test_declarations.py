@@ -784,6 +784,24 @@ def test_taken_back_in_the_portal_and_cancelled_again(world, add_contract):
     assert sub["cancel_at_period_end"] is True
 
 
+def test_another_contract_chosen_on_the_same_page(world, add_contract):
+    contract = add_contract()
+    world.clock.forward(3600)
+    down = change(contract, "downgrade", "starter", state="booked",
+                  effective_at=JAN_15)
+    one, _ = withdraw(order=down["id"], token="token-of-this-page")
+    two, _ = withdraw(order=contract["order_id"], token="token-of-this-page")
+    assert (one["effect"]["code"], two["effect"]["code"]) == (
+        "change_undone", "refund")
+
+
+def test_no_copy_to_an_address_nobody_verified(world, add_contract):
+    add_contract()
+    accounts.set_identity("user_a", "wrong@example.com", False)
+    cancel(email="other@example.com")
+    assert [m.to for m in world.mail.sent] == ["other@example.com", LENA]
+
+
 def test_the_same_token_of_somebody_else(world, add_contract):
     add_contract()
     one, _ = cancel(token="token-of-this-page")

@@ -254,18 +254,25 @@ def _users_with(email: str, typed: str) -> list[str]:
     found |= {c["user_id"] for c in contracts.contracts_by_email(typed)}
     for address in {email, typed}:
         found |= {u["id"] for u in accounts.users_by_email(address)
-                  if u.get("email_verified") in (None, 1, True)}
+                  if _may_be_theirs(u)}
     return sorted(found)
+
+
+def _may_be_theirs(user: dict[str, Any]) -> bool:
+    """An account's address, unless Clerk says nobody proved it is theirs."""
+    return user.get("email_verified") in (None, 1, True)
 
 
 def _own_addresses(users: list[str]) -> dict[str, str]:
     """Where a stranger's declaration is noticed: each account's own
-    address, else the one it ordered with."""
+    address, else (none, or not a verified one) the one it ordered
+    with."""
     out = {}
     for uid in users:
         user = accounts.get_user(uid) or {}
         orders = contracts.orders_of(uid)
-        address = mailer.address(user.get("email") or "") or (
+        address = (mailer.address(user.get("email") or "")
+                   if _may_be_theirs(user) else None) or (
             orders[0]["email"] if orders else None)
         if address:
             out[uid] = address
@@ -276,7 +283,7 @@ def _dedupe_key(kind: str, form: dict[str, Any], who: str) -> str:
     """The page's token with everything it was sent with: a second tap is
     the same declaration, a corrected form another one."""
     content = json.dumps([who, form["token"] or secrets.token_hex(16),
-                          _content(form)], ensure_ascii=False)
+                          form["order"], _content(form)], ensure_ascii=False)
     return f"{kind}:{hashlib.sha256(content.encode()).hexdigest()}"
 
 
@@ -427,9 +434,15 @@ class _Case:
                 end = accounts.add_months(start, 1)
         day = contract_math.day_of
         first = contract["period_start"] or 0
-        if (day(self.received) < day(first)
+        by_change = any(
+            o["kind"] == "upgrade" and o["subscription_id"] == sub_id
+            and abs((o[at] or 0) - first) < 86400
+            for o in self.orders for at in ("effective_at", "ended_at"))
+        if (day(self.received) < day(first) and not by_change
                 and first > contract["created_at"] + 86400):
             # A letter from before the renewal: the month that ran then.
+            # (A month that began with a change of plan was ordered after
+            # it.)
             return accounts.add_months(first, -1), first, True
         if sub.get("status") in _UNPAID:
             return start, end, False
