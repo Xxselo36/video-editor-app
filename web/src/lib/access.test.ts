@@ -213,6 +213,21 @@ describe("minutesOf", () => {
     expect(minutesOf(both)).toMatchObject({ left: 514, total: 600, renewsAt: planMonth.period_end });
   });
 
+  it("the day the server names itself while billing is on, and how many come", () => {
+    const customer = (new_minutes: Me["new_minutes"]): Me => ({ ...onBeta("on"), new_minutes });
+    // A booked smaller plan: its minutes, from the next month on.
+    expect(minutesOf(customer({ at: "2027-01-16T06:33:17Z", minutes: 90 }))).toEqual({
+      left: 214,
+      total: 300,
+      used: 86,
+      leftSeconds: 12_840,
+      renewsAt: "2027-01-16T06:33:17Z",
+      renewsTo: 90,
+    });
+    // Cancelled, or the month isn't paid: none come, whatever the period says.
+    expect(minutesOf(customer(null))).toEqual({ left: 214, total: 300, used: 86, leftSeconds: 12_840, renewsAt: null });
+  });
+
   it("no number of them: the owner, an account without access, the gate off, no answer", () => {
     expect(minutesOf(owner("on"))).toBeNull();
     expect(minutesOf(notApproved("on"))).toBeNull();

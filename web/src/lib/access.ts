@@ -78,8 +78,12 @@ export type MinutesLeft = {
   /** The same as `left`, exact: what a video's length is compared with. */
   leftSeconds: number;
   /** When new minutes come. null: none do (the beta's last month ends
-   *  with the grant), or it isn't known. */
+   *  with the grant; a contract was cancelled, or its month isn't paid), or
+   *  it isn't known. */
   renewsAt: ApiTime;
+  /** How many come then: a booked smaller plan's. Only while billing is on
+   *  and some do. */
+  renewsTo?: number;
 };
 
 /** The minutes of an account that has a number of them; null for the
@@ -88,12 +92,16 @@ export type MinutesLeft = {
 export function minutesOf(me: Me | null | undefined): MinutesLeft | null {
   const m = me?.minutes;
   if (!m || m.unlimited || typeof m.limit !== "number" || typeof m.remaining !== "number") return null;
+  // The server names the day itself while billing is on.
+  const next = me.new_minutes;
   return {
     left: Math.max(0, m.remaining),
     total: m.limit,
     used: m.used,
     leftSeconds: Math.max(0, m.remaining_seconds ?? Math.round(m.remaining * 60)),
-    renewsAt: lastBetaMonth(me) ? null : (m.period_end ?? null),
+    ...(next === undefined
+      ? { renewsAt: lastBetaMonth(me) ? null : (m.period_end ?? null) }
+      : { renewsAt: next?.at ?? null, ...(next && { renewsTo: next.minutes }) }),
   };
 }
 

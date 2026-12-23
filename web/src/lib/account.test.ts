@@ -4,6 +4,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "@/lib/account";
 
+// The stores are read outside React here (useBillingConfig).
+vi.mock("react", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("react")>();
+  const useSyncExternalStore = <T,>(_sub: unknown, get: () => T) => get();
+  const useEffect = () => {};
+  return { ...orig, default: { ...orig, useSyncExternalStore, useEffect }, useSyncExternalStore, useEffect };
+});
+
 async function load(env: { accounts: boolean; plans?: boolean }) {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "");
@@ -30,6 +38,36 @@ describe("CLOSED_BETA", () => {
     expect(await prices({ accounts: false })).toBe(false);
     expect(await prices({ accounts: true })).toBe(false);
     expect(await prices({ accounts: true, plans: true })).toBe(true);
+  });
+});
+
+describe("GET /billing/config", () => {
+  /** What the app keeps of an answer. */
+  const kept = async (status: number, body: unknown) => {
+    const { account } = await load({ accounts: true });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { status }));
+    await account.loadBillingConfig();
+    vi.unstubAllGlobals();
+    return account.useBillingConfig();
+  };
+
+  it("while plans are sold: the sale, the notes, who sells", async () => {
+    const answer = {
+      enabled: true, enforce: false, test_mode: false,
+      plans: [{ id: "pro", name: "Pro", minutes: 240, price: 2999, currency: "EUR" }],
+      sale: { open: false, reason: "paused" },
+      notes: { pay: "Bezahlen mit Karte.", countries: "…", minutes: "…" },
+      operator: { name: "Vera Muster", address: "Musterstraße 1, 12345 Musterstadt", phone: "030 23125 000", hours: "Mo bis Fr 10 bis 12 Uhr", email: "hallo@example.com" },
+      order_hours: 24,
+    };
+    expect(await kept(200, answer)).toEqual(answer);
+  });
+
+  it("while billing is off, or for an older backend: off, and nothing to sell", async () => {
+    const off = { enabled: false, enforce: false, test_mode: false, plans: [] };
+    expect(await kept(200, { enabled: false, enforce: false })).toEqual(off);
+    expect(await kept(404, { detail: "Not Found" })).toEqual(off);
+    expect(await kept(503, {})).toBeNull();
   });
 });
 
