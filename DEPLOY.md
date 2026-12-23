@@ -1924,7 +1924,8 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_EXECUTOR_INGEST` | `local` (auch wenn `MODAL_TOKEN_ID` gesetzt ist) | `modal`: Analysen laufen auf Modal statt auf Railway (Phase P1, **11.5**). Braucht `CLEO_TASK_QUEUE=1`, `CLEO_MEDIA_BACKEND=r2` und `MODAL_TOKEN_ID` — sonst startet das Backend nicht (`[queue] NOT STARTING`); ohne `CLEO_TASK_QUEUE` wird es ignoriert (Log-Hinweis) |
 | `CLEO_EXECUTOR_RENDER` | `local` | `modal` gibt es für Renders nicht (sie laufen schon vom `local`-Executor aus auf Modal, `CLEO_MODAL_RENDER_FN`) — gesetzt startet das Backend nicht |
 | `CLEO_MAX_RUNNING_INGEST` | `CLEO_MAX_ANALYZE`, sonst 2; mit `CLEO_EXECUTOR_INGEST=modal`: **20** | gleichzeitige Analysen (wie bisher `CLEO_MAX_ANALYZE`; mit Modal brauchen sie hier weder Platte noch CPU) |
-| `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst 4 mit Modal / 2 ohne | gleichzeitige Renders (wie bisher `CLEO_MAX_RENDER`) |
+| `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst **40** mit `CLEO_MODAL_RENDER_FN=render_r2` (10.1), 4 mit Modal ohne render_r2, 2 ohne Modal | gleichzeitige Exporte. Mit render_r2 liest und schreibt Modal selbst, Railway wartet nur. Exporte, deren Dateien doch über Railways Platte laufen (render_r2 fehlt, Render auf Railway), sind immer nur zu zweit dran, die übrigen warten |
+| `CLEO_SOCIAL_WORKERS` | 16 | so viele Post-Texte schreibt Claude gleichzeitig; ein Export wartet höchstens 75 s auf seinen und kommt sonst ohne |
 | `CLEO_MAX_QUEUE` | 20; mit `CLEO_EXECUTOR_INGEST=modal`: 200 | wartende Analysen, danach 503 `server_busy` (wie bisher) |
 | `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro **angemeldetem** Konto, danach 429 (wie bisher); für anonyme Besucher gilt keins (bewusst, OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_TASK_MAX_ATTEMPTS` | 3 | gezählte Versuche (verlorene Lease, Infrastruktur-Fehler) |
@@ -1958,7 +1959,7 @@ Erstattung; Render → zurück in den Editor).
 3. Railway → Backend-Service → Variables → `CLEO_TASK_QUEUE` = `1` →
    Deploy.
 4. Im Log beim Start prüfen:
-   - `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=local render=local, running limits 2/4, queue cap 20`
+   - `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=local render=local, running limits 2/40, queue cap 20` (2/4 ohne `CLEO_MODAL_RENDER_FN=render_r2`)
    - `[leader] leader:… leads (dispatcher, reaper, finalizer, maintenance); executors ingest=local render=local`
    - falls es beim Umschalten laufende Jobs gab:
      `[leader] took over: N job(s) without a task re-queued or settled`.
@@ -2091,7 +2092,7 @@ und mehr als 2 Analysen laufen auf Railway nie gleichzeitig.
    10 min) — genau der Fall, der heute mit 507 abgelehnt wird.
 4. **Railway → Backend-Service → Variables:** `CLEO_EXECUTOR_INGEST` =
    `modal` → Deploy. Im Log beim Start:
-   `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=modal render=local, running limits 20/4, queue cap 200`.
+   `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=modal render=local, running limits 20/40, queue cap 200`.
    Pro Analyse: `[modal] analyze_r2 for job … spawned, deadline … s`.
    `GET /admin/queue` zeigt `"executor": "modal"`, `limit` 20,
    `max_queue` 200.
@@ -2276,7 +2277,7 @@ ein (vorher sein Standard „clean“); am Job selbst ändert sich nichts.
 | `CLEO_EXPORTS_PER_VIDEO` | `3` | so oft lässt sich ein Video exportieren, danach 409 `export_limit` (unten). Nur `0` schaltet die Grenze aus; ein Wert, der keine solche Zahl ist, zählt als 3 |
 | `CLEO_MAX_RENDERS_PER_USER` | `1` | gleichzeitige Exporte pro Konto (mit Konten); mehr → 429 `too_many_renders` („Bitte warte …“). `0` = aus |
 | `CLEO_MAX_RENDERS_PER_JOB_DAY` | `20` | gestartete Exporte pro Video in 24 h → 429 `render_limit`. Wo die Export-Grenze greift, sind es Grenze + 5 (also 8; das erreichen nur Exporte, die scheitern), ein niedrigerer Wert der Variable gilt auch dort. `0` = aus |
-| `CLEO_MAX_RENDER_QUEUE` | `50` | wartende Exporte, darüber 503 `server_busy` + Retry-After. `0` = aus |
+| `CLEO_MAX_RENDER_QUEUE` | `200` | wartende Exporte, darüber 503 `server_busy` + Retry-After (ohne Task-Warteschlange, Abschnitt 11: `50`). `0` = aus |
 | `CLEO_SPECULATIVE_RENDER` | aus | `1`: Sofort-Export (unten) |
 | `CLEO_SPEC_WORKERS` | `1` | gleichzeitige Vorab-Renders (eigener Pool, nie ein Kunden-Slot) |
 

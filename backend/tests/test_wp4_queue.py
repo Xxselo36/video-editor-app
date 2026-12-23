@@ -1548,6 +1548,43 @@ def test_no_export_goes_to_a_modal_that_is_away(leader, client, monkeypatch,
     assert {j.status for j in store.list_all()} == {"done"}
 
 
+@pytest.mark.parametrize("env,limit", [
+    ("", 2), ("CLEO_MODAL_RENDER_FN=render_r2", 2), ("MODAL_TOKEN_ID=t", 4),
+    ("MODAL_TOKEN_ID=t CLEO_MODAL_RENDER_FN=render_burn_concat", 4),
+    ("MODAL_TOKEN_ID=t CLEO_MODAL_RENDER_FN=render_r2", 40),
+    ("MODAL_TOKEN_ID=t CLEO_MODAL_RENDER_FN=render_r2 CLEO_MAX_RENDER=6", 6),
+    ("MODAL_TOKEN_ID=t CLEO_MODAL_RENDER_FN=render_r2 CLEO_MAX_RENDER=6 "
+     "CLEO_MAX_RUNNING_RENDER=70", 70)])
+def test_how_many_exports_run_at_once(monkeypatch, env, limit):
+    """40 where Modal reads and writes their files itself: this box only
+    waits for it. As ever where they pass through this box."""
+    monkeypatch.delenv("CLEO_MODAL_RENDER_FN", raising=False)
+    for pair in env.split():
+        monkeypatch.setenv(*pair.split("="))
+    assert taskq.running_limit("render") == limit
+
+
+def test_forty_exports_go_to_modal_together(leader, monkeypatch,
+                                            exports_on_modal):
+    monkeypatch.setenv("CLEO_MODAL_RENDER_FN", "render_r2")
+    handed = []
+    leader._executors["render"] = types.SimpleNamespace(
+        spawn=handed.append, shutdown=lambda grace_s: 0)
+    ids = [_export_task()[1] for _ in range(45)]
+    assert leader.dispatch_once()["render"] == 40
+    assert leader.dispatch_once()["render"] == 0
+    assert [t.id for t in handed] == ids[:40]
+    assert ts().counts("render") == (5, 40)
+
+
+def test_the_post_texts_of_many_exports_are_written_together():
+    """40 exports at once, each waits 75 s at most for its post text: with 4
+    writers the last ones went without."""
+    together = threading.Barrier(16)
+    done = [worker._SOCIAL_POOL.submit(together.wait, 10) for _ in range(16)]
+    assert sorted(f.result(15) for f in done) == list(range(16))
+
+
 def test_an_analysis_made_here_does_not_ask_modal(leader, analysis,
                                                   monkeypatch,
                                                   exports_on_modal):

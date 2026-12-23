@@ -76,20 +76,27 @@ def executor(kind: str) -> str:
     return value if value in ("local", "modal") else "local"
 
 
+def _default_renders() -> int:
+    """Exports at once: 2 rendered on this box, 4 whose files go to Modal
+    and back through it, 40 with render_r2 — Modal reads and writes them
+    itself, a thread here only waits for it."""
+    if not _env("MODAL_TOKEN_ID"):
+        return 2
+    return 40 if _env("CLEO_MODAL_RENDER_FN") == "render_r2" else 4
+
+
 def running_limit(kind: str) -> int:
     """How many tasks of `kind` may be dispatched or running at once
     (CLEO_MAX_RUNNING_INGEST / _RENDER / _PREVIEW). The local executor
-    defaults to the WP1 slot counts (CLEO_MAX_ANALYZE, default 2;
-    CLEO_MAX_RENDER, default 4 with MODAL_TOKEN_ID else 2) so switching
-    the queue on changes nothing about how much runs on this box. The
-    Modal executor's analyses use no disk or CPU here: 20 by default."""
+    defaults to what this box can do (CLEO_MAX_ANALYZE, default 2;
+    CLEO_MAX_RENDER, default _default_renders). The Modal executor's
+    analyses use no disk or CPU here: 20 by default."""
     override = _env(f"CLEO_MAX_RUNNING_{kind.upper()}")
     local = executor(kind) == "local"
     if kind == "ingest":
         default = _int("CLEO_MAX_ANALYZE", 2) if local else 20
     elif kind == "render":
-        default = (_int("CLEO_MAX_RENDER",
-                        4 if _env("MODAL_TOKEN_ID") else 2)
+        default = (_int("CLEO_MAX_RENDER", _default_renders())
                    if local else 20)
     else:
         default = 8

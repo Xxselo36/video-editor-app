@@ -1304,8 +1304,10 @@ def _ingest(ctx: Attempt) -> dict[str, Any]:
 
 # ── render ───────────────────────────────────────────────────────────
 
+# The post texts of 40 exports at once (taskq.running_limit), a few seconds
+# each: nobody stands in line here for the _SOCIAL_WAIT_S an export waits.
 _SOCIAL_POOL = ThreadPoolExecutor(
-    max_workers=max(1, int(_env_float("CLEO_SOCIAL_WORKERS", 4))),
+    max_workers=max(1, int(_env_float("CLEO_SOCIAL_WORKERS", 16))),
     thread_name_prefix="task-social")
 _SOCIAL_WAIT_S = 75.0
 SUPERSEDED_KEEP_S = 24 * 3600.0

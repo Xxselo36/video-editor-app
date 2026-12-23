@@ -4720,6 +4720,27 @@ def _files_of(res: dict[str, Any], output_dir: str) -> dict[str, Any]:
             "formats": formats, "hooks": hooks}
 
 
+# Exports whose files pass through this server's disk (the volume path, a
+# render here): two at a time, however many may run (taskq.running_limit
+# counts on Modal doing all of it).
+_DISK_TURNS = threading.BoundedSemaphore(2)
+
+
+@contextlib.contextmanager
+def _disk_turn(workspace: Path, cancel_check: Callable[[], bool] | None):
+    """One of the two, and its folder is gone before the next one starts.
+    Who waits for a turn can still be cancelled."""
+    while not _DISK_TURNS.acquire(timeout=1.0):
+        if cancel_check and cancel_check():
+            raise InterruptedError("Cancelled")
+    try:
+        workspace.mkdir(parents=True, exist_ok=True)
+        yield
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+        _DISK_TURNS.release()
+
+
 def render_to_keys(
     *,
     job_id: str,
@@ -4806,47 +4827,48 @@ def render_to_keys(
                   flush=True)
             captions = None
     ws = Path(workspace)
-    ws.mkdir(parents=True, exist_ok=True)
-    mezz = ws / "mezz.mp4"
-    _stage(errors.stage_message("render.prepare"), 2)
-    media.get_file(mezz_key, mezz, store=where)
-    out_dir = ws / "out"
-    if captions:
-        clips, effects = _prepare_render(segments, settings, cut_ranges,
-                                         disabled_cuts, duration)
-        timings: dict[str, float] = {}
-        files = render_to_dir(
-            str(mezz), str(out_dir), clips, effects, subtitles,
-            settings.get("caption_preset", "clean"),
-            settings.get("style", "balanced"), language,
-            settings.get("output_formats") or [], hooks,
-            progress_cb=progress_cb, cancel_check=cancel_check,
-            timings=timings, captions=captions,
-            fetch=functools.partial(media.get_file, store=where),
-            out_short=out_short)
+    with _disk_turn(ws, cancel_check):
+        mezz = ws / "mezz.mp4"
+        _stage(errors.stage_message("render.prepare"), 2)
+        media.get_file(mezz_key, mezz, store=where)
+        out_dir = ws / "out"
+        if captions:
+            clips, effects = _prepare_render(segments, settings, cut_ranges,
+                                             disabled_cuts, duration)
+            timings: dict[str, float] = {}
+            files = render_to_dir(
+                str(mezz), str(out_dir), clips, effects, subtitles,
+                settings.get("caption_preset", "clean"),
+                settings.get("style", "balanced"), language,
+                settings.get("output_formats") or [], hooks,
+                progress_cb=progress_cb, cancel_check=cancel_check,
+                timings=timings, captions=captions,
+                fetch=functools.partial(media.get_file, store=where),
+                out_short=out_short)
+            _stage(errors.stage_message("render.finish"), 99)
+            result = store_render_files(
+                files, out_prefix,
+                functools.partial(media.put_file, store=where))
+            result["timings"] = timings
+            return result
+        res = render_only(
+            normalized_path=str(mezz), output_dir=str(out_dir),
+            segments=segments, subtitles=subtitles, settings=settings,
+            language=language, cut_ranges=cut_ranges,
+            disabled_cuts=disabled_cuts, duration=duration,
+            progress_cb=progress_cb, cancel_check=cancel_check, hooks=hooks,
+            use_modal=use_modal)
+        files = _files_of(res, str(out_dir))
+        if out_short:
+            # render_only makes the extra formats and hook clips at the
+            # mezz's size too: every file follows the export's quality.
+            for path in dict.fromkeys(
+                    [files["primary"], *files["formats"].values(),
+                     *(h["path"] for h in files["hooks"])]):
+                _scale_down(Path(path), int(out_short))
         _stage(errors.stage_message("render.finish"), 99)
-        result = store_render_files(
-            files, out_prefix, functools.partial(media.put_file, store=where))
-        result["timings"] = timings
-        return result
-    res = render_only(
-        normalized_path=str(mezz), output_dir=str(out_dir),
-        segments=segments, subtitles=subtitles, settings=settings,
-        language=language, cut_ranges=cut_ranges,
-        disabled_cuts=disabled_cuts, duration=duration,
-        progress_cb=progress_cb, cancel_check=cancel_check, hooks=hooks,
-        use_modal=use_modal)
-    files = _files_of(res, str(out_dir))
-    if out_short:
-        # render_only makes the extra formats and hook clips at the
-        # mezz's size too: every file follows the export's quality.
-        for path in dict.fromkeys(
-                [files["primary"], *files["formats"].values(),
-                 *(h["path"] for h in files["hooks"])]):
-            _scale_down(Path(path), int(out_short))
-    _stage(errors.stage_message("render.finish"), 99)
-    return store_render_files(files, out_prefix,
-                              functools.partial(media.put_file, store=where))
+        return store_render_files(files, out_prefix,
+                                  functools.partial(media.put_file, store=where))
 
 
 def _try_modal_render_r2(
