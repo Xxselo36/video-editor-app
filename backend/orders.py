@@ -1109,8 +1109,10 @@ def _contract_view(user_id: str, mine: list[dict[str, Any]]
     sub = accounts.get_subscription(contract["subscription_id"]) or {}
     unpaid = sub.get("status") in ("past_due", "unpaid", "paused")
     booked = next((o for o in of_it if o["state"] == "booked"), None)
+    withdrawal, gone = _being_checked(contract, of_it)
     return {
         "order_id": founding["id"],
+        "plan_order_id": contracts.in_force(contract, mine)["id"],
         "plan": plan, "plan_name": contract_texts.PLAN_NAMES[plan],
         "amount": (contract["amount"] if contract["amount"] is not None
                    else founding["amount"]),
@@ -1129,11 +1131,45 @@ def _contract_view(user_id: str, mine: list[dict[str, Any]]
             "order_id": booked["id"], "plan": booked["plan"],
             "plan_name": contract_texts.PLAN_NAMES[booked["plan"]],
             "amount": booked["amount"],
-            "starts_at": accounts.iso(booked["effective_at"]),
+            # None: the contract ends before.
+            "starts_at": None if contracts.never_begins(
+                booked, contract["ends_at"])
+            else accounts.iso(booked["effective_at"]),
             "minutes": contract_texts.plan_minutes(booked["plan"])},
-        "withdraw": [w for w in map(_withdraw_view, of_it) if w is not None],
+        "withdrawal": withdrawal,
+        "withdraw": [w for w in map(_withdraw_view, of_it)
+                     if w is not None and w["order_id"] not in gone],
         "documents": _documents(of_it),
     }
+
+
+def _being_checked(contract: dict[str, Any], of_it: list[dict[str, Any]]
+                   ) -> tuple[dict[str, Any] | None, set[str]]:
+    """The withdrawal of a contract that the owner still has to look at, or
+    of a change of it, as GET /me names it; and which of its orders `of_it`
+    are withdrawn with that already. `ends`: the contract only ends because
+    of this withdrawal, nobody has cancelled it."""
+    sub_id = contract["subscription_id"]
+    said = [d for d in contracts.declarations_of(contract["user_id"])
+            if d["subscription_id"] == sub_id]
+    waiting = [d for d in said if d["kind"] == "withdraw"
+               and d["effect"] == "check" and d["handled_at"] is None]
+    whole = [d for d in waiting if d["needs"] != "change_withdrawn"]
+    if not waiting:
+        return None, set()
+    shown = (whole or waiting)[0]
+    ends = any(sub_id in (d["numbers"] or {}).get("ended", ())
+               for d in whole)
+    cancelled = any(d["kind"] == "cancel" and d["received_at"]
+                    >= shown["received_at"] for d in said)
+    # Signed out anybody can declare it. Signed in it does more: that stays
+    # open.
+    sure = [d for d in waiting if d["via"] != "web"]
+    gone = {o["id"] for o in of_it} if any(d in whole for d in sure) else {
+        d["order_id"] for d in sure}
+    return {"order_id": shown["order_id"],
+            "received_at": accounts.iso(shown["received_at"]),
+            "ends": ends and not cancelled}, gone
 
 
 def last_day(order: dict[str, Any]) -> date | None:

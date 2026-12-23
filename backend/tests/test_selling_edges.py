@@ -363,8 +363,9 @@ def test_a_smaller_plan_that_has_started_is_withdrawn(lena, cancelled):
     assert lena.plan() == "pro" and lena.price() == "price_pro_1"
     assert lena.me()["minutes"]["remaining"] == 240
     text = lena.mail.last().text
-    assert ("Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro läuft "
-            "weiter.") in text
+    pro = "endet am 15. Februar 2027" if cancelled else "läuft weiter"
+    assert (f"Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro {pro}."
+            ) in text
     assert "ohne dass du etwas nachzahlst" in text
     assert ("Ab dem 15. Februar 2027 zahlst du wieder 29,99 € im Monat."
             in text) is not cancelled

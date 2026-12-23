@@ -279,6 +279,23 @@ def order_booked(user_id: str, conn: Any = None) -> dict[str, Any] | None:
                            "test_mode": accounts.test_mode()}, conn=conn)
 
 
+def in_force(contract: dict[str, Any], orders: list[dict[str, Any]]
+             ) -> dict[str, Any] | None:
+    """The order whose plan a contract has now: the newest of its orders
+    that was carried out, else the founding one. `orders`: newest first."""
+    return next((o for o in orders if o["state"] == "done" and
+                 o["subscription_id"] == contract["subscription_id"]),
+                None) or next(
+        (o for o in orders if o["id"] == contract["order_id"]), None)
+
+
+def never_begins(booked: dict[str, Any], ends_at: float | None) -> bool:
+    """Would a booked smaller plan only start when its contract is over? (An
+    hour is no time between two of Stripe's moments.)"""
+    return ends_at is not None and (
+        booked["effective_at"] or 0) >= ends_at - 3600
+
+
 def ever_ordered(user_id: str) -> bool:
     """Has this account ever clicked the order button (paid or not)? From
     then on it sees both legal buttons, for good."""

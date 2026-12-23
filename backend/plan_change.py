@@ -864,8 +864,8 @@ def undo_upgrade(order_id: str, received_at: float,
     change's payment back but for the days used (refunds.plan_tx, reason
     change_withdrawn). A smaller one that has started: at once, the paid
     month goes on. The numbers of undo_quote, with `refund` (its id) and
-    `next_payment_at` (when the old price is charged next, None when the
-    contract ends before).
+    `next_payment_at` (when the old price is charged next) or, when the
+    contract ends before, `plan_ends`.
     By hand at first (decisions.md 2.1): contracts of customers aren't
     changed back on their own.
 
@@ -910,7 +910,7 @@ def undo_upgrade(order_id: str, received_at: float,
             reason="change_withdrawn", declaration_id=declaration_id,
             wait=True) if quote["back"] else None
         return {**quote, "refund": refund and refund["id"],
-                "next_payment_at": _next_payment(sub_id, conn)}
+                **_goes_on(sub_id, conn)}
     out = accounts._tx(_do)
     if out is None:
         out = _undone(order_id, received_at)     # two taps at once
@@ -934,16 +934,17 @@ def _undone(order_id: str, received_at: float) -> dict[str, Any] | None:
         return None                # closed before it was paid: no change
     numbers = _numbers(order, received_at)
     return numbers and {**numbers, "refund": back.get("change_withdrawn"),
-                        "next_payment_at": _next_payment(
-                            order["subscription_id"])}
+                        **_goes_on(order["subscription_id"])}
 
 
-def _next_payment(sub_id: str, conn: Any = None) -> float | None:
+def _goes_on(sub_id: str, conn: Any = None) -> dict[str, float | None]:
+    """How the contract goes on: when its price is charged next, or when it
+    ends instead."""
     contract = contracts.contract_get(sub_id, conn)
-    if (contract is None or contract["ended_at"] is not None
-            or contract["ends_at"] is not None):
-        return None
-    return contract["period_end"]
+    ends = contract and (contract["ended_at"] or contract["ends_at"])
+    return {"next_payment_at": contract["period_end"]
+            if contract is not None and ends is None else None,
+            "plan_ends": ends}
 
 
 def _old_plan_tx(conn: Any, order: dict[str, Any], contract: dict[str, Any],

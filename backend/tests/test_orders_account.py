@@ -55,13 +55,14 @@ def test_a_customer(client, shop, add_contract, clock, me):
     assert got["legal_buttons"] is True and got["order"] is None
     assert got["plan"] == "pro"
     assert got["contract"] == {
-        "order_id": c["order_id"], "plan": "pro", "plan_name": "Pro",
+        "order_id": c["order_id"], "plan_order_id": c["order_id"],
+        "plan": "pro", "plan_name": "Pro",
         "amount": 2999, "currency": "EUR", "status": "active",
         "ordered_at": "2026-12-15T09:12:00Z",
         "active_at": "2026-12-15T09:12:00Z",
         "next_payment_at": "2027-01-15T09:12:00Z", "ends_at": None,
         "name": "Lena Beispiel", "email": "user.a@example.com",
-        "change": None,
+        "change": None, "withdrawal": None,
         "withdraw": [{"order_id": c["order_id"], "label": label,
                       "until": "2026-12-29"}],
         "documents": [{"order_id": c["order_id"], "label": label,
@@ -166,6 +167,55 @@ def test_a_smaller_plan_is_booked(shop, add_contract, add_order, clock, me):
     assert got["contract"]["withdraw"][0]["label"].startswith(
         "Wechsel zu CleoCuts Starter, bestellt am ")
     assert len(got["contract"]["documents"]) == 2
+
+
+@pytest.mark.parametrize("months,begins", [(0, False), (1, True)])
+def test_a_smaller_plan_that_never_begins(shop, add_contract, add_order,
+                                          clock, me, months, begins):
+    """Cancelled as well: a plan that would start when the contract is over
+    has no day to start on, however well its order is kept."""
+    c = add_contract("user_a", "pro", at=clock.now)
+    clock.forward(60)
+    o = add_order("user_a", "starter", kind="downgrade", from_plan="pro",
+                  subscription_id=c["subscription_id"], due=0)
+    contracts.order_move(o["id"], "open", "booked",
+                         effective_at=c["period_end"], notice_at=clock.now)
+    ends = accounts.add_months(c["period_end"], months)
+    accounts._tx(lambda conn: contracts.ending_tx(
+        conn, c["subscription_id"], ends))
+    got = me()["contract"]
+    assert (got["status"], got["change"]["order_id"]) == ("ending", o["id"])
+    assert got["change"]["starts_at"] == (
+        accounts.iso(c["period_end"]) if begins else None)
+    # Its own 14 days run all the same.
+    assert [w["order_id"] for w in got["withdraw"]] == [o["id"],
+                                                        c["order_id"]]
+    # Taken back in the portal: it starts after all.
+    contracts.contract_note(c["subscription_id"], ends_at=None)
+    assert me()["contract"]["change"]["starts_at"] == accounts.iso(
+        c["period_end"])
+
+
+@pytest.mark.parametrize("ways,plan_of", [
+    ([], 0), (["done"], 1), (["done", "withdrawn"], 1), (["withdrawn"], 0),
+    (["booked"], 0), (["open"], 0)])
+def test_the_order_of_the_plan_it_has(shop, add_contract, add_order, clock,
+                                      me, ways, plan_of):
+    """Which order the plan comes from: not one that waits, hasn't begun or
+    was withdrawn, though all of them are its contracts."""
+    c = add_contract("user_a", "pro", at=clock.now)
+    ids = [c["order_id"]]
+    for way in ways:
+        clock.forward(60)
+        o = add_order("user_a", "studio", kind="upgrade", from_plan="pro",
+                      subscription_id=c["subscription_id"])
+        ids.append(o["id"])
+        if way in ("done", "booked"):
+            contracts.order_move(o["id"], "open", way, paid_at=clock.now)
+        elif way == "withdrawn":
+            contracts.order_move(o["id"], "open", "closed", paid_at=clock.now,
+                                 end_reason="withdrawn")
+    assert me()["contract"]["plan_order_id"] == ids[plan_of]
 
 
 def test_new_minutes_of_the_beta(client, shop, add_contract, fake_clerk,

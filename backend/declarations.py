@@ -420,13 +420,6 @@ class _Case:
     def _founding(self, contract: dict[str, Any]) -> dict[str, Any] | None:
         return self._order(contract["order_id"])
 
-    def _in_force(self, contract: dict[str, Any]) -> dict[str, Any] | None:
-        """The order whose plan the contract has now: the newest that was
-        carried out, else the founding one."""
-        done = [o for o in self.orders if o["state"] == "done"
-                and o["subscription_id"] == contract["subscription_id"]]
-        return done[0] if done else self._founding(contract)
-
     def _unpaid_orders(self) -> list[dict[str, Any]]:
         """Clicks that nobody paid as far as we know."""
         running = {c["subscription_id"] for c in self.running}
@@ -506,6 +499,7 @@ class _Case:
             # Ending already, and not later: that stays, whoever set it.
             return before
         self.todo.append(["end", sub_id, ends if later else None])
+        self.numbers["ended"] = [*self.numbers.get("ended", []), sub_id]
         self.numbers["later"] = later or bool(self.numbers.get("later"))
         if ends <= self.now:
             self.numbers.update(over=True, second_month=True)
@@ -570,7 +564,7 @@ class _Case:
         wish = None if special else self.form["wish"]
         ends = [(self._end_with_month(c, wish), c) for c in self.running]
         ends_at, contract = ends[0]
-        self._about(self._in_force(contract), contract)
+        self._about(contracts.in_force(contract, self.orders), contract)
         ended = self.numbers.get("unpaid") or self.numbers.get("month_over")
         self._say("ends_latest" if special and not ended else "ends",
                   "extraordinary" if special else "signed_out"
@@ -583,8 +577,8 @@ class _Case:
             if o["kind"] == "upgrade" and o["state"] == "open":
                 self._close(o, "cancelled")
                 drops.append(o["plan"])
-            elif o["state"] == "booked" and (o["effective_at"] or 0
-                                             ) >= ends_at - 3600:
+            elif (o["state"] == "booked"
+                    and contracts.never_begins(o, ends_at)):
                 drops.append(o["plan"])
         self.numbers["drops"] = drops
         if len(self.running) > 1:
@@ -615,7 +609,8 @@ class _Case:
                 self._say("check", "signed_out")
             return
         ends = [self._end_with_month(c) for c in self.running]
-        self._about(self._in_force(self.running[0]), self.running[0])
+        first = self.running[0]
+        self._about(contracts.in_force(first, self.orders), first)
         self._say("check", "signed_out", ends_at=ends[0])
         if len(self.running) > 1:
             self.numbers["several"] = True
@@ -655,7 +650,9 @@ class _Case:
                 self.todo.append(["undo", order["id"]])
             else:
                 self._close(order, "withdrawn")
-            self._say("change_undone")
+            # (The plan stays, but not for longer than it would have.)
+            self._say("change_undone",
+                      ends_at=contract["ends_at"] if contract else None)
         elif order["state"] == "open" and contract is None or (
                 order["state"] == "open" and order["kind"] == "upgrade"):
             self._close(order, "withdrawn")

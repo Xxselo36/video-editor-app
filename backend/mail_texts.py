@@ -210,6 +210,7 @@ _SAYS: dict[str, dict[str, str]] = {
                              "beendet. Du schuldest nichts. Hast du gerade "
                              "eben noch bezahlt, bekommst du alles zurück.",
         "plan_goes_on": "Dein Tarif {plan} läuft weiter.",
+        "plan_ends": "Dein Tarif {plan} endet am {end}.",
         "drops": "Dein Wechsel zu {plan} fällt damit weg.",
         "none": "Unter dieser E-Mail-Adresse finden wir keinen Vertrag. "
                 "Antworte uns mit der E-Mail-Adresse, mit der du gekauft "
@@ -245,8 +246,7 @@ _SAYS: dict[str, dict[str, str]] = {
                       "Zahlungsmittel, mit dem du bezahlt hast.",
         "second_month": "Was du danach noch bezahlt hast, bekommst du ganz "
                         "zurück.",
-        "change_undone": "Dein Wechsel zu {plan} ist widerrufen. Dein Tarif "
-                         "{old} läuft weiter.",
+        "change_undone": "Dein Wechsel zu {plan} ist widerrufen.",
         "check": "Diese E-Mail bestätigt nur den Eingang. Wir prüfen deinen "
                  "Widerruf und schreiben dir.",
         "stops": "Es wird nichts mehr abgebucht. Dein Tarif endet spätestens "
@@ -333,6 +333,7 @@ _SAYS: dict[str, dict[str, str]] = {
                              "ended. You owe nothing. If you paid just now, "
                              "you get everything back.",
         "plan_goes_on": "Your {plan} plan goes on.",
+        "plan_ends": "Your {plan} plan ends on {end}.",
         "drops": "Your change to {plan} falls away with it.",
         "none": "We can't find a contract under this email address. Reply with "
                 "the email address you used for buying, or with the invoice "
@@ -364,8 +365,7 @@ _SAYS: dict[str, dict[str, str]] = {
         "refund_sum": "Your plan has ended. We refund {back} to the payment "
                       "method you used.",
         "second_month": "What you paid after that comes back in full.",
-        "change_undone": "You have withdrawn from your change to {plan}. Your "
-                         "{old} plan goes on.",
+        "change_undone": "You have withdrawn from your change to {plan}.",
         "check": "This email only confirms that we received it. We check your "
                  "withdrawal and write to you.",
         "stops": "Nothing more is charged. Your plan ends on {end} at the "
@@ -524,14 +524,29 @@ def _bye(say: _Say) -> list[tuple[str, ...]]:
             ("p", f"{say('bye')}\n{me.name}, CleoCuts")]
 
 
-def _order_over(say: _Say, order: dict[str, Any], numbers: dict[str, Any]
-                ) -> list[str]:
+def _old_plan(say: _Say, order: dict[str, Any], ends_at: float | None
+              ) -> str:
+    """What a change that came to nothing leaves behind: the plan there was,
+    for as long as its contract runs."""
+    plan = contract_texts.PLAN_NAMES[order["from_plan"]]
+    return (say("plan_ends", plan=plan, end=say.day(ends_at)) if ends_at
+            else say("plan_goes_on", plan=plan))
+
+
+def _change_undone(say: _Say, order: dict[str, Any], ends_at: float | None
+                   ) -> str:
+    plan = contract_texts.PLAN_NAMES[order["plan"]]
+    return f"{say('change_undone', plan=plan)} " + _old_plan(say, order,
+                                                             ends_at)
+
+
+def _order_over(say: _Say, order: dict[str, Any], numbers: dict[str, Any],
+                ends_at: float | None = None) -> list[str]:
     out = [say("order_over_unsure" if numbers.get("unsure")
                else "order_over", day=say.day(order["ordered_at"]),
                time=say.time(order["ordered_at"]))]
     if order["from_plan"]:
-        out.append(say("plan_goes_on",
-                       plan=contract_texts.PLAN_NAMES[order["from_plan"]]))
+        out.append(_old_plan(say, order, ends_at))
     return out
 
 
@@ -610,15 +625,13 @@ def withdrawal(decl: dict[str, Any], order: dict[str, Any] | None,
     """Mail 5: a withdrawal arrived, and what goes back (decl["numbers"]).
     As cancellation()."""
     say, numbers = _Say(decl["lang"]), decl["numbers"] or {}
-    effect = decl["effect"]
+    effect, ends_at = decl["effect"], (contract or {}).get("ends_at")
     if effect == "order_over" and order:
-        out = _order_over(say, order, numbers)
+        out = _order_over(say, order, numbers, ends_at)
     elif effect == "refund":
         out = _refund(say, numbers)
     elif effect == "change_undone" and order:
-        out = [say("change_undone",
-                   plan=contract_texts.PLAN_NAMES[order["plan"]],
-                   old=contract_texts.PLAN_NAMES[order["from_plan"]])]
+        out = [_change_undone(say, order, ends_at)]
     elif effect == "none":
         out = [say("none"), say("counts")]
     else:
@@ -647,9 +660,8 @@ def outcome(decl: dict[str, Any], order: dict[str, Any], *,
     say, n = _Say(decl["lang"]), decl["numbers"] or {}
     names, kind = contract_texts.PLAN_NAMES, decl["kind"]
     if undone and order["kind"] == "downgrade":
-        plan, old = names[order["plan"]], names[order["from_plan"]]
-        out = [say("change_undone", plan=plan, old=old),
-               say("undone_month", old=old)]
+        out = [_change_undone(say, order, n.get("plan_ends")),
+               say("undone_month", old=names[order["from_plan"]])]
         if n.get("next_payment_at"):
             out.append(say("undone_next", day=say.day(n["next_payment_at"]),
                            price=say.money(n["price"])))
