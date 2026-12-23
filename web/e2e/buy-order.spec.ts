@@ -4,7 +4,7 @@
  * the server refuses, and what is there after Stripe. The server is the real
  * one; its page in the place of Stripe's is the stub's.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { contractDay, contractDayShort } from "../src/lib/selling/format";
 import type { OrderPage } from "../src/lib/selling/types";
 import { horizontalOverflow } from "./support/app";
@@ -115,6 +115,46 @@ test("a plan is ordered once, paid after coming back, and no word of the server'
   // Its order page is over: nobody orders the same twice.
   await page.goto("/pricing/order?plan=pro");
   await expect(page).toHaveURL(`${WEB}/app/account`);
+});
+
+test("while the click is on its way the button waits for it, and a second one does nothing", TAG, async ({ page, stub }) => {
+  await stub.selling();
+  await signedIn(page, { email: testEmail() });
+  const sent = clicks(page);
+  await openPage(page, "/pricing/order?plan=pro");
+  let go = () => {};
+  const late = new Promise<void>((resolve) => (go = resolve));
+  await page.route(`${API}/billing/orders`, async (route) => {
+    await late;
+    await route.continue();
+  });
+  await order(page);
+  // It keeps the law's words, and says to whoever doesn't see it turn that it
+  // waits.
+  await expect(button(page)).toBeDisabled();
+  await expect(page.getByRole("status")).toHaveText("Your order is already on its way. One moment.");
+  await button(page).click({ force: true });
+  await page.keyboard.press("Enter");
+  go();
+  await atStripe(page);
+  expect(sent).toHaveLength(1);
+});
+
+test("in the system's own contrast colours one sees which box is ticked", TAG, async ({ page, stub }) => {
+  await stub.selling();
+  await signedIn(page, { email: testEmail() });
+  await page.emulateMedia({ forcedColors: "active" });
+  await openPage(page, "/pricing/order?plan=pro");
+  /** The corner of the card with its box. */
+  const box = async (tick: Locator) => {
+    const { x, y } = (await tick.boundingBox())!;
+    return page.screenshot({ clip: { x: x + 8, y: y + 8, width: 36, height: 36 } });
+  };
+  const tick = page.getByRole("checkbox").first();
+  await tick.scrollIntoViewIfNeeded();
+  const empty = await box(tick);
+  await tick.check();
+  expect((await box(tick)).equals(empty), "ticked, it looks the same").toBe(false);
 });
 
 test("signed out, the address leads through the sign-in and back to it", TAG, async ({ page, stub }) => {
@@ -387,8 +427,13 @@ test.describe("changing the plan", () => {
     const user = await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
     const shown = await openPage(page, "/app/account/plan?plan=starter");
     await showsAll(page, shown);
+    const been: string[] = [];
+    page.on("framenavigated", (frame) => been.push(frame.url()));
     await order(page);
-    await expect(page).toHaveURL(/\/app\/account(\?billing=success)?$/);
+    // Not by the address of somebody who has just paid, where a payment would
+    // be looked for.
+    await expect(page).toHaveURL(`${WEB}/app/account`);
+    expect(been.filter((url) => url.includes("billing="))).toEqual([]);
     expect((await meOf(stub, user)).contract).toMatchObject({ plan: "pro", change: { plan: "starter" } });
   });
 
@@ -420,6 +465,19 @@ test.describe("changing the plan", () => {
       }
     });
   }
+
+  test("while selling is paused the running plan goes on, and can't be changed", TAG, async ({ page, stub }) => {
+    await stub.selling();
+    await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
+    await stub.config({ selling: { env: { CLEO_SALE_PAUSED: 1 } } });
+    await page.goto("/app/account/plan");
+    await expect(page.getByRole("main")).toContainText("We aren't selling plans at the moment. If you already have one, it goes on as normal.");
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await page.goto("/app/account/plan?plan=studio");
+    await expect(h1(page)).toHaveText("You can't change right now");
+    await expect(page.getByRole("main")).toContainText("Your Pro plan goes on as normal. Try again later.");
+    await expect(page.getByRole("link", { name: "To your account" })).toHaveAttribute("href", "/app/account");
+  });
 
   const failing: [what: string, stripe: StubSelling["stripe"]][] = [
     ["the page can't be counted out", { refuse: { "POST /v1/invoices/create_preview": 500 } }],

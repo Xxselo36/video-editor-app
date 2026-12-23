@@ -1,6 +1,6 @@
 /**
  * /__test__/order-card — the card on top of the account (components/billing/
- * OrderCard) without the account around it, for e2e/order-card.spec.ts: every
+ * OrderCard) without the account around it, for e2e/buy-card.spec.ts: every
  * state it has, whatever the page below it shows.
  *
  * Only with NEXT_PUBLIC_TEST_PAGES=1; a 404 otherwise, as ../captions (which

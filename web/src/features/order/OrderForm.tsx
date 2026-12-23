@@ -22,7 +22,7 @@ import { Icon } from "@/components/ui/Icon";
 import { translate } from "@/i18n";
 import { refreshMe, useBillingConfig, useMe } from "@/lib/account";
 import { describeError } from "@/lib/errors";
-import { PAID_HREF } from "@/lib/paths";
+import { ACCOUNT_PATH, PAID_HREF } from "@/lib/paths";
 import { newToken } from "@/lib/selling/ask";
 import { fetchDocument, hrefOf, placeOrder, saveFile } from "@/lib/selling/orders";
 import type { OrderPage, TextPart, TickKey } from "@/lib/selling/types";
@@ -106,7 +106,8 @@ export function OrderForm({
       // Both ways lead off this page: the button stays busy.
       if (url) return window.location.assign(url);
       await refreshMe();
-      router.replace(PAID_HREF);
+      // (A smaller plan is booked: there was nothing to pay.)
+      router.replace(order.state === "booked" ? ACCOUNT_PATH : PAID_HREF);
     } catch (e) {
       refused(afterClick(e));
     }

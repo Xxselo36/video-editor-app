@@ -163,13 +163,20 @@
   height: 24px;
   border: 1.5px solid var(--text-faint);
   border-radius: 7px;
-  color: transparent;
+  color: var(--text-strong);
   transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+/* Hidden, not just without a colour: with the system's own colours (Windows'
+   contrast themes) every box would look ticked. */
+.box > svg {
+  opacity: 0;
 }
 .tick input:checked + .box {
   border-color: var(--brand-solid);
   background: var(--brand-solid);
-  color: var(--text-strong);
+}
+.tick input:checked + .box > svg {
+  opacity: 1;
 }
 .what b {
   display: block;

@@ -14,6 +14,9 @@ it("keeps in one line what belongs together, and every word", () => {
     "Wir schicken ihn per [E-Mail]: [14-tägig], höchstens [3-mal], aus [EU-Ländern], bis 15._Januar_2027 für 29,99_€.",
   );
   expect(shown(html(Words, text)).replace(/[[\]]/g, "").replaceAll("_", " ")).toBe(text);
+  expect(shown(html(Words, "Musterstraße 1, 12345 Musterstadt, Telefon 030 23125 000 (Mo bis Fr 10 bis 12 Uhr)"))).toBe(
+    "Musterstraße 1, [12345 Musterstadt], Telefon [030 23125 000] (Mo bis Fr 10 bis 12_Uhr)",
+  );
 });
 
 it("a price is one piece, and nothing in the words is markup", () => {

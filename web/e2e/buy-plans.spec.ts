@@ -12,6 +12,8 @@ import { meOf, moved, read, sale, speak } from "./support/selling";
 const TAG = { tag: "@selling" };
 /** The ones a phone depends on: also on an iPhone's WebKit. */
 const PHONE = { tag: ["@selling", "@safari"] };
+/** Also in the build of the closed beta, which has no word about plans. */
+const BETA_TOO = { tag: [...PHONE.tag, "@auth", "@editor-v2"] };
 
 test("three plans, one choice, one button, and from there through a new account to the order", PHONE, async ({ page, stub }) => {
   await stub.selling();
@@ -167,7 +169,7 @@ test("the server can't be reached: it says so, and tries again", TAG, async ({ p
   await expect(page.getByRole("link", { name: "Continue with Pro" })).toBeVisible();
 });
 
-test("while nothing is sold it says so, and no other address knows of a plan", PHONE, async ({ page, stub }) => {
+test("while nothing is sold it says so, and no other address knows of a plan", BETA_TOO, async ({ page, stub }) => {
   expect((await stub.info()).selling.on).toBeNull();
   await page.goto("/pricing");
   const main = page.getByRole("main");

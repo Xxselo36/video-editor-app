@@ -3,7 +3,7 @@
  * when a click didn't work, and the card in the account after it. In German
  * and English only, as the server's pages, mails and PDFs about it are; the
  * other languages read English. The order page itself is the server's, in
- * German (./OrderPage). messages.test.ts keeps both languages in step.
+ * German (./OrderForm). messages.test.ts keeps both languages in step.
  *
  * A sentence says what happened to the order and to the money: nobody may
  * wonder whether they have bought something or been charged.
