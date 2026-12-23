@@ -1,19 +1,36 @@
 /**
- * Shell of the legal pages (imprint, privacy, terms): header with the
- * language switcher, the German and the English text — globals.css shows
- * the one matching <html lang> (German for "de", English otherwise, set
- * before the first paint) — and the legal footer. Server Component: the
- * texts are static HTML, readable without JavaScript (English then).
+ * Shell of the legal pages (imprint, privacy, terms, where the data lies):
+ * header with the language switcher, the German and the English text —
+ * globals.css shows the one matching <html lang> (German for "de", English
+ * otherwise, set before the first paint) — and the legal footer. Server
+ * Component: the texts are static HTML, readable without JavaScript (English
+ * then).
  */
 import Link from "next/link";
 import { LogoWord } from "@/components/Logo";
 import { LanguageSwitcher } from "@/i18n";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { LEGAL_DRAFT, LEGAL_UPDATED, mailto, type LegalDoc } from "@/lib/legal";
+import { DataLink } from "./DataLink";
 import { LegalAnchors } from "./LegalAnchors";
 import { LegalLangNote } from "./LegalLangNote";
+import { OperatorCheck } from "./OperatorCheck";
 
 export function LegalPage({ doc, de, en }: { doc: LegalDoc; de: React.ReactNode; en: React.ReactNode }) {
+  return (
+    <LegalShell doc={doc}>
+      <article lang="de" data-legal-lang="de">
+        {de}
+      </article>
+      <article lang="en" data-legal-lang="en">
+        {en}
+      </article>
+    </LegalShell>
+  );
+}
+
+/** Everything around the texts. */
+export function LegalShell({ doc, children }: { doc: LegalDoc; children: React.ReactNode }) {
   return (
     <div className="relative z-10 flex min-h-screen flex-col" style={{ color: "var(--text-body)" }}>
       <header
@@ -28,20 +45,18 @@ export function LegalPage({ doc, de, en }: { doc: LegalDoc; de: React.ReactNode;
       <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10 text-sm leading-relaxed">
         <LegalAnchors />
         <LegalLangNote doc={doc} />
-        <article lang="de" data-legal-lang="de">
-          {de}
-        </article>
-        <article lang="en" data-legal-lang="en">
-          {en}
-        </article>
+        <OperatorCheck />
+        {children}
       </main>
-      <SiteFooter />
+      <SiteFooter>
+        <DataLink />
+      </SiteFooter>
     </div>
   );
 }
 
-/** Page title, subtitle, "Stand" line and — while the text is a draft —
- *  the draft banner, all of the legal text `doc`. */
+/** Page title, subtitle, "Stand" line (LegalHead) and — while the text is a
+ *  draft — the draft banner, all of the legal text `doc`. */
 export function LegalTitle({
   lang,
   title,
@@ -69,6 +84,23 @@ export function LegalTitle({
           {lang === "de" ? "Entwurf – anwaltliche Prüfung ausstehend" : "Draft – pending legal review"}
         </p>
       )}
+      <LegalHead title={title} subtitle={subtitle} updated={{ lang, day: updated[lang] }} />
+    </>
+  );
+}
+
+/** The title of a legal text, and the day what it says last changed. */
+export function LegalHead({
+  title,
+  subtitle,
+  updated,
+}: {
+  title: string;
+  subtitle?: string;
+  updated: { lang: "de" | "en"; day: string };
+}) {
+  return (
+    <>
       {/* ("Nutzungsbedingungen" is wider than a small phone, or one with
           large type: a hyphen then, not a page that slides sideways.) */}
       <h1 className="mb-2 hyphens-auto wrap-break-word text-3xl font-bold" style={{ color: "var(--text-strong)" }}>
@@ -76,7 +108,7 @@ export function LegalTitle({
       </h1>
       {subtitle && <p style={{ color: "var(--text-muted)" }}>{subtitle}</p>}
       <p className="mb-2 text-xs" style={{ color: "var(--text-muted)" }}>
-        {lang === "de" ? `Stand: ${updated.de}` : `Last updated: ${updated.en}`}
+        {updated.lang === "de" ? `Stand: ${updated.day}` : `Last updated: ${updated.day}`}
       </p>
     </>
   );

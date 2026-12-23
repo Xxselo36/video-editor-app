@@ -21,17 +21,19 @@ export const generateMetadata = pageMetadata({
 });
 
 /*
- * DRAFT — the payment parts ("Tarif und Nutzung" / "Plan and usage",
- * "Zahlungen" / "Payments" and the checkout cookies) are drafts that a
- * lawyer must review before paid plans go live: Stripe's role (independent
- * controller vs. partly our processor under the Stripe DPA), the
- * controlling Stripe entity for EU buyers, the transfers to the USA and
- * India, and which order data the backend really stores (check a live
- * webhook). Stripe/Link is an independent controller, so it stays out of
- * the Art. 28 processor list (PROCESSORS in lib/legal.ts).
- * A follow-up adds our own cancellation (§ 312k BGB) and withdrawal
- * (§ 356a BGB) buttons; then the terms' §§ 9/10 must be updated, and
- * this page if those flows process more data.
+ * DRAFT — what this page says of paid plans is a draft that a lawyer must
+ * review before they go live: Stripe's role (independent controller vs.
+ * partly our processor under the Stripe DPA), the controlling Stripe entity
+ * for EU buyers and the transfers to the USA and India. Stripe/Link is an
+ * independent controller, so it stays out of the Art. 28 processor list
+ * (PROCESSORS in lib/legal.ts).
+ *
+ * What we store of a sale is backend/contracts.py COLUMNS: orders with the
+ * texts and ticks of their page, contracts with the buyer's name and e-mail
+ * address (the billing address stays with Stripe), declarations as they were
+ * typed, refunds, a copy of every mail and its files. Nothing deletes any of
+ * it, also not with the account (backend/orders.py delete_account), so § 4
+ * names what it is kept for and no number of days of ours.
  */
 
 // Build-time switches (NEXT_PUBLIC_*): the policy describes only what is
@@ -47,6 +49,7 @@ export const generateMetadata = pageMetadata({
 const ON: Record<ProcessorWhen, boolean> = {
   always: true,
   accounts: AUTH_ENABLED,
+  plans: BILLING_COPY,
   errorReports: ERROR_REPORTING_ENABLED,
   analytics: ANALYTICS_ENABLED,
 };
@@ -173,18 +176,35 @@ const German = (
             Wie lange eine Adresse darauf steht und wie du dich streichen lässt, steht in Abschnitt 4.
           </li>
           {PLANS_LIVE && (
-            <li>
-              <b>Tarif</b>: Wenn du einen Tarif kaufst, die Kontakt- und Bestelldaten, die wir von Stripe (Link)
-              erhalten, darunter Tarif, Abostatus und Abrechnungszeitraum.
-            </li>
+            <>
+              <li>
+                <b>Bestellungen und Verträge</b>: Bestellst du einen Tarif, speichern wir mit deinem Konto, was du wann
+                bestellt hast, die Texte und Häkchen der Bestellseite, deine E-Mail-Adresse und den ganzen Vertrag als
+                PDF. Von Stripe kommen dein Name und die E-Mail-Adresse von der Kasse dazu, außerdem der bezahlte
+                Zeitraum und der Stand der Zahlungen und Erstattungen. Damit erfüllen wir den Vertrag und können ihn
+                belegen.
+              </li>
+              <li>
+                <b>Kündigungen und Widerrufe</b>: was du in den Formularen angibst (Name, E-Mail-Adresse, Vertrag; bei
+                einer Kündigung auch Art, Grund und gewünschtes Ende), wann es bei uns ankam, was daraus folgte und,
+                wenn du angemeldet warst, dein Konto. Beide Formulare gehen auch ohne Anmeldung. Wir brauchen die
+                Angaben, um deine Erklärung zuzuordnen, auszuführen und dir den Eingang zu bestätigen.
+              </li>
+              <li>
+                <b>E-Mails zum Vertrag</b>: Von jeder E-Mail zu Bestellung, Vertrag, Kündigung und Widerruf behalten wir
+                eine Kopie mit Empfänger und Zeitpunkt, um zu belegen, was wir dir geschickt haben.
+              </li>
+            </>
           )}
         </>
       )}
     </Ul>
     <p className="mt-2">
       Rechtsgrundlagen: die Erbringung des von dir angeforderten Dienstes (Art. 6 Abs. 1 lit. b DSGVO)
-      {PLANS_LIVE && ", unsere gesetzlichen Aufbewahrungspflichten für Abrechnungsdaten (Art. 6 Abs. 1 lit. c DSGVO)"}{" "}
+      {PLANS_LIVE &&
+        ", unsere gesetzlichen Pflichten, Bestellung, Kündigung und Widerruf zu bestätigen und Abrechnungsdaten aufzubewahren (Art. 6 Abs. 1 lit. c DSGVO)"}{" "}
       und unser berechtigtes Interesse an einem sicheren, zuverlässigen Betrieb
+      {PLANS_LIVE && ", am Nachweis von Verträgen und Erklärungen"}
       {(ERROR_REPORTING_ENABLED || ANALYTICS_ENABLED) && ", an der Fehleranalyse und an einer datensparsamen Reichweitenmessung"}{" "}
       sowie daran, den Dienst mit deinen freiwilligen Antworten zu verbessern (Art. 6 Abs. 1 lit. f DSGVO).
     </p>
@@ -204,20 +224,20 @@ const German = (
     </p>
     {PLANS_LIVE && (
       <p className="mt-2">
-        <b>Zahlungen.</b> Bezahlte Tarife kaufst du über Stripe Managed Payments („Sold through Link“): Den Kauf
-        wickelt Sold through Link, LLC (Link, ein Unternehmen von Stripe, USA) als „Merchant of Record“ ab;
-        Link bucht den Betrag ab und führt in den von Stripe abgedeckten Ländern die Umsatzsteuer ab und stellt
-        dort die Rechnungen in eigenem Namen aus (in anderen Ländern stellen wir die Rechnung aus).
-        Deine Zahlungs- und Bestelldaten (Name, E-Mail-Adresse, Rechnungsanschrift, Zahlungsmittel,
-        Steuerangaben) gibst du im Checkout direkt bei Stripe ein. Stripe verarbeitet sie als eigener
-        Verantwortlicher nach der <Ext href={LINK_PRIVACY}>Datenschutzerklärung von Link</Ext>; für Personen in
-        der EU ist das die Stripe Technology Company Limited, Dublin, Irland. Damit Stripe den Kauf deinem
-        Konto zuordnen kann, übermitteln wir Stripe beim Start des Checkouts deine E-Mail-Adresse und eine
-        interne Kennung deines Kontos (Art. 6 Abs. 1 lit. b DSGVO). Von Stripe erhalten wir die Kontakt- und
-        Bestelldaten deines Kaufs (etwa E-Mail-Adresse, Name, Rechnungsanschrift, Tarif und Abostatus) – nie
-        deine vollständigen Kartendaten. Stripe verarbeitet Daten auch in den USA und in Indien und stützt die
-        Übermittlung auf die EU-Standardvertragsklauseln (Art. 46 Abs. 2 lit. c DSGVO) sowie, für Stripe, LLC,
-        auf das EU-US Data Privacy Framework (Art. 45 DSGVO).
+        <b>Zahlungen.</b> Einen Tarif bestellst du bei uns und bezahlst ihn über Stripe Managed Payments („Sold through
+        Link“): Sold through Link, LLC (Link, ein Unternehmen von Stripe, USA) verkauft dir das Abo in unserem Auftrag,
+        bucht den Preis in eigenem Namen ab, führt die Umsatzsteuer ab und stellt dir die Rechnung aus. Deine
+        Zahlungsdaten (Name, E-Mail-Adresse, Rechnungsanschrift, Zahlungsmittel, Steuerangaben) gibst du an der Kasse
+        direkt bei Stripe ein. Stripe verarbeitet sie als eigener Verantwortlicher nach der{" "}
+        <Ext href={LINK_PRIVACY}>Datenschutzerklärung von Link</Ext>; für Personen in der EU ist das die Stripe
+        Technology Company Limited, Dublin, Irland. Damit Stripe die Zahlung deiner Bestellung zuordnen kann,
+        übermitteln wir beim Öffnen der Kasse deine E-Mail-Adresse, den Tarif und interne Kennungen deines Kontos und
+        deiner Bestellung, bei einer Kündigung oder einem Widerruf, dass das Abo endet und was du zurückbekommst (Art. 6
+        Abs. 1 lit. b DSGVO). Von Stripe erhalten wir die Kontakt- und Bestelldaten deines Kaufs (etwa Name,
+        E-Mail-Adresse, Rechnungsanschrift, Tarif und Abostatus) – nie deine vollständigen Kartendaten. Die
+        Rechnungsanschrift speichern wir nicht selbst, sie bleibt bei Stripe. Stripe verarbeitet Daten auch in den USA
+        und in Indien und stützt die Übermittlung auf die EU-Standardvertragsklauseln (Art. 46 Abs. 2 lit. c DSGVO)
+        sowie, für Stripe, LLC, auf das EU-US Data Privacy Framework (Art. 45 DSGVO).
       </p>
     )}
 
@@ -238,11 +258,7 @@ const German = (
       vorbei ist, in der Regel innerhalb von zwei Tagen danach. Du kannst ein Projekt jederzeit selbst löschen; es wird
       dann sofort von unseren Servern entfernt.{" "}
       {AUTH_ENABLED
-        ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. ${
-            PLANS_LIVE
-              ? "Kontodaten bleiben gespeichert, bis du dein Konto löschst; Abo- und Nutzungsdaten, solange sie für die Abrechnung und die gesetzlichen Aufbewahrungsfristen nötig sind."
-              : `Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen (${OPERATOR.email}): Wir löschen sie dann umgehend, auch wenn du dein Konto schon selbst gelöscht hast.`
-          }`
+        ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen (${OPERATOR.email}): Wir löschen sie dann umgehend, auch wenn du dein Konto schon selbst gelöscht hast.`
         : "Welche Projekte deine sind, merkt sich nur dein Browser (lokaler Speicher); löschst du die Websitedaten, ist diese Liste weg – die Projekte selbst bleiben auf unserem Server, bis sie wie oben beschrieben gelöscht werden."}{" "}
       Die Verarbeitungsstatistik{AUTH_ENABLED && ", die Verarbeitungskosten je Konto"} und deine Antworten auf die Frage nach dem Export werden nach {EVENTS_KEEP_DAYS}{" "}
       Tagen gelöscht, auch wenn du das Projekt vorher löschst; Server-Logs löschen unsere Hosting-Anbieter
@@ -256,6 +272,17 @@ const German = (
         oder du dich streichen lässt. Schreib uns dafür an <Mail address={OPERATOR.email} />: Wir löschen den Eintrag
         dann umgehend. Mit der Adresse gehen danach keine neuen Uploads und Exporte mehr; deine Projekte bleiben, bis
         sie wie oben beschrieben gelöscht werden.
+      </p>
+    )}
+    {PLANS_LIVE && (
+      <p className="mt-2">
+        {/* Explicit space: the compiler drops it before a multi-line text
+            with an entity in it. */}
+        <b>Verträge.</b>{" "}
+        Bestellungen, Verträge, Kündigungen, Widerrufe, Erstattungen und die E-Mails dazu behalten wir als Nachweis,
+        auch wenn dein Konto gelöscht ist: solange daraus noch Ansprüche entstehen können und das Gesetz es verlangt
+        (Unterlagen für die Steuer bis zu zehn Jahre, §&nbsp;147&nbsp;AO). Das gilt auch für eine Kündigung oder einen Widerruf,
+        zu dem wir keinen Vertrag finden. Endet dein Vertrag, löschen wir deine Projekte frühestens 30&nbsp;Tage danach.
       </p>
     )}
 
@@ -410,18 +437,34 @@ const English = (
             6(1)(f) GDPR). Section 4 says how long an address stays on it and how to be taken off.
           </li>
           {PLANS_LIVE && (
-            <li>
-              <b>Plan</b>: if you buy a plan, the contact and order data we receive from Stripe (Link), including
-              the plan, subscription status and billing period.
-            </li>
+            <>
+              <li>
+                <b>Orders and contracts</b>: if you order a plan, we store with your account what you ordered and when,
+                the texts and ticks of the order page, your e-mail address and the whole contract as a PDF. From Stripe
+                we add your name and the e-mail address you gave at checkout, the paid period and the state of payments
+                and refunds. We use this to perform the contract and to be able to prove it.
+              </li>
+              <li>
+                <b>Cancellations and withdrawals</b>: what you enter in the forms (name, e-mail address, contract; for a
+                cancellation also its type, reason and the end you want), when it reached us, what followed from it and,
+                if you were signed in, your account. Both forms also work without signing in. We need the details to
+                match your declaration, carry it out and confirm that we received it.
+              </li>
+              <li>
+                <b>E-mails about the contract</b>: of every e-mail about an order, a contract, a cancellation or a
+                withdrawal we keep a copy with its recipient and time, to be able to prove what we sent you.
+              </li>
+            </>
           )}
         </>
       )}
     </Ul>
     <p className="mt-2">
       Legal bases: performance of the service you request (Art. 6(1)(b) GDPR)
-      {PLANS_LIVE && ", our legal obligations to keep billing records (Art. 6(1)(c) GDPR)"} and our legitimate
-      interest in operating it securely and reliably
+      {PLANS_LIVE &&
+        ", our legal obligations to confirm orders, cancellations and withdrawals and to keep billing records (Art. 6(1)(c) GDPR)"}{" "}
+      and our legitimate interest in operating it securely and reliably
+      {PLANS_LIVE && ", in being able to prove contracts and declarations"}
       {(ERROR_REPORTING_ENABLED || ANALYTICS_ENABLED) && ", in analysing errors and in privacy-friendly usage statistics"}{" "}
       as well as in improving the service with the answers you choose to give (Art. 6(1)(f) GDPR).
     </p>
@@ -441,19 +484,18 @@ const English = (
     </p>
     {PLANS_LIVE && (
       <p className="mt-2">
-        <b>Payments.</b> You buy paid plans through Stripe Managed Payments (“Sold through Link”): Sold through
-        Link, LLC (Link, a Stripe company, USA) handles the purchase as Merchant of Record; Link charges you and,
-        in the countries Stripe covers for tax, remits VAT and issues the invoices in its own name (elsewhere we
-        issue the invoice). You enter your payment and order data (name, e-mail
-        address, billing address, payment method, tax details) directly with Stripe at checkout. Stripe
-        processes it as an independent controller under{" "}
-        <Ext href={LINK_PRIVACY}>Link&apos;s privacy notice</Ext>; for people in the EU that is Stripe Technology
-        Company Limited, Dublin, Ireland. So that Stripe can match the purchase to your account, we send Stripe
-        your e-mail address and an internal account ID when checkout starts (Art. 6(1)(b) GDPR). From Stripe we
-        receive the contact and order data of your purchase (such as e-mail address, name, billing address,
-        plan and subscription status) – never your full card details. Stripe also processes data in the USA
-        and India and bases the transfer on the EU Standard Contractual Clauses (Art. 46(2)(c) GDPR) and, for
-        Stripe, LLC, the EU-US Data Privacy Framework (Art. 45 GDPR).
+        <b>Payments.</b> You order a plan from us and pay for it through Stripe Managed Payments (“Sold through Link”):
+        Sold through Link, LLC (Link, a Stripe company, USA) sells you the subscription on our behalf, charges the price
+        in its own name, remits VAT and issues the invoice. You enter your payment data (name, e-mail address, billing
+        address, payment method, tax details) directly with Stripe at checkout. Stripe processes it as an independent
+        controller under <Ext href={LINK_PRIVACY}>Link&apos;s privacy notice</Ext>; for people in the EU that is Stripe
+        Technology Company Limited, Dublin, Ireland. So that Stripe can match the payment to your order, we send it your
+        e-mail address, the plan and internal ids of your account and your order when checkout opens, and with a
+        cancellation or a withdrawal, that the subscription ends and what you get back (Art. 6(1)(b) GDPR). From Stripe
+        we receive the contact and order data of your purchase (such as name, e-mail address, billing address, plan and
+        subscription status) – never your full card details. We don&apos;t store the billing address ourselves, it stays
+        with Stripe. Stripe also processes data in the USA and India and bases the transfer on the EU Standard
+        Contractual Clauses (Art. 46(2)(c) GDPR) and, for Stripe, LLC, the EU-US Data Privacy Framework (Art. 45 GDPR).
       </p>
     )}
 
@@ -474,11 +516,7 @@ const English = (
       usually within two days. You can delete a project yourself at any time; it is then removed from our servers
       immediately.{" "}
       {AUTH_ENABLED
-        ? `Your list of projects is stored with your account and removed together with each project. ${
-            PLANS_LIVE
-              ? "Account data is kept until you delete your account; records of subscriptions and usage are kept as long as needed for billing and the statutory retention periods."
-              : `Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted (${OPERATOR.email}): we then delete them without delay, even if you have already deleted your account yourself.`
-          }`
+        ? `Your list of projects is stored with your account and removed together with each project. Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted (${OPERATOR.email}): we then delete them without delay, even if you have already deleted your account yourself.`
         : "Which projects are yours is kept only in your browser (local storage); clearing the site data removes that list, but the projects themselves stay on our server until they are deleted as described above."}{" "}
       The processing statistics{AUTH_ENABLED && ", the processing costs per account"} and your answers to the question after an export are deleted after{" "}
       {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project before; our hosting providers delete server
@@ -492,6 +530,15 @@ const English = (
         take it off. For that, write to <Mail address={OPERATOR.email} />: we then delete the entry without delay. The
         address can&apos;t be used for new uploads and exports after that; your projects stay until they are deleted
         as described above.
+      </p>
+    )}
+    {PLANS_LIVE && (
+      <p className="mt-2">
+        <b>Contracts.</b>{" "}
+        We keep orders, contracts, cancellations, withdrawals, refunds and the e-mails about them as proof, even once
+        your account is deleted: as long as claims can arise from them and the law requires it (tax records for up to
+        ten years, §&nbsp;147 of the German Fiscal Code). That includes a cancellation or withdrawal for which we find no
+        contract. When your contract ends, we delete your projects 30&nbsp;days after that at the earliest.
       </p>
     )}
 

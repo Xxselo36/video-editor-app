@@ -34,7 +34,7 @@ import fakes
 from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
                      contract_math, contracts, declarations, guard, identity,
-                     mailer, orders, plan_change, stripe_setup, terms_text)
+                     mailer, orders, plan_change, stripe_setup)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
@@ -69,8 +69,7 @@ _GIVE_ADDRESSES = ((orders, "place"), (orders, "pay_again"),
                    (plan_change, "place"), (billing, "portal_url"))
 # Everything of the server a Selling replaces.
 PATCHED = ((billing, "_send"), (mailer, "_send"), *_GIVE_ADDRESSES,
-           (terms_text, "DATA_PAGE"), (BackgroundTask, "__init__"),
-           (BackgroundTask, "__call__"))
+           (BackgroundTask, "__init__"), (BackgroundTask, "__call__"))
 # Everything works: what a test may change of the two services.
 _STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
                  "card_declined": False, "refund_status": "succeeded",
@@ -107,7 +106,6 @@ class Selling:
         # events go out: the webhook asks Stripe from another thread.
         self.lock = threading.RLock()
         self._before: dict[str, str | None] = {}
-        self._data_page = terms_text.DATA_PAGE
         self._new_fakes()
         billing._send = self._one_by_one(lambda: self.stripe)
         mailer._send = self._one_by_one(lambda: self.mail)
@@ -193,13 +191,10 @@ class Selling:
         for name, was in list(self._before.items()):
             self._set(name, was)
         self._before.clear()
-        terms_text.DATA_PAGE = self._data_page
 
     def switch_on(self, sandbox: bool) -> None:
         for name, value in _settings(self.web, sandbox).items():
             self._set(name, value)
-        # The terms' last open point: a page the web app doesn't have yet.
-        terms_text.DATA_PAGE = "/data"
 
     def reset(self) -> None:
         """As the stub started: off, nobody has ever ordered, Stripe and the

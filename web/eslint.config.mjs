@@ -8,8 +8,8 @@ import nextTs from "eslint-config-next/typescript";
 
 // Findings that existed when linting was introduced (UX1, 2026-09-30).
 // They are warnings in these files only — fixing them needs refactors
-// (the editor's in UX7, the billing views' in UX14). New files get the
-// rules as errors. Remove an entry once its file is clean.
+// (the editor's in UX7). New files get the rules as errors. Remove an
+// entry once its file is clean.
 const LEGACY_FILES = [
   "src/app/app/page.tsx",
   // Moved verbatim out of page.tsx by UX4 (same findings).
@@ -23,7 +23,6 @@ const LEGACY_FILES = [
   "src/features/voice-test/VoiceTestDialog.tsx",
   // Moved verbatim out of app/app/library/page.tsx by UX12.
   "src/features/jobs/LibraryPage.legacy.tsx",
-  "src/components/billing/AccountView.tsx",
 ];
 
 export default defineConfig([

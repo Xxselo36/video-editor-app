@@ -947,7 +947,7 @@ aus 7.5 gelten).
 | `operator` | Name, Anschrift, Telefon oder E-Mail fehlt (nur mit Live-Schlüssel) |
 | `mail` | `RESEND_API_KEY` oder `CLEO_MAIL_FROM` fehlt oder ist falsch geschrieben |
 | `rules` | eine Einstellung gibt weniger, als die Bestellseite verspricht (3 Exporte, 30 und 90 Tage, 60 und 30 Minuten, 10 GB, mindestens 1 Minute je Video): Schritt 3 |
-| `terms` | in den AGB steht noch ein Platzhalter: die Seite „Wo deine Daten liegen“ gibt es noch nicht (`DATA_PAGE` in `backend/terms_text.py`; nur mit Live-Schlüssel) |
+| `terms` | in den AGB steht ein Platzhalter in [Klammern]: `DATA_PAGE`, `DATA_FORMAT` oder `INTERNAL_DATA` in `backend/terms_text.py` (nur mit Live-Schlüssel) |
 | `price_tax`, `price_currency`, `price_interval` | der Preis ist nicht „inklusive Steuer“, nicht Euro, nicht monatlich: neuen Preis anlegen |
 | `price_missing`, `price_unknown` | keine Preis-ID eingetragen; Stripe kennt sie nicht oder antwortet gerade nicht |
 
@@ -958,6 +958,12 @@ aus 7.5 gelten).
   nicht.
 - **Betreiberangaben ändern** (Umzug, neue Nummer): die Variablen **und**
   `web/src/lib/legal.ts` am selben Tag. Alte Verträge behalten ihren Text.
+  Passt beides nicht zusammen, steht es für dich (angemeldet) oben auf dem
+  Impressum, der Datenschutzerklärung und den AGB.
+- **Server umziehen** (andere Region bei Railway oder Cloudflare, ein anderer
+  Anbieter als Modal): am selben Tag die Seite „Wo deine Daten liegen“
+  ändern (`web/src/app/data/page.tsx`). Wo sie stehen, zeigt der Workflow
+  „Ops inspect“ (Actions) unter „places“.
 
 ---
 

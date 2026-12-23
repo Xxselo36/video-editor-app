@@ -1,6 +1,6 @@
 """The terms (AGB) for paid plans, once, for the page, the PDF and the mail
 (the reviewed text is texts-rules.md 3; 4, 5, 6 and 15 are what
-web/src/app/terms/page.tsx says for the beta).
+web/src/app/terms/BetaTerms.tsx says for the beta).
 
 Terms count as used as soon as they can be read on the website, even if
 nobody has bought anything yet. So they are public only while billing is on
@@ -10,11 +10,10 @@ Section 10 is contract_texts' withdrawal notice, form and the two
 paragraphs after it, not a copy of them; minutes and days come from where
 the server takes them.
 
-The reviewed text left three things open (texts-rules.md 7, no. 8 and 9).
-Two are answered below from what the code keeps (DATA_FORMAT,
-INTERNAL_DATA). The third, the page "Wo deine Daten liegen", has to exist
-first: while DATA_PAGE is empty the terms show a [placeholder] and nothing
-is sold with a live key (orders.sale_problem, "terms").
+The reviewed text left three things open (texts-rules.md 7, no. 8 and 9);
+DATA_PAGE, DATA_FORMAT and INTERNAL_DATA answer them. While one of them is
+a [placeholder] the terms aren't public and nothing is sold with a live
+key (orders.sale_problem, "terms").
 """
 from __future__ import annotations
 
@@ -30,12 +29,12 @@ from backend.operator_data import (PRIVACY_PATH, app_url, has_placeholder,
 
 # The day the terms last changed: "Stand" on the page, in the PDF's and
 # the mail's text, and what an order stores with its own texts.
-VERSION = "2026-12-22"
+VERSION = "2026-12-23"
 
 # The path of the page "Wo deine Daten liegen" (texts-rules.md 4.2: where
-# the servers are, how the data is protected, which formats there are). To
-# be set by whoever builds that page.
-DATA_PAGE = ""
+# the servers are, how the data is protected, which formats there are):
+# web/src/app/data/page.tsx.
+DATA_PAGE = "/data"
 # What a project is stored as (jobs.data, backend/pg.py).
 DATA_FORMAT = "JSON"
 # What is stored about an account's work and says nothing of its content
@@ -50,7 +49,7 @@ Block = tuple[str, ...]
 
 
 def version_day(version: str | None = None) -> str:
-    """"22. Dezember 2026": of these terms, or of an older `version`."""
+    """"23. Dezember 2026": of these terms, or of an older `version`."""
     return contract_texts.german_day(date.fromisoformat(version or VERSION))
 
 
@@ -68,8 +67,6 @@ def sections() -> list[dict[str, Any]]:
     me = operator()
     minutes = ", ".join(f"{PLAN_NAMES[p]} {plan_minutes(p)} Minuten"
                         for p in PLAN_NAMES)
-    where = (app_url(DATA_PAGE) if DATA_PAGE
-             else "[Link zur Seite „Wo deine Daten liegen“]")
     return [
         _section(
             1, "partner", "Vertragspartner und Geltung",
@@ -427,7 +424,7 @@ def sections() -> list[dict[str, Any]]:
                    "es dafür mindestens 30 Tage nach dem Ende auf."),
             ("p", "In welchem Land unsere Server stehen, wie wir deine Daten "
                   "vor Behörden außerhalb der EU schützen und welche "
-                  f"Formate es gibt, steht hier: {where}.")),
+                  f"Formate es gibt, steht hier: {app_url(DATA_PAGE)}.")),
         _section(
             15, "final", "Schlussbestimmungen",
             ("p", "Es gilt deutsches Recht unter Ausschluss des "
@@ -455,4 +452,4 @@ def blocks() -> list[Block]:
 def unfinished() -> bool:
     """Is one of the points the reviewed text left open still open? Our own
     name and address are the setting's business (operator_data.missing)."""
-    return not DATA_PAGE or has_placeholder(DATA_FORMAT + INTERNAL_DATA)
+    return has_placeholder(DATA_PAGE + DATA_FORMAT + INTERNAL_DATA)
