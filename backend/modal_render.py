@@ -72,30 +72,40 @@ NODE_VERSION = "22.22.2"
 NODE_SHA256 = "88fd1ce767091fd8d4a99fdb2356e98c819f93f3b1f8663853a2dee9b438068a"
 CAPTIONS_ROOT = "/opt/cleo-captions"
 
+# The Python packages: pip_install names them, the server's own lock
+# (backend/requirements.lock, scripts/lock-packages.sh) says which version
+# and checks the hashes, theirs and those of what comes with them. So the
+# same runs here and on Railway. pip first: hashes from a constraints file
+# need 26.1, and the base image may have an older one.
+LOCK = "/opt/cleo-requirements.lock"
+LOCKED = f"--require-hashes -c {LOCK} --build-constraint {LOCK}"
+PIP = "pip==26.3.1"
+
 image = (
     modal.Image.debian_slim(python_version="3.13")
     # Fonts: caption burn-in looks for DejaVu/Liberation on Linux; without
     # them Pillow falls back to its tiny bitmap font (same as Dockerfile).
     .apt_install("ffmpeg", "libgl1", "libglib2.0-0", "libsndfile1",
                  "fonts-dejavu-core", "fonts-liberation2")
+    .add_local_file("backend/requirements.lock", LOCK, copy=True)
+    .pip_install(PIP)
     .pip_install(
-        "moviepy==1.0.3",
-        "numpy>=1.21.0",
-        "Pillow>=9.0.0",
-        "opencv-python-headless>=4.8.0",
-        "imageio_ffmpeg>=0.8,<0.9",  # as backend/requirements.txt
-        "scipy>=1.9.0",
+        "moviepy",
+        "numpy",
+        "Pillow",
+        "opencv-python-headless",
+        "imageio_ffmpeg",
+        "scipy",
         # No faster-whisper / ultralytics (torch): the render path never
         # uses them (src/audio.py imports faster_whisper lazily now;
         # checked by running this function's calls with both blocked).
-        "pydub>=0.25.1",
-        "anthropic==0.111.0",
-        "openai>=1.50.0",
-        # render_r2 reads / writes R2 (backend/storage.py); same pin as
-        # backend/requirements.txt (the day-aligned signer uses botocore
-        # internals).
-        "boto3>=1.43,<1.44",
-        "botocore>=1.43,<1.44",
+        "pydub",
+        "anthropic",
+        "openai",
+        # render_r2 reads / writes R2 (backend/storage.py).
+        "boto3",
+        "botocore",
+        extra_options=LOCKED,
     )
     # UT4 caption layer (backend/captions_v2.py): Node 22 (official
     # build, checksum pinned) + backend/captions (npm ci: @napi-rs/canvas
@@ -386,23 +396,25 @@ analyze_image = (
     modal.Image.debian_slim(python_version="3.13")
     .apt_install("ffmpeg", "libgl1", "libglib2.0-0", "libsndfile1",
                  "ca-certificates", "fonts-dejavu-core", "fonts-liberation2")
+    .add_local_file("backend/requirements.lock", LOCK, copy=True)
+    .pip_install(PIP)
     .pip_install(
-        "moviepy==1.0.3",
-        "numpy>=1.21.0",
-        "Pillow>=9.0.0",
-        "opencv-python-headless>=4.8.0",
-        "imageio_ffmpeg>=0.8,<0.9",  # as backend/requirements.txt
-        "scipy>=1.9.0",
-        "pydub>=0.25.1",
-        "anthropic==0.111.0",
-        "openai>=1.50.0",
-        # backend/font_subset.py: same pins as backend/requirements.txt
-        # (the subset bytes depend on them).
-        "fonttools==4.66.0",
-        "brotli==1.2.0",
-        "psutil>=5.9.0",
-        "boto3>=1.43,<1.44",
-        "botocore>=1.43,<1.44",
+        "moviepy",
+        "numpy",
+        "Pillow",
+        "opencv-python-headless",
+        "imageio_ffmpeg",
+        "scipy",
+        "pydub",
+        "anthropic",
+        "openai",
+        # backend/font_subset.py (the subset bytes depend on the versions)
+        "fonttools",
+        "brotli",
+        "psutil",
+        "boto3",
+        "botocore",
+        extra_options=LOCKED,
     )
     .env({"CLEO_LOCAL_WHISPER": "0", "CLEO_CACHE_DIR": "/tmp/cleo-cache",
           "PYTHONUNBUFFERED": "1"})

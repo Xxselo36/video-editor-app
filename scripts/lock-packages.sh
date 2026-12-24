@@ -1,0 +1,42 @@
+#!/bin/sh
+# Writes backend/requirements.lock and backend/requirements-dev.lock: the
+# exact version and the hashes of every Python package that the server, the
+# Modal images, the tests and the workflows install. What we need is said in
+# backend/requirements.txt, and for the tests and the font tools in
+# backend/requirements-dev.txt and scripts/requirements-caption-fonts.txt.
+#
+#   scripts/lock-packages.sh                 after a change in those files;
+#                                            what is locked keeps its version
+#   scripts/lock-packages.sh brotli pillow   raise these packages
+#   scripts/lock-packages.sh --all           raise everything, to releases
+#                                            that have been out for a week (a
+#                                            bad one is mostly found by then)
+#
+# Then run the tests with the new versions (backend/requirements-dev.txt says
+# how) and commit the locks. Needs uv (https://docs.astral.sh/uv/), which
+# resolves for the server's Python and platform, whatever this runs on.
+set -eu
+cd "$(dirname "$0")/.."
+
+if [ "${1-}" = --all ]; then
+  set -- --upgrade --exclude-newer '7 days'
+else
+  for name do
+    shift
+    set -- "$@" --upgrade-package "$name"
+  done
+fi
+
+# The Python of backend/Dockerfile and backend/modal_render.py; 2_28: every
+# Debian the two run on has a newer glibc.
+lock() {
+  uv pip compile --quiet --generate-hashes \
+    --python-version 3.13 --python-platform x86_64-manylinux_2_28 \
+    --custom-compile-command scripts/lock-packages.sh "$@"
+}
+
+lock "$@" backend/requirements.txt -o backend/requirements.lock
+# The tests' packages and the font tools'; what the server has too in the
+# server's version.
+lock "$@" backend/requirements-dev.txt scripts/requirements-caption-fonts.txt \
+  -c backend/requirements.lock -o backend/requirements-dev.lock

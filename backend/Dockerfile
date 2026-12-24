@@ -30,8 +30,13 @@ WORKDIR /app
 
 # No torch / ultralytics layer any more: the web path never imports them
 # (see backend/requirements.txt), and they were ~2 GB of every image pull.
-COPY backend/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
+#
+# Exact versions, checked by hash (scripts/lock-packages.sh); the build
+# constraint does the same for what pip builds a source package with.
+COPY backend/requirements.txt backend/requirements.lock /tmp/
+RUN pip install --no-cache-dir --require-hashes \
+        -c /tmp/requirements.lock --build-constraint /tmp/requirements.lock \
+        -r /tmp/requirements.txt
 
 # Project code (src/, plugins/, backend/) — everything backend.main
 # transitively imports.
