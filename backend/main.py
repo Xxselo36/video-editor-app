@@ -9812,7 +9812,7 @@ def post_render(job_id: str, payload: dict,
     # speculative render has the mezz's size: not for a quality below it.
     if (v2 and isinstance(job.spec, dict) and job.spec.get("status") == "done"
             and not disabled_cuts
-            and exports.out_short_side(job, quality) is None
+            and exports.is_own_size(job, quality)
             and _promote_spec(job_id, exports.units_hash(
                 _stored_units(job) if stored else edited), quality, rules)):
         out = _job_out(store.get(job_id), user)

@@ -868,6 +868,14 @@ def pick_quality(job: Any, requested: Any) -> str:
     return q if q in offered else offered[-1]
 
 
+def is_own_size(job: Any, quality: str | None) -> bool:
+    """Is `quality` the mezz's own size, so that a video already rendered
+    at that size (the speculative one) will do? A mezz of unknown size
+    counts as 1080p."""
+    px = QUALITIES.get(quality or "")
+    return px is None or px >= (video_short_side(job) or _UNKNOWN_SHORT)
+
+
 def out_short_side(job: Any, quality: str | None) -> int | None:
     """The short side (px) the render scales the export down to for
     `quality`; None: the mezz's own size (no scaling; also every export
