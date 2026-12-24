@@ -15,7 +15,7 @@ import time
 
 import pytest
 
-from backend import access, doc as D
+from backend import access, accounts, doc as D
 from backend import media, span_transcribe as S, whisper_groq
 from backend.jobs import store
 
@@ -386,6 +386,29 @@ def test_an_account_has_a_number_a_day(client, groq, auth_on, bearer,
                         lambda user: user.id == "user_a")
     assert _span(client, job.id, start=4.7, end=4.95, base=1727700000001,
                  rev=1727700000002, headers=me).status_code == 200
+
+
+def test_the_accounts_of_one_approval_share_that_number(
+        client, groq, auth_on, bearer, gate, beta_add):
+    """As its minutes and its costs: one person's, however many accounts
+    signed in with it, and what a deleted one took still counts."""
+    _groq_said(14_000, limit=14_400)
+    gate("on")
+    for box, people in (("cleo_review@gmail.com", ("user_a", "user_b", "user_gone")),
+                        ("else@example.com", ("user_c",))):
+        beta_add(box, activated_at=time.time() - 86400, user_id=people[0])
+        for one in people:
+            accounts.set_identity(one, box, True)
+    _spans_today("user_gone", S.PER_DAY - 2)
+    accounts.delete_user("user_gone")
+    _spans_today("user_b", 1)
+    job, me = _review_job(owner="user_a"), bearer("user_a")
+    assert _span(client, job.id, headers=me).status_code == 200
+    r = _span(client, job.id, start=4.7, end=4.95, base=1727700000001,
+              rev=1727700000002, headers=me)
+    assert (r.status_code, r.json()["code"]) == (429, "usage_limit")
+    other = _review_job(owner="user_c")
+    assert _span(client, other.id, headers=bearer("user_c")).status_code == 200
 
 
 def test_groq_off_and_failing(client, monkeypatch, groq):

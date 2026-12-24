@@ -6652,14 +6652,15 @@ def _span_lock(job_id: str) -> threading.Lock:
 def _check_span_requests(user: User | None) -> None:
     """Groq counts requests, whatever they cost, and everybody's together:
     a span may only take one while the analyses keep their share of the
-    day's (503 transcription_unavailable), and an account at most
-    span_tx.PER_DAY in 24 h (429 usage_limit + scope, resets_at), counted
-    in the spend ledger. That number not for the owner."""
+    day's (503 transcription_unavailable), and an account, with the others
+    of its beta approval (access.budget_scope), at most span_tx.PER_DAY in
+    24 h (429 usage_limit + scope, resets_at), counted in the spend ledger.
+    That number not for the owner."""
     now = time.time()
     if user is not None and not access.limits_exempt(user):
         mine = [r["at"] for r in store.spend_rows(
-            now - 86400, owner_id=user.id, include_tests=True)
-            if r["stage"] == "span"]
+            now - 86400, owner_ids=access.budget_scope(user.id, now).accounts,
+            include_tests=True) if r["stage"] == "span"]
         if len(mine) >= span_tx.PER_DAY:
             until = mine[-span_tx.PER_DAY] + 86400
             raise ApiRefusal(429, "usage_limit", scope="day",

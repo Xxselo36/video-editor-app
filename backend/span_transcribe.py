@@ -71,8 +71,9 @@ CONTEXT_S = 0.6
 MAX_RECORDED = 200
 # Calls per minute per user (anonymous: per job).
 RATE_PER_MIN = 20
-# Spans per account in 24 h: several long videos corrected in one day (the
-# editor asks by itself at most 40 times in a sitting).
+# Spans per account, or beta approval, in 24 h: several long videos
+# corrected in one day (the editor asks by itself at most 40 times in a
+# sitting).
 PER_DAY = 200
 # Groq counts the requests of a day (100 on its free level) for all of us
 # together, and an analysis takes one to a few dozen: below this share of
