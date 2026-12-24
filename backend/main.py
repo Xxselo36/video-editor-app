@@ -2935,10 +2935,12 @@ _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
 _STATUS_TIMEOUT_S = 20.0
 # Failed analyses that are the upload's doing, not ours: the metrics'
-# USER_CAUSED_CODES plus the refusals of a file that can't be used.
+# USER_CAUSED_CODES plus the refusals of a file that can't be used, and an
+# export of words our captions have no letters for.
 _CONTENT_FAILURES = frozenset({
     "no_speech", "no_audio", "no_video", "video_too_short", "video_too_long",
-    "unreadable_video", "audio_silent", "file_too_large", "empty_file"})
+    "unreadable_video", "audio_silent", "file_too_large", "empty_file",
+    "caption_characters"})
 _STATUS_LOCK = threading.Lock()
 _STATUS: dict[str, Any] = {"at": float("-inf"), "alerts": None}
 # One thread, as /ready: a hung database makes checks time out

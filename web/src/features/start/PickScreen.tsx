@@ -26,12 +26,12 @@ import { Button, buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { PHRASES } from "@/components/ui/phrases";
+import { Sentences } from "@/components/ui/Sentences";
 import { useResumableUploads } from "@/features/upload/useResumable";
 import { useLang, useT } from "@/i18n";
 import { fmtMinutes } from "@/lib/account";
 import { AUTH_ENABLED } from "@/lib/auth";
 import type { Limits } from "@/lib/config";
-import { sentences } from "@/lib/i18n/sentences";
 import { formatPct } from "@/lib/percent";
 import { twoLengths } from "@/lib/uploadLimits";
 import { discardResumable } from "@/lib/uploadResume";
@@ -273,7 +273,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
                 </p>
                 {status.slowRead ? (
                   <p className={s.note} data-testid="start-slow-read">
-                    {sentences(lang, t("app.start.fileLoading"), t("app.start.fileLoadingOther"))}
+                    <Sentences parts={[t("app.start.fileLoading"), t("app.start.fileLoadingOther")]} />
                   </p>
                 ) : (
                   status.slow && (

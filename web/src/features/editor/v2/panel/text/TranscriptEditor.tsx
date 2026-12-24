@@ -783,7 +783,7 @@ export function TranscriptEditor(p: TranscriptEditorProps) {
       >
         <div ref={notesRef} className={s.tedNotes}>
           {captionsOff && noneFor && (
-            <p className={`${s.note} ${s.noteFlow}`} data-testid="ed-captions-none-for">
+            <p className={s.note} data-testid="ed-captions-none-for">
               {noneFor}
             </p>
           )}

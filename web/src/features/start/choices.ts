@@ -142,7 +142,7 @@ export function outputShape(c: Choices, probe: VideoProbe | null): { width: numb
 
 /** The video gets captions: a style is picked, and the language it is said
  *  to be in can have them (not Thai, Arabic …: captions/scripts). */
-const captioned = (c: Choices) => c.style.presetId !== "none" && hasCaptions(c.language);
+export const captioned = (c: Choices): boolean => c.style.presetId !== "none" && hasCaptions(c.language);
 
 /** "Nur Untertitel" applies: it needs captions. */
 const noCuts = (c: Choices) => c.captionsOnly && captioned(c);

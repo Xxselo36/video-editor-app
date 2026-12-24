@@ -177,12 +177,18 @@ test("Thai picked as the video's language: said there, before the upload is done
   await page.getByTestId("start-more").click();
   const none = page.getByTestId("start-language-none");
   const only = page.getByTestId("start-captions-only");
+  // The large preview (desktop only) draws what the video will have.
+  const wide = await page.getByTestId("start-preview").isVisible();
+  const drawn = (n: number) => expect(page.getByTestId("start-preview").locator("canvas[data-drawn]")).toHaveCount(wide ? n : 0, { timeout: 30_000 });
   await expect(none).toHaveCount(0);
   await expect(only).not.toHaveAttribute("aria-disabled", "true");
+  await drawn(1);
   await page.getByTestId("start-language").selectOption("th");
   await expect(none).toHaveText("There are no captions for Thai yet. Cutting and exporting still work.");
   await expect(only).toHaveAttribute("aria-disabled", "true");
+  await drawn(0);
   await page.getByTestId("start-language").selectOption("el");
   await expect(none).toHaveCount(0);
   await expect(only).not.toHaveAttribute("aria-disabled", "true");
+  await drawn(1);
 });
