@@ -6303,6 +6303,104 @@ def get_job(job_id: str, request: Request,
     return out
 
 
+# ── What saves may write ─────────────────────────────────────────────
+# A save writes the project's whole row again, whatever it changed: in
+# Postgres 0.1 MB for ten minutes of video, 0.7 MB for an hour. The rows it
+# replaces keep their place until autovacuum has been there (about once a
+# minute), so what is written in a minute or two needs room beside the data.
+# Hence CLEO_SAVE_MB_PER_MIN for one account, counted by what was written
+# and not by calls, and four times that for all of them together. The
+# fastest the editor can save an hour's video for an hour on end stays
+# below it (tests/test_save_limits.py, web session/saveRate.test.ts). Whoever
+# is over it is told to wait; the web app keeps the change and sends it again.
+
+
+def _save_mb_per_min() -> float:
+    """CLEO_SAVE_MB_PER_MIN (120; 0 = no limit)."""
+    return max(0.0, _env_float("CLEO_SAVE_MB_PER_MIN", 120))
+
+
+def _save_rate(minutes: float, accounts_: float = 1.0) -> tuple[float, float]:
+    per_min = _save_mb_per_min() * 1e6 * accounts_
+    return per_min / 60, per_min * minutes
+
+
+_SAVES = limits.Buckets(lambda: _save_rate(1.0))
+_SAVES_ALL = limits.Buckets(lambda: _save_rate(0.5, 4.0))
+
+
+def _too_many(wait_s: float) -> ApiRefusal:
+    return ApiRefusal(429, "too_many_requests",
+                      headers=limits.retry_after(wait_s))
+
+
+def _saver(user: User | None, job_id: str) -> str | None:
+    """Whom a save of this caller's counts for, asked before anything is
+    read: 429 too_many_requests while its account has written its share,
+    503 server_busy while all of them together have (+ Retry-After). None:
+    the operator's own tools, not counted."""
+    if user is not None and user.is_service:
+        return None
+    who = _uid(user) or f"job:{job_id}"
+    wait = _SAVES.wait_s(who)
+    if wait:
+        raise _too_many(wait)
+    wait = _SAVES_ALL.wait_s("")
+    if wait:
+        raise ApiRefusal(503, "server_busy", headers=limits.retry_after(wait))
+    return who
+
+
+def _count_save(who: str | None, job_id: str) -> None:
+    """A save has just written the project's row. (It is in: whatever goes
+    wrong here must not say otherwise.)"""
+    if who is None:
+        return
+    try:
+        size = store.row_bytes(job_id)
+    except Exception as e:
+        print(f"[saves] the size of {job_id} is not known: "
+              f"{type(e).__name__}", flush=True)
+        return
+    _SAVES.spend(who, size)
+    _SAVES_ALL.spend("", size)
+
+
+class _Unwritten:
+    """A save that changes nothing isn't written, and its sender is told all
+    the same that its revision is in: the next one builds on it. So this
+    remembers, per project and kind of save, which stored revision it stands
+    for. In memory, like the order of the saves below (_EDIT_SEQ)."""
+    _KEEP = 2000
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._told: OrderedDict[tuple[str, str],
+                                tuple[float, float]] = OrderedDict()
+
+    def note(self, kind: str, job_id: str, stored: float,
+             told: float) -> None:
+        with self._lock:
+            self._told[kind, job_id] = (float(stored), float(told))
+            self._told.move_to_end((kind, job_id))
+            while len(self._told) > self._KEEP:
+                self._told.popitem(last=False)
+
+    def newest(self, kind: str, job_id: str, stored: float) -> float:
+        """The newest revision anybody was told is in."""
+        with self._lock:
+            of, told = self._told.get((kind, job_id), (None, 0.0))
+        return max(told, stored) if of == stored else stored
+
+    def base(self, kind: str, job_id: str, stored: float,
+             base: float) -> float:
+        """`base` as the stored revision, if it stands for it."""
+        return stored if base == self.newest(kind, job_id, stored) else base
+
+
+_UNWRITTEN = _Unwritten()
+
+
 # ── Edit document (UT3) ──────────────────────────────────────────────
 # job.doc (backend/doc.py) is built at analysis end for new jobs. GET it
 # in review (editable) or later (read-only); PATCH it in review with the
@@ -6405,6 +6503,7 @@ async def patch_doc(job_id: str, request: Request,
 
 
 def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     refusal = _doc_state_refusal(job)
     if refusal is not None:
@@ -6419,15 +6518,22 @@ def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
         if _doc_state_refusal(cur) is not None:
             outcome["refusal"] = _doc_state_refusal(cur)
             return None
+        stored = float(cur.doc_rev or 0)
+        base = _UNWRITTEN.base("doc", job_id, stored, prep["base_rev"])
         try:
-            doc, rev = edit_doc.apply_prepared(cur.doc, cur.doc_rev, prep,
-                                               duration=cur.duration)
+            doc, rev = edit_doc.apply_prepared(
+                cur.doc, stored, {**prep, "base_rev": base},
+                duration=cur.duration)
         except edit_doc.DocError as e:
             outcome["refusal"] = _doc_refusal(e)
             return None
         outcome["rev"] = rev
+        if {**doc, "rev": None} == {**cur.doc, "rev": None}:
+            _UNWRITTEN.note("doc", job_id, stored, rev)
+            return None
         return {"doc": doc, "doc_rev": rev}
-    store.modify(job_id, change)
+    if store.modify(job_id, change) is not None:
+        _count_save(who, job_id)
     if "refusal" in outcome:
         raise outcome["refusal"]
     if "rev" not in outcome:  # deleted meanwhile
@@ -6602,6 +6708,7 @@ def patch_job(job_id: str, payload: dict,
     (the doc build at analysis end reads it: settings.caption_style) and
     in review (for a doc no editor saved yet, the doc's style too).
     Returns the job."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     allowed = {"caption_style", "title"}
     if set(payload) - allowed or not set(payload) & allowed:
@@ -6622,7 +6729,7 @@ def patch_job(job_id: str, payload: dict,
 
     def change(cur: Job) -> dict | None:
         out: dict[str, Any] = {}
-        if "title" in payload:
+        if "title" in payload and title != cur.title:
             out["title"] = title
             # A rename while the job runs (the statuses the orphan sweep,
             # _sweep_orphaned_jobs, checks) is housekeeping: updated_at
@@ -6634,22 +6741,31 @@ def patch_job(job_id: str, payload: dict,
             if cur.status not in editable:
                 refused.append(cur.status)
                 return None
-            out["settings"] = {**(cur.settings or {}), "caption_style": style}
+            if style != (cur.settings or {}).get("caption_style"):
+                out["settings"] = {**(cur.settings or {}),
+                                   "caption_style": style}
             if (cur.status == "awaiting_review" and cur.doc is not None
-                    and not cur.doc_rev):
+                    and not cur.doc_rev and style != cur.doc.get("style")):
                 out["doc"] = {**cur.doc, "style": style}
-        return out
-    store.modify(job_id, change)
+        return out or None
+    if store.modify(job_id, change) is not None:
+        _count_save(who, job_id)
     if refused:
         raise ApiRefusal(409, "not_editable", job_status=refused[0])
     return get_owned_job(job_id, user).to_dict()
+
+
+# A subset takes one to three seconds of this server's time.
+_FONT_RATE = upl.RateLimit(5, 60.0)
 
 
 @app.post("/jobs/{job_id}/fonts/refresh")
 def refresh_fonts(job_id: str, user: User | None = Depends(current_user)):
     """Re-subset the job's CJK caption font when the doc's text holds
     characters the current subset lacks (an edit added them; the client
-    debounces). → {font_subsets} (as in GET /jobs/{id})."""
+    debounces). → {font_subsets} (as in GET /jobs/{id}). 429
+    too_many_requests (+ Retry-After) after 5 of them in a minute."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.doc is None:
         raise _no_doc(job)
@@ -6658,8 +6774,11 @@ def refresh_fonts(job_id: str, user: User | None = Depends(current_user)):
     current = dict(job.font_subsets or {})
     if not font_id or font_subset.covers(current.get(font_id), text):
         return {"font_subsets": font_subset.public(current)}
+    if not _FONT_RATE.allow(_uid(user) or f"job:{job_id}"):
+        raise _too_many(60)
     subsets = font_subset.refresh(store, job_id, job, text,
                                   _workspace(job_id, "fonts"))
+    _count_save(who, job_id)
     return {"font_subsets": font_subset.public(subsets)}
 
 
@@ -7437,6 +7556,8 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_MAX_RENDER": lambda: _RENDER_SLOTS.limit(),
     "CLEO_MAX_ACTIVE_PER_USER": lambda: _env_int("CLEO_MAX_ACTIVE_PER_USER", 2),
     "CLEO_UPLOAD_INITS_PER_HOUR": _init_limit,
+    "CLEO_MAX_REQUESTS_PER_MIN": lambda: _plain(_requests_per_min()),
+    "CLEO_SAVE_MB_PER_MIN": lambda: _plain(_save_mb_per_min()),
     "CLEO_UPLOAD_ENTRY_TTL_S": _upload_entry_ttl_s,
     "CLEO_PROXY_CACHE_GB": lambda: _gb(_proxy_cache_limit()),
     "CLEO_UPLOAD_MODE": _upload_mode,
@@ -7527,6 +7648,13 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         "fits_now": fits,
         "inflight": {**_INFLIGHT.counts(), "entries": _INFLIGHT.snapshot()},
         "init_rate": {"limit_per_hour": _init_limit(), **_INIT_RATE.stats()},
+        # Refused since this process started, and how many addresses and
+        # accounts are remembered.
+        "ceilings": {
+            "requests": {"refused": _REQUESTS.refused,
+                         "addresses": _REQUESTS.keys()},
+            "saves": {"refused": _SAVES.refused + _SAVES_ALL.refused,
+                      "accounts": _SAVES.keys()}},
         "limits": limits_in_effect(),
         "limit_scope": dict(_LIMIT_SCOPE),
         "refusals": {"by_code": by_code, "recent": recent},
@@ -7892,6 +8020,7 @@ def post_preview(job_id: str, user: User | None = Depends(current_user)):
     preview while it is "stale"): started in the background unless it is
     ready or already being built. Answers {preview_status, preview_error,
     preview_version, preview_segments} at once."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status != "awaiting_review":
         raise HTTPException(409, f"job not in review state (status={job.status})")
@@ -7900,6 +8029,7 @@ def post_preview(job_id: str, user: User | None = Depends(current_user)):
     if _preview_fields(job)["preview_status"] == "failed":
         # a retry: the failure no longer stops a build
         store.update(job_id, preview_error=None)
+        _count_save(who, job_id)
         job = store.get(job_id)
         if job is None:
             raise HTTPException(404, "job not found")
@@ -8579,6 +8709,9 @@ def _rebuild_preview(job_id: str, source: str | None, segments,
         _gc_later([key], 0.0, store_=where)
         raise PreviewMoved(f"job {job_id} is gone or its media moved "
                            "meanwhile — preview not stored")
+    # (The save it was built for is only half of what that save writes.)
+    if job.owner_id != auth.SERVICE_USER.id:
+        _count_save(job.owner_id or f"job:{job_id}", job_id)
     # A player may still stream the previous version for a while.
     _gc_later(old, _SUPERSEDED_KEEP_S, store_=where)
 
@@ -8611,7 +8744,8 @@ async def post_edit_segments(job_id: str, payload: dict,
     on the first GET /preview-video instead). A save without them (an
     editor from before) is answered after its rebuild, as before.
 
-    Response: the job dict (edit_rev: this save's rev) plus
+    Response: the job dict (edit_rev: this save's rev; the stored one
+    when it changed nothing and so wasn't written) plus
         preview_ok     – the preview in this answer (preview_version /
                          preview_segments) shows exactly these segments
                          (with their volume and fades; the player
@@ -8742,6 +8876,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
                         ) -> _SavedTimeline:
     """The quick part of /edit-segments (threadpool): validate, store the
     segments + effects (with the revision rule)."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status != "awaiting_review":
         raise HTTPException(
@@ -8788,14 +8923,23 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
 
     stale: dict[str, float] = {}
     stored: dict[str, float] = {}
+    unchanged: dict[str, float] = {}
 
     def _save(cur: Job) -> dict | None:
         # On the stored job, under its row lock: settings merged into
         # what is there now, not into what we read above.
         _refuse_overtaken(cur)
         cur_rev = float(cur.edit_rev or 0)
-        if revs is not None and (revs[0] != cur_rev or revs[1] <= cur_rev):
+        if revs is not None and (_UNWRITTEN.base(
+                "timeline", job_id, cur_rev, revs[0]) != cur_rev
+                or revs[1] <= cur_rev):
             stale["rev"] = cur_rev
+            return None
+        if cur.edit_segments() == [{"start": a, "end": b, **fx} for
+                                   (a, b), fx in zip(cleaned, effects)]:
+            unchanged["rev"] = cur_rev
+            if revs is not None:
+                _UNWRITTEN.note("timeline", job_id, cur_rev, revs[1])
             return None
         new_settings = dict(cur.settings or {})
         new_settings["segment_effects"] = effects
@@ -8817,14 +8961,18 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
     # Store under the guard so the request with the highest sequence
     # number is also the one whose segments end up in the store.
     with _EDIT_GUARD:
-        if store.modify(job_id, _save) is None and not stale:
+        written = store.modify(job_id, _save) is not None
+        if not (written or stale or unchanged):
             _refuse_ended(job_id)
             raise HTTPException(404, "job not found")
         if stale:
             raise ApiRefusal(409, "stale_rev", rev=_plain(stale["rev"]))
         seq = _EDIT_SEQ.get(job_id, 0) + 1
         _EDIT_SEQ[job_id] = seq
-    return _SavedTimeline(seq, stored.get("rev"), revs is not None,
+    if written:
+        _count_save(who, job_id)
+    return _SavedTimeline(seq, {**stored, **unchanged}.get("rev"),
+                          revs is not None,
                           _job_preview_source(job), cleaned,
                           _preview_effects(effects))
 
@@ -8834,15 +8982,22 @@ def post_phrases(job_id: str, payload: dict,
                  user: User | None = Depends(current_user)):
     """Save the review transcript (edited text, deleted lines) so it
     survives leaving and re-entering the job. GET /subtitles returns it
-    as `phrases`. The render still takes the subtitles the client sends."""
+    as `phrases`. The render still takes the subtitles the client sends.
+    400 too_many_words for more lines, or more text, than anybody says in
+    a video of that length (doc.max_words, doc.max_text)."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status != "awaiting_review":
         raise HTTPException(
             409, f"job not in review state (status={job.status})"
         )
     raw = payload.get("phrases")
-    if not isinstance(raw, list) or len(raw) > 20000:
+    if not isinstance(raw, list):
         raise HTTPException(400, "phrases must be a list")
+    seconds = _source_seconds(float(job.duration or 0.0), job.settings)
+    if len(raw) > edit_doc.max_words(seconds):
+        raise ApiRefusal(400, "too_many_words",
+                         max=edit_doc.max_words(seconds))
     cleaned: list[dict] = []
     for p in raw:
         if not isinstance(p, dict):
@@ -8861,6 +9016,9 @@ def post_phrases(job_id: str, payload: dict,
         except (TypeError, ValueError):
             continue
         cleaned.append(item)
+    if sum(len(p["text"]) for p in cleaned) > edit_doc.max_text(seconds):
+        raise ApiRefusal(400, "too_many_words",
+                         max_characters=edit_doc.max_text(seconds))
     # Saves can arrive out of order (slow network, flush on leave while
     # a debounced save is still in flight): keep the newest revision.
     # Check and write in one store.modify (row lock), so an older save
@@ -8873,12 +9031,18 @@ def post_phrases(job_id: str, payload: dict,
 
     def _save(cur: Job) -> dict | None:
         nonlocal stale
-        if rev and rev < (cur.edited_phrases_rev or 0):
+        stored = float(cur.edited_phrases_rev or 0)
+        if rev and rev < _UNWRITTEN.newest("phrases", job_id, stored):
             stale = True
+            return None
+        if cleaned == cur.edited_phrases:
+            _UNWRITTEN.note("phrases", job_id, stored, rev)
             return None
         return {"edited_phrases": cleaned, "edited_phrases_rev": rev}
     if store.modify(job_id, _save) is None:
         _refuse_ended(job_id)
+    else:
+        _count_save(who, job_id)
     if stale:
         return {"ok": True, "count": len(cleaned), "stale": True}
     return {"ok": True, "count": len(cleaned)}
@@ -8993,6 +9157,7 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
                             ) -> tuple[str, list]:
     """The quick part of /recompute-scenes (threadpool): recompute and
     store the cuts. Returns (preview source, new segments)."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status not in ("awaiting_review",):
         raise HTTPException(
@@ -9002,6 +9167,10 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         raise HTTPException(410, "normalized video no longer on disk")
 
     events_in = payload.get("events") or []
+    # (Each command makes a cut at most, and each cut a clip more.)
+    if isinstance(events_in, list) and len(events_in) > _max_edit_segments():
+        raise ApiRefusal(400, "too_many_segments",
+                         max_segments=_max_edit_segments())
     try:
         clean: list[tuple[str, float, float, bool]] = []
         for e in events_in:
@@ -9084,7 +9253,7 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         [{"start": a, "end": b} for a, b in _snap_scene_cuts(job, suggested)],
         new_segments, job.duration or 0.0)
 
-    def _save(cur: Job) -> dict:
+    def _save(cur: Job) -> dict | None:
         # On the stored job, under its row lock (store.modify): the new
         # scene cuts go next to the cut_ranges stored now, and settings
         # are merged into the stored ones.
@@ -9092,8 +9261,13 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         old_cut_ranges = list(cur.cut_ranges or [])
         next_id = (max((c.get("id", 0) for c in old_cut_ranges),
                        default=-1)) + 1
+        # (The cuts of the same commands asked for before are there.)
+        there = {(c.get("start"), c.get("end")) for c in old_cut_ranges
+                 if c.get("source") == "user_edit"}
         new_cut_range_dicts = []
         for (rs, re_) in cut_ranges_scene:
+            if (float(rs), float(re_)) in there:
+                continue
             new_cut_range_dicts.append({
                 "id": next_id, "start": float(rs), "end": float(re_),
                 "source": "user_edit",
@@ -9101,12 +9275,19 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
                 "kind": "voice_cmd",
             })
             next_id += 1
-        out = {"segments": new_segments,
-               "cut_ranges": old_cut_ranges + new_cut_range_dicts,
+        cuts = old_cut_ranges + new_cut_range_dicts
+        if new_cut_range_dicts and len(cuts) > _max_edit_segments():
+            raise ApiRefusal(400, "too_many_segments",
+                             max_segments=_max_edit_segments())
+        out = {"segments": new_segments, "cut_ranges": cuts,
                "scene_events": scene_events,
-               "cut_suggestions": cut_suggestions,
-               # a new timeline: an editor tab holding the old one is stale
-               "edit_rev": _server_rev(float(cur.edit_rev or 0))}
+               "cut_suggestions": cut_suggestions}
+        if all(list(map(tuple, v)) == list(map(tuple, cur.segments))
+               if k == "segments" else v == getattr(cur, k)
+               for k, v in out.items()):
+            return None
+        # a new timeline: an editor tab holding the old one is stale
+        out["edit_rev"] = _server_rev(float(cur.edit_rev or 0))
         # Segment count may have changed, so per-segment effects no
         # longer line up with it — reset them rather than apply them to
         # wrong clips.
@@ -9118,9 +9299,12 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
     # A new timeline, like a /edit-segments save: preview builds queued
     # for the one before are skipped (_rebuild_in_pool's seq check).
     with _EDIT_GUARD:
-        if store.modify(job_id, _save) is None:
+        written = store.modify(job_id, _save) is not None
+        if not written:
             _refuse_ended(job_id)
         _EDIT_SEQ[job_id] = _EDIT_SEQ.get(job_id, 0) + 1
+    if written:
+        _count_save(who, job_id)
     return _job_preview_source(job), new_segments
 
 
@@ -9933,13 +10117,17 @@ def save_social_caption(job_id: str, payload: dict,
                         user: User | None = Depends(current_user)):
     """{text}: the post text as the user edited it (saved only; there is
     no regenerate, review G7). Empty text goes back to the generated one."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     text = payload.get("text")
     if not isinstance(text, str):
         raise HTTPException(400, "payload.text must be a string")
     text = text.replace("\r\n", "\n").strip()[:_SOCIAL_MAX_CHARS]
-    store.modify(job.id, lambda cur: {"social_caption_edited": text or None,
-                                      "updated_at": cur.updated_at})
+    if store.modify(job.id, lambda cur: None
+                    if (cur.social_caption_edited or "") == text
+                    else {"social_caption_edited": text or None,
+                          "updated_at": cur.updated_at}) is not None:
+        _count_save(who, job_id)
     return {"text": text}
 
 

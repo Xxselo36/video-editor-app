@@ -1559,6 +1559,16 @@ class JobStore:
                 raise
         return True
 
+    def row_bytes(self, job_id: str) -> int:
+        """About how much the database writes at every write of this
+        project: its whole row (0: no such project). A quarter of its text:
+        that is what Postgres makes of one, which compresses it."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT length(data) FROM jobs WHERE id = ?",
+                (job_id,)).fetchone()
+        return int(row[0] or 0) // 4 if row is not None else 0
+
     def exists(self, job_id: str) -> bool:
         """Is there a row for `job_id` — readable or not (the orphan
         sweep: a row get() can't parse still owns its media)."""
