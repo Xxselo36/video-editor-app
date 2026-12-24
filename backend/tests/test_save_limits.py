@@ -233,22 +233,33 @@ def test_the_words_fit_the_length_of_the_video(client):
 
 def test_a_document_that_is_longer_already_can_still_be_edited(client):
     """From before the caps, or of a recording whose length was read
-    wrong: its words can be changed and deleted, only no more added."""
-    many = [{"text": "abc", "start": i * 0.001, "end": i * 0.001 + 0.0005}
-            for i in range(2700)]
+    wrong: its words can be changed (for longer ones, too) and deleted, and
+    the lines made of them are saved; only no more are added."""
+    many = [{"text": "abcdefg", "start": i * 0.001, "end": i * 0.001 + 0.0005}
+            for i in range(5000)]
     job = _job(words=many)
-    word = {**job.doc["words"][0], "text": "abd"}
+    assert 5000 > D.max_words(30.0) and 5000 * 7 > D.max_text(30.0)
+    word = {**job.doc["words"][0], "text": "abcdefghij"}
 
     def patch(base, up=(), de=()):
         r = client.patch(f"/jobs/{job.id}/doc", json={
             "base_rev": base, "rev": base + 1,
             "words": {"upsert": list(up), "delete": list(de)}})
         return r.status_code, r.json().get("code", "ok")
+
+    def save(lines):
+        r = client.post(f"/jobs/{job.id}/phrases", json={"phrases": lines})
+        return r.status_code, r.json().get("code", "ok")
     assert patch(0, [word]) == (200, "ok")
+    assert store.get(job.id).doc["words"][0]["text"] == "abcdefghij"
+    assert save(_lines(625, " ".join(["abcdefg"] * 8))) == (200, "ok")
+    assert save(_lines(5000, "abcdefg")) == (200, "ok")
     assert patch(1, de=[job.doc["words"][5]["id"]]) == (200, "ok")
     more = [{"id": f"w0001.{i}", "text": "x", "start": 0, "end": 0}
             for i in (1, 2)]
     assert patch(2, more) == (400, "too_many_words")
+    assert save(_lines(5000, "abcdefg")) == (400, "too_many_words")
+    assert save(_lines(625, "x" * 200)) == (400, "too_many_words")
 
 
 def test_an_hour_of_somebody_who_talks_fast_fits(client):

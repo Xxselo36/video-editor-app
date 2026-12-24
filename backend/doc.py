@@ -400,17 +400,21 @@ def validate_word(w: Any) -> dict[str, Any]:
     return out
 
 
-def max_words(duration: float | None) -> int:
+def max_words(duration: float | None, had: int = 0) -> int:
     """The most words (or caption lines) that are kept of a video of
-    `duration` seconds; MAX_WORDS where that isn't known."""
-    if not duration or duration <= 0:
-        return MAX_WORDS
-    return min(MAX_WORDS, WORDS_TO_SPARE + int(duration * WORDS_PER_S))
+    `duration` seconds; MAX_WORDS where that isn't known. A project that
+    has more already (`had`) keeps as many: they can be changed and
+    deleted, only no more added."""
+    fits = MAX_WORDS
+    if duration and duration > 0:
+        fits = min(MAX_WORDS, WORDS_TO_SPARE + int(duration * WORDS_PER_S))
+    return max(fits, had)
 
 
-def max_text(duration: float | None) -> int:
+def max_text(duration: float | None, had: int = 0) -> int:
     """... and the most characters in all of them together."""
-    return TEXT_TO_SPARE + max_words(duration) * TEXT_PER_S // WORDS_PER_S
+    return (TEXT_TO_SPARE
+            + max_words(duration, had) * TEXT_PER_S // WORDS_PER_S)
 
 
 def _characters(words: list[dict]) -> int:
@@ -419,16 +423,15 @@ def _characters(words: list[dict]) -> int:
 
 def check_words(words: list[dict], duration: float | None = None,
                 before: list[dict] | None = None) -> None:
-    """No more words and characters than max_words and max_text allow (a
-    list that has more already, `before`, may stay as long as it is),
-    unique ids, starts non-decreasing (the list is sorted by start), inside
-    the recording."""
+    """No more words and characters than max_words and max_text allow a
+    list that was `before`, unique ids, starts non-decreasing (the list is
+    sorted by start), inside the recording."""
     had = before or []
-    if len(words) > max(max_words(duration), len(had)):
-        raise DocError(400, "too_many_words", max=max_words(duration))
-    if _characters(words) > max(max_text(duration), _characters(had)):
-        raise DocError(400, "too_many_words",
-                       max_characters=max_text(duration))
+    most, chars = (f(duration, len(had)) for f in (max_words, max_text))
+    if len(words) > most:
+        raise DocError(400, "too_many_words", max=most)
+    if _characters(words) > max(chars, _characters(had)):
+        raise DocError(400, "too_many_words", max_characters=chars)
     seen: set[str] = set()
     prev = -math.inf
     limit = (duration + 1.0) if duration and duration > 0 else math.inf

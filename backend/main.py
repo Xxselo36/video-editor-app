@@ -9115,7 +9115,8 @@ def post_phrases(job_id: str, payload: dict,
     survives leaving and re-entering the job. GET /subtitles returns it
     as `phrases`. The render still takes the subtitles the client sends.
     400 too_many_words for more lines, or more text, than anybody says in
-    a video of that length (doc.max_words, doc.max_text)."""
+    a video of that length (doc.max_words, doc.max_text: the lines are
+    made of the document's words, so it may have as many as those)."""
     who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status != "awaiting_review":
@@ -9126,9 +9127,11 @@ def post_phrases(job_id: str, payload: dict,
     if not isinstance(raw, list):
         raise HTTPException(400, "phrases must be a list")
     seconds = _source_seconds(float(job.duration or 0.0), job.settings)
-    if len(raw) > edit_doc.max_words(seconds):
-        raise ApiRefusal(400, "too_many_words",
-                         max=edit_doc.max_words(seconds))
+    had = len((job.doc or {}).get("words") or ())
+    most, chars = (f(seconds, had)
+                   for f in (edit_doc.max_words, edit_doc.max_text))
+    if len(raw) > most:
+        raise ApiRefusal(400, "too_many_words", max=most)
     cleaned: list[dict] = []
     for p in raw:
         if not isinstance(p, dict):
@@ -9147,9 +9150,8 @@ def post_phrases(job_id: str, payload: dict,
         except (TypeError, ValueError):
             continue
         cleaned.append(item)
-    if sum(len(p["text"]) for p in cleaned) > edit_doc.max_text(seconds):
-        raise ApiRefusal(400, "too_many_words",
-                         max_characters=edit_doc.max_text(seconds))
+    if sum(len(p["text"]) for p in cleaned) > chars:
+        raise ApiRefusal(400, "too_many_words", max_characters=chars)
     # Saves can arrive out of order (slow network, flush on leave while
     # a debounced save is still in flight): keep the newest revision.
     # Check and write in one store.modify (row lock), so an older save
