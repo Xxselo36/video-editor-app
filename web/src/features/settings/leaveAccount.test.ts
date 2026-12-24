@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "@/features/jobs/test-storage";
 import { DELETED_PATH, GONE_KEY, isGone } from "@/lib/accountGone";
-import { forgetGone, goneOf, markGone, readGone, signedInAfter } from "@/lib/accountGoneMark";
+import { deletedPage, forgetGone, goneOf, markGone, readGone, signedInAfter } from "@/lib/accountGoneMark";
 import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
 
 const auth = { userId: "u1" as string | null, signOut: vi.fn<(to: string) => Promise<void>>(async () => {}) };
@@ -208,6 +208,15 @@ describe("signed out, and told", () => {
     expect(readGone()).toEqual({ id: "u1", plan: true });
   });
 
+  it("and when that answer comes, the page has said it: there is nothing to do, and no mark stays", async () => {
+    await leaveAccount({ plan: true }); // the gate's; Clerk changes the page without loading it anew
+    auth.userId = null;
+    forgetGone(); // (/deleted, once it is there)
+    await leaveAccount(); // the dialog's
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(isGone()).toBe(false);
+  });
+
   it("the server said no: a deletion heard of later is another one", async () => {
     (await import("./leaveAccount")).planEndsToo(true);
     await leaveAccount({ plan: false });
@@ -230,6 +239,13 @@ describe("signed out, and told", () => {
 });
 
 describe("the mark", () => {
+  it("knows the page that says it: the plan's end is in its address", () => {
+    expect(deletedPage()).toBe("/deleted");
+    expect(deletedPage(true)).toBe("/deleted?plan=1");
+    markGone({ id: "u1", plan: true });
+    expect(deletedPage()).toBe("/deleted?plan=1");
+  });
+
   it("is there until it was said; what one tab knows of it no other takes back", () => {
     expect(isGone()).toBe(false);
     markGone({ id: "u1", plan: true });

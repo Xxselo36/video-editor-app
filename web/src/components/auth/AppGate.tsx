@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { useT } from "@/i18n";
 import { useAuthState } from "@/lib/account";
-import { DELETED_PATH, GONE_KEY, isGone } from "@/lib/accountGone";
+import { GONE_KEY, isGone } from "@/lib/accountGone";
+import { deletedPage } from "@/lib/accountGoneMark";
 import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
 import { signInHref } from "@/lib/auth";
 
@@ -13,7 +14,10 @@ import { signInHref } from "@/lib/auth";
 function leave(): void {
   import("@/features/settings/leaveAccount").then(
     (m) => m.leaveAccount(),
-    () => window.location.assign(DELETED_PATH),
+    // Safari stops what a page still loads as soon as it goes to another. So
+    // the dialog may be on its way already, and this takes the place of that:
+    // it has to be the same page, the plan included.
+    () => window.location.assign(deletedPage()),
   );
 }
 

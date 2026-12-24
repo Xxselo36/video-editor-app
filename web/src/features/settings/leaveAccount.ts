@@ -5,7 +5,7 @@
  * else fails.
  */
 import { DELETED_PATH } from "@/lib/accountGone";
-import { markGone, readGone } from "@/lib/accountGoneMark";
+import { deletedPage, markGone, readGone } from "@/lib/accountGoneMark";
 import { ACTIVE_JOBS_KEY } from "@/lib/activeJobs";
 import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
 import { getAuthState, signOutTo } from "@/lib/auth";
@@ -28,8 +28,10 @@ export function planEndsToo(ends: boolean): void {
   withPlan = ends;
 }
 
-/** Once, however many tell of it. */
+/** Once, however many tell of it; one that is late (the answer to the dialog
+ *  can take longer than all of this) finds it said, and nothing to do. */
 export function leaveAccount(): Promise<void> {
+  if (window.location.pathname === DELETED_PATH) return leaving ?? Promise.resolve();
   markGone({ id: getAuthState().userId, plan: withPlan });
   if (!leaving) {
     leaving = leave().finally(() => {
@@ -46,7 +48,7 @@ export function leaveAccount(): Promise<void> {
 async function leave(): Promise<void> {
   // (Signed out already: another tab was faster.)
   await within(3_000, forgetAccount(getAuthState().userId ?? readGone()?.id ?? null));
-  const to = withPlan || readGone()?.plan ? `${DELETED_PATH}?plan=1` : DELETED_PATH;
+  const to = deletedPage(withPlan);
   // Clerk goes there itself. The session it would end may be gone already,
   // with the account: when it can't, we go.
   await within(5_000, signOutTo(to));

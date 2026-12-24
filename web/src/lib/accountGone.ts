@@ -6,8 +6,7 @@
  * there without a word (components/auth/AppGate).
  *
  * A mark in localStorage: there other tabs hear of it ("storage"), and a tab
- * the phone had put away finds it. Here is only what every screen of the app
- * loads first; what the mark says is ./accountGoneMark.
+ * the phone had put away finds it. What it says is ./accountGoneMark.
  */
 export const DELETED_PATH = "/deleted";
 export const GONE_KEY = "cleocuts.deletedAccount";

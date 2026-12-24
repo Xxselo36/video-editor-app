@@ -8,7 +8,7 @@
  * sign-in page. That a deletion once begun ends by itself is the server's
  * tests' (backend/tests/test_account_deletion.py).
  */
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { TEST_USER_KEY } from "../src/components/auth/testUser";
 import { ACCOUNT_DELETED_EVENT } from "../src/lib/api";
 import { contractDay } from "../src/lib/selling/format";
@@ -330,6 +330,51 @@ test.describe("while plans are sold", SALE, () => {
     await expect(page.getByTestId("withdraw-form")).toBeVisible({ timeout: 30_000 });
   });
 
+  // Safari stops all that a page still loads or asks as soon as it goes to
+  // another one. On a slow line that is, while the account is being deleted:
+  const slowly = async (route: Route) => {
+    await new Promise((go) => setTimeout(go, 1_000));
+    await route.fallback().catch(() => {});
+  };
+
+  test("what the app loads to leave: the page that says so still has the plan in it", async ({ page, stub }) => {
+    await signedInCustomer(page, stub, "active");
+    await speak(page, "de");
+    await settings(page);
+    await row(page).click();
+    await expect(plan(page)).toBeVisible();
+    await page.route("**/_next/static/chunks/*.js", slowly);
+    await yes(page).click();
+    await told(page, { withPlan: true });
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
+  test("the deletion's answer, when something else on the page was told first: nothing says that it failed", async ({ page, stub }) => {
+    await signedInCustomer(page, stub, "active");
+    await speak(page, "de");
+    await settings(page);
+    await row(page).click();
+    await expect(plan(page)).toBeVisible();
+    // (Playwright itself waits for the next page: the dialog is watched from within.)
+    await page.evaluate(() => {
+      const look = () => document.querySelector("[data-testid=delete-account-error]") && sessionStorage.setItem("e2e.failed", "1");
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true });
+    });
+    await page.route(`${WEB}/deleted*`, slowly);
+    let done!: () => void;
+    const deleted = new Promise<void>((go) => (done = go));
+    await page.route(`${API}/me/delete`, async (route) => {
+      await route.fetch();
+      done(); // (its answer never comes)
+    });
+    await yes(page).click();
+    await deleted;
+    await page.evaluate((name) => window.dispatchEvent(new CustomEvent(name)), ACCOUNT_DELETED_EVENT);
+    await told(page, { withPlan: true });
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    expect(await page.evaluate(() => sessionStorage.getItem("e2e.failed"))).toBeNull();
+  });
+
   test("a plan the page didn't know of: the server says so, nothing is deleted before the second yes", async ({ page, stub }) => {
     const user = await signedIn(page, { email: testEmail() });
     await speak(page, "de");
@@ -398,7 +443,7 @@ test.describe("while plans are sold", SALE, () => {
     const requests = asked(page);
     await row(page).click();
     await expect(plan(page)).toContainText("du bekommst dein Geld ganz zurück");
-    await stub.loop(); // (the contract's e-mail is out)
+    await stub.loop(60); // (the contract's e-mail is out)
     await yes(page).click();
     await expect(plan(page)).toContainText("Dein Tarif endet dann sofort, ohne Geld zurück.");
     expect(requests).toEqual([{ confirm: true, end_plan: true, started: false, lang: "de" }]);

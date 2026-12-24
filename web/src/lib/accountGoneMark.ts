@@ -1,5 +1,5 @@
 /** What the mark of ./accountGone says, and who sets it and takes it away. */
-import { GONE_KEY } from "./accountGone";
+import { DELETED_PATH, GONE_KEY } from "./accountGone";
 
 /** Whose account it was; `plan`: one ended with it. */
 export type Gone = { id: string | null; plan: boolean };
@@ -30,6 +30,9 @@ export function readGone(): Gone | null {
     return null;
   }
 }
+
+/** The page that says so, and that a plan ended with it. */
+export const deletedPage = (plan = false): string => (plan || readGone()?.plan ? `${DELETED_PATH}?plan=1` : DELETED_PATH);
 
 /** It was said: from here on this browser is like any other. */
 export function forgetGone(): void {

@@ -29,6 +29,7 @@ import { WAYS_OUT } from "@/features/contract/entry";
 import { registerEnglish, useLang, useT } from "@/i18n";
 import { enDeleting } from "@/i18n/messages/en/deleting";
 import { useMe } from "@/lib/account";
+import { isGone } from "@/lib/accountGone";
 import { useDeEn } from "@/lib/i18n/deEn";
 import { sentences } from "@/lib/i18n/sentences";
 import { CANCEL_PATH, WITHDRAW_PATH } from "@/lib/paths";
@@ -90,6 +91,9 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
     planEndsToo(plan !== null);
     const answer = await deleteAccount({ plan, lang });
     if (answer === "gone") return void leaveAccount();
+    // Something else on the page was told first, and it is going already:
+    // that alone can cost this request its answer (Safari).
+    if (isGone()) return;
     planEndsToo(false);
     runningRef.current = false;
     setAsked(answer);
