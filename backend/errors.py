@@ -449,14 +449,17 @@ def analysis_error_code(exc: BaseException, msg: str) -> str | None:
 def render_error_code(exc: BaseException) -> str:
     """job.error_code of a failed render: render_timeout /
     render_unavailable when the render worker gave up
-    (pipeline.RenderUnavailableError), caption_characters when the
-    captions hold a character no font has, else render_failed."""
+    (pipeline.RenderUnavailableError), render_timeout too when drawing the
+    captions took too long here, caption_characters when they hold a
+    character no font has, else render_failed."""
     name = type(exc).__name__
     if name == "RenderUnavailableError":
         return ("render_timeout" if getattr(exc, "code", None) == "render_timeout"
                 else "render_unavailable")
     if name == "CaptionCharactersError":
         return "caption_characters"
+    if name == "CaptionTimeoutError":
+        return "render_timeout"
     return "render_failed"
 
 

@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from backend import costs, pipeline
+from backend import captions_v2, costs, pipeline
 
 
 # ── fake `modal` ─────────────────────────────────────────────────────
@@ -494,13 +494,15 @@ def test_heartbeat_is_rare_enough_for_the_dashboard_backoff(monkeypatch):
     assert writes == [(300.0, "Rendering 3 clip(s) on Modal… 5:00")]
 
 
+@pytest.mark.parametrize("ended", [
+    type("FunctionTimeoutError", (Exception,), {}),
+    captions_v2.CaptionTimeoutError])
 def test_modal_function_timeout_is_render_timeout(tmp_path, modal_env,
-                                                  no_local_render):
-    class FunctionTimeoutError(Exception):
-        pass
-    fake = modal_env([FunctionTimeoutError("1800 s")])
+                                                  no_local_render, ended):
+    """Modal's limit, or the render's own on what draws the captions."""
+    fake = modal_env([ended("1800 s")])
     with pytest.raises(pipeline.RenderUnavailableError,
-                       match="^render_timeout: FunctionTimeoutError"):
+                       match=f"^render_timeout: {ended.__name__}"):
         _render(tmp_path)
     assert fake.spawns == 1 and modal_env.sleeps == []
 

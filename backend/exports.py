@@ -49,6 +49,8 @@ import time
 import unicodedata
 from typing import Any, Callable, Iterable
 
+from backend.doc import MAX_WORD_TEXT
+
 DAY_S = 86400.0
 # Bonus clips only from videos at least this long (output seconds).
 HOOKS_MIN_OUTPUT_S = 90.0
@@ -146,6 +148,11 @@ def recent_renders(times: Iterable[Any] | None, now: float | None = None) -> lis
 # The times a caption unit may have, in seconds: a day either way — far
 # past any video, far from where milliseconds stop being numbers.
 MAX_UNIT_TIME_S = DAY_S
+# The longest text of one caption, as a saved sentence's (main.py
+# post_phrases), and of a word in it, as an edit doc's: more of either is
+# off the frame, or too small to see, and every letter is drawn.
+MAX_UNIT_TEXT = 2000
+_LONG_WORD = re.compile(r"\S{%d}(?=\S)" % MAX_WORD_TEXT)
 _SURROGATE = re.compile("[\ud800-\udfff]")
 
 
@@ -166,10 +173,18 @@ def storable_text(text: str) -> str:
     return text
 
 
+def unit_text(text: str) -> str:
+    """A caption unit's text as it is saved and drawn: its storable_text,
+    up to MAX_UNIT_TEXT, a word over MAX_WORD_TEXT in pieces of that size
+    (as the editor cuts it: web/src/features/editor/state/doc.ts
+    wordTokens)."""
+    return _LONG_WORD.sub(r"\g<0> ", storable_text(text)[:MAX_UNIT_TEXT])
+
+
 def clean_units(units: Iterable[dict]) -> list[dict]:
-    """The caption units with their storable_text: one half emoji would
+    """The caption units with their unit_text: one half emoji would
     fail the export once its video is made (_digest)."""
-    return [{**u, "text": storable_text(str(u.get("text") or ""))}
+    return [{**u, "text": unit_text(str(u.get("text") or ""))}
             for u in units]
 
 

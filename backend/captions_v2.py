@@ -114,8 +114,13 @@ _SPAN_EPS = 0.002
 
 class CaptionLayerError(RuntimeError):
     """The caption layer or the v2 encode failed (the job gets
-    render_failed, errors.render_error_code; CaptionCharactersError has a
-    code of its own)."""
+    render_failed, errors.render_error_code; CaptionCharactersError and
+    CaptionTimeoutError have a code of their own)."""
+
+
+class CaptionTimeoutError(CaptionLayerError):
+    """It ran out of its time (render_timeout). The next container would
+    take as long: not tried again (pipeline._modal_give_up)."""
 
 
 # ── switches ────────────────────────────────────────────────────────
@@ -896,8 +901,13 @@ def _node_cmd(mode: str) -> list[str]:
 
 
 def layer_plan(layer_in: dict[str, Any], timeout: float = 120) -> dict[str, Any]:
-    r = subprocess.run(_node_cmd("plan"), input=json.dumps(layer_in).encode(),
-                       capture_output=True, timeout=timeout)
+    try:
+        r = subprocess.run(_node_cmd("plan"),
+                           input=json.dumps(layer_in).encode(),
+                           capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise CaptionTimeoutError(
+            f"caption layer plan exceeded {timeout:.0f} s") from None
     if r.returncode != 0:
         # 3: a font file failed to load; 4: characters no font covers, or
         # the job's CJK font isn't there (render-layer.ts: counted on
@@ -969,7 +979,7 @@ def _watch(procs: list[subprocess.Popen], cancel_check: Callable[[], bool] | Non
         if time.monotonic() - t0 > timeout:
             for p in procs:
                 p.kill()
-            raise CaptionLayerError(f"v2 render exceeded {timeout:.0f} s")
+            raise CaptionTimeoutError(f"v2 render exceeded {timeout:.0f} s")
         time.sleep(0.05)
 
 

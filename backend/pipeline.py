@@ -3449,11 +3449,13 @@ def _modal_give_up(exc: BaseException, phase: str) -> tuple[str, str] | None:
     problem another spawn won't fix — or rendering far slower than
     normal, and a retry would double the worst-case wait (2 × ~32 min)
     while the user stares at a progress bar. Same for Modal's own
-    FunctionTimeoutError: the same render hits the same cap again."""
+    FunctionTimeoutError and for the time limits inside a v2 render
+    (captions_v2.CaptionTimeoutError): the same render hits the same cap
+    again."""
     if isinstance(exc, _ModalGiveUp):
         return exc.code, str(exc)
     name = type(exc).__name__
-    if name == "FunctionTimeoutError":
+    if name in ("FunctionTimeoutError", "CaptionTimeoutError"):
         return "render_timeout", f"{name}: {exc}"
     if name in _MODAL_UNAVAILABLE or (name == "NotFoundError"
                                       and phase != "download"):

@@ -28,6 +28,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -593,6 +594,29 @@ def test_a_character_no_font_has_is_named_to_the_person_only():
         assert errors.render_error_code(exc) == "caption_characters"
         assert errors.render_error_params(exc) == {"chars": "שלום"}
         assert "שלום" not in errors.failure_summary(exc)
+
+
+def test_marks_without_an_end_are_drawn_like_any_word(tmp_path):
+    """Marks join the word before them, however many there are (layout.ts
+    gluePunctuation): what is drawn of such a word is bounded, and so is
+    the memory that takes, in a style with many layers too."""
+    words = _texts("so", *["—" * 200] * 1500)
+    layer_in = C._layer_input(_spec(words, preset="extrude"),
+                              {"words": words, "breaks": []},
+                              {"W": W, "H": H, "fps": FPS}, 25, [])
+    plan = C.layer_plan(layer_in)
+    [[drawn]] = plan["layout"][0]["lines"]
+    assert drawn["text"].startswith("SO") and len(drawn["text"]) == 1000
+    given = tmp_path / "in.json"
+    given.write_text(json.dumps({**layer_in, "band": plan["band"]}))
+    measure = ("import resource, subprocess, sys\n"
+               "subprocess.run(sys.argv[2:], stdin=open(sys.argv[1]), "
+               "stdout=subprocess.DEVNULL, check=True)\n"
+               "print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)")
+    r = subprocess.run([sys.executable, "-c", measure, str(given),
+                        *C._node_cmd("render")], capture_output=True,
+                       text=True, check=True, timeout=120)
+    assert int(r.stdout) < 400 * 1024
 
 
 def _with(spec, **over):
