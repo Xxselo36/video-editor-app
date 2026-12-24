@@ -25,7 +25,10 @@ ADMIN = {"X-Admin-Token": "admin-token"}
 
 NO_ANSWER = [clerk_error(401), clerk_error(403), clerk_error(429),
              clerk_error(500), TimeoutError("timed out"),
-             urllib.error.URLError("connection refused"), b"<html>", b"[]"]
+             urllib.error.URLError("connection refused"), b"<html>", b"[]",
+             # nothing about this account; and no word of Clerk's at all
+             clerk_error(400), clerk_error(404, b"<html>not here"),
+             clerk_error(404, b"[]"), clerk_error(404, b"{}")]
 
 
 @pytest.fixture
@@ -300,6 +303,43 @@ def test_nothing_begins_while_clerk_is_out(client, whole, go, fake_clerk,
     fake_clerk.says.clear()
     assert go(end_plan=True).json() == {"done": True}
     assert whole() == (False, "canceled")
+
+
+def nobody_here(monkeypatch):
+    """CLERK_SECRET_KEY is the one of another Clerk instance: it answers,
+    and has none of our accounts."""
+    def send(req, timeout):
+        raise clerk_error(404)
+    monkeypatch.setattr(identity, "_send", send)
+
+
+def test_nothing_begins_with_the_key_of_another_clerk(
+        client, whole, go, owner_deletes, owner_email, fake_clerk, bearer,
+        monkeypatch, capsys, caplog):
+    """Whoever deletes their account is signed in, so ours has it. And for
+    the owner's button it doesn't count that this one misses the account
+    when it misses the owner's as well. Everything would go here, and the
+    sign-in stay there."""
+    accounts.set_identity("user_owner", owner_email, True)
+    with monkeypatch.context() as wrong:
+        nobody_here(wrong)
+        for delete in (lambda: go(end_plan=True), owner_deletes):
+            assert refusal(delete()) == (502, "clerk_unavailable", {})
+            assert whole() == (True, "active")
+            assert gone_accounts.get("user_a") is None
+    # The owner can find out why, and hears of it when it is somebody else
+    # who can't delete their account.
+    said = capsys.readouterr().out
+    assert said.count("CLERK_SECRET_KEY another instance's?") == 2
+    assert "user_" not in said and "@" not in said
+    [heard] = [r.getMessage() for r in caplog.records
+               if r.levelno >= logging.ERROR]
+    assert heard == ("[accounts] a deletion hasn't begun: Clerk doesn't have "
+                     "an account that is signed in. Is CLERK_SECRET_KEY "
+                     "another instance's?")
+    assert client.get("/me", headers=bearer()).status_code == 200
+    assert go(end_plan=True).json() == {"done": True}
+    assert whole() == (False, "canceled") and fake_clerk.gone == {"user_a"}
 
 
 def test_nothing_begins_without_a_key_for_clerk(whole, go, monkeypatch):
@@ -1013,9 +1053,14 @@ def test_the_sign_in_goes_before_the_data(whole, owner_deletes, fake_clerk):
 
 
 def test_an_account_somebody_deleted_at_clerk(whole, owner_deletes,
-                                              fake_clerk):
+                                              fake_clerk, owner_email):
+    """It is gone there when Clerk says so itself, and it is our Clerk: it
+    has the owner's account."""
+    accounts.set_identity("user_owner", owner_email, True)
     fake_clerk.gone.add("user_a")
     assert owner_deletes().json()["done"] is True and whole()[0] is False
+    assert fake_clerk.asked == [("GET", "user_a"), ("GET", "user_owner"),
+                                ("DELETE", "user_a")]
 
 
 def test_an_account_of_the_test_sign_in(client, shop, go, fake_clerk,

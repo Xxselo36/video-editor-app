@@ -33,8 +33,8 @@ shown (GET /me).
   owner_emails()        CLEO_OWNER_EMAILS as matching keys (read per call,
                         so a change applies at once; never logged)
   delete_user(user_id)  the account goes at Clerk, and with it the sign-in
-                        (known(): does Clerk have it, or say nothing?);
-                        backend/account_deletion.py
+                        (known(), ask(): does Clerk have it, or say
+                        nothing?); backend/account_deletion.py
 
 Test auth (CLEO_AUTH_TEST, backend/auth.py, refused in production):
 `X-Test-User: <id>;email=<address>` signs in with that address as a
@@ -354,36 +354,61 @@ def _primary_address(data: dict[str, Any]) -> tuple[str | None, bool]:
 
 def _ask(user_id: str, method: str, timeout: float
          ) -> dict[str, Any] | None:
-    """Clerk's answer about an account; one it doesn't have (404) reads as
-    deleted, as its answer to a deletion does. None when it doesn't say:
-    no key, no answer, a refusal, something else than an object. Logs the
-    status or the error's class only."""
+    """What Clerk says about an account; {"deleted": True} also for one it
+    doesn't have, as its answer to a deletion is (a 404 in its own words,
+    _own_words). {}: nothing about this one (another refusal of its kind).
+    None: nobody gets an answer now (no key or one it refuses, no
+    connection, too many calls, an outage, no JSON object). Logs the status
+    or the error's class only."""
+    nothing: dict[str, Any] | None = None
     if not _secret_key():
         why = "no CLERK_SECRET_KEY"
     else:
         try:
             got = json.loads(_send(_about(user_id, method), timeout))
         except urllib.error.HTTPError as e:
-            if e.code == 404:
+            if e.code == 404 and _own_words(e):
                 return {"deleted": True}
             why = f"HTTP {e.code}"
+            if 400 <= e.code < 500 and e.code not in (401, 403, 429):
+                nothing = {}
         except (urllib.error.URLError, OSError, ValueError) as e:
             why = type(e).__name__
         else:
-            if isinstance(got, dict):
+            if isinstance(got, dict) and got.get("id") == user_id:
                 return got
-            why = "not an object"
+            why = "not the user object"
+            nothing = {} if isinstance(got, dict) else None
     print(f"[identity] Clerk doesn't answer a {method}: {why}", flush=True)
-    return None
+    return nothing
+
+
+def _own_words(e: urllib.error.HTTPError) -> bool:
+    """Did Clerk itself refuse this? It says so as JSON with "errors"
+    (clerk.com/docs/guides/development/errors/backend-api). The error page
+    of something on the way says nothing about anybody."""
+    try:
+        said = json.loads(e.read())
+    except Exception:
+        return False
+    return isinstance(said, dict) and "errors" in said
+
+
+def ask(user_id: str) -> str:
+    """Does Clerk have this account? "there" or "gone"; "unclear": it says
+    nothing about this one; "silent": nobody gets an answer now. "gone" is
+    also what the key of another Clerk instance hears about every account
+    of ours (lost_sign_ins.gone). Blocking."""
+    got = _ask(user_id, "GET", LOOKUP_TIMEOUT_S)
+    if not got:
+        return "silent" if got is None else "unclear"
+    return "gone" if got.get("deleted") is True else "there"
 
 
 def known(user_id: str) -> bool | None:
-    """Does Clerk have this account? None when it doesn't say. Asked before
-    a deletion ends anything for good (backend/account_deletion.py), and
-    about customers whose sign-in may be gone (lost_sign_ins.py).
-    Blocking."""
-    got = _ask(user_id, "GET", LOOKUP_TIMEOUT_S)
-    return None if got is None else got.get("deleted") is not True
+    """ask(), for whoever only needs to know whether it is there. None when
+    Clerk doesn't say."""
+    return {"there": True, "gone": False}.get(ask(user_id))
 
 
 def delete_user(user_id: str) -> bool:

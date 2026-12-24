@@ -689,7 +689,10 @@ dem Cleo gerade arbeitet. Was für einen Tarif dabei gilt, steht unten
 bei „Verkauf und Verträge“.
 
 - **Clerk oder Stripe antwortet gerade nicht:** Das sagt die Seite, und es
-  ist noch nichts passiert. Später noch einmal.
+  ist noch nichts passiert. Später noch einmal. Bleibt es bei Clerk dabei,
+  prüf `CLERK_SECRET_KEY` auf Railway: Kennt der Schlüssel unsere Konten
+  nicht (er gehört zu einer anderen Clerk-Instanz), löschen wir nichts,
+  sonst bliebe dort die Anmeldung stehen.
 - **„Wird gelöscht“ steht am Konto:** Es ist schon gesperrt, und der Rest
   geht von selbst, auch nach einem Neustart. Nichts tun.
 - **Hängt es länger als eine Stunde,** kommt einmal am Tag eine Meldung

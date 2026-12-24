@@ -886,11 +886,13 @@ class FakeClerk:
         return json.dumps({"object": "user", "id": user_id}).encode()
 
 
-def clerk_error(status: int) -> urllib.error.HTTPError:
-    """Clerk's refusal; what it says names somebody."""
-    return urllib.error.HTTPError(
-        "https://api.clerk.com/v1/users/x", status, "error", {},
-        io.BytesIO(b'{"errors": [{"message": "about lena@example.com"}]}'))
+def clerk_error(status: int, body: bytes = (
+        b'{"errors": [{"message": "about lena@example.com"}]}')
+        ) -> urllib.error.HTTPError:
+    """Clerk's refusal; what it says names somebody. Another `body`: the
+    error page of something on the way to it."""
+    return urllib.error.HTTPError("https://api.clerk.com/v1/users/x", status,
+                                  "error", {}, io.BytesIO(body))
 
 
 @pytest.fixture

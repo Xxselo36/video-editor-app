@@ -75,8 +75,7 @@ def run_due(now: float, until: float) -> int:
         return 0
     missed, _round.missed = _round.missed, []
     if missed and not ours:
-        print("[accounts] Clerk finds none of our accounts: is "
-              "CLERK_SECRET_KEY another instance's?", flush=True)
+        _not_ours()
         return 0
     return sum(_not_there(contract, now) for contract in missed)
 
@@ -86,6 +85,24 @@ def _knows_the_owner() -> bool | None:
     account? None: it doesn't say."""
     says = [identity.known(uid) for uid in sorted(access.owner_ids())]
     return True if True in says else None if None in says else False
+
+
+def _not_ours() -> None:
+    print("[accounts] Clerk finds none of our accounts: is "
+          "CLERK_SECRET_KEY another instance's?", flush=True)
+
+
+def gone(user_id: str) -> bool | None:
+    """Has this account lost its sign-in? For what the owner decides about
+    it. That Clerk doesn't find it counts only from ours, which has the
+    owner's account. None: it doesn't say, or isn't ours."""
+    there = identity.known(user_id)
+    if there is not False:
+        return None if there is None else False
+    ours = _knows_the_owner()
+    if ours is False:
+        _not_ours()
+    return ours or None
 
 
 def _back(user_id: str) -> None:
