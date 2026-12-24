@@ -41,7 +41,7 @@ describe("asking for it", () => {
   });
 
   it("a plan the page didn't know of comes back with its days", async () => {
-    const plan = { plan: "pro", plan_name: "Pro", ends_at: "2027-01-15T09:12:00Z", cancelled: false, withdraw: true, withdraw_until: "2026-12-29" };
+    const plan = { plan: "pro", plan_name: "Pro", started: true, ends_at: "2027-01-15T09:12:00Z", cancelled: false, withdraw: true, withdraw_until: "2026-12-29" };
     net.answer = refusal(409, "plan_running", plan);
     expect(await deleteAccount({ endPlan: false, lang: "de" })).toEqual(plan);
   });
@@ -68,19 +68,23 @@ describe("asking for it", () => {
 });
 
 const contract = (more: Partial<Contract> = {}) =>
-  ({ ends_at: null, next_payment_at: "2027-01-15T09:12:00Z", withdraw: [], ...more }) as Contract;
+  ({ active_at: "2026-12-15T09:14:00Z", ends_at: null, next_payment_at: "2027-01-15T09:12:00Z", withdraw: [], ...more }) as Contract;
 
 describe("the plan that ends with it, as the account's page knows it", () => {
   it("runs to the end of the paid month if it is cancelled instead, or has been", () => {
     expect(runningPlan(null)).toBeNull();
     expect(runningPlan(undefined)).toBeNull();
-    expect(runningPlan(contract())).toEqual({ ends_at: "2027-01-15T09:12:00Z", cancelled: false, withdraw: false, withdraw_until: null });
+    expect(runningPlan(contract())).toEqual({ started: true, ends_at: "2027-01-15T09:12:00Z", cancelled: false, withdraw: false, withdraw_until: null });
     expect(runningPlan(contract({ ends_at: "2027-02-15T09:12:00Z", next_payment_at: "2027-01-15T09:12:00Z" }))).toMatchObject({
       ends_at: "2027-02-15T09:12:00Z",
       cancelled: true,
     });
     // A payment is open: nobody knows the day.
     expect(runningPlan(contract({ next_payment_at: null }))?.ends_at).toBeNull();
+  });
+
+  it("hasn't started while its contract's e-mail isn't out: all of the money goes back then", () => {
+    expect(runningPlan(contract({ active_at: null }))).toMatchObject({ started: false });
   });
 
   it("can be withdrawn until its last day, with a change until that one's", () => {
@@ -91,7 +95,7 @@ describe("the plan that ends with it, as the account's page knows it", () => {
   });
 
   it("names that day as long as it is still to come; the morning after there is time until noon, and no day", () => {
-    const last = { ends_at: null, cancelled: false, withdraw: true, withdraw_until: "2026-12-29" };
+    const last = { started: true, ends_at: null, cancelled: false, withdraw: true, withdraw_until: "2026-12-29" };
     expect(dayToWithdraw(last, "2026-12-29")).toBe("2026-12-29");
     expect(dayToWithdraw(last, "2026-12-30")).toBeNull();
     expect(dayToWithdraw({ ...last, withdraw_until: null }, "2026-12-30")).toBeNull();

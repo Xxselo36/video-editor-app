@@ -18,6 +18,7 @@ export const idDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "Akunmu beserta semua proyek dan video akan hilang. Ini tidak bisa dibatalkan.",
   "app.settings.deleteAccount.beta": "Setelah itu kamu hanya bisa masuk lagi kalau kami menyetujui alamatmu lagi.",
   "app.settings.deleteAccount.plan": "Paketmu langsung berakhir, tanpa uang kembali.",
+  "app.settings.deleteAccount.planWaits": "Paketmu belum dimulai. Paketnya lalu berakhir, dan semua uangmu kembali.",
   "app.settings.deleteAccount.cancel": "Kalau kamu berhenti berlangganan saja, paketnya masih berlaku sampai {date}.",
   "app.settings.deleteAccount.cancelOpen": "Kalau kamu berhenti berlangganan saja, paketnya masih berlaku sampai akhir bulan yang sudah dibayar.",
   "app.settings.deleteAccount.cancelled": "Kamu sudah berhenti berlangganan: paketnya masih berlaku sampai {date}.",

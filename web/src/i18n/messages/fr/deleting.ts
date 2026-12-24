@@ -18,6 +18,7 @@ export const frDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "Ton compte, tous tes projets et toutes tes vidéos disparaissent. C’est irréversible.",
   "app.settings.deleteAccount.beta": "Ensuite, tu ne pourras revenir que si nous approuvons à nouveau ton adresse.",
   "app.settings.deleteAccount.plan": "Ton offre prend alors fin immédiatement, sans remboursement.",
+  "app.settings.deleteAccount.planWaits": "Ton offre n’a pas encore commencé. Elle prend alors fin et tu récupères tout ton argent.",
   "app.settings.deleteAccount.cancel": "Si tu la résilies à la place, elle reste active jusqu’au {date}.",
   "app.settings.deleteAccount.cancelOpen": "Si tu la résilies à la place, elle reste active jusqu’à la fin du mois payé.",
   "app.settings.deleteAccount.cancelled": "Tu l’as déjà résiliée\u00a0: elle reste active jusqu’au {date}.",

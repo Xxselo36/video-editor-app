@@ -18,6 +18,7 @@ export const esDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "Tu cuenta y todos los proyectos y videos desaparecen. No se puede deshacer.",
   "app.settings.deleteAccount.beta": "Después solo podrás volver a entrar si aprobamos tu correo de nuevo.",
   "app.settings.deleteAccount.plan": "Tu plan termina entonces de inmediato, sin reembolso.",
+  "app.settings.deleteAccount.planWaits": "Tu plan aún no ha empezado. Entonces termina y recuperas todo tu dinero.",
   "app.settings.deleteAccount.cancel": "Si en vez de eso lo cancelas, sigue activo hasta el {date}.",
   "app.settings.deleteAccount.cancelOpen": "Si en vez de eso lo cancelas, sigue activo hasta el final del mes pagado.",
   "app.settings.deleteAccount.cancelled": "Ya lo cancelaste: sigue activo hasta el {date}.",

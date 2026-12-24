@@ -318,6 +318,13 @@ _SAYS: dict[str, dict[str, str]] = {
                 "und Videos.",
         "gone_plan": "Dein Tarif {plan} ist damit beendet. Es wird nichts "
                      "mehr abgebucht.",
+        "gone_unused": "Er hatte noch nicht angefangen: Wir erstatten "
+                       "{back}, alles, was du dafür bezahlt hast, auf das "
+                       "Zahlungsmittel, mit dem du bezahlt hast.",
+        "gone_unused_change": "Dein Wechsel zu {plan} hatte noch nicht "
+                              "angefangen: Wir erstatten {back}, alles, was "
+                              "du dafür bezahlt hast, auf das "
+                              "Zahlungsmittel, mit dem du bezahlt hast.",
         "gone_kept": "Deinen Vertrag und die E-Mails dazu behalten wir, "
                      "solange das Gesetz es verlangt.",
         "gone_title": "Doch noch widerrufen?",
@@ -457,6 +464,11 @@ _SAYS: dict[str, dict[str, str]] = {
                 "videos.",
         "gone_plan": "Your {plan} plan has ended with it. Nothing more is "
                      "charged.",
+        "gone_unused": "It hadn't started yet: we refund {back}, everything "
+                       "you paid for it, to the payment method you used.",
+        "gone_unused_change": "Your change to {plan} hadn't started yet: we "
+                              "refund {back}, everything you paid for it, to "
+                              "the payment method you used.",
         "gone_kept": "We keep your contract and the emails about it for as "
                      "long as the law requires.",
         "gone_title": "Changed your mind about the contract?",
@@ -781,18 +793,27 @@ def outcome(decl: dict[str, Any], order: dict[str, Any], *,
 
 
 def account_deleted(order: dict[str, Any], lang: str, *, withdraw: bool,
-                    until: date | None) -> Mail:
+                    until: date | None, unused: dict[str, Any] | None = None
+                    ) -> Mail:
     """An account went and ended its plan with it (backend/
     account_deletion.py). `order`: the contract's. `withdraw`: it still can
     be withdrawn, `until` that day (None: the 14 days haven't begun). Nobody
     can sign in for it any more, so the way there is the form that works
-    without."""
+    without. `unused`: what was paid and hadn't started, `order` itself or a
+    change of it: all of that goes back (orders.shut, plan_change.shut)."""
     say = _Say(lang)
     blocks: list[tuple[str, ...]] = [
         ("p", say("hello")), ("p", say("gone")),
         ("p", say("gone_plan", plan=contract_texts.PLAN_NAMES[
             order["plan"]])),
         ("p", say("gone_kept"))]
+    if unused:
+        blocks.insert(3, ("p", say(
+            "gone_unused" if unused["id"] == order["id"]
+            else "gone_unused_change",
+            plan=contract_texts.PLAN_NAMES[unused["plan"]],
+            back=say.money(unused["paid_amount"] or 0))
+            + " " + say("bank")))
     if withdraw:
         blocks += [
             ("h2", say("gone_title")),

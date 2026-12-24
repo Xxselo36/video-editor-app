@@ -668,16 +668,6 @@ def test_also_the_page_of_a_change_nobody_approved(lena):  # noqa: F811
     lena.settled()
 
 
-def test_also_when_the_account_is_deleted(lena):  # noqa: F811
-    """That ends the subscription, not its last invoice."""
-    inv = overdue(lena, paid=False)
-    billing.end_now(sub_of(lena)["id"], "account_deleted")
-    accounts.delete_user("user_a")
-    lena.stripe.events.clear()
-    lena.loops(1)
-    assert inv["status"] == "void" and lena.money() == (2999, 0)
-
-
 @pytest.mark.parametrize("days", [21, 45])
 def test_the_old_link_was_faster(lena, days):  # noqa: F811
     """Paid after the end and before we had looked, and Stripe's word about
@@ -794,6 +784,68 @@ def test_an_ordinary_end_asks_once(lena):  # noqa: F811
     hours(lena, 48)
     assert not [c for c in lena.stripe.calls if c.path == "/v1/invoices"]
     lena.settled()
+
+
+# ── an account that goes (backend/account_deletion.py) ───────────────
+
+
+def goes(lena):  # noqa: F811
+    """She deletes her account, with a yes to its plan. The mail about it."""
+    assert lena.post("/me/delete", {"confirm": True, "end_plan": True}) == {
+        "done": True}
+    lena.stripe.events.clear()          # nobody has to hear of it from Stripe
+    lena.loops()
+    assert accounts.get_user("user_a") is None and lena.cases() == []
+    return lena.mail.last()
+
+
+def asked(lena):  # noqa: F811
+    """What the page has to ask about her plan first."""
+    r = lena.client.post("/me/delete", headers=lena._bearer(),
+                         json={"confirm": True})
+    assert (r.status_code, r.json()["code"]) == (409, "plan_running")
+    return r.json()["params"]
+
+
+def test_an_unpaid_month_leaves_nothing_to_pay(lena):  # noqa: F811
+    """The end of the account ends the subscription, not its last invoice."""
+    inv = overdue(lena, paid=False)
+    goes(lena)
+    assert inv["status"] == "void" and lena.money() == (2999, 0)
+
+
+def test_a_month_paid_a_moment_ago_counts(lena):  # noqa: F811
+    """The page names the end of that month, and the month isn't one that
+    was charged after the end."""
+    overdue(lena)
+    assert asked(lena)["ends_at"] == FEB_15
+    goes(lena)
+    assert lena.money() == (5998, 0)
+
+
+def test_what_never_started_goes_back(lena, contract_refused):  # noqa: F811
+    """All of it, and nobody says otherwise: not the page that asks first,
+    nor the mail."""
+    lena.buy()
+    hours(lena, 3)
+    assert asked(lena)["started"] is False
+    mail = goes(lena)
+    assert mail.subject == "Dein Konto ist gelöscht, dein Tarif ist beendet"
+    assert ("Er hatte noch nicht angefangen: Wir erstatten 29,99 €, "
+            "alles") in mail.text
+    assert "iderrufen" not in mail.text
+    assert lena.money() == (2999, 2999)
+
+
+def test_so_does_a_change_that_never_started(lena, hangs):  # noqa: F811
+    order = hangs()
+    hours(lena, 3)
+    assert asked(lena)["started"] is True
+    text = goes(lena).text
+    assert "Dein Tarif Pro ist damit beendet." in text
+    assert "Dein Wechsel zu Studio hatte noch nicht angefangen: Wir" in text
+    assert "kannst du noch bis zum 29. Dezember 2026 widerrufen" in text
+    assert lena.money() == (2999 + order["due"], order["due"])
 
 
 # ── nobody who has paid is told that they haven't ────────────────────

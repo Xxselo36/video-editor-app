@@ -6,9 +6,10 @@
  * The dialog says what is gone then; in the closed beta that only we can let
  * the address in again; with a running plan first that it ends at once,
  * without money back, and the ways out that cost nobody anything: cancelling
- * to the end of the paid month and, while there is time, withdrawing. The
- * plan is the page's own knowledge (GET /me) or the server's, which refuses
- * without a clear yes to it.
+ * to the end of the paid month and, while there is time, withdrawing. (Of one
+ * that hasn't started everything goes back.) The plan is the page's own
+ * knowledge (GET /me) or the server's, which refuses without a clear yes to
+ * it.
  *
  * As the dialog above: the focus starts on Cancel, one request however often
  * the button is tapped, and while it runs nothing closes it. What didn't work
@@ -114,9 +115,9 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
         {plan && (
           <div ref={planRef} tabIndex={-1} inert={running} className="flex flex-col gap-3 outline-none" data-testid="delete-account-plan">
             <p className="text-balance text-sm font-semibold" style={{ color: "var(--text-strong)" }}>
-              {t("app.settings.deleteAccount.plan")}
+              {t(plan.started ? "app.settings.deleteAccount.plan" : "app.settings.deleteAccount.planWaits")}
             </p>
-            <OtherWays plan={plan} />
+            {plan.started && <OtherWays plan={plan} />}
           </div>
         )}
         <p className="text-sm" style={{ color: "var(--text-body)" }} data-testid="delete-account-body">

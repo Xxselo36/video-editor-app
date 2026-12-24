@@ -18,6 +18,7 @@ export const deDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "Dein Konto, alle Projekte und Videos sind dann weg. Das lässt sich nicht rückgängig machen.",
   "app.settings.deleteAccount.beta": "Danach kommst du nur wieder rein, wenn wir deine Adresse neu freischalten.",
   "app.settings.deleteAccount.plan": "Dein Tarif endet dann sofort, ohne Geld zurück.",
+  "app.settings.deleteAccount.planWaits": "Dein Tarif hat noch nicht angefangen. Er endet dann, und du bekommst dein Geld ganz zurück.",
   "app.settings.deleteAccount.cancel": "Kündigst du ihn stattdessen, läuft er noch bis zum {date}.",
   "app.settings.deleteAccount.cancelOpen": "Kündigst du ihn stattdessen, läuft er noch bis zum Ende des bezahlten Monats.",
   "app.settings.deleteAccount.cancelled": "Gekündigt hast du ihn schon: Er läuft noch bis zum {date}.",

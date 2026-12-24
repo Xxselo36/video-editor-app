@@ -18,6 +18,7 @@ export const ruDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "Аккаунт, все проекты и видео исчезнут. Это нельзя отменить.",
   "app.settings.deleteAccount.beta": "Потом войти снова можно будет, только если мы заново одобрим твой адрес.",
   "app.settings.deleteAccount.plan": "Твой тариф закончится сразу, без возврата денег.",
+  "app.settings.deleteAccount.planWaits": "Твой тариф ещё не начался. Он закончится, и вернутся все деньги.",
   "app.settings.deleteAccount.cancel": "Если вместо этого отменить его, до {date} он ещё будет работать.",
   "app.settings.deleteAccount.cancelOpen": "Если вместо этого отменить его, он будет работать до конца оплаченного месяца.",
   "app.settings.deleteAccount.cancelled": "Он уже отменён, но до {date} ещё работает.",

@@ -1601,17 +1601,6 @@ def to_end(user_id: str) -> list[str]:
             and sub.get("status") != "expired"]
 
 
-def _never_used(order_id: str) -> None:
-    """Paid in the very moment its account goes. Nobody was told of a running
-    plan, and nobody will ever use it: everything goes back (the
-    subscription ends right after this)."""
-    order = contracts.order_get(order_id)
-    if order is not None and order["invoice_id"] and order["paid_amount"]:
-        accounts._tx(lambda conn: refunds.plan_tx(
-            conn, order=order, amount=order["paid_amount"],
-            reason="late_payment"))
-
-
 def _end_everything(user_id: str) -> int:
     """No order of the account can be paid any more and no subscription
     runs: how many were ended. Safe to repeat."""
@@ -1620,9 +1609,8 @@ def _end_everything(user_id: str) -> int:
         pending = contracts.order_pending(user_id)
         if pending is not None and pending["state"] == "open":
             if pending["kind"] == "new":
+                # ("paid", in this very moment: all of it goes back, _paid.)
                 got = close(pending["id"], "cancelled")
-                if got == "paid":
-                    _never_used(pending["id"])
             else:
                 contracts.order_move(pending["id"], "open", "closed",
                                      end_reason="cancelled",

@@ -18,6 +18,7 @@ export const hiDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "आपका अकाउंट, सभी प्रोजेक्ट और वीडियो हट जाएंगे। इसे वापस नहीं किया जा सकता।",
   "app.settings.deleteAccount.beta": "इसके बाद आप तभी फिर से आ पाएंगे, जब हम आपका पता दोबारा मंज़ूर करेंगे।",
   "app.settings.deleteAccount.plan": "आपका प्लान तब तुरंत खत्म हो जाएगा, पैसे वापस नहीं मिलेंगे।",
+  "app.settings.deleteAccount.planWaits": "आपका प्लान अभी शुरू नहीं हुआ है। तब यह खत्म हो जाएगा और आपके पूरे पैसे वापस मिलेंगे।",
   "app.settings.deleteAccount.cancel": "इसके बजाय इसे कैंसिल करने पर यह {date} तक चलेगा।",
   "app.settings.deleteAccount.cancelOpen": "इसके बजाय इसे कैंसिल करने पर यह चुकाए गए महीने के आखिर तक चलेगा।",
   "app.settings.deleteAccount.cancelled": "आप इसे पहले ही कैंसिल कर चुके हैं: यह {date} तक चलेगा।",

@@ -23,6 +23,7 @@ export const enDeleting = {
   "app.settings.deleteAccount.body": "Your account and all projects and videos are gone then. This can't be undone.",
   "app.settings.deleteAccount.beta": "After that you only get back in if we approve your address again.",
   "app.settings.deleteAccount.plan": "Your plan then ends at once, with no money back.",
+  "app.settings.deleteAccount.planWaits": "Your plan hasn't started yet. It then ends, and you get all your money back.",
   "app.settings.deleteAccount.cancel": "If you cancel it instead, it runs until {date}.",
   "app.settings.deleteAccount.cancelOpen": "If you cancel it instead, it runs to the end of the paid month.",
   "app.settings.deleteAccount.cancelled": "You have already cancelled it: it runs until {date}.",

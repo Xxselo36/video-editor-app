@@ -761,8 +761,9 @@ den nächsten. „Export zurückgeben“ braucht den Link zum Video: Die Person
 schickt ihn dir aus der Adresszeile.
 
 **Ein Konto löschen, zu dem ein Tarif gehört** (wie es geht, steht oben unter
-„Ein Konto löschen“): Der Tarif endet sofort, zurück geht dabei nichts, und die
-Person bekommt eine Mail darüber. Will sie widerrufen und Geld zurück, trag das
+„Ein Konto löschen“): Der Tarif endet sofort, zurück geht dabei nur, was
+bezahlt war und noch nicht angefangen hatte, und die Person bekommt eine Mail
+darüber. Will sie widerrufen und Geld zurück, trag das
 zuerst ein („Brief oder E-Mail eintragen“) und lösch danach. Widerruft jemand
 noch in seinen 14 Tagen, der selbst gelöscht hat, kommt das als „Widerruf ohne
 Anmeldung“ auf die Liste. Bestellungen, Verträge und Mails bleiben als Nachweis.

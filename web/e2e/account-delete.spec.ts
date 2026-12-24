@@ -376,6 +376,18 @@ test.describe("while plans are sold", SALE, () => {
     await gone(stub, other);
   });
 
+  test("a plan that is paid and hasn't started: all of the money goes back, and the dialog says so", async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "paid");
+    await speak(page, "de");
+    await settings(page);
+    await row(page).click();
+    await expect(plan(page)).toHaveText("Dein Tarif hat noch nicht angefangen. Er endet dann, und du bekommst dein Geld ganz zurück.");
+    await yes(page).click();
+    await told(page, { withPlan: true });
+    await expect.poll(() => contracts(stub, user.id)).toEqual([{ status: "canceled", back: 2999 }]);
+    expect((await stub.mails(user.email)).at(-1)!.text).toContain("Er hatte noch nicht angefangen: Wir erstatten");
+  });
+
   test("with a plan, in every language, on a small phone and lying on its side: nothing is cut off, both buttons are in sight", async ({
     page,
     stub,

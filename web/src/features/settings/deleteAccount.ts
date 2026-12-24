@@ -14,6 +14,9 @@ import type { Lang } from "@/i18n";
 
 /** The plan that ends with the account, and what else can be done about it. */
 export type RunningPlan = {
+  /** false: paid, and it waits for its contract's e-mail. Then all of the
+   *  money goes back. */
+  started: boolean;
   /** Its last moment when it is cancelled instead, or was already
    *  (`cancelled`); null while a payment is open. */
   ends_at: string | null;
@@ -30,6 +33,7 @@ export function runningPlan(contract: Contract | null | undefined): RunningPlan 
   if (!contract) return null;
   const days = contract.withdraw.map((it) => it.until);
   return {
+    started: contract.active_at !== null,
     ends_at: contract.ends_at ?? contract.next_payment_at,
     cancelled: contract.ends_at !== null,
     withdraw: days.length > 0,

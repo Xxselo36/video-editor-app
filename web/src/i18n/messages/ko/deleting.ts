@@ -18,6 +18,7 @@ export const koDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "계정과 모든 프로젝트, 동영상이 사라져요. 되돌릴 수 없어요.",
   "app.settings.deleteAccount.beta": "그 뒤에는 저희가 주소를 다시 승인해야만 들어올 수 있어요.",
   "app.settings.deleteAccount.plan": "요금제가 바로 끝나고 환불은 없어요.",
+  "app.settings.deleteAccount.planWaits": "요금제가 아직 시작되지 않았어요. 요금제는 끝나고, 낸 돈은 모두 돌려받아요.",
   "app.settings.deleteAccount.cancel": "대신 해지하면 {date}까지 쓸 수 있어요.",
   "app.settings.deleteAccount.cancelOpen": "대신 해지하면 결제한 달이 끝날 때까지 쓸 수 있어요.",
   "app.settings.deleteAccount.cancelled": "이미 해지했어요. {date}까지 쓸 수 있어요.",

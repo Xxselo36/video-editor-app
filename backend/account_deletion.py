@@ -61,7 +61,8 @@ _ALARM_EVERY_S = 86400.0
 
 def running_plan(user_id: str) -> dict[str, Any] | None:
     """The contract a deletion would end at once, for the page that asks
-    first; None when there is none. {plan, plan_name, ends_at: its last
+    first; None when there is none. {plan, plan_name, started: else all that
+    was paid for it goes back (contracts.never_started_tx); ends_at: its last
     moment if it is cancelled instead (or is already), None while a payment
     is open; cancelled; withdraw: can it still be withdrawn; withdraw_until:
     that day, None while the 14 days haven't begun}."""
@@ -72,6 +73,7 @@ def running_plan(user_id: str) -> dict[str, Any] | None:
     view = orders._contract_view(user_id, mine) or {}
     until = _withdraw_until(contract, mine)
     return {"plan": view.get("plan"), "plan_name": view.get("plan_name"),
+            "started": contract["active_at"] is not None,
             "ends_at": view.get("ends_at") or view.get("next_payment_at"),
             "cancelled": contract["ends_at"] is not None,
             "withdraw": until is not None,
@@ -94,10 +96,12 @@ _OPEN = "open"
 def _withdraw_until(contract: dict[str, Any], mine: list[dict[str, Any]]
                     ) -> str | None:
     """The last day something of this contract can be withdrawn
-    ("2026-12-29"), _OPEN, or None: too late."""
+    ("2026-12-29"), _OPEN, or None: too late. (A change that hasn't started
+    ends with the account, and what was paid for it goes back.)"""
     days = [view["until"] or _OPEN for view in (
         orders._withdraw_view(o) for o in mine
-        if o["subscription_id"] == contract["subscription_id"])
+        if o["subscription_id"] == contract["subscription_id"]
+        and (o["kind"] == "new" or o["state"] == "done"))
         if view is not None]
     return max(days, default=None)      # (_OPEN comes after every date)
 
@@ -105,7 +109,9 @@ def _withdraw_until(contract: dict[str, Any], mine: list[dict[str, Any]]
 def _ask_stripe(user_id: str) -> None:
     """Stripe has to answer before anything begins: what runs there can't be
     ended otherwise. With it an order that was paid a moment ago is paid
-    here, too: then there is a plan to ask about."""
+    here, too: then there is a plan to ask about. And so is an overdue month:
+    its plan goes on until another day, and it isn't one that was charged
+    after the end."""
     pending = contracts.order_pending(user_id)
     if pending is not None and pending["state"] == "open":
         (orders.sync if pending["kind"] == "new"
@@ -116,6 +122,7 @@ def _ask_stripe(user_id: str) -> None:
         except billing.BillingProviderError as e:
             if e.status != 404:
                 raise
+    billing.heard_all(contracts.contract_of(user_id))
 
 
 def _at_clerk(user_id: str) -> bool:
@@ -258,16 +265,22 @@ class _Steps:
         often this is repeated. finish() or the loop sends it."""
         sub_id = self.row["contract"]
         contract = contracts.contract_get(sub_id)
-        order = contract and contracts.in_force(
-            contract, contracts.orders_of(self.user_id))
+        mine = contracts.orders_of(self.user_id)
+        order = contract and contracts.in_force(contract, mine)
         if order:
+            # Paid, and it ended with the contract before it had started: a
+            # new plan, or a change of the one that ran.
+            unused = next((o for o in mine if o["subscription_id"] == sub_id
+                           and o["end_reason"] == contracts.NEVER_STARTED
+                           and o["ended_at"] == contract["ended_at"]), None)
             until = self.row.get("withdraw")
-            if until and until < contract_math.day_of(time.time()).isoformat():
-                until = None            # Stripe was silent for days
+            if (unused is order or until and until < contract_math.day_of(
+                    time.time()).isoformat()):  # Stripe was silent for days
+                until = None
             mail = mail_texts.account_deleted(
                 order, self.row["lang"], withdraw=bool(until),
                 until=date.fromisoformat(until) if until not in (
-                    None, _OPEN) else None)
+                    None, _OPEN) else None, unused=unused)
             try:
                 accounts._tx(lambda conn: mailer.enqueue_tx(
                     conn, "account_deleted",

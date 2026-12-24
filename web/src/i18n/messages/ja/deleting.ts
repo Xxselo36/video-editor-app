@@ -18,6 +18,7 @@ export const jaDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "アカウントと、すべてのプロジェクトと動画が消えます。元に戻せません。",
   "app.settings.deleteAccount.beta": "その後は、メールアドレスがもう一度承認されるまで利用できません。",
   "app.settings.deleteAccount.plan": "プランはすぐに終了し、返金はありません。",
+  "app.settings.deleteAccount.planWaits": "プランはまだ始まっていません。プランは終了し、お支払い分は全額返金されます。",
   "app.settings.deleteAccount.cancel": "代わりに解約すると、{date}まで使えます。",
   "app.settings.deleteAccount.cancelOpen": "代わりに解約すると、支払い済みの月の終わりまで使えます。",
   "app.settings.deleteAccount.cancelled": "すでに解約済みで、{date}まで使えます。",

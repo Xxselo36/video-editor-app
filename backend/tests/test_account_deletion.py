@@ -134,7 +134,7 @@ def test_a_running_plan_is_asked_about_first(client, go, api, add_contract,
                                              clock, bearer, fake_clerk):
     clock.set(MON_0912)
     c = add_contract("user_a", "pro")
-    plan = {"plan": "pro", "plan_name": "Pro",
+    plan = {"plan": "pro", "plan_name": "Pro", "started": True,
             "ends_at": "2027-01-15T09:12:00Z", "cancelled": False,
             "withdraw": True, "withdraw_until": "2026-12-29"}
     assert refusal(go()) == (409, "plan_running", plan)
@@ -171,7 +171,8 @@ def test_paid_but_not_started_yet(client, shop, api, click, go):
     # ask about.
     status, code, params = refusal(go())
     assert (status, code) == (409, "plan_running")
-    assert (params["withdraw"], params["withdraw_until"]) == (True, None)
+    assert (params["started"], params["withdraw"], params["withdraw_until"]
+            ) == (False, True, None)
 
 
 def test_with_a_plan_it_ends_at_once(client, shop, api, add_contract, go,

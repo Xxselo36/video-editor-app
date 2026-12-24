@@ -18,6 +18,7 @@ export const plDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "Twoje konto oraz wszystkie projekty i filmy znikną. Tego nie da się cofnąć.",
   "app.settings.deleteAccount.beta": "Potem wejdziesz znowu tylko wtedy, gdy ponownie zatwierdzimy twój adres.",
   "app.settings.deleteAccount.plan": "Twój plan skończy się wtedy od razu, bez zwrotu pieniędzy.",
+  "app.settings.deleteAccount.planWaits": "Twój plan jeszcze się nie zaczął. Skończy się wtedy, a ty dostaniesz całe pieniądze z powrotem.",
   "app.settings.deleteAccount.cancel": "Jeśli zamiast tego go anulujesz, będzie działać do {date}.",
   "app.settings.deleteAccount.cancelOpen": "Jeśli zamiast tego go anulujesz, będzie działać do końca opłaconego miesiąca.",
   "app.settings.deleteAccount.cancelled": "Jest już anulowany: działa do {date}.",
