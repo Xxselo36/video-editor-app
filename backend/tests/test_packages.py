@@ -155,7 +155,7 @@ def test_one_python_for_all_that_installs_from_the_lock():
                       re.M) == ["python:3.13-slim"]
     for path in WORKFLOWS:
         text = path.read_text()
-        if "requirements.lock" in text and path.name != "web.yml":
+        if "-c backend/requirements" in text and path.name != "web.yml":
             assert re.search(r"python-version: '3\.13'", text), path.name
     assert "PYTHON_VERSION: '3.13'" in (GITHUB / "workflows/web.yml").read_text()
 
