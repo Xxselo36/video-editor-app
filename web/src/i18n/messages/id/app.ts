@@ -146,6 +146,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
     "Pembayaranmu sudah masuk, tapi email berisi kontrakmu tersangkut. Simpan sebagai PDF di akunmu, lalu kamu bisa langsung mulai.",
   "app.paywall.startedTitle": "Paketmu sudah aktif",
   "app.paywall.startedBody": "Pilih videomu sekali lagi, lalu mulai.",
+  "app.paywall.toOrder": "Ke pesananmu",
   "app.paywall.toAccount": "Ke akunmu",
   "app.billing.minutesLeft": "Sisa {n} menit di periode ini",
   "app.billing.betaMinutesLeft": "Sisa {left} dari {total} menit beta",

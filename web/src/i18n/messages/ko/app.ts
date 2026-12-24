@@ -142,6 +142,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.paywall.saveBody": "결제는 확인됐지만 계약서 이메일이 발송되지 않고 있어요. 계정에서 PDF로 저장하면 바로 시작할 수 있어요.",
   "app.paywall.startedTitle": "요금제가 시작됐어요",
   "app.paywall.startedBody": "영상을 한 번 더 선택해 주세요.",
+  "app.paywall.toOrder": "주문으로 가기",
   "app.paywall.toAccount": "계정으로 가기",
   "app.billing.minutesLeft": "이번 기간 {n}분 남음",
   "app.billing.betaMinutesLeft": "베타 이용 시간 {total}분 중 {left}분 남음",

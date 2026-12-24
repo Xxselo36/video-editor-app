@@ -145,6 +145,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
     "Оплата пришла, но письмо с договором застряло. Сохрани договор в аккаунте как PDF и начинай сразу.",
   "app.paywall.startedTitle": "Твой тариф работает",
   "app.paywall.startedBody": "Выбери видео ещё раз, и начнём.",
+  "app.paywall.toOrder": "К заказу",
   "app.paywall.toAccount": "В аккаунт",
   "app.billing.minutesLeft": "Осталось {n} мин в этом периоде",
   "app.billing.betaMinutesLeft": "Осталось {left} из {total} мин беты",

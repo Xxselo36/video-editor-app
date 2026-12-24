@@ -146,6 +146,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
     "Ya tenemos tu pago, pero el correo con tu contrato no sale. Guárdalo como PDF en tu cuenta y puedes empezar enseguida.",
   "app.paywall.startedTitle": "Tu plan está activo",
   "app.paywall.startedBody": "Elige tu video otra vez y listo.",
+  "app.paywall.toOrder": "Ir a tu pedido",
   "app.paywall.toAccount": "Ir a tu cuenta",
   "app.billing.minutesLeft": "Te quedan {n} min en este periodo",
   "app.billing.betaMinutesLeft": "Te quedan {left} de {total} minutos de la beta",

@@ -37,11 +37,14 @@ export function PaywallDialog({ paywall, onClose }: { paywall: Paywall; onClose:
   const started = !quota && !had && Boolean(me?.plan);
   const order = quota || started ? null : standing;
   const plans = quota ? plansOffered(me) && canGrow(me) : !started && !order;
-  const way = order
-    ? { href: ACCOUNT_PATH, text: t("app.paywall.toAccount") }
-    : plans
-      ? { href: wayToPay(me), text: t(me?.contract ? "app.account.changePlan" : "app.paywall.seePlans") }
-      : null;
+  const way =
+    order === "unpaid"
+      ? { href: wayToPay(me), text: t("app.paywall.toOrder") }
+      : order
+        ? { href: ACCOUNT_PATH, text: t("app.paywall.toAccount") }
+        : plans
+          ? { href: wayToPay(me), text: t(me?.contract ? "app.account.changePlan" : "app.paywall.seePlans") }
+          : null;
   const [title, body] = started
     ? (["app.paywall.startedTitle", "app.paywall.startedBody"] as const)
     : order

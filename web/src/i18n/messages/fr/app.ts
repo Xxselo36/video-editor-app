@@ -146,6 +146,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
     "Ton paiement est arrivé, mais l'e-mail avec ton contrat est bloqué. Enregistre-le en PDF dans ton compte et tu peux commencer tout de suite.",
   "app.paywall.startedTitle": "Ton offre est active",
   "app.paywall.startedBody": "Choisis ta vidéo encore une fois et c'est reparti.",
+  "app.paywall.toOrder": "Vers ta commande",
   "app.paywall.toAccount": "Vers ton compte",
   "app.billing.minutesLeft": "{n} min restantes sur cette période",
   "app.billing.betaMinutesLeft": "{left} min de bêta restantes sur {total}",

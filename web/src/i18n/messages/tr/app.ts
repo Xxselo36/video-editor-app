@@ -146,6 +146,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
     "Ödemen ulaştı ama sözleşmenin olduğu e-posta takıldı. Hesabında PDF olarak kaydet ve hemen başla.",
   "app.paywall.startedTitle": "Planın çalışıyor",
   "app.paywall.startedBody": "Videonu bir kez daha seç, sonra başlıyor.",
+  "app.paywall.toOrder": "Siparişine git",
   "app.paywall.toAccount": "Hesabına git",
   "app.billing.minutesLeft": "Bu dönem {n} dk kaldı",
   "app.billing.betaMinutesLeft": "{total} beta dakikasından {left} kaldı",

@@ -144,6 +144,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
     "Recebemos seu pagamento, mas o e-mail com seu contrato está travado. Salve em PDF na sua conta e comece na hora.",
   "app.paywall.startedTitle": "Seu plano está ativo",
   "app.paywall.startedBody": "Escolha seu vídeo mais uma vez e pronto.",
+  "app.paywall.toOrder": "Ir para seu pedido",
   "app.paywall.toAccount": "Ir para sua conta",
   "app.billing.minutesLeft": "{n} min restantes neste período",
   "app.billing.betaMinutesLeft": "Restam {left} de {total} minutos do beta",

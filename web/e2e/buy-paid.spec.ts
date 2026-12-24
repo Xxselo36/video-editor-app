@@ -170,7 +170,7 @@ test("the upload window while an order waits to be paid, and when its plan start
   await openStart(page);
   await choose(page, stub);
   await expect(dialog(page)).toContainText("Your order isn't paid yet");
-  await expect(dialog(page).getByRole("link", { name: "To your account" })).toHaveAttribute("href", ACCOUNT);
+  await expect(dialog(page).getByRole("link", { name: "To your order" })).toHaveAttribute("href", "/pricing/order");
   await paysElsewhere(stub, user);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(dialog(page)).toContainText("Your plan is running");

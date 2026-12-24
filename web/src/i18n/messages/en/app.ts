@@ -154,6 +154,7 @@ export const enApp = {
     "We have your payment, but the email with your contract is stuck. Save it as a PDF in your account and you can start right away.",
   "app.paywall.startedTitle": "Your plan is running",
   "app.paywall.startedBody": "Choose your video once more and off it goes.",
+  "app.paywall.toOrder": "To your order",
   "app.paywall.toAccount": "To your account",
   "app.billing.minutesLeft": "{n} min left this period",
   "app.billing.betaMinutesLeft": "{left} of {total} beta minutes left",

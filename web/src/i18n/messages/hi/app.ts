@@ -146,6 +146,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
     "आपका पेमेंट मिल गया है, लेकिन कॉन्ट्रैक्ट वाला ईमेल अटक गया है। उसे अपने अकाउंट में PDF के रूप में सेव करें और तुरंत शुरू करें।",
   "app.paywall.startedTitle": "आपका प्लान चालू है",
   "app.paywall.startedBody": "अपना वीडियो एक बार फिर चुनें और शुरू करें।",
+  "app.paywall.toOrder": "अपने ऑर्डर पर जाएँ",
   "app.paywall.toAccount": "अपने अकाउंट पर जाएँ",
   "app.billing.minutesLeft": "इस अवधि में {n} मिनट बचे",
   "app.billing.betaMinutesLeft": "बीटा के {total} में से {left} मिनट बचे",

@@ -141,11 +141,12 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.paywall.close": "Nicht jetzt",
   "app.paywall.unpaidBody": "Sobald sie bezahlt ist, startet dein Tarif, und du kannst dein Video hochladen.",
   "app.paywall.checkingBody": "Hast du schon bezahlt, startet dein Tarif von selbst. Bezahl nicht noch einmal.",
-  "app.paywall.startingBody": "Deine Zahlung ist da. Versuch es gleich noch einmal.",
+  "app.paywall.startingBody": "Deine Zahlung ist da. Versuch es in einem Moment noch einmal.",
   "app.paywall.saveBody":
     "Deine Zahlung ist da, aber die E-Mail mit dem Vertrag hängt gerade. Speichere ihn in deinem Konto als PDF, dann geht es sofort los.",
   "app.paywall.startedTitle": "Dein Tarif läuft",
   "app.paywall.startedBody": "Wähl dein Video noch einmal aus, dann geht es los.",
+  "app.paywall.toOrder": "Zur Bestellung",
   "app.paywall.toAccount": "Zum Konto",
   "app.billing.minutesLeft": "Noch {n} Min. in diesem Zeitraum",
   "app.billing.betaMinutesLeft": "Noch {left} von {total} Beta-Minuten",

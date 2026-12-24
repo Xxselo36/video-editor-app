@@ -146,6 +146,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
     "Mamy twoją płatność, ale e-mail z umową utknął. Zapisz ją jako PDF na swoim koncie i zacznij od razu.",
   "app.paywall.startedTitle": "Twój plan działa",
   "app.paywall.startedBody": "Wybierz film jeszcze raz i gotowe.",
+  "app.paywall.toOrder": "Przejdź do zamówienia",
   "app.paywall.toAccount": "Przejdź do konta",
   "app.billing.minutesLeft": "Zostało {n} min w tym okresie",
   "app.billing.betaMinutesLeft": "Zostało {left} z {total} min w becie",

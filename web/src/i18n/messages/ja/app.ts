@@ -142,6 +142,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.paywall.saveBody": "お支払いは確認できましたが、契約書のメールが送信できていません。アカウントでPDFとして保存すると、すぐに始められます。",
   "app.paywall.startedTitle": "プランが始まりました",
   "app.paywall.startedBody": "もう一度動画を選んでください。",
+  "app.paywall.toOrder": "ご注文へ",
   "app.paywall.toAccount": "アカウントへ",
   "app.billing.minutesLeft": "今期間の残り {n}分",
   "app.billing.betaMinutesLeft": "ベータの残り {left}分（{total}分中）",

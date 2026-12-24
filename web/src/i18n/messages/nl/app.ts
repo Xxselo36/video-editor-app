@@ -146,6 +146,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
     "Je betaling is binnen, maar de e-mail met je contract blijft hangen. Sla het als pdf op in je account, dan kun je meteen beginnen.",
   "app.paywall.startedTitle": "Je abonnement loopt",
   "app.paywall.startedBody": "Kies je video nog een keer, dan begint het.",
+  "app.paywall.toOrder": "Naar je bestelling",
   "app.paywall.toAccount": "Naar je account",
   "app.billing.minutesLeft": "Nog {n} min over deze periode",
   "app.billing.betaMinutesLeft": "Nog {left} van {total} bètaminuten",
