@@ -1700,17 +1700,20 @@ class JobStore:
                 raise
 
     def events(self, since: float, kinds: Iterable[str] | None = None,
-               limit: int = 200_000, newest: bool = False
-               ) -> list[dict[str, Any]]:
-        """Events at or after `since` (of `kinds`), oldest first (newest
-        first with `newest`: the `limit` newest), as {at, kind, job_id,
-        data}."""
+               limit: int = 200_000, newest: bool = False,
+               job_id: str | None = None) -> list[dict[str, Any]]:
+        """Events at or after `since` (of `kinds`, of one project), oldest
+        first (newest first with `newest`: the `limit` newest), as {at,
+        kind, job_id, data}."""
         kinds = list(kinds or ())
         sql = "SELECT at, kind, job_id, data FROM job_events WHERE at >= ?"
         args: list[Any] = [float(since)]
         if kinds:
             sql += f" AND kind IN ({','.join('?' for _ in kinds)})"
             args += kinds
+        if job_id is not None:
+            sql += " AND job_id = ?"
+            args.append(job_id)
         sql += (" ORDER BY at DESC, id DESC LIMIT ?" if newest
                 else " ORDER BY at, id LIMIT ?")
         args.append(int(limit))

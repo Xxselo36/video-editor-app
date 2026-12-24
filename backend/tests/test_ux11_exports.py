@@ -568,6 +568,7 @@ def test_download_route_uses_the_project_name(client, render, no_r2):
 
 def test_feedback_survey(client):
     job = _review_job()
+    store.update(job.id, renders_ok=1)        # exported once
     r = client.post("/feedback", json={"kind": "post_export", "job_id": job.id,
                                        "answer": "yes", "text": "CapCut " * 100})
     assert r.status_code == 204

@@ -7053,16 +7053,23 @@ def get_my_prefs(user: User | None = Depends(current_user)):
     return user_prefs.get(user.id) or {}
 
 
+# Saved once as an upload starts, and with "Save as default".
+_PREFS_RATE = upl.RateLimit(30, 60.0)
+
+
 @app.put("/me/prefs")
 def put_my_prefs(payload: Any = Body(...),
                  user: User | None = Depends(current_user)):
     """Merge the given keys into the user's prefs (null removes one) and
     return them. 400 bad_prefs (with `field`) for an unknown key or a
-    bad value."""
+    bad value, 429 too_many_requests (+ Retry-After) from the 31st in a
+    minute on."""
     if user is None:
         raise HTTPException(404, "not_available")
     if user.is_service:
         raise HTTPException(403, "forbidden")
+    if not _PREFS_RATE.allow(user.id):
+        raise _too_many(60)
     try:
         return user_prefs.put(user.id, payload)
     except user_prefs.BadPrefs as e:
@@ -10160,14 +10167,22 @@ def captions_vtt(job_id: str, user: User | None = Depends(media_user)):
 
 
 _FEEDBACK_KINDS = ("post_export",)
+# The survey asks once after an export: answers an hour of one account and
+# of everybody, and how many different ones a project keeps.
+_FEEDBACK_RATE = upl.RateLimit(20, 3600.0)
+_FEEDBACK_ALL = upl.RateLimit(600, 3600.0)
+_FEEDBACK_PER_PROJECT = 5
+_FEEDBACK_LOCK = threading.Lock()
 
 
 @app.post("/feedback", status_code=204)
 def post_feedback(payload: dict, user: User | None = Depends(current_user)):
-    """{kind, job_id?, answer?, text?}: the Done view's survey "Did you
-    have to edit this video anywhere else?" (review A5) — one job event
-    (kind feedback_{kind}), no content beyond the answer and ≤ 300
-    characters of text."""
+    """{kind, job_id, answer?, text?}: the Done view's survey "Did you have
+    to edit this video anywhere else?" (review A5), about an export of the
+    caller's own (404 not_found, 409 format_not_ready before its first) —
+    one job event (kind feedback_{kind}), no content beyond the answer and
+    ≤ 300 characters of text. The same answer again is no second event. 429
+    too_many_requests (+ Retry-After)."""
     kind = payload.get("kind")
     if kind not in _FEEDBACK_KINDS:
         raise ApiRefusal(400, "invalid_payload", field="kind")
@@ -10177,12 +10192,25 @@ def post_feedback(payload: dict, user: User | None = Depends(current_user)):
     text = payload.get("text")
     text = text.strip()[:300] if isinstance(text, str) else None
     job_id = payload.get("job_id")
-    if job_id is not None:
-        if not isinstance(job_id, str):
-            raise ApiRefusal(400, "invalid_payload", field="job_id")
-        get_owned_job(job_id, user)
-    _record_event(f"feedback_{kind}", job_id, answer=answer, text=text or None,
-                  user=user.id if user is not None else None)
+    if not isinstance(job_id, str):
+        raise ApiRefusal(400, "invalid_payload", field="job_id")
+    if not _FEEDBACK_RATE.allow(_uid(user) or f"job:{job_id}"):
+        raise _too_many(3600)
+    job = get_owned_job(job_id, user)
+    if not was_exported(job.output_keys, job.output_path, job.renders_ok,
+                        job.exported_at):
+        raise HTTPException(409, "requested format not ready")
+    said = {"answer": answer, "text": text or None}
+    with _FEEDBACK_LOCK:
+        had = [e["data"] for e in store.events(
+            0, kinds=(f"feedback_{kind}",), job_id=job_id)]
+        if len(had) < _FEEDBACK_PER_PROJECT and all(
+                {k: d.get(k) for k in said} != said for d in had):
+            if not _FEEDBACK_ALL.allow("all"):
+                raise _too_many(3600)
+            _record_event(f"feedback_{kind}", job_id, **said,
+                          user=user.id if user is not None else None,
+                          test=bool((job.settings or {}).get("_cost_test")))
     return Response(status_code=204)
 
 

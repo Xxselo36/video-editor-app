@@ -1375,8 +1375,8 @@ class PgJobStore:
                  to_json(data or {})))
 
     def events(self, since: float, kinds: Iterable[str] | None = None,
-               limit: int = 200_000, newest: bool = False
-               ) -> list[dict[str, Any]]:
+               limit: int = 200_000, newest: bool = False,
+               job_id: str | None = None) -> list[dict[str, Any]]:
         from backend.jobs import event_row
         kinds = list(kinds or ())
         sql = ("SELECT extract(epoch FROM at), kind, job_id, data "
@@ -1386,6 +1386,9 @@ class PgJobStore:
         if kinds:
             sql += " AND kind = ANY(%s)"
             args.append(kinds)
+        if job_id is not None:
+            sql += " AND job_id = %s"
+            args.append(clean_text(job_id))
         sql += (" ORDER BY at DESC, id DESC LIMIT %s" if newest
                 else " ORDER BY at, id LIMIT %s")
         args.append(int(limit))
