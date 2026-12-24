@@ -6848,6 +6848,7 @@ def me(user: User | None = Depends(current_user)):
     (billing.enabled_for; `reason` testers_only)."""
     if user is None:
         return {"auth_enabled": False}
+    began = time.monotonic()
     on, reason = billing.status()
     out: dict = {
         "user": {"id": user.id, "email": None},
@@ -6876,8 +6877,10 @@ def me(user: User | None = Depends(current_user)):
             on = False
             out["billing"].update(enabled=False, reason="testers_only")
     if on:
-        billing.refresh_user(user.id)
-        billing._guarded("me", lambda: orders.look_again(user.id))
+        # Both together, whatever they ask, and with what Clerk has taken.
+        with billing.in_a_hurry(began):
+            billing.refresh_user(user.id)
+            billing._guarded("me", lambda: orders.look_again(user.id))
     ent = accounts.entitlement(user.id, email)
     if on:
         sub = (ent.subscription if ent and ent.subscription

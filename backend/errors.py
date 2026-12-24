@@ -286,6 +286,9 @@ PROTOCOL_CODES: frozenset[str] = frozenset({
     # deleting an account (backend/account_deletion.py), and what its
     # tokens get from then on
     "not_deletable", "clerk_unavailable", "plan_running", "account_deleted",
+    # the owner would end a plan whose account is there again
+    # (backend/lost_sign_ins.py)
+    "sign_in_back",
     # remembered upload defaults (UX6, backend/prefs.py)
     "bad_prefs",
 })

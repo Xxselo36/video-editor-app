@@ -1164,7 +1164,9 @@ class FakeMail:
     Keys as documented (resend.com/docs/dashboard/emails/
     idempotency-keys): kept for 24 hours; a repeat gives the first answer
     without a second mail, another content under the same key is
-    refused.
+    refused. Also when that answer was a refusal: whether it is, isn't said
+    there, so nothing of ours may count on the opposite. `keys`: the one of
+    every request.
 
     Asked what became of a mail (GET /emails/{id}, `last_event`) it says
     "delivered", or what became() said. An address whose mailbox sent one
@@ -1184,7 +1186,9 @@ class FakeMail:
         self.offline = False
         self.lose_next = False
         self.refuse: tuple | None = None
+        self.keys: list[str] = []
         self._keys: dict[str, tuple[bytes, str, float]] = {}
+        self._refused: dict[str, tuple[tuple, float]] = {}
 
     def to(self, address: str) -> list[SentMail]:
         return [m for m in self.sent if m.to == address]
@@ -1239,12 +1243,17 @@ class FakeMail:
         assert req.full_url == "https://api.resend.com/emails"
         key = headers.get("idempotency-key") or ""
         assert 1 <= len(key) <= 256
+        self.keys.append(key)
         if self.offline:
             raise urllib.error.URLError("connection refused")
         if self.down:
             raise self._error(req, 500, "internal_server_error")
-        if self.refuse is not None:
-            raise self._error(req, *self.refuse)
+        refusal, at = self._refused.get(key, (None, 0.0))
+        if refusal is None or time.time() - at >= 86400:
+            refusal, at = self.refuse, time.time()
+        if refusal is not None:
+            self._refused[key] = refusal, at
+            raise self._error(req, *refusal)
         assert set(body) <= {"from", "to", "subject", "text", "html",
                              "reply_to", "attachments"}, set(body)
         assert body["from"] and body["subject"] and body["text"]

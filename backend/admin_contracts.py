@@ -38,7 +38,8 @@ async def contract_act(request: Request, who: User = Depends(require_owner)
     """{id, action: withdraw_now | end_now | undo_change | assign | retry |
     dismiss, order_id?, amount?, note?} → the case as it is then. 400
     invalid_payload {field} · 404 not_found · 409 conflict (dealt with
-    already) · 502 bad_gateway (Stripe; nothing was done)."""
+    already), sign_in_back (end_now, but the customer can sign in again) ·
+    502 bad_gateway (Stripe), clerk_unavailable: nothing was done."""
     body = await contract_deps.json_body(request)
     case_id, action = body.get("id"), body.get("action")
     if not isinstance(case_id, str):

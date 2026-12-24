@@ -20,6 +20,7 @@ import pytest
 
 from backend import access, accounts, billing, identity
 from backend.auth import User
+from conftest import clerk_error
 
 T0 = 1_790_000_000.0          # 2026-09-21 14:13:20 UTC
 ADDR = "person@example.com"
@@ -187,6 +188,23 @@ def test_without_a_key_nothing_is_asked(clerk_http, monkeypatch):
     assert identity.known("user_a") is None
     assert not identity.delete_user("user_a")
     assert clerk_http.calls == []
+
+
+@pytest.mark.parametrize("answer, known", [
+    ({"object": "user", "id": "user_a"}, True),
+    ({"object": "user", "id": "user_b"}, None),
+    ({}, None), ([], None),
+    (clerk_error(404), False),
+    # Something on the way has no such page: that isn't Clerk's word.
+    (clerk_error(404, b"<html>404</html>"), None),
+    (clerk_error(404, b'{"message": "no route"}'), None),
+    (clerk_error(400), None), (clerk_error(503), None)], ids=repr)
+def test_whether_clerk_has_an_account(clerk_http, capsys, answer, known):
+    clerk_http.answer = answer
+    assert identity.known("user_a") is known
+    said = capsys.readouterr().out
+    assert ("Clerk doesn't answer a GET" in said) is (known is None)
+    assert "user_a" not in said and "@" not in said
 
 
 def test_the_account_a_deletion_asks_for(clerk_http):

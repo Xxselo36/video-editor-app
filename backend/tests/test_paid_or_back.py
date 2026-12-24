@@ -1026,10 +1026,10 @@ def test_a_silent_stripe_keeps_no_page_waiting(lena, asks,  # noqa: F811
     monkeypatch.setattr(billing, "_send", send)
     for _ in range(3):
         is_open(lena.me()["order"], False)
-    assert waited == [5.0]
+    assert len(waited) == 1
     lena.clock.forward(61)
     lena.me()
-    assert waited == [5.0, 5.0]
+    assert len(waited) == 2 and all(4.0 < s <= 5.0 for s in waited), waited
 
 
 def test_two_pages_at_once_know_the_same(lena):  # noqa: F811

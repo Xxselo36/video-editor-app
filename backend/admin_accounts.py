@@ -27,7 +27,8 @@ async def delete_account(request: Request, background: BackgroundTasks,
     (backend/account_deletion.py; `done` false: the rest goes by itself).
     400 invalid_payload {field} · 404 not_found · 409 not_deletable
     {reason: "owner"} · 502 bad_gateway (Stripe) or clerk_unavailable: one
-    of them doesn't answer, and nothing has begun."""
+    of them doesn't answer, or CLERK_SECRET_KEY is another instance's, and
+    nothing has begun."""
     body = await contract_deps.json_body(request)
     user_id = body.get("user_id")
     if not isinstance(user_id, str) or not user_id:
@@ -37,6 +38,6 @@ async def delete_account(request: Request, background: BackgroundTasks,
     if await run_in_threadpool(accounts.get_user, user_id) is None:
         raise contract_deps.refuse(404, "not_found")
     gone = await run_in_threadpool(functools.partial(
-        account_deletion.delete, user_id, end_plan=True))
+        account_deletion.delete, user_id, end_plan=True, by_owner=True))
     background.add_task(account_deletion.finish, user_id)
     return gone

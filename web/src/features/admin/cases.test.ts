@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { liveIn } from "@/lib/__tests__/zone";
-import { boughtAs, doneOf, isOver, orderOf, parseCents, questionOf, recentOf, viewOf, type CaseView, type Words } from "./cases";
+import { ApiError } from "@/lib/api";
+import { Refusal } from "@/lib/selling/ask";
+import { boughtAs, doneOf, isOver, orderOf, parseCents, questionOf, recentOf, refusalOf, viewOf, type CaseView, type Words } from "./cases";
 import { isStranger } from "./contracts";
 import { SAY } from "./messages";
 import { NEEDS, type Case, type Proposal } from "./types";
@@ -370,6 +372,22 @@ describe("what the server noticed itself", () => {
     // Only seen: then it is said that it goes on.
     expect(doneOf(c, { does: "dismiss" }, c, 0, DE).text).toBe("Der Vertrag läuft weiter.");
     expect(see({ ...c, actions: ["dismiss"], proposal: null })).toMatchObject({ text: expect.stringContaining("schon zu Ende"), buttons: ["Gesehen"] });
+  });
+
+  it("a customer whose sign-in is back: nothing ended, and the owner reads why", () => {
+    const refused = (status: number, code: string, params = {}) => new Refusal(new ApiError(status, code, { detail: code, code, params }));
+    expect(refusalOf(refused(409, "sign_in_back"), DE)).toEqual({ gone: "Das Konto ist bei Clerk wieder da, der Kunde kann sich anmelden. Der Vertrag läuft weiter, du musst nichts tun." });
+    expect(refusalOf(refused(409, "sign_in_back"), EN)).toEqual({ gone: "The account is back at Clerk, so the customer can sign in. The contract goes on; you don't have to do anything." });
+    // Clerk doesn't say: the case stays, to be tried again.
+    expect(refusalOf(refused(502, "clerk_unavailable"), DE)).toEqual({ failed: "Clerk antwortet gerade nicht. Es ist nichts passiert, versuch es später noch einmal." });
+    expect(refusalOf(refused(502, "clerk_unavailable"), EN)).toEqual({ failed: "Clerk isn't answering right now. Nothing has happened; try again later." });
+    // As before: Stripe, somebody who was faster, a sum, and what only the list can say.
+    expect(refusalOf(refused(502, "bad_gateway"), DE)).toEqual({ failed: SAY.de("c.fail.stripe") });
+    expect(refusalOf(refused(409, "conflict"), DE)).toEqual({ gone: "Dieser Fall ist schon erledigt." });
+    expect(refusalOf(refused(400, "invalid_payload", { field: "amount", min: 0 }), DE)).toEqual({ wrong: SAY.de("c.ask.end.wrong") });
+    expect(refusalOf(refused(400, "invalid_payload", { field: "action" }), DE)).toEqual({ gone: SAY.de("c.fail.changed") });
+    expect(refusalOf(refused(500, "server_error"), DE)).toBeNull();
+    expect(refusalOf(new Error("x"), DE)).toBeNull();
   });
 
   it("a refund that failed or waits, with its amount", () => {

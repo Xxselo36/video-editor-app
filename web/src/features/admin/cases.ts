@@ -1,10 +1,11 @@
 /**
  * A case of the contracts' list in words: what happened, what to do and what
  * it comes to, with its buttons (viewOf); what is asked before money moves
- * (questionOf); what is said afterwards (doneOf); one line for what was
- * (recentOf). The kinds are the server's (./types NEEDS, what each means:
- * OPERATIONS.md), the buttons only those it names in `actions`. The sections
- * draw it (./sections/Contracts, ./sections/ContractCase).
+ * (questionOf); what is said afterwards (doneOf), or when the server refuses
+ * (refusalOf); one line for what was (recentOf). The kinds are the server's
+ * (./types NEEDS, what each means: OPERATIONS.md), the buttons only those it
+ * names in `actions`. The sections draw it (./sections/Contracts,
+ * ./sections/ContractCase).
  *
  * A sentence claims nothing the answer doesn't say: a contract that is over
  * doesn't "end on" a day, and a missing amount moves no money.
@@ -34,6 +35,7 @@ import {
 import { translate } from "@/i18n";
 import { PLAN_ORDER, planName, type PlanId } from "@/lib/account";
 import { plural } from "@/lib/i18n/plural";
+import { Refusal, refusedWith } from "@/lib/selling/ask";
 import { contractDayShort, contractToday, contractUntil, fmtCents, unbroken } from "@/lib/selling/format";
 import type { DashLang } from "./entry";
 import { day, moment, ms } from "./format";
@@ -598,6 +600,22 @@ export function doneOf(c: Case, button: Pick<CaseButton, "does" | "asks">, after
       return { title: t("c.done.settled"), text: goesOn ? t("c.done.goesOn") : ends ? t("c.done.ends", { date: ends }) : null, write: false };
     }
   }
+}
+
+/** What a refused button has to say. `gone`: the case isn't as the page has it
+ *  any more, the list is asked again; `failed`: nothing has happened, and it
+ *  stays; `wrong`: the amount. Null: the server didn't say why, or whether. */
+export type Refused = { gone?: string; failed?: string; wrong?: string };
+
+export function refusalOf(e: unknown, { t, lang }: Pick<Words, "t" | "lang">): Refused | null {
+  if (refusedWith(e, "bad_gateway")) return { failed: t("c.fail.stripe") };
+  if (refusedWith(e, "clerk_unavailable")) return { failed: t("c.fail.clerk") };
+  if (refusedWith(e, "sign_in_back")) return { gone: t("c.fail.signInBack") };
+  if (refusedWith(e, "conflict") || refusedWith(e, "not_found")) return { gone: t("c.fail.gone") };
+  if (refusedWith(e, "invalid_payload") && e.params.field === "amount") {
+    return { wrong: e.params.max === undefined ? t("c.ask.end.wrong") : t("c.ask.end.tooMuch", { amount: fmtCents(Number(e.params.max), lang) }) };
+  }
+  return e instanceof Refusal && e.status === 400 ? { gone: t("c.fail.changed") } : null;
 }
 
 // ── what was ─────────────────────────────────────────────────────────

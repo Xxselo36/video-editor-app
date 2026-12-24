@@ -41,8 +41,8 @@ from fastapi import HTTPException
 
 from backend import (access, accounts, auth, billing, contract_deps,
                      contract_math, contracts, declarations, gone_accounts,
-                     identity, mail_texts, mailer, orders, plan_change,
-                     prefs)
+                     identity, lost_sign_ins, mail_texts, mailer, orders,
+                     plan_change, prefs)
 
 LANGS = ("de", "en")
 # How long a request works on it before it answers.
@@ -133,11 +133,31 @@ def _at_clerk(user_id: str) -> bool:
     return not auth.test_auth_enabled() or user_id.startswith("user_")
 
 
+def _clerk_can(user_id: str, by_owner: bool) -> bool:
+    """Can the sign-in go as well? Not while Clerk is silent, nor when it
+    isn't ours (the key of another instance): everything would go here, and
+    the sign-in stay there. Whoever deletes their own account has just used
+    it, so ours has it. One that the owner deletes may have lost it before
+    (lost_sign_ins.py)."""
+    if not _at_clerk(user_id):
+        return True
+    if by_owner:
+        return lost_sign_ins.gone(user_id) is not None
+    there = identity.known(user_id)
+    if there is False:
+        line = ("[accounts] a deletion hasn't begun: Clerk doesn't have an "
+                "account that is signed in. Is CLERK_SECRET_KEY another "
+                "instance's?")
+        print(line, flush=True)
+        logging.getLogger("backend.accounts").error(line)
+    return there is True
+
+
 # ── the deletion ─────────────────────────────────────────────────────
 
 
 def delete(user_id: str, *, end_plan: bool, unstarted: bool = False,
-           lang: str = "de") -> dict[str, Any]:
+           lang: str = "de", by_owner: bool = False) -> dict[str, Any]:
     """Delete an account now: {done, subscriptions, projects, uploads}, how
     much went. `done` False: the rest goes by itself (finish() after the
     answer, else the loop).
@@ -148,9 +168,10 @@ def delete(user_id: str, *, end_plan: bool, unstarted: bool = False,
     goes back: 409 as well if it has by now. 409
     not_deletable {reason: "owner"}; 502 bad_gateway (Stripe) or
     clerk_unavailable, and nothing has begun. `lang`: of the mail that says
-    that the plan has ended."""
+    that the plan has ended. `by_owner`: it isn't the account's own button."""
     if gone_accounts.get(user_id) is None:
-        _begin(user_id, end_plan, unstarted, lang if lang in LANGS else "de")
+        _begin(user_id, end_plan, unstarted, lang if lang in LANGS else "de",
+               by_owner)
     # From here on nobody is told that it didn't work, whatever happens.
     return _on(user_id, time.monotonic() + ANSWER_S)
 
@@ -163,7 +184,8 @@ def _to_ask(user_id: str, end_plan: bool, unstarted: bool
     return plan if plan and (not end_plan or plan["started"]) else None
 
 
-def _begin(user_id: str, end_plan: bool, unstarted: bool, lang: str) -> None:
+def _begin(user_id: str, end_plan: bool, unstarted: bool, lang: str,
+           by_owner: bool) -> None:
     """Every refusal, then the row that says that the account goes."""
     if access.is_owner_id(user_id):
         raise contract_deps.refuse(409, "not_deletable", reason="owner")
@@ -176,20 +198,31 @@ def _begin(user_id: str, end_plan: bool, unstarted: bool, lang: str) -> None:
     plan = _to_ask(user_id, end_plan, unstarted)
     if plan is not None:
         raise contract_deps.refuse(409, "plan_running", **plan)
-    if _at_clerk(user_id) and identity.known(user_id) is None:
-        # Also with a wrong key: the plan would end for nothing.
+    if not _clerk_can(user_id, by_owner):
         raise contract_deps.refuse(502, "clerk_unavailable")
     now = time.time()
     gone_accounts.begin(user_id, now, next_at=now + _FIRST_LOOK_S,
                         **_to_confirm(user_id, lang))
     plan = _to_ask(user_id, end_plan, unstarted)
-    if plan is not None:
+    if plan is not None and gone_accounts.forget(
+            user_id, unless=lambda conn: _goes_back(conn, user_id)):
         # Paid in this second, or started. Whoever stores a payment asks for
         # the row after the contract is there (orders._paid), we the other
         # way round: one of us sees the other. (From here on none starts:
         # orders.unlock.)
-        gone_accounts.forget(user_id)
         raise contract_deps.refuse(409, "plan_running", **plan)
+
+
+def _goes_back(conn: Any, user_id: str) -> bool:
+    """Have we both seen the other, and was the payment faster? Then all of
+    it goes back (orders._money_back), there won't be a plan to ask about,
+    and the account goes on going. Under the account's lock: a payment that
+    is slower finds that the deletion was refused, and is good."""
+    contract = contracts.contract_of(user_id, conn)
+    if contract is None:
+        return True
+    order = contracts.order_get(contract["order_id"], conn)
+    return order is not None and order["state"] == "closed"
 
 
 def _to_confirm(user_id: str, lang: str) -> dict[str, Any]:
@@ -302,7 +335,8 @@ class _Steps:
                     order_id=order["id"]))
             except mailer.MailRefused as e:
                 mailer._error(f"account_deleted can't be sent ({e})")
-        contracts.case_settled("sign_in_gone", sub_id)
+        if contract is not None:
+            lost_sign_ins.settled(contract)
         gone_accounts.note(self.user_id, contract=None, to=None, lang=None,
                            withdraw=None)
 
@@ -315,12 +349,12 @@ class _Steps:
 
     def off_the_beta_list(self) -> None:
         """The rows this account signed in with, and the one of its address
-        unless another account uses it (two spellings of one Gmail mailbox).
-        Deleted, not only marked as removed: they hold the address. Once the
-        account is gone only what still names it: the owner may have let the
-        address in again, for another account."""
-        user = accounts.get_user(self.user_id) or {}
-        key = identity.normalize_email(user.get("email"))
+        unless another account uses it (two spellings of one Gmail mailbox),
+        or nobody has confirmed it: then it can be somebody else's, whose
+        approval it is. Deleted, not only marked as removed: they hold the
+        address. Once the account is gone only what still names it: the
+        owner may have let the address in again, for another account."""
+        key = identity.cached(self.user_id).email_norm
         rows = [b["email_norm"] for b in accounts.beta_list()
                 if b["user_id"] == self.user_id or (
                     key is not None and b["email_norm"] == key and (

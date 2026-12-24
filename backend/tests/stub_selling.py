@@ -273,6 +273,8 @@ class Selling:
             mailer._look_at_key(time.time())
         self.clerk_down = plan["clerk"].get("down", self.clerk_down)
         self.clerk_keeps = plan["clerk"].get("keeps", self.clerk_keeps)
+        if plan["clerk"].get("back"):
+            self.clerk_gone.clear()
         billing._price_cache.clear()
         if customers or cases:
             # What an account and an address may do in an hour is the

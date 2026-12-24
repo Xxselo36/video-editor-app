@@ -126,6 +126,7 @@
     "same_plan",
     "server_error",
     "service_unavailable",
+    "sign_in_back",
     "span_limit",
     "storage_error",
     "storage_unavailable",

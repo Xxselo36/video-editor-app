@@ -81,6 +81,17 @@ def test_an_export_with_a_sign_the_style_lacks_goes_through(client, project, lan
     assert out["has_output"]
 
 
+@pytest.mark.parametrize("word", ["it\x92s", "\x93ja\x94", "das\x85", "\x96", "\x85",
+                                  "a\x07b", "a\x7f\x80b"], ids=ascii)
+def test_a_character_nobody_sees_stops_no_export(client, project, word):
+    """Pasted from an old Windows subtitle file: U+0092 where the apostrophe
+    was. The message named it, and nobody could see what."""
+    text = ["Heute", word, "gut"]
+    out = export(client, project("de", "Heute ist gut"), text)
+    assert (out["status"], out["error_code"], out["error"]) == ("done", None, None)
+    assert out["has_output"]
+
+
 @pytest.mark.parametrize("lang, text", [
     ("th", "สวัสดี ทุกคน"), ("ka", "გამარჯობა ყველას"), ("ta", "வணக்கம் நண்பர்களே"),
 ])

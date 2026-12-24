@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import threading
 import time
 import urllib.error
 
@@ -13,7 +14,7 @@ import pytest
 
 from backend import (account_deletion, accounts, billing, contract_loop,
                      contracts, gone_accounts, identity, main as M, mailer,
-                     plan_change, prefs, storage)
+                     orders, plan_change, prefs, storage)
 from backend.auth import User, media_token, upload_prefix
 from backend.jobs import store
 from conftest import _reset_phase2_modules, add_sub, clerk_error
@@ -25,7 +26,10 @@ ADMIN = {"X-Admin-Token": "admin-token"}
 
 NO_ANSWER = [clerk_error(401), clerk_error(403), clerk_error(429),
              clerk_error(500), TimeoutError("timed out"),
-             urllib.error.URLError("connection refused"), b"<html>", b"[]"]
+             urllib.error.URLError("connection refused"), b"<html>", b"[]",
+             # nothing about this account; and no word of Clerk's at all
+             clerk_error(400), clerk_error(404, b"<html>not here"),
+             clerk_error(404, b"[]"), clerk_error(404, b"{}")]
 
 
 @pytest.fixture
@@ -300,6 +304,43 @@ def test_nothing_begins_while_clerk_is_out(client, whole, go, fake_clerk,
     fake_clerk.says.clear()
     assert go(end_plan=True).json() == {"done": True}
     assert whole() == (False, "canceled")
+
+
+def nobody_here(monkeypatch):
+    """CLERK_SECRET_KEY is the one of another Clerk instance: it answers,
+    and has none of our accounts."""
+    def send(req, timeout):
+        raise clerk_error(404)
+    monkeypatch.setattr(identity, "_send", send)
+
+
+def test_nothing_begins_with_the_key_of_another_clerk(
+        client, whole, go, owner_deletes, owner_email, fake_clerk, bearer,
+        monkeypatch, capsys, caplog):
+    """Whoever deletes their account is signed in, so ours has it. And for
+    the owner's button it doesn't count that this one misses the account
+    when it misses the owner's as well. Everything would go here, and the
+    sign-in stay there."""
+    accounts.set_identity("user_owner", owner_email, True)
+    with monkeypatch.context() as wrong:
+        nobody_here(wrong)
+        for delete in (lambda: go(end_plan=True), owner_deletes):
+            assert refusal(delete()) == (502, "clerk_unavailable", {})
+            assert whole() == (True, "active")
+            assert gone_accounts.get("user_a") is None
+    # The owner can find out why, and hears of it when it is somebody else
+    # who can't delete their account.
+    said = capsys.readouterr().out
+    assert said.count("CLERK_SECRET_KEY another instance's?") == 2
+    assert "user_" not in said and "@" not in said
+    [heard] = [r.getMessage() for r in caplog.records
+               if r.levelno >= logging.ERROR]
+    assert heard == ("[accounts] a deletion hasn't begun: Clerk doesn't have "
+                     "an account that is signed in. Is CLERK_SECRET_KEY "
+                     "another instance's?")
+    assert client.get("/me", headers=bearer()).status_code == 200
+    assert go(end_plan=True).json() == {"done": True}
+    assert whole() == (False, "canceled") and fake_clerk.gone == {"user_a"}
 
 
 def test_nothing_begins_without_a_key_for_clerk(whole, go, monkeypatch):
@@ -786,6 +827,65 @@ def test_paid_right_after_it_began(client, shop, api, click, go, fake_clerk,
     assert contracts.cases() == []
 
 
+@pytest.mark.parametrize("stops_at, ends", [
+    # Stripe's event has seen that the account goes, and nothing more yet.
+    ((orders, "_money_back"), "plan"),
+    # The same, and then the order is cancelled in another tab.
+    ((orders, "_money_back"), "cancelled"),
+    # That the money goes back is written down, the subscription still runs.
+    ((billing, "end_now"), "money")])
+def test_a_deletion_and_a_payment_see_each_other(
+        client, shop, api, click, go, bearer, loop, monkeypatch, stops_at,
+        ends):
+    """The payment comes in right after the deletion has begun, and the
+    deletion looks at it while its event is at work. One of them gives way,
+    never both: they have their plan, or the account goes with all of the
+    money. Not a refused deletion ("you have a plan") whose plan is taken
+    away a moment later."""
+    click()
+    where, name = stops_at
+    begin, real = gone_accounts.begin, getattr(where, name)
+    there, on = threading.Event(), threading.Event()
+    event = threading.Thread(target=lambda: deliver(client, api))
+
+    def _stops(*args, **kwargs):
+        if not there.is_set():          # (the event is the first)
+            there.set()
+            assert on.wait(20)
+        return real(*args, **kwargs)
+
+    def _begin(*args, **fields):
+        row = begin(*args, **fields)
+        api.pay()
+        event.start()
+        assert there.wait(20)
+        return row
+    monkeypatch.setattr(gone_accounts, "begin", _begin)
+    monkeypatch.setattr(where, name, _stops)
+    r = go()
+    if ends == "cancelled":
+        [o] = contracts.orders_of("user_a")
+        contracts.order_move(o["id"], "open", "closed",
+                             end_reason="cancelled", next_at=time.time())
+    on.set()
+    event.join(20)
+    loop(5)
+    [sub] = api.subs.values()
+    back = [x["amount"] for x in api.refunds.values()]
+    if ends != "money":
+        assert refusal(r)[:2] == (409, "plan_running")
+        assert gone_accounts.get("user_a") is None
+        me = client.get("/me", headers=bearer()).json()
+        assert (me["plan"], sub["status"], back) == (
+            ("pro", "active", []) if ends == "plan" else
+            (None, "canceled", [2999]))
+    else:
+        assert r.status_code == 200, r.text
+        assert (sub["status"], back) == ("canceled", [2999])
+        assert accounts.get_user("user_a") is None
+    assert contracts.cases() == []
+
+
 def test_a_payment_that_comes_after_the_deletion(client, shop, api, click):
     click()
     [o] = contracts.orders_of("user_a")
@@ -934,6 +1034,30 @@ def test_which_addresses_leave_the_beta_list(shop, owner_deletes, beta_add,
     assert accounts.beta_get("carlax@gmail.com") is None
 
 
+@pytest.mark.parametrize("approved", ["waits", "of another account"])
+def test_an_address_nobody_confirmed_takes_no_approval_along(
+        client, auth_on, gate, beta_add, go, fake_clerk, bearer, clock,
+        approved):
+    """An account with somebody else's address, which it never confirmed: it
+    had nothing of the approval, so it takes nothing of it along. What it
+    did sign in with goes."""
+    gate("on")
+    beta_add("mia@example.com", **({} if approved == "waits" else {
+        "activated_at": clock.now, "user_id": "user_gone"}))
+    beta_add("lena@example.com", activated_at=clock.now, user_id="user_a")
+    fake_clerk.set("user_a", "mia@example.com", False)
+    me = client.get("/me", headers=bearer()).json()
+    assert (me["user"]["email"], me["access"]["can_process"]) == (
+        "mia@example.com", False)
+    assert go().json() == {"done": True}
+    assert accounts.beta_get("lena@example.com") is None
+    # Mia signs in for the first time.
+    assert accounts.beta_get("mia@example.com") is not None
+    fake_clerk.set("user_mia", "mia@example.com")
+    assert client.get("/me", headers=bearer("user_mia")).json()["access"][
+        "can_process"] is True
+
+
 # ── the owner's button ───────────────────────────────────────────────
 
 
@@ -989,9 +1113,14 @@ def test_the_sign_in_goes_before_the_data(whole, owner_deletes, fake_clerk):
 
 
 def test_an_account_somebody_deleted_at_clerk(whole, owner_deletes,
-                                              fake_clerk):
+                                              fake_clerk, owner_email):
+    """It is gone there when Clerk says so itself, and it is our Clerk: it
+    has the owner's account."""
+    accounts.set_identity("user_owner", owner_email, True)
     fake_clerk.gone.add("user_a")
     assert owner_deletes().json()["done"] is True and whole()[0] is False
+    assert fake_clerk.asked == [("GET", "user_a"), ("GET", "user_owner"),
+                                ("DELETE", "user_a")]
 
 
 def test_an_account_of_the_test_sign_in(client, shop, go, fake_clerk,

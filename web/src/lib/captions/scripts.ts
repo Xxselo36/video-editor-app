@@ -11,8 +11,10 @@
  *              counts as latin. "wide": Latin, Cyrillic or Greek with
  *              letters no style's font has; the whole caption is drawn in
  *              lastFont, by the styles that keep their look in a plain
- *              sans (their cjk column). "rtl", "none": no captions
- *              (right-to-left scripts, and scripts no font of ours has).
+ *              sans (their cjk column). By language on purpose, not by text:
+ *              else one corrected word would change a whole video's look.
+ *              "rtl", "none": no captions (right-to-left scripts, and
+ *              scripts no font of ours has).
  *   presets    per script native (the preset's own font), fallback (one of
  *              the same weight keeps the look) or unavailable (tile
  *              greyed, never picked for that script). gaps: languages of a

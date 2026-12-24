@@ -689,7 +689,10 @@ dem Cleo gerade arbeitet. Was für einen Tarif dabei gilt, steht unten
 bei „Verkauf und Verträge“.
 
 - **Clerk oder Stripe antwortet gerade nicht:** Das sagt die Seite, und es
-  ist noch nichts passiert. Später noch einmal.
+  ist noch nichts passiert. Später noch einmal. Bleibt es bei Clerk dabei,
+  prüf `CLERK_SECRET_KEY` auf Railway: Kennt der Schlüssel unsere Konten
+  nicht (er gehört zu einer anderen Clerk-Instanz), löschen wir nichts,
+  sonst bliebe dort die Anmeldung stehen.
 - **„Wird gelöscht“ steht am Konto:** Es ist schon gesperrt, und der Rest
   geht von selbst, auch nach einem Neustart. Nichts tun.
 - **Hängt es länger als eine Stunde,** kommt einmal am Tag eine Meldung
@@ -738,7 +741,7 @@ kann das Formular jeder.
 | Ein Abo ohne Bestellung (`order_lost`) | ein Abo bei Stripe, dessen Bestellung wir nicht kennen (zum Beispiel nach einem alten Backup) | Sicherung prüfen; sonst in Stripe kündigen und erstatten, dann „Schon erledigt“ |
 | Link hat … zurückgegeben (`foreign_refund`) | Link oder jemand im Stripe-Dashboard hat einen Teil erstattet, oder einen früheren Monat ganz. Der Vertrag läuft weiter | „Weiterlaufen lassen“, oder „Vertrag beenden“ mit dem Geld für die Tage, die übrig sind |
 | Die Bank hat … zurückgeholt (`dispute_lost`) | die Bank hat eine Zahlung zurückgeholt, aber nicht die für den laufenden Monat | wie bei Link |
-| Ein Kunde kann sich nicht mehr anmelden (`sign_in_gone`) | jemand hat das Konto bei Clerk von Hand gelöscht. Der Tarif läuft weiter und wird abgebucht, und der Kunde kommt nicht mehr rein, um zu kündigen. Geprüft wird stündlich, gemeldet erst, wenn es zweimal hintereinander fehlt | „Vertrag beenden“ mit dem Geld für die Tage, die übrig sind, und der Person kurz schreiben. Dann unter „Nutzer“ „Konto löschen“, das nimmt auch Projekte und Videos mit. Konten nie bei Clerk löschen, immer mit diesem Knopf |
+| Ein Kunde kann sich nicht mehr anmelden (`sign_in_gone`) | jemand hat das Konto bei Clerk von Hand gelöscht. Der Tarif läuft weiter und wird abgebucht, und der Kunde kommt nicht mehr rein, um zu kündigen. Geprüft wird stündlich, gemeldet erst, wenn es zweimal hintereinander fehlt. Ist das Konto wieder da, geht die Zeile von selbst | „Vertrag beenden“ mit dem Geld für die Tage, die übrig sind, und der Person kurz schreiben. Der Knopf fragt Clerk vorher noch einmal und beendet nichts, wenn es das Konto doch gibt. Dann unter „Nutzer“ „Konto löschen“, das nimmt auch Projekte und Videos mit. Konten nie bei Clerk löschen, immer mit diesem Knopf |
 | Ein Konto mit Tarif wurde gestoppt (`guard_stopped`) | ein Kunde mit Tarif wurde von der Kostenbremse angehalten, oder von der Notbremse für alle | **Sofort schreiben** („E-Mail schreiben“), das versprechen die AGB: was aufgefallen ist, oder dass es an uns lag. Dann „Minuten geben“ und die Grenze anheben |
 | Tarif bei Link gewechselt (`outside_change`) | bei Link oder in Stripe gewechselt | der neue gilt schon, Vertragsmail ist raus. Steht da, dass der alte noch gilt (nicht bezahlt, oder ein Preis, den wir nicht kennen): in Stripe nachsehen |
 | Nach dem Ende abgebucht (`charged_after_end`) | nach dem Ende wurde noch ein Monat abgebucht | geht von selbst zurück, „Gesehen“ |

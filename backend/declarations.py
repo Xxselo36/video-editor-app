@@ -46,8 +46,8 @@ from datetime import date, datetime, timezone
 from typing import Any, Callable
 
 from backend import (accounts, billing, contract_deps, contract_math,
-                     contract_pdf, contracts, identity, mail_texts, mailer,
-                     refunds)
+                     contract_pdf, contracts, identity, lost_sign_ins,
+                     mail_texts, mailer, refunds)
 from backend.auth import User
 
 KINDS = ("cancel", "withdraw")
@@ -1465,7 +1465,8 @@ def act(case_id: str, action: str, body: dict[str, Any], by: str
         ) -> dict[str, Any]:
     """POST /admin/contracts/act: withdraw_now, end_now, undo_change,
     assign, retry, dismiss (design 16). `by`: the owner's account. The row
-    afterwards; 409 conflict when it was dealt with already. After a
+    afterwards; 409 conflict when it was dealt with already, sign_in_back
+    when there is nothing to end any more (_refuse_if_there). After a
     `retry` that fails again there still is an open row."""
     row = contracts.declaration_get(case_id)
     if (row is None or not row["needs"]
@@ -1602,6 +1603,8 @@ def _end_now(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
     if (row["numbers"] or {}).get("open_month"):
         _end_open(row, done)
         return
+    if row["needs"] == "sign_in_gone":
+        _refuse_if_there(row)
     order = contracts.order_get(row["order_id"])
     waited = row["needs"] == "not_unlocked"
     if waited and order is not None and order["kind"] != "new":
@@ -1655,6 +1658,19 @@ def _end_now(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
     from backend import orders
     accounts._tx(_do)
     apply(row["id"])
+
+
+def _refuse_if_there(row: dict[str, Any]) -> None:
+    """The row says that nobody can sign in to this account any more, as
+    Clerk said some time ago. Asked once more, because the plan ends for
+    good: is it there again, 409 sign_in_back, and the row is settled. 502
+    clerk_unavailable while Clerk doesn't say."""
+    gone = lost_sign_ins.gone(row["user_id"])
+    if gone is None:
+        raise contract_deps.refuse(502, "clerk_unavailable")
+    if not gone:
+        lost_sign_ins.back(row)
+        raise contract_deps.refuse(409, "sign_in_back")
 
 
 def _drop_change(row: dict[str, Any], order: dict[str, Any],

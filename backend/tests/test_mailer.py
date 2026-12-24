@@ -293,8 +293,62 @@ def test_a_refused_mail_is_not_repeated(shop):
     shop.mail.refuse = (422, "invalid_attachment")
     assert mailer.deliver(row["id"]) == "failed"
     kept = contracts.mail_get(row["id"])
-    assert kept["last_error"] == "422:invalid_attachment"
+    assert kept["last_error"] == "422:invalid_attachment; refused at try 1"
     assert [c["needs"] for c in contracts.cases()] == ["mail_failed"]
+
+
+@pytest.mark.parametrize("refusal", [
+    (422, "validation_error"), (403, "validation_error"),
+    (429, "monthly_quota_exceeded")], ids=str)
+def test_a_refusal_does_not_last_for_a_day(shop, clock, unlocked, refusal):
+    """The service keeps a key for 24 hours with what it answered, perhaps a
+    refusal too. Somebody has paid and the cause is mended: the next try, an
+    hour later, must be a request of its own."""
+    order = open_order(at=clock.now)
+    row = queue("contract", key="c", order_id=order["id"])
+    shop.mail.refuse = refusal
+    for _ in range(3):
+        mailer.run_due(clock.now, time.monotonic() + 5)
+        clock.forward(3600)
+    assert contracts.mail_get(row["id"])["state"] == "queued"
+    shop.mail.refuse = None
+    assert mailer.run_due(clock.now, time.monotonic() + 5) == 1
+    assert [o for o, _ in unlocked] == [order["id"]]
+    assert len(set(shop.mail.keys)) == 4 and len(shop.mail.sent) == 1
+
+
+def test_only_a_clear_no_makes_it_another_request(shop, clock):
+    """Refused, then tries whose answers get lost, whatever they were: the
+    service has the mail, so what follows carries the key it has it under,
+    also when the owner presses "send again"."""
+    order = open_order(at=clock.now)
+    row = queue("contract", key="c", order_id=order["id"])
+    shop.mail.refuse = (422, "validation_error")
+    assert mailer.deliver(row["id"]) == "queued"
+    shop.mail.refuse, shop.mail.lose_next = None, True
+    clock.forward(3600)
+    assert mailer.deliver(row["id"]) == "queued"
+    for silence in ("down", "offline"):
+        setattr(shop.mail, silence, True)
+        clock.forward(3600)
+        assert mailer.deliver(row["id"]) == "queued"
+        setattr(shop.mail, silence, False)
+    assert mailer.retry(row["id"]) == "accepted"
+    first, *others = shop.mail.keys
+    assert len(shop.mail.sent) == 1
+    assert len(others) == 4 and set(others) == {others[0]} != {first}
+
+
+def test_send_again_after_a_refusal(shop, clock):
+    """The owner's button, for a mail that was given up: once the cause is
+    mended it goes out."""
+    row = queue()
+    shop.mail.refuse = (422, "validation_error")
+    assert mailer.deliver(row["id"]) == "failed"
+    assert mailer.retry(row["id"]) == "failed"
+    shop.mail.refuse = None
+    assert mailer.retry(row["id"]) == "accepted"
+    assert len(set(shop.mail.keys)) == 3 and contracts.cases() == []
 
 
 def test_a_wrong_key_is_our_fault_not_the_mails(shop, clock, caplog):

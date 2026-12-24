@@ -97,6 +97,19 @@ describe("caption layer (node/layer.ts)", { timeout: 30_000 }, () => {
     expect(missingGlyphs(he.plan.fonts)).toEqual({ chars: ["ש", "ל", "ו", "ם"], fonts: [] });
   });
 
+  it("draws a control character as what it meant, or not at all", async () => {
+    const drawn = async (text: string) => {
+      const words = text.split(" ").map((t, i) => ({ id: `w${i}`, text: t, start: i * 0.3, end: i * 0.3 + 0.28 }));
+      const prep = await prepare(base({ words, lang: "de" }), deps);
+      expect(missingGlyphs(prep.plan.fonts)).toBeNull();
+      return { layout: prep.plan.layout, stripped: prep.plan.stripped, band: Buffer.from(bandAt(prep, deps, 0.5)!) };
+    };
+    const [plain, pasted] = [await drawn("Das it’s – gut"), await drawn("Das it\x92s \x96 gut\x85")];
+    expect(pasted.layout).toEqual(plain.layout);
+    expect(pasted.band.equals(plain.band)).toBe(true);
+    expect(pasted.stripped).toBe(0); // (counted are the emoji somebody misses)
+  });
+
   it("honours the band it is given (render mode)", async () => {
     const prep = await prepare(base({ band: { top: 600, height: 200 }, frames: 3 }), deps);
     const lens: number[] = [];

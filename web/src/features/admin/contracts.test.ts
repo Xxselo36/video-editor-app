@@ -98,6 +98,11 @@ describe("the server's words", () => {
     expect(strings(/^SALE_HINTS = \(([\s\S]*?)\)$/m.exec(source("orders.py"))?.[1])).toEqual([...SALE_HINTS]);
   });
 
+  it("why nothing was ended for a customer who can sign in again", () => {
+    expect(python).toContain('refuse(409, "sign_in_back")');
+    expect(python).toContain('refuse(502, "clerk_unavailable")');
+  });
+
   it("every button", () => {
     expect(strings(/^_ACT = \{([\s\S]*?)\}$/m.exec(python)?.[1]).sort()).toEqual([...CASE_ACTIONS].sort());
   });
