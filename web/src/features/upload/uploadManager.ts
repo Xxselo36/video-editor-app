@@ -289,8 +289,9 @@ export async function startUpload(
   onCard?.(tempId);
   // What "Try again" needs, the start screen's part included (its tile's
   // "Try again" goes on with it: same gate, same callbacks).
-  const retry = (release?: () => void): Retry => ({
+  const retry = (release?: () => void, gone = false): Retry => ({
     file,
+    ...(gone ? { gone } : {}),
     settings,
     preset,
     ...(source ? { source } : {}),
@@ -360,11 +361,11 @@ export async function startUpload(
       recordUploadStored(id);
       emit();
     },
-    onFailed: (unhold) => {
+    onFailed: (unhold, gone) => {
       failed = true;
       kept = keeps();
       if (!kept) unhold();
-      retries.set(tempId, retry(kept ? () => (unhold(), unlock()) : undefined));
+      retries.set(tempId, retry(kept ? () => (unhold(), unlock()) : undefined, gone));
     },
     onProgress: (id, pct, resuming, bytes) => {
       if (bytes) noteBytes(id, bytes);
@@ -383,6 +384,12 @@ export async function startUpload(
         else controllers.delete(id);
       }
       live.set(id, { ...cur, paused });
+      emit();
+    },
+    onSlowRead: (id, slowRead) => {
+      const cur = live.get(id);
+      if (!cur || Boolean(cur.slowRead) === slowRead) return;
+      live.set(id, { ...cur, slowRead });
       emit();
     },
     onEnd: (id) => {

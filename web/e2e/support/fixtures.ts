@@ -50,7 +50,9 @@ export type SeedOptions = {
    *  on: has_proxy true; probe: has_proxy not reported, proxy plays;
    *  probe-none: not reported, proxy-video 404; real: the backend's own. */
   proxy?: "off" | "on" | "probe" | "probe-none" | "real";
-  render?: "ok" | "fail";
+  /** "characters": the export stops at a Hebrew word no caption font can
+   *  draw (error_code caption_characters). */
+  render?: "ok" | "fail" | "characters";
   render_seconds?: number;
   /** Seconds every /edit-segments waits before its preview rebuild. */
   slow_rebuild?: number;
@@ -66,6 +68,12 @@ export type SeedOptions = {
   /** Review seeds: the edit document's version (2: a project made before
    *  doc version 3, whose shipped presets keep their old rules). */
   doc_version?: number;
+  /** review_speech: the language heard in the video ("th": its doc has no captions). */
+  language?: string;
+  /** review_speech: notes on the recording (job.audio_warnings). */
+  warnings?: ("audio_quiet" | "audio_silent" | "audio_clipping" | "video_incomplete")[];
+  /** Review seeds: words of the doc that say something else, by their index. */
+  texts?: Record<number, string>;
   /** false: no first-frame poster (an analysis from before UT5). */
   poster?: boolean;
   /** false: a job from before the filmstrip (UX7b; made on request). */
@@ -485,7 +493,8 @@ export class Stub {
 
   /** A stub clip to upload: grid.mp4, speech.mp4, speech_land.mp4, long.webm,
    *  portrait.webm / landscape.webm (VP8: the browser can read their frame),
-   *  and ones POST /jobs refuses (audio.m4a, silent.mp4, short.mp4). */
+   *  and ones POST /jobs refuses (audio.m4a, silent.mp4, short.mp4, and
+   *  silent.webm, which the page can't refuse itself). */
   async media(
     name:
       | "grid.mp4"
@@ -496,6 +505,7 @@ export class Stub {
       | "landscape.webm"
       | "audio.m4a"
       | "silent.mp4"
+      | "silent.webm"
       | "short.mp4",
   ): Promise<Buffer> {
     const r = await this.api.get(`/_test/media/${name}`, { timeout: 240_000 });

@@ -9,7 +9,14 @@ import type { StartPart } from "./uploadState";
 
 const removed: string[] = [];
 const started: { name: string; opts: StartOpts | undefined }[] = [];
-vi.mock("./records", () => ({ removeUploadRecord: (id: string) => removed.push(id) }));
+const waiting: [string, boolean][] = [];
+vi.mock("./records", () => ({
+  removeUploadRecord: (id: string) => removed.push(id),
+  recordUploadWaiting: (id: string, on: boolean) => waiting.push([id, on]),
+}));
+/** The upload of these bytes that waits to be continued (null: none). */
+let stored: object | null = null;
+vi.mock("@/lib/uploadResume", () => ({ findRecord: async () => stored }));
 vi.mock("./uploadManager", () => ({
   startUpload: async (f: File, _s: unknown, _p: unknown, opts?: StartOpts) => void started.push({ name: f.name, opts }),
 }));
@@ -24,6 +31,8 @@ beforeEach(() => {
 afterEach(() => {
   removed.length = 0;
   started.length = 0;
+  waiting.length = 0;
+  stored = null;
 });
 
 /** A failed upload of this page, waiting for "Let's go", with a thumbnail
@@ -128,3 +137,39 @@ describe("retryUploadWith (after a reload)", () => {
   });
 });
 
+
+describe("the file can't be read any more (file_gone)", () => {
+  async function gone(id: string) {
+    const s = await failed(id, "blob:frame");
+    const release = vi.fn();
+    s.retries.set(id, { ...s.retries.get(id)!, gone: true, source: "any", release });
+    return { s, release };
+  }
+
+  it("nothing to try again with: its tile asks for the file", async () => {
+    await gone("upl-g");
+    const { canRetryInPlace, retryUpload } = await import("./uploadControls");
+    expect(canRetryInPlace("upl-g")).toBe(false);
+    expect(retryUpload("upl-g")).toBe(false);
+    expect(started).toEqual([]);
+    expect(removed).toEqual([]);
+  });
+
+  it("left to be picked again: its bytes are let go, and its record stays with the choices and the parts", async () => {
+    stored = { fp: "x" };
+    const { s, release } = await gone("upl-h");
+    const { leaveForRepick } = await import("./uploadControls");
+    expect(leaveForRepick("upl-h")).toBe("any");
+    expect(release).toHaveBeenCalledOnce();
+    expect([s.isAwaitingGo("upl-h"), waiting]).toEqual([false, [["upl-h", false]]]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(removed).toEqual([]);
+  });
+
+  it("nothing of it was stored: it goes, the pick starts anew", async () => {
+    await gone("upl-i");
+    const { leaveForRepick } = await import("./uploadControls");
+    leaveForRepick("upl-i");
+    await vi.waitFor(() => expect(removed).toEqual(["upl-i"]));
+  });
+});

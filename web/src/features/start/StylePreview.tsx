@@ -4,8 +4,8 @@
  * in the format it gets (Hochkant 9:16, Quer 16:9, Original its own),
  * the frame covering it. The caption engine draws the style on the whole
  * frame (captions-ui/snapshot); a new drawing fades in over the last.
- * "Ohne Untertitel": the frame alone. Decorative: the tiles are the
- * choice.
+ * "Ohne Untertitel", or a language that can't have any: the frame alone.
+ * Decorative: the tiles are the choice.
  */
 import { useEffect, useRef, type CSSProperties } from "react";
 import { drawCaptionSnapshot, sampleWords } from "@/features/captions-ui/snapshot";
@@ -13,7 +13,7 @@ import { loadEngine } from "@/features/landing/captions/engine";
 import { translate, useLang, useT } from "@/i18n";
 import { DOC_VERSION } from "@/lib/captions/presetIds";
 import { presetSupport } from "@/lib/captions/scripts";
-import { outputShape } from "./choices";
+import { captioned, outputShape } from "./choices";
 import { useStartView } from "./pendingStart";
 import s from "./start.module.css";
 
@@ -22,7 +22,8 @@ export function StylePreview({ frame }: { frame: HTMLImageElement | null }) {
   const lang = useLang();
   const { start } = useStartView();
   const { choices, probe } = start;
-  const { presetId, overrides } = choices.style;
+  const { overrides } = choices.style;
+  const presetId = captioned(choices) ? choices.style.presetId : "none";
   const shape = outputShape(choices, probe);
   const ratio = shape ? shape.width / shape.height : 9 / 16;
   const one = useRef<HTMLCanvasElement>(null);

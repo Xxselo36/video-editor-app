@@ -42,6 +42,7 @@ import {
   changeChoices,
   getPendingStart,
   goStart,
+  leaveStart,
   offerChoices,
   restoreStart,
   retryStart,
@@ -60,13 +61,17 @@ import { StyleScreen, TITLE_ID } from "./StyleScreen";
 import { endTip } from "./tipDue";
 import { usePreparing } from "./usePreparing";
 import { usePrefs } from "./usePrefs";
-import { originalTooBig, overLimitGb, pickedKind, useIsIOS, useVideoAccept } from "./videoPicker";
+import { originalTooBig, overLimitGb, pickedKind, resumeWithAny, useIsIOS, useVideoAccept } from "./videoPicker";
 import s from "./start.module.css";
 
 /** How long a pick waits for a cancelled upload of the same file to wind
  *  down (the stored parts discarded on the server; usually a second, at
  *  most about 10 s: lib/uploadResume ABORT_TIMEOUT_MS). */
 const CANCEL_WAIT_MS = 15_000;
+
+/** Reading the picked file takes this long: it is still on its way to this
+ *  device (iCloud, a network drive). */
+const SLOW_READ_MS = 10_000;
 
 /** A message in the UI language of the moment. */
 type Wording = (t: TFn, lang: string) => string;
@@ -94,8 +99,10 @@ export function StartScreen() {
   // "Video wird vorbereitet…": on iOS until the file or a cancel comes
   // (the pick watch speaks up after STALL_MS); elsewhere off after STALL_MS.
   const { preparing, slow, arm: armPreparing, done: donePreparing } = usePreparing(ios ? null : STALL_MS);
-  // The picked file is being checked (the pick-time check).
+  // The picked file is being checked (the pick-time check), and reading it
+  // takes long (SLOW_READ_MS: it is still in the cloud).
   const [checking, setChecking] = useState(false);
+  const [slowRead, setSlowRead] = useState(false);
   // What the pick has to say, worded at render (a language switch in the
   // header rewords it):
   // why the last "Pick anyway" file wasn't taken (not a video),
@@ -109,8 +116,11 @@ export function StartScreen() {
   const anyRef = useRef<HTMLInputElement>(null);
   const mounted = useRef(false);
   // A file is being checked: a second pick, drop or double tap meanwhile
-  // must not start a second upload (a second job, charged twice).
+  // must not start a second upload (a second job, charged twice). Once the
+  // check takes long another video may be picked: the latest pick counts
+  // (`turn`), and what comes of the one before is dropped.
   const busy = useRef(false);
+  const turn = useRef(0);
   // Where focus goes once the other screen is up.
   const focusNext = useRef<"title" | "drop" | null>(null);
   const live = config.caption_styles_live;
@@ -170,12 +180,24 @@ export function StartScreen() {
     };
   }, [screen]);
 
+  /** A new pick: what the check of the one before still finds is dropped. */
+  const nextTurn = () => {
+    setChecking(false);
+    setSlowRead(false);
+    return ++turn.current;
+  };
+
   /** Check `f` and start its upload: "Untertitel wählen" follows. `source`
    *  "any": from the unfiltered iOS input (kept with the upload: a resume
-   *  opens that input again). */
-  const take = async (f: File | null, source?: "any") => {
+   *  opens that input again). `several`: dropped with other videos. */
+  const take = async (f: File | null, { source, several }: { source?: "any"; several?: boolean } = {}) => {
     donePreparing();
     if (!f || busy.current || !mounted.current) return;
+    const mine = nextTurn();
+    /** Another pick took its place, or the screen is gone. */
+    const over = () => !mounted.current || turn.current !== mine;
+    // (The one before got through while the chooser was open for this one.)
+    if (getPendingStart()) cancelStart();
     // (A slow export that arrives after all: the hint goes.)
     watch.arrived();
     picked(f);
@@ -203,21 +225,38 @@ export function StartScreen() {
     }
     busy.current = true;
     setChecking(true);
+    let slow: ReturnType<typeof setTimeout> | undefined;
     try {
       // Given up a moment ago (X): a new upload waits until that one has
       // wound down; it would resume the parts being discarded. Still
       // going after a while (a slow connection): the card again, saying
       // why (picked again a moment later, it starts).
       if (isUploading(f) && !(await whenFree(f, CANCEL_WAIT_MS))) {
-        if (mounted.current) setRefusal(() => (tt: TFn) => tt("app.start.pickBusy"));
+        if (!over()) setRefusal(() => (tt: TFn) => tt("app.start.pickBusy"));
         return;
       }
-      if (!mounted.current) return;
+      if (over()) return;
+      // Its first byte doesn't come: the file is still on its way to this
+      // device, and the page says so. Any check that takes this long lets
+      // another pick take its place.
+      let here = false;
+      const arrived = () => (here = true);
+      f.slice(0, 1).arrayBuffer().then(arrived, arrived);
+      slow = setTimeout(() => {
+        if (over()) return;
+        busy.current = false;
+        setSlowRead(!here);
+      }, SLOW_READ_MS);
       const probe = await probeVideo(f);
-      if (!mounted.current) return;
+      if (over()) return;
+      // A photo under a video's name (its first bytes say so).
+      if (probe.photo) {
+        setRefusal(() => (tt: TFn) => tt("app.start.notVideo"));
+        return;
+      }
       const code = await loadUploadCode();
       const no = await code.precheckUpload(f, probe, me, billingOn);
-      if (!mounted.current) return;
+      if (over()) return;
       if (no) {
         if ("paywall" in no) setPaywall(no.paywall);
         else setRefusal(() => (tt: TFn) => describeError(no, tt, { v2: true }));
@@ -227,23 +266,23 @@ export function StartScreen() {
       // that start is the other tab's (Projects shows it), not a second
       // one of the same video.
       if (await code.uploadsElsewhere(f)) {
-        if (mounted.current) router.push("/app");
+        if (!over()) router.push("/app");
         return;
       }
-      if (!mounted.current) return;
+      if (over()) return;
       // One 720 px frame: the tiles, the preview and the Projects thumbnail.
       const frame = import("@/features/upload/grabFrame").then((m) => m.grabFrame(f, 6000, 720)).catch(() => null);
       // This video's upload stopped (a reload while it waited for "Los
       // geht's"): it continues with the choices it had (D3, D7).
       const stopped = await code.stoppedUploadOf(f).catch(() => null);
-      if (!mounted.current) {
+      if (over()) {
         void frame.then((url) => url && URL.revokeObjectURL(url));
         return;
       }
       const resumed = stopped && resumedChoices(stopped, live);
       const choices =
         resumed || initialChoices({ saved: prefs.saved, standard: prefs.captionStyle, lastStyle: prefs.lastStyle, live });
-      if (!beginStart(f, { source, probe, frame, choices, touched: Boolean(resumed) })) {
+      if (!beginStart(f, { source, probe, frame, choices, touched: Boolean(resumed), several })) {
         router.push("/app");
         return;
       }
@@ -252,13 +291,17 @@ export function StartScreen() {
     } catch {
       // The upload code didn't load: offline, or this build's chunk went
       // with a deploy (a reload fixes that).
-      if (mounted.current) {
+      if (!over()) {
         const why = { code: navigator.onLine === false ? "connection_lost" : "app_updated" };
         setRefusal(() => (tt: TFn) => describeError(why, tt, { v2: true }));
       }
     } finally {
-      busy.current = false;
-      if (mounted.current) setChecking(false);
+      clearTimeout(slow);
+      if (turn.current === mine) busy.current = false;
+      if (!over()) {
+        setChecking(false);
+        setSlowRead(false);
+      }
     }
   };
 
@@ -273,6 +316,7 @@ export function StartScreen() {
   const takeOriginalFile = (f: File | null) => {
     if (f && !busy.current && originalTooBig(f.size, limits.max_upload_bytes, { ios, original: true })) {
       donePreparing();
+      nextTurn();
       watch.arrived();
       picked(f);
       setPickError(null);
@@ -290,12 +334,13 @@ export function StartScreen() {
     const kind = pickedKind(f);
     if (kind !== "video") {
       donePreparing();
+      nextTurn();
       watch.closed();
       picked(f);
       setPickError(() => (tt: TFn) => tt(kind === "audio" ? "app.errors.noVideoTrack" : "app.start.notVideo"));
       return;
     }
-    void take(f, "any");
+    void take(f, { source: "any" });
   };
 
   // A video picked with "Anderes Video wählen" on a refused Projects tile
@@ -345,7 +390,13 @@ export function StartScreen() {
       armPreparing();
       anyRef.current?.click();
     },
-    drop: (f: File | null) => void take(f),
+    drop: (files: FileList | null) => {
+      // The first video, not the first file (a Live Photo's picture and
+      // film come together); the others don't go up, and that is said.
+      const all = [...(files ?? [])];
+      const videos = all.filter((f) => pickedKind(f) === "video");
+      void take(videos[0] ?? all[0] ?? null, { several: videos.length > 1 });
+    },
     go: () => {
       const cur = getPendingStart();
       if (!cur || cur.committed) return;
@@ -365,6 +416,14 @@ export function StartScreen() {
       cancelStart();
       if (!getPendingStart()) focusNext.current = "drop";
     },
+    repick: () => {
+      // (Within the tap: a browser opens the chooser only then. iOS: the
+      // one it came from, the other hands over different bytes.)
+      const source = leaveStart();
+      focusNext.current = "drop";
+      if (resumeWithAny(ios, source)) handlers.chooseAny(false);
+      else handlers.choose();
+    },
     retry: () => {
       // The button goes with the failure: focus starts over at the heading
       // (or, the File gone, at the card to pick it again).
@@ -380,11 +439,12 @@ export function StartScreen() {
     () => ({
       choose: () => latest.current.choose(),
       chooseAny: (fromHint) => latest.current.chooseAny(fromHint),
-      drop: (f) => latest.current.drop(f),
+      drop: (files) => latest.current.drop(files),
       setChoices: changeChoices,
       go: () => latest.current.go(),
       cancel: () => latest.current.cancel(),
       retry: () => latest.current.retry(),
+      repick: () => latest.current.repick(),
     }),
     [],
   );
@@ -403,6 +463,7 @@ export function StartScreen() {
     ios,
     preparing: preparing || checking,
     slow,
+    slowRead,
     stalled,
     missed,
     pickError: pickError?.(t, lang) ?? null,

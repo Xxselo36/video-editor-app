@@ -3,7 +3,7 @@
  * screen's X and "Try again", D2). Its own module: only screens with
  * those controls import it.
  */
-import { removeUploadRecord } from "./records";
+import { recordUploadWaiting, removeUploadRecord } from "./records";
 import type { SettingsSource } from "./settings";
 import { startUpload, type StartOpts } from "./uploadManager";
 import { controllers, live, retries, setAwaitingGo, setThumb, takeThumb } from "./uploadState";
@@ -20,9 +20,10 @@ export async function runsElsewhere(id: string): Promise<boolean> {
 }
 
 /** This page still has the File of the failed upload `id` ("Try again"
- *  goes at once; else the file is picked again). */
+ *  goes at once; else the file is picked again: also one that can't be
+ *  read any more). */
 export function canRetryInPlace(id: string): boolean {
-  return retries.has(id);
+  return retries.has(id) && !retries.get(id)!.gone;
 }
 
 /**
@@ -73,7 +74,7 @@ export async function cancelUpload(id: string): Promise<boolean> {
  *  (the caller asks for it). */
 export function retryUpload(id: string, opts?: StartOpts): boolean {
   const r = retries.get(id);
-  if (!r) return false;
+  if (!r || r.gone) return false;
   retries.delete(id);
   r.release?.();
   removeUploadRecord(id);
@@ -89,6 +90,28 @@ export function retryUpload(id: string, opts?: StartOpts): boolean {
   if (o.thumb) setThumb(id, null);
   void startUpload(r.file, r.settings, r.preset, { ...o, source: r.source, thumb });
   return true;
+}
+
+/**
+ * The start screen lets go of failed upload `id`, whose File can't be read
+ * any more, so that the same video picked again goes on with it: like an
+ * upload a reload stopped, its record stays (the choices, the tile) and so
+ * do the parts stored. One of which nothing was stored just goes. "any"
+ * when it was picked with the unfiltered iOS input: that one again.
+ */
+export function leaveForRepick(id: string): "any" | undefined {
+  const r = retries.get(id);
+  retries.delete(id);
+  r?.release?.();
+  setAwaitingGo(id, false);
+  recordUploadWaiting(id, false);
+  void import("@/lib/uploadResume")
+    .then((m) => (r ? m.findRecord(r.file) : null))
+    .catch(() => null)
+    .then((stored) => {
+      if (!stored) removeUploadRecord(id);
+    });
+  return r?.source;
 }
 
 /** "Try again" after a reload: the user picked `file` again (`source`

@@ -60,7 +60,7 @@ export const deLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.commands.q": "Muss ich die Befehle benutzen?",
   "site.faq.commands.a": "Nein. Auch ohne Befehle entfernt CleoCuts Pausen und Füllwörter und fügt Untertitel hinzu. Die Befehle helfen, wenn du mehrere Takes filmst. „Cleo start“ ist optional; ohne ihn fragt Cleo im Editor nach, bevor mehr als eine Minute rausfliegt. Sie sind für englische und deutsche Videos gemacht; in anderen Sprachen werden sie vielleicht noch nicht erkannt.",
   "site.faq.languages.q": "Welche Sprachen funktionieren?",
-  "site.faq.languages.a": "CleoCuts versteht 97 gesprochene Sprachen und erkennt deine von selbst. Untertitel funktionieren in den meisten Sprachen mit lateinischen oder kyrillischen Buchstaben sowie in Hindi, Chinesisch, Japanisch und Koreanisch. Arabische, hebräische, thailändische, griechische und einige andere Schriften werden noch nicht unterstützt.",
+  "site.faq.languages.a": "CleoCuts versteht 97 gesprochene Sprachen und erkennt deine von selbst. Untertitel gibt es für alle Sprachen mit lateinischen, kyrillischen oder griechischen Buchstaben sowie für Hindi, Chinesisch, Japanisch und Koreanisch. Videos auf Arabisch, Hebräisch, Thailändisch und in einigen anderen Schriften werden auch geschnitten und exportiert, nur noch ohne Untertitel.",
   "site.faq.price.q": "Was kostet das?",
   "site.faq.price.beta": "Nichts, solange die offene Beta läuft.",
   "site.faq.price.closedBeta": "CleoCuts ist gerade eine geschlossene Beta, Tarife zum Kaufen gibt es noch nicht. Hochladen geht nur mit einer freigeschalteten E\u2011Mail-Adresse.",

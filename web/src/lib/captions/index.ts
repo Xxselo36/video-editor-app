@@ -15,7 +15,8 @@
 export type * from "./types";
 export { ANIM_STEPS, activeIndex, buildPages, drawCaptions, frameState, hitTest, layoutPage, pageIndexAt } from "./engine";
 export type { DrawResult, FrameState } from "./engine";
-export { ADJUST_MAX_WIDTH, FONT_KEEP, FONT_SLOT_ALLOW, caseText, geometry, layoutJSON, segmentChunk } from "./layout";
+export { caseText } from "./case";
+export { ADJUST_MAX_WIDTH, FONT_KEEP, FONT_SLOT_ALLOW, geometry, layoutJSON, segmentChunk } from "./layout";
 export { adjustedIds, captionIdOf, effectiveAdjust, normAdjust, resetAdjust, setCaptionAdjust, setStyleAdjust } from "./adjust";
 export { CaptionRenderer, browserSurface } from "./cache";
 export { FONT_OVERFLOW, ringBounds, slotBox } from "./draw";

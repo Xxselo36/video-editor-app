@@ -215,7 +215,8 @@ def test_a_broken_setup_renders_v1(monkeypatch):
 
 
 def test_style_precedence():
-    j = types.SimpleNamespace
+    def j(**kw):
+        return types.SimpleNamespace(**{"language": "en", **kw})
     doc = _doc(style={"presetId": "karaoke", "overrides": {"y": 0.6}})
     # a style picked for this job (PATCH /jobs) or an editor-saved doc
     assert C.style_for(j(doc=doc, doc_rev=0, settings={"caption_style": "karaoke",
@@ -801,3 +802,36 @@ def test_an_old_doc_in_a_newly_gapped_pair_previews_and_exports_v1(monkeypatch, 
     ok = _job(language="de", settings={"caption_style": pid},
               doc=_doc({"presetId": pid, "overrides": {}}, lang="de"))
     assert C.decide(ok) == ("v2", f"v2:{pid}") and C.editor_engine(ok) == "v2"
+
+
+# ── every language we offer can be exported ──────────────────────────
+
+
+@pytest.mark.parametrize("pinned", [None, "v2"])
+def test_a_script_no_font_has_is_exported_without_captions(monkeypatch, pinned):
+    """Thai, Georgian …: before, such a project got a style like any other,
+    and every export stopped at its first word (which had pinned it to v2).
+    Whatever style is stored, the export has no captions, and the editor
+    shows none either; never v1, which burns boxes."""
+    monkeypatch.setenv("CLEO_CAPTION_ENGINE", "v2")
+    for lang in ("th", "ka", "ta", "my"):
+        job = _job(language=lang, caption_engine=pinned,
+                   settings={"caption_style": "clipper", "caption_preset": "clean"},
+                   doc=_doc({"presetId": "clipper", "overrides": {"y": 0.6}}, lang=lang))
+        assert C.style_for(job) == {"presetId": "none", "overrides": {}}
+        assert C.decide(job)[0] == "v2" and C.editor_engine(job) == "v2"
+        spec = C.prepare_render(store, job.id, job, UNITS)
+        assert spec["style"]["presetId"] == "none"
+
+
+@pytest.mark.parametrize("pinned", [None, "v2"])
+def test_a_wide_alphabet_is_drawn_by_v2_in_any_style(monkeypatch, pinned):
+    """Greek, Azeri …: the last resort's face draws every style, also one
+    that isn't offered for them and was picked before they had a face."""
+    monkeypatch.setenv("CLEO_CAPTION_ENGINE", "v2")
+    for lang in ("el", "az", "kk"):
+        for pid in ("clipper", "power"):
+            job = _job(language=lang, caption_engine=pinned, settings={"caption_style": pid},
+                       doc=_doc({"presetId": pid, "overrides": {}}, lang=lang))
+            assert C.decide(job)[0] == "v2" and C.editor_engine(job) == "v2"
+            assert C.style_for(job)["presetId"] == pid

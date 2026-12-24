@@ -60,7 +60,7 @@ export const frLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.commands.q": "Est-ce que je dois utiliser les commandes ?",
   "site.faq.commands.a": "Non. Sans commandes, CleoCuts retire quand même les pauses et les mots de remplissage, et ajoute des sous-titres. Les commandes sont utiles quand tu filmes plusieurs prises. La commande « Cleo start » est facultative ; sans elle, Cleo te demande dans l'éditeur avant de couper plus d'une minute. Elles sont conçues pour les vidéos en anglais et en allemand ; dans d'autres langues, elles ne sont peut-être pas encore reconnues.",
   "site.faq.languages.q": "Quelles langues sont prises en charge ?",
-  "site.faq.languages.a": "CleoCuts comprend 97 langues parlées et détecte automatiquement la tienne. Les sous-titres fonctionnent dans la plupart des langues qui utilisent l'alphabet latin ou cyrillique, ainsi qu'en hindi, en chinois, en japonais et en coréen. Les écritures arabe, hébraïque, thaïe, grecque et quelques autres ne sont pas encore prises en charge.",
+  "site.faq.languages.a": "CleoCuts comprend 97 langues parlées et détecte automatiquement la tienne. Les sous-titres fonctionnent dans toutes les langues qui utilisent l'alphabet latin, cyrillique ou grec, ainsi qu'en hindi, en chinois, en japonais et en coréen. Les vidéos en arabe, en hébreu, en thaï et dans quelques autres écritures sont aussi coupées et exportées, mais sans sous-titres pour l'instant.",
   "site.faq.price.q": "Combien ça coûte ?",
   "site.faq.price.beta": "Rien pendant la bêta ouverte.",
   "site.faq.price.closedBeta": "CleoCuts est en bêta fermée pour le moment et aucune offre n’est encore en vente. Pour importer des vidéos, il faut une adresse e\u2011mail approuvée.",

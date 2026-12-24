@@ -20,8 +20,12 @@ export type CaptionWord = {
   breakBefore?: boolean;
 };
 
-/** Writing systems the engine and the font set know about. */
-export type Script = "latin" | "cyrillic" | "devanagari" | "cjk" | "rtl";
+/**
+ * Writing systems the engine and the font set know about. "wide": Latin,
+ * Cyrillic or Greek letters no style's own font has, drawn in the last
+ * resort's (fonts.ts). "rtl" and "none": no captions in it.
+ */
+export type Script = "latin" | "cyrillic" | "devanagari" | "cjk" | "rtl" | "wide" | "none";
 
 export type Aspect = "9:16" | "16:9" | "original";
 
@@ -124,7 +128,7 @@ export type CaptionStyle = {
     /** Font id from fonts.json (e.g. "montserrat-900"). */
     id: string;
     size: number;
-    /** "upper" capitals, "lower" lower case (scripts.ts lowerText), "none" as transcribed. */
+    /** "upper" capitals, "lower" lower case (case.ts), "none" as transcribed. */
     case: "none" | "upper" | "lower";
     lineHeight: number;
     /**

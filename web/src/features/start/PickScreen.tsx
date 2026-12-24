@@ -26,6 +26,7 @@ import { Button, buttonClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { PHRASES } from "@/components/ui/phrases";
+import { Sentences } from "@/components/ui/Sentences";
 import { useResumableUploads } from "@/features/upload/useResumable";
 import { useLang, useT } from "@/i18n";
 import { fmtMinutes } from "@/lib/account";
@@ -71,6 +72,9 @@ export type PickStatus = {
   preparing: boolean;
   /** Preparing for a while already. */
   slow: boolean;
+  /** The picked file lets wait: it is still in the cloud. Another video can
+   *  be picked meanwhile. */
+  slowRead: boolean;
   /** iOS: no word for a long while ("Immer noch nichts?"). */
   stalled: boolean;
   /** iOS gave up on the video. */
@@ -205,7 +209,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
           e.preventDefault();
           dragDepth.current = 0;
           setOver(false);
-          drop(e.dataTransfer.files?.[0] ?? null);
+          drop(e.dataTransfer.files);
         }}
       >
         <button
@@ -267,10 +271,16 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
                 <p className={s.preparing} data-testid="start-preparing">
                   {t("app.start.preparing")}
                 </p>
-                {status.slow && (
-                  <p className={s.note} data-testid="start-preparing-slow">
-                    {t("app.start.preparingSlow")}
+                {status.slowRead ? (
+                  <p className={s.note} data-testid="start-slow-read">
+                    <Sentences parts={[t("app.start.fileLoading"), t("app.start.fileLoadingOther")]} />
                   </p>
+                ) : (
+                  status.slow && (
+                    <p className={s.note} data-testid="start-preparing-slow">
+                      {t("app.start.preparingSlow")}
+                    </p>
+                  )
                 )}
                 {ios && (
                   <p className={s.note} data-testid="start-ios-hint">

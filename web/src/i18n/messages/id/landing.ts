@@ -60,7 +60,7 @@ export const idLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.commands.q": "Apakah aku harus pakai perintahnya?",
   "site.faq.commands.a": "Tidak. Tanpa perintah pun, CleoCuts tetap menghapus jeda dan kata pengisi serta menambahkan teks. Perintahnya membantu kalau kamu merekam beberapa take. “Cleo start” itu opsional; tanpanya, Cleo bertanya dulu di editor sebelum memotong lebih dari satu menit. Perintah ini dibuat untuk video berbahasa Inggris dan Jerman; dalam bahasa lain, perintahnya mungkin belum dikenali.",
   "site.faq.languages.q": "Bahasa apa saja yang didukung?",
-  "site.faq.languages.a": "CleoCuts memahami 97 bahasa lisan dan mengenali bahasamu secara otomatis. Teks bisa dipakai untuk sebagian besar bahasa beraksara Latin atau Kiril, serta bahasa Hindi, Mandarin, Jepang, dan Korea. Aksara Arab, Ibrani, Thai, Yunani, dan beberapa aksara lain belum didukung.",
+  "site.faq.languages.a": "CleoCuts memahami 97 bahasa lisan dan mengenali bahasamu secara otomatis. Teks bisa dipakai untuk semua bahasa beraksara Latin, Kiril, atau Yunani, serta bahasa Hindi, Mandarin, Jepang, dan Korea. Video berbahasa Arab, Ibrani, Thai, dan beberapa bahasa dengan aksara lain juga dipotong dan diekspor, hanya saja untuk saat ini tanpa teks.",
   "site.faq.price.q": "Berapa biayanya?",
   "site.faq.price.beta": "Gratis selama beta terbuka.",
   "site.faq.price.closedBeta": "CleoCuts saat ini masih beta tertutup dan belum ada paket yang bisa dibeli. Kamu hanya bisa mengunggah video dengan alamat email yang disetujui.",

@@ -302,6 +302,28 @@ def test_render_r2_missing_mezz_ends_the_render_at_once(client, modal_r2,
     assert "RENDER UNAVAILABLE" not in out
 
 
+def test_render_r2_a_character_no_font_has_ends_the_render_at_once(
+        client, modal_r2, capsys):
+    """The caption layer on Modal knows no way to draw a word: the next
+    container has the same fonts. One spawn, no "render service
+    unavailable", and the project says which characters — no log does."""
+    from backend.captions_v2 import CaptionCharactersError
+    modal_r2.plan[:] = [CaptionCharactersError(
+        "caption layer plan failed (exit 4): uncovered characters: 2 "
+        "(scripts: rtl); fonts not loaded: -", "של"), "ok"]
+    job = _review_job()
+    assert client.post(f"/jobs/{job.id}/render",
+                       json={"subtitles": SUBS}).status_code == 200
+    assert _settled(job.id, "awaiting_review")
+    out = client.get(f"/jobs/{job.id}").json()
+    assert (out["error_code"], out["error_params"]) == (
+        "caption_characters", {"chars": "של"})
+    assert modal_r2.plan == ["ok"] and len(modal_r2.spawns) == 1
+    log = capsys.readouterr().out
+    assert "not retried" in log and "RENDER UNAVAILABLE" not in log
+    assert not set("של") & set(log)
+
+
 class _AtSpawn(dict):
     """spawn() raises: Modal doesn't take the call."""
 

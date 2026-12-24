@@ -21,7 +21,9 @@ Outputs (committed; the --check mode keeps them honest in CI):
       shaping; so are all subsets of a font laid out with HarfBuzz
       widths (Font.shaped: Pacifico). A "vietnamese" subset for every font that has all of
       Vietnamese's letters: only the letters the latin subset lacks (and
-      the tone marks), loaded only for a caption that has them.
+      the tone marks), loaded only for a caption that has them. And the
+      last resort (Font.last): "letters" and "signs", what no other face
+      has (CO₂, ≥, √, Greek, ə), loaded only for a text that needs it.
   web/src/lib/captions/fonts.json   manifest (families, files, unicode
       ranges, hashes, unitsPerEm, ascender, descender, capHeight, xHeight)
       and per font the name of its metric file.
@@ -61,7 +63,8 @@ description and URL). A font whose name is a Reserved Font Name of its OFL
 id, files and CSS families don't carry the name either.
 
 Budgets (review C17): the default style's font (Power: Montserrat Black,
-latin subset) <= 60 KB; the latin subsets of all preset fonts <= 600 KB.
+latin subset) <= 60 KB; the latin subsets of all preset fonts <= 600 KB;
+the last resort, both files, <= 90 KB.
 
 Requirements: scripts/requirements-caption-fonts.txt (pinned: the woff2
 bytes depend on the fontTools and Brotli versions).
@@ -77,6 +80,7 @@ import re
 import ssl
 import sys
 import tempfile
+import unicodedata
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -92,6 +96,7 @@ from backend.font_metrics import (  # noqa: E402
     flatten_kerning,
     ink_table,
     kerning_classes,
+    layout_feature_tags,
     make_subset,
     range_string,
     runs,
@@ -115,6 +120,7 @@ GF_RAW = f"https://raw.githubusercontent.com/google/fonts/{GF_COMMIT}/"
 KB = 1024
 BUDGET_DEFAULT_FONT = 60 * KB  # Power's font, latin subset
 BUDGET_LATIN_TILES = 600 * KB  # latin subsets of all preset fonts
+BUDGET_LAST = 90 * KB  # the last resort (Font.last), both files
 DEFAULT_FONT = "montserrat-900"
 
 
@@ -158,6 +164,10 @@ class Font:
     # Only for faces no shipped style lays out with the tables: turning it on
     # for one moves that style's words.
     shaped: bool = False
+    # the last resort (script-support.json "lastFont"): behind every face
+    # chain, for what no other face has. Served as LAST_SUBSETS instead of a
+    # subset per script, and with the default features alone (LAST_FEATURES)
+    last: bool = False
 
 
 FONTS: list[Font] = [
@@ -244,6 +254,13 @@ FONTS: list[Font] = [
     Font("vt323-400", "VT323-Regular.ttf", "VT323", 400, False,
          "ofl/vt323/VT323-Regular.ttf", "ofl/vt323/OFL.txt", "VT323-OFL.txt", "OFL-1.1",
          drop_features=NO_LIGATURES),
+    # The last resort: no caption may fail to export because of a character.
+    # The file is inter-display-700's; an id of its own keeps its tables (the
+    # wide alphabets) out of what every caption downloads.
+    Font("last-resort-700", "InterDisplay-Bold.ttf", "Inter Display Bold", 700, False,
+         "ofl/inter/Inter[opsz,wght].ttf", "ofl/inter/OFL.txt", "Inter-OFL.txt", "OFL-1.1",
+         {"wght": 700, "opsz": 32},
+         names=("Inter Display", "Bold"), original="Inter", last=True),
 ]
 
 # CJK fallbacks are subset per job from the transcript's characters (UT3,
@@ -287,6 +304,7 @@ def parse_ranges(spec: str) -> list[tuple[int, int]]:
 COMMON = ("U+0020-0040,U+005B-0060,U+007B-007E,U+00A0-00BF,U+00D7,U+00F7,U+2010-2027,U+202F-203A,U+2044,"
           # currency: KRW, VND, EUR, UAH, KZT, INR, TRY, RUB (USD, GBP, JPY are Latin-1)
           "U+20A9,U+20AB-20AC,U+20B4,U+20B8-20BA,U+20BD,U+2122,U+2190-2193,U+2212,U+2215")
+COMMON_RANGES = parse_ranges(COMMON)
 SUBSETS: dict[str, list[tuple[int, int]]] = {
     # Latin letters: Basic Latin, Latin-1, Latin Extended-A (tr, pl, ...),
     # a few spacing modifiers. Enough for the 11 Latin-script UI languages.
@@ -305,6 +323,23 @@ SUBSETS: dict[str, list[tuple[int, int]]] = {
     # 600 KB latin budget it would cost every Latin user ~62 KB.
     "vietnamese": parse_ranges("U+0300-0301,U+0303,U+0309,U+0323,U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9"),
 }
+# The last resort's two files (Font.last): the signs (sub- and superscripts,
+# fractions, currencies, arrows, mathematics), which stand in a word of any
+# face; and all its letters, with COMMON, so that a word drawn in it is one
+# run. Neither has the emoji and dingbats (category So) that captions leave
+# out where the style's own faces lack them (fonts.ts stripUndrawable): a
+# caption exported without one keeps its look.
+LAST_SUBSETS: dict[str, list[tuple[int, int]]] = {
+    "signs": parse_ranges("U+00A1-00BF,U+00D7,U+00F7,U+2010-206F,U+2070-209F,U+20A0-20CF,U+2100-218F,U+2190-22FF,"
+                          "U+27C0-27FF,U+2980-2AFF,U+2E00-2E7F"),
+    "letters": parse_ranges(COMMON + ",U+0041-005A,U+0061-007A,U+00C0-052F,U+1C80-1C8F,U+1D00-1FFF,"
+                            "U+2C60-2C7F,U+2DE0-2DFF,U+A640-A69F,U+A720-A7FE,U+AB30-AB6F"),
+}
+# The layout features a shaper applies by itself, without the contextual
+# alternates (arrows and signs between digits, of other widths than the
+# tables say); the optional ones (figures, stylistic sets) only add weight.
+LAST_FEATURES = ("ccmp", "locl", "kern", "mark", "mkmk")
+
 # Subsets that extend another one rather than a script of their own: their
 # letters don't change the letter classes of the ink table (ink_table
 # `extensions`), so adding one leaves every other letter's box as it was.
@@ -328,6 +363,17 @@ def in_ranges(cp: int, ranges: list[tuple[int, int]]) -> bool:
     return any(a <= cp <= b for a, b in ranges)
 
 
+def subsets_of(f: Font, cmap: dict[int, str]) -> dict[str, list[int]]:
+    """{subset: its codepoints} of a font with the character map `cmap`."""
+    if f.last:
+        return {name: sorted(cp for cp in cmap if in_ranges(cp, ranges) and (
+                    in_ranges(cp, COMMON_RANGES)
+                    or unicodedata.category(chr(cp)) not in ("So", "Co", "Cn", "Cc", "Cf", "Me")))
+                for name, ranges in LAST_SUBSETS.items()}
+    return {script: sorted(cp for cp in cmap if in_ranges(cp, ranges)) for script, ranges in SUBSETS.items()
+            if all(ord(c) in cmap for c in REQUIRED[script])}
+
+
 # ---------------------------------------------------------------- build
 
 def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str]]:
@@ -349,11 +395,8 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
             data = fh.read()
         font = TTFont(io.BytesIO(data))
         cmap = font.getBestCmap()
-        cps_by_subset: dict[str, list[int]] = {}
-        for script, ranges in SUBSETS.items():
-            if not all(ord(c) in cmap for c in REQUIRED[script]):
-                continue
-            cps_by_subset[script] = sorted(cp for cp in cmap if in_ranges(cp, ranges))
+        cps_by_subset = subsets_of(f, cmap)
+        drop = tuple(t for t in layout_feature_tags(font) if t not in LAST_FEATURES) if f.last else f.drop_features
         subsets = {}
         for script, cps in cps_by_subset.items():
             src = data
@@ -363,7 +406,7 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
                 mark_modified(src)
             # Devanagari and every subset of a shaped font feed HarfBuzz: TrueType
             sfnt = script == "devanagari" or f.shaped
-            blob = make_subset(src, cps, None if sfnt else "woff2", f.drop_features)
+            blob = make_subset(src, cps, None if sfnt else "woff2", drop)
             ext = "ttf" if sfnt else "woff2"
             name = f"{f.id}.{script}.{ext}"
             files[name] = blob
@@ -378,6 +421,10 @@ def build(ttf_dir: str = TTF_DIR) -> tuple[dict, dict[str, bytes], dict[str, str
                 subsets[script]["shaped"] = True
         hmtx = font["hmtx"]
         advances = {cp: hmtx[cmap[cp]][0] for cps in cps_by_subset.values() for cp in cps}
+        if f.last:
+            # a mark takes no room, as shapers place it (Inter's own table
+            # gives the dot below a width)
+            advances = {cp: 0 if unicodedata.category(chr(cp)) == "Mn" else a for cp, a in advances.items()}
         kern = kerning_classes(flatten_kerning(font, cps_by_subset))
         entry = {
             "name": f.name,
@@ -460,6 +507,8 @@ def notice(manifest: dict, ttf_dir: str = TTF_DIR) -> str:
             changes.append("variation alternates (rvrn) applied to the character map")
         if f.drop_features:
             changes.append(f"layout features {', '.join(f.drop_features)} removed")
+        if f.last:
+            changes.append(f"layout features other than {', '.join(LAST_FEATURES)} removed")
         if f.spdx in MARK_MODIFIED:
             changes.append(f"version string marked \"{MODIFIED_NOTE}\"")
         lines += [
@@ -522,6 +571,10 @@ def budgets(manifest: dict) -> list[str]:
     latin = sum(e["subsets"]["latin"]["bytes"] for e in manifest["fonts"].values() if "latin" in e["subsets"])
     if latin > BUDGET_LATIN_TILES:
         errors.append(f"latin tile fonts = {latin} B > {BUDGET_LATIN_TILES} B")
+    for f in FONTS:
+        size = sum(s["bytes"] for s in manifest["fonts"][f.id]["subsets"].values())
+        if f.last and size > BUDGET_LAST:
+            errors.append(f"last resort {f.id} = {size} B > {BUDGET_LAST} B")
     return errors
 
 
@@ -633,12 +686,21 @@ DRIFT_LATIN = ["Nobody", "WAITS", "Tomorrow", "AVATAR", "Yesterday", "PRÄSIDENT
                "ZAŻÓŁĆ", "İSTANBUL", "Ağaç", "10%", "$5,000", "\u201cquotes\u201d", "it's", "L'année",
                "office", "fifty", "fluffy", "Añade", "così?"]
 DRIFT_CYRILLIC = ["Привет,", "дела?", "ТЕЛЕВИЗОР", "съешь", "ещё", "«Да»", "Юля:"]
+# the last resort: Greek, the wider Latin and Cyrillic, marks on their own
+# (o with a dot below and an accent has no letter of its own); and signs
+DRIFT_LETTERS = ["Καλημέρα,", "ΤΑΒΕΡΝΑ", "Ἀθῆναι", "Əliyev", "gələcək", "ọ̀rọ̀", "Ẹ̀kọ́", "ɛlɔngɔ́", "Қазақстан",
+                 "Монгол", "үйлдвэр", "Тоҷикистон", "GROẞ", "Nguyễn", "10×20", "1:30", "3-4", "->", "№5"]
+DRIFT_SIGNS = ["₂", "₁₀", "⁻³", "≥", "≠≈", "√", "∞", "⅓⅔", "→→", "⇒", "€₿₹", "←→"]
 DRIFT_SAMPLE_LANGS = {"latin": ("en", "de", "es", "fr", "pt", "it", "tr", "pl", "nl", "id"), "cyrillic": ("ru",)}
 
 
 def drift_words(script: str) -> list[str]:
-    """The fixed words (DRIFT_LATIN / DRIFT_CYRILLIC) and every word of the
+    """The fixed words (DRIFT_LATIN / DRIFT_CYRILLIC …) and every word of the
     script's sample lines (web/src/lib/captions/samples.json)."""
+    if script == "signs":
+        return DRIFT_SIGNS
+    if script == "letters":
+        return sorted({*DRIFT_LETTERS, *drift_words("latin"), *drift_words("cyrillic")})
     with open(os.path.join(os.path.dirname(FONTS_JSON), "samples.json"), encoding="utf-8") as fh:
         samples = json.load(fh)["samples"]
     words = list(DRIFT_LATIN if script == "latin" else DRIFT_CYRILLIC)
@@ -650,8 +712,9 @@ def drift_words(script: str) -> list[str]:
 def shaped_drift(files: dict[str, bytes], ttf_dir: str = TTF_DIR) -> dict[str, tuple[float, str]]:
     """Per font: the worst relative difference between HarfBuzz shaping a
     word with the served subset's default features and the metric tables,
-    over its latin and cyrillic subsets (Devanagari is shaped in the
-    engine itself); with the word. Needs uharfbuzz."""
+    over its latin and cyrillic subsets, and both of the last resort
+    (Devanagari is shaped in the engine itself); with the word. Needs
+    uharfbuzz."""
     import uharfbuzz as hb
 
     out: dict[str, tuple[float, str]] = {}
@@ -662,7 +725,7 @@ def shaped_drift(files: dict[str, bytes], ttf_dir: str = TTF_DIR) -> dict[str, t
         cmap = src.getBestCmap()
         hmtx = src["hmtx"]
         worst = (0.0, "")
-        for script in ("latin", "cyrillic"):
+        for script in LAST_SUBSETS if f.last else ("latin", "cyrillic"):
             name = f"{f.id}.{script}.woff2"
             if name not in files:
                 continue
@@ -676,7 +739,7 @@ def shaped_drift(files: dict[str, bytes], ttf_dir: str = TTF_DIR) -> dict[str, t
             for word in drift_words(script):
                 if not all(ord(c) in cps for c in word):
                     continue
-                table = sum(hmtx[cmap[ord(c)]][0] for c in word) + \
+                table = sum(0 if f.last and unicodedata.category(c) == "Mn" else hmtx[cmap[ord(c)]][0] for c in word) + \
                     sum(kern.get((ord(a), ord(b)), 0) for a, b in zip(word, word[1:]))
                 b = hb.Buffer()
                 b.add_str(word)
@@ -947,7 +1010,11 @@ def fetch(cache: str) -> None:
 
     os.makedirs(os.path.join(TTF_DIR, "LICENSES"), exist_ok=True)
     rows = []
+    done = set()
     for f in FONTS:
+        if f.file in done:  # two fonts served from one file (the last resort is Inter Display Bold too)
+            continue
+        done.add(f.file)
         src = _download(f.source, cache)
         lic = _download(f.license, cache)
         font = TTFont(io.BytesIO(src), recalcTimestamp=False)

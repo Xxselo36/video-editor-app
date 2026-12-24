@@ -188,6 +188,14 @@ describe("Mehr Optionen", () => {
     expect(payload(back).style).toBe("none");
   });
 
+  it("a language without captions does the same: Nur Untertitel would neither cut nor caption", () => {
+    const only: Choices = { ...initialChoices(FIRST_VISIT), captionsOnly: true };
+    const thai = { ...only, language: "th" };
+    expect(captionsOnlyRow(thai)).toEqual({ checked: false, disabled: true, note: "app.start.captionsOnlyNeedsCaptions" });
+    expect(payload(thai)).toMatchObject({ style: "tight", remove_fillers: true, voice_triggers: true });
+    for (const language of ["auto", "de", "el"]) expect(captionsOnlyRow({ ...only, language }).checked, language).toBe(true);
+  });
+
   it("filler removal keeps its wanted value while Nur Untertitel holds it off", () => {
     for (const fillers of [true, false]) {
       const c: Choices = { ...initialChoices(FIRST_VISIT), fillers, captionsOnly: true };

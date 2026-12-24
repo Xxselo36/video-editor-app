@@ -48,6 +48,12 @@ describe("why an export or a reopen was refused", () => {
     expect([refusedForGood(e), refusedAsStale(e)]).toEqual([true, false]);
   });
 
+  it("deleted on another device in the same moment: it is gone, and another try changes nothing", () => {
+    const e = refusal(404, "not_found");
+    expect(exportRefusal(e, tDe)).toMatch(/^Dieses Projekt existiert auf dem Server nicht mehr/);
+    expect([refusedForGood(e), refusedAsStale(e)]).toEqual([true, false]);
+  });
+
   it("busy, a cap or offline: another try may work", () => {
     for (const e of [refusal(503, "server_busy"), refusal(429, "too_many_renders"), new TypeError("Failed to fetch")]) {
       expect([refusedForGood(e), refusedAsStale(e)]).toEqual([false, false]);

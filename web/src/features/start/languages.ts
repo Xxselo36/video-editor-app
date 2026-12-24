@@ -29,6 +29,15 @@ export function languageName(code: string, uiLang: string): string {
   return namer(uiLang)(code);
 }
 
+/** A language's name as it stands inside a sentence ("Pas encore … le thaï"). */
+export function languageInText(code: string, uiLang: string): string {
+  try {
+    return new Intl.DisplayNames([uiLang], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 /** The languages a video can be in (GET /config spoken_languages, "auto"
  *  left out: the select offers it first), by name in the UI language. */
 export function spokenLanguages(codes: readonly string[], uiLang: string): { code: string; name: string }[] {

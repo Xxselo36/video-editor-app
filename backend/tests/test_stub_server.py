@@ -368,6 +368,27 @@ def test_a_doc_v2_project_keeps_its_version_when_edited(stub):
     assert stub.json("GET", f"/jobs/{job['id']}/doc")["doc"]["v"] == 2
 
 
+def test_a_word_no_font_has_and_a_language_without_captions(stub):
+    """What the web's suites need for them: a word that says something else,
+    an export that stops at it as the real one does, and a doc built for
+    another language."""
+    job = stub.json("POST", "/_test/seed/review_speech",
+                    {"texts": {"1": "שלום"}, "render": "characters"})["id"]
+    words = stub.json("GET", f"/jobs/{job}/doc")["doc"]["words"]
+    assert words[1]["text"] == "שלום" and words[0]["text"] != "שלום"
+    subs = stub.json("GET", f"/jobs/{job}/subtitles")["subtitles"]
+    stub.json("POST", f"/jobs/{job}/render", {"subtitles": subs, "disabled_cuts": []})
+    end = time.monotonic() + 30
+    while (j := stub.json("GET", f"/jobs/{job}"))["status"] == "processing" and time.monotonic() < end:
+        time.sleep(0.2)
+    assert (j["status"], j["error_code"], j["error_params"]) == (
+        "awaiting_review", "caption_characters", {"chars": "שלום"})
+
+    th = stub.json("POST", "/_test/seed/review_speech", {"language": "th"})["id"]
+    d = stub.json("GET", f"/jobs/{th}/doc")["doc"]
+    assert (d["language"], d["style"]["presetId"]) == ("th", "none")
+
+
 def test_whisper_like_times_touch_and_drift():
     """whisper_times (wordcuts-11): the stub's words had ideal gaps (0 of
     87 pairs touching; real Whisper: 94 %), so no e2e test ever saw a

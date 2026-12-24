@@ -72,6 +72,16 @@ describe("describeError", () => {
     expect(describeError(e(undefined), tEn)).toBe(tEn("app.errors.generic"));
   });
 
+  it("an export stopped at a character our captions haven't got: which, and the way on", () => {
+    const failed = { error_code: "caption_characters", error_params: { chars: "שלום" } };
+    expect(jobErrorText(failed, tDe)).toBe(
+      "Unsere Untertitel können „\u2068ש ל ו ם\u2069“ nicht zeigen. Ändere das Wort oder blende es aus.",
+    );
+    // Its message says what to do: no "Problem melden" beside it.
+    expect(unexpectedFailure("caption_characters")).toBe(false);
+    expect(jobErrorText({ error_code: "caption_characters", error_params: {} }, tEn)).toBe(tEn("app.errors.generic"));
+  });
+
   it("words a code in the viewer's language, with its numbers", () => {
     const e = new ApiError(400, "video_too_short", {
       detail: "video_too_short", code: "video_too_short", params: { min_seconds: 3 },
@@ -343,6 +353,7 @@ describe("the reasons the start screens give (PR1 §0: no dashes on a redesigned
 describe("warnings and stages", () => {
   it("words audio warning codes; older text passes through", () => {
     expect(audioWarningText("audio_quiet", tDe)).toBe(tDe("app.audio.quiet"));
+    expect(audioWarningText("video_incomplete", tDe)).toMatch(/^Die Datei ist nicht vollständig, das Ende fehlt\./);
     expect(audioWarningText("Audio is odd.", tDe)).toBe("Audio is odd.");
   });
 

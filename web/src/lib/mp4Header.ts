@@ -3,8 +3,8 @@
  * QuickTime file, read in the browser from its movie header (moov)
  * before any byte is uploaded: for the pre-upload checks (the length cap
  * of GET /config follows the source's format: lib/uploadLimits
- * uploadLimitHit) and what the upload start tells the server (width,
- * height, fps next to duration).
+ * uploadLimitHit; a file without a picture or a sound track) and what the
+ * upload start tells the server (width, height, fps next to duration).
  *
  * The same readings as the server's probe (ffprobe; backend/length_cap.py
  * decides the class from them):
@@ -78,6 +78,8 @@ export type VideoHeader = {
   fps: number | null;
   /** Video tracks (0: a sound-only file). */
   videoTracks: number;
+  /** Sound tracks (0: nothing to cut or caption). */
+  soundTracks: number;
 };
 
 /** What decides the length cap of a source (backend/length_cap.py): its
@@ -258,9 +260,10 @@ function parseStts(p: Uint8Array | null, timescale: number | null): number | nul
 
 const sane = (n: number) => Number.isFinite(n) && n >= 1 && n <= MAX_SIDE;
 
-type Track = { video: boolean; width: number | null; height: number | null; rotation: Rotation; fps: number | null };
+type Track = { video: boolean; sound: boolean; width: number | null; height: number | null; rotation: Rotation; fps: number | null };
 
-/** One trak: is it video (hdlr "vide"), its picture as shown and rate. */
+/** One trak: is it video (hdlr "vide") or sound ("soun"), a video's picture
+ *  as shown and rate. */
 async function readTrak(r: Reader, trak: Box, budget: { left: number }): Promise<Track | null> {
   const kids = await childrenOf(r, payloadOf(trak), endOf(trak), budget);
   const mdia = kids?.find((b) => b.type === "mdia");
@@ -269,7 +272,8 @@ async function readTrak(r: Reader, trak: Box, budget: { left: number }): Promise
   if (!inMdia) return null;
   const hdlr = await payload(r, inMdia.find((b) => b.type === "hdlr"), 12);
   if (!hdlr || hdlr.length < 12) return null;
-  if (typeAt(hdlr, 8) !== "vide") return { video: false, width: null, height: null, rotation: 0, fps: null };
+  const kind = typeAt(hdlr, 8);
+  if (kind !== "vide") return { video: false, sound: kind === "soun", width: null, height: null, rotation: 0, fps: null };
 
   const tkhd = parseTkhd(await payload(r, kids.find((b) => b.type === "tkhd"), 96));
   const timescale = parseTimescale(await payload(r, inMdia.find((b) => b.type === "mdhd"), 32));
@@ -290,6 +294,7 @@ async function readTrak(r: Reader, trak: Box, budget: { left: number }): Promise
   const turned = rotation === 90 || rotation === 270;
   return {
     video: true,
+    sound: false,
     width: stored ? (turned ? stored.height : stored.width) : null,
     height: stored ? (turned ? stored.width : stored.height) : null,
     rotation,
@@ -340,6 +345,7 @@ async function read(file: Readable): Promise<VideoHeader | null> {
     rotation: main?.rotation ?? 0,
     fps: rated ? Math.max(...video.map((t) => t.fps as number)) : null,
     videoTracks: video.length,
+    soundTracks: tracks.filter((t) => t.sound).length,
   };
 }
 

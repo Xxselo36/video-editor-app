@@ -17,6 +17,13 @@
  * - A "font" highlight draws the spoken word in a second face
  *   (highlight.fontId): ensureFonts loads both faces' tables and faces in
  *   one pass, and a symbol stays only if both chains can draw it.
+ * - Behind every chain stands the LAST RESORT (script-support.json
+ *   "lastFont"), with what no other face has: signs (₂ ≥ √ →), Greek, the
+ *   wider Latin and Cyrillic letters. Nobody needs it for an ordinary
+ *   caption, so ensureFonts loads its tables and files with the first text
+ *   that does. A sign alone is drawn from it; a word with a letter the
+ *   style's faces lack is set in it as a whole (setScript), so no word
+ *   mixes two typefaces. What even it lacks is reported (`missing`).
  * - A face the build marks "shaped" (Pacifico) is laid out with HarfBuzz
  *   widths like Devanagari: ensureFonts loads the shaper and registers the
  *   face's bytes (the .ttf the canvas draws with), unless asked not to
@@ -35,17 +42,18 @@ import {
   loadFontMetrics,
   loadFontTables,
   manifestFont,
+  parseUnicodeRange,
   registerFont,
   requireFont,
   type Face,
   type FontJson,
   type FontMetrics,
 } from "./metrics";
+import { caseText } from "./case";
 import { hasShapingFont, loadShaper, registerShapingFont } from "./shape-hb";
 import {
   FONT_SCRIPTS,
   SUPPORT,
-  lowerText,
   normLang,
   scriptOfCodepoint,
   scriptOfLang,
@@ -76,7 +84,8 @@ function hasFace(fontId: string | undefined, subset: string): boolean {
 /**
  * The fonts whose metric tables `faceChain(fontId, …)` can use, for any
  * language and script: the font itself and, per shipped script it has
- * no face for, the fallback faceChain picks. Needs the manifest only.
+ * no face for, the fallback faceChain picks (not the last resort: it comes
+ * with the first text that needs it). Needs the manifest only.
  * `fallbacks`: the style's own (CaptionStyle font.fallbacks), replacing
  * script-support.json's for this font.
  */
@@ -98,13 +107,40 @@ function cjkFaces(lang: string): Face[] {
   return f ? f.faces : [];
 }
 
+const LAST = SUPPORT.lastFont;
+
+/** Are the last resort's metric tables in (it then ends every chain)? */
+export function lastFontReady(): boolean {
+  return !!getFont(LAST);
+}
+
+let lastCps: { subsets: object; cps: Set<number> } | null = null;
+
+/** Does the last resort have `cp`? By the manifest: loaded or not. */
+function lastHas(cp: number): boolean {
+  const subsets = manifestFont(LAST)?.subsets;
+  if (!subsets) return false;
+  if (lastCps?.subsets !== subsets) {
+    const cps = new Set<number>();
+    for (const s of Object.values(subsets)) for (const c of parseUnicodeRange(s.unicodeRange)) cps.add(c);
+    lastCps = { subsets, cps };
+  }
+  return lastCps.cps.has(cp);
+}
+
+/** Does a face of the chain before the last resort have `cp`? */
+function ownFace(faces: readonly Face[], cp: number): boolean {
+  return faces.some((f) => f.fontId !== LAST && f.cps.has(cp));
+}
+
 const chainCache = new Map<string, Face[]>();
 let chainRevision = -1;
 
 /**
  * Face list for a word of `script` in a caption set in `fontId`, for a
- * transcript in `lang`. Deterministic; cached until fonts are registered.
- * Throws if a font of the chain is in the manifest but its metric tables
+ * transcript in `lang`: the script's face first ("wide": the last resort's
+ * letters), the last resort at the end once it is loaded. Deterministic;
+ * cached until fonts are registered. Throws if a font of the chain is in the manifest but its metric tables
  * are not loaded (ensureFonts loads them). `fallbacks`: the style's own
  * (CaptionStyle font.fallbacks; only for the style's own font), replacing
  * script-support.json's.
@@ -125,11 +161,16 @@ export function faceChain(fontId: string, lang: string | undefined, script: Scri
   };
   const forScript = (s: FontScript) =>
     primary.face(s) ?? faceOf(fb?.[s], s) ?? faceOf(SUPPORT.lastResort[s], s);
+  const last = getFont(LAST);
   if (script === "cjk") for (const f of cjkFaces(lang ?? "")) push(f);
-  else if (script !== "rtl") push(forScript(script));
+  else if (script === "wide") push(last?.face("letters"));
+  else if (script !== "rtl" && script !== "none") push(forScript(script));
   for (const f of primary.faces) push(f);
   for (const s of FONT_SCRIPTS) push(forScript(s));
   for (const f of cjkFaces(lang ?? "")) push(f);
+  // the signs first: they are the small file
+  push(last?.face("signs"));
+  push(last?.face("letters"));
   chainCache.set(key, out);
   return out;
 }
@@ -156,14 +197,44 @@ export function highlightFontId(style: {
   return H?.mode === "font" && H.fontId && H.fontId !== style.font.id ? H.fontId : undefined;
 }
 
+const LETTER = /[\p{L}\p{M}]/u;
+
+/**
+ * The script a word is set in: its own (wordScript), or "wide", in the last
+ * resort's letters as a whole. That is for a language whose alphabet no
+ * style's font has (Greek, Azeri …: script-support.json), and for a word
+ * with a letter the style's faces lack ("Əliyev", "Ωmega"). A missing sign
+ * (₂, ≥) changes nothing: it alone comes from the last resort. `alsoFontId`:
+ * a "font" highlight's spoken face, which must have the letters too.
+ */
+export function setScript(text: string, fontId: string, lang?: string, alsoFontId?: string, fallbacks?: FontFallbacks): Script {
+  const langScript = scriptOfLang(lang);
+  const script = wordScript(text, langScript);
+  if (script === "wide") return script;
+  if (script !== "latin" && script !== "cyrillic") return script;
+  if (langScript === "wide") return "wide";
+  let chains: Face[][] | null = null;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    if (cp < 0x80 || !LETTER.test(ch) || !lastHas(cp)) continue;
+    chains ??= [
+      faceChain(fontId, lang, script, fallbacks),
+      ...(alsoFontId && alsoFontId !== fontId ? [faceChain(alsoFontId, lang, script)] : []),
+    ];
+    if (chains.some((faces) => !ownFace(faces, cp))) return "wide";
+  }
+  return script;
+}
+
 /**
  * `text` without the symbols no face of the caption's chain can draw
  * (emoji, pictographs, dingbats, private use …) and the joiners and
  * variation selectors around them. The editor preview and the render
  * worker (UT4) both lay out and draw only what this returns, so neither
- * shows tofu or a system emoji the other doesn't have. Letters of any
- * script are never stripped: missing ones are a font problem (the job's
- * CJK subset), reported by ensureFonts as `uncovered`. `alsoFontId` (a
+ * shows tofu or a system emoji the other doesn't have. The last resort is
+ * not asked: what a caption was exported without stays left out. Letters of
+ * any script are never stripped: one that even the last resort lacks is
+ * reported by ensureFonts as `missing`. `alsoFontId` (a
  * "font" highlight's spoken face, highlightFontId): a symbol stays only
  * if that chain draws it too, as any word may be spoken.
  */
@@ -179,7 +250,7 @@ export function stripUndrawable(
   const script = wordScript(text, scriptOfLang(lang));
   const chains = [faceChain(fontId, lang, script, fallbacks)];
   if (alsoFontId && alsoFontId !== fontId) chains.push(faceChain(alsoFontId, lang, script));
-  const drawable = (ch: string) => chains.every((faces) => faces.some((f) => f.cps.has(ch.codePointAt(0)!)));
+  const drawable = (ch: string) => chains.every((faces) => ownFace(faces, ch.codePointAt(0)!));
   const drop = chars.map((ch) => SYMBOL.test(ch) && !drawable(ch));
   // glue next to a dropped symbol (or next to glue that goes) goes too
   for (let changed = true; changed; ) {
@@ -230,8 +301,15 @@ export type FontStatus = {
   loaded: string[];
   /** Faces (key) that didn't load; "metrics:<font>" for a font's metric tables, "harfbuzz" for the shaper. */
   failed: { face: string; error: string }[];
-  /** Characters no shipped face covers (CJK before the job's subset, emoji): drawn with a system font. */
+  /** Characters no shipped face covers (CJK before the job's subset, a Hebrew letter): drawn with a system font. */
   uncovered: string[];
+  /**
+   * What an export can't draw: the texts (index into `text`) with characters
+   * no caption font has, as they are written there. Not the CJK characters
+   * of a CJK transcript whose job font isn't registered here (`deferred`):
+   * the server makes that font for every export.
+   */
+  missing: { index: number; chars: string[] }[];
   /** A deferred CJK font is needed but not registered yet (tile: "fallback font"). */
   deferred: string[];
 };
@@ -271,13 +349,13 @@ function browserDefault(): FontLoader {
 }
 
 /**
- * Loads every face `text` needs in `style` for a transcript in `lang`, plus
- * HarfBuzz when Devanagari appears. Without `text`, loads the faces for the
- * language's script. A "font" highlight's spoken face is loaded the same
- * way in the same pass (any word may be spoken): a character is uncovered
- * if either chain lacks it. Never throws for a missing font: the status
- * says what is missing and the caller decides (UT5 shows "Preview font
- * didn't load").
+ * Loads every face `text` needs in `style` for a transcript in `lang` (the
+ * last resort's too, only then), plus HarfBuzz when Devanagari appears.
+ * Without `text`, loads the faces for the language's script. A "font"
+ * highlight's spoken face is loaded the same way in the same pass (any word
+ * may be spoken): a character is uncovered if either chain lacks it. Never
+ * throws for a missing font: the status says what is missing and the caller
+ * decides (UT5 shows "Preview font didn't load").
  */
 export async function ensureFonts(
   style: Pick<CaptionStyle, "font" | "presetId"> & { highlight?: Pick<CaptionStyle["highlight"], "mode" | "fontId"> },
@@ -294,7 +372,7 @@ export async function ensureFonts(
   } = {},
 ): Promise<FontStatus> {
   await loadFontTables();
-  const status: FontStatus = { ok: true, loaded: [], failed: [], uncovered: [], deferred: [] };
+  const status: FontStatus = { ok: true, loaded: [], failed: [], uncovered: [], missing: [], deferred: [] };
   if (style.presetId === "none") return status;
   const alt = highlightFontId(style);
   const drawn = alt ? [style.font.id, alt] : [style.font.id];
@@ -318,58 +396,85 @@ export async function ensureFonts(
   const lang = opts.lang;
   const langScript = scriptOfLang(lang);
   const texts = opts.text === undefined ? [] : typeof opts.text === "string" ? [opts.text] : opts.text;
-  const upper = style.font.case === "upper";
-  const lower = style.font.case === "lower";
-  const needed = new Map<string, Face>();
-  if (!texts.length) {
-    // no text yet (e.g. a tile before the transcript): the script's face + Latin,
-    // and for Vietnamese the font's Vietnamese face (its letters the latin face lacks)
-    for (const s of new Set<Script>(["latin", langScript])) {
-      if (s === "rtl") continue;
-      for (const fid of drawn) {
-        const f = faceChain(fid, lang, s, fbOf(fid))[0];
-        if (f) needed.set(f.key, f);
+  const cased = (raw: string) => caseText(raw, style.font.case, lang);
+  const cjkId = SUPPORT.cjk[normLang(lang)];
+  const cjkLater = !!cjkId && !getFont(cjkId) && !!deferredFont(cjkId);
+
+  /** The faces the texts need of the fonts whose tables are in. */
+  const look = () => {
+    const needed = new Map<string, Face>();
+    const uncovered = new Set<string>();
+    const missing: FontStatus["missing"] = [];
+    let devanagari = langScript === "devanagari";
+    // the last resort has something for them
+    let last = langScript === "wide";
+    if (!texts.length) {
+      // no text yet (e.g. a tile before the transcript): the script's face + Latin,
+      // and for Vietnamese the font's Vietnamese face (its letters the latin face lacks)
+      for (const s of new Set<Script>(["latin", langScript])) {
+        if (s === "rtl" || s === "none") continue;
+        for (const fid of drawn) {
+          const f = faceChain(fid, lang, s, fbOf(fid))[0];
+          if (f) needed.set(f.key, f);
+        }
       }
-    }
-    if (normLang(lang) === "vi") {
-      for (const fid of drawn) {
-        const f = getFont(fid)?.face("vietnamese");
-        if (f) needed.set(f.key, f);
-      }
-    }
-  }
-  const uncovered = new Set<string>();
-  let devanagari = false;
-  for (const raw of texts) {
-    const text = upper ? safeUpper(raw, lang) : lower ? lowerText(raw, lang) : raw;
-    for (const full of text.normalize("NFC").split(/\s+/)) {
-      // what the layout will draw: emoji and symbols no face has are
-      // stripped there (stripUndrawable), so they're not "uncovered"
-      const word = stripUndrawable(full, style.font.id, lang, alt, own).text;
-      if (!word) continue;
-      const script = wordScript(word, langScript);
-      for (const fid of drawn) {
-        const faces = faceChain(fid, lang, script, fbOf(fid));
-        for (const ch of word) {
-          const cp = ch.codePointAt(0)!;
-          const face = faces.find((f) => f.cps.has(cp));
-          if (face) {
-            needed.set(face.key, face);
-            if (face.subset === "devanagari" && scriptOfCodepoint(cp) === "devanagari") devanagari = true;
-          } else if (cp > 0x20 && !/\p{Default_Ignorable_Code_Point}|\p{M}/u.test(ch)) {
-            uncovered.add(ch);
-          }
+      if (normLang(lang) === "vi") {
+        for (const fid of drawn) {
+          const f = getFont(fid)?.face("vietnamese");
+          if (f) needed.set(f.key, f);
         }
       }
     }
+    texts.forEach((raw, index) => {
+      const bad = new Set<string>();
+      for (const full of cased(raw).normalize("NFC").split(/\s+/)) {
+        // what the layout will draw: emoji and symbols no face has are
+        // stripped there (stripUndrawable), so they're not "uncovered"
+        const word = stripUndrawable(full, style.font.id, lang, alt, own).text;
+        if (!word) continue;
+        const script = setScript(word, style.font.id, lang, alt, own);
+        for (const fid of drawn) {
+          const faces = faceChain(fid, lang, script, fbOf(fid));
+          for (const ch of word) {
+            const cp = ch.codePointAt(0)!;
+            const face = faces.find((f) => f.cps.has(cp));
+            if (face) {
+              needed.set(face.key, face);
+              if (face.subset === "devanagari" && scriptOfCodepoint(cp) === "devanagari") devanagari = true;
+            } else if (lastHas(cp)) {
+              last = true;
+            } else if (cp > 0x20 && !/\p{Default_Ignorable_Code_Point}|\p{M}/u.test(ch)) {
+              uncovered.add(ch);
+              if (!cjkLater || scriptOfCodepoint(cp) !== "cjk") bad.add(ch);
+            }
+          }
+        }
+      }
+      if (!bad.size) return;
+      // as they are written, not as the style draws them (capitals)
+      const typed = [...raw.normalize("NFC")].filter((ch) => [...cased(ch)].some((c) => bad.has(c)));
+      missing.push({ index, chars: [...new Set(typed.length ? typed : bad)] });
+    });
+    return { needed, uncovered, missing, devanagari, last };
+  };
+  let found = look();
+  if (found.last && !lastFontReady()) {
+    try {
+      await loadFontMetrics([LAST]);
+    } catch (e) {
+      status.failed.push({ face: `metrics:${LAST}`, error: errorText(e) });
+      status.ok = false;
+      return status;
+    }
+    found = look();
   }
-  if (langScript === "devanagari") devanagari = true;
+  const { needed, uncovered, devanagari } = found;
+  status.missing = found.missing;
   // a shaped face (Pacifico) is measured by HarfBuzz too, unless the caller lays it out from the tables
   const shapes = (face: Face) => (face.subset === "devanagari" && devanagari) || (face.shaped && !opts.unshaped);
   const shaping = [...needed.values()].some(shapes);
-  const cjkId = SUPPORT.cjk[normLang(lang)];
-  if ((langScript === "cjk" || [...uncovered].some((c) => scriptOfCodepoint(c.codePointAt(0)!) === "cjk")) && cjkId) {
-    if (!getFont(cjkId) && deferredFont(cjkId)) status.deferred.push(cjkId);
+  if (cjkLater && (langScript === "cjk" || [...uncovered].some((c) => scriptOfCodepoint(c.codePointAt(0)!) === "cjk"))) {
+    status.deferred.push(cjkId);
   }
   status.uncovered = [...uncovered];
   if (devanagari || shaping) {
@@ -399,14 +504,6 @@ export async function ensureFonts(
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
-}
-
-function safeUpper(text: string, lang?: string): string {
-  try {
-    return text.toLocaleUpperCase(lang ? normLang(lang) : undefined);
-  } catch {
-    return text.toUpperCase();
-  }
 }
 
 // ---------------------------------------------------------------- browser

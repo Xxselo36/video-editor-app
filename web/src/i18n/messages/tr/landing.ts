@@ -60,7 +60,7 @@ export const trLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.commands.q": "Komutları kullanmak zorunda mıyım?",
   "site.faq.commands.a": "Hayır. Komut olmadan da CleoCuts duraklamaları ve dolgu kelimelerini kaldırır, altyazı ekler. Komutlar, birden fazla çekim yaptığında işine yarar. “Cleo start” demek zorunlu değil; o olmadan Cleo, bir dakikadan uzun bir kısmı kesmeden önce editörde sana sorar. İngilizce ve Almanca videolar için tasarlandı; diğer dillerde henüz tanınmayabilir.",
   "site.faq.languages.q": "Hangi dillerde çalışır?",
-  "site.faq.languages.a": "CleoCuts konuşulan 97 dili anlar ve seninkini kendisi algılar. Altyazılar, Latin veya Kiril harfleri kullanan dillerin çoğunda, ayrıca Hintçe, Çince, Japonca ve Korecede çalışır. Arap, İbrani, Tay ve Yunan alfabeleri ile bazı diğer yazı sistemleri henüz desteklenmiyor.",
+  "site.faq.languages.a": "CleoCuts konuşulan 97 dili anlar ve seninkini kendisi algılar. Altyazılar, Latin, Kiril veya Yunan harfleri kullanan tüm dillerde, ayrıca Hintçe, Çince, Japonca ve Korecede çalışır. Arapça, İbranice, Tayca ve bazı diğer yazı sistemlerindeki videolar da kesilir ve dışa aktarılır, ama şimdilik altyazısız.",
   "site.faq.price.q": "Ücreti ne kadar?",
   "site.faq.price.beta": "Açık beta boyunca hiçbir ücret yok.",
   "site.faq.price.closedBeta": "CleoCuts şu anda kapalı beta aşamasında ve henüz satın alabileceğin bir plan yok. Yalnızca onaylı bir e\u2011posta adresiyle video yükleyebilirsin.",

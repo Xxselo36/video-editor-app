@@ -80,6 +80,8 @@ export const enApp = {
   "app.errors.connection": "The connection dropped. Check your internet and try again.",
   "app.errors.interrupted":
     "The upload was interrupted (page reloaded or app switched). Please upload the video again.",
+  // The picked file was deleted, moved or its drive pulled out during the upload; beside "Choose the same video"
+  "app.errors.fileGone": "We can't get at the file any more. Choose the same video again to continue.",
   "app.errors.tooLarge": "The file is too large. Please trim the video or export it smaller.",
   "app.errors.noSpeech": "We couldn't find any speech in this video. CleoCuts cuts and captions videos where someone talks. Try a clip with a voice.",
   "app.errors.noSpeechRefunded": "We couldn't find any speech in this video. CleoCuts cuts and captions videos where someone talks. Try a clip with a voice. The minutes were credited back.",
@@ -284,6 +286,9 @@ export const enApp = {
   "app.start.preparing": "Preparing video…",
   "app.start.iosHint": "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
   "app.start.preparingSlow": "Still preparing the video. Please wait and keep this page open.",
+  // The picked file is still on its way to this device: under "Preparing video…", the second sentence only there; and under the upload's bar
+  "app.start.fileLoading": "The file is still loading, from iCloud for example.",
+  "app.start.fileLoadingOther": "You can also choose another video.",
   // iOS gave up on a very large video (features/start/pickWatch, PickMissedHint)
   "app.start.pickMissed": "Your video didn't arrive.",
   "app.start.pickMissedWhy": "Very large videos, like 4K at 60 fps, sometimes fail on iPhone and iPad. Free up some storage or film in 1080p, then pick it again.",
@@ -347,6 +352,8 @@ export const enApp = {
   // … in its place until that is known, for an upload that was broken off
   // before (one line; the go button says to keep the page open)
   "app.start.uploadResumed": "Resuming where it stopped",
+  // Several videos dropped at once: only the first goes up
+  "app.start.oneVideo": "One video at a time.",
   "app.start.cancelUpload": "Cancel upload",
   "app.start.uploadedNote": "Your video has uploaded.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -475,6 +482,8 @@ export const enApp = {
   // {limit}: how often one video can be exported (3). {max}: the longest export in minutes (66).
   "app.errors.exportLimit": "All {limit} exports for this video are used.",
   "app.errors.timelineTooLong": "Your video is too long to export. The limit is {max}\u00a0min. Shorten it and export again.",
+  // An export that stopped at a character no caption font has. {chars}: the characters
+  "app.errors.captionCharacters": "Our captions can't show “{chars}”. Change the word or hide it.",
   "app.errors.staleRev": "This project was changed in another tab. Reload to see the latest version.",
   "app.errors.docNotReady": "This project isn't ready yet. Please try again in a moment.",
   "app.errors.refunded": "The minutes were credited back.",
@@ -487,6 +496,8 @@ export const enApp = {
   "app.errors.usageLimit": "Your account has used a lot of processing power. New uploads and exports work again from {time}. Editing and downloads still work.",
   "app.warnings.scriptUnsupported": "Captions aren't available for this language's script yet.",
   "app.warnings.smartcamFailed": "Speaker tracking didn't work for this video, so it was centre-cropped.",
+  // A film that was copied only in part: a note in the editor and under the Vorschau's frame
+  "app.warnings.videoIncomplete": "The file is incomplete: the end is missing. Copy the video again and upload it once more.",
   "app.audio.silent": "Audio looks silent — check that your microphone is on and not muted.",
   "app.audio.quiet": "Audio is very quiet — speak closer to the microphone next time.",
   "app.audio.clipping": "Audio is clipping at peaks — the recording is too loud, expect distortion.",
@@ -704,4 +715,16 @@ export const enApp = {
   "app.preview.stillSaving": "Your last changes are still being saved. Try again in a moment.",
   // Export refused (422 needs_editor): sentence edits of a project without an edit document; only Fine-tune's export has them
   "app.preview.needsEditor": "Export your text edits from Fine-tune.",
+  // A word our captions can't show: a character no caption font has. {word}: the word, {chars}: the
+  // characters in it (when the rest can be shown). An export would stop there. In the editor's banner and
+  // the export sheet, each time with the way out; in the Vorschau, above "Open Fine-tune"
+  "app.captions.cantShow": "Our captions can't show “{word}”.",
+  "app.captions.cantShowIn": "Our captions can't show “{chars}” in “{word}”.",
+  "app.captions.cantShowWay": "Change the word or hide it, or the export won't work.",
+  "app.captions.cantShowRefine": "Change the word in Fine-tune or hide it there. Then you can export.",
+  // The button beside it: goes to the word in the Text tab
+  "app.captions.showWord": "Show the word",
+  // Languages without captions (Thai, Arabic …). {lang}: the language's name as it stands in a sentence.
+  // Under the spoken language on Hochladen, under the Vorschau's frame, in the editor's Text and Style tabs
+  "app.captions.noneFor": "There are no captions for {lang} yet. Cutting and exporting still work.",
 };

@@ -41,6 +41,7 @@ const NAMES: Record<string, AdminKey> = {
   file_too_large: "f.tooLarge",
   empty_file: "f.empty",
   unreadable_video: "f.unreadable",
+  caption_characters: "f.captionChars",
   // The account's
   no_access: "f.noAccess",
   subscription_required: "f.noPlan",

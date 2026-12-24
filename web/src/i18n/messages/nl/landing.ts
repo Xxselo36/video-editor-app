@@ -60,7 +60,7 @@ export const nlLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.commands.q": "Moet ik de commando's gebruiken?",
   "site.faq.commands.a": "Nee. Ook zonder commando's haalt CleoCuts pauzes en stopwoordjes weg en voegt het ondertitels toe. De commando's helpen als je meerdere takes filmt. „Cleo start” is niet verplicht; zonder vraagt Cleo het je in de editor voordat er meer dan een minuut weggaat. Ze zijn gemaakt voor Engelse en Duitse video's; in andere talen worden ze misschien nog niet herkend.",
   "site.faq.languages.q": "Welke talen werken?",
-  "site.faq.languages.a": "CleoCuts verstaat 97 gesproken talen en herkent zelf welke jij spreekt. Ondertitels werken in de meeste talen met Latijnse of cyrillische letters, en in het Hindi, Chinees, Japans en Koreaans. Arabisch, Hebreeuws, Thai, Grieks en enkele andere schriften worden nog niet ondersteund.",
+  "site.faq.languages.a": "CleoCuts verstaat 97 gesproken talen en herkent zelf welke jij spreekt. Ondertitels werken in alle talen met Latijnse, cyrillische of Griekse letters, en in het Hindi, Chinees, Japans en Koreaans. Video's in het Arabisch, Hebreeuws, Thai en enkele andere schriften worden ook geknipt en geëxporteerd, alleen nog zonder ondertitels.",
   "site.faq.price.q": "Wat kost het?",
   "site.faq.price.beta": "Niets tijdens de open beta.",
   "site.faq.price.closedBeta": "CleoCuts is op dit moment een gesloten bèta en er zijn nog geen abonnementen te koop. Uploaden kan alleen met een goedgekeurd e\u2011mailadres.",

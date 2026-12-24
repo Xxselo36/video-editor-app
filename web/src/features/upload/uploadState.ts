@@ -47,6 +47,9 @@ export type Retry = {
   /** The start screen's choices, gone on without it (uploadManager
    *  StartOpts.lastUsed): remembered when its POST /jobs goes out. */
   lastUsed?: LastUsedPrefs;
+  /** The File can't be read any more ("file_gone"): nothing to try again
+   *  with. Kept for what it is known by (its fingerprint was read). */
+  gone?: boolean;
   /** Failed before "Let's go": its start holds the record's lock and the
    *  bytes (no other tab takes them on) until this is called — when it is
    *  tried again or given up (uploadControls). */
@@ -67,6 +70,8 @@ export type LiveUpload = {
   starting?: boolean;
   /** Waiting for the connection: it continues by itself. */
   paused?: boolean;
+  /** Waiting for the file itself: it is still in the cloud. */
+  slowRead?: boolean;
   /** The bytes are stored (R2): POST /jobs waits for the gate, or went
    *  out (`starting`). */
   uploaded?: boolean;

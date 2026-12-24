@@ -2983,10 +2983,12 @@ _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
 _STATUS_TIMEOUT_S = 20.0
 # Failed analyses that are the upload's doing, not ours: the metrics'
-# USER_CAUSED_CODES plus the refusals of a file that can't be used.
+# USER_CAUSED_CODES plus the refusals of a file that can't be used, and an
+# export of words our captions have no letters for.
 _CONTENT_FAILURES = frozenset({
     "no_speech", "no_audio", "no_video", "video_too_short", "video_too_long",
-    "unreadable_video", "audio_silent", "file_too_large", "empty_file"})
+    "unreadable_video", "audio_silent", "file_too_large", "empty_file",
+    "caption_characters"})
 _STATUS_LOCK = threading.Lock()
 _STATUS: dict[str, Any] = {"at": float("-inf"), "alerts": None}
 # One thread, as /ready: a hung database makes checks time out
@@ -3475,7 +3477,8 @@ def _render_failed(job_id: str, exc: Exception, gen: int,
     _write_export(job_id, gen, "saving the failure",
                   status="awaiting_review", progress=100.0,
                   message="render_failed", error=str(exc)[:500],
-                  error_code=code, error_params={})
+                  error_code=code,
+                  error_params=errors.render_error_params(exc))
     _record_event("render_failed", job_id, code=code, gen=gen,
                   wall_s=_since(started_at))
 
@@ -4477,7 +4480,8 @@ class _QueueOps:
         # next export already: that one goes on.)
         store.modify(job.id, lambda cur: dict(
             status="awaiting_review", progress=100.0, message="render_failed",
-            error=error[:500], error_code=code, error_params={})
+            error=error[:500], error_code=code,
+            error_params=r.get("job_params") or {})
             if _runs_export(cur, gen) else None)
         return ("render_failed", job.id, {
             "code": code, "gen": gen, "wall_s": _wall_s(t),
@@ -6296,11 +6300,14 @@ def _no_doc(job: Job) -> ApiRefusal:
 @app.get("/jobs/{job_id}/doc")
 def get_doc(job_id: str, user: User | None = Depends(current_user)):
     """{doc, rev, read_only}. 409 doc_not_ready while the analysis runs,
-    404 no_doc for a job analysed before the doc existed."""
+    404 no_doc for a job analysed before the doc existed. A transcript in a
+    script no caption font has: style "none", as its export."""
     job = get_owned_job(job_id, user)
     if job.doc is None:
         raise _no_doc(job)
     doc = job.doc
+    if edit_doc.script_of_lang(doc.get("language") or job.language) == "none":
+        doc = {**doc, "style": captions_v2.style_for(job)}
     # UX10: a doc from before hid the words of every filler range; they
     # become cut: "filler" words (captioned once a clip plays them) — on
     # the first read, stored under the row lock while in review.
@@ -9179,7 +9186,11 @@ def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
     }
 
 
-def _job_out(job: Job, user: User | None) -> dict[str, Any]:
+def _job_out(job: Job | None, user: User | None) -> dict[str, Any]:
+    """The project as its owner sees it. None (read again after a write,
+    and another device deleted it in between): 404 not_found."""
+    if job is None:
+        raise ApiRefusal(404, "not_found")
     out = job.to_dict(admin=_is_admin(user))
     out.update(_export_fields(job, user))
     out.update(_preview_fields(job))
@@ -9631,11 +9642,13 @@ def _export_broke_off(job: Job, before: float) -> bool:
 
 
 def _refuse_ended(job_id: str) -> None:
-    """The store refused an edit or an export: 410 when it is because the
-    sweep ended the project's editing meanwhile (jobs.editing_closed)."""
+    """The store refused an edit or an export: 404 when the project was
+    deleted meanwhile (another tab or device), 410 when it is because the
+    sweep ended its editing meanwhile (jobs.editing_closed)."""
     cur = store.get(job_id)
-    if cur is not None:
-        _refuse_past_editing(cur)
+    if cur is None:
+        raise ApiRefusal(404, "not_found")
+    _refuse_past_editing(cur)
 
 
 @app.post("/jobs/{job_id}/render")
@@ -9757,7 +9770,8 @@ def post_render(job_id: str, payload: dict,
                     **_render_start_fields(cur, v2, quality))
 
     def not_in_review() -> HTTPException:
-        # (410 when the sweep ended its editing meanwhile.)
+        # (404 when it was deleted, 410 when the sweep ended its editing
+        # meanwhile.)
         _refuse_ended(job_id)
         cur = store.get(job_id)
         return HTTPException(

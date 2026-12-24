@@ -68,6 +68,35 @@ def test_what_no_font_has_is_not_silently_missing():
     assert "a[U+102A7]b" in text
 
 
+def test_right_to_left_names_are_drawn_as_they_are_read():
+    """Arabic letters joined, and both scripts from the right: the page is
+    drawn from the left, so the last letter comes first in it."""
+    data = contract_pdf.render("Probe", [
+        ("row", "Kunde", "محمد علي"), ("row", "Kunde", "רחל (Lena) כהן"),
+        ("p", "Name: محمد"), ("h2", "רחל")])
+    text = pdf_text(data)
+    assert "Kunde \ufef2\ufee0\ufecb \ufeaa\ufee4\ufea4\ufee3 " in text
+    assert "Kunde ןהכ (Lena) לחר Name: \ufeaa\ufee4\ufea4\ufee3 לחר" in text
+
+
+def test_a_long_reason_in_hebrew_keeps_its_lines_in_order():
+    words = [f"{'אבגדהוזחט'[i % 9]}{i}מילה" for i in range(60)]
+    text = pdf_text(contract_pdf.render(
+        "Probe", [("row", "Grund", " ".join(words))]))
+    at = [text.index(f"הלימ{i}{'אבגדהוזחט'[i % 9]}") for i in (0, 20, 40, 59)]
+    assert at == sorted(at)
+
+
+def test_an_emoji_beside_a_name_is_left_out():
+    text = pdf_text(contract_pdf.render("Probe", [
+        ("row", "Kunde", "Lena \U0001f389 M\u00fcller \U0001f469\U0001f3fd"
+                         "\u200d\U0001f3a4\ufe0f"),
+        ("row", "Kunde", "\U0001f389")]))
+    assert "Kunde Lena Müller" in text.replace("  ", " ")
+    # Nothing but one: then its number is better than an empty line.
+    assert text.count("[U+") == 1 and "Kunde [U+1F389]" in text
+
+
 def test_long_words_and_many_lines_break():
     data = contract_pdf.render("Probe", [
         ("row", "Grund", "x" * 5000), ("p", "y" * 3000),

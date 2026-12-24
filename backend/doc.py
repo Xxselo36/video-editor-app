@@ -134,6 +134,14 @@ def script_of_lang(lang: str | None) -> str:
     return support()["languages"].get(norm_lang(lang), "latin")
 
 
+def has_captions(lang: str | None) -> bool:
+    """Can a transcript in `lang` have captions? Not in a right-to-left
+    script ("rtl"), nor in one that no font of ours has ("none": Thai,
+    Georgian …). Such a video is exported without them, and the app says so
+    (scripts.ts hasCaptions)."""
+    return script_of_lang(lang) not in ("rtl", "none")
+
+
 def doc_version(doc: Any) -> int:
     """The rule set a doc's `v` picks (presetIds.ts docRules): 3 for 3
     and later, else 2 (no doc, no or a malformed `v`, older docs)."""
@@ -146,13 +154,17 @@ def support_level(preset_id: str, lang: str | None,
     """"native" | "fallback" | "unavailable" (scripts.ts presetSupport),
     under the rules of a doc of version `doc_version`: from 3 on the
     "v3" levels of script-support.json replace the row's (One Word and
-    Color Edge caption Cyrillic in Oswald)."""
+    Color Edge caption Cyrillic in Oswald). A "wide" language (Greek,
+    Azeri …) is drawn in the last resort's font, by the styles that keep
+    their look in a plain sans: the ones CJK is drawn by."""
     script = script_of_lang(lang)
     if preset_id == "none":
         return "native"
     row = support()["presets"].get(preset_id)
-    if not row or script == "rtl":
+    if not row or not has_captions(lang):
         return "unavailable"
+    if script == "wide":
+        return row.get("cjk", "unavailable")
     # a language whose letters the font lacks (Word Pills, Cinema: no Vietnamese)
     if norm_lang(lang) in row.get("gaps", ()):
         return "unavailable"
@@ -185,8 +197,8 @@ def recommended(lang: str | None, aspect: str | None = None,
     → Power, One Word, Color Edge; slow ones (< 2) → Karaoke, Follow
     Along, Minimal; ties → the user's last style, then the tile order.
     Levels under the rules of a doc of version `doc_version`.
-    RTL scripts: only "none"."""
-    if script_of_lang(lang) == "rtl":
+    A language without captions (has_captions): only "none"."""
+    if not has_captions(lang):
         return ["none"]
     liked: list[str] = []
     if aspect == "16:9":

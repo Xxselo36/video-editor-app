@@ -25,8 +25,9 @@ export function exportRefusal(e: unknown, t: TFn): string {
   return toCoded(e).code === "media_expired" ? t("app.errors.notEditable") : describeError(e, t);
 }
 
-/** Refusals another try doesn't change: no "Nochmal versuchen". */
-const FINAL: ReadonlySet<string> = new Set(["export_limit", "media_expired", "media_unavailable", "timeline_too_long"]);
+/** Refusals another try doesn't change: no "Nochmal versuchen" (not_found:
+ *  another device deleted the project). */
+const FINAL: ReadonlySet<string> = new Set(["export_limit", "media_expired", "media_unavailable", "not_found", "timeline_too_long"]);
 
 export function refusedForGood(e: unknown): boolean {
   return FINAL.has(toCoded(e).code ?? "");

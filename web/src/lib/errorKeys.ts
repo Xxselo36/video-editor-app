@@ -17,6 +17,8 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   beta_full_today: "app.errors.betaFullToday",
   // 409s of POST /jobs/{id}/reopen (UX11): running, or a failed analysis
   busy: "app.errors.busy",
+  // An export stopped at a character no caption font has (params.chars).
+  caption_characters: "app.errors.captionCharacters",
   doc_not_ready: "app.errors.docNotReady",
   // An upload of 0 bytes (400; also refused when picked, StartScreen).
   empty_file: "app.errors.emptyFile",
@@ -70,6 +72,8 @@ export const CLIENT_ERROR_KEYS: Record<string, MessageKey> = {
   // The upload code (a chunk) of this build is gone: a new one is live.
   app_updated: "app.errors.appUpdated",
   upload_interrupted: "app.errors.interrupted",
+  // The picked file can't be read any more (lib/fileGone).
+  file_gone: "app.errors.fileGone",
   server_no_response: "app.errors.serverNoResponse",
   // Refusals the upload protocol answers with (backend "protocol" codes).
   too_many_uploads: "app.errors.serverBusy",
@@ -100,6 +104,7 @@ export const AUDIO_WARNING_KEYS: Record<string, MessageKey> = {
   audio_clipping: "app.audio.clipping",
   audio_quiet: "app.audio.quiet",
   audio_silent: "app.audio.silent",
+  video_incomplete: "app.warnings.videoIncomplete",
 };
 
 /** job.stage: where a running job is. */

@@ -18,7 +18,8 @@ the file): a document is kept once however many mails carry it
 reportlab (BSD) is only loaded when a PDF is made. The fonts are the
 image's (backend/Dockerfile: Liberation, DejaVu), embedded; a name or a
 reason can hold any script, so what the first font can't draw is taken
-from the next.
+from the next. Arabic and Hebrew are laid out before they are drawn
+(backend/rtl_text.py): reportlab draws one letter after the other.
 
 A contract's PDF is made from what its order stored, not from today's
 texts: the page as it was shown, and with it (keep_legal) the notice, the
@@ -30,6 +31,7 @@ import base64
 import io
 import json
 import threading
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,7 +39,7 @@ from typing import Any, Iterable
 from xml.sax.saxutils import escape
 
 from backend import (accounts, contract_math, contract_texts, contracts,
-                     mailer, terms_text)
+                     mailer, rtl_text, terms_text)
 from backend.operator_data import operator
 
 Block = tuple[str, ...]
@@ -88,22 +90,48 @@ def _font_for(ch: str) -> str | None:
                 None)
 
 
+def _readable(text: str) -> str:
+    """`text` without what no font has: a letter is written as its number,
+    so that nothing somebody typed is silently missing; an emoji is left
+    out, unless there is nothing else to read."""
+    lost = {ch for ch in text if ch.isprintable() and not _font_for(ch)}
+    signs = {ch for ch in lost
+             if unicodedata.category(ch) in ("So", "Sk", "Me")}
+    if not any(unicodedata.category(ch)[0] in "LNPS" and ch not in signs
+               for ch in text):
+        signs = set()
+    return "".join(ch if ch not in lost else "" if ch in signs
+                   else f"[U+{ord(ch):04X}]" for ch in text)
+
+
+def _laid_out(text: str, room: float, size: float, bold: bool) -> str:
+    """Text with Arabic or Hebrew in it as lines no longer than `room`, in
+    the order reportlab draws them; any other text as it is."""
+    if not rtl_text.found(text):
+        return text
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    end = "-Bold" if bold else ""
+
+    def fits(line: str) -> bool:
+        return sum(stringWidth(ch, f"{_font_for(ch)}{end}", size)
+                   for ch in line) < room
+    return "\n".join(line for part in text.split("\n") for line in
+                     rtl_text.lines(part, fits, lambda ch: bool(_font_for(ch))))
+
+
 def _markup(text: str, bold: bool = False) -> str:
     """Text as a reportlab paragraph takes it: escaped, every character in
-    a font that has it. One that none has is written as its number, so
-    that nothing somebody typed is silently missing."""
+    a font that has it."""
     end = "-Bold" if bold else ""
     out: list[str] = []
     font = ""
-    for ch in text:
+    for ch in _readable(text):
         if ch == "\n":
             piece, want = "<br/>", font
         elif not ch.isprintable():
             continue
         else:
-            name = _font_for(ch)
-            piece = escape(ch) if name else f"[U+{ord(ch):04X}]"
-            want = name or font or _FAMILIES[0][0]
+            piece, want = escape(ch), _font_for(ch)
         if want != font:
             out.append(("</font>" if font else "")
                        + f'<font name="{want}{end}">')
@@ -124,6 +152,7 @@ def render(title: str, blocks: Iterable[Block], lang: str = "de") -> bytes:
 
 def _render(title: str, blocks: list[Block], lang: str) -> bytes:
     from reportlab.lib.colors import HexColor
+    from reportlab.lib.enums import TA_RIGHT
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
@@ -150,17 +179,30 @@ def _render(title: str, blocks: list[Block], lang: str) -> bytes:
     }
     margin, foot = 22 * mm, 13 * mm
     width = A4[0] - 2 * margin
+    label, gap = 38 * mm, 6
     story: list[Any] = []
     rows: list[list[Any]] = []
+
+    def para(text: str, kind: str, bold: bool = False, less: float = 0,
+             **more: Any) -> Any:
+        """A paragraph; `less`: what its line is shorter than the page's.
+        One that is read from the right begins there, once it is more than
+        a line."""
+        look = styles[kind]
+        laid = _laid_out(_readable(text), width - look.leftIndent - less,
+                         look.fontSize, bold)
+        if laid.count("\n") > text.count("\n") and rtl_text.base_level(text):
+            look = ParagraphStyle(f"{kind}-right", look, alignment=TA_RIGHT)
+        return Paragraph(_markup(laid, bold), look, **more)
 
     def flush() -> None:
         if rows:
             story.append(Table(
-                list(rows), colWidths=[38 * mm, width - 38 * mm],
+                list(rows), colWidths=[label, width - label],
                 style=TableStyle([
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), gap),
                     ("TOPPADDING", (0, 0), (-1, -1), 1.5),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5)]),
                 splitInRow=1, spaceAfter=7))
@@ -168,23 +210,21 @@ def _render(title: str, blocks: list[Block], lang: str) -> bytes:
 
     for kind, *parts in blocks:
         if kind == "row":
-            rows.append([Paragraph(_markup(parts[0], True), styles["row"]),
-                         Paragraph(_markup(parts[1]), styles["row"])])
+            rows.append([para(parts[0], "row", True, width - label + gap),
+                         para(parts[1], "row", less=label + gap)])
             continue
         flush()
         if kind == "break":
             story.append(PageBreak())
         elif kind == "li":
-            story.append(Paragraph(_markup(parts[0]), styles["li"],
-                                   bulletText="•"))
+            story.append(para(parts[0], "li", bulletText="•"))
         elif kind == "link":
             address = escape(parts[1], {'"': "&quot;"})
             story.append(Paragraph(
                 f'{_markup(parts[0] + ": ")}<a href="{address}">'
                 f"{_markup(parts[1])}</a>", styles["p"]))
         else:
-            story.append(Paragraph(_markup(parts[0], kind in (
-                "h1", "h2", "h3")), styles[kind]))
+            story.append(para(parts[0], kind, kind in ("h1", "h2", "h3")))
     flush()
 
     class Numbered(canvas.Canvas):

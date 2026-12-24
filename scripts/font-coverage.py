@@ -29,6 +29,11 @@
 5. Docs of version 3 (script-support.json "v3": its fallbacks and levels
    replace the shared ones there): checks 1 and 2 again with those, for
    every preset whose level or fallback changes.
+6. The last resort (script-support.json "lastFont", behind every chain):
+   its served files have every letter of the languages set in it (script
+   "wide": Greek, Azerbaijani, Kazakh …; WIDE_LETTERS) and the signs people
+   say that the styles' faces lack (LAST_SIGNS). A caption with one of them
+   would else stop the export.
 
 Exit 1 on any failure. Requirements: scripts/requirements-caption-fonts.txt.
 """
@@ -77,12 +82,30 @@ LANG_LETTERS = {
 # Letters of a language that are NOT gaps, with the faces (of any preset or
 # highlightFont) that lack them. Catalan ŀ/Ŀ (U+0140/U+013F, the "ela
 # geminada" as one character): speech-to-text writes "l·l" (U+00B7, which
-# every face has), so a missing ŀ doesn't grey a style for Catalan. A
-# transcript edited to contain one is reported uncovered like any other
-# missing character (the export refuses it).
+# every face has), so a missing ŀ doesn't grey a style for Catalan. A word
+# edited to contain one is set in the last resort, as with any other letter
+# the style's face lacks.
 NOT_GAPS = {
     "ca": ("ŀĿ", {"instrument-serif-400", "instrument-serif-400i", "jersey-10-400"}),
 }
+# The letters of the languages no style's face has in full (script "wide"),
+# beyond the alphabets above: captions in them are set in the last resort.
+WIDE_LETTERS = {
+    "el": "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρσςτυφχψωΆΈΉΊΌΎΏΪΫάέήίόύώϊϋΐΰ",
+    "az": "ƏəĞğIıİiÖöŞşÜüÇçXxQq",
+    "kk": "ӘәҒғҚқҢңӨөҰұҮүҺһІі",
+    "mn": "ӨөҮүЁё",
+    "tg": "ҒғӢӣҚқӮӯҲҳҶҷЪъ",
+    "tt": "ӘәӨөҮүҖҗҢңҺһ",
+    "ba": "ҒғҘҙҠҡҢңӨөҪҫҮүҺһӘә",
+    # tones and dots pile up: the marks on their own too
+    "yo": "ẸẹỌọṢṣÀàÁáÈèÉéÌìÍíÒòÓóÙùÚúǸǹŃń\u0300\u0301\u0304\u0323",
+    "ln": "ƐɛƆɔÁáÂâǍǎÉéÊêĚěÍíÎîǏǐÓóÔôǑǒÚú\u0301\u0302\u030c",
+    "ha": "ƁɓƊɗƘƙƳƴʼ",
+}
+WIDE_WORDS = "Ẹ̀kọ́ ọ̀rọ̀ ɛlɔngɔ́ mɔ̌ko Ελλάδα Ἀθῆναι Əliyev Қазақстан ʼyanci".split()
+LAST_SIGNS = "₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻≥≤≈≠√∞⅓⅔⅛½¼¾→←↑↓⇒−×÷±∆∑€₿₽₹₺₴₸′″"
+LAST_LETTERS = "πµμΩẞΔλσ"
 TTF_DIR = os.path.join(ROOT, "assets", "caption-fonts")
 
 
@@ -335,6 +358,30 @@ def letter_problems(preset: str, row: dict) -> list[str]:
     return out
 
 
+def last_problems() -> list[str]:
+    """What the last resort must have is in its files, as the engine looks
+    for it (the manifest's ranges) and in the files themselves."""
+    out = []
+    last = SUPPORT["lastFont"]
+    faces = [face(last, s) for s in FONTS["fonts"][last]["subsets"]]
+
+    def lacking(chars: str) -> str:
+        return "".join(c for c in chars if not any(ord(c) in f.cps and ord(c) in f.cmap for f in faces))
+
+    wide = {lang for lang, script in SUPPORT["languages"].items() if script == "wide"}
+    if wide != set(WIDE_LETTERS):
+        out.append(f"last resort: WIDE_LETTERS has {sorted(WIDE_LETTERS)}, script-support.json {sorted(wide)}")
+    for what, chars in {**WIDE_LETTERS, "latin": ALPHABET["latin"], "cyrillic": ALPHABET["cyrillic"],
+                        "signs": LAST_SIGNS, "letters": LAST_LETTERS}.items():
+        if missing := lacking(chars):
+            out.append(f"last resort: {last} lacks {missing!r} ({what})")
+    letters = face(last, "letters")
+    for word in WIDE_WORDS:
+        if letters.shape_notdef(word):
+            out.append(f"last resort: HarfBuzz .notdef shaping {word!r}")
+    return out
+
+
 def not_gap_problems() -> list[str]:
     """The faces that lack a NOT_GAPS language's letters are exactly the pinned ones."""
     out = []
@@ -349,7 +396,7 @@ def not_gap_problems() -> list[str]:
 
 def main() -> int:
     cases = preset_cases()
-    errors: list[str] = not_gap_problems()
+    errors: list[str] = not_gap_problems() + last_problems()
     checked = deferred = skipped = 0
     v3 = 0
     for preset, row in SUPPORT["presets"].items():

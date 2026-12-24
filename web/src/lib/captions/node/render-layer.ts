@@ -9,8 +9,9 @@
  * layouts and the font status; `render` streams `frames` raw RGBA
  * (premultiplied) frames of W × band.height to stdout.
  *
- * Exit codes: 0 ok · 2 bad input · 3 a font failed to load · 1 anything
- * else (backend/captions_v2.py maps them to error codes).
+ * Exit codes: 0 ok · 2 bad input · 3 a font failed to load · 4 captions
+ * with a character no font has (plan: which ones, as JSON on stdout) · 1
+ * anything else (backend/captions_v2.py maps them to error codes).
  */
 import { readFileSync, writeSync } from "node:fs";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
@@ -56,13 +57,14 @@ async function main(): Promise<number> {
   // tofu. Never report success then.
   const missing = missingGlyphs(prep.plan.fonts);
   if (missing) {
-    // How many and of which scripts, never the characters: they are the
-    // user's captions, and this line reaches the render's logs.
-    const fonts = prep.plan.fonts!;
-    const scripts = [...new Set(fonts.uncovered.map((c) => scriptOfCodepoint(c.codePointAt(0)!) ?? "other"))].sort();
+    // Which ones: on stdout, for the answer to the person whose captions
+    // they are. On stderr, which reaches the render's logs, only how many
+    // and of which scripts.
+    if (mode === "plan") writeAll(1, Buffer.from(JSON.stringify(missing)));
+    const scripts = [...new Set(missing.chars.map((c) => scriptOfCodepoint(c.codePointAt(0)!) ?? "other"))].sort();
     process.stderr.write(
-      `uncovered characters: ${fonts.uncovered.length} (scripts: ${scripts.join(",") || "-"}); ` +
-        `fonts not loaded: ${fonts.deferred.join(",") || "-"}\n`,
+      `uncovered characters: ${missing.chars.length} (scripts: ${scripts.join(",") || "-"}); ` +
+        `fonts not loaded: ${missing.fonts.join(",") || "-"}\n`,
     );
     return 4;
   }
