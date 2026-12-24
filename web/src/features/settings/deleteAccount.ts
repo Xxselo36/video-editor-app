@@ -55,7 +55,8 @@ export const losesBeta = (me: Me | null): boolean =>
 export type Asked =
   /** The account is gone, or goes by itself from here on. */
   | "gone"
-  /** A plan runs that the page didn't know of: only with a clear yes. */
+  /** A plan runs that the page didn't know of, or has started since: only
+   *  with a clear yes. */
   | RunningPlan
   /** Stripe or the sign-in service doesn't answer: nothing has begun. */
   | "notNow"
@@ -67,13 +68,16 @@ export type Asked =
 /** Longer than the server takes for its own questions and its first steps. */
 const ANSWER_MS = 60_000;
 
-/** `endPlan`: the dialog has said that the plan ends with it. */
-export async function deleteAccount({ endPlan, lang }: { endPlan: boolean; lang: Lang }): Promise<Asked> {
+/** `plan`: what the dialog has said that ends with it. */
+export async function deleteAccount({ plan, lang }: { plan: Pick<RunningPlan, "started"> | null; lang: Lang }): Promise<Asked> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), ANSWER_MS);
   try {
-    // (`lang`: of the e-mail that says that the plan has ended.)
-    await ask("/me/delete", { ...post({ confirm: true, end_plan: endPlan, lang: deEn(lang) }), signal: stop.signal });
+    // (`lang`: of the e-mail that says that the plan has ended. `started`: all
+    // of the money was promised back; if the plan has started since, that is
+    // asked first.)
+    const yes = { confirm: true, end_plan: plan !== null, ...(plan?.started === false && { started: false }), lang: deEn(lang) };
+    await ask("/me/delete", { ...post(yes), signal: stop.signal });
     return "gone";
   } catch (e) {
     if (!(e instanceof Refusal)) return "failed";

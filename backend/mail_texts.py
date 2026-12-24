@@ -318,11 +318,11 @@ _SAYS: dict[str, dict[str, str]] = {
                 "und Videos.",
         "gone_plan": "Dein Tarif {plan} ist damit beendet. Es wird nichts "
                      "mehr abgebucht.",
-        "gone_unused": "Er hatte noch nicht angefangen: Wir erstatten "
-                       "{back}, alles, was du dafür bezahlt hast, auf das "
+        "gone_unused": "Er war noch nicht gestartet: Wir erstatten {back}, "
+                       "alles, was du dafür bezahlt hast, auf das "
                        "Zahlungsmittel, mit dem du bezahlt hast.",
-        "gone_unused_change": "Dein Wechsel zu {plan} hatte noch nicht "
-                              "angefangen: Wir erstatten {back}, alles, was "
+        "gone_unused_change": "Dein Wechsel zu {plan} war noch nicht "
+                              "gestartet: Wir erstatten {back}, alles, was "
                               "du dafür bezahlt hast, auf das "
                               "Zahlungsmittel, mit dem du bezahlt hast.",
         "gone_kept": "Deinen Vertrag und die E-Mails dazu behalten wir, "

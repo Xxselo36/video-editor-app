@@ -799,10 +799,10 @@ def goes(lena):  # noqa: F811
     return lena.mail.last()
 
 
-def asked(lena):  # noqa: F811
+def asked(lena, **said):  # noqa: F811
     """What the page has to ask about her plan first."""
     r = lena.client.post("/me/delete", headers=lena._bearer(),
-                         json={"confirm": True})
+                         json={"confirm": True, **said})
     assert (r.status_code, r.json()["code"]) == (409, "plan_running")
     return r.json()["params"]
 
@@ -831,10 +831,46 @@ def test_what_never_started_goes_back(lena, contract_refused):  # noqa: F811
     assert asked(lena)["started"] is False
     mail = goes(lena)
     assert mail.subject == "Dein Konto ist gelöscht, dein Tarif ist beendet"
-    assert ("Er hatte noch nicht angefangen: Wir erstatten 29,99 €, "
+    assert ("Er war noch nicht gestartet: Wir erstatten 29,99 €, "
             "alles") in mail.text
     assert "iderrufen" not in mail.text
     assert lena.money() == (2999, 2999)
+
+
+def test_it_starts_while_the_page_asks(lena, contract_refused):  # noqa: F811
+    """The page has promised all of the money back, and then the mail gets
+    out. Her yes was to something else: she is asked again."""
+    lena.buy()
+    hours(lena, 3)
+    contract_refused(False)
+    hours(lena, 1)
+    assert asked(lena, end_plan=True, started=False)["started"] is True
+    assert lena.plan() == "pro"         # nothing has begun
+    goes(lena)
+    assert lena.money() == (2999, 0)
+
+
+def test_nothing_starts_once_the_account_goes(  # noqa: F811
+        lena, contract_refused, fake_clerk):
+    """Stripe falls silent right after it has begun, and meanwhile the
+    contract mail could get out: it stays here, and she has all of her money
+    back as she was told."""
+    lena.buy()
+    hours(lena, 3)
+    fake_clerk.says["GET"] = lambda: setattr(lena.stripe, "down", True)
+    assert lena.post("/me/delete", {"confirm": True, "end_plan": True,
+                                    "started": False}) == {"done": False}
+    fake_clerk.says.clear()
+    contract_refused(False)
+    lena.loops(40)
+    order = order_of(lena)
+    assert (order["state"], order["notice_at"]) == ("paid", None)
+    lena.stripe.down = False
+    lena.loops(40)
+    assert accounts.get_user("user_a") is None and lena.cases() == []
+    assert lena.money() == (2999, 2999)
+    assert [m for m in lena.mails() if m.startswith("Dein CleoCuts")] == []
+    assert "Er war noch nicht gestartet" in lena.mail.last().text
 
 
 def test_so_does_a_change_that_never_started(lena, hangs):  # noqa: F811
@@ -843,7 +879,7 @@ def test_so_does_a_change_that_never_started(lena, hangs):  # noqa: F811
     assert asked(lena)["started"] is True
     text = goes(lena).text
     assert "Dein Tarif Pro ist damit beendet." in text
-    assert "Dein Wechsel zu Studio hatte noch nicht angefangen: Wir" in text
+    assert "Dein Wechsel zu Studio war noch nicht gestartet: Wir" in text
     assert "kannst du noch bis zum 29. Dezember 2026 widerrufen" in text
     assert lena.money() == (2999 + order["due"], order["due"])
 

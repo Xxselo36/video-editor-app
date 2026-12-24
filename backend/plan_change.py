@@ -48,8 +48,8 @@ from typing import Any
 from fastapi import HTTPException
 
 from backend import (accounts, billing, contract_deps, contract_math,
-                     contract_texts, contracts, identity, mail_texts, mailer,
-                     orders, refunds)
+                     contract_texts, contracts, gone_accounts, identity,
+                     mail_texts, mailer, orders, refunds)
 from backend.accounts import PLAN_ORDER
 from backend.auth import User
 from backend.billing import BillingProviderError
@@ -555,8 +555,9 @@ def unlock(order_id: str) -> bool:
             return True
         contract = contracts.contract_get(order["subscription_id"], conn)
         if (order["state"] != "paid" or order["notice_at"] is None
-                or contract is None or contract["ended_at"] is not None):
-            return False
+                or contract is None or contract["ended_at"] is not None
+                or gone_accounts.in_tx(conn, order["user_id"])):
+            return False                    # (as orders.unlock)
         now = time.time()
         carried = _start_minutes_tx(conn, order, contract)
         contracts.grant_tx(conn, order["subscription_id"], order, at=now,

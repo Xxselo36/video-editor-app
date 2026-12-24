@@ -47,9 +47,9 @@ from typing import Any
 from fastapi import HTTPException
 
 from backend import (accounts, billing, contract_deps, contract_math,
-                     contract_pdf, contract_texts, contracts, identity,
-                     mail_texts, mailer, operator_data, refunds, sale_switch,
-                     terms_text)
+                     contract_pdf, contract_texts, contracts, gone_accounts,
+                     identity, mail_texts, mailer, operator_data, refunds,
+                     sale_switch, terms_text)
 from backend.accounts import Entitlement
 from backend.admin_api import NO_STORE
 from backend.auth import User
@@ -976,7 +976,8 @@ def unlock(order_id: str) -> bool:
     transaction, only when the customer has the contract (notice_at).
     True when the order is done (now or before). Called after the
     contract mail was taken (mailer.unlock), after the PDF was saved, and
-    by the loop."""
+    by the loop. Not for an account that is being deleted: nobody would use
+    it, and all of the money was promised back (account_deletion.py)."""
     order = contracts.order_get(order_id)
     if order is None or order["state"] == "done":
         return order is not None
@@ -988,7 +989,8 @@ def unlock(order_id: str) -> bool:
     def _do(conn: Any) -> bool:
         contracts.lock_tx(conn, user_id=order["user_id"], sub_id=sub_id)
         contract = contracts.contract_get(sub_id, conn)
-        if contract is None or contract["ended_at"] is not None:
+        if (contract is None or contract["ended_at"] is not None
+                or gone_accounts.in_tx(conn, order["user_id"])):
             return False
         got = contracts.order_move(order_id, "paid", "done", conn=conn,
                                    active_at=now)

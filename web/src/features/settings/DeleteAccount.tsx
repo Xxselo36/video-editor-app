@@ -88,7 +88,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
     setAsked(null);
     setRunning(true);
     planEndsToo(plan !== null);
-    const answer = await deleteAccount({ endPlan: plan !== null, lang });
+    const answer = await deleteAccount({ plan, lang });
     if (answer === "gone") return void leaveAccount();
     planEndsToo(false);
     runningRef.current = false;

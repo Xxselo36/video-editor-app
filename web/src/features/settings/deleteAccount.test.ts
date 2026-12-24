@@ -25,40 +25,46 @@ beforeEach(() => {
 describe("asking for it", () => {
   it("says yes, to the plan only when the dialog has named it, and in which language the e-mail is", async () => {
     net.answer = () => new Response('{"done":true}');
-    expect(await deleteAccount({ endPlan: false, lang: "fr" })).toBe("gone");
-    expect(await deleteAccount({ endPlan: true, lang: "de" })).toBe("gone");
+    expect(await deleteAccount({ plan: null, lang: "fr" })).toBe("gone");
+    expect(await deleteAccount({ plan: { started: true }, lang: "de" })).toBe("gone");
     expect(net.asked.map(([path, init]) => [path, init.method, JSON.parse(String(init.body))])).toEqual([
       ["/me/delete", "POST", { confirm: true, end_plan: false, lang: "en" }],
       ["/me/delete", "POST", { confirm: true, end_plan: true, lang: "de" }],
     ]);
   });
 
+  it("says so when all of the money was promised back, because the plan hadn't started", async () => {
+    net.answer = () => new Response('{"done":true}');
+    await deleteAccount({ plan: { started: false }, lang: "de" });
+    expect(JSON.parse(String(net.asked[0][1].body))).toEqual({ confirm: true, end_plan: true, started: false, lang: "de" });
+  });
+
   it("gone is gone, also when the rest goes by itself or the first answer got lost", async () => {
     net.answer = () => new Response('{"done":false}');
-    expect(await deleteAccount({ endPlan: false, lang: "de" })).toBe("gone");
+    expect(await deleteAccount({ plan: null, lang: "de" })).toBe("gone");
     net.answer = refusal(401, "account_deleted");
-    expect(await deleteAccount({ endPlan: false, lang: "de" })).toBe("gone");
+    expect(await deleteAccount({ plan: null, lang: "de" })).toBe("gone");
   });
 
   it("a plan the page didn't know of comes back with its days", async () => {
     const plan = { plan: "pro", plan_name: "Pro", started: true, ends_at: "2027-01-15T09:12:00Z", cancelled: false, withdraw: true, withdraw_until: "2026-12-29" };
     net.answer = refusal(409, "plan_running", plan);
-    expect(await deleteAccount({ endPlan: false, lang: "de" })).toEqual(plan);
+    expect(await deleteAccount({ plan: null, lang: "de" })).toEqual(plan);
   });
 
   it("nothing was deleted, or nobody knows: the page says which", async () => {
     for (const code of ["bad_gateway", "clerk_unavailable"]) {
       net.answer = refusal(502, code);
-      expect(await deleteAccount({ endPlan: false, lang: "de" }), code).toBe("notNow");
+      expect(await deleteAccount({ plan: null, lang: "de" }), code).toBe("notNow");
     }
     // Not our server's own answer: it may have begun.
     net.answer = () => new Response("<html>502 Bad Gateway</html>", { status: 502 });
-    expect(await deleteAccount({ endPlan: false, lang: "de" })).toBe("noAnswer");
+    expect(await deleteAccount({ plan: null, lang: "de" })).toBe("noAnswer");
     net.answer = () => Promise.reject(new TypeError("Failed to fetch"));
-    expect(await deleteAccount({ endPlan: false, lang: "de" })).toBe("noAnswer");
+    expect(await deleteAccount({ plan: null, lang: "de" })).toBe("noAnswer");
     for (const [status, code] of [[401, "auth_required"], [409, "not_deletable"], [500, "internal_error"]] as const) {
       net.answer = refusal(status, code);
-      expect(await deleteAccount({ endPlan: false, lang: "de" }), code).toBe("failed");
+      expect(await deleteAccount({ plan: null, lang: "de" }), code).toBe("failed");
     }
   });
 

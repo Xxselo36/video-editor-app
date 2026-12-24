@@ -18,7 +18,7 @@ export const nlDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.body": "Je account en alle projecten en video’s zijn dan weg. Dit kan niet ongedaan worden gemaakt.",
   "app.settings.deleteAccount.beta": "Daarna kom je er alleen weer in als we je adres opnieuw goedkeuren.",
   "app.settings.deleteAccount.plan": "Je abonnement stopt dan meteen, zonder geld terug.",
-  "app.settings.deleteAccount.planWaits": "Je abonnement is nog niet begonnen. Het stopt dan, en je krijgt al je geld terug.",
+  "app.settings.deleteAccount.planWaits": "Je abonnement is nog niet gestart. Het stopt dan, en je krijgt al je geld terug.",
   "app.settings.deleteAccount.cancel": "Zeg je het in plaats daarvan op, dan loopt het nog tot {date}.",
   "app.settings.deleteAccount.cancelOpen": "Zeg je het in plaats daarvan op, dan loopt het nog tot het einde van de betaalde maand.",
   "app.settings.deleteAccount.cancelled": "Je hebt het al opgezegd: het loopt nog tot {date}.",

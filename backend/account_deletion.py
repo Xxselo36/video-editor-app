@@ -134,24 +134,34 @@ def _at_clerk(user_id: str) -> bool:
 # ── the deletion ─────────────────────────────────────────────────────
 
 
-def delete(user_id: str, *, end_plan: bool, lang: str = "de"
-           ) -> dict[str, Any]:
+def delete(user_id: str, *, end_plan: bool, unstarted: bool = False,
+           lang: str = "de") -> dict[str, Any]:
     """Delete an account now: {done, subscriptions, projects, uploads}, how
     much went. `done` False: the rest goes by itself (finish() after the
     answer, else the loop).
 
     `end_plan`: also when a plan ends with it, at once and without money
-    back; else 409 plan_running with what running_plan says. 409
+    back; else 409 plan_running with what running_plan says. `unstarted`:
+    that yes was to a plan that hadn't started, so that all of the money
+    goes back: 409 as well if it has by now. 409
     not_deletable {reason: "owner"}; 502 bad_gateway (Stripe) or
     clerk_unavailable, and nothing has begun. `lang`: of the mail that says
     that the plan has ended."""
     if gone_accounts.get(user_id) is None:
-        _begin(user_id, end_plan, lang if lang in LANGS else "de")
+        _begin(user_id, end_plan, unstarted, lang if lang in LANGS else "de")
     # From here on nobody is told that it didn't work, whatever happens.
     return _on(user_id, time.monotonic() + ANSWER_S)
 
 
-def _begin(user_id: str, end_plan: bool, lang: str) -> None:
+def _to_ask(user_id: str, end_plan: bool, unstarted: bool
+            ) -> dict[str, Any] | None:
+    """The plan nobody has said yes to: one the page didn't know of, or that
+    has started since."""
+    plan = running_plan(user_id) if unstarted or not end_plan else None
+    return plan if plan and (not end_plan or plan["started"]) else None
+
+
+def _begin(user_id: str, end_plan: bool, unstarted: bool, lang: str) -> None:
     """Every refusal, then the row that says that the account goes."""
     if access.is_owner_id(user_id):
         raise contract_deps.refuse(409, "not_deletable", reason="owner")
@@ -161,7 +171,7 @@ def _begin(user_id: str, end_plan: bool, lang: str) -> None:
         print(f"[accounts] a deletion hasn't begun: Stripe {e.status}",
               flush=True)
         raise contract_deps.refuse(502, "bad_gateway") from None
-    plan = None if end_plan else running_plan(user_id)
+    plan = _to_ask(user_id, end_plan, unstarted)
     if plan is not None:
         raise contract_deps.refuse(409, "plan_running", **plan)
     if _at_clerk(user_id) and identity.known(user_id) is None:
@@ -170,13 +180,14 @@ def _begin(user_id: str, end_plan: bool, lang: str) -> None:
     now = time.time()
     gone_accounts.begin(user_id, now, next_at=now + _FIRST_LOOK_S,
                         **_to_confirm(user_id, lang))
-    if not end_plan and _running(user_id) is not None:
-        # Paid in this second. Whoever stores a payment asks for the row
-        # after the contract is there (orders._paid), we the other way
-        # round: one of us sees the other.
+    plan = _to_ask(user_id, end_plan, unstarted)
+    if plan is not None:
+        # Paid in this second, or started. Whoever stores a payment asks for
+        # the row after the contract is there (orders._paid), we the other
+        # way round: one of us sees the other. (From here on none starts:
+        # orders.unlock.)
         gone_accounts.forget(user_id)
-        raise contract_deps.refuse(409, "plan_running",
-                                   **(running_plan(user_id) or {}))
+        raise contract_deps.refuse(409, "plan_running", **plan)
 
 
 def _to_confirm(user_id: str, lang: str) -> dict[str, Any]:

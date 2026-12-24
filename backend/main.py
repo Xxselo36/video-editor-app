@@ -6996,9 +6996,11 @@ async def delete_me(request: Request, background: BackgroundTasks,
     false: the rest goes by itself. From here on its tokens answer 401
     account_deleted.
 
-    409 plan_running {plan, plan_name, ends_at, cancelled, withdraw,
-    withdraw_until} while a contract runs, also a cancelled one: only with
-    end_plan: true, and it ends at once, without money back. 409
+    409 plan_running {plan, plan_name, started, ends_at, cancelled,
+    withdraw, withdraw_until} while a contract runs, also a cancelled one:
+    only with end_plan: true, and it ends at once, without money back. If it
+    hasn't started, everything goes back; started: false beside end_plan
+    says that this was promised (409 again if it has started since). 409
     not_deletable {reason: "owner"}. 502 bad_gateway or clerk_unavailable:
     Stripe or Clerk doesn't answer, nothing has begun. `lang`, "de" or
     "en": of the mail that says that the plan has ended."""
@@ -7007,7 +7009,8 @@ async def delete_me(request: Request, background: BackgroundTasks,
         raise contract_deps.bad_field("confirm")
     gone = await run_in_threadpool(functools.partial(
         account_deletion.delete, user.id, lang=body.get("lang"),
-        end_plan=body.get("end_plan") is True))
+        end_plan=body.get("end_plan") is True,
+        unstarted=body.get("started") is False))
     background.add_task(account_deletion.finish, user.id)
     return {"done": gone["done"]}
 

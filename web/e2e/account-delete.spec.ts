@@ -383,12 +383,26 @@ test.describe("while plans are sold", SALE, () => {
     await speak(page, "de");
     await settings(page);
     await row(page).click();
-    await expect(plan(page)).toHaveText("Dein Tarif hat noch nicht angefangen. Er endet dann, und du bekommst dein Geld ganz zurück.");
+    await expect(plan(page)).toHaveText("Dein Tarif ist noch nicht gestartet. Er endet dann, und du bekommst dein Geld ganz zurück.");
     await yes(page).click();
     await told(page, { withPlan: true });
     await stub.loop(); // (within a minute)
     expect(await contracts(stub, user.id)).toEqual([{ status: "canceled", back: 2999 }]);
-    expect((await stub.mails(user.email)).at(-1)!.text).toContain("Er hatte noch nicht angefangen: Wir erstatten");
+    expect((await stub.mails(user.email)).at(-1)!.text).toContain("Er war noch nicht gestartet: Wir erstatten");
+  });
+
+  test("it starts while the dialog is open: that yes was to something else, so it is asked again", async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "paid");
+    await speak(page, "de");
+    await settings(page);
+    const requests = asked(page);
+    await row(page).click();
+    await expect(plan(page)).toContainText("du bekommst dein Geld ganz zurück");
+    await stub.loop(); // (the contract's e-mail is out)
+    await yes(page).click();
+    await expect(plan(page)).toContainText("Dein Tarif endet dann sofort, ohne Geld zurück.");
+    expect(requests).toEqual([{ confirm: true, end_plan: true, started: false, lang: "de" }]);
+    expect((await stub.books(user.id)).plan).toBe("pro");
   });
 
   test("with a plan, in every language, on a small phone and lying on its side: nothing is cut off, both buttons are in sight", async ({
