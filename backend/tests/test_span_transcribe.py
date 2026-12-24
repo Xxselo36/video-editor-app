@@ -11,10 +11,11 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 
 import pytest
 
-from backend import doc as D
+from backend import access, doc as D
 from backend import media, span_transcribe as S, whisper_groq
 from backend.jobs import store
 
@@ -282,6 +283,109 @@ def test_none_from_twice_the_daily_spend_cap(client, groq, monkeypatch):
               rev=1727700000002)
     assert (r.status_code, r.json()["detail"]) == (503, "beta_full_today")
     assert len(groq.calls) == 1
+
+
+# ── Groq's requests of the day, which everybody shares ───────────────
+
+
+def _groq_said(left, limit=100, ago=60.0):
+    store.record_event("groq_quota", None, {"limit": limit, "left": left},
+                       at=time.time() - ago)
+
+
+@pytest.mark.parametrize("limit,left,ago,goes", [
+    (100, 90, 60, True), (100, 51, 60, True),
+    (100, 49, 60, False), (100, 0, 60, False),
+    # What comes back over the day counts: half of it in twelve hours.
+    (100, 20, 6 * 3600, False), (100, 20, 8 * 3600, True),
+    # A bigger plan has the same share, of more.
+    (14_400, 7300, 60, True), (14_400, 7000, 60, False)])
+def test_the_analyses_keep_their_share_of_the_day(client, groq, limit, left,
+                                                  ago, goes):
+    """Groq counts the requests of all of us together. Below half of them
+    a span waits, and an analysis finds what it needs."""
+    from backend import main as M
+    job = _review_job()
+    _groq_said(left, limit, ago)
+    r = _span(client, job.id)
+    if goes:
+        assert r.status_code == 200, r.text
+        assert len(groq.calls) == 1
+        return
+    assert (r.status_code, r.json()["code"]) == (
+        503, "transcription_unavailable")
+    assert int(r.headers["Retry-After"]) == 3600
+    assert groq.calls == [] and groq.sources == []
+    got = store.get(job.id)
+    assert not got.doc_rev and "span_audio_s" not in (got.costs or {})
+    # The owner hears of few requests only from the analyses.
+    assert S.FOR_ANALYSES > M._GROQ_LOW
+
+
+def test_an_answer_that_is_there_already_takes_no_request(client, groq):
+    job = _review_job()
+    first = _span(client, job.id)
+    assert first.status_code == 200
+    _groq_said(0)
+    assert _span(client, job.id).json() == first.json()
+    assert len(groq.calls) == 1
+
+
+def test_where_nobody_knows_what_is_left_a_number_for_all(
+        client, groq, monkeypatch):
+    """No word of Groq's for a day (a first run, another service in its
+    place): so many spans a day, whoever asks."""
+    from backend import main as M
+    monkeypatch.setattr(M._SPAN_BLIND, "limit", 2)
+    _groq_said(0, ago=86400 + 60)                 # (too long ago)
+    codes = [_span(client, _review_job().id).status_code for _ in range(3)]
+    assert codes == [200, 200, 503]
+    # Once it says something, that counts.
+    _groq_said(80)
+    assert _span(client, _review_job().id).status_code == 200
+    assert S.PER_DAY_BLIND < 100 * S.FOR_ANALYSES
+
+
+def _spans_today(owner, n, ago=3600.0):
+    for i in range(n):
+        store.record_spend({"at": time.time() - ago - i, "owner_id": owner,
+                            "job_id": "x", "stage": "span",
+                            "usd_providers": 0.0001})
+
+
+def test_an_account_has_a_number_a_day(client, groq, auth_on, bearer,
+                                       monkeypatch):
+    """Whatever Groq's plan. Correcting text for a whole day stays far
+    below it: the editor asks 40 times in a sitting at most."""
+    _groq_said(14_000, limit=14_400)
+    job, me = _review_job(owner="user_a"), bearer("user_a")
+    # Other work and the day before don't count, one's own spans do.
+    _spans_today("user_a", 30, ago=86400 + 60)
+    _spans_today("user_b", 30)
+    store.record_spend({"at": time.time(), "owner_id": "user_a",
+                        "job_id": "x", "stage": "analyze",
+                        "usd_providers": 0.01})
+    _spans_today("user_a", S.PER_DAY - 1, ago=7200)
+    assert _span(client, job.id, headers=me).status_code == 200
+    r = _span(client, job.id, start=4.7, end=4.95, base=1727700000001,
+              rev=1727700000002, headers=me)
+    body = r.json()
+    assert (r.status_code, body["code"]) == (429, "usage_limit")
+    assert body["params"]["scope"] == "day"
+    # From when on it goes again: a day after the oldest of them.
+    oldest = time.time() - 7200 - (S.PER_DAY - 2)
+    assert int(r.headers["Retry-After"]) == pytest.approx(
+        oldest + 86400 - time.time(), abs=30)
+    assert body["params"]["resets_at"]
+    assert len(groq.calls) == 1
+    # Somebody else goes on, and so does the owner.
+    theirs = _review_job(owner="user_b")
+    assert _span(client, theirs.id, headers=bearer("user_b")
+                 ).status_code == 200
+    monkeypatch.setattr(access, "limits_exempt",
+                        lambda user: user.id == "user_a")
+    assert _span(client, job.id, start=4.7, end=4.95, base=1727700000001,
+                 rev=1727700000002, headers=me).status_code == 200
 
 
 def test_groq_off_and_failing(client, monkeypatch, groq):

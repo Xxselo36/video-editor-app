@@ -3072,18 +3072,23 @@ def _breaker_open(now: float) -> bool:
 _GROQ_LOW = 0.3
 
 
-def _groq_low(now: float) -> bool:
-    """Groq, which writes down what is said, has few of the requests left
-    that it allows us in 24 h (100 on its free level), by its newest
-    answer. They come back evenly over the day (its reset-requests
-    header), so this ends by itself; at none left, analyses wait."""
+def _groq_share_left(now: float) -> float | None:
+    """Groq, which writes down what is said, allows all of us together so
+    many requests in 24 h (100 on its free level): the share of them that
+    is left, by its newest answer. They come back evenly over the day (its
+    reset-requests header). None: it said nothing for a day."""
     last = store.events(now - 86400, kinds=("groq_quota",), limit=1,
                         newest=True)
     if not last:
-        return False
+        return None
     limit, left = (float(last[0]["data"][k]) for k in ("limit", "left"))
-    left += (now - last[0]["at"]) * limit / 86400
-    return left < _GROQ_LOW * limit
+    return left / limit + (now - last[0]["at"]) / 86400
+
+
+def _groq_low(now: float) -> bool:
+    """Few are left. This ends by itself; at none left, analyses wait."""
+    left = _groq_share_left(now)
+    return left is not None and left < _GROQ_LOW
 
 
 def status_alerts(now: float | None = None) -> list[str]:
@@ -6543,6 +6548,9 @@ def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
 
 # ── One span transcribed on demand (backlog #20, backend/span_transcribe.py)
 _SPAN_RATE = upl.RateLimit(span_tx.RATE_PER_MIN, 60.0)
+# Spans of all of us together in a day while nobody knows what Groq has
+# left (_groq_share_left).
+_SPAN_BLIND = upl.RateLimit(span_tx.PER_DAY_BLIND, 86400.0)
 _SPAN_LOCKS: OrderedDict[str, threading.Lock] = OrderedDict()
 _SPAN_LOCKS_GUARD = threading.Lock()
 
@@ -6556,6 +6564,29 @@ def _span_lock(job_id: str) -> threading.Lock:
         while len(_SPAN_LOCKS) > 256:
             _SPAN_LOCKS.popitem(last=False)
         return lock
+
+
+def _check_span_requests(user: User | None) -> None:
+    """Groq counts requests, whatever they cost, and everybody's together:
+    a span may only take one while the analyses keep their share of the
+    day's (503 transcription_unavailable), and an account at most
+    span_tx.PER_DAY in 24 h (429 usage_limit + scope, resets_at), counted
+    in the spend ledger. That number not for the owner."""
+    now = time.time()
+    if user is not None and not access.limits_exempt(user):
+        mine = [r["at"] for r in store.spend_rows(
+            now - 86400, owner_id=user.id, include_tests=True)
+            if r["stage"] == "span"]
+        if len(mine) >= span_tx.PER_DAY:
+            until = mine[-span_tx.PER_DAY] + 86400
+            raise ApiRefusal(429, "usage_limit", scope="day",
+                             headers=limits.retry_after(until - now),
+                             **errors.resets_at_param(until))
+    left = _groq_share_left(now)
+    if not (_SPAN_BLIND.allow("all") if left is None
+            else left > span_tx.FOR_ANALYSES):
+        raise ApiRefusal(503, "transcription_unavailable",
+                         headers={"Retry-After": "3600"})
 
 
 def _span_answer(doc: dict, span: dict, rev: float, changed: bool) -> dict:
@@ -6577,8 +6608,12 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     video at most its own length in Groq's billed seconds (409
     span_limit), and none from twice the daily spend cap (503
     beta_full_today, like an export; with the per-account cost guard on
-    also 429 usage_limit). Paid work, so it needs access when it starts
-    (the access gate: 403 no_access, backend/access.py)."""
+    also 429 usage_limit). So many a day of one account (429 usage_limit),
+    and none of the requests the analyses need (503
+    transcription_unavailable: _check_span_requests). Paid work, so it needs
+    access when it starts (the access gate: 403 no_access,
+    backend/access.py)."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     refusal = _doc_state_refusal(job)
     if refusal is not None:
@@ -6600,6 +6635,8 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         refusal = _doc_state_refusal(job)
         if refusal is not None:
             raise refusal
+        span["base_rev"] = _UNWRITTEN.base(
+            "doc", job_id, float(job.doc_rev or 0), span["base_rev"])
         done = span_tx.covered(job.doc, span["start"], span["end"])
         if done is not False:
             # this very request committed before (its answer was lost)
@@ -6614,6 +6651,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         if used + cost > budget:
             raise ApiRefusal(409, "span_limit", limit_s=round(budget))
         _cost_gate(user, export=True, action="span")
+        _check_span_requests(user)
         key = job.proxy_key or job.mezz_key
         if not key:
             raise ApiRefusal(409, "media_expired")
@@ -6659,7 +6697,8 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
                 return None
             outcome["doc"], outcome["rev"] = doc, rev
             return {"doc": doc, "doc_rev": rev}
-        store.modify(job_id, change)
+        if store.modify(job_id, change) is not None:
+            _count_save(who, job_id)
         if "refusal" in outcome:
             raise outcome["refusal"]
         if "rev" not in outcome:  # deleted meanwhile
