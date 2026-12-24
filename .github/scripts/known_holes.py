@@ -12,7 +12,7 @@ so that it can go.
 
 Once a week by .github/workflows/package-watch.yml, which needs no keys. By
 hand, from anywhere: python .github/scripts/known_holes.py (Python 3.11+
-and npm). What to do about a hit: OPERATIONS.md, "Package watch".
+and npm). What to do about a hit: OPERATIONS.md, "Known hole in a package".
 
 Logs are public: package names, versions and the ids of the advisories,
 nothing of their texts.
@@ -145,7 +145,7 @@ def main() -> int:
     if new:
         names = ", ".join(f"{h.package} {h.ids[0]}" for h in new)
         print(f"::error title=Known hole in a package::{names}. "
-              "What to do: OPERATIONS.md, Package watch.")
+              "What to do: OPERATIONS.md, under this title.")
     if not failed:
         met = {i for h in holes for i in h.ids}
         for gone in sorted({i for e in entries for i in e["ids"]} - met):

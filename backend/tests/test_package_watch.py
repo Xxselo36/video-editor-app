@@ -92,7 +92,9 @@ def test_a_new_hole_fails_the_run_and_says_which(watch, capsys):
     out = capsys.readouterr().out
     [error] = [ln for ln in out.splitlines() if ln.startswith("::error")]
     assert "brotli 1.2.0 GHSA-aaaa, web: next GHSA-bbbb." in error
-    assert "GHSA-cccc" not in error and "OPERATIONS.md, Package watch" in error
+    assert "GHSA-cccc" not in error
+    title = re.search(r"title=([^:]+)::", error)[1]
+    assert f"\n### {title}\n" in (REPO / "OPERATIONS.md").read_text()
     assert "how it is done" not in out
 
 
@@ -169,12 +171,16 @@ def test_our_list_explains_every_entry():
         re.compile(e.get("unused", ""))
 
 
-def test_the_workflow_runs_every_week_without_keys():
+def test_the_workflow_runs_every_week_and_on_new_versions_without_keys(watch):
     yaml = pytest.importorskip("yaml")
     text = WORKFLOW.read_text()
     data = yaml.safe_load(text)
     assert re.fullmatch(r"\d+ \d+ \* \* [0-6]", data[True]["schedule"][0]["cron"])
     assert "workflow_dispatch" in data[True]
+    asked = {watch.LOCK, watch.LOOKED_AT, "web/package-lock.json",
+             "backend/captions/package-lock.json"}
+    assert asked <= set(data[True]["pull_request"]["paths"])
+    assert all((REPO / p).exists() for p in data[True]["pull_request"]["paths"])
     assert data["permissions"] == {"contents": "read"}
     assert "secrets." not in text
     [job] = data["jobs"].values()
