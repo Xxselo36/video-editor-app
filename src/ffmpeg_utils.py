@@ -126,6 +126,57 @@ def filter_complex_args(graph: str, work_dir=None):
     return ["-/filter_complex", path], path
 
 
+# ── A file from outside ──────────────────────────────────────────────
+# What an upload may be, by ffmpeg's names of the formats: the files that
+# phones, cameras and screen recorders write (backend/uploads.py
+# VIDEO_EXTS, web features/start/videoExts), each with its own picture and
+# sound inside. ffmpeg goes by a file's content, whatever its name says.
+UPLOAD_FORMATS = (
+    "mov",                      # mp4, mov, m4v, qt, 3gp, 3g2, f4v, insv, lrv
+    "matroska",                 # mkv, webm
+    "avi",                      # avi, divx
+    "mpegts",                   # ts, mts, m2ts, m2t, tod
+    "mpeg",                     # mpg, mpeg, vob, mod
+    "asf",                      # wmv, asf
+    "flv", "live_flv",          # live_flv: as nginx's rtmp module records it
+    "ogg", "mxf", "dv",
+    "hevc", "h264", "mpegvideo",    # a bare stream: a picture without sound
+)
+# The ways ffmpeg may read it: from the disk, or from its own address.
+_UPLOAD_PROTOCOLS = {"https": "https,tls,tcp", "http": "http,tcp"}
+# Formats of sound alone: such a file is no video, and we can say so.
+_SOUND_FORMATS = frozenset({
+    "aac", "ac3", "aiff", "amr", "amrnb", "amrwb", "ape", "au", "caf",
+    "dts", "eac3", "flac", "mp3", "tta", "w64", "wav", "wv"})
+# "[mp3 @ 0x55d1…] Format not on whitelist 'mov,…'"
+_OTHER_FORMAT = re.compile(r"^\[(\S+) @ [^\]\n]*\] Format not on whitelist ",
+                           re.M)
+
+
+def upload_input(src) -> list[str]:
+    """The ffmpeg / ffprobe arguments that open `src`, an upload (a path,
+    or its presigned address): one of UPLOAD_FORMATS, and nothing is read
+    but `src` itself. Every call that may get an upload opens it with them
+    (backend/tests/test_upload_input.py looks)."""
+    src = str(src)
+    scheme = src.partition("://")[0].lower()
+    return ["-protocol_whitelist", _UPLOAD_PROTOCOLS.get(scheme, "file"),
+            "-format_whitelist", ",".join(UPLOAD_FORMATS), "-i", src]
+
+
+def other_format(stderr: str | None) -> str | None:
+    """What ffmpeg found an upload to be when it is none of
+    UPLOAD_FORMATS (ffmpeg's name for it, from its error text); None when
+    it said no such thing."""
+    m = _OTHER_FORMAT.search(stderr or "")
+    return m.group(1) if m else None
+
+
+def is_sound_format(name: str | None) -> bool:
+    """Is that (other_format) a format of sound alone?"""
+    return name in _SOUND_FORMATS
+
+
 # ── The colour every video encode writes ──────────────────────────────
 # H.264 as players expect it: 8-bit 4:2:0, limited ("tv") range, BT.709
 # matrix, and tagged so (range, matrix, primaries, transfer) - the
@@ -208,7 +259,7 @@ def source_colors(path) -> dict | None:
             [get_ffprobe_path(), "-v", "error", "-select_streams", "v:0",
              "-show_entries", ("stream=pix_fmt,color_range,color_space,"
                                "color_transfer,width,height"),
-             "-of", "json", str(path)],
+             "-of", "json", *upload_input(path)],
             capture_output=True, text=True, timeout=30, check=False,
             **get_subprocess_kwargs())
         st = (json.loads(r.stdout or "{}").get("streams") or [None])[0]

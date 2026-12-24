@@ -29,8 +29,11 @@ from src.ffmpeg_utils import (
     ffmpeg_cause,
     get_ffmpeg_path,
     get_ffprobe_path,
+    is_sound_format,
+    other_format,
     source_colors,
     to_bt709_tv,
+    upload_input,
 )
 
 
@@ -139,7 +142,7 @@ def _probe_hdr(input_path: str) -> bool:
         "-select_streams", "v:0",
         "-show_entries", "stream=color_transfer,color_primaries",
         "-of", "default=noprint_wrappers=1:nokey=1",
-        input_path,
+        *upload_input(input_path),
     ]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
@@ -220,7 +223,8 @@ def _display_size(path: str) -> tuple[int, int] | None:
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-select_streams", "v:0",
              "-show_entries", "stream=width,height:stream_tags=rotate"
-             ":stream_side_data=rotation", "-of", "json", path],
+             ":stream_side_data=rotation", "-of", "json",
+             *upload_input(path)],
             capture_output=True, text=True, timeout=15)
         stream = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
         w, h = int(stream["width"]), int(stream["height"])
@@ -407,7 +411,7 @@ def _precheck_audio(input_path: str, max_seconds: float | None = None,
     """
     cmd = [
         get_ffmpeg_path(), "-hide_banner",
-        "-i", input_path,
+        *upload_input(input_path),
         *(["-map", f"0:{int(audio)}"] if audio is not None else []),
         "-af", "volumedetect",
         "-vn", "-sn", "-dn",
@@ -727,8 +731,8 @@ def _first_frame(input_path: str, spec: str) -> tuple[bool, str | None]:
     (_streams_for then maps ffmpeg's first streams, and a failing
     normalize is retried as ours)."""
     cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-nostdin",
-           *_threads(), "-i", input_path, "-map", spec, "-frames:v", "1",
-           "-f", "framecrc", "-"]
+           *_threads(), *upload_input(input_path), "-map", spec,
+           "-frames:v", "1", "-f", "framecrc", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True,
                            errors="replace", timeout=120)
@@ -765,7 +769,7 @@ def _has_packet(input_path: str, spec: str) -> bool:
     tell (it failed, was stopped): the stream is taken as before, and
     the normalize says what's wrong."""
     cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-nostdin",
-           "-i", input_path, "-map", spec, "-c", "copy",
+           *upload_input(input_path), "-map", spec, "-c", "copy",
            # a packet before the first keyframe counts too
            "-copyinkf", "-frames", "1", "-f", "framecrc", "-"]
     try:
@@ -815,7 +819,7 @@ def _ffmpeg_numbering(input_path: str) -> dict[int, _Listed] | None:
         # errors="replace": the dump is the upload's bytes as they are
         # (an AVI's Latin-1 title)
         r = subprocess.run([get_ffmpeg_path(), "-hide_banner", "-nostdin",
-                            "-i", input_path], capture_output=True,
+                            *upload_input(input_path)], capture_output=True,
                            text=True, errors="replace", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -912,18 +916,25 @@ def _pick_streams(input_path: str) -> _Picked:
     Indexes are the normalize's ffmpeg's (_ffmpeg_index): a stream it
     doesn't list is never picked.
 
-    Raises UnusableMediaError (or a subclass) when no video decodes or
-    the only sound doesn't, and RuntimeError when ffprobe can't read the
-    file at all."""
+    Raises UnusableMediaError (or a subclass) when the file is of another
+    kind (UPLOAD_FORMATS), no video decodes or the only sound doesn't, and
+    RuntimeError when ffprobe can't read the file at all."""
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error",
          "-show_entries",
          "stream=index,id,codec_type,codec_name,width,height,channels,"
          "sample_rate:stream_disposition",
-         "-of", "json", input_path],
+         "-of", "json", *upload_input(input_path)],
         capture_output=True, text=True, timeout=60,
     )
     if r.returncode != 0:
+        kind = other_format(r.stderr)
+        if is_sound_format(kind):
+            raise NoVideoError(
+                "ffmpeg orientation-normalize: a file of sound alone")
+        if kind:
+            raise UnusableMediaError(
+                "ffmpeg orientation-normalize: not a video file")
         raise RuntimeError(f"ffprobe failed (exit {r.returncode})")
     no_decoder = _without_decoder(get_ffmpeg_path())
     listed = _ffmpeg_numbering(input_path)
@@ -1195,7 +1206,8 @@ def _promised_seconds(path: str) -> float:
     of a longer recording): its start is taken off."""
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error", "-show_entries",
-         "format=format_name,start_time,duration", "-of", "json", path],
+         "format=format_name,start_time,duration", "-of", "json",
+         *upload_input(path)],
         capture_output=True, text=True, timeout=30)
     try:
         fmt = json.loads(r.stdout or "{}").get("format") or {}
@@ -1347,7 +1359,7 @@ def _normalize_orientation(
     # -v error: stderr (the failure's message, job.error) holds ffmpeg's
     # errors only — not its dump of the upload (title, GPS position, …).
     head = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
-            *_threads(), "-i", input_path]
+            *_threads(), *upload_input(input_path)]
     main_out = [
         # 'fast' preset + crf 18 — the normalized file is re-encoded
         # during burn, so investing extra encode time here pays off in
@@ -1448,7 +1460,7 @@ def _video_rates(path: str) -> tuple[float | None, float | None]:
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-select_streams", "V",
              "-show_entries", "stream=avg_frame_rate,r_frame_rate",
-             "-of", "json", path],
+             "-of", "json", *upload_input(path)],
             capture_output=True, text=True, timeout=30)
         streams = json.loads(r.stdout or "{}").get("streams") or []
     except Exception:
@@ -1576,7 +1588,8 @@ def filmstrip_plan(duration: float) -> tuple[int, float]:
 def _media_duration(path: str) -> float:
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error", "-show_entries",
-         "format=duration", "-of", "default=nw=1:nk=1", path],
+         "format=duration", "-of", "default=nw=1:nk=1",
+         *upload_input(path)],
         capture_output=True, text=True, timeout=30)
     try:
         return float((r.stdout or "").strip())

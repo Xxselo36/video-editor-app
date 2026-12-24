@@ -76,12 +76,13 @@ def default_tmp_root() -> Path:
 def probe_duration(path: str) -> float | None:
     """Length of a local file in seconds (backend/main.py
     _probe_duration: the header, else the last packet's timestamp)."""
-    from src.ffmpeg_utils import get_ffprobe_path
+    from src.ffmpeg_utils import get_ffprobe_path, upload_input
     ffprobe = get_ffprobe_path()
 
     def _run(args: list[str], timeout: float) -> str:
         try:
-            r = subprocess.run([ffprobe, "-v", "error", *args, path],
+            r = subprocess.run([ffprobe, "-v", "error", *args,
+                                *upload_input(path)],
                                capture_output=True, text=True,
                                timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):

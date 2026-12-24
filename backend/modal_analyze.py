@@ -368,11 +368,11 @@ def _probe_s(path: Path) -> float | None:
     imported: it pulls in the job store)."""
     import subprocess
     try:
-        from src.ffmpeg_utils import get_ffprobe_path
+        from src.ffmpeg_utils import get_ffprobe_path, upload_input
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-show_entries",
              "format=duration", "-of", "default=noprint_wrappers=1:nokey=1",
-             str(path)], capture_output=True, text=True, timeout=30)
+             *upload_input(path)], capture_output=True, text=True, timeout=30)
         value = float(r.stdout.strip()) if r.returncode == 0 else 0.0
     except Exception:
         return None
@@ -385,12 +385,13 @@ def measure_s(path: Path) -> float | None:
     can't tell. A probe that runs out of time raises GateError (ours,
     retried) — slowness is never "unreadable"."""
     import subprocess
-    from src.ffmpeg_utils import get_ffprobe_path
+    from src.ffmpeg_utils import get_ffprobe_path, upload_input
     ffprobe = get_ffprobe_path()
 
     def _run(args: list[str], timeout: float) -> str:
         try:
-            r = subprocess.run([ffprobe, "-v", "error", *args, str(path)],
+            r = subprocess.run([ffprobe, "-v", "error", *args,
+                                *upload_input(path)],
                                capture_output=True, text=True,
                                timeout=timeout)
         except subprocess.TimeoutExpired as e:

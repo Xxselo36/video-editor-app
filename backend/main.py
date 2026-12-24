@@ -2247,12 +2247,13 @@ def _probe_duration(path: str) -> float | None:
     Streamed WebM (MediaRecorder) has no duration in its header
     (format=duration is N/A), so fall back to the last packet timestamp.
     """
-    from src.ffmpeg_utils import get_ffprobe_path
+    from src.ffmpeg_utils import get_ffprobe_path, upload_input
     ffprobe = get_ffprobe_path()
 
     def _run(args: list[str], timeout: float) -> str:
         try:
-            r = subprocess.run([ffprobe, "-v", "error", *args, path],
+            r = subprocess.run([ffprobe, "-v", "error", *args,
+                                *upload_input(path)],
                                capture_output=True, text=True,
                                timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):
@@ -5587,9 +5588,9 @@ async def _accept_upload(
             r2_media = media.is_r2()
             job_input_dir = (_TMP_ROOT if r2_media else _WORK_ROOT) / "uploads"
             job_input_dir.mkdir(parents=True, exist_ok=True)
-            suffix = Path(file.filename or "upload.mp4").suffix or ".mp4"
             with tempfile.NamedTemporaryFile(
-                delete=False, suffix=suffix, dir=str(job_input_dir)
+                delete=False, suffix=upl.upload_ext(file.filename),
+                dir=str(job_input_dir)
             ) as f:
                 input_path = f.name
             # Refuse early instead of failing halfway through
@@ -5905,16 +5906,19 @@ def _probe_streams(path: str) -> tuple[bool | None, bool | None]:
     """(has a sound track, has a picture) of a local upload
     (_audio_verdict, _video_verdict); `.picture` (_Streams) its size and
     frame rate."""
-    from src.ffmpeg_utils import get_ffprobe_path
+    from src.ffmpeg_utils import (get_ffprobe_path, is_sound_format,
+                                  other_format, upload_input)
     nothing = _Streams((None, None))
     try:
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-show_entries",
-             _PROBE_ENTRIES, "-of", "json", path],
+             _PROBE_ENTRIES, "-of", "json", *upload_input(path)],
             capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return nothing
     if r.returncode != 0:
+        if is_sound_format(other_format(r.stderr)):
+            return _Streams((True, False))
         return nothing
     try:
         streams = json.loads(r.stdout or "{}").get("streams")
@@ -5961,17 +5965,22 @@ def _refuse_unreadable() -> bool:
 
 def _no_media(stderr: str | None) -> bool:
     """Is a failed header probe over a presigned URL (-v error) proof that
-    the object is no audio or video file at all? Only when ffprobe's
-    whole answer is that one line: no container format matched the
-    object's first bytes. Those come in order from offset 0, and a
-    network fault there says so in a line of its own ("Server returned
-    …", "Stream ends prematurely …", "Connection timed out", "End of
-    file"). What a demuxer says is never taken for proof: "moov atom not
-    found" is also what a valid MP4 with its moov atom at the end gives
-    when the ranged GET for the moov fails (500, 403, a dropped
-    connection — measured with ffprobe against a server failing those
-    GETs). Such a file goes on to the analysis, which tells."""
+    the object is no video file at all? Only when ffprobe's whole answer
+    is that one line: no container format matched the object's first
+    bytes — or the two lines that say it is a file of another kind (a
+    song, a photo, a text: src/ffmpeg_utils.py other_format). Those bytes
+    come in order from offset 0, and a network fault there says so in a
+    line of its own ("Server returned …", "Stream ends prematurely …",
+    "Connection timed out", "End of file"). What a demuxer says is never
+    taken for proof: "moov atom not found" is also what a valid MP4 with
+    its moov atom at the end gives when the ranged GET for the moov fails
+    (500, 403, a dropped connection — measured with ffprobe against a
+    server failing those GETs). Such a file goes on to the analysis,
+    which tells."""
+    from src.ffmpeg_utils import other_format
     lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip()]
+    if other_format(stderr):
+        return len(lines) == 2
     return (len(lines) == 1 and not lines[0].startswith("[")
             and lines[0].endswith(_INVALID_DATA))
 
@@ -5988,18 +5997,20 @@ def _probe_remote(url: str) -> tuple[float | None, bool | None, bool | None]:
     whole object. The length is None if the header doesn't say (streamed
     WebM), the verdicts as _audio_verdict / _video_verdict; all None if
     nothing can be read within 20 s — and `.unreadable` (_Probed) when
-    ffprobe said twice in a row that no format matches the data
-    (_no_media): a one-off fault can't refuse a good video. `.picture`:
-    the video's size and frame rate (length_cap.picture_of; None when
-    unknown), from the same run."""
-    from src.ffmpeg_utils import get_ffprobe_path
+    ffprobe said twice in a row that no video format matches the data
+    (_no_media): a one-off fault can't refuse a good video. A file of
+    sound alone, said as surely, has a sound track and no picture.
+    `.picture`: the video's size and frame rate (length_cap.picture_of;
+    None when unknown), from the same run."""
+    from src.ffmpeg_utils import (get_ffprobe_path, is_sound_format,
+                                  other_format, upload_input)
     nothing = _Probed((None, None, None))
     for attempt in (1, 2):
         try:
             r = subprocess.run(
                 [get_ffprobe_path(), "-v", "error", "-rw_timeout", "15000000",
                  "-show_entries", f"format=duration:{_PROBE_ENTRIES}",
-                 "-of", "json", url],
+                 "-of", "json", *upload_input(url)],
                 capture_output=True, text=True, timeout=20)
         except (OSError, subprocess.TimeoutExpired):
             return nothing
@@ -6008,6 +6019,8 @@ def _probe_remote(url: str) -> tuple[float | None, bool | None, bool | None]:
         if not _no_media(r.stderr):
             return nothing
         if attempt == 2:
+            if is_sound_format(other_format(r.stderr)):
+                return _Probed((None, True, False))
             return _Probed((None, None, None), unreadable=True)
     try:
         data = json.loads(r.stdout or "{}")

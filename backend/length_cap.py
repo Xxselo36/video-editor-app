@@ -272,11 +272,11 @@ def probe_streams(path: str, timeout: float = 30) -> list | None:
     import json
     import subprocess
     try:
-        from src.ffmpeg_utils import get_ffprobe_path
+        from src.ffmpeg_utils import get_ffprobe_path, upload_input
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-show_entries",
              f"stream={STREAM_FIELDS}:stream_disposition={DISPOSITION_FIELDS}",
-             "-of", "json", path],
+             "-of", "json", *upload_input(path)],
             capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0:
             return None
