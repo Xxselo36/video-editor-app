@@ -524,6 +524,35 @@ def test_sent_again_to_the_same_address(shop, clock, contract_mail,
     assert again["id"] != case["id"]
 
 
+def test_one_came_back_while_another_is_refused(shop, clock, contract_mail,
+                                                unlocked):
+    """A contract nobody takes is tried every hour, and what became of the
+    others is asked every hour: neither holds up the other, and each is on
+    the owner's list once."""
+    order = open_order("user_b", at=clock.now)
+    stuck = queue("contract", key="b", to="b@example.com",
+                  order_id=order["id"], user_id="user_b")
+    shop.mail.became("bounced")
+    shop.mail.refuse = (422, "validation_error")
+    tries = []
+    for minute in range(1, 190):
+        clock.forward(60)
+        before = contracts.mail_get(stuck["id"])["tries"]
+        mailer.run_due(clock.now, time.monotonic() + 5)
+        if contracts.mail_get(stuck["id"])["tries"] != before:
+            tries.append(minute)
+    assert tries == [1, 61, 121, 181]
+    assert sorted((c["user_id"], c["numbers"]["why"])
+                  for c in contracts.cases()) == [
+        ("user_a", "bounced"), ("user_b", "422:validation_error")]
+    assert len(unlocked) == 1           # (the first one's plan)
+    shop.mail.refuse = None
+    clock.forward(3600)
+    mailer.run_due(clock.now, time.monotonic() + 5)
+    assert len(unlocked) == 2           # nothing hangs
+    assert [c["user_id"] for c in contracts.cases()] == ["user_a"]
+
+
 def test_sent_again_to_an_account_that_is_gone(shop, clock, contract_mail,
                                                fake_clerk):
     """Its own address then; and to look for a newer one doesn't make the

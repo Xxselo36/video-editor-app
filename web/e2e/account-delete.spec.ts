@@ -384,7 +384,8 @@ test.describe("while plans are sold", SALE, () => {
     await expect(plan(page)).toHaveText("Dein Tarif hat noch nicht angefangen. Er endet dann, und du bekommst dein Geld ganz zurück.");
     await yes(page).click();
     await told(page, { withPlan: true });
-    await expect.poll(() => contracts(stub, user.id)).toEqual([{ status: "canceled", back: 2999 }]);
+    await stub.loop(); // (within a minute)
+    expect(await contracts(stub, user.id)).toEqual([{ status: "canceled", back: 2999 }]);
     expect((await stub.mails(user.email)).at(-1)!.text).toContain("Er hatte noch nicht angefangen: Wir erstatten");
   });
 
