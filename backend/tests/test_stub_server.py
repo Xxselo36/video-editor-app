@@ -372,8 +372,8 @@ def test_a_word_no_font_has_and_a_language_without_captions(stub):
     """What the web's suites need for them: a word that says something else,
     an export that stops at it as the real one does, and a doc built for
     another language."""
-    job = stub.json("POST", "/_test/seed/review_speech",
-                    {"texts": {"1": "שלום"}, "render": "characters"})["id"]
+    job = stub.json("POST", "/_test/seed/review_speech",    # (no espeak needed)
+                    {"clip": "grid", "texts": {"1": "שלום"}, "render": "characters"})["id"]
     words = stub.json("GET", f"/jobs/{job}/doc")["doc"]["words"]
     assert words[1]["text"] == "שלום" and words[0]["text"] != "שלום"
     subs = stub.json("GET", f"/jobs/{job}/subtitles")["subtitles"]
@@ -384,7 +384,7 @@ def test_a_word_no_font_has_and_a_language_without_captions(stub):
     assert (j["status"], j["error_code"], j["error_params"]) == (
         "awaiting_review", "caption_characters", {"chars": "שלום"})
 
-    th = stub.json("POST", "/_test/seed/review_speech", {"language": "th"})["id"]
+    th = stub.json("POST", "/_test/seed/review_speech", {"clip": "grid", "language": "th"})["id"]
     d = stub.json("GET", f"/jobs/{th}/doc")["doc"]
     assert (d["language"], d["style"]["presetId"]) == ("th", "none")
 
