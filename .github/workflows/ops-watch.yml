@@ -41,18 +41,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            backend
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.13'   # backend/requirements.lock's
       - name: Install the Modal client
         # botocore: render_r2 answers the probe's missing mezz with a
         # builtin FileNotFoundError (pipeline.fetch_render_source), but any
         # other R2 error (a 403: the secret can't read the bucket) — and
         # the 404 of a render_r2 deployed before that — is botocore's;
         # without the module the client can't deserialize it and the probe
-        # can't say what failed. Pinned like backend/requirements.txt.
-        run: pip install -q "modal>=1.0,<2" "botocore>=1.43,<1.44"
+        # can't say what failed. Both as on the server.
+        run: >-
+          pip install -q --require-hashes --only-binary :all:
+          -c backend/requirements.lock modal botocore
       - name: Probe
         # The function the API uses: the repo variable CLEO_MODAL_RENDER_FN
         # mirrors Railway's (unset = render_burn_concat).

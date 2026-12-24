@@ -1,11 +1,12 @@
-"""What we install is what we locked: the image and the Modal images take
-every Python package in the exact version and with the hashes of
-backend/requirements.lock (scripts/lock-packages.sh)."""
+"""What we install is what we locked: the image, the Modal images, the tests
+and the workflows take every Python package in the exact version and with
+the hashes of backend/requirements.lock (scripts/lock-packages.sh)."""
 from __future__ import annotations
 
 import importlib.util
 import re
 import sys
+from pathlib import Path
 from typing import NamedTuple
 from unittest import mock
 
@@ -21,6 +22,9 @@ TESTS = ("backend/requirements-dev.lock",
 HASH = r" \\\n    --hash=sha256:[0-9a-f]{64}"
 ENTRY = re.compile(rf"^([a-z0-9][a-z0-9-]*)==([^\s;]+)((?:{HASH})+)\n"
                    r"((?:    #.*\n)*)", re.M)
+GITHUB = REPO / ".github"
+WORKFLOWS = sorted((GITHUB / "workflows").glob("*.yml"))
+STEPS = [*WORKFLOWS, *sorted((GITHUB / "actions").glob("*/action.yml"))]
 
 
 class Locked(NamedTuple):
@@ -102,7 +106,8 @@ def test_the_image_installs_from_the_lock():
                    "-r /tmp/requirements.txt")
 
 
-@pytest.fixture(params=["backend/modal_render.py"])
+@pytest.fixture(params=["backend/modal_render.py",
+                        ".github/scripts/llm_compare_modal.py"])
 def modal_calls(request, monkeypatch):
     """Every call that a file with a Modal image makes on the client."""
     fake = mock.MagicMock()
@@ -141,8 +146,38 @@ def test_the_modal_images_install_from_the_servers_lock(modal_calls):
                 or "--only-binary :all:" in options)
 
 
-def test_the_lock_is_for_the_images_python():
+def test_one_python_for_all_that_installs_from_the_lock():
     script = (REPO / "scripts" / "lock-packages.sh").read_text()
     assert "--python-version 3.13 " in script
     assert re.findall(r"^FROM (\S+)", (BACKEND / "Dockerfile").read_text(),
                       re.M) == ["python:3.13-slim"]
+    for path in WORKFLOWS:
+        text = path.read_text()
+        if "requirements.lock" in text and path.name != "web.yml":
+            assert re.search(r"python-version: '3\.13'", text), path.name
+    assert "PYTHON_VERSION: '3.13'" in (GITHUB / "workflows/web.yml").read_text()
+
+
+def runs(path: Path) -> list[str]:
+    """The shell commands of a workflow or an action, one per line."""
+    yaml = pytest.importorskip("yaml")
+    data = yaml.safe_load(path.read_text())
+    jobs = data["jobs"].values() if "jobs" in data else [data["runs"]]
+    return [ln.strip() for j in jobs for s in j["steps"]
+            for ln in str(s.get("run", "")).replace("\\\n", " ").splitlines()]
+
+
+def test_the_workflows_install_from_the_lock():
+    seen = 0
+    for path in STEPS:
+        if path.name == "build.yml":     # the desktop app's own packages
+            continue
+        for line in runs(path):
+            if not re.search(r"\bpip3? (install|download|wheel)\b", line):
+                continue
+            seen += 1
+            assert "pip install " in line and "--require-hashes" in line, line
+            assert re.search(r"-c backend/requirements(-dev)?\.lock\b", line), line
+            assert ("--only-binary :all:" in line
+                    or "--build-constraint backend/requirements.lock" in line), line
+    assert seen >= 9
