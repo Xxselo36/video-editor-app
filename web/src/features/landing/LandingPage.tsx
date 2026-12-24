@@ -35,6 +35,7 @@ import { track } from "@/lib/analytics";
 import { CLOSED_BETA } from "@/lib/auth";
 import { COPYRIGHT } from "@/lib/legal";
 import { AccountMenu, PricingLink } from "@/components/auth/AccountMenu";
+import { FooterContractLinks } from "@/components/site/ContractLinks";
 import { cx } from "@/components/ui/cx";
 import { HeroTitle } from "@/features/landing/hero/HeroTitle";
 import { TakeStrip } from "@/features/landing/hero/TakeStrip";
@@ -216,6 +217,7 @@ export function LandingPage() {
       <footer className={styles.footer}>
         <div className={cx(styles.wrap, styles.footerInner)}>
           <LogoWord size={22} />
+          <FooterContractLinks className={styles.footerWays} />
           {/* No prefetch: the closing button's route is the likely next
               one, and these would compete with the demos' chunks. */}
           <div className={styles.footerLinks}>

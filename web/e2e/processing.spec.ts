@@ -20,7 +20,7 @@
  * from the start. An export in progress is the Vorschau's finishing
  * state. No notify button (G9).
  */
-import type { Page, Route } from "@playwright/test";
+import type { APIResponse, Page, Route } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import {
   chooseFile,
@@ -47,19 +47,22 @@ test.afterEach(async ({ page }) => {
 
 /** The server's answers about job `id` (GET /jobs/{id} and its status
  *  row) with `patch()` laid over them; `served()` counts the answers
- *  that had a patch. */
-async function serve(page: Page, id: string, patch: () => Record<string, unknown> | null) {
+ *  that had a patch. `ahead()`: how much later it is there than here (ms),
+ *  as it tells the page (the page goes by its clock: lib/serverClock). */
+async function serve(page: Page, id: string, patch: () => Record<string, unknown> | null, ahead = () => 0) {
   let served = 0;
+  const dated = (res: APIResponse) => ({ ...res.headers(), date: new Date(Date.now() + ahead()).toUTCString() });
   await page.route(`${API}/jobs/${id}`, async (route: Route) => {
     const res = await route.fetch();
+    const headers = dated(res);
     const over = patch();
-    if (!over || res.status() !== 200) return route.fulfill({ response: res });
+    if (!over || res.status() !== 200) return route.fulfill({ response: res, headers });
     served++;
-    return route.fulfill({ response: res, body: JSON.stringify({ ...(await res.json()), ...over }) });
+    return route.fulfill({ response: res, headers, body: JSON.stringify({ ...(await res.json()), ...over }) });
   });
   await page.route(`${API}/jobs/status*`, async (route: Route) => {
     const res = await route.fetch();
-    const headers = { ...res.headers() };
+    const headers: Record<string, string> = dated(res);
     delete headers.etag;
     if (res.status() !== 200) return route.fulfill({ response: res, headers });
     const body = (await res.json()) as { jobs: Record<string, unknown>[] };
@@ -255,8 +258,14 @@ test("the time left from the analysis' start; the estimate used up: 'almost done
 
 test("the time left counts down and the percent goes on while the server's percent stands still: on the row and in the Vorschau", { tag: "@editor-v2" }, async ({ page, stub }, info) => {
   const busy = await stub.seed("review");
-  // The page's clock (its timers too) is the test's: time passes in jumps.
+  // The page's clock (its timers too) is the test's: time passes in jumps,
+  // at the server as well.
   await page.clock.install();
+  let passed = 0;
+  const later = (ms: number) => {
+    passed += ms;
+    return page.clock.fastForward(ms);
+  };
   // Analysed at 42 % all along: 10 min of video (≈ 175 s), begun 10 s ago.
   const started = ago(10);
   await serve(page, busy.id, () => ({
@@ -266,14 +275,14 @@ test("the time left counts down and the percent goes on while the server's perce
     progress: 42,
     duration: 600,
     analysis_started_at: started,
-  }));
+  }), () => passed);
   await openWithStorage(page, "/app", { [LANG_KEY]: "de", [JOBS]: [stored(busy.id, "Uhr.mp4", 5_000)] });
   const row = jobCard(page, "Uhr");
   const meta = row.getByTestId("job-card-meta");
   await expect(meta).toHaveText(/^42\s%, Noch etwa 3 Min\.$/);
   // A minute later, the server's percent the same: a minute less, and the
   // percent the time says (about 70 s of 175: 44 %) ahead of the server's.
-  await page.clock.fastForward(60_000);
+  await later(60_000);
   await expect(meta).toHaveText(/^4[3-9]\s%, Noch etwa 2 Min\.$/);
   await expect(row.getByTestId("job-card-pct")).toHaveText(/^4[3-9]\s%$/);
   // Its Vorschau goes on from there, and counts on.
@@ -281,7 +290,7 @@ test("the time left counts down and the percent goes on while the server's perce
   await expect(page).toHaveURL(`${WEB}/app/p/${busy.id}`);
   const eta = page.getByTestId("processing-eta");
   await expect(eta).toHaveText("Noch etwa 2 Min.");
-  await page.clock.fastForward(60_000);
+  await later(60_000);
   await expect(eta).toHaveText("Weniger als eine Minute");
   // (About 130 s of 175: 63 %.)
   await expect(page.getByTestId("processing-pct")).toHaveText(/^6\d\s%$/);

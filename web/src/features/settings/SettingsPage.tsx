@@ -12,9 +12,11 @@
  *   App aufs Handy  phones and tablets, not in the installed app
  *                   (./InstallGroup)
  *   Deine Daten     where the projects are remembered, how long they are
- *                   kept, and deleting all of them (./DeleteAll)
- *   Rechtliches     imprint, privacy, terms: the legal footer of the other
- *                   screens stays away here (app/globals.css)
+ *                   kept, and deleting all of them (./DeleteAll) or the
+ *                   whole account (./DeleteAccount)
+ *   Rechtliches     imprint, privacy, terms, with plans the ways out of a
+ *                   contract: the legal footer of the other screens stays
+ *                   away here (./LegalGroup)
  *   Konto & Abo     with accounts: email, plan and minutes, "Konto & Abo"
  *   the beta note, or "Preise" once billing is on.
  * No upload defaults: Neues Video remembers the last choices by itself
@@ -30,7 +32,6 @@ import {
   Check,
   ChevronRight,
   Cloud,
-  FileText,
   Film,
   Flag,
   Globe,
@@ -51,7 +52,7 @@ import { AvatarButton } from "@/components/auth/AccountMenu";
 import { Icon } from "@/components/ui/Icon";
 import { LANGS, setLang, useLang, useT, type Lang } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
-import { accessOf, minutesOf } from "@/lib/access";
+import { accessOf, isOwner, minutesOf } from "@/lib/access";
 import { fmtMinutes, planName, useAuthState, useBillingConfig, useMe } from "@/lib/account";
 import { AUTH_ENABLED, CLOSED_BETA } from "@/lib/auth";
 import { BETA_RETENTION_DAYS, OPERATOR, mailto } from "@/lib/legal";
@@ -59,8 +60,9 @@ import { useStorageRule } from "@/lib/storageRule";
 import { OwnerRow } from "@/features/admin/OwnerRow";
 import { isFirstOpen, resetTour } from "@/features/editor/v2/tour/firstRun";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
-import { DATA_TITLE_ID, DeleteAllRowShell } from "./DeleteAllShell";
+import { DATA_TITLE_ID, DeleteAccountRow, DeleteAllRow } from "./DeleteAllShell";
 import { InstallGroup } from "./InstallGroup";
+import { LegalGroup } from "./LegalGroup";
 import { Cmd, Group, Label, type CmdId } from "./parts";
 import s from "./settings.module.css";
 
@@ -69,13 +71,6 @@ const VoiceTestDialog = dynamic(
   () => import("@/features/voice-test/VoiceTestDialog").then((m) => m.VoiceTestDialog),
   { ssr: false },
 );
-
-// "Alle meine Projekte löschen" reads the jobs store: its own chunk, the
-// row's shape meanwhile.
-const DeleteAllRow = dynamic(() => import("./DeleteAll").then((m) => m.DeleteAllRow), {
-  ssr: false,
-  loading: () => <DeleteAllRowShell />,
-});
 
 // The voice command in a label, with its quotes (French: a no-break space
 // inside them): in its own colour, and kept from a page translator (it is
@@ -229,7 +224,8 @@ function FeedbackRow() {
 /** Deine Daten: where the projects are remembered, how long they are
  *  kept (the storage rule: so long to edit from the upload, so long the
  *  finished video from the last export; while it is off, days after the
- *  last change, every change counts), and all of them at once. */
+ *  last change, every change counts), and all of them at once, or the
+ *  account with them (the owner's own stays: the server says no). */
 function DataGroup() {
   const t = useT();
   const auth = useAuthState();
@@ -278,6 +274,7 @@ function DataGroup() {
         </div>
       )}
       <DeleteAllRow />
+      {account && !isOwner(me) && <DeleteAccountRow />}
     </Group>
   );
 }
@@ -325,7 +322,7 @@ export function SettingsPage() {
   const router = useRouter();
   const v2 = useProjectsV2();
   const [voice, setVoice] = useState(false);
-  const billing = Boolean(useMe().me?.billing?.enabled);
+  const { me } = useMe();
 
   useEffect(() => {
     if (v2 === false) router.replace("/app");
@@ -358,38 +355,20 @@ export function SettingsPage() {
 
         <DataGroup />
 
-        <section className={s.group} aria-labelledby="settings-legal-h" data-testid="settings-legal" data-legal-links="">
-          <h2 id="settings-legal-h" className={s.groupTitle}>
-            {t("app.settings.legal")}
-          </h2>
-          <div className={s.card}>
-            {(
-              [
-                ["/imprint", "site.footer.imprint"],
-                ["/privacy", "site.footer.privacy"],
-                ["/terms", "site.footer.terms"],
-              ] as const
-            ).map(([href, key]) => (
-              <Link key={href} href={href} className={s.row}>
-                <span className={s.tile} aria-hidden="true">
-                  <Icon icon={FileText} />
-                </span>
-                <Label name={t(key)} />
-                <Icon icon={ChevronRight} className={s.chev} />
-              </Link>
-            ))}
-          </div>
-        </section>
+        <LegalGroup />
 
         {AUTH_ENABLED && <AccountRows />}
 
-        <p className={s.note}>
-          {billing ? (
-            <Link href="/pricing">{t("common.auth.pricing")}</Link>
-          ) : (
-            t(CLOSED_BETA ? "app.settings.closedBeta" : "app.settings.beta")
-          )}
-        </p>
+        {/* (Whoever has a contract finds the other plans in the account.) */}
+        {!me?.contract && (
+          <p className={s.note}>
+            {me?.billing?.enabled ? (
+              <Link href="/pricing">{t("common.auth.pricing")}</Link>
+            ) : (
+              t(CLOSED_BETA ? "app.settings.closedBeta" : "app.settings.beta")
+            )}
+          </p>
+        )}
       </div>
       {voice && <VoiceTestDialog onClose={closeVoice} />}
     </AppPage>

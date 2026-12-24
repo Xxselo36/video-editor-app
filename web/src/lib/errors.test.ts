@@ -1,5 +1,5 @@
 // Error text by code (lib/errors, UX5) and counts (lib/i18n/plural).
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LANGS, loadLang, translate, type Lang, type TFn } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
@@ -70,6 +70,16 @@ describe("describeError", () => {
     expect(describeError(e(599), tDe, { lang: "de" })).toContain("bis zu 9,9\u00a0Min.");
     expect(describeError(e(659), tDe, { lang: "de" })).toContain("bis zu 10\u00a0Min.");
     expect(describeError(e(undefined), tEn)).toBe(tEn("app.errors.generic"));
+  });
+
+  it("an export stopped at a character our captions haven't got: which, and the way on", () => {
+    const failed = { error_code: "caption_characters", error_params: { chars: "שלום" } };
+    expect(jobErrorText(failed, tDe)).toBe(
+      "Unsere Untertitel können „\u2068ש ל ו ם\u2069“ nicht zeigen. Ändere das Wort oder blende es aus.",
+    );
+    // Its message says what to do: no "Problem melden" beside it.
+    expect(unexpectedFailure("caption_characters")).toBe(false);
+    expect(jobErrorText({ error_code: "caption_characters", error_params: {} }, tEn)).toBe(tEn("app.errors.generic"));
   });
 
   it("words a code in the viewer's language, with its numbers", () => {
@@ -216,14 +226,63 @@ describe("final refusals, capacity answers and unexpected failures (launch audit
     }
   });
 
-  it("words the two new codes (empty_file, beta_full_today) in English and German", () => {
+  it("words empty_file in English and German", () => {
     expect(describeError({ code: "empty_file" }, tEn)).toBe("This file is empty. Please choose a video file.");
     expect(describeError({ code: "empty_file" }, tDe)).toBe("Diese Datei ist leer. Wähle eine Videodatei.");
-    expect(describeError({ code: "beta_full_today" }, tEn, { v2: true })).toBe("The beta is full for today. Please try again tomorrow.");
-    expect(describeError({ code: "beta_full_today" }, tDe)).toBe("Die Beta ist für heute voll. Versuch es morgen noch einmal.");
-    // As the upload API answers them.
-    const full = new ApiError(503, "beta_full_today", { detail: "beta_full_today", code: "beta_full_today", params: {} });
-    expect(cardErrorText(cardError(full), tDe)).toBe("Die Beta ist für heute voll. Versuch es morgen noch einmal.");
+  });
+});
+
+// The server counts the last 24 hours, not the day: "tomorrow" was still full
+// at nine in the morning after an evening like that.
+describe("full for now (503 beta_full_today, 429 render_limit)", () => {
+  const answer = (code: string, resets_at?: string) =>
+    new ApiError(503, code, { detail: code, code, params: { ...(resets_at && { resets_at }) } });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 22, 21, 30) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says from when on it goes again, as the server says: the time today, else with its day", () => {
+    const tonight = new Date(2026, 11, 22, 23, 5).toISOString();
+    const tomorrow = new Date(2026, 11, 23, 21, 5).toISOString();
+    const say = (e: ApiError, t = tDe, lang = "de") => describeError(e, t, { lang, v2: true }).replace(/\s/g, " ");
+    expect(say(answer("beta_full_today", tonight))).toBe("Die Beta ist gerade voll. Versuch es ab 23:05 noch einmal.");
+    expect(say(answer("beta_full_today", tomorrow))).toMatch(/^Die Beta ist gerade voll\. Versuch es ab 23\. Dez\.,? 21:05 noch einmal\.$/);
+    expect(say(answer("beta_full_today", tonight), tEn, "en")).toBe("The beta is full right now. Please try again after 11:05 PM.");
+    expect(say(answer("render_limit", tonight))).toBe("Zu viele Exporte dieses Videos in kurzer Zeit. Versuch es ab 23:05 noch einmal.");
+    // A project's tile keeps the answer and words it anew each time.
+    expect(cardError(answer("beta_full_today", tomorrow))).toMatchObject({ errorCode: "beta_full_today", errorParams: { resets_at: tomorrow } });
+  });
+
+  it("a minute has to be over: at 23:05 it still is full until 23:05:31", () => {
+    expect(describeError(answer("beta_full_today", new Date(2026, 11, 22, 23, 5, 31).toISOString()), tDe, { lang: "de" })).toContain(" ab 23:06 ");
+  });
+
+  it("without the time (an answer from before): later, never tomorrow", () => {
+    for (const code of ["beta_full_today", "render_limit"]) {
+      expect(describeError(answer(code), tDe)).toMatch(/Versuch es später noch einmal\.$/);
+      expect(describeError({ code }, tEn, { v2: true })).toMatch(/Please try again later\.$/);
+    }
+    expect(cardErrorText(cardError(answer("beta_full_today")), tDe)).toBe("Die Beta ist gerade voll. Versuch es später noch einmal.");
+  });
+
+  it("in no language does it name today or tomorrow", async () => {
+    const day = { de: /heute|morgen/, en: /today|tomorrow/, es: /hoy|mañana/, fr: /aujourd|demain/, hi: /आज|कल/, id: /hari ini|besok/, it: /oggi|domani/,
+      ja: /本日|今日|明日/, ko: /오늘|내일/, nl: /vandaag|morgen/, pl: /dziś|dzisiaj|jutro/, pt: /hoje|amanhã/, ru: /сегодня|завтра/, tr: /bugün|yarın/ };
+    const time = "15:40";
+    vi.resetModules(); // (a test below needs a language nobody has loaded)
+    const { loadLang, translate } = await import("@/i18n");
+    for (const lang of Object.keys(LANGS) as Lang[]) {
+      await loadLang(lang);
+      for (const key of ["app.errors.betaFullToday", "app.errors.betaFullUntil", "app.errors.renderLimit", "app.errors.renderLimitUntil"] as const) {
+        const text = translate(lang, key, { time });
+        expect(text, `${lang} ${key}`).not.toMatch(day[lang]);
+        expect(text.includes(time), `${lang} ${key}`).toBe(key.endsWith("Until"));
+      }
+    }
   });
 });
 
@@ -294,6 +353,7 @@ describe("the reasons the start screens give (PR1 §0: no dashes on a redesigned
 describe("warnings and stages", () => {
   it("words audio warning codes; older text passes through", () => {
     expect(audioWarningText("audio_quiet", tDe)).toBe(tDe("app.audio.quiet"));
+    expect(audioWarningText("video_incomplete", tDe)).toMatch(/^Die Datei ist nicht vollständig, das Ende fehlt\./);
     expect(audioWarningText("Audio is odd.", tDe)).toBe("Audio is odd.");
   });
 

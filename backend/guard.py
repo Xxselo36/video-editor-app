@@ -183,14 +183,18 @@ class UsageLimit(Exception):
 class BreakerOpen(Exception):
     """The global breaker holds this work back (D7): new uploads from its
     level, exports and span re-transcriptions from twice it.
-    backend/main.py answers 503 beta_full_today, Retry-After 3600.
-    `state`: "uploads" or "all" (breaker_state); usd / level_usd: the
-    breaker's sum and the level it reached (guard_shadow events)."""
+    backend/main.py answers 503 beta_full_today with `resets_at` (when it
+    lets this work through again, as far as is booked now; None: not
+    known) and Retry-After 3600. `state`: "uploads" or "all"
+    (breaker_state); usd / level_usd: the breaker's sum and the level it
+    reached (guard_shadow events)."""
 
     def __init__(self, state: str = "uploads", *, usd: float | None = None,
-                 level_usd: float | None = None) -> None:
+                 level_usd: float | None = None,
+                 resets_at: float | None = None) -> None:
         super().__init__("beta_full_today")
         self.state = state
+        self.resets_at = resets_at
         self.usd = usd
         self.level_usd = level_usd
 
@@ -392,6 +396,17 @@ def _resets_at(rows: list[dict[str, Any]], now: float, span: float,
         if not _reached(left, budget):
             return float(math.floor(float(r["at"]) + span) + 1)
     return float(math.floor(float(inside[-1]["at"]) + span) + 1)
+
+
+def full_until(bookings: Iterable[tuple[float, float]], now: float,
+               limit: float) -> tuple[float | None, float | None]:
+    """When a limit on everybody's last 24 hours lets work through again:
+    (new uploads, held back from `limit`; exports, from twice it), None
+    for what isn't held back. `bookings`: (time, USD) of those hours. The
+    limit counts hours, not the day: at midnight nothing is better."""
+    rows = [{"at": at, "usd_providers": usd} for at, usd in bookings]
+    return (_resets_at(rows, now, DAY_S, limit),
+            _resets_at(rows, now, DAY_S, 2 * limit))
 
 
 # A budget's window bound: when, at a time, its window starts at the
@@ -636,9 +651,11 @@ _BREAKER_TTL_S = 60.0
 _BREAKER_LOCK = threading.Lock()
 # at: when it was last read (monotonic); usd: the sum then (None: never
 # read); error: that read failed; state: what this process last saw,
-# for the one log line per change.
+# for the one log line per change; until: full_until while something is
+# held back.
 _BREAKER: dict[str, Any] = {"at": float("-inf"), "usd": None,
-                            "error": False, "state": "open"}
+                            "error": False, "state": "open",
+                            "until": (None, None)}
 
 _FLIPS = {
     "uploads": "BREAKER: new uploads refused (503 beta_full_today), "
@@ -693,9 +710,27 @@ def _breaker_usd() -> float | None:
         usd = _BREAKER["usd"]
         state, before = _breaker_state_for(usd), _BREAKER["state"]
         _BREAKER["state"] = state
+        _BREAKER["until"] = (_breaker_until() if state != "open"
+                             else (None, None))
     if state != before:
         _flip(state, usd)
     return usd
+
+
+def _breaker_until() -> tuple[float | None, float | None]:
+    """full_until of the breaker's sum; only the refusal's words need it,
+    so a read that fails changes nothing else."""
+    now = time.time()
+    try:
+        owners = set(access.owner_ids())
+        return full_until(
+            ((float(r["at"]), float(r["usd_providers"] or 0.0))
+             for r in store.spend_rows(now - DAY_S)
+             if r.get("owner_id") not in owners), now, breaker_level_usd())
+    except Exception as e:
+        print(f"[guard] until when the breaker holds is not known "
+              f"({type(e).__name__})", flush=True)
+        return None, None
 
 
 def _breaker_refusal(export: bool) -> BreakerOpen | None:
@@ -704,7 +739,8 @@ def _breaker_refusal(export: bool) -> BreakerOpen | None:
     if state == "all" or (state == "uploads" and not export):
         level = breaker_level_usd()
         return BreakerOpen(state, usd=usd,
-                           level_usd=2 * level if export else level)
+                           level_usd=2 * level if export else level,
+                           resets_at=_BREAKER["until"][export])
     return None
 
 
@@ -858,6 +894,6 @@ def _reset_for_tests() -> None:
     """What this process remembers (conftest clean_state)."""
     with _BREAKER_LOCK:
         _BREAKER.update(at=float("-inf"), usd=None, error=False,
-                        state="open")
+                        state="open", until=(None, None))
     with _SHADOW_EVENTS._lock:
         _SHADOW_EVENTS._events.clear()

@@ -9,8 +9,9 @@
  */
 import type { Page } from "@playwright/test";
 import { chooseFile, jobCard, LANG_KEY, startGo } from "./support/app";
-import { WEB } from "./support/env";
+import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail } from "./support/fixtures";
+import { signIn, visit } from "./support/selling";
 
 const PHONE = { tag: ["@auth", "@editor-v2", "@safari"] };
 
@@ -138,4 +139,29 @@ test("a video the account has no minutes left for is called the same on both sid
   // (The words of her upload's dialog, app.paywall.quotaTitle.)
   await expect(owner.getByTestId("admin-failure")).toContainText("Nicht mehr genug Minuten");
   await expect(owner.getByTestId("admin-failure")).toContainText("Lag am Konto");
+});
+
+test("the pages that sell don't exist while nothing is sold: signed out, signed in, and while our server is down", PHONE, async ({ page }) => {
+  test.setTimeout(180_000);
+  const none = async (when: string) => {
+    for (const path of ["/cancel", "/withdraw", "/withdraw/change", "/data", "/pricing/order", "/pricing/order/pro", "/app/account/plan", "/app/account/plan/pro"]) {
+      await visit(page, path);
+      await expect(page.getByRole("heading", { level: 1 }), `${path}, ${when}`).toHaveText("Seite nicht gefunden", { timeout: 30_000 });
+      await expect(page, when).toHaveURL(`${WEB}${path}`);
+    }
+  };
+  await page.goto("/robots.txt");
+  await inGerman(page);
+  await none("signed out");
+  const user = await signedIn(page, { email: testEmail() });
+  await inGerman(page);
+  await none("signed in");
+  await page.route(`${API}/**`, (route) => route.abort());
+  await none("signed in, server down");
+  await signIn(page, null);
+  await none("signed out, server down");
+  // Any other page of the app still asks who it is, and comes back there.
+  await visit(page, "/app/account");
+  await expect(page).toHaveURL(/\/sign-in\?redirect_url=/, { timeout: 30_000 });
+  expect(user.email).toBeTruthy();
 });

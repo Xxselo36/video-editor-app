@@ -38,11 +38,17 @@ const post = (body: unknown): ApiInit => ({
   body: JSON.stringify(body),
 });
 
-/** Minutes east of UTC here: "today" starts at the reader's midnight. */
-const tz = () => -new Date().getTimezoneOffset() || 0;
+/** Where the reader is: "today" starts at their midnight, by the zone's name
+ *  also on a day the clocks change. Minutes east of UTC for a server that
+ *  doesn't know the name. */
+const here = () =>
+  new URLSearchParams({
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
+    tz_offset_min: String(-new Date().getTimezoneOffset() || 0),
+  });
 
 export const getOverview = async (signal: AbortSignal) =>
-  dated<Overview>(await ask(`/admin/overview?tz_offset_min=${tz()}`, { signal }), "warnings", "unavailable");
+  dated<Overview>(await ask(`/admin/overview?${here()}`, { signal }), "warnings", "unavailable");
 
 export const getBeta = async (signal: AbortSignal) => dated<BetaList>(await ask("/admin/beta", { signal }), "emails");
 
@@ -52,12 +58,15 @@ export const getFailures = async (signal: AbortSignal) =>
   // (The single failures aren't shown: the groups count all of them.)
   dated<Failures>(await ask("/admin/jobs?view=failed&limit=1", { signal }), "groups_24h");
 
-export type UsersQuery = { filter: UserFilter; limit: number };
+/** `q`: what the owner looks for, as he typed it. */
+export type UsersQuery = { filter: UserFilter; limit: number; q?: string };
 /** The most rows one answer holds (backend USERS_MAX_LIMIT). */
 export const USERS_MAX = 500;
 
-export const getUsers = async ({ filter, limit }: UsersQuery, signal: AbortSignal) =>
-  dated<Users>(await ask(`/admin/users?access=${filter}&limit=${limit}&tz_offset_min=${tz()}`, { signal }), "users");
+export const getUsers = async ({ filter, limit, q }: UsersQuery, signal: AbortSignal) => {
+  const which = `access=${filter}&limit=${limit}&${here()}`;
+  return dated<Users>(await (q ? ask(`/admin/users/search?${which}`, { ...post({ q }), signal }) : ask(`/admin/users?${which}`, { signal })), "users");
+};
 
 /** Approve addresses: what became of each, in their order. */
 export async function approve(emails: string[]): Promise<ApproveResult[]> {

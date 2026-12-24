@@ -100,6 +100,39 @@ def test_normalize_email_refuses_what_is_not_an_address(raw):
     assert normalize_email(raw) is None
 
 
+# What comes along when an address is copied: out of a contacts app, a
+# mail program, a chat, a web page.
+COPIED = {
+    "Windows contacts": "\u202aAnna.Muster@example.com\u202c",
+    "isolates": "\u2068Anna.Muster@example.com\u2069",
+    "zero-width space": "Anna.Muster@example.com\u200b",
+    "left-to-right mark": "Anna.Muster@example.com\u200e",
+    "byte order mark": "\ufeffAnna.Muster@example.com",
+    "word joiner and spaces": " \u2060 Anna.Muster@example.com\u200b\u00a0 ",
+}
+
+
+@pytest.mark.parametrize("typed", COPIED.values(), ids=COPIED)
+def test_invisible_signs_around_an_address_are_nobodys(typed):
+    """The address looks right, so it has to be right."""
+    assert identity.as_typed(typed) == "Anna.Muster@example.com"
+    assert normalize_email(typed) == "anna.muster@example.com"
+    # In the middle they are a mistake nobody can guess (and joiners belong
+    # to some scripts): not for the key that says who somebody is.
+    assert normalize_email(typed.replace("Muster", "Mus\u200bter")) is None
+
+
+@pytest.mark.parametrize("sign", ["'", "\u2019", "\u2018", "\u02bc", "\u00b4",
+                                  "\uff07"])
+def test_an_apostrophe_is_an_apostrophe(sign):
+    """Phones, word processors and German keyboards make another one of
+    it; no mailbox has that."""
+    assert normalize_email(f"Sean.O{sign}Brien@example.com") == \
+        "sean.o'brien@example.com"
+    assert identity.as_typed(f"O{sign}Brien@example.com") == \
+        "O'Brien@example.com"
+
+
 def test_ss_and_sharp_s_domains_are_two_keys():
     """strasse.example and straße.example are two registrable domains
     (IDNA 2008): an address on one never gets the key of the other — the
@@ -165,6 +198,18 @@ def test_add_then_already(capsys):
     assert [r["email_norm"] for r in accounts.beta_list()] == [
         "person@example.com", "second@example.com"]
     assert "@" not in "".join(capsys.readouterr())
+
+
+def test_a_copied_address_stands_on_the_list_as_it_looks():
+    """Whoever copies it from there again gets the address alone."""
+    got = accounts.beta_upsert([COPIED["Windows contacts"]], now=T0)
+    assert got["added"] == [0] and got["invalid"] == []
+    assert _row("anna.muster@example.com")["email"] == \
+        "Anna.Muster@example.com"
+    assert accounts.beta_upsert([COPIED["isolates"]], now=T0)["already"] == [
+        0]
+    assert accounts.beta_remove([COPIED["byte order mark"]], now=T0)[
+        "removed"] == [0]
 
 
 def test_nothing_valid_writes_nothing():
@@ -499,7 +544,9 @@ def test_reset_hooks_of_the_phase2_modules(monkeypatch):
         # when the settings at Stripe were looked at, what is set up there,
         # and whether the sale has started
         "backend.stripe_setup", "backend.stripe_store",
-        "backend.sale_switch"}
+        "backend.sale_switch",
+        # which accounts are going, and who couldn't be found at Clerk
+        "backend.gone_accounts", "backend.lost_sign_ins"}
 
 
 def test_beta_rows_are_gone_in_the_next_test_1():

@@ -1,0 +1,79 @@
+/* The two ways out of a contract: a button with an edge, and a link beside
+   it. In a stylesheet of its own, not in classes: they are on every page, and
+   classes weigh on its first load of script. */
+
+.button,
+.link {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.button:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 3px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--brand);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--brand) 16%, var(--surface-1));
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-strong);
+  transition: scale 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.button svg {
+  flex: none;
+  color: var(--brand-hover);
+}
+/* A row of its own: on phones as wide as the cards around it. */
+.row {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  font-size: 15px;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-body);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+
+@media (min-width: 960px) {
+  .row {
+    display: inline-flex;
+    align-self: flex-start;
+    width: auto;
+    min-height: 44px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    background: color-mix(in srgb, var(--brand) 24%, var(--surface-1));
+  }
+  .link:hover {
+    color: var(--text-strong);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .button:active {
+    scale: 0.97;
+  }
+}

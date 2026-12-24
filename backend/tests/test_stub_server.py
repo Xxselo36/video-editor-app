@@ -368,6 +368,27 @@ def test_a_doc_v2_project_keeps_its_version_when_edited(stub):
     assert stub.json("GET", f"/jobs/{job['id']}/doc")["doc"]["v"] == 2
 
 
+def test_a_word_no_font_has_and_a_language_without_captions(stub):
+    """What the web's suites need for them: a word that says something else,
+    an export that stops at it as the real one does, and a doc built for
+    another language."""
+    job = stub.json("POST", "/_test/seed/review_speech",    # (no espeak needed)
+                    {"clip": "grid", "texts": {"1": "שלום"}, "render": "characters"})["id"]
+    words = stub.json("GET", f"/jobs/{job}/doc")["doc"]["words"]
+    assert words[1]["text"] == "שלום" and words[0]["text"] != "שלום"
+    subs = stub.json("GET", f"/jobs/{job}/subtitles")["subtitles"]
+    stub.json("POST", f"/jobs/{job}/render", {"subtitles": subs, "disabled_cuts": []})
+    end = time.monotonic() + 30
+    while (j := stub.json("GET", f"/jobs/{job}"))["status"] == "processing" and time.monotonic() < end:
+        time.sleep(0.2)
+    assert (j["status"], j["error_code"], j["error_params"]) == (
+        "awaiting_review", "caption_characters", {"chars": "שלום"})
+
+    th = stub.json("POST", "/_test/seed/review_speech", {"clip": "grid", "language": "th"})["id"]
+    d = stub.json("GET", f"/jobs/{th}/doc")["doc"]
+    assert (d["language"], d["style"]["presetId"]) == ("th", "none")
+
+
 def test_whisper_like_times_touch_and_drift():
     """whisper_times (wordcuts-11): the stub's words had ideal gaps (0 of
     87 pairs touching; real Whisper: 94 %), so no e2e test ever saw a
@@ -634,7 +655,7 @@ def test_phase2_seeding_is_what_the_backend_reads(saved_env, capsys):
     assert abs(user["last_seen_at"] - (now - 3 * 86400)) < 60
     assert abs(user["created_at"] - (now - 9 * 86400)) < 60
     assert store.spend_sum(now - 86400) == pytest.approx(3.5)
-    assert admin_api.costs_block(time.time(), 0)["last_24h"] == {
+    assert admin_api.costs_block(time.time())["last_24h"] == {
         "providers": 12.5, "railway_est": 0.25, "owner": 0.0, "tests": 9.0}
     assert access.is_owner(User(id="e2e_owner", email="e2e-owner@example.com",
                                 email_verified=True))
@@ -844,7 +865,7 @@ def test_selling_on_is_a_deployment_that_may_sell(sells):
     """on: every plan can be ordered, with a live key or a test one; a
     setting taken away closes the sale for the reason the server names; off
     leaves every setting as it was."""
-    from backend import accounts, billing, orders, terms_text
+    from backend import accounts, billing, orders
     was = dict(os.environ)
     assert _sell(sells, on=True) == {"on": "live", "sale": None, "customers": {}, "cases": {}}
     assert [orders.sale_problem(p) for p in accounts.PLAN_ORDER] == [None] * 3
@@ -856,7 +877,7 @@ def test_selling_on_is_a_deployment_that_may_sell(sells):
     assert set(billing.prices()) == {"starter", "studio"}
     assert _sell(sells, on="sandbox")["on"] == "sandbox" and accounts.test_mode()
     assert _sell(sells, on=False) == {"on": None, "sale": None, "customers": {}, "cases": {}}
-    assert dict(os.environ) == was and terms_text.unfinished()
+    assert dict(os.environ) == was
 
 
 @pytest.mark.parametrize("bad", [
@@ -867,7 +888,7 @@ def test_selling_on_is_a_deployment_that_may_sell(sells):
     {"on": True, "env": {"CLEO_CONTRACT_NOTICE_TO": "some_one@gmail.com"}},
     {"on": True, "stripe": {"slow": True}}, {"on": True, "stripe": {"down": "yes"}},
     {"on": True, "stripe": {"refuse": {"/v1/refunds": "500"}}},
-    {"on": True, "mail": {"refuse": [422]}},
+    {"on": True, "mail": {"refuse": [422]}}, {"on": True, "clerk": {"down": 1}},
     {"on": True, "customers": [{"id": "lena", "state": "happy"}]},
     {"on": True, "customers": [{"id": "lena", "state": "active", "plan": "gold"}]},
     {"on": True, "customers": [{"id": "lena", "state": "active", "days": 28}]},
@@ -927,6 +948,7 @@ SEEN = {
     "credited": (None, "active", 1, "pro", 176),
     "withdrawn": (None, None, 0, None, None),
     "former": (None, None, 0, None, None),
+    "bounced": (None, "active", 1, "pro", 240),
 }
 
 
@@ -973,6 +995,59 @@ def test_customers_in_every_state(sells, client, capsys):
     assert "@" not in capsys.readouterr().out
 
 
+def test_a_mail_that_comes_back_and_a_key_that_may_only_send(sells, client):
+    os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
+    owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+    _sell(sells, on=True, customers=[{"id": "e2e_bounced", "state": "bounced"}],
+          mail={"only_sends": True})
+    [row] = client.get("/admin/contracts", headers=owner).json()["cases"]
+    assert (row["needs"], row["why"]) == ("mail_failed", "bounced")
+
+    def hints():
+        return client.get("/admin/overview", headers=owner).json()["sale"]["hints"]
+    assert hints() == ["mail_read"]
+    _sell(sells, mail={"only_sends": False})
+    assert hints() == []
+
+
+def test_stripes_word_gets_lost(sells, client):
+    """Paid while nothing of it reaches us: the server only finds out when it
+    asks (GET /me does)."""
+    from backend import orders
+    _sell(sells, on=True, customers=[{"id": "e2e_a", "state": "open"}],
+          stripe={"unheard": True})
+    session = orders.contracts.orders_of("e2e_a")[0]["checkout_session"]
+    sells._pay(session)
+    assert sells.books("e2e_a")["orders"][0]["state"] == "open"
+    me = client.get("/me", headers=_signed_in("e2e_a")).json()
+    assert (me["plan"], me["order"]) == ("pro", None)
+    _sell(sells, reset=True, on=True)
+    assert not sells.stripe.unheard
+
+
+def test_a_month_goes_by(sells, client):
+    """Whoever goes on is charged and has new minutes, a booked smaller plan
+    has begun, a cancelled one is over; with the reset it is today again."""
+    import stub_server
+    _sell(sells, on=True, customers=[
+        {"id": "e2e_a", "state": "active"}, {"id": "e2e_b", "state": "smaller"},
+        {"id": "e2e_c", "state": "ending"}])
+    today = time.time()
+    sells.later(31)
+    assert time.time() - today >= 31 * 86400
+    paid = {"e2e_a": 2 * 2999, "e2e_b": 2999 + 1199, "e2e_c": 2999}
+    for user, (plan, minutes) in {"e2e_a": ("pro", 240), "e2e_b": ("starter", 90),
+                                  "e2e_c": (None, None)}.items():
+        books = sells.books(user)
+        assert (books["plan"], [s["paid"] for s in books["stripe"]]) == (plan, [paid[user]]), user
+        me = client.get("/me", headers=_signed_in(user)).json()
+        assert (me["minutes"] and me["minutes"]["remaining"]) == minutes, user
+        assert (me["contract"] and me["contract"]["plan"]) == plan, user
+    assert sells.books("e2e_c")["stripe"][0]["status"] == "canceled"
+    stub_server.apply_config({"reset": True}, sells)
+    assert time.time() - today < 86400
+
+
 def test_a_case_of_every_kind(sells, client):
     """The owner's list with one row of each, with the buttons it has; asked
     for again it stays as it is."""
@@ -986,19 +1061,102 @@ def test_a_case_of_every_kind(sells, client):
     assert {r["needs"]: r["actions"][0] for r in rows if len(r["actions"]) > 1} == {
         **dict.fromkeys(("signed_out", "late", "after_change", "several", "no_contract"),
                         "withdraw_now"),
-        **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost"), "end_now"),
-        **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"),
-                        "retry"), "change_withdrawn": "undo_change"}
+        **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost",
+                         "sign_in_gone"), "end_now"),
+        **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked",
+                         "invoice_open"), "retry"), "change_withdrawn": "undo_change",
+        "similar": "assign"}
+    similar = next(r for r in rows if r["needs"] == "similar")
+    assert [o["buyer"]["name"] for o in similar["orders"]] == ["Mia Muster"]
     several = next(r for r in rows if r["needs"] == "several")
     assert len({o["user_id"] for o in several["orders"]}) == 2
     assert _sell(sells, cases=["late", "price_wrong"])["cases"] == {
         k: cases[k] for k in ("late", "price_wrong")}
     # Everything works again: what failed goes through at the second try.
-    for kind in ("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"):
+    for kind in ("refund_failed", "stripe_failed", "mail_failed", "not_unlocked",
+                 "invoice_open"):
         r = client.post("/admin/contracts/act", headers=owner,
                         json={"id": cases[kind], "action": "retry"})
         assert r.status_code == 200 and r.json()["handled_at"], (kind, r.text)
     assert sells.books("case_mail_failed")["plan"] == "pro"
+    # And the plan of somebody who can't sign in any more ends.
+    r = client.post("/admin/contracts/act", headers=owner,
+                    json={"id": cases["sign_in_gone"], "action": "end_now"})
+    assert r.status_code == 200 and r.json()["handled_at"], r.text
+    assert sells.books("case_sign_in_gone")["stripe"][0]["status"] == "canceled"
+
+
+def test_a_sign_in_that_is_back(sells, client):
+    """Clerk is asked once more first."""
+    os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
+    owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+    case = _sell(sells, on=True, cases=["sign_in_gone"])["cases"]["sign_in_gone"]
+    # (Whoever is signed in is known from the first request on.)
+    assert len(client.get("/admin/contracts", headers=owner).json()["cases"]) == 1
+
+    def end() -> tuple[int, str | None]:
+        r = client.post("/admin/contracts/act", headers=owner,
+                        json={"id": case, "action": "end_now"})
+        return r.status_code, r.json().get("code")
+
+    _sell(sells, clerk={"down": True})
+    assert end() == (502, "clerk_unavailable")
+    _sell(sells, clerk={"down": False, "back": True})
+    assert end() == (409, "sign_in_back")
+    assert sells.books("case_sign_in_gone")["stripe"][0]["status"] == "active"
+    assert client.get("/admin/contracts", headers=owner).json()["cases"] == []
+
+
+def test_an_account_is_deleted(sells, client):
+    """Clerk is asked about accounts with ids like its own and answers,
+    unless it is told not to."""
+    import stub_server
+    from backend import accounts
+    os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
+    owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+    _sell(sells, on=True, clerk={"down": True}, customers=[
+        {"id": user, "state": "active"} for user in ("user_e2e", "e2e_a")])
+
+    def delete(user: str) -> tuple[int, str | None]:
+        r = client.post("/admin/accounts/delete", headers=owner,
+                        json={"user_id": user, "confirm": True})
+        return r.status_code, r.json().get("code")
+
+    assert delete("user_e2e") == (502, "clerk_unavailable")
+    _sell(sells, clerk={"down": False})
+    assert delete("user_e2e") == (200, None)
+    assert accounts.get_user("user_e2e") is None
+    assert sells.books("user_e2e")["stripe"][0]["status"] == "canceled"
+    assert delete("e2e_a") == (200, None)
+    # Gone is gone, until the stub starts afresh.
+    lena = {"X-Test-User": "e2e_a;email=e2e-a@example.com"}
+    r = client.get("/me", headers=lena)
+    assert (r.status_code, r.json()["code"]) == (401, "account_deleted")
+    stub_server.apply_config({"reset": True}, sells)
+    assert client.get("/me", headers=lena).status_code == 200
+
+
+def test_an_account_is_deleted_while_nothing_is_sold(sells, client):
+    import stub_server
+    from backend import accounts
+    headers = {"X-Test-User": "user_e2e;email=e2e@example.com"}
+    assert client.get("/me", headers=headers).status_code == 200
+
+    def delete() -> tuple[int, dict]:
+        r = client.post("/me/delete", headers=headers, json={"confirm": True})
+        return r.status_code, r.json()
+
+    stub_server.apply_config({"selling": {"clerk": {"down": True}}}, sells)
+    status, body = delete()
+    assert (status, body["code"]) == (502, "clerk_unavailable")
+    # Begun, and Clerk falls silent: the loop ends it.
+    stub_server.apply_config({"selling": {"clerk": {
+        "down": False, "keeps": True}}}, sells)
+    assert delete() == (200, {"done": False})
+    assert accounts.get_user("user_e2e") is not None
+    stub_server.apply_config({"selling": {"clerk": {"keeps": False}}}, sells)
+    sells.loop(3600)
+    assert accounts.get_user("user_e2e") is None
 
 
 def test_selling_reset_is_the_stub_as_it_started(sells):
@@ -1006,6 +1164,7 @@ def test_selling_reset_is_the_stub_as_it_started(sells):
     from backend import accounts, billing, contracts
     was = dict(os.environ)
     _sell(sells, on=True, stripe={"needs_approval": True}, mail={"refuse": [422, "x"]},
+          clerk={"down": True},
           customers=[{"id": "e2e_a", "state": "changed"}, {"id": "e2e_b", "state": "paid"}],
           cases=["charged_after_end"])
     contracts.credit_add("e2e_a", 60, period="now", reason="x", created_by="stub")
@@ -1013,7 +1172,8 @@ def test_selling_reset_is_the_stub_as_it_started(sells):
     assert dict(os.environ) == was and not billing.enabled()
     for table in (*contracts.COLUMNS, "subscriptions", "billing_events", "users", "usage"):
         assert accounts._read(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"] == 0, table
-    assert not (sells.stripe.subs or sells.stripe.calls or sells.mails())
+    assert not (sells.stripe.subs or sells.stripe.calls or sells.mails()
+                or sells.clerk_down)
     # The same accounts can order again.
     _sell(sells, on=True, customers=[{"id": "e2e_a", "state": "active"}])
     assert sells.books("e2e_a")["stripe"][0]["paid"] == 2999
@@ -1057,7 +1217,7 @@ def test_selling_over_http(tmp_path):
         assert pay.startswith(f"{api.base.replace('127.0.0.1', 'localhost')}/_test/stripe/pay/")
         page = api.call("GET", urllib.parse.urlsplit(pay).path)[2].decode()
         assert "29.99 EUR" in page and mail in page
-        assert "http://localhost:3999/pricing/order?plan=pro" in page
+        assert "http://localhost:3999/pricing/order/pro" in page
         [received] = api.json("GET", f"/_test/mails?to={mail}")
         assert pay in received["text"] and pay in received["html"]
         assert "declined" in api.press(pay, "refused")[2]

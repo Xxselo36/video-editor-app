@@ -29,7 +29,9 @@ from storage_project import (
 )
 
 DAY = 86400.0
-EDIT, KEEP, GRACE = 30 * DAY, 90 * DAY, jobs.STORAGE_GRACE_S
+# (With the hour of a night with 25: jobs.CLOCKS_GO_BACK_S.)
+EDIT, KEEP = 30 * DAY + 3600, 90 * DAY + 3600
+GRACE = jobs.STORAGE_GRACE_S
 NOTHING = {"never_exported": [0, 0], "editing_over": [0, 0],
            "video_over": [0, 0]}
 
@@ -107,14 +109,14 @@ def test_the_recording_goes_36_hours_after_the_date(clock):
 
 @pytest.mark.parametrize("made,ended,gone", [
     # over the year's end
-    ("2026-12-19 18:30:00", "2027-01-20 06:30:00", "2027-03-21 06:30:00"),
+    ("2026-12-19 18:30:00", "2027-01-20 07:30:00", "2027-03-21 07:30:00"),
     # over the clock change in spring (28 March 2027) …
-    ("2027-03-10 12:00:00", "2027-04-11 01:00:00", "2027-06-10 01:00:00"),
+    ("2027-03-10 12:00:00", "2027-04-11 02:00:00", "2027-06-10 02:00:00"),
     # … and in autumn (31 October 2027)
-    ("2027-10-15 00:30:00", "2027-11-15 11:30:00", "2028-01-14 11:30:00")])
+    ("2027-10-15 00:30:00", "2027-11-15 12:30:00", "2028-01-14 12:30:00")])
 def test_the_sweep_by_the_customers_clock(clock, made, ended, gone):
     """A second before and after, in Berlin: 30 and 90 days of 24 hours,
-    and 36 hours."""
+    the hour of a night with 25, and 36 hours."""
     def berlin(text: str) -> float:
         return datetime.fromisoformat(text).replace(
             tzinfo=ZoneInfo("Europe/Berlin")).timestamp()
@@ -175,7 +177,7 @@ def test_nothing_of_it_stays_in_the_queue(both_stores, clock):
 KEPT_FIELDS = {
     "id", "status", "message", "progress", "input_path", "output_path",
     "outputs", "error", "error_code", "refunded", "error_params", "stage",
-    "exports_extra",
+    "exports_extra", "exports_extra_token",
     "stage_params", "settings", "segments", "duration", "language",
     "social_caption", "social_hashtags", "hook_clips", "preview_version",
     "edit_rev", "output_seconds", "edited_phrases_rev", "updated_at", "plan",

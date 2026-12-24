@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createElement } from "react";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { LandingKey } from "@/i18n/messages/en";
@@ -58,9 +58,10 @@ describe("PROCESSORS: the transfer basis per provider (Art. 13(1)(f) GDPR)", () 
 
   it("uses the clauses for the providers that are not on the DPF list", () => {
     // dataprivacyframework.gov, queried 2026-11-30 and 2026-12-01: Modal
-    // Labs, Groq and Anthropic not listed; the others active.
+    // Labs, Groq and Anthropic not listed; the others active. Resend's entry
+    // hasn't been looked up: the clauses then.
     const scc = PROCESSORS.filter((p) => p.transfer === "scc").map((p) => p.name);
-    expect(scc).toEqual(["Modal", "Groq", "Anthropic"]);
+    expect(scc).toEqual(["Modal", "Groq", "Anthropic", "Resend"]);
   });
 });
 
@@ -121,6 +122,27 @@ describe("BETA_GRANT: what the terms promise an approved address (the closed bet
   });
 });
 
+describe("the legal pages' words", () => {
+  it("don't run into each other around a bold word or a link, in any build", async () => {
+    for (const [auth, plans] of [["", ""], ["1", ""], ["1", "1"]]) {
+      vi.resetModules();
+      vi.stubEnv("NEXT_PUBLIC_AUTH_TEST", auth);
+      vi.stubEnv("NEXT_PUBLIC_BILLING_ENABLED", plans);
+      const { BETA_DE, BETA_EN } = await import("@/app/terms/BetaTerms");
+      const { DataText } = await import("@/app/data/DataText");
+      const pages = await Promise.all([import("@/app/privacy/page"), import("@/app/imprint/page")]);
+      for (const text of [BETA_DE, BETA_EN, DataText(), ...pages.map((p) => p.default())]) {
+        const html = renderToStaticMarkup(text);
+        // (The compiler drops a space before a multi-line text with an
+        // entity in it.)
+        expect(html.match(/.{0,30}<\/(a|b|code)>[\p{L}(„“].{0,30}/gu)).toBeNull();
+        expect(html.match(/.{0,30}[\p{L},.:;)“”]<(a|b|code)[ >].{0,30}/gu)).toBeNull();
+      }
+    }
+    vi.unstubAllEnvs();
+  });
+});
+
 describe("the rules the terms and the privacy policy state are the server's defaults", () => {
   const source = (file: string) => readFileSync(new URL(`../../../backend/${file}`, import.meta.url), "utf8");
   const found = (text: string, re: RegExp) => {
@@ -146,22 +168,21 @@ describe("the rules the terms and the privacy policy state are the server's defa
     expect(found(source("accounts.py"), /MIN_CHARGE_S(?:: \w+)? = (\d+)/) / 60).toBe(VIDEO_RULES.minMinutes);
   });
 
-  it("the terms say both in every build with accounts: the closed beta's and the one that sells plans", async () => {
-    for (const plans of ["", "1"]) {
-      vi.resetModules();
-      vi.stubEnv("NEXT_PUBLIC_AUTH_TEST", "1");
-      vi.stubEnv("NEXT_PUBLIC_BILLING_ENABLED", plans);
-      const { default: TermsPage } = await import("@/app/terms/page");
-      const html = renderToStaticMarkup(createElement(TermsPage)).replace(/\u00a0/g, " ").replace(/\s+/g, " ");
-      expect(html.includes("Sold through Link"), `plans ${plans}`).toBe(plans === "1");
-      for (const said of [
-        "mindestens 1 Minute pro Video; Bearbeiten und Exportieren kosten keine Minuten",
-        "Jedes Video kannst du 3-mal exportieren. Fehlgeschlagene und abgebrochene Exporte zählen nicht.",
-        "at least 1 minute per video; editing and exporting cost no minutes",
-        "You can export each video 3 times. Failed and cancelled exports don&#x27;t count.",
-      ])
-        expect(html, `plans ${plans}`).toContain(said);
-    }
+  it("the closed beta's terms say both (what counts for paid plans is the server's own text)", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_AUTH_TEST", "1");
+    const { BETA_DE, BETA_EN } = await import("@/app/terms/BetaTerms");
+    const said = (text: ReactNode) => renderToStaticMarkup(text).replace(/\u00a0/g, " ").replace(/\s+/g, " ");
+    for (const sentence of [
+      "mindestens 1 Minute pro Video; Bearbeiten und Exportieren kosten keine Minuten",
+      "Jedes Video kannst du 3-mal exportieren. Fehlgeschlagene und abgebrochene Exporte zählen nicht.",
+    ])
+      expect(said(BETA_DE)).toContain(sentence);
+    for (const sentence of [
+      "at least 1 minute per video; editing and exporting cost no minutes",
+      "You can export each video 3 times. Failed and cancelled exports don&#x27;t count.",
+    ])
+      expect(said(BETA_EN)).toContain(sentence);
     vi.unstubAllEnvs();
   });
 });

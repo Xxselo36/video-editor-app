@@ -13,7 +13,7 @@ import type { VideoPicture } from "@/lib/mp4Header";
 import type { UploadSettings } from "@/features/upload/uploadJob";
 import type { LastUsedPrefs } from "@/features/start/lastUsed";
 import { VIDEO_EXT } from "@/features/start/videoExts";
-import { daysUntil, editingOver, toMsTime } from "./days";
+import { daysUntil, editingOver, monthsSince, toMsTime } from "./days";
 import type { SavedSeg } from "./types";
 
 /** An upload that has no job yet (its id is `upl-…`). */
@@ -295,6 +295,12 @@ function finishedLength(r: RemoteJob): number | null {
   return r.status === "done" ? r.outputSeconds : null;
 }
 
+/** When a video was put up: picked `here` (its upload took a while), but not
+ *  after its job was made `there`: then the time from here is wrong (a clock
+ *  that ran ahead, before anybody had said what time it is). */
+const putUpAt = (here: number | null, there: number | null): number =>
+  here !== null && there !== null ? Math.min(here, there) : (here ?? there ?? 0);
+
 export function buildProject(
   id: string,
   local: LocalJob | undefined,
@@ -308,7 +314,7 @@ export function buildProject(
     state,
     name: r?.title ?? local?.name ?? (local?.filename || r?.filename || ""),
     filename: local?.filename || r?.filename || "",
-    createdAt: local?.timestamp ?? r?.createdAt ?? 0,
+    createdAt: putUpAt(local?.timestamp || null, r?.createdAt ?? null),
     startedAt: local?.startedAt ?? null,
     duration: r?.duration ?? null,
     analysisStartedAt: r?.analysisStartedAt ?? null,
@@ -604,18 +610,22 @@ export function analysisEta(duration: number | null, picture?: VideoPicture | nu
 }
 
 /** "vor 5 Min.", "gestern" in the UI language (Intl.RelativeTimeFormat,
- *  short); `justNow` under a minute. */
+ *  short); `justNow` under a minute, and for a moment still to come (two
+ *  clocks a little apart). From 24 hours on it counts the viewer's days, as
+ *  people do: "gestern" is the day before, however many hours ago. A month
+ *  is a whole one and always a number: on 1 February the video from
+ *  19 December isn't last month's. */
 export function relativeTime(ms: number, lang: string, now: number, justNow: string): string {
-  const s = Math.round((ms - now) / 1000);
-  const abs = Math.abs(s);
-  if (abs < 60) return justNow;
+  const s = Math.round((now - ms) / 1000);
+  if (s < 60) return justNow;
+  const months = monthsSince(ms, now);
   const [v, unit]: [number, Intl.RelativeTimeFormatUnit] =
-    abs < 3600 ? [Math.round(s / 60), "minute"]
-      : abs < 86_400 ? [Math.round(s / 3600), "hour"]
-        : abs < 30 * 86_400 ? [Math.round(s / 86_400), "day"]
-          : [Math.round(s / (30 * 86_400)), "month"];
+    s < 3600 ? [Math.round(s / 60), "minute"]
+      : s < 86_400 ? [Math.round(s / 3600), "hour"]
+        : months < 1 ? [-daysUntil(ms, now), "day"]
+          : [months, "month"];
   try {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "auto", style: "short" }).format(v, unit);
+    return new Intl.RelativeTimeFormat(lang, { numeric: unit === "month" ? "always" : "auto", style: "short" }).format(-v, unit);
   } catch {
     return new Date(ms).toLocaleDateString();
   }

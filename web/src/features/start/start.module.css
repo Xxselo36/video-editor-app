@@ -420,15 +420,18 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* (No flex box: where it takes two lines, the arrow stays with the last word.) */
 .minutes {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   min-height: 44px;
-  padding: 0 8px;
+  padding: 12.4px 8px;
   font-size: 12.5px;
   font-weight: 600;
+  line-height: 1.5;
   color: var(--brand-strong);
+  text-wrap: balance;
+}
+.minutes svg {
+  margin-left: 4px;
 }
 .preparing {
   font-size: 14px;

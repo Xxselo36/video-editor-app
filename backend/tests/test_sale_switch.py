@@ -64,7 +64,7 @@ def test_before_the_start_only_the_owner_sees_plans(before, client, bearer,
 def test_started_it_is_for_everybody(before, client, bearer, click, switch,
                                      overview):
     assert overview() == {"mode": "live", "state": "ready", "started": False,
-                          "missing": [], "since": None}
+                          "missing": [], "hints": [], "since": None}
     got = switch(True)
     assert (got["state"], got["missing"]) == ("open", [])
     assert overview() == got and got["since"]

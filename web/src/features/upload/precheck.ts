@@ -1,10 +1,10 @@
 /**
  * The pick-time check (D9): a video the server would refuse is refused
- * before any byte goes up (an audio file, over the size or length limit,
- * under the minimum; an account whose uploads need something that grants
- * them, or more minutes than are left), so the reason shows on "New
- * video" and nothing is uploaded or listed. The server's rules; it checks
- * again anyway, and so does uploadJob.
+ * before any byte goes up (an audio file, one without a sound track, over
+ * the size or length limit, under the minimum; an account whose uploads
+ * need something that grants them, or more minutes than are left), so the
+ * reason shows on "New video" and nothing is uploaded or listed. The
+ * server's rules; it checks again anyway, and so does uploadJob.
  */
 import { accessOf, minutesOf } from "@/lib/access";
 import { refreshMe, type Me, type Paywall } from "@/lib/account";
@@ -34,17 +34,21 @@ export type AccountHold = {
 /** Why this video can't go up, or null. `duration` null: the browser
  *  can't read it (the server probes); `picture`: its size and frame rate
  *  from the header (the length cap of its format; none: the heavy cap);
- *  `account` null: nothing holds its uploads, or it isn't known. */
+ *  `tracks`: the header's (none: not known, the server looks); `account`
+ *  null: nothing holds its uploads, or it isn't known. */
 export function uploadRefusal(i: {
   size: number;
   type: string;
   duration: number | null;
   picture?: VideoPicture | null;
+  tracks?: VideoProbe["tracks"];
   limits: Limits;
   account: AccountHold | null;
 }): Refusal | null {
-  // (The server answers no_video once it probed the file.)
-  if (i.type.startsWith("audio/")) return { code: "no_video", params: {} };
+  // (The server answers no_video and no_audio once it probed the file:
+  // after gigabytes went up.)
+  if (i.type.startsWith("audio/") || i.tracks?.video === 0) return { code: "no_video", params: {} };
+  if (i.tracks?.sound === 0) return { code: "no_audio", params: {} };
   const limit = uploadLimitHit(i.size, i.duration, i.limits, i.picture);
   if (limit) return { code: limit.code, params: refusalParams(limit.code, limit.params, i, i.limits) };
   const a = i.account;
@@ -103,6 +107,7 @@ export async function precheckUpload(
       type: file.type,
       duration: probe?.duration ?? null,
       picture: probe?.picture ?? null,
+      tracks: probe?.tracks,
       limits,
       account,
     });

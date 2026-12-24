@@ -93,6 +93,11 @@ STORAGE_GRACE_S = 36 * 3600.0
 EDIT_GRACE_S = 26 * 3600.0
 
 
+# A night with 25 hours, when the clocks go back, must not make "30 days" 29:
+# screens name the day a date falls on.
+CLOCKS_GO_BACK_S = 3600.0
+
+
 def storage_rule() -> str:
     """CLEO_STORAGE_RULE: "off" (the plan rule), "report" or "on"; unset:
     STORAGE_RULE_DEFAULT. Any other value reads as report: its dates hold,
@@ -162,9 +167,9 @@ def storage_dates(*, plan: str | None, created_at: float | None,
         return StorageDates(None, None, None)
     promised = by_plan if promised_until is None else promised_until
     edit_until = max(float(created_at or updated_at or 0)
-                     + edit_days() * 86400, promised)
-    keep_until = (max(exported_at + keep_days() * 86400, edit_until)
-                  if exported_at else None)
+                     + edit_days() * 86400 + CLOCKS_GO_BACK_S, promised)
+    keep_until = (max(exported_at + keep_days() * 86400 + CLOCKS_GO_BACK_S,
+                      edit_until) if exported_at else None)
     expires_at: float | None = keep_until or edit_until
     if running and expires_at <= time.time():
         expires_at = None
@@ -389,6 +394,8 @@ class Job:
     # Exports the owner gave this video back, on top of those every video
     # has (backend/admin_credits.py, exports.exports_allowed).
     exports_extra: int = 0
+    # The press that gave the last one back: repeated, it gives no other.
+    exports_extra_token: str | None = None
     # Times of the user's export requests (the last 24 h are kept): the
     # per-video daily cap.
     render_times: list[float] = field(default_factory=list)

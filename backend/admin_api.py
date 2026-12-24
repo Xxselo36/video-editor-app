@@ -2,11 +2,12 @@
 overview, the beta list, the accounts and the running / failed videos,
 on `router`, which backend/main.py includes in the app.
 
-    GET  /admin/overview?tz_offset_min=60   the dashboard's first screen
+    GET  /admin/overview?tz=Europe/Berlin   the dashboard's first screen
     GET  /admin/beta                        the beta list
     POST /admin/beta         {emails, note?}          approve addresses
     POST /admin/beta/remove  {emails, forget?}        take them off
-    GET  /admin/users?limit=&offset=&sort=&access=&tz_offset_min=
+    GET  /admin/users?limit=&offset=&sort=&access=&tz=
+    POST /admin/users/search  {q}  (and the parameters of the list)
     GET  /admin/jobs?view=running|failed&limit=
 
 Who may call (require_owner): the X-Admin-Token of CLEO_ADMIN_TOKEN
@@ -48,14 +49,17 @@ users list reads the ledger once more per row on it (its budget).
 """
 from __future__ import annotations
 
+import bisect
 import math
 import os
 import re
 import sys
 import time
+import unicodedata
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -64,7 +68,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend import access, accounts, auth, billing, errors, guard, identity
+from backend import (access, accounts, auth, billing, contracts, errors,
+                     gone_accounts, guard, identity)
 from backend.auth import User
 from backend.db import ts
 from backend.jobs import RUNNING_STATUSES, store
@@ -74,6 +79,7 @@ NO_STORE = {"Cache-Control": "no-store"}
 
 # Request limits.
 MAX_EMAILS = 50                 # addresses per POST
+SEARCH_MAX = 200                # characters somebody looks for
 TZ_MAX_MIN = 840                # tz_offset_min: UTC-14 … UTC+14
 USERS_MAX_LIMIT = 500
 JOBS_MAX_LIMIT = 500
@@ -292,11 +298,20 @@ def _choice_param(request: Request, name: str, default: str,
     return raw
 
 
-def _tz_param(request: Request) -> int:
-    """tz_offset_min: minutes east of UTC of the dashboard's clock (UTC+1
-    → 60; the negated JavaScript getTimezoneOffset()); "today" starts at
-    that local midnight."""
-    return _int_param(request, "tz_offset_min", 0, -TZ_MAX_MIN, TZ_MAX_MIN)
+def _tz_param(request: Request) -> tzinfo:
+    """Whose midnight "today" starts at. `tz`: the dashboard's time zone by
+    its name ("Europe/Berlin"), so that a day in which the clocks change
+    begins at its own midnight, too. Without a name we know, a fixed
+    offset beside it, tz_offset_min: minutes east of UTC (UTC+1 → 60; the
+    negated JavaScript getTimezoneOffset())."""
+    offset = _int_param(request, "tz_offset_min", 0, -TZ_MAX_MIN, TZ_MAX_MIN)
+    name = (request.query_params.get("tz") or "").strip()
+    if name:
+        try:
+            return ZoneInfo(name)
+        except (KeyError, ValueError, OSError):  # unknown, a path, too long
+            pass
+    return timezone(timedelta(minutes=offset))
 
 
 async def _json_body(request: Request) -> dict[str, Any]:
@@ -327,7 +342,7 @@ def _by(who: User) -> str:
 @router.get("/admin/overview")
 def admin_overview(request: Request, who: User = Depends(require_owner)):
     """The dashboard's first screen in one answer: switches, identity,
-    costs (today since the local midnight of tz_offset_min, 7 and 30
+    costs (today since the reader's midnight: _tz_param, 7 and 30
     days, the 30-day series), the cost guard, the gate's would-be
     refusals, videos, beta and account counts, warnings, revenue."""
     return _send(overview(time.time(), _tz_param(request)))
@@ -374,13 +389,31 @@ def admin_users(request: Request, who: User = Depends(require_owner)):
     """The accounts with their access, minutes, provider spend against
     the cost guard's budgets and videos; filtered (access), sorted and
     paged."""
+    return _users(request)
+
+
+@router.post("/admin/users/search")
+async def admin_users_search(request: Request,
+                             who: User = Depends(require_owner)):
+    """The same list, of the accounts that somebody's address, name or
+    number leads to (_finder): {"q": "…"}. In the body, for it is an
+    address most of the time. Each row says whose contract it has
+    (`buyer`), or the owner would not know why it is there."""
+    q = (await _json_body(request)).get("q")
+    if (not isinstance(q, str) or len(q) > SEARCH_MAX
+            or not identity.as_typed(q)):
+        raise _bad("q", min=1, max=SEARCH_MAX)
+    return await run_in_threadpool(_users, request, q)
+
+
+def _users(request: Request, q: str | None = None) -> Any:
     limit = _int_param(request, "limit", 100, 1, USERS_MAX_LIMIT)
     offset = _int_param(request, "offset", 0, 0, 10**9)
     sort = _choice_param(request, "sort", "usd_30d", USER_SORTS)
     which = _choice_param(request, "access", "all", ACCESS_FILTERS)
     return _send(users_report(time.time(), limit=limit, offset=offset,
                               sort=sort, access_filter=which,
-                              tz=_tz_param(request)))
+                              tz=_tz_param(request), q=q))
 
 
 @router.get("/admin/jobs")
@@ -430,16 +463,15 @@ def _text(value: Any, choices: tuple[str, ...] | frozenset[str]
     return value
 
 
-def _local_midnight(now: float, tz: int) -> float:
-    """The start of the local day `now` is in, for a clock `tz` minutes
-    east of UTC (a fixed offset: the dashboard's at the time it asks)."""
-    off = tz * 60
-    return math.floor((now + off) / DAY) * DAY - off
+def _midnight(day: date, tz: tzinfo) -> float:
+    """When a day begins there (also one that begins at 01:00, or has its
+    first hour twice)."""
+    return datetime(day.year, day.month, day.day, tzinfo=tz).timestamp()
 
 
-def _local_date(t: float, tz: int) -> str:
-    return datetime.fromtimestamp(t + tz * 60, tz=timezone.utc).strftime(
-        "%Y-%m-%d")
+def _local_midnight(now: float, tz: tzinfo) -> float:
+    """The start of the day `now` is in there."""
+    return _midnight(datetime.fromtimestamp(now, tz).date(), tz)
 
 
 def _main() -> Any:
@@ -516,16 +548,21 @@ def _owner_ids() -> set[str]:
 # ── the overview ─────────────────────────────────────────────────────
 
 
-def overview(now: float, tz: int = 0) -> dict[str, Any]:
+def overview(now: float, tz: tzinfo = timezone.utc) -> dict[str, Any]:
     """GET /admin/overview's body (see the route). The accounts' tables
     are read once for all of it (accounts.preloaded), not per account."""
     with accounts.preloaded(now):
         return _overview(now, tz)
 
 
-def _overview(now: float, tz: int) -> dict[str, Any]:
+def _offset_min(now: float, tz: tzinfo) -> int:
+    offset = datetime.fromtimestamp(now, tz).utcoffset() or timedelta()
+    return int(offset.total_seconds() // 60)
+
+
+def _overview(now: float, tz: tzinfo) -> dict[str, Any]:
     out: dict[str, Any] = {
-        "as_of": _iso(now), "tz_offset_min": tz,
+        "as_of": _iso(now), "tz_offset_min": _offset_min(now, tz),
         "today_start": _iso(_local_midnight(now, tz)),
     }
     unavailable: list[str] = []
@@ -612,7 +649,7 @@ def _cost_window() -> dict[str, float]:
     return {"providers": 0.0, "railway_est": 0.0, "owner": 0.0, "tests": 0.0}
 
 
-def costs_block(now: float, tz: int) -> dict[str, Any]:
+def costs_block(now: float, tz: tzinfo = timezone.utc) -> dict[str, Any]:
     """Provider spend from the ledger: per window (today since the local
     midnight, the last 24 h, 7 and 30 days) `providers` — what Groq,
     Claude and Modal cost, everything included — and of it `owner` (the
@@ -622,14 +659,17 @@ def costs_block(now: float, tz: int) -> dict[str, Any]:
     spec_render); daily: the last 30 local days, oldest first;
     ledger_since: the ledger's first booking (none yet: null)."""
     owners = _owner_ids()
-    midnight = _local_midnight(now, tz)
-    windows = {"today": midnight, "last_24h": now - DAY,
+    today = datetime.fromtimestamp(now, tz).date()
+    days = [today - timedelta(days=n) for n in range(29, -1, -1)]
+    starts = [_midnight(day, tz) for day in days]
+    windows = {"today": starts[-1], "last_24h": now - DAY,
                "last_7d": now - 7 * DAY, "last_30d": now - 30 * DAY}
     sums = {name: _cost_window() for name in windows}
     by_stage: dict[str, float] = {}
-    first_day = midnight - 29 * DAY
     daily = [0.0] * 30
-    for row in store.spend_rows(now - 30 * DAY, include_tests=True):
+    # (With a day of 25 hours among them the 30 days can be the longer.)
+    since_all = min(starts[0], windows["last_30d"])
+    for row in store.spend_rows(since_all, include_tests=True):
         at = float(row["at"])
         usd = float(row["usd_providers"] or 0.0)
         railway = float(row["usd_railway"] or 0.0)
@@ -644,19 +684,20 @@ def costs_block(now: float, tz: int) -> dict[str, Any]:
                 w["tests"] += usd
             elif row.get("owner_id") in owners:
                 w["owner"] += usd
-        stage = str(row.get("stage") or "other")[:32]
-        by_stage[stage] = by_stage.get(stage, 0.0) + usd
-        i = math.floor((at - first_day) / DAY)
-        if 0 <= i < 30:
+        i = bisect.bisect_right(starts, at) - 1
+        if i >= 0:
             daily[i] += usd
+        if at >= windows["last_30d"]:
+            stage = str(row.get("stage") or "other")[:32]
+            by_stage[stage] = by_stage.get(stage, 0.0) + usd
     oldest = store.spend_rows(0, include_tests=True, limit=1)
     out: dict[str, Any] = {name: {k: round(v, 4) for k, v in w.items()}
                            for name, w in sums.items()}
     out["by_stage_30d"] = [{"stage": k, "providers": round(v, 4)}
                            for k, v in sorted(by_stage.items(),
                                               key=lambda kv: (-kv[1], kv[0]))]
-    out["daily"] = [{"date": _local_date(first_day + i * DAY, tz),
-                     "providers": round(daily[i], 4)} for i in range(30)]
+    out["daily"] = [{"date": day.isoformat(), "providers": round(usd, 4)}
+                    for day, usd in zip(days, daily)]
     out["ledger_since"] = _iso(oldest[0]["at"]) if oldest else None
     return out
 
@@ -985,7 +1026,8 @@ def _usd_windows() -> dict[str, float]:
     return {"today": 0.0, "last_24h": 0.0, "last_7d": 0.0, "last_30d": 0.0}
 
 
-def spend_by_owner(now: float, tz: int = 0) -> dict[str, dict[str, float]]:
+def spend_by_owner(now: float, tz: tzinfo = timezone.utc
+                   ) -> dict[str, dict[str, float]]:
     """Each account's provider USD (the cost tests' left out): today
     since the local midnight, the rolling 24 h, 7 and 30 days — one read
     of the ledger's 30 days."""
@@ -1115,9 +1157,47 @@ def _guarded_row(what: str, fn: Callable[[], Any], default: Any) -> Any:
         return default
 
 
+def _plain(text: str) -> str:
+    """To compare what people type: without capitals, accents, and the
+    invisible signs that come along when an address is copied."""
+    s = unicodedata.normalize("NFKD", identity.as_typed(text)).casefold()
+    return "".join(c for c in s if unicodedata.category(c)
+                   not in ("Mn", "Cf"))
+
+
+def _finder(q: str) -> Callable[[list[str]], bool]:
+    """Does what an account is known by fit to `q`? Each word of it is a
+    part of that; or an address in it is the account's, written another way
+    (identity.normalize_email) or with a "+…" more or less."""
+    typed = [w for w in re.split(r'[\s,;<>"]+', q) if w]
+    words = [_plain(w) for w in typed]
+
+    def boxes(texts: list[str]) -> set[str]:
+        return {identity.untagged(key) for key in (
+            identity.normalize_email(t) for t in texts if "@" in t) if key}
+    typed_boxes = boxes(typed)
+
+    def fits(known: list[str]) -> bool:
+        text = "\n".join(map(_plain, known))
+        return all(w in text for w in words) or bool(
+            typed_boxes and typed_boxes & boxes(known))
+    return fits
+
+
+def _buyer(orders: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Whose name and address the account's newest contract has; without
+    one, what its newest order was placed with."""
+    for o in orders:
+        if o["buyer_name"] or o["buyer_email"]:
+            return {"name": o["buyer_name"],
+                    "email": o["buyer_email"] or o["email"]}
+    return {"name": None, "email": orders[0]["email"]} if orders else None
+
+
 def users_report(now: float, *, limit: int = 100, offset: int = 0,
                  sort: str = "usd_30d", access_filter: str = "all",
-                 tz: int = 0) -> dict[str, Any]:
+                 tz: tzinfo = timezone.utc, q: str | None = None
+                 ) -> dict[str, Any]:
     """GET /admin/users: the accounts that hold `access_filter` ("all";
     "owner", "plan", "beta": what grants their access; "none": nothing
     does), sorted (usd_30d: the most expensive 30 days first; last_seen;
@@ -1126,18 +1206,32 @@ def users_report(now: float, *, limit: int = 100, offset: int = 0,
     row: id, e-mail (as Clerk gave it, verified or not), created /
     last seen, access {sources, beta_until}, minutes (minutes_of), usd
     {today, last_24h, last_7d, last_30d}, budget (budget_of), jobs
-    (job_counts). `total`: the accounts that match; `counts`: all
+    (job_counts), deleting (its deletion has begun and ends by itself,
+    account_deletion.py). `total`: the accounts that match; `counts`: all
     accounts per access source ("none": without access). The accounts'
     tables are read once (accounts.preloaded); the ledger once, and once
-    more per row of the page (its budget)."""
+    more per row of the page (its budget).
+
+    With `q` all of it is about the accounts that fit to it (_finder: their
+    addresses, the buyer's name and the numbers of their orders), and each
+    row has its `buyer` {name, email}, None without an order."""
     with accounts.preloaded(now):
         return _users_report(now, limit=limit, offset=offset, sort=sort,
-                             access_filter=access_filter, tz=tz)
+                             access_filter=access_filter, tz=tz, q=q)
 
 
 def _users_report(now: float, *, limit: int, offset: int, sort: str,
-                  access_filter: str, tz: int) -> dict[str, Any]:
+                  access_filter: str, tz: tzinfo, q: str | None
+                  ) -> dict[str, Any]:
     users = _real_users(accounts.list_users())
+    gone_accounts.refresh()
+    orders: dict[str, list[dict[str, Any]]] = {}
+    if q is not None:
+        orders = contracts.known_by() if billing.enabled() else {}
+        fits = _finder(q)
+        users = [u for u in users if fits([v for v in (
+            u["id"], u.get("email"),
+            *(v for o in orders.get(u["id"], ()) for v in o.values())) if v])]
     spend = spend_by_owner(now, tz)
     described = {u["id"]: _guarded_row(
         "access", lambda uid=u["id"]: _access_of(uid),
@@ -1199,6 +1293,7 @@ def _users_report(now: float, *, limit: int, offset: int, sort: str,
             "created_at": _iso(u.get("created_at")),
             "last_seen_at": _iso(u.get("last_seen_at")),
             "access": described[uid],
+            "deleting": gone_accounts.known(uid),
             "minutes": minutes[uid],
             "usd": {k: round(v, 4) for k, v in usd.items()},
             "budget": _guarded_row(
@@ -1207,10 +1302,11 @@ def _users_report(now: float, *, limit: int, offset: int, sort: str,
                  "month_pct": None, "limited_until": None}),
             "jobs": jobs.get(uid) or {"total": None, "running": None,
                                       "failed_7d": None},
+            **({} if q is None else {"buyer": _buyer(orders.get(uid, []))}),
         })
     return {"users": rows, "total": len(picked), "counts": counts,
             "limit": limit, "offset": offset, "sort": sort,
-            "access": access_filter, "tz_offset_min": tz,
+            "access": access_filter, "tz_offset_min": _offset_min(now, tz),
             "as_of": _iso(now)}
 
 

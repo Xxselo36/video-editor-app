@@ -64,6 +64,12 @@ Test API (only this script registers it; never part of the backend):
                        sound extents; stub_media.whisper_like),
               doc_version (review seeds: the edit document's v, e.g. 2 for
                        a project made before doc version 3),
+              language (review_speech: the language heard in the video, e.g.
+                       "th": its doc is built for it, without captions),
+              texts ({index: text}, review seeds: words of the doc that
+                       say something else, e.g. {"4": "CO₂"}),
+              warnings (review_speech: job.audio_warnings, e.g.
+                       ["video_incomplete"]),
               format_warning (e.g. "smartcam_failed", UX6),
               filmstrip (false: a job from before UX7b — none until GET
                        /jobs/{id}/filmstrip makes it from the stored proxy),
@@ -81,7 +87,9 @@ Test API (only this script registers it; never part of the backend):
               peaks: "redirect"  /peaks answers a 307 to another origin
                              (the R2 redirect the editor's fetch can't
                              follow); default: peaks.bin of the clip
-              render: "ok" | "fail"; render_seconds; slow_rebuild (s
+              render: "ok" | "fail" | "characters" (the captions have the
+              Hebrew word STUB_WORD, which no caption font can draw);
+              render_seconds; slow_rebuild (s
               every /edit-segments waits before its rebuild)
               renders_ok (UX11: successful exports so far)
               video_size ([w, h] of the mezz, the export quality's
@@ -149,18 +157,29 @@ Test API (only this script registers it; never part of the backend):
                                     "mail", without STRIPE_PRICE_PRO that
                                     plan is},
                               "stripe": {down, offline (true: no call gets an
-                                    answer), needs_approval (a bigger plan
-                                    waits for the bank), card_declined,
+                                    answer), unheard (true: what it tells the
+                                    webhook gets lost), needs_approval (a
+                                    bigger plan waits for the bank),
+                                    card_declined,
                                     refund_status: "succeeded" | "pending" |
                                     "failed", refuse: {"POST /v1/refunds":
                                     500, …}: a part of such a call → its
                                     status, {} none},
                               "mail": {down, offline, refuse: [422,
-                                    "validation_error"] | null},
+                                    "validation_error"] | null, only_sends
+                                    (the key has "Sending access")},
+                              "clerk": {down, keeps (it says who is there,
+                                    but falls silent when it is to delete
+                                    somebody: a deletion that waits), back
+                                    (true: it has everybody again who was
+                                    gone)}: asked when an account with an id
+                                    like Clerk's ("user_…") is deleted; also
+                                    while nothing is sold,
                               "customers": [{id, state, plan: "pro", days}]
                                     (stub_selling.STATES: open, paid, active,
                                     ending, unpaid, smaller, asking, changed,
-                                    credited, withdrawn, former; ordered
+                                    credited, withdrawn, former, bounced;
+                                    ordered
                                     `days` ago, 0 to 27, where it isn't the
                                     state that says when; the account's
                                     address is <id>@example.com),
@@ -168,7 +187,8 @@ Test API (only this script registers it; never part of the backend):
                                     list, one of each kind (declarations.
                                     NEEDS)}}
                             Customers and cases come about while everything
-                            works; env, stripe and mail hold from then on.
+                            works; env, stripe, mail and clerk hold from then
+                            on.
                             → also {"selling": {on: "live" | "sandbox" |
                             null, sale: why it is closed, customers: {id:
                             their newest order's id}, cases: {kind: id}}}.
@@ -185,7 +205,8 @@ Test API (only this script registers it; never part of the backend):
                             portrait.webm / landscape.webm (4 s, VP8: the
                             browser reads their frame),
                             and ones POST /jobs refuses: audio.m4a
-                            (no_video), silent.mp4 (no_audio), short.mp4
+                            (no_video), silent.mp4 and silent.webm (no_audio;
+                            the page itself refuses the MP4), short.mp4
                             (video_too_short)
   GET  /_test/info          mode, R2 endpoint, seeds, phase2 {access_gate,
                             cost_guard, owner_configured}, selling {on, sale}
@@ -193,6 +214,10 @@ Test API (only this script registers it; never part of the backend):
                             loop (no thread runs it here), as if that many
                             seconds had gone by: 60 sends the mails that
                             wait, 90000 ends an unpaid order
+  POST /_test/later         {"days": 32} from now on, until the reset, it is
+                            that many days later for the server and at Stripe:
+                            a paid month that is over by then is charged anew
+                            or was the last one → {now}
   GET  /_test/mails         ?to=<address>: the mails that went out, oldest
                             first [{id, to, subject, text, html, attachments:
                             [{name, size, sha256}]}]
@@ -268,6 +293,8 @@ SEED_NAMES = ("review", "review_speech", "review_land", "review_long", "render_f
               "queued", "rendering", "error", "err_no_speech", "err_unreadable", "done",
               "done_land", "edited", "projects_all_expired")
 
+# What an export stops at with the seed option render: "characters".
+STUB_WORD = "שלום"
 TIKTOK = {"caption_preset": "clipper", "style": "tight", "voice_triggers": True,
           "remove_fillers": True, "smartcam_enabled": True, "smartcam_format": "portrait",
           "resolution": "1080", "output_formats": ["9:16"]}
@@ -590,7 +617,7 @@ def _apply_phase2(plan: dict[str, Any]) -> None:
     import uuid
 
     import backend.main as M
-    from backend import access, accounts, guard, identity
+    from backend import access, accounts, gone_accounts, guard, identity
     from backend.db import ts
     from backend.jobs import store
 
@@ -606,6 +633,10 @@ def _apply_phase2(plan: dict[str, Any]) -> None:
         store._truncate_events_for_tests()
     now = time.time()
     tables = {"beta": ("beta_emails",), "users": ("usage", "users")}
+    if "users" in plan["clear"]:        # one that was deleted may come again
+        accounts._tx(lambda conn: conn.execute(
+            "DELETE FROM meta WHERE key LIKE ?", (gone_accounts.PREFIX + "%",)))
+        gone_accounts._reset_for_tests()
     for what in plan["clear"]:
         if what == "spend":
             store._truncate_spend_for_tests()
@@ -681,15 +712,16 @@ def _is_flag(value: Any) -> bool:
 
 # How the two services may be told to behave (fakes.FakeStripe, FakeMail).
 _STRIPE_KNOBS = {
-    "down": _is_flag, "offline": _is_flag, "needs_approval": _is_flag,
-    "card_declined": _is_flag,
+    "down": _is_flag, "offline": _is_flag, "unheard": _is_flag,
+    "needs_approval": _is_flag, "card_declined": _is_flag,
     "refund_status": lambda v: v in ("succeeded", "pending", "failed"),
     "refuse": lambda v: isinstance(v, dict) and all(
         type(status) is int for status in v.values())}
 _MAIL_KNOBS = {
-    "down": _is_flag, "offline": _is_flag,
+    "down": _is_flag, "offline": _is_flag, "only_sends": _is_flag,
     "refuse": lambda v: v is None or (
         isinstance(v, list) and [type(x) for x in v] == [int, str])}
+_CLERK_KNOBS = {"down": _is_flag, "keeps": _is_flag, "back": _is_flag}
 
 
 def _check_selling(values: dict) -> dict[str, Any] | None:
@@ -701,7 +733,7 @@ def _check_selling(values: dict) -> dict[str, Any] | None:
     if "selling" not in values:
         return None
     raw = values["selling"]
-    names = ("on", "env", "stripe", "mail", "customers", "cases")
+    names = ("on", "env", "stripe", "mail", "clerk", "customers", "cases")
     if not isinstance(raw, dict) or set(raw) - set(names):
         raise ConfigError(f"selling: an object of {', '.join(names)}")
     on = raw.get("on")
@@ -709,7 +741,7 @@ def _check_selling(values: dict) -> dict[str, Any] | None:
         raise ConfigError('selling.on: true, "ready", "sandbox" or false')
     if on and not auth.auth_enabled():
         raise ConfigError("selling needs accounts: start the stub with --auth")
-    if not on and set(raw) - {"on"} and (
+    if not on and set(raw) - {"on", "clerk"} and (
             on is False or values.get("reset") or not billing.enabled()):
         raise ConfigError('selling: only with "on": true')
     env: list[tuple[str, str | None]] = []
@@ -723,7 +755,8 @@ def _check_selling(values: dict) -> dict[str, Any] | None:
                 _address(part, f"an address in {name}")
         env.append((name, None if value is None else str(value)))
     knobs = {}
-    for fake, known in (("stripe", _STRIPE_KNOBS), ("mail", _MAIL_KNOBS)):
+    for fake, known in (("stripe", _STRIPE_KNOBS), ("mail", _MAIL_KNOBS),
+                        ("clerk", _CLERK_KNOBS)):
         knobs[fake] = _object(raw, fake)
         for name, value in knobs[fake].items():
             if name not in known or not known[name](value):
@@ -1038,16 +1071,19 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                         extra_words: list | None = None,
                         filmstrip: bool = True,
                         whisper_times: bool = False,
-                        first_preview: bool = True) -> dict[str, Any]:
+                        first_preview: bool = True,
+                        language: str | None = None) -> dict[str, Any]:
         """What pipeline.analyze_only returns, for a stub clip, with its
         files (normalized, proxy, first preview) in `out_dir`. Every cut
         range gets its kind (backend/cut_kinds.py, UX10) from the
         analysis log and the doc's filler words, and the cut words theirs;
-        `ai_cuts` / `extra_words`: see the seed options; `first_preview`
+        `ai_cuts` / `extra_words` / `language`: see the seed options; `first_preview`
         False: no first preview, as analysed with CLEO_PROXY_VIDEO=1
         (pipeline.first_preview_wanted)."""
         files = clip_files(clip, orientation)
         data = dict(clip_data(clip))
+        if language:
+            data["language"] = language
         log: list = []
         fillers: list = []
         for cs, ce, kind in ai_cuts or ():
@@ -1180,6 +1216,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             time.sleep(secs / 4)
         if c.get("render") == "fail":
             raise RuntimeError("Render worker unavailable (modal_unavailable)")
+        if c.get("render") == "characters":
+            raise captions_v2.CaptionCharactersError("1 caption: 4 characters no font has", STUB_WORD)
         files = clip_files(c.get("clip", "grid"), c.get("orientation", "portrait"))
         formats = ["primary"] + [f for f in (settings or {}).get("output_formats") or []
                                  if f in pipeline.EXPORT_FORMATS]
@@ -1280,14 +1318,15 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                     with_doc: bool = True, with_poster: bool = True,
                     ai_cuts: list | None = None,
                     extra_words: list | None = None, filmstrip: bool = True,
-                    whisper_times: bool = False, first_preview: bool = True) -> None:
+                    whisper_times: bool = False, first_preview: bool = True,
+                    language: str | None = None) -> None:
         where = media.backend()
         ws = M._workspace(job.id, "seed")
         try:
             res = analysis_result(clip, orientation, ws, warnings, settings=job.settings,
                                   ai_cuts=ai_cuts, extra_words=extra_words,
                                   filmstrip=filmstrip, whisper_times=whisper_times,
-                                  first_preview=first_preview)
+                                  first_preview=first_preview, language=language)
             if not with_doc:
                 res["doc"] = None
             if not with_poster:
@@ -1391,11 +1430,12 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             clip = clip or "speech"
             job = create(opts, TIKTOK, "tiktok_3_mistakes.mp4" if name == "review_speech"
                          else "interview_cut_final.mp4", tiktok)
-            seed_review(job, clip, orientation, with_doc=opts.get("doc", True) is not False,
+            seed_review(job, clip, orientation, opts.get("warnings"),
+                        with_doc=opts.get("doc", True) is not False,
                         with_poster=opts.get("poster", True) is not False,
                         ai_cuts=opts.get("ai_cuts"), extra_words=opts.get("extra_words"),
                         filmstrip=fs, whisper_times=opts.get("whisper_times") is True,
-                        first_preview=fp)
+                        first_preview=fp, language=opts.get("language"))
             if name == "render_failed":
                 store.update(job.id, message="render_failed",
                              error="Render worker unavailable (modal_unavailable)",
@@ -1484,6 +1524,12 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             # a project from before doc version 3 (the shipped presets' old rules)
             cur = store.get(job.id)
             store.update(job.id, doc={**cur.doc, "v": int(opts["doc_version"])})
+        if opts.get("texts") and store.get(job.id).doc:
+            cur = store.get(job.id)
+            words = [dict(w) for w in cur.doc["words"]]
+            for i, text in opts["texts"].items():
+                words[int(i)]["text"] = str(text)
+            store.update(job.id, doc={**cur.doc, "words": words})
         if "video_size" in opts:
             # [w, h] of the mezz (the export's quality ceiling); null: a
             # job analysed before it was recorded.
@@ -1560,7 +1606,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             return FileResponse(stub_media.frame_media(name), media_type="video/webm")
         if name in stub_media.REFUSED_MEDIA:
             return FileResponse(stub_media.refused_media(name),
-                                media_type="audio/mp4" if name.endswith(".m4a") else "video/mp4")
+                                media_type={"m4a": "audio/mp4", "webm": "video/webm"}.get(
+                                    name.rsplit(".", 1)[-1], "video/mp4"))
         raise HTTPException(404, "unknown media")
 
     @app.get("/_test/info")

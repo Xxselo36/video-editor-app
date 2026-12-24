@@ -44,10 +44,11 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes } from "@/lib/account";
 import { fmtLength } from "@/lib/clock";
 import { getConfig } from "@/lib/config";
-import { describeError, refusesVideo, unexpectedFailure } from "@/lib/errors";
+import { describeError, refusesVideo, RENDER_FAILURES, unexpectedFailure } from "@/lib/errors";
 import { OPERATOR } from "@/lib/legal";
 import { plural } from "@/lib/i18n/plural";
 import { formatPct } from "@/lib/percent";
+import { useNow } from "@/lib/useNow";
 import { PRESETS, type PresetId } from "@/features/start/presets.legacy";
 import { handOver } from "@/features/start/handoff";
 import { PickMissedHint } from "@/features/start/PickMissedHint";
@@ -235,11 +236,7 @@ export function ProjectRow({
   // The clock of the relative times, and of the percent and the time
   // left (every few seconds while Cleo works on it: they go on while the
   // server's percent stands still).
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), busy ? 5_000 : 60_000);
-    return () => clearInterval(id);
-  }, [busy]);
+  const now = useNow(busy ? 5_000 : 60_000);
   // When its analysis began: the server's, else when this page first saw
   // it out of the line (none while it waits there).
   const workStart = useWorkStart(p.id, p.analysisStartedAt, busy && !queued, now);
@@ -405,7 +402,10 @@ export function ProjectRow({
         return p.state === "processing" && !uploadsHere ? t("app.projects.canClose") : null;
       case "ready":
       case "edited":
-        if (p.renderFailed) return t("app.card.renderFailedNote");
+        if (p.renderFailed)
+          return !p.errorCode || RENDER_FAILURES.has(p.errorCode)
+            ? t("app.card.renderFailedNote")
+            : describeError({ code: p.errorCode, params: p.errorParams }, t, { v2: true });
         return p.state === "edited" ? t("app.projects.badge.edited") : null;
       default:
         return null;
@@ -633,7 +633,8 @@ export function ProjectRow({
             {t("app.projects.report")}
           </a>
         )}
-        {resumable && (
+        {/* (Not under "file_gone", which says to pick it again itself.) */}
+        {resumable && p.errorCode !== "file_gone" && (
           <p data-testid="job-card-resume" className={s.note}>
             {t("app.projects.resumeAt", { pct: formatPct(resumable.pct, lang) })}
           </p>

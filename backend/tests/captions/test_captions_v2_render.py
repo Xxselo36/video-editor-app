@@ -527,14 +527,72 @@ def test_vietnamese_draws_from_the_vietnamese_subsets(preset, faces):
     assert plan["fonts"]["loaded"] == faces
 
 
-def test_vietnamese_in_a_face_without_its_letters_still_fails():
-    """Karaoke's Poppins has no ơ: greyed for Vietnamese, and an export that
-    gets one anyway exits 4 instead of drawing tofu."""
-    words = [{"id": "v0", "text": "cảm ơn", "start": 0.2, "end": 0.8}]
+def _texts(*texts):
+    return [{"id": f"x{i}", "text": t, "start": i * 0.4, "end": i * 0.4 + 0.35}
+            for i, t in enumerate(texts)]
+
+
+@pytest.mark.parametrize("preset, lang, text, faces", [
+    # Karaoke's Poppins has no ơ (greyed for Vietnamese): the whole word
+    ("karaoke", "vi", "cảm ơn", ["last-resort-700:letters"]),
+    ("power", "de", "CO₂ statt CO2", ["last-resort-700:signs", "montserrat-900:latin"]),
+    ("clipper", "de", "≥18 ≤3 ≈ ≠ √2 ∞ ⅓ π µm 50Ω GROẞ Αθήνα",
+     ["bangers-400:latin", "last-resort-700:letters", "last-resort-700:signs"]),
+    ("neon", "en", "left → right", ["last-resort-700:signs", "rubik-800:latin"]),
+    ("power", "el", "Καλημέρα, κόσμε", ["last-resort-700:letters"]),
+])
+def test_what_a_styles_font_lacks_comes_from_the_last_resort(preset, lang, text, faces):
+    """Every one of these stopped the export (exit 4) before."""
+    words = _texts(*text.split())
+    plan = C.layer_plan(C._layer_input(_spec(words, preset=preset, lang=lang),
+                                       {"words": words, "breaks": []},
+                                       {"W": W, "H": H, "fps": FPS}, 100, []))
+    assert plan["fonts"]["ok"] and not plan["approximate"]
+    assert plan["fonts"]["loaded"] == faces
+
+
+def test_a_sign_from_the_last_resort_is_really_drawn():
+    """Not a box, not a gap: "CO₂" has the ink of "CO" and a small 2 after
+    it, below the middle of the capitals."""
     src = {"W": W, "H": H, "fps": FPS}
-    with pytest.raises(C.CaptionFontError, match="exit 4"):
-        C.layer_plan(C._layer_input(_spec(words, preset="karaoke", lang="vi"),
-                                    {"words": words, "breaks": []}, src, 100, []))
+
+    def band_of(text):
+        words = _texts(text)
+        spec, mapped = _spec(words, preset="power", lang="de"), {"words": words, "breaks": []}
+        band = {"top": 560, "height": 240}
+        plan = C.layer_plan(C._layer_input(spec, mapped, src, 100, []))
+        word = plan["layout"][0]["lines"][0][0]
+        return _layer_band(spec, src, 8, mapped, band)[..., 3], word
+    a, wa = band_of("CO₂")
+    b, wb = band_of("CO")
+    assert wa["text"] == "CO₂" and wa["w"] > wb["w"]
+    x = int(wa["x"] + wb["w"] + 2)          # where the CO ends
+    two = a[:, x:int(wa["x"] + wa["w"]) + 2]
+    rows = np.nonzero(two.max(axis=1) > 200)[0]
+    letters = np.nonzero(b.max(axis=1) > 200)[0]
+    assert len(rows) > 10 and len(letters) > 20
+    assert rows.mean() > letters.mean() + 5
+
+
+def test_a_character_no_font_has_is_named_to_the_person_only():
+    """What even the last resort lacks still stops the export, with a code
+    of its own and the characters for the answer; the message, which the
+    logs get, only counts them."""
+    import pickle
+
+    from backend import errors
+    words = _texts("Das", "heißt", "שלום", "שם")
+    with pytest.raises(C.CaptionCharactersError, match="exit 4") as e:
+        C.layer_plan(C._layer_input(_spec(words, lang="de"),
+                                    {"words": words, "breaks": []},
+                                    {"W": W, "H": H, "fps": FPS}, 100, []))
+    assert "uncovered characters: 4 (scripts: rtl)" in str(e.value)
+    assert not set("שלום") & set(str(e.value))
+    # (as Modal hands it on)
+    for exc in (e.value, pickle.loads(pickle.dumps(e.value))):
+        assert errors.render_error_code(exc) == "caption_characters"
+        assert errors.render_error_params(exc) == {"chars": "שלום"}
+        assert "שלום" not in errors.failure_summary(exc)
 
 
 def _with(spec, **over):
@@ -709,8 +767,8 @@ def test_a_font_that_fails_to_load_fails_the_render(tone_src, tmp_path, monkeypa
 
 
 def test_characters_without_a_font_fail_instead_of_tofu(tone_src, tmp_path):
-    """A ja render without the job's subset (or with characters it lacks):
-    the layer exits 4, never a "successful" export with tofu."""
+    """A ja render without the job's subset: the layer exits 4, never a
+    "successful" export with tofu. The font is missing, not the kanji."""
     words = [{"id": "j0", "text": "成果", "start": 0.2, "end": 0.8}]
     with pytest.raises(C.CaptionFontError, match="exit 4"):
         C.render_primary(str(tone_src), str(tmp_path / "x.mp4"), [(0.0, 2.0)], None,

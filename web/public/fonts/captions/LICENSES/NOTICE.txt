@@ -136,6 +136,12 @@ vt323-400: vt323-400.latin.woff2, vt323-400.vietnamese.woff2
   Licence: OFL-1.1, VT323-OFL.txt
   Modified: subset to latin, vietnamese; layout features liga, dlig, clig removed
 
+last-resort-700: last-resort-700.signs.woff2, last-resort-700.letters.woff2
+  Font: Inter Display Bold, from Inter (Version 4.001;git-66647c0bb)
+  Copyright: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+  Licence: OFL-1.1, Inter-OFL.txt
+  Modified: subset to signs, letters; instanced from the variable font at wght 700, opsz 32; named Inter Display by this build; layout features other than ccmp, locl, kern, mark, mkmk removed
+
 noto-sans-jp-800: not in this folder; subset per caption job to its characters (backend/font_subset.py)
   Font: Noto Sans JP ExtraBold, from ofl/notosansjp/NotoSansJP[wght].ttf
   Copyright: Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'

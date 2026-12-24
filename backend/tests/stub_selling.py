@@ -1,7 +1,8 @@
 """The stub backend sells (stub_server.py, whose header says what a test may
 set and ask): the server's own orders, contracts, declarations and mails,
 with fakes.FakeStripe and fakes.FakeMail where Stripe and the mail service
-would be, for the whole process.
+would be, for the whole process. Clerk is asked when an account is deleted and
+has every one until then.
 
 Customers and the owner's cases come about as real ones do, through the
 functions the routes call; made up is only their past, the day they ordered
@@ -34,8 +35,8 @@ import fakes
 from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
                      contract_math, contracts, declarations, guard, identity,
-                     mailer, orders, plan_change, sale_switch, stripe_setup,
-                     stripe_store, terms_text)
+                     lost_sign_ins, mailer, orders, plan_change, sale_switch,
+                     stripe_setup, stripe_store)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
@@ -53,6 +54,7 @@ STATES: dict[str, float | None] = {
     "credited": 7,      # withdrew that change: no bigger plan this month
     "withdrawn": 3,     # withdrew the contract
     "former": None,     # cancelled, over for three days
+    "bounced": None,    # bought just now; the contract mail came back
 }
 BIGGER = {"starter": "pro", "pro": "studio"}
 SMALLER = {"pro": "starter", "studio": "pro"}
@@ -61,6 +63,8 @@ PLANS_FOR = {"smaller": SMALLER, "asking": BIGGER, "changed": BIGGER,
              "credited": BIGGER}
 
 DAY = 86400.0
+# The machine's own clock (Selling.later() puts another in its place).
+_clock = time.time
 # Stripe's pages → ours (FakeStripe's addresses, fakes.py).
 _PAGES = (("https://checkout.stripe.com/c/pay/", "pay"),
           ("https://invoice.stripe.com/i/", "invoice"),
@@ -69,14 +73,15 @@ _PAGES = (("https://checkout.stripe.com/c/pay/", "pay"),
 _GIVE_ADDRESSES = ((orders, "place"), (orders, "pay_again"),
                    (plan_change, "place"), (billing, "portal_url"))
 # Everything of the server a Selling replaces.
-PATCHED = ((billing, "_send"), (mailer, "_send"), *_GIVE_ADDRESSES,
-           (terms_text, "DATA_PAGE"), (BackgroundTask, "__init__"),
-           (BackgroundTask, "__call__"))
+PATCHED = ((billing, "_send"), (mailer, "_send"), (identity, "_ask"),
+           (time, "time"), (contract_loop, "loop"), *_GIVE_ADDRESSES,
+           (BackgroundTask, "__init__"), (BackgroundTask, "__call__"))
 # Everything works: what a test may change of the two services.
-_STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
-                 "card_declined": False, "refund_status": "succeeded",
-                 "_refuse": {}}
-_MAIL_WORKS = {"down": False, "offline": False, "refuse": None}
+_STRIPE_WORKS = {"down": False, "offline": False, "unheard": False,
+                 "needs_approval": False, "card_declined": False,
+                 "refund_status": "succeeded", "_refuse": {}}
+_MAIL_WORKS = {"down": False, "offline": False, "refuse": None,
+               "only_sends": False}
 
 
 def _settings(web: str, sandbox: bool) -> dict[str, str]:
@@ -107,11 +112,14 @@ class Selling:
         # The fakes aren't made for two requests at once. Never held while
         # events go out: the webhook asks Stripe from another thread.
         self.lock = threading.RLock()
+        self.ahead = 0.0
         self._before: dict[str, str | None] = {}
-        self._data_page = terms_text.DATA_PAGE
         self._new_fakes()
         billing._send = self._one_by_one(lambda: self.stripe)
         mailer._send = self._one_by_one(lambda: self.mail)
+        identity._ask = self._clerk
+        # (Rounds only when a test asks for one: /_test/loop.)
+        contract_loop.loop = lambda: None
         for module, name in _GIVE_ADDRESSES:
             setattr(module, name, self._to_ours(getattr(module, name)))
         self._after: weakref.WeakSet[BackgroundTask] = weakref.WeakSet()
@@ -147,6 +155,17 @@ class Selling:
     def _new_fakes(self) -> None:
         self.stripe, self.mail = fakes.FakeStripe(), fakes.FakeMail()
         self.stripe.sell()
+        self.clerk_down = self.clerk_keeps = False
+        self.clerk_gone: set[str] = set()
+
+    def _clerk(self, user_id: str, method: str, timeout: float
+               ) -> dict[str, Any] | None:
+        """identity._ask as Clerk answers it."""
+        if self.clerk_down or (self.clerk_keeps and method == "DELETE"):
+            return None
+        if method == "DELETE":
+            self.clerk_gone.add(user_id)
+        return {"id": user_id, "deleted": user_id in self.clerk_gone}
 
     def _one_by_one(self, fake: Callable[[], Any]) -> Callable[..., Any]:
         def send(req: Any, timeout: float) -> Any:
@@ -194,26 +213,24 @@ class Selling:
         for name, was in list(self._before.items()):
             self._set(name, was)
         self._before.clear()
-        terms_text.DATA_PAGE = self._data_page
 
     def switch_on(self, sandbox: bool, started: bool = True) -> None:
         for name, value in _settings(self.web, sandbox).items():
             self._set(name, value)
         if started:                     # by the owner, for everybody
             sale_switch.put(True, time.time(), "owner")
-        # The terms' last open point: a page the web app doesn't have yet.
-        terms_text.DATA_PAGE = "/data"
 
     def reset(self) -> None:
         """As the stub started: off, nobody has ever ordered, Stripe and the
         mail service know nothing."""
         self.switch_off()
+        self.ahead, time.time = 0.0, _clock
         for table in (*contracts.COLUMNS, "subscriptions", "billing_events"):
             accounts._tx(lambda conn, t=table: conn.execute(
                 f"DELETE FROM {t}"))
         accounts._tx(lambda conn: conn.execute(
-            "DELETE FROM meta WHERE key IN (?, ?)",
-            (plan_change._COMPARED, "sale")))
+            "DELETE FROM meta WHERE key IN (?, ?, ?) OR key LIKE ?",
+            (plan_change._COMPARED, "sale", "lost_sign_ins", "mail_key:%")))
         self._new_fakes()
         self._forget()
 
@@ -223,7 +240,7 @@ class Selling:
         billing._price_cache.clear()
         billing._refresh_tried.clear()
         for module in (orders, contract_deps, mailer, stripe_setup,
-                       sale_switch):
+                       sale_switch, lost_sign_ins):
             module._reset_for_tests()
 
     def apply(self, plan: dict[str, Any]) -> dict[str, Any]:
@@ -251,6 +268,13 @@ class Selling:
         with self.lock:
             vars(self.stripe).update(plan["stripe"])
             vars(self.mail).update(plan["mail"])
+        if "only_sends" in plan["mail"]:    # another key: looked at anew
+            mailer._rights.write(reads=None, asked_at=None)
+            mailer._look_at_key(time.time())
+        self.clerk_down = plan["clerk"].get("down", self.clerk_down)
+        self.clerk_keeps = plan["clerk"].get("keeps", self.clerk_keeps)
+        if plan["clerk"].get("back"):
+            self.clerk_gone.clear()
         billing._price_cache.clear()
         if customers or cases:
             # What an account and an address may do in an hour is the
@@ -264,9 +288,13 @@ class Selling:
         """Everything that happened at Stripe since the last time reaches the
         webhook, in order, with what that makes happen there. What isn't
         taken (Stripe or the mail service is down) comes again next time,
-        as at Stripe. The types that were taken."""
+        as at Stripe; while it is `unheard`, nothing does. The types that
+        were taken."""
         self._settle()
         told, left = [], []
+        if self.stripe.unheard:
+            with self.lock:
+                self.stripe.events.clear()
         while billing.enabled():
             with self.lock:
                 if not self.stripe.events:
@@ -287,6 +315,21 @@ class Selling:
         done = contract_loop.run_once(time.time() + ahead_s)
         self.hear()
         return done
+
+    def later(self, days: float) -> None:
+        """From now on it is `days` days later, for the server and at Stripe:
+        every paid month that is over by then is charged anew or was the last
+        one, and what is due is done. (The loop only looks ahead; here the
+        time has gone by.)"""
+        self._settle()
+        self.ahead += days * DAY
+        time.time = lambda: _clock() + self.ahead
+        with self.lock:
+            for sub in list(self.stripe.subs.values()):
+                while (sub["status"] != "canceled" and time.time()
+                       >= sub["items"]["data"][0]["current_period_end"]):
+                    self.stripe.renew(sub["id"])
+        self.loop()
 
     # ── what a test looks at ──
 
@@ -472,6 +515,14 @@ class Selling:
         with self.lock:
             self.stripe.renew(sub_id)
 
+    def _bounced(self, user: User, plan: str, days: Any) -> None:
+        self._pay(self._order(user, plan))
+        with self.lock:
+            self.mail.became("bounced")
+        # Not the whole loop: it would let in a customer who waits, "paid".
+        mailer._follow(time.time() + mailer._FIRST_ASK_S + 60,
+                       time.monotonic() + 5)
+
     # ── the owner's list (design 16): one of every kind ──
 
     def case(self, kind: str) -> str:
@@ -516,8 +567,15 @@ class Selling:
             self._running(user, "starter", 5)
         self._declare("withdraw", None, email=user.email)
 
+    def _case_similar(self) -> None:
+        """Bought with a hidden address, cancelled with her own one."""
+        self._running(self._lena("similar"), "pro", 10, name="Mia Muster")
+        self._declare("cancel", None, name="Mia Muster",
+                      email="mia.muster@example.com")
+
     def _case_no_contract(self) -> None:
-        self._declare("withdraw", None, email="lena.unknown@example.com")
+        self._declare("withdraw", None, name="Kim Unbekannt",
+                      email="lena.unknown@example.com")
 
     def _case_extraordinary(self) -> None:
         user = self._lena("extraordinary")
@@ -591,6 +649,15 @@ class Selling:
         with self.lock:
             self.stripe.dispute_lost(self._first_invoice(contract))
 
+    def _case_sign_in_gone(self) -> None:
+        user = self._lena("sign_in_gone")
+        self._running(user, "pro", 10)
+        self.clerk_gone.add(user.id)            # by hand, in its dashboard
+        with self._while(lost_sign_ins, _knows_the_owner=lambda: True):
+            for at in (time.time() - 3600, time.time()):
+                lost_sign_ins._reset_for_tests()
+                lost_sign_ins.run_due(at, time.monotonic() + 30)
+
     @staticmethod
     def _first_invoice(contract: dict[str, Any]) -> str:
         return contracts.order_get(contract["order_id"])["invoice_id"]
@@ -615,6 +682,18 @@ class Selling:
             conn, sub_id, contract["period_end"]))
         with self.lock:
             self.stripe.renew(sub_id)
+
+    def _case_invoice_open(self) -> None:
+        """Stripe gave up charging a renewal and ended the subscription, but
+        won't withdraw its invoice."""
+        sub_id = self._running(self._lena("invoice_open"), "pro",
+                               at=self._a_month_ago(21))["subscription_id"]
+        with self.lock:
+            open_one = self.stripe.renew(sub_id, paid=False)["id"]
+            self.stripe.give_up(sub_id)
+        self.hear()
+        with self._while(self.stripe, _refuse={f"{open_one}/void": 400}):
+            orders.nothing_to_pay(contracts.contract_get(sub_id)["order_id"])
 
     def _case_guard_stopped(self) -> None:
         user = self._lena("guard_stopped")
@@ -648,6 +727,7 @@ class Selling:
     def routes(self, app: FastAPI) -> None:
         for path, method, fn in (
                 ("/_test/loop", "POST", self._post_loop),
+                ("/_test/later", "POST", self._post_later),
                 ("/_test/mails", "GET", self.mails),
                 ("/_test/customer/{user_id}", "GET", self.books),
                 ("/_test/stripe/pay/{session_id}", "GET", self._pay_page),
@@ -662,6 +742,10 @@ class Selling:
 
     def _post_loop(self, body: dict = Body(default={})) -> dict[str, Any]:
         return {"done": self.loop(float(body.get("ahead_s") or 0))}
+
+    def _post_later(self, body: dict = Body(...)) -> dict[str, Any]:
+        self.later(float(body["days"]))
+        return {"now": accounts.iso(time.time())}
 
     def _pay_page(self, session_id: str) -> Response:
         return self._to_pay(self._session(session_id))

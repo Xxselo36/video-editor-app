@@ -9,6 +9,7 @@
  */
 import { useState, useSyncExternalStore } from "react";
 import { AUTH_ENABLED, authHeader, cachedAuthToken, getAuthToken } from "@/lib/auth";
+import { noteAnswer } from "@/lib/serverClock";
 
 // Backend host: explicit env wins, else the page's hostname on port
 // 8000 — so a phone on the LAN (192.168.x.y:3000) hits 192.168.x.y:8000,
@@ -36,22 +37,42 @@ export function notifyAuthRequired(): void {
   window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT));
 }
 
+/** Fired when the backend says that this account was deleted: here, in
+ *  another tab, on another device (its token outlives it by a minute).
+ *  AppGate takes the person to the page that says so. */
+export const ACCOUNT_DELETED_EVENT = "cleocuts:account-deleted";
+
+/** A 401: why? */
+async function unauthorized(r: Response): Promise<void> {
+  if ((await apiError(r)).code === "account_deleted") window.dispatchEvent(new CustomEvent(ACCOUNT_DELETED_EVENT));
+  else notifyAuthRequired();
+}
+
 export type ApiInit = RequestInit & {
   /** The page is going away: don't await anything before fetch(). */
   unloading?: boolean;
 };
 
+/** fetch() from our server; its answer also says what time it is there
+ *  (lib/serverClock). By itself for what is public: no token, so no CORS
+ *  preflight. */
+export async function serverFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const sentAt = Date.now();
+  const r = await fetch(`${backendUrl()}${path}`, init);
+  noteAnswer(r, init, sentAt);
+  return r;
+}
+
 export async function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
   const { unloading, ...rest } = init;
-  const url = `${backendUrl()}${path}`;
-  if (!AUTH_ENABLED) return fetch(url, rest);
+  if (!AUTH_ENABLED) return serverFetch(path, rest);
   // Unload saves use the cached token: an await here would let the page
   // die before the request is even sent.
   const token = unloading || rest.keepalive ? cachedAuthToken() : await getAuthToken();
   const headers = new Headers(rest.headers);
   if (token) headers.set(...authHeader(token));
-  const r = await fetch(url, { ...rest, headers });
-  if (r.status === 401) notifyAuthRequired();
+  const r = await serverFetch(path, { ...rest, headers });
+  if (r.status === 401) void unauthorized(r.clone());
   return r;
 }
 

@@ -168,6 +168,44 @@ def test_script_unavailable_takes_first_recommended():
     assert D.resolve_style({}, None, "ar", "9:16")["presetId"] == "none"
 
 
+def test_every_language_we_offer_has_a_style_it_can_be_exported_with():
+    """GET /config offers these languages for a video. One that the table
+    doesn't name counts as Latin, gets any style, and its export stops at
+    the first letter the style lacks: 27 of them did."""
+    from backend.whisper_groq import SPOKEN_LANGUAGES
+    table = D.support()["languages"]
+    assert [lang for lang in SPOKEN_LANGUAGES if lang not in table] == []
+    without = [lang for lang in SPOKEN_LANGUAGES if not D.has_captions(lang)]
+    # In a script that is read from the right, or that no font of ours has.
+    assert sorted(without) == sorted(
+        ["ar", "he", "ur", "fa", "yi", "ps", "sd",
+         "th", "ta", "ml", "te", "bn", "kn", "hy", "pa", "si", "km", "ka", "gu", "am",
+         "lo", "my", "bo", "as"])
+    for lang in SPOKEN_LANGUAGES:
+        rec = D.recommended(lang, doc_version=D.DOC_VERSION)
+        for picked in D.LAUNCH_PRESETS:
+            got = D.resolve_style({"caption_style": picked}, None, lang, "9:16",
+                                  live=D.PRESET_IDS)["presetId"]
+            assert D.support_level(got, lang, D.DOC_VERSION) != "unavailable", (lang, picked)
+            assert (got == "none") == (lang in without), (lang, picked)
+        assert (rec == ["none"]) == (lang in without) and (len(rec) >= 8 or rec == ["none"]), lang
+
+
+def test_a_wide_alphabet_is_offered_the_styles_that_stay_themselves_in_a_plain_sans():
+    """Greek, Azeri, Kazakh …: letters no style's font has. Drawn in the
+    last resort's, by the styles CJK is drawn by; the others are greyed."""
+    rows = D.support()["presets"]
+    for lang in ("el", "az", "kk", "mn", "tg", "tt", "ba", "yo", "ln", "ha"):
+        assert D.script_of_lang(lang) == "wide"
+        for p in D.LAUNCH_PRESETS:
+            for v in (2, 3):
+                assert D.support_level(p, lang, v) == rows[p]["cjk"], (p, lang)
+    assert D.resolve_style({"caption_style": "clipper"}, None, "el", "9:16",
+                           live=D.PRESET_IDS)["presetId"] == "power"
+    assert D.resolve_style({"caption_style": "neon"}, None, "el", "9:16",
+                           live=D.PRESET_IDS)["presetId"] == "neon"
+
+
 def test_recommended_rules():
     # catalogue v2 §9 (owner-approved): 16:9 → Subtitle Bar, Cinema, News Bar;
     # slow talkers → Karaoke, Follow Along, Minimal (were Subtitle Bar, Minimal

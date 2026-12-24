@@ -46,7 +46,7 @@ export function AccountMenu({ returnHere = true }: { returnHere?: boolean }) {
     return (
       <Link
         href={returnHere ? signInHref() : "/sign-in"}
-        className="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+        className="relative whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold transition-opacity after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] hover:opacity-80"
         style={{
           background: "var(--surface-2)",
           color: "var(--text-strong)",

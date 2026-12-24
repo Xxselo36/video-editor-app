@@ -1070,6 +1070,21 @@
     justify-content: space-between;
   }
 }
+/* The ways out of a contract, while plans are sold (components/site/
+ * ContractLinks): over the links on phones, from 640 px in a line of their
+ * own below them. */
+@media (min-width: 640px) {
+  .footerInner:has(.footerWays) {
+    flex-wrap: wrap;
+  }
+  .footerWays {
+    flex: 1 0 100%;
+    flex-direction: row;
+    justify-content: center;
+    order: 1;
+    min-height: 2.75rem;
+  }
+}
 .footerLinks {
   display: flex;
   flex-wrap: wrap;

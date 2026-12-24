@@ -37,6 +37,10 @@
 }
 .groupTitle {
   margin: 0;
+  /* The account page leads to a group: the browser jumps there while the
+     screen still rises its last 8 px (phase-fade), which are gone then. */
+  --scroll-air: 16px;
+  scroll-margin-top: var(--scroll-air);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -331,6 +335,16 @@ button.row:disabled .name {
 }
 .doneIcon {
   color: var(--success);
+}
+
+/* The dialog's text (./DeleteAccount) scrolls while the buttons below it
+   stay: a hairline above them for as long as there is more of it. The cover
+   moves with the text and lies over the line at its end: with room on both
+   sides of it, for a box may end between two pixels (an Android phone's). */
+.more {
+  background:
+    linear-gradient(var(--surface-1), var(--surface-1)) bottom / 100% 6px no-repeat local,
+    linear-gradient(var(--border-hover), var(--border-hover)) bottom 2px left 0 / 100% 1px no-repeat scroll;
 }
 
 .note {

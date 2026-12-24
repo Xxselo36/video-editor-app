@@ -13,7 +13,7 @@ import re
 import pytest
 
 from backend import (accounts, contract_deps, contract_loop, contract_pdf,
-                     contracts, declarations, guard, terms_text)
+                     contracts, declarations, guard, identity, terms_text)
 from backend.auth import User
 from fakes import pdf_text
 from test_selling_flow import ADMIN, MAIL, Customer, at
@@ -263,6 +263,72 @@ def test_a_customer_types_somebody_elses_address(lena):
     assert "SPARKASSE" in lena.mail.to(MAIL)[0].text
 
 
+# ── an address as people have it and as they paste it ─────────────────
+
+LRE, PDF = "\u202a", "\u202c"        # around an address in Windows contacts
+
+
+@pytest.mark.parametrize("bought, typed", [
+    (MAIL, f"{LRE}{MAIL}{PDF}"), (MAIL, f"{MAIL}\u200b"),
+    (MAIL, f"\ufeff{MAIL} "), ("sean.o'brien@example.com",) * 2,
+    ("sean.o'brien@example.com", "Sean.O\u2019Brien@example.com"),
+], ids=["direction marks", "zero-width space", "byte order mark",
+        "apostrophe", "curly apostrophe"])
+@pytest.mark.parametrize("kind", ["cancel", "withdraw"])
+def test_a_valid_address_is_never_refused(lena, fake_clerk, bought, typed,
+                                          kind):
+    """The law wants both buttons to work for everybody (§ 312k, § 356a
+    BGB), and "enter a valid address" about one that is right helps
+    nobody: ordered with it, then ended without signing in."""
+    fake_clerk.set("user_a", bought)
+    lena.order()
+    lena.stripe.pay(email=bought)
+    lena.events()
+    assert lena.plan() == "pro"
+    assert [m.to for m in lena.mail.sent] == [bought] * 2
+    stranger(lena, kind, email=typed)
+    assert contracts.contract_of("user_a")["ends_at"]
+    [mail] = lena.mail.sent[2:]
+    assert identity.normalize_email(mail.to) == bought
+
+
+def test_the_contract_goes_to_the_address_she_has_now(lena, fake_clerk, gate,
+                                                      beta_add):
+    """Forwarding is off, so another address was made the main one in the
+    profile: minutes later the order's mails must not go to the dead one."""
+    gate("on")
+    beta_add(MAIL)
+    assert lena.me()["access"]["can_process"]   # known for six hours
+    fake_clerk.set("user_a", "lena.new@example.com")
+    lena.clock.forward(90)
+    lena.buy()
+    assert {m.to for m in lena.mail.sent} == {"lena.new@example.com"}
+
+
+def test_a_contract_nobody_got(lena, fake_clerk):
+    """Bought with a hidden address whose forwarding is off: the service
+    takes the contract, the mailbox sends it back. The plan runs on, the
+    owner sees it the same hour, and once there is an address that works
+    the contract goes there."""
+    lena.buy()
+    lena.mail.became("bounced")
+    lena.clock.forward(660)
+    contract_loop.run_once()
+    assert lena.plan() == "pro" and sub_of(lena)["status"] == "active"
+    [row] = lena.cases()
+    assert (row["needs"], row["why"], row["email"]) == ("mail_failed",
+                                                        "bounced", MAIL)
+    assert row["actions"] == ["retry", "dismiss"]
+    lena.mail.sent.clear()
+    contract_loop.run_once()        # tells the owner, and nobody else
+    fake_clerk.set("user_a", "lena.new@example.com")
+    lena.act("mail_failed", "retry")
+    [contract] = lena.mail.to("lena.new@example.com")
+    assert set(contract.attachments) == {"AGB.pdf",
+                                         "Widerrufsbelehrung.pdf"}
+    assert lena.mail.to(MAIL) == [] and needs(lena) == []
+
+
 def test_no_contract_asks_for_the_invoice(lena):
     for lang, words in (("de", "oder mit der Rechnung von Link"),
                         ("en", "or with the invoice from Link")):
@@ -363,8 +429,10 @@ def test_a_smaller_plan_that_has_started_is_withdrawn(lena, cancelled):
     assert lena.plan() == "pro" and lena.price() == "price_pro_1"
     assert lena.me()["minutes"]["remaining"] == 240
     text = lena.mail.last().text
-    assert ("Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro läuft "
-            "weiter.") in text
+    pro = ("endet am 15. Februar 2027, 10:12 Uhr (deutsche Zeit)"
+           if cancelled else "läuft weiter")
+    assert (f"Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro {pro}."
+            ) in text
     assert "ohne dass du etwas nachzahlst" in text
     assert ("Ab dem 15. Februar 2027 zahlst du wieder 29,99 € im Monat."
             in text) is not cancelled
@@ -430,27 +498,31 @@ def test_the_running_months_money_ends_it_as_before(lena):
 # ── deleting an account in the moment of the payment ─────────────────
 
 
-def delete(lena, status=200):
+def delete(lena):
     r = lena.client.post("/admin/accounts/delete", headers=ADMIN,
                          json={"user_id": "user_a", "confirm": True})
-    assert r.status_code == status, r.text
+    assert r.status_code == 200, r.text
     return r.json()
 
 
 def test_no_subscription_runs_on_for_a_deleted_account(lena):
+    """Paid in the second in which it goes; which subscription that made,
+    we can't read for a while."""
     lena.order()
-    lena.stripe.pay(email=MAIL)
-    lena.stripe.events.clear()
-    # Stripe says that it is paid; which subscription it made, we can't
-    # read any more.
-    lena.stripe.before("GET /v1/checkout/sessions", lambda: (
-        lena.stripe.before("GET /v1/checkout/sessions",
-                           lambda: lena.stripe.fail("GET", 503))))
-    delete(lena, 502)
-    assert accounts.get_user("user_a")
-    assert delete(lena)["subscriptions"] == 1
+
+    def pays():
+        lena.stripe.pay(email=MAIL)
+        lena.stripe.events.clear()
+        lena.stripe.refuse("GET /v1/checkout/sessions", 503)
+    lena.stripe.before("/expire", pays)
+    assert delete(lena)["done"] is False
+    lena.loops()
+    assert accounts.get_user("user_a")      # not done without it
+    lena.stripe.refuse("GET /v1/checkout/sessions", 0)
     lena.loops()
     assert sub_of(lena)["status"] == "canceled"
+    assert lena.money() == (2999, 2999)     # nobody could use the plan
+    assert accounts.get_user("user_a") is None
 
 
 def test_paid_after_the_account_was_deleted(lena):
@@ -504,14 +576,14 @@ def test_the_mail_carries_the_terms_that_were_agreed(lena, monkeypatch):
     lena.stripe.pay(email=MAIL)
     lena.events()
     mail = lena.mail.last()
-    assert "Unsere AGB, Stand 22. Dezember 2026 (PDF)" in mail.text
+    assert "Unsere AGB, Stand 23. Dezember 2026 (PDF)" in mail.text
     terms = pdf_text(mail.attachments["AGB.pdf"])
-    assert "Stand: 22. Dezember 2026" in terms
+    assert "Stand: 23. Dezember 2026" in terms
     assert "Ein neuer Absatz." not in terms
     order = contracts.orders_of("user_a")[0]
     file = pdf_text(lena.get(
         f"/billing/orders/{order['id']}/contract.pdf").content)
-    assert "Stand: 22. Dezember 2026" in file
+    assert "Stand: 23. Dezember 2026" in file
 
 
 @pytest.mark.parametrize("lang,words", [
@@ -548,9 +620,9 @@ def test_terms_are_public_with_the_sale(lena, monkeypatch):
     lena.buy()
     monkeypatch.setenv("CLEO_SALE_PAUSED", "1")
     assert seen() == 200                    # part of a contract now
-    monkeypatch.setattr(terms_text, "DATA_PAGE", "")
-    assert seen() == 404                    # a [placeholder]
-    monkeypatch.setattr(terms_text, "DATA_PAGE", "/data")
+    with monkeypatch.context() as m:
+        m.setattr(terms_text, "DATA_FORMAT", "[Format]")
+        assert seen() == 404                # a [placeholder]
     monkeypatch.delenv("CLEO_OPERATOR_PHONE")
     assert seen() == 404
 

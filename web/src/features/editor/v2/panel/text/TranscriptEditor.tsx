@@ -50,6 +50,7 @@ import {
 } from "@/features/editor/state/doc";
 import { usePlayheadEffect, type PlayheadStore } from "@/features/editor/state/playhead";
 import { useDocStore, type DocState, type DocStore } from "@/features/editor/state/store";
+import { noCaptionsText } from "@/features/captions-ui/noCaptions";
 import type { EditorSeg } from "@/features/editor/timeline/mechanics";
 import { textMarks, type Chip, type CutRefusal, type OpenSuggestion } from "@/features/editor/state/cuts";
 import { cutTimeOfSource, decimalSeparator, fmtClock } from "../../model";
@@ -112,6 +113,7 @@ const CUT_REFUSAL: Record<CutRefusal, MessageKey> = {
   already_cut: "editor.cut.alreadyCut",
 };
 const selPreset = (st: DocState) => st.present.style?.presetId ?? null;
+const selLang = (st: DocState) => st.present.language;
 
 type Sel = { a: string; f: string };
 
@@ -131,6 +133,7 @@ export function TranscriptEditor(p: TranscriptEditorProps) {
   const dec = decimalSeparator(lang);
   const words = useDocStore(p.doc, selWords);
   const preset = useDocStore(p.doc, selPreset);
+  const spoken = useDocStore(p.doc, selLang);
   const { phone, apply, pool, seekRange } = p;
 
   const rows = useMemo(() => rowsOf(words), [words]);
@@ -716,6 +719,7 @@ export function TranscriptEditor(p: TranscriptEditorProps) {
   const items = v.getVirtualItems();
   const time = (i: number) => fmtClock(cutTimeOfSource(p.editSegs, words[i].start));
   const captionsOff = preset === "none";
+  const noneFor = noCaptionsText(spoken, t, lang);
   // UX10 (review E3): "Show" — the text scrolls to the first take's chip
   // (before the first word from its start on), the playhead to its cut
   const showAt = (start: number) => {
@@ -778,7 +782,12 @@ export function TranscriptEditor(p: TranscriptEditorProps) {
         onScroll={phone ? undefined : placeBar}
       >
         <div ref={notesRef} className={s.tedNotes}>
-          {captionsOff && (
+          {captionsOff && noneFor && (
+            <p className={s.note} data-testid="ed-captions-none-for">
+              {noneFor}
+            </p>
+          )}
+          {captionsOff && !noneFor && (
             <div className={s.note} data-testid="ed-captions-off">
               <span>{t("editor.text.captionsOff")}</span>
               <span aria-hidden>·</span>

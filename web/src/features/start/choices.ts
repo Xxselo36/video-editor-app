@@ -21,6 +21,7 @@
 import type { UploadSettings } from "@/features/upload/settings";
 import type { MessageKey } from "@/i18n/messages/en";
 import { DEFAULT_PRESET, PICKER_ORDER } from "@/lib/captions/presetIds";
+import { hasCaptions } from "@/lib/captions/scripts";
 import type { PresetId } from "@/lib/captions/types";
 import { DEFAULT_SETTINGS, settingsFromPrefs, type JobSettings, type SavedSettings, type TargetAspect } from "./defaults";
 import type { LastUsedPrefs } from "./lastUsed";
@@ -139,8 +140,12 @@ export function outputShape(c: Choices, probe: VideoProbe | null): { width: numb
   return probe?.width && probe.height ? { width: probe.width, height: probe.height } : null;
 }
 
+/** The video gets captions: a style is picked, and the language it is said
+ *  to be in can have them (not Thai, Arabic …: captions/scripts). */
+export const captioned = (c: Choices): boolean => c.style.presetId !== "none" && hasCaptions(c.language);
+
 /** "Nur Untertitel" applies: it needs captions. */
-const noCuts = (c: Choices) => c.captionsOnly && c.style.presetId !== "none";
+const noCuts = (c: Choices) => c.captionsOnly && captioned(c);
 
 /** The settings POST /jobs carries (defaults.ts uploadSettings): one
  *  tight cut with filler removal as wanted and voice commands, or no
@@ -160,9 +165,9 @@ export function settingsOf(c: Choices, probe: VideoProbe | null): JobSettings {
  *  keeps the wanted value. */
 export type SwitchRow = { checked: boolean; disabled: boolean; note: MessageKey | null };
 
-/** "Nur Untertitel, nichts schneiden": not with "Ohne Untertitel". */
+/** "Nur Untertitel, nichts schneiden": not for a video that gets none. */
 export function captionsOnlyRow(c: Choices): SwitchRow {
-  const disabled = c.style.presetId === "none";
+  const disabled = !captioned(c);
   const checked = !disabled && c.captionsOnly;
   return {
     checked,

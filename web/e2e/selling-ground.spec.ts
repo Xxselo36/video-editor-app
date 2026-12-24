@@ -12,7 +12,7 @@ import type { Page } from "@playwright/test";
 import { accessOf, minutesOf } from "../src/lib/access";
 import type { Sale } from "../src/features/admin/types";
 import type { Me } from "../src/lib/account";
-import { NOINDEX_PATHS, orderHref } from "../src/lib/paths";
+import { NOINDEX_PATHS, orderHref, withdrawHref } from "../src/lib/paths";
 import type { CancelForm, OrderPage } from "../src/lib/selling/types";
 import type { WaysOut } from "../src/lib/selling/waysOut";
 import { WEB } from "./support/env";
@@ -159,8 +159,10 @@ test.describe("while plans are for sale", () => {
     await open(page, { forSale: true, user: id, ways: BOTH });
     expect(await call(page, "currentOrder")).toMatchObject({ id: order, state: "paid", notice: null, mail: "queued" });
     expect((await stub.books(id)).plan).toBeNull();
-    const [, started] = await Promise.all([page.waitForEvent("download"), call(page, "saveContract", order, "Vertrag")]);
-    expect(started).toMatchObject({ id: order, state: "done", notice: "pdf" });
+    const [, sha256] = await Promise.all([page.waitForEvent("download"), call(page, "saveContract", order, "Vertrag")]);
+    // The file alone starts nothing: the server hears of it.
+    expect((await stub.books(id)).plan).toBeNull();
+    expect(await call(page, "contractSaved", order, sha256)).toMatchObject({ id: order, state: "done", notice: "pdf" });
     expect((await stub.books(id)).plan).toBe("pro");
   });
 
@@ -240,7 +242,7 @@ test.describe("while plans are for sale", () => {
   });
 
   test("the owner lets a late withdrawal through, gives minutes back and deletes an account", { tag: "@selling" }, async ({ page, stub }) => {
-    const customer = testAccount("customer");
+    const customer = `user_${testAccount("customer")}`; // Clerk's: the test sign-in's can't be deleted
     const { cases } = await stub.selling({ customers: [{ id: customer, state: "active" }], cases: ["late"] });
     const { id } = await signedIn(page, OWNER);
     await open(page, { forSale: true, user: id, ways: NEITHER });
@@ -260,7 +262,12 @@ test.describe("while plans are for sale", () => {
     expect((await call(page, "getCases", "open")).cases).toEqual([]);
     expect((await call(page, "getCases", "recent")).cases.map((c) => c.id)).toContain(late.id);
 
-    expect(await call(page, "giveMinutes", customer, 60, "now", "Export abgebrochen")).toMatchObject([{ minutes: 60, period: "now" }]);
+    // Sent twice (its answer got lost), it is given once.
+    const form = await call(page, "newToken");
+    for (let i = 0; i < 2; i++) {
+      const credits = await call(page, "giveMinutes", customer, 60, "now", "Export abgebrochen", form);
+      expect(credits).toMatchObject([{ minutes: 60, period: "now" }]);
+    }
     expect(await call(page, "deleteAccount", customer)).toMatchObject({ done: true, subscriptions: 1 });
     expect((await stub.books(customer)).stripe).toMatchObject([{ status: "canceled" }]);
   });
@@ -293,7 +300,7 @@ test("the owner starts the sale: before that he alone sees plans, paused nobody 
   await open(page, { forSale: true, user: testAccount(OWNER.id), ways: NEITHER });
   expect((await call(page, "getOrderPage", "pro")).plan).toBe("pro");
   const sale = async () => (await stub.admin<{ sale: Sale }>("/admin/overview")).sale;
-  expect(await sale()).toEqual({ mode: "live", state: "ready", started: false, missing: [], since: null });
+  expect(await sale()).toEqual({ mode: "live", state: "ready", started: false, missing: [], hints: [], since: null });
   expect(await call(page, "setSale", true)).toMatchObject({ state: "open", missing: [] });
 
   await signedIn(page, { email: testEmail() });
@@ -328,7 +335,7 @@ test(
       await refusal(page, "fetchContract", "o_1"),
       await refusal(page, "cancelContract", form),
       await refusal(page, "withdrawContract", form),
-      await refusal(page, "giveExport", "job"),
+      await refusal(page, "giveExport", "job", form.token),
     ]) {
       expect(refused).toMatchObject({ status: 404, code: "billing_disabled" });
     }
@@ -340,10 +347,11 @@ test(
   },
 );
 
-test("search engines leave the order page and both forms alone", { tag: "@selling" }, async ({ page }) => {
+test("search engines leave the order pages and the forms alone", { tag: "@selling" }, async ({ page }) => {
   const sitemap = await (await page.request.get("/sitemap.xml")).text();
-  for (const path of NOINDEX_PATHS) {
-    expect((await page.request.get(path)).headers()["x-robots-tag"], path).toBe("noindex");
+  for (const path of [...NOINDEX_PATHS, orderHref("pro"), withdrawHref("o_1")]) {
+    const answer = await page.request.get(path);
+    expect([answer.status(), answer.headers()["x-robots-tag"]], path).toEqual([200, "noindex"]);
     expect(sitemap).not.toContain(`${path}<`);
   }
   expect((await page.request.get("/pricing")).headers()["x-robots-tag"]).toBeUndefined();

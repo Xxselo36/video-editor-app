@@ -50,7 +50,9 @@ export type SeedOptions = {
    *  on: has_proxy true; probe: has_proxy not reported, proxy plays;
    *  probe-none: not reported, proxy-video 404; real: the backend's own. */
   proxy?: "off" | "on" | "probe" | "probe-none" | "real";
-  render?: "ok" | "fail";
+  /** "characters": the export stops at a Hebrew word no caption font can
+   *  draw (error_code caption_characters). */
+  render?: "ok" | "fail" | "characters";
   render_seconds?: number;
   /** Seconds every /edit-segments waits before its preview rebuild. */
   slow_rebuild?: number;
@@ -66,6 +68,12 @@ export type SeedOptions = {
   /** Review seeds: the edit document's version (2: a project made before
    *  doc version 3, whose shipped presets keep their old rules). */
   doc_version?: number;
+  /** review_speech: the language heard in the video ("th": its doc has no captions). */
+  language?: string;
+  /** review_speech: notes on the recording (job.audio_warnings). */
+  warnings?: ("audio_quiet" | "audio_silent" | "audio_clipping" | "video_incomplete")[];
+  /** Review seeds: words of the doc that say something else, by their index. */
+  texts?: Record<number, string>;
   /** false: no first-frame poster (an analysis from before UT5). */
   poster?: boolean;
   /** false: a job from before the filmstrip (UX7b; made on request). */
@@ -188,11 +196,12 @@ export type CustomerState =
   | "changed"
   | "credited"
   | "withdrawn"
-  | "former";
+  | "former"
+  | "bounced";
 
 /** Plans for sale at the stub: its own words are in stub_server.py's header.
- *  Customers and cases are what was before; `env`, `stripe` and `mail` hold
- *  from then on. */
+ *  Customers and cases are what was before; `env`, `stripe`, `mail` and
+ *  `clerk` hold from then on. */
 export type StubSelling = {
   /** true: a live key, and the owner has started the sale; "ready": he
    *  hasn't, "sandbox": a test key, only he and CLEO_BILLING_TESTERS may
@@ -205,6 +214,8 @@ export type StubSelling = {
   stripe?: {
     down?: boolean;
     offline?: boolean;
+    /** What it tells our webhook gets lost. */
+    unheard?: boolean;
     /** A bigger plan waits for the bank's approval. */
     needs_approval?: boolean;
     card_declined?: boolean;
@@ -212,7 +223,13 @@ export type StubSelling = {
     /** A part of a call ("POST /v1/refunds") → the status it is refused with. */
     refuse?: Record<string, number>;
   };
-  mail?: { down?: boolean; offline?: boolean; refuse?: [status: number, name: string] | null };
+  /** only_sends: its key has "Sending access". */
+  mail?: { down?: boolean; offline?: boolean; refuse?: [status: number, name: string] | null; only_sends?: boolean };
+  /** Asked when an account with an id like Clerk's is deleted
+   *  (`user_${testAccount("lena")}`), also while nothing is sold. `keeps`: it
+   *  says who is there, but not that they are deleted: the deletion waits.
+   *  `back`: it has everybody again who was gone. */
+  clerk?: { down?: boolean; keeps?: boolean; back?: boolean };
   /** Accounts by their whole id (testAccount(); signedInCustomer() does this
    *  for one), ordered `days` ago (0 to 27). */
   customers?: { id: string; state: CustomerState; plan?: PlanId; days?: number }[];
@@ -321,6 +338,9 @@ const CLOSED_BETA = { CLEO_ACCESS_GATE: "on", CLEO_COST_GUARD: "on", CLEO_OWNER_
 export class Stub {
   /** The test changed what holds for the whole stub. */
   private changed = false;
+  /** Its clock less this computer's as the test found it, once the test has
+   *  moved it (later()). */
+  private clock: number | null = null;
 
   constructor(readonly api: APIRequestContext) {}
 
@@ -418,6 +438,30 @@ export class Stub {
     expect(r.ok(), `loop: ${r.status()} ${await r.text()}`).toBeTruthy();
   }
 
+  /** From now on, until the test ends, it is this many days later for the
+   *  server and at Stripe: a paid month that is over by then is charged anew
+   *  or was the last one. The pages of `page` live on that day too. */
+  async later(days: number, page: Page): Promise<void> {
+    this.changed = true;
+    this.clock ??= (await this.now()) - Date.now();
+    const r = await this.api.post("/_test/later", { data: { days } });
+    expect(r.ok(), `later: ${r.status()} ${await r.text()}`).toBeTruthy();
+    const { now } = (await r.json()) as { now: string };
+    await this.says(Date.parse(now) - Date.now());
+    await page.clock.setSystemTime(now);
+  }
+
+  /** What time it is at the server (ms), as its answers say. */
+  async now(): Promise<number> {
+    return Date.parse((await this.api.get("/health")).headers()["date"]);
+  }
+
+  /** Until its answers carry the time it lives in: their Date is written once
+   *  a second, and the pages go by it (src/lib/serverClock). */
+  private async says(ahead: number): Promise<void> {
+    await expect.poll(async () => Math.abs((await this.now()) - Date.now() - ahead)).toBeLessThan(60_000);
+  }
+
   /** What an account has ordered, paid and got back (its whole id). */
   async books(id: string): Promise<StubBooks> {
     const r = await this.api.get(`/_test/customer/${id}`);
@@ -445,12 +489,15 @@ export class Stub {
    *  is as the stub started. */
   async putBack(): Promise<void> {
     if (this.changed) await this.config({ reset: true });
+    if (this.clock !== null) await this.says(this.clock);
     this.changed = false;
+    this.clock = null;
   }
 
   /** A stub clip to upload: grid.mp4, speech.mp4, speech_land.mp4, long.webm,
    *  portrait.webm / landscape.webm (VP8: the browser can read their frame),
-   *  and ones POST /jobs refuses (audio.m4a, silent.mp4, short.mp4). */
+   *  and ones POST /jobs refuses (audio.m4a, silent.mp4, short.mp4, and
+   *  silent.webm, which the page can't refuse itself). */
   async media(
     name:
       | "grid.mp4"
@@ -461,6 +508,7 @@ export class Stub {
       | "landscape.webm"
       | "audio.m4a"
       | "silent.mp4"
+      | "silent.webm"
       | "short.mp4",
   ): Promise<Buffer> {
     const r = await this.api.get(`/_test/media/${name}`, { timeout: 240_000 });

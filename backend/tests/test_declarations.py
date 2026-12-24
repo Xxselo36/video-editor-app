@@ -125,7 +125,8 @@ def test_cancel_as_soon_as_possible(world, add_contract):
     assert got["effect"] == {
         "code": "ends", "ends_at": "2027-01-15T09:12:00Z", "later": False,
         "back": None, "kept": None, "price": None, "days": None,
-        "month_days": None, "currency": None, "unsure": None}
+        "month_days": None, "currency": None, "unsure": None,
+        "start_by": None}
     assert got["declared"] == {
         "name": "Lena Beispiel", "email": LENA,
         "contract": "CleoCuts Pro, bestellt am 15. Dezember 2026",
@@ -137,8 +138,10 @@ def test_cancel_as_soon_as_possible(world, add_contract):
     [mail] = world.mail.sent
     assert (mail.to, mail.subject) == (LENA,
                                        "Deine Kündigung ist eingegangen")
-    assert "am 22. Dezember 2026 um 10:12 Uhr eingegangen" in mail.text
-    assert "Dein Vertrag endet am 15. Januar 2027." in mail.text
+    assert ("am 22. Dezember 2026 um 10:12 Uhr (deutsche Zeit) eingegangen"
+            in mail.text)
+    assert ("Dein Vertrag endet am 15. Januar 2027, 10:12 Uhr (deutsche "
+            "Zeit).") in mail.text
     # The month is over: nothing more is charged.
     world.clock.set(JAN_15 + 60)
     assert world.stripe.renew(contract["subscription_id"]) is None
@@ -179,7 +182,8 @@ def test_cancel_for_good_cause(world, add_contract):
     assert open_needs() == ["extraordinary"]
     text = world.mail.last().text
     assert "Grund: Kein Ton mehr." in text
-    assert "endet spätestens am 15. Januar 2027. Wir prüfen" in text
+    assert ("endet spätestens am 15. Januar 2027, 10:12 Uhr (deutsche Zeit). "
+            "Wir prüfen") in text
 
 
 def test_the_earlier_end_stays(world, add_contract):
@@ -205,7 +209,8 @@ def test_cancel_before_the_payment(world, add_order):
     after = contracts.order_get(order["id"])
     assert (after["state"], after["end_reason"]) == ("closed", "cancelled")
     assert after["next_at"] and world.shut == [order["id"]]
-    assert ("Deine Bestellung vom 15. Dezember 2026, 09:12 Uhr ist beendet. "
+    assert ("Deine Bestellung vom 15. Dezember 2026, 09:12 Uhr (deutsche "
+            "Zeit) ist beendet. "
             "Du hast nichts bezahlt und schuldest nichts."
             ) in world.mail.last().text
     assert open_needs() == [] and row["state"] == "applied"
@@ -402,7 +407,7 @@ def test_the_last_day_and_the_day_after(world, add_contract):
     contract = add_contract()
     assert orders.last_day(order_of(contract)).isoformat() == (
         "2026-12-29")
-    world.clock.set(at(30, 9))
+    world.clock.set(at(30, 11))         # past noon: over on Hawaii, too
     got, row = withdraw()
     assert got["effect"]["code"] == "check"
     assert got["effect"]["ends_at"] == "2027-01-15T09:12:00Z"
@@ -412,9 +417,9 @@ def test_the_last_day_and_the_day_after(world, add_contract):
     text = world.mail.last().text
     assert "Diese E-Mail bestätigt nur den Eingang." in text
     assert "endet spätestens am 15. Januar 2027" in text
-    # Late in the evening of the last day is in time (German time).
+    # On the last evening in Lisbon it is the 30th here: in time.
     other = add_contract("user_b", at=BUY)
-    world.clock.set(at(29, 22))
+    world.clock.set(at(29, 23))
     got, _ = withdraw("user_b", email="user.b@example.com")
     assert got["effect"]["code"] == "refund"
     assert fresh(other)["ended_at"]
@@ -511,6 +516,74 @@ def test_withdraw_nothing(world):
     assert open_needs() == ["no_contract"]
 
 
+# ── fits nobody, and yet it may be somebody's ────────────────────────
+
+
+@pytest.mark.parametrize("bought, typed, name", [
+    ("lena@example.com", "lena+shop@example.com", "L."),
+    ("lena+shop@example.com", "Lena@example.com", "L."),
+    ("lena+a@example.com", "lena+b@example.com", "L."),
+    ("hollow.lobbies@icloud.example", "lena@example.com", "lena  BEISPIEL"),
+    ("hollow.lobbies@icloud.example", "lena@example.com", "Beispiel, Lena"),
+], ids=["tag typed", "tag bought", "two tags", "the name", "name reversed"])
+@pytest.mark.parametrize("say", [cancel, withdraw])
+def test_a_contract_that_may_be_meant_is_a_hint(world, add_contract, say,
+                                                bought, typed, name):
+    """Bought with another address than the one typed now: nothing is
+    decided by that, the contract runs on, and the owner is told whose it
+    may be. Whoever typed it learns nothing."""
+    contract = add_contract(email=bought, email_norm=bought)
+    add_contract("user_b", name="Kim Muster")
+    got, row = say(None, email=typed, name=name)
+    assert got["effect"]["code"] == "in_mail"
+    assert (row["needs"], row["effect"], row["user_id"]) == ("similar",
+                                                             "none", None)
+    assert row["numbers"]["similar"] == [contract["order_id"]]
+    assert fresh(contract)["ends_at"] is None and granted() == "pro"
+    [mail] = world.mail.sent
+    assert "finden wir keinen Vertrag" in mail.text
+    assert "Pro" not in mail.text and "hollow" not in mail.text
+    # It waits for the owner, not among what fits nobody.
+    assert contracts.cases_count()["open"] == 1
+
+
+def test_signed_in_with_another_account_than_the_contracts(world,
+                                                           add_contract):
+    contract = add_contract(email="hollow@icloud.example",
+                            email_norm="hollow@icloud.example")
+    accounts.ensure_user("user_b", "lena@example.com")
+    got, row = cancel("user_b", email="lena@example.com")
+    assert got["effect"]["code"] == "none"      # to them nothing is new
+    assert row["numbers"]["similar"] == [contract["order_id"]]
+    assert row["needs"] == "similar"
+
+
+@pytest.mark.parametrize("typed", [
+    {"name": "Lena"}, {"name": "Max Beispiel"}, {"name": "…"},
+    {"name": "Max", "email": "lena@example.net"},
+    {"name": "Max", "email": "+user.a@example.com"},
+    {"name": "Max", "email": "user.a.b@example.com"}])
+def test_what_is_only_a_little_alike_is_no_hint(world, add_contract, typed):
+    add_contract()
+    cancel(None, **{"email": "somebody@example.org", **typed})
+    assert open_needs() == ["no_contract"]
+
+
+def test_a_contract_that_ends_anyway_is_no_hint(world, add_contract):
+    """A cancellation has nothing left to do there; a withdrawal has, for as
+    long as there is time for it."""
+    contract = add_contract()
+    cancel()
+    cancel(None, email="other@example.org")
+    assert open_needs() == ["no_contract"]
+    withdraw(None, email="other@example.org")
+    assert open_needs() == ["similar", "no_contract"]
+    world.clock.forward(days=20)
+    withdraw(None, email="another@example.org")
+    assert open_needs() == ["similar", "no_contract", "no_contract"]
+    assert fresh(contract)["ended_at"] is None
+
+
 def test_withdraw_somebody_elses_order(world, add_contract):
     add_contract()
     other = add_contract("user_b")
@@ -593,7 +666,8 @@ def test_signed_out_the_answer_is_always_the_same(world, client,
         assert first["effect"] == {
             "code": "in_mail", "ends_at": None, "back": None, "kept": None,
             "price": None, "days": None, "month_days": None,
-            "currency": None, "later": None, "unsure": None}
+            "currency": None, "later": None, "unsure": None,
+            "start_by": None}
         assert others == [first, first]
 
 
@@ -696,7 +770,7 @@ def test_signed_in_with_another_address_typed(world, add_contract):
     ("cancel", {"type": "maybe"}, "type"),
     ("cancel", {"type": "extraordinary"}, "reason"),
     ("cancel", {"type": "extraordinary", "reason": "x" * 1001}, "reason"),
-    ("cancel", {"end": "2026-12-14"}, "end"),
+    ("cancel", {"end": "2026-12-13"}, "end"),
     ("cancel", {"end": "31.12.2026"}, "end"),
     ("cancel", {"end": "2099-01-01"}, "end"),
     ("cancel", {"end": 7}, "end"),
@@ -712,12 +786,13 @@ def test_the_field_that_is_wrong(world, client, kind, body, field):
     assert contracts.cases(False) == []
 
 
-def test_today_by_german_clocks_is_a_day_to_end(world):
+def test_today_is_a_day_to_end_wherever_it_is_today(world):
     world.clock.set(at(15, 23))         # 16 December, 00:12 in Germany
     form = {"name": "L", "email": LENA}
-    assert declarations.read_form("cancel", {**form, "end": "2026-12-16"})
+    for today in ("2026-12-16", "2026-12-15"):      # the 15th in Lisbon
+        assert declarations.read_form("cancel", {**form, "end": today})
     with pytest.raises(HTTPException):
-        declarations.read_form("cancel", {**form, "end": "2026-12-15"})
+        declarations.read_form("cancel", {**form, "end": "2026-12-14"})
 
 
 def test_a_mistake_of_our_page_keeps_nobody(world, client):

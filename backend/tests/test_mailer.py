@@ -185,7 +185,7 @@ def test_retry_after_is_kept(shop, clock):
 
 def test_given_up_after_two_days(shop, clock, capsys):
     order = open_order(at=clock.now)
-    row = queue("contract", key="c", order_id=order["id"])
+    row = queue("withdrawal", key="c", order_id=order["id"])
     shop.mail.down = True
     clock.forward(mailer.GIVE_UP_S - 60)
     assert mailer.deliver(row["id"]) == "queued"
@@ -198,13 +198,157 @@ def test_given_up_after_two_days(shop, clock, capsys):
     assert "lena" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("kind", ["contract", "plan_change"])
+@pytest.mark.parametrize("trouble", [
+    {"down": True}, {"refuse": (422, "invalid_attachment")},
+    {"refuse": (429, "daily_quota_exceeded")}])
+def test_what_an_order_waits_for_is_never_given_up(shop, clock, unlocked,
+                                                   monkeypatch, kind,
+                                                   trouble):
+    """Somebody has paid, and nothing starts without this mail. It is tried
+    every hour for as long as it takes, and the owner has one row about it,
+    which goes when the mail does."""
+    from backend import plan_change
+    monkeypatch.setattr(plan_change, "unlock", orders.unlock)
+    order = open_order(at=clock.now, kind="new" if kind == "contract"
+                       else "downgrade")
+    row = queue(kind, key="c", order_id=order["id"])
+    for name, value in trouble.items():
+        setattr(shop.mail, name, value)
+    assert mailer.deliver(row["id"]) == "queued"
+    for _ in range(6 * 24):
+        clock.forward(3600)
+        mailer.run_due(clock.now, time.monotonic() + 5)
+        kept = contracts.mail_get(row["id"])
+        assert kept["state"] == "queued"
+        assert kept["next_at"] <= clock.now + 3600
+    assert kept["tries"] > 6 * 20
+    [case] = contracts.cases()
+    assert (case["needs"], case["order_id"]) == ("mail_failed", order["id"])
+    shop.mail.refuse, shop.mail.down = None, False
+    clock.forward(3600)
+    assert mailer.run_due(clock.now, time.monotonic() + 5) == 1
+    assert [o for o, _ in unlocked] == [order["id"]]
+    assert contracts.cases() == [] and len(shop.mail.sent) == 1
+
+
+def test_one_row_for_a_contract_that_does_not_get_out(shop, clock):
+    """The order that doesn't start is on the list already: its row says the
+    same and can do more."""
+    order = open_order(at=clock.now)
+    contracts.case_add("not_unlocked", key=order["id"], order_id=order["id"])
+    row = queue("contract", key="c", order_id=order["id"])
+    shop.mail.refuse = (422, "invalid_attachment")
+    assert mailer.deliver(row["id"]) == "queued"
+    assert [c["needs"] for c in contracts.cases()] == ["not_unlocked"]
+    # Also after the owner has dealt with it.
+    contracts.case_settled("not_unlocked", order["id"])
+    clock.forward(3600)
+    assert mailer.deliver(row["id"]) == "queued"
+    assert contracts.cases() == []
+
+
+def test_a_contract_that_was_saved_as_a_file(shop, clock):
+    """Its customer has it. The mail may still get out; if it doesn't,
+    nobody misses it."""
+    order = open_order(at=clock.now)
+    row = queue("contract", key="c", order_id=order["id"])
+    shop.mail.refuse = (422, "validation_error")
+    accounts._tx(lambda conn: contracts.notice_tx(
+        conn, order["id"], clock.now, "pdf"))
+    assert mailer.deliver(row["id"]) == "failed"
+    assert contracts.cases() == []
+    assert contracts.mails_due(clock.now + 1e6) == []
+
+
+def test_in_a_moment_or_not(shop, clock):
+    """What the account says of a contract on its way: "in a moment" is true
+    for some minutes, and not at all when the next try is an hour away."""
+    order = open_order(at=clock.now)
+    row = queue("contract", key="c", order_id=order["id"])
+
+    def coming():
+        return mailer.coming(contracts.mail_get(row["id"]), clock.now)
+    assert coming()
+    shop.mail.down = True
+    seen = []
+    for _ in range(40):
+        mailer.run_due(clock.now, time.monotonic() + 5)
+        seen.append(coming())
+        clock.forward(60)
+    # First yes, then no, and never yes again.
+    assert seen[:5] == [True] * 5 and seen[10:] == [False] * 30
+    assert sorted(seen, reverse=True) == seen
+    other = open_order("user_b", at=clock.now)
+    row = queue("contract", key="d", order_id=other["id"])
+    shop.mail.down, shop.mail.refuse = False, (422, "validation_error")
+    mailer.deliver(row["id"])
+    for _ in range(70):
+        assert not coming()
+        clock.forward(60)
+
+
 def test_a_refused_mail_is_not_repeated(shop):
     row = queue()
     shop.mail.refuse = (422, "invalid_attachment")
     assert mailer.deliver(row["id"]) == "failed"
     kept = contracts.mail_get(row["id"])
-    assert kept["last_error"] == "422:invalid_attachment"
+    assert kept["last_error"] == "422:invalid_attachment; refused at try 1"
     assert [c["needs"] for c in contracts.cases()] == ["mail_failed"]
+
+
+@pytest.mark.parametrize("refusal", [
+    (422, "validation_error"), (403, "validation_error"),
+    (429, "monthly_quota_exceeded")], ids=str)
+def test_a_refusal_does_not_last_for_a_day(shop, clock, unlocked, refusal):
+    """The service keeps a key for 24 hours with what it answered, perhaps a
+    refusal too. Somebody has paid and the cause is mended: the next try, an
+    hour later, must be a request of its own."""
+    order = open_order(at=clock.now)
+    row = queue("contract", key="c", order_id=order["id"])
+    shop.mail.refuse = refusal
+    for _ in range(3):
+        mailer.run_due(clock.now, time.monotonic() + 5)
+        clock.forward(3600)
+    assert contracts.mail_get(row["id"])["state"] == "queued"
+    shop.mail.refuse = None
+    assert mailer.run_due(clock.now, time.monotonic() + 5) == 1
+    assert [o for o, _ in unlocked] == [order["id"]]
+    assert len(set(shop.mail.keys)) == 4 and len(shop.mail.sent) == 1
+
+
+def test_only_a_clear_no_makes_it_another_request(shop, clock):
+    """Refused, then tries whose answers get lost, whatever they were: the
+    service has the mail, so what follows carries the key it has it under,
+    also when the owner presses "send again"."""
+    order = open_order(at=clock.now)
+    row = queue("contract", key="c", order_id=order["id"])
+    shop.mail.refuse = (422, "validation_error")
+    assert mailer.deliver(row["id"]) == "queued"
+    shop.mail.refuse, shop.mail.lose_next = None, True
+    clock.forward(3600)
+    assert mailer.deliver(row["id"]) == "queued"
+    for silence in ("down", "offline"):
+        setattr(shop.mail, silence, True)
+        clock.forward(3600)
+        assert mailer.deliver(row["id"]) == "queued"
+        setattr(shop.mail, silence, False)
+    assert mailer.retry(row["id"]) == "accepted"
+    first, *others = shop.mail.keys
+    assert len(shop.mail.sent) == 1
+    assert len(others) == 4 and set(others) == {others[0]} != {first}
+
+
+def test_send_again_after_a_refusal(shop, clock):
+    """The owner's button, for a mail that was given up: once the cause is
+    mended it goes out."""
+    row = queue()
+    shop.mail.refuse = (422, "validation_error")
+    assert mailer.deliver(row["id"]) == "failed"
+    assert mailer.retry(row["id"]) == "failed"
+    shop.mail.refuse = None
+    assert mailer.retry(row["id"]) == "accepted"
+    assert len(set(shop.mail.keys)) == 3 and contracts.cases() == []
 
 
 def test_a_wrong_key_is_our_fault_not_the_mails(shop, clock, caplog):
@@ -247,6 +391,270 @@ def test_a_mail_about_an_order_that_ended_is_dropped(shop):
     assert [m.subject for m in shop.mail.sent] == [TEXT.subject]
 
 
+# ── what becomes of a contract mail ──────────────────────────────────
+
+
+@pytest.fixture
+def contract_mail(shop, clock, unlocked):
+    """A contract mail the service has taken: its plan has started. The
+    mail's id; every loop after it runs at the clock's time."""
+    accounts.ensure_user("user_a", "lena@example.com")
+    order = open_order(at=clock.now)
+    row = queue("contract", key="c", order_id=order["id"], user_id="user_a")
+    assert mailer.deliver(row["id"]) == "accepted"
+    return row["id"]
+
+
+def rounds(clock, *minutes):
+    """The loop runs, that many minutes after the mail was taken."""
+    start = clock.now
+    for m in minutes:
+        clock.set(start + 60 * m)
+        mailer.run_due(clock.now, time.monotonic() + 5)
+
+
+def asked(shop):
+    return [path for method, path in shop.mail.asked if "emails" in path]
+
+
+@pytest.mark.parametrize("event, why", [
+    ("bounced", "bounced"), ("suppressed", "bounced"), ("failed", "bounced"),
+    # This one arrived; the next ones won't.
+    ("complained", "complained")])
+def test_a_contract_that_comes_back_is_a_case(shop, clock, contract_mail,
+                                              unlocked, event, why, capsys):
+    """Forwarding is off, the mailbox is gone, the address is on the
+    service's list: it takes the mail, so the plan starts, and nobody ever
+    heard that the contract hadn't arrived."""
+    shop.mail.became(event)
+    rounds(clock, 5)
+    assert contracts.cases() == []
+    rounds(clock, 6)
+    [case] = contracts.cases()
+    order = contracts.order_get(case["order_id"])
+    assert (case["needs"], case["user_id"]) == ("mail_failed", "user_a")
+    assert case["numbers"]["why"] == why
+    assert case["numbers"]["mail_id"] == contract_mail
+    # The plan goes on, and it is said once.
+    assert order["notice_at"] and len(unlocked) == 1
+    assert contracts.mail_get(contract_mail)["state"] == "returned"
+    rounds(clock, 60, 600, 6000)
+    assert len(contracts.cases()) == 1 and len(asked(shop)) == 1
+    assert "lena" not in "".join(capsys.readouterr())
+
+
+def test_asked_every_hour_until_it_is_there(shop, clock, contract_mail):
+    """The service tries for hours when a mailbox is full or away
+    (delivery_delayed); a complaint comes after the delivery."""
+    shop.mail.became("delivery_delayed")
+    rounds(clock, 9, 10, 11, 60, 71, 100)
+    assert asked(shop) == ["/emails/mail-1"] * 2
+    shop.mail.became("delivered")
+    rounds(clock, 60, 61, 24 * 60)
+    assert len(asked(shop)) == 3
+    shop.mail.became("complained")
+    rounds(clock, 3 * 24 * 60)
+    assert len(asked(shop)) == 4
+    assert [c["needs"] for c in contracts.cases()] == ["mail_failed"]
+
+
+def test_asked_for_three_days_at_most(shop, clock, contract_mail):
+    shop.mail.became("sent")
+    for _ in range(4 * 24):
+        rounds(clock, 60)
+    n = len(asked(shop))
+    assert 70 <= n <= 74
+    rounds(clock, 60, 6000)
+    assert len(asked(shop)) == n and contracts.cases() == []
+    assert contracts.mail_get(contract_mail)["next_at"] is None
+
+
+def test_a_mail_the_service_does_not_know_is_let_be(shop, clock,
+                                                    contract_mail):
+    """Another account's key since then."""
+    shop.mail.sent.clear()
+    rounds(clock, 10, 70, 200)
+    assert len(asked(shop)) == 1 and contracts.cases() == []
+
+
+def test_a_silent_service_is_asked_again(shop, clock, contract_mail):
+    shop.mail.became("bounced")
+    shop.mail.down = True
+    rounds(clock, 10, 11, 12)
+    assert contracts.cases() == []
+    shop.mail.down = False
+    rounds(clock, 61)
+    assert len(contracts.cases()) == 1
+
+
+def test_only_contracts_are_asked_about(shop, clock):
+    mailer.deliver(queue("cancellation", key="x")["id"])
+    shop.mail.became("bounced")
+    rounds(clock, 10, 100)
+    assert asked(shop) == [] and contracts.cases() == []
+
+
+def test_nothing_is_asked_about_an_order_that_is_over(shop, clock,
+                                                      contract_mail):
+    """Withdrawn by then: nobody needs the contract any more."""
+    contracts.order_move(contracts.mail_get(contract_mail)["order_id"],
+                         "open", "closed", end_reason="withdrawn")
+    shop.mail.became("bounced")
+    rounds(clock, 10)
+    assert contracts.cases() == []
+
+
+def test_a_key_that_may_only_send(shop, clock, contract_mail):
+    """Everything works but this, so nothing is stopped: the sale's card
+    says what to do. A new key is looked at within the hour."""
+    assert orders.sale_block()["hints"] == []       # nobody has asked yet
+    shop.mail.only_sends = True
+    rounds(clock, 1)
+    sale = orders.sale_block()
+    assert (sale["hints"], sale["missing"], sale["state"]) == (
+        ["mail_read"], [], "open")
+    assert orders.sale_problem() is None
+    shop.mail.became("bounced")
+    rounds(clock, 10)
+    assert contracts.cases() == []
+    shop.mail.only_sends = False
+    rounds(clock, 61)
+    assert orders.sale_block()["hints"] == []
+    assert [c["needs"] for c in contracts.cases()] == ["mail_failed"]
+
+
+def test_the_key_is_looked_at_rarely(shop, clock):
+    rounds(clock, 0, 1, 2, 60, 120)
+    looks = [path for _, path in shop.mail.asked if path == "/domains"]
+    assert len(looks) == 1
+    rounds(clock, 24 * 60)
+    assert [p for _, p in shop.mail.asked].count("/domains") == 2
+
+
+def test_a_new_key_is_another_key(shop, clock, monkeypatch):
+    shop.mail.only_sends = True
+    rounds(clock, 0)
+    assert orders.sale_block()["hints"] == ["mail_read"]
+    shop.mail.only_sends = False
+    monkeypatch.setenv("RESEND_API_KEY", "re_full")
+    assert orders.sale_block()["hints"] == []
+    rounds(clock, 1)
+    assert orders.sale_block()["hints"] == []
+
+
+def test_sent_again_to_the_address_the_account_has_by_then(
+        shop, clock, contract_mail, fake_clerk):
+    """The way out: a new address in the profile (or put in by the owner at
+    Clerk), then "send again"."""
+    fake_clerk.set("user_a", "lena.new@example.com")
+    shop.mail.became("bounced")
+    rounds(clock, 10)
+    assert mailer.retry(contract_mail) == "accepted"
+    assert [m.to for m in shop.mail.sent] == ["lena@example.com",
+                                              "lena.new@example.com"]
+    assert shop.mail.held == {"lena@example.com"}
+    rounds(clock, 10)
+    assert contracts.mail_get(contract_mail)["state"] == "accepted"
+    assert contracts.cases() == []              # it is out: settled
+
+
+def test_sent_again_to_the_same_address(shop, clock, contract_mail,
+                                        fake_clerk):
+    """Forwarding is on again. The service would hold a second mail back
+    (its list) and give the first answer again (its keys): it must really
+    go out."""
+    fake_clerk.set("user_a", "lena@example.com")
+    shop.mail.became("bounced")
+    rounds(clock, 10)
+    [case] = contracts.cases()
+    assert mailer.retry(contract_mail) == "accepted"
+    first, second = shop.mail.sent
+    assert first.to == second.to and first.key != second.key
+    assert shop.mail.held == set() and contracts.cases() == []
+    # It comes back again: a case of its own.
+    shop.mail.became("bounced")
+    rounds(clock, 10)
+    [again] = contracts.cases()
+    assert again["id"] != case["id"]
+
+
+def test_one_came_back_while_another_is_refused(shop, clock, contract_mail,
+                                                unlocked):
+    """A contract nobody takes is tried every hour, and what became of the
+    others is asked every hour: neither holds up the other, and each is on
+    the owner's list once."""
+    order = open_order("user_b", at=clock.now)
+    stuck = queue("contract", key="b", to="b@example.com",
+                  order_id=order["id"], user_id="user_b")
+    shop.mail.became("bounced")
+    shop.mail.refuse = (422, "validation_error")
+    tries = []
+    for minute in range(1, 190):
+        clock.forward(60)
+        before = contracts.mail_get(stuck["id"])["tries"]
+        mailer.run_due(clock.now, time.monotonic() + 5)
+        if contracts.mail_get(stuck["id"])["tries"] != before:
+            tries.append(minute)
+    assert tries == [1, 61, 121, 181]
+    assert sorted((c["user_id"], c["numbers"]["why"])
+                  for c in contracts.cases()) == [
+        ("user_a", "bounced"), ("user_b", "422:validation_error")]
+    assert len(unlocked) == 1           # (the first one's plan)
+    shop.mail.refuse = None
+    clock.forward(3600)
+    mailer.run_due(clock.now, time.monotonic() + 5)
+    assert len(unlocked) == 2           # nothing hangs
+    assert [c["user_id"] for c in contracts.cases()] == ["user_a"]
+
+
+def test_sent_again_to_an_account_that_is_gone(shop, clock, contract_mail,
+                                               fake_clerk):
+    """Its own address then; and to look for a newer one doesn't make the
+    account anew."""
+    fake_clerk.set("user_a", "lena.new@example.com")
+    shop.mail.became("bounced")
+    rounds(clock, 10)
+    accounts.delete_user("user_a")
+    assert mailer.retry(contract_mail) == "accepted"
+    assert [m.to for m in shop.mail.sent] == ["lena@example.com"] * 2
+    assert accounts.get_user("user_a") is None
+
+
+def test_a_contract_nobody_takes_goes_to_the_new_address_too(
+        shop, unlocked, fake_clerk):
+    """It is tried every hour, to an address that is wrong: put right, one
+    press sends it there."""
+    accounts.ensure_user("user_a", "lena@example.com")
+    order = open_order()
+    mail = queue("contract", key="c", order_id=order["id"], user_id="user_a")
+    shop.mail.refuse = (422, "validation_error")
+    assert mailer.deliver(mail["id"]) == "queued"
+    fake_clerk.set("user_a", "lena.new@example.com")
+    shop.mail.refuse = None
+    assert mailer.retry(mail["id"]) == "accepted"
+    assert [m.to for m in shop.mail.sent] == ["lena.new@example.com"]
+    # A receipt is for the address that was typed, whoever's it is.
+    receipt = queue("cancellation", key="r", user_id="user_a")
+    shop.mail.refuse = (422, "validation_error")
+    assert mailer.deliver(receipt["id"]) == "failed"
+    shop.mail.refuse = None
+    assert mailer.retry(receipt["id"]) == "accepted"
+    assert shop.mail.last().to == "lena@example.com"
+
+
+def test_sent_again_without_clerk_or_a_key_that_may(shop, clock,
+                                                    contract_mail):
+    """Then as well as it goes: to the address there is."""
+    shop.mail.became("bounced")
+    rounds(clock, 10)
+    shop.mail.only_sends = True
+    assert mailer.retry(contract_mail) == "accepted"
+    assert [m.to for m in shop.mail.sent] == ["lena@example.com"] * 2
+    # And one that is there isn't sent twice, however often it is asked.
+    assert mailer.retry(contract_mail) == "accepted"
+    assert len(shop.mail.sent) == 2
+
+
 # ── what may not go out ──────────────────────────────────────────────
 
 
@@ -266,12 +674,33 @@ def test_no_contract_with_a_placeholder_in_it(shop, monkeypatch):
     ("Lena.B@Example.com", "Lena.B@example.com"),
     ("  lena@example.com ", "lena@example.com"),
     ("lena@bücher.example", "lena@xn--bcher-kva.example"),
+    # Copied with direction marks around it; an apostrophe is a letter like
+    # any other there, also the one a word processor makes of it.
+    ("\u202aLena.B@example.com\u202c", "Lena.B@example.com"),
+    ("\ufeff lena@example.com\u200b", "lena@example.com"),
+    ("Sean.O'Brien@example.com", "Sean.O'Brien@example.com"),
+    ("sean.o\u2019brien@example.com", "sean.o'brien@example.com"),
+    ("a`b@example.com", "a`b@example.com"),
+    ("'a@example.com','b@example.com'", None), ("'a@example.com'", None),
+    ("lena\u200b.b@example.com", None),
     ("Lena <lena@example.com>", None), ("a@example.com,b@example.com", None),
     ("lena@example.com\nBcc: x@example.com", None), ("lena", None),
     ("", None), (None, None), (7, None), ("l" * 250 + "@example.com", None),
 ])
 def test_only_one_plain_address(raw, ok):
     assert mailer.address(raw) == ok
+
+
+@pytest.mark.parametrize("raw", [
+    "CleoCuts <\u202ahallo@example.com\u202c>", "CleoCuts <hallo@example.com>"
+    "\u200b", " CleoCuts  <hallo@example.com> "])
+def test_the_sender_is_sent_without_what_was_copied_along(shop, monkeypatch,
+                                                          raw):
+    """The service would refuse every mail for a sign nobody sees."""
+    monkeypatch.setenv("CLEO_MAIL_FROM", raw)
+    assert mailer.configured()
+    assert mailer.deliver(queue()["id"]) == "accepted"
+    assert shop.mail.last().sender == "CleoCuts <hallo@example.com>"
 
 
 def test_a_mail_to_nobody_is_refused(shop):

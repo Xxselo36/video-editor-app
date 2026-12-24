@@ -28,7 +28,7 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import { createGate, type Gate } from "@/features/upload/gate";
 import type { UploadSettings } from "@/features/upload/settings";
-import { cancelUpload, retryUpload } from "@/features/upload/uploadControls";
+import { cancelUpload, leaveForRepick, retryUpload } from "@/features/upload/uploadControls";
 import { startUpload, updateUploadSettings, type EndHow, type StartOpts } from "@/features/upload/uploadManager";
 import { getLiveUpload, isAwaitingGo } from "@/features/upload/uploadState";
 import { markArriving } from "@/features/jobs/arrive";
@@ -64,6 +64,8 @@ export type PendingStart = {
   starting: boolean;
   /** The upload failed (its record says why). */
   failed: boolean;
+  /** Dropped together with other videos, which don't go up. */
+  several?: boolean;
 };
 
 type Slot = { state: PendingStart };
@@ -145,7 +147,14 @@ function callbacks(slot: Slot): Pick<StartOpts, "onCard" | "onSettingsRead" | "o
  */
 export function beginStart(
   file: File,
-  init: { source?: "any"; probe: VideoProbe | null; frame: Promise<string | null>; choices: Choices; touched?: boolean },
+  init: {
+    source?: "any";
+    probe: VideoProbe | null;
+    frame: Promise<string | null>;
+    choices: Choices;
+    touched?: boolean;
+    several?: boolean;
+  },
 ): boolean {
   const slot: Slot = {
     state: {
@@ -160,6 +169,7 @@ export function beginStart(
       sent: false,
       starting: false,
       failed: false,
+      several: init.several,
     },
   };
   void startUpload(file, settingsSource(slot), null, {
@@ -241,6 +251,16 @@ export function retryStart(): boolean {
   return false;
 }
 
+/** The File of the failed start can't be read any more ("file_gone"): the
+ *  start goes, its upload stays for the same video picked again (upload/
+ *  uploadControls leaveForRepick, whose answer this is). */
+export function leaveStart(): "any" | undefined {
+  const slot = current;
+  if (!slot?.state.failed) return undefined;
+  release(slot);
+  return leaveForRepick(slot.state.tempId);
+}
+
 /** A screen mounts: it shows the pending start, unless that one went
  *  already (Projects has it) or was given up on its tile (no longer
  *  waiting for "Los geht's": Cancel or Remove, also while the upload
@@ -287,12 +307,14 @@ export type StartActions = {
   /** iOS: the chooser without a format filter; `fromHint`: "Trotzdem
    *  wählen" (a cancel brings the hint back). */
   chooseAny(fromHint: boolean): void;
-  /** A file dropped on the card. */
-  drop(file: File | null): void;
+  /** Files dropped on the card: the first video of them. */
+  drop(files: FileList | null): void;
   setChoices(next: (c: Choices) => Choices): void;
   go(): void;
   cancel(): void;
   retry(): void;
+  /** The same video again, whose file can't be read any more. */
+  repick(): void;
 };
 
 /** What "Untertitel wählen" shows besides the upload's progress. */

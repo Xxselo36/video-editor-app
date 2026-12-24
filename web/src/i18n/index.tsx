@@ -3,8 +3,10 @@
  * Minimal i18n for the web app — no dependency.
  *
  * - English is the default and the source of truth (messages/en). It is
- *   bundled with every page; every other language is its own chunk,
- *   loaded on first use (loadLang) — a page carries one language, not 14.
+ *   bundled with every page, but for what only a few screens show: the
+ *   landing's, the editor's and the deleting dialogs' words come with those
+ *   (registerEnglish). Every other language is its own chunk, loaded on
+ *   first use (loadLang) — a page carries one language, not 14.
  * - A route whose URL fixes its language (/de, langs.ts LANDING_PATHS)
  *   brings that language in its own bundle (registerLang) and wraps its
  *   page in <RouteLang>: its server render and hydration are in that
@@ -51,8 +53,8 @@ const LOADERS: Record<Exclude<Lang, "en">, Loader> = {
 
 // Loaded dictionaries; English always.
 const DICTS: Partial<Record<Lang, Dict>> = { en };
-// English strings a page brings itself (the landing's, kept out of `en`
-// so the app routes don't carry them).
+// English strings a screen brings itself (kept out of `en`, so that no other
+// page carries them).
 const EN_EXTRA: Dict = {};
 
 /** Add English strings that aren't in `en` (call at module level). */

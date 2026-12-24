@@ -90,7 +90,8 @@ from contextlib import asynccontextmanager, contextmanager
 import time
 
 from fastapi import (
-    Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile,
+    BackgroundTasks, Body, Depends, FastAPI, File, Form, Header, HTTPException,
+    Request, UploadFile,
 )
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder  # noqa: E402
@@ -105,10 +106,11 @@ from backend import accounts, auth, billing, costs, db, media, observability
 # cost guard, the owner's admin API.
 from backend import access, admin_api, guard, identity  # noqa: E402
 # Phase 3, behind the billing switch: ordering, changing and ending a
-# contract, and the owner's side of it.
-from backend import (admin_accounts, admin_contracts,  # noqa: E402
-                     admin_credits, change_api, contract_api, contract_loop,
-                     orders, orders_api, stripe_setup)
+# contract, and the owner's side of it. Deleting an account isn't.
+from backend import (account_deletion, admin_accounts,  # noqa: E402
+                     admin_contracts, admin_credits, change_api, contract_api,
+                     contract_deps, contract_loop, orders, orders_api,
+                     stripe_setup)
 from backend import doc as edit_doc  # noqa: E402
 from backend import captions_v2  # noqa: E402
 from backend import font_subset  # noqa: E402
@@ -346,9 +348,10 @@ _SPEND_TTL_S = 60.0
 _SPEND_LOCK = threading.Lock()
 # at: when it was last read (monotonic); usd: the sum then (None: never
 # read); error: that read failed; state: what this process last saw
-# (_spend_state), for the one log line per change.
+# (_spend_state), for the one log line per change; until: guard.full_until
+# while something is refused.
 _SPEND: dict[str, Any] = {"at": float("-inf"), "usd": None, "error": False,
-                          "state": "open"}
+                          "state": "open", "until": (None, None)}
 
 
 def _spend_cap_usd() -> float:
@@ -362,13 +365,18 @@ def _spend_alert_usd() -> float:
     return _env_float("CLEO_SPEND_ALERT_USD_PER_DAY", 10)
 
 
+def _bookings(since: float, exclude_tests: bool = False
+              ) -> list[tuple[float, float]]:
+    """(time, USD) of what the spend ledger booked from `since` on."""
+    return [(float(e["at"]), float((e.get("data") or {}).get("usd") or 0.0))
+            for e in store.events(since, kinds=("spend",))
+            if not (exclude_tests and (e.get("data") or {}).get("test"))]
+
+
 def spend_since(since: float, exclude_tests: bool = False) -> float:
     """What the spend ledger booked from `since` on (GET /admin/costs
     spend_last_24h_usd); `exclude_tests`: without the cost tests' own."""
-    return sum(
-        float((e.get("data") or {}).get("usd") or 0.0)
-        for e in store.events(since, kinds=("spend",))
-        if not (exclude_tests and (e.get("data") or {}).get("test")))
+    return sum(usd for _, usd in _bookings(since, exclude_tests))
 
 
 def _spend_state(usd: float | None) -> str:
@@ -409,6 +417,7 @@ def _spend_24h() -> float | None:
         usd = _SPEND["usd"]
         state, before = _spend_state(usd), _SPEND["state"]
         _SPEND["state"] = state
+        _SPEND["until"] = _spend_until() if state != "open" else (None, None)
     if state != before:
         _log_error(f"[spend] {_SPEND_FLIPS[state]}: {usd or 0:.2f} USD in the "
                    f"last 24 h, cap {_spend_cap_usd():g} USD per day "
@@ -416,13 +425,32 @@ def _spend_24h() -> float | None:
     return usd
 
 
+def _spend_until() -> tuple[float | None, float | None]:
+    """guard.full_until of the cap; only the refusal's words need it, so a
+    read that fails changes nothing else."""
+    now = time.time()
+    try:
+        return guard.full_until(_bookings(now - 86400, exclude_tests=True),
+                                now, _spend_cap_usd())
+    except Exception as e:
+        print(f"[spend] until when the cap holds is not known "
+              f"({type(e).__name__})", flush=True)
+        return None, None
+
+
 def _check_spend_cap(export: bool = False) -> None:
     """503 beta_full_today (+ Retry-After) for a new upload from the daily
-    spend cap on, for a new export (`export`) from twice the cap."""
+    spend cap on, for a new export (`export`) from twice the cap;
+    params.resets_at: when it goes on, as far as is booked now."""
     state = _spend_state(_spend_24h())
     if state == "all" or (state == "uploads" and not export):
-        raise ApiRefusal(503, "beta_full_today",
-                         headers={"Retry-After": "3600"})
+        raise _beta_full(_SPEND["until"][export])
+
+
+def _beta_full(resets_at: float | None) -> ApiRefusal:
+    return ApiRefusal(503, "beta_full_today",
+                      headers={"Retry-After": "3600"},
+                      **errors.resets_at_param(resets_at))
 
 
 # ── The cost gate: the daily cap, or the per-account guard ──────────
@@ -451,8 +479,8 @@ def _cost_gate(user: User | None, export: bool = False,
     (_check_spend_cap); in shadow the guard only records what it would
     refuse, then the cap holds. On: 429 usage_limit (+ scope, resets_at,
     Retry-After) when the account's budget is used up, 503
-    beta_full_today (+ Retry-After 3600) when the breaker holds `action`
-    back. Blocking (the guard reads the spend ledger)."""
+    beta_full_today (+ resets_at, Retry-After 3600) when the breaker holds
+    `action` back. Blocking (the guard reads the spend ledger)."""
     mode = guard.mode() if user is not None else "off"
     if mode == "on":
         try:
@@ -463,9 +491,8 @@ def _cost_gate(user: User | None, export: bool = False,
                                  e.retry_after_s)},
                              scope=e.scope,
                              **errors.resets_at_param(e.resets_at))
-        except guard.BreakerOpen:
-            raise ApiRefusal(503, "beta_full_today",
-                             headers={"Retry-After": "3600"})
+        except guard.BreakerOpen as e:
+            raise _beta_full(e.resets_at)
         return
     if mode == "shadow":
         try:
@@ -1155,6 +1182,7 @@ async def lifespan(app_: FastAPI):
               f"({auth.production()})", flush=True)
     if (billing.enabled() or stripe_setup.wanted()) and not queue:
         threading.Thread(target=billing.reconcile_loop, daemon=True).start()
+    if auth.auth_enabled() and not queue:
         threading.Thread(target=contract_loop.loop, daemon=True).start()
     yield
     if queue and _LEADER is not None:
@@ -1417,39 +1445,49 @@ def _stop_remote_analysis(job_id: str) -> bool:
         return False
 
 
-def delete_user_media(user_id: str) -> dict[str, int]:
-    """Account deletion (for later use): each of the user's jobs removed
-    like DELETE /jobs/{id} does (_delete_job: the row, jobs/{id}/ and
-    the upload in the job's store, legacy files, the proxy cache —
-    queued in media_gc in the row's transaction, so an R2 error mid-way
-    is retried, not left half-done), then every object under the user's
-    upload prefix queued the same way. Running jobs are left (their
-    worker would write again): "running" says how many — call again
-    once they have settled. Returns {"jobs", "uploads", "running"}."""
-    with _active_lock:
-        active = set(_active_jobs)
-    active |= _INFLIGHT.job_ids()
-    if taskq.enabled():
-        active |= _tasks().unsettled_job_ids()
-    out = {"jobs": 0, "uploads": 0, "running": 0}
+def delete_user_media(user_id: str, until: float | None = None
+                      ) -> dict[str, Any]:
+    """Account deletion (backend/account_deletion.py): each of the user's
+    projects goes as DELETE /jobs/{id} does it (_delete_now), also one Cleo
+    is working on, queued in media_gc in its row's transaction, so an R2
+    error is retried, not left half-done. Then everything under the user's
+    upload prefix the same way, and the uploads that were never finished:
+    their parts would lie there until the bucket's rule (r2_setup).
+
+    Until time.monotonic() reaches `until`; one that fails holds up none of
+    the others. {"jobs", "uploads": how many went, "left": something is
+    still there, call again}."""
+    out: dict[str, Any] = {"jobs": 0, "uploads": 0, "left": False}
+    failed: list[str] = []
+
+    def over() -> bool:
+        return until is not None and time.monotonic() >= until
     for one in _owner_jobs(user_id):
-        job = store.get(one.id)     # whole, one at a time
-        if job is None:
-            continue
-        if job.id in active or job.status in RUNNING_STATUSES:
-            out["running"] += 1
-            continue
-        _delete_job(job)
-        out["jobs"] += 1
+        if over():
+            return {**out, "left": True}
+        try:
+            job = store.get(one.id)     # whole, one at a time
+            if job is not None:
+                _delete_now(job)
+                out["jobs"] += 1
+        except Exception as e:
+            failed.append(type(e).__name__)
     if storage.r2_available():
         prefix = auth.upload_prefix(User(id=user_id))
+        for key, upload_id in storage.mpu_list(prefix):
+            storage.mpu_abort(key, upload_id)
+            out["uploads"] += 1
         keys = [o["key"] for o in storage.list_r2(prefix)
                 if media.gc_entry_ok(o["key"])]
         if keys:
             store.gc_add(keys, store="r2")
             for key in keys:
                 _gc_one(key, "r2")
-        out["uploads"] = len(keys)
+        out["uploads"] += len(keys)
+    if failed:
+        _log_error(f"[media] an account's deletion: {len(failed)} project(s) "
+                   f"failed ({', '.join(sorted(set(failed)))}), tried again")
+        out["left"] = True
     return out
 
 
@@ -2651,6 +2689,14 @@ async def _api_refusal(request: Request, exc: ApiRefusal):
                         status_code=exc.status, headers=exc.headers)
 
 
+@app.exception_handler(accounts.AccountGone)
+async def _account_gone(request: Request, exc: accounts.AccountGone):
+    """Its deletion began while the request was on its way, or in another
+    process a moment ago (auth._refuse_gone answers the others)."""
+    return JSONResponse(errors.http_body(401, "account_deleted"),
+                        status_code=401)
+
+
 @app.exception_handler(StarletteHTTPException)
 async def _http_error(request: Request, exc: StarletteHTTPException):
     headers = getattr(exc, "headers", None)
@@ -2769,10 +2815,12 @@ app.add_middleware(SecurityHeadersMiddleware)
 #   - Dev (default): allow LAN IPs on :3000 for phone/tablet testing.
 #   - Prod: set CLEO_ALLOWED_ORIGINS="https://cleo.video,https://www.cleo.video"
 #     and the regex falls away in favor of an explicit allow-list.
-# ETag (GET /jobs/status) and Retry-After (503 server_busy) are exposed
-# so the web app can read them.
+# ETag (GET /jobs/status), Retry-After (503 server_busy) and Date (our
+# clock, for a device whose own is wrong: web/src/lib/serverClock.ts) are
+# exposed so the web app can read them.
 import os as _cors_os
 
+_EXPOSED = ["ETag", "Retry-After", "Date"]
 _allowed_origins_env = _cors_os.environ.get("CLEO_ALLOWED_ORIGINS", "").strip()
 if _allowed_origins_env:
     _origins = [o.strip() for o in _allowed_origins_env.split(",") if o.strip()]
@@ -2782,7 +2830,7 @@ if _allowed_origins_env:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["ETag", "Retry-After"],
+        expose_headers=_EXPOSED,
     )
 else:
     app.add_middleware(
@@ -2794,7 +2842,7 @@ else:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["ETag", "Retry-After"],
+        expose_headers=_EXPOSED,
     )
 
 
@@ -2935,10 +2983,12 @@ _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
 _STATUS_TIMEOUT_S = 20.0
 # Failed analyses that are the upload's doing, not ours: the metrics'
-# USER_CAUSED_CODES plus the refusals of a file that can't be used.
+# USER_CAUSED_CODES plus the refusals of a file that can't be used, and an
+# export of words our captions have no letters for.
 _CONTENT_FAILURES = frozenset({
     "no_speech", "no_audio", "no_video", "video_too_short", "video_too_long",
-    "unreadable_video", "audio_silent", "file_too_large", "empty_file"})
+    "unreadable_video", "audio_silent", "file_too_large", "empty_file",
+    "caption_characters"})
 _STATUS_LOCK = threading.Lock()
 _STATUS: dict[str, Any] = {"at": float("-inf"), "alerts": None}
 # One thread, as /ready: a hung database makes checks time out
@@ -3427,7 +3477,8 @@ def _render_failed(job_id: str, exc: Exception, gen: int,
     _write_export(job_id, gen, "saving the failure",
                   status="awaiting_review", progress=100.0,
                   message="render_failed", error=str(exc)[:500],
-                  error_code=code, error_params={})
+                  error_code=code,
+                  error_params=errors.render_error_params(exc))
     _record_event("render_failed", job_id, code=code, gen=gen,
                   wall_s=_since(started_at))
 
@@ -4429,7 +4480,8 @@ class _QueueOps:
         # next export already: that one goes on.)
         store.modify(job.id, lambda cur: dict(
             status="awaiting_review", progress=100.0, message="render_failed",
-            error=error[:500], error_code=code, error_params={})
+            error=error[:500], error_code=code,
+            error_params=r.get("job_params") or {})
             if _runs_export(cur, gen) else None)
         return ("render_failed", job.id, {
             "code": code, "gen": gen, "wall_s": _wall_s(t),
@@ -6248,11 +6300,14 @@ def _no_doc(job: Job) -> ApiRefusal:
 @app.get("/jobs/{job_id}/doc")
 def get_doc(job_id: str, user: User | None = Depends(current_user)):
     """{doc, rev, read_only}. 409 doc_not_ready while the analysis runs,
-    404 no_doc for a job analysed before the doc existed."""
+    404 no_doc for a job analysed before the doc existed. A transcript in a
+    script no caption font has: style "none", as its export."""
     job = get_owned_job(job_id, user)
     if job.doc is None:
         raise _no_doc(job)
     doc = job.doc
+    if edit_doc.script_of_lang(doc.get("language") or job.language) == "none":
+        doc = {**doc, "style": captions_v2.style_for(job)}
     # UX10: a doc from before hid the words of every filler range; they
     # become cut: "filler" words (captioned once a clip plays them) — on
     # the first read, stored under the row lock while in review.
@@ -6793,6 +6848,7 @@ def me(user: User | None = Depends(current_user)):
     (billing.enabled_for; `reason` testers_only)."""
     if user is None:
         return {"auth_enabled": False}
+    began = time.monotonic()
     on, reason = billing.status()
     out: dict = {
         "user": {"id": user.id, "email": None},
@@ -6821,7 +6877,10 @@ def me(user: User | None = Depends(current_user)):
             on = False
             out["billing"].update(enabled=False, reason="testers_only")
     if on:
-        billing.refresh_user(user.id)
+        # Both together, whatever they ask, and with what Clerk has taken.
+        with billing.in_a_hurry(began):
+            billing.refresh_user(user.id)
+            billing._guarded("me", lambda: orders.look_again(user.id))
     ent = accounts.entitlement(user.id, email)
     if on:
         sub = (ent.subscription if ent and ent.subscription
@@ -6930,6 +6989,33 @@ def claim_jobs(payload: dict, user: User = Depends(require_user)):
               flush=True)
     return {"claimed": claimed, "owned_elsewhere": elsewhere,
             "missing": missing}
+
+
+@app.post("/me/delete")
+async def delete_me(request: Request, background: BackgroundTasks,
+                    user: User = Depends(contract_deps.signed_in)):
+    """{confirm: true} → delete the account of whoever is signed in, for
+    good, also while nothing is sold (backend/account_deletion.py): {done};
+    false: the rest goes by itself. From here on its tokens answer 401
+    account_deleted.
+
+    409 plan_running {plan, plan_name, started, ends_at, cancelled,
+    withdraw, withdraw_until} while a contract runs, also a cancelled one:
+    only with end_plan: true, and it ends at once, without money back. If it
+    hasn't started, everything goes back; started: false beside end_plan
+    says that this was promised (409 again if it has started since). 409
+    not_deletable {reason: "owner"}. 502 bad_gateway or clerk_unavailable:
+    Stripe or Clerk doesn't answer, nothing has begun. `lang`, "de" or
+    "en": of the mail that says that the plan has ended."""
+    body = await contract_deps.json_body(request)
+    if body.get("confirm") is not True:
+        raise contract_deps.bad_field("confirm")
+    gone = await run_in_threadpool(functools.partial(
+        account_deletion.delete, user.id, lang=body.get("lang"),
+        end_plan=body.get("end_plan") is True,
+        unstarted=body.get("started") is False))
+    background.add_task(account_deletion.finish, user.id)
+    return {"done": gone["done"]}
 
 
 def _require_billing() -> None:
@@ -7495,7 +7581,7 @@ def admin_sentry_test(x_admin_token: str = Header(default="")):
 app.include_router(admin_api.router)
 # Orders, changes of plan, cancelling and withdrawing, and the owner's side
 # of them: 404 billing_disabled on every route while billing is off
-# (backend/contract_deps.py).
+# (backend/contract_deps.py), but for deleting an account.
 for _part in (orders_api, change_api, contract_api, admin_contracts,
               admin_credits, admin_accounts):
     app.include_router(_part.router)
@@ -7512,21 +7598,26 @@ def delete_job(job_id: str, user: User | None = Depends(current_user)):
     comes (no job any more). What a put already under way stores after
     the GC goes in a second pass (_delete_job `late`). The minutes stay
     charged, as for any delete."""
-    job = get_owned_job(job_id, user)
+    _delete_now(get_owned_job(job_id, user))
+    return {"deleted": job_id}
+
+
+def _delete_now(job: Job) -> None:
+    """Delete a project in whatever state it is: DELETE /jobs/{id} and the
+    deletion of its account (delete_user_media)."""
     late = _may_be_worked_on(job)
-    _note_deleted(job_id)
+    _note_deleted(job.id)
     try:
         _delete_job(job, late=late)
     except BaseException:
-        _forget_deleted(job_id)   # the row is still there
+        _forget_deleted(job.id)   # the row is still there
         raise
     # Waiting in line here (WP1): it leaves the line now, not when its
     # turn comes, and with it what it holds for admission (_INFLIGHT:
     # its owner's jobs in flight, the queue cap, its disk reservation).
     # (Its worker's own release follows; it is idempotent.)
-    if _ANALYZE_SLOTS.withdraw(job_id) | _RENDER_SLOTS.withdraw(job_id):
-        _INFLIGHT.release(job_id)
-    return {"deleted": job_id}
+    if _ANALYZE_SLOTS.withdraw(job.id) | _RENDER_SLOTS.withdraw(job.id):
+        _INFLIGHT.release(job.id)
 
 
 def _may_be_worked_on(job: Job) -> bool:
@@ -9102,7 +9193,11 @@ def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
     }
 
 
-def _job_out(job: Job, user: User | None) -> dict[str, Any]:
+def _job_out(job: Job | None, user: User | None) -> dict[str, Any]:
+    """The project as its owner sees it. None (read again after a write,
+    and another device deleted it in between): 404 not_found."""
+    if job is None:
+        raise ApiRefusal(404, "not_found")
     out = job.to_dict(admin=_is_admin(user))
     out.update(_export_fields(job, user))
     out.update(_preview_fields(job))
@@ -9133,9 +9228,12 @@ def _render_caps(job: Job, user: User | None) -> None:
     rules = _ExportRules(user)
     day = exports.max_renders_per_job_day(rules.limit_of(job) if rules.binding
                                           else None)
-    if (day and len(exports.recent_renders(job.render_times)) >= day
-            and not access.is_owner(user)):
-        raise ApiRefusal(429, "render_limit", limit=day)
+    recent = sorted(exports.recent_renders(job.render_times))
+    if day and len(recent) >= day and not access.is_owner(user):
+        # (The last 24 hours count, not the day: the next one goes when
+        # enough of these are older.)
+        raise ApiRefusal(429, "render_limit", limit=day,
+                         **errors.resets_at_param(recent[-day] + exports.DAY_S))
     per_user = exports.max_renders_per_user()
     if (per_user and user is not None and not user.is_service
             and _running_renders_of(user.id, job.id) >= per_user
@@ -9551,11 +9649,13 @@ def _export_broke_off(job: Job, before: float) -> bool:
 
 
 def _refuse_ended(job_id: str) -> None:
-    """The store refused an edit or an export: 410 when it is because the
-    sweep ended the project's editing meanwhile (jobs.editing_closed)."""
+    """The store refused an edit or an export: 404 when the project was
+    deleted meanwhile (another tab or device), 410 when it is because the
+    sweep ended its editing meanwhile (jobs.editing_closed)."""
     cur = store.get(job_id)
-    if cur is not None:
-        _refuse_past_editing(cur)
+    if cur is None:
+        raise ApiRefusal(404, "not_found")
+    _refuse_past_editing(cur)
 
 
 @app.post("/jobs/{job_id}/render")
@@ -9677,7 +9777,8 @@ def post_render(job_id: str, payload: dict,
                     **_render_start_fields(cur, v2, quality))
 
     def not_in_review() -> HTTPException:
-        # (410 when the sweep ended its editing meanwhile.)
+        # (404 when it was deleted, 410 when the sweep ended its editing
+        # meanwhile.)
         _refuse_ended(job_id)
         cur = store.get(job_id)
         return HTTPException(

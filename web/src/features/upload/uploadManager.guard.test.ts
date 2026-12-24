@@ -78,6 +78,19 @@ describe("leaving the page while an upload runs", () => {
     expect(unload()).toBe(false);
   });
 
+  it("doesn't ask while an upload winds down because its account is gone; the next one asks again", async () => {
+    page(WIN_TOUCH);
+    const { startUpload } = await import("./uploadManager");
+    const state = await import("./uploadState");
+    void startUpload(new File([new Uint8Array(4)], "d.mp4", { lastModified: 1 }), settings, null);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    state.unload.asks = false; // (features/settings/leaveAccount)
+    expect(unload()).toBe(false);
+    void startUpload(new File([new Uint8Array(4)], "e.mp4", { lastModified: 2 }), settings, null);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(unload()).toBe(true);
+  });
+
   it("a click on a download link doesn't ask (for a second); the page is left alone", async () => {
     page(WIN_TOUCH);
     const { startUpload } = await import("./uploadManager");

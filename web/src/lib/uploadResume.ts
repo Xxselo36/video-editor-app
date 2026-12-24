@@ -58,6 +58,7 @@
 
 import { AUTH_ENABLED } from "./auth";
 import { moovFingerprintInput } from "./mp4Moov";
+import { serverNow } from "./serverClock";
 
 /** v1: keyed by the old fingerprint (with the name); v2: by content. */
 export type UploadRecord = {
@@ -199,6 +200,17 @@ const idbBackend: Backend = {
 
 let backend: Backend = idbBackend;
 
+/** An account was deleted: the records of its uploads go. What they point to
+ *  is gone on the server, with everything under the account's address there
+ *  (backend/auth.py upload_prefix). */
+export async function forgetUploadsOf(userId: string): Promise<void> {
+  const prefix = `uploads/${userId.replace(/[^A-Za-z0-9_-]/g, "-")}/`;
+  for (const rec of await backend.all()) {
+    if (rec.storage_key.startsWith(prefix)) await backend.delete(rec.fp);
+  }
+  changed();
+}
+
 /** Unit tests: records in a Map (vitest runs in node, no IndexedDB). */
 export function _useMemoryStoreForTests(): Map<string, UploadRecord> {
   const m = new Map<string, UploadRecord>();
@@ -291,8 +303,9 @@ export function markUploadActive(fp: string, on: boolean): void {
   changed();
 }
 
-/** Fingerprints of uploads running in another tab of this browser. */
-async function activeElsewhere(recs: UploadRecord[], now: number): Promise<Set<string>> {
+/** Fingerprints of uploads running in another tab of this browser (their
+ *  heartbeats are by the clock the tabs share, this device's). */
+async function activeElsewhere(recs: UploadRecord[]): Promise<Set<string>> {
   const out = new Set<string>();
   const lm = locks();
   if (lm) {
@@ -313,6 +326,7 @@ async function activeElsewhere(recs: UploadRecord[], now: number): Promise<Set<s
       /* fall back to the heartbeat */
     }
   }
+  const now = Date.now();
   for (const r of recs) {
     if (active.has(r.fp) || ranHere.has(r.fp)) continue;
     if (!r.completed && now - (r.updated_at ?? r.created_at) < ACTIVE_MS) out.add(r.fp);
@@ -455,8 +469,9 @@ export function recordExpiry(rec: Pick<UploadRecord, "created_at" | "expires_at"
   return rec.expires_at ?? rec.created_at + LEGACY_TTL_MS;
 }
 
-/** Can this record still be resumed at `now`? */
-export function recordUsable(rec: UploadRecord | null | undefined, now = Date.now()): rec is UploadRecord {
+/** Can this record still be resumed at `now`? (The server's: it says when the
+ *  ticket ends.) */
+export function recordUsable(rec: UploadRecord | null | undefined, now = serverNow()): rec is UploadRecord {
   return Boolean(
     rec &&
       (rec.v === 1 || rec.v === 2) &&
@@ -638,7 +653,7 @@ export async function getRecord(fp: string): Promise<UploadRecord | null> {
  *  goes straight there once its bytes match every part: lib/
  *  chunkedUpload), but only where Web Locks tell a page that holds it:
  *  no heartbeat says so. */
-export async function listResumable(now = Date.now()): Promise<ResumableUpload[]> {
+export async function listResumable(now = serverNow()): Promise<ResumableUpload[]> {
   const out: ResumableUpload[] = [];
   const usable: UploadRecord[] = [];
   for (const r of await backend.all()) {
@@ -649,7 +664,7 @@ export async function listResumable(now = Date.now()): Promise<ResumableUpload[]
     }
     usable.push(r);
   }
-  const elsewhere = await activeElsewhere(usable, now);
+  const elsewhere = await activeElsewhere(usable);
   const tell = locks() !== null;
   for (const r of usable) {
     if ((r.completed && !tell) || active.has(r.fp) || elsewhere.has(r.fp)) continue;
@@ -671,9 +686,9 @@ export async function listResumable(now = Date.now()): Promise<ResumableUpload[]
  *  for "Let's go", or keeps them after a failure). The file is only read
  *  when another tab holds some upload's bytes. */
 export async function heldElsewhere(file: File): Promise<boolean> {
-  const now = Date.now();
+  const now = serverNow();
   const recs = (await backend.all()).filter((r) => recordUsable(r, now) && r.size === file.size);
-  const elsewhere = await activeElsewhere(recs, now);
+  const elsewhere = await activeElsewhere(recs);
   if (!elsewhere.size) return false;
   const fp = await fingerprint(file);
   return fp !== null && elsewhere.has(fp);
@@ -693,7 +708,7 @@ export const ABORT_TIMEOUT_MS = 10_000;
 export async function discardResumable(fp: string): Promise<boolean> {
   const rec = await backend.get(fp);
   if (!rec) return true;
-  if (active.has(fp) || (await activeElsewhere([rec], Date.now())).has(fp)) return false;
+  if (active.has(fp) || (await activeElsewhere([rec])).has(fp)) return false;
   await dropRecord(fp);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -786,7 +801,7 @@ export async function giveUpResumable(
 ): Promise<"ok" | "running" | "failed"> {
   const rec = await backend.get(fp);
   if (!rec) return "ok";
-  if ((active.get(fp) ?? 0) > (held ? 1 : 0) || (await activeElsewhere([rec], Date.now())).has(fp)) return "running";
+  if ((active.get(fp) ?? 0) > (held ? 1 : 0) || (await activeElsewhere([rec])).has(fp)) return "running";
   const r = await askWithTicket("/uploads/multipart/abort", rec.ticket, signal);
   const final = r !== null && (r.ok || r.status === 404 || r.status === 410 || (r.status === 403 && !AUTH_ENABLED));
   if (!final) return "failed";

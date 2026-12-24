@@ -295,3 +295,14 @@ def test_the_owners_domain_in_punycode_or_unicode_is_one(
     monkeypatch.setenv("CLEO_OWNER_EMAILS", "owner@XN--STRAE-OQA.example")
     fake_clerk.set("user_p", "Owner@Straße.example")
     assert client.get("/me", headers=bearer("user_p")).json()["admin"] is True
+
+
+def test_an_owner_entry_copied_with_invisible_signs(client, owner, bearer,
+                                                    monkeypatch):
+    """Pasted into Railway from a contacts app: the entry looks right, and
+    nothing said why nobody was the owner."""
+    monkeypatch.setenv("CLEO_OWNER_EMAILS",
+                       "\u202aOwner@Example.com\u202c, \u200b,")
+    assert access.config_problem() is None
+    assert identity.owner_emails() == {"owner@example.com"}
+    assert client.get("/me", headers=bearer("user_o")).json()["admin"] is True

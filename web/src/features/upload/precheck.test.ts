@@ -36,6 +36,17 @@ describe("uploadRefusal", () => {
     expect(uploadRefusal({ ...base, type: "audio/mpeg" })).toEqual({ code: "no_video", params: {} });
   });
 
+  it("no picture or no sound track in its header: said before gigabytes go up, as the server would after", async () => {
+    const { uploadRefusal } = await import("./precheck");
+    expect(uploadRefusal({ ...base, tracks: { video: 0, sound: 1 } })).toEqual({ code: "no_video", params: {} }); // a voice memo named .MOV
+    expect(uploadRefusal({ ...base, tracks: { video: 1, sound: 0 } })).toEqual({ code: "no_audio", params: {} });
+    // Before its length: a time-lapse of 2 s isn't just too short.
+    expect(uploadRefusal({ ...base, duration: 2, tracks: { video: 1, sound: 0 } })).toEqual({ code: "no_audio", params: {} });
+    expect(uploadRefusal({ ...base, tracks: { video: 1, sound: 1 } })).toBeNull();
+    // A header this page can't read (WebM, MKV): the server looks.
+    expect(uploadRefusal({ ...base, tracks: null })).toBeNull();
+  });
+
   it("the size and length limits, with their params and what the video itself is", async () => {
     const { uploadRefusal } = await import("./precheck");
     expect(uploadRefusal({ ...base, size: 11e9 })).toEqual({ code: "file_too_large", params: { max_gb: 10, size_bytes: 11e9 } });

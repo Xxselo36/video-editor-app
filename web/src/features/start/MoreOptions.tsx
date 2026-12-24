@@ -18,6 +18,7 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { captionsOnlyRow, effectiveAspect, fillersRow, moreSummary, type SwitchRow } from "./choices";
 import type { TargetAspect } from "./defaults";
+import { noCaptionsText } from "@/features/captions-ui/noCaptions";
 import { languageName, spokenLanguages } from "./languages";
 import { useStartActions, useStartView } from "./pendingStart";
 import { isPortrait } from "./probe";
@@ -104,6 +105,8 @@ export function MoreOptions() {
   const summary = moreSummary(c, probe)
     .map((p) => (typeof p === "string" ? t(p) : languageName(p.language, lang)))
     .join(" · ");
+  // Thai, Arabic …: said where it is picked, not after the upload. ("Ohne Untertitel": nothing to miss.)
+  const noneFor = c.style.presetId === "none" ? null : noCaptionsText(c.language, t, lang);
   const spoken = useMemo(() => {
     const list = spokenLanguages(languages, lang);
     // A remembered language the list doesn't have (yet) is still offered.
@@ -227,6 +230,11 @@ export function MoreOptions() {
                 <span className={s.val}>
                   {c.language === "auto" ? t("app.start.languageAuto") : languageName(c.language, lang)}
                 </span>
+                {noneFor && (
+                  <span className={s.sub} role="status" data-testid="start-language-none">
+                    {noneFor}
+                  </span>
+                )}
               </span>
               <Icon icon={ChevronDown} size={16} />
               <select

@@ -107,10 +107,21 @@ def test_no_notice_no_last_day():
     assert cm.in_time(at("2027-11-30 10:00"), None)
 
 
-def test_in_time_until_midnight_in_germany():
+def test_in_time_until_the_day_is_over_west_of_germany_too():
+    """The account names the 29th without an hour, and somebody on Hawaii
+    has it eleven hours longer (backend/tests/test_days_elsewhere.py)."""
     last = date(2026, 12, 29)
-    assert cm.in_time(at("2026-12-29 23:59"), last)
-    assert not cm.in_time(at("2026-12-30 00:00"), last)
+    assert cm.in_time(at("2026-12-30 00:00"), last)
+    assert cm.in_time(at("2026-12-30 11:59"), last)
+    assert not cm.in_time(at("2026-12-30 12:00"), last)
+    assert cm.earliest_today(at("2026-12-30 11:59")) == last
+
+
+def test_a_first_day_begins_east_of_germany():
+    first = date(2027, 1, 19)
+    assert not cm.has_begun(at("2027-01-18 11:59"), first)
+    assert cm.has_begun(at("2027-01-18 12:00"), first)
+    assert cm.has_begun(at("2027-02-01 12:00"), first)
 
 
 @pytest.mark.parametrize("year,easter", [

@@ -24,7 +24,8 @@
  *   - a transient failure (network, stall, an abort the browser did,
  *     a 5xx) never ends the upload while the page lives: it waits for
  *     the connection and goes on from the missing parts (2026-10, iOS
- *     Safari in the background).
+ *     Safari in the background); only a file that is gone (deleted, its
+ *     drive pulled out: lib/fileGone) looks the same and ends it.
  * Retries and failures are reported to POST /uploads/telemetry (the
  * iOS hangs of Sept 2026 couldn't be diagnosed without a tethered Mac).
  *
@@ -37,6 +38,7 @@
  */
 import { ApiError, apiError, apiFetch } from "@/lib/api";
 import { CAPACITY_CODES } from "@/lib/errors";
+import { fileGoneError, fileIsGone } from "@/lib/fileGone";
 import { pictureOf, readVideoHeaderWithin, type VideoPicture } from "@/lib/mp4Header";
 import {
   discardResumable,
@@ -804,6 +806,16 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
       return urls.get(n)!;
     };
 
+    /** Ends the upload when the file itself can't be read any more, at
+     *  part `n` as anywhere (lib/fileGone). */
+    const stillThere = async (n: number, attempt: number) => {
+      const gone = await fileIsGone(file, (n - 1) * state.part_size, signal);
+      if (signal.aborted) throw abortError();
+      if (!gone) return;
+      telemetry(state.ticket, "part_failed", { part: n, attempt, kind: "file_gone" });
+      throw fileGoneError();
+    };
+
     const uploadPart = async (n: number): Promise<void> => {
       const a = (n - 1) * state.part_size;
       const len = partLength(n, state.part_size, size, total);
@@ -811,18 +823,16 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
       // Read once: digested (what a resume from a re-pick checks this
       // part against, lib/uploadResume partDigest) and sent as these very
       // bytes. Not readable here: the slice goes, without a digest (a
-      // resume sends it again).
+      // resume sends it again) — unless the file is gone.
       let body: Blob | ArrayBuffer = blob;
       let digest: PartDigest | null = null;
       if (state.fp) {
-        try {
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          if (bytes.length === len) {
-            digest = await partDigest(bytes, a, await moovTimes(file));
-            body = bytes.buffer;
-          }
-        } catch {
-          /* the slice */
+        const bytes = await blob.arrayBuffer().catch(() => null);
+        if (bytes?.byteLength === len) {
+          body = bytes;
+          digest = await partDigest(new Uint8Array(bytes), a, await moovTimes(file)).catch(() => null);
+        } else {
+          await stillThere(n, 0);
         }
       }
       const t0 = Date.now();
@@ -899,6 +909,10 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
         }
         if (final) throw new Error(UPLOAD_NETWORK_MSG);
         fails++;
+        // No answer, again, or none for a whole minute: the connection, or
+        // the file isn't there any more (a request that sends it fails the
+        // same way; WebKit's hangs).
+        if (res.kind === "stall" || (res.kind !== "http" && fails >= 2)) await stillThere(n, attempt);
         // No answer, again, on a URL signed a while ago: maybe it ran out
         // after all (a clock that jumped, a suspended answer): the next
         // try gets a new one.
@@ -1055,13 +1069,22 @@ export async function uploadSingle(opts: UploadOptions): Promise<UploadResult> {
     }
     armStall();
     xhr.send(file);
+  }).catch(async (e) => {
+    // (As above: maybe it wasn't the connection.)
+    if (!signal?.aborted && (await fileIsGone(file, 0, signal))) throw fileGoneError();
+    throw e;
   });
   return { storage_key: presign.storage_key };
 }
 
 /** What the pre-upload checks know of a video: its length (seconds) and
- *  picture (size and frame rate); null each when not known. */
-export type VideoMeta = { duration: number | null; picture: VideoPicture | null };
+ *  picture (size and frame rate); null each when not known. And how many
+ *  picture and sound tracks its header lists (none: it couldn't be read). */
+export type VideoMeta = {
+  duration: number | null;
+  picture: VideoPicture | null;
+  tracks?: { video: number; sound: number };
+};
 
 /** A video's length and picture before any upload: from the MP4 / MOV
  *  header (lib/mp4Header: a few small reads, also when the <video>
@@ -1072,8 +1095,9 @@ export type VideoMeta = { duration: number | null; picture: VideoPicture | null 
 export async function readVideoMeta(file: File, timeoutMs = 4000): Promise<VideoMeta> {
   const header = await readVideoHeaderWithin(file, timeoutMs);
   const picture = pictureOf(header);
-  if (header?.duration) return { duration: header.duration, picture };
-  return { duration: await readVideoDuration(file, timeoutMs), picture };
+  const tracks = header ? { tracks: { video: header.videoTracks, sound: header.soundTracks } } : {};
+  if (header?.duration) return { duration: header.duration, picture, ...tracks };
+  return { duration: await readVideoDuration(file, timeoutMs), picture, ...tracks };
 }
 
 /** Video length as the <video> element reads it from the file's metadata

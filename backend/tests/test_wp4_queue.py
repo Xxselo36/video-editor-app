@@ -1462,7 +1462,7 @@ def test_a_wait_begins_where_it_is_told_to(leader):
 
 def test_a_hold_stands_still_only_while_somebody_finds_out(leader, clock):
     """Groq's open time is over and an analysis has waited three hours. As
-    long as nobody could ask Groq, and for ten minutes after somebody did,
+    long as nobody could ask Groq, and for 20 minutes after somebody did,
     it isn't given up; then the hold goes on, answer or none (before: not
     until Groq had refused somebody again)."""
     leader._executors["ingest"] = types.SimpleNamespace(
@@ -1478,7 +1478,7 @@ def test_a_hold_stands_still_only_while_somebody_finds_out(leader, clock):
     assert leader.reap_once(force=True) == 0
     assert leader.dispatch_once()["ingest"] == 1
     assert ts().worker_claim(fresh, 1, "w", 24 * 3600)      # (it asks)
-    clock.forward(590)
+    clock.forward(1190)
     assert leader.reap_once(force=True) == 0
     clock.forward(20)
     assert leader.reap_once(force=True) == 1
@@ -1599,7 +1599,9 @@ def test_no_export_goes_to_a_modal_that_is_away(leader, client, monkeypatch,
     if fallback:
         assert leader.dispatch_once()["render"] == 3
         go.set()
-        return _settle(leader)
+        _settle(leader)
+        assert {j.status for j in store.list_all()} == {"done"}
+        return
     assert leader.dispatch_once()["render"] == 0
     assert ts().position(store.list_all()[0].id)[1] == "capacity"
     ts().update_breaker("modal", lambda b: taskq.Breaker(

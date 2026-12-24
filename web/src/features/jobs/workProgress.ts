@@ -44,6 +44,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { TFn } from "@/i18n";
 import { plural } from "@/lib/i18n/plural";
 import type { VideoPicture } from "@/lib/mp4Header";
+import { serverNow } from "@/lib/serverClock";
 import { analysisEta } from "./projects";
 
 // Row and Vorschau share what this page saw of each job (one store each,
@@ -210,7 +211,7 @@ export function _resetWork(): void {
 export function useWorkStart(id: string, startedAt: number | null, runs: boolean, now: number): number | null {
   const seen = useSyncExternalStore(running.subscribe, () => seenRunning(id), () => null);
   useEffect(() => {
-    if (runs && startedAt === null) noteRunning(id, Date.now());
+    if (runs && startedAt === null) noteRunning(id, serverNow());
   }, [id, runs, startedAt]);
   if (!runs) return null;
   return startedAt ?? seen ?? now;

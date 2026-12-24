@@ -47,11 +47,20 @@ export type Retry = {
   /** The start screen's choices, gone on without it (uploadManager
    *  StartOpts.lastUsed): remembered when its POST /jobs goes out. */
   lastUsed?: LastUsedPrefs;
+  /** The File can't be read any more ("file_gone"): nothing to try again
+   *  with. Kept for what it is known by (its fingerprint was read). */
+  gone?: boolean;
   /** Failed before "Let's go": its start holds the record's lock and the
    *  bytes (no other tab takes them on) until this is called — when it is
    *  tried again or given up (uploadControls). */
   release?: () => void;
 };
+
+/** Does the browser ask before it leaves a page that uploads (uploadManager)?
+ *  Not once the account is gone (features/settings/leaveAccount): its uploads
+ *  need a moment to stop, and whoever then stays is stuck. */
+export const unload = { asks: true };
+
 export const retries = new Map<string, Retry>();
 /** Cancel (UX12): the abort of each running upload of this page. */
 export const controllers = new Map<string, AbortController>();
@@ -67,6 +76,8 @@ export type LiveUpload = {
   starting?: boolean;
   /** Waiting for the connection: it continues by itself. */
   paused?: boolean;
+  /** Waiting for the file itself: it is still in the cloud. */
+  slowRead?: boolean;
   /** The bytes are stored (R2): POST /jobs waits for the gate, or went
    *  out (`starting`). */
   uploaded?: boolean;

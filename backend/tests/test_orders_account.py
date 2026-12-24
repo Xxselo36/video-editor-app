@@ -1,6 +1,7 @@
 """What an order means for the account around it (backend/orders.py): what
 /me and /billing/config say, new minutes, how long projects stay after a
-contract's end, exports after it, and deleting the account."""
+contract's end and exports after it. (Deleting it: test_account_deletion.py.)
+"""
 from __future__ import annotations
 
 import time
@@ -9,11 +10,10 @@ import pytest
 from fastapi import HTTPException
 
 from backend import (access, accounts, billing, contract_loop, contracts,
-                     main as M, orders, plan_change, prefs)
+                     main as M)
 from backend.auth import User
 from backend.jobs import store
-from conftest import add_sub
-from fakes import deliver, post_event
+from fakes import deliver
 
 DAY = 86400.0
 MON_0912 = 1_797_325_920.0      # Tue 15 December 2026, 10:12 in Germany
@@ -54,13 +54,14 @@ def test_a_customer(client, shop, add_contract, clock, me):
     assert got["legal_buttons"] is True and got["order"] is None
     assert got["plan"] == "pro"
     assert got["contract"] == {
-        "order_id": c["order_id"], "plan": "pro", "plan_name": "Pro",
+        "order_id": c["order_id"], "plan_order_id": c["order_id"],
+        "plan": "pro", "plan_name": "Pro",
         "amount": 2999, "currency": "EUR", "status": "active",
         "ordered_at": "2026-12-15T09:12:00Z",
         "active_at": "2026-12-15T09:12:00Z",
         "next_payment_at": "2027-01-15T09:12:00Z", "ends_at": None,
         "name": "Lena Beispiel", "email": "user.a@example.com",
-        "change": None,
+        "change": None, "changed": False, "withdrawal": None,
         "withdraw": [{"order_id": c["order_id"], "label": label,
                       "until": "2026-12-29"}],
         "documents": [{"order_id": c["order_id"], "label": label,
@@ -73,7 +74,7 @@ def test_a_customer(client, shop, add_contract, clock, me):
     # The day after the last one: nothing to withdraw any more.
     clock.set(MON_0912 + 14 * DAY)
     assert me()["contract"]["withdraw"][0]["until"] == "2026-12-29"
-    clock.forward(days=1)
+    clock.forward(days=1.2)
     assert me()["contract"]["withdraw"] == []
 
 
@@ -165,6 +166,77 @@ def test_a_smaller_plan_is_booked(shop, add_contract, add_order, clock, me):
     assert got["contract"]["withdraw"][0]["label"].startswith(
         "Wechsel zu CleoCuts Starter, bestellt am ")
     assert len(got["contract"]["documents"]) == 2
+
+
+@pytest.mark.parametrize("months,begins", [(0, False), (1, True)])
+def test_a_smaller_plan_that_never_begins(shop, add_contract, add_order,
+                                          clock, me, months, begins):
+    """Cancelled as well: a plan that would start when the contract is over
+    has no day to start on, however well its order is kept."""
+    c = add_contract("user_a", "pro", at=clock.now)
+    clock.forward(60)
+    o = add_order("user_a", "starter", kind="downgrade", from_plan="pro",
+                  subscription_id=c["subscription_id"], due=0)
+    contracts.order_move(o["id"], "open", "booked",
+                         effective_at=c["period_end"], notice_at=clock.now)
+    ends = accounts.add_months(c["period_end"], months)
+    accounts._tx(lambda conn: contracts.ending_tx(
+        conn, c["subscription_id"], ends))
+    got = me()["contract"]
+    assert (got["status"], got["change"]["order_id"]) == ("ending", o["id"])
+    assert got["change"]["starts_at"] == (
+        accounts.iso(c["period_end"]) if begins else None)
+    # Its own 14 days run all the same.
+    assert [w["order_id"] for w in got["withdraw"]] == [o["id"],
+                                                        c["order_id"]]
+    # Taken back in the portal: it starts after all.
+    contracts.contract_note(c["subscription_id"], ends_at=None)
+    assert me()["contract"]["change"]["starts_at"] == accounts.iso(
+        c["period_end"])
+
+
+@pytest.mark.parametrize("ways,plan_of", [
+    ([], 0), (["done"], 1), (["done", "withdrawn"], 1), (["withdrawn"], 0),
+    (["booked"], 0), (["open"], 0)])
+def test_the_order_of_the_plan_it_has(shop, add_contract, add_order, clock,
+                                      me, ways, plan_of):
+    """Which order the plan comes from: not one that waits, hasn't begun or
+    was withdrawn, though all of them are its contracts."""
+    c = add_contract("user_a", "pro", at=clock.now)
+    ids = [c["order_id"]]
+    for way in ways:
+        clock.forward(60)
+        o = add_order("user_a", "studio", kind="upgrade", from_plan="pro",
+                      subscription_id=c["subscription_id"])
+        ids.append(o["id"])
+        if way in ("done", "booked"):
+            contracts.order_move(o["id"], "open", way, paid_at=clock.now)
+        elif way == "withdrawn":
+            contracts.order_move(o["id"], "open", "closed", paid_at=clock.now,
+                                 end_reason="withdrawn")
+    assert me()["contract"]["plan_order_id"] == ids[plan_of]
+
+
+@pytest.mark.parametrize("way,changed", [
+    ("open", False), ("booked", False), ("taken back", False), ("paid", True),
+    ("done", True), ("withdrawn", True)])
+def test_whether_a_change_has_begun(shop, add_contract, add_order, clock, me,
+                                    way, changed):
+    """Withdrawing the whole contract ends it at once, unless its days
+    belong to two plans: the same rule as a withdrawal's (declarations)."""
+    c = add_contract("user_a", "pro", at=clock.now)
+    clock.forward(60)
+    o = add_order("user_a", "studio", kind="upgrade", from_plan="pro",
+                  subscription_id=c["subscription_id"])
+    if way in ("booked", "paid", "done"):
+        contracts.order_move(o["id"], "open", way)
+    elif way == "taken back":
+        contracts.order_move(o["id"], "open", "closed",
+                             end_reason="withdrawn")
+    elif way == "withdrawn":
+        contracts.order_move(o["id"], "open", "closed", active_at=clock.now,
+                             end_reason="withdrawn")
+    assert me()["contract"]["changed"] is changed
 
 
 def test_new_minutes_of_the_beta(client, shop, add_contract, fake_clerk,
@@ -367,137 +439,3 @@ def test_billing_off_checks_as_before(monkeypatch, auth_on, gate,
         raise AssertionError("asked for contracts while billing is off")
     monkeypatch.setattr(contracts, "orders_of", asked)
     assert not allowed("mine")
-
-
-# ── deleting an account ──────────────────────────────────────────────
-
-
-@pytest.fixture
-def delete(client, monkeypatch):
-    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "admin-token")
-    return lambda user="user_a": client.post(
-        "/admin/accounts/delete", headers=ADMIN,
-        json={"user_id": user, "confirm": True})
-
-
-def test_delete_a_customer(client, shop, api, click, delete, beta_add, clock,
-                           capsys):
-    """Nobody is charged any more, the data is gone, the proof of the
-    contract stays, and Stripe's last word doesn't bring it back."""
-    click(email="lena@example.com")
-    api.pay()
-    deliver(client, api)
-    [sub_id] = api.subs
-    beta_add("lena@example.com", activated_at=clock.now, user_id="user_a")
-    prefs.put("user_a", {"remove_fillers": True})
-    contracts.credit_add("user_a", 60, period="now", reason="x",
-                         created_by="svc")
-    accounts.charge("j1", "user_a", 60, enforce=False)
-    job, kept = project(), project("user_b")
-    r = delete()
-    assert r.status_code == 200, r.text
-    assert r.json() == {"done": True, "subscriptions": 1, "projects": 1,
-                        "uploads": 0, "running": 0}
-    assert api.subs[sub_id]["status"] == "canceled"
-    assert store.get(job) is None and store.get(kept) is not None
-    assert accounts.get_user("user_a") is None
-    assert accounts.get_usage("j1") is None and prefs.get("user_a") is None
-    assert contracts.credits_of("user_a") == []
-    assert accounts.beta_get("lena@example.com")["user_id"] is None
-    [o] = contracts.orders_of("user_a")
-    assert contracts.document_get(o["pdf_sha256"])
-    [c] = contracts.contracts_of("user_a")
-    assert c["end_reason"] == "account_deleted"
-    # The webhook about the end, a reconcile, a repeated event.
-    events = list(api.events)
-    assert events
-    deliver(client, api, twice=True)
-    billing.reconcile()
-    contract_loop.run_once()
-    assert accounts.get_user("user_a") is None
-    assert delete().status_code == 404          # already gone
-    assert "lena@example.com" not in capsys.readouterr().out
-
-
-def test_nothing_is_deleted_while_stripe_is_out(client, shop, api, delete,
-                                                add_contract):
-    c = add_contract("user_a", "pro")
-    job = project()
-    api.down = True
-    r = delete()
-    assert (r.status_code, r.json()["code"]) == (502, "bad_gateway")
-    assert accounts.get_user("user_a") and store.get(job)
-    assert contracts.contract_get(c["subscription_id"])["ended_at"] is None
-    api.down = False
-    assert delete().json()["done"] is True
-
-
-def test_delete_with_an_order_nobody_paid(client, shop, api, click, delete):
-    click()
-    assert delete().json() == {"done": True, "subscriptions": 0,
-                               "projects": 0, "uploads": 0, "running": 0}
-    with pytest.raises(AssertionError, match="nobody can pay"):
-        api.pay()
-    deliver(client, api)
-    assert accounts.get_user("user_a") is None
-
-
-def test_delete_while_somebody_pays(client, shop, api, click, delete):
-    """The order can't be ended any more: it was paid in that second. The
-    subscription it made ends with the account."""
-    click()
-    api.before("/expire", api.pay)
-    assert delete().json()["subscriptions"] == 1
-    assert [s["status"] for s in api.subs.values()] == ["canceled"]
-    deliver(client, api)
-    assert accounts.get_user("user_a") is None
-
-
-def test_a_payment_that_comes_after_the_deletion(client, shop, api, click,
-                                                 delete):
-    click()
-    [o] = contracts.orders_of("user_a")
-    contracts.order_move(o["id"], "open", "closed", end_reason="cancelled",
-                         next_at=time.time())
-    api.pay()
-    accounts.delete_user("user_a")
-    deliver(client, api)
-    assert accounts.get_user("user_a") is None
-    assert [s["status"] for s in api.subs.values()] == ["canceled"]
-    assert [r["amount"] for r in contracts.refunds_of(o["id"])] == [2999]
-
-
-def test_delete_with_a_change_that_waits_for_the_bank(
-        client, shop, add_contract, add_order, delete, monkeypatch):
-    c = add_contract("user_a", "pro")
-    o = add_order("user_a", "studio", kind="upgrade",
-                  subscription_id=c["subscription_id"])
-    asked = []
-    monkeypatch.setattr(plan_change, "shut",
-                        lambda order: asked.append(order["state"]) or True)
-    assert delete().json()["done"] is True
-    assert asked == ["closed"]
-    assert contracts.order_get(o["id"])["end_reason"] == "cancelled"
-
-
-def test_a_project_cleo_works_on_waits(client, shop, delete, add_contract):
-    add_contract("user_a", "pro")
-    busy, idle = project(status="processing"), project()
-    got = delete().json()
-    assert (got["done"], got["running"], got["projects"]) == (False, 1, 1)
-    assert accounts.get_user("user_a") is not None
-    assert store.get(idle) is None and store.get(busy) is not None
-    assert contracts.contract_of("user_a") is None      # but nobody pays
-    store.update(busy, status="done")
-    assert delete().json()["done"] is True
-    assert accounts.get_user("user_a") is None
-
-
-def test_a_new_account_from_stripe_is_still_made(client, shop, api):
-    """Only somebody who ordered and has no row was deleted: the first we
-    hear of any other may be Stripe's event."""
-    api.sub("sub_new", user="user_new")
-    assert post_event(client, "customer.subscription.created",
-                      api.subs["sub_new"]).status_code == 200
-    assert accounts.get_user("user_new") is not None
-    assert add_sub("sub_x", user_id="user_x")

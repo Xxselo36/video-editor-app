@@ -1,12 +1,14 @@
 """Minutes and exports the owner gives back (CHANGE; texts-rules.md 7, no. 2
 and 5): after an outage, or for a finished video with a fault of ours.
 
-    POST /admin/credits/minutes   {user_id, minutes, period, reason}
-    POST /admin/credits/export    {job_id}
+    POST /admin/credits/minutes   {user_id, minutes, period, reason, token?}
+    POST /admin/credits/export    {job_id, token?}
 
 Minutes add to the plan's month (accounts.charge and minutes_summary count
 them); they aren't money, and nothing is taken back with them. An export
-adds to those of one video (exports.exports_allowed).
+adds to those of one video (exports.exports_allowed). The dashboard's forms
+have a token each (orders.page_token): when an answer got lost and the
+button is pressed again, nothing is given twice.
 """
 from __future__ import annotations
 
@@ -16,10 +18,10 @@ from typing import Any
 from fastapi import Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
-from backend import accounts, contract_deps, contracts, exports
+from backend import accounts, contract_deps, contracts, exports, orders
 from backend.admin_api import require_owner
 from backend.auth import User
-from backend.jobs import store
+from backend.jobs import Job, store
 
 router = contract_deps.router()
 
@@ -48,18 +50,22 @@ async def credit_minutes(request: Request, who: User = Depends(require_owner)
         raise contract_deps.bad_field("period")
     reason = contract_deps.text_field(body, "reason", limit=MAX_REASON)
     return await run_in_threadpool(_give, user_id, float(minutes), period,
-                                   reason, who.id)
+                                   reason, who.id, _token(body))
 
 
-def _give(user_id: str, minutes: float, period: str, reason: str, by: str
-          ) -> dict[str, Any]:
+def _token(body: dict[str, Any]) -> str | None:
+    return None if body.get("token") is None else orders.page_token(body)
+
+
+def _give(user_id: str, minutes: float, period: str, reason: str, by: str,
+          token: str | None) -> dict[str, Any]:
     if accounts.get_user(user_id) is None:
         raise contract_deps.refuse(404, "not_found")
     ent = accounts.entitlement(user_id)
     if ent is None or not ent.plan:
         raise contract_deps.refuse(409, "no_contract")
     contracts.credit_add(user_id, minutes * 60, period=period, reason=reason,
-                         created_by=by)
+                         created_by=by, token=token)
     return {"credits": [{
         "id": c["id"], "minutes": round(c["seconds"] / 60, 1),
         "period": c["period"], "reason": c["reason"],
@@ -76,13 +82,17 @@ async def credit_export(request: Request, who: User = Depends(require_owner)
     had MAX_EXTRA back."""
     body = await contract_deps.json_body(request)
     job_id = contract_deps.text_field(body, "job_id", limit=100)
-    return await run_in_threadpool(_one_export_more, job_id)
+    return await run_in_threadpool(_one_export_more, job_id, _token(body))
 
 
-def _one_export_more(job_id: str) -> dict[str, Any]:
-    done = store.modify(job_id, lambda job: (
-        {"exports_extra": int(job.exports_extra or 0) + 1}
-        if int(job.exports_extra or 0) < MAX_EXTRA else None))
+def _one_export_more(job_id: str, token: str | None) -> dict[str, Any]:
+    def more(job: Job) -> dict[str, Any] | None:
+        extra = int(job.exports_extra or 0)
+        if token is not None and job.exports_extra_token == token:
+            return {}
+        return {"exports_extra": extra + 1, "exports_extra_token": token
+                } if extra < MAX_EXTRA else None
+    done = store.modify(job_id, more)
     job = store.get(job_id)
     if job is None:
         raise contract_deps.refuse(404, "not_found")

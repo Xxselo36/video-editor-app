@@ -92,7 +92,7 @@ def test_notice_says_what_each_served_font_is_and_how_it_was_changed(build):
         block = blocks[f.id]
         assert f"Licence: {f.spdx}, {f.license_file}" in block
         assert "Copyright: Copyright" in block
-        assert "Modified: subset to latin" in block
+        assert f"Modified: subset to {'signs, letters' if f.last else 'latin'}" in block
     assert "Modified: subset to latin; version string marked" in blocks["luckiest-guy-400"]
     assert "renamed from Playfair Display (a Reserved Font Name of its licence) to CC Elegant Serif" \
         in blocks["elegant-serif-800i"]
@@ -108,6 +108,11 @@ def test_notice_says_what_each_served_font_is_and_how_it_was_changed(build):
     for fid in ("pacifico-400", "gloria-hallelujah-400", "courier-prime-700", "jersey-10-400"):
         assert blocks[fid].rstrip().endswith("Modified: subset to latin, cyrillic, vietnamese" if fid == "pacifico-400"
                                              else "Modified: subset to latin"), fid
+    # the last resort: Inter Display Bold once more, its other characters
+    last = blocks["last-resort-700"]
+    assert last.startswith("last-resort-700: last-resort-700.signs.woff2, last-resort-700.letters.woff2")
+    assert "Font: Inter Display Bold, from Inter (" in last and "Licence: OFL-1.1, Inter-OFL.txt" in last
+    assert "layout features other than ccmp, locl, kern, mark, mkmk removed" in last
     for fid in build.DEFERRED:
         assert "subset per caption job" in blocks[fid]
     lucky = TTFont(served / "luckiest-guy-400.latin.woff2")
@@ -330,6 +335,8 @@ def test_vietnamese_subsets_only_where_every_letter_is(build):
     assert extra == set(range(0x1A0, 0x1A2)) | set(range(0x1AF, 0x1B1)) | set(range(0x1EA0, 0x1EFA))
     have = set()
     for f in build.FONTS:
+        if f.last:      # its Vietnamese letters are in "letters"
+            continue
         cmap = TTFont(ASSETS / f.file).getBestCmap()
         sub = manifest["fonts"][f.id]["subsets"].get("vietnamese")
         assert (sub is not None) == (vi <= set(cmap)), f.id
@@ -345,6 +352,45 @@ def test_vietnamese_subsets_only_where_every_letter_is(build):
     assert have == {"montserrat-900", "montserrat-800", "montserrat-300", "bangers-400", "inter-display-700",
                     "anton-400", "elegant-serif-800i", "oswald-700", "baloo-2-800", "native-sans-700",
                     "pacifico-400", "fraunces-900s", "vt323-400"}
+
+
+# What captions are known to need of it: signs and letters that no style's
+# font has (measured in all 37 styles), and the alphabets drawn in it.
+LAST_SIGNS = "₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹⁻≥≤≈≠√∞∑⅓⅔⅛→←⇒−×€₿₹₽₺№′″"
+LAST_LETTERS = ("πµμΩΔẞ" "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρσςτυφχψωάέήίόύώΐΰϊϋΆΈΉΊΌΎΏἀῆᾳ"
+                "Əəğış" "ẸẹỌọṢṣńǹ" "ƐɛƆɔŋŊ" "ƁɓƊɗƘƙƳƴ" "ӘәҒғҚқҢңӨөҰұҮүҺһІі" "ҶҷӢӣӮӯҲҳ" "ҖҗҘҙҠҡҪҫ")
+
+
+def test_the_last_resort_has_what_the_others_lack(build):
+    """Its two served files hold every sign and letter captions are known to
+    need, and nothing the captions leave out on purpose (an emoji or dingbat
+    the style lacks: fonts.ts stripUndrawable)."""
+    import unicodedata
+
+    font, = [f for f in build.FONTS if f.last]
+    served = {}
+    for name in ("signs", "letters"):
+        path = REPO / "web/public/fonts/captions" / f"{font.id}.{name}.woff2"
+        served[name] = set(TTFont(path).getBestCmap())
+    assert {c for c in LAST_SIGNS if ord(c) not in served["signs"]} <= {"№"}    # category So
+    assert {c for c in LAST_LETTERS if ord(c) not in served["letters"]} == set()
+    # a word in it is one run: punctuation and figures are with the letters
+    assert {ord(c) for c in " .,!?0123456789%€„“'-"} <= served["letters"]
+    extra = [chr(cp) for cp in served["signs"] | served["letters"]
+             if unicodedata.category(chr(cp)) == "So" and not build.in_ranges(cp, build.COMMON_RANGES)]
+    assert extra == []
+
+
+def test_the_last_resorts_tables_stay_out_of_every_other_font(build):
+    """Two entries of one file: the ids, files and tables are apart, so a
+    caption that needs no sign downloads neither."""
+    twice = [f for f in build.FONTS if f.file == "InterDisplay-Bold.ttf"]
+    assert [f.id for f in twice] == ["inter-display-700", "last-resort-700"]
+    # --fetch writes the file once: both entries describe the same instance
+    assert len({(f.source, f.license_file, tuple(sorted(f.instance.items())), f.names) for f in twice}) == 1
+    assert [f.id for f in build.FONTS if f.last] == ["last-resort-700"]
+    metrics = REPO / "web/src/lib/captions/face-metrics"
+    assert "last-resort" not in (metrics / "inter-display-700.json").read_text()
 
 
 def test_ink_table_bounds_devanagari():

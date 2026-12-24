@@ -27,14 +27,14 @@ const video = (o: Partial<Extract<TrackSpec, { kind: "video" }>> & { seconds?: n
 describe("readVideoHeader", () => {
   it("reads an iPhone export (ftyp, moov, wide, mdat): length, the upright picture, 30 fps", async () => {
     const h = await read(headerMovie());
-    expect(h).toEqual({ duration: 12.5, width: 1080, height: 1920, rotation: 90, fps: 30, videoTracks: 1 });
+    expect(h).toEqual({ duration: 12.5, width: 1080, height: 1920, rotation: 90, fps: 30, videoTracks: 1, soundTracks: 1 });
   });
 
   it("finds moov at the end, behind a 64-bit mdat (camera files)", async () => {
     const bytes = headerMovie({ moovAtEnd: true, media: 50_000 });
     // (The mdat really is a largesize box.)
     expect(new DataView(bytes.buffer, bytes.byteOffset).getUint32(20)).toBe(1);
-    expect(await read(bytes)).toEqual({ duration: 12.5, width: 1080, height: 1920, rotation: 90, fps: 30, videoTracks: 1 });
+    expect(await read(bytes)).toEqual({ duration: 12.5, width: 1080, height: 1920, rotation: 90, fps: 30, videoTracks: 1, soundTracks: 1 });
   });
 
   it("a 12 GB file with moov at its end: a few small reads at the start and at moov, none in between", async () => {
@@ -128,7 +128,14 @@ describe("readVideoHeader", () => {
       rotation: 0,
       fps: null,
       videoTracks: 0,
+      soundTracks: 1,
     });
+  });
+
+  it("a video without sound (a time-lapse, a drone's clip): no sound track", async () => {
+    expect(await read(headerMovie({ tracks: [video()] }))).toMatchObject({ videoTracks: 1, soundTracks: 0 });
+    // Two microphones, two languages: counted, not more.
+    expect(await read(headerMovie({ tracks: [video(), { kind: "sound" }, { kind: "sound" }] }))).toMatchObject({ videoTracks: 1, soundTracks: 2 });
   });
 
   it("no length when mvhd has none (0, or all ones: unknown)", async () => {
@@ -196,7 +203,7 @@ describe("rotationOf / pictureOf", () => {
   });
 
   it("a picture only with size and rate; the rate to 3 decimals", () => {
-    const h = { duration: 10, width: 1080, height: 1920, rotation: 90 as const, fps: 30000 / 1001, videoTracks: 1 };
+    const h = { duration: 10, width: 1080, height: 1920, rotation: 90 as const, fps: 30000 / 1001, videoTracks: 1, soundTracks: 1 };
     expect(pictureOf(h)).toEqual({ width: 1080, height: 1920, fps: 29.97 });
     expect(pictureOf({ ...h, fps: null })).toBeNull();
     expect(pictureOf({ ...h, width: null })).toBeNull();

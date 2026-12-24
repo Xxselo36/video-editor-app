@@ -988,7 +988,8 @@ test("not a video, or an empty file: refused on New video before a byte goes up,
 
 test("the server refuses the video itself (no sound track): Choose another video on the strip gives it up and opens the chooser @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
-  await chooseFile(page, { name: "stumm.mp4", mimeType: "video/mp4", buffer: await stub.media("silent.mp4") });
+  // (A WebM: the page can't look into it, so only the server finds out.)
+  await chooseFile(page, { name: "stumm.webm", mimeType: "video/webm", buffer: await stub.media("silent.webm") });
   await startGo(page);
   const failed = page.getByTestId("start-upload-failed");
   await expect(failed).toContainText("This video has no sound track", { timeout: 30_000 });
@@ -1010,11 +1011,11 @@ test("the server refuses the video itself (no sound track): Choose another video
 
 test("a video the server refused, on Projects: Choose another video and Remove, no Try again; the pick goes on on New video @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
-  await chooseFile(page, { name: "stumm.mp4", mimeType: "video/mp4", buffer: await stub.media("silent.mp4") });
+  await chooseFile(page, { name: "stumm.webm", mimeType: "video/webm", buffer: await stub.media("silent.webm") });
   await startGo(page);
   await expect(page.getByTestId("start-upload-failed")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("link", { name: "Projects", exact: true }).click();
-  const tile = jobCard(page, "stumm.mp4");
+  const tile = jobCard(page, "stumm.webm");
   await expect(tile).toHaveAttribute("data-state", "upload_failed");
   await expect(tile.getByTestId("job-card-status")).toContainText("This video has no sound track");
   await expect(tile.getByTestId("job-card-retry")).toHaveCount(0);
@@ -1033,8 +1034,10 @@ test("a video the server refused, on Projects: Choose another video and Remove, 
   await expect.poll(async () => (await storedJobs(page)).map((j) => j.filename)).toEqual(["mit-ton.mp4"]);
 });
 
-test("a full beta day (503 beta_full_today): said so, and Try again stays, on the strip and on Projects @editor-v2", async ({ page, stub }) => {
+test("a full beta (503 beta_full_today): said so with the time it goes again, and Try again stays, on the strip and on Projects @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
+  // (The server counts 24 hours, not the day: here it is this time tomorrow.)
+  const until = new Date(Math.ceil((Date.now() + 86_400_000) / 60_000) * 60_000);
   const posts: string[] = [];
   await page.route(`${API}/jobs`, (r) => {
     if (r.request().method() !== "POST") return r.fallback();
@@ -1042,13 +1045,17 @@ test("a full beta day (503 beta_full_today): said so, and Try again stays, on th
     return r.fulfill({
       status: 503,
       contentType: "application/json",
-      body: JSON.stringify({ detail: "beta_full_today", code: "beta_full_today", params: {} }),
+      body: JSON.stringify({ detail: "beta_full_today", code: "beta_full_today", params: { resets_at: until.toISOString() } }),
     });
   });
   await chooseFile(page, { name: "morgen.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
   await startGo(page);
   const failed = page.getByTestId("start-upload-failed");
-  const text = "The beta is full for today. Please try again tomorrow.";
+  const time = await page.evaluate(
+    (ms) => new Intl.DateTimeFormat("en", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(ms),
+    until.getTime(),
+  );
+  const text = `The beta is full right now. Please try again after ${time}.`;
   await expect(failed).toContainText(text, { timeout: 30_000 });
   // An answer, not a hiccup: asked once, not again and again.
   expect(posts).toHaveLength(1);

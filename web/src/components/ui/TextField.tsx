@@ -1,14 +1,23 @@
 import { useId, type ComponentPropsWithRef, type ReactNode } from "react";
-import { CircleAlert } from "lucide-react";
 import { cx } from "./cx";
-import { Icon } from "./Icon";
+import { described, FIELD_LABEL, fieldFrame } from "./field";
+import { FieldError } from "./FieldError";
+
+/** A day: Safari centres it, and would give it the look of a button. Chrome's
+ *  has a button of its own for the calendar: the ring stays while that has
+ *  the focus. */
+const DAY = cx(
+  "appearance-none text-left leading-[calc(var(--field-height,2.75rem)-2px)]",
+  "focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-[var(--brand-hover)]",
+  "[&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:text-left",
+);
 
 /**
  * A one-line input with its label above it, and below it what is wrong
  * (`error`, an alert) and a `hint`; a screen reader reads both with the
- * input. 44 px tall, its text 16 px (an iPhone zooms the page into smaller
- * ones), its edge 3:1 against a card. `action` is a control in the input's
- * row (the form's button): it goes under the input where both don't fit.
+ * input. What it has in common with the other fields: ./field. `action` is a
+ * control in the input's row (the form's button): it goes under the input
+ * where both don't fit.
  *
  * Every other prop is the input's, `ref` included. Prefer `defaultValue`
  * and reading the form over `value`: React mirrors `value` into the page's
@@ -32,36 +41,31 @@ export function TextField({
 }) {
   const own = useId();
   const field = id ?? own;
-  const hintId = `${field}-hint`;
-  const errorId = `${field}-error`;
-  const wrong = Boolean(error);
   return (
     <div className={className}>
-      <label htmlFor={field} className="block text-[13px]/[1.35] font-semibold text-[var(--text-strong)]">
+      <label htmlFor={field} className={FIELD_LABEL}>
         {label}
       </label>
       <div className="mt-2 flex flex-wrap gap-2">
         <input
           id={field}
-          aria-invalid={wrong || undefined}
-          aria-describedby={cx(wrong && errorId, hint ? hintId : null) || undefined}
+          {...described(field, error, hint)}
           className={cx(
-            "h-11 min-w-0 grow-[999] basis-44 rounded-xl border bg-[var(--surface-0)] px-3.5 text-base text-[var(--text-strong)] placeholder:text-[var(--text-muted)]",
-            "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand-hover)] disabled:opacity-60",
-            wrong ? "border-[var(--danger)]" : "border-[color-mix(in_srgb,var(--border-strong)_60%,var(--text-faint))]",
+            fieldFrame(Boolean(error)),
+            "h-[var(--field-height,2.75rem)] min-w-0 grow-[999] basis-44 px-3.5 text-base placeholder:text-[var(--text-muted)]",
+            input.type === "date" && DAY,
           )}
           {...input}
         />
         {action && <div className="grow *:w-full">{action}</div>}
       </div>
-      {wrong && (
-        <p id={errorId} role="alert" className="mt-2 flex gap-1.5 text-[13px]/[1.45] font-medium text-[var(--danger)]">
-          <Icon icon={CircleAlert} size={15} className="mt-0.5" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
-        </p>
+      {error && (
+        <FieldError id={`${field}-error`} role="alert" className="mt-2">
+          {error}
+        </FieldError>
       )}
       {hint && (
-        <p id={hintId} className="mt-2 text-[13px]/[1.45] text-pretty text-[var(--text-muted)]">
+        <p id={`${field}-hint`} className="mt-2 text-[13px]/[1.45] text-pretty text-[var(--text-muted)]">
           {hint}
         </p>
       )}

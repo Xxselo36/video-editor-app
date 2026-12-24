@@ -1168,6 +1168,55 @@ def _normalize_vf(scale_filter: str, is_hdr: bool, to_tv: str) -> str:
     return f"{scale_filter},{to_tv}"
 
 
+# How much of the length in an upload's header has to be missing from its
+# video before we say so: rounded headers, a held last frame and a sound
+# track that ends a little earlier stay below.
+_MISSING_END_S = 2.0
+_MISSING_END_SHARE = 0.05
+
+
+def end_is_missing(header_s: float, made_s: float,
+                   max_seconds: float | None = None) -> bool:
+    """Does the upload hold clearly less video than its header promises? A
+    film copied only in part, with the header at its start, reads like a
+    whole one: ffmpeg stops at the last frame there is, without an error.
+    `made_s`: the normalized file's length; `max_seconds`: where we cut it
+    ourselves (_max_seconds in analyze_only). False when a length is
+    unknown (0)."""
+    if header_s <= 0 or made_s <= 0:
+        return False
+    expected = min(header_s, max_seconds) if max_seconds else header_s
+    return expected - made_s > max(_MISSING_END_S, _MISSING_END_SHARE * expected)
+
+
+def _promised_seconds(path: str) -> float:
+    """The length an upload's header gives (0: none). Matroska's counts
+    from 0 to the last moment, also for a film that starts later (a part
+    of a longer recording): its start is taken off."""
+    r = subprocess.run(
+        [get_ffprobe_path(), "-v", "error", "-show_entries",
+         "format=format_name,start_time,duration", "-of", "json", path],
+        capture_output=True, text=True, timeout=30)
+    try:
+        fmt = json.loads(r.stdout or "{}").get("format") or {}
+        seconds = float(fmt.get("duration") or 0)
+        if "matroska" in str(fmt.get("format_name")):
+            seconds -= max(0.0, float(fmt.get("start_time") or 0))
+        return seconds
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def _ends_early(input_path: str, normalized_path: str,
+                max_seconds: float | None) -> bool:
+    """end_is_missing of the two files; a note never fails an analysis."""
+    try:
+        return end_is_missing(_promised_seconds(input_path),
+                              _media_duration(normalized_path), max_seconds)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _expected_seconds(input_path: str, max_seconds: float | None
                       ) -> float | None:
     """How long the normalize's output will be: the upload's header
@@ -2662,6 +2711,11 @@ def analyze_only(
         proxy_path=None if smartcam else proxy_path,
         cfr_rate=cfr_rate, streams=streams, progress=_normalize_progress,
     )
+    warnings = list(audio_precheck.get("warnings", []))
+    if _ends_early(input_path, normalized_path, max_seconds):
+        warnings.append("video_incomplete")
+        print("[normalize] the upload ends before its header says: copied "
+              "only in part", flush=True)
     if not smartcam and not has_proxy:
         _make_proxy(normalized_path, proxy_path)
 
@@ -2904,7 +2958,7 @@ def analyze_only(
         "scene_events": getattr(result, "scene_events", None) or [],
         "cut_suggestions": cut_suggestions_of(
             getattr(result, "cut_suggestions", None), segments, duration),
-        "audio_warnings": audio_precheck.get("warnings", []),
+        "audio_warnings": warnings,
         "audio_levels": {
             "mean_db": audio_precheck.get("mean_db"),
             "max_db": audio_precheck.get("max_db"),
@@ -4993,6 +5047,13 @@ def _try_modal_render_r2(
                 # key, and Modal did nothing wrong: no retry, no alert.
                 print(f"[modal] render_r2 for job {job_id} r{gen}: the "
                       "mezz is gone (project deleted?) — not retried",
+                      flush=True)
+                raise
+            if errors.render_error_code(e) == "caption_characters":
+                # A word no caption font can draw: the next container has
+                # the same fonts, and Modal did nothing wrong.
+                print(f"[modal] render_r2 for job {job_id} r{gen}: a "
+                      "character no caption font has — not retried",
                       flush=True)
                 raise
             last_exc = e

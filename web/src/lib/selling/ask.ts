@@ -49,6 +49,11 @@ export class Refusal extends ApiError {
 /** Any error of these calls has a code; this asks for one. */
 export const refusedWith = (e: unknown, code: string): e is Refusal => e instanceof Refusal && e.code === code;
 
+/** Did it go through? Nobody knows: there was no answer, or none in which the
+ *  server decided anything. (For what is left once the codes that say it are
+ *  dealt with.) */
+export const outcomeUnknown = (e: unknown): boolean => !(e instanceof Refusal) || e.status === 0 || e.status >= 500;
+
 /** What went wrong here, not at the server. */
 export const ownRefusal = (code: "connection_lost" | "file_mismatch") => new Refusal(new ApiError(0, code));
 

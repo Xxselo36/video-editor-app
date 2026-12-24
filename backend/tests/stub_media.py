@@ -465,6 +465,10 @@ REFUSED_MEDIA: dict[str, list[str]] = {
     # A screen recording without a mic: no sound track → 400 no_audio.
     "silent.mp4": ["-f", "lavfi", "-i", "testsrc=size=160x90:rate=10:duration=6",
                    "-c:v", "libx264", "-pix_fmt", "yuv420p"],
+    # The same as WebM, whose header the page doesn't read: only the server
+    # finds out.
+    "silent.webm": ["-f", "lavfi", "-i", "testsrc=size=160x90:rate=10:duration=6",
+                    "-c:v", "libvpx", "-deadline", "realtime"],
     # Under the 3-second minimum → 400 video_too_short.
     "short.mp4": ["-f", "lavfi", "-i", "testsrc=size=160x90:rate=10:duration=1.5",
                   "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",

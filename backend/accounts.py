@@ -71,9 +71,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from backend import db, identity, jobs
+from backend import db, gone_accounts, identity, jobs
 from backend.db import ts
-from backend.identity import normalize_email
+from backend.identity import as_typed, normalize_email
 
 # Minutes of video per billing period (one calendar month). Override per
 # plan with e.g. CLEO_PLAN_MINUTES_PRO=400. Retention per plan stays in
@@ -872,6 +872,24 @@ def _identity_changed() -> None:
         _identity_stamp += 1
 
 
+class AccountGone(Exception):
+    """The account's deletion has begun (backend/gone_accounts.py): its row
+    isn't made anew. To a request 401 account_deleted (backend/main.py)."""
+
+
+def _new_user_tx(conn: Any, user_id: str, now: float, **fields: Any) -> None:
+    """The one place an account's row is made. AccountGone when it is being
+    deleted or was: a token may outlive the sign-in, and events of Stripe's
+    come late. (Its callers hold the account's lock, as gone_accounts.begin
+    does.)"""
+    if gone_accounts.in_tx(conn, user_id) is not None:
+        raise AccountGone
+    row = {"id": user_id, **fields, "created_at": ts(now),
+           "updated_at": ts(now)}
+    conn.execute(f"INSERT INTO users ({', '.join(row)}) VALUES "
+                 f"({', '.join('?' for _ in row)})", tuple(row.values()))
+
+
 def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
     """Create the user row on first sight; fill in / update the email.
     A changed address drops the cached verification (email_verified,
@@ -884,9 +902,7 @@ def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
         row = conn.execute("SELECT * FROM users WHERE id = ?",
                            (user_id,)).fetchone()
         if row is None:
-            conn.execute(
-                "INSERT INTO users (id, email, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?)", (user_id, email, ts(now), ts(now)))
+            _new_user_tx(conn, user_id, now, email=email)
         elif email and row["email"] != email:
             conn.execute("UPDATE users SET email = ?, email_verified = NULL, "
                          "email_checked_at = NULL, updated_at = ? "
@@ -902,14 +918,16 @@ def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
 
 def delete_user(user_id: str) -> None:
     """An account's own rows go: its minutes, credits, the link from its
-    beta address and the account itself (the caller, backend/orders.py
-    delete_account, says what goes before and what stays)."""
+    beta address and the account itself (the caller, backend/
+    account_deletion.py, says what goes before and what stays)."""
     def _do(conn: Any) -> None:
         conn.execute("DELETE FROM usage WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM minute_credits WHERE user_id = ?",
                      (user_id,))
         conn.execute("UPDATE beta_emails SET user_id = NULL WHERE "
                      "user_id = ?", (user_id,))
+        conn.execute("DELETE FROM meta WHERE key = ?",
+                     (f"checkout_at:{user_id}",))
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     _tx(_do, lock_key=f"user:{user_id}")
     _identity_changed()
@@ -922,6 +940,18 @@ def _user_row(row: Any) -> dict[str, Any]:
     if d.get("email_verified") is not None:
         d["email_verified"] = bool(d["email_verified"])
     return d
+
+
+def is_going(user_id: str, conn: Any = None) -> bool:
+    """Is there no such account any more, or its deletion under way?
+    `conn`: asked in the caller's transaction; with the account's lock it
+    stays so until that is through."""
+    if conn is None:
+        return (get_user(user_id) is None
+                or gone_accounts.get(user_id) is not None)
+    return (conn.execute("SELECT 1 FROM users WHERE id = ?",
+                         (user_id,)).fetchone() is None
+            or gone_accounts.in_tx(conn, user_id) is not None)
 
 
 def get_user(user_id: str) -> dict[str, Any] | None:
@@ -955,11 +985,9 @@ def set_identity(user_id: str, email: str | None, verified: bool,
         row = conn.execute("SELECT email, email_verified FROM users "
                            "WHERE id = ?", (user_id,)).fetchone()
         if row is None:
-            conn.execute(
-                "INSERT INTO users (id, email, email_verified, "
-                "email_checked_at, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (user_id, email, bool(verified), ts(now), ts(now), ts(now)))
+            _new_user_tx(conn, user_id, now, email=email,
+                         email_verified=bool(verified),
+                         email_checked_at=ts(now))
             changed.append(True)
         else:
             if (row["email"] != email or row["email_verified"] is None
@@ -993,10 +1021,7 @@ def touch_last_seen(user_id: str, now: float | None = None) -> bool:
         row = conn.execute("SELECT last_seen_at FROM users WHERE id = ?",
                            (user_id,)).fetchone()
         if row is None:
-            conn.execute(
-                "INSERT INTO users (id, created_at, updated_at, "
-                "last_seen_at) VALUES (?, ?, ?, ?)",
-                (user_id, ts(now), ts(now), ts(now)))
+            _new_user_tx(conn, user_id, now, last_seen_at=ts(now))
             return True
         if not due(row["last_seen_at"]):
             return False
@@ -1119,17 +1144,20 @@ def get_subscription(sub_id: str) -> dict[str, Any] | None:
     return dict(rows[0]) if rows else None
 
 
-def subscriptions_for(user_id: str) -> list[dict[str, Any]]:
+def subscriptions_for(user_id: str, conn: Any = None
+                      ) -> list[dict[str, Any]]:
     """Newest first by when the provider created them. Not by
     `updated_at` or `ls_updated_at`: those are bumped by every re-sync
     (with Stripe ls_updated_at is the API read time), so the order (and
-    the subscription GET /me shows) would flip with each refresh."""
+    the subscription GET /me shows) would flip with each refresh.
+    `conn`: read in this transaction."""
+    sql = f"SELECT * FROM subscriptions WHERE user_id = ? {_SUBS_ORDER}"
+    if conn is not None:
+        return [dict(r) for r in conn.execute(sql, (user_id,)).fetchall()]
     pre = _PRELOAD.get()
     if pre is not None:
         return [dict(r) for r in pre.subs.get(user_id, ())]
-    rows = _read("SELECT * FROM subscriptions WHERE user_id = ? "
-                 f"{_SUBS_ORDER}", (user_id,))
-    return [dict(r) for r in rows]
+    return [dict(r) for r in _read(sql, (user_id,))]
 
 
 def _granted(sub: dict[str, Any], now: float | None = None
@@ -1333,14 +1361,14 @@ def _plan_entitlement(user_id: str, ident: identity.Identity,
                        subscription=best)
 
 
-def open_subscription(user_id: str, now: float | None = None
-                      ) -> dict[str, Any] | None:
+def open_subscription(user_id: str, now: float | None = None,
+                      conn: Any = None) -> dict[str, Any] | None:
     """A subscription in the configured mode that still grants access or
     can resume billing (paused, unpaid) — mapped to a plan or not, comp
     user or not. A new checkout then would mean paying twice; plan
     changes, resuming and card updates go through the portal instead."""
     mode = test_mode()
-    subs = [s for s in subscriptions_for(user_id)
+    subs = [s for s in subscriptions_for(user_id, conn)
             if bool(s.get("test_mode")) == mode]
     for sub in subs:
         if grants_access(sub, now):
@@ -1528,7 +1556,9 @@ def renewals(ent: Entitlement, now: float | None = None) -> dict[str, float]:
     """When new minutes come, by where from: "beta" (the next grant month)
     and "plan" (the next paid one). A source that brings none any more is
     missing: the grant in its last month, a plan that was cancelled to the
-    end of its month or whose payment is open; and both for the owner."""
+    end of its month or whose payment is open; and both for the owner. So is
+    a day that has gone by without any: a paid change of plan hangs, or
+    Stripe doesn't answer, and nobody can say when."""
     out: dict[str, float] = {}
     if ent.unlimited:
         return out
@@ -1542,7 +1572,8 @@ def renewals(ent: Entitlement, now: float | None = None) -> dict[str, float]:
         over = sub.get("contract_ends_at") or (
             sub.get("ends_at") if sub.get("status") == "cancelled" else None)
         if (sub.get("status") != "past_due"
-                and not ends_with_month(over, end)):
+                and not ends_with_month(over, end)
+                and end > (time.time() if now is None else now) - 86400.0):
             out["plan"] = end
     return out
 
@@ -1898,7 +1929,7 @@ def beta_upsert(emails: Any, note: str | None = None,
         for i, key in enumerate(keys):
             if key is None:
                 continue
-            shown = str(emails[i]).strip()[:_BETA_EMAIL_MAX]
+            shown = as_typed(emails[i])[:_BETA_EMAIL_MAX]
             row = conn.execute("SELECT * FROM beta_emails WHERE "
                                "email_norm = ?", (key,)).fetchone()
             if row is None:

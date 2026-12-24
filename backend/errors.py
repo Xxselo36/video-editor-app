@@ -30,6 +30,9 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+# How many of the characters no caption font has are named.
+_CHARS_NAMED = 12
+
 # ── job errors (job.error_code) ──────────────────────────────────────
 # code → the English text a job's `message` and (for everyone but
 # admins) `error` get for it. New web builds translate the code; builds
@@ -61,10 +64,12 @@ JOB_ERRORS: dict[str, str] = {
     "server_storage_full": "Our servers are busy. "
                            "Please try again in a few minutes.",
     "server_busy": "Our servers are busy. Please try again in a few minutes.",
-    # The daily spend cap (backend/main.py _check_spend_cap): new uploads
-    # refused, exports too from twice the cap (503 + Retry-After).
-    "beta_full_today": "The beta is full for today. "
-                       "Please try again tomorrow.",
+    # The daily spend cap (backend/main.py _check_spend_cap) or the breaker:
+    # new uploads refused, exports too from twice the cap (503 +
+    # Retry-After). It counts the last 24 hours, so never "tomorrow": the
+    # params say from when on (resets_at).
+    "beta_full_today": "The beta is full right now. "
+                       "Please try again later.",
     "processing_interrupted":
         "Processing was interrupted. Please upload the video again.",
     "processing_failed": "Processing failed. Please try again.",
@@ -74,6 +79,11 @@ JOB_ERRORS: dict[str, str] = {
     "render_unavailable": "The render service is unavailable. "
                           "Please try again later.",
     "render_timeout": "The render took too long. Please try again.",
+    # A character no caption font has (captions_v2.CaptionCharactersError;
+    # the editor says so before the export, fonts.ts `missing`).
+    "caption_characters": "Our captions can't draw {chars}. Please change "
+                          "that word or turn the captions off, then export "
+                          "again.",
     # Media and billing.
     "media_expired": "This project's files have expired. "
                      "Please upload the video again.",
@@ -94,8 +104,9 @@ JOB_ERRORS: dict[str, str] = {
                             "Please wait until one is done.",
     "too_many_renders": "Too many exports in progress. "
                         "Please wait until one is done.",
-    "render_limit": "This video reached its export limit for today. "
-                    "Please try again tomorrow.",
+    # Counts the last 24 hours, too (params resets_at).
+    "render_limit": "Too many exports of this video in a short time. "
+                    "Please try again later.",
     # 409 of POST /render and /reopen with params.limit
     # (backend/exports.py): final, and the last export stays there.
     "export_limit": "This video was exported as often as it can be. The last "
@@ -119,12 +130,16 @@ JOB_WARNINGS: dict[str, str] = {
 
 # ── audio warnings (job.audio_warnings) ──────────────────────────────
 # From the ffmpeg volumedetect pre-check (backend/pipeline.py
-# _precheck_audio). Nothing here claims a fix the pipeline doesn't make.
+# _precheck_audio), and of the recording as a whole: a film copied only in
+# part (pipeline.end_is_missing). Nothing here claims a fix the pipeline
+# doesn't make.
 
 AUDIO_WARNINGS: dict[str, str] = {
     "audio_silent": "Audio looks silent — check your microphone is on and not muted.",
     "audio_quiet": "Audio is very quiet — speak closer to the microphone for best results.",
     "audio_clipping": "Audio is clipping at peaks — recording too loud, distortion likely.",
+    "video_incomplete": "The file is incomplete: the end of the video is missing. "
+                        "Please copy it again and upload it once more.",
 }
 
 # The English sentences jobs analysed before UX5 stored (and the code
@@ -268,6 +283,12 @@ PROTOCOL_CODES: frozenset[str] = frozenset({
     "order_busy", "order_ended", "order_pause", "order_required",
     "no_order", "file_mismatch", "no_contract", "same_plan",
     "change_blocked", "change_failed",
+    # deleting an account (backend/account_deletion.py), and what its
+    # tokens get from then on
+    "not_deletable", "clerk_unavailable", "plan_running", "account_deleted",
+    # the owner would end a plan whose account is there again
+    # (backend/lost_sign_ins.py)
+    "sign_in_back",
     # remembered upload defaults (UX6, backend/prefs.py)
     "bad_prefs",
 })
@@ -422,11 +443,24 @@ def analysis_error_code(exc: BaseException, msg: str) -> str | None:
 def render_error_code(exc: BaseException) -> str:
     """job.error_code of a failed render: render_timeout /
     render_unavailable when the render worker gave up
-    (pipeline.RenderUnavailableError), else render_failed."""
-    if type(exc).__name__ == "RenderUnavailableError":
+    (pipeline.RenderUnavailableError), caption_characters when the
+    captions hold a character no font has, else render_failed."""
+    name = type(exc).__name__
+    if name == "RenderUnavailableError":
         return ("render_timeout" if getattr(exc, "code", None) == "render_timeout"
                 else "render_unavailable")
+    if name == "CaptionCharactersError":
+        return "caption_characters"
     return "render_failed"
+
+
+def render_error_params(exc: BaseException) -> dict[str, Any]:
+    """job.error_params of a failed render: which characters the captions
+    can't be drawn with. For the person's own answer only: they are their
+    words, so no message and no log line carries them."""
+    if render_error_code(exc) != "caption_characters":
+        return {}
+    return {"chars": str(getattr(exc, "chars", "") or "?")[:_CHARS_NAMED]}
 
 
 def is_infra_failure(exc: BaseException, msg: str) -> bool:

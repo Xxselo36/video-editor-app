@@ -35,7 +35,8 @@
 import { RotateCcw, TextSearch } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useT } from "@/i18n";
+import { registerEnglish, useT } from "@/i18n";
+import { enEditor } from "@/i18n/messages/en/editor";
 import {
   CaptionRenderer,
   captionIdOf,
@@ -57,6 +58,7 @@ import { setStyle, type EditDoc } from "@/features/editor/state/doc";
 import { useDocStore, type DocState, type DocStore } from "@/features/editor/state/store";
 import type { EditorSeg } from "@/features/editor/timeline/mechanics";
 import { canvasPixels, contentBox, pageText } from "./interim";
+import { missingWords, type MissingWord } from "./missing";
 import { changedOf, clipsOf, frameOf, ownsEscape, nextLine, nextSize, outputTime, shownWords, snapLines, snapY } from "./live";
 import c from "./captions.module.css";
 
@@ -87,6 +89,11 @@ export type CaptionLayerProps = {
    * Text tab and seeks there. Stable (the layer is memoised).
    */
   onShowInText?: (wordId: string) => void;
+  /**
+   * The words an export can't draw (./missing), each time the fonts settled
+   * for a new text or style; none for captions that are off. Stable.
+   */
+  onMissing?: (words: readonly MissingWord[]) => void;
 };
 
 export type CaptionLayerHook = {
@@ -114,6 +121,9 @@ declare global {
 }
 
 const TEST_HOOK = process.env.NEXT_PUBLIC_TEST_PAGES === "1";
+
+// (The Vorschau shows them, too.)
+registerEnglish(enEditor);
 
 type VideoFrameCallback = (now: number, meta: { mediaTime: number }) => void;
 type RVFCVideo = HTMLVideoElement & {
@@ -195,6 +205,7 @@ function CaptionLayer(props: CaptionLayerProps) {
   const toSourceRef = useRef(props.toSource);
   const segIdRef = useRef(props.playingSeg);
   const scrubbingRef = useRef(props.scrubbing);
+  const missingRef = useRef(props.onMissing);
   const [fontLoading, setFontLoading] = useState(false);
   const [sel, setSelState] = useState<Sel | null>(null);
   // the selection for callbacks that run outside a render (the frame loop's refresh)
@@ -236,6 +247,7 @@ function CaptionLayer(props: CaptionLayerProps) {
     toSourceRef.current = props.toSource;
     segIdRef.current = props.playingSeg;
     scrubbingRef.current = props.scrubbing;
+    missingRef.current = props.onMissing;
   });
 
   // ── the frame loop and the canvas geometry (mount) ──────────────────
@@ -323,6 +335,7 @@ function CaptionLayer(props: CaptionLayerProps) {
           hook.pageId = null;
         }
         setFontLoading(false);
+        missingRef.current?.([]);
         L.refreshSel(); // no caption: no selection
         return;
       }
@@ -334,7 +347,11 @@ function CaptionLayer(props: CaptionLayerProps) {
       const words = L.timeline.words;
       void ensureFonts(s, { lang, text: words.map((w) => w.text) })
         .then(
-          (st) => st.ok,
+          (st) => {
+            // (without the fonts' tables nothing is known of the words)
+            if (st.ok && gen === L.gen) missingRef.current?.(missingWords(words, st.missing));
+            return st.ok;
+          },
           () => false,
         )
         .then((ok) => {

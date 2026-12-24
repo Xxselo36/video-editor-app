@@ -22,6 +22,8 @@
  * goes unnoticed on the page.
  */
 
+import { AUTH_ENABLED } from "@/lib/auth";
+
 export const OPERATOR = {
   /** Natural person, or the company with its legal form ("… UG (haftungsbeschränkt)"). */
   name: "Selim Alcibuga",
@@ -46,22 +48,35 @@ export function isPlaceholder(value: string): boolean {
   return /^\[.*\]$/.test(value.trim());
 }
 
-export type LegalDoc = "imprint" | "privacy" | "terms";
+export type LegalDoc = "imprint" | "privacy" | "terms" | "data";
 
-/** The legal texts are drafts until a lawyer has reviewed them. */
-export const LEGAL_DRAFT: Readonly<Record<LegalDoc, boolean>> = { imprint: false, privacy: true, terms: true };
+/** The legal texts are drafts until a lawyer has reviewed them. (terms: the
+ *  beta's. The ones that count for paid plans are the server's, and part of
+ *  a contract: no drafts.) */
+export const LEGAL_DRAFT: Readonly<Record<LegalDoc, boolean>> = {
+  imprint: false,
+  privacy: true,
+  terms: true,
+  data: false,
+};
 
 /** "Stand" / "Last updated" of each legal text: the day what it says last
  *  changed. (With accounts on the privacy policy and the terms are texts
  *  of their own, the closed beta's: a change to only one of them sets its
- *  day alone, by AUTH_ENABLED.) */
+ *  day alone, by AUTH_ENABLED. What the privacy policy says of paid plans
+ *  is there only with them: BILLING_COPY.) */
 const NOV_30 = { de: "30. November 2026", en: "30 November 2026" };
 const DEC_22 = { de: "22. Dezember 2026", en: "22 December 2026" };
+const DEC_23 = { de: "23. Dezember 2026", en: "23 December 2026" };
 export const LEGAL_UPDATED: Readonly<Record<LegalDoc, { de: string; en: string }>> = {
   imprint: NOV_30,
-  privacy: DEC_22,
+  privacy: AUTH_ENABLED ? DEC_23 : DEC_22,
   terms: DEC_22,
+  data: DEC_23,
 };
+
+/** The page about the data's places by name (app/data, and the links to it). */
+export const DATA_TITLE: Localized = { de: "Wo deine Daten liegen", en: "Where your data is" };
 
 export const COPYRIGHT = "© 2026 CleoCuts";
 
@@ -122,7 +137,7 @@ export const SERVER_LOG_KEEP_DAYS = 90;
 export type Localized = { de: string; en: string };
 
 /** When a provider is used: always, or only with a feature switched on. */
-export type ProcessorWhen = "always" | "accounts" | "errorReports" | "analytics";
+export type ProcessorWhen = "always" | "accounts" | "plans" | "errorReports" | "analytics";
 
 /**
  * What a transfer to the USA rests on (Art. 13(1)(f) GDPR), per provider:
@@ -133,7 +148,9 @@ export type ProcessorWhen = "always" | "accounts" | "errorReports" | "analytics"
  * From the DPF list (dataprivacyframework.gov), queried 2026-11-30 and
  * again 2026-12-01 (Clerk and Sentry.io first then): Vercel Inc., Railway
  * Corporation, Cloudflare, Inc., Clerk and Sentry.io active; Modal Labs,
- * Groq and Anthropic not listed.
+ * Groq and Anthropic not listed. Resend calls itself certified, but its
+ * entry (Plus Five Five, Inc.) hasn't been looked up: the clauses, which its
+ * agreement has in any case (resend.com/legal/dpa § 6.2, read 2026-12-23).
  */
 export type TransferBasis = "dpf" | "scc";
 
@@ -248,6 +265,21 @@ export const PROCESSORS: Processor[] = [
     },
     when: "accounts",
     transfer: "dpf",
+  },
+  {
+    // Sends the mails about a contract (backend/mailer.py).
+    name: "Resend",
+    company: { de: "Plus Five Five, Inc. (Resend), USA", en: "Plus Five Five, Inc. (Resend), USA" },
+    purpose: {
+      de: "Versand der E-Mails zu Bestellung, Vertrag, Kündigung und Widerruf",
+      en: "Sending the e-mails about orders, contracts, cancellations and withdrawals",
+    },
+    data: {
+      de: "E-Mail-Adresse, Inhalt der E-Mail und ihre Anhänge (etwa dein Vertrag als PDF), Zustellstatus",
+      en: "E-mail address, the e-mail's content and attachments (such as your contract as a PDF), delivery status",
+    },
+    when: "plans",
+    transfer: "scc",
   },
   {
     name: "Sentry",

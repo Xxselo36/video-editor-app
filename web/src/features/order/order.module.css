@@ -1,0 +1,397 @@
+/* The order page (./OrderForm). Phones: one column, the box and the button
+   together on one screen (390 x 664 and 375 x 629, Safari with its bars).
+   From 960 px: what is read on the left, what is done on the right. */
+
+/* The frame of the pages outside the app shell (./Frame): the footer after it
+   stands at the screen's end when the page is short. */
+.frame {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  color: var(--text-strong);
+}
+
+.page {
+  position: relative;
+  z-index: 10;
+  flex: 1;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) 36px max(16px, env(safe-area-inset-left, 0px));
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin-left: -6px;
+  padding-right: 8px;
+  color: var(--text-body);
+  font-size: 14px;
+  font-weight: 600;
+}
+.back svg {
+  color: var(--text-muted);
+}
+.title {
+  margin: 2px 0 0;
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  overflow-wrap: break-word;
+}
+
+/* For whoever reads the app in another language, before the German begins. */
+.germanOnly {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.notice {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 12px;
+  margin: 2px 0 18px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--border));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--warn) 7%, var(--surface-1));
+}
+.notice > svg {
+  margin-top: 1px;
+  color: var(--warn);
+}
+.notice b {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.notice p {
+  margin: 3px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-body);
+  text-wrap: pretty;
+}
+
+.steps {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.steps b {
+  font-weight: 650;
+  color: var(--text-strong);
+}
+
+.facts {
+  margin-top: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-1);
+}
+.facts dl {
+  margin: 0;
+  padding: 8px 16px 12px;
+}
+.facts dl > div {
+  padding: 7px 0;
+}
+.facts dt {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.facts dd {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.legal {
+  margin: 12px 0 0;
+  padding: 0 16px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-body);
+}
+
+.act {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 26px;
+}
+.tick {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-hover);
+  border-radius: 16px;
+  background: var(--surface-1);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s ease;
+}
+.tick:active {
+  border-color: var(--border-strong);
+}
+.tick[data-wrong] {
+  border-color: var(--danger);
+}
+.tick:has(:focus-visible) {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 3px;
+}
+/* The checkbox itself lies over the card and takes the taps. */
+.tick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.box {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--text-faint);
+  border-radius: 7px;
+  color: var(--text-strong);
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+/* Hidden, not just without a colour: with the system's own colours (Windows'
+   contrast themes) every box would look ticked. */
+.box > svg {
+  opacity: 0;
+}
+.tick input:checked + .box {
+  border-color: var(--brand-solid);
+  background: var(--brand-solid);
+}
+.tick input:checked + .box > svg {
+  opacity: 1;
+}
+.what b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.what > span {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.note {
+  margin: 9px 17px 6px 53px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.act .wrong {
+  margin: 8px 16px 0;
+}
+
+.final {
+  margin-top: 10px;
+}
+.buy {
+  padding: 12px 16px;
+  border: 1px solid var(--brand);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--brand) 10%, var(--surface-1));
+  overflow-wrap: anywhere;
+}
+.buy h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.buy > p {
+  margin: 5px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.prices {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--brand) 45%, var(--border));
+}
+.prices p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-wrap: balance;
+  color: var(--text-body);
+}
+.prices b {
+  display: block;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+}
+.go {
+  width: 100%;
+  margin-top: 12px;
+}
+.under {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* The longest box (a bigger plan, minutes carried over) and its button still
+   fit on a narrow phone. */
+@media (max-width: 389.98px) {
+  .buy {
+    padding: 10px 12px;
+  }
+  .buy h2 {
+    font-size: 15px;
+  }
+  .buy > p {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .prices {
+    margin-top: 7px;
+    padding-top: 6px;
+  }
+  .prices p {
+    font-size: 13px;
+  }
+  .prices b {
+    font-size: 16px;
+  }
+  .go {
+    margin-top: 10px;
+  }
+}
+
+@media (min-width: 960px) {
+  .page {
+    max-width: 1024px;
+    padding: 32px 24px 72px;
+  }
+  .title {
+    font-size: 36px;
+  }
+  .notice {
+    max-width: 640px;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: start;
+    margin-top: 20px;
+  }
+  .steps,
+  .act {
+    margin-top: 0;
+  }
+  .facts dl > div {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    column-gap: 12px;
+    padding: 8px 0;
+  }
+  .facts dt,
+  .facts dd {
+    font-size: 14px;
+    line-height: 1.45;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .back:hover {
+    color: var(--text-strong);
+  }
+  .tick:not([data-wrong]):hover {
+    border-color: var(--border-strong);
+  }
+}
+
+.page :focus-visible {
+  outline: 2px solid var(--brand-hover);
+  outline-offset: 3px;
+}
+.page a:not(.back):focus-visible {
+  border-radius: 3px;
+}
+
+.skBack {
+  width: 70px;
+  height: 14px;
+  margin: 15px 0;
+}
+.skTitle {
+  width: min(270px, 80%);
+  height: 60px;
+}
+.skSteps {
+  height: 172px;
+  margin-top: 14px;
+}
+.skFacts {
+  height: 620px;
+  margin-top: 20px;
+  border-radius: 16px;
+}
+.skTick {
+  height: 160px;
+  border-radius: 16px;
+}
+@media (min-width: 960px) {
+  .skTitle {
+    width: 530px;
+    height: 40px;
+  }
+  .skSteps {
+    height: 132px;
+    margin-top: 0;
+  }
+}
+
+/* Picking another plan, in the app shell (./ChangeRoute). */
+.change {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  max-width: 640px;
+}
+.change .back {
+  align-self: flex-start;
+}
+@media (min-width: 960px) {
+  .change h1 {
+    margin-bottom: 12px;
+  }
+}

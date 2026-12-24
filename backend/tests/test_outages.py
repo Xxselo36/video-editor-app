@@ -779,6 +779,24 @@ def test_back_when_the_two_hours_are_just_over(world):
     assert max(world.ended[i] for i in world.jobs if i != long) > 2 * HOUR
 
 
+@pytest.mark.parametrize("who", ["groq", "modal"])
+def test_nobody_is_given_up_while_a_long_video_finds_out(world, who):
+    """Nothing but hour-long videos in line, and the provider is back a few
+    minutes before their time is over. The first to ask is an analysis, and
+    at worst nobody hears of it before all of its work is done, after 17
+    minutes. The others wait for that, the exports too."""
+    if who == "groq":
+        world.groq_away = Away(0.0, 110 * MIN, 5)
+    else:
+        world.modal_away = Away(0.0, 21 * MIN, 5)
+    for i in range(25):
+        world.upload(i, seconds=3600.0)
+        if who == "modal":
+            world.export(i, seconds=3600.0)
+    world.run(10 * HOUR)
+    assert world.lost() == []
+
+
 def test_two_outages_at_once(world):
     """Anthropic is at its limit all day, and Groq is away for 50 minutes on
     top. Only who has waited half an hour goes on without Claude, and one of

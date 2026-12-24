@@ -29,13 +29,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppPage } from "@/components/AppPage";
 import { Toast } from "@/components/ui/Toast";
-import { useT, type TFn } from "@/i18n";
+import { registerEnglish, useT, type TFn } from "@/i18n";
+import { enEditor } from "@/i18n/messages/en/editor";
 import { updateActiveJob } from "@/lib/activeJobs";
 import { track } from "@/lib/analytics";
 import { apiFetch, whenMediaReady } from "@/lib/api";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { audioWarningText, cardError, warningText } from "@/lib/errors";
 import { waitForSaves } from "@/lib/pendingSaves";
+import { serverNow } from "@/lib/serverClock";
 import { editingOver, toMsTime } from "@/features/jobs/days";
 import type { JobStatus } from "@/features/jobs/types";
 import { ErrorView } from "@/features/project/ErrorView";
@@ -49,6 +51,9 @@ import type { ExportSource } from "@/features/editor/v2/EditorShell";
 import { phrasesFromSubtitlesResponse, type Phrase, type Subtitle } from "./buildPhrases";
 import { ReviewScreen } from "./ReviewScreen";
 import { usePhraseAutosave } from "./usePhraseAutosave";
+
+// Both editors' words: they come with this page and no other.
+registerEnglish(enEditor);
 
 // UX7: the v2 editor shell (its own chunk, never loaded while the flag
 // is off). Dark placeholder while the chunk loads.
@@ -155,7 +160,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         // Analysing, exporting, done or failed: its project view. (Its time
         // to edit over: there too, the server exports it no more. v1's
         // sends a project in review right back here.)
-        const over = v2 && editingOver({ editUntil: toMsTime(s.edit_until) }, Date.now());
+        const over = v2 && editingOver({ editUntil: toMsTime(s.edit_until) }, serverNow());
         if (s.status !== "awaiting_review" || over) {
           router.replace(`/app/p/${jobId}`);
           return;

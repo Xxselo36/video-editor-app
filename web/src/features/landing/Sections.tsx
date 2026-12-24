@@ -16,6 +16,7 @@ import { ChevronDown, FileText, RefreshCw, Share2, Type } from "lucide-react";
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { AUTH_ENABLED } from "@/lib/auth";
+import { sentences } from "@/lib/i18n/sentences";
 import { Icon } from "@/components/ui/Icon";
 import { cx } from "@/components/ui/cx";
 import { CaptionPoster } from "./CaptionFrame";
@@ -73,6 +74,7 @@ const FAQ_OPEN_MS = 240;
 
 export function FaqSection() {
   const t = useT();
+  const lang = useLang();
   const paid = usePaid();
   const reduced = useReducedMotion();
   // Phones: a plain <details> does not follow its answer, which can open
@@ -101,7 +103,10 @@ export function FaqSection() {
         t(AUTH_ENABLED ? "site.faq.price.closedBeta" : "site.faq.price.beta")
       ),
     },
-    { q: "site.faq.delete.q", a: t("site.faq.delete.a") },
+    {
+      q: "site.faq.delete.q",
+      a: sentences(lang, t("site.faq.delete.a"), AUTH_ENABLED ? t("site.faq.delete.account") : null),
+    },
   ];
   return (
     <section className={styles.section} aria-labelledby="faq-title">

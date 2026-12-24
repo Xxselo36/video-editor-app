@@ -4,6 +4,7 @@
     "audio_silent",
     "auth_required",
     "beta_full_today",
+    "caption_characters",
     "doc_not_ready",
     "empty_file",
     "export_limit",
@@ -41,7 +42,8 @@
   "audio_warnings": [
     "audio_clipping",
     "audio_quiet",
-    "audio_silent"
+    "audio_silent",
+    "video_incomplete"
   ],
   "stages": [
     "analyze.captions",
@@ -59,6 +61,7 @@
     "render.prepare"
   ],
   "protocol": [
+    "account_deleted",
     "already_subscribed",
     "bad_admin_token",
     "bad_format",
@@ -77,6 +80,7 @@
     "change_blocked",
     "change_failed",
     "checkout_failed",
+    "clerk_unavailable",
     "clips_not_supported",
     "conflict",
     "doc_patch_too_large",
@@ -102,6 +106,7 @@
     "no_order",
     "no_subscription",
     "not_available",
+    "not_deletable",
     "not_editable",
     "not_found",
     "order_busy",
@@ -110,6 +115,7 @@
     "order_required",
     "parts_missing",
     "peaks_not_ready",
+    "plan_running",
     "poster_not_ready",
     "preset_not_live",
     "presign_failed",
@@ -120,6 +126,7 @@
     "same_plan",
     "server_error",
     "service_unavailable",
+    "sign_in_back",
     "span_limit",
     "storage_error",
     "storage_unavailable",

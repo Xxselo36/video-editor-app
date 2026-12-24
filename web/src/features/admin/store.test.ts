@@ -1,15 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { liveIn } from "@/lib/__tests__/zone";
 import type { ApiInit } from "@/lib/api";
 import { approve, removeFromBeta } from "./api";
 import { blockOf, createAdminStore, holdOverview, overviewOf, partOf, USERS_FIRST } from "./store";
-import type { Overview } from "./types";
+import type { Case, Cases, Overview } from "./types";
 
 type Reply = { status?: number; body?: unknown };
 const calls: { path: string; init?: ApiInit }[] = [];
 let reply: (path: string) => Reply;
 const refreshMe = vi.fn();
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (original) => ({
+  ...(await original<typeof import("@/lib/api")>()),
   apiFetch: async (path: string, init?: ApiInit) => {
     calls.push({ path, init });
     const { status = 200, body } = reply(path);
@@ -44,10 +46,14 @@ const ANSWERS: Record<string, unknown> = {
 };
 const answer = (path: string): Reply => ({ body: Object.entries(ANSWERS).find(([k]) => path.includes(k))?.[1] });
 
+liveIn("Europe/Berlin");
 beforeEach(() => {
   calls.length = 0;
   reply = answer;
   refreshMe.mockClear();
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("the parts of the dashboard", () => {
@@ -65,13 +71,17 @@ describe("the parts of the dashboard", () => {
   });
 
   it("ask for a few users first, and for today as it is here", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-03-28T10:00:00Z") });
     const store = createAdminStore();
     await store.refresh();
     const paths = calls.map((c) => c.path);
     expect(paths).toHaveLength(5);
-    const tz = -new Date().getTimezoneOffset() || 0;
-    expect(paths).toContain(`/admin/users?access=all&limit=${USERS_FIRST}&tz_offset_min=${tz}`);
-    expect(paths).toContain(`/admin/overview?tz_offset_min=${tz}`);
+    // By the zone's name: that night the clocks had changed, so today didn't
+    // begin where the offset of now says. (It goes along for a server that
+    // doesn't know the name.)
+    const tz = "tz=Europe%2FBerlin&tz_offset_min=120";
+    expect(paths).toContain(`/admin/users?access=all&limit=${USERS_FIRST}&${tz}`);
+    expect(paths).toContain(`/admin/overview?${tz}`);
   });
 
   it("count an answer of another shape as none", async () => {
@@ -91,6 +101,78 @@ describe("the parts of the dashboard", () => {
     reply = () => ({ status: 503 });
     await store.beta.load();
     expect(refreshMe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the contracts, while billing is on", () => {
+  const LIST: Omit<Cases, "as_of"> = {
+    cases: [{ id: "d_1", needs: "late", via: "account" }, { id: "d_2", needs: "no_contract", via: "web" }] as Case[],
+    open: 1,
+    strangers: 1,
+  };
+  const withList = (path: string): Reply => (path.startsWith("/admin/contracts") ? { body: LIST } : answer(path));
+  const asked = () => calls.filter((c) => c.path.startsWith("/admin/contracts")).map((c) => c.path);
+  beforeEach(() => {
+    reply = withList;
+  });
+
+  it("are asked with everything else, and never while it is off", async () => {
+    await createAdminStore(true).refresh();
+    expect(asked()).toEqual(["/admin/contracts?view=open"]);
+    calls.length = 0;
+    await createAdminStore().refresh();
+    expect(asked()).toEqual([]);
+  });
+
+  it("a case that is dealt with stays to be read, for half a minute at least", async () => {
+    vi.useFakeTimers();
+    const store = createAdminStore(true);
+    await store.refresh();
+    store.caseDone(LIST.cases[0]);
+    expect(store.contracts.get().data).toMatchObject({ open: 0, strangers: 1, cases: [{ id: "d_1" }, { id: "d_2" }] });
+    // The minute's own reload leaves it alone, the owner's doesn't.
+    calls.length = 0;
+    await store.refresh(true);
+    expect(asked()).toEqual([]);
+    await store.refresh();
+    expect(asked()).toHaveLength(1);
+    vi.advanceTimersByTime(30_000);
+    await store.refresh(true);
+    expect(asked()).toHaveLength(2);
+    vi.useRealTimers();
+  });
+
+  it("one that fits nobody is off the list at once", async () => {
+    const store = createAdminStore(true);
+    await store.refresh();
+    store.caseDone(LIST.cases[1]);
+    expect(store.contracts.get().data).toMatchObject({ open: 1, strangers: 0, cases: [{ id: "d_1" }] });
+  });
+
+  it("look for somebody by what the owner typed: in the body, for it is an address, and every minute anew", async () => {
+    const store = createAdminStore();
+    const here = `tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}&tz_offset_min=${-new Date().getTimezoneOffset() || 0}`;
+    const asked = () => calls.splice(0).map(({ path, init }) => [init?.method ?? "GET", path, init?.body && JSON.parse(init.body as string)]);
+    await store.users.ask({ filter: "all", limit: USERS_FIRST, q: "lena@example.com" });
+    const looked = ["POST", `/admin/users/search?access=all&limit=${USERS_FIRST}&${here}`, { q: "lena@example.com" }];
+    expect(asked()).toEqual([looked]);
+    await store.users.load();
+    expect(asked()).toEqual([looked]);
+    await store.users.ask({ filter: "all", limit: USERS_FIRST });
+    expect(asked()).toEqual([["GET", `/admin/users?access=all&limit=${USERS_FIRST}&${here}`, undefined]]);
+  });
+
+  it("an account that was deleted is gone from the users, and its address from the beta list", async () => {
+    const store = createAdminStore(true);
+    ANSWERS["/admin/users"] = { as_of: AT, users: [{ id: "user_1" }, { id: "user_2" }], total: 2, counts: {} };
+    await store.refresh();
+    calls.length = 0;
+    const answered = store.users.hold(); // the question is still open at its row
+    store.accountGone("user_1");
+    expect(store.users.get().data?.users).toEqual([{ id: "user_2" }]);
+    expect(calls.map((c) => c.path.split("?")[0]).sort()).toEqual(["/admin/beta", "/admin/overview", "/admin/users"]);
+    answered();
+    ANSWERS["/admin/users"] = { as_of: AT, users: [], total: 0, counts: {} };
   });
 });
 

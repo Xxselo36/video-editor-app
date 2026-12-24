@@ -21,6 +21,7 @@ import asyncio
 import json
 import math
 import time
+from datetime import timedelta, timezone
 
 import pytest
 
@@ -39,6 +40,7 @@ ADMIN = {"X-Admin-Token": TOKEN}
 # 2026-12-19T10:00:00Z: a fixed "now" for the window arithmetic.
 NOW = 1797674400.0
 DAY = 86400.0
+CET = timezone(timedelta(hours=1))
 
 ROUTES = [
     ("GET", "/admin/overview", None),
@@ -46,6 +48,7 @@ ROUTES = [
     ("POST", "/admin/beta", {"emails": ["person@example.com"]}),
     ("POST", "/admin/beta/remove", {"emails": ["person@example.com"]}),
     ("GET", "/admin/users", None),
+    ("POST", "/admin/users/search", {"q": "a@example.com"}),
     ("GET", "/admin/jobs?view=running", None),
     ("GET", "/admin/jobs?view=failed", None),
 ]
@@ -547,8 +550,8 @@ def test_users_today_is_the_dashboards_local_day():
     _user("user_a", "a@example.com")
     _spend("user_a", 1.0, NOW - 10.5 * 3600)      # 2026-12-18T23:30Z
     _spend("user_a", 2.0, NOW - 9.5 * 3600)       # 2026-12-19T00:30Z
-    at_utc = admin_api.spend_by_owner(NOW, 0)["user_a"]
-    at_berlin = admin_api.spend_by_owner(NOW, 60)["user_a"]
+    at_utc = admin_api.spend_by_owner(NOW)["user_a"]
+    at_berlin = admin_api.spend_by_owner(NOW, CET)["user_a"]
     assert (at_utc["today"], at_berlin["today"]) == (2.0, 3.0)
     assert at_utc["last_24h"] == at_berlin["last_24h"] == 3.0
 
@@ -609,6 +612,78 @@ def test_users_sorted_by_the_minutes_they_used(client, monkeypatch):
             for u in body["users"]] == [900.0, 120.0, 0.0, None]
 
 
+@pytest.fixture
+def search(client, owner):
+    """search(q, query=""): the accounts it finds, and the whole answer."""
+    def _search(q, query=""):
+        r = client.post(f"/admin/users/search{query}", headers=owner,
+                        json={"q": q})
+        assert r.status_code == 200, r.text
+        return [u["id"] for u in r.json()["users"]], r.json()
+    return _search
+
+
+@pytest.mark.parametrize("q,found", [
+    ("lena.beispiel@example.com", ["user_lena"]),
+    ("LENA", ["user_lena"]),                            # a part of it
+    ("beispiel@exam", ["user_lena"]),
+    ("example.com", ["user_jane", "user_lena"]),
+    ("jane example.com", ["user_jane"]),                # every word
+    ("jane lena", []),
+    # As a contacts app, a letter or a phone's keyboard writes it.
+    ("\u202alena.beispiel@example.com\u202c", ["user_lena"]),
+    ("\u200bLena.\u200bBeispiel@example.com\ufeff", ["user_lena"]),
+    ("Jane.O\u2019Neil@example.com", ["user_jane"]),
+    ("Lena B. <lena.beispiel@example.com>", ["user_lena"]),
+    # The same mailbox, written another way.
+    ("lena.beispiel+kurs@example.com", ["user_lena"]),
+    ("Mia.Muster@googlemail.com", ["user_mia"]),
+    ("user_nobody", ["user_nobody"]),                   # an account's id
+    ("nobody@example.com", []),
+    ("beispiel.lena", []),
+])
+def test_search_finds_an_account_by_its_address(search, q, found):
+    now = time.time()
+    for i, (uid, email) in enumerate((
+            ("user_nobody", None), ("user_mia", "miamuster@gmail.com"),
+            ("user_lena", "Lena.Beispiel@example.com"),
+            ("user_jane", "jane.o'neil@example.com"))):
+        _user(uid, email, created=now - (9 - i) * DAY)
+    got, body = search(q, "?sort=created")
+    assert got == found
+    # All of the answer is about what was found, the filters' numbers too.
+    assert body["total"] == body["counts"]["all"] == len(found)
+    assert body["counts"]["none"] == len(found)
+
+
+def test_search_with_a_filter_and_in_pages(search, monkeypatch):
+    now = time.time()
+    for i, name in enumerate(("lena", "lea", "mia", "leo")):
+        _user(f"user_{name}", f"{name}@example.com", created=now - i * DAY)
+    monkeypatch.setattr(access, "describe", lambda uid: {
+        "sources": [] if uid == "user_leo" else ["beta"], "beta_until": None})
+    got, body = search("user_le",
+                       "?access=beta&sort=created&limit=1&offset=1")
+    assert (got, body["total"]) == (["user_lea"], 2)
+    assert (body["limit"], body["offset"], body["access"]) == (1, 1, "beta")
+    assert body["counts"] == {"all": 3, "owner": 0, "plan": 0, "beta": 2,
+                              "none": 1}
+    assert set(body) == set(admin_api.users_report(now))
+
+
+@pytest.mark.parametrize("body,query,field", [
+    ({}, "", "q"), ({"q": ""}, "", "q"), ({"q": " \u200b "}, "", "q"),
+    ({"q": 7}, "", "q"), ({"q": ["a"]}, "", "q"), ({"q": "a" * 201}, "", "q"),
+    ({"q": "a"}, "?limit=0", "limit"), ({"q": "a"}, "?access=vip", "access"),
+    ([], "", "body"),
+])
+def test_what_is_no_search_is_a_400(client, owner, body, query, field):
+    r = client.post(f"/admin/users/search{query}", headers=owner, json=body)
+    assert (r.status_code, code_of(r)) == (400, "invalid_payload")
+    assert r.json()["params"]["field"] == field
+    assert r.headers["cache-control"] == "no-store"
+
+
 def test_one_broken_row_part_doesnt_blank_the_list(client, monkeypatch,
                                                    capsys):
     _user("user_a", "a@example.com")
@@ -636,7 +711,7 @@ def _ledger():
 def test_costs_windows_series_and_the_ledgers_start(monkeypatch):
     monkeypatch.setattr(access, "owner_ids", lambda: {OWNER})
     _ledger()
-    c = admin_api.costs_block(NOW, 60)
+    c = admin_api.costs_block(NOW, CET)
     assert c["today"] == {"providers": 3.0, "railway_est": 0.0,
                           "owner": 2.0, "tests": 0.0}
     assert c["last_24h"] == c["today"]
@@ -654,12 +729,12 @@ def test_costs_windows_series_and_the_ledgers_start(monkeypatch):
     assert sum(by_date.values()) == 15.0
     assert c["ledger_since"] == "2026-11-09T10:00:00Z"
     # At UTC the 23:30 booking is yesterday's.
-    c = admin_api.costs_block(NOW, 0)
+    c = admin_api.costs_block(NOW)
     assert c["today"]["providers"] == 2.0
     assert c["daily"][-2:] == [{"date": "2026-12-18", "providers": 1.0},
                                {"date": "2026-12-19", "providers": 2.0}]
     # West of UTC (UTC-8: 02:00 local): only today's two hours.
-    c = admin_api.costs_block(NOW, -480)
+    c = admin_api.costs_block(NOW, timezone(timedelta(hours=-8)))
     assert c["today"]["providers"] == 0.0
     assert c["daily"][-1]["date"] == "2026-12-19"
 
@@ -1241,7 +1316,9 @@ def test_e_mails_travel_in_bodies_only():
               for m in r.methods}
     assert routes == {("GET", "/admin/overview"), ("GET", "/admin/beta"),
                       ("POST", "/admin/beta"), ("POST", "/admin/beta/remove"),
-                      ("GET", "/admin/users"), ("GET", "/admin/jobs")}
+                      ("GET", "/admin/users"),
+                      ("POST", "/admin/users/search"),
+                      ("GET", "/admin/jobs")}
     for r in admin_api.router.routes:
         assert "{" not in r.path
         assert not r.dependant.query_params
@@ -1254,7 +1331,8 @@ def test_the_switches_stay_as_production_has_them():
     assert access.gate() == "off" and guard_mod.mode() == "off"
     assert admin_api.switches() == {"auth": "off", "access_gate": "off",
                                     "cost_guard": "off", "billing": "off"}
-    assert math.isclose(admin_api._local_midnight(NOW, 0), NOW - 10 * 3600)
+    assert math.isclose(admin_api._local_midnight(NOW, timezone.utc),
+                        NOW - 10 * 3600)
     assert identity.normalize_email("Owner@Example.com") == \
         "owner@example.com"
 
@@ -1420,14 +1498,14 @@ def test_the_bulk_read_changes_no_answer(monkeypatch):
     _spend("user_moved", 9.0, now - 1800)
 
     def answers() -> str:
-        out = {"overview": admin_api.overview(now, 60),
+        out = {"overview": admin_api.overview(now, CET),
                "running": admin_api.running_report(now),
                "failed": admin_api.failed_report(now)}
         for sort in admin_api.USER_SORTS:
             for which in admin_api.ACCESS_FILTERS:
                 out[f"{sort}/{which}"] = admin_api.users_report(
                     now, limit=4, offset=1, sort=sort, access_filter=which,
-                    tz=60)
+                    tz=CET)
         for key in ("overview", "running", "failed"):
             out[key].pop("as_of", None)
         return json.dumps(out, sort_keys=True, default=str)
@@ -1473,7 +1551,7 @@ def test_a_sign_in_while_the_bulk_read_runs_is_seen_at_once(monkeypatch,
         t.join()
         return real()
     monkeypatch.setattr(admin_api, "switches", switches_while_others_sign_in)
-    assert admin_api.overview(time.time(), 0)["unavailable"] == []
+    assert admin_api.overview(time.time())["unavailable"] == []
     monkeypatch.setattr(admin_api, "switches", real)
     assert access.key_accounts(key) == ("user_a", "user_b")
     assert access.budget_scope("user_a").accounts == ("user_a", "user_b")

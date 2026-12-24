@@ -598,7 +598,7 @@ def test_new_uploads_stop_at_the_daily_spend_cap(client, r2, every_read,
         0, kinds=("upload_refused",))] == ["beta_full_today"] * 4
     # a client from before the code reads the catalogue's sentence
     assert M.errors.JOB_ERRORS["beta_full_today"] == (
-        "The beta is full for today. Please try again tomorrow.")
+        "The beta is full right now. Please try again later.")
 
 
 def test_the_spend_cap_is_off_at_zero(client, r2, every_read, monkeypatch):

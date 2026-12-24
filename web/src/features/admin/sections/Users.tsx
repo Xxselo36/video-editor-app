@@ -1,8 +1,11 @@
 "use client";
 /**
  * Users: every account, the most expensive first, with its access, minutes,
- * and costs against its limit; one without access is approved with a tap.
- * Rows on phones and narrow windows, a table from 1280 px: one of them is in
+ * and costs against its limit; one without access is approved with a tap,
+ * and who somebody is can be looked up (./UserSearch).
+ * Three dots open what else can be done for an account (./AccountActions),
+ * in the row itself; one that is just being deleted only says so.
+ * Rows on phones and narrow windows, a table on wide ones: one of them is in
  * the page, not both. Addresses are never cut off (there is nowhere else to
  * read them) and stand in the page as text only.
  */
@@ -14,6 +17,8 @@ import r from "@/features/settings/settings.module.css";
 import { plural } from "@/lib/i18n/plural";
 import s from "../admin.module.css";
 import { approve as approveEmails, USERS_MAX } from "../api";
+import { boughtAs } from "../cases";
+import f from "../contracts.module.css";
 import type { DashLang } from "../entry";
 import { lastSeen, minutes as inMinutes, moment, ms, percent, upcoming, usd, usdRound } from "../format";
 import type { AdminKey, Say } from "../messages";
@@ -21,17 +26,24 @@ import { Facts, Load, Section, ShowAll, TINT_BUTTON, useDashboard, useSnapshot, 
 import { SkeletonRows } from "../Skeleton";
 import { partOf, USERS_FIRST } from "../store";
 import type { BetaList, UserFilter, UserRow, Users as List } from "../types";
+import { AccountActions, Dots, type Opened } from "./AccountActions";
 import { useApprovedText } from "./BetaList";
+import { UserSearch } from "./UserSearch";
 
-const WIDE = "(min-width: 1280px)";
-let wide: MediaQueryList | null = null;
-const wideQuery = () => (wide ??= window.matchMedia(WIDE));
-function onWide(changed: () => void) {
-  const query = wideQuery();
-  query.addEventListener("change", changed);
-  return () => query.removeEventListener("change", changed);
+function mediaQuery(media: string) {
+  let list: MediaQueryList | null = null;
+  const query = () => (list ??= window.matchMedia(media));
+  return {
+    subscribe(changed: () => void) {
+      query().addEventListener("change", changed);
+      return () => query().removeEventListener("change", changed);
+    },
+    matches: () => query().matches,
+  };
 }
-const useWide = () => useSyncExternalStore(onWide, () => wideQuery().matches, () => false);
+/** With the dots in it, a narrower table leaves the addresses no room. */
+const WIDE = mediaQuery("(min-width: 1440px)");
+const useWide = (): boolean => useSyncExternalStore(WIDE.subscribe, WIDE.matches, () => false);
 
 /** Until when the cost brake holds the account back, or null. */
 function heldUntil({ budget }: UserRow, now: number): number | null {
@@ -105,12 +117,27 @@ function UserName({ user }: { user: UserRow }) {
   const { t } = useStrings();
   const { myId } = useDashboard();
   if (user.id === myId) return t("you");
-  return user.email ?? t("noEmail");
+  if (!user.email) return t("noEmail");
+  // Too long for its column it goes on after the "@", not with its last letter.
+  const domain = user.email.lastIndexOf("@") + 1;
+  return (
+    <>
+      {user.email.slice(0, domain)}
+      <wbr />
+      {user.email.slice(domain)}
+    </>
+  );
 }
 
 function Badges({ user, waits }: { user: UserRow; waits: boolean }) {
   const { t } = useStrings();
   const { sources } = user.access;
+  if (user.deleting)
+    return (
+      <span className={s.badge} data-kind="none">
+        {t("users.deleting")}
+      </span>
+    );
   if (sources.length)
     return sources.map((source) => (
       <span key={source} className={s.badge} data-kind={source}>
@@ -127,14 +154,14 @@ function Badges({ user, waits }: { user: UserRow; waits: boolean }) {
 /** What an account without access still needs: the owner's tap, or its own
  *  person (to open the app, to confirm the address). */
 function noAccessNote(user: UserRow, waits: boolean, t: Say): string | null {
-  if (user.access.sources.length) return null;
+  if (user.access.sources.length || user.deleting) return null;
   if (user.email && user.email_verified === false) return t("users.unverified");
   return waits ? t("users.nextOpen") : null;
 }
 
 function ApproveButton({ user, waits, state, approve }: { user: UserRow } & Approving) {
   const { t } = useStrings();
-  if (user.access.sources.length || !user.email || waits) return null;
+  if (user.access.sources.length || user.deleting || !user.email || waits) return null;
   const busy = state === "busy";
   const id = `admin-approve-${user.id}`;
   return (
@@ -183,17 +210,24 @@ const videos = (user: UserRow, t: Say, lang: DashLang) =>
     ? null
     : t(plural<AdminKey>(lang, user.jobs.total, { one: "users.videos.one", other: "users.videos.other" }), { count: user.jobs.total });
 
-type RowProps = { user: UserRow; now: number } & Approving;
+type RowProps = {
+  user: UserRow;
+  now: number;
+  /** What is open at this row. */
+  opened: Opened | null;
+  /** null: nothing to open here (the owner's own, or it is going already). */
+  onOpen: ((id: string, opened: Opened | null) => void) | null;
+} & Approving;
 
-const Row = memo(function Row({ user, now, ...approving }: RowProps) {
+const Row = memo(function Row({ user, now, opened, onOpen, ...approving }: RowProps) {
   const { t, lang } = useStrings();
   const { minutes: m, budget } = user;
   const access = user.access.sources.length > 0;
   const created = ms(user.created_at);
   const seen = ms(user.last_seen_at);
   const note = limitNote(user, now, t, lang);
-  return (
-    <li id={`admin-user-${user.id}`} tabIndex={-1} className={r.row} data-testid="admin-user">
+  const row = (
+    <>
       <span className={r.label}>
         <span id={`admin-name-${user.id}`} className={r.name}>
           <UserName user={user} />
@@ -202,6 +236,7 @@ const Row = memo(function Row({ user, now, ...approving }: RowProps) {
           <Badges user={user} waits={approving.waits} />
           <Facts
             items={[
+              boughtAs(user, t),
               noAccessNote(user, approving.waits, t),
               m && !m.unlimited && m.limit_seconds !== null
                 ? t("users.minutes", { used: inMinutes(m.used_seconds ?? 0, lang), limit: inMinutes(m.limit_seconds, lang) })
@@ -236,24 +271,46 @@ const Row = memo(function Row({ user, now, ...approving }: RowProps) {
       ) : (
         <ApproveButton user={user} {...approving} />
       )}
+    </>
+  );
+  const li = { id: `admin-user-${user.id}`, tabIndex: -1, "data-testid": "admin-user" };
+  if (!onOpen) {
+    return (
+      <li {...li} className={r.row}>
+        {row}
+      </li>
+    );
+  }
+  return (
+    <li {...li}>
+      <div className={cx(r.row, f.userRow)}>
+        {row}
+        <Dots user={user} open={opened !== null} onToggle={() => onOpen(user.id, opened ? null : "menu")} />
+      </div>
+      {opened && <AccountActions user={user} open={opened} onOpen={(next) => onOpen(user.id, next)} />}
     </li>
   );
 });
 
-const TableRow = memo(function TableRow({ user, now, ...approving }: RowProps) {
+const COLUMNS = 9;
+
+const TableRow = memo(function TableRow({ user, now, opened, onOpen, ...approving }: RowProps) {
   const { t, lang } = useStrings();
   const { minutes: m, budget } = user;
   const limited = m && !m.unlimited && m.limit_seconds;
   const used = m?.used_seconds ?? 0;
+  const bought = boughtAs(user, t);
   const note = noAccessNote(user, approving.waits, t);
   const nearLimit = limitNote(user, now, t, lang);
   const pct = limited ? Math.min(100, (used / limited) * 100) : 0;
-  return (
+  const approve = <ApproveButton user={user} {...approving} />;
+  const row = (
     <tr id={`admin-user-${user.id}`} tabIndex={-1} data-testid="admin-user">
       <th scope="row">
         <span id={`admin-name-${user.id}`}>
           <UserName user={user} />
         </span>
+        {bought && <small>{bought}</small>}
         {note && <small>{note}</small>}
         {approving.state === "failed" && (
           <span role="alert" className={s.rowError}>
@@ -293,9 +350,27 @@ const TableRow = memo(function TableRow({ user, now, ...approving }: RowProps) {
       <td data-number="">{user.jobs.total ?? "–"}</td>
       <td>{lastSeen(ms(user.last_seen_at), now, t, lang)}</td>
       <td data-number="">
-        <ApproveButton user={user} {...approving} />
+        {onOpen ? (
+          <span className={f.dotsCell}>
+            {approve}
+            <Dots user={user} open={opened !== null} onToggle={() => onOpen(user.id, opened ? null : "menu")} />
+          </span>
+        ) : (
+          approve
+        )}
       </td>
     </tr>
+  );
+  if (!onOpen || !opened) return row;
+  return (
+    <>
+      {row}
+      <tr className={f.openRow}>
+        <td colSpan={COLUMNS}>
+          <AccountActions user={user} open={opened} onOpen={(next) => onOpen(user.id, next)} />
+        </td>
+      </tr>
+    </>
   );
 });
 
@@ -333,18 +408,35 @@ function Table({ children }: { children: ReactNode }) {
 
 function Rows({ list, now, other }: { list: List; now: number; other: boolean }) {
   const { t } = useStrings();
-  const { store } = useDashboard();
+  const { store, myId } = useDashboard();
   const approvingOf = useApproving();
   const wide = useWide();
-  const { filter, limit } = useSnapshot(store.users).query;
+  const { filter, limit, q = "" } = useSnapshot(store.users).query;
+  // At one row at a time; another filter or search closes it.
+  const [opened, setOpened] = useState<{ id: string; what: Opened; filter: UserFilter; q: string } | null>(null);
+  if (opened && (opened.filter !== filter || opened.q !== q)) setOpened(null);
+  const onOpen = useCallback((id: string, what: Opened | null) => setOpened(what && { id, what, filter, q }), [filter, q]);
+  const leftAlone = (user: UserRow) => user.id === myId || user.access.sources.includes("owner") || user.deleting;
   const all = limit > USERS_FIRST;
   if (!list.users.length) {
-    return <p className={cx(r.card, s.quiet)}>{t(filter === "all" ? "users.nobody" : "users.nobodyHere")}</p>;
+    return <p className={cx(r.card, s.quiet)}>{t(q && !list.counts.all ? "users.notFound" : filter === "all" ? "users.nobody" : "users.nobodyHere")}</p>;
   }
   const RowOf = wide ? TableRow : Row;
-  const rows = list.users.map((user) => <RowOf key={user.id} user={user} now={now} {...approvingOf(user)} />);
+  const rows = list.users.map((user) => (
+    <RowOf
+      key={user.id}
+      user={user}
+      now={now}
+      opened={opened?.id === user.id ? opened.what : null}
+      onOpen={leftAlone(user) ? null : onOpen}
+      {...approvingOf(user)}
+    />
+  ));
   return (
     <div className={cx(r.card, s.users)} aria-busy={other || undefined} data-testid="admin-users-list">
+      <span id="admin-more-word" hidden>
+        {t("users.more")}
+      </span>
       {wide ? (
         <Table>{rows}</Table>
       ) : (
@@ -353,7 +445,7 @@ function Rows({ list, now, other }: { list: List; now: number; other: boolean })
         </ul>
       )}
       {list.total > USERS_FIRST && (
-        <ShowAll open={all} count={list.total} onToggle={() => void store.users.ask({ filter, limit: all ? USERS_FIRST : USERS_MAX })} />
+        <ShowAll open={all} count={list.total} onToggle={() => void store.users.ask({ filter, limit: all ? USERS_FIRST : USERS_MAX, q })} />
       )}
       {all && list.total > list.users.length && !other && <p className={s.note}>{t("users.most", { count: list.users.length })}</p>}
     </div>
@@ -366,32 +458,38 @@ export function Users() {
   const snapshot = useSnapshot(store.users);
   const part = partOf(snapshot);
   const counts = part.data?.counts;
-  const { filter } = snapshot.query;
+  const { filter, q } = snapshot.query;
   const wide = useWide();
-  // A plan has its filter once somebody has one.
-  const filters = (["all", "plan", "beta", "none"] as const).filter((f) => f !== "plan" || (counts?.plan ?? 0) > 0 || filter === "plan");
+  // A plan has its filter once somebody has one, also while a search finds
+  // nobody who does.
+  const [plans, setPlans] = useState(false);
+  if (!plans && (counts?.plan ?? 0) > 0) setPlans(true);
+  const filters = (["all", "plan", "beta", "none"] as const).filter((f) => f !== "plan" || plans || filter === "plan");
   const choose = (next: UserFilter) => {
-    if (next !== filter) void store.users.ask({ filter: next, limit: USERS_FIRST });
+    if (next !== filter) void store.users.ask({ filter: next, limit: USERS_FIRST, q });
   };
+  const howMany = counts && t(plural<AdminKey>(lang, counts.all, { one: "users.meta.one", other: "users.meta.other" }), { count: counts.all });
   return (
     <Section
       id="users"
       title={t("users.title")}
       // What the amounts below stand for: the table's columns say it themselves.
-      meta={
-        counts
-          ? `${t(plural<AdminKey>(lang, counts.all, { one: "users.meta.one", other: "users.meta.other" }), { count: counts.all })}, ${t(wide ? "users.meta.table" : "users.meta.list")}`
-          : undefined
-      }
+      meta={howMany && `${howMany}, ${t(wide ? "users.meta.table" : "users.meta.list")}`}
       className={s.wide}
     >
-      <div className={s.filters} role="group" aria-label={t("users.filter")}>
-        {filters.map((f) => (
-          <button key={f} type="button" className={s.filter} aria-pressed={f === filter} onClick={() => choose(f)} data-testid={`admin-filter-${f}`}>
-            {t(`users.${f}`)}
-            {counts && <span className={s.count}>{counts[f]}</span>}
-          </button>
-        ))}
+      <div className={s.find}>
+        <UserSearch />
+        <p role="status" className="sr-only">
+          {q && !snapshot.other && howMany}
+        </p>
+        <div className={s.filters} role="group" aria-label={t("users.filter")}>
+          {filters.map((f) => (
+            <button key={f} type="button" className={s.filter} aria-pressed={f === filter} onClick={() => choose(f)} data-testid={`admin-filter-${f}`}>
+              {t(`users.${f}`)}
+              {counts && <span className={s.count}>{counts[f]}</span>}
+            </button>
+          ))}
+        </div>
       </div>
       <Load part={part} retry={store.users.load} skeleton={<SkeletonRows count={4} />}>
         {(list, now) => <Rows list={list} now={now} other={snapshot.other} />}

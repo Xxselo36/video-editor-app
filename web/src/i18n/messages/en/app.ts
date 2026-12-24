@@ -61,19 +61,7 @@ export const enApp = {
   "app.settings.data.videos": "Finished videos: {days} days",
   "app.settings.data.videosSub": "From the last export. Until then you can download them.",
   "app.settings.deleteAll": "Delete all my projects",
-  "app.settings.deleteAll.none": "No projects to delete.",
-  "app.settings.deleteAll.done": "All projects deleted.",
-  "app.settings.deleteAll.title": "Delete all projects?",
-  "app.settings.deleteAll.bodyOne": "{count} project and its videos will be deleted, here and on our servers. This can't be undone.",
-  "app.settings.deleteAll.bodyOther": "{count} projects and their videos will be deleted, here and on our servers. This can't be undone.",
-  "app.settings.deleteAll.bodyBrowserOne": "{count} project in this browser and its videos will be deleted, here and on our servers. Projects in other browsers stay. This can't be undone.",
-  "app.settings.deleteAll.bodyBrowserOther": "{count} projects in this browser and their videos will be deleted, here and on our servers. Projects in other browsers stay. This can't be undone.",
-  "app.settings.deleteAll.confirm": "Delete all",
-  "app.settings.deleteAll.running": "Deleting… {done} of {total}",
-  "app.settings.deleteAll.failedOne": "{failed} of {total} couldn't be deleted. Try again in a moment.",
-  "app.settings.deleteAll.failedOther": "{failed} of {total} couldn't be deleted. Try again in a moment.",
-  "app.settings.deleteAll.elsewhere": "An upload is still running in another tab: cancel it there first.",
-  "app.settings.deleteAll.notNow": "Couldn't reach CleoCuts right now. Nothing was deleted. Try again in a moment.",
+  "app.settings.deleteAccount": "Delete account",
 
   // ── Browser notifications ───────────────────────────────────────────
   "app.notify.readyTitle": "CleoCuts — your video is ready",
@@ -92,6 +80,8 @@ export const enApp = {
   "app.errors.connection": "The connection dropped. Check your internet and try again.",
   "app.errors.interrupted":
     "The upload was interrupted (page reloaded or app switched). Please upload the video again.",
+  // The picked file was deleted, moved or its drive pulled out during the upload; beside "Choose the same video"
+  "app.errors.fileGone": "We can't get at the file any more. Choose the same video again to continue.",
   "app.errors.tooLarge": "The file is too large. Please trim the video or export it smaller.",
   "app.errors.noSpeech": "We couldn't find any speech in this video. CleoCuts cuts and captions videos where someone talks. Try a clip with a voice.",
   "app.errors.noSpeechRefunded": "We couldn't find any speech in this video. CleoCuts cuts and captions videos where someone talks. Try a clip with a voice. The minutes were credited back.",
@@ -128,6 +118,14 @@ export const enApp = {
   "app.auth.signInToContinue": "Sign in to open your projects.",
   "app.auth.loadFailed":
     "Couldn't load sign-in. Check your connection (or allow this site in your content blocker) and try again.",
+  // The code from the email. Clerk has no words for most of these but English
+  // ones (components/auth/clerkWords); `help` stands under its form.
+  "app.auth.codeWrong": "That's not the code. Look at the email again.",
+  "app.auth.codeExpired": "The code has expired. Get a new one.",
+  "app.auth.codeFailed": "That was too many wrong codes. Get a new one.",
+  "app.auth.tooManyTries": "Too many tries. Wait a moment and try again.",
+  "app.auth.locked": "Too many wrong codes. Signing in is locked for an hour.",
+  "app.auth.help": "You don't need a password: we email you a code. If it doesn't arrive, check your spam folder or have it sent again. Still stuck: {email}",
   // The closed beta: above the sign-in form, and /app/new of an account
   // that isn't approved
   "app.auth.closedBetaTitle": "Closed beta.",
@@ -146,11 +144,23 @@ export const enApp = {
   "app.paywall.quotaBody": "You have {left} min left this period — this video needs {needed} min.",
   "app.paywall.quotaBodyUnknown": "This video is longer than the minutes you have left this period.",
   "app.paywall.seePlans": "See plans",
-  "app.paywall.upgrade": "Upgrade plan",
   "app.paywall.close": "Not now",
+  "app.paywall.unpaidBody": "Once it's paid, your plan starts and you can upload your video.",
+  "app.paywall.checkingBody": "If you have already paid, your plan starts by itself. Don't pay again.",
+  "app.paywall.startingBody": "We have your payment. Try again in a moment.",
+  "app.paywall.saveBody":
+    "We have your payment, but the email with your contract is stuck. Save it as a PDF in your account and you can start right away.",
+  "app.paywall.startedTitle": "Your plan is running",
+  "app.paywall.startedBody": "Choose your video once more and off it goes.",
+  "app.paywall.toOrder": "To your order",
+  "app.paywall.toAccount": "To your account",
   "app.billing.minutesLeft": "{n} min left this period",
   "app.billing.betaMinutesLeft": "{left} of {total} beta minutes left",
   "app.billing.choosePlan": "Choose a plan to upload",
+  "app.billing.orderUnpaid": "Your order isn't paid yet",
+  "app.billing.orderChecking": "We're checking your payment",
+  "app.billing.orderStarting": "Your plan starts in a moment",
+  "app.billing.orderSave": "Save your contract and your plan starts",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "Account",
@@ -166,28 +176,27 @@ export const enApp = {
   // … with a least charge per video, {min}: "1 minute"; then how often a video can be exported.
   "app.account.betaNoteMin": "What counts is the length of the videos you upload, at least {min} per video. Editing and exporting cost no minutes.",
   "app.account.betaNoteExports": "You can export each video {n} times.",
-  "app.account.status.active": "Active · renews on {date}",
-  "app.account.status.activeNoDate": "Active",
-  "app.account.status.trial": "Trial · first payment on {date}",
-  "app.account.status.cancelled": "Cancels on {date}",
+  "app.account.status.active": "{price} per month · next payment on {date}",
+  "app.account.status.next": "From {date}: {plan}, {price} per month",
+  "app.account.undoChange": "Take back the change",
+  "app.account.status.cancelled": "Ends on {date}",
+  // Behind the hour it ends, for whoever lives by another clock.
+  "app.account.germanTime": "{time} (German\u00a0time)",
   "app.account.status.pastDue": "Payment past due — please update your payment method.",
-  "app.account.status.paused": "Paused",
-  "app.account.status.expired": "Expired",
   "app.account.status.comp": "Complimentary",
   "app.account.usage": "Minutes this period",
   "app.account.usageOf": "{used} of {limit} min used",
-  "app.account.resetsOn": "Resets on {date}",
+  "app.account.minutes": "Your minutes",
+  "app.account.nextMinutes": "New minutes on {date}: {minutes}",
+  "app.account.minutesUntil": "Your minutes are valid until your plan ends.",
   "app.account.manage": "Manage subscription",
-  "app.account.manageHint": "Invoices, payment method and cancellation: under “Manage subscription” or in your Link account at link.com.",
+  "app.account.manageHint": "Invoices and payment method: under “Manage subscription”.",
+  "app.account.manageHintCancelled": "Undo the cancellation, invoices, payment method: under “Manage subscription”.",
   "app.account.changePlan": "Change plan",
   "app.account.choosePlan": "Choose a plan",
   "app.account.portalFailed": "Couldn't open the billing portal. Please try again in a moment.",
   "app.account.loadFailed": "Couldn't load your account right now. Please try again in a moment.",
   "app.account.testMode": "Test mode",
-  "app.account.successPending": "Thanks! Your payment went through — activating your plan…",
-  "app.account.successDone": "Your {plan} plan is active. Happy editing!",
-  "app.account.successSlow":
-    "This is taking longer than usual. Your plan will show up here within a few minutes — reload the page to check.",
 
   // ── Library fallbacks ───────────────────────────────────────────────
   "app.library.untitled": "Untitled",
@@ -290,6 +299,9 @@ export const enApp = {
   "app.start.preparing": "Preparing video…",
   "app.start.iosHint": "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
   "app.start.preparingSlow": "Still preparing the video. Please wait and keep this page open.",
+  // The picked file is still on its way to this device: under "Preparing video…", the second sentence only there; and under the upload's bar
+  "app.start.fileLoading": "The file is still loading, from iCloud for example.",
+  "app.start.fileLoadingOther": "You can also choose another video.",
   // iOS gave up on a very large video (features/start/pickWatch, PickMissedHint)
   "app.start.pickMissed": "Your video didn't arrive.",
   "app.start.pickMissedWhy": "Very large videos, like 4K at 60 fps, sometimes fail on iPhone and iPad. Free up some storage or film in 1080p, then pick it again.",
@@ -353,6 +365,8 @@ export const enApp = {
   // … in its place until that is known, for an upload that was broken off
   // before (one line; the go button says to keep the page open)
   "app.start.uploadResumed": "Resuming where it stopped",
+  // Several videos dropped at once: only the first goes up
+  "app.start.oneVideo": "One video at a time.",
   "app.start.cancelUpload": "Cancel upload",
   "app.start.uploadedNote": "Your video has uploaded.",
   // Projects: an upload that waits for “Let’s go” (the screen was left first)
@@ -476,21 +490,27 @@ export const enApp = {
   "app.errors.processingInterrupted": "Processing was interrupted. Please upload the video again.",
   "app.errors.mediaUnavailable": "The original video is no longer available, so this project can't be edited again.",
   "app.errors.tooManyRenders": "Too many exports are running. Please wait until one has finished.",
-  "app.errors.renderLimit": "This video has reached its export limit for today. Please try again tomorrow.",
+  "app.errors.renderLimit": "Too many exports of this video in a short time. Please try again later.",
+  "app.errors.renderLimitUntil": "Too many exports of this video in a short time. Please try again after {time}.",
   // {limit}: how often one video can be exported (3). {max}: the longest export in minutes (66).
   "app.errors.exportLimit": "All {limit} exports for this video are used.",
   "app.errors.timelineTooLong": "Your video is too long to export. The limit is {max}\u00a0min. Shorten it and export again.",
+  // An export that stopped at a character no caption font has. {chars}: the characters
+  "app.errors.captionCharacters": "Our captions can't show “{chars}”. Change the word or hide it.",
   "app.errors.staleRev": "This project was changed in another tab. Reload to see the latest version.",
   "app.errors.docNotReady": "This project isn't ready yet. Please try again in a moment.",
   "app.errors.refunded": "The minutes were credited back.",
   "app.errors.tryAnotherVideo": "Choose another video",
   "app.errors.appUpdated": "CleoCuts was just updated. Please reload the page and upload the video again.",
   "app.errors.emptyFile": "This file is empty. Please choose a video file.",
-  "app.errors.betaFullToday": "The beta is full for today. Please try again tomorrow.",
+  "app.errors.betaFullToday": "The beta is full right now. Please try again later.",
+  "app.errors.betaFullUntil": "The beta is full right now. Please try again after {time}.",
   "app.errors.noAccess": "CleoCuts is a closed beta right now. Only approved accounts can upload and export videos.",
   "app.errors.usageLimit": "Your account has used a lot of processing power. New uploads and exports work again from {time}. Editing and downloads still work.",
   "app.warnings.scriptUnsupported": "Captions aren't available for this language's script yet.",
   "app.warnings.smartcamFailed": "Speaker tracking didn't work for this video, so it was centre-cropped.",
+  // A film that was copied only in part: a note in the editor and under the Vorschau's frame
+  "app.warnings.videoIncomplete": "The file is incomplete: the end is missing. Copy the video again and upload it once more.",
   "app.audio.silent": "Audio looks silent — check that your microphone is on and not muted.",
   "app.audio.quiet": "Audio is very quiet — speak closer to the microphone next time.",
   "app.audio.clipping": "Audio is clipping at peaks — the recording is too loud, expect distortion.",
@@ -708,4 +728,61 @@ export const enApp = {
   "app.preview.stillSaving": "Your last changes are still being saved. Try again in a moment.",
   // Export refused (422 needs_editor): sentence edits of a project without an edit document; only Fine-tune's export has them
   "app.preview.needsEditor": "Export your text edits from Fine-tune.",
+  // A word our captions can't show: a character no caption font has. {word}: the word, {chars}: the
+  // characters in it (when the rest can be shown). An export would stop there. In the editor's banner and
+  // the export sheet, each time with the way out; in the Vorschau, above "Open Fine-tune"
+  "app.captions.cantShow": "Our captions can't show “{word}”.",
+  "app.captions.cantShowIn": "Our captions can't show “{chars}” in “{word}”.",
+  "app.captions.cantShowWay": "Change the word or hide it, or the export won't work.",
+  "app.captions.cantShowRefine": "Change the word in Fine-tune or hide it there. Then you can export.",
+  // The button beside it: goes to the word in the Text tab
+  "app.captions.showWord": "Show the word",
+  // Languages without captions (Thai, Arabic …). {lang}: the language's name as it stands in a sentence.
+  // Under the spoken language on Hochladen, under the Vorschau's frame, in the editor's Text and Style tabs
+  "app.captions.noneFor": "There are no captions for {lang} yet. Cutting and exporting still work.",
+
+  // ── Of the editor, on other screens ─────────────────────────────────
+  "editor.export": "Export",
+  "editor.exporting": "Exporting…",
+  "editor.exportOffline": "You're offline. You can export again once you're back online.",
+  "editor.preview": "Preview",
+  "editor.style.preset.power": "Power",
+  "editor.style.preset.mega": "Mega",
+  "editor.style.preset.clipper": "Clipper",
+  "editor.style.preset.karaoke": "Karaoke",
+  "editor.style.preset.boxed": "Highlight Box",
+  "editor.style.preset.punch": "One Word",
+  "editor.style.preset.reveal": "Word by Word",
+  "editor.style.preset.neon": "Neon",
+  "editor.style.preset.gradient": "Sunset",
+  "editor.style.preset.elegant": "Elegant",
+  "editor.style.preset.subtitle": "Subtitle Bar",
+  "editor.style.preset.minimal": "Minimal",
+  "editor.style.preset.edge": "Color Edge",
+  "editor.style.preset.extrude": "3D",
+  "editor.style.preset.marker": "Marker",
+  "editor.style.preset.underline": "Underline",
+  "editor.style.preset.metal": "Metal",
+  "editor.style.preset.glitch": "Glitch",
+  "editor.style.preset.headline": "Headline",
+  "editor.style.preset.sticker": "Sticker",
+  "editor.style.preset.banner": "Banner",
+  "editor.style.preset.comic": "Comic",
+  "editor.style.preset.pills": "Word Pills",
+  "editor.style.preset.scribble": "Scribble",
+  "editor.style.preset.card": "Follow Along",
+  "editor.style.preset.chat": "Chat",
+  "editor.style.preset.news": "News Bar",
+  "editor.style.preset.cinema": "Cinema",
+  "editor.style.preset.lightbold": "Light & Bold",
+  "editor.style.preset.serifmix": "Serif Mix",
+  "editor.style.preset.magazine": "Magazine",
+  "editor.style.preset.script": "Script",
+  "editor.style.preset.notes": "Notes",
+  "editor.style.preset.retro": "Retro",
+  "editor.style.preset.typewriter": "Typewriter",
+  "editor.style.preset.pixel": "8-Bit",
+  "editor.style.preset.terminal": "Terminal",
+  "editor.style.preset.none": "Off",
+  "editor.expired.back": "Back to projects",
 };

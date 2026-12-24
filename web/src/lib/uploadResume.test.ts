@@ -30,6 +30,7 @@ import {
   findUploadJob,
   findRecordMatch,
   fingerprint,
+  forgetUploadsOf,
   giveUpResumable,
   heldElsewhere,
   legacyFingerprint,
@@ -43,6 +44,7 @@ import {
   type UploadRecord,
 } from "@/lib/uploadResume";
 import { abortResumable, keepParts, resumableProgress, uploadResumable, uploadSingle } from "@/lib/chunkedUpload";
+import { noteAnswer, _resetServerClock } from "@/lib/serverClock";
 import { stoppedTileShowsError } from "@/features/upload/useResumable";
 import { movie, noise } from "./__tests__/mp4Fixtures";
 
@@ -182,6 +184,17 @@ describe("record lifecycle", () => {
     expect(list.map((r) => r.fp).sort()).toEqual(["a", "c"]);
     expect([...store.keys()].sort()).toEqual(["a", "c"]);
     expect(list.find((r) => r.fp === "a")?.pct).toBe(53);
+  });
+
+  it("the server's clock says when that is: on a device a day ahead an upload with 20 hours left goes on", async () => {
+    vi.stubGlobal("window", {});
+    const real = Date.now() - 86400_000;
+    noteAnswer(new Response("{}", { headers: { Date: new Date(real).toUTCString() } }), { cache: "no-store" }, Date.now());
+    store.set("a", record("a", { expires_at: real + 20 * 3600_000 }));
+    store.set("b", record("b", { expires_at: real - 1 }));
+    expect((await listResumable()).map((r) => r.fp)).toEqual(["a"]);
+    _resetServerClock();
+    vi.unstubAllGlobals();
   });
 
   it("doesn't list an upload running in this page", async () => {
@@ -1051,5 +1064,23 @@ describe("Delete all my projects: an upload's job and giving it up for good", ()
     stop.abort();
     await expect(giving).resolves.toBe("failed");
     expect(store.has("slow")).toBe(true);
+  });
+});
+
+describe("the account is deleted", () => {
+  it("its records go, another account's of this browser stay", async () => {
+    const store = _useMemoryStoreForTests();
+    const at = (fp: string, storage_key: string) => store.set(fp, record(fp, { storage_key }));
+    at("mine", "uploads/user_2abc/1.mov");
+    at("mine too", "uploads/user_2abc/2.mov");
+    at("theirs", "uploads/user_2abcd/1.mov");
+    at("nobody's", "uploads/3.mov");
+    await forgetUploadsOf("user_2abc");
+    expect([...store.keys()]).toEqual(["theirs", "nobody's"]);
+    // An id as the server writes it into the address.
+    at("odd", "uploads/a-b-c/1.mov");
+    await forgetUploadsOf("a.b|c");
+    expect([...store.keys()]).toEqual(["theirs", "nobody's"]);
+    expect(calls).toEqual([]); // the server knows already
   });
 });

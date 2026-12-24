@@ -6,7 +6,7 @@
  * again when it didn't, and the last good numbers with their time when only
  * the newest reload failed.
  */
-import { createContext, use, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { buttonClass, PRESS } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
@@ -42,16 +42,43 @@ export function useDashboard(): DashboardValue {
 export const useSnapshot = <T, Q>(resource: Resource<T, Q>): Snapshot<T, Q> =>
   useSyncExternalStore(resource.subscribe, resource.get, resource.get);
 
+/** Ask for a list again once what is open in it has closed (a form keeps the
+ *  list still until then). */
+export function useReload(load: () => Promise<void>): () => void {
+  const [times, setTimes] = useState(0);
+  useEffect(() => {
+    if (times) void load();
+  }, [times, load]);
+  return useCallback(() => setTimes((n) => n + 1), []);
+}
+
 /** A small button of a card: 44 px to a finger. */
 export const SMALL_BUTTON = cx(PRESS, "pointer-coarse:min-h-11 touch-manipulation select-none whitespace-nowrap");
 export const TINT_BUTTON = cx(buttonClass("tint", "sm"), SMALL_BUTTON, "disabled:opacity-60");
 
-/** The sections, in the page's order; the jumps lead to them. */
-export const SECTION_IDS = ["warnings", "beta", "costs", "videos", "users", "revenue"] as const;
+const SECTION_IDS = ["sale", "contracts", "warnings", "beta", "costs", "videos", "users", "revenue"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
+/** The sections, in the page's order; the jumps lead to them. First whether
+ *  plans can be ordered (once there is a key of Stripe's), then the contracts
+ *  (a refund has a deadline), only while billing is on. */
+export const sectionsOf = (there: { sale: boolean; contracts: boolean }): readonly SectionId[] =>
+  SECTION_IDS.filter((id) => (id === "sale" || id === "contracts" ? there[id] : true));
 export const sectionElement = (id: SectionId) => document.getElementById(`admin-${id}`);
 /** The focus to a section's heading, where it doesn't move the page. */
 export const focusSection = (id: SectionId) => sectionElement(id)?.querySelector("h2")?.focus({ preventScroll: true });
+
+/** Scrolls as far as it takes to have all of it between the bars, or its start
+ *  if it is taller: in the room its section keeps when one jumps there. (For
+ *  the browser's "nearest" what lies behind a bar is in view.) */
+export function intoView(el: HTMLElement | null) {
+  const section = el?.closest("section");
+  if (!el || !section) return;
+  const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(section);
+  const { top, bottom } = el.getBoundingClientRect();
+  const above = top - parseFloat(scrollMarginTop);
+  const below = bottom + parseFloat(scrollMarginBottom) - window.innerHeight;
+  window.scrollBy(0, Math.min(above, Math.max(below, 0)));
+}
 
 export function Section({ id, title, meta, className, children }: { id: SectionId; title: string; meta?: string; className?: string; children: ReactNode }) {
   const heading = `admin-${id}-h`;
@@ -130,7 +157,7 @@ export function More({ open, onToggle, testId, expanded, children }: { open: boo
     const button = e.currentTarget;
     onToggle();
     // Closed again, the card ends far above: the button stays in view.
-    if (open) requestAnimationFrame(() => button.scrollIntoView({ block: "nearest" }));
+    if (open) requestAnimationFrame(() => intoView(button));
   };
   return (
     <button type="button" className={s.more} aria-expanded={expanded} onClick={toggle} data-testid={testId}>

@@ -14,6 +14,10 @@ after it only takes the payment. So:
 
     open ──paid──▶ paid ──notice──▶ done ──▶ closed
 
+What is paid and hasn't started after a week never will by itself: it is
+closed, and everything goes back (GIVE_BACK_S). So nobody pays for a second
+month of a plan they never had.
+
 Who moves what, and what happens when two do it at once: design 4 and 6.
 Every step reads Stripe itself and moves the order by compare-and-set
 (contracts.order_move); an event, the return page and the minute loop may
@@ -43,9 +47,9 @@ from typing import Any
 from fastapi import HTTPException
 
 from backend import (accounts, billing, contract_deps, contract_math,
-                     contract_pdf, contract_texts, contracts, identity,
-                     mail_texts, mailer, operator_data, refunds, sale_switch,
-                     terms_text)
+                     contract_pdf, contract_texts, contracts, gone_accounts,
+                     identity, mail_texts, mailer, operator_data, refunds,
+                     sale_switch, terms_text)
 from backend.accounts import Entitlement
 from backend.admin_api import NO_STORE
 from backend.auth import User
@@ -59,6 +63,7 @@ END_REASONS = (
     "failed",          # Stripe made no payment page: nothing was ordered
     "double_order",    # paid although another contract runs: money back
     "contract_over",   # the contract it belongs to ended first
+    "not_started",     # paid, and over before the plan started: money back
     "refunded", "dispute_lost")      # the money went back (contracts.UNDONE)
 
 
@@ -116,9 +121,15 @@ SALE_MISSING = (
     "price_interval")
 
 
+# All that its `hints` can say: worth doing, and nothing waits for it.
+#   mail_read   the mail service's key may only send, so nobody hears of a
+#               contract that came back (mailer.reads)
+SALE_HINTS = ("mail_read",)
+
+
 def sale_block() -> dict[str, Any] | None:
     """GET /admin/overview `sale`, once there is a key of Stripe's:
-    {mode: "test" | "live", state, started, missing, since}.
+    {mode: "test" | "live", state, started, missing, hints, since}.
 
     state: "missing" (what of `missing` is still to be done, SALE_MISSING:
     sale_problem's reasons, Stripe's as "stripe_" and stripe_setup.problem,
@@ -148,6 +159,7 @@ def sale_block() -> dict[str, Any] | None:
                   else "open" if sale_problem() is None else "paused"),
         "started": not test and sale_switch.started(),
         "missing": missing,
+        "hints": [] if mailer.reads() else ["mail_read"],
         "since": accounts.iso(switch.get("changed_at")),
     }
 
@@ -187,14 +199,15 @@ def pause_days() -> float:
 
 def refuse_pause(user_id: str) -> None:
     """409 order_pause with `until` while that pause runs. Without it one
-    could use up a big plan's minutes every day and withdraw for
-    nothing."""
+    could use up a big plan's minutes every day and withdraw for nothing.
+    The page names the day of `until` only ("Neu bestellen geht ab 19.
+    Januar"), so the pause is over as soon as that day begins."""
     days = pause_days()
     undone = contracts.last_undone(user_id) if days else None
     if undone is None:
         return
     until = undone + days * 86400
-    if time.time() < until:
+    if not contract_math.has_begun(time.time(), contract_math.day_of(until)):
         raise contract_deps.refuse(409, "order_pause",
                                    until=accounts.iso(until))
 
@@ -236,8 +249,9 @@ def mail_address(user: User) -> str:
     409 email_missing without one: a contract we can't confirm must not
     come about, and an address nobody proved may be a stranger's, who
     would get mail after mail about orders. Without Clerk's key nothing
-    can be looked up (no deployment that sells): the address we know."""
-    ident = identity.resolve(user)
+    can be looked up (no deployment that sells): the address we know. One
+    that was put right a minute ago counts already."""
+    ident = identity.resolve(user, max_age=60.0)
     if ident.verified:
         known = ident.email
     elif ident.checked_at is None and not identity.can_look_up():
@@ -258,14 +272,15 @@ CONTRACT_MAIL = {"new": "contract", "upgrade": "plan_change",
 def public(order: dict[str, Any] | None) -> dict[str, Any] | None:
     """An order as the browser gets it: nothing of Stripe's, no address, not
     the stored page. `notice`: how the customer got the contract ("mail" /
-    "pdf"); `mail`: where the mail with it is ("queued" / "accepted" /
-    "failed", None before there is one); `texts`: the sentences of
-    "Bestellt, noch nicht bezahlt" while that is so."""
+    "pdf"); `mail`: where the mail with it is (_mail_state); `start_by`: a
+    paid order starts by then, or everything goes back; `back`: the cents
+    that go back because it never started; `unpaid`: Stripe has just said
+    that nobody has paid an open one, and `texts` the sentences of "Bestellt,
+    noch nicht bezahlt" while that is so. An open order without that may be
+    paid: nobody is told that it isn't."""
     if order is None:
         return None
-    mail = contracts.mail_for(CONTRACT_MAIL[order["kind"]],
-                              order_id=order["id"])
-    state = (mail or {}).get("state")
+    unpaid = order["state"] == "open" and _unpaid(order["id"])
     return {
         "id": order["id"], "kind": order["kind"], "state": order["state"],
         "plan": order["plan"],
@@ -276,13 +291,39 @@ def public(order: dict[str, Any] | None) -> dict[str, Any] | None:
         "pay_until": accounts.iso(order["pay_until"]),
         "effective_at": accounts.iso(order["effective_at"]),
         "notice": order["notice_how"],
-        "mail": {"accepted": "accepted", "failed": "failed",
-                 "dropped": "failed"}.get(state, "queued") if state else None,
+        "mail": _mail_state(order),
+        "start_by": accounts.iso(start_by(order)),
+        "back": (order["paid_amount"] if order["end_reason"]
+                 == contracts.NEVER_STARTED else None),
+        "unpaid": unpaid,
         "texts": (contract_texts.open_order(
                       order["plan"], order["ordered_at"], order["pay_until"])
-                  if order["state"] == "open" and order["kind"] == "new"
+                  if unpaid and order["kind"] == "new"
                   and order["pay_until"] else None),
     }
+
+
+def start_by(order: dict[str, Any] | None) -> float | None:
+    """Until when a paid order waits for its start: after that everything
+    goes back. None for one that isn't waiting."""
+    waits = order is not None and order["state"] == "paid"
+    return order["paid_at"] + GIVE_BACK_S if waits and order[
+        "paid_at"] else None
+
+
+def _mail_state(order: dict[str, Any]) -> str | None:
+    """Where the mail with an order's contract is: "accepted" by the service,
+    "queued": out in a moment, "failed": not, though it is tried on and on
+    as long as the order waits for it. None before there can be one."""
+    mail = contracts.mail_for(CONTRACT_MAIL[order["kind"]],
+                              order_id=order["id"])
+    if mail is None:
+        # Paid, and it couldn't even be written.
+        return "failed" if order["state"] in ("paid", "booked") else None
+    if mail["state"] in ("accepted", "returned"):
+        # (One that came back was taken, too: the plan started with it.)
+        return "accepted"
+    return "queued" if mailer.coming(mail, time.time()) else "failed"
 
 
 # ── the order page and the click ─────────────────────────────────────
@@ -370,10 +411,16 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
     texts = texts_to_store(shown)
     for _ in range(2):
         older = contracts.order_pending(user.id)
+        # Asked again, and after the older order was read: the same request
+        # can arrive twice at once, and must not end itself, or what another
+        # tab has ordered since.
+        twin = contracts.order_by_token(user.id, token)
+        if twin is not None:
+            return _same_order(twin["id"])
         if older is not None:
             _replace(older)
         now = time.time()
-        order = contracts.order_add({
+        order = _store({
             "user_id": user.id, "kind": "new", "plan": shown["plan"],
             "price_id": price_id, "amount": price,
             "currency": "EUR", "due": price, "email": email,
@@ -390,6 +437,20 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
         if twin is not None:
             return _same_order(twin["id"])
     raise contract_deps.refuse(409, "order_busy")
+
+
+def _store(row: dict[str, Any]) -> dict[str, Any] | None:
+    """contracts.order_add, but not beside a plan: it may have started since
+    _refuse_buyer looked, when another tab's payment came in just now. Asked
+    under the account's lock, which every start of a plan takes too
+    (unlock)."""
+    def _do(conn: Any) -> dict[str, Any] | None:
+        contracts.lock_tx(conn, user_id=row["user_id"])
+        if accounts.open_subscription(row["user_id"], conn=conn) is not None:
+            raise contract_deps.refuse(409, "already_subscribed",
+                                       portal_url=None)
+        return contracts.order_add(row, conn)
+    return accounts._tx(_do)
 
 
 def _replace(older: dict[str, Any]) -> None:
@@ -430,6 +491,7 @@ def _to_payment(order: dict[str, Any]) -> dict[str, Any]:
         session = billing.create_checkout(order)
         paying = {"checkout_session": str(session["id"]),
                   "pay_url": str(session["url"])}
+        heard(order["id"], _standing(session) == "open")
     except (billing.BillingProviderError, KeyError, TypeError) as e:
         # (never the message: Stripe's answer about a page that carries the
         # customer's address)
@@ -486,38 +548,108 @@ def send_received(order_id: str) -> None:
 
 # ── the order in the account ─────────────────────────────────────────
 
-# How often the page after Stripe may make us ask Stripe about one order.
+# How often pages may make us ask Stripe about one order.
 _ASK_EVERY_S = 5.0
+# How long its "nobody has paid" holds: until the next page asks. And how long
+# GET /me doesn't ask again after it had no answer.
+_KNOWN_S = 10.0
+_SILENT_S = 60.0
 # How long an order that is settled still counts as the current one.
 _SETTLED_S = 15 * 60.0
 # A bigger plan nobody approved in time ends by itself and without a mail:
-# the account says so for some days.
+# the account says so for some days. What was paid and never started, until
+# the money has arrived.
 _LAPSED_S = 3 * 86400.0
+_BACK_S = 14 * 86400.0
 _asked_lock = threading.Lock()
-_asked: dict[str, float] = {}       # order id → monotonic time
+# order id → when it was asked about (monotonic), and whether that is over
+_asked: dict[str, tuple[float, threading.Event]] = {}
+# order id → when Stripe answered (monotonic), and whether nobody had paid
+_heard: dict[str, tuple[float, bool]] = {}
 
 
-def _may_ask(order_id: str) -> bool:
+def _turn(order_id: str) -> tuple[bool, threading.Event]:
+    """(may this request ask Stripe, that look): else somebody has just
+    asked, or is at it."""
     now = time.monotonic()
     with _asked_lock:
-        for old in [k for k, at in _asked.items() if now - at > 60.0]:
+        for old in [k for k, (at, _) in _asked.items() if now - at > 60.0]:
             del _asked[old]
-        if now - _asked.get(order_id, float("-inf")) < _ASK_EVERY_S:
-            return False
-        _asked[order_id] = now
-        return True
+        at, look = _asked.get(order_id) or (float("-inf"), None)
+        if look is not None and now - at < _ASK_EVERY_S:
+            return False, look
+        look = threading.Event()
+        _asked[order_id] = now, look
+        return True, look
+
+
+def heard(order_id: str, unpaid: bool) -> None:
+    """Stripe has just said how an open order stands (sync, plan_change.
+    settle). `unpaid`: nobody has paid it. Else it is paid or over, or the
+    money is on its way."""
+    now = time.monotonic()
+    with _asked_lock:
+        for old in [k for k, (at, _) in _heard.items() if now - at > 60.0]:
+            del _heard[old]
+        _heard[order_id] = now, unpaid
+
+
+def _unpaid(order_id: str) -> bool:
+    """Has nobody paid it, as Stripe said when it was asked last, a moment
+    ago? False when it didn't answer then: we don't know."""
+    now = time.monotonic()
+    with _asked_lock:
+        asked = _asked.get(order_id, (float("-inf"),))[0]
+        at, unpaid = _heard.get(order_id, (float("-inf"), False))
+    return unpaid and at >= asked and now - at < _KNOWN_S
+
+
+def _look(order: dict[str, Any]) -> None:
+    """Read an unsettled order at Stripe, at most every few seconds. Who
+    asks while another request is at it waits for the same answer. For a
+    page: in a hurry and a few at a time (billing.a_look), else it says what
+    is stored; the loop does the rest. Raises BillingProviderError while
+    Stripe doesn't answer."""
+    with billing.a_look() as may:
+        if not may:
+            return
+        mine, look = _turn(order["id"])
+        if not mine:
+            look.wait(billing.patience(15.0))
+            return
+        from backend import plan_change
+        try:
+            (sync if order["kind"] == "new"
+             else plan_change.settle)(order["id"])
+            if order["state"] == "paid":
+                mailer.unlock(order["id"])
+        finally:
+            look.set()
 
 
 def _looked_up(order: dict[str, Any]) -> dict[str, Any]:
-    """The order after a look at Stripe, at most every few seconds; as it
-    is stored while Stripe doesn't answer."""
-    if order["state"] in contracts.PENDING and _may_ask(order["id"]):
-        from backend import plan_change
-        part = sync if order["kind"] == "new" else plan_change.settle
-        billing._guarded("orders", lambda: part(order["id"]))
-        if order["state"] == "paid":
-            mailer.unlock(order["id"])
+    """The order after a look at Stripe; as it is stored while Stripe
+    doesn't answer."""
+    if order["state"] in contracts.PENDING:
+        billing._guarded("orders", lambda: _look(order))
     return contracts.order_get(order["id"]) or order
+
+
+def look_again(user_id: str) -> None:
+    """GET /me: an order that isn't settled, read from Stripe before anything
+    is said about it: the event about its payment may be lost, and whatever
+    page somebody opens asks GET /me. As billing.refresh_user does it for
+    what runs: not again for a minute after there was no answer."""
+    order, now = contracts.order_pending(user_id), time.time()
+    if order is None or billing.silent(now, _SILENT_S):
+        return
+    try:
+        _look(order)
+    except billing.BillingProviderError as e:
+        print(f"[orders] an order couldn't be read again: Stripe {e.status}",
+              flush=True)
+        if e.status == 0 or e.status >= 500:
+            billing.note_silence(now)
 
 
 def current(user_id: str) -> dict[str, Any] | None:
@@ -539,13 +671,16 @@ def current(user_id: str) -> dict[str, Any] | None:
 
 
 def _lapsed(mine: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The newest of the account's orders, when it is a change that ended in
-    the last days because nobody approved its payment."""
+    """The newest of the account's orders, when it ended by itself in the
+    last days: a change nobody approved the payment of, or whatever was paid
+    and never started."""
     o = next(iter(mine), None)
-    lapsed = (o is not None and o["kind"] == "upgrade"
-              and o["state"] == "closed" and o["end_reason"] == "unpaid"
-              and time.time() - (o["ended_at"] or 0.0) < _LAPSED_S)
-    return o if lapsed else None
+    if o is None or o["state"] != "closed":
+        return None
+    shown = (_BACK_S if o["end_reason"] == contracts.NEVER_STARTED
+             else _LAPSED_S if o["kind"] == "upgrade"
+             and o["end_reason"] == "unpaid" else 0.0)
+    return o if time.time() - (o["ended_at"] or 0.0) < shown else None
 
 
 def pay_again(user_id: str) -> str:
@@ -630,8 +765,10 @@ def saved(user_id: str, order_id: str, sha256: Any) -> dict[str, Any]:
             or sha256.lower() != order["pdf_sha256"]):
         raise contract_deps.refuse(409, "file_mismatch")
     if order["state"] in ("paid", "booked"):
-        accounts._tx(lambda conn: contracts.notice_tx(
-            conn, order_id, time.time(), "pdf"))
+        def _do(conn: Any) -> None:
+            contracts.notice_tx(conn, order_id, time.time(), "pdf")
+            contracts.mails_settled(order_id, conn)
+        accounts._tx(_do)
         mailer.unlock(order_id)
     out = public(contracts.order_get(order_id))
     assert out is not None
@@ -666,6 +803,7 @@ def sync(order_id: str) -> dict[str, Any] | None:
     started = time.time()
     session = billing.session_get(order["checkout_session"])
     standing = _standing(session)
+    heard(order_id, standing == "open")
     if standing == "paid":
         _paid(order, session, started)
     elif standing == "over":
@@ -698,10 +836,10 @@ def _paid(order: dict[str, Any], session: dict[str, Any],
     if fresh["session_over"]:
         return                  # another worker was here in the meantime
     if (fresh["state"] == "closed" or contract["ended_at"] is not None
-            or accounts.get_user(user_id) is None):
+            or accounts.is_going(user_id)) and _money_back(
+            fresh, sub_id, facts, "late_payment"):
         # (No account any more: it was deleted while this was paid, and
         # nobody could use or cancel the plan.)
-        _money_back(fresh, sub_id, facts, "late_payment")
         return
     if _has_other_plan(user_id, sub_id):
         _money_back(fresh, sub_id, facts, "double_order")
@@ -842,7 +980,8 @@ def unlock(order_id: str) -> bool:
     transaction, only when the customer has the contract (notice_at).
     True when the order is done (now or before). Called after the
     contract mail was taken (mailer.unlock), after the PDF was saved, and
-    by the loop."""
+    by the loop. Not for an account that is being deleted: nobody would use
+    it, and all of the money was promised back (account_deletion.py)."""
     order = contracts.order_get(order_id)
     if order is None or order["state"] == "done":
         return order is not None
@@ -854,7 +993,8 @@ def unlock(order_id: str) -> bool:
     def _do(conn: Any) -> bool:
         contracts.lock_tx(conn, user_id=order["user_id"], sub_id=sub_id)
         contract = contracts.contract_get(sub_id, conn)
-        if contract is None or contract["ended_at"] is not None:
+        if (contract is None or contract["ended_at"] is not None
+                or gone_accounts.in_tx(conn, order["user_id"])):
             return False
         got = contracts.order_move(order_id, "paid", "done", conn=conn,
                                    active_at=now)
@@ -947,13 +1087,18 @@ def shut(order_id: str) -> bool:
     more, and if somebody did in the same moment, end the subscription and
     give everything back (design 6.5). True when that is settled
     (orders.session_over); else the loop goes on with it. For a change of
-    plan: plan_change.shut. Never for an order with paid_at: its money is
-    dealt with by whatever closed it."""
+    plan: plan_change.shut. An order that was paid is only looked after here
+    when its plan never started; else its money is dealt with by whatever
+    closed it."""
     order = contracts.order_get(order_id)
-    if order is None or order["session_over"] or order["paid_at"]:
+    if (order is None or order["session_over"] or order["paid_at"]
+            and order["end_reason"] != contracts.NEVER_STARTED):
         return True
     if order["state"] != "closed":
         return False
+    if order["paid_at"]:
+        _all_back(order)
+        return True
     got = _end_session(order) if order["checkout_session"] else "over"
     if got == "over":
         contracts.order_note(order_id, session_over=True, next_at=None)
@@ -970,15 +1115,82 @@ def shut(order_id: str) -> bool:
     return False
 
 
+def _all_back(order: dict[str, Any]) -> None:
+    """Paid, and over before it started: the subscription ends, and whatever
+    was paid for it goes back, a renewal too. Repeated in full until all of
+    it is done (session_over)."""
+    sub_id = order["subscription_id"]
+    billing.end_now(sub_id, contracts.NEVER_STARTED)
+    paid = [billing.invoice_facts(inv)
+            for inv in billing.invoices_of(sub_id, "paid")]
+
+    def _do(conn: Any) -> None:
+        for facts in paid:
+            refunds.rest_tx(conn, order, facts.id, facts.amount_paid)
+    accounts._tx(_do)
+    for refund in contracts.refunds_of(order["id"]):
+        if refund["state"] == "waiting":
+            refunds.release(refund["id"])
+    # (And once more: for an invoice that is still open, nothing_to_pay.)
+    contracts.order_note(order["id"], where={"state": "closed"},
+                         session_over=True, next_at=time.time())
+
+
+def nothing_to_pay(order_id: str) -> bool:
+    """The contract of this founding order is over. Its last invoice can
+    still be open, and its page goes on taking money for a month nobody
+    gets: voided, and what was paid after the end goes back. True when
+    nothing of it can be paid any more. What Stripe keeps open is on the
+    owner's list, once, and looked at again every day: as long as somebody
+    can pay it, that money has to come back by itself."""
+    order = contracts.order_get(order_id)
+    contract = contracts.contract_get((order or {}).get("subscription_id"))
+    if (order is None or contract is None or contract["ended_at"] is None
+            or contract["order_id"] != order_id):
+        contracts.order_note(order_id, next_at=None)
+        return True
+    sub_id, tries = contract["subscription_id"], (order["tries"] or 0) + 1
+    left = billing.void_open(sub_id, order_id, tries)
+    billing.paid_after_end(sub_id)
+    if not left:
+        contracts.case_settled("invoice_open", sub_id)
+        contracts.order_note(order_id, next_at=None)
+        return True
+    now = time.time()
+    if contracts.case_add(
+            "invoice_open", key=sub_id, user_id=contract["user_id"],
+            order_id=order_id, subscription_id=sub_id,
+            numbers={"invoices": left}):
+        _error(f"{order_id} is over, but Stripe keeps {len(left)} invoice(s) "
+               "of it open")
+    late = now - contract["ended_at"] > _LINK_LIVES_S
+    contracts.order_note(order_id, tries=tries,
+                         next_at=now + 86400.0 * (7 if late else 1))
+    return False
+
+
+# How long the page of an invoice works at the most (docs.stripe.com/
+# invoicing/hosted-invoice-page), unless somebody asks for a new address.
+_LINK_LIVES_S = 120 * 86400.0
+
+
 def _money_back(order: dict[str, Any], sub_id: str,
-                facts: billing.InvoiceFacts, reason: str) -> None:
+                facts: billing.InvoiceFacts, reason: str) -> bool:
     """Paid, but the order is over ("late_payment") or another contract
     runs ("double_order"): everything goes back. Written down first, then
     the subscription ends, then the refund goes. Nothing is granted and no
     contract mail goes out. Repeated in full until all of it is done
-    (session_over)."""
-    def _do(conn: Any) -> dict[str, Any] | None:
+    (session_over). False when it is a good order after all: another worker
+    made it one, or only the account was going, and that has just been
+    refused (account_deletion._goes_back)."""
+    def _do(conn: Any) -> tuple[bool, dict[str, Any] | None]:
         contracts.lock_tx(conn, user_id=order["user_id"], sub_id=sub_id)
+        fresh = contracts.order_get(order["id"], conn) or order
+        contract = contracts.contract_get(sub_id, conn) or {}
+        if (reason == "late_payment" and fresh["state"] == "open"
+                and contract.get("ended_at") is None
+                and not accounts.is_going(order["user_id"], conn)):
+            return False, None
         contracts.order_move(order["id"], "open", "closed", conn=conn,
                              end_reason=("double_order" if reason ==
                                          "double_order" else "contract_over"))
@@ -987,12 +1199,14 @@ def _money_back(order: dict[str, Any], sub_id: str,
             subscription_id=sub_id, invoice_id=facts.id,
             paid_amount=facts.amount_paid, paid_currency=facts.currency,
             next_at=time.time() + 60.0)
-        return got and refunds.plan_tx(
+        if got is None:
+            return False, None
+        return True, refunds.plan_tx(
             conn, order=got, amount=facts.amount_paid, reason=reason,
             wait=True)
-    refund = accounts._tx(_do)
-    if (contracts.order_get(order["id"]) or {}).get("state") != "closed":
-        return                  # it became a good order in the meantime
+    goes_back, refund = accounts._tx(_do)
+    if not goes_back:
+        return False
     billing.end_now(sub_id, reason)
     if refund is not None:
         refunds.release(refund["id"])
@@ -1001,6 +1215,7 @@ def _money_back(order: dict[str, Any], sub_id: str,
     print(f"[orders] {order['id']} was paid after it was over: "
           f"{facts.amount_paid} {facts.currency} go back ({reason})",
           flush=True)
+    return True
 
 
 # ── hooks ────────────────────────────────────────────────────────────
@@ -1026,6 +1241,9 @@ def on_event(etype: str, obj: dict[str, Any], sub_id: str) -> None:
 _LOOK_S = (120.0, 300.0, 600.0, 1800.0, 3600.0)
 # A paid order that hasn't started after this long is on the owner's list.
 _LATE_S = 3600.0
+# After this long nobody waits any more: it is over, and everything goes back,
+# whatever became of the owner's row.
+GIVE_BACK_S = 7 * 86400.0
 
 
 def _next_look(order: dict[str, Any], now: float) -> float:
@@ -1057,30 +1275,95 @@ def _do_due(order: dict[str, Any], now: float) -> None:
             contracts.order_note(order_id, where={"state": "open"},
                                  next_at=_next_look(left, now))
     elif state == "paid":
-        if order["notice_at"] is not None:
-            unlock(order_id)
-        else:
+        waited = now - (order["paid_at"] or now)
+        if order["notice_at"] is not None and unlock(order_id):
+            return
+        if waited >= GIVE_BACK_S and _give_up(order):
+            shut(order_id)
+            return
+        if order["notice_at"] is None:
             make_papers(order_id)
-            if now - (order["paid_at"] or now) >= _LATE_S:
-                if contracts.case_add(
-                        "not_unlocked", key=order_id, user_id=order["user_id"],
-                        order_id=order_id,
-                        subscription_id=order["subscription_id"], now=now):
-                    _error(f"{order_id} is paid for an hour and has not "
-                           "started: its contract mail isn't out")
+        if waited >= _LATE_S:
+            late_case(order, now)
         contracts.order_note(order_id, where={"state": "paid"},
                              next_at=now + 60.0)
     elif state == "closed" and not order["session_over"]:
         shut(order_id)
     else:
-        contracts.order_note(order_id, where={"state": state}, next_at=None)
+        nothing_to_pay(order_id)
+
+
+def late_case(order: dict[str, Any], now: float) -> None:
+    """Paid for an hour, or a change of plan for longer than that, and not
+    started: on the owner's list, once. It takes the place of the row about
+    its mail (mailer.deliver): this one can give the money back, too. Not
+    for an account that is being deleted: that gives it back by itself."""
+    def _do(conn: Any) -> bool:
+        if ((contracts.order_get(order["id"], conn) or order)["state"]
+                != "paid" or gone_accounts.in_tx(conn, order["user_id"])):
+            return False
+        contracts.mails_settled(order["id"], conn)
+        return contracts.case_add(
+            "not_unlocked", key=order["id"], user_id=order["user_id"],
+            order_id=order["id"], subscription_id=order["subscription_id"],
+            now=now, conn=conn)
+    if accounts._tx(_do):
+        _error(f"{order['id']} is paid for an hour and has not started: its "
+               "contract mail isn't out")
+
+
+def _give_up(order: dict[str, Any]) -> bool:
+    """Paid for a week, and the plan never started: the contract ends, and
+    that everything goes back is written down with it (shut does it). False
+    when it has started or ended in this moment."""
+    contract = _contract_row(order)
+    now = time.time()
+
+    def _do(conn: Any) -> bool:
+        contracts.lock_tx(conn, user_id=order["user_id"],
+                          sub_id=order["subscription_id"])
+        fresh = contracts.order_get(order["id"], conn)
+        if (fresh is None or fresh["state"] != "paid"
+                or fresh["notice_at"] != order["notice_at"]):
+            return False
+        if contracts.end_tx(conn, order["subscription_id"], at=now,
+                            reason=contracts.NEVER_STARTED) is None:
+            contracts.never_started_tx(conn, fresh, at=now)
+        if fresh["invoice_id"]:
+            refunds.rest_tx(conn, fresh, fresh["invoice_id"],
+                            fresh["paid_amount"] or 0)
+        tell_back_tx(conn, fresh, contract)
+        return True
+    if not accounts._tx(_do):
+        return False
+    print(f"[orders] {order['id']} never started: everything goes back",
+          flush=True)
+    return True
+
+
+def tell_back_tx(conn: Any, order: dict[str, Any], contract: dict[str, Any]
+                 ) -> None:
+    """The customer hears why nothing started, and that the money comes
+    back. The account says so as well (_lapsed): a mail is what didn't get
+    through."""
+    mail = billing._guarded(
+        "mail", lambda: mail_texts.not_started(order, contract))
+    if mail is None:
+        return
+    try:
+        mailer.enqueue_tx(conn, "not_started", order["email"] or "", mail,
+                          key=f"not_started:{order['id']}",
+                          user_id=order["user_id"], order_id=order["id"])
+    except mailer.MailRefused as e:
+        _error(f"{order['id']}: the mail not_started can't be sent ({e})")
 
 
 def run_due(now: float, until: float) -> int:
     """The minute loop (contract_loop.py): asks Stripe about unpaid orders,
-    ends those whose 24 hours are over, unlocks what has its notice, and
-    makes sure that nobody pays an order that is closed. Then the ended
-    contracts' projects (_keep_projects)."""
+    ends those whose 24 hours are over, unlocks what has its notice, gives
+    back what never started, and makes sure that nobody pays an order that
+    is closed or a contract that is over. Then the ended contracts' projects
+    (_keep_projects)."""
     done = 0
     for order in contracts.orders_due(now, ("new",)):
         if time.monotonic() >= until:
@@ -1148,9 +1431,11 @@ def _keep_projects(contract: dict[str, Any]) -> bool:
 def me_fields(user: User, ent: Entitlement | None) -> dict[str, Any]:
     """What GET /me says of orders and contracts while billing is on
     (design 13): legal_buttons, order, contract, documents, new_minutes.
-    `order` isn't settled, or a change that has just lapsed (_lapsed).
+    `order` isn't settled, or has just ended by itself (_lapsed).
     `ent`: the account's entitlement (None: nothing grants access)."""
     mine = contracts.orders_of(user.id)
+    # (Paid, and it hasn't started: when new minutes come depends on that.)
+    new = None if _changing(mine) else new_minutes(user.id, ent)
     return {
         "legal_buttons": any(o["kind"] == "new" for o in mine),
         "order": public(next((o for o in mine
@@ -1158,8 +1443,15 @@ def me_fields(user: User, ent: Entitlement | None) -> dict[str, Any]:
                              None) or _lapsed(mine)),
         "contract": _contract_view(user.id, mine),
         "documents": _documents(mine),
-        "new_minutes": new_minutes(user.id, ent),
+        "new_minutes": new,
     }
+
+
+def _changing(mine: list[dict[str, Any]]) -> bool:
+    """A bigger plan is paid and hasn't started. The plan before it isn't
+    charged any more, unless the change is given back: what is paid next, and
+    when, nobody can say until then."""
+    return any(o["state"] == "paid" and o["kind"] == "upgrade" for o in mine)
 
 
 def _documents(orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1184,10 +1476,12 @@ def _contract_view(user_id: str, mine: list[dict[str, Any]]
     of_it = [o for o in mine
              if o["subscription_id"] == contract["subscription_id"]]
     sub = accounts.get_subscription(contract["subscription_id"]) or {}
-    unpaid = sub.get("status") in ("past_due", "unpaid", "paused")
+    unpaid = contracts.overdue(contract, sub.get("status"), now)
     booked = next((o for o in of_it if o["state"] == "booked"), None)
+    withdrawal, gone = _being_checked(contract, of_it)
     return {
         "order_id": founding["id"],
+        "plan_order_id": contracts.in_force(contract, mine)["id"],
         "plan": plan, "plan_name": contract_texts.PLAN_NAMES[plan],
         "amount": (contract["amount"] if contract["amount"] is not None
                    else founding["amount"]),
@@ -1196,7 +1490,8 @@ def _contract_view(user_id: str, mine: list[dict[str, Any]]
                    "ending" if contract["ends_at"] else "active"),
         "ordered_at": accounts.iso(founding["ordered_at"]),
         "active_at": accounts.iso(contract["active_at"]),
-        "next_payment_at": (None if unpaid or accounts.ends_with_month(
+        "next_payment_at": (None if unpaid or _changing(of_it)
+                            or accounts.ends_with_month(
             contract["ends_at"], contract["period_end"])
             else accounts.iso(contract["period_end"])),
         "ends_at": accounts.iso(contract["ends_at"]),
@@ -1206,11 +1501,47 @@ def _contract_view(user_id: str, mine: list[dict[str, Any]]
             "order_id": booked["id"], "plan": booked["plan"],
             "plan_name": contract_texts.PLAN_NAMES[booked["plan"]],
             "amount": booked["amount"],
-            "starts_at": accounts.iso(booked["effective_at"]),
+            # None: the contract ends before.
+            "starts_at": None if contracts.never_begins(
+                booked, contract["ends_at"])
+            else accounts.iso(booked["effective_at"]),
             "minutes": contract_texts.plan_minutes(booked["plan"])},
-        "withdraw": [w for w in map(_withdraw_view, of_it) if w is not None],
+        "changed": contracts.has_changed(contract["subscription_id"], of_it),
+        "withdrawal": withdrawal,
+        "withdraw": [w for w in map(_withdraw_view, of_it)
+                     if w is not None and w["order_id"] not in gone],
         "documents": _documents(of_it),
     }
+
+
+def _being_checked(contract: dict[str, Any], of_it: list[dict[str, Any]]
+                   ) -> tuple[dict[str, Any] | None, set[str]]:
+    """The withdrawal of a contract that the owner still has to look at, or
+    of a change of it (`order_id` says which), as GET /me names it; and
+    which of its orders `of_it` are withdrawn with that already. `ends`: the
+    contract only ends because of this withdrawal, nobody has cancelled
+    it."""
+    sub_id = contract["subscription_id"]
+    said = [d for d in contracts.declarations_of(contract["user_id"])
+            if d["subscription_id"] == sub_id]
+    waiting = [d for d in said if d["kind"] == "withdraw"
+               and d["effect"] == "check" and d["handled_at"] is None]
+    whole = [d for d in waiting if d["needs"] != "change_withdrawn"]
+    if not waiting:
+        return None, set()
+    shown = (whole or waiting)[0]
+    ends = any(sub_id in (d["numbers"] or {}).get("ended", ())
+               for d in whole)
+    cancelled = any(d["kind"] == "cancel" and d["received_at"]
+                    >= shown["received_at"] for d in said)
+    # Signed out anybody can declare it. Signed in it does more: that stays
+    # open.
+    sure = [d for d in waiting if d["via"] != "web"]
+    gone = {o["id"] for o in of_it} if any(d in whole for d in sure) else {
+        d["order_id"] for d in sure}
+    return {"order_id": contract["order_id"] if whole else shown["order_id"],
+            "received_at": accounts.iso(shown["received_at"]),
+            "ends": ends and not cancelled}, gone
 
 
 def last_day(order: dict[str, Any]) -> date | None:
@@ -1276,45 +1607,27 @@ def config_fields() -> dict[str, Any]:
     }
 
 
-# ── deleting an account ──────────────────────────────────────────────
+# ── deleting an account (backend/account_deletion.py) ────────────────
 
 
-def delete_account(user_id: str) -> dict[str, Any]:
-    """Delete an account (the owner, for somebody who asked): first nobody
-    may be charged any more, then the data goes. {done, subscriptions,
-    projects, uploads, running}: how much went. `done` False: Cleo is
-    still working on `running` projects; what can go has gone, the account
-    itself waits, ask again when they are finished.
-
-    What stays: orders, contracts, declarations, refunds, mails and
-    documents, which prove the contract and are the tax office's, and the
-    subscription's row, by which later events of Stripe's are recognised
-    (billing: they never make the account anew). 404 for an account we
-    don't know, 502 bad_gateway while Stripe doesn't answer: then nothing
-    is deleted yet."""
-    from backend import main, prefs
-    if accounts.get_user(user_id) is None:
-        raise contract_deps.refuse(404, "not_found")
-    ended = _end_everything(user_id)
-    media = main.delete_user_media(user_id)
-    out = {"done": not media["running"], "subscriptions": ended,
-           "projects": media["jobs"], "uploads": media["uploads"],
-           "running": media["running"]}
-    if out["done"]:
-        prefs.delete(user_id)
-        accounts.delete_user(user_id)
-    print(f"[orders] account deleted: {out}", flush=True)
-    return out
+def to_end(user_id: str) -> list[str]:
+    """The account's subscriptions that still run, as far as we know."""
+    mode = accounts.test_mode()
+    return [sub["id"] for sub in accounts.subscriptions_for(user_id)
+            if bool(sub.get("test_mode")) == mode
+            and str(sub["id"]).startswith("sub_")
+            and sub.get("status") != "expired"]
 
 
 def _end_everything(user_id: str) -> int:
     """No order of the account can be paid any more and no subscription
-    runs: how many were ended."""
+    runs: how many were ended. Safe to repeat."""
     from backend import plan_change
     try:
         pending = contracts.order_pending(user_id)
         if pending is not None and pending["state"] == "open":
             if pending["kind"] == "new":
+                # ("paid", in this very moment: all of it goes back, _paid.)
                 got = close(pending["id"], "cancelled")
             else:
                 contracts.order_move(pending["id"], "open", "closed",
@@ -1330,15 +1643,10 @@ def _end_everything(user_id: str) -> int:
             if got == "retry" or (pending["kind"] == "new"
                                   and not settled["session_over"]):
                 raise contract_deps.refuse(502, "bad_gateway")
-        ended = 0
-        mode = accounts.test_mode()
-        for sub in accounts.subscriptions_for(user_id):
-            if (bool(sub.get("test_mode")) == mode
-                    and str(sub["id"]).startswith("sub_")
-                    and sub.get("status") != "expired"):
-                billing.end_now(sub["id"], "account_deleted")
-                ended += 1
-        return ended
+        running = to_end(user_id)
+        for sub_id in running:
+            billing.end_now(sub_id, "account_deleted")
+        return len(running)
     except billing.BillingProviderError as e:
         print(f"[orders] an account isn't deleted yet: Stripe {e.status}",
               flush=True)
@@ -1358,3 +1666,4 @@ def _error(line: str) -> None:
 def _reset_for_tests() -> None:
     with _asked_lock:
         _asked.clear()
+        _heard.clear()

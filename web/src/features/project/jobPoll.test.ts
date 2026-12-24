@@ -188,6 +188,15 @@ describe("previewBehind: does the preview show the stored timeline?", () => {
   });
 });
 
+it("asks the server itself, never the browser's cache: a tab brought back the next day shows today's project", async () => {
+  backend(ready());
+  const { ev, on } = events();
+  stop = startJobPoll("j-a", on).stop;
+  await flush();
+  expect(ev.loads).toHaveLength(1);
+  expect(apiFetch.mock.calls[0]).toEqual(["/jobs/j-a", expect.objectContaining({ cache: "no-store" })]);
+});
+
 describe("the editor's last saves", () => {
   it("the first GET waits for them; the job then is from after them (settled)", async () => {
     const srv = backend(ready());

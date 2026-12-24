@@ -1,7 +1,7 @@
 // What the Vorschau, the editor's export sheet and the screen after an
 // export say about a video's exports (three, then none), and the Done
 // view's survey rhythm.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { LANGS, loadLang, translate, type Lang, type TFn } from "@/i18n";
 import type { ExportFields } from "@/features/jobs/types";
 import {
@@ -17,14 +17,8 @@ const tEn: TFn = (key, vars) => translate("en", key, vars);
 const tDe: TFn = (key, vars) => translate("de", key, vars);
 const LANG_CODES = Object.keys(LANGS) as Lang[];
 
-const zone = process.env.TZ;
 beforeAll(async () => {
-  process.env.TZ = "Europe/Berlin";
   for (const lang of LANG_CODES) expect(await loadLang(lang), lang).toBe(true);
-});
-afterAll(() => {
-  if (zone === undefined) delete process.env.TZ;
-  else process.env.TZ = zone;
 });
 
 /** A video with so many of its three exports left. */

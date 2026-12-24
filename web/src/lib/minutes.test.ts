@@ -12,6 +12,7 @@ type Mode = "off" | "closed" | "plans";
 
 let minutes: typeof import("@/lib/minutes");
 let errors: typeof import("@/lib/errors");
+let noteAnswer: typeof import("@/lib/serverClock").noteAnswer;
 let tDe: TFn;
 let tEn: TFn;
 
@@ -26,6 +27,7 @@ async function load(mode: Mode) {
   tEn = (key, vars) => i18n.translate("en", key, vars);
   minutes = await import("@/lib/minutes");
   errors = await import("@/lib/errors");
+  ({ noteAnswer } = await import("@/lib/serverClock"));
 }
 
 beforeEach(() => {
@@ -193,6 +195,14 @@ describe("fmtDay and fmtWhen", () => {
     expect(minutes.fmtDay(Date.parse(jan3) / 1000, "en")).toBe("Jan\u00a03");
     expect(minutes.fmtWhen(new Date(2026, 11, 22, 15, 40).toISOString(), "de")).toBe("15:40");
     expect(minutes.fmtWhen(jan3, "de")).toMatch(/^3\.\u00a0Jan\.,?\u00a014:05$/);
+    // Today is the server's (it is the one that says "not now"): a device a
+    // day ahead reads the time alone, too.
+    vi.setSystemTime(new Date(2026, 11, 23, 9, 30));
+    expect(minutes.fmtWhen(new Date(2026, 11, 22, 15, 40).toISOString(), "de")).toMatch(/^22\.\u00a0Dez/);
+    vi.stubGlobal("window", {});
+    noteAnswer(new Response("{}", { headers: { Date: new Date(2026, 11, 22, 9, 30).toUTCString() } }), { cache: "no-store" }, Date.now());
+    expect(minutes.fmtWhen(new Date(2026, 11, 22, 15, 40).toISOString(), "de")).toBe("15:40");
+    vi.unstubAllGlobals();
     for (const none of [null, undefined, "", "soon"]) {
       expect(minutes.fmtDay(none, "de")).toBe("");
       expect(minutes.fmtWhen(none, "de")).toBe("");

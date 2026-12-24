@@ -72,6 +72,8 @@ describe("probeVideo", () => {
       height: 1920,
       duration: 12.5,
       picture: { width: 1080, height: 1920, fps: 30 },
+      tracks: { video: 1, sound: 1 },
+      photo: false,
     });
   });
 
@@ -84,6 +86,8 @@ describe("probeVideo", () => {
       height: null,
       duration: 2700,
       picture: { width: 1080, height: 1920, fps: 30 },
+      tracks: { video: 1, sound: 1 },
+      photo: false,
     });
     expect(Date.now() - t0).toBeLessThan(1000);
   });
@@ -102,7 +106,10 @@ describe("probeVideo", () => {
     expect(await precheckUpload(f, probe, null, false)).toBeNull();
     // A 4K60 header is heavy: the 30 minutes.
     const uhd = fileOf(
-      headerMovie({ duration: 45 * 60 * 600, tracks: [{ kind: "video", width: 3840, height: 2160, rotation: 90, ...sttsFor(45 * 60, 60) }] }),
+      headerMovie({
+        duration: 45 * 60 * 600,
+        tracks: [{ kind: "video", width: 3840, height: 2160, rotation: 90, ...sttsFor(45 * 60, 60) }, { kind: "sound" }],
+      }),
     );
     expect(await precheckUpload(uhd, await probeVideo(uhd, 60), null, false)).toEqual({
       code: "video_too_long",
@@ -114,14 +121,14 @@ describe("probeVideo", () => {
     stubElement({ duration: 75, width: 1280, height: 720 });
     const { probeVideo } = await import("./probe");
     const webm = new File([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 1, 2, 3])], "clip.webm", { type: "video/webm" });
-    expect(await probeVideo(webm, 500)).toEqual({ width: 1280, height: 720, duration: 75, picture: null });
+    expect(await probeVideo(webm, 500)).toEqual({ width: 1280, height: 720, duration: 75, picture: null, tracks: null, photo: false });
   });
 
   it("neither can tell: nulls (the server probes)", async () => {
     stubElement("error");
     const { probeVideo } = await import("./probe");
     const junk = new File([new Uint8Array(64)], "x.mov", { type: "video/quicktime" });
-    expect(await probeVideo(junk, 500)).toEqual({ width: null, height: null, duration: null, picture: null });
+    expect(await probeVideo(junk, 500)).toEqual({ width: null, height: null, duration: null, picture: null, tracks: null, photo: false });
   });
 });
 
@@ -129,7 +136,11 @@ describe("readVideoMeta (the upload's own reading when the start screen gave non
   it("the header's length and picture, without asking the element", async () => {
     const made = stubElement({ duration: 1, width: 1, height: 1 });
     const { readVideoMeta } = await import("@/lib/chunkedUpload");
-    expect(await readVideoMeta(iphone(90), 500)).toEqual({ duration: 90, picture: { width: 1080, height: 1920, fps: 30 } });
+    expect(await readVideoMeta(iphone(90), 500)).toEqual({
+      duration: 90,
+      picture: { width: 1080, height: 1920, fps: 30 },
+      tracks: { video: 1, sound: 1 },
+    });
     expect(made).toEqual([]);
   });
 
@@ -137,7 +148,11 @@ describe("readVideoMeta (the upload's own reading when the start screen gave non
     stubElement({ duration: 33, width: 1280, height: 720 });
     const { readVideoMeta } = await import("@/lib/chunkedUpload");
     const noLength = fileOf(headerMovie({ duration: 0, tracks: [{ kind: "video", width: 1280, height: 720, ...sttsFor(33, 25) }] }));
-    expect(await readVideoMeta(noLength, 500)).toEqual({ duration: 33, picture: { width: 1280, height: 720, fps: 25 } });
+    expect(await readVideoMeta(noLength, 500)).toEqual({
+      duration: 33,
+      picture: { width: 1280, height: 720, fps: 25 },
+      tracks: { video: 1, sound: 0 },
+    });
     const webm = new File([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81])], "c.webm", { type: "video/webm" });
     expect(await readVideoMeta(webm, 500)).toEqual({ duration: 33, picture: null });
   });
@@ -147,5 +162,33 @@ describe("readVideoMeta (the upload's own reading when the start screen gave non
     const { readVideoMeta } = await import("@/lib/chunkedUpload");
     const junk = new File([new Uint8Array(64)], "x.mov", { type: "video/quicktime" });
     expect(await readVideoMeta(junk, 50)).toEqual({ duration: null, picture: null });
+  });
+});
+
+describe("a photo under a video's name", () => {
+  const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+
+  it.each([
+    ["JPEG", "\u00ff\u00d8\u00ff\u00e1\u0012\u0034Exif\0\0", true],
+    ["PNG", "\u0089PNG\r\n\u001a\n\0\0\0\r", true],
+    ["GIF", "GIF89a\u0001\0\u0001\0\u0080\0", true],
+    ["WebP", "RIFF\u0024\0\0\0WEBP", true],
+    ["HEIC", "\0\0\0\u0024ftypheic", true],
+    ["AVIF", "\0\0\0\u0020ftypavif", true],
+    ["an iPhone's video", "\0\0\0\u0014ftypqt  ", false],
+    ["an MP4", "\0\0\0\u0020ftypisom", false],
+    ["an AVI", "RIFF\u0024\0\0\0AVI ", false],
+    ["WebM", "\u001a\u0045\u00df\u00a3\u009f\u0042\u0086\u0081\u0001\u0042\u00f7\u0081", false],
+    ["nothing", "", false],
+  ])("%s", async (_what, head, photo) => {
+    const { isPhoto } = await import("./probe");
+    expect(isPhoto(bytes(head))).toBe(photo);
+  });
+
+  it("probeVideo looks, and says how many tracks the header lists", async () => {
+    stubElement("error");
+    const { probeVideo } = await import("./probe");
+    expect(await probeVideo(fileOf(bytes("\0\0\0\u0024ftypheic\0\0\0\0"), "IMG_0011.MOV"), 50)).toMatchObject({ photo: true, tracks: null });
+    expect(await probeVideo(iphone(10), 50)).toMatchObject({ photo: false, tracks: { video: 1, sound: 1 } });
   });
 });

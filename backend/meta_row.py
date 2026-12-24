@@ -1,6 +1,7 @@
 """One JSON object in the accounts database's `meta` table that every
 request asks for: kept in the process for a while, never in the way when
-the database doesn't answer. Used by stripe_store.py and sale_switch.py."""
+the database doesn't answer. Used by stripe_store.py, sale_switch.py and
+lost_sign_ins.py."""
 from __future__ import annotations
 
 import json

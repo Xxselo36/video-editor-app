@@ -64,12 +64,12 @@ export const fetchContract = (orderId: string) => pdf(`/billing/orders/${encodeU
 export const contractSaved = async (orderId: string, sha256: string): Promise<Order> =>
   (await ask<{ order: Order }>(`/billing/orders/${encodeURIComponent(orderId)}/saved`, post({ sha256 }))).order;
 
-/** "Vertrag als PDF": the file goes to the downloads as `<name>.pdf`, then
- *  the server hears that it is there. */
-export async function saveContract(orderId: string, name: string): Promise<Order> {
+/** "Vertrag als PDF": the file goes to the downloads as `<name>.pdf`. Its
+ *  SHA-256, for contractSaved. */
+export async function saveContract(orderId: string, name: string): Promise<string> {
   const { blob, sha256 } = await fetchContract(orderId);
   saveFile(blob, `${name}.pdf`);
-  return contractSaved(orderId, sha256);
+  return sha256;
 }
 
 /** Hand a file to the browser's downloads. */

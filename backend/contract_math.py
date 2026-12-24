@@ -23,6 +23,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DAY_S = 86400.0
 WITHDRAW_DAYS = 14
+# Contracts name German days. Somebody in Lisbon, on the Canary Islands or
+# on Hawaii has such a day for up to this much longer, somebody in Auckland
+# that much earlier. So a last day is over, and a first one begins, when it
+# does for all of them. Not more: a letter is stored with its day's noon
+# (declarations.received_on), 13:00 or 14:00 in Germany, and must stay on
+# its own day.
+ELSEWHERE_S = 12 * 3600.0
 # How long an order can be paid.
 PAY_WINDOW_S = 24 * 3600.0
 
@@ -142,10 +149,23 @@ def last_withdraw_day(*moments: float | None) -> date | None:
     return day
 
 
+def earliest_today(at: float) -> date:
+    """The day it still is west of Germany (ELSEWHERE_S): whoever says
+    "today" means this one or a later one."""
+    return day_of(at - ELSEWHERE_S)
+
+
 def in_time(received_at: float, last_day: date | None) -> bool:
-    """Did a withdrawal come in time? The day in Germany counts; without a
-    last day the time hasn't begun to run."""
-    return last_day is None or day_of(received_at) <= last_day
+    """Did a withdrawal come in time? The account names the last day
+    without an hour, so it lasts until it is over for whoever reads it
+    (ELSEWHERE_S); without a last day the time hasn't begun to run."""
+    return last_day is None or earliest_today(received_at) <= last_day
+
+
+def has_begun(at: float, first_day: date) -> bool:
+    """Has a day begun that was named as the first on which something works
+    again, also for whoever reads it east of Germany (ELSEWHERE_S)?"""
+    return day_of(at + ELSEWHERE_S) >= first_day
 
 
 # ── money ────────────────────────────────────────────────────────────

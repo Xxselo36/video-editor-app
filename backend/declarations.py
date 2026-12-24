@@ -40,13 +40,14 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from dataclasses import asdict
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from backend import (accounts, billing, contract_deps, contract_math,
-                     contract_pdf, contracts, identity, mail_texts, mailer,
-                     refunds)
+                     contract_pdf, contracts, identity, lost_sign_ins,
+                     mail_texts, mailer, refunds)
 from backend.auth import User
 
 KINDS = ("cancel", "withdraw")
@@ -66,11 +67,12 @@ EFFECTS = (
     "in_mail")        # signed out: always this one
 # Why something is on the owner's list (declarations.needs; design 16).
 NEEDS = (
-    "signed_out", "late", "after_change", "several", "no_contract",
+    "signed_out", "late", "after_change", "several", "similar", "no_contract",
     "extraordinary", "change_withdrawn", "refund_failed", "stripe_failed",
     "mail_failed", "mail_held", "not_unlocked", "order_lost",
-    "foreign_refund", "dispute_lost", "outside_change", "charged_after_end",
-    "guard_stopped", "portal_open", "price_wrong", "stripe_broken")
+    "foreign_refund", "dispute_lost", "sign_in_gone", "outside_change",
+    "charged_after_end", "invoice_open", "guard_stopped", "portal_open",
+    "price_wrong", "stripe_broken")
 
 NAME_MAX, REASON_MAX = 100, 1000
 # The same declaration again within this time is the same one.
@@ -82,7 +84,6 @@ _REPEAT_S = (60.0, 120.0, 300.0, 900.0)
 _ALARM_S = 3600.0
 _NOTICE_EVERY_S = 600.0
 _STRANGERS_EVERY_S = 6 * 3600.0
-_UNPAID = ("past_due", "unpaid", "paused")
 
 
 # ── the form ─────────────────────────────────────────────────────────
@@ -95,8 +96,8 @@ def read_form(kind: str, body: dict[str, Any], *, signed_in: bool = False
               ) -> dict[str, Any]:
     """A form as it was sent, checked and cleaned; 400 invalid_payload names
     the field. {name, email, lang, token, order, cancel_type, reason,
-    wish}: `wish` a date from today on (German time) or None for "as soon
-    as possible".
+    wish}: `wish` a date from today on, wherever the person is, or None for
+    "as soon as possible".
 
     Refused is only what the person can put right in the form. A missing
     token or an unknown language is our own page's mistake and must not
@@ -131,12 +132,15 @@ def read_form(kind: str, body: dict[str, Any], *, signed_in: bool = False
 def _wish(end: Any) -> date | None:
     if end in (None, "", "soon"):
         return None
-    today = contract_math.day_of(time.time())
+    now = time.time()
+    # (Their own today may be yesterday in Germany: that is as soon as
+    # possible, too.)
+    first, today = contract_math.earliest_today(now), contract_math.day_of(now)
     # Stripe takes no end further away than we can promise anything for.
     last = date(today.year + 5, today.month, min(today.day, 28))
     day = _date(end)
-    if day is None or not today <= day <= last:
-        raise contract_deps.bad_field("end", min=today.isoformat(),
+    if day is None or not first <= day <= last:
+        raise contract_deps.bad_field("end", min=first.isoformat(),
                                       max=last.isoformat())
     return day
 
@@ -167,29 +171,37 @@ def received_on(value: Any) -> float:
 
 
 def declare(kind: str, form: dict[str, Any], user: User | None, *,
-            via: str = "web", received_at: float | None = None
-            ) -> dict[str, Any]:
+            via: str = "web", received_at: float | None = None,
+            about: str | None = None,
+            also: Callable[[Any], Any] | None = None) -> dict[str, Any]:
     """Store a declaration and decide it. `via`: "account" (signed in),
     "web" (signed out), "owner" (came by letter, e-mail or through Link's
     support and is entered on the dashboard: with the day it arrived).
     The answer of design 11.1, with `id` for the caller to apply(). A
     typed address that has had too many receipts today
     (contract_deps.receipt_allowed) gets none, and the owner sees it
-    (mail_held); the declaration counts all the same."""
+    (mail_held); the declaration counts all the same. `about`: the account
+    it is about, whatever address was typed, because the owner said so
+    (_assign); `also`: done with it, in the same transaction."""
     now = time.time()
     received = now if received_at is None else received_at
     typed = identity.normalize_email(form["email"]) or form["email"]
     if user is not None and _somebody_else(user.id, typed):
         user, via = None, "web"
-    if user is not None:
+    if about is not None:
+        users, settled = [about], _settle(about)
+    elif user is not None:
         users, settled = [user.id], _settle(user.id)
     else:
         users, settled = _users_with(form["email"], typed), False
     own = _own_addresses(users)
-    who = f"user:{user.id}" if user else f"decl:{typed}"
+    who = (f"for:{about}" if about else f"user:{user.id}" if user
+           else f"decl:{typed}")
     key = _dedupe_key(kind, form, who)
 
     def _do(conn: Any) -> dict[str, Any]:
+        if also is not None:
+            also(conn)
         if user is None:
             accounts._xact_lock(conn, who)
         for uid in sorted(users):
@@ -277,6 +289,51 @@ def _users_with(email: str, typed: str) -> list[str]:
         found |= {u["id"] for u in accounts.users_by_email(address)
                   if _may_be_theirs(u)}
     return sorted(found)
+
+
+# How long after its end a contract can still be withdrawn in time, with
+# some to spare; and how many a hint names.
+_STILL_S = 30 * 86400.0
+_SIMILAR_MAX = 10
+
+
+def _similar(conn: Any, kind: str, form: dict[str, Any], received: float
+             ) -> list[str]:
+    """The contracts (their founding orders) that a declaration may be about
+    although its address fits none: bought with the same address but for
+    its "+…", or by somebody of that name. Whoever bought with a hidden or
+    a tagged address and declares with their own one would go on paying
+    until they answer our mail. A hint for the owner: nothing is decided by
+    it, and nobody else learns of it."""
+    typed = identity.untagged(identity.normalize_email(form["email"]) or "")
+    name, near, named = _words(form["name"]), [], []
+    for c in contracts.buyers(received - _STILL_S, conn):
+        known = {c["email_norm"], c["ordered_with"],
+                 identity.normalize_email(c["account"])} - {None}
+        if typed in map(identity.untagged, known):
+            near.append(c)
+        elif name and name == _words(c["buyer_name"]):
+            named.append(c)
+    return [c["order_id"] for c in near + named
+            if _open_to(kind, c, received, conn)][:_SIMILAR_MAX]
+
+
+def _words(name: str | None) -> list[str]:
+    """A name to compare: "Beispiel, Lena" is "lena  beispiel"."""
+    return sorted(re.findall(r"\w+", unicodedata.normalize(
+        "NFKC", name or "").casefold()))
+
+
+def _open_to(kind: str, contract: dict[str, Any], received: float,
+             conn: Any = None) -> bool:
+    """Would a declaration still change something about a contract? One that
+    runs on would end; one that ends anyway or has ended can be withdrawn,
+    in time."""
+    if contract["ended_at"] is None and contract["ends_at"] is None:
+        return True
+    order = contracts.order_get(contract["order_id"], conn)
+    return (kind == "withdraw" and _can_undo(order)
+            and _in_time(order, received))
 
 
 def _may_be_theirs(user: dict[str, Any]) -> bool:
@@ -420,13 +477,6 @@ class _Case:
     def _founding(self, contract: dict[str, Any]) -> dict[str, Any] | None:
         return self._order(contract["order_id"])
 
-    def _in_force(self, contract: dict[str, Any]) -> dict[str, Any] | None:
-        """The order whose plan the contract has now: the newest that was
-        carried out, else the founding one."""
-        done = [o for o in self.orders if o["state"] == "done"
-                and o["subscription_id"] == contract["subscription_id"]]
-        return done[0] if done else self._founding(contract)
-
     def _unpaid_orders(self) -> list[dict[str, Any]]:
         """Clicks that nobody paid as far as we know."""
         running = {c["subscription_id"] for c in self.running}
@@ -450,6 +500,7 @@ class _Case:
         invoices/subscription) or we haven't heard of it."""
         sub_id = contract["subscription_id"]
         sub = self._sub(sub_id)
+        status = sub.get("status")
         start = contract["period_start"] or contract["created_at"]
         end = contract["period_end"] or accounts.add_months(start, 1)
         for o in self.orders:       # paid, but its month starts with the mail
@@ -469,13 +520,12 @@ class _Case:
             # (A month that began with a change of plan was ordered after
             # it.)
             return accounts.add_months(first, -1), first, True
-        if sub.get("status") in _UNPAID:
-            return start, end, False
-        if end <= self.received:
+        if (end <= self.received
+                or contracts.overdue(contract, status, self.received)):
             return start, end, False
         renews = accounts.parse_ts(sub.get("renews_at"))
-        if renews and renews > end + 1:     # a change we haven't heard of
-            start, end = end, renews
+        if renews and renews > end + 1 and status not in contracts.UNPAID:
+            start, end = end, renews        # a change we haven't heard of
         return start, end, True
 
     def _end_with_month(self, contract: dict[str, Any],
@@ -494,8 +544,8 @@ class _Case:
             if self.trusted:
                 contracts.ending_tx(self.conn, sub_id, self.received)
                 self.todo.append(["stop", sub_id, end])
-                self.numbers["unpaid" if self._status(sub_id) in _UNPAID
-                             else "month_over"] = True
+                self.numbers["unpaid" if self._status(sub_id)
+                             in contracts.UNPAID else "month_over"] = True
                 return self.received
             self.numbers.update(open_month=True, since={
                 **self.numbers.get("since", {}), sub_id: end})
@@ -506,6 +556,7 @@ class _Case:
             # Ending already, and not later: that stays, whoever set it.
             return before
         self.todo.append(["end", sub_id, ends if later else None])
+        self.numbers["ended"] = [*self.numbers.get("ended", []), sub_id]
         self.numbers["later"] = later or bool(self.numbers.get("later"))
         if ends <= self.now:
             self.numbers.update(over=True, second_month=True)
@@ -548,7 +599,14 @@ class _Case:
             self.numbers["unsure"] = _maybe_paid(newest)
             self._say("order_over")
         else:
-            self._say("none", "no_contract")
+            self._nobody()
+
+    def _nobody(self) -> None:
+        """Fits no contract we know; but whose it may be, the owner hears."""
+        found = _similar(self.conn, self.kind, self.form, self.received)
+        if found:
+            self.numbers["similar"] = found
+        self._say("none", "similar" if found else "no_contract")
 
     # ── cancelling (design 8.2) ──
 
@@ -570,7 +628,7 @@ class _Case:
         wish = None if special else self.form["wish"]
         ends = [(self._end_with_month(c, wish), c) for c in self.running]
         ends_at, contract = ends[0]
-        self._about(self._in_force(contract), contract)
+        self._about(contracts.in_force(contract, self.orders), contract)
         ended = self.numbers.get("unpaid") or self.numbers.get("month_over")
         self._say("ends_latest" if special and not ended else "ends",
                   "extraordinary" if special else "signed_out"
@@ -583,10 +641,16 @@ class _Case:
             if o["kind"] == "upgrade" and o["state"] == "open":
                 self._close(o, "cancelled")
                 drops.append(o["plan"])
-            elif o["state"] == "booked" and (o["effective_at"] or 0
-                                             ) >= ends_at - 3600:
+            elif (o["state"] == "booked"
+                    and contracts.never_begins(o, ends_at)):
                 drops.append(o["plan"])
         self.numbers["drops"] = drops
+        from backend import orders
+        by = orders.start_by(self._founding(contract))
+        if by is not None:
+            # Paid, and nothing of it can be used yet: until then it starts,
+            # or everything goes back.
+            self.numbers["start_by"] = by
         if len(self.running) > 1:
             self.numbers["several"] = True
             self.fields["needs"] = "several"
@@ -615,7 +679,8 @@ class _Case:
                 self._say("check", "signed_out")
             return
         ends = [self._end_with_month(c) for c in self.running]
-        self._about(self._in_force(self.running[0]), self.running[0])
+        first = self.running[0]
+        self._about(contracts.in_force(first, self.orders), first)
         self._say("check", "signed_out", ends_at=ends[0])
         if len(self.running) > 1:
             self.numbers["several"] = True
@@ -641,7 +706,7 @@ class _Case:
                 self._say("check", "order_lost", ends_at=self._end_with_month(
                     self.running[0]))
             else:
-                self._say("none", "no_contract")
+                self._nobody()
             return
         contract = next((c for c in self.contracts if c["subscription_id"]
                          == order["subscription_id"]), None)
@@ -655,7 +720,9 @@ class _Case:
                 self.todo.append(["undo", order["id"]])
             else:
                 self._close(order, "withdrawn")
-            self._say("change_undone")
+            # (The plan stays, but not for longer than it would have.)
+            self._say("change_undone",
+                      ends_at=contract["ends_at"] if contract else None)
         elif order["state"] == "open" and contract is None or (
                 order["state"] == "open" and order["kind"] == "upgrade"):
             self._close(order, "withdrawn")
@@ -667,7 +734,7 @@ class _Case:
             # The old plan has to come back: by hand at first (decisions
             # 2.1). Until then the new one goes on.
             self._say("check", "change_withdrawn")
-        elif self._changed_since(order):
+        elif contracts.has_changed(order["subscription_id"], self.orders):
             self._look(contract, "after_change")
         else:
             self._undo_contract(order, contract)
@@ -679,14 +746,6 @@ class _Case:
         else:
             self.numbers["over"] = True
         self._say("check", needs, ends_at=ends)
-
-    def _changed_since(self, order: dict[str, Any]) -> bool:
-        """Has a change of plan begun since? Also one that was withdrawn
-        again: the days belong to two plans then."""
-        return any(o["subscription_id"] == order["subscription_id"]
-                   and o["kind"] != "new"
-                   and (o["state"] in ("paid", "done") or o["active_at"])
-                   for o in self.orders)
 
     def _again(self, order: dict[str, Any]) -> None:
         """An order that is over already: say what became of it."""
@@ -915,13 +974,14 @@ def _answer(decl: dict[str, Any]) -> dict[str, Any]:
     n = decl["numbers"] or {}
     effect: dict[str, Any] = dict.fromkeys((
         "ends_at", "back", "kept", "price", "days", "month_days",
-        "currency", "later", "unsure"))
+        "currency", "later", "unsure", "start_by"))
     if decl["via"] == "web":
         effect["code"] = "in_mail"
     else:
         effect.update({k: n.get(k) for k in effect if k in n},
                       code=decl["effect"],
-                      ends_at=accounts.iso(decl["ends_at"]))
+                      ends_at=accounts.iso(decl["ends_at"]),
+                      start_by=accounts.iso(n.get("start_by")))
     return {
         "id": decl["id"], "kind": decl["kind"],
         "received_at": accounts.iso(decl["received_at"]),
@@ -1118,34 +1178,18 @@ def _over_at_stripe(sub_id: str) -> bool:
 
 
 def _stop(decl: dict[str, Any], sub_id: str, since: float) -> None:
-    """End a subscription whose running month isn't paid. With it Stripe
-    stops collecting its open and draft invoices by itself
-    (docs.stripe.com/billing/subscriptions/cancel); an open one is voided
-    as well, or its page could still be paid (a draft has none, and can't
-    be voided). What was paid in the same moment goes back; a payment that
-    is reported later, too (contracts.paid_month_tx)."""
+    """End a subscription whose running month isn't paid, and the invoice for
+    it (billing.void_open; one that Stripe keeps open is orders.
+    nothing_to_pay's to look after). What was paid in the same moment goes
+    back; a payment that is reported later, too (contracts.
+    paid_month_tx)."""
     billing.end_now(sub_id, "cancelled")
-    for inv in _invoices(sub_id, "open"):
-        inv_id = billing._obj_id(inv)
-        try:
-            billing.void_invoice(inv_id, billing.request_key(
-                "void", f"{decl['id']}-{inv_id}", decl["tries"] + 1))
-        except billing.BillingProviderError as e:
-            if e.outage or billing.fetch_invoice(inv_id).get(
-                    "status") not in ("paid", "void"):
-                raise
+    billing.void_open(sub_id, decl["id"], decl["tries"] + 1)
     _renewals(decl, sub_id, since)
 
 
 def _over(decl: dict[str, Any], sub_id: str) -> None:
     billing.end_now(sub_id, "withdrawn")
-
-
-def _invoices(sub_id: str, status: str) -> list[dict[str, Any]]:
-    """docs.stripe.com/api/invoices/list, newest first."""
-    resp = billing._stripe_request("GET", "/v1/invoices", {
-        "subscription": sub_id, "status": status, "limit": 100})
-    return [i for i in resp.get("data") or [] if isinstance(i, dict)]
 
 
 def _renewals(decl: dict[str, Any], sub_id: str, since: float) -> None:
@@ -1155,7 +1199,7 @@ def _renewals(decl: dict[str, Any], sub_id: str, since: float) -> None:
     order = contracts.order_get((contract or {}).get("order_id"))
     if order is None:
         return
-    for inv in _invoices(sub_id, "paid"):
+    for inv in billing.invoices_of(sub_id, "paid"):
         facts = billing.invoice_facts(inv)
         if (facts.reason != "subscription_cycle" or not facts.start
                 or facts.start < since - 3600):
@@ -1202,11 +1246,13 @@ def _give_back(case: dict[str, Any]) -> None:
 _ACTIONS = {
     "signed_out": ("withdraw_now",), "late": ("withdraw_now",),
     "after_change": ("withdraw_now",), "several": ("withdraw_now",),
+    "similar": ("assign",),
     "no_contract": ("withdraw_now",), "extraordinary": ("end_now",),
     "change_withdrawn": ("undo_change",), "refund_failed": ("retry",),
     "stripe_failed": ("retry",), "mail_failed": ("retry",),
     "not_unlocked": ("retry", "end_now"), "foreign_refund": ("end_now",),
-    "dispute_lost": ("end_now",)}
+    "dispute_lost": ("end_now",), "sign_in_gone": ("end_now",),
+    "invoice_open": ("retry",)}
 _RECENT_S = 90 * 86400.0
 _NOTE_MAX = 500
 
@@ -1221,11 +1267,26 @@ def _actions(row: dict[str, Any]) -> list[str]:
         got = ["end_now"]
     if (row["numbers"] or {}).get("open_month") and "end_now" not in got:
         got.append("end_now")
-    if row["needs"] in ("foreign_refund", "dispute_lost"):
+    if row["needs"] == "similar" and not _meant(row):
+        got = []
+    if row["needs"] in ("foreign_refund", "dispute_lost", "sign_in_gone"):
         contract = contracts.contract_get(row["subscription_id"])
         if contract is None or contract["ended_at"] is not None:
             got = []
     return [*got, "dismiss"]
+
+
+def _meant(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """The contracts (their founding orders) that a declaration without one
+    may still be about (_similar)."""
+    out = []
+    for order_id in (row["numbers"] or {}).get("similar") or ():
+        order = contracts.order_get(order_id)
+        contract = contracts.contract_get((order or {}).get(
+            "subscription_id"))
+        if contract and _open_to(row["kind"], contract, row["received_at"]):
+            out.append(order)
+    return out
 
 
 def _long_over(row: dict[str, Any]) -> bool:
@@ -1259,6 +1320,13 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
     order = contracts.order_get(row["order_id"] or about["order_id"])
     contract = contracts.contract_get(row["subscription_id"]
                                       or about["subscription_id"])
+    if (contract is not None and contract["ended_at"] is None
+            and not row["handled_at"]
+            and (contract["period_end"] or 0) <= time.time()):
+        # The next month may be paid without our knowing. Which buttons
+        # there are, and what they come to, is counted in that one.
+        billing.refresh_user(contract["user_id"])
+        contract = contracts.contract_get(contract["subscription_id"])
     refund = contracts.refund_get(row["refund_id"] or n.get("refund_id"))
     actions = _actions(row)
     proposal = None
@@ -1266,6 +1334,9 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         proposal = billing._guarded(
             "proposal", lambda: _proposal(row, order, contract))
     user = accounts.get_user(row["user_id"]) if row["user_id"] else None
+    from backend import orders
+    # What never started: another plan than the contract's.
+    waits = order if row["needs"] == "not_unlocked" else None
     return {
         "id": row["id"], "kind": row["kind"], "needs": row["needs"],
         "via": row["via"], "received_at": accounts.iso(row["received_at"]),
@@ -1275,8 +1346,8 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         or (order or {}).get("email"),
         "buyer": _buyer(order, contract),
         "contract": mail_texts.label(order) if order else None,
-        "plan": (contract or {}).get("plan") or (order or {}).get("plan")
-        or n.get("plan"),
+        "plan": (waits or contract or {}).get("plan")
+        or (order or {}).get("plan") or n.get("plan"),
         "ends_at": accounts.iso(row["ends_at"]
                                 or (contract or {}).get("ends_at")),
         "ended_at": accounts.iso((contract or {}).get("ended_at")),
@@ -1287,10 +1358,13 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         "refund": {"state": refund["state"], "amount": refund["amount"],
                    "currency": refund["currency"],
                    "failure": refund["failure"]} if refund else None,
+        "start_by": accounts.iso(orders.start_by(waits)),
         "amount": n.get("amount"), "why": n.get("why") or row["last_error"],
         "receipt_held": bool(n.get("held")),
         "proposal": proposal, "actions": actions,
-        "orders": _choices(row, about) if "withdraw_now" in actions else [],
+        "orders": (_choices(row, about) if "withdraw_now" in actions else
+                   [_choice(o) for o in _meant(row)] if "assign" in actions
+                   else []),
         "handled_at": accounts.iso(row["handled_at"]),
         "handled_by": row["handled_by"], "note": row["note"]}
 
@@ -1319,14 +1393,15 @@ def _choices(row: dict[str, Any], about: dict[str, Any]
                 contracts.orders_of, users) for o in mine if _can_undo(o)]
 
 
-def _choice(order: dict[str, Any], mine: list[dict[str, Any]],
-            received: float) -> dict[str, Any]:
+def _choice(order: dict[str, Any], mine: list[dict[str, Any]] | None = None,
+            received: float = 0.0) -> dict[str, Any]:
+    """`mine`: the account's orders; without them no proposal."""
     contract = contracts.contract_get(order["subscription_id"])
     return {"order_id": order["id"], "label": mail_texts.label(order),
             "user_id": order["user_id"], "buyer": _buyer(order, contract),
             "proposal": billing._guarded("proposal", lambda: asdict(
                 money_back(order, contract, mine, received)[0])
-                if contract is not None else None)}
+                if contract is not None and mine is not None else None)}
 
 
 def _can_undo(order: dict[str, Any] | None) -> bool:
@@ -1356,7 +1431,10 @@ def _proposal(row: dict[str, Any], order: dict[str, Any] | None,
         return None
     if row["needs"] == "not_unlocked":       # nothing was ever given
         paid = order["paid_amount"] or 0
-        return {"back": paid, "kept": 0, "paid": paid, "days": 0}
+        return {"back": paid, "kept": 0, "paid": paid, "days": 0,
+                # (Of a change only that falls away: this one goes on.)
+                **({} if order["kind"] == "new"
+                   else {"plan": order["from_plan"]})}
     n = row["numbers"] or {}
     if n.get("open_month"):
         # What is paid of the new month goes back whole, by itself.
@@ -1364,8 +1442,8 @@ def _proposal(row: dict[str, Any], order: dict[str, Any] | None,
         paid = ((contract["amount"] or order["amount"])
                 if (contract["period_start"] or 0) >= since else 0)
         return {"back": paid, "kept": 0, "paid": paid, "days": 0}
-    if (row["needs"] in ("extraordinary", "foreign_refund", "dispute_lost")
-            or _long_over(row)):
+    if (row["needs"] in ("extraordinary", "foreign_refund", "dispute_lost",
+                         "sign_in_gone") or _long_over(row)):
         if contract["ended_at"] or not contract["period_start"]:
             return None
         start, end = contract["period_start"], contract["period_end"]
@@ -1386,8 +1464,9 @@ def _proposal(row: dict[str, Any], order: dict[str, Any] | None,
 def act(case_id: str, action: str, body: dict[str, Any], by: str
         ) -> dict[str, Any]:
     """POST /admin/contracts/act: withdraw_now, end_now, undo_change,
-    retry, dismiss (design 16). `by`: the owner's account. The row
-    afterwards; 409 conflict when it was dealt with already. After a
+    assign, retry, dismiss (design 16). `by`: the owner's account. The row
+    afterwards; 409 conflict when it was dealt with already, sign_in_back
+    when there is nothing to end any more (_refuse_if_there). After a
     `retry` that fails again there still is an open row."""
     row = contracts.declaration_get(case_id)
     if (row is None or not row["needs"]
@@ -1395,13 +1474,18 @@ def act(case_id: str, action: str, body: dict[str, Any], by: str
         raise contract_deps.refuse(404, "not_found")
     if row["handled_at"] is not None:
         raise contract_deps.refuse(409, "conflict")
-    choices = _actions(row)
-    if action not in choices:
-        raise contract_deps.bad_field("action", choices=choices)
     note = contract_deps.text_field(body, "note", limit=_NOTE_MAX,
                                     required=False, lines=True) or None
     done = {"handled_at": time.time(), "handled_by": by, "note": note}
     try:
+        if action in ("withdraw_now", "end_now", "undo_change"):
+            # (As _case_row, but nothing is decided on a guess.)
+            billing.heard_all(contracts.contract_get(
+                row["subscription_id"] or (contracts.order_get(
+                    row["order_id"]) or {}).get("subscription_id")))
+        choices = _actions(row)
+        if action not in choices:
+            raise contract_deps.bad_field("action", choices=choices)
         _ACT[action](row, body, done)
     except billing.BillingProviderError as e:
         print(f"[contracts] {action} {case_id}: Stripe {e.status}",
@@ -1437,6 +1521,7 @@ def _withdraw_now(row: dict[str, Any], body: dict[str, Any],
     order = _of_contract(order)
     if not _can_undo(order) or order["test_mode"] != accounts.test_mode():
         raise contract_deps.bad_field("order_id")
+    billing.heard_all(contracts.contract_get(order["subscription_id"]))
     now = time.time()
 
     def _do(conn: Any) -> None:
@@ -1460,6 +1545,28 @@ def _withdraw_now(row: dict[str, Any], body: dict[str, Any],
         _decided(conn, row, done, fresh, {**numbers, "todo": todo}, fields)
     accounts._tx(_do)
     apply(row["id"])
+
+
+def _assign(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
+            ) -> None:
+    """The owner knows which contract is meant: the declaration counts for
+    it from the day it arrived, as one that came by letter and was entered
+    with the right address. It gets a row of its own, with all that follows
+    from it and a receipt to both addresses; this one is dealt with in the
+    same transaction."""
+    meant = {o["id"]: o["user_id"] for o in _meant(row)}
+    order_id = body.get("order_id", next(iter(meant), None)
+                        if len(meant) == 1 else None)
+    if not isinstance(order_id, str) or order_id not in meant:
+        raise contract_deps.bad_field("order_id")
+    got = declare(
+        row["kind"], {**{k: row[k] for k in (
+            "name", "email", "lang", "cancel_type", "reason")},
+            "wish": _date(row["wish_day"]), "token": None, "order": None},
+        None, via="owner", received_at=row["received_at"],
+        about=meant[order_id], also=lambda conn: _handled(
+            row, done, conn, numbers={**row["numbers"], "why": "assigned"}))
+    apply(got["id"])
 
 
 def _decided(conn: Any, row: dict[str, Any], done: dict[str, Any],
@@ -1491,26 +1598,32 @@ def _decided(conn: Any, row: dict[str, Any], done: dict[str, Any],
 def _end_now(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
              ) -> None:
     """The contract ends today; `amount` cents of what was paid last go
-    back (without it: nothing; everything if the plan never started)."""
+    back (without it: nothing; everything if the plan never started). Of a
+    change of plan that never started only the change falls away."""
     if (row["numbers"] or {}).get("open_month"):
         _end_open(row, done)
         return
+    if row["needs"] == "sign_in_gone":
+        _refuse_if_there(row)
     order = contracts.order_get(row["order_id"])
+    waited = row["needs"] == "not_unlocked"
+    if waited and order is not None and order["kind"] != "new":
+        _drop_change(row, order, done)
+        return
     sub_id = row["subscription_id"] or (order or {}).get("subscription_id")
     founding = _of_contract(order)
     if founding is None or not sub_id:
         raise contract_deps.refuse(409, "conflict")
     amount = body.get("amount")
     if amount is None:
-        amount = ((order["paid_amount"] or 0)
-                  if row["needs"] == "not_unlocked" else 0)
+        amount = (order["paid_amount"] or 0) if waited else 0
     if type(amount) is not int or amount < 0:
         raise contract_deps.bad_field("amount", min=0)
     # Which payments that is only Stripe knows (renewals aren't in our
     # rows). Asked before anything is written.
     parts: list[tuple[str, int]] = []
     left = amount
-    for inv in _invoices(sub_id, "paid") if amount else []:
+    for inv in billing.invoices_of(sub_id, "paid") if amount else []:
         facts = billing.invoice_facts(inv)
         part = min(left, facts.amount_paid)
         if part > 0:
@@ -1522,7 +1635,6 @@ def _end_now(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
 
     def _do(conn: Any) -> None:
         contracts.lock_tx(conn, user_id=founding["user_id"], sub_id=sub_id)
-        contracts.end_tx(conn, sub_id, at=now, reason="owner")
         by_invoice = {o["invoice_id"]: o for o in contracts.orders_of(
             founding["user_id"], conn) if o["invoice_id"]}
         planned = [refunds.plan_tx(
@@ -1537,8 +1649,43 @@ def _end_now(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
             "currency": founding["currency"]},
             {"ends_at": now, **({"refund_id": todo[1][1]}
                                 if len(todo) > 1 else {})})
+        # (After the row is dealt with: with the order it would settle
+        # itself.)
+        contracts.end_tx(conn, sub_id, at=now, reason="owner")
+        if waited:
+            orders.tell_back_tx(conn, founding, contracts.contract_get(
+                sub_id, conn) or {})
+    from backend import orders
     accounts._tx(_do)
     apply(row["id"])
+
+
+def _refuse_if_there(row: dict[str, Any]) -> None:
+    """The row says that nobody can sign in to this account any more, as
+    Clerk said some time ago. Asked once more, because the plan ends for
+    good: is it there again, 409 sign_in_back, and the row is settled. 502
+    clerk_unavailable while Clerk doesn't say."""
+    gone = lost_sign_ins.gone(row["user_id"])
+    if gone is None:
+        raise contract_deps.refuse(502, "clerk_unavailable")
+    if not gone:
+        lost_sign_ins.back(row)
+        raise contract_deps.refuse(409, "sign_in_back")
+
+
+def _drop_change(row: dict[str, Any], order: dict[str, Any],
+                 done: dict[str, Any]) -> None:
+    """A paid change that never started: now, what happens by itself after a
+    week (plan_change.give_up). The old plan runs on, all that was paid for
+    the change goes back, and the customer gets a mail."""
+    from backend import plan_change
+    if not plan_change.give_up(order):
+        raise contract_deps.refuse(409, "conflict")
+    refund = next(iter(contracts.refunds_of(order["id"])), None)
+    # The row settled itself with the order. That it was the owner stays
+    # written.
+    contracts.declaration_note(row["id"], where={"handled_by": "system"},
+                               **done, refund_id=refund and refund["id"])
 
 
 def _end_open(row: dict[str, Any], done: dict[str, Any]) -> None:
@@ -1587,15 +1734,22 @@ def _undo_change(row: dict[str, Any], body: dict[str, Any],
 def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
            ) -> None:
     """Try again what failed. Done or on its way: off the list. A refund or
-    a mail that fails again makes a row of its own, with the new reason."""
+    a mail that fails again makes a row of its own, with the new reason (but
+    for a contract that is waited for: mailer.waited_for)."""
     from backend import orders, plan_change
     n, needs, ok = row["numbers"] or {}, row["needs"], True
     if needs == "refund_failed":
         refunds.retry(n["refund_id"])
     elif needs == "mail_failed" and n.get("mail_id"):
-        mailer.retry(n["mail_id"])
+        state = mailer.retry(n["mail_id"])
+        # A contract that isn't out yet stays on the list: it is tried on
+        # by itself and gets no second row.
+        ok = state == "accepted" or not mailer.waited_for(
+            contracts.mail_get(n["mail_id"]) or {"kind": None})
     elif needs == "mail_failed":        # it couldn't even be made
         ok = orders.make_papers(row["order_id"])
+    elif needs == "invoice_open":
+        ok = orders.nothing_to_pay(row["order_id"])
     elif needs == "stripe_failed" and n.get("declaration_id"):
         ok = apply(n["declaration_id"])
     elif needs == "stripe_failed":      # a change of plan
@@ -1617,16 +1771,19 @@ def _retry(row: dict[str, Any], body: dict[str, Any], done: dict[str, Any]
             mailer.unlock(order["id"])
         ok = (contracts.order_get(row["order_id"]) or {}).get(
             "state") == "done"
-    if ok:
-        got = contracts.declaration_note(row["id"],
-                                         where={"handled_at": None}, **done)
-        # These two settle themselves once it worked (contracts.case_settled).
-        if got is None and needs not in ("stripe_failed", "not_unlocked"):
+    if ok and contracts.declaration_note(
+            row["id"], where={"handled_at": None}, **done) is None:
+        # What has worked takes its row off the list by itself
+        # (contracts.case_settled). Else somebody else pressed as well.
+        left = contracts.declaration_get(row["id"]) or {}
+        if left.get("handled_by") != "system" and needs not in (
+                "stripe_failed", "not_unlocked"):
             raise contract_deps.refuse(409, "conflict")
 
 
 _ACT = {"dismiss": _dismiss, "withdraw_now": _withdraw_now,
-        "end_now": _end_now, "undo_change": _undo_change, "retry": _retry}
+        "end_now": _end_now, "undo_change": _undo_change,
+        "assign": _assign, "retry": _retry}
 
 
 def open_cases() -> dict[str, Any]:

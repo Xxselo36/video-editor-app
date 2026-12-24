@@ -159,9 +159,9 @@ def test_the_version_is_a_fingerprint_of_all_of_it(operator_set,
 def test_ordered_not_paid_yet():
     texts = T.open_order("pro", 1_797_325_920.0, 1_797_325_920.0 + 86400)
     assert texts["text"] == (
-        "Deine Bestellung über CleoCuts Pro vom 15. Dezember 2026, 10:12 Uhr "
-        "wartet auf die Zahlung. Bezahlst du bis 16. Dezember 2026, 10:12 "
-        "Uhr nicht, endet der Vertrag von selbst und du schuldest nichts.")
+        "Deine Bestellung über CleoCuts Pro vom 15. Dezember 2026 wartet auf "
+        "die Zahlung. Bezahlst du bis 16. Dezember 2026, 10:12 Uhr (deutsche "
+        "Zeit) nicht, endet der Vertrag von selbst und du schuldest nichts.")
 
 
 # ── at Stripe ────────────────────────────────────────────────────────
@@ -237,7 +237,8 @@ def test_eur(cents, text):
 
 def test_moments_are_german():
     # 23:30 UTC in winter is after midnight in Germany.
-    assert T.german_moment(1_797_377_400.0) == "16. Dezember 2026, 00:30 Uhr"
+    assert T.german_moment(1_797_377_400.0) == (
+        "16. Dezember 2026, 00:30 Uhr (deutsche Zeit)")
     assert T.german_day(1_797_377_400.0) == "16. Dezember 2026"
 
 
@@ -250,6 +251,9 @@ def test_a_setting_that_gives_less_is_named(shop, monkeypatch):
             ("CLEO_EXPORTS_PER_VIDEO", "2", "CLEO_EXPORTS_PER_VIDEO"),
             ("CLEO_EDIT_DAYS", "14", "CLEO_STORAGE_RULE / CLEO_EDIT_DAYS"),
             ("CLEO_STORAGE_RULE", "off", "CLEO_STORAGE_RULE / CLEO_EDIT_DAYS"),
+            # Every page would say 30 and 90 days, and nothing be deleted.
+            ("CLEO_STORAGE_RULE", "report",
+             "CLEO_STORAGE_RULE / CLEO_EDIT_DAYS"),
             ("CLEO_KEEP_DAYS", "60", "CLEO_KEEP_DAYS"),
             ("CLEO_MAX_MINUTES_LIGHT", "45", "CLEO_MAX_MINUTES_LIGHT"),
             ("CLEO_MIN_CHARGE_SECONDS", "120", "CLEO_MIN_CHARGE_SECONDS")):

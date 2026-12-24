@@ -263,7 +263,7 @@ describe("loading both faces", () => {
     expect(bare.loaded).toEqual(["instrument-serif-400i:latin", "oswald-700:latin"]);
   });
 
-  it("reports a character either face lacks as uncovered", async () => {
+  it("draws a word with a letter either face lacks from one that has it", async () => {
     loadRealFonts();
     // Oswald has Cyrillic, the italic serif doesn't: Inter Display (lastResort) draws it, so all is covered
     const ru = await ensureFonts(FIXTURES.serifmix, { lang: "ru", text: "Привет", loader: nullLoader });
@@ -273,9 +273,9 @@ describe("loading both faces", () => {
     const vi = await ensureFonts(FIXTURES.lightbold, { lang: "vi", text: "cơm", loader: nullLoader });
     expect(vi.uncovered).toEqual([]);
     expect(vi.loaded).toEqual(["montserrat-300:latin", "montserrat-300:vietnamese", "montserrat-800:latin", "montserrat-800:vietnamese"]);
-    // ... the italic serif has no ơ at all, so Serif Mix leaves it uncovered (Vietnamese is a gap there)
+    // ... the italic serif has no ơ at all (Vietnamese is a gap there): the last resort draws the word, spoken or not
     const viSerif = await ensureFonts(FIXTURES.serifmix, { lang: "vi", text: "cơm", loader: nullLoader });
-    expect(viSerif.uncovered).toEqual(["ơ"]);
+    expect([viSerif.uncovered, viSerif.loaded]).toEqual([[], ["last-resort-700:letters"]]);
   });
 
   it("a failed table of the spoken face is reported before any layout, and the next call loads it", async () => {

@@ -455,6 +455,145 @@ def test_a_contract_withdrawn_after_a_change(lena):
     lena.settled()
 
 
+# ── what the account says of it ──────────────────────────────────────
+
+
+def test_after_a_change_that_never_began_all_of_it_ends_at_once(lena):
+    """A smaller plan was booked and taken back: the days belong to one plan,
+    so nobody has to look at the withdrawal of the contract."""
+    order = lena.buy()
+    lena.clock.set(at(18))
+    down = lena.change("starter")["order"]["id"]
+    assert lena.me()["contract"]["changed"] is False
+    assert lena.say("withdraw", order=down)["code"] == "change_undone"
+    assert lena.me()["contract"]["changed"] is False
+    assert lena.say("withdraw", order=order)["code"] == "refund"
+    assert lena.plan() is None and lena.cases() == []
+
+
+def test_a_withdrawn_change_is_being_checked(lena):
+    """The plan goes on, and the account names the withdrawal until the
+    owner has answered. What is withdrawn isn't offered again."""
+    order = lena.buy()
+    lena.clock.set(at(22))
+    up = lena.change("studio")["order"]["id"]
+    lena.clock.set(at(23))
+    lena.say("withdraw", order=up)
+    got = lena.me()["contract"]
+    assert got["withdrawal"] == {
+        "order_id": up, "received_at": accounts.iso(at(23)), "ends": False}
+    assert (got["status"], got["plan_order_id"]) == ("active", up)
+    assert [w["order_id"] for w in got["withdraw"]] == [order]
+    lena.act("change_withdrawn", "undo_change")
+    got = lena.me()["contract"]
+    assert (got["withdrawal"], got["plan"], got["plan_order_id"]) == (
+        None, "pro", order)
+    # A cancellation is about the plan she has, not the one she gave back.
+    lena.say("cancel")
+    [decl] = [d for d in contracts.declarations_of("user_a")
+              if d["kind"] == "cancel"]
+    assert decl["order_id"] == order
+
+
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_a_late_withdrawal_is_being_checked(lena, signed_in):
+    """Nothing is charged any more, but nobody has cancelled."""
+    order = lena.buy()
+    lena.clock.set(at(31))
+    if signed_in:
+        assert lena.say("withdraw")["code"] == "check"
+    else:
+        r = lena.client.post("/contract/withdraw", json={
+            "name": "Lena Beispiel", "email": MAIL, "lang": "de",
+            "token": contracts.new_id("t")})
+        assert r.status_code == 200, r.text
+        lena.events()
+    got = lena.me()["contract"]
+    assert got["status"] == "ending"
+    assert got["withdrawal"] == {
+        "order_id": order, "received_at": accounts.iso(at(31)), "ends": True}
+    assert got["withdraw"] == []
+    # She cancels as well: now somebody has.
+    lena.say("cancel")
+    got = lena.me()["contract"]
+    assert (got["status"], got["withdrawal"]["ends"]) == ("ending", False)
+    [row] = lena.cases()
+    lena.act(row["needs"], "dismiss")
+    assert lena.me()["contract"]["withdrawal"] is None
+
+
+def test_withdrawn_signed_out_after_a_change(lena):
+    """It is about all of it, whatever order the plan comes from; and
+    signed in she can still declare more than that."""
+    order = lena.buy()
+    lena.clock.set(at(22))
+    lena.change("studio")
+    lena.client.post("/contract/withdraw", json={
+        "name": "Lena Beispiel", "email": MAIL, "lang": "de",
+        "token": contracts.new_id("t")})
+    got = lena.me()["contract"]
+    assert (got["withdrawal"]["order_id"], got["withdrawal"]["ends"],
+            len(got["withdraw"])) == (order, True, 2)
+
+
+def test_cancelled_then_withdrawn_late(lena):
+    lena.buy()
+    lena.clock.set(at(20))
+    lena.say("cancel")
+    lena.clock.set(at(31))
+    lena.say("withdraw")
+    got = lena.me()["contract"]
+    assert (got["status"], got["withdrawal"]["ends"]) == ("ending", False)
+
+
+def test_the_change_and_then_the_whole_contract_withdrawn(lena):
+    """Both wait for the owner: the wider one is what counts."""
+    order = lena.buy()
+    lena.clock.set(at(22))
+    up = lena.change("studio")["order"]["id"]
+    lena.say("withdraw", order=up)
+    lena.clock.set(at(23))
+    lena.say("withdraw", order=order)
+    got = lena.me()["contract"]
+    assert (got["withdrawal"], got["withdraw"]) == ({
+        "order_id": order, "received_at": accounts.iso(at(23)),
+        "ends": True}, [])
+
+
+def test_a_smaller_plan_withdrawn_after_cancelling(lena):
+    """The plan doesn't go on, it only isn't changed: the answer and the
+    mail say when it ends."""
+    lena.buy()
+    lena.clock.set(at(18))
+    down = lena.change("starter")["order"]["id"]
+    lena.say("cancel")
+    effect = lena.say("withdraw", order=down)
+    assert (effect["code"], effect["ends_at"]) == (
+        "change_undone", "2027-01-15T09:12:00Z")
+    assert ("Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am "
+            "15. Januar 2027, 10:12 Uhr (deutsche Zeit).") in (
+                lena.mail.last().text)
+    assert "läuft weiter" not in lena.mail.last().text
+    lena.loops(1)
+    assert lena.renew() is None
+    lena.settled()
+
+
+def test_a_smaller_plan_that_began_undone_after_cancelling(lena):
+    """What the owner's button writes knows of the end as well."""
+    lena.buy()
+    lena.clock.set(at(10, month=1, year=2027))
+    lena.change("starter")
+    lena.renew()
+    lena.say("withdraw")
+    lena.say("cancel")
+    lena.act("change_withdrawn", "undo_change")
+    assert ("Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am "
+            "15. Februar 2027, 10:12 Uhr (deutsche Zeit).") in (
+                lena.mail.last().text)
+    assert lena.plan() == "pro" and lena.renew() is None
+
+
 # ── the account goes ─────────────────────────────────────────────────
 
 

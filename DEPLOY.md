@@ -339,6 +339,12 @@ die nur auf einem anderen Gerät angelegt wurden, tauchen also nicht
 auf. Abos und Minuten bleiben in der DB und gelten wieder, sobald
 Accounts wieder an sind.
 
+Geht der Code auf eine Version von vor Ende Dezember 2026 zurück und sind
+schon Verträge verkauft, lass gleich danach diese Zeile einmal in der
+Datenbank laufen, sonst hängt die alte Version an Mails fest, die längst
+raus sind, und schickt keine neue mehr:
+`UPDATE mails SET next_at = NULL WHERE state IN ('accepted', 'returned');`
+
 ### 7.2 Variablen
 
 **Clerk (Backend)**
@@ -362,6 +368,8 @@ CLERK_SECRET_KEY         = sk_live_… — die E-Mail-Adresse der User (Clerk
                            Nötig für E-Mail-Einträge in CLEO_COMP_USERS /
                            CLEO_BILLING_TESTERS (ohne passen nur Clerk-IDs;
                            Log-Warnung beim Start) und vorbelegt im Checkout.
+                           Damit löscht auch „Konto löschen“ im Dashboard
+                           das Konto bei Clerk.
 CLEO_MEDIA_SECRET        = empfohlen: langer Zufallswert (openssl rand -hex 32)
                            für die ?t=-Tokens der Video-/Bild-URLs. Ohne:
                            wird einmal erzeugt und in der DB gespeichert.
@@ -464,7 +472,7 @@ CLEO_BILLING_TESTERS         = user_2abc…,ich@example.com — dürfen kaufen,
                                oder E-Mails). Der Inhaber darf es immer
 CLEO_APP_URL                 = https://cleocuts.com (nach dem Kauf:
                                /app/account?billing=success, „Zurück“ bei
-                               Stripe: /pricing/order?plan=…, zurück aus
+                               Stripe: /pricing/order/<tarif>, zurück aus
                                dem Portal: /app/account). Auch die Links
                                in den Mails, der Widerrufsbelehrung und
                                den AGB beginnen damit
@@ -642,6 +650,7 @@ Seite gewechselt. (Kunden können ihr Abo außerdem bei Link verwalten.)
 | Endpoint | Zweck |
 |---|---|
 | `GET /me` | User, Plan, Abo, Minuten, `media_token` (AUTH aus: `{"auth_enabled": false}`) |
+| `POST /me/delete` | das eigene Konto löschen, auch ohne Billing (OPERATIONS.md „Ein Konto löschen“). Läuft ein Tarif, erst 409 `plan_running`, mit `"end_plan": true` endet er mit |
 | `GET /jobs` | alle Projekte des Users, neueste zuerst (intern in Seiten à 200 gelesen; AUTH aus: 404 `not_available`) |
 | `GET /billing/config` | öffentlich: Billing an?, Pläne + Preise |
 | `GET /billing/order?plan=`, `POST /billing/orders` | die Bestellseite (alle Sätze vom Server) und der Klick darauf → Adresse von Stripes Zahlungsseite |
@@ -651,7 +660,7 @@ Seite gewechselt. (Kunden können ihr Abo außerdem bei Link verwalten.)
 | `POST /contract/cancel`, `POST /contract/withdraw`, `GET /contract/receipt?t=` | kündigen und widerrufen, auch ohne Anmeldung; die Bestätigung als PDF |
 | `GET /billing/terms`, `GET /billing/documents/terms.pdf`, `…/withdrawal.pdf` | AGB und Widerrufsbelehrung mit Formular; 404, solange nicht verkauft wird (7.9) |
 | `GET /admin/contracts`, `POST /admin/contracts/act`, `…/enter` | die Vertragsliste, ihre Knöpfe, eine Erklärung per Brief oder Mail eintragen |
-| `POST /admin/credits/minutes`, `…/export`, `POST /admin/accounts/delete` | Minuten oder einen Export gutschreiben, ein Konto löschen |
+| `POST /admin/credits/minutes`, `…/export`, `POST /admin/accounts/delete` | Minuten oder einen Export gutschreiben, ein Konto löschen (das auch ohne Billing) |
 | `POST /billing/checkout` | alt: antwortet nur noch 409 `order_required` |
 | `GET /billing/portal` | frische Stripe-Kundenportal-URL (502 `bad_gateway`, wenn Stripe nicht antwortet) |
 | `POST /billing/webhook` | Stripe (Header `Stripe-Signature`: HMAC mit Zeitstempel, max. 5 min alt) |
@@ -675,7 +684,7 @@ fertig.
 | `CLEO_OWNER_EMAILS` | leer | deine Adresse(n), komma-getrennt: die **verifizierte primäre** Adresse deines Clerk-Kontos (Groß-/Kleinschreibung, bei Gmail Punkte und `+…` egal). Nur auf Railway eintragen — nie ins Repo, in GitHub oder eine `NEXT_PUBLIC_*`-Variable; das Log nennt nur die Anzahl. Der Owner hat keine Minuten- und Kostengrenze und darf ins Dashboard (`/app/admin`); die technischen Grenzen (Dateigröße, Videolänge) gelten auch für ihn |
 | `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat. Die App zeigt, was hier steht; die Nutzungsbedingungen (§ 8) nennen die Zahl selbst: wer sie oder `CLEO_BETA_MONTHS` ändert, ändert auch `BETA_GRANT` in `web/src/lib/legal.ts` |
 | `CLEO_BETA_MONTHS` | `12` | Laufzeit einer Freigabe. Sie beginnt mit der **ersten Anmeldung** mit der freigegebenen Adresse, nicht mit dem Hinzufügen: Monat k läuft vom Anmeldetag + k Monate bis zum Anmeldetag + k + 1 Monate (z. B. 3. Dez → 3. Jan → 3. Feb …; nach einer Anmeldung am 31. wechselt der Monat in kürzeren Monaten am Monatsletzten). Bis dahin steht die Adresse als „noch nicht angemeldet“ im Dashboard und zählt nichts. Entfernen stoppt neue Uploads und Exporte sofort; was läuft, läuft zu Ende |
-| `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu |
+| `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu. Wer keinen Zugang hat, wird schon nach 30 Sekunden neu nachgeschlagen |
 | `CLEO_ANON_CLAIM_UNTIL` | leer | Datum (`2027-01-15`, ISO) oder Unix-Sekunden: danach kann niemand mehr Projekte der offenen Beta (ohne Besitzer) übernehmen. Leer = wie heute. Empfehlung: Tag der Umstellung + 14 Tage |
 | `CLEO_COST_GUARD` | `off` | `off`: der alte Tagesdeckel (`CLEO_SPEND_CAP_USD_PER_DAY`) für alle, wie heute. `shadow`: weiter der alte Deckel; was die Kostenbremse ablehnen würde, zählt das Dashboard. `on`: für angemeldete Konten ein Budget aus ihren Minuten (Beta: 22,50 USD in 24 h, 45 USD in 30 Tagen; dann 429 `usage_limit` mit Uhrzeit, wann es weitergeht) und die Notbremse (503 `beta_full_today`); Anonyme (Accounts aus) behalten den alten Deckel. Alle Konten einer freigegebenen Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes Konto) teilen sich die Minuten und **ein** Budget, nicht je eins. Mit einem neuen Freigabe-Monat beginnt auch ein neues Budget: die 24 h zählen nur ab seinem Beginn, die 30 Tage höchstens ab dem Vormonat; damit daraus kein doppeltes Budget wird, gelten über den Wechsel hinweg Obergrenzen: höchstens 31,50 USD in beliebigen 24 h und 51,75 USD in 30 Tagen. Andere Werte = `off` |
 | `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal samt der Daten, die es nach R2 schickt) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
@@ -694,7 +703,8 @@ Backend startet damit dort gar nicht).
 
 Neue Antworten an die Web-App: 403 `no_access`, 429 `usage_limit`
 (`scope`, `resets_at`, `Retry-After`), 402 `quota_exceeded` mit
-`resets_at`, 409 `export_limit` (`limit`); `beta_full_today` (503) heißt mit Guard `on` „Notbremse“.
+`resets_at`, 409 `export_limit` (`limit`); `beta_full_today` (503, mit
+`resets_at`) heißt mit Guard `on` „Notbremse“.
 `GET /me` trägt zusätzlich `access`, `admin` und — auch ohne Billing —
 `minutes`.
 
@@ -715,8 +725,17 @@ genannte Einstellung):
       sign-up“ an** (Code oder Link). Ohne bestätigte Adresse erkennt
       das Backend niemanden: es vergleicht nur bestätigte primäre
       Adressen.
-- [ ] Anmeldewege nach Wahl: E-Mail (Code oder Passwort), optional
-      Google (Google-Adressen kommen bestätigt an).
+- [ ] Anmeldewege nach Wahl: E-Mail mit Code, optional Google
+      (Google-Adressen kommen bestätigt an).
+- [ ] **„Password“ aus** (User & authentication): Die Anmeldung fragt
+      nie danach.
+- [ ] **„Allow users to delete their accounts“ aus** (User &
+      authentication → User model). Bei Clerk ginge nur die Anmeldung
+      weg: Ein Tarif liefe weiter und würde abgebucht, Projekte und
+      Videos blieben liegen. Konten löscht der Knopf in den
+      Einstellungen der App. Die App blendet beides in Clerks Profil
+      schon aus; die zwei Schalter sind das zweite Schloss, falls Clerk
+      sein Profil einmal umbaut.
 - [ ] **Bot-Schutz** bei der Registrierung an (Attack protection → bot
       sign-up protection).
 - [ ] Registrierung **offen lassen**: keine Allowlist und kein
@@ -908,17 +927,18 @@ antwortet keine der neuen Adressen, es geht keine Mail raus und es wird
 nichts gespeichert. Der Kunde bestellt auf unserer Seite („Zahlungspflichtig
 bestellen“), bei Stripe bezahlt er nur noch. Sein Tarif startet erst, wenn
 der Maildienst die Vertragsmail angenommen hat (oder der Kunde den ganzen
-Vertrag als PDF gespeichert hat). Wer nicht bezahlt, dessen Bestellung endet
-nach 24 Stunden.
+Vertrag als PDF gespeichert hat). Klappt beides 7 Tage lang nicht, geht das
+Geld von selbst zurück. Wer nicht bezahlt, dessen Bestellung endet nach 24
+Stunden.
 
 | Variable (Railway) | Was | Ohne sie |
 |---|---|---|
-| `RESEND_API_KEY` | Schlüssel des Maildiensts Resend, Recht nur „Sending access“ | kein Verkauf (Grund `mail`) |
+| `RESEND_API_KEY` | Schlüssel des Maildiensts Resend, Recht „Full access“ | kein Verkauf (Grund `mail`) |
 | `CLEO_MAIL_FROM` | Absender, zum Beispiel `CleoCuts <hallo@example.com>`, von einer Domain, die bei Resend bestätigt ist | kein Verkauf (Grund `mail`) |
 | `CLEO_OPERATOR_NAME`, `CLEO_OPERATOR_STREET`, `CLEO_OPERATOR_CITY`, `CLEO_OPERATOR_PHONE`, `CLEO_OPERATOR_EMAIL` | dein Name, Straße und Hausnummer, PLZ und Ort, Telefon, Support-Adresse. Sie stehen auf der Bestellseite, in den AGB, in der Widerrufsbelehrung und in jeder Mail. **Genau gleich ins Impressum** (`web/src/lib/legal.ts`) | Platzhalter in [Klammern]; mit einem Live-Schlüssel kein Verkauf (Grund `operator`) |
 | `CLEO_OPERATOR_HOURS` | wann jemand ans Telefon geht | „Mo bis Fr 10 bis 12 Uhr“ |
 | `CLEO_SALE_PAUSED` | `1` = keine neuen Bestellungen und Wechsel, egal was der Schalter im Dashboard sagt. Kündigen, Widerrufen, Mails und Erstattungen laufen weiter | der Schalter im Dashboard gilt |
-| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet | `0` = keine Pause |
+| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet. Am Tag, den die Seite nennt, geht es wieder | `0` = keine Pause |
 | `CLEO_CHECKOUT_TERMS_BOX` | `0` = das Häkchen über Stripes Knopf weglassen. Mit Häkchen braucht Stripe den AGB-Link in den öffentlichen Angaben | Häkchen an |
 | `CLEO_CONTRACT_NOTICE_TO` | wohin die Nachricht geht, wenn auf der Vertragsliste etwas Neues steht | erste Adresse aus `CLEO_OWNER_EMAILS` |
 | `CLEO_GUARD_DAY_FACTOR_PAID` | Kostenbremse je Tag für Konten mit Tarif (US-Dollar je Tarifminute sind 0,10 mal dieser Wert) | `1.1` |
@@ -934,16 +954,20 @@ aus 7.5 gelten).
 
 1. **Resend** (resend.com): Konto anlegen, Domain hinzufügen, die
    angezeigten DNS-Einträge in Cloudflare setzen (**DNS only**), warten bis
-   „Verified“. Dann einen Schlüssel nur mit „Sending access“ für diese
-   Domain anlegen.
+   „Verified“. Dann einen Schlüssel mit „Full access“ anlegen. Damit fragt
+   das Backend nach jeder Vertragsmail, ob sie angekommen ist. Mit „Sending
+   access“ geht der Verkauf auch, aber von einer Vertragsmail, die
+   zurückkommt, erfährst du nichts; das steht dann auf der Karte „Verkauf“.
 2. **Stripe** wie in 7.2 „Einmal in Stripe einrichten“, erst in der
    Sandbox: Managed Payments an, AGB-Link und Support-E-Mail eintragen,
    Schlüssel kopieren. Produkte, Preise, Webhook und Portal legt das
    Backend an.
 3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`,
-   `CLEO_STORAGE_RULE=on` (Abschnitt 14). Die Längen (60 und 30 Minuten)
-   gelten von selbst, solange `CLEO_MAX_MINUTES` und
-   `CLEO_MAX_MINUTES_LIGHT` nichts Kleineres sagen.
+   `CLEO_STORAGE_RULE=on` (Abschnitt 14). Mit `report` startet der Verkauf
+   nicht: Die Bestellseite verspricht 30 und 90 Tage, und danach würde
+   nichts gelöscht. Die Längen (60 und 30 Minuten) gelten von selbst,
+   solange `CLEO_MAX_MINUTES` und `CLEO_MAX_MINUTES_LIGHT` nichts
+   Kleineres sagen.
    `CLEO_OWNER_EMAILS` steht seit der Beta; ohne sie oder
    `CLEO_CONTRACT_NOTICE_TO` erfährst du von neuen Fällen nichts.
    `CLEO_BREAKER_USD_PER_DAY` anheben, bevor viele kommen: Zwei
@@ -959,7 +983,12 @@ aus 7.5 gelten).
    es im Dashboard und als `Stripe isn't set up yet: …` im Log; das Backend
    versucht es alle fünf Minuten wieder. Dann durchspielen: bestellen,
    zahlen, Mail mit zwei PDFs ansehen (Gmail und iCloud), Tarif rauf mit und
-   ohne Bankfreigabe, runter, widerrufen, kündigen, erstatten.
+   ohne Bankfreigabe, runter, widerrufen, kündigen, erstatten. Und einmal
+   einen Wechsel nach oben ohne Bankfreigabe stehen lassen und das Abo in
+   Stripe sofort beenden: Ein paar Minuten später darf dort keine Rechnung
+   der Person mehr offen sein. Sonst erlaubt Managed Payments das Stornieren
+   nicht (die Doku sagt es nicht), und solche Rechnungen kommen als Fall
+   „Eine alte Rechnung lässt sich noch bezahlen“ ins Dashboard.
    Alle anderen merken davon nichts: Sie sehen weder Preise noch Tarife,
    ihr `GET /me` sagt weiter `billing.enabled: false` (`reason`
    `testers_only`). Nur wer die Schnittstelle selbst aufruft, findet in
@@ -981,8 +1010,8 @@ aus 7.5 gelten).
 | `stripe` | Stripe macht noch keine Bezahlseite. Im Dashboard steht, warum: Das Backend ist noch dabei (`stripe_setting_up`), Schlüssel falsch oder ohne Rechte (`stripe_key`, `stripe_rights`), Schlüssel eines anderen Kontos als dem mit unseren Verträgen (`stripe_other`), Managed Payments nicht an (`stripe_managed`), AGB-Link fehlt (`stripe_terms`), Konto nicht freigeschaltet (`stripe_account`), sonst der Schritt, der nicht ging |
 | `operator` | Name, Anschrift, Telefon oder E-Mail fehlt (nur mit Live-Schlüssel) |
 | `mail` | `RESEND_API_KEY` oder `CLEO_MAIL_FROM` fehlt oder ist falsch geschrieben |
-| `rules` | eine Einstellung gibt weniger, als die Bestellseite verspricht (3 Exporte, 30 und 90 Tage, 60 und 30 Minuten, 10 GB, mindestens 1 Minute je Video): Schritt 3 |
-| `terms` | in den AGB steht noch ein Platzhalter: die Seite „Wo deine Daten liegen“ gibt es noch nicht (`DATA_PAGE` in `backend/terms_text.py`; nur mit Live-Schlüssel) |
+| `rules` | eine Einstellung hält nicht, was die Bestellseite verspricht (3 Exporte, 30 und 90 Tage und danach wirklich gelöscht, 60 und 30 Minuten, 10 GB, mindestens 1 Minute je Video): Schritt 3 |
+| `terms` | in den AGB steht ein Platzhalter in [Klammern]: `DATA_PAGE`, `DATA_FORMAT` oder `INTERNAL_DATA` in `backend/terms_text.py` (nur mit Live-Schlüssel) |
 | `price_tax`, `price_currency`, `price_interval` | der Preis ist nicht „inklusive Steuer“, nicht Euro, nicht monatlich: neuen Preis anlegen |
 | `price_missing`, `price_unknown` | keine Preis-ID eingetragen; Stripe kennt sie nicht oder antwortet gerade nicht |
 
@@ -995,6 +1024,12 @@ aus 7.5 gelten).
   Fall auf deiner Liste.
 - **Betreiberangaben ändern** (Umzug, neue Nummer): die Variablen **und**
   `web/src/lib/legal.ts` am selben Tag. Alte Verträge behalten ihren Text.
+  Passt beides nicht zusammen, steht es für dich (angemeldet) oben auf dem
+  Impressum, der Datenschutzerklärung und den AGB.
+- **Server umziehen** (andere Region bei Railway oder Cloudflare, ein anderer
+  Anbieter als Modal): am selben Tag die Seite „Wo deine Daten liegen“
+  ändern (`web/src/app/data/DataText.tsx`). Wo sie stehen, zeigt der Workflow
+  „Ops inspect“ (Actions) unter „places“.
 
 ---
 
@@ -1313,7 +1348,7 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
+| `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `resets_at`: ab wann es wieder geht, `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high`, und der GitHub-Kosten-Check nimmt dieselbe Schwelle (außer das Repo-Secret `COST_ALERT_USD_PER_DAY` nennt eine eigene). `0` = aus (der GitHub-Check prüft dann gegen 10) |
 | `CLEO_ENV` | leer | `production`: zählt als Produktion, auch wenn die Railway-Umgebung anders heißt (sonst: `RAILWAY_ENVIRONMENT_NAME=production`, setzt Railway selbst). Empfohlen, auf Railway setzen |
 
@@ -1938,7 +1973,7 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_REAPER_GRACE_S` | 200 | nach Übernahme der Führung so lange nichts zurückholen (laufende Worker bekommen eine volle Lease) |
 | `CLEO_PRIORITY_OFFSETS_S` | `{"studio":-120,"pro":-60,"starter":0,"service":600}` | Vorrang als Zeitgutschrift (Kosten-/Lasttests weichen 10 min) |
 | `CLEO_GROQ_ASH_BUDGET` | 160000 | geschätzte Groq-Audio-Sekunden pro Stunde, darüber warten Analysen. Ein Video zählt doppelt (Groq hört es zweimal), eines mit beim Upload gewählter Sprache einfach |
-| `CLEO_PROVIDER_HOLD_S` | 7200 | so lange wartet eine Analyse, wenn Groq oder Modal nichts annimmt oder die Platte voll ist, dann Fehler + Erstattung. Gezählt ab dem Beginn des Ausfalls (kam das Video später: ab dem Upload) und bis der Dienst wieder ein Video bedient hat; die Zeit in der eigenen Schlange zählt nicht |
+| `CLEO_PROVIDER_HOLD_S` | 7200 | so lange wartet eine Analyse, wenn Groq oder Modal nichts annimmt oder die Platte voll ist, dann Fehler + Erstattung. Gezählt ab dem Beginn des Ausfalls (kam das Video später: ab dem Upload) und bis der Dienst wieder ein Video bedient hat, bis zu 20 min länger, solange gerade eines nachfragt; die Zeit in der eigenen Schlange zählt nicht |
 | `CLEO_RENDER_HOLD_S` | 1800 | dasselbe für einen Export, wenn Modal nichts annimmt, dann zurück in den Editor (`render_unavailable`) |
 | `CLEO_LLM_HOLD_S` | 1800 | so lange wartet eine Analyse bei Anthropic-Ausgabenlimit, dann läuft sie ohne LLM-Schritte weiter (mit `processing_warnings`) |
 | `CLEO_LLM_OUTAGE_POLICY` | `hold` | `degrade`: bei Anthropic-Ausgabenlimit sofort ohne LLM-Schritte weiter (mit `processing_warnings`) |
@@ -2290,7 +2325,7 @@ ein (vorher sein Standard „clean“); am Job selbst ändert sich nichts.
 |---|---|---|
 | `CLEO_EXPORTS_PER_VIDEO` | `3` | so oft lässt sich ein Video exportieren, danach 409 `export_limit` (unten). Nur `0` schaltet die Grenze aus; ein Wert, der keine solche Zahl ist, zählt als 3 |
 | `CLEO_MAX_RENDERS_PER_USER` | `1` | gleichzeitige Exporte pro Konto (mit Konten); mehr → 429 `too_many_renders` („Bitte warte …“). `0` = aus |
-| `CLEO_MAX_RENDERS_PER_JOB_DAY` | `20` | gestartete Exporte pro Video in 24 h → 429 `render_limit`. Wo die Export-Grenze greift, sind es Grenze + 5 (also 8; das erreichen nur Exporte, die scheitern), ein niedrigerer Wert der Variable gilt auch dort. `0` = aus |
+| `CLEO_MAX_RENDERS_PER_JOB_DAY` | `20` | gestartete Exporte pro Video in 24 h → 429 `render_limit` (mit `resets_at`: ab wann es wieder geht). Wo die Export-Grenze greift, sind es Grenze + 5 (also 8; das erreichen nur Exporte, die scheitern), ein niedrigerer Wert der Variable gilt auch dort. `0` = aus |
 | `CLEO_MAX_RENDER_QUEUE` | `200` | wartende Exporte, darüber 503 `server_busy` + Retry-After (ohne Task-Warteschlange, Abschnitt 11: `50`). `0` = aus |
 | `CLEO_SPECULATIVE_RENDER` | aus | `1`: Sofort-Export (unten) |
 | `CLEO_SPEC_WORKERS` | `1` | gleichzeitige Vorab-Renders (eigener Pool, nie ein Kunden-Slot) |
@@ -2431,7 +2466,9 @@ Für alle Pläne gleich:
 - **Niemand verliert Zeit:** ein Projekt, das beim Einschalten schon da
   ist, behält das spätere von beiden Daten — dem bisher zugesagten (letzte
   Änderung + 14/30/90 Tage je Plan) und dem neuen.
-- **Es gilt der gezeigte Tag, nicht die Minute.** Wiederöffnen und
+- **Es gilt der gezeigte Tag, nicht die Minute.** Beide Daten haben eine
+  Stunde Zugabe, damit 30 Tage auch dann 30 sind, wenn im Herbst die Uhren
+  zurückgestellt werden. Wiederöffnen und
   Exportieren geht, bis dieser Tag beim Kunden vorbei ist: die App macht
   um Mitternacht seiner Zeit zu, der Server 26 Stunden nach dem Datum
   (410 `media_expired`). **Gelöscht wird erst nach 36 Stunden.** Ein

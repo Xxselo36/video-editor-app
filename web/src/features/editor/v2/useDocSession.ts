@@ -31,6 +31,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { presetSupport } from "@/lib/captions/scripts";
 import { trackSave } from "@/lib/pendingSaves";
 import { followCaptionKeys } from "@/features/captions-ui/adjusted";
 import {
@@ -129,10 +130,13 @@ type Loaded = {
 
 /**
  * `doc` with the saved caption style (start/captionDefault.ts) of a new
- * project: its preset and look; the captions' own positions stay.
+ * project: its preset and look; the captions' own positions stay. Not a
+ * style that can't caption this language (the server has picked one that can,
+ * or none).
  */
 function withPendingStyle(doc: EditDoc, style: CaptionStyleDefault, live: string[] | null): EditDoc {
   if (live && !live.includes(style.presetId) && style.presetId !== "none") return doc;
+  if (presetSupport(style.presetId, doc.language, doc.v).level === "unavailable") return doc;
   const own = (doc.style.overrides as { captions?: unknown } | undefined)?.captions;
   const next = { presetId: style.presetId, overrides: { ...style.overrides, ...(own ? { captions: own } : {}) } };
   return JSON.stringify(next) === JSON.stringify(doc.style) ? doc : { ...doc, style: next as EditDoc["style"] };

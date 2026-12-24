@@ -73,6 +73,20 @@ test.describe("accounts on (test auth)", { tag: "@auth" }, () => {
     for (const job of own) expect(await stub.job(job.id), job.id).toBeNull();
   });
 
+  test("the old app has no Settings: the account page deletes the account itself", async ({ page, stub }) => {
+    const user = await signedIn(page);
+    const own = await stub.seed("done", { owner: user.id, filename: "Eins.mp4" });
+    await page.goto("/app/account");
+    await page.getByTestId("settings-delete-account").click({ timeout: 30_000 });
+    await expect(page.getByTestId("delete-account-body")).toContainText("Your account and all projects and videos are gone then. This can't be undone.");
+    await page.getByTestId("delete-account-confirm").click();
+    await expect(page).toHaveURL(`${WEB}/deleted`, { timeout: 30_000 });
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your account is deleted");
+    expect(await stub.job(own.id)).toBeNull();
+    await page.goto("/app");
+    await expect(page.getByTestId("mock-sign-in")).toBeVisible({ timeout: 30_000 });
+  });
+
   test("Your data: the account's list doesn't load — the row says so and asks again; nothing is offered to delete meanwhile", async ({ page, stub }) => {
     const user = await signedIn(page);
     await stub.seed("done", { owner: user.id, filename: "Eins.mp4" });

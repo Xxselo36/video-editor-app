@@ -12,7 +12,9 @@ uses the app while nothing is on sale. (A deliberate change of an answer
 elsewhere: rerun with CLEO_UPDATE_SNAPSHOTS=1 and read the diff.)
 
 And what is new isn't there: no route answers, no row is written, nothing
-goes out to Stripe or the mail service, the minute loop returns at once."""
+goes out to Stripe or the mail service, the minute loop does nothing of it.
+(But for deleting an account, which has to work without a sale, too:
+test_account_deletion.py.)"""
 from __future__ import annotations
 
 import json
@@ -158,11 +160,9 @@ _NEW = (
     ("POST", "/admin/sale", {"open": True}),
     ("POST", "/admin/credits/minutes", {"user_id": "user_a", "minutes": 5}),
     ("POST", "/admin/credits/export", {"job_id": "j1"}),
-    ("POST", "/admin/accounts/delete", {"user_id": "user_a",
-                                        "confirm": True}),
 )
 _PARTS = (orders_api, change_api, contract_api, admin_contracts,
-          admin_credits, admin_accounts)
+          admin_credits)
 _TABLES = tuple(contracts.COLUMNS)
 
 
@@ -171,6 +171,9 @@ def test_the_list_above_is_complete():
     real = {(m, re.sub(r"\{\w+\}", "o_1", r.path)) for part in _PARTS
             for r in part.router.routes for m in r.methods}
     assert {(m, path.split("?")[0]) for m, path, _ in _NEW} == real
+    # The one router without the switch has one route.
+    assert [(r.methods, r.path) for r in admin_accounts.router.routes] == [
+        ({"POST"}, "/admin/accounts/delete")]
 
 
 @pytest.fixture

@@ -6,6 +6,7 @@
  * are worded with ./format.
  */
 import type { PlanId } from "@/lib/account";
+import type { DeEn } from "@/lib/i18n/deEn";
 
 // ── the order page, the page of a change ─────────────────────────────
 
@@ -58,10 +59,20 @@ export type Order = {
   effective_at: string | null;
   /** How the customer got the contract, null: not yet. */
   notice: "mail" | "pdf" | null;
-  /** Where the mail with it is, null before there is one. */
+  /** Where the mail with it is, null before there is one. "failed": it isn't
+   *  out in a moment, though it is tried on and on. */
   mail: "queued" | "accepted" | "failed" | null;
+  /** Of a paid one: it starts by then, or everything goes back. */
+  start_by: string | null;
+  /** Of a closed one: the cents that go back because it was paid and never
+   *  started. */
+  back: number | null;
+  /** Stripe has just said that nobody has paid an open one. Without that it
+   *  may be paid (Stripe doesn't answer us, the money is on its way): then
+   *  nobody is told that it isn't, nor asked to pay. */
+  unpaid: boolean;
   /** "Bestellt, noch nicht bezahlt" in the server's words, only for a new
-   *  contract that is so. */
+   *  contract that is so (`unpaid`). */
   texts: { title: string; text: string; pay: string; other: string; note: string } | null;
 };
 
@@ -82,6 +93,9 @@ export type ContractFile = { order_id: string; label: string; ordered_at: string
 
 export type Contract = {
   order_id: string;
+  /** The order its plan comes from now: the contract's own, or a change that
+   *  has begun and wasn't withdrawn. */
+  plan_order_id: string;
   plan: PlanId;
   plan_name: string;
   amount: number;
@@ -96,15 +110,22 @@ export type Contract = {
   /** Who bought it, for the forms. */
   name: string | null;
   email: string | null;
-  /** A smaller plan is booked. */
+  /** A smaller plan is booked. `starts_at` null: the contract ends before. */
   change: {
     order_id: string;
     plan: PlanId;
     plan_name: string;
     amount: number;
-    starts_at: string;
+    starts_at: string | null;
     minutes: number;
   } | null;
+  /** A change of plan has begun, also if it was withdrawn again: the days
+   *  belong to two plans, and the owner looks at a withdrawal of all of it. */
+  changed: boolean;
+  /** A withdrawal has arrived and the owner looks at it: of a change
+   *  (`order_id`), or of the whole contract. `ends`: the contract only ends
+   *  because of it, nobody has cancelled. */
+  withdrawal: { order_id: string; received_at: string; ends: boolean } | null;
   /** What can still be withdrawn, newest first; `until` null: the days to do
    *  so haven't begun. */
   withdraw: { order_id: string; label: string; until: string | null }[];
@@ -115,9 +136,10 @@ export type Contract = {
 export type MeSelling = {
   /** Has clicked "Zahlungspflichtig bestellen" once (./waysOut). */
   legal_buttons: boolean;
-  /** The order that isn't settled (open, paid); or, `closed`, a bigger plan
-   *  nobody approved in time: it ended by itself, without a mail, and is
-   *  named for three days. */
+  /** The order that isn't settled (open, paid), as Stripe says it stands; or,
+   *  `closed`, one that ended by itself: a bigger plan nobody approved in time
+   *  (named for three days), or what was paid and never started (`back`, for
+   *  two weeks). */
   order: Order | null;
   /** The running contract, also one that hasn't started. */
   contract: Contract | null;
@@ -149,7 +171,8 @@ export type ConfigSelling = {
  *    ends        ends at `ends_at` (it may lie in the past)
  *    ends_latest the same at the latest: the owner looks at the reason
  *    refund      withdrawn: over now, `back` goes back
- *    change_undone  a booked smaller plan is off again
+ *    change_undone  a booked smaller plan is off again; the plan there is
+ *                goes on, or ends at `ends_at`
  *    check       the owner looks at it and writes
  *    none        no contract */
 export const EFFECTS = [
@@ -164,9 +187,6 @@ export const EFFECTS = [
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
-/** Both forms are there in German and English. */
-export type FormLang = "de" | "en";
-
 export type CancelForm = {
   name: string;
   email: string;
@@ -174,9 +194,10 @@ export type CancelForm = {
   /** Only, and always, for an extraordinary one. */
   reason?: string;
   /** "soon", or the day it should end ("2027-01-31", from today on: ./format
-   *  contractToday). */
+   *  wishedFrom). */
   end: string;
-  lang: FormLang;
+  /** The receipt's, too. */
+  lang: DeEn;
   token: string;
 };
 
@@ -187,7 +208,8 @@ export type WithdrawForm = {
   /** Which of the account's orders (Contract.withdraw); without one the newest
    *  that can be. */
   order?: string;
-  lang: FormLang;
+  /** The receipt's, too. */
+  lang: DeEn;
   token: string;
 };
 
@@ -222,6 +244,9 @@ export type Declared = {
     /** order_over: somebody may have paid a moment ago (then all of it comes
      *  back); false: nothing was paid. */
     unsure: boolean | null;
+    /** ends: paid, and the plan hasn't started. It does by then, or all of the
+     *  money comes back. */
+    start_by: string | null;
   };
 };
 

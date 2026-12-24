@@ -1,0 +1,73 @@
+/* One of several, a line each (./Choices): the whole line is the target. */
+
+.choices {
+  overflow: hidden;
+  border: 1px solid var(--text-faint);
+  border-radius: 12px;
+  background: var(--surface-0);
+}
+.choices[data-wrong] {
+  border-color: var(--danger);
+}
+.choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 14px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.choice + .choice {
+  border-top: 1px solid var(--border-hover);
+}
+.choice[data-tall] {
+  align-items: flex-start;
+  padding: 14px;
+}
+.choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1.5px solid var(--text-faint);
+  border-radius: 999px;
+  background: transparent;
+  appearance: none;
+  cursor: inherit;
+}
+.choice input:checked {
+  border: 6.5px solid var(--brand);
+  background: var(--text-strong);
+}
+.choice input:focus-visible {
+  outline: none;
+}
+.choice:has(input:focus-visible) {
+  border-radius: 11px;
+  outline: 2px solid var(--brand-hover);
+  outline-offset: -3px;
+}
+.choice b {
+  font-weight: 600;
+  line-height: 1.4;
+}
+.choice small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) and (pointer: fine) {
+  .choice:hover {
+    background: var(--surface-1);
+  }
+}

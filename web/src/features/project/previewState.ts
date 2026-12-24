@@ -23,6 +23,7 @@
 import { editingOver, toMsTime } from "@/features/jobs/days";
 import { hasExportHint } from "@/features/jobs/localJobs";
 import type { JobStatus } from "@/features/jobs/types";
+import { serverNow } from "@/lib/serverClock";
 
 export type PreviewState = "processing" | "finishing" | "ready" | "edited" | "done" | "failed";
 
@@ -47,7 +48,7 @@ function wasExported(job: Pick<JobStatus, "has_output" | "keep_until">): boolean
 }
 
 /** Never exported and its time to edit over: nothing of it stays. */
-export function isGone(job: Pick<JobStatus, "status" | "has_output" | "edit_until" | "keep_until">, now = Date.now()): boolean {
+export function isGone(job: Pick<JobStatus, "status" | "has_output" | "edit_until" | "keep_until">, now = serverNow()): boolean {
   return reviewOver(job, now) && !wasExported(job);
 }
 
@@ -55,7 +56,7 @@ export function isGone(job: Pick<JobStatus, "status" | "has_output" | "edit_unti
 export function previewStateOf(
   job: Pick<JobStatus, "id" | "status" | "stage" | "message" | "has_output" | "edit_until" | "keep_until">,
   exportHint = hasExportHint(job.id),
-  now = Date.now(),
+  now = serverNow(),
 ): PreviewState {
   switch (job.status) {
     case "pending":

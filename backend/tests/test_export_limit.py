@@ -711,16 +711,24 @@ def _starts(n: int) -> list[float]:
     return [time.time() - 60 * i for i in range(1, n + 1)]
 
 
+def _limited(r) -> dict:
+    """The params of 429 render_limit; it says from when on it goes again
+    (backend/tests/test_days_elsewhere.py)."""
+    assert (r.status_code, r.json()["code"]) == (429, "render_limit")
+    params = r.json()["params"]
+    assert time.time() < accounts.parse_ts(params.pop("resets_at"))
+    return params
+
+
 def _capped(client, h, starts: int, done: int = 0) -> dict | None:
-    """A video started `starts` times today: the params of 429
-    render_limit, None when its next export starts."""
+    """A video started `starts` times in the last 24 hours: the params of
+    429 render_limit, None when its next export starts."""
     job = _video(done, render_times=_starts(starts))
     r = _post(client, job.id, h)
     if r.status_code == 200:
         assert _settled(job.id, "done")
         return None
-    assert (r.status_code, r.json()["code"]) == (429, "render_limit")
-    return r.json()["params"]
+    return _limited(r)
 
 
 def test_only_failing_exports_meet_the_daily_cap(client, render, gate, left,
@@ -732,9 +740,7 @@ def test_only_failing_exports_meet_the_daily_cap(client, render, gate, left,
     render.fail = True
     for _ in range(8):
         _export(client, job.id, headers=h, status="awaiting_review")
-    r = _post(client, job.id, h)
-    assert (r.status_code, r.json()["code"], r.json()["params"]) == (
-        429, "render_limit", {"limit": 8})
+    assert _limited(_post(client, job.id, h)) == {"limit": 8}
     assert _look(client, job.id, h) == (3, 3) and len(render.calls) == 8
     render.fail = False
     monkeypatch.setenv("CLEO_EXPORTS_PER_VIDEO", "20")
@@ -772,7 +778,7 @@ def test_the_daily_cap_is_twenty_where_no_limit_binds(
 
 
 def test_the_limit_answers_before_the_caps(client, render, gate, left):
-    """None left is final; "try again tomorrow" would not be true."""
+    """None left is final; that it goes again later would not be true."""
     gate("on")
     h = left(beta=0)
     job = _video(3, render_times=_starts(8))
@@ -829,9 +835,7 @@ def test_with_accounts_off_every_answer_is_as_before(client, render,
     store.update(job.id, render_times=_starts(19))
     assert _post(client, job.id).status_code == 200
     assert _settled(job.id, "awaiting_review")
-    r = _post(client, job.id)
-    assert (r.status_code, r.json()["code"], r.json()["params"]) == (
-        429, "render_limit", {"limit": 20})
+    assert _limited(_post(client, job.id)) == {"limit": 20}
     store.update(job.id, status="processing")
     assert M._mark_stuck() == 1
     store.update(job.id, status="processing")

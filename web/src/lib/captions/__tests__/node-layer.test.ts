@@ -87,10 +87,27 @@ describe("caption layer (node/layer.ts)", { timeout: 30_000 }, () => {
 
   it("reports characters it has no font for (the CLI exits 4)", async () => {
     const latin = await prepare(base(), deps);
-    expect(missingGlyphs(latin.plan.fonts)).toBe("");
-    // ja without the job's CJK subset: deferred font + uncovered kanji
+    expect(missingGlyphs(latin.plan.fonts)).toBeNull();
+    // ja without the job's CJK subset: the font is missing, not the kanji
     const ja = await prepare(base({ lang: "ja", words: [{ id: "j", text: "成果", start: 0, end: 1 }] }), deps);
-    expect(missingGlyphs(ja.plan.fonts)).toMatch(/成|noto-sans-jp-800/);
+    expect(missingGlyphs(ja.plan.fonts)).toEqual({ chars: [], fonts: ["noto-sans-jp-800"] });
+    // a Hebrew word in a German video: which characters, once each
+    const words = ["Das", "heißt", "שלום", "שם"].map((text, i) => ({ id: `w${i}`, text, start: i, end: i + 1 }));
+    const he = await prepare(base({ lang: "de", words }), deps);
+    expect(missingGlyphs(he.plan.fonts)).toEqual({ chars: ["ש", "ל", "ו", "ם"], fonts: [] });
+  });
+
+  it("draws a control character as what it meant, or not at all", async () => {
+    const drawn = async (text: string) => {
+      const words = text.split(" ").map((t, i) => ({ id: `w${i}`, text: t, start: i * 0.3, end: i * 0.3 + 0.28 }));
+      const prep = await prepare(base({ words, lang: "de" }), deps);
+      expect(missingGlyphs(prep.plan.fonts)).toBeNull();
+      return { layout: prep.plan.layout, stripped: prep.plan.stripped, band: Buffer.from(bandAt(prep, deps, 0.5)!) };
+    };
+    const [plain, pasted] = [await drawn("Das it’s – gut"), await drawn("Das it\x92s \x96 gut\x85")];
+    expect(pasted.layout).toEqual(plain.layout);
+    expect(pasted.band.equals(plain.band)).toBe(true);
+    expect(pasted.stripped).toBe(0); // (counted are the emoji somebody misses)
   });
 
   it("honours the band it is given (render mode)", async () => {

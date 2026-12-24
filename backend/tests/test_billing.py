@@ -541,7 +541,7 @@ def test_provider_errors_keep_status_and_hide_secrets(billing_on,
         import urllib.error
         body = ('{"error": {"type": "invalid_request_error", "code": '
                 '"email_invalid", "message": "Invalid email: '
-                'jane@example.com (key sk_live_abc123)"}}')
+                "'jane.o'neil@example.com' (key sk_live_abc123)\"}}")
         raise urllib.error.HTTPError(req.full_url, 400, "bad", {},
                                      io.BytesIO(body.encode()))
     monkeypatch.setattr(billing, "_send", refuse)
@@ -549,7 +549,7 @@ def test_provider_errors_keep_status_and_hide_secrets(billing_on,
         billing._stripe_request("GET", "/v1/prices/price_1")
     assert e.value.status == 400
     assert "invalid_request_error/email_invalid" in str(e.value)
-    assert "jane@example.com" not in str(e.value)
+    assert "jane" not in str(e.value) and "neil" not in str(e.value)
     assert "sk_live_abc123" not in str(e.value)
     billing_on.offline = True
     monkeypatch.setattr(billing, "_send", billing_on)
@@ -597,7 +597,7 @@ def test_checkout(client, shop, click, bearer, monkeypatch):
         "custom_text[terms_of_service_acceptance][message]":
             contract_texts.stripe_terms_box("starter", 1199),
         "success_url": "https://app.example/app/account?billing=success",
-        "cancel_url": "https://app.example/pricing/order?plan=starter",
+        "cancel_url": "https://app.example/pricing/order/starter",
         "customer_email": "lena@example.com",
     }
     assert not [k for k in call.params

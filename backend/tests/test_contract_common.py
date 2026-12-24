@@ -8,9 +8,9 @@ import pytest
 from fastapi import HTTPException
 
 import backend.main as M
-from backend import (accounts, billing, contract_deps, contract_loop,
-                     contract_texts, contracts, declarations, mailer, orders,
-                     plan_change, refunds)
+from backend import (account_deletion, accounts, billing, contract_deps,
+                     contract_loop, contract_texts, contracts, declarations,
+                     mailer, orders, plan_change, refunds)
 from backend.auth import User
 from fakes import deliver, open_order, post_event
 
@@ -212,13 +212,13 @@ def test_no_pause_after_a_withdrawal_unless_it_is_set(shop, add_contract,
         orders.refuse_pause("user_a")
     monkeypatch.setenv("CLEO_REORDER_PAUSE_DAYS", "30")
     until = accounts.iso(clock.now + 30 * 86400)
-    clock.forward(days=29.9)
+    clock.forward(days=28.5)
     with pytest.raises(HTTPException) as e:
         orders.refuse_pause("user_a")
     assert e.value.status_code == 409
     assert e.value.detail == {"code": "order_pause", "until": until}
     orders.refuse_pause("user_b")
-    clock.forward(days=0.2)
+    clock.forward(days=1.5)
     orders.refuse_pause("user_a")
 
 
@@ -274,7 +274,12 @@ def test_where_our_mails_go(shop, fake_clerk):
 def test_an_order_as_the_browser_gets_it(shop):
     order = open_order(at=1_797_325_920.0, checkout_session="cs_secret",
                        pay_url="https://checkout.stripe.com/secret")
+    # Unpaid as far as we know, and maybe paid: only Stripe can say it.
     got = orders.public(order)
+    assert (got["unpaid"], got["texts"]) == (False, None)
+    orders.heard(order["id"], True)
+    got = orders.public(order)
+    assert got["unpaid"] is True
     assert got["texts"]["title"] == "Bestellt, noch nicht bezahlt"
     assert {k: got[k] for k in ("id", "kind", "state", "plan_name", "amount",
                                 "due", "ordered_at", "pay_until", "notice",
@@ -290,7 +295,8 @@ def test_an_order_as_the_browser_gets_it(shop):
         key="c", order_id=order["id"]))
     paid = contracts.order_move(order["id"], "open", "paid")
     assert orders.public(paid)["mail"] == "queued"
-    assert orders.public(paid)["texts"] is None
+    assert (orders.public(paid)["unpaid"], orders.public(paid)["texts"]) == (
+        False, None)
     assert orders.public(None) is None
 
 
@@ -318,7 +324,7 @@ def parts(monkeypatch):
 
 
 ORDER = ["mailer", "orders", "plan_change", "declarations", "refunds",
-         "stripe_setup"]
+         "stripe_setup", "lost_sign_ins"]
 
 
 def test_the_loop_runs_every_part(shop, parts, capsys):
@@ -337,6 +343,29 @@ def test_one_broken_part_does_not_stop_the_others(shop, parts, capsys):
     assert "orders failed: ValueError" in out
     assert "plan_change failed: Stripe 400" in out
     assert "lena" not in out and "sub_1" not in out
+
+
+@pytest.mark.parametrize("sold", [True, False])
+def test_accounts_are_deleted_first_and_always(shop, parts, monkeypatch,
+                                               capsys, sold):
+    """Also while nothing is sold, and whatever becomes of it, the others
+    have their turn."""
+    if not sold:
+        monkeypatch.delenv("STRIPE_SECRET_KEY")
+    monkeypatch.setattr(account_deletion, "run_due", lambda now, until:
+                        parts.ran.append("account_deletion") or 1)
+    assert contract_loop.run_once() == {"account_deletion": 1}
+    assert parts.ran == ["account_deletion"] + (ORDER if sold else [])
+
+    def fails(now, until):
+        raise ValueError("user_a")
+    monkeypatch.setattr(account_deletion, "run_due", fails)
+    parts.ran.clear()
+    assert contract_loop.run_once() == {}
+    assert parts.ran == (ORDER if sold else [])
+    out = capsys.readouterr().out
+    assert "deleting accounts failed: ValueError" in out
+    assert "user_a" not in out
 
 
 @pytest.mark.parametrize("status", [0, 429, 500, 503])
@@ -369,6 +398,10 @@ def test_without_the_queue_a_thread_has_it(shop, monkeypatch, boot):
     monkeypatch.setattr(billing, "reconcile_loop", lambda: None)
     boot()
     assert started == ["contracts"]
+    # Accounts are deleted, too, while nothing is sold.
+    monkeypatch.delenv("STRIPE_SECRET_KEY")
+    boot()
+    assert started == ["contracts"] * 2
 
 
 # ── events wake the parts ────────────────────────────────────────────

@@ -395,6 +395,24 @@ def mpu_complete(key: str, upload_id: str,
             for p in ordered]})
 
 
+def mpu_list(prefix: str) -> list[tuple[str, str]]:
+    """The multipart uploads under `prefix` that were neither completed nor
+    aborted: [(key, UploadId)] (developers.cloudflare.com/r2/api/s3/api:
+    ListMultipartUploads)."""
+    client = _client()
+    out: list[tuple[str, str]] = []
+    more: dict[str, str] = {}
+    while True:
+        page = client.list_multipart_uploads(Bucket=bucket(), Prefix=prefix,
+                                             **more)
+        out += [(u["Key"], u["UploadId"]) for u in page.get("Uploads") or []]
+        at = {"KeyMarker": page.get("NextKeyMarker") or "",
+              "UploadIdMarker": page.get("NextUploadIdMarker") or ""}
+        if not page.get("IsTruncated") or at == more or not at["KeyMarker"]:
+            return out
+        more = at
+
+
 def mpu_abort(key: str, upload_id: str) -> None:
     _client().abort_multipart_upload(Bucket=bucket(), Key=key,
                                      UploadId=upload_id)

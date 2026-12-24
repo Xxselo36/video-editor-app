@@ -1,9 +1,10 @@
 "use client";
 /**
- * The owner's dashboard: warnings, the beta list, costs, videos, users and
- * (once there is some) revenue. Each part is asked, fails and is tried again
- * on its own (./store); all of them anew every minute while the page is in
- * view, and by the refresh button.
+ * The owner's dashboard: the sale and the contracts (once there is a way to
+ * sell), warnings, the
+ * beta list, costs, videos, users and (once there is some) revenue. Each part
+ * is asked, fails and is tried again on its own (./store); all of them anew
+ * every minute while the page is in view, and by the refresh button.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -22,8 +23,10 @@ import { Jumps } from "./Jumps";
 import { DashboardContext, SMALL_BUTTON, useDashboard, useSnapshot, useStrings, type DashboardValue } from "./parts";
 import { reloadWhileVisible } from "./resource";
 import { BetaList } from "./sections/BetaList";
+import { Contracts } from "./sections/Contracts";
 import { CostsSection } from "./sections/Costs";
 import { Revenue } from "./sections/Revenue";
+import { Sale } from "./sections/Sale";
 import { Users } from "./sections/Users";
 import { Videos } from "./sections/Videos";
 import { Warnings } from "./sections/Warnings";
@@ -87,13 +90,16 @@ function Head() {
   );
 }
 
+/** Is billing on? (For the owner from the first key on.) */
+const isSelling = (me: Me | null) => me?.billing?.enabled === true;
+
 export function Dashboard({ me }: { me: Me | null }) {
   const { lang } = useStrings();
-  const [store] = useState(createAdminStore);
+  const [store] = useState(() => createAdminStore(isSelling(me)));
   const [toast, setToast] = useState<{ text: string } | null>(null);
 
   useEffect(() => {
-    const stop = reloadWhileVisible(() => void store.refresh());
+    const stop = reloadWhileVisible(() => void store.refresh(true));
     return () => {
       stop();
       store.stop();
@@ -117,6 +123,8 @@ export function Dashboard({ me }: { me: Me | null }) {
         <Head />
         <Jumps />
         <div className={s.grid}>
+          <Sale />
+          {store.selling && <Contracts />}
           <div className={s.left}>
             <Warnings />
             <BetaList />

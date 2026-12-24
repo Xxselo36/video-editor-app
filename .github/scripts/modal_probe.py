@@ -72,7 +72,7 @@ def _escape_prop(s: str) -> str:
 # (.github/scripts/public_log.py): e-mail addresses, Clerk user ids,
 # Modal object ids, every run of 12+ hex digits (job ids).
 _MASKS = (
-    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "<email>"),
+    (re.compile(r"[\w.%+'\u2019-]+@[\w.-]+\.[^\W\d_]{2,}"), "<email>"),
     (re.compile(r"user_[A-Za-z0-9]{8,}"), "<user>"),
     (re.compile(r"\b(?:fc|ta|in|fu|ap|sb|im|vo|st|di|cs|co)-"
                 r"[0-9A-Za-z]{10,}\b"), "<modal-id>"),

@@ -1,7 +1,9 @@
 "use client";
+import type { ClipboardEvent } from "react";
 import { KeyRound } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { WriteTo } from "@/components/billing/WriteTo";
 import { LogoWord } from "@/components/Logo";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
@@ -10,11 +12,13 @@ import { LanguageSwitcher, useT } from "@/i18n";
 import { useAuthState } from "@/lib/account";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { AUTH_TEST, CLOSED_BETA } from "@/lib/auth";
+import { typedEmail } from "@/lib/typedEmail";
 
-const ClerkAuthForm = dynamic(() => import("./ClerkAuthForm"), {
-  ssr: false,
-  loading: () => <div className="skeleton h-[420px] w-full max-w-[400px] rounded-2xl" />,
-});
+/** The form's place, as tall as Clerk's card: what stands below it doesn't
+ *  jump when that comes. */
+const PLACE = { "sign-in": "grid min-h-[313px]", "sign-up": "grid min-h-[386px]" };
+const CardSkeleton = () => <div className="skeleton rounded-3xl" />;
+const ClerkAuthForm = dynamic(() => import("./ClerkAuthForm"), { ssr: false, loading: CardSkeleton });
 // Test auth (NEXT_PUBLIC_AUTH_TEST=1): a test-user picker instead of Clerk.
 const MockSignIn = AUTH_TEST
   ? dynamic(() => import("./MockAuthProvider").then((m) => m.MockSignIn), { ssr: false })
@@ -47,6 +51,32 @@ function ClosedBetaNote() {
   );
 }
 
+/** Under the form: for somebody who looks for "forgot password" (there is
+ *  none to forget), or waits for a code that doesn't come. */
+function CodeHelp() {
+  const t = useT();
+  return (
+    <p
+      data-testid="sign-in-help"
+      className={cx("text-pretty px-4 text-center text-[13px] leading-normal text-[var(--text-muted)]", PHRASES)}
+    >
+      <WriteTo>{t("app.auth.help")}</WriteTo>
+    </p>
+  );
+}
+
+/** An address pasted into the form goes in as it looks (lib/typedEmail): one
+ *  that ends in a sign nobody sees doesn't fit the pattern of Clerk's field,
+ *  and all the browser says is that its format is wrong. (By a command: to
+ *  Clerk, and to "undo", it is typed.) Any other paste is the browser's. */
+function pasteAsItLooks(e: ClipboardEvent) {
+  const { target } = e;
+  if (!(target instanceof HTMLInputElement) || (target.type !== "email" && target.inputMode !== "email")) return;
+  const text = e.clipboardData.getData("text/plain");
+  const clean = typedEmail(text);
+  if (clean !== text && document.execCommand("insertText", false, clean)) e.preventDefault();
+}
+
 /** Page shell around Clerk's <SignIn>/<SignUp> (sign-in / sign-up routes),
  *  with the legal footer (imprint, privacy and terms before signing up). */
 export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
@@ -70,9 +100,12 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           </p>
         ) : (
           // One column, as wide as the form (25rem at most).
-          <div className="flex w-full max-w-[400px] flex-col gap-4">
+          <div className="flex w-full max-w-[400px] flex-col gap-4" onPasteCapture={pasteAsItLooks}>
             {CLOSED_BETA && <ClosedBetaNote />}
-            {MockSignIn ? <MockSignIn mode={mode} /> : <ClerkAuthForm mode={mode} />}
+            <div className={PLACE[mode]}>
+              {MockSignIn ? <MockSignIn mode={mode} /> : <ClerkAuthForm mode={mode} fallback={<CardSkeleton />} />}
+            </div>
+            <CodeHelp />
           </div>
         )}
       </main>

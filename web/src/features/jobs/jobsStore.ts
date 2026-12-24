@@ -40,6 +40,7 @@ import { JobStatusPoller, STATUS_BATCH_MAX } from "@/lib/jobStatus";
 import { LIBRARY_KEY } from "@/lib/library";
 import { notificationsGranted, notifyIfHidden } from "@/lib/notify";
 import { foldScopedKeys, JOBS_KEY } from "@/lib/scopedStorage";
+import { serverNow, subscribeServerClock } from "@/lib/serverClock";
 import { forgetCopies } from "@/features/editor/session/deviceCopy";
 import { claimLocalJobs } from "./claim";
 import { hasExportHint, setExportHint } from "./localJobs";
@@ -233,6 +234,8 @@ function installListeners(): void {
     emit();
     schedule(true);
   });
+  // What is over, or how long ago, reads anew by the server's clock.
+  subscribeServerClock(emit);
   // Signed in / out / another user: that user's list. (After the auth
   // provider moved the beta's lists over: lib/account adoptLegacyLocalData
   // runs right after the state is published.)
@@ -265,6 +268,13 @@ export function getLocalJobs(): LocalJob[] {
 export function getLocalJob(id: string): LocalJob | null {
   ensureLoaded();
   return locals.find((j) => j.jobId === id) ?? null;
+}
+
+/** Every project of the account this page knows of: this device's list and
+ *  the account's, as far as it was loaded. */
+export function knownJobIds(): string[] {
+  ensureLoaded();
+  return [...new Set([...locals.map((j) => j.jobId), ...(serverIds ?? []), ...remotes.keys()])];
 }
 
 function setLocals(next: LocalJob[]): void {
@@ -312,9 +322,11 @@ export const removeJob = (id: string) => forgetJobs([id]);
  *  request and can never finish. */
 export { liveUploads };
 
-/** Put up a new upload (its temporary id until POST /jobs names the job). */
+/** Put up a new upload (its temporary id until POST /jobs names the job).
+ *  When: by the server's clock, as every project's day. (Its heartbeat by
+ *  this device's: other tabs compare it with the same one.) */
 export function addUpload(tempId: string, entry: Omit<LocalJob, "jobId" | "timestamp" | "upload">, upload: UploadRecord): void {
-  rememberJob({ ...entry, jobId: tempId, timestamp: Date.now(), upload: { pct: 0, lastProgressAt: Date.now(), ...upload } });
+  rememberJob({ ...entry, jobId: tempId, timestamp: serverNow(), upload: { pct: 0, lastProgressAt: Date.now(), ...upload } });
 }
 
 export function updateUpload(tempId: string, patch: Partial<UploadRecord>): void {
@@ -354,8 +366,8 @@ export function uploadCreated(
     presetLabel: cur?.presetLabel ?? info.presetLabel ?? null,
     ...(cur?.name ? { name: cur.name } : {}),
     jobId,
-    timestamp: cur?.timestamp || Date.now(),
-    startedAt: Date.now(),
+    timestamp: cur?.timestamp || serverNow(),
+    startedAt: serverNow(),
     ...(cancelTooLate ? { note: "cancel_too_late" } : {}),
     ...(info.picture ? { picture: info.picture } : {}),
   };
@@ -508,7 +520,7 @@ function seenRunning(prev: Remote | undefined, now: number): boolean {
 }
 
 function projectsNow(): Project[] {
-  return mergeProjects(locals, remotes, serverIds, { now: Date.now(), exportHints });
+  return mergeProjects(locals, remotes, serverIds, { now: serverNow(), exportHints });
 }
 
 const RUNNING = new Set(["pending", "processing"]);
@@ -612,7 +624,7 @@ async function loadStatuses(ids: string[], p: JobStatusPoller | null): Promise<b
     }
     const signedIn = AUTH_ENABLED && getAuthState().signedIn;
     for (const id of res.missing) {
-      if (serverIds?.includes(id) || (signedIn && seenRunning(remotes.get(id), Date.now()))) {
+      if (serverIds?.includes(id) || (signedIn && seenRunning(remotes.get(id), serverNow()))) {
         listStale = true;
         goneFromList.add(id);
         continue;

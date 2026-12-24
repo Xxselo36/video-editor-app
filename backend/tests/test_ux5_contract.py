@@ -49,12 +49,15 @@ def test_catalogue_shape():
                  "already_rendering",
                  # the exports of a video are used up (Dec 2026)
                  "export_limit",
+                 # a word no caption font can draw (params.chars)
+                 "caption_characters",
                  # phase 2 (backend plan D3): the closed beta, the
                  # per-account cost guard
                  "no_access", "usage_limit"):
         assert code in cat["errors"], code
     assert cat["warnings"] == ["script_unsupported", "smartcam_failed"]
-    assert cat["audio_warnings"] == ["audio_clipping", "audio_quiet", "audio_silent"]
+    assert cat["audio_warnings"] == ["audio_clipping", "audio_quiet", "audio_silent",
+                                     "video_incomplete"]
     for stage in ("analyze.normalize", "analyze.transcribe", "analyze.cleanup",
                   "analyze.cuts", "analyze.smartcam", "analyze.captions",
                   "analyze.done", "render.prepare", "render.captions",
@@ -267,7 +270,7 @@ def test_catalogue_texts_word_well_in_old_clients(code):
     and maps the others by keyword: every catalogue text must be one of
     the two, so an old client never shows a generic or odd text."""
     text = errors.public_text(code, {"min_seconds": 3, "max_minutes": 30,
-                                     "max_gb": 4})
+                                     "max_gb": 4, "chars": "\u05e9"})
     assert "{" not in text
     keywords = ("no speech detected", "no audio track", "audio", "render")
     assert ("please" in text.lower() and text.endswith(".")) or any(

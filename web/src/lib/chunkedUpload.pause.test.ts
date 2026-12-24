@@ -272,6 +272,84 @@ function later(ms: number) {
   vi.spyOn(Date, "now").mockImplementation(() => realNow() + ms);
 }
 
+describe("the file itself is gone (deleted, its drive pulled out)", () => {
+  /** A File that can be read until `take()`. Chromium then reads 0 bytes, or refuses. */
+  function vanishing(then: "empty" | "refused") {
+    const f = file();
+    const slice = f.slice.bind(f);
+    let gone = false;
+    const read = () => (then === "empty" ? Promise.resolve(new ArrayBuffer(0)) : Promise.reject(new DOMException("could not be read", "NotReadableError")));
+    Object.defineProperty(f, "slice", {
+      value: (a?: number, b?: number) => {
+        const part = slice(a, b);
+        if (gone) Object.defineProperty(part, "arrayBuffer", { value: read });
+        return part;
+      },
+    });
+    return { f, take: () => void (gone = true) };
+  }
+
+  it.each(["empty", "refused"] as const)("%s: no endless \"waiting for connection\", and the parts stored wait for the file picked again", async (then) => {
+    const { f, take } = vanishing(then);
+    // Part 1 gets through, then the file goes: every request that sends it fails.
+    for (const n of [2, 3]) plans.set(n, Array<Plan>(20).fill("network"));
+    const { fingerprint } = await import("@/lib/uploadResume");
+    const fp = (await fingerprint(f))!;
+    let release!: () => void;
+    holdPutOnce.set(2, new Promise<void>((r) => (release = r)));
+    const { uploadResumable } = await import("@/lib/chunkedUpload");
+    const p = uploadResumable({ file: f });
+    p.catch(() => {});
+    await vi.waitFor(() => expect(answers).toContain(1));
+    take();
+    release();
+    await expect(p).rejects.toMatchObject({ code: "file_gone" });
+    expect(api).not.toContain("abort");
+    const { getRecord } = await import("@/lib/uploadResume");
+    expect((await getRecord(fp))!.done).toEqual([1]);
+  }, 20_000);
+
+  it.each(["empty", "refused"] as const)("%s before a part is read: said then, not after its request failed or hung", async (then) => {
+    const { f, take } = vanishing(then);
+    // Parts 1 and 2 are read and on their way when the file goes.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    holdPutOnce.set(1, held);
+    holdPutOnce.set(2, held);
+    const { uploadResumable } = await import("@/lib/chunkedUpload");
+    const p = uploadResumable({ file: f });
+    p.catch(() => {});
+    await vi.waitFor(() => expect(puts).toHaveLength(2));
+    take();
+    release();
+    await expect(p).rejects.toMatchObject({ code: "file_gone" });
+    expect(tries(3)).toBe(0);
+  }, 20_000);
+
+  it("a request that hangs for want of the file (WebKit): one is enough", async () => {
+    const { f, take } = vanishing("refused");
+    plans.set(3, ["hang"]);
+    const { uploadResumable } = await import("@/lib/chunkedUpload");
+    const p = uploadResumable({ file: f });
+    p.catch(() => {});
+    await vi.waitFor(() => expect(tries(3)).toBe(1));
+    take();
+    later(120_000);
+    fire("pageshow");
+    await expect(p).rejects.toMatchObject({ code: "file_gone" });
+    expect(tries(3)).toBe(1);
+  }, 20_000);
+
+  it("a connection that is really gone is still waited out", async () => {
+    plans.set(2, ["network", "network", "network"]);
+    const { p } = await start();
+    await vi.waitFor(() => expect(tries(2)).toBeGreaterThanOrEqual(2), { timeout: 5_000 });
+    const waker = setInterval(() => fire("online"), 200);
+    await expect(p).resolves.toMatchObject({ storage_key: "uploads/k1" });
+    clearInterval(waker);
+  }, 20_000);
+});
+
 describe("presigned part URLs across a long pause (6 h)", () => {
   it("knows each URL's end: X-Amz-Expires, else 6 h, minus a margin", async () => {
     const { signedUrl } = await import("@/lib/chunkedUpload");

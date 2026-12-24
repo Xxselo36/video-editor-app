@@ -50,7 +50,7 @@ describe("every warning the server can send", () => {
 
   it("has a title and a sentence in German and English, whatever the switches", () => {
     for (const lang of ["de", "en"] as const)
-      for (const code of CODES)
+      for (const code of CODES.filter((c) => c !== "contract_cases"))
         for (const mode of ["on", "shadow", "off", null] as const) {
           const guard = { ...overview().guard!, mode };
           const [w, ...more] = said({ code, level: "warn", count: 2 }, { guard }, lang);
@@ -75,6 +75,10 @@ describe("every warning the server can send", () => {
     }
     expect(said({ code: "access_config", level: "danger", detail: "brand_new" })[0].body).toContain("(brand_new)");
     expect(other).toBe(de["w.access_config.other"]);
+  });
+
+  it("leaves the contracts to their own section", () => {
+    expect(said({ code: "contract_cases", level: "warn", count: 2 })).toEqual([]);
   });
 
   it("still says something about one this page doesn't know", () => {

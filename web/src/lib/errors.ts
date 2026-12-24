@@ -14,11 +14,12 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes, getMe, plansOffered, tooFewMinutes } from "@/lib/account";
 import { ApiError } from "@/lib/api";
 import { DEFAULT_LIMITS } from "@/lib/config";
-import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
+import { AUDIO_WARNING_KEYS, CLIENT_ERROR_KEYS, ERROR_KEYS, STAGE_KEYS, UNTIL_KEYS, V2_ERROR_KEYS, WARNING_KEYS } from "@/lib/errorKeys";
 import { fmtCount } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
 import { legacyCardCode } from "@/lib/legacyCards";
 import { fmtWhen, tooFewText } from "@/lib/minutes";
+import { charList } from "@/lib/missingChars";
 
 /** English translator (analytics labels, notifications' fallbacks). */
 export const tEn: TFn = (key, vars) => translate("en", key, vars);
@@ -87,10 +88,12 @@ const EXPLAINED_CODES: ReadonlySet<string> = new Set([
   "connection_lost",
   "server_no_response",
   "upload_interrupted",
+  "file_gone",
   "app_updated",
   "auth_required",
   "subscription_required",
   "quota_exceeded",
+  "caption_characters",
 ]);
 
 /** A failure the user can't fix from its message (a generic one, the
@@ -158,6 +161,8 @@ function vars(code: string, p: ErrorParams, lang: string): Record<string, string
       const limit = num(p.limit);
       return { limit: limit === null ? "" : fmtCount(limit, lang) };
     }
+    case "caption_characters":
+      return { chars: typeof p.chars === "string" && p.chars ? charList(p.chars) : "" };
     case "timeline_too_long": {
       const max = num(p.max_seconds);
       return { max: max === null ? "" : fmtMinutes(limitMinutes(max), lang) };
@@ -232,6 +237,9 @@ export function describeError(e: unknown, t: TFn, opts?: { v2?: boolean; lang?: 
   if (code === "quota_exceeded" && !plansOffered(getMe())) return tooFewText(tooFewMinutes(p), getMe(), t, lang);
   const over = overLimitText(code, p, t, lang);
   if (over) return over;
+  const until = UNTIL_KEYS[code ?? ""];
+  const time = until && fmtWhen(tooFewMinutes(p).resetsAt, lang);
+  if (time) return t(until, { time });
   const v = vars(code ?? "", p, lang);
   // (The server always says from when on, how many, how long; no sentence
   // with a hole in it.)
@@ -265,6 +273,10 @@ export function cardErrorText(card: CardFailure, t: TFn): string {
   const legacy = legacyCardCode(card.error);
   return describeError({ ...legacy, refunded: legacy.refunded ?? card.refunded }, t);
 }
+
+/** The failures of an export that trying again may mend ("your edits are
+ *  saved"); any other says itself what it is. */
+export const RENDER_FAILURES: ReadonlySet<string> = new Set(["render_failed", "render_unavailable", "render_timeout"]);
 
 /** A job card's note, translated: a cancel that came too late (the job
  *  was made already), else the render-failed note (`noteCode`

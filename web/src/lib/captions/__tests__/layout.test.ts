@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { registerCaptionFont } from "../fonts";
-import { buildPages, caseText, layoutPage, snapPx } from "../layout";
+import { caseText } from "../case";
+import { buildPages, layoutPage, snapPx } from "../layout";
 import type { FontJson } from "../metrics";
 import { resolveStyle } from "../presets";
 import type { CaptionStyle, CaptionWord, Page } from "../types";

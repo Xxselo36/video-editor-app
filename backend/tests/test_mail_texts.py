@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import re
+from datetime import date
 
 import pytest
 
@@ -81,13 +82,15 @@ def test_the_order_is_there(world, sold):  # noqa: F811
     mail = mail_texts.order_received(order)
     assert mail.subject == "Bestellt: CleoCuts Pro, 29,99 € im Monat"
     holds(mail,
-          "deine Bestellung vom 15. Dezember 2026, 10:12 Uhr ist da: "
+          "deine Bestellung vom 15. Dezember 2026, 10:12 Uhr (deutsche "
+          "Zeit) ist da: "
           "CleoCuts Pro, 29,99 € im Monat, inkl. MwSt. Damit besteht dein "
           "Vertrag mit Vera Muster.",
           "Schon bezahlt?\n\nDann musst du nichts tun. Der ganze Vertrag "
           "kommt gleich in einer zweiten E-Mail.",
           "Noch nicht bezahlt?", "https://checkout.stripe.com/c/x",
-          "Bezahlst du bis 16. Dezember 2026, 10:12 Uhr nicht, endet der "
+          "Bezahlst du bis 16. Dezember 2026, 10:12 Uhr (deutsche Zeit) "
+          "nicht, endet der "
           "Vertrag von selbst und du schuldest nichts.",
           "Fragen? Schreib an hallo@example.com oder ruf an: ", BYE)
     assert 'href="https://checkout.stripe.com/c/x"' in mail.html
@@ -100,7 +103,8 @@ def test_the_bank_wants_an_approval(world, sold):  # noqa: F811
     assert mail.subject == "Bestellt: CleoCuts Studio, 69,99 € im Monat"
     holds(mail, "Wechsel zu CleoCuts Studio, 69,99 € im Monat, inkl. MwSt. "
                 "Heute zahlst du 46,77 €.",
-          "Passiert das bis 23. Dezember 2026, 13:12 Uhr nicht, bleibt dein "
+          "Passiert das bis 23. Dezember 2026, 13:12 Uhr (deutsche Zeit) "
+          "nicht, bleibt dein "
           "Tarif Pro und du schuldest für den Wechsel nichts.",
           "Zur Freigabe: https://invoice.stripe.com/i/1")
 
@@ -115,7 +119,8 @@ def test_the_mail_is_the_contract(world, sold):  # noqa: F811
     holds(mail, "Hallo Lena,",
           "deine Zahlung ist da, dein Tarif wird jetzt freigeschaltet. Diese "
           "E-Mail ist deine Vertragsbestätigung. Heb sie bitte auf.",
-          "Bestellt am: 15. Dezember 2026, 10:12 Uhr. Seitdem besteht der "
+          "Bestellt am: 15. Dezember 2026, 10:12 Uhr (deutsche Zeit). "
+          "Seitdem besteht der "
           "Vertrag.", "Tarif: CleoCuts Pro, Monatsabo",
           "Preis: 29,99 € im Monat, inkl. MwSt.",
           "Minuten: 240 Minuten hochgeladenes Video in jedem bezahlten "
@@ -155,7 +160,8 @@ def test_a_customer_without_a_name(world, sold):  # noqa: F811
 def test_a_bigger_plan(world, sold):  # noqa: F811
     mail = mail_texts.plan_change(upgrade(sold[0]), sold[1])
     assert mail.subject == "Dein Tarifwechsel: Studio, 69,99 € im Monat"
-    holds(mail, "deine Bestellung vom 22. Dezember 2026, 14:12 Uhr ist da. "
+    holds(mail, "deine Bestellung vom 22. Dezember 2026, 14:12 Uhr (deutsche "
+          "Zeit) ist da. "
                 "Seit heute hast du CleoCuts Studio. Diese E-Mail ist deine "
                 "Vertragsbestätigung.",
           "Heute bezahlt: 46,77 € (69,99 € minus 23,22 € für 24 nicht "
@@ -235,10 +241,12 @@ def test_every_effect_has_a_mail_in_both_languages(world, sold):  # noqa: F811
 def test_the_draft_of_a_cancellation(world, sold):  # noqa: F811
     mail = mail_texts.cancellation(decl(), *sold)
     holds(mail, "deine Kündigung ist am 22. Dezember 2026 um 14:12 Uhr "
+          "(deutsche Zeit) "
                 "eingegangen.",
           "Vertrag: CleoCuts Pro, bestellt am 15. Dezember 2026",
           "Art: Ordentlich", "Ende des Vertrags: So bald wie möglich",
-          "Dein Vertrag endet am 15. Januar 2027. Bis dahin nutzt du alles "
+          "Dein Vertrag endet am 15. Januar 2027, 10:12 Uhr (deutsche "
+          "Zeit). Bis dahin nutzt du alles "
           "wie bisher.", "Warst du das nicht? Dann antworte auf diese "
           "E-Mail.", BYE)
     # Nobody is addressed by a name anybody could have typed.
@@ -269,6 +277,44 @@ def test_what_was_typed_advertises_nothing(world, sold):  # noqa: F811
         assert "www.shop" not in text
     assert "<a>" not in mail.html and "evil" not in mail.subject
     assert mail.html.count("<a ") == 0
+
+
+# ── an account that is gone, and its plan with it ────────────────────
+
+
+def test_a_plan_that_ended_with_its_account(world, sold):  # noqa: F811
+    order, _ = sold
+    mail = mail_texts.account_deleted(order, "de", withdraw=True,
+                                      until=date(2026, 12, 29))
+    assert mail.subject == "Dein Konto ist gelöscht, dein Tarif ist beendet"
+    holds(mail, "dein Konto bei CleoCuts ist gelöscht, mit allen Projekten "
+                "und Videos.",
+          "Dein Tarif Pro ist damit beendet. Es wird nichts mehr abgebucht.",
+          "Deinen Vertrag kannst du noch bis zum 29. Dezember 2026 "
+          "widerrufen. Dann behalten wir nur den Anteil für die Tage, an "
+          "denen dein Tarif lief, und erstatten dir den Rest.",
+          "Das geht auf unserer Website, ohne Anmeldung. Gib dort die "
+          f"E-Mail-Adresse an, mit der du gekauft hast: {order['email']}",
+          "Vertrag widerrufen: https://cleocuts.com/withdraw",
+          "Warst du das nicht? Dann antworte auf diese E-Mail.", BYE)
+    assert 'href="https://cleocuts.com/withdraw"' in mail.html
+    # Not much more than that: nobody is asked to stay.
+    assert mail.attachments == () and "schade" not in mail.text
+
+
+def test_after_a_deletion_in_every_case_and_both_languages(  # noqa: F811
+        world, sold):
+    order, _ = sold
+    for lang, link in (("de", "ohne Anmeldung"), ("en", "without signing in")):
+        for withdraw, until in ((True, date(2026, 12, 29)), (True, None),
+                                (False, None)):
+            mail = mail_texts.account_deleted(order, lang, withdraw=withdraw,
+                                              until=until)
+            assert "{" not in mail.text and "None" not in mail.text
+            assert (link in mail.text) is withdraw
+            assert ("/withdraw" in mail.html) is withdraw
+            assert ("29" in mail.text.replace("29,99", "")) is bool(until)
+            same_words(mail)
 
 
 # ── to the owner ─────────────────────────────────────────────────────

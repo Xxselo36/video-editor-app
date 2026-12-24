@@ -4,7 +4,10 @@
  * may have a contract, and nobody who never ordered should think they have
  * one:
  *
- *   billing off, or the server hasn't said     neither
+ *   billing off                                neither
+ *   the server hasn't said whether it's on     who has ordered both, else
+ *                                              neither
+ *   it can't be asked, in a build that sells   as if it had said yes
  *   only testers can order (testers_only)      as signed in, else neither
  *   not signed in                              both
  *   signed in, never ordered                   neither
@@ -13,10 +16,24 @@
  *
  * Withdrawing is a button while something can still be withdrawn and in
  * doubt; after the last day a plain link in the footer, and none in the
- * account. The server's answer decides, never the build (BILLING_COPY).
+ * account. The server's answer decides; the build's word (BILLING_COPY)
+ * counts only while there is none to be had, as on the forms themselves.
+ * Nor is there any when it takes too long (useLate).
  */
-import { toMs, useAuthState, useBillingConfig, useMe, type BillingConfig, type Me, type MeState } from "@/lib/account";
+import { useEffect, useState } from "react";
+import {
+  BILLING_COPY,
+  toMs,
+  useAuthState,
+  useBillingConfig,
+  useBillingLoadFailed,
+  useMe,
+  type BillingConfig,
+  type Me,
+  type MeState,
+} from "@/lib/account";
 import type { AuthState } from "@/lib/auth";
+import { serverNow } from "@/lib/serverClock";
 
 export type WaysOut = { cancel: boolean; withdraw: "button" | "link" | null };
 
@@ -27,17 +44,23 @@ const BOTH: WaysOut = { cancel: true, withdraw: "button" };
  *  the next working day after holidays. */
 const PAST_WITHDRAWING_MS = 21 * 86_400_000;
 
+type Sale = Pick<BillingConfig, "enabled" | "testers_only">;
+
+/** What the server says of the sale, or the build where it can't be asked. */
+export const saleOrBuild = (config: Sale | null, failed: boolean, copy: boolean = BILLING_COPY): Sale | null =>
+  config ?? (failed && copy ? { enabled: true, testers_only: false } : null);
+
 export function waysOut(
-  config: Pick<BillingConfig, "enabled" | "testers_only"> | null,
+  config: Sale | null,
   auth: Pick<AuthState, "loaded" | "failed" | "signedIn">,
-  { status, me }: MeState,
-  now: number = Date.now(),
+  { status, me, again }: MeState,
+  now: number = serverNow(),
 ): WaysOut {
-  if (!config?.enabled) return NEITHER;
+  if (config ? !config.enabled : !(auth.signedIn && me?.legal_buttons)) return NEITHER;
   // (A sign-in that can't load, blocked or offline, leaves nobody signed in.)
-  if (!auth.signedIn) return config.testers_only || !(auth.loaded || auth.failed) ? NEITHER : BOTH;
-  if (!me && status !== "error") return NEITHER; // it is on its way
-  if (me?.legal_buttons === undefined) return config.testers_only ? NEITHER : BOTH;
+  if (!auth.signedIn) return config?.testers_only || !(auth.loaded || auth.failed) ? NEITHER : BOTH;
+  if (!me && status !== "error" && !again) return NEITHER; // it is on its way
+  if (me?.legal_buttons === undefined) return config?.testers_only ? NEITHER : BOTH;
   if (!me.legal_buttons) return NEITHER;
   return { cancel: true, withdraw: canWithdraw(me, now) ? "button" : "link" };
 }
@@ -52,6 +75,29 @@ function canWithdraw(me: Me, now: number): boolean {
   return newest === null || now - newest < PAST_WITHDRAWING_MS;
 }
 
+const PATIENCE_MS = 4_000;
+
+/** Have the answers taken too long since this came up? A server that hangs
+ *  must not keep anybody from the way out, nor from the form behind it
+ *  (features/contract/FormRoute): from then on it can't be asked. */
+export function useLate(): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setLate(true), PATIENCE_MS);
+    return () => clearTimeout(id);
+  }, []);
+  return late;
+}
+
 export function useWaysOut(): WaysOut {
-  return waysOut(useBillingConfig(), useAuthState(), useMe());
+  const sale = useBillingConfig();
+  const failed = useBillingLoadFailed();
+  const auth = useAuthState();
+  const account = useMe();
+  const late = useLate();
+  return waysOut(
+    saleOrBuild(sale, failed || late),
+    { ...auth, failed: auth.failed || late },
+    late && !account.me ? { ...account, status: "error" } : account,
+  );
 }

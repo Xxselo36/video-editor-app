@@ -589,6 +589,11 @@
   color: var(--ed-warn);
   flex-shrink: 0;
 }
+/* "1/3": the first of several (words the captions can't show) */
+.bannerCount {
+  color: var(--ed-text-2);
+  font-size: 11px;
+}
 
 /* ── side panel ──────────────────────────────────────────────────── */
 .side {

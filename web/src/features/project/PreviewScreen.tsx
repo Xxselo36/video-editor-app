@@ -45,7 +45,8 @@
  * "Feinschliff öffnen" (the editor brings them back; an export now would
  * miss them). So does a server that can't render the edit as stored
  * (sentence edits without an edit document: the editor's export has
- * them). From the tap on Exportieren until the render runs or didn't
+ * them), and a word our captions can't show (captions-ui/missing: an
+ * export stops at it). From the tap on Exportieren until the render runs or didn't
  * start there is no Feinschliff; the button keeps its name until the
  * POST is out ("Änderungen werden gespeichert…" under it meanwhile).
  *
@@ -84,11 +85,12 @@ import { useMediaReady, useMediaUrl } from "@/lib/api";
 import { fmtLength } from "@/lib/clock";
 import { sentences } from "@/lib/i18n/sentences";
 import { formatPct } from "@/lib/percent";
-import { describeError, jobErrorText } from "@/lib/errors";
+import { describeError, jobErrorText, RENDER_FAILURES } from "@/lib/errors";
 import { isHandheld } from "@/lib/installOffer";
 import { hasPendingSaves } from "@/lib/pendingSaves";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { useNow } from "@/lib/useNow";
+import { missingText, NOTHING_MISSING, sameMissing, type MissingWord } from "@/features/captions-ui/missing";
 import { readDocCopy, unsavedDocKey } from "@/features/editor/session/unsavedDoc";
 import { fetchDoc, type Fetched } from "@/features/editor/state/docFetch";
 import { copyIsStored, readUnsaved, unsavedKey } from "@/features/editor/session/unsavedKey";
@@ -145,9 +147,6 @@ const OPEN_ID = "preview-open-refine";
 const REFINE_ID = "preview-refine";
 const WHY_ID = "preview-open-why";
 const EXPORTS_ID = "preview-exports";
-// The render failures Exportieren tries again ("your edits are saved");
-// another code says what it is (the rule of the editor's export sheet).
-const RENDER_FAILURES = new Set(["render_failed", "render_unavailable", "render_timeout"]);
 
 /** Another tab's copies (the storage event): read once they stop changing for this long. */
 const STORAGE_CHECK_MS = 250;
@@ -628,16 +627,24 @@ export default function PreviewScreen({
   }, [shareFailed]);
 
   // Changes only Feinschliff can bring into the video (this device's, or
-  // edits the server can't render as stored): only "Feinschliff öffnen".
+  // edits the server can't render as stored), or a word the captions can't
+  // show (an export stops at it): only "Feinschliff öffnen".
+  const [missing, setMissing] = useState(NOTHING_MISSING);
+  const noteMissing = useCallback(
+    (words: readonly MissingWord[]) => setMissing((old) => (sameMissing(old, words) ? old : words)),
+    [],
+  );
   const editable = state === "ready" || state === "edited";
   // Exported as often as it can be, and still open: nobody edits for
   // nothing, so neither Exportieren nor Feinschliff, whatever this device keeps.
   const exportsLine = exportLine(job, t, lang);
   const usedUp = editable && !finish.busy && exportsLine?.kind === "none";
-  const toRefine = editable && !finish.busy && !usedUp && (here.unsaved || finish.needsEditor);
+  const toRefine = editable && !finish.busy && !usedUp && (here.unsaved || finish.needsEditor || missing.length > 0);
   // Exportieren's button went away with the focus: on to what took its
   // place ("Feinschliff öffnen", the last version's download).
-  const instead = usedUp ? (job.has_output ? SAVE_ID : TITLE_ID) : toRefine ? OPEN_ID : null;
+  // (A word the captions can't show is found as the page loads: nobody
+  // pressed anything yet, the focus stays where it is.)
+  const instead = usedUp ? (job.has_output ? SAVE_ID : TITLE_ID) : toRefine && (here.unsaved || finish.needsEditor) ? OPEN_ID : null;
   const wasInstead = useRef(instead);
   useEffect(() => {
     if (wasInstead.current === instead) return;
@@ -723,7 +730,7 @@ export default function PreviewScreen({
   else if (state === "done" && job.has_output)
     frame = <ExportedVideo key={gen} job={job} onPicture={() => setPictured(gen)} onPlaying={setPlaying} />;
   else if (state === "failed" || state === "done") frame = <StillFrame job={job} wide={wide} />;
-  else frame = <PreviewVideo job={job} settled={settled} failed={previewFailed} />;
+  else frame = <PreviewVideo job={job} settled={settled} failed={previewFailed} onMissing={noteMissing} />;
 
   const failedCode = renderFailed(job);
   const failedText = failedCode
@@ -771,9 +778,13 @@ export default function PreviewScreen({
           <p key="needsEditor" id={WHY_ID} className={s.notice} data-testid="preview-needs-editor">
             {t("app.preview.needsEditor")}
           </p>
-        ) : (
+        ) : here.unsaved ? (
           <p key="unsaved" id={WHY_ID} className={s.notice} data-testid="preview-unsaved">
             {t("app.preview.unsavedHere")}
+          </p>
+        ) : (
+          <p key="missing" id={WHY_ID} className={s.notice} data-testid="preview-missing">
+            {sentences(lang, missingText(missing[0], t), t("app.captions.cantShowRefine"))}
           </p>
         )}
         <Button

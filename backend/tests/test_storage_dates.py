@@ -20,6 +20,9 @@ from conftest import pg_server_or_skip
 from storage_project import analysed, export, fail_export, reopen
 
 DAY = 86400.0
+# 30 and 90 days, and the hour that a night has too many when the clocks go
+# back (jobs.CLOCKS_GO_BACK_S).
+EDIT, KEEP = 30 * DAY + 3600, 90 * DAY + 3600
 RULES = ("report", "on")
 # As it is in the code: conftest's clean_state sets it for the tests.
 LIVE_DEFAULT = jobs.STORAGE_RULE_DEFAULT
@@ -117,21 +120,21 @@ def test_dates_of_a_new_project(both_stores, rule, clock, mode):
     rule(mode)
     made = clock.now
     job = analysed(files=False)
-    assert _dates(job.id) == (made + 30 * DAY, None, made + 30 * DAY)
+    assert _dates(job.id) == (made + EDIT, None, made + EDIT)
     for change in ({"title": "Neuer Name"}, {"segments": [(0.0, 3.0)]},
                    {"edited_phrases": []}):
         clock.forward(days=3)
         store.update(job.id, **change)
         assert store.get(job.id).updated_at == clock.now
-        assert _dates(job.id) == (made + 30 * DAY, None, made + 30 * DAY)
+        assert _dates(job.id) == (made + EDIT, None, made + EDIT)
 
 
 @pytest.mark.parametrize("plan", ["starter", "pro", "studio"])
 def test_the_rule_is_the_same_for_every_plan(rule, clock, plan):
     rule("on")
     job = export(analysed(plan=plan, files=False).id, files=False)
-    assert _dates(job.id) == (clock.now + 30 * DAY, clock.now + 90 * DAY,
-                              clock.now + 90 * DAY)
+    assert _dates(job.id) == (clock.now + EDIT, clock.now + KEEP,
+                              clock.now + KEEP)
 
 
 def test_every_successful_export_moves_the_videos_date(both_stores, rule,
@@ -141,19 +144,19 @@ def test_every_successful_export_moves_the_videos_date(both_stores, rule,
     rule("on")
     made = clock.now
     job = analysed(files=False)
-    edit = made + 30 * DAY
+    edit = made + EDIT
     for wait in (0, 5, 20):
         clock.set(made + wait * DAY)
         export(job.id, files=False)
         last = clock.now
-        assert _dates(job.id) == (edit, last + 90 * DAY, last + 90 * DAY)
+        assert _dates(job.id) == (edit, last + KEEP, last + KEEP)
         clock.forward(days=1)
         reopen(job.id)
         store.update(job.id, segments=[(0.0, 2.0)])
-        assert _dates(job.id) == (edit, last + 90 * DAY, last + 90 * DAY)
+        assert _dates(job.id) == (edit, last + KEEP, last + KEEP)
         clock.forward(3600)
         fail_export(job.id)
-        assert _dates(job.id) == (edit, last + 90 * DAY, last + 90 * DAY)
+        assert _dates(job.id) == (edit, last + KEEP, last + KEEP)
     assert store.get(job.id).renders_ok == 3
 
 
@@ -171,7 +174,7 @@ def test_an_instant_export_counts(client, rule, clock, monkeypatch):
     clock.forward(days=2)
     assert M._promote_spec(job.id, "u", None, M._ExportRules(None))
     assert store.get(job.id).exported_at == clock.now
-    assert _dates(job.id)[1] == clock.now + 90 * DAY
+    assert _dates(job.id)[1] == clock.now + KEEP
 
 
 def test_a_failed_analysis_has_the_uploads_date(rule, clock):
@@ -181,7 +184,7 @@ def test_a_failed_analysis_has_the_uploads_date(rule, clock):
     clock.forward(120)
     store.update(job.id, status="error", error="No speech detected",
                  error_code="no_speech")
-    assert _dates(job.id) == (made + 30 * DAY, None, made + 30 * DAY)
+    assert _dates(job.id) == (made + EDIT, None, made + EDIT)
 
 
 def test_other_days(rule, clock, monkeypatch):
@@ -192,11 +195,10 @@ def test_other_days(rule, clock, monkeypatch):
     monkeypatch.setenv("CLEO_KEEP_DAYS", "20")
     made = clock.now
     job = export(analysed(files=False).id, files=False)
-    assert _dates(job.id) == (made + 10 * DAY, made + 20 * DAY,
-                              made + 20 * DAY)
+    ten, twenty = made + 10 * DAY + 3600, made + 20 * DAY + 3600
+    assert _dates(job.id) == (ten, twenty, twenty)
     monkeypatch.setenv("CLEO_KEEP_DAYS", "3")
-    assert _dates(job.id) == (made + 10 * DAY, made + 10 * DAY,
-                              made + 10 * DAY)
+    assert _dates(job.id) == (ten, ten, ten)
 
 
 def test_nothing_expires_while_cleo_works_on_it(client, rule, clock):
@@ -207,13 +209,13 @@ def test_nothing_expires_while_cleo_works_on_it(client, rule, clock):
     made = clock.now
     job = analysed(files=False)
     store.update(job.id, status="processing")
-    assert _dates(job.id) == (made + 30 * DAY, None, made + 30 * DAY)
-    clock.set(made + 30 * DAY)
-    assert _dates(job.id) == (made + 30 * DAY, None, None)
+    assert _dates(job.id) == (made + EDIT, None, made + EDIT)
+    clock.set(made + EDIT)
+    assert _dates(job.id) == (made + EDIT, None, None)
     [row] = client.get(f"/jobs/status?ids={job.id}").json()["jobs"]
-    assert (row["edit_until"], row["expires_at"]) == (made + 30 * DAY, None)
+    assert (row["edit_until"], row["expires_at"]) == (made + EDIT, None)
     export(job.id, files=False)
-    assert _dates(job.id)[1:] == (made + 120 * DAY, made + 120 * DAY)
+    assert _dates(job.id)[1:] == (made + EDIT + KEEP, made + EDIT + KEEP)
 
 
 # ── across the year's end and the clock change ───────────────────────
@@ -223,13 +225,15 @@ BERLIN = ZoneInfo("Europe/Berlin")
 
 @pytest.mark.parametrize("made,edit,keep", [
     # over the year's end
-    ("2026-12-19 18:30", "2027-01-18 18:30", "2027-03-19 18:30"),
+    ("2026-12-19 18:30", "2027-01-18 19:30", "2027-03-19 19:30"),
     # over the clock change in spring (28 March 2027): 30 times 24 hours
-    ("2027-03-10 12:00", "2027-04-09 13:00", "2027-06-08 13:00"),
-    # … and in autumn (31 October 2027)
-    ("2027-10-15 00:30", "2027-11-13 23:30", "2028-01-12 23:30"),
+    # and one
+    ("2027-03-10 12:00", "2027-04-09 14:00", "2027-06-08 14:00"),
+    # … and in autumn (31 October 2027): the 14th of November is 30 days
+    # later, not the 13th
+    ("2027-10-15 00:30", "2027-11-14 00:30", "2028-01-13 00:30"),
     # over 29 February
-    ("2028-02-10 08:00", "2028-03-11 08:00", "2028-05-10 09:00"),
+    ("2028-02-10 08:00", "2028-03-11 09:00", "2028-05-10 10:00"),
 ])
 def test_dates_in_local_time(rule, clock, made, edit, keep):
     rule("on")
@@ -280,8 +284,8 @@ def test_nobody_loses_time_at_the_switch(both_stores, rule, clock, plan,
     assert store.get(old.id).expires_at() == promised
     clock.forward(days=1)
     rule(mode)
-    edit = max(made + 30 * DAY, promised)
-    keep = max(made + 90 * DAY, promised)
+    edit = max(made + EDIT, promised)
+    keep = max(made + KEEP, promised)
     # The export's time is noted from this release on.
     assert store.get(done.id).exported_at == made
     assert _dates(old.id) == (edit, None, edit)
@@ -304,8 +308,8 @@ def test_the_promise_is_the_one_of_the_switch(both_stores, rule, clock):
         assert _dates(job.id) == (promised, None, promised)
     rule("on")
     export(job.id, files=False)
-    assert _dates(job.id) == (promised, clock.now + 90 * DAY,
-                              clock.now + 90 * DAY)
+    assert _dates(job.id) == (promised, clock.now + KEEP,
+                              clock.now + KEEP)
 
 
 def test_the_first_write_after_the_switch_is_a_progress_tick(both_stores,
@@ -325,7 +329,7 @@ def test_the_first_write_after_the_switch_is_a_progress_tick(both_stores,
     edit, keep, _end = _dates(job.id)
     # Never less than promised; at most the minute the export ran on.
     assert promised <= edit <= promised + 60
-    assert keep == made + 90 * DAY
+    assert keep == made + KEEP
 
 
 def test_an_export_from_before_its_time_was_noted(both_stores, rule, clock):
@@ -336,10 +340,10 @@ def test_an_export_from_before_its_time_was_noted(both_stores, rule, clock):
     last_change = clock.now
     clock.forward(days=4)
     rule("on")
-    assert _dates(job.id)[1] == last_change + 90 * DAY
+    assert _dates(job.id)[1] == last_change + KEEP
     clock.forward(days=4)
     store.update(job.id, title="Neu")
-    assert _dates(job.id)[1] == last_change + 90 * DAY
+    assert _dates(job.id)[1] == last_change + KEEP
 
 
 def test_a_plan_that_never_deletes_keeps_its_old_projects(rule, clock,
@@ -353,7 +357,7 @@ def test_a_plan_that_never_deletes_keeps_its_old_projects(rule, clock,
     store.update(old.id, title="Neu")
     assert _dates(old.id) == (None, None, None)
     new = analysed(plan="studio", files=False)
-    assert _dates(new.id)[0] == clock.now + 30 * DAY
+    assert _dates(new.id)[0] == clock.now + EDIT
     rule("off")
     assert _dates(new.id) == (None, None, None)
 
@@ -368,7 +372,7 @@ def test_a_legacy_project_without_dates_waits_for_its_stamp(rule, clock):
     clock.forward(days=400)
     M.sweep_storage()
     assert store.get(job.id).updated_at == clock.now
-    assert _dates(job.id)[0] == clock.now + 30 * DAY
+    assert _dates(job.id)[0] == clock.now + EDIT
 
 
 # ── and back ─────────────────────────────────────────────────────────
@@ -452,13 +456,13 @@ def test_every_answer_has_the_same_dates(client, auth_on, signed_in, rule,
     rule(mode)
     h = signed_in()
     job = analysed(owner="user_a", files=False)
-    edit = clock.now + 30 * DAY
+    edit = clock.now + EDIT
     for body in _answers(client, job.id, h):
         assert (body["edit_until"], body["keep_until"],
                 body["expires_at"]) == (edit, None, edit)
     clock.forward(3600)
     export(job.id, files=False)
-    keep = clock.now + 90 * DAY
+    keep = clock.now + KEEP
     for body in _answers(client, job.id, h):
         assert (body["edit_until"], body["keep_until"],
                 body["expires_at"]) == (edit, keep, keep)
@@ -515,7 +519,7 @@ def test_the_plans_have_the_rules_days(client, billing_on, rule):
 #
 # Until the day a screen names is over where the customer is: OPEN after
 # the upload the server refuses, 26 hours after edit_until.
-OPEN = 30 * DAY + jobs.EDIT_GRACE_S
+OPEN = EDIT + jobs.EDIT_GRACE_S
 
 
 @pytest.fixture
@@ -542,7 +546,7 @@ def test_reopen_until_the_day_is_over_410_from_then_on(client, rule, clock,
     r = client.post(f"/jobs/{job.id}/reopen")
     assert (r.status_code, r.json()["status"]) == (200, "awaiting_review")
     # The date itself stays the one every screen names.
-    assert r.json()["edit_until"] == made + 30 * DAY
+    assert r.json()["edit_until"] == made + EDIT
     # Open for editing: reopening it again answers it as it is …
     assert client.post(f"/jobs/{job.id}/reopen").status_code == 200
     clock.set(made + OPEN)
@@ -601,7 +605,7 @@ def test_an_export_that_broke_off_may_start_again(client, rule, clock,
     assert post(job).status_code == 200
     breaks_off(job)
     for hour in (27, 35):
-        clock.set(made + 30 * DAY + hour * 3600)
+        clock.set(made + EDIT + hour * 3600)
         assert post(job).status_code == 200, hour
         breaks_off(job)
         breaks_off(late)        # an error, but no export in time
@@ -670,5 +674,5 @@ def test_a_real_clock_moves_the_dates_too(rule):
     t0 = time.time()
     job = analysed(files=False)
     edit, keep, end = _dates(job.id)
-    assert t0 + 30 * DAY <= edit == end <= time.time() + 30 * DAY
+    assert t0 + EDIT <= edit == end <= time.time() + EDIT
     assert keep is None

@@ -4,14 +4,18 @@ three mails" with decisions.md 2.1).
     order_received   at the click, for the payment page
     contract         after the payment, before the plan starts
     plan_change      the same for a change of plan
+    not_started      paid, and none of those two got out: it is over, and
+                     the money goes back
     cancellation     a cancellation arrived
     withdrawal       a withdrawal arrived ("eingegangen", never
                      "bestätigt")
+    account_deleted  the account is gone, and its plan with it
     owner_notice     something is on the owner's list
 
 Each returns a mailer.Mail: blocks (as contract_pdf.render takes them)
 through mailer.as_text and as_html, so both say the same. The first three
-are German only, the two receipts German or English (decl["lang"]). The
+are German only, the two receipts (decl["lang"]) and what we say after a
+deletion German or English. The
 sentences about a plan, the ticks, the notice and the form come from
 contract_texts, for an order from what it stored. No advertising, no
 invoice number, no tax amount: Link writes the invoice.
@@ -26,7 +30,8 @@ from typing import Any, Iterable
 
 from backend import contract_math, contract_pdf, contract_texts, terms_text
 from backend.mailer import Mail, as_html, as_text, quoted
-from backend.operator_data import ADMIN_PATH, app_url, operator
+from backend.operator_data import (ADMIN_PATH, WITHDRAW_PATH, app_url,
+                                   operator)
 
 
 def _mail(subject: str, blocks: Iterable[tuple[str, ...]],
@@ -145,6 +150,35 @@ def plan_change(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
         f"{lead}Seit heute hast du CleoCuts {name}.", order, contract)
 
 
+def not_started(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
+    """Nothing started, because the contract didn't get out, and now it is
+    over: after a week (orders.GIVE_BACK_S), or sooner by the owner's button.
+    All that was paid for it comes back."""
+    T = contract_texts
+    first = quoted((contract.get("buyer_name") or "").split(" ")[0])
+    name, new = T.PLAN_NAMES[order["plan"]], order["kind"] == "new"
+    at, back = T.german_moment(order["ordered_at"]), T.eur(
+        order["paid_amount"] or 0)
+    what = (f"dein Tarif {name}" if new else f"dein Wechsel zu {name}")
+    return _mail(
+        f"{what[0].upper()}{what[1:]} konnte nicht starten, du bekommst "
+        "dein Geld zurück", [
+            ("p", f"Hallo {first}," if first else "Hallo,"),
+            ("p", f"{what} vom {at} ist bezahlt, konnte aber nicht starten: "
+                  "Die E-Mail mit deinem Vertrag ging nicht raus, und ohne "
+                  "sie fangen wir nicht an."),
+            ("p", "Deshalb haben wir den Vertrag beendet. Es wird nichts mehr "
+                  "abgebucht." if new else
+                  "Deshalb haben wir den Wechsel zurückgenommen. Dein Tarif "
+                  f"{T.PLAN_NAMES.get(order['from_plan'], '')} läuft weiter "
+                  "wie bisher."),
+            ("p", f"Wir erstatten {back}, alles, was du dafür bezahlt hast, "
+                  "auf das Zahlungsmittel, mit dem du bezahlt hast. "
+                  + _SAYS["de"]["bank"]),
+            ("p", "Willst du es noch einmal versuchen? Schau vorher nach, ob "
+                  "die E-Mail-Adresse in deinem Konto stimmt."), *_signed()])
+
+
 # ── the two receipts ─────────────────────────────────────────────────
 # German and English, sentence by sentence. ui-plan.md "The three mails" and
 # "Cancel and withdraw", decisions.md 2.1 and L3; what they don't cover
@@ -158,7 +192,8 @@ _SAYS: dict[str, dict[str, str]] = {
         "hello": "Hallo,",
         "cancel_title": "Kündigung eingegangen",
         "withdraw_title": "Widerruf eingegangen",
-        "received_at": "Eingegangen", "moment": "{day}, {time} Uhr",
+        "received_at": "Eingegangen",
+        "moment": "{day}, {time} Uhr (deutsche Zeit)",
         "via": "Abgegeben über", "to": "Empfänger",
         "cancel_button": "„Jetzt kündigen“ auf unserer Website",
         "withdraw_button": "„Widerruf bestätigen“ auf unserer Website",
@@ -167,7 +202,8 @@ _SAYS: dict[str, dict[str, str]] = {
         "cancel_in": "deine Kündigung ist {when} eingegangen.",
         "withdraw_subject": "Dein Widerruf ist eingegangen",
         "withdraw_in": "dein Widerruf ist {when} eingegangen.",
-        "when": "am {day} um {time} Uhr", "when_day": "am {day}",
+        "when": "am {day} um {time} Uhr (deutsche Zeit)",
+        "when_day": "am {day}",
         "by": "Sie kam mit der E-Mail-Adresse {email}.",
         "by_withdraw": "Er kam mit der E-Mail-Adresse {email}.",
         "contract": "Vertrag", "any": "CleoCuts-Abo, monatlich",
@@ -183,9 +219,16 @@ _SAYS: dict[str, dict[str, str]] = {
         "ends_later": "Dein Vertrag endet am {end}. Bis dahin nutzt du alles "
                       "wie bisher und zahlst wie bisher. Danach wird nichts "
                       "mehr abgebucht.",
+        "ends_waiting": "Dein Vertrag endet am {end}. Es wird nichts mehr "
+                        "abgebucht. Dein Tarif läuft noch nicht, weil die "
+                        "E-Mail mit deinem Vertrag noch nicht raus ist. Startet "
+                        "er bis zum {by} nicht, bekommst du alles zurück, was "
+                        "du bezahlt hast.",
         "ends_unpaid": "Dein Vertrag ist beendet. Die letzte Zahlung hat "
                        "nicht geklappt, du musst sie nicht mehr nachholen. "
-                       "Es wird nichts mehr abgebucht.",
+                       "Es wird nichts mehr abgebucht. Hast du sie gerade "
+                       "erst nachgeholt, bekommst du dieses Geld ganz "
+                       "zurück.",
         "month_over": "Dein Vertrag ist beendet. Dein bezahlter Monat war "
                       "gerade vorbei, einen neuen gibt es nicht. Es wird "
                       "nichts mehr abgebucht. Ist der neue Monat schon "
@@ -204,12 +247,13 @@ _SAYS: dict[str, dict[str, str]] = {
                        "spätestens am {end}. Wir prüfen deinen Grund und "
                        "schreiben dir, ob er früher endet.",
         "check_reason": "Wir prüfen deinen Grund und schreiben dir.",
-        "order_over": "Deine Bestellung vom {day}, {time} Uhr ist beendet. "
-                      "Du hast nichts bezahlt und schuldest nichts.",
-        "order_over_unsure": "Deine Bestellung vom {day}, {time} Uhr ist "
-                             "beendet. Du schuldest nichts. Hast du gerade "
-                             "eben noch bezahlt, bekommst du alles zurück.",
+        "order_over": "Deine Bestellung vom {at} ist beendet. Du hast nichts "
+                      "bezahlt und schuldest nichts.",
+        "order_over_unsure": "Deine Bestellung vom {at} ist beendet. Du "
+                             "schuldest nichts. Hast du gerade eben noch "
+                             "bezahlt, bekommst du alles zurück.",
         "plan_goes_on": "Dein Tarif {plan} läuft weiter.",
+        "plan_ends": "Dein Tarif {plan} endet am {end}.",
         "drops": "Dein Wechsel zu {plan} fällt damit weg.",
         "none": "Unter dieser E-Mail-Adresse finden wir keinen Vertrag. "
                 "Antworte uns mit der E-Mail-Adresse, mit der du gekauft "
@@ -245,8 +289,7 @@ _SAYS: dict[str, dict[str, str]] = {
                       "Zahlungsmittel, mit dem du bezahlt hast.",
         "second_month": "Was du danach noch bezahlt hast, bekommst du ganz "
                         "zurück.",
-        "change_undone": "Dein Wechsel zu {plan} ist widerrufen. Dein Tarif "
-                         "{old} läuft weiter.",
+        "change_undone": "Dein Wechsel zu {plan} ist widerrufen.",
         "check": "Diese E-Mail bestätigt nur den Eingang. Wir prüfen deinen "
                  "Widerruf und schreiben dir.",
         "stops": "Es wird nichts mehr abgebucht. Dein Tarif endet spätestens "
@@ -270,6 +313,30 @@ _SAYS: dict[str, dict[str, str]] = {
         "done_withdraw": "Zu deinem Widerruf",
         "done_cancel": "Zu deiner Kündigung",
         "done_withdraw_in": "wir haben deinen Widerruf vom {day} geprüft.",
+        "gone_subject": "Dein Konto ist gelöscht, dein Tarif ist beendet",
+        "gone": "dein Konto bei CleoCuts ist gelöscht, mit allen Projekten "
+                "und Videos.",
+        "gone_plan": "Dein Tarif {plan} ist damit beendet. Es wird nichts "
+                     "mehr abgebucht.",
+        "gone_unused": "Er war noch nicht gestartet: Wir erstatten {back}, "
+                       "alles, was du dafür bezahlt hast, auf das "
+                       "Zahlungsmittel, mit dem du bezahlt hast.",
+        "gone_unused_change": "Dein Wechsel zu {plan} war noch nicht "
+                              "gestartet: Wir erstatten {back}, alles, was "
+                              "du dafür bezahlt hast, auf das "
+                              "Zahlungsmittel, mit dem du bezahlt hast.",
+        "gone_kept": "Deinen Vertrag und die E-Mails dazu behalten wir, "
+                     "solange das Gesetz es verlangt.",
+        "gone_title": "Doch noch widerrufen?",
+        "gone_until": "Deinen Vertrag kannst du noch bis zum {day} "
+                      "widerrufen.",
+        "gone_open": "Deinen Vertrag kannst du noch widerrufen.",
+        "gone_back": "Dann behalten wir nur den Anteil für die Tage, an "
+                     "denen dein Tarif lief, und erstatten dir den Rest.",
+        "gone_how": "Das geht auf unserer Website, ohne Anmeldung. Gib dort "
+                    "die E-Mail-Adresse an, mit der du gekauft hast: "
+                    "{email}",
+        "gone_link": "Vertrag widerrufen",
         "not_you": "Warst du das nicht? Dann antworte auf diese E-Mail.",
         "questions": "Fragen? Antworte auf diese E-Mail oder ruf an: "
                      "{phone}.",
@@ -306,9 +373,14 @@ _SAYS: dict[str, dict[str, str]] = {
         "ends_later": "Your contract ends on {end}. Until then everything "
                       "works as before and you pay as before. After that "
                       "nothing more is charged.",
+        "ends_waiting": "Your contract ends on {end}. Nothing more is "
+                        "charged. Your plan isn't running yet because the "
+                        "email with your contract isn't out. If it doesn't "
+                        "start by {by}, you get back everything you paid.",
         "ends_unpaid": "Your contract has ended. The last payment didn't go "
                        "through and you no longer have to make it. Nothing "
-                       "more is charged.",
+                       "more is charged. If you have only just made it, you "
+                       "get that money back in full.",
         "month_over": "Your contract has ended. The month you paid for was "
                       "just over, and no new one begins. Nothing more is "
                       "charged. If the new month is paid already, you get "
@@ -327,12 +399,13 @@ _SAYS: dict[str, dict[str, str]] = {
                        "at the latest. We check your reason and write to you "
                        "whether it ends earlier.",
         "check_reason": "We check your reason and write to you.",
-        "order_over": "Your order of {day}, {time} (German time) has ended. "
-                      "You paid nothing and owe nothing.",
-        "order_over_unsure": "Your order of {day}, {time} (German time) has "
-                             "ended. You owe nothing. If you paid just now, "
-                             "you get everything back.",
+        "order_over": "Your order of {at} has ended. You paid nothing and "
+                      "owe nothing.",
+        "order_over_unsure": "Your order of {at} has ended. You owe nothing. "
+                             "If you paid just now, you get everything "
+                             "back.",
         "plan_goes_on": "Your {plan} plan goes on.",
+        "plan_ends": "Your {plan} plan ends on {end}.",
         "drops": "Your change to {plan} falls away with it.",
         "none": "We can't find a contract under this email address. Reply with "
                 "the email address you used for buying, or with the invoice "
@@ -364,8 +437,7 @@ _SAYS: dict[str, dict[str, str]] = {
         "refund_sum": "Your plan has ended. We refund {back} to the payment "
                       "method you used.",
         "second_month": "What you paid after that comes back in full.",
-        "change_undone": "You have withdrawn from your change to {plan}. Your "
-                         "{old} plan goes on.",
+        "change_undone": "You have withdrawn from your change to {plan}.",
         "check": "This email only confirms that we received it. We check your "
                  "withdrawal and write to you.",
         "stops": "Nothing more is charged. Your plan ends on {end} at the "
@@ -387,6 +459,26 @@ _SAYS: dict[str, dict[str, str]] = {
         "done_withdraw": "About your withdrawal",
         "done_cancel": "About your cancellation",
         "done_withdraw_in": "we have checked your withdrawal of {day}.",
+        "gone_subject": "Your account is deleted, your plan has ended",
+        "gone": "your CleoCuts account is deleted, with all projects and "
+                "videos.",
+        "gone_plan": "Your {plan} plan has ended with it. Nothing more is "
+                     "charged.",
+        "gone_unused": "It hadn't started yet: we refund {back}, everything "
+                       "you paid for it, to the payment method you used.",
+        "gone_unused_change": "Your change to {plan} hadn't started yet: we "
+                              "refund {back}, everything you paid for it, to "
+                              "the payment method you used.",
+        "gone_kept": "We keep your contract and the emails about it for as "
+                     "long as the law requires.",
+        "gone_title": "Changed your mind about the contract?",
+        "gone_until": "You can still withdraw from it until {day}.",
+        "gone_open": "You can still withdraw from it.",
+        "gone_back": "We then keep only the share for the days your plan ran, "
+                     "and refund the rest.",
+        "gone_how": "You do that on our website, without signing in. Enter "
+                    "the email address you bought with there: {email}",
+        "gone_link": "Withdraw from contract",
         "not_you": "Wasn't this you? Then reply to this email.",
         "questions": "Questions? Reply to this email or call: {phone}.",
         "bye": "Best regards", "day": "1 day", "days": "{n} days",
@@ -412,6 +504,11 @@ class _Say:
 
     def time(self, at: float) -> str:
         return contract_math.berlin(at).strftime("%H:%M")
+
+    def moment(self, at: float) -> str:
+        """The day and the time, and whose it is. Also of an end: a plan
+        stops at the hour it was ordered, not when that day is over."""
+        return self("moment", day=self.day(at), time=self.time(at))
 
     def money(self, cents: int) -> str:
         german = contract_texts.eur(cents)
@@ -485,8 +582,7 @@ def receipt(decl: dict[str, Any]) -> tuple[str, list[tuple[str, ...]]]:
     rows = declared_rows(decl, decl["label"] or say("any"))
     return title, [
         ("h1", title),
-        ("row", say("received_at"), say("moment", day=say.day(
-            decl["received_at"]), time=say.time(decl["received_at"]))
+        ("row", say("received_at"), say.moment(decl["received_at"])
             if decl["via"] != "owner" else say.day(decl["received_at"])),
         ("row", say("via"), say("by_hand" if decl["via"] == "owner"
                                 else f"{decl['kind']}_button")),
@@ -524,14 +620,28 @@ def _bye(say: _Say) -> list[tuple[str, ...]]:
             ("p", f"{say('bye')}\n{me.name}, CleoCuts")]
 
 
-def _order_over(say: _Say, order: dict[str, Any], numbers: dict[str, Any]
-                ) -> list[str]:
+def _old_plan(say: _Say, order: dict[str, Any], ends_at: float | None
+              ) -> str:
+    """What a change that came to nothing leaves behind: the plan there was,
+    for as long as its contract runs."""
+    plan = contract_texts.PLAN_NAMES[order["from_plan"]]
+    return (say("plan_ends", plan=plan, end=say.moment(ends_at)) if ends_at
+            else say("plan_goes_on", plan=plan))
+
+
+def _change_undone(say: _Say, order: dict[str, Any], ends_at: float | None
+                   ) -> str:
+    plan = contract_texts.PLAN_NAMES[order["plan"]]
+    return f"{say('change_undone', plan=plan)} " + _old_plan(say, order,
+                                                             ends_at)
+
+
+def _order_over(say: _Say, order: dict[str, Any], numbers: dict[str, Any],
+                ends_at: float | None = None) -> list[str]:
     out = [say("order_over_unsure" if numbers.get("unsure")
-               else "order_over", day=say.day(order["ordered_at"]),
-               time=say.time(order["ordered_at"]))]
+               else "order_over", at=say.moment(order["ordered_at"]))]
     if order["from_plan"]:
-        out.append(say("plan_goes_on",
-                       plan=contract_texts.PLAN_NAMES[order["from_plan"]]))
+        out.append(_old_plan(say, order, ends_at))
     return out
 
 
@@ -545,7 +655,7 @@ def cancellation(decl: dict[str, Any], order: dict[str, Any] | None,
     _receipt."""
     say, numbers = _Say(decl["lang"]), decl["numbers"] or {}
     effect, ends = decl["effect"], decl["ends_at"]
-    end = say.day(ends) if ends else ""
+    end = say.moment(ends) if ends else ""
     if effect == "order_over" and order:
         out = _order_over(say, order, numbers)
     elif effect == "none":
@@ -553,7 +663,7 @@ def cancellation(decl: dict[str, Any], order: dict[str, Any] | None,
     elif numbers.get("several"):
         out = _several(say, decl, numbers)
     elif numbers.get("over"):
-        out = [say("over", end=end)]
+        out = [say("over", end=say.day(ends) if ends else "")]
         if numbers.get("second_month"):
             out.append(say("second_month"))
     elif numbers.get("unpaid"):
@@ -564,6 +674,8 @@ def cancellation(decl: dict[str, Any], order: dict[str, Any] | None,
         out = [say("ends_open", end=end), say("open_month")]
     elif effect == "ends_latest":
         out = [say("ends_latest", end=end)]
+    elif numbers.get("start_by") and not numbers.get("later"):
+        out = [say("ends_waiting", end=end, by=say.day(numbers["start_by"]))]
     else:
         out = [say("ends_later" if numbers.get("later") else "ends",
                    end=end)]
@@ -610,15 +722,13 @@ def withdrawal(decl: dict[str, Any], order: dict[str, Any] | None,
     """Mail 5: a withdrawal arrived, and what goes back (decl["numbers"]).
     As cancellation()."""
     say, numbers = _Say(decl["lang"]), decl["numbers"] or {}
-    effect = decl["effect"]
+    effect, ends_at = decl["effect"], (contract or {}).get("ends_at")
     if effect == "order_over" and order:
-        out = _order_over(say, order, numbers)
+        out = _order_over(say, order, numbers, ends_at)
     elif effect == "refund":
         out = _refund(say, numbers)
     elif effect == "change_undone" and order:
-        out = [say("change_undone",
-                   plan=contract_texts.PLAN_NAMES[order["plan"]],
-                   old=contract_texts.PLAN_NAMES[order["from_plan"]])]
+        out = [_change_undone(say, order, ends_at)]
     elif effect == "none":
         out = [say("none"), say("counts")]
     else:
@@ -631,10 +741,10 @@ def withdrawal(decl: dict[str, Any], order: dict[str, Any] | None,
             out.append(say("ends_unpaid" if numbers.get("unpaid")
                            else "month_over"))
         elif numbers.get("open_month"):
-            out += [say("ends_open", end=say.day(decl["ends_at"])),
+            out += [say("ends_open", end=say.moment(decl["ends_at"])),
                     say("open_month")]
         elif decl["ends_at"]:
-            out.append(say("stops", end=say.day(decl["ends_at"])))
+            out.append(say("stops", end=say.moment(decl["ends_at"])))
     return _receipt(decl, order, out, copy, stranger)
 
 
@@ -647,9 +757,8 @@ def outcome(decl: dict[str, Any], order: dict[str, Any], *,
     say, n = _Say(decl["lang"]), decl["numbers"] or {}
     names, kind = contract_texts.PLAN_NAMES, decl["kind"]
     if undone and order["kind"] == "downgrade":
-        plan, old = names[order["plan"]], names[order["from_plan"]]
-        out = [say("change_undone", plan=plan, old=old),
-               say("undone_month", old=old)]
+        out = [_change_undone(say, order, n.get("plan_ends")),
+               say("undone_month", old=names[order["from_plan"]])]
         if n.get("next_payment_at"):
             out.append(say("undone_next", day=say.day(n["next_payment_at"]),
                            price=say.money(n["price"])))
@@ -683,6 +792,40 @@ def outcome(decl: dict[str, Any], order: dict[str, Any], *,
                  [*blocks, *_bye(say)], lang=say.lang)
 
 
+def account_deleted(order: dict[str, Any], lang: str, *, withdraw: bool,
+                    until: date | None, unused: dict[str, Any] | None = None
+                    ) -> Mail:
+    """An account went and ended its plan with it (backend/
+    account_deletion.py). `order`: the contract's. `withdraw`: it still can
+    be withdrawn, `until` that day (None: the 14 days haven't begun). Nobody
+    can sign in for it any more, so the way there is the form that works
+    without. `unused`: what was paid and hadn't started, `order` itself or a
+    change of it: all of that goes back (orders.shut, plan_change.shut)."""
+    say = _Say(lang)
+    blocks: list[tuple[str, ...]] = [
+        ("p", say("hello")), ("p", say("gone")),
+        ("p", say("gone_plan", plan=contract_texts.PLAN_NAMES[
+            order["plan"]])),
+        ("p", say("gone_kept"))]
+    if unused:
+        blocks.insert(3, ("p", say(
+            "gone_unused" if unused["id"] == order["id"]
+            else "gone_unused_change",
+            plan=contract_texts.PLAN_NAMES[unused["plan"]],
+            back=say.money(unused["paid_amount"] or 0))
+            + " " + say("bank")))
+    if withdraw:
+        blocks += [
+            ("h2", say("gone_title")),
+            ("p", (say("gone_until", day=say.wish(until.isoformat()))
+                   if until else say("gone_open"))
+             + " " + say("gone_back")),
+            ("p", say("gone_how", email=order["email"])),
+            ("link", say("gone_link"), app_url(WITHDRAW_PATH))]
+    return _mail(say("gone_subject"), [*blocks, ("p", say("not_you")),
+                                       *_bye(say)], lang=say.lang)
+
+
 # ── to the owner ─────────────────────────────────────────────────────
 
 _NEEDS = {
@@ -690,21 +833,24 @@ _NEEDS = {
     "late": "Widerruf nach der Frist",
     "after_change": "Widerruf des Vertrags nach einem Tarifwechsel",
     "several": "Erklärung, die zu mehreren Verträgen passt",
+    "similar": "Erklärung mit einer anderen E-Mail als beim Kauf",
     "no_contract": "Erklärung, zu der wir keinen Vertrag finden",
     "extraordinary": "Kündigung aus wichtigem Grund",
     "change_withdrawn": "Widerruf eines Tarifwechsels",
     "refund_failed": "Erstattung hat nicht geklappt",
     "stripe_failed": "Stripe nimmt eine Kündigung oder einen Widerruf nicht "
                      "an",
-    "mail_failed": "E-Mail ließ sich nicht verschicken",
+    "mail_failed": "E-Mail kommt bei jemandem nicht an",
     "mail_held": "Zu viele Eingangsbestätigungen an eine Adresse",
     "not_unlocked": "Bezahlt, aber nicht freigeschaltet",
     "order_lost": "Abo ohne Bestellung in unserer Datenbank",
     "foreign_refund": "Link hat Geld erstattet",
     "dispute_lost": "Die Bank hat eine Zahlung zurückgeholt",
     "guard_stopped": "Kunde mit Tarif wurde von der Kostenbremse angehalten",
+    "sign_in_gone": "Kunde mit Tarif, dessen Anmeldung es nicht mehr gibt",
     "outside_change": "Tarifwechsel, der nicht über unsere Seite lief",
     "charged_after_end": "Abgebucht, obwohl gekündigt war",
+    "invoice_open": "Rechnung eines beendeten Vertrags ist noch offen",
     "portal_open": "Einstellungen im Stripe-Portal stimmen nicht",
     "price_wrong": "Preis bei Stripe stimmt nicht",
     "stripe_broken": "Bei Stripe klappt etwas nicht mehr",

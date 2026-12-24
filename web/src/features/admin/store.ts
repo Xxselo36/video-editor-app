@@ -5,9 +5,10 @@
  * last value with the time it is from.
  */
 import { getBeta, getFailures, getOverview, getRunning, getUsers, type UsersQuery } from "./api";
+import { getCases, isStranger } from "./contracts";
 import { ms } from "./format";
 import { createResource, type Snapshot } from "./resource";
-import type { BetaList, BlockName, Blocks, Failures, Overview, RunningJobs, Users } from "./types";
+import type { BetaList, BlockName, Blocks, Case, Cases, Failures, Overview, RunningJobs, Sale, Users } from "./types";
 
 const BLOCKS: readonly BlockName[] = ["switches", "identity", "costs", "guard", "access", "jobs", "beta", "users"];
 
@@ -52,7 +53,12 @@ const newest = <T>(answer: T) => answer;
 /** Rows of the users list before "Show all". */
 export const USERS_FIRST = 8;
 
-export function createAdminStore() {
+/** A case that is dealt with stays in its place at least this long: what came
+ *  of it is there to be read, and the focus is on it. */
+const READ_MS = 30_000;
+
+/** `selling`: billing is on, so there are contracts to look after. */
+export function createAdminStore(selling = false) {
   const overview = createResource<Overview, HeldOverview, void>({
     fetch: (_, signal) => getOverview(signal),
     settle: holdOverview,
@@ -62,22 +68,57 @@ export function createAdminStore() {
   const running = createResource<RunningJobs, RunningJobs, void>({ fetch: (_, signal) => getRunning(signal), settle: newest, query: undefined });
   const failures = createResource<Failures, Failures, void>({ fetch: (_, signal) => getFailures(signal), settle: newest, query: undefined });
   const users = createResource<Users, Users, UsersQuery>({ fetch: getUsers, settle: newest, query: { filter: "all", limit: USERS_FIRST } });
-  const parts = [overview, beta, running, failures, users];
+  const contracts = createResource<Cases, Cases, void>({ fetch: (_, signal) => getCases("open", signal), settle: newest, query: undefined });
+  /** The last 90 days: asked when somebody looks (./sections/Contracts). */
+  const recent = createResource<Cases, Cases, void>({ fetch: (_, signal) => getCases("recent", signal), settle: newest, query: undefined });
+  let readUntil = 0;
+  const parts = [overview, beta, running, failures, users, ...(selling ? [contracts] : [])];
   return {
+    selling,
     overview,
     beta,
     running,
     failures,
     users,
-    /** Everything anew: did all of it answer? */
-    refresh: () => Promise.all(parts.map((p) => p.load())).then(() => parts.every((p) => !p.get().failed)),
+    contracts,
+    recent,
+    /** Everything anew: did all of it answer? `byItself`: the minute's
+     *  reload, which leaves a case alone that was dealt with just now. */
+    refresh: (byItself = false) => {
+      const now = byItself && Date.now() < readUntil ? parts.filter((p) => p !== contracts) : parts;
+      return Promise.all(now.map((p) => p.load())).then(() => now.every((p) => !p.get().failed));
+    },
+    /** A case is dealt with. It stays where it is, one less waits; one that
+     *  fits nobody is off the list. */
+    caseDone: (c: Case) => {
+      readUntil = Date.now() + READ_MS;
+      const stranger = isStranger(c);
+      contracts.patch((d) => ({
+        ...d,
+        cases: stranger ? d.cases.filter((x) => x.id !== c.id) : d.cases,
+        strangers: Math.max(0, d.strangers - (stranger ? 1 : 0)),
+        open: Math.max(0, d.open - (stranger ? 0 : 1)),
+      }));
+      void users.load();
+    },
+    /** The sale was started, paused or gone on with: how it stands now. */
+    saleIs: (sale: Sale) => overview.patch((d) => ({ ...d, last: { ...d.last, sale } })),
     /** The list changed: what counts it, too. */
     betaChanged: () => {
       void beta.load();
       void users.load();
       void overview.load();
     },
-    stop: () => parts.forEach((p) => p.stop()),
+    /** An account is gone, with its address on the beta list; or it is
+     *  going, then the new list says so. (Not load(): the question about it
+     *  still holds the list.) */
+    accountGone: (id: string) => {
+      users.patch((d) => ({ ...d, users: d.users.filter((u) => u.id !== id) }));
+      void users.ask(users.get().query);
+      void beta.load();
+      void overview.load();
+    },
+    stop: () => [...parts, recent].forEach((p) => p.stop()),
   };
 }
 export type AdminStore = ReturnType<typeof createAdminStore>;

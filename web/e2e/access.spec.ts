@@ -86,6 +86,14 @@ test.describe("the closed beta, signed out", () => {
     await expect(note).toHaveText("Closed beta. Uploading only works with an approved email address. Sign in with that address.");
     // It says so and offers nothing: there is no way to ask for access.
     await expect(note.locator("a, button, input")).toHaveCount(0);
+    // Under the form: no password to forget, and what to do without a code.
+    const help = page.getByTestId("sign-in-help");
+    await expect(help).toHaveText(
+      /^You don't need a password: we email you a code\. If it doesn't arrive, check your spam folder or have it sent again\. Still stuck: \S+@\S+$/,
+    );
+    await expect(help.getByRole("link")).toHaveAttribute("href", /^mailto:\S+@\S+$/);
+    const [form, below] = [await page.getByTestId("mock-sign-in").boundingBox(), await help.boundingBox()];
+    expect(below!.y).toBeGreaterThanOrEqual(form!.y + form!.height);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
     await page.getByTestId("mock-user-id").fill(id);
@@ -96,12 +104,33 @@ test.describe("the closed beta, signed out", () => {
     await expect(page.getByTestId("start-minutes")).toHaveText("300 of 300 beta minutes left");
   });
 
+  test("a pasted address goes in as it looks, without the signs that came along", PHONE, async ({ page }) => {
+    await page.goto("/sign-in");
+    const paste = (field: Locator, text: string) =>
+      field.evaluate((el: HTMLInputElement, text) => {
+        el.focus();
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        return el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      }, text);
+    // (A contacts app's direction marks. False: it is done, the browser pastes nothing itself.)
+    const field = page.getByTestId("mock-user-email");
+    expect(await paste(field, `\u202a${testEmail()}\u202c`)).toBe(false);
+    await expect(field).toHaveValue(testEmail());
+    // What is clean, and what isn't for an address, is left to the browser.
+    expect(await paste(field, testEmail())).toBe(true);
+    expect(await paste(page.getByTestId("mock-user-id"), "\u202aid\u202c")).toBe(true);
+  });
+
   test("before anyone makes an account too, in the page's language", TAG, async ({ page }) => {
     await page.goto("/robots.txt");
     await page.evaluate(() => localStorage.setItem("cleocuts.lang", "de"));
     await page.goto("/sign-up");
     await expect(page.getByTestId("closed-beta-note")).toHaveText(
       /^Geschlossene Beta\. Hochladen geht nur mit einer freigeschalteten E.Mail-Adresse\. Melde dich mit dieser Adresse an\.$/,
+    );
+    await expect(page.getByTestId("sign-in-help")).toHaveText(
+      /^Du brauchst kein Passwort, wir schicken dir einen Code\. Kommt er nicht, schau im Spam.Ordner nach oder lass ihn noch einmal senden\. Klappt es nicht: \S+@\S+$/,
     );
   });
 });
@@ -155,6 +184,31 @@ test.describe("the closed beta: an account nobody approved", () => {
     await expect(page.getByTestId("start-minutes")).toHaveText("300 of 300 beta minutes left");
   });
 
+  // Clerk's window for the profile stands on this very page: the address in it
+  // is another one at once, while the server may still go by the old one.
+  test("another address made the main one, in the profile: the card opens by itself", TAG, async ({ page, stub }) => {
+    const [before, now] = [testEmail("before"), testEmail("now")];
+    await stub.approve(now);
+    let behind = true;
+    await page.route(`${API}/me`, async (route) => {
+      if (!behind || route.request().method() !== "GET") return route.fallback();
+      const answer = await route.fetch();
+      const me = (await answer.json()) as Me;
+      await route.fulfill({
+        response: answer,
+        json: { ...me, user: { ...me.user, email: before }, access: { ...me.access, can_process: false, sources: [], beta: null }, minutes: null },
+      });
+    });
+    await page.clock.install();
+    await signedIn(page, { email: now });
+    await page.goto("/app/new");
+    await expect(page.getByTestId("no-access-account")).toContainText(now, { timeout: 30_000 });
+    behind = false;
+    await page.clock.fastForward(16_000);
+    await expect(card(page)).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+  });
+
   test("the old start screen (?editor=v1) has the same panel, not its picker", TAG, async ({ page }) => {
     await signedIn(page, { email: testEmail() });
     await page.goto("/app/new?editor=v1");
@@ -173,8 +227,25 @@ test.describe("the closed beta: an account nobody approved", () => {
     const access = page.getByTestId("account-access");
     await expect(access).toHaveAttribute("data-access", "none");
     await expect(access).toContainText("This account isn't in the beta");
-    await expect(page.getByRole("main").getByRole("link")).toHaveCount(0);
+    // Nothing leads to a plan; the one way from here is to have it deleted.
+    await expect(page.getByRole("main").getByRole("link")).toHaveText(["Delete account"]);
     await expect(page.getByRole("main")).not.toContainText(/plan|free/i);
+    // The same way on as on the upload page, and back to here.
+    await expect(access).toContainText("Approved with a different address?");
+    await tappable(access.getByRole("button", { name: "Sign in with another email" }));
+    await access.getByRole("button", { name: "Sign in with another email" }).click();
+    await expect(page).toHaveURL(`${WEB}/sign-in?redirect_url=${encodeURIComponent(`${WEB}/app/account`)}`, { timeout: 30_000 });
+  });
+
+  test("approved while its account page is open: the next look shows what lets it in", TAG, async ({ page, stub }) => {
+    const user = await signedIn(page, { email: testEmail() });
+    await page.goto("/app/account");
+    const access = page.getByTestId("account-access");
+    await expect(access).toHaveAttribute("data-access", "none", { timeout: 30_000 });
+    await stub.approve(user.email!);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(access).toHaveAttribute("data-access", "beta");
+    await expect(access.getByRole("button")).toHaveCount(0);
   });
 
   test("a project it owns still opens and edits; its export says why not, on the preview and in the editor", TAG, async ({ page, stub }) => {
@@ -437,8 +508,9 @@ test.describe("the closed beta: fair use reached (the cost guard's 429)", () => 
     expect(body.code).toBe("usage_limit");
     // (30 dollars an hour ago hold the day's budget for 23 hours more:
     // until tomorrow, said with its date. In the hour after midnight that
-    // is still today, and the time alone says it.)
-    const at = body.params.resets_at;
+    // is still today, and the time alone says it. A minute that has begun
+    // isn't over: the next one is named.)
+    const at = new Date(Math.ceil(Date.parse(body.params.resets_at) / 60_000) * 60_000).toISOString();
     const today = await page.evaluate((v) => new Date(v).toDateString() === new Date().toDateString(), at);
     const time = await said(page, at, { ...(today ? {} : DAY_MONTH), hour: "numeric", minute: "2-digit" });
     return `Your account has used a lot of processing power. New uploads and exports work again from ${time}. Editing and downloads still work.`;
@@ -584,6 +656,9 @@ test.describe("the closed beta on the pages around the app", () => {
     await expect(page.getByRole("main").getByRole("link", { name: "Anmelden" }).first()).toHaveAttribute("href", "/sign-in");
     await expect(page.getByRole("main")).toContainText(/Geschlossene Beta: nur für freigeschaltete E.Mail-Adressen\./);
     await expect(page.locator("body")).not.toContainText(/offene[nr]? Beta|kostenlos|gratis/i);
+    const gone = page.locator("details").filter({ hasText: "Kann ich meine Videos löschen?" });
+    await gone.locator("summary").click();
+    await expect(gone).toContainText("Dein ganzes Konto löschst du in den Einstellungen unter „Deine Daten“.");
     await signedIn(page);
     await page.goto("/de");
     await expect(page.getByRole("main").getByRole("link", { name: "Editor öffnen" }).first()).toHaveAttribute("href", "/app");
@@ -641,11 +716,12 @@ test.describe("the closed beta on the pages around the app", () => {
         "We may withdraw an approval at any time."],
       ["Beta list: for the closed beta we keep, in our database, a list of the e-mail addresses we have approved",
         "including those of people who have no account yet",
-        "An approved e-mail address stays on the list until the closed beta ends or you ask us to take it off.",
+        "An approved e-mail address stays on the list until the closed beta ends, you delete your account or you ask us to take it off.",
         // The exports are counted per account, so the policy says so.
         "how many minutes of video you upload each month, how often you export a video",
-        // Nothing deletes an account's data by itself: only what is done is promised.
-        "Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted",
+        // What the button does, and where it is (account-delete.spec.ts).
+        "You can delete your account yourself at any time: in the settings, under “Your data”.",
+        "We then delete without delay your sign-in, all projects and videos, your remembered settings, the counted minutes of video and your entry on the beta list.",
         "loads that check (Turnstile) from Cloudflare"],
     ],
     [
@@ -658,9 +734,10 @@ test.describe("the closed beta on the pages around the app", () => {
         "Wir können eine Freischaltung jederzeit zurücknehmen."],
       ["Beta-Liste: Für die geschlossene Beta führen wir in unserer Datenbank eine Liste der E-Mail-Adressen",
         "auch von Personen, die noch kein Konto haben",
-        "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet oder du dich streichen lässt.",
+        "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet, du dein Konto löschst oder dich streichen lässt.",
         "wie viele Videominuten du je Monat hochlädst, wie oft du ein Video exportierst",
-        "Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen",
+        "Dein Konto kannst du jederzeit selbst löschen: in den Einstellungen unter „Deine Daten“.",
+        "Dann löschen wir umgehend deine Anmeldung, alle Projekte und Videos, deine gemerkten Einstellungen, die gezählten Videominuten und deinen Eintrag auf der Beta-Liste.",
         "lädt diese Prüfung (Turnstile) von Cloudflare"],
     ],
   ] as const) {

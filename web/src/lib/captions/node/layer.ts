@@ -96,15 +96,14 @@ export type Prepared = {
 const YIELD_EVERY = 16;
 
 /**
- * What the layer can't draw with its own fonts: characters no face
- * covers, or a CJK font that isn't registered (the job's subset is
- * missing). "" when everything is covered. The CLI exits 4 on it.
+ * What the layer can't draw with its own fonts: characters no face has, not
+ * even the last resort's (as the captions have them, each once), or a CJK
+ * font that isn't registered (the job's subset is missing). null when
+ * everything is covered. The CLI exits 4 on it.
  */
-export function missingGlyphs(fonts: FontStatus | null): string {
-  if (!fonts) return "";
-  const parts = [...fonts.uncovered];
-  for (const id of fonts.deferred) parts.push(`(font ${id} not loaded)`);
-  return parts.join(" ");
+export function missingGlyphs(fonts: FontStatus | null): { chars: string[]; fonts: string[] } | null {
+  if (!fonts || !(fonts.missing.length || fonts.deferred.length)) return null;
+  return { chars: [...new Set(fonts.missing.flatMap((m) => m.chars))], fonts: fonts.deferred };
 }
 
 const even = (v: number, up: boolean) => (up ? Math.ceil(v / 2) * 2 : Math.floor(v / 2) * 2);

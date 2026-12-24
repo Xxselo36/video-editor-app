@@ -9,6 +9,10 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+// Days and times are read by a German clock, on every computer. Another one,
+// to see that a page doesn't hang on it: TZ=Pacific/Auckland npx vitest run.
+process.env.TZ ??= "Europe/Berlin";
+
 export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

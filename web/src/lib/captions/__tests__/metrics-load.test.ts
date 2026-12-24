@@ -75,6 +75,7 @@ describe("chainFontIds", () => {
         for (const s of [...FONT_SCRIPTS, "cjk" as const]) {
           for (const f of faceChain(font, lang, s)) {
             if (SUPPORT.cjk[lang] === f.fontId) continue; // the job's CJK font: registered at runtime
+            if (f.fontId === SUPPORT.lastFont) continue; // comes with the first text that needs it
             expect(ids, `${id} ${lang} ${s}`).toContain(f.fontId);
           }
         }
@@ -94,7 +95,12 @@ describe("layout never runs without the tables", () => {
     const keys = faceChain("montserrat-900", "en", "latin").map((f) => f.key);
     expect(hasFontMetrics("bangers-400")).toBe(false);
     loadRealFonts();
-    expect(faceChain("montserrat-900", "en", "latin").map((f) => f.key)).toEqual(keys);
+    // every font's tables in: the same, and the last resort behind them
+    expect(faceChain("montserrat-900", "en", "latin").map((f) => f.key)).toEqual([
+      ...keys,
+      "last-resort-700:signs",
+      "last-resort-700:letters",
+    ]);
   });
 
   it("ensureFonts loads exactly the chain's tables", async () => {
