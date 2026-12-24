@@ -186,8 +186,8 @@ def refuse_sale(plan: str) -> None:
 
 
 def pause_days() -> float:
-    """CLEO_REORDER_PAUSE_DAYS: how long an account can't order again after
-    it withdrew something that had started. 0, the default, is no pause:
+    """CLEO_REORDER_PAUSE_DAYS: how long somebody can't order again after
+    they withdrew something that had started. 0, the default, is no pause:
     the owner hasn't decided it (decisions.md L5; proposed are 30). A
     value that is no number reads as 0."""
     try:
@@ -197,13 +197,18 @@ def pause_days() -> float:
     return days if 0 < days < 3660 else 0.0
 
 
-def refuse_pause(user_id: str) -> None:
+def refuse_pause(user: User) -> None:
     """409 order_pause with `until` while that pause runs. Without it one
     could use up a big plan's minutes every day and withdraw for nothing.
-    The page names the day of `until` only ("Neu bestellen geht ab 19.
-    Januar"), so the pause is over as soon as that day begins."""
+    It is the person's, whichever account they order with
+    (contracts.last_undone). The page names the day of `until` only ("Neu
+    bestellen geht ab 19. Januar"), so the pause is over as soon as that day
+    begins."""
     days = pause_days()
-    undone = contracts.last_undone(user_id) if days else None
+    if not days:
+        return
+    undone = contracts.last_undone(
+        user.id, identity.resolve(user, max_age=60.0).email_norm)
     if undone is None:
         return
     until = undone + days * 86400
@@ -373,7 +378,7 @@ def _offer(user: User, plan: str) -> tuple[dict[str, Any], str, int]:
     if plan not in billing.prices():
         raise contract_deps.refuse(400, "unknown_plan")
     _refuse_buyer(user)
-    refuse_pause(user.id)
+    refuse_pause(user)
     refuse_sale(plan)
     amount = billing.price_cents(plan)
     if amount is None:          # its cache ran out since refuse_sale

@@ -288,7 +288,9 @@ const German = (
         Bestellungen, Verträge, Kündigungen, Widerrufe, Erstattungen und die E-Mails dazu behalten wir als Nachweis,
         auch wenn dein Konto gelöscht ist: solange daraus noch Ansprüche entstehen können und das Gesetz es verlangt
         (Unterlagen für die Steuer bis zu zehn Jahre, §&nbsp;147&nbsp;AO). Das gilt auch für eine Kündigung oder einen Widerruf,
-        zu dem wir keinen Vertrag finden. Endet dein Vertrag, löschen wir deine Projekte frühestens 30&nbsp;Tage danach.
+        zu dem wir keinen Vertrag finden. Endet dein Vertrag, löschen wir deine Projekte frühestens 30&nbsp;Tage danach. Nach
+        einem Widerruf kann es eine Pause geben, bis du wieder bestellen kannst. Ob sie gilt, sehen wir an der
+        E-Mail-Adresse der Bestellung, auch wenn das Konto von damals gelöscht ist.
       </p>
     )}
 
@@ -549,7 +551,9 @@ const English = (
         We keep orders, contracts, cancellations, withdrawals, refunds and the e-mails about them as proof, even once
         your account is deleted: as long as claims can arise from them and the law requires it (tax records for up to
         ten years, §&nbsp;147 of the German Fiscal Code). That includes a cancellation or withdrawal for which we find no
-        contract. When your contract ends, we delete your projects 30&nbsp;days after that at the earliest.
+        contract. When your contract ends, we delete your projects 30&nbsp;days after that at the earliest. After a withdrawal
+        there can be a pause before you can order again. Whether it applies we tell by the e-mail address of the order,
+        even if the account it was placed with is deleted.
       </p>
     )}
 
