@@ -159,6 +159,15 @@ einem neuen Build/Deploy):
 | `optin` | alle bekommen den alten Editor (v1); `?editor=v2` schaltet den Tab auf v2, in dem man es öffnet |
 | `off` | alle bekommen v1, `?editor=` wirkt nicht (Notbremse) |
 
+Empfohlen, sobald Uploads über R2 laufen: `R2_ACCOUNT_ID`, derselbe Wert
+wie auf Railway (Cloudflare Account ID, 32 Zeichen). Damit erlaubt die
+Website dem Browser nur noch unseren eigenen Speicher, ohne sie jeden bei
+Cloudflare (sonst ändert sich nichts). Sie wirkt erst nach einem neuen
+Deploy. Danach einmal ein Video hochladen: Bleibt der Upload stehen, ist es
+die falsche ID (die „Zone ID“ einer Domain sieht genauso aus). Dann die
+Variable löschen und neu deployen. Für Previews mit einem anderen
+Cloudflare-Konto die Variable nur bei „Production“ eintragen.
+
 ### 3.3 Deploy
 
 - **Deploy**-Button

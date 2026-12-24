@@ -81,14 +81,21 @@ const api = backendOrigin ? [backendOrigin] : ["http://*:8000", "https://*:8000"
 
 // Media: the backend serves /jobs/:id/* itself today, but uploads PUT
 // straight to R2 (presigned, lib/chunkedUpload.ts) and media routes may
-// redirect to presigned R2 GETs. CSP_MEDIA_ORIGINS: extra origins, e.g.
-// a public R2 / CDN domain (comma- or space-separated).
+// redirect to presigned R2 GETs. R2_ACCOUNT_ID, the same as the backend's,
+// names our own storage there (backend/storage.py endpoint_url); a build
+// without it allows all of Cloudflare's. CSP_MEDIA_ORIGINS: extra origins,
+// e.g. a public R2 / CDN domain (comma- or space-separated).
+const r2Account = (process.env.R2_ACCOUNT_ID ?? "").trim();
+if (r2Account && !/^[0-9a-f]{32}$/i.test(r2Account)) {
+  // (No upload would get through: better no deployment.)
+  throw new Error("R2_ACCOUNT_ID must be the 32 characters of the Cloudflare Account ID, as on Railway (DEPLOY.md 3.2)");
+}
 // A build against a backend on this machine (the e2e stub, development)
 // talks to its fake R2 too: moto on a free port, any local port then.
 // Production's backend is never local.
 const localBackend = Boolean(backendOrigin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(backendOrigin));
 const media = [
-  "https://*.r2.cloudflarestorage.com",
+  `https://${r2Account || "*"}.r2.cloudflarestorage.com`,
   ...(localBackend ? ["http://localhost:*", "http://127.0.0.1:*"] : []),
   ...(process.env.CSP_MEDIA_ORIGINS ?? "")
     .split(/[\s,]+/)
