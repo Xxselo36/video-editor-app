@@ -313,12 +313,12 @@ class _Steps:
 
     def off_the_beta_list(self) -> None:
         """The rows this account signed in with, and the one of its address
-        unless another account uses it (two spellings of one Gmail mailbox).
-        Deleted, not only marked as removed: they hold the address. Once the
-        account is gone only what still names it: the owner may have let the
-        address in again, for another account."""
-        user = accounts.get_user(self.user_id) or {}
-        key = identity.normalize_email(user.get("email"))
+        unless another account uses it (two spellings of one Gmail mailbox),
+        or nobody has confirmed it: then it can be somebody else's, whose
+        approval it is. Deleted, not only marked as removed: they hold the
+        address. Once the account is gone only what still names it: the
+        owner may have let the address in again, for another account."""
+        key = identity.cached(self.user_id).email_norm
         rows = [b["email_norm"] for b in accounts.beta_list()
                 if b["user_id"] == self.user_id or (
                     key is not None and b["email_norm"] == key and (

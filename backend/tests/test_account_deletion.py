@@ -934,6 +934,30 @@ def test_which_addresses_leave_the_beta_list(shop, owner_deletes, beta_add,
     assert accounts.beta_get("carlax@gmail.com") is None
 
 
+@pytest.mark.parametrize("approved", ["waits", "of another account"])
+def test_an_address_nobody_confirmed_takes_no_approval_along(
+        client, auth_on, gate, beta_add, go, fake_clerk, bearer, clock,
+        approved):
+    """An account with somebody else's address, which it never confirmed: it
+    had nothing of the approval, so it takes nothing of it along. What it
+    did sign in with goes."""
+    gate("on")
+    beta_add("mia@example.com", **({} if approved == "waits" else {
+        "activated_at": clock.now, "user_id": "user_gone"}))
+    beta_add("lena@example.com", activated_at=clock.now, user_id="user_a")
+    fake_clerk.set("user_a", "mia@example.com", False)
+    me = client.get("/me", headers=bearer()).json()
+    assert (me["user"]["email"], me["access"]["can_process"]) == (
+        "mia@example.com", False)
+    assert go().json() == {"done": True}
+    assert accounts.beta_get("lena@example.com") is None
+    # Mia signs in for the first time.
+    assert accounts.beta_get("mia@example.com") is not None
+    fake_clerk.set("user_mia", "mia@example.com")
+    assert client.get("/me", headers=bearer("user_mia")).json()["access"][
+        "can_process"] is True
+
+
 # ── the owner's button ───────────────────────────────────────────────
 
 
