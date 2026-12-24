@@ -17,6 +17,9 @@ import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail, type Stub, type StubSelling } from "./support/fixtures";
 import { PHONE, places, readable, SALE } from "./support/selling";
 
+/** The answer got lost, wherever the owner's click was one that counts once. */
+const UNSURE = "Es kam keine Antwort. Ob es geklappt hat, ist noch offen. Versuch es noch einmal: Doppelt passiert nichts.";
+
 const section = (page: Page) => page.getByTestId("admin-contracts");
 const cases = (page: Page) => page.getByTestId("admin-case");
 const caseOf = (page: Page, title: string) => cases(page).filter({ hasText: title });
@@ -509,9 +512,7 @@ test.describe("a case", () => {
     await question(page).getByLabel("Notiz für dich (freiwillig)").fill("Bleibt stehen");
     await page.context().setOffline(true);
     await question(page).getByTestId("admin-yes").click();
-    await expect(question(page).getByRole("alert")).toHaveText(
-      "Es kam keine Antwort. Ob es geklappt hat, ist noch offen. Versuch es noch einmal: Doppelt passiert nichts.",
-    );
+    await expect(question(page).getByRole("alert")).toHaveText(UNSURE);
     await expect(question(page).getByLabel("Notiz für dich (freiwillig)")).toHaveValue("Bleibt stehen");
     await page.context().setOffline(false);
     await question(page).getByTestId("admin-yes").click();
@@ -586,7 +587,7 @@ test.describe("below the cases", () => {
     // Without a connection nothing of it is lost.
     await page.context().setOffline(true);
     await form.getByRole("button", { name: "Eintragen" }).click();
-    await expect(form.getByRole("alert")).toBeVisible();
+    await expect(form.getByRole("alert")).toHaveText(UNSURE);
     await expect(form.getByLabel("Angekommen am")).toHaveValue(arrived);
     await expect(form.getByLabel("E-Mail vom Kauf")).toHaveValue(testEmail("customer"));
     await page.context().setOffline(false);
@@ -809,6 +810,25 @@ test.describe("at a user's row", () => {
     await stub.config({ selling: { clerk: { down: false } } });
     await yes.click();
     await expect(toast(page)).toHaveText("Konto gelöscht.");
+    await expect(userRow(page, LENAS())).toHaveCount(0);
+  });
+
+  test("an account is deleted and the answer gets lost: nobody says it didn't work, the next press says it is gone", PHONE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { customers: [{ id: LENA(), state: "active" }] });
+    await page.route(`${API}/admin/accounts/delete`, async (route) => {
+      await route.fetch();
+      await route.abort("connectionfailed");
+    });
+    await dots(page, LENAS()).click();
+    await menu(page).getByRole("button", { name: "Konto löschen" }).click();
+    const asked = page.getByTestId("admin-delete-question");
+    const yes = asked.getByRole("button", { name: "Konto löschen" });
+    await yes.click();
+    await expect(asked.getByRole("alert")).toHaveText(UNSURE);
+    await readable(page, asked.getByRole("alert"));
+    await page.unroute(`${API}/admin/accounts/delete`);
+    await yes.click();
+    await expect(toast(page)).toHaveText("Dieses Konto gibt es nicht mehr.");
     await expect(userRow(page, LENAS())).toHaveCount(0);
   });
 

@@ -41,11 +41,8 @@ export async function serverDay(stub: Stub, days = 0): Promise<string> {
 
 // ── in the browser ───────────────────────────────────────────────────
 
-/** On WebKit: nothing has loaded for a moment. Playwright's sometimes fails
- *  the way to the next page when it cuts loads off ("internal error"), and
- *  after a click there is no more to it than a page that stays. */
-export async function settled(page: Page) {
-  if (page.context().browser()?.browserType().name() !== "webkit") return;
+/** Nothing has loaded for a moment: also what the router asks for ahead. */
+export async function quiet(page: Page) {
   await page.waitForLoadState("networkidle"); // (this happens once: what came after it)
   const quietFor = () =>
     page.evaluate(() => {
@@ -53,6 +50,13 @@ export async function settled(page: Page) {
       return performance.now() - Math.max(0, ...loaded.map((r) => r.responseEnd));
     });
   await expect.poll(quietFor).toBeGreaterThan(500);
+}
+
+/** On WebKit: it is quiet. Playwright's sometimes fails the way to the next
+ *  page when it cuts loads off ("internal error"), and after a click there is
+ *  no more to it than a page that stays. */
+export async function settled(page: Page) {
+  if (page.context().browser()?.browserType().name() === "webkit") await quiet(page);
 }
 
 /** The next page. */

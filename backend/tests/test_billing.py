@@ -597,7 +597,7 @@ def test_checkout(client, shop, click, bearer, monkeypatch):
         "custom_text[terms_of_service_acceptance][message]":
             contract_texts.stripe_terms_box("starter", 1199),
         "success_url": "https://app.example/app/account?billing=success",
-        "cancel_url": "https://app.example/pricing/order?plan=starter",
+        "cancel_url": "https://app.example/pricing/order/starter",
         "customer_email": "lena@example.com",
     }
     assert not [k for k in call.params

@@ -11,7 +11,7 @@ import { CancelFields } from "@/features/contract/CancelFields";
 import { howItEnds, wrongEnd } from "@/features/contract/check";
 import { SAY } from "@/features/contract/messages";
 import { useSending } from "@/features/contract/useSending";
-import { newToken } from "@/lib/selling/ask";
+import { newToken, outcomeUnknown } from "@/lib/selling/ask";
 import { contractToday } from "@/lib/selling/format";
 import { NAME_MAX } from "@/lib/selling/forms";
 import { enterDeclaration } from "../contracts";
@@ -58,7 +58,7 @@ export function EnterForm({ onClose, onEntered }: { onClose: () => void; onEnter
       columns={4}
       yes={t("enter.button")}
       busy={it.busy}
-      failed={it.failed === null ? null : t("actionFailed")}
+      failed={it.failed === null ? null : t(outcomeUnknown(it.failed) ? "c.fail.unsure" : "actionFailed")}
       onInput={it.corrected}
       onSend={() => void send()}
       onCancel={onClose}

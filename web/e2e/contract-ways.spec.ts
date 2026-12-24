@@ -9,7 +9,7 @@ import type { Locator, Page } from "@playwright/test";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testEmail } from "./support/fixtures";
-import { cancelLink, openKnown, PHONE, SALE, speak, tappable, visit, withdrawLink } from "./support/selling";
+import { cancelLink, openKnown, PHONE, SALE, signIn, speak, tappable, visit, withdrawLink } from "./support/selling";
 
 const footer = (page: Page) => page.locator("footer");
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -131,6 +131,24 @@ test.describe("while plans are sold", () => {
     await expect(page.getByRole("link", { name: /kündigen|widerrufen/i })).toHaveCount(0);
     await page.unroute(config);
     await page.waitForResponse(config, { timeout: 15_000 });
+  });
+
+  test("a server that hangs: a moment later both are there all the same", SALE, async ({ page, stub }) => {
+    const customer = await signedInCustomer(page, stub, "active", { days: 7 });
+    await speak(page, "de");
+    let end = () => {};
+    const never = new Promise<void>((resolve) => (end = resolve));
+    await page.route(`${API}/**`, async (route) => {
+      await never;
+      await route.abort().catch(() => {});
+    });
+    for (const user of [null, customer]) {
+      await signIn(page, user);
+      await visit(page, "/imprint");
+      await expect(cancelLink(footer(page))).toBeVisible();
+      await standsOut(withdrawLink(footer(page)));
+    }
+    end();
   });
 
   test("they come without moving anything", SALE, async ({ page }) => {

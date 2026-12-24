@@ -33,8 +33,8 @@ export function planRows(config: Pick<BillingConfig, "plans">, me: Me | null): P
     }));
 }
 
-/** `?plan=` of an order page, null: none of ours. */
-export const planOf = (param: string | null): PlanId | null => PLAN_ORDER.find((p) => p === param) ?? null;
+/** The plan in the address of an order page, null: none, or none of ours. */
+export const planOf = (param: string | undefined): PlanId | null => PLAN_ORDER.find((p) => p === param) ?? null;
 
 let last: PlanId | null = null;
 

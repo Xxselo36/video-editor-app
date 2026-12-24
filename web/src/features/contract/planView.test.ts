@@ -25,6 +25,7 @@ const contract = (over: Partial<Contract> = {}): Contract => ({
   name: "Lena Beispiel",
   email: "lena@example.com",
   change: null,
+  changed: false,
   withdrawal: null,
   withdraw: [],
   documents: [],

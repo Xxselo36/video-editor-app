@@ -166,7 +166,7 @@ test("bought, used, changed, cancelled, over: at every step the account says wha
   await visit(page, "/app/new");
   await page.getByRole("link", { name: "Wähle einen Tarif zum Hochladen" }).click();
   await expect(page).toHaveURL(`${WEB}/pricing`);
-  await expect(page.getByRole("link", { name: "Weiter mit Pro" })).toHaveAttribute("href", "/pricing/order?plan=pro");
+  await expect(page.getByRole("link", { name: "Weiter mit Pro" })).toHaveAttribute("href", "/pricing/order/pro");
 });
 
 test("withdrawn after five days: every cent but theirs goes back, and the plan is over", PHONE, async ({ page, stub }) => {

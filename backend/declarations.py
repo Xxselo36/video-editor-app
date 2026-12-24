@@ -664,7 +664,7 @@ class _Case:
             # The old plan has to come back: by hand at first (decisions
             # 2.1). Until then the new one goes on.
             self._say("check", "change_withdrawn")
-        elif self._changed_since(order):
+        elif contracts.has_changed(order["subscription_id"], self.orders):
             self._look(contract, "after_change")
         else:
             self._undo_contract(order, contract)
@@ -676,14 +676,6 @@ class _Case:
         else:
             self.numbers["over"] = True
         self._say("check", needs, ends_at=ends)
-
-    def _changed_since(self, order: dict[str, Any]) -> bool:
-        """Has a change of plan begun since? Also one that was withdrawn
-        again: the days belong to two plans then."""
-        return any(o["subscription_id"] == order["subscription_id"]
-                   and o["kind"] != "new"
-                   and (o["state"] in ("paid", "done") or o["active_at"])
-                   for o in self.orders)
 
     def _again(self, order: dict[str, Any]) -> None:
         """An order that is over already: say what became of it."""

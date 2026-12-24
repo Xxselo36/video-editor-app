@@ -1213,6 +1213,7 @@ def _contract_view(user_id: str, mine: list[dict[str, Any]]
                 booked, contract["ends_at"])
             else accounts.iso(booked["effective_at"]),
             "minutes": contract_texts.plan_minutes(booked["plan"])},
+        "changed": contracts.has_changed(contract["subscription_id"], of_it),
         "withdrawal": withdrawal,
         "withdraw": [w for w in map(_withdraw_view, of_it)
                      if w is not None and w["order_id"] not in gone],

@@ -12,7 +12,7 @@ import type { Page } from "@playwright/test";
 import { accessOf, minutesOf } from "../src/lib/access";
 import type { Sale } from "../src/features/admin/types";
 import type { Me } from "../src/lib/account";
-import { NOINDEX_PATHS, orderHref } from "../src/lib/paths";
+import { NOINDEX_PATHS, orderHref, withdrawHref } from "../src/lib/paths";
 import type { CancelForm, OrderPage } from "../src/lib/selling/types";
 import type { WaysOut } from "../src/lib/selling/waysOut";
 import { WEB } from "./support/env";
@@ -347,10 +347,11 @@ test(
   },
 );
 
-test("search engines leave the order page and both forms alone", { tag: "@selling" }, async ({ page }) => {
+test("search engines leave the order pages and the forms alone", { tag: "@selling" }, async ({ page }) => {
   const sitemap = await (await page.request.get("/sitemap.xml")).text();
-  for (const path of NOINDEX_PATHS) {
-    expect((await page.request.get(path)).headers()["x-robots-tag"], path).toBe("noindex");
+  for (const path of [...NOINDEX_PATHS, orderHref("pro"), withdrawHref("o_1")]) {
+    const answer = await page.request.get(path);
+    expect([answer.status(), answer.headers()["x-robots-tag"]], path).toEqual([200, "noindex"]);
     expect(sitemap).not.toContain(`${path}<`);
   }
   expect((await page.request.get("/pricing")).headers()["x-robots-tag"]).toBeUndefined();

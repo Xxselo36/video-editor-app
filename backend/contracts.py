@@ -289,6 +289,15 @@ def in_force(contract: dict[str, Any], orders: list[dict[str, Any]]
         (o for o in orders if o["id"] == contract["order_id"]), None)
 
 
+def has_changed(subscription_id: str, orders: list[dict[str, Any]]) -> bool:
+    """Has a change of a contract's plan begun? Also one that was withdrawn
+    again: its days belong to two plans then, and the owner looks at a
+    withdrawal of all of it."""
+    return any(o["subscription_id"] == subscription_id and o["kind"] != "new"
+               and (o["state"] in ("paid", "done") or o["active_at"])
+               for o in orders)
+
+
 def never_begins(booked: dict[str, Any], ends_at: float | None) -> bool:
     """Would a booked smaller plan only start when its contract is over? (An
     hour is no time between two of Stripe's moments.)"""

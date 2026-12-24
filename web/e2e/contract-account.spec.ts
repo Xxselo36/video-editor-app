@@ -7,6 +7,7 @@
  * isn't settled has a suite of its own.
  */
 import type { Page } from "@playwright/test";
+import { withdrawHref } from "../src/lib/paths";
 import { contractDayShort, contractToday } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
@@ -127,7 +128,7 @@ test("a smaller plan is booked and the contract cancelled: it never starts, so n
 
 test("a withdrawn change that we look at: said until it is answered, and the plan goes on", PHONE, async ({ page, stub }) => {
   const user = await account(page, stub, "changed", 7); // from Pro to Studio
-  await declare(page, `/withdraw?order=${user.order}`, "Widerruf bestätigen");
+  await declare(page, withdrawHref(user.order!), "Widerruf bestätigen");
   const today = day(await serverDay(stub));
   await openKnown(page, "/app/account", { signedIn: true });
   await expect(said(page)).toHaveText(`Widerruf deines Wechsels zu Studio am ${today} eingegangen. Wir prüfen ihn und schreiben dir.`);

@@ -107,10 +107,7 @@ function meaning(me: Me, contract: Contract, file: Named & { order_id: string; u
     return older.length === 1 ? say("pick.changeBack", { plan: planOf(older[0]) }) : say("pick.changeBackOlder");
   }
   if (file.until === null) return say("pick.contractFull");
-  const changed = contract.documents.some(
-    (d) => isChange(d) && d.order_id !== contract.change?.order_id && d.order_id !== me.order?.id,
-  );
-  return say(changed ? "pick.contractChanged" : "pick.contract");
+  return say(contract.changed ? "pick.contractChanged" : "pick.contract");
 }
 
 /** What becomes of the plan when a change of it is taken back: it goes on, or

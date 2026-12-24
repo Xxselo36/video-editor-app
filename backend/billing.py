@@ -1458,7 +1458,7 @@ def payment_page(plan: str, price_id: str, amount: int, until: float
         "locale": "de",
         "expires_at": int(until),
         "success_url": f"{_app_url()}/app/account?billing=success",
-        "cancel_url": f"{_app_url()}{ORDER_PATH}?plan={plan}",
+        "cancel_url": f"{_app_url()}{ORDER_PATH}/{plan}",
     }
     if _env("CLEO_CHECKOUT_TERMS_BOX") not in ("0", "false", "no", "off"):
         # A second net: the order once more, beside a tick box right above

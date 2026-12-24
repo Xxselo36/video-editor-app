@@ -8,6 +8,7 @@
  * effect is a pure function (features/contract/receiptText, its unit tests).
  */
 import type { Locator, Page, Route } from "@playwright/test";
+import { withdrawHref } from "../src/lib/paths";
 import { contractDay, contractToday, fmtCents } from "../src/lib/selling/format";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
@@ -213,7 +214,7 @@ test.describe("withdrawing, signed in", () => {
     await expect(change).not.toBeChecked();
     await expect(whole).not.toBeChecked();
     await expect(form).toContainText("Nur der Wechsel. Dann gilt wieder Pro.");
-    await expect(form).toContainText("Der ganze Vertrag. Geld zurück, minus die Tage bis heute.");
+    await expect(form).toContainText("Der ganze Vertrag endet. Geld zurück, minus die Tage bis heute.");
     await go(page, "Widerruf bestätigen").click();
     await expect(form.getByText("Wähl aus, was du widerrufst.")).toBeVisible();
     await expect(change).toBeFocused();
@@ -294,8 +295,8 @@ test.describe("the contract that is shown is the one that ends", () => {
     await speak(page, "de");
     await visit(page, "/app/account");
     await page.getByRole("link", { name: "Wechsel zurücknehmen" }).click({ timeout: 30_000 });
-    await page.waitForURL(/\/withdraw\?order=/);
-    const address = page.url();
+    const address = withdrawHref((await contractOf(stub, user)).change!.order_id);
+    await expect(page).toHaveURL(WEB + address);
     await go(page, "Widerruf bestätigen").click();
     const undone = "Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro läuft weiter.";
     await expect(next(page)).toContainText(undone);
@@ -313,7 +314,7 @@ test.describe("the contract that is shown is the one that ends", () => {
     // Playwright's WebKit dies of a page it leaves after a step forward.)
     const tab = await page.context().newPage();
     const size = (p: Page) => title(p).evaluate((h) => getComputedStyle(h).fontSize);
-    for (const path of [address, "/withdraw?order=o_somebody_elses"]) {
+    for (const path of [address, withdrawHref("o_somebody_elses")]) {
       await visit(tab, path);
       await expect(title(tab)).toHaveText("Das ist schon widerrufen oder beendet");
       expect(await size(tab)).toBe(await size(page));
@@ -322,12 +323,16 @@ test.describe("the contract that is shown is the one that ends", () => {
     await tab.getByRole("link", { name: "Zum Konto" }).click();
     await expect(tab.getByTestId("account-plan")).toBeVisible();
     expect(await contractOf(stub, user)).toMatchObject({ plan: "pro", status: "active" });
+    // Whoever wants out of the contract as well reads what that does first.
+    await withdrawLink(tab.getByTestId("account-contract")).click();
+    await expect(withdrawForm(tab)).toContainText("CleoCuts Pro, bestellt am ");
+    await expect(withdrawForm(tab)).toContainText("Dein Tarif endet sofort. Geld zurück, minus die Tage bis heute.");
   });
 
   test("the server can't read what somebody ordered: the order in the address is the one that is meant", SALE, async ({ page, stub }) => {
     const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
     await speak(page, "de");
-    const address = `/withdraw?order=${(await contractOf(stub, user)).change!.order_id}`;
+    const address = withdrawHref((await contractOf(stub, user)).change!.order_id);
     await visit(page, address);
     await go(page, "Widerruf bestätigen").click();
     await expect(row(page, "contract")).toContainText("Wechsel zu CleoCuts Starter, bestellt am ");
@@ -375,6 +380,20 @@ test.describe("the contract that is shown is the one that ends", () => {
     await settled(page);
     await withdrawLink(page.locator("footer")).click({ timeout: 30_000 });
     await expect(title(page)).toHaveText("Vertrag widerrufen");
+  });
+
+  test("a change is taken back, and the footer leads on to the form for the contract", PHONE, async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "smaller", { days: 7 });
+    await speak(page, "de");
+    await visit(page, withdrawHref((await contractOf(stub, user)).change!.order_id));
+    await go(page, "Widerruf bestätigen").click();
+    await expect(title(page)).toHaveText("Widerruf eingegangen");
+    await settled(page);
+    await withdrawLink(page.locator("footer")).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/withdraw(\?lang=de)?$/);
+    await expect(title(page)).toHaveText("Vertrag widerrufen");
+    await expect(withdrawForm(page)).toContainText("CleoCuts Pro, bestellt am ");
+    await expect(receipt(page)).toHaveCount(0);
   });
 
   test("another account signs in elsewhere: the form is about that one's contract, or none", SALE, async ({ page, stub }) => {

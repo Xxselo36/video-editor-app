@@ -49,6 +49,34 @@ test("from the payment to the running plan: it follows by itself, and says what 
   await expect(card(page)).toHaveCount(0);
 });
 
+test("told once: whoever comes to the account again later isn't told of the payment a second time", PHONE, async ({ page, stub }) => {
+  await stub.selling();
+  await signedInCustomer(page, stub, "paid", { plan: "pro" });
+  await page.goto(PAID);
+  await expect(title(page)).toHaveText("We have your payment");
+  const goAndComeBack = async () => {
+    await page.getByRole("link", { name: "Settings" }).filter({ visible: true }).first().click();
+    await expect(page).toHaveURL(`${WEB}/app/settings`);
+    await page.getByRole("main").getByRole("link", { name: /^Account/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Account" })).toBeVisible();
+  };
+  // While it isn't settled it goes on where it was.
+  await goAndComeBack();
+  await expect(title(page)).toHaveText("We have your payment");
+  await stub.loop(60);
+  await expect(title(page)).toHaveText("Your Pro plan is running");
+
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/billing/orders/current")) asked.push(r.url());
+  });
+  await goAndComeBack();
+  await expect(plan(page)).toHaveText("Pro");
+  await expect(page).toHaveURL(`${WEB}${ACCOUNT}`);
+  await expect(card(page)).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
 test("the contract's mail is stuck: saved as a file, the plan starts at once", PHONE, async ({ page, stub }) => {
   await stub.selling();
   const { id, header } = await signedInCustomer(page, stub, "paid", { plan: "pro" });
@@ -240,7 +268,7 @@ test("nobody approved it in time: the old plan goes on, and it can be tried agai
 test("Stripe hasn't answered to a change yet: it is on its way", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "active", { plan: "pro", days: 7 });
-  await page.goto("/app/account/plan?plan=starter");
+  await page.goto("/app/account/plan/starter");
   await expect(page.getByRole("checkbox").first()).toBeVisible();
   await stub.config({ selling: { stripe: { refuse: { "POST /v1/subscriptions": 500 } } } });
   await order(page);

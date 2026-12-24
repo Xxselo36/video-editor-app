@@ -15,7 +15,7 @@ export type Found = { kind: "page"; page: OrderPage } | { kind: "open"; order: O
 export const look = (plan: PlanId | null, change: boolean): Promise<Found> =>
   change && plan ? lookChange(plan) : lookNew(plan);
 
-/** /pricing/order: a new contract. */
+/** /pricing/order, with or without a plan: a new contract. */
 async function lookNew(plan: PlanId | null): Promise<Found> {
   const [current, page] = await Promise.allSettled([currentOrder(), plan ? getOrderPage(plan) : null]);
   const order = current.status === "fulfilled" ? current.value : null;
@@ -36,7 +36,7 @@ async function lookNew(plan: PlanId | null): Promise<Found> {
   return current.status === "rejected" ? insteadOf(current.reason) : { kind: "go", to: "/pricing" };
 }
 
-/** /app/account/plan?plan=: a change of the running one. */
+/** /app/account/plan/[plan]: a change of the running one. */
 async function lookChange(plan: PlanId): Promise<Found> {
   try {
     return { kind: "page", page: await getChangePage(plan) };

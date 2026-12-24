@@ -19,8 +19,8 @@ const PLANS = [plan("studio"), plan("starter"), plan("pro")];
 const customer = (contract: Partial<Contract>) => ({ auth_enabled: true, contract: { change: null, ...contract } }) as Me;
 const states = (me: Me | null, plans = PLANS) => planRows({ plans }, me).map((r) => `${r.plan.id} ${r.state}`);
 
-it("?plan= names one of the plans, or none", () => {
-  expect(["pro", "PRO", "gold", "", null].map(planOf)).toEqual(["pro", null, null, null, null]);
+it("an address names one of the plans, or none", () => {
+  expect(["pro", "PRO", "gold", "", undefined].map(planOf)).toEqual(["pro", null, null, null, null]);
 });
 
 describe("the list of plans", () => {

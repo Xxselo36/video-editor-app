@@ -18,7 +18,9 @@
  * doubt; after the last day a plain link in the footer, and none in the
  * account. The server's answer decides; the build's word (BILLING_COPY)
  * counts only while there is none to be had, as on the forms themselves.
+ * Nor is there any when it takes too long (useLate).
  */
+import { useEffect, useState } from "react";
 import {
   BILLING_COPY,
   toMs,
@@ -72,6 +74,29 @@ function canWithdraw(me: Me, now: number): boolean {
   return newest === null || now - newest < PAST_WITHDRAWING_MS;
 }
 
+const PATIENCE_MS = 4_000;
+
+/** Have the answers taken too long since this came up? A server that hangs
+ *  must not keep anybody from the way out, nor from the form behind it
+ *  (features/contract/FormRoute): from then on it can't be asked. */
+export function useLate(): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setLate(true), PATIENCE_MS);
+    return () => clearTimeout(id);
+  }, []);
+  return late;
+}
+
 export function useWaysOut(): WaysOut {
-  return waysOut(saleOrBuild(useBillingConfig(), useBillingLoadFailed()), useAuthState(), useMe());
+  const sale = useBillingConfig();
+  const failed = useBillingLoadFailed();
+  const auth = useAuthState();
+  const account = useMe();
+  const late = useLate();
+  return waysOut(
+    saleOrBuild(sale, failed || late),
+    { ...auth, failed: auth.failed || late },
+    late && !account.me ? { ...account, status: "error" } : account,
+  );
 }

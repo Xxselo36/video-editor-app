@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "../../next.config";
 import { BUDGETS } from "../../scripts/bundle-budget.mjs";
+import { PLAN_ORDER } from "./account";
 import * as paths from "./paths";
 import { SITE_URL } from "./site";
 
@@ -19,14 +20,27 @@ describe("the selling pages' addresses", () => {
     expect(/^DATA_PAGE = "(.+)"$/m.exec(backend("terms_text.py"))?.[1]).toBe(paths.DATA_PATH);
   });
 
-  it("carry the plan", () => {
-    expect(paths.orderHref("pro")).toBe("/pricing/order?plan=pro");
-    expect(paths.changeHref("studio")).toBe("/app/account/plan?plan=studio");
+  it("every plan has its own page to order it and to change to it, and one order its own to take it back", () => {
+    expect(paths.PLAN_PAGES).toEqual(PLAN_ORDER.map((plan) => ({ plan })));
+    expect(paths.orderHref("pro")).toBe("/pricing/order/pro");
+    expect(paths.changeHref("studio")).toBe("/app/account/plan/studio");
+    expect(paths.withdrawHref("o_1")).toBe("/withdraw/change?order=o_1");
   });
 
   it("have a budget each", () => {
     const { ORDER_PATH, CANCEL_PATH, WITHDRAW_PATH, ACCOUNT_PATH, PLAN_PATH, DATA_PATH } = paths;
-    for (const route of [ORDER_PATH, CANCEL_PATH, WITHDRAW_PATH, ACCOUNT_PATH, PLAN_PATH, DATA_PATH, "/pricing"]) {
+    for (const route of [
+      ORDER_PATH,
+      `${ORDER_PATH}/[plan]`,
+      CANCEL_PATH,
+      WITHDRAW_PATH,
+      `${WITHDRAW_PATH}/change`,
+      ACCOUNT_PATH,
+      PLAN_PATH,
+      `${PLAN_PATH}/[plan]`,
+      DATA_PATH,
+      "/pricing",
+    ]) {
       expect(BUDGETS, route).toHaveProperty([route]);
     }
   });
@@ -35,9 +49,9 @@ describe("the selling pages' addresses", () => {
 describe("search engines", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("hear noindex with the order page and both forms, and with nothing else", async () => {
+  it("hear noindex with every order page and form, and with nothing else", async () => {
     const said = (await nextConfig.headers!()).filter((r) => r.headers.some((h) => h.key === "X-Robots-Tag"));
-    expect(said.map((r) => r.source)).toEqual(paths.NOINDEX_PATHS);
+    expect(said.map((r) => r.source)).toEqual(paths.NOINDEX_PATHS.map((path) => `${path}/:path*`));
     for (const r of said) expect(r.headers).toEqual([{ key: "X-Robots-Tag", value: "noindex" }]);
   });
 

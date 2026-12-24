@@ -7,7 +7,7 @@ import { fmtCents, contractDayShort } from "../src/lib/selling/format";
 import { chooseFile, horizontalOverflow, LANGS } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail } from "./support/fixtures";
-import { meOf, moved, PHONE, read, SALE, saleOf, speak } from "./support/selling";
+import { meOf, moved, PHONE, read, SALE, saleOf, speak, tappable } from "./support/selling";
 
 /** Also in the build of the closed beta, which has no word about plans. */
 const BETA_TOO = { tag: [...PHONE.tag, "@auth", "@editor-v2"] };
@@ -48,11 +48,11 @@ test("three plans, one choice, one button, and from there through a new account 
   await main.getByRole("link", { name: "Continue with Studio" }).click();
 
   // No account yet: one is made, and then it goes on where they were.
-  await expect(page).toHaveURL(`${WEB}/sign-up?redirect_url=${encodeURIComponent(`${WEB}/pricing/order?plan=studio`)}`);
+  await expect(page).toHaveURL(`${WEB}/sign-up?redirect_url=${encodeURIComponent(`${WEB}/pricing/order/studio`)}`);
   await page.getByTestId("mock-user-id").fill(testAccount());
   await page.getByTestId("mock-user-email").fill(testEmail());
   await page.getByTestId("mock-sign-in-submit").click();
-  await expect(page).toHaveURL(`${WEB}/pricing/order?plan=studio`);
+  await expect(page).toHaveURL(`${WEB}/pricing/order/studio`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("CleoCuts Studio");
 
   // "Zurück" finds the plan they chose.
@@ -60,7 +60,7 @@ test("three plans, one choice, one button, and from there through a new account 
   await expect(page).toHaveURL(`${WEB}/pricing`);
   await expect(radio("Studio")).toBeChecked();
   // Signed in now: straight to the order page.
-  await expect(main.getByRole("link", { name: "Continue with Studio" })).toHaveAttribute("href", "/pricing/order?plan=studio");
+  await expect(main.getByRole("link", { name: "Continue with Studio" })).toHaveAttribute("href", "/pricing/order/studio");
 });
 
 test("the list works with the keyboard alone, and shows where it is", SALE, async ({ page, stub }, info) => {
@@ -80,7 +80,7 @@ test("the list works with the keyboard alone, and shows where it is", SALE, asyn
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Continue with Studio" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(`${WEB}/pricing/order?plan=studio`);
+  await expect(page).toHaveURL(`${WEB}/pricing/order/studio`);
 });
 
 test("nothing moves when the plans arrive", SALE, async ({ page, stub }) => {
@@ -178,7 +178,7 @@ test("a customer's own plan can't be picked, the others lead to a change", SALE,
   await expect(page.getByText("Recommended")).toHaveCount(0);
   await page.getByRole("radio", { name: /^Starter/ }).check();
   await page.getByRole("link", { name: "Continue with Starter" }).click();
-  await expect(page).toHaveURL(`${WEB}/app/account/plan?plan=starter`);
+  await expect(page).toHaveURL(`${WEB}/app/account/plan/starter`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Wechsel zu CleoCuts Starter");
 });
 
@@ -212,7 +212,7 @@ test("while nothing is sold it says so, and no other address knows of a plan", B
   await expect(main).toContainText("There are no plans to buy yet.");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("Pricing");
   await signedIn(page, { email: testEmail() });
-  for (const path of ["/pricing/order?plan=pro", "/app/account/plan", "/app/account/plan?plan=studio"]) {
+  for (const path of ["/pricing/order/pro", "/app/account/plan", "/app/account/plan/studio"]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 }), path).toHaveText("Page not found");
     await expect(page.getByRole("main"), path).not.toContainText(/plan|price|order|€/i);
@@ -242,6 +242,37 @@ test.describe("every way to a plan", () => {
     await expect(page.getByRole("main")).not.toContainText("Wähle einen Tarif");
   });
 
+  test("a video picked while a plan is ordered: nobody is asked to choose one, the dialog says how it stands", PHONE, async ({ page, stub }) => {
+    await stub.selling();
+    await speak(page, "de");
+    const picked = async () => {
+      await page.goto("/app/new");
+      await expect(page.getByTestId("start-minutes")).toBeVisible();
+      await chooseFile(page, { name: "urlaub.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(50_000, 1) });
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).not.toContainText("Wähle einen Tarif");
+      return dialog;
+    };
+    await signedInCustomer(page, stub, "paid", { id: "paid" });
+    const paid = await picked();
+    await expect(paid).toHaveAccessibleName("Dein Tarif startet gleich");
+    await expect(paid).toContainText("Deine Zahlung ist da. Versuch es in einem Moment noch einmal.");
+    // Its links lead on, and it doesn't come along.
+    await paid.getByRole("link", { name: "Zum Konto" }).click();
+    await expect(page).toHaveURL(`${WEB}/app/account`);
+    await expect(paid).toHaveCount(0);
+    await signedInCustomer(page, stub, "open");
+    const open = await picked();
+    await expect(open).toHaveAccessibleName("Deine Bestellung ist noch nicht bezahlt");
+    await tappable(...(await open.getByRole("link").or(open.getByRole("button")).all()));
+    await open.getByRole("link", { name: "Zur Bestellung" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bestellt, noch nicht bezahlt");
+    await page.goBack();
+    await expect(page.getByTestId("start-minutes")).toBeVisible();
+    await expect(open).toHaveCount(0);
+  });
+
   test("too few minutes for a video lead to a bigger plan, if there is one", SALE, async ({ page, stub }) => {
     await stub.selling();
     // (The page doesn't know how long it is: the server says no.)
@@ -264,6 +295,7 @@ test.describe("every way to a plan", () => {
     await signedInCustomer(page, stub, "active", { plan: "pro" });
     await (await refused()).getByRole("link", { name: "Change plan" }).click();
     await expect(page).toHaveURL(`${WEB}/app/account/plan`);
+    await expect(page.getByTestId("dialog-paywall")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Continue with Studio" })).toBeVisible();
   });
 });
