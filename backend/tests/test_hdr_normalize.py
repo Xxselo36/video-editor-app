@@ -128,7 +128,7 @@ def test_the_normalize_runs_the_tonemap_on_the_small_frame(hlg, tmp_path,
                                     max_side=640)
     assert len(seen) == 2
     for graph in seen:
-        assert graph.index("scale='if(gt(iw,ih)") < graph.index("zscale=")
+        assert graph.index("scale=w='if(gte(iw,ih)") < graph.index("zscale=")
         assert graph.index("tonemap=") < graph.index("format=gbrpf32le")
 
 

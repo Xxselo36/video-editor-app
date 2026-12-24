@@ -31,6 +31,7 @@ from src.ffmpeg_utils import (
     get_ffprobe_path,
     is_sound_format,
     other_format,
+    scale_to_fit,
     source_colors,
     to_bt709_tv,
     upload_input,
@@ -458,14 +459,7 @@ def _precheck_audio(input_path: str, max_seconds: float | None = None,
 # — about 7x less CPU per save than decoding the 1080p/4K mezzanine;
 # the render keeps using the normalized file. See preview_source().
 PROXY_NAME = "proxy.mp4"
-_PROXY_MAX_SIDE = 720
-# Long side capped, aspect kept, even sizes. (Unlike the if(gt())/
-# if(gt()) pair used elsewhere this also caps square video, where
-# both sides would be -2 = "keep the input size".)
-_PROXY_SCALE = (
-    f"scale=w='if(gte(iw,ih),min({_PROXY_MAX_SIDE},iw),-2)':"
-    f"h='if(gte(iw,ih),-2,min({_PROXY_MAX_SIDE},ih))'"
-)
+_PROXY_SCALE = scale_to_fit(720)
 
 
 # The mezz family (normalize without a cfr_rate, proxy, centre crop):
@@ -1304,11 +1298,8 @@ def _normalize_orientation(
     # 320k that's transparent for speech. Audio the MP4 can't hold (AMR,
     # A-law, WMA, …) is AAC 320k here: copied, it failed the normalize.
     # Cap longest side at `max_side`: 1920, 1080p (no upload is analysed
-    # larger). Aspect ratio preserved. Even/odd-safe via -2.
-    scale_filter = (
-        f"scale='if(gt(iw,ih),min({max_side},iw),-2)':"
-        f"'if(gt(ih,iw),min({max_side},ih),-2)'"
-    )
+    # larger), also a square one's.
+    scale_filter = scale_to_fit(max_side)
     if streams is None:
         streams = _streams_for(input_path)
 
@@ -1678,9 +1669,9 @@ def _ascending_runs(
     return runs
 
 
-# Cap the preview at 720p on the longest side so iOS Safari can play it
-# inline — 4K MP4s often fail to start on the phone.
-_PREVIEW_SCALE = "scale='if(gt(iw,ih),720,-2)':'if(gt(ih,iw),720,-2)'"
+# The preview is 720 px on its longest side (a square one on both) so iOS
+# Safari can play it inline — 4K MP4s often fail to start on the phone.
+_PREVIEW_SCALE = "scale=w='if(gte(iw,ih),720,-2)':h='if(gte(iw,ih),-2,720)'"
 
 # The concat demuxer ends a segment at the first packet of ANY stream
 # whose decoding timestamp reaches its outpoint; read this far past the

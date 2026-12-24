@@ -177,6 +177,15 @@ def is_sound_format(name: str | None) -> bool:
     return name in _SOUND_FORMATS
 
 
+def scale_to_fit(long_side: int) -> str:
+    """The filter that brings a picture's long side down to `long_side` px
+    (never up): its shape kept, both sides even, as H.264 needs them. A
+    square counts as landscape: with -2 for both sides ffmpeg would leave
+    it as large as it is."""
+    return (f"scale=w='if(gte(iw,ih),trunc(min({long_side},iw)/2)*2,-2)':"
+            f"h='if(gte(iw,ih),-2,trunc(min({long_side},ih)/2)*2)'")
+
+
 # ── The colour every video encode writes ──────────────────────────────
 # H.264 as players expect it: 8-bit 4:2:0, limited ("tv") range, BT.709
 # matrix, and tagged so (range, matrix, primaries, transfer) - the

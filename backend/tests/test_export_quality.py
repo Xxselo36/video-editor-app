@@ -73,7 +73,7 @@ def test_4k_is_a_1080p_export(asked):
     for size, quality, short in (([1080, 1920], "1080", None),
                                  ([2160, 3840], "1080", 1080),
                                  ([720, 1280], "720", None),
-                                 (None, "1080", None)):
+                                 (None, "1080", 1080)):
         job = _job(size)
         assert exports.pick_quality(job, asked) == quality
         assert exports.out_short_side(job, quality) == short
@@ -85,7 +85,8 @@ def test_the_render_scales_only_below_the_mezz():
     assert exports.out_short_side(_job([2160, 3840]), "1080") == 1080
     assert exports.out_short_side(_job([720, 1280]), "720") is None
     assert exports.out_short_side(_job(None), "720") == 720
-    assert exports.out_short_side(_job(None), "1080") is None
+    # a size nobody recorded: at most the quality (it never scales up)
+    assert exports.out_short_side(_job(None), "1080") == 1080
     assert exports.out_short_side(_job([1080, 1920]), None) is None
 
 

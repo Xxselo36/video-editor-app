@@ -805,7 +805,8 @@ DEFAULT_QUALITY = "1080"
 # A video a little under a quality still offers it (a 1072 px phone
 # frame is 1080p).
 _QUALITY_SLACK = 0.9
-# A job analysed before video_size: its mezz is at most 1080p.
+# A job analysed before video_size: what it offers. (Its mezz is at most
+# 1080p, or a square one of any size.)
 _UNKNOWN_SHORT = 1080
 # 4K was a quality for a while: a page from then gets 1080p, not an error.
 _QUALITY_ALIASES = {"720p": "720", "1080p": "1080", "2160": "1080",
@@ -855,9 +856,10 @@ def pick_quality(job: Any, requested: Any) -> str:
 def out_short_side(job: Any, quality: str | None) -> int | None:
     """The short side (px) the render scales the export down to for
     `quality`; None: the mezz's own size (no scaling; also every export
-    from before the choice)."""
+    from before the choice). For a mezz of unknown size the quality's own:
+    the render only ever scales down."""
     px = QUALITIES.get(quality or "")
     if px is None:
         return None
-    short = video_short_side(job) or _UNKNOWN_SHORT
-    return px if px < short else None
+    short = video_short_side(job)
+    return px if short is None or px < short else None
