@@ -12,6 +12,9 @@
 #                                            that have been out for a week (a
 #                                            bad one is mostly found by then)
 #
+# Prints which versions changed; none if requirements.txt itself holds the
+# version (==): then change it there.
+#
 # Then run the tests with the new versions (backend/requirements-dev.txt says
 # how) and commit the locks. Needs uv (https://docs.astral.sh/uv/), which
 # resolves for the server's Python and platform, whatever this runs on.
@@ -19,7 +22,11 @@ set -eu
 cd "$(dirname "$0")/.."
 
 if [ "${1-}" = --all ]; then
-  set -- --upgrade --exclude-newer '7 days'
+  # … or since the last change of the lock: else a version that was taken
+  # by name less than a week ago would go down again.
+  age=$(( $(date +%s) - $(git log -1 --format=%ct -- backend/requirements.lock) ))
+  [ "$age" -lt 604800 ] || age=604800
+  set -- --upgrade --exclude-newer "$age seconds"
 else
   for name do
     shift
@@ -40,3 +47,6 @@ lock "$@" backend/requirements.txt -o backend/requirements.lock
 # server's version.
 lock "$@" backend/requirements-dev.txt scripts/requirements-caption-fonts.txt \
   -c backend/requirements.lock -o backend/requirements-dev.lock
+
+git diff -U0 -- backend/requirements.lock backend/requirements-dev.lock |
+  sed -n 's/^\([-+][a-z0-9].*==[^ ]*\).*/\1/p'

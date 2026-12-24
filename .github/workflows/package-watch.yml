@@ -1,0 +1,29 @@
+name: Package watch
+
+# Once a week: does a package that we ship have a known security hole that
+# nobody has looked at yet? (.github/scripts/known_holes.py; the ones we
+# have looked at: .github/known-holes.toml.) A failed scheduled run is what
+# makes GitHub email you; what to do then: OPERATIONS.md, "Package watch".
+# No keys. The log is public: package names and advisory ids only.
+
+on:
+  schedule:
+    - cron: '43 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-watch
+  cancel-in-progress: false
+
+jobs:
+  holes:
+    name: Known holes in packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Python and npm: the runner's own.
+      - run: python3 .github/scripts/known_holes.py

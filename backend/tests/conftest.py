@@ -8,8 +8,8 @@ features on through env vars, exactly like a deployment would.
 Run from the repo root:
     python -m pytest backend/tests -q        (one process)
     python backend/tests/parallel.py         (as many as there are cores, as CI)
-(needs fastapi, httpx, PyJWT[crypto] and the pipeline deps of
-backend/requirements.txt; no network, no API keys.)
+(needs backend/requirements.txt and requirements-dev.txt, which says how
+to get the versions that the server runs on; no network, no API keys.)
 
 Database: SQLite by default. CLEO_TEST_DB=postgres runs the whole suite
 on Postgres instead — an embedded server (pip install pgserver, plus

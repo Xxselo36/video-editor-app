@@ -1464,8 +1464,8 @@ Außerhalb von Railway:
 
 `boto3`/`botocore` sind auf eine Minor-Version gepinnt
 (`backend/requirements.txt`): die tagesgenauen presigned URLs nutzen
-botocore-Interna. Beim Anheben beide zusammen, dann
-`pytest backend/tests/test_wp3_storage.py`.
+botocore-Interna. Beim Anheben beide zusammen (OPERATIONS.md, „Pakete
+anheben“), dann `pytest backend/tests/test_wp3_storage.py`.
 
 ### 10.2 Reihenfolge — Schritt für Schritt
 
