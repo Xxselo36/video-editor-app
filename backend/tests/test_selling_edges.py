@@ -13,7 +13,8 @@ import re
 import pytest
 
 from backend import (accounts, contract_deps, contract_loop, contract_pdf,
-                     contracts, declarations, guard, identity, terms_text)
+                     contracts, declarations, guard, identity, limits,
+                     terms_text)
 from backend.auth import User
 from fakes import pdf_text
 from test_selling_flow import ADMIN, MAIL, Customer, at
@@ -230,7 +231,7 @@ def test_a_flood_of_forms(lena, owner_email):
 
 
 def test_who_counts_as_one_sender():
-    net = contract_deps._network
+    net = limits.network
     assert net("2001:db8:1:2:3::4") == net("2001:db8:1:2::9")
     assert net("2001:db8:1:3::1") != net("2001:db8:1:2::1")
     assert net("::ffff:203.0.113.9") == net("203.0.113.9") == "203.0.113.9"

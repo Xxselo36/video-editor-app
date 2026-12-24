@@ -1263,6 +1263,16 @@ class PgJobStore:
             self._gc_insert(conn, entries, not_before, gc_store)
         return True
 
+    def row_bytes(self, job_id: str) -> int:
+        """backend.jobs.JobStore.row_bytes: as it is stored."""
+        if not _is_id(job_id):
+            return 0
+        with self._db.connection() as conn:
+            row = conn.execute(
+                "SELECT pg_column_size(data) FROM jobs WHERE id = %s",
+                (job_id,)).fetchone()
+        return int(row[0] or 0) if row is not None else 0
+
     def exists(self, job_id: str) -> bool:
         """Is there a row for `job_id` — readable or not (the orphan
         sweep: a row get() can't parse still owns its media)."""
@@ -1365,8 +1375,8 @@ class PgJobStore:
                  to_json(data or {})))
 
     def events(self, since: float, kinds: Iterable[str] | None = None,
-               limit: int = 200_000, newest: bool = False
-               ) -> list[dict[str, Any]]:
+               limit: int = 200_000, newest: bool = False,
+               job_id: str | None = None) -> list[dict[str, Any]]:
         from backend.jobs import event_row
         kinds = list(kinds or ())
         sql = ("SELECT extract(epoch FROM at), kind, job_id, data "
@@ -1376,6 +1386,9 @@ class PgJobStore:
         if kinds:
             sql += " AND kind = ANY(%s)"
             args.append(kinds)
+        if job_id is not None:
+            sql += " AND job_id = %s"
+            args.append(clean_text(job_id))
         sql += (" ORDER BY at DESC, id DESC LIMIT %s" if newest
                 else " ORDER BY at, id LIMIT %s")
         args.append(int(limit))

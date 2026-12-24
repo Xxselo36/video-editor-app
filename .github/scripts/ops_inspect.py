@@ -9,6 +9,11 @@ newest upload refusals (upload_refused events) — then a short
 diagnosis, how jobs ended today, the task queue, and whether signing in
 works and somebody holds access (GET /admin/overview).
 
+It also asks whom the server believes: the limits per address go by the
+header X-Real-IP, which the edge in front of the backend is said to set
+itself. So this sends one with a made-up address, and the server says
+what kind of address it got to see.
+
 Env: CLEO_ADMIN_TOKEN (required), CLEO_API (default
 https://api.cleocuts.com).
 
@@ -28,6 +33,8 @@ import urllib.request
 
 API = os.environ.get("CLEO_API", "https://api.cleocuts.com").rstrip("/")
 RETRY_WAIT_S = 30
+# Reserved for documentation (RFC 5737): nobody has it.
+MADE_UP_ADDRESS = "192.0.2.77"
 _CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 # An exception's class name, as the report gives errors (TimeoutError).
 _EXC = re.compile(r"^[A-Z][A-Za-z0-9]{0,63}$")
@@ -88,18 +95,21 @@ def summary(line: str) -> None:
 
 
 def get_capacity(token: str, *, sleep=time.sleep) -> tuple[int, dict | None]:
-    """GET /admin/capacity as the admin (see get)."""
-    return get(token, "/admin/capacity", sleep=sleep)
+    """GET /admin/capacity as the admin (see get), from an address that is
+    made up."""
+    return get(token, "/admin/capacity", sleep=sleep,
+               headers={"X-Real-IP": MADE_UP_ADDRESS})
 
 
-def get(token: str, path: str, *, sleep=time.sleep) -> tuple[int, dict | None]:
+def get(token: str, path: str, *, sleep=time.sleep,
+        headers: dict | None = None) -> tuple[int, dict | None]:
     """GET an admin path; one retry after RETRY_WAIT_S for network errors
     and 5xx. (status, parsed body or None)."""
     last = ""
     for attempt in (1, 2):
         req = urllib.request.Request(API + path, headers={
             "X-Admin-Token": token, "Accept": "application/json",
-            "User-Agent": "cleocuts-ops-inspect"})
+            "User-Agent": "cleocuts-ops-inspect", **(headers or {})})
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 return r.status, json.loads(r.read().decode("utf-8"))
@@ -210,6 +220,41 @@ def diagnose(c: dict) -> list[str]:
     return out
 
 
+def address(a) -> list[str]:
+    """Whose word the visitor's address is: what became of the made-up one
+    this script sent (kinds of addresses only, never one)."""
+    lines = ["== the visitor's address (X-Real-IP) =="]
+    if not isinstance(a, dict):
+        return lines + ["  not reported (a backend older than this check)"]
+    got = a.get("x_real_ip")
+    lines.append(f"  sent a made-up one, the server saw: {safe(got)} (the "
+                 f"connection: {safe(a.get('connection'))})")
+    if got == "made_up":
+        lines.append("  ADDRESS: the edge did not put the visitor's own in "
+                     "its place (OPERATIONS.md, Ops inspect)")
+    elif got == "public":
+        lines.append("  fine: the edge put the visitor's own in its place")
+    else:
+        lines.append("  ADDRESS: the edge names no visitor (OPERATIONS.md, "
+                     "Ops inspect)")
+    return lines
+
+
+def ceilings(c) -> list[str]:
+    """What the ceilings of requests and of saves have refused."""
+    lines = ["== ceilings (since this backend started) =="]
+    if not isinstance(c, dict):
+        return lines + ["  not reported (a backend older than this check)"]
+    asked, saved = c.get("requests") or {}, c.get("saves") or {}
+    lines.append(f"  requests: {safe(asked.get('refused'))} refused "
+                 f"(CLEO_MAX_REQUESTS_PER_MIN), {safe(asked.get('addresses'))} "
+                 "address(es) remembered")
+    lines.append(f"  saves: {safe(saved.get('refused'))} refused "
+                 f"(CLEO_SAVE_MB_PER_MIN), {safe(saved.get('accounts'))} "
+                 "account(s) remembered")
+    return lines
+
+
 def places(p) -> list[str]:
     """Which regions the API and the buckets stand in."""
     lines = ["== places =="]
@@ -266,6 +311,8 @@ def report(c: dict) -> list[str]:
             lines.append(f"  {k} = {safe(v)}"
                          + (f" ({SCOPE_TEXT.get(note, safe(note))})"
                             if note else ""))
+    lines.extend(ceilings(c.get("ceilings")))
+    lines.extend(address(c.get("caller_address")))
     lines.extend(keys(c.get("keys")))
     lines.extend(places(c.get("places")))
     ref = c.get("refusals") or {}

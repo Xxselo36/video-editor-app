@@ -169,10 +169,12 @@ def put(user_id: str, patch: Any) -> dict[str, Any]:
         row = conn.execute("SELECT value FROM meta WHERE key = ?",
                            (key,)).fetchone()
         merged = merge(_parse(row["value"] if row else None), patch)
-        conn.execute(
-            "INSERT INTO meta (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, json.dumps(merged, separators=(",", ":"))))
+        text = json.dumps(merged, separators=(",", ":"))
+        if row is None or row["value"] != text:
+            conn.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, text))
         return merged
     return accounts._tx(_do, lock_key=key)
 

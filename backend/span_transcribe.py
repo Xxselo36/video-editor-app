@@ -45,7 +45,9 @@ may have at most its own length transcribed again (budget_s, in Groq's
 billed seconds, kept in job.costs["span_audio_s"] where no client
 writes; main.py: 409 span_limit), on top of the rate limit, the span
 cap and the daily spend cap (main.py: 503 beta_full_today from twice
-the cap, like an export).
+the cap, like an export). What runs out first at Groq is the number of
+requests, not the money: PER_DAY and FOR_ANALYSES below (main.py
+_check_span_requests).
 """
 from __future__ import annotations
 
@@ -69,6 +71,15 @@ CONTEXT_S = 0.6
 MAX_RECORDED = 200
 # Calls per minute per user (anonymous: per job).
 RATE_PER_MIN = 20
+# Spans per account in 24 h: several long videos corrected in one day (the
+# editor asks by itself at most 40 times in a sitting).
+PER_DAY = 200
+# Groq counts the requests of a day (100 on its free level) for all of us
+# together, and an analysis takes one to a few dozen: below this share of
+# them only analyses get any. Where nobody knows what is left, so many spans
+# a day in all.
+FOR_ANALYSES = 0.5
+PER_DAY_BLIND = 40
 # Groq bills every request for at least this long.
 GROQ_MIN_BILLED_S = 10.0
 # Span transcription one video may use, in billed seconds: its own

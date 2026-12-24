@@ -81,7 +81,7 @@ import tempfile
 import threading
 import uuid
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
@@ -117,6 +117,7 @@ from backend import font_subset  # noqa: E402
 from backend import errors  # noqa: E402
 from backend import exports  # noqa: E402
 from backend import length_cap  # noqa: E402
+from backend import limits  # noqa: E402
 from backend import storage
 from backend import taskq  # noqa: E402
 from backend import leader as task_leader  # noqa: E402
@@ -138,8 +139,10 @@ from backend.jobs import (
 from backend.pipeline import EXPORT_FORMATS, analyze_only
 from backend.security_headers import SecurityHeadersMiddleware
 
-# Media tokens (?t=) must not end up in the access log.
+# Media tokens (?t=) must not end up in the access log, nor a flood of
+# refused requests.
 auth.install_log_filter()
+limits.install_log_filter()
 
 # Error monitoring (Sentry): a no-op unless SENTRY_DSN is set.
 observability.init_sentry()
@@ -2804,6 +2807,28 @@ class _BodyLimitMiddleware:
 
 app.add_middleware(_BodyLimitMiddleware)
 
+
+# ── The ceiling of requests ──────────────────────────────────────────
+# A net in front of everything (backend/limits.py RequestCeiling): what one
+# address may ask in a minute, before the sign-in and before a body is
+# read. Somebody who edits asks 100 to 150 times a minute, and 500 times in
+# the busiest there is (saves as fast as the editor saves, a second tab, a
+# video whose every jump asks us for a piece); a full projects page takes
+# 30 to open. So 3000 are twenty to thirty people at work behind one
+# address.
+def _requests_per_min() -> float:
+    """CLEO_MAX_REQUESTS_PER_MIN (3000; 0 = no ceiling)."""
+    return max(0.0, _env_float("CLEO_MAX_REQUESTS_PER_MIN", 3000))
+
+
+# A minute's worth may come at once.
+_REQUESTS = limits.Buckets(lambda: (_requests_per_min() / 60,
+                                    _requests_per_min()))
+
+# Inside the CORS and header middlewares: the browser can read its 429.
+app.add_middleware(limits.RequestCeiling, requests=_REQUESTS,
+                   operator=lambda scope: auth.admin_request(Request(scope)))
+
 # nosniff, no-referrer, DENY, HSTS and Cross-Origin-Resource-Policy:
 # cross-origin on every response (also the body limit's 413s). The
 # frontend runs with COEP=require-corp (ffmpeg.wasm), so without CORP the
@@ -2940,18 +2965,32 @@ async def get_config():
                         headers={"Cache-Control": "public, max-age=60"})
 
 
-# One thread: a hung DB makes checks queue up and time out (not ready)
-# instead of piling up threads.
-_READY_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ready")
+class _OneCheck:
+    """A check anybody may ask for, as often as they like: one runs at a
+    time, on a thread of its own, and whoever asks meanwhile gets that
+    one's answer. A hung database makes checks time out instead of piling
+    up."""
+
+    def __init__(self, name: str) -> None:
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=name)
+        self._running: Future | None = None
+
+    async def ask(self, check: Callable[[], Any], timeout: float) -> Any:
+        # (On the event loop: nothing comes between the look and the start.)
+        if self._running is None or self._running.done():
+            self._running = self._pool.submit(check)
+        return await asyncio.wait_for(asyncio.shield(
+            asyncio.wrap_future(self._running)), timeout)
+
+
+_READY_CHECK = _OneCheck("ready")
 
 
 @app.get("/ready")
 async def ready():
     """Readiness: the job DB answers a trivial query within 2 s."""
-    loop = asyncio.get_running_loop()
     try:
-        await asyncio.wait_for(loop.run_in_executor(_READY_POOL, store.ping),
-                               timeout=2.0)
+        await _READY_CHECK.ask(store.ping, 2.0)
     except asyncio.TimeoutError:
         return JSONResponse({"status": "not_ready", "reason": "db_timeout"},
                             status_code=503)
@@ -2991,9 +3030,8 @@ _CONTENT_FAILURES = frozenset({
     "caption_characters"})
 _STATUS_LOCK = threading.Lock()
 _STATUS: dict[str, Any] = {"at": float("-inf"), "alerts": None}
-# One thread, as /ready: a hung database makes checks time out
-# (status_error) instead of piling up threads.
-_STATUS_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="status")
+# As /ready: a hung database makes them time out (status_error).
+_STATUS_CHECK = _OneCheck("status")
 
 
 def _analyses_failing(now: float) -> bool:
@@ -3034,18 +3072,23 @@ def _breaker_open(now: float) -> bool:
 _GROQ_LOW = 0.3
 
 
-def _groq_low(now: float) -> bool:
-    """Groq, which writes down what is said, has few of the requests left
-    that it allows us in 24 h (100 on its free level), by its newest
-    answer. They come back evenly over the day (its reset-requests
-    header), so this ends by itself; at none left, analyses wait."""
+def _groq_share_left(now: float) -> float | None:
+    """Groq, which writes down what is said, allows all of us together so
+    many requests in 24 h (100 on its free level): the share of them that
+    is left, by its newest answer. They come back evenly over the day (its
+    reset-requests header). None: it said nothing for a day."""
     last = store.events(now - 86400, kinds=("groq_quota",), limit=1,
                         newest=True)
     if not last:
-        return False
+        return None
     limit, left = (float(last[0]["data"][k]) for k in ("limit", "left"))
-    left += (now - last[0]["at"]) * limit / 86400
-    return left < _GROQ_LOW * limit
+    return left / limit + (now - last[0]["at"]) / 86400
+
+
+def _groq_low(now: float) -> bool:
+    """Few are left. This ends by itself; at none left, analyses wait."""
+    left = _groq_share_left(now)
+    return left is not None and left < _GROQ_LOW
 
 
 def status_alerts(now: float | None = None) -> list[str]:
@@ -3138,11 +3181,8 @@ async def public_status():
     # due refresh takes the status thread.
     body = _status_cached()
     if body is None:
-        loop = asyncio.get_running_loop()
         try:
-            body = await asyncio.wait_for(
-                loop.run_in_executor(_STATUS_POOL, status_report),
-                timeout=_STATUS_TIMEOUT_S)
+            body = await _STATUS_CHECK.ask(status_report, _STATUS_TIMEOUT_S)
         except Exception as e:  # a hung database, a check that broke
             print(f"[status] no answer: {type(e).__name__}", flush=True)
             body = _status_body(["status_error"])
@@ -3160,46 +3200,37 @@ CAPTION_PRESETS = [
     "clean", "classic", "clipper", "highlight",
     "flash", "punch", "elegant", "subtle", "none",
 ]
-# Sizes the web app asks for (page.tsx) and the route's default.
+# The sizes they are drawn in: those the web app asks for and the route's
+# default. Any other request gets the nearest of them.
 _CAPTION_SIZES = ((320, 110), (200, 72), (240, 90), (280, 100))
-_CAPTION_CACHE_MAX = 64
-_caption_png: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+_caption_png: dict[tuple[str, int, int], bytes] = {}
 _caption_lock = threading.Lock()
 
 
-def _caption_cached(key: tuple[str, int, int]) -> bytes | None:
-    with _caption_lock:
-        png = _caption_png.get(key)
-        if png is not None:
-            _caption_png.move_to_end(key)
-        return png
+def _caption_size(w: int, h: int) -> tuple[int, int]:
+    return min(_CAPTION_SIZES, key=lambda s: abs(s[0] - w) + abs(s[1] - h))
 
 
 def _render_caption_png(preset: str, w: int, h: int) -> bytes:
-    """PNG bytes of one preview, kept in an LRU of _CAPTION_CACHE_MAX."""
+    """PNG bytes of one preview, drawn once: whoever asks for it while it
+    is being drawn waits for that one."""
     key = (preset, w, h)
-    png = _caption_cached(key)
-    if png is not None:
-        return png
-    from src import caption_preview as cp
-    img = cp.render_caption_preview(preset, size=(w, h))
-    # src.caption_preview keeps every image it ever rendered; w/h come
-    # from the (public) query string, so keep only our bounded cache.
-    getattr(cp, "_CACHE", {}).pop((preset, (w, h)), None)
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    png = buf.getvalue()
     with _caption_lock:
-        _caption_png[key] = png
-        _caption_png.move_to_end(key)
-        while len(_caption_png) > _CAPTION_CACHE_MAX:
-            _caption_png.popitem(last=False)
-    return png
+        png = _caption_png.get(key)
+        if png is None:
+            from src import caption_preview as cp
+            img = cp.render_caption_preview(preset, size=(w, h))
+            # (src.caption_preview keeps the images as well.)
+            getattr(cp, "_CACHE", {}).pop((preset, (w, h)), None)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            png = _caption_png[key] = buf.getvalue()
+        return png
 
 
 def _prerender_caption_previews() -> None:
-    """Startup: fill the cache with every preset at the web app's sizes,
-    so requests never wait for PIL."""
+    """Startup: every preset in every size, so that no request has to wait
+    for its picture."""
     try:
         for w, h in _CAPTION_SIZES:
             for preset in CAPTION_PRESETS:
@@ -3212,11 +3243,10 @@ def _prerender_caption_previews() -> None:
 async def caption_preview(preset: str, w: int = 280, h: int = 100):
     if preset not in CAPTION_PRESETS:
         raise HTTPException(404, "unknown caption preset")
-    w = max(80, min(800, w))
-    h = max(40, min(400, h))
-    png = _caption_cached((preset, w, h))
+    size = _caption_size(w, h)
+    png = _caption_png.get((preset, *size))
     if png is None:
-        png = await run_in_threadpool(_render_caption_png, preset, w, h)
+        png = await run_in_threadpool(_render_caption_png, preset, *size)
     return Response(
         content=png,
         media_type="image/png",
@@ -4724,7 +4754,8 @@ def _client_ip(request: Request) -> str:
     """The visitor's address. The API runs behind Railway's edge, so the
     connection's peer is one of its proxies (a different one from request
     to request). The edge sets X-Real-IP to the address it saw — and
-    replaces one a client sends; X-Forwarded-For is no stable contract
+    replaces one a client sends (Ops inspect looks whether it does: GET
+    /admin/capacity caller_address); X-Forwarded-For is no stable contract
     there (it is rewritten, and internal hops that change per request can
     follow the visitor). Without X-Real-IP (a local run, the tests): the
     peer."""
@@ -4753,7 +4784,7 @@ def _check_init_rate(user: User | None, request: Request,
         return None
     _INIT_RATE.limit = limit
     who = (f"u:{user.id}" if user is not None
-           else f"ip:{_client_ip(request)}")
+           else f"ip:{limits.network(_client_ip(request))}")
     if not _INIT_RATE.allow(who):
         raise ApiRefusal(429, "too_many_uploads",
                          headers={"Retry-After": "600"})
@@ -5136,7 +5167,7 @@ async def upload_telemetry(request: Request,
         raise ApiRefusal(400, "invalid_json")
     if not isinstance(body, dict) or not isinstance(body.get("event"), str):
         raise ApiRefusal(400, "event_required")
-    who = _uid(user) or _client_ip(request) or "-"
+    who = _uid(user) or limits.network(_client_ip(request)) or "-"
     if not _TELEMETRY.allow(who):
         raise ApiRefusal(429, "too_many_requests")
     fields = []
@@ -6278,6 +6309,104 @@ def get_job(job_id: str, request: Request,
     return out
 
 
+# ── What saves may write ─────────────────────────────────────────────
+# A save writes the project's whole row again, whatever it changed: in
+# Postgres 0.1 MB for ten minutes of video, 0.7 MB for an hour. The rows it
+# replaces keep their place until autovacuum has been there (about once a
+# minute), so what is written in a minute or two needs room beside the data.
+# Hence CLEO_SAVE_MB_PER_MIN for one account, counted by what was written
+# and not by calls, and four times that for all of them together. The
+# fastest the editor can save an hour's video for an hour on end stays
+# below it (tests/test_save_limits.py, web session/saveRate.test.ts). Whoever
+# is over it is told to wait; the web app keeps the change and sends it again.
+
+
+def _save_mb_per_min() -> float:
+    """CLEO_SAVE_MB_PER_MIN (120; 0 = no limit)."""
+    return max(0.0, _env_float("CLEO_SAVE_MB_PER_MIN", 120))
+
+
+def _save_rate(minutes: float, accounts_: float = 1.0) -> tuple[float, float]:
+    per_min = _save_mb_per_min() * 1e6 * accounts_
+    return per_min / 60, per_min * minutes
+
+
+_SAVES = limits.Buckets(lambda: _save_rate(1.0))
+_SAVES_ALL = limits.Buckets(lambda: _save_rate(0.5, 4.0))
+
+
+def _too_many(wait_s: float) -> ApiRefusal:
+    return ApiRefusal(429, "too_many_requests",
+                      headers=limits.retry_after(wait_s))
+
+
+def _saver(user: User | None, job_id: str) -> str | None:
+    """Whom a save of this caller's counts for, asked before anything is
+    read: 429 too_many_requests while its account has written its share,
+    503 server_busy while all of them together have (+ Retry-After). None:
+    the operator's own tools, not counted."""
+    if user is not None and user.is_service:
+        return None
+    who = _uid(user) or f"job:{job_id}"
+    wait = _SAVES.wait_s(who)
+    if wait:
+        raise _too_many(wait)
+    wait = _SAVES_ALL.wait_s("")
+    if wait:
+        raise ApiRefusal(503, "server_busy", headers=limits.retry_after(wait))
+    return who
+
+
+def _count_save(who: str | None, job_id: str) -> None:
+    """A save has just written the project's row. (It is in: whatever goes
+    wrong here must not say otherwise.)"""
+    if who is None:
+        return
+    try:
+        size = store.row_bytes(job_id)
+    except Exception as e:
+        print(f"[saves] the size of {job_id} is not known: "
+              f"{type(e).__name__}", flush=True)
+        return
+    _SAVES.spend(who, size)
+    _SAVES_ALL.spend("", size)
+
+
+class _Unwritten:
+    """A save that changes nothing isn't written, and its sender is told all
+    the same that its revision is in: the next one builds on it. So this
+    remembers, per project and kind of save, which stored revision it stands
+    for. In memory, like the order of the saves below (_EDIT_SEQ)."""
+    _KEEP = 2000
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._told: OrderedDict[tuple[str, str],
+                                tuple[float, float]] = OrderedDict()
+
+    def note(self, kind: str, job_id: str, stored: float,
+             told: float) -> None:
+        with self._lock:
+            self._told[kind, job_id] = (float(stored), float(told))
+            self._told.move_to_end((kind, job_id))
+            while len(self._told) > self._KEEP:
+                self._told.popitem(last=False)
+
+    def newest(self, kind: str, job_id: str, stored: float) -> float:
+        """The newest revision anybody was told is in."""
+        with self._lock:
+            of, told = self._told.get((kind, job_id), (None, 0.0))
+        return max(told, stored) if of == stored else stored
+
+    def base(self, kind: str, job_id: str, stored: float,
+             base: float) -> float:
+        """`base` as the stored revision, if it stands for it."""
+        return stored if base == self.newest(kind, job_id, stored) else base
+
+
+_UNWRITTEN = _Unwritten()
+
+
 # ── Edit document (UT3) ──────────────────────────────────────────────
 # job.doc (backend/doc.py) is built at analysis end for new jobs. GET it
 # in review (editable) or later (read-only); PATCH it in review with the
@@ -6380,6 +6509,7 @@ async def patch_doc(job_id: str, request: Request,
 
 
 def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     refusal = _doc_state_refusal(job)
     if refusal is not None:
@@ -6394,15 +6524,22 @@ def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
         if _doc_state_refusal(cur) is not None:
             outcome["refusal"] = _doc_state_refusal(cur)
             return None
+        stored = float(cur.doc_rev or 0)
+        base = _UNWRITTEN.base("doc", job_id, stored, prep["base_rev"])
         try:
-            doc, rev = edit_doc.apply_prepared(cur.doc, cur.doc_rev, prep,
-                                               duration=cur.duration)
+            doc, rev = edit_doc.apply_prepared(
+                cur.doc, stored, {**prep, "base_rev": base},
+                duration=cur.duration)
         except edit_doc.DocError as e:
             outcome["refusal"] = _doc_refusal(e)
             return None
         outcome["rev"] = rev
+        if {**doc, "rev": None} == {**cur.doc, "rev": None}:
+            _UNWRITTEN.note("doc", job_id, stored, rev)
+            return None
         return {"doc": doc, "doc_rev": rev}
-    store.modify(job_id, change)
+    if store.modify(job_id, change) is not None:
+        _count_save(who, job_id)
     if "refusal" in outcome:
         raise outcome["refusal"]
     if "rev" not in outcome:  # deleted meanwhile
@@ -6412,6 +6549,9 @@ def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
 
 # ── One span transcribed on demand (backlog #20, backend/span_transcribe.py)
 _SPAN_RATE = upl.RateLimit(span_tx.RATE_PER_MIN, 60.0)
+# Spans of all of us together in a day while nobody knows what Groq has
+# left (_groq_share_left).
+_SPAN_BLIND = upl.RateLimit(span_tx.PER_DAY_BLIND, 86400.0)
 _SPAN_LOCKS: OrderedDict[str, threading.Lock] = OrderedDict()
 _SPAN_LOCKS_GUARD = threading.Lock()
 
@@ -6425,6 +6565,29 @@ def _span_lock(job_id: str) -> threading.Lock:
         while len(_SPAN_LOCKS) > 256:
             _SPAN_LOCKS.popitem(last=False)
         return lock
+
+
+def _check_span_requests(user: User | None) -> None:
+    """Groq counts requests, whatever they cost, and everybody's together:
+    a span may only take one while the analyses keep their share of the
+    day's (503 transcription_unavailable), and an account at most
+    span_tx.PER_DAY in 24 h (429 usage_limit + scope, resets_at), counted
+    in the spend ledger. That number not for the owner."""
+    now = time.time()
+    if user is not None and not access.limits_exempt(user):
+        mine = [r["at"] for r in store.spend_rows(
+            now - 86400, owner_id=user.id, include_tests=True)
+            if r["stage"] == "span"]
+        if len(mine) >= span_tx.PER_DAY:
+            until = mine[-span_tx.PER_DAY] + 86400
+            raise ApiRefusal(429, "usage_limit", scope="day",
+                             headers=limits.retry_after(until - now),
+                             **errors.resets_at_param(until))
+    left = _groq_share_left(now)
+    if not (_SPAN_BLIND.allow("all") if left is None
+            else left > span_tx.FOR_ANALYSES):
+        raise ApiRefusal(503, "transcription_unavailable",
+                         headers={"Retry-After": "3600"})
 
 
 def _span_answer(doc: dict, span: dict, rev: float, changed: bool) -> dict:
@@ -6446,8 +6609,12 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     video at most its own length in Groq's billed seconds (409
     span_limit), and none from twice the daily spend cap (503
     beta_full_today, like an export; with the per-account cost guard on
-    also 429 usage_limit). Paid work, so it needs access when it starts
-    (the access gate: 403 no_access, backend/access.py)."""
+    also 429 usage_limit). So many a day of one account (429 usage_limit),
+    and none of the requests the analyses need (503
+    transcription_unavailable: _check_span_requests). Paid work, so it needs
+    access when it starts (the access gate: 403 no_access,
+    backend/access.py)."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     refusal = _doc_state_refusal(job)
     if refusal is not None:
@@ -6469,6 +6636,8 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         refusal = _doc_state_refusal(job)
         if refusal is not None:
             raise refusal
+        span["base_rev"] = _UNWRITTEN.base(
+            "doc", job_id, float(job.doc_rev or 0), span["base_rev"])
         done = span_tx.covered(job.doc, span["start"], span["end"])
         if done is not False:
             # this very request committed before (its answer was lost)
@@ -6483,6 +6652,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         if used + cost > budget:
             raise ApiRefusal(409, "span_limit", limit_s=round(budget))
         _cost_gate(user, export=True, action="span")
+        _check_span_requests(user)
         key = job.proxy_key or job.mezz_key
         if not key:
             raise ApiRefusal(409, "media_expired")
@@ -6528,7 +6698,8 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
                 return None
             outcome["doc"], outcome["rev"] = doc, rev
             return {"doc": doc, "doc_rev": rev}
-        store.modify(job_id, change)
+        if store.modify(job_id, change) is not None:
+            _count_save(who, job_id)
         if "refusal" in outcome:
             raise outcome["refusal"]
         if "rev" not in outcome:  # deleted meanwhile
@@ -6577,6 +6748,7 @@ def patch_job(job_id: str, payload: dict,
     (the doc build at analysis end reads it: settings.caption_style) and
     in review (for a doc no editor saved yet, the doc's style too).
     Returns the job."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     allowed = {"caption_style", "title"}
     if set(payload) - allowed or not set(payload) & allowed:
@@ -6597,7 +6769,7 @@ def patch_job(job_id: str, payload: dict,
 
     def change(cur: Job) -> dict | None:
         out: dict[str, Any] = {}
-        if "title" in payload:
+        if "title" in payload and title != cur.title:
             out["title"] = title
             # A rename while the job runs (the statuses the orphan sweep,
             # _sweep_orphaned_jobs, checks) is housekeeping: updated_at
@@ -6609,22 +6781,31 @@ def patch_job(job_id: str, payload: dict,
             if cur.status not in editable:
                 refused.append(cur.status)
                 return None
-            out["settings"] = {**(cur.settings or {}), "caption_style": style}
+            if style != (cur.settings or {}).get("caption_style"):
+                out["settings"] = {**(cur.settings or {}),
+                                   "caption_style": style}
             if (cur.status == "awaiting_review" and cur.doc is not None
-                    and not cur.doc_rev):
+                    and not cur.doc_rev and style != cur.doc.get("style")):
                 out["doc"] = {**cur.doc, "style": style}
-        return out
-    store.modify(job_id, change)
+        return out or None
+    if store.modify(job_id, change) is not None:
+        _count_save(who, job_id)
     if refused:
         raise ApiRefusal(409, "not_editable", job_status=refused[0])
     return get_owned_job(job_id, user).to_dict()
+
+
+# A subset takes one to three seconds of this server's time.
+_FONT_RATE = upl.RateLimit(5, 60.0)
 
 
 @app.post("/jobs/{job_id}/fonts/refresh")
 def refresh_fonts(job_id: str, user: User | None = Depends(current_user)):
     """Re-subset the job's CJK caption font when the doc's text holds
     characters the current subset lacks (an edit added them; the client
-    debounces). → {font_subsets} (as in GET /jobs/{id})."""
+    debounces). → {font_subsets} (as in GET /jobs/{id}). 429
+    too_many_requests (+ Retry-After) after 5 of them in a minute."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.doc is None:
         raise _no_doc(job)
@@ -6633,8 +6814,11 @@ def refresh_fonts(job_id: str, user: User | None = Depends(current_user)):
     current = dict(job.font_subsets or {})
     if not font_id or font_subset.covers(current.get(font_id), text):
         return {"font_subsets": font_subset.public(current)}
+    if not _FONT_RATE.allow(_uid(user) or f"job:{job_id}"):
+        raise _too_many(60)
     subsets = font_subset.refresh(store, job_id, job, text,
                                   _workspace(job_id, "fonts"))
+    _count_save(who, job_id)
     return {"font_subsets": font_subset.public(subsets)}
 
 
@@ -6909,16 +7093,23 @@ def get_my_prefs(user: User | None = Depends(current_user)):
     return user_prefs.get(user.id) or {}
 
 
+# Saved once as an upload starts, and with "Save as default".
+_PREFS_RATE = upl.RateLimit(30, 60.0)
+
+
 @app.put("/me/prefs")
 def put_my_prefs(payload: Any = Body(...),
                  user: User | None = Depends(current_user)):
     """Merge the given keys into the user's prefs (null removes one) and
     return them. 400 bad_prefs (with `field`) for an unknown key or a
-    bad value."""
+    bad value, 429 too_many_requests (+ Retry-After) from the 31st in a
+    minute on."""
     if user is None:
         raise HTTPException(404, "not_available")
     if user.is_service:
         raise HTTPException(403, "forbidden")
+    if not _PREFS_RATE.allow(user.id):
+        raise _too_many(60)
     try:
         return user_prefs.put(user.id, payload)
     except user_prefs.BadPrefs as e:
@@ -7412,6 +7603,8 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_MAX_RENDER": lambda: _RENDER_SLOTS.limit(),
     "CLEO_MAX_ACTIVE_PER_USER": lambda: _env_int("CLEO_MAX_ACTIVE_PER_USER", 2),
     "CLEO_UPLOAD_INITS_PER_HOUR": _init_limit,
+    "CLEO_MAX_REQUESTS_PER_MIN": lambda: _plain(_requests_per_min()),
+    "CLEO_SAVE_MB_PER_MIN": lambda: _plain(_save_mb_per_min()),
     "CLEO_UPLOAD_ENTRY_TTL_S": _upload_entry_ttl_s,
     "CLEO_PROXY_CACHE_GB": lambda: _gb(_proxy_cache_limit()),
     "CLEO_UPLOAD_MODE": _upload_mode,
@@ -7502,6 +7695,13 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         "fits_now": fits,
         "inflight": {**_INFLIGHT.counts(), "entries": _INFLIGHT.snapshot()},
         "init_rate": {"limit_per_hour": _init_limit(), **_INIT_RATE.stats()},
+        # Refused since this process started, and how many addresses and
+        # accounts are remembered.
+        "ceilings": {
+            "requests": {"refused": _REQUESTS.refused,
+                         "addresses": _REQUESTS.keys()},
+            "saves": {"refused": _SAVES.refused + _SAVES_ALL.refused,
+                      "accounts": _SAVES.keys()}},
         "limits": limits_in_effect(),
         "limit_scope": dict(_LIMIT_SCOPE),
         "refusals": {"by_code": by_code, "recent": recent},
@@ -7550,7 +7750,7 @@ def _database_report(now: float) -> dict[str, Any]:
 
 
 @app.get("/admin/capacity")
-def admin_capacity(x_admin_token: str = Header(default="")):
+def admin_capacity(request: Request, x_admin_token: str = Header(default="")):
     """Why uploads are refused: disk total / free of CLEO_TMP_ROOT (and
     the work root), what the jobs in flight reserve, what a 10-minute
     upload of 0.5–4 GB needs and whether it fits now, the _Inflight
@@ -7558,9 +7758,17 @@ def admin_capacity(x_admin_token: str = Header(default="")):
     state, the CLEO_* limits in effect, the newest 50 upload_refused
     events with counts per code, and the database with its nightly
     backups (counts and ages). Admin only (see /admin/costs);
-    .github/workflows/ops-inspect.yml prints it."""
+    .github/workflows/ops-inspect.yml prints it.
+
+    `caller_address`: what kind of address this very request carries in
+    X-Real-IP, and which it comes from (limits.kind_of_address). Ops inspect
+    sends a made-up X-Real-IP along: "public" here says that the edge put
+    the visitor's own in its place."""
     _require_admin(x_admin_token)
-    return capacity_report()
+    peer = request.client.host if request.client else None
+    return {**capacity_report(), "caller_address": {
+        "x_real_ip": limits.kind_of_address(request.headers.get("x-real-ip")),
+        "connection": limits.kind_of_address(peer)}}
 
 
 @app.post("/admin/sentry-test")
@@ -7859,6 +8067,7 @@ def post_preview(job_id: str, user: User | None = Depends(current_user)):
     preview while it is "stale"): started in the background unless it is
     ready or already being built. Answers {preview_status, preview_error,
     preview_version, preview_segments} at once."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status != "awaiting_review":
         raise HTTPException(409, f"job not in review state (status={job.status})")
@@ -7867,6 +8076,7 @@ def post_preview(job_id: str, user: User | None = Depends(current_user)):
     if _preview_fields(job)["preview_status"] == "failed":
         # a retry: the failure no longer stops a build
         store.update(job_id, preview_error=None)
+        _count_save(who, job_id)
         job = store.get(job_id)
         if job is None:
             raise HTTPException(404, "job not found")
@@ -8546,6 +8756,9 @@ def _rebuild_preview(job_id: str, source: str | None, segments,
         _gc_later([key], 0.0, store_=where)
         raise PreviewMoved(f"job {job_id} is gone or its media moved "
                            "meanwhile — preview not stored")
+    # (The save it was built for is only half of what that save writes.)
+    if job.owner_id != auth.SERVICE_USER.id:
+        _count_save(job.owner_id or f"job:{job_id}", job_id)
     # A player may still stream the previous version for a while.
     _gc_later(old, _SUPERSEDED_KEEP_S, store_=where)
 
@@ -8578,7 +8791,8 @@ async def post_edit_segments(job_id: str, payload: dict,
     on the first GET /preview-video instead). A save without them (an
     editor from before) is answered after its rebuild, as before.
 
-    Response: the job dict (edit_rev: this save's rev) plus
+    Response: the job dict (edit_rev: this save's rev; the stored one
+    when it changed nothing and so wasn't written) plus
         preview_ok     – the preview in this answer (preview_version /
                          preview_segments) shows exactly these segments
                          (with their volume and fades; the player
@@ -8709,6 +8923,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
                         ) -> _SavedTimeline:
     """The quick part of /edit-segments (threadpool): validate, store the
     segments + effects (with the revision rule)."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status != "awaiting_review":
         raise HTTPException(
@@ -8755,14 +8970,23 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
 
     stale: dict[str, float] = {}
     stored: dict[str, float] = {}
+    unchanged: dict[str, float] = {}
 
     def _save(cur: Job) -> dict | None:
         # On the stored job, under its row lock: settings merged into
         # what is there now, not into what we read above.
         _refuse_overtaken(cur)
         cur_rev = float(cur.edit_rev or 0)
-        if revs is not None and (revs[0] != cur_rev or revs[1] <= cur_rev):
+        if revs is not None and (_UNWRITTEN.base(
+                "timeline", job_id, cur_rev, revs[0]) != cur_rev
+                or revs[1] <= cur_rev):
             stale["rev"] = cur_rev
+            return None
+        if cur.edit_segments() == [{"start": a, "end": b, **fx} for
+                                   (a, b), fx in zip(cleaned, effects)]:
+            unchanged["rev"] = cur_rev
+            if revs is not None:
+                _UNWRITTEN.note("timeline", job_id, cur_rev, revs[1])
             return None
         new_settings = dict(cur.settings or {})
         new_settings["segment_effects"] = effects
@@ -8784,14 +9008,18 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
     # Store under the guard so the request with the highest sequence
     # number is also the one whose segments end up in the store.
     with _EDIT_GUARD:
-        if store.modify(job_id, _save) is None and not stale:
+        written = store.modify(job_id, _save) is not None
+        if not (written or stale or unchanged):
             _refuse_ended(job_id)
             raise HTTPException(404, "job not found")
         if stale:
             raise ApiRefusal(409, "stale_rev", rev=_plain(stale["rev"]))
         seq = _EDIT_SEQ.get(job_id, 0) + 1
         _EDIT_SEQ[job_id] = seq
-    return _SavedTimeline(seq, stored.get("rev"), revs is not None,
+    if written:
+        _count_save(who, job_id)
+    return _SavedTimeline(seq, {**stored, **unchanged}.get("rev"),
+                          revs is not None,
                           _job_preview_source(job), cleaned,
                           _preview_effects(effects))
 
@@ -8801,15 +9029,22 @@ def post_phrases(job_id: str, payload: dict,
                  user: User | None = Depends(current_user)):
     """Save the review transcript (edited text, deleted lines) so it
     survives leaving and re-entering the job. GET /subtitles returns it
-    as `phrases`. The render still takes the subtitles the client sends."""
+    as `phrases`. The render still takes the subtitles the client sends.
+    400 too_many_words for more lines, or more text, than anybody says in
+    a video of that length (doc.max_words, doc.max_text)."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status != "awaiting_review":
         raise HTTPException(
             409, f"job not in review state (status={job.status})"
         )
     raw = payload.get("phrases")
-    if not isinstance(raw, list) or len(raw) > 20000:
+    if not isinstance(raw, list):
         raise HTTPException(400, "phrases must be a list")
+    seconds = _source_seconds(float(job.duration or 0.0), job.settings)
+    if len(raw) > edit_doc.max_words(seconds):
+        raise ApiRefusal(400, "too_many_words",
+                         max=edit_doc.max_words(seconds))
     cleaned: list[dict] = []
     for p in raw:
         if not isinstance(p, dict):
@@ -8828,6 +9063,9 @@ def post_phrases(job_id: str, payload: dict,
         except (TypeError, ValueError):
             continue
         cleaned.append(item)
+    if sum(len(p["text"]) for p in cleaned) > edit_doc.max_text(seconds):
+        raise ApiRefusal(400, "too_many_words",
+                         max_characters=edit_doc.max_text(seconds))
     # Saves can arrive out of order (slow network, flush on leave while
     # a debounced save is still in flight): keep the newest revision.
     # Check and write in one store.modify (row lock), so an older save
@@ -8840,12 +9078,18 @@ def post_phrases(job_id: str, payload: dict,
 
     def _save(cur: Job) -> dict | None:
         nonlocal stale
-        if rev and rev < (cur.edited_phrases_rev or 0):
+        stored = float(cur.edited_phrases_rev or 0)
+        if rev and rev < _UNWRITTEN.newest("phrases", job_id, stored):
             stale = True
+            return None
+        if cleaned == cur.edited_phrases:
+            _UNWRITTEN.note("phrases", job_id, stored, rev)
             return None
         return {"edited_phrases": cleaned, "edited_phrases_rev": rev}
     if store.modify(job_id, _save) is None:
         _refuse_ended(job_id)
+    else:
+        _count_save(who, job_id)
     if stale:
         return {"ok": True, "count": len(cleaned), "stale": True}
     return {"ok": True, "count": len(cleaned)}
@@ -8960,6 +9204,7 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
                             ) -> tuple[str, list]:
     """The quick part of /recompute-scenes (threadpool): recompute and
     store the cuts. Returns (preview source, new segments)."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     if job.status not in ("awaiting_review",):
         raise HTTPException(
@@ -8969,6 +9214,10 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         raise HTTPException(410, "normalized video no longer on disk")
 
     events_in = payload.get("events") or []
+    # (Each command makes a cut at most, and each cut a clip more.)
+    if isinstance(events_in, list) and len(events_in) > _max_edit_segments():
+        raise ApiRefusal(400, "too_many_segments",
+                         max_segments=_max_edit_segments())
     try:
         clean: list[tuple[str, float, float, bool]] = []
         for e in events_in:
@@ -9051,7 +9300,7 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         [{"start": a, "end": b} for a, b in _snap_scene_cuts(job, suggested)],
         new_segments, job.duration or 0.0)
 
-    def _save(cur: Job) -> dict:
+    def _save(cur: Job) -> dict | None:
         # On the stored job, under its row lock (store.modify): the new
         # scene cuts go next to the cut_ranges stored now, and settings
         # are merged into the stored ones.
@@ -9059,8 +9308,13 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         old_cut_ranges = list(cur.cut_ranges or [])
         next_id = (max((c.get("id", 0) for c in old_cut_ranges),
                        default=-1)) + 1
+        # (The cuts of the same commands asked for before are there.)
+        there = {(c.get("start"), c.get("end")) for c in old_cut_ranges
+                 if c.get("source") == "user_edit"}
         new_cut_range_dicts = []
         for (rs, re_) in cut_ranges_scene:
+            if (float(rs), float(re_)) in there:
+                continue
             new_cut_range_dicts.append({
                 "id": next_id, "start": float(rs), "end": float(re_),
                 "source": "user_edit",
@@ -9068,12 +9322,19 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
                 "kind": "voice_cmd",
             })
             next_id += 1
-        out = {"segments": new_segments,
-               "cut_ranges": old_cut_ranges + new_cut_range_dicts,
+        cuts = old_cut_ranges + new_cut_range_dicts
+        if new_cut_range_dicts and len(cuts) > _max_edit_segments():
+            raise ApiRefusal(400, "too_many_segments",
+                             max_segments=_max_edit_segments())
+        out = {"segments": new_segments, "cut_ranges": cuts,
                "scene_events": scene_events,
-               "cut_suggestions": cut_suggestions,
-               # a new timeline: an editor tab holding the old one is stale
-               "edit_rev": _server_rev(float(cur.edit_rev or 0))}
+               "cut_suggestions": cut_suggestions}
+        if all(list(map(tuple, v)) == list(map(tuple, cur.segments))
+               if k == "segments" else v == getattr(cur, k)
+               for k, v in out.items()):
+            return None
+        # a new timeline: an editor tab holding the old one is stale
+        out["edit_rev"] = _server_rev(float(cur.edit_rev or 0))
         # Segment count may have changed, so per-segment effects no
         # longer line up with it — reset them rather than apply them to
         # wrong clips.
@@ -9085,9 +9346,12 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
     # A new timeline, like a /edit-segments save: preview builds queued
     # for the one before are skipped (_rebuild_in_pool's seq check).
     with _EDIT_GUARD:
-        if store.modify(job_id, _save) is None:
+        written = store.modify(job_id, _save) is not None
+        if not written:
             _refuse_ended(job_id)
         _EDIT_SEQ[job_id] = _EDIT_SEQ.get(job_id, 0) + 1
+    if written:
+        _count_save(who, job_id)
     return _job_preview_source(job), new_segments
 
 
@@ -9900,13 +10164,17 @@ def save_social_caption(job_id: str, payload: dict,
                         user: User | None = Depends(current_user)):
     """{text}: the post text as the user edited it (saved only; there is
     no regenerate, review G7). Empty text goes back to the generated one."""
+    who = _saver(user, job_id)
     job = get_owned_job(job_id, user)
     text = payload.get("text")
     if not isinstance(text, str):
         raise HTTPException(400, "payload.text must be a string")
     text = text.replace("\r\n", "\n").strip()[:_SOCIAL_MAX_CHARS]
-    store.modify(job.id, lambda cur: {"social_caption_edited": text or None,
-                                      "updated_at": cur.updated_at})
+    if store.modify(job.id, lambda cur: None
+                    if (cur.social_caption_edited or "") == text
+                    else {"social_caption_edited": text or None,
+                          "updated_at": cur.updated_at}) is not None:
+        _count_save(who, job_id)
     return {"text": text}
 
 
@@ -9939,14 +10207,22 @@ def captions_vtt(job_id: str, user: User | None = Depends(media_user)):
 
 
 _FEEDBACK_KINDS = ("post_export",)
+# The survey asks once after an export: answers an hour of one account and
+# of everybody, and how many different ones a project keeps.
+_FEEDBACK_RATE = upl.RateLimit(20, 3600.0)
+_FEEDBACK_ALL = upl.RateLimit(600, 3600.0)
+_FEEDBACK_PER_PROJECT = 5
+_FEEDBACK_LOCK = threading.Lock()
 
 
 @app.post("/feedback", status_code=204)
 def post_feedback(payload: dict, user: User | None = Depends(current_user)):
-    """{kind, job_id?, answer?, text?}: the Done view's survey "Did you
-    have to edit this video anywhere else?" (review A5) — one job event
-    (kind feedback_{kind}), no content beyond the answer and ≤ 300
-    characters of text."""
+    """{kind, job_id, answer?, text?}: the Done view's survey "Did you have
+    to edit this video anywhere else?" (review A5), about an export of the
+    caller's own (404 not_found, 409 format_not_ready before its first) —
+    one job event (kind feedback_{kind}), no content beyond the answer and
+    ≤ 300 characters of text. The same answer again is no second event. 429
+    too_many_requests (+ Retry-After)."""
     kind = payload.get("kind")
     if kind not in _FEEDBACK_KINDS:
         raise ApiRefusal(400, "invalid_payload", field="kind")
@@ -9956,12 +10232,25 @@ def post_feedback(payload: dict, user: User | None = Depends(current_user)):
     text = payload.get("text")
     text = text.strip()[:300] if isinstance(text, str) else None
     job_id = payload.get("job_id")
-    if job_id is not None:
-        if not isinstance(job_id, str):
-            raise ApiRefusal(400, "invalid_payload", field="job_id")
-        get_owned_job(job_id, user)
-    _record_event(f"feedback_{kind}", job_id, answer=answer, text=text or None,
-                  user=user.id if user is not None else None)
+    if not isinstance(job_id, str):
+        raise ApiRefusal(400, "invalid_payload", field="job_id")
+    if not _FEEDBACK_RATE.allow(_uid(user) or f"job:{job_id}"):
+        raise _too_many(3600)
+    job = get_owned_job(job_id, user)
+    if not was_exported(job.output_keys, job.output_path, job.renders_ok,
+                        job.exported_at):
+        raise HTTPException(409, "requested format not ready")
+    said = {"answer": answer, "text": text or None}
+    with _FEEDBACK_LOCK:
+        had = [e["data"] for e in store.events(
+            0, kinds=(f"feedback_{kind}",), job_id=job_id)]
+        if len(had) < _FEEDBACK_PER_PROJECT and all(
+                {k: d.get(k) for k in said} != said for d in had):
+            if not _FEEDBACK_ALL.allow("all"):
+                raise _too_many(3600)
+            _record_event(f"feedback_{kind}", job_id, **said,
+                          user=user.id if user is not None else None,
+                          test=bool((job.settings or {}).get("_cost_test")))
     return Response(status_code=204)
 
 

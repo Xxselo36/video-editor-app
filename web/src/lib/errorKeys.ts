@@ -77,6 +77,8 @@ export const CLIENT_ERROR_KEYS: Record<string, MessageKey> = {
   server_no_response: "app.errors.serverNoResponse",
   // Refusals the upload protocol answers with (backend "protocol" codes).
   too_many_uploads: "app.errors.serverBusy",
+  // More from one address than the server takes in a minute (429).
+  too_many_requests: "app.errors.serverBusy",
   storage_unavailable: "app.errors.serverBusy",
   request_too_large: "app.errors.tooLarge",
   not_found: "app.errors.expired",
