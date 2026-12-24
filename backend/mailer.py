@@ -45,7 +45,11 @@ dashboard says so (reads).
 Every request carries an Idempotency-Key: the service keeps it for 24
 hours and sends a repeated mail once (resend.com/docs/dashboard/emails/
 idempotency-keys). It is built from the mail's id and its content, so the
-same mail always has the same key and a changed one another.
+same mail has the same key when nobody knows how a try ended (no answer, a
+5xx), and a changed one another. "The same response" is what a repeated key
+gets; whether that can be a refusal, too, isn't written there. It would stay
+one all day, however soon the cause is mended. So after a clear no, when
+nothing was sent, the next try has another key (_refused_at).
 
 Nothing is sent and nothing queued while billing is off. Logs say the
 mail's kind, its id and a code; never an address, a subject or a text.
@@ -303,7 +307,8 @@ def deliver(mail_id: str) -> str:
     if refused or now - mail["created_at"] >= GIVE_UP_S:
         if not waited_for(mail):
             contracts.mail_move(mail_id, "sending", "failed", next_at=None,
-                                locked_until=None, last_error=answer.detail)
+                                locked_until=None,
+                                last_error=_why(mail, answer))
             if not _missed_by_nobody(mail):
                 _case(mail, answer.detail, f"{mail_id}:{mail['tries']}")
             _error(f"{mail['kind']} {mail_id} given up: {answer.detail}")
@@ -320,7 +325,7 @@ def deliver(mail_id: str) -> str:
     wait = (_HOURLY_S if refused or answer.verdict == "setup"
             else max(answer.retry_after, _repeat_after(mail["tries"])))
     contracts.mail_move(mail_id, "sending", "queued", next_at=now + wait,
-                        locked_until=None, last_error=answer.detail)
+                        locked_until=None, last_error=_why(mail, answer))
     if answer.verdict == "setup":
         _error(f"the mail service refuses our key, domain or plan "
                f"({answer.detail}): nothing is sent", every_s=600.0)
@@ -328,6 +333,22 @@ def deliver(mail_id: str) -> str:
         print(f"[mail] {mail['kind']} {mail_id} not sent yet: "
               f"{answer.detail}, again in {wait:.0f} s", flush=True)
     return "queued"
+
+
+_REFUSED = re.compile(r"; refused at try (\d+)$")
+
+
+def _why(mail: dict[str, Any], answer: _Answer) -> str:
+    """What a mail that isn't out notes as last_error: how this try ended,
+    and which one was the last that was refused for sure."""
+    at = mail["tries"] if answer.clear else _refused_at(mail)
+    return answer.detail + (f"; refused at try {at}" if at else "")
+
+
+def _refused_at(mail: dict[str, Any]) -> int:
+    """The last try of this mail that ended with a clear no; 0: none."""
+    said = _REFUSED.search(mail["last_error"] or "")
+    return int(said[1]) if said else 0
 
 
 def waited_for(mail: dict[str, Any]) -> bool:
@@ -377,7 +398,7 @@ def retry(mail_id: str) -> str:
             "state"] in _AGAIN:
         to = {"to_addr": _address_now(mail)}
     contracts.mail_move(mail_id, _AGAIN if to else "failed", "queued",
-                        next_at=time.time(), last_error=None, **to)
+                        next_at=time.time(), **to)
     return deliver(mail_id)
 
 
@@ -585,6 +606,7 @@ class _Answer:
     verdict: str            # accepted / later / setup / refused
     detail: str             # the service's id of the mail, or a code
     retry_after: float = 0.0
+    clear: bool = False     # a no: the mail wasn't sent, for sure
 
 
 def _payload(mail: dict[str, Any]) -> bytes:
@@ -608,7 +630,7 @@ def _payload(mail: dict[str, Any]) -> bytes:
 
 
 def _post(mail: dict[str, Any]) -> _Answer:
-    data = _payload(mail)
+    data, refused = _payload(mail), _refused_at(mail)
     req = urllib.request.Request(API_URL, data=data, method="POST", headers={
         "Authorization": f"Bearer {_key()}",
         "Content-Type": "application/json",
@@ -617,7 +639,7 @@ def _post(mail: dict[str, Any]) -> _Answer:
             f"{mail['id']}-{hashlib.sha256(data).hexdigest()[:16]}"
             # Taken before and sent back: a new mail, not a repeat.
             + (f"-{mail['accepted_at']:.0f}" if mail["accepted_at"]
-               else "")})
+               else "") + (f"-r{refused}" if refused else "")})
     try:
         got = json.loads(_send(req, billing.patience(TIMEOUT_S)))
     except urllib.error.HTTPError as e:
@@ -639,17 +661,19 @@ def _refusal(e: urllib.error.HTTPError) -> _Answer:
     body = body if isinstance(body, dict) else {}
     name = re.sub(r"[^a-z0-9_]", "", str(body.get("name") or "").lower())[:40]
     detail = f"{e.code}:{name or 'unknown'}"
+    # (408, 409: the request, or the one before it, may still be at work.)
+    clear = 400 <= e.code < 500 and e.code not in (408, 409)
     if (e.code in (401, 403) or name.endswith("quota_exceeded")
             or "api key" in str(body.get("message")).lower()):
-        return _Answer("setup", detail)
+        return _Answer("setup", detail, clear=clear)
     if e.code in (408, 409, 429) or e.code >= 500:
         try:
             wait = min(float((e.headers or {}).get("retry-after") or 0),
                        _HOURLY_S)
         except ValueError:
             wait = 0.0
-        return _Answer("later", detail, max(0.0, wait))
-    return _Answer("refused", detail)
+        return _Answer("later", detail, max(0.0, wait), clear)
+    return _Answer("refused", detail, clear=clear)
 
 
 def _send(req: urllib.request.Request, timeout: float) -> bytes:
