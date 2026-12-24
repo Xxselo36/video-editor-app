@@ -83,6 +83,7 @@ const KINDS: Record<Exclude<Need, "no_contract">, [title: string, buttons: (stri
   late: ["Widerruf nach der Frist", ["Nichts zurückgeben", "Trotzdem zurückgeben"]],
   after_change: ["Ganzer Vertrag widerrufen", [AMOUNT, "Nichts zurückgeben"]],
   several: ["Passt zu mehreren Verträgen", [AMOUNT, "Nichts zurückgeben"]],
+  similar: ["Kündigung von einer anderen E-Mail", ["Zuordnen", "Schon erledigt"]],
   extraordinary: ["Kündigung aus wichtigem Grund", ["Heute beenden", /^Erst am \d+\.\s\p{L}+$/u]],
   change_withdrawn: ["Wechsel zu Studio widerrufen", ["Zurück zu Pro", "Schon erledigt"]],
   refund_failed: ["Eine Erstattung hat nicht geklappt", ["Noch einmal versuchen", "Schon erledigt"]],
@@ -264,6 +265,20 @@ test.describe("the sale", () => {
     expect((await publicly(stub)).testers_only).toBe(true);
   });
 
+  test("says what is worth doing beside it, and keeps nobody from starting", PHONE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { on: "ready", mail: { only_sends: true } });
+    const hint = page.getByTestId("admin-sale-hint");
+    await expect(hint).toContainText("Der Schlüssel von Resend darf nur senden.");
+    await expect(hint).toContainText("RESEND_API_KEY auf Railway");
+    await sale(page).getByRole("button", { name: "Verkauf starten" }).click();
+    await page.getByTestId("admin-sale-question").getByRole("button", { name: "Jetzt starten" }).click();
+    await expect(sale(page).getByRole("heading")).toHaveText("Der Verkauf läuft");
+    await expect(hint).toBeVisible();
+    await stub.config({ selling: { mail: { only_sends: false } } });
+    await refresh(page);
+    await expect(hint).toHaveCount(0);
+  });
+
   test("with a test key there is nothing to start", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { on: "sandbox" });
     await expect(sale(page).getByRole("heading")).toHaveText("Verkauf im Testmodus");
@@ -411,6 +426,71 @@ test.describe("a case", () => {
     await expect(done(page)).toBeVisible();
     await expect.poll(async () => (await stub.books(second.user_id)).stripe).toMatchObject([{ status: "canceled", back: second.proposal!.back }]);
     expect(await stub.books(first.user_id)).toMatchObject({ plan: "starter", stripe: [{ status: "active", back: 0 }] });
+  });
+
+  test("a cancellation from another address: whose it may be is shown, and the owner says that it is", PHONE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { cases: ["similar"] });
+    const [found] = await waiting(stub);
+    const [meant] = found.orders;
+    const row = caseOf(page, "Kündigung von einer anderen E-Mail");
+    await expect(row).toContainText(found.email!);
+    await expect(row).toContainText(`Vielleicht ist der Vertrag von ${meant.buyer!.name}, ${meant.buyer!.email} gemeint.`);
+    // Nothing is decided by itself.
+    const ends = async () => (await stub.books(meant.user_id)).stripe[0].ends_at;
+    expect(await ends()).toBeNull();
+    const button = row.getByRole("button", { name: "Zuordnen" });
+    await button.click();
+    await expect(question(page).getByRole("heading")).toHaveText("Diesem Vertrag zuordnen?");
+    await expect(question(page)).toContainText(`${meant.buyer!.name}, ${meant.buyer!.email}`);
+    await expect(question(page)).toContainText("Zurücknehmen kannst du das nicht.");
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
+    expect(await ends()).toBeNull();
+
+    await button.click();
+    await question(page).getByRole("button", { name: "Zuordnen" }).click();
+    await expect(toast(page)).toHaveText("Zugeordnet. Die Person bekommt eine E-Mail.");
+    await expect(page.getByTestId("admin-contracts-none")).toBeVisible();
+    await expect.poll(ends).not.toBeNull();
+    for (const to of [found.email!, meant.buyer!.email!]) await expect.poll(async () => (await stub.mails(to)).length, { message: to }).toBeGreaterThan(0);
+    await page.getByTestId("admin-recent").click();
+    await expect(page.getByTestId("admin-recent-list")).toContainText("Kündigung: einem Vertrag zugeordnet");
+    await expect(page.getByTestId("admin-recent-list")).toContainText(/Kündigung: endet am \d+\.\s/);
+  });
+
+  test("a withdrawal from another address, of two people of that name: the picked one's comes back with its sum", SALE, async ({ page, stub }) => {
+    const [one, two] = [testAccount("one"), testAccount("two")];
+    await stub.selling({ customers: [{ id: one, state: "active", days: 7 }, { id: two, state: "active", days: 3 }] });
+    const sent = await stub.api.post("/contract/withdraw", { data: { name: "beispiel  Lena", email: testEmail("other"), lang: "de", token: "a".repeat(32) } });
+    expect(sent.ok(), await sent.text()).toBe(true);
+    await open(page, stub);
+    const row = caseOf(page, "Widerruf von einer anderen E-Mail");
+    const choices = row.getByRole("radiogroup", { name: "Welcher Vertrag?" });
+    await expect(choices.getByRole("radio")).toHaveCount(2);
+    await choices.getByText(testEmail("two")).click();
+    await row.getByRole("button", { name: "Zuordnen" }).click();
+    await expect(question(page)).toContainText(testEmail("two"));
+    await question(page).getByTestId("admin-yes").click();
+    await expect(toast(page)).toHaveText("Zugeordnet. Der Widerruf steht jetzt als eigener Fall in der Liste.");
+    // No money has moved: that is asked for as with any other.
+    const now = caseOf(page, "Widerruf ohne Anmeldung");
+    await expect(now.getByRole("button", { name: /zurückgeben$/ })).toHaveCount(2);
+    await expect(cases(page)).toHaveCount(1);
+    expect((await stub.books(two)).stripe).toMatchObject([{ back: 0 }]);
+    expect((await waiting(stub))[0].orders[0].user_id).toBe(two);
+  });
+
+  test("a contract that came back: the plan goes on, and it is sent once more", PHONE, async ({ page, stub }) => {
+    const customer = testAccount("bounced");
+    await sellAndOpen(page, stub, { customers: [{ id: customer, state: "bounced" }] });
+    const row = caseOf(page, "Eine E-Mail kam zurück");
+    await expect(row).toContainText("Den Vertrag hat die Person nicht bekommen, ihr Tarif läuft trotzdem.");
+    await expect(row).toContainText(testEmail("bounced"));
+    expect((await stub.books(customer)).plan).toBe("pro");
+    const mails = (await stub.mails(testEmail("bounced"))).length;
+    await row.getByRole("button", { name: "Noch einmal senden" }).click();
+    await expect(done(page)).toContainText("Kommt sie wieder zurück, steht es nach ein paar Minuten wieder hier.");
+    await expect.poll(async () => (await stub.mails(testEmail("bounced"))).length).toBe(mails + 1);
   });
 
   test("what is only to be seen or tried again goes at once, without a question", PHONE, async ({ page, stub }) => {
@@ -661,6 +741,33 @@ test.describe("at a user's row", () => {
   const dots = (page: Page, email: string) => userRow(page, email).getByRole("button", { name: `Mehr zu ${email}` });
   const menu = (page: Page) => page.getByTestId("admin-user-menu");
 
+  test("a customer is found by the name in the contract or a number, whatever address the account has", PHONE, async ({ page, stub }) => {
+    const customer = testAccount("hidden");
+    await sellAndOpen(page, stub, { customers: [{ id: customer, state: "active" }, { id: testAccount("none"), state: "open" }] });
+    // The account goes by a hidden address: the contract knows who it is.
+    await stub.config({ users: [{ id: customer, email: "q7x2@relay.example.com" }] });
+    const [order] = (await stub.books(customer)).orders;
+    const field = page.getByRole("searchbox", { name: "Nutzer suchen" });
+    await expect(field).toHaveAttribute("placeholder", "E-Mail, Name oder Bestellnummer");
+    for (const words of ["beispiel, lena", testEmail("hidden"), order.id]) {
+      await field.fill(words);
+      const row = userRow(page, "q7x2@relay.example.com");
+      await expect(row, words).toContainText(`im Vertrag: Lena Beispiel, ${testEmail("hidden")}`);
+      await expect(page.getByTestId("admin-user"), words).toHaveCount(1);
+    }
+    // Somebody without a plan: its filter stays where it is.
+    await field.fill(testEmail("none"));
+    await expect(userRow(page, testEmail("none"))).toBeVisible();
+    await expect(page.getByTestId("admin-filter-plan")).toHaveText(/^Abo ?0$/);
+    await field.fill("beispiel");
+    // What can be done at a row can be done here.
+    await userRow(page, "q7x2@relay.example.com").getByTestId("admin-user-more").click();
+    await expect(page.getByTestId("admin-user-menu")).toBeVisible();
+    await field.fill("");
+    await expect(page.getByTestId("admin-user-menu")).toHaveCount(0);
+    await expect(page.getByTestId("admin-users")).not.toContainText("im Vertrag");
+  });
+
   test("minutes for this month and the next", PHONE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { customers: [{ id: LENA(), state: "active" }] });
     const row = userRow(page, LENAS());
@@ -906,7 +1013,9 @@ test("an address is text on the page and nothing else, whatever is open", PHONE,
   await page.getByTestId("admin-enter").click();
   await page.getByTestId("admin-enter-form").getByLabel("E-Mail vom Kauf").fill("lena@example.com");
   await none("a letter");
-  await page.getByTestId("admin-users").getByTestId("admin-show-all").click();
+  await page.getByTestId("admin-user-search").fill(`${customer}@example.com`);
+  await expect(page.getByTestId("admin-user")).toHaveCount(1);
+  await none("a search");
   await userRow(page, `${customer}@example.com`).getByTestId("admin-user-more").click();
   await page.getByTestId("admin-user-menu").getByRole("button", { name: "Konto löschen" }).click();
   await none("deleting");

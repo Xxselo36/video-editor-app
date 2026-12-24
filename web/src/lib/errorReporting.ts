@@ -39,7 +39,7 @@ export function scrubUrls(s: string): string {
 // like one stays, for a readable stack: a package's version ("next@16.2.9"),
 // a function and its file ("load@https://…"). (Lengths bounded: a long run of
 // letters without an "@" must not be searched over and over.)
-const EMAIL = /[\p{L}\p{N}._%+'-]{1,64}(?:@|%40)(?!\d+\.\d)(?:[\p{L}\p{N}-]{1,63}\.){1,8}(?:xn--[a-z0-9-]+|\p{L}{2,})/giu;
+const EMAIL = /[\p{L}\p{N}._%+'\u2019-]{1,64}(?:@|%40)(?!\d+\.\d)(?:[\p{L}\p{N}-]{1,63}\.){1,8}(?:xn--[a-z0-9-]+|\p{L}{2,})/giu;
 
 export function scrubEmails(s: string): string {
   return s.replace(EMAIL, "[email]");

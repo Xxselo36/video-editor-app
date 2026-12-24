@@ -324,6 +324,8 @@ test.describe("what stands there", () => {
     await expect(betaRow(page, "neu")).toBeVisible();
     await userRow(page, "jonas").getByTestId("admin-approve").click();
     await expect(betaRow(page, "jonas")).toBeVisible();
+    await page.getByTestId("admin-user-search").fill(testEmail("lena"));
+    await expect(page.getByTestId("admin-user")).toHaveCount(1);
 
     // (Every address of a test is at example.com; so is the field's example.)
     const address = /(@|%40)example/i;
@@ -592,6 +594,59 @@ test.describe("the users", () => {
     await filter(/^Beta ?2$/).click();
     await expect(page.getByTestId("admin-user")).toHaveCount(2);
     await expect(filter(/^Alle ?4$/)).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("one is looked for by a part of the address: the list follows, and is back when the field is empty", PHONE, async ({ page }, info) => {
+    await openAdmin(page);
+    const users = section(page, "users");
+    const field = users.getByRole("searchbox", { name: "Nutzer suchen" });
+    const clear = users.getByRole("button", { name: "Suche leeren" });
+    await expect(users).toContainText("4 Konten");
+    await expect(field).toHaveAttribute("placeholder", "E-Mail suchen"); // (Nothing is sold: no names, no orders.)
+    await expect(clear).toBeHidden();
+    // Whoever is meant may be under another filter.
+    await users.getByTestId("admin-filter-beta").click();
+    await expect(page.getByTestId("admin-user")).toHaveCount(2);
+    await field.pressSequentially("JONAS");
+    await expect(page.getByTestId("admin-user")).toHaveCount(1);
+    await expect(userRow(page, "jonas")).toBeVisible();
+    await expect(users.getByRole("button", { name: /^Alle ?1$/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(users.getByRole("status")).toHaveText("1 Konto");
+    await expect(field).toBeFocused();
+    if (info.project.use.isMobile) for (const el of [field, clear]) expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    // Pasted out of a contacts app, with signs nobody sees.
+    await field.fill(`\u202a${testEmail("tom")}\u202c`);
+    await expect(userRow(page, "tom")).toBeVisible();
+    await expect(page.getByTestId("admin-user")).toHaveCount(1);
+    await field.fill("niemand");
+    await expect(users).toContainText("Dazu passt kein Konto.");
+    await expect(users.getByRole("status")).toHaveText("0 Konten");
+    await clear.click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("");
+    await expect(page.getByTestId("admin-user")).toHaveCount(4);
+    // Escape empties it, too; Enter doesn't wait.
+    await field.fill("lena");
+    await field.press("Enter");
+    await expect(page.getByTestId("admin-user")).toHaveCount(1);
+    await field.press("Escape");
+    await expect(page.getByTestId("admin-user")).toHaveCount(4);
+    expect(await horizontalOverflow(page)).toBe(0);
+  });
+
+  test("a search that gets no answer says so, and the same words are asked again", TAG, async ({ page }) => {
+    await openAdmin(page);
+    const search = (url: URL) => url.pathname === "/admin/users/search";
+    await failing(page, search);
+    const users = section(page, "users");
+    await users.getByRole("searchbox").fill("lena");
+    await expect(users.getByTestId("admin-failed")).toBeVisible();
+    await expect(page.getByTestId("admin-user")).toHaveCount(0);
+    await page.unroute(search);
+    await users.getByRole("button", { name: "Erneut versuchen" }).click();
+    await expect(page.getByTestId("admin-user")).toHaveCount(1);
+    await expect(users.getByRole("searchbox")).toHaveValue("lena");
   });
 
   test("many of them: the first eight, then all; a table on wide screens, rows on narrow ones", TAG, async ({ page, stub }) => {

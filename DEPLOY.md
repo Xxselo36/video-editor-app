@@ -677,7 +677,7 @@ fertig.
 | `CLEO_OWNER_EMAILS` | leer | deine Adresse(n), komma-getrennt: die **verifizierte primäre** Adresse deines Clerk-Kontos (Groß-/Kleinschreibung, bei Gmail Punkte und `+…` egal). Nur auf Railway eintragen — nie ins Repo, in GitHub oder eine `NEXT_PUBLIC_*`-Variable; das Log nennt nur die Anzahl. Der Owner hat keine Minuten- und Kostengrenze und darf ins Dashboard (`/app/admin`); die technischen Grenzen (Dateigröße, Videolänge) gelten auch für ihn |
 | `CLEO_BETA_MINUTES` | `300` | Minuten pro Freigabe-Monat. Die App zeigt, was hier steht; die Nutzungsbedingungen (§ 8) nennen die Zahl selbst: wer sie oder `CLEO_BETA_MONTHS` ändert, ändert auch `BETA_GRANT` in `web/src/lib/legal.ts` |
 | `CLEO_BETA_MONTHS` | `12` | Laufzeit einer Freigabe. Sie beginnt mit der **ersten Anmeldung** mit der freigegebenen Adresse, nicht mit dem Hinzufügen: Monat k läuft vom Anmeldetag + k Monate bis zum Anmeldetag + k + 1 Monate (z. B. 3. Dez → 3. Jan → 3. Feb …; nach einer Anmeldung am 31. wechselt der Monat in kürzeren Monaten am Monatsletzten). Bis dahin steht die Adresse als „noch nicht angemeldet“ im Dashboard und zählt nichts. Entfernen stoppt neue Uploads und Exporte sofort; was läuft, läuft zu Ende |
-| `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu |
+| `CLEO_IDENTITY_TTL_S` | `21600` | wie lange eine bei Clerk nachgeschlagene Adresse gilt (6 h); danach fragt `GET /me` neu. Wer keinen Zugang hat, wird schon nach 30 Sekunden neu nachgeschlagen |
 | `CLEO_ANON_CLAIM_UNTIL` | leer | Datum (`2027-01-15`, ISO) oder Unix-Sekunden: danach kann niemand mehr Projekte der offenen Beta (ohne Besitzer) übernehmen. Leer = wie heute. Empfehlung: Tag der Umstellung + 14 Tage |
 | `CLEO_COST_GUARD` | `off` | `off`: der alte Tagesdeckel (`CLEO_SPEND_CAP_USD_PER_DAY`) für alle, wie heute. `shadow`: weiter der alte Deckel; was die Kostenbremse ablehnen würde, zählt das Dashboard. `on`: für angemeldete Konten ein Budget aus ihren Minuten (Beta: 22,50 USD in 24 h, 45 USD in 30 Tagen; dann 429 `usage_limit` mit Uhrzeit, wann es weitergeht) und die Notbremse (503 `beta_full_today`); Anonyme (Accounts aus) behalten den alten Deckel. Alle Konten einer freigegebenen Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes Konto) teilen sich die Minuten und **ein** Budget, nicht je eins. Mit einem neuen Freigabe-Monat beginnt auch ein neues Budget: die 24 h zählen nur ab seinem Beginn, die 30 Tage höchstens ab dem Vormonat; damit daraus kein doppeltes Budget wird, gelten über den Wechsel hinweg Obergrenzen: höchstens 31,50 USD in beliebigen 24 h und 51,75 USD in 30 Tagen. Andere Werte = `off` |
 | `CLEO_BREAKER_USD_PER_DAY` | `100` | die Notbremse (nur mit Guard `on`): ab so viel Provider-Kosten (Groq, Claude, Modal samt der Daten, die es nach R2 schickt) in 24 h keine neuen Uploads, ab dem Doppelten auch keine Exporte. Deine eigenen Kosten und Kosten-Tests zählen nicht, dich hält sie nie auf, Laufendes läuft weiter. `0` = aus |
@@ -915,7 +915,7 @@ nach 24 Stunden.
 
 | Variable (Railway) | Was | Ohne sie |
 |---|---|---|
-| `RESEND_API_KEY` | Schlüssel des Maildiensts Resend, Recht nur „Sending access“ | kein Verkauf (Grund `mail`) |
+| `RESEND_API_KEY` | Schlüssel des Maildiensts Resend, Recht „Full access“ | kein Verkauf (Grund `mail`) |
 | `CLEO_MAIL_FROM` | Absender, zum Beispiel `CleoCuts <hallo@example.com>`, von einer Domain, die bei Resend bestätigt ist | kein Verkauf (Grund `mail`) |
 | `CLEO_OPERATOR_NAME`, `CLEO_OPERATOR_STREET`, `CLEO_OPERATOR_CITY`, `CLEO_OPERATOR_PHONE`, `CLEO_OPERATOR_EMAIL` | dein Name, Straße und Hausnummer, PLZ und Ort, Telefon, Support-Adresse. Sie stehen auf der Bestellseite, in den AGB, in der Widerrufsbelehrung und in jeder Mail. **Genau gleich ins Impressum** (`web/src/lib/legal.ts`) | Platzhalter in [Klammern]; mit einem Live-Schlüssel kein Verkauf (Grund `operator`) |
 | `CLEO_OPERATOR_HOURS` | wann jemand ans Telefon geht | „Mo bis Fr 10 bis 12 Uhr“ |
@@ -936,8 +936,10 @@ aus 7.5 gelten).
 
 1. **Resend** (resend.com): Konto anlegen, Domain hinzufügen, die
    angezeigten DNS-Einträge in Cloudflare setzen (**DNS only**), warten bis
-   „Verified“. Dann einen Schlüssel nur mit „Sending access“ für diese
-   Domain anlegen.
+   „Verified“. Dann einen Schlüssel mit „Full access“ anlegen. Damit fragt
+   das Backend nach jeder Vertragsmail, ob sie angekommen ist. Mit „Sending
+   access“ geht der Verkauf auch, aber von einer Vertragsmail, die
+   zurückkommt, erfährst du nichts; das steht dann auf der Karte „Verkauf“.
 2. **Stripe** wie in 7.2 „Einmal in Stripe einrichten“, erst in der
    Sandbox: Managed Payments an, AGB-Link und Support-E-Mail eintragen,
    Schlüssel kopieren. Produkte, Preise, Webhook und Portal legt das

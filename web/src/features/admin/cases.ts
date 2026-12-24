@@ -26,6 +26,7 @@ import {
   Tag,
   TriangleAlert,
   Undo2,
+  UserSearch,
   type LucideIcon,
 } from "lucide-react";
 import { PLAN_ORDER, planName, type PlanId } from "@/lib/account";
@@ -34,7 +35,7 @@ import { contractDayShort, fmtCents, unbroken } from "@/lib/selling/format";
 import type { DashLang } from "./entry";
 import { day, moment, ms } from "./format";
 import type { AdminKey, Say } from "./messages";
-import type { Buyer, Case, CaseAction, Need, Proposal } from "./types";
+import type { Buyer, Case, CaseAction, Need, Proposal, UserRow } from "./types";
 
 export type Words = { t: Say; lang: DashLang; /** When the list was made. */ now: number };
 
@@ -45,7 +46,8 @@ export type Line = { text: string; bold?: Record<string, string> };
 /** What a button does: one of the case's actions, or here in the page. */
 export type CaseButton = { does: CaseAction | "write" | "minutes"; label: string; /** It opens the question first. */ asks?: boolean };
 
-/** One of several contracts the declaration fits. */
+/** One of several contracts the declaration fits; `amount`: what it comes to,
+ *  or which it is. */
 export type Choice = { id: string; label: string; amount: string };
 
 export type CaseView = {
@@ -74,6 +76,7 @@ const LOOKS: Record<Need, [LucideIcon, CaseView["tone"]]> = {
   late: [Undo2, "warn"],
   after_change: [Undo2, "warn"],
   several: [Layers, "warn"],
+  similar: [UserSearch, "warn"],
   no_contract: [CircleQuestionMark, "plain"],
   extraordinary: [CalendarX2, "warn"],
   change_withdrawn: [ArrowLeftRight, "warn"],
@@ -113,9 +116,10 @@ export function isOver(c: Case, now: number): boolean {
  *  it since (all of it goes back by itself). */
 const unpaidMonth = (c: Case) => has(c, "end_now") && c.needs !== "not_unlocked" && c.proposal !== null && !c.proposal.month_days;
 
-/** Which of the contracts it fits a withdrawal is about: the picked one, else
- *  the first. (Only a case of several has to say so, the others know.) */
-export const orderOf = (c: Case, picked?: string) => (c.needs === "several" ? (c.orders.find((o) => o.order_id === picked) ?? c.orders[0]) : undefined);
+/** Which of the contracts it fits, or may fit, a declaration is about: the
+ *  picked one, else the first. (The other cases know theirs.) */
+export const orderOf = (c: Case, picked?: string) =>
+  c.needs === "several" || c.needs === "similar" ? (c.orders.find((o) => o.order_id === picked) ?? c.orders[0]) : undefined;
 
 /** What a button comes to; null: the server can't say. */
 export function sumOf(c: Case, action: CaseAction, picked?: string): Proposal | null {
@@ -130,6 +134,14 @@ const same = (a: string | null, b: string | null) => (a ?? "").trim().replace(/\
  *  that was typed. */
 const inContract = (buyer: Buyer | null, c: Case) =>
   [buyer?.name, buyer?.name && same(buyer.email, c.email) ? null : buyer?.email].filter(Boolean).join(", ") || "–";
+
+/** Whose contract an account has that the owner looked for, as far as its
+ *  address doesn't say it; null: there is nothing to add. */
+export function boughtAs({ email, buyer }: Pick<UserRow, "email" | "buyer">, t: Say): string | null {
+  const other = buyer?.email && !same(buyer.email, email) ? buyer.email : null;
+  if (buyer?.name) return t("c.buyer", { buyer: [buyer.name, other].filter(Boolean).join(", ") });
+  return other && t("users.orderedWith", { email: other });
+}
 
 function factsOf(c: Case, words: Words, at = true): string[] {
   const { t, lang, now } = words;
@@ -246,6 +258,19 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
     case "after_change":
       withdrawal("c.after_change", () => say("c.after_change.body"), true);
       break;
+    case "similar":
+      title = t(c.kind === "withdraw" ? "c.similar.withdraw" : "c.similar.cancel");
+      if (has(c, "assign")) {
+        if (c.orders.length > 1) {
+          say("c.similar.several");
+          choices = c.orders.map((o) => ({ id: o.order_id, label: inContract(o.buyer, c), amount: unbroken(o.label) }));
+        } else say("c.similar.body", { buyer });
+        buttons.push(does("assign", t("c.do.assign"), true), dismiss("c.do.settled"));
+      } else {
+        say("c.similar.over");
+        buttons.push(dismiss("c.do.seen"));
+      }
+      break;
     case "no_contract":
       title = t("c.no_contract");
       say("c.no_contract.body");
@@ -305,8 +330,9 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
       buttons.push(does("retry", t("c.do.again")), dismiss("c.do.settled"));
       break;
     case "mail_failed":
-      title = t("c.mail_failed");
-      say("c.mail_failed.body");
+      // It came back; or it arrived, and the next ones won't.
+      title = t(c.why === "bounced" ? "c.mail_failed.back" : c.why === "complained" ? "c.mail_failed.spam" : "c.mail_failed");
+      say(c.why === "bounced" ? "c.mail_failed.back.body" : c.why === "complained" ? "c.mail_failed.spam.body" : "c.mail_failed.body");
       buttons.push(does("retry", t("c.do.sendAgain")), dismiss("c.do.settled"));
       break;
     case "not_unlocked":
@@ -417,6 +443,18 @@ export function questionOf(c: Case, action: CaseAction, words: Words, picked?: s
     return { title: t("c.ask.nothing"), facts, text: over || !date ? t("c.ask.nothing.over") : t("c.ask.nothing.text", { date }), sum: [], field: { kind: "note" }, yes: () => t("c.do.nothing") };
   }
 
+  if (action === "assign") {
+    const it = orderOf(c, picked);
+    return {
+      title: t("c.ask.assign"),
+      facts: it ? [inContract(it.buyer, c), unbroken(it.label)] : [],
+      text: t(c.kind === "withdraw" ? "c.ask.assign.withdraw" : "c.ask.assign.cancel"),
+      sum: [],
+      field: null,
+      yes: () => t("c.do.assign"),
+    };
+  }
+
   const { back = 0, kept = 0, days = 0, month_days = null } = sum ?? {};
   const keptLabel =
     c.needs === "after_change"
@@ -508,7 +546,7 @@ export function doneOf(c: Case, button: Pick<CaseButton, "does" | "asks">, after
       if (cents > 0) return { title: t("c.done.back", { amount }), text: mailed ? t("c.done.back.text", { email }) : t("c.done.back.write"), write: !mailed };
       return { title: t("c.done.end"), text: mailed ? t("c.done.mail", { email }) : t("c.done.writeNow"), write: !mailed };
     case "retry":
-      return { title: t("c.done.again"), text: t("c.done.again.text"), write: false };
+      return { title: t("c.done.again"), text: t(c.why === "bounced" ? "c.done.again.back" : "c.done.again.text"), write: false };
     default: {
       if (button.asks) return { title: t("c.done.nothing"), text: t("c.done.writeNow"), write: true };
       const goesOn = (c.needs === "foreign_refund" || c.needs === "dispute_lost") && has(c, "end_now");
@@ -536,6 +574,7 @@ export function recentOf(c: Case, words: Words): { title: string; facts: string[
 
 function resultOf(c: Case, { t, lang }: Words, now: number): string {
   if (c.kind === "case") return t("r.settled");
+  if (c.why === "assigned") return t("r.assigned");
   const refund = c.refund && c.refund.amount > 0 ? t(c.refund.state === "failed" ? "r.refundFailed" : "r.refund", { amount: fmtCents(c.refund.amount, lang) }) : null;
   if (c.effect === "change_undone") return [t("r.changeUndone"), refund].filter(Boolean).join(", ");
   if (refund) return refund;

@@ -35,6 +35,16 @@ describe("parseEmails", () => {
 
   it("drops what a web page copies along invisibly", () => {
     expect(valid("\uFEFFlena@example.com\u200B")).toEqual(["lena@example.com"]);
+    // (A contacts app's direction marks, a soft hyphen.)
+    expect(valid("\u202Alena@example.com\u202C, \u2068tom@exam\u00ADple.com\u2069 \u200Emia@example.com")).toEqual([
+      "lena@example.com",
+      "tom@example.com",
+      "mia@example.com",
+    ]);
+  });
+
+  it("takes an apostrophe for what it is", () => {
+    expect(valid("jane.o'neil@example.com, Sean <sean.o\u2019neil@example.com>")).toEqual(["jane.o'neil@example.com", "sean.o'neil@example.com"]);
   });
 
   it("takes each address once, whatever its capitals, as first written", () => {

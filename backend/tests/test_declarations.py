@@ -511,6 +511,74 @@ def test_withdraw_nothing(world):
     assert open_needs() == ["no_contract"]
 
 
+# ── fits nobody, and yet it may be somebody's ────────────────────────
+
+
+@pytest.mark.parametrize("bought, typed, name", [
+    ("lena@example.com", "lena+shop@example.com", "L."),
+    ("lena+shop@example.com", "Lena@example.com", "L."),
+    ("lena+a@example.com", "lena+b@example.com", "L."),
+    ("hollow.lobbies@icloud.example", "lena@example.com", "lena  BEISPIEL"),
+    ("hollow.lobbies@icloud.example", "lena@example.com", "Beispiel, Lena"),
+], ids=["tag typed", "tag bought", "two tags", "the name", "name reversed"])
+@pytest.mark.parametrize("say", [cancel, withdraw])
+def test_a_contract_that_may_be_meant_is_a_hint(world, add_contract, say,
+                                                bought, typed, name):
+    """Bought with another address than the one typed now: nothing is
+    decided by that, the contract runs on, and the owner is told whose it
+    may be. Whoever typed it learns nothing."""
+    contract = add_contract(email=bought, email_norm=bought)
+    add_contract("user_b", name="Kim Muster")
+    got, row = say(None, email=typed, name=name)
+    assert got["effect"]["code"] == "in_mail"
+    assert (row["needs"], row["effect"], row["user_id"]) == ("similar",
+                                                             "none", None)
+    assert row["numbers"]["similar"] == [contract["order_id"]]
+    assert fresh(contract)["ends_at"] is None and granted() == "pro"
+    [mail] = world.mail.sent
+    assert "finden wir keinen Vertrag" in mail.text
+    assert "Pro" not in mail.text and "hollow" not in mail.text
+    # It waits for the owner, not among what fits nobody.
+    assert contracts.cases_count()["open"] == 1
+
+
+def test_signed_in_with_another_account_than_the_contracts(world,
+                                                           add_contract):
+    contract = add_contract(email="hollow@icloud.example",
+                            email_norm="hollow@icloud.example")
+    accounts.ensure_user("user_b", "lena@example.com")
+    got, row = cancel("user_b", email="lena@example.com")
+    assert got["effect"]["code"] == "none"      # to them nothing is new
+    assert row["numbers"]["similar"] == [contract["order_id"]]
+    assert row["needs"] == "similar"
+
+
+@pytest.mark.parametrize("typed", [
+    {"name": "Lena"}, {"name": "Max Beispiel"}, {"name": "…"},
+    {"name": "Max", "email": "lena@example.net"},
+    {"name": "Max", "email": "+user.a@example.com"},
+    {"name": "Max", "email": "user.a.b@example.com"}])
+def test_what_is_only_a_little_alike_is_no_hint(world, add_contract, typed):
+    add_contract()
+    cancel(None, **{"email": "somebody@example.org", **typed})
+    assert open_needs() == ["no_contract"]
+
+
+def test_a_contract_that_ends_anyway_is_no_hint(world, add_contract):
+    """A cancellation has nothing left to do there; a withdrawal has, for as
+    long as there is time for it."""
+    contract = add_contract()
+    cancel()
+    cancel(None, email="other@example.org")
+    assert open_needs() == ["no_contract"]
+    withdraw(None, email="other@example.org")
+    assert open_needs() == ["similar", "no_contract"]
+    world.clock.forward(days=20)
+    withdraw(None, email="another@example.org")
+    assert open_needs() == ["similar", "no_contract", "no_contract"]
+    assert fresh(contract)["ended_at"] is None
+
+
 def test_withdraw_somebody_elses_order(world, add_contract):
     add_contract()
     other = add_contract("user_b")

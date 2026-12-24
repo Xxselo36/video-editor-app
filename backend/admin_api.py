@@ -7,6 +7,7 @@ on `router`, which backend/main.py includes in the app.
     POST /admin/beta         {emails, note?}          approve addresses
     POST /admin/beta/remove  {emails, forget?}        take them off
     GET  /admin/users?limit=&offset=&sort=&access=&tz_offset_min=
+    POST /admin/users/search  {q}  (and the parameters of the list)
     GET  /admin/jobs?view=running|failed&limit=
 
 Who may call (require_owner): the X-Admin-Token of CLEO_ADMIN_TOKEN
@@ -53,6 +54,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -64,7 +66,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend import access, accounts, auth, billing, errors, guard, identity
+from backend import (access, accounts, auth, billing, contracts, errors, guard,
+                     identity)
 from backend.auth import User
 from backend.db import ts
 from backend.jobs import RUNNING_STATUSES, store
@@ -74,6 +77,7 @@ NO_STORE = {"Cache-Control": "no-store"}
 
 # Request limits.
 MAX_EMAILS = 50                 # addresses per POST
+SEARCH_MAX = 200                # characters somebody looks for
 TZ_MAX_MIN = 840                # tz_offset_min: UTC-14 … UTC+14
 USERS_MAX_LIMIT = 500
 JOBS_MAX_LIMIT = 500
@@ -374,13 +378,31 @@ def admin_users(request: Request, who: User = Depends(require_owner)):
     """The accounts with their access, minutes, provider spend against
     the cost guard's budgets and videos; filtered (access), sorted and
     paged."""
+    return _users(request)
+
+
+@router.post("/admin/users/search")
+async def admin_users_search(request: Request,
+                             who: User = Depends(require_owner)):
+    """The same list, of the accounts that somebody's address, name or
+    number leads to (_finder): {"q": "…"}. In the body, for it is an
+    address most of the time. Each row says whose contract it has
+    (`buyer`), or the owner would not know why it is there."""
+    q = (await _json_body(request)).get("q")
+    if (not isinstance(q, str) or len(q) > SEARCH_MAX
+            or not identity.as_typed(q)):
+        raise _bad("q", min=1, max=SEARCH_MAX)
+    return await run_in_threadpool(_users, request, q)
+
+
+def _users(request: Request, q: str | None = None) -> Any:
     limit = _int_param(request, "limit", 100, 1, USERS_MAX_LIMIT)
     offset = _int_param(request, "offset", 0, 0, 10**9)
     sort = _choice_param(request, "sort", "usd_30d", USER_SORTS)
     which = _choice_param(request, "access", "all", ACCESS_FILTERS)
     return _send(users_report(time.time(), limit=limit, offset=offset,
                               sort=sort, access_filter=which,
-                              tz=_tz_param(request)))
+                              tz=_tz_param(request), q=q))
 
 
 @router.get("/admin/jobs")
@@ -1115,9 +1137,46 @@ def _guarded_row(what: str, fn: Callable[[], Any], default: Any) -> Any:
         return default
 
 
+def _plain(text: str) -> str:
+    """To compare what people type: without capitals, accents, and the
+    invisible signs that come along when an address is copied."""
+    s = unicodedata.normalize("NFKD", identity.as_typed(text)).casefold()
+    return "".join(c for c in s if unicodedata.category(c)
+                   not in ("Mn", "Cf"))
+
+
+def _finder(q: str) -> Callable[[list[str]], bool]:
+    """Does what an account is known by fit to `q`? Each word of it is a
+    part of that; or an address in it is the account's, written another way
+    (identity.normalize_email) or with a "+…" more or less."""
+    typed = [w for w in re.split(r'[\s,;<>"]+', q) if w]
+    words = [_plain(w) for w in typed]
+
+    def boxes(texts: list[str]) -> set[str]:
+        return {identity.untagged(key) for key in (
+            identity.normalize_email(t) for t in texts if "@" in t) if key}
+    typed_boxes = boxes(typed)
+
+    def fits(known: list[str]) -> bool:
+        text = "\n".join(map(_plain, known))
+        return all(w in text for w in words) or bool(
+            typed_boxes and typed_boxes & boxes(known))
+    return fits
+
+
+def _buyer(orders: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Whose name and address the account's newest contract has; without
+    one, what its newest order was placed with."""
+    for o in orders:
+        if o["buyer_name"] or o["buyer_email"]:
+            return {"name": o["buyer_name"],
+                    "email": o["buyer_email"] or o["email"]}
+    return {"name": None, "email": orders[0]["email"]} if orders else None
+
+
 def users_report(now: float, *, limit: int = 100, offset: int = 0,
                  sort: str = "usd_30d", access_filter: str = "all",
-                 tz: int = 0) -> dict[str, Any]:
+                 tz: int = 0, q: str | None = None) -> dict[str, Any]:
     """GET /admin/users: the accounts that hold `access_filter` ("all";
     "owner", "plan", "beta": what grants their access; "none": nothing
     does), sorted (usd_30d: the most expensive 30 days first; last_seen;
@@ -1129,15 +1188,27 @@ def users_report(now: float, *, limit: int = 100, offset: int = 0,
     (job_counts). `total`: the accounts that match; `counts`: all
     accounts per access source ("none": without access). The accounts'
     tables are read once (accounts.preloaded); the ledger once, and once
-    more per row of the page (its budget)."""
+    more per row of the page (its budget).
+
+    With `q` all of it is about the accounts that fit to it (_finder: their
+    addresses, the buyer's name and the numbers of their orders), and each
+    row has its `buyer` {name, email}, None without an order."""
     with accounts.preloaded(now):
         return _users_report(now, limit=limit, offset=offset, sort=sort,
-                             access_filter=access_filter, tz=tz)
+                             access_filter=access_filter, tz=tz, q=q)
 
 
 def _users_report(now: float, *, limit: int, offset: int, sort: str,
-                  access_filter: str, tz: int) -> dict[str, Any]:
+                  access_filter: str, tz: int, q: str | None
+                  ) -> dict[str, Any]:
     users = _real_users(accounts.list_users())
+    orders: dict[str, list[dict[str, Any]]] = {}
+    if q is not None:
+        orders = contracts.known_by() if billing.enabled() else {}
+        fits = _finder(q)
+        users = [u for u in users if fits([v for v in (
+            u["id"], u.get("email"),
+            *(v for o in orders.get(u["id"], ()) for v in o.values())) if v])]
     spend = spend_by_owner(now, tz)
     described = {u["id"]: _guarded_row(
         "access", lambda uid=u["id"]: _access_of(uid),
@@ -1207,6 +1278,7 @@ def _users_report(now: float, *, limit: int, offset: int, sort: str,
                  "month_pct": None, "limited_until": None}),
             "jobs": jobs.get(uid) or {"total": None, "running": None,
                                       "failed_7d": None},
+            **({} if q is None else {"buyer": _buyer(orders.get(uid, []))}),
         })
     return {"users": rows, "total": len(picked), "counts": counts,
             "limit": limit, "offset": offset, "sort": sort,

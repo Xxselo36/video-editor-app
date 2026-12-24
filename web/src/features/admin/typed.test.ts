@@ -38,6 +38,7 @@ describe("a letter that arrived", () => {
     expect(arrivalDays(TODAY)).toEqual({ min: "2025-12-22", max: TODAY });
     expect(["lena", "lena@example.com, tom@example.com", "Lena <lena@example.com>"].map((email) => wrong({ email }))).toEqual([["email"], ["email"], []]);
     expect(letterOf(form({ email: "Lena <lena@example.com>" }), "t").email).toBe("lena@example.com");
+    expect(letterOf(form({ email: "\u202alena@example.com\u202c" }), "t").email).toBe("lena@example.com");
     // A reason and a day only where they are asked for.
     expect(wrong({ type: "extraordinary", when: "day" })).toEqual([]);
     expect(wrong({ kind: "cancel", type: "extraordinary", when: "day" })).toEqual(["reason", "end"]);

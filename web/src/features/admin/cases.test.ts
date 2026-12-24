@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { doneOf, isOver, orderOf, parseCents, questionOf, recentOf, viewOf, type CaseView, type Words } from "./cases";
+import { boughtAs, doneOf, isOver, orderOf, parseCents, questionOf, recentOf, viewOf, type CaseView, type Words } from "./cases";
 import { isStranger } from "./contracts";
 import { SAY } from "./messages";
 import { NEEDS, type Case, type Proposal } from "./types";
@@ -259,7 +259,79 @@ describe("a cancellation", () => {
   });
 });
 
+describe("a declaration that may be about somebody's contract", () => {
+  const MIA = { name: "Mia Muster", email: "q7x2@relay.example.com" };
+  const of = (order_id: string, buyer = MIA) => ({ order_id, label: "CleoCuts Pro, bestellt am 13. Dezember 2026", user_id: "user_2", buyer, proposal: null });
+  const strange = { needs: "similar", effect: "none", name: "Mia Muster", email: "mia@example.com", buyer: null, contract: null, plan: null, ends_at: null, user_id: null, order_id: null } as const;
+  const c = cancelled({ ...strange, actions: ["assign", "dismiss"], orders: [of("o_1")] });
+
+  it("says whose, and takes it for that one only after a question", () => {
+    expect(see(c)).toEqual({
+      title: "Kündigung von einer anderen E-Mail",
+      text: "Vielleicht ist der Vertrag von Mia Muster, q7x2@relay.example.com gemeint. Bist du sicher, ordne es zu. Sonst warte: Wir haben schon nach der E-Mail vom Kauf gefragt.",
+      buttons: ["Zuordnen", "Schon erledigt"],
+      does: ["assign?", "dismiss"],
+    });
+    const asked = questionOf(c, "assign", DE);
+    expect(asked).toMatchObject({ title: "Diesem Vertrag zuordnen?", sum: [], field: null, text: expect.stringContaining("Die Kündigung gilt dann für diesen Vertrag") });
+    expect(asked.facts.map(flat)).toEqual(["Mia Muster, q7x2@relay.example.com", "CleoCuts Pro, bestellt am 13. Dezember 2026"]);
+    expect(asked.yes(null)).toBe("Zuordnen");
+    // It waits for the owner: it isn't put with what fits nobody.
+    expect(isStranger(c)).toBe(false);
+  });
+
+  it("a withdrawal: no money goes back by it", () => {
+    const w = kase({ ...strange, proposal: null, actions: ["assign", "dismiss"], orders: [of("o_1")] });
+    expect(see(w)).toMatchObject({ title: "Widerruf von einer anderen E-Mail", does: ["assign?", "dismiss"] });
+    expect(questionOf(w, "assign", DE).text).toContain("Geld geht erst zurück, wenn du es danach antippst.");
+  });
+
+  it("of several each says who bought it, and the picked one is meant", () => {
+    const two = { ...c, orders: [of("o_1"), of("o_2", { name: "Mia Muster", email: "mia@example.net" })] };
+    const view = viewOf(two, DE, "o_2");
+    expect(view.choices.map((o) => [o.id, flat(o.label), flat(o.amount)])).toEqual([
+      ["o_1", "Mia Muster, q7x2@relay.example.com", "CleoCuts Pro, bestellt am 13. Dezember 2026"],
+      ["o_2", "Mia Muster, mia@example.net", "CleoCuts Pro, bestellt am 13. Dezember 2026"],
+    ]);
+    expect(read(view)).toContain("Vielleicht ist einer dieser Verträge gemeint.");
+    expect(orderOf(two, "o_2")?.order_id).toBe("o_2");
+    expect(questionOf(two, "assign", DE, "o_2").facts[0]).toBe("Mia Muster, mia@example.net");
+  });
+
+  it("nothing is left to do once that contract ends anyway", () => {
+    expect(see({ ...c, actions: ["dismiss"], orders: [] })).toMatchObject({ text: expect.stringContaining("Du musst nichts tun."), buttons: ["Gesehen"], does: ["dismiss"] });
+  });
+
+  it("afterwards it is one line, and what came of it another", () => {
+    const done = { ...c, actions: [], orders: [], handled_at: "2026-12-23T08:00:00Z", handled_by: "user_owner" };
+    expect(recentOf({ ...done, why: "assigned" }, DE).title).toBe("Kündigung: einem Vertrag zugeordnet");
+    expect(recentOf(done, DE).title).toBe("Kündigung: passt zu niemandem");
+  });
+});
+
 describe("what the server noticed itself", () => {
+  it("a contract that came back: the plan runs, and sending again goes to the address of now", () => {
+    const c = own({ needs: "mail_failed", why: "bounced", actions: ["retry", "dismiss"] });
+    expect(see(c)).toEqual({
+      title: "Eine E-Mail kam zurück",
+      text: "Den Vertrag hat die Person nicht bekommen, ihr Tarif läuft trotzdem. Noch einmal senden geht an die Adresse, die ihr Konto jetzt hat. Kommt er wieder zurück, erreich sie anders.",
+      buttons: ["Noch einmal senden", "Schon erledigt"],
+      does: ["retry", "dismiss"],
+    });
+    expect(doneOf(c, { does: "retry" }, { ...c, handled_at: "x" }, 0, DE).text).toContain("nach ein paar Minuten wieder hier");
+    expect(see({ ...c, why: "422:validation_error" })).toMatchObject({ title: "Eine E-Mail ging nicht raus", text: expect.stringContaining("Vielleicht stimmt die Adresse nicht.") });
+  });
+
+  it("a contract somebody marked as spam did arrive; what comes next won't", () => {
+    const c = own({ needs: "mail_failed", why: "complained", actions: ["retry", "dismiss"] });
+    expect(see(c)).toEqual({
+      title: "Eine E-Mail wurde als Spam gemeldet",
+      text: "Den Vertrag hat die Person bekommen, ihr Tarif läuft. Aber weitere E-Mails von uns kommen bei ihr nicht mehr an. Noch einmal senden hebt das auf. Frag sie vorher kurz.",
+      buttons: ["Noch einmal senden", "Schon erledigt"],
+      does: ["retry", "dismiss"],
+    });
+  });
+
   it("money that went back past us", () => {
     const c = own({ needs: "foreign_refund", amount: 1000, proposal: DAYS_LEFT, actions: ["end_now", "dismiss"] });
     expect(see(c)).toMatchObject({ title: "Link hat 10,00 € zurückgegeben", buttons: ["Weiterlaufen lassen", "Vertrag beenden"], does: ["dismiss", "end_now?"] });
@@ -408,6 +480,21 @@ describe("what was", () => {
 
   it("keeps the owner's note", () => {
     expect(recentOf(kase({ note: "Kulanz" }), DE).note).toBe("Kulanz");
+  });
+});
+
+describe("an account somebody looked for", () => {
+  it("says whose contract it has, where its address doesn't", () => {
+    const said = (email: string | null, buyer: { name: string | null; email: string | null } | null | undefined) => boughtAs({ email, buyer }, SAY.de);
+    const relay = "q7x2@relay.example.com";
+    expect(said(relay, { name: "Lena Beispiel", email: "lena@example.com" })).toBe("im Vertrag: Lena Beispiel, lena@example.com");
+    expect(said(relay, { name: "Lena Beispiel", email: relay.toUpperCase() })).toBe("im Vertrag: Lena Beispiel");
+    // Ordered and not paid: the name comes with the payment.
+    expect(said(relay, { name: null, email: "lena@example.com" })).toBe("bestellt mit lena@example.com");
+    expect(said(relay, { name: null, email: relay })).toBeNull();
+    // No order, or a list nobody searched.
+    expect(said(relay, null)).toBeNull();
+    expect(said(relay, undefined)).toBeNull();
   });
 });
 

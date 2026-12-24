@@ -140,6 +140,19 @@ describe("the contracts, while billing is on", () => {
     expect(store.contracts.get().data).toMatchObject({ open: 1, strangers: 0, cases: [{ id: "d_1" }] });
   });
 
+  it("look for somebody by what the owner typed: in the body, for it is an address, and every minute anew", async () => {
+    const store = createAdminStore();
+    const tz = -new Date().getTimezoneOffset() || 0;
+    const asked = () => calls.splice(0).map(({ path, init }) => [init?.method ?? "GET", path, init?.body && JSON.parse(init.body as string)]);
+    await store.users.ask({ filter: "all", limit: USERS_FIRST, q: "lena@example.com" });
+    const looked = ["POST", `/admin/users/search?access=all&limit=${USERS_FIRST}&tz_offset_min=${tz}`, { q: "lena@example.com" }];
+    expect(asked()).toEqual([looked]);
+    await store.users.load();
+    expect(asked()).toEqual([looked]);
+    await store.users.ask({ filter: "all", limit: USERS_FIRST });
+    expect(asked()).toEqual([["GET", `/admin/users?access=all&limit=${USERS_FIRST}&tz_offset_min=${tz}`, undefined]]);
+  });
+
   it("an account that was deleted is gone from the users, and its address from the beta list", async () => {
     const store = createAdminStore(true);
     ANSWERS["/admin/users"] = { as_of: AT, users: [{ id: "user_1" }, { id: "user_2" }], total: 2, counts: {} };

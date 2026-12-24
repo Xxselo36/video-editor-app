@@ -122,6 +122,12 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Inicia sesión para abrir tus proyectos.",
   "app.auth.loadFailed":
     "No pudimos cargar el inicio de sesión. Revisa tu conexión (o permite este sitio en tu bloqueador de contenido) e inténtalo de nuevo.",
+  "app.auth.codeWrong": "El código no es correcto. Mira otra vez el correo.",
+  "app.auth.codeExpired": "El código ha caducado. Pide uno nuevo.",
+  "app.auth.codeFailed": "Demasiados códigos incorrectos. Pide uno nuevo.",
+  "app.auth.tooManyTries": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
+  "app.auth.locked": "Demasiados códigos incorrectos. El inicio de sesión queda bloqueado una hora.",
+  "app.auth.help": "No necesitas contraseña, te enviamos un código. Si no llega, mira en la carpeta de spam o pide que te lo reenviemos. Si no funciona: {email}",
   "app.auth.closedBetaTitle": "Beta cerrada.",
   "app.auth.closedBeta": "{title} Solo puedes subir videos con un correo aprobado. Inicia sesión con ese correo.",
   "app.access.title": "Esta cuenta no está en la beta",

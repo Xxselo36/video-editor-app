@@ -2,17 +2,17 @@
  * What the owner types or pastes into "Approve email address": one address
  * or several, however they are separated (commas, semicolons, spaces, new
  * lines), with the names and brackets a mail app copies along ("Lena
- * Example <lena@example.com>"). Whether an address really is one is the
- * server's to say (backend/identity.py normalize_email); this only catches
- * what plainly isn't, before anything is sent.
+ * Example <lena@example.com>"), and signs nobody sees. Whether an address
+ * really is one is the server's to say (backend/identity.py
+ * normalize_email); this only catches what plainly isn't, before anything
+ * is sent.
  */
+import { typedEmail } from "@/lib/typedEmail";
 
 /** At most this many per request (backend/admin_api.py MAX_EMAILS). */
 export const MAX_EMAILS = 50;
 
 const MAX_LENGTH = 320;
-// Copied along from a web page or a chat: invisible, and no part of an address.
-const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
 // "Name <address>", the name up to the separator before it.
 const NAMED = /([^<>,;\n]*)<\s*([^<>\s]+)\s*>/g;
 const PLAUSIBLE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
@@ -33,8 +33,7 @@ export function parseEmails(text: string): ParsedEmails {
   const valid: string[] = [];
   const invalid: string[] = [];
   const seen = new Set<string>();
-  const tokens = text
-    .replace(INVISIBLE, "")
+  const tokens = typedEmail(text)
     .replace(NAMED, unname)
     .split(/[\s,;]+/)
     .map((raw) => raw.replace(/^[<("']+|[>)"'.:]+$/g, "").replace(/^mailto:/i, ""))

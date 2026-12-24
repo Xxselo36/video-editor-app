@@ -927,6 +927,7 @@ SEEN = {
     "credited": (None, "active", 1, "pro", 176),
     "withdrawn": (None, None, 0, None, None),
     "former": (None, None, 0, None, None),
+    "bounced": (None, "active", 1, "pro", 240),
 }
 
 
@@ -973,6 +974,21 @@ def test_customers_in_every_state(sells, client, capsys):
     assert "@" not in capsys.readouterr().out
 
 
+def test_a_mail_that_comes_back_and_a_key_that_may_only_send(sells, client):
+    os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
+    owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+    _sell(sells, on=True, customers=[{"id": "e2e_bounced", "state": "bounced"}],
+          mail={"only_sends": True})
+    [row] = client.get("/admin/contracts", headers=owner).json()["cases"]
+    assert (row["needs"], row["why"]) == ("mail_failed", "bounced")
+
+    def hints():
+        return client.get("/admin/overview", headers=owner).json()["sale"]["hints"]
+    assert hints() == ["mail_read"]
+    _sell(sells, mail={"only_sends": False})
+    assert hints() == []
+
+
 def test_a_month_goes_by(sells, client):
     """Whoever goes on is charged and has new minutes, a booked smaller plan
     has begun, a cancelled one is over; with the reset it is today again."""
@@ -1011,7 +1027,10 @@ def test_a_case_of_every_kind(sells, client):
                         "withdraw_now"),
         **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost"), "end_now"),
         **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"),
-                        "retry"), "change_withdrawn": "undo_change"}
+                        "retry"), "change_withdrawn": "undo_change",
+        "similar": "assign"}
+    similar = next(r for r in rows if r["needs"] == "similar")
+    assert [o["buyer"]["name"] for o in similar["orders"]] == ["Mia Muster"]
     several = next(r for r in rows if r["needs"] == "several")
     assert len({o["user_id"] for o in several["orders"]}) == 2
     assert _sell(sells, cases=["late", "price_wrong"])["cases"] == {

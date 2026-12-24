@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SAY } from "./messages";
 import { saleShown, saleView } from "./sale";
-import { SALE_MISSING, type Overview, type Sale } from "./types";
+import { SALE_HINTS, SALE_MISSING, type Overview, type Sale } from "./types";
 
 const sale = (over: Partial<Sale> = {}): Sale => ({ mode: "live", state: "ready", started: false, missing: [], since: null, ...over });
 const view = (over: Partial<Sale> = {}, { lang = "de", siteReady = true, sellsToMe = true }: { lang?: "de" | "en"; siteReady?: boolean; sellsToMe?: boolean } = {}) =>
@@ -23,6 +23,21 @@ describe("what the sale's card says", () => {
       }
     // (Read from the server's file, so one it learns fails here first.)
     expect(named).toContain('"operator"');
+  });
+
+  it("says what is worth doing, and lets the sale be", () => {
+    for (const lang of ["de", "en"] as const)
+      for (const hint of SALE_HINTS) {
+        const said = view({ hints: [hint] }, { lang });
+        expect(said.hints, hint).toHaveLength(1);
+        expect(said.hints[0], hint).not.toMatch(/sale\.hints|mail_read/);
+        // Nothing waits for it: neither the start nor the look of the card.
+        expect({ ...said, hints: [] }, hint).toEqual(view({}, { lang }));
+      }
+    expect(view({ hints: ["mail_read"] }).hints[0]).toContain("RESEND_API_KEY");
+    // (An older server names none; a newer one may name one we don't know.)
+    expect(view().hints).toEqual([]);
+    expect(view({ hints: ["a_new_one" as "mail_read"] }).hints).toEqual([]);
   });
 
   it("asks before the sale starts and before it pauses, not to go on", () => {

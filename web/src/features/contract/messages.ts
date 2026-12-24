@@ -108,6 +108,8 @@ export const en = {
   "next.check": "We check your withdrawal and write to you at {email}.",
   "next.changeCheck": "We check your withdrawal and write to you at {email}. Until then {plan} goes on.",
   "next.changeUndone": "You have withdrawn from your change to {plan}. {after}",
+  // … and under all of it (the end is only in the mail, for a stranger).
+  "next.noMail": "No email? Write\u00a0to\u00a0us: {email}",
 
   // ── "Dein Vertrag" in the account ──
   "own.title": "Your contract",
@@ -225,6 +227,7 @@ export const de: ContractMessages = {
   "next.check": "Wir prüfen deinen Widerruf und schreiben dir an {email}.",
   "next.changeCheck": "Wir prüfen deinen Widerruf und schreiben dir an {email}. Bis dahin läuft {plan} weiter.",
   "next.changeUndone": "Dein Wechsel zu {plan} ist widerrufen. {after}",
+  "next.noMail": "Kommt keine E\u2011Mail an? Schreib\u00a0uns: {email}",
 
   // ── "Dein Vertrag" in the account ──
   "own.title": "Dein Vertrag",

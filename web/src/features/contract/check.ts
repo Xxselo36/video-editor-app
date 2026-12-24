@@ -6,6 +6,7 @@
 import { contractDay } from "@/lib/selling/format";
 import type { CancelForm } from "@/lib/selling/types";
 import type { DeEn } from "@/lib/i18n/deEn";
+import { typedEmail } from "@/lib/typedEmail";
 import type { Say } from "./messages";
 
 /** A field of a form as it is sent. */
@@ -16,7 +17,7 @@ export const isEmail = (text: string): boolean => /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)
 
 /** Who declares it (./parts WhoFields), and which of it is wrong. `nameless`:
  *  the form asks for no name (./useWho). */
-export const whoIs = (data: FormData) => ({ name: typed(data, "name"), email: typed(data, "email") });
+export const whoIs = (data: FormData) => ({ name: typed(data, "name"), email: typedEmail(typed(data, "email")) });
 export const wrongWho = ({ name, email }: { name?: string; email: string }, nameless: boolean): ("name" | "email")[] => [
   ...(!nameless && !name ? (["name"] as const) : []),
   ...(!isEmail(email) ? (["email"] as const) : []),

@@ -219,12 +219,12 @@ test("signed out, both forms arrive; the owner lets the withdrawal through, and 
   };
   // What a contract there is isn't told to whoever types an address.
   await declare("cancel");
-  await expect(next(page)).toHaveText("So geht es weiterWann dein Vertrag endet, steht in der E-Mail.");
+  await expect(next(page)).toHaveText(/^So geht es weiterWann dein Vertrag endet, steht in der E-Mail\.Kommt keine E.Mail an\? Schreib\suns: \S+@\S+$/);
   const ends = (await books()).ends_at;
   expect(ends).not.toBeNull();
   expect(read((await stub.mails(email)).at(-1)!.text)).toContain(read(contractDay(ends, "de")));
   await declare("withdraw");
-  await expect(next(page)).toHaveText(`So geht es weiterWir prüfen deinen Widerruf und schreiben dir an ${email}.`);
+  await expect(next(page)).toContainText(`So geht es weiterWir prüfen deinen Widerruf und schreiben dir an ${email}.Kommt keine`);
   expect(await books()).toMatchObject({ status: "active", back: 0 });
 
   // The owner sees it, with the sum, and lets it go.

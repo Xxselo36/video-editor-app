@@ -120,6 +120,12 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Faça login para abrir seus projetos.",
   "app.auth.loadFailed":
     "Não foi possível carregar o login. Verifique sua conexão (ou libere este site no seu bloqueador de conteúdo) e tente novamente.",
+  "app.auth.codeWrong": "O código não está certo. Olhe o e\u2011mail de novo.",
+  "app.auth.codeExpired": "O código expirou. Peça um novo.",
+  "app.auth.codeFailed": "Códigos errados demais. Peça um novo.",
+  "app.auth.tooManyTries": "Tentativas demais. Espere um pouco e tente novamente.",
+  "app.auth.locked": "Códigos errados demais. O login fica bloqueado por uma hora.",
+  "app.auth.help": "Você não precisa de senha, enviamos um código. Se ele não chegar, olhe na pasta de spam ou peça para enviar de novo. Se não der certo: {email}",
   "app.auth.closedBetaTitle": "Beta fechado.",
   "app.auth.closedBeta": "{title} Só dá para enviar vídeos com um e\u2011mail aprovado. Entre com esse e\u2011mail.",
   "app.access.title": "Esta conta não está no beta",

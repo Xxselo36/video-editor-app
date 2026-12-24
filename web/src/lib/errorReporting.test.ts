@@ -36,6 +36,8 @@ describe("e-mail addresses never leave the browser", () => {
 
   it("knows addresses beyond ASCII", () => {
     expect(scrubEmails("jürgen.müller@bücher.example, иван@пример.example, a@example.xn--jxalpdlp")).toBe("[email], [email], [email]");
+    // An apostrophe, also as a phone writes it: nothing of the name stays.
+    expect(scrubEmails("sean.o'brien@example.com, sean.o\u2019brien@example.com")).toBe("[email], [email]");
   });
 
   it("leaves what only looks like one: versions and stack lines", () => {

@@ -312,6 +312,18 @@ def test_scrub_text_subprocess_errors():
         "render failed: Command 'ffmpeg' timed out after 1800 seconds"
 
 
+@pytest.mark.parametrize("address", [
+    "sean.o'brien@example.com", "sean.o\u2019brien@example.com",
+    "jürgen.müller@example.com",
+    "lena@bücher.example", "a+b%c@mail.example.co.uk", "ali@例え.テスト"])
+def test_scrub_text_leaves_nothing_of_an_address(address):
+    assert obs.scrub_text(f"Invalid email address: {address}, sorry") == \
+        "Invalid email address: [email], sorry"
+    quoted = obs.scrub_text(f"No such customer: '{address}'")
+    assert "[email]" in quoted and not (
+        set(address.replace("@", ".").split(".")) & set(quoted.split("'")))
+
+
 def test_scrubbers_fail_closed(monkeypatch):
     def broken(value, depth=0):
         raise RuntimeError("scrubber bug")

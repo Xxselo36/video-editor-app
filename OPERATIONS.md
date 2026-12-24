@@ -482,17 +482,49 @@ die Adresse, mit der die Person angemeldet ist; die API antwortet 403
    steht in ihrer Zeile „E-Mail noch nicht bestätigt“. Dann muss sie den
    Bestätigungslink/-code abschließen (oder neu registrieren); in Clerk
    → Users steht die Adresse solange auf *unverified*.
-4. **Gerade erst geändert?** Das Backend fragt die Adresse höchstens
-   alle 6 h neu bei Clerk ab (`CLEO_IDENTITY_TTL_S`). Hat die Person die
-   primäre Adresse in Clerk gewechselt, gilt die neue spätestens nach
-   6 h — schneller: abmelden und neu anmelden hilft nicht, nur warten
-   oder die Variable vorübergehend senken.
+4. **Gerade erst geändert?** Hat die Person in ihrem Profil die
+   freigeschaltete Adresse zur Hauptadresse gemacht, gilt sie nach
+   spätestens einer Minute, und die Seite geht von selbst auf. (Das
+   Backend schlägt eine Adresse ohne Zugang alle 30 Sekunden neu bei
+   Clerk nach, die anderen alle 6 h, `CLEO_IDENTITY_TTL_S`.)
 5. **Betrifft es alle?** Dann ist es die Einrichtung: `/status` zeigt
    `access_config` (siehe die Tabelle oben) oder das Dashboard
    `identity_lookup_failing` (siehe unten).
 
 Eine freigegebene Adresse zählt vor der ersten Anmeldung **nichts**
 (Zustand „noch nicht angemeldet“): ihre 12 Monate beginnen erst dann.
+
+### „Ich komme nicht mehr an mein Postfach“
+
+Zum Anmelden braucht man den Code aus der E-Mail. Gibt es das Postfach
+nicht mehr (Firma gewechselt, Anbieter gekündigt) oder ist bei einer
+versteckten Adresse von Apple die Weiterleitung aus, kommt die Person
+nicht mehr hinein. Unter der Anmeldung steht darum unsere Adresse.
+
+1. **Versteckte Adresse von Apple?** Dann kann sie es selbst richten:
+   iPhone → Einstellungen → eigener Name → iCloud → „E-Mail-Adresse
+   verbergen“. Dort die Adresse wieder einschalten, oder unter
+   „Weiterleiten an“ ein Postfach wählen, das sie noch hat.
+2. **Prüfen, dass sie es ist.** Wer die neue Adresse bestimmt, bekommt
+   das Konto mit allen Videos. Mit Tarif: die Rechnung von Link schicken
+   lassen, oder die letzten vier Ziffern der Karte (Stripe → der Kunde).
+   Der Name allein reicht nicht. In der Beta: auf dem Weg nachfragen,
+   auf dem ihr euch kennt.
+3. **Clerk → Users → das Konto:** die neue Adresse als bestätigt
+   (*verified*) hinzufügen, zur Hauptadresse (*primary*) machen und die
+   alte entfernen, sonst kommt damit hinein, wer das Postfach später hat.
+   Das Konto bleibt dasselbe, mit allen Videos und dem Vertrag.
+4. **In der Beta:** die neue Adresse freischalten, die alte entfernen.
+5. **Mit Tarif:** Steht unter „Verträge“ noch „Eine E-Mail kam zurück“,
+   dort „Noch einmal senden“. Die Mail geht jetzt an die neue Adresse.
+
+Will die Person nur kündigen oder widerrufen, braucht sie dafür keine
+Anmeldung: `/cancel` und `/withdraw` gehen mit Name und alter Adresse,
+oder du trägst es ein wie einen Brief (unten).
+
+**„Die Anmeldung ist gesperrt“:** Nach 10 falschen Codes sperrt Clerk ein
+Konto für eine Stunde. Das geht von selbst vorbei. Soll es schneller gehen:
+Clerk → Users → die drei Punkte beim Konto → *Unlock*.
 
 ### Du wirst nicht als Owner erkannt
 
@@ -678,15 +710,18 @@ kann das Formular jeder.
 | Im Dashboard (`needs`) | Was los ist | Tun |
 |---|---|---|
 | Widerruf ohne Anmeldung, Kündigung ohne Anmeldung (`signed_out`) | Widerruf ohne Anmeldung, oder eine Kündigung ohne Anmeldung, während der laufende Monat noch nicht bezahlt ist. Der Vertrag verlängert sich schon nicht mehr | Passen Name und Adresse zum Vertrag? Widerruf: „… zurückgeben“ beendet sofort und erstattet. Kündigung: „Sofort beenden“, und was für den neuen Monat noch abgebucht wurde, geht von selbst ganz zurück. Sonst „Nichts zurückgeben“ oder „Erst am …“ und dem Absender schreiben |
-| Widerruf nach der Frist (`late`) | die 14 Tage sind vorbei | meist „Nichts zurückgeben“ und kurz antworten: Der Vertrag endet zum Monatsende. Aus Kulanz „Trotzdem zurückgeben“ |
+| Widerruf nach der Frist (`late`) | die 14 Tage sind vorbei | meist „Nichts zurückgeben“ und kurz antworten: Der Vertrag endet zum Monatsende. Aus Kulanz „Trotzdem zurückgeben“, und immer, wenn die Vertragsmail damals zurückkam: Dann hat die Person Vertrag und Belehrung nicht bekommen |
 | Ganzer Vertrag widerrufen (`after_change`) | der ganze Vertrag widerrufen, nachdem der Tarif gewechselt wurde | Zahlen ansehen, „… zurückgeben“ |
 | Wechsel zu … widerrufen (`change_withdrawn`) | ein Tarifwechsel widerrufen, der schon läuft | „Zurück zu …“: der alte Tarif gilt wieder. Nach oben gewechselt: der Rest geht zurück. Nach unten gewechselt: im laufenden Monat ohne Aufpreis, ab dem nächsten zum alten Preis. Fehlt der Knopf (Wechsel bei Link, der den Monat nicht neu begonnen hat): in Stripe von Hand, dann „Schon erledigt“ und der Person schreiben |
 | Passt zu mehreren Verträgen (`several`) | mehrere Verträge zu einer Adresse | den richtigen antippen, der Knopf nimmt dessen Betrag. Bei einer Kündigung enden alle von selbst |
+| Kündigung oder Widerruf von einer anderen E-Mail (`similar`) | zu der Adresse gibt es keinen Vertrag, aber einen, der passen könnte: derselbe Name, oder dieselbe Adresse bis auf ein `+…`. Oft wurde mit einer versteckten Adresse gekauft | Nur wenn du sicher bist: „Zuordnen“. Dann gilt es für diesen Vertrag, ab dem Tag, an dem es kam. Ein Widerruf steht danach als eigener Fall da, mit dem Betrag. Der Name allein beweist nichts, die Mail fragt schon nach der Adresse oder der Rechnung vom Kauf: im Zweifel darauf warten |
 | Passt zu niemandem, nach einem Brief: Kein Vertrag zu dieser E-Mail (`no_contract`) | zu der Adresse gibt es keinen Vertrag | Die Mail fragt schon nach der Adresse oder der Rechnung vom Kauf. Kommt die Antwort: mit dem **Tag der ersten Erklärung** neu eintragen (unten), dann „Gesehen“. Was danach abgebucht wurde, geht dabei zurück |
 | Kündigung aus wichtigem Grund (`extraordinary`) | endet spätestens zum Monatsende | Grund lesen. Hat die Person recht, „Heute beenden“: Der Vorschlag ist das Geld für die Tage, die übrig sind, den Betrag kannst du ändern. Ist der Vertrag inzwischen zu Ende, die Tage nach der Kündigung in Stripe erstatten, dann „Schon erledigt“ |
 | Eine Erstattung hat nicht geklappt (`refund_failed`) | Stripe hat sie abgelehnt, oder die Bank hat sie zurückgeschickt, auch Wochen später. Oder sie wartet seit zwei Stunden auf etwas davor | Guthaben und Rechte des Schlüssels prüfen, „Noch einmal versuchen“ (eine wartende geht damit los) |
 | Bei Stripe hängt etwas (`stripe_failed`) | eine Erklärung ist seit einer Stunde bei Stripe nicht angekommen, oder Stripe nimmt nach einem widerrufenen Wechsel den alten Tarif nicht zurück (die Erstattung geht trotzdem raus) | Es wird weiter versucht. Dauert es an: Schlüssel und Log prüfen; beim Wechsel in Stripe den alten Preis von Hand setzen, dann „Noch einmal versuchen“ |
 | Eine E-Mail ging nicht raus (`mail_failed`) | Adresse abgelehnt oder 48 Stunden ohne Erfolg | Adresse prüfen, „Noch einmal senden“, sonst die Person anders erreichen |
+| Eine E-Mail kam zurück (`mail_failed`, `why`: `bounced`) | Die Mail mit dem Vertrag ist nicht angekommen: Tippfehler in der Adresse, Postfach weg oder Weiterleitung aus. Bezahlt ist, der Tarif läuft | „Noch einmal senden“ geht an die Adresse, die das Konto jetzt hat. Ist die alte falsch, erst bei Clerk ändern (oben, „Ich komme nicht mehr an mein Postfach“). Kommt sie wieder zurück, die Person anders erreichen: Den Vertrag gibt es auch auf ihrer Seite „Konto“ |
+| Eine E-Mail wurde als Spam gemeldet (`mail_failed`, `why`: `complained`) | Die Mail mit dem Vertrag kam an, aber die Person hat sie als Spam gemeldet, vielleicht aus Versehen. Seitdem schickt Resend ihr nichts mehr von uns | Der Person selbst kurz schreiben. Will sie unsere Mails, hebt „Noch einmal senden“ die Sperre auf. Sonst „Schon erledigt“ |
 | Zu viele Formulare an einem Tag (`mail_held`) | an eine Adresse gingen heute schon 10 Bestätigungen, oder an Adressen, die niemandem bei uns gehören, zusammen 10 in einer Stunde oder 30 am Tag | die Erklärung zählt trotzdem. Meist Unfug, „Gesehen“ |
 | Bezahlt, aber der Tarif startet nicht (`not_unlocked`) | seit einer Stunde ohne Vertragsmail, also ohne Tarif | Resend ansehen, „Noch einmal versuchen“. Geht es gar nicht: „… zurückgeben“ beendet und erstattet alles |
 | Ein Abo ohne Bestellung (`order_lost`) | ein Abo bei Stripe, dessen Bestellung wir nicht kennen (zum Beispiel nach einem alten Backup) | Sicherung prüfen; sonst in Stripe kündigen und erstatten, dann „Schon erledigt“ |
@@ -702,6 +737,11 @@ kann das Formular jeder.
 **Widerruf oder Kündigung per Brief, Mail oder über den Link-Support:** noch
 am selben Tag unter „Verträge“ → „Brief oder E-Mail eintragen“, mit dem Tag,
 an dem es ankam. Dann läuft es wie über die Seite, auch die Bestätigung.
+
+**Wer ist das?** Über der Liste „Nutzer“ ist ein Suchfeld: ein Stück der
+E-Mail-Adresse, der Name im Vertrag oder eine Nummer (Bestellung `o_…`, bei
+Stripe `sub_…`, `cus_…`, `in_…`). So findest du auch jemanden, der mit einer
+versteckten Adresse gekauft hat und dir von der eigenen schreibt.
 
 **Minuten oder einen Export zurückgeben** (es lag an uns): Nutzer → die drei
 Punkte in der Zeile. „Minuten geben“ gibt es mit Tarif, für diesen Monat oder
@@ -728,12 +768,14 @@ Jede Zeile nennt unter `actions` ihre Knöpfe und unter `proposal`, was sie
 ergeben (Cent: `back` zurück, `kept` behalten): `withdraw_now` widerruft und
 erstattet (bei mehreren Verträgen mit `order_id` aus `orders`), `end_now`
 beendet heute (`amount`: Cent, die zurückgehen), `undo_change` holt den alten
-Tarif zurück, `retry` versucht es noch einmal, `dismiss` heißt gesehen, gern
-mit `note`. Genauso per `POST`:
+Tarif zurück, `assign` ordnet eine Erklärung dem Vertrag zu, um den es geht
+(ebenso `order_id` aus `orders`), `retry` versucht es noch einmal, `dismiss`
+heißt gesehen, gern mit `note`. Genauso per `POST`:
 
 | Aufruf | Inhalt |
 |---|---|
 | `/admin/contracts/enter` | `{"kind": "withdraw", "received_on": "2027-01-12", "name": "…", "email": "…"}` |
+| `/admin/users/search` | `{"q": "…"}` (E-Mail, Name oder Nummer; antwortet wie `/admin/users`) |
 | `/admin/credits/minutes` | `{"user_id": "user_…", "minutes": 30, "period": "now", "reason": "…"}` (`next`: im nächsten Monat) |
 | `/admin/credits/export` | `{"job_id": "…"}` |
 | `/admin/accounts/delete` | `{"user_id": "user_…", "confirm": true}`. `"done": false`: Cleo arbeitet noch an Videos, später noch einmal. 502: Stripe (`bad_gateway`) oder Clerk (`clerk_unavailable`) antwortet nicht, noch einmal versuchen. 409: das eigene Konto |
@@ -758,6 +800,7 @@ Erklärung, `r_` Erstattung, `m_` Mail).
 | `[mail] the mail service refuses our key, domain or plan` (ERROR) | Schlüssel falsch, Domain nicht bestätigt oder Kontingent leer: **es geht keine Mail raus, kein Tarif startet** | sofort bei Resend nachsehen |
 | `[mail] mails are waiting, but RESEND_API_KEY or CLEO_MAIL_FROM is missing` (ERROR) | wie es sagt | Variablen prüfen |
 | `[mail] … given up: …` (ERROR) | `mail_failed` auf der Liste | siehe oben |
+| `[mail] … came back: …` (ERROR) | auch `mail_failed` auf der Liste: Eine Vertragsmail ist nicht angekommen (`bounced`, `failed`, `suppressed`) oder wurde als Spam gemeldet (`complained`) | siehe oben |
 | `[contracts] cancel d_… not done yet: stripe_…` | Kündigung gespeichert, Stripe kommt noch | — |
 | `[contracts] refund r_… failed: …` (ERROR) | `refund_failed` auf der Liste | siehe oben |
 | `[contracts] the preview of a change says A / B, we say C: not offered` (ERROR) | Stripe rechnet einen Wechsel anders als wir; niemand wird belastet, der Wechsel geht nicht | melden, nicht umgehen |

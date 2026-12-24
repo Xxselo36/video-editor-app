@@ -73,6 +73,16 @@
 .needs > li::marker {
   color: var(--text-muted);
 }
+/* Worth doing, and nothing waits for it. */
+.hint {
+  margin: 8px 0 0;
+  max-width: 62ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
 .deadline {
   white-space: nowrap;
 }

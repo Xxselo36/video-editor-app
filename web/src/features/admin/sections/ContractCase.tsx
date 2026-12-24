@@ -58,7 +58,7 @@ export function ContractCase({
   /** Its button whose question (or form) is open. */
   asked: CaseButton | null;
   onAsk: (button: CaseButton | null) => void;
-  /** It isn't as the page has it: say so and load again. */
+  /** It isn't as the page has it (any more): say so and load again. */
   onGone: (why: string) => void;
 }) {
   const { t, lang } = useStrings();
@@ -85,8 +85,13 @@ export function ContractCase({
     running.current = true;
     const action = button.does as CaseAction;
     const sum = sumOf(c, action, picked);
-    const order = action === "withdraw_now" ? orderOf(c, picked) : undefined;
+    const order = action === "withdraw_now" || action === "assign" ? orderOf(c, picked) : undefined;
     const settle = (after: Case) => {
+      if (action === "assign") {
+        // It goes on as a case of its own, or as none: the new list says it.
+        onGone(t(c.kind === "withdraw" ? "c.done.assign.withdraw" : "c.done.assign.cancel"));
+        return null;
+      }
       const back = action === "dismiss" || action === "retry" ? 0 : (more.amount ?? after.refund?.amount ?? sum?.back ?? 0);
       setDone(doneOf(c, button, after, back, words));
       store.caseDone(c);

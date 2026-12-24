@@ -37,6 +37,8 @@ const withdrawForm = (page: Page) => page.getByTestId("withdraw-form");
 const receipt = (page: Page) => page.getByTestId("receipt");
 const row = (page: Page, id: string) => page.getByTestId(`receipt-${id}`);
 const next = (page: Page) => page.getByTestId("receipt-next");
+/** What stands under every receipt: whom to write to when no mail comes. */
+const NO_MAIL = /Kommt keine E\u2011Mail an\? Schreib\suns: \S+@\S+$/;
 const go = (page: Page, name: "Jetzt kündigen" | "Widerruf bestätigen" | "Cancel now" | "Confirm withdrawal") =>
   page.getByRole("button", { name, exact: true });
 
@@ -158,7 +160,9 @@ test.describe("cancelling, signed in", () => {
     await expect(cancelForm(page)).toContainText(`Angemeldet als ${user.email}`);
     await expect(cancelForm(page).getByLabel("Name", { exact: true })).toHaveCount(0);
     await go(page, "Jetzt kündigen").click();
-    await expect(next(page)).toHaveText(/^So geht es weiterDeine Bestellung vom .+\sUhr ist beendet\. Du hast nichts bezahlt und schuldest nichts\.$/);
+    await expect(next(page)).toHaveText(
+      new RegExp(`^So geht es weiterDeine Bestellung vom .+\\sUhr ist beendet\\. Du hast nichts bezahlt und schuldest nichts\\.${NO_MAIL.source}`),
+    );
     expect((await meOf(stub, user)).order).toBeNull();
     expect(await stub.books(user.id)).toMatchObject({ plan: null, stripe: [] });
   });
@@ -476,6 +480,9 @@ test.describe("signed out", () => {
             ? "Wann dein Vertrag endet, steht in der E-Mail."
             : `Wir prüfen deinen Widerruf und schreiben dir an ${email}.`,
         );
+        // The end is only in the mail: where one asks when that doesn't come.
+        await expect(next(page)).toHaveText(NO_MAIL);
+        await expect(next(page).getByRole("link")).toHaveAttribute("href", /^mailto:\S+@\S+$/);
         const text = await receipt(page).innerText();
         said[path].push(text.replaceAll(email, "…").replace(/\d\d:\d\d/g, "…"));
       }
@@ -485,6 +492,28 @@ test.describe("signed out", () => {
     expect(await stub.mails(testEmail("stranger"))).toHaveLength(2);
     expect((await stub.mails(testEmail("customer"))).length).toBeGreaterThanOrEqual(2);
     expect((await stub.books(customer)).stripe[0].ends_at).not.toBeNull();
+  });
+
+  test("an address goes as it looks, whatever came along when it was copied", PHONE, async ({ page, stub }) => {
+    const customer = testAccount("customer");
+    const email = testEmail("customer");
+    await stub.selling({ customers: [{ id: customer, state: "active", days: 7 }] });
+    await speak(page, "de");
+    // A contacts app's direction marks around it, a web page's soft hyphen.
+    for (const [path, pasted] of [
+      ["/withdraw", `\u202a${email}\u202c`],
+      ["/cancel", `mailto:${email.replace("@", "@\u00ad")}\u200e`],
+    ] as const) {
+      await visit(page, path);
+      const form = path === "/cancel" ? cancelForm(page) : withdrawForm(page);
+      await form.getByLabel("Name", { exact: true }).fill("Lena Beispiel");
+      await form.getByLabel(/^E-Mail/).fill(pasted);
+      await go(page, path === "/cancel" ? "Jetzt kündigen" : "Widerruf bestätigen").click();
+      await expect(title(page)).toHaveText(path === "/cancel" ? "Kündigung eingegangen" : "Widerruf eingegangen");
+      await expect(receipt(page)).toContainText(`an ${email}.`);
+    }
+    // It is the customer's: the contract ends.
+    await expect.poll(async () => (await stub.books(customer)).stripe[0].ends_at).not.toBeNull();
   });
 
   test("what is wrong is said at its field, and the first one takes the focus", PHONE, async ({ page }) => {

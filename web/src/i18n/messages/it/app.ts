@@ -122,6 +122,12 @@ export const itApp: Partial<Record<AppKey, string>> = {
   "app.auth.signInToContinue": "Accedi per aprire i tuoi progetti.",
   "app.auth.loadFailed":
     "Impossibile caricare l'accesso. Controlla la connessione (o consenti questo sito nel tuo blocco contenuti) e riprova.",
+  "app.auth.codeWrong": "Il codice non è giusto. Guarda di nuovo nell’email.",
+  "app.auth.codeExpired": "Il codice è scaduto. Fattene mandare uno nuovo.",
+  "app.auth.codeFailed": "Troppi codici sbagliati. Fattene mandare uno nuovo.",
+  "app.auth.tooManyTries": "Troppi tentativi. Aspetta un attimo e riprova.",
+  "app.auth.locked": "Troppi codici sbagliati. L’accesso è bloccato per un’ora.",
+  "app.auth.help": "Non ti serve una password, ti mandiamo un codice. Se non arriva, guarda nello spam o fattelo mandare di nuovo. Se non funziona: {email}",
   "app.auth.closedBetaTitle": "Beta chiusa.",
   "app.auth.closedBeta": "{title} Puoi caricare video solo con un indirizzo email approvato. Accedi con quell’indirizzo.",
   "app.access.title": "Questo account non è nella beta",

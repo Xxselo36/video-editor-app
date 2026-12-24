@@ -54,6 +54,7 @@ STATES: dict[str, float | None] = {
     "credited": 7,      # withdrew that change: no bigger plan this month
     "withdrawn": 3,     # withdrew the contract
     "former": None,     # cancelled, over for three days
+    "bounced": None,    # bought just now; the contract mail came back
 }
 BIGGER = {"starter": "pro", "pro": "studio"}
 SMALLER = {"pro": "starter", "studio": "pro"}
@@ -79,7 +80,8 @@ PATCHED = ((billing, "_send"), (mailer, "_send"), (identity, "_ask"),
 _STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
                  "card_declined": False, "refund_status": "succeeded",
                  "_refuse": {}}
-_MAIL_WORKS = {"down": False, "offline": False, "refuse": None}
+_MAIL_WORKS = {"down": False, "offline": False, "refuse": None,
+               "only_sends": False}
 
 
 def _settings(web: str, sandbox: bool) -> dict[str, str]:
@@ -216,8 +218,8 @@ class Selling:
             accounts._tx(lambda conn, t=table: conn.execute(
                 f"DELETE FROM {t}"))
         accounts._tx(lambda conn: conn.execute(
-            "DELETE FROM meta WHERE key IN (?, ?)",
-            (plan_change._COMPARED, "sale")))
+            "DELETE FROM meta WHERE key IN (?, ?) OR key LIKE ?",
+            (plan_change._COMPARED, "sale", "mail_key:%")))
         self._new_fakes()
         self._forget()
 
@@ -255,6 +257,9 @@ class Selling:
         with self.lock:
             vars(self.stripe).update(plan["stripe"])
             vars(self.mail).update(plan["mail"])
+        if "only_sends" in plan["mail"]:    # another key: looked at anew
+            mailer._rights.write(reads=None, asked_at=None)
+            mailer._look_at_key(time.time())
         self.clerk_down = plan["clerk"].get("down", self.clerk_down)
         billing._price_cache.clear()
         if customers or cases:
@@ -492,6 +497,14 @@ class Selling:
         with self.lock:
             self.stripe.renew(sub_id)
 
+    def _bounced(self, user: User, plan: str, days: Any) -> None:
+        self._pay(self._order(user, plan))
+        with self.lock:
+            self.mail.became("bounced")
+        # Not the whole loop: it would let in a customer who waits, "paid".
+        mailer._follow(time.time() + mailer._FIRST_ASK_S + 60,
+                       time.monotonic() + 5)
+
     # ── the owner's list (design 16): one of every kind ──
 
     def case(self, kind: str) -> str:
@@ -536,8 +549,15 @@ class Selling:
             self._running(user, "starter", 5)
         self._declare("withdraw", None, email=user.email)
 
+    def _case_similar(self) -> None:
+        """Bought with a hidden address, cancelled with her own one."""
+        self._running(self._lena("similar"), "pro", 10, name="Mia Muster")
+        self._declare("cancel", None, name="Mia Muster",
+                      email="mia.muster@example.com")
+
     def _case_no_contract(self) -> None:
-        self._declare("withdraw", None, email="lena.unknown@example.com")
+        self._declare("withdraw", None, name="Kim Unbekannt",
+                      email="lena.unknown@example.com")
 
     def _case_extraordinary(self) -> None:
         user = self._lena("extraordinary")

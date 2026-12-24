@@ -405,6 +405,39 @@ def contracts_by_email(email_norm: str) -> list[dict[str, Any]]:
                    tail="ORDER BY created_at DESC, subscription_id DESC")
 
 
+def buyers(since: float, conn: Any = None) -> list[dict[str, Any]]:
+    """Whose contracts run or ended after `since`, the newest first: a row
+    each of what its customer goes by: buyer_name and email_norm (as given
+    to Stripe), ordered_with (the order's email_norm), account (the
+    account's address); and how long it runs."""
+    sql = """SELECT c.order_id, c.buyer_name, c.email_norm, c.ends_at,
+        c.ended_at, o.email_norm AS ordered_with, u.email AS account
+        FROM contracts c LEFT JOIN orders o ON o.id = c.order_id
+        LEFT JOIN users u ON u.id = c.user_id
+        WHERE c.test_mode = ? AND (c.ended_at IS NULL OR c.ended_at >= ?)
+        ORDER BY c.created_at DESC, c.subscription_id DESC"""
+    args = (accounts.test_mode(), ts(since))
+    rows = (conn.execute(sql, args).fetchall() if conn is not None
+            else accounts._read(sql, args))
+    return [dict(r) for r in rows]
+
+
+def known_by() -> dict[str, list[dict[str, Any]]]:
+    """What the owner may look for a customer by: per account its orders,
+    the newest first, each with its numbers (id, subscription_id,
+    customer_id, invoice_id), the address it was ordered with (email), and
+    buyer_name and buyer_email of the contract it made."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for r in accounts._read("""SELECT o.user_id, o.id, o.subscription_id,
+            o.customer_id, o.invoice_id, o.email, c.buyer_name, c.buyer_email
+            FROM orders o LEFT JOIN contracts c ON c.order_id = o.id
+            WHERE o.test_mode = ? ORDER BY o.ordered_at DESC, o.id DESC""",
+                            (accounts.test_mode(),)):
+        row = dict(r)
+        out.setdefault(row.pop("user_id"), []).append(row)
+    return out
+
+
 def contract_of(user_id: str, conn: Any = None) -> dict[str, Any] | None:
     """The account's running contract: not ended, unlocked or still
     waiting for its notice."""
@@ -929,9 +962,25 @@ def mail_move(mail_id: str, frm: str | tuple[str, ...], to: str, *,
         c, "mails", mail_id, {"state": frm}, {"state": to, **fields}))
 
 
+def mail_note(mail_id: str, *, where: dict[str, Any] | None = None,
+              **fields: Any) -> dict[str, Any] | None:
+    """Write other fields of a mail (as order_note). Never the state."""
+    if "state" in fields:
+        raise ValueError("a state moves by mail_move only")
+    return accounts._tx(lambda c: _update(c, "mails", mail_id, where or {},
+                                          fields))
+
+
 def mails_due(now: float, limit: int = 20,
               kinds: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
-    return _due("mails", now, limit, **({"kind": kinds} if kinds else {}))
+    """What has to be sent by now ("sending": its worker may have died)."""
+    return _due("mails", now, limit, state=("queued", "sending"),
+                **({"kind": kinds} if kinds else {}))
+
+
+def mails_to_follow(now: float, limit: int = 20) -> list[dict[str, Any]]:
+    """Mails the service took and may have more to say about (next_at)."""
+    return _due("mails", now, limit, state="accepted")
 
 
 # ── documents ────────────────────────────────────────────────────────
