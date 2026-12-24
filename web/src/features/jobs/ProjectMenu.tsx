@@ -17,7 +17,7 @@ import { createPortal } from "react-dom";
 import { Copy, Download, Ellipsis, Pencil, Trash2, Undo2 } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
-import { mediaUrl, useMediaReady } from "@/lib/api";
+import { fileUrl, useMediaReady } from "@/lib/api";
 import { fetchJob } from "./jobsStore";
 import { postTextEntry, postTextKey, type PostTextEntry } from "./postText";
 import type { Project } from "./projects";
@@ -209,7 +209,7 @@ export function ProjectMenu({ p, onAction, onOpen, size = "sm" }: {
               <a
                 role="menuitem"
                 tabIndex={-1}
-                href={mediaUrl(p.id, "download", { format: "primary", name: "v2", v: p.rendersOk })}
+                href={fileUrl(p.id, "download", p.downloadToken, { format: "primary", name: "v2", v: p.rendersOk })}
                 download
                 data-testid="job-card-download"
                 className={ITEM}

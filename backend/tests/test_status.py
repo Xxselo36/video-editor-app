@@ -647,6 +647,8 @@ def test_hourly_failures_are_error_lines(monkeypatch, caplog):
     monkeypatch.setattr(M, "_orphan_sweep_due", lambda now: True)
     monkeypatch.setattr(M, "sweep_media_orphans", boom("listing"))
     monkeypatch.setattr(store, "prune_events", boom("events"))
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    monkeypatch.setattr(accounts, "drop_left", boom("ledger"))
     for quiet in ("_sweep_stale_claims", "_exports_maintenance",
                   "_sweep_orphaned_jobs", "check_uploads_lifecycle",
                   "_backfill_tick"):
@@ -659,7 +661,9 @@ def test_hourly_failures_are_error_lines(monkeypatch, caplog):
         "tries again",
         "[retention] Modal volume sweep failed: modal down",
         "[media] orphan sweep failed: listing down",
-        "[events] pruning failed: events down"]
+        "[events] pruning failed: events down",
+        "[accounts] what deleted accounts left couldn't be cleared: "
+        "RuntimeError"]
 
 
 # ── no API docs in production (#24) ──────────────────────────────────

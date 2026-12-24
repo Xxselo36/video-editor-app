@@ -67,12 +67,12 @@ export const LEGAL_DRAFT: Readonly<Record<LegalDoc, boolean>> = {
  *  is there only with them: BILLING_COPY.) */
 const NOV_30 = { de: "30. November 2026", en: "30 November 2026" };
 const DEC_22 = { de: "22. Dezember 2026", en: "22 December 2026" };
-const DEC_23 = { de: "23. Dezember 2026", en: "23 December 2026" };
+const DEC_24 = { de: "24. Dezember 2026", en: "24 December 2026" };
 export const LEGAL_UPDATED: Readonly<Record<LegalDoc, { de: string; en: string }>> = {
   imprint: NOV_30,
-  privacy: AUTH_ENABLED ? DEC_23 : DEC_22,
+  privacy: AUTH_ENABLED ? DEC_24 : DEC_22,
   terms: DEC_22,
-  data: DEC_23,
+  data: DEC_24,
 };
 
 /** The page about the data's places by name (app/data, and the links to it). */

@@ -20,7 +20,7 @@
  *             the working copy alone. The file that was uploaded is deleted
  *             once it is analysed (backend/main.py finalize_success).
  *   deleting  POST /me/delete (backend/account_deletion.py); the privacy
- *             policy says what stays as proof of a contract.
+ *             policy says what stays, and how long.
  */
 import Link from "next/link";
 import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
@@ -91,7 +91,9 @@ const German = (
     <H>Alles löschen</H>
     <p>
       Dein Konto löschst du jederzeit selbst: in den Einstellungen unter „Deine Daten“. Dann sind auch alle Projekte und
-      Videos weg, und dein Tarif endet sofort. Lade vorher herunter, was du behalten willst.
+      Videos weg, und dein Tarif endet sofort. Lade vorher herunter, was du behalten willst. Was wir danach noch eine Weile
+      behalten, etwa deinen Vertrag als Nachweis, steht in der{" "}
+      <Link href="/privacy" className="underline underline-offset-2">Datenschutzerklärung</Link> unter „Speicherdauer“.
     </p>
   </>
 );
@@ -163,7 +165,9 @@ const English = (
     <H>Deleting everything</H>
     <p>
       You can delete your account yourself at any time: in the settings, under “Your data”. All projects and videos are
-      gone then, too, and your plan ends at once. Download what you want to keep first.
+      gone then, too, and your plan ends at once. Download what you want to keep first. What we still keep for a while after
+      that, such as your contract as proof, is in the{" "}
+      <Link href="/privacy" className="underline underline-offset-2">privacy policy</Link> under “Storage period”.
     </p>
   </>
 );

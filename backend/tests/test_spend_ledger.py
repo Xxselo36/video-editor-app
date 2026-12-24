@@ -223,6 +223,19 @@ def _prune(st) -> dict:
             "again": st.prune_events(NOW - 30 * DAY)}
 
 
+def _deleted(st) -> dict:
+    """Two accounts were deleted: what user_a's cost goes on counting for
+    somebody (accounts.stand_in), user_b's for nobody; and a month later."""
+    def booked():
+        return {r["id"]: (r["owner_id"], r["job_id"])
+                for r in st.spend_rows(0, include_tests=True)}
+    moved = (st.spend_move("user_a", "entry:1"), st.spend_move("user_b", None),
+             st.spend_move("user_x", "entry:1"), booked())
+    return {"moved": moved, "sum": st.spend_sum(0),
+            "unnamed": st.spend_unname("entry:", NOW - DAY),
+            "later": booked(), "sum_later": st.spend_sum(0)}
+
+
 def _check(got: dict) -> None:
     assert got["day"] == ["s2", "s3", "s4", "s6"]       # oldest first
     assert got["a_30d"] == ["s1", "s2"]
@@ -261,6 +274,7 @@ def test_both_stores_give_the_same_answers(pg_server, tmp_path, monkeypatch):
         on_sqlite = _scenario(lite)
         on_pg = _scenario(pg.PgJobStore(database))
         pruned = (_prune(lite), _prune(pg.PgJobStore(database)))
+        deleted = (_deleted(lite), _deleted(pg.PgJobStore(database)))
     finally:
         lite._conn.close()
         database.close()
@@ -269,6 +283,15 @@ def test_both_stores_give_the_same_answers(pg_server, tmp_path, monkeypatch):
     assert pruned[0] == pruned[1] == {
         "pruned": 1, "left": ["s1", "s2", "s3", "s4", "s5", "s6"],
         "again": 0}
+    assert deleted[0] == deleted[1]
+    count, none, unknown, rows = deleted[0]["moved"]
+    assert (count, none, unknown) == (3, 1, 0)
+    assert rows == {**{i: ("entry:1", None) for i in ("s1", "s2", "s5")},
+                    "s3": (None, None), "s4": (None, "job_s4"),
+                    "s6": ("owner_1", "job_s6")}
+    assert deleted[0]["unnamed"] == 1
+    assert deleted[0]["later"] == {**rows, "s1": (None, None)}
+    assert deleted[0]["sum"] == deleted[0]["sum_later"]
     for got in (on_sqlite, on_pg):
         for r in got["all"]:
             r["at"] = round(r["at"], 3)

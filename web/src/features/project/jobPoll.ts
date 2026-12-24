@@ -118,14 +118,16 @@ export function previewBehind(job: JobStatus): boolean {
 /**
  * The status row of GET /jobs/status says the job changed since `job`
  * was shown: another state, another export (renders_ok), another preview,
- * another name, or a later write at all (updated_at: any change of the
- * job; compared only where both have it).
+ * another name, another day's download_token (in the page's download
+ * links), or a later write at all (updated_at: any change of the job;
+ * compared only where both have it).
  */
 export function changedSince(job: JobStatus, row: Record<string, unknown>): boolean {
   if (row.status !== job.status) return true;
   if ((Number(row.renders_ok) || 0) !== (job.renders_ok ?? 0)) return true;
   if ((row.preview_version ?? null) !== (job.preview_version ?? null)) return true;
   if ((row.title ?? null) !== (job.title ?? null)) return true;
+  if ((row.download_token ?? null) !== (job.download_token ?? null)) return true;
   return typeof row.updated_at === "number" && typeof job.updated_at === "number" && row.updated_at !== job.updated_at;
 }
 

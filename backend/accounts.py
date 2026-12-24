@@ -34,7 +34,10 @@ Tables (all CREATE TABLE IF NOT EXISTS, so adding them is migration-safe):
                                          deletion so deleting a project
                                          doesn't give minutes back
                                          (beta_seconds / grant_id: the
-                                         part charged to a beta grant)
+                                         part charged to a beta grant);
+                                         what deleted accounts used of a
+                                         grant others go on using stands
+                                         under stand_in(grant_id)
     billing_events(key, created_at)      webhook idempotency
     beta_emails(email_norm, grant_id, …) the closed beta's allowlist
                                          (see "closed beta" below)
@@ -437,8 +440,9 @@ class BetaGrant:
     grant ends at `until` = add_months(activated_at, months).
 
     id: the row's grant_id (usage rows point at it, never at the
-    address); keyed by the address, so a re-created account with the
-    same address reaches the same grant and its used minutes."""
+    address); keyed by the address, so every account of its mailbox
+    reaches the same grant and its used minutes, also those of one that
+    was deleted (delete_user)."""
     id: str
     email_norm: str
     activated_at: float
@@ -916,11 +920,40 @@ def ensure_user(user_id: str, email: str | None = None) -> dict[str, Any]:
     return out
 
 
-def delete_user(user_id: str) -> None:
+def delete_user(user_id: str, now: float | None = None) -> None:
     """An account's own rows go: its minutes, credits, the link from its
     beta address and the account itself (the caller, backend/
-    account_deletion.py, says what goes before and what stays)."""
+    account_deletion.py, says what goes before and what stays). What its
+    videos cost stays booked for EVENTS_KEEP_DAYS, on nobody.
+
+    Minutes and costs are an approval's, though, not an account's: a beta
+    entry that stays, because another account uses it, too, goes on counting
+    them under a stand-in for this one: the minutes of its grant month, as
+    one sum, and the costs. drop_left ends that."""
+    now = time.time() if now is None else float(now)
+    key = identity.cached(user_id).email_norm
+    grants = _grants_of(user_id, key, now)
+    # First: whoever has to go on from here finds the same grants again.
+    jobs.store.spend_move(user_id,
+                          stand_in(grants[0].id) if grants else None)
+
     def _do(conn: Any) -> None:
+        _xact_lock(conn, "beta")            # none of the entries goes now
+        for grant in _grants_of(user_id, key, now, conn):
+            used = conn.execute(
+                "SELECT SUM(beta_seconds) AS seconds, MAX(created_at) AS at "
+                "FROM usage WHERE user_id = ? AND grant_id = ? AND "
+                "refunded = ? AND created_at >= ?",
+                (user_id, grant.id, False, ts(grant.month(now)[0]))
+            ).fetchone()
+            if used["seconds"]:
+                conn.execute(
+                    "INSERT INTO usage (job_id, user_id, seconds_billed, "
+                    "beta_seconds, created_at, grant_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (secrets.token_hex(16), stand_in(grant.id),
+                     used["seconds"], used["seconds"], ts(used["at"]),
+                     grant.id))
         conn.execute("DELETE FROM usage WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM minute_credits WHERE user_id = ?",
                      (user_id,))
@@ -931,6 +964,72 @@ def delete_user(user_id: str) -> None:
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     _tx(_do, lock_key=f"user:{user_id}")
     _identity_changed()
+
+
+def _grants_of(user_id: str, email_norm: str | None, now: float,
+               conn: Any = None) -> list[BetaGrant]:
+    """The active grants that count what this account used (access.
+    budget_scope): those it has drawn minutes on, the one it used last
+    first, and the one of its address. `conn`: read in this transaction."""
+    sql = ("SELECT b.* FROM beta_emails b LEFT JOIN (SELECT grant_id, "
+           "MAX(created_at) AS at FROM usage WHERE user_id = ? GROUP BY "
+           "grant_id) u ON u.grant_id = b.grant_id WHERE u.at IS NOT NULL "
+           "OR b.email_norm = ? ORDER BY (u.at IS NULL), u.at DESC")
+    args = (user_id, email_norm or "")
+    rows = (_read(sql, args) if conn is None
+            else conn.execute(sql, args).fetchall())
+    return [g for g in (_active(row, now) for row in rows) if g is not None]
+
+
+# What stands in the ledgers for the accounts that were deleted while an
+# entry they used stayed: it names the entry, by its random id, and nobody.
+_STAND_IN = "entry:"
+# How far back the cost guard looks (backend/guard.py MONTH_S).
+_COSTS_COUNT_S = 30 * 86400.0
+
+
+def stand_in(grant_id: str) -> str:
+    return _STAND_IN + grant_id
+
+
+def is_stand_in(user_id: str) -> bool:
+    return user_id.startswith(_STAND_IN)
+
+
+def stood_in_for(user_id: str, now: float | None = None) -> BetaGrant | None:
+    """The active grant that a stand_in() goes on counting for; None for an
+    account."""
+    if not is_stand_in(user_id):
+        return None
+    pre = _PRELOAD.get()
+    rows = (pre.beta.values() if pre is not None
+            else _read("SELECT * FROM beta_emails"))
+    return next((_active(row, now) for row in rows
+                 if stand_in(row["grant_id"]) == user_id), None)
+
+
+def drop_left(now: float | None = None) -> int:
+    """What deleted accounts have left with an entry (delete_user) goes once
+    it counts no more: the minutes with the grant month they were used in or
+    when the grant ends, the entry's name on the costs when the cost guard
+    doesn't look back that far. How many rows of minutes went."""
+    now = time.time() if now is None else float(now)
+    jobs.store.spend_unname(_STAND_IN, now - _COSTS_COUNT_S)
+
+    def _do(conn: Any) -> int:
+        gone = 0
+        for row in conn.execute(
+                "SELECT job_id, grant_id, created_at FROM usage WHERE "
+                "user_id LIKE ?", (_STAND_IN + "%",)).fetchall():
+            grant = _active(conn.execute(
+                "SELECT * FROM beta_emails WHERE grant_id = ?",
+                (row["grant_id"],)).fetchone(), now)
+            if grant is None or row["created_at"] < grant.month(now)[0]:
+                conn.execute("DELETE FROM usage WHERE job_id = ?",
+                             (row["job_id"],))
+                gone += 1
+        return gone
+    return _tx(_do, lock_key="beta")
 
 
 def _user_row(row: Any) -> dict[str, Any]:
@@ -1860,13 +1959,17 @@ def beta_grant(email_norm: str | None,
     address's): on the list, not removed, activated by its first sign-in
     and within its months. None otherwise — a pending grant counts
     nothing yet, a removed or expired one nothing any more."""
-    row = beta_get(email_norm)
+    return _active(beta_get(email_norm), now)
+
+
+def _active(row: Any, now: float | None = None) -> BetaGrant | None:
+    """The grant of a beta_emails row while it is active, else None."""
     if row is None:
         return None
     now = time.time() if now is None else now
-    if beta_status(row, now) != "active":
+    if beta_status(dict(row), now) != "active":
         return None
-    grant = BetaGrant.from_row(row)
+    grant = BetaGrant.from_row(dict(row))
     if grant is None or grant.activated_at > now:
         return None
     return grant
@@ -1961,25 +2064,29 @@ def beta_remove(emails: Any, forget: bool = False,
     """Take addresses off the list. Returns the positions in `emails`
     per outcome: "removed" (removed_at = now; an address removed before
     keeps its first removal time), "forgotten" (`forget`: the row is
-    deleted, whatever its state — a deletion request; its usage rows
-    keep the bare grant id) and "not_found" (not on the list, or not an
-    address)."""
+    deleted, whatever its state — a deletion request; the usage rows of
+    its accounts keep the bare grant id, what deleted ones left with it
+    goes along) and "not_found" (not on the list, or not an address)."""
     now = time.time() if now is None else float(now)
     emails = list(emails)
     keys = [normalize_email(raw) for raw in emails]
+    left: list[str] = []
 
     def _do(conn):
         out: dict[str, list[int]] = {"removed": [], "forgotten": [],
                                      "not_found": []}
         for i, key in enumerate(keys):
             row = None if key is None else conn.execute(
-                "SELECT removed_at FROM beta_emails WHERE email_norm = ?",
-                (key,)).fetchone()
+                "SELECT removed_at, grant_id FROM beta_emails WHERE "
+                "email_norm = ?", (key,)).fetchone()
             if row is None:
                 out["not_found"].append(i)
             elif forget:
                 conn.execute("DELETE FROM beta_emails WHERE email_norm = ?",
                              (key,))
+                left.append(stand_in(row["grant_id"]))
+                conn.execute("DELETE FROM usage WHERE user_id = ?",
+                             (left[-1],))
                 out["forgotten"].append(i)
             else:
                 if row["removed_at"] is None:
@@ -1992,7 +2099,10 @@ def beta_remove(emails: Any, forget: bool = False,
     if all(k is None for k in keys):
         return {"removed": [], "forgotten": [],
                 "not_found": list(range(len(keys)))}
-    return _tx(_do, lock_key="beta")
+    out = _tx(_do, lock_key="beta")
+    for whom in left:
+        jobs.store.spend_move(whom, None)
+    return out
 
 
 def beta_touch(email_norm: str, user_id: str | None,

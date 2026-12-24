@@ -128,7 +128,7 @@ from backend import span_transcribe as span_tx  # noqa: E402
 from backend.whisper_groq import SPOKEN_LANGUAGES  # noqa: E402
 from backend import worker as task_worker  # noqa: E402
 from backend.auth import (
-    User, current_user, get_owned_job, media_user, require_user,
+    User, current_user, download_user, get_owned_job, media_user, require_user,
 )
 from backend.jobs import (
     DEFAULT_PLAN, EDIT_GRACE_S, EVENTS_KEEP_DAYS, PLAN_RETENTION_DAYS,
@@ -2202,6 +2202,12 @@ def _hourly() -> None:
     except Exception as e:
         # The events' retention (EVENTS_KEEP_DAYS): an ERROR as the others.
         _log_error(f"[events] pruning failed: {e}")
+    try:
+        if auth.auth_enabled():
+            accounts.drop_left()
+    except Exception as e:
+        _log_error("[accounts] what deleted accounts left couldn't be "
+                   f"cleared: {type(e).__name__}")
 
 
 def _settle_lost_jobs() -> None:
@@ -6216,6 +6222,7 @@ def list_jobs(request: Request, fields: str = "",
     out.sort(key=lambda d: d["created_at"] or d["updated_at"] or 0,
              reverse=True)
     if fields != "summary":
+        _add_download_tokens(out, user)
         return out
     raw = json.dumps(out, separators=(",", ":")).encode()
     etag = f'W/"{hashlib.sha1(raw).hexdigest()}"'
@@ -6323,6 +6330,7 @@ def _status_rows(ids: list[str], user: User | None) -> dict:
             # ... and the length of the cut video (None: not stored yet).
             "output_seconds": _as_seconds(row.get("output_seconds")),
         })
+    _add_download_tokens(jobs, user)
     return {"jobs": jobs, "missing": missing}
 
 
@@ -6346,7 +6354,8 @@ async def jobs_status(request: Request, ids: str = "",
     preview_version, title, duration, analysis_started_at, created_at,
     expires_at, renders_ok, has_poster, output_seconds}], "missing": [ids
     that don't exist or aren't the caller's]} — with edit_until and
-    keep_until while the storage rule holds. duration: the source's
+    keep_until while the storage rule holds, and a finished video's
+    download_token with accounts on. duration: the source's
     length, from POST /jobs on (None while unknown); analysis_started_at:
     when the analysis (its current attempt) began, None before.
     has_poster: GET /jobs/{id}/poster has a
@@ -7945,10 +7954,11 @@ def get_subtitles(job_id: str, user: User | None = Depends(current_user)):
 
 
 # ── Media routes ─────────────────────────────────────────────────────
-# media_user (header, or the ?t= day token) → get_owned_job (404 for
-# other people's jobs) → the object: with media in R2 a 307 to a
-# presigned GET (same URL all UTC day, valid ≥ 24 h; Range works there;
-# no media bytes pass through the API), with local media a FileResponse.
+# media_user (header, or the ?t= day token; download_user: or the
+# project's own) → get_owned_job (404 for other people's jobs) → the
+# object: with media in R2 a 307 to a presigned GET (same URL all UTC day,
+# valid ≥ 24 h; Range works there; no media bytes pass through the API),
+# with local media a FileResponse.
 # Jobs from before the media keys are still served from their local
 # files.
 
@@ -9538,6 +9548,20 @@ def _export_fields(job: Job, user: User | None) -> dict[str, Any]:
     }
 
 
+def _add_download_tokens(rows: list[dict[str, Any]],
+                         user: User | None) -> None:
+    """`download_token` for the caller's projects in `rows` that have a
+    finished video: what the addresses of its files carry
+    (auth.download_user). Not with accounts off, nor for the service user,
+    whom the header lets in."""
+    if user is None or user.is_service:
+        return
+    done = [row for row in rows if row["has_output"]]
+    tokens = auth.download_tokens(user.id, [row["id"] for row in done])
+    for row in done:
+        row["download_token"] = tokens[row["id"]]
+
+
 def _job_out(job: Job | None, user: User | None) -> dict[str, Any]:
     """The project as its owner sees it. None (read again after a write,
     and another device deleted it in between): 404 not_found."""
@@ -9546,6 +9570,7 @@ def _job_out(job: Job | None, user: User | None) -> dict[str, Any]:
     out = job.to_dict(admin=_is_admin(user))
     out.update(_export_fields(job, user))
     out.update(_preview_fields(job))
+    _add_download_tokens([out], user)
     return out
 
 
@@ -10268,13 +10293,15 @@ def _caption_file(job_id: str, user: User | None, kind: str) -> Response:
 
 
 @app.get("/jobs/{job_id}/captions.srt")
-def captions_srt(job_id: str, user: User | None = Depends(media_user)):
+def captions_srt(job_id: str,
+                 user: User | None = Depends(download_user)):
     """The latest export's captions as SubRip, in output time."""
     return _caption_file(job_id, user, "srt")
 
 
 @app.get("/jobs/{job_id}/captions.vtt")
-def captions_vtt(job_id: str, user: User | None = Depends(media_user)):
+def captions_vtt(job_id: str,
+                 user: User | None = Depends(download_user)):
     """The latest export's captions as WebVTT, in output time."""
     return _caption_file(job_id, user, "vtt")
 
@@ -10330,7 +10357,7 @@ def post_feedback(payload: dict, user: User | None = Depends(current_user)):
 @app.get("/jobs/{job_id}/download")
 def download_job(request: Request, job_id: str, format: str = "primary",
                  name: str | None = None,
-                 user: User | None = Depends(media_user)):
+                 user: User | None = Depends(download_user)):
     """A rendered format as an attachment (cleo_{id}_{format}.mp4). With
     name=v2 (the v2 Done view, UX11 review F9) named after the project:
     {slug}_cleocuts_{aspect}.mp4 — exports.download_name. Never stored,
@@ -10343,7 +10370,7 @@ def download_job(request: Request, job_id: str, format: str = "primary",
     redirect-tainted (Origin: null), which the bucket's CORS rules refuse
     (the iPhone's "Video sichern"). `url`: the presigned R2 GET itself;
     with local media this route's own URL, relative to the API, without
-    `as` and the media token (fetched like any API call)."""
+    `as` and the token (fetched like any API call)."""
     job = get_owned_job(job_id, user)
     as_url = request.query_params.get("as") == "url"
     safe = "".join(c if c.isalnum() or c in "_-" else "-"

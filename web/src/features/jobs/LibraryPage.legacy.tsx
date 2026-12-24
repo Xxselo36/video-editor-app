@@ -16,7 +16,7 @@ import { LanguageSwitcher, useLang, useT, type TFn } from "@/i18n";
 import { plural } from "@/lib/i18n/plural";
 import { sentences } from "@/lib/i18n/sentences";
 import { AUTH_ENABLED } from "@/lib/auth";
-import { apiFetch, mediaUrl, useMediaReady, useMediaUrl } from "@/lib/api";
+import { apiFetch, fileUrl, useMediaReady, useMediaUrl } from "@/lib/api";
 import { fetchServerJobs, serverJobToLibraryEntry } from "@/lib/account";
 import { AccountMenu, PricingLink } from "@/components/auth/AccountMenu";
 import { deadlineOf, deadlineText, isSoon } from "./deadlines";
@@ -454,7 +454,7 @@ function LibraryCard({
         {!gone && mediaReady && mainOutputs.map((f) => (
           <a
             key={f}
-            href={mediaUrl(entry.jobId, "download", { format: f })}
+            href={fileUrl(entry.jobId, "download", remote?.downloadToken, { format: f })}
             download
             data-testid="library-download"
             className="rounded-full px-3.5 py-1.5 text-xs font-semibold transition-transform hover:scale-105"
@@ -501,7 +501,7 @@ function LibraryCard({
           {entry.hookClips.map((h) => (
             <a
               key={h.key}
-              href={mediaUrl(entry.jobId, "download", { format: h.key })}
+              href={fileUrl(entry.jobId, "download", remote?.downloadToken, { format: h.key })}
               download
               className="block rounded-xl p-3 transition-colors"
               style={{

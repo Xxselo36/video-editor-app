@@ -42,7 +42,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { TFn } from "@/i18n";
 import { track } from "@/lib/analytics";
-import { mediaUrl, useMediaReady } from "@/lib/api";
+import { fileUrl, useMediaReady } from "@/lib/api";
 import { formatPct } from "@/lib/percent";
 import type { JobStatus } from "@/features/jobs/types";
 import { FileFetch, RETRY_WAITS_MS, shareFile, shareMode, waitToRetry, type OnProgress, type PageVisibility } from "../share";
@@ -66,8 +66,8 @@ export function exportFiles(job: Pick<JobStatus, "downloads" | "outputs">): {
  *  (renders_ok, as /watch?v=): every export's link is its own, so no
  *  browser answers it with an earlier export's from its cache (the
  *  backend ignores it). */
-export function downloadHref(job: Pick<JobStatus, "id" | "renders_ok">, format: string): string {
-  return mediaUrl(job.id, "download", { format, name: "v2", v: job.renders_ok ?? 0 });
+export function downloadHref(job: Pick<JobStatus, "id" | "renders_ok" | "download_token">, format: string): string {
+  return fileUrl(job.id, "download", job.download_token, { format, name: "v2", v: job.renders_ok ?? 0 });
 }
 
 /** navigator.connection's hints (Chromium only). */
@@ -302,7 +302,7 @@ export function preparingLabel(t: TFn, lang: string, progress: number | null): s
 }
 
 export function useShareFile(
-  job: Pick<JobStatus, "id" | "renders_ok" | "download_names">,
+  job: Pick<JobStatus, "id" | "renders_ok" | "download_names" | "download_token">,
   file: ExportFile | undefined,
   { on, prefetch }: { on: boolean; prefetch: boolean },
 ): {
@@ -320,6 +320,7 @@ export function useShareFile(
   const format = file?.format ?? "primary";
   const bytes = file?.bytes ?? null;
   const name = job.download_names?.[format] ?? "video.mp4";
+  const href = downloadHref(job, format);
   // One fetch per export and format (a new export starts over).
   const key = `${jobId}:${gen}:${format}`;
   const usable = on && file !== undefined && shareMode(file.bytes) === "share";
@@ -371,7 +372,7 @@ export function useShareFile(
       return;
     }
     const ctrl = new AbortController();
-    const fetcher = new FileFetch(downloadHref({ id: jobId, renders_ok: gen }, format), name, bytes);
+    const fetcher = new FileFetch(href, name, bytes);
     const s = new ShareSession({
       load: (signal, onProgress) => fetcher.next(signal, onProgress),
       kept: () => fetcher.progress.loaded,
@@ -381,7 +382,7 @@ export function useShareFile(
     session.current = { key, s, ctrl };
     if (askedAt !== null) s.ask(askedAt);
     void s.start();
-  }, [live, go, askedAt, key, jobId, gen, format, name, bytes]);
+  }, [live, go, askedAt, key, href, name, bytes]);
 
   const share = () => {
     const at = performance.now();

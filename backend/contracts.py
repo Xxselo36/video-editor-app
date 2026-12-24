@@ -51,7 +51,7 @@ import secrets
 import time
 from typing import Any, Iterable
 
-from backend import accounts
+from backend import accounts, contract_math
 from backend.db import ts
 
 # ── the tables ───────────────────────────────────────────────────────
@@ -730,16 +730,32 @@ def contracts_ended(limit: int = 50) -> list[dict[str, Any]]:
                    args=(int(limit),))
 
 
-def last_undone(user_id: str) -> float | None:
-    """When this account last had a contract or a change to a bigger plan
+def last_undone(user_id: str, email_norm: str | None = None) -> float | None:
+    """When this person last had a contract or a change to a bigger plan
     undone after it had started (withdrawn, or paid back in full): the
-    pause before ordering again counts from here. An order that was never
-    paid and a smaller plan that hadn't begun don't count."""
-    ends = [c["ended_at"] for c in contracts_of(user_id)
+    pause before ordering again counts from here. The person: this account
+    and whichever ordered with its verified address (`email_norm`, its
+    matching key), also one that was deleted since. A withdrawal that came in
+    time and waits for the owner counts from the day it came. An order that
+    was never paid and a smaller plan that hadn't begun don't count."""
+    people = {user_id} | {o["user_id"] for o in (
+        orders_by_email(email_norm) if email_norm else ())}
+    ends = [c["ended_at"] for one in people for c in contracts_of(one)
             if c["ended_at"] and c["end_reason"] in UNDONE]
-    ends += [o["ended_at"] for o in orders_of(user_id)
-             if o["kind"] == "upgrade" and o["active_at"] and o["ended_at"]
-             and o["end_reason"] in UNDONE]
+    begun = {o["id"]: o for one in people for o in orders_of(one)
+             if o["kind"] != "downgrade" and o["active_at"]}
+    # (Also one withdrawn after its contract had ended with the account.)
+    ends += [o["ended_at"] for o in begun.values()
+             if o["ended_at"] and o["end_reason"] in UNDONE]
+    waiting = _select("declarations", {
+        "kind": "withdraw", "order_id": tuple(begun), "handled_at": None},
+        tail="AND needs IS NOT NULL") if begun else []
+    for d in waiting:
+        o = begun[d["order_id"]]
+        last_day = contract_math.last_withdraw_day(
+            o["ordered_at"], o["notice_at"], o["active_at"])
+        if contract_math.in_time(d["received_at"], last_day):
+            ends.append(d["received_at"])
     return max(ends, default=None)
 
 

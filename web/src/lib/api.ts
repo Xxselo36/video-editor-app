@@ -5,7 +5,8 @@
  * what they were before accounts existed.
  * Auth on: API calls carry `Authorization: Bearer <Clerk JWT>`; URLs the
  * browser loads by itself (<video>, <img>, download links) can't send
- * headers, so they carry the per-user media token from GET /me (?t=).
+ * headers, so they carry the per-user media token from GET /me (?t=),
+ * a project's files to take away the project's own token (fileUrl).
  */
 import { useState, useSyncExternalStore } from "react";
 import { AUTH_ENABLED, authHeader, cachedAuthToken, getAuthToken } from "@/lib/auth";
@@ -201,27 +202,57 @@ export function whenMediaReady(timeoutMs = 10_000): Promise<boolean> {
 // seconds), which the editor plays and cuts client-side (lib/editPlayback).
 // peaks: the audio envelope the v2 editor snaps text cuts to (UX10).
 // filmstrip: the v2 timeline's thumbnail sprite (UX7b).
-// captions.srt / .vtt: the export's caption files (UX11).
 export type MediaRoute =
   | "preview-video"
   | "proxy-video"
   | "watch"
-  | "download"
   | "thumbnail"
   | "poster"
   | "peaks"
-  | "filmstrip"
-  | "captions.srt"
-  | "captions.vtt";
+  | "filmstrip";
+
+/** What one takes away of a project: the finished video and its clips,
+ *  the export's caption files (UX11). Their addresses: fileUrl. */
+export type FileRoute = "download" | "captions.srt" | "captions.vtt";
+
+function jobUrl(
+  jobId: string,
+  route: MediaRoute | FileRoute,
+  query: Record<string, string | number>,
+  token: string | null,
+): string {
+  const parts = Object.entries(query).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`);
+  if (AUTH_ENABLED && token) parts.push(`t=${encodeURIComponent(token)}`);
+  return `${backendUrl()}/jobs/${jobId}/${route}${parts.length ? `?${parts.join("&")}` : ""}`;
+}
 
 export function mediaUrl(
   jobId: string,
   route: MediaRoute,
   query: Record<string, string | number> = {},
 ): string {
-  const parts = Object.entries(query).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`);
-  if (AUTH_ENABLED && mediaToken) parts.push(`t=${encodeURIComponent(mediaToken)}`);
-  return `${backendUrl()}/jobs/${jobId}/${route}${parts.length ? `?${parts.join("&")}` : ""}`;
+  return jobUrl(jobId, route, query, mediaToken);
+}
+
+/** The UTC day of a token ("<account>.<day>.<signature>"). */
+const dayOf = (token: string) => Number(token.split(".").at(-2));
+
+/**
+ * The address of a file to take away. People copy it, or open it in
+ * another browser: `own` is the project's download_token (GET /jobs/{id}
+ * and the rows), which opens this project's files and nothing else. Good
+ * on its day and the next, like the media token, which stands in for one
+ * that is older (GET /me renews it, also on a page left open for days) or
+ * missing (a server from before it).
+ */
+export function fileUrl(
+  jobId: string,
+  route: FileRoute,
+  own: string | null | undefined,
+  query: Record<string, string | number> = {},
+): string {
+  const over = own && mediaToken && dayOf(own) < dayOf(mediaToken) - 1;
+  return jobUrl(jobId, route, query, own && !over ? own : mediaToken);
 }
 
 /**

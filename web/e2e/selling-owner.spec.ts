@@ -892,7 +892,7 @@ test.describe("at a user's row", () => {
     const asked = page.getByTestId("admin-delete-question");
     await expect(asked.getByRole("heading")).toHaveText(`${LENAS()} ganz löschen?`);
     await expect(asked).toContainText("Das Abo endet sofort, zurück geht nichts von selbst.");
-    await expect(asked).toContainText("Damit ist auch die Anmeldung weg, und die Adresse steht nicht mehr auf der Beta-Liste.");
+    await expect(asked).toContainText("Damit ist auch die Anmeldung weg, und die Adresse steht nicht mehr auf der Beta-Liste, außer ein anderes Konto nutzt sie auch.");
     await expect(asked.getByRole("button", { name: "Abbrechen" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(asked).toHaveCount(0);

@@ -371,7 +371,8 @@ CLERK_SECRET_KEY         = sk_live_… — die E-Mail-Adresse der User (Clerk
                            Damit löscht auch „Konto löschen“ im Dashboard
                            das Konto bei Clerk.
 CLEO_MEDIA_SECRET        = empfohlen: langer Zufallswert (openssl rand -hex 32)
-                           für die ?t=-Tokens der Video-/Bild-URLs. Ohne:
+                           für die ?t=-Tokens der Video-, Bild- und
+                           Download-Adressen. Ohne:
                            wird einmal erzeugt und in der DB gespeichert.
 CLEO_ADMIN_TOKEN         = wie bisher; mit AUTH an zusätzlich der
                            Service-Zugang (Header X-Admin-Token: sieht alle
@@ -938,7 +939,7 @@ Stunden.
 | `CLEO_OPERATOR_NAME`, `CLEO_OPERATOR_STREET`, `CLEO_OPERATOR_CITY`, `CLEO_OPERATOR_PHONE`, `CLEO_OPERATOR_EMAIL` | dein Name, Straße und Hausnummer, PLZ und Ort, Telefon, Support-Adresse. Sie stehen auf der Bestellseite, in den AGB, in der Widerrufsbelehrung und in jeder Mail. **Genau gleich ins Impressum** (`web/src/lib/legal.ts`) | Platzhalter in [Klammern]; mit einem Live-Schlüssel kein Verkauf (Grund `operator`) |
 | `CLEO_OPERATOR_HOURS` | wann jemand ans Telefon geht | „Mo bis Fr 10 bis 12 Uhr“ |
 | `CLEO_SALE_PAUSED` | `1` = keine neuen Bestellungen und Wechsel, egal was der Schalter im Dashboard sagt. Kündigen, Widerrufen, Mails und Erstattungen laufen weiter | der Schalter im Dashboard gilt |
-| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet. Am Tag, den die Seite nennt, geht es wieder | `0` = keine Pause |
+| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet. Am Tag, den die Seite nennt, geht es wieder. Die Pause gilt für die Person: auch mit einem anderen Konto derselben E-Mail-Adresse (bei Gmail egal, mit welchen Punkten oder welchem `+…`) und auch, wenn das Konto von damals gelöscht ist. Steht der Widerruf noch auf deiner Vertragsliste, zählt sie ab dem Tag, an dem er kam; gibst du nichts zurück, gibt es keine | `0` = keine Pause |
 | `CLEO_CHECKOUT_TERMS_BOX` | `0` = das Häkchen über Stripes Knopf weglassen. Mit Häkchen braucht Stripe den AGB-Link in den öffentlichen Angaben | Häkchen an |
 | `CLEO_CONTRACT_NOTICE_TO` | wohin die Nachricht geht, wenn auf der Vertragsliste etwas Neues steht | erste Adresse aus `CLEO_OWNER_EMAILS` |
 | `CLEO_GUARD_DAY_FACTOR_PAID` | Kostenbremse je Tag für Konten mit Tarif (US-Dollar je Tarifminute sind 0,10 mal dieser Wert) | `1.1` |
@@ -2326,6 +2327,12 @@ neue Datei. Die Web-App hängt außerdem die Export-Generation an (`v=`,
 `renders_ok`, wie bei `/watch`), der Server ignoriert sie.
 `?as=url` antwortet statt der Datei mit `{"url", "name"}` (für
 „Video sichern“, siehe CORS in 10.2).
+Mit Konten trägt eine Download-Adresse das `download_token` ihres Projekts
+(`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und `GET /jobs/status`).
+Es öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
+Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC). Player
+und Bilder nehmen weiter das `media_token` des Kontos aus `GET /me`.
+Download-Adressen mit ihm gehen, bis es abläuft.
 Code: `backend/exports.py` (Regeln), `backend/main.py` (`POST
 /jobs/{id}/reopen`, `POST /jobs/{id}/render`, `_run_spec`),
 `web/src/features/editor/export/`, `web/src/features/project/DoneView.tsx`.

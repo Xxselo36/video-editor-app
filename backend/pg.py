@@ -1486,6 +1486,18 @@ class PgJobStore:
             row = conn.execute(sql, args).fetchone()
         return float(row[0] or 0.0)
 
+    def spend_move(self, owner_id: str, to: str | None) -> int:
+        with self._db.connection() as conn:
+            return conn.execute(
+                "UPDATE spend SET owner_id = %s, job_id = NULL WHERE "
+                "owner_id = %s", (_text(to), _text(owner_id))).rowcount
+
+    def spend_unname(self, prefix: str, before: float) -> int:
+        with self._db.connection() as conn:
+            return conn.execute(
+                "UPDATE spend SET owner_id = NULL WHERE owner_id LIKE %s "
+                "AND at < %s", (prefix + "%", _dt(before))).rowcount
+
     def _truncate_spend_for_tests(self) -> None:
         with self._db.connection() as conn:
             conn.execute("TRUNCATE spend")

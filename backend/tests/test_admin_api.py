@@ -1554,7 +1554,9 @@ def test_a_sign_in_while_the_bulk_read_runs_is_seen_at_once(monkeypatch,
     assert admin_api.overview(time.time())["unavailable"] == []
     monkeypatch.setattr(admin_api, "switches", real)
     assert access.key_accounts(key) == ("user_a", "user_b")
-    assert access.budget_scope("user_a").accounts == ("user_a", "user_b")
+    assert access.budget_scope("user_a").accounts == (
+        "user_a", accounts.stand_in(accounts.beta_get(key)["grant_id"]),
+        "user_b")
     assert access.owner_ids() == {OWNER, "user_owner2"}
     _spend("user_b", 22.5, time.time() - 600, stage="render")
     with pytest.raises(guard_mod.UsageLimit) as refused:

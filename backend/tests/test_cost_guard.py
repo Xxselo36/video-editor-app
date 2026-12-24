@@ -870,8 +870,9 @@ def test_accounts_of_the_address_share_it_before_drawing_on_the_grant(
     for uid, addr in ALIASES.items():
         status, code, _ = _answer(_presign(client, _as(uid, addr)))
         assert (status, code) == (429, "usage_limit"), uid
+    left = accounts.stand_in(accounts.beta_get(APPROVED)["grant_id"])
     assert sorted(access.budget_scope("user_alias2").accounts) == sorted(
-        ALIASES)
+        [*ALIASES, left])
     # an account whose verified address changed away from the key is
     # out of it (until it drew on the grant: then it stays in)
     accounts.set_identity("user_dots", "elsewhere@example.com", True)
