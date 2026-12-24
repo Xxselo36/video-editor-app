@@ -40,7 +40,8 @@ vi.mock("@/i18n", () => ({ useLang: () => "en", useT: () => (key: string) => key
 const account = vi.hoisted(() => ({ adoptLegacyLocalData: vi.fn(), clearMe: vi.fn(), refreshMe: vi.fn() }));
 vi.mock("@/lib/account", () => account);
 
-const reload = vi.fn();
+/** The page loads anew. */
+const load = vi.fn();
 const ME = { loaded: true, signedIn: true, userId: "first", email: "first@example.com" };
 const NOBODY = { loaded: true, signedIn: false, userId: null, email: null };
 
@@ -71,7 +72,7 @@ beforeEach(() => {
   react.refs = [];
   Object.assign(clerk, between);
   vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk_test_ZXhhbXBsZS5jb20k");
-  vi.stubGlobal("window", Object.assign(new EventTarget(), { location: { reload, href: "https://app.test/app" } }));
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { location: { replace: load, href: "https://app.test/app" } }));
   vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
   vi.stubGlobal("setInterval", vi.fn());
 });
@@ -91,7 +92,7 @@ describe("ClerkShell", () => {
     become(between);
     expect(become(signedIn("first"))).toEqual(ME);
     expect(await auth.getAuthToken()).toBe("the token of first");
-    expect(reload).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
   });
 
   it("somebody else signs in after them: the page loads anew, and nothing here hears of it", async () => {
@@ -101,7 +102,7 @@ describe("ClerkShell", () => {
     become(between);
     vi.clearAllMocks();
     expect(become(signedIn("next"))).toEqual({ ...NOBODY, loaded: false });
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(1);
     expect(account.refreshMe).not.toHaveBeenCalled();
     expect(account.adoptLegacyLocalData).not.toHaveBeenCalled();
     expect(auth.getAuthState().signedIn).toBe(false);
@@ -112,7 +113,7 @@ describe("ClerkShell", () => {
     become(signedIn("first"));
     vi.clearAllMocks();
     expect(become(signedIn("next"))).toEqual(ME);
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(1);
     expect(account.refreshMe).not.toHaveBeenCalled();
     expect(await auth.getAuthToken()).toBeNull();
   });

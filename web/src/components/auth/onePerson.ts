@@ -20,6 +20,8 @@ export function isTheirPage(userId: string): boolean {
   over = true;
   registerTokenGetter(null);
   unload.asks = false;
-  window.location.reload();
+  // Not reload(): the second one in a tab crashes WebKit 26.0. (With its "#…"
+  // the address would only be scrolled to.)
+  window.location.replace(window.location.href.split("#")[0]);
   return false;
 }
