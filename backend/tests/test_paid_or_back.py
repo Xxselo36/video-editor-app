@@ -848,6 +848,28 @@ def test_so_does_a_change_that_never_started(lena, hangs):  # noqa: F811
     assert lena.money() == (2999 + order["due"], order["due"])
 
 
+def test_a_contract_that_came_back(lena):  # noqa: F811
+    """The owner's row says that the plan runs. It goes with the plan, and
+    there is none about a mail that comes back later."""
+    lena.buy()
+    lena.mail.became("bounced")
+    lena.loops(6)
+    assert needs(lena) == ["mail_failed"]
+    goes(lena)
+    assert contracts.mail_for("contract", order_id=order_of(lena)["id"])[
+        "state"] == "returned"
+
+
+def test_a_contract_that_comes_back_afterwards(lena):  # noqa: F811
+    lena.buy()
+    lena.mail.became("bounced")
+    goes(lena)
+    lena.loops(6)
+    assert contracts.mail_for("contract", order_id=order_of(lena)["id"])[
+        "state"] == "returned"
+    assert lena.cases() == []
+
+
 # ── nobody who has paid is told that they haven't ────────────────────
 
 

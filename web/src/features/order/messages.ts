@@ -67,7 +67,7 @@ export const en = {
   "back.title": "Your plan couldn't start",
   "back.text": "The email with your contract didn't get out. So the contract has ended, and you get {amount} back.",
   "back.change": "The email with your contract didn't get out. Your {plan} plan goes on, and you get {amount} back.",
-  "back.after": "Depending on your bank that takes one to two weeks. Before you try again, check your email address: {email}",
+  "back.after": "Depending on your bank, you will see the money in about five to ten business days. Before you try again, check your email address: {email}",
   "approve.title": "Your change is waiting for the payment",
   "approve.text":
     "{amount} is due today for {plan}; usually only your bank's approval is missing. If that doesn't happen by {until}, your plan stays {old} and you owe nothing for the change.",
@@ -139,7 +139,7 @@ export const de: OrderMessages = {
   "back.title": "Dein Tarif konnte nicht starten",
   "back.text": "Die E-Mail mit deinem Vertrag ging nicht raus. Deshalb ist der Vertrag beendet, und du bekommst {amount} zurück.",
   "back.change": "Die E-Mail mit deinem Vertrag ging nicht raus. Dein Tarif {plan} läuft weiter, und du bekommst {amount} zurück.",
-  "back.after": "Das dauert je nach Bank ein bis zwei Wochen. Bevor du es noch einmal versuchst, prüf deine E-Mail-Adresse: {email}",
+  "back.after": "Je nach Bank siehst du das Geld in etwa fünf bis zehn Werktagen. Bevor du es noch einmal versuchst, prüf deine E-Mail-Adresse: {email}",
   "approve.title": "Dein Wechsel wartet auf die Zahlung",
   "approve.text":
     "Für {plan} sind heute {amount} fällig, meist fehlt nur die Freigabe deiner Bank. Passiert das bis {until} nicht, bleibt dein Tarif {old} und du schuldest für den Wechsel nichts.",

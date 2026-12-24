@@ -664,7 +664,9 @@ def end_tx(conn: Any, sub_id: str, *, at: float, reason: str
         for a plan they never had. Known to us ("paid") → NEVER_STARTED,
         not yet ("open") → it looks first;
       * the loop sees to it that nobody can pay its last invoice any more
-        (orders.nothing_to_pay): it looks at the founding order.
+        (orders.nothing_to_pay): it looks at the founding order;
+      * what the owner's list says of its mails is off it: nobody needs that
+        contract any more.
 
     None when the contract was over already: the first reason stays."""
     _sub_lock(conn, sub_id)
@@ -674,6 +676,7 @@ def end_tx(conn: Any, sub_id: str, *, at: float, reason: str
         return None
     undone = reason in UNDONE
     for order in _select("orders", {"subscription_id": sub_id}, conn=conn):
+        mails_settled(order["id"], conn)
         state = order["state"]
         if state == "closed" or (state == "done" and not undone):
             continue

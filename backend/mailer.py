@@ -507,13 +507,16 @@ def _follow(now: float, until: float) -> None:
 def _came_back(mail: dict[str, Any], event: str) -> None:
     """The customer hasn't got the contract; or called it spam, and won't
     get our next mails. What was paid for goes on; the owner has to reach
-    them another way."""
+    them another way. (Not once the contract is over: contracts.end_tx.)"""
     def _do(conn: Any) -> bool:
         if contracts.mail_move(mail["id"], "accepted", "returned", conn=conn,
                                next_at=None, last_error=event) is None:
             return False
         order = contracts.order_get(mail["order_id"], conn)
+        contract = contracts.contract_get(
+            (order or {}).get("subscription_id"), conn)
         return (order is not None and order["state"] != "closed"
+                and (contract is None or contract["ended_at"] is None)
                 and order["test_mode"] == accounts.test_mode()
                 and contracts.case_add(
                     "mail_failed", key=f"{mail['id']}:{mail['tries']}",

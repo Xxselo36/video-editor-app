@@ -524,6 +524,41 @@ def test_sent_again_to_the_same_address(shop, clock, contract_mail,
     assert again["id"] != case["id"]
 
 
+def test_sent_again_to_an_account_that_is_gone(shop, clock, contract_mail,
+                                               fake_clerk):
+    """Its own address then; and to look for a newer one doesn't make the
+    account anew."""
+    fake_clerk.set("user_a", "lena.new@example.com")
+    shop.mail.became("bounced")
+    rounds(clock, 10)
+    accounts.delete_user("user_a")
+    assert mailer.retry(contract_mail) == "accepted"
+    assert [m.to for m in shop.mail.sent] == ["lena@example.com"] * 2
+    assert accounts.get_user("user_a") is None
+
+
+def test_a_contract_nobody_takes_goes_to_the_new_address_too(
+        shop, unlocked, fake_clerk):
+    """It is tried every hour, to an address that is wrong: put right, one
+    press sends it there."""
+    accounts.ensure_user("user_a", "lena@example.com")
+    order = open_order()
+    mail = queue("contract", key="c", order_id=order["id"], user_id="user_a")
+    shop.mail.refuse = (422, "validation_error")
+    assert mailer.deliver(mail["id"]) == "queued"
+    fake_clerk.set("user_a", "lena.new@example.com")
+    shop.mail.refuse = None
+    assert mailer.retry(mail["id"]) == "accepted"
+    assert [m.to for m in shop.mail.sent] == ["lena.new@example.com"]
+    # A receipt is for the address that was typed, whoever's it is.
+    receipt = queue("cancellation", key="r", user_id="user_a")
+    shop.mail.refuse = (422, "validation_error")
+    assert mailer.deliver(receipt["id"]) == "failed"
+    shop.mail.refuse = None
+    assert mailer.retry(receipt["id"]) == "accepted"
+    assert shop.mail.last().to == "lena@example.com"
+
+
 def test_sent_again_without_clerk_or_a_key_that_may(shop, clock,
                                                     contract_mail):
     """Then as well as it goes: to the address there is."""

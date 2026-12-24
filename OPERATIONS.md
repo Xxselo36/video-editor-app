@@ -517,8 +517,9 @@ nicht mehr hinein. Unter der Anmeldung steht darum unsere Adresse.
    alte entfernen, sonst kommt damit hinein, wer das Postfach später hat.
    Das Konto bleibt dasselbe, mit allen Videos und dem Vertrag.
 4. **In der Beta:** die neue Adresse freischalten, die alte entfernen.
-5. **Mit Tarif:** Steht unter „Verträge“ noch „Eine E-Mail kam zurück“,
-   dort „Noch einmal senden“. Die Mail geht jetzt an die neue Adresse.
+5. **Mit Tarif:** Steht unter „Verträge“ noch „Eine E-Mail kam zurück“
+   oder „Eine E-Mail ging nicht raus“, dort „Noch einmal senden“. Der
+   Vertrag geht jetzt an die neue Adresse.
 
 Will die Person nur kündigen oder widerrufen, braucht sie dafür keine
 Anmeldung: `/cancel` und `/withdraw` gehen mit Name und alter Adresse,
@@ -761,11 +762,11 @@ den nächsten. „Export zurückgeben“ braucht den Link zum Video: Die Person
 schickt ihn dir aus der Adresszeile.
 
 **Ein Konto löschen, zu dem ein Tarif gehört** (wie es geht, steht oben unter
-„Ein Konto löschen“): Der Tarif endet sofort, zurück geht dabei nur, was
-bezahlt war und noch nicht angefangen hatte, und die Person bekommt eine Mail
-darüber. Will sie widerrufen und Geld zurück, trag das
-zuerst ein („Brief oder E-Mail eintragen“) und lösch danach. Widerruft jemand
-noch in seinen 14 Tagen, der selbst gelöscht hat, kommt das als „Widerruf ohne
+„Ein Konto löschen“): Der Tarif endet sofort. Zurück geht dabei nichts, außer
+er ist bezahlt und noch gar nicht gestartet: dann alles, von selbst. Die Person
+bekommt eine Mail darüber. Will sie widerrufen und Geld zurück, trag das zuerst
+ein („Brief oder E-Mail eintragen“) und lösch danach. Widerruft jemand noch in
+seinen 14 Tagen, der selbst gelöscht hat, kommt das als „Widerruf ohne
 Anmeldung“ auf die Liste. Bestellungen, Verträge und Mails bleiben als Nachweis.
 
 **Notweg, wenn das Dashboard nicht geht** (`$A` = `https://api.cleocuts.com`):
