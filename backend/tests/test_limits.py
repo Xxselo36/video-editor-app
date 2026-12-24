@@ -9,7 +9,7 @@ import importlib.util
 import json
 import logging
 import threading
-import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -117,6 +117,10 @@ def test_a_visitor_is_the_network_of_his_address():
 
 @pytest.fixture
 def ceiling(monkeypatch):
+    """The ceiling at 5 a minute, or ceiling(n). Its clock stands still."""
+    monkeypatch.setattr(limits, "time",
+                        SimpleNamespace(monotonic=lambda: 1000.0))
+
     def _set(n):
         monkeypatch.setenv("CLEO_MAX_REQUESTS_PER_MIN", str(n))
     _set(5)
@@ -131,7 +135,7 @@ def test_one_address_can_only_ask_so_often(client, ceiling):
         "198.51.100.7", Origin="http://localhost:3000"))
     assert (r.status_code, r.json()["code"], r.json()["detail"]) == (
         429, "too_many_requests", "too_many_requests")
-    assert 1 <= int(r.headers["Retry-After"]) <= 12
+    assert int(r.headers["Retry-After"]) == 12
     # The page can read it, and it is an answer like every other.
     assert r.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert r.headers["x-content-type-options"] == "nosniff"
@@ -210,7 +214,7 @@ def test_a_big_body_counts_more(client, ceiling):
         return sum(code != 429 for code in codes)
     big = b" " * (640 * 1024) + b"{}"
     assert let_through("198.51.100.7", content=big) == 2    # each as eleven
-    assert 20 <= let_through("198.51.100.8", json={}) <= 22
+    assert let_through("198.51.100.8", json={}) == 20
 
 
 def test_nobody_is_counted_who_cannot_be_told_apart(client, ceiling):
@@ -359,16 +363,14 @@ def test_one_check_at_a_time_however_many_ask(client, monkeypatch):
         calls.append(1)
         gate.wait(5)
     monkeypatch.setattr(store, "ping", ping)
-    got = []
-    threads = [threading.Thread(target=lambda: got.append(
-        client.get("/ready").status_code)) for _ in range(8)]
-    for t in threads:
-        t.start()
-    time.sleep(0.5)
-    gate.set()
-    for t in threads:
-        t.join(10)
-    assert got == [200] * 8 and len(calls) == 1
+
+    async def crowd():
+        asks = [asyncio.create_task(M.ready()) for _ in range(8)]
+        await asyncio.sleep(0.2)
+        gate.set()
+        return await asyncio.gather(*asks)
+    assert asyncio.run(crowd()) == [{"status": "ready"}] * 8
+    assert len(calls) == 1
     assert client.get("/ready").status_code == 200 and len(calls) == 2
 
 
