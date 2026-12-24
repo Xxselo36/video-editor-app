@@ -584,6 +584,17 @@ def test_feedback_survey(client):
 # ── the v2 editor's payload shape (doc words → units) ───────────────
 
 
+def test_words_without_a_length_are_one_unit():
+    """However many: a unit of 0.05 s or less joins the next one, the last
+    the one before it."""
+    def at(t, n, d=0.0):
+        return [{"text": "word", "start": t, "end": t + d}] * n
+    units = exports.doc_units([*at(0, 1, 0.3), *at(1, 40_000), *at(1, 1, 0.2),
+                               *at(1.3, 1, 0.3), *at(1.6, 2)])
+    assert [(u["start"], u["end"], len(u["text"].split())) for u in units] == [
+        (0, 0.3, 1), (1, 1.2, 40_001), (1.3, 1.6, 3)]
+
+
 def test_doc_units_match_the_shared_vectors():
     """exports.doc_units is the twin of doc.ts captionUnits: the same
     units for the unedited doc as testdata/caption_units_vectors.json

@@ -463,6 +463,11 @@ def cut_by(removed: Iterable[Any] | None) -> Callable[[dict], bool] | None:
     return cut
 
 
+def _lasts(words: list[dict]) -> bool:
+    """Is a unit of these words on for longer than MIN_UNIT_S?"""
+    return float(words[-1]["end"]) - float(words[0]["start"]) > MIN_UNIT_S
+
+
 def doc_units(words: Iterable[dict] | None,
               removed: list[tuple[float, float]] | None = None) -> list[dict]:
     """The caption units the v2 editor sends for an unedited doc — the
@@ -516,18 +521,16 @@ def doc_units(words: Iterable[dict] | None,
             else:
                 groups.append([sw[i]])
                 i += 1
-        k = 0
-        while k < len(groups) and len(groups) > 1:
-            g = groups[k]
-            if float(g[-1]["end"]) - float(g[0]["start"]) > MIN_UNIT_S:
-                k += 1
-                continue
-            if k + 1 < len(groups):
-                groups[k:k + 2] = [g + groups[k + 1]]
-            else:
-                groups[k - 1:k + 1] = [groups[k - 1] + g]
-                k -= 1
+        units: list[list[dict]] = []
         for g in groups:
+            if not units or _lasts(units[-1]):
+                units.append(g)
+            else:
+                units[-1].extend(g)
+        while len(units) > 1 and not _lasts(units[-1]):
+            short = units.pop()
+            units[-1].extend(short)
+        for g in units:
             out.append({"start": g[0]["start"], "end": g[-1]["end"],
                         "text": " ".join(str(w.get("text") or "").strip() for w in g),
                         "original_start": g[0]["start"],

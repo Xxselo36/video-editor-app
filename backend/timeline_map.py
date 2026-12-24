@@ -19,15 +19,20 @@ words into OUTPUT-time words for the caption engine:
 Clips are dicts {start, end, speed?} or (start, end) pairs (job.segments);
 words are dicts {id, text, start, end, hidden?, breakBefore?} (EditDoc
 words). Plain floats throughout, the same operations in the same order as
-the TypeScript, so both sides agree to the last bit on the vectors.
+the TypeScript, so both sides agree to the last bit on the vectors (numpy
+where there are many runs: a video has thousands of words and of cuts, and
+the server maps them while others wait).
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 EPS = 1e-3
 OFFSET_LIMIT_MS = 300.0
+# From so many runs on, a word is held against all of them at once.
+_MANY_RUNS = 40
 
 
 @dataclass
@@ -46,6 +51,9 @@ class _Run:
     src_end: float = 0.0
     out_start: float = 0.0
     out_end: float = 0.0
+    # where each clip ends in the source (ascending), with the slack of
+    # _map_in_run
+    ends: list[float] = field(default_factory=list)
 
 
 def _clip(c: Any) -> tuple[float, float, Any]:
@@ -78,15 +86,44 @@ def _runs(placed: list[_Placed]) -> list[_Run]:
             last.out_end = c.out_end
         else:
             runs.append(_Run([c], c.start, c.end, c.out_start, c.out_end))
+        runs[-1].ends.append(c.end + 1e-9)
     return runs
 
 
 def _map_in_run(run: _Run, t: float) -> float:
     x = min(run.src_end, max(run.src_start, t))
-    for c in run.clips:
-        if x <= c.end + 1e-9:
-            return c.out_start + (max(x, c.start) - c.start) / c.speed
+    i = bisect_left(run.ends, x)
+    if i < len(run.clips):
+        c = run.clips[i]
+        return c.out_start + (max(x, c.start) - c.start) / c.speed
     return run.clips[-1].out_end
+
+
+def _holder(runs: list[_Run]) -> Callable[[float, float], int]:
+    """(s, e) -> the index of the run that holds most of a word from s to
+    e (of several, the first), -1 for none."""
+    if len(runs) < _MANY_RUNS:
+        def look(s: float, e: float) -> int:
+            best, best_score = -1, 0.0
+            for i, r in enumerate(runs):
+                overlap = min(e, r.src_end) - max(s, r.src_start)
+                score = overlap if overlap > 0 else (
+                    1e-9 if r.src_start <= s < r.src_end else 0.0)
+                if score > best_score:
+                    best, best_score = i, score
+            return best
+        return look
+    import numpy as np
+    starts = np.array([r.src_start for r in runs])
+    ends = np.array([r.src_end for r in runs])
+
+    def look_up(s: float, e: float) -> int:
+        overlap = np.minimum(e, ends) - np.maximum(s, starts)
+        score = np.where(overlap > 0, overlap, np.where(
+            (starts <= s) & (s < ends), 1e-9, 0.0))
+        best = int(score.argmax())
+        return best if score[best] > 0 else -1
+    return look_up
 
 
 def output_duration(clips: Iterable[Any]) -> float:
@@ -125,18 +162,13 @@ def map_to_output(clips: Iterable[Any], words: Iterable[dict],
     shift = max(-OFFSET_LIMIT_MS, min(OFFSET_LIMIT_MS,
                                       float(offset_ms or 0.0))) / 1000
     per_run: list[list[tuple[dict, int]]] = [[] for _ in runs]
+    holder = _holder(runs)
     for order, w in enumerate(words):
         if (w.get("hidden") and not include_hidden) or not str(w.get("text") or "").strip():
             continue
         s = min(float(w["start"]), float(w["end"]))
         e = max(float(w["start"]), float(w["end"]))
-        best, best_score = -1, 0.0
-        for i, r in enumerate(runs):
-            overlap = min(e, r.src_end) - max(s, r.src_start)
-            score = overlap if overlap > 0 else (
-                1e-9 if r.src_start <= s < r.src_end else 0.0)
-            if score > best_score:
-                best, best_score = i, score
+        best = holder(s, e)
         if best >= 0:
             per_run[best].append((w, order))
     out: list[dict[str, Any]] = []

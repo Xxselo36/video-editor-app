@@ -110,6 +110,9 @@ AUDIO_BITRATE = "256k"
 SEEK_PREROLL_S = 0.2
 # Matching a payload unit to the doc's words (source seconds).
 _SPAN_EPS = 0.002
+# How many of the doc's words may start within a unit besides its own (one
+# that runs over its end). A unit over more of them is an edited one.
+_OTHER_WORDS = 50
 
 
 class CaptionLayerError(RuntimeError):
@@ -342,8 +345,9 @@ def source_words(subtitles: Iterable[dict] | None,
         if not tokens:
             continue
         i = bisect_left(starts, s - _SPAN_EPS)
+        last = min(len(words), i + len(tokens) + _OTHER_WORDS)
         inside = []
-        while i < len(words) and starts[i] <= e + _SPAN_EPS:
+        while i < last and starts[i] <= e + _SPAN_EPS:
             if float(words[i]["end"]) <= e + _SPAN_EPS:
                 inside.append(words[i])
             i += 1

@@ -254,6 +254,22 @@ def test_source_words_from_units_and_doc():
     assert C.source_words([], DOC_WORDS) == []
 
 
+def test_units_over_many_words_are_edited_ones():
+    """A unit takes the doc's words in its span when they are its tokens;
+    one that lies over many more has text of its own, and isn't held
+    against all of them."""
+    words = [{"id": f"w{i}", "text": "word", "start": i * 0.1, "end": i * 0.1 + 0.09}
+             for i in range(10_000)]
+    whole = {"start": 0.0, "end": 90.0, "text": " ".join(["word"] * 900)}
+    assert [w["id"] for w in C.source_words([whole], words)] == [
+        f"w{i}" for i in range(900)]
+    over = [{"start": i / 1000, "end": 999.0, "text": "all of it"} for i in range(3000)]
+    began = time.process_time()
+    out = C.source_words(over, words)
+    assert time.process_time() - began < 4
+    assert len(out) == 9000 and {w["text"] for w in out} == {"all", "of", "it"}
+
+
 def test_ux8_payload_maps_onto_the_doc_words_with_forced_breaks():
     """The v2 editor's payload (UX8 captionSource → phrasesToUnits, made
     by the web code: testdata/captions/ux8_payload.json): glued units,
