@@ -721,7 +721,9 @@ test.describe("the closed beta on the pages around the app", () => {
         "how many minutes of video you upload each month, how often you export a video",
         // What the button does, and where it is (account-delete.spec.ts).
         "You can delete your account yourself at any time: in the settings, under “Your data”.",
-        "We then delete without delay your sign-in, all projects and videos, your remembered settings, the counted minutes of video and your entry on the beta list.",
+        "We then delete without delay your sign-in, all projects and videos, your remembered settings, the counted minutes of video and your entry on the beta list (more on that below).",
+        "Once you delete your account, the costs no longer say whose they are.",
+        "If another account has been using the same entry since, for example with your Gmail address spelled another way, it therefore stays when you delete yours.",
         "loads that check (Turnstile) from Cloudflare"],
     ],
     [
@@ -737,7 +739,9 @@ test.describe("the closed beta on the pages around the app", () => {
         "Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet, du dein Konto löschst oder dich streichen lässt.",
         "wie viele Videominuten du je Monat hochlädst, wie oft du ein Video exportierst",
         "Dein Konto kannst du jederzeit selbst löschen: in den Einstellungen unter „Deine Daten“.",
-        "Dann löschen wir umgehend deine Anmeldung, alle Projekte und Videos, deine gemerkten Einstellungen, die gezählten Videominuten und deinen Eintrag auf der Beta-Liste.",
+        "Dann löschen wir umgehend deine Anmeldung, alle Projekte und Videos, deine gemerkten Einstellungen, die gezählten Videominuten und deinen Eintrag auf der Beta-Liste (dazu unten mehr).",
+        "Löschst du dein Konto, steht bei den Kosten nicht mehr, von wem sie sind.",
+        "Nutzt inzwischen ein anderes Konto denselben Eintrag, etwa mit deiner Gmail-Adresse in anderer Schreibweise, bleibt er deshalb stehen, wenn du deines löschst.",
         "lädt diese Prüfung (Turnstile) von Cloudflare"],
     ],
   ] as const) {
