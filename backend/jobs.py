@@ -2205,10 +2205,10 @@ class SqliteTaskStore:
 
     def modal_orphans(self, now: float, settled_since: float
                       ) -> list[taskq.Task]:
-        """Ingest tasks with a stored Modal call nobody waits for: the
-        lease ran out, or settled (not succeeded) after settled_since."""
+        """Tasks with a stored Modal call nobody waits for: the lease ran
+        out, or settled (not succeeded) after settled_since."""
         return self._tasks(
-            f"SELECT {_TASK_COLS} FROM tasks WHERE kind = 'ingest' AND "
+            f"SELECT {_TASK_COLS} FROM tasks WHERE "
             "modal_call_id LIKE 'fc-%' AND ((state IN ('dispatching', "
             "'running') AND locked_until < ?) OR (state IN ('failed', "
             "'dead', 'cancelled') AND coalesce(finished_at, updated_at) > "

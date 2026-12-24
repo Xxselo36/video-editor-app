@@ -1547,6 +1547,10 @@ def _render(ctx: Attempt) -> dict[str, Any]:
                         and _accepts(render_fn, "on_started")):
                     # It was away, and this one finds out if it is back.
                     extra["on_started"] = lambda: ctx.served("modal")
+                if _accepts(render_fn, "on_spawned"):
+                    # So that a process after this one can stop the call.
+                    extra["on_spawned"] = lambda call_id: ctx.ts.mark_spawned(
+                        t.id, t.attempts, call_id)
                 # A timeline the render can't read fails here: before the
                 # LLM calls (the post text, the hook moments) are paid.
                 pipeline._prepare_render(job.segments, job.settings,

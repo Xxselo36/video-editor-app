@@ -1395,7 +1395,7 @@ def _delete_job(job, late: bool = False,
     it is by then (store.delete). False: it stays, nothing was deleted."""
     entries = _media_of(job)
     where = None  # every store (media.gc_stores)
-    remote = _stop_remote_analysis(job.id)
+    remote = _stop_modal_calls(job.id)
     if not store.delete(job.id, gc=entries, gc_store=where, check=check):
         return False
     if job.id and job.id not in _WORK_ROOT_RESERVED and "/" not in job.id:
@@ -1430,9 +1430,9 @@ def _late_write_gc_delay_s() -> float:
     return max(_ingest_gc_delay_s(), _render_gc_delay_s())
 
 
-def _stop_remote_analysis(job_id: str) -> bool:
-    """Before a job's tasks go with its row: their Modal analyses
-    (CLEO_EXECUTOR_INGEST=modal) cancelled and fenced
+def _stop_modal_calls(job_id: str) -> bool:
+    """Before a job's tasks go with its row: their calls on Modal, an
+    analysis (CLEO_EXECUTOR_INGEST=modal) or an export, are stopped
     (executor_modal.stop_job). True if one was."""
     if not taskq.enabled():
         return False
@@ -1440,7 +1440,7 @@ def _stop_remote_analysis(job_id: str) -> bool:
         from backend import executor_modal
         return executor_modal.stop_job(_tasks(), job_id)
     except Exception as e:
-        print(f"[job {job_id}] stopping its Modal analysis failed: {e}",
+        print(f"[job {job_id}] stopping its Modal calls failed: {e}",
               flush=True)
         return False
 
@@ -7864,16 +7864,14 @@ def post_preview(job_id: str, user: User | None = Depends(current_user)):
         raise HTTPException(409, f"job not in review state (status={job.status})")
     if not job.has_mezz():
         raise HTTPException(410, "normalized video no longer on disk")
-    fields = _preview_fields(job)
-    if fields["preview_status"] == "failed":
+    if _preview_fields(job)["preview_status"] == "failed":
         # a retry: the failure no longer stops a build
         store.update(job_id, preview_error=None)
         job = store.get(job_id)
         if job is None:
             raise HTTPException(404, "job not found")
-        fields = _preview_fields(job)
-    if _build_stored_preview(job):
-        fields = _BUILDING
+    fields = (_BUILDING if _build_stored_preview(job)
+              else _preview_fields(job))
     d = job.to_dict()
     return {"preview_version": d["preview_version"],
             "preview_segments": d["preview_segments"], **fields}

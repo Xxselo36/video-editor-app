@@ -707,43 +707,57 @@ class Leader:
         heartbeat again; what the process before this one left behind is
         taken over at once. Returns how many tasks it moved."""
         ts = jobs.task_store()
-        moved = self._take_over(ts)
+        lost = self._take_over(ts)
+        held = 0
         since = self.leader_since
-        if not force and (since is None or time.monotonic() - since
-                          < taskq.reaper_grace_s()):
-            return moved
-        now = time.time()
-        for t in ts.expired(now):
-            what = ("never claimed by a worker" if t.state == "dispatching"
-                    else "no heartbeat")
-            moved += self._take_back(ts, t, now, f"lease expired ({what})")
-        moved += self._expire_held(ts, now)
-        return moved
+        if force or (since is not None and time.monotonic() - since
+                     >= taskq.reaper_grace_s()):
+            now = time.time()
+            for t in ts.expired(now):
+                why = "lease expired (" + (
+                    "never claimed by a worker)" if t.state == "dispatching"
+                    else "no heartbeat)")
+                if self._take_back(ts, t, now, why):
+                    lost.append((t, why))
+            held = self._expire_held(ts, now)
+        for t, why in lost:
+            # Its Modal call (if any) has nobody waiting for it any more.
+            # Last: a Modal that doesn't answer takes minutes per call, and
+            # the next attempts are on their way by now (a stop of this one
+            # never stops them: modal_analyze.stop_token).
+            _stop_modal(t, why, settled=False)
+        return len(lost) + held
 
-    def _take_over(self, ts: Any) -> int:
+    def _take_over(self, ts: Any) -> list[tuple[taskq.Task, str]]:
         """Start again what the process before this one had in hand. Every
         deploy ends one in the middle of its work; nobody goes on with that,
         and its lease and our grace would keep the video standing for four
         minutes. Once a heartbeat is missing, to be sure (were it alive
-        after all, the fence would stop it). A deploy costs no attempt; a
-        crash does, for the task itself may be the reason."""
+        after all, the fence would stop it).
+
+        A deploy costs no attempt; a crash does, for the task itself may be
+        the reason. After its first one it waits for lease and grace as
+        ever: a server that dies every few minutes for another reason would
+        use up the attempts of every video in its hands. The same after a
+        few deploys (or whatever Railway gave a new id)."""
         lease = {"dispatching": taskq.start_timeout_s(),
                  "running": taskq.lease_s()}
         # (locked_until is the last word of whoever has it, plus the lease.)
         heard = time.time() - 1.5 * taskq.heartbeat_s()
-        n = 0
+        lost = []
         for t in ts.expired(heard + max(lease.values())):
             whose = taskq.left_behind(t.locked_by)
             if whose is None:
                 continue
-            # (Not for ever: a task that ends every process must run out of
-            # attempts, whatever Railway calls the next one.)
             free = (whose == "deploy"
                     and t.max_attempts < 2 * taskq.max_attempts())
-            n += self._take_back(ts, t, heard + lease[t.state], (
-                "a deploy ended the process that had it" if whose == "deploy"
-                else "the process that had it is gone"), free=free)
-        return n
+            if not free and t.counted > 1:
+                continue
+            why = ("a deploy ended the process that had it"
+                   if whose == "deploy" else "the process that had it is gone")
+            if self._take_back(ts, t, heard + lease[t.state], why, free):
+                lost.append((t, why))
+        return lost
 
     def _take_back(self, ts: Any, t: taskq.Task, before: float, why: str,
                    free: bool = False) -> bool:
@@ -752,9 +766,6 @@ class Leader:
         and it costs no attempt."""
         if t.locked_until is None or t.locked_until >= before:
             return False
-        # Its Modal call (if any) has nobody waiting for it any more;
-        # the id goes with the requeue.
-        _stop_modal(t, why, settled=False)
         new = ts.requeue(
             t.id, expect_states=("dispatching", "running"),
             attempts=t.attempts,

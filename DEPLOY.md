@@ -1941,7 +1941,9 @@ mitten in einer Analyse oder einem Render verliert den Job nicht mehr:
 er läuft nach dem Neustart erneut (höchstens 3 gezählte Versuche, danach
 Fehler + Erstattung bzw. zurück in den Editor wie heute). Was der alte
 Server in der Hand hatte, beginnt der neue nach etwa einer Minute von
-vorn. Ein Deploy kostet dabei keinen Versuch, ein Absturz schon.
+vorn. Ein Deploy kostet dabei keinen Versuch (die ersten drei eines
+Videos), ein Absturz schon; nach dem ersten wartet es wieder auf Lease und
+Schonfrist, damit ein Server, der ständig abstürzt, kein Video aufgibt.
 
 **Nach dem Merge ist die Queue aus** (Phase P0): ohne die Variable läuft
 exakt der bisherige Weg (WP1). Für Nutzer ändert sich auch mit Queue
@@ -2077,11 +2079,12 @@ läuft, und speichert nichts mehr.
 
 **Verwaiste Aufrufe:** Die Modal-Call-ID steht am Task
 (`tasks.modal_call_id`). Wird ein Versuch ohne seinen wartenden Thread
-beendet — Reaper (Lease abgelaufen, z. B. nach einem Neustart),
-Finalizer (Task aufgegeben/fehlgeschlagen), Job gelöscht, beim Start ein
-neuer Leader für alles, was nicht mehr geleast ist —, bricht Railway den
-Aufruf ab (`FunctionCall.from_id(…).cancel()`) und setzt im Dict einen
-Stopp-Zaun: der Container speichert danach nichts mehr. Das Präfix
+beendet — Reaper (Neustart, Lease abgelaufen), Finalizer (Task
+aufgegeben/fehlgeschlagen), Job gelöscht, beim Start ein neuer Leader für
+alles, was nicht mehr geleast ist —, bricht Railway den Aufruf ab
+(`FunctionCall.from_id(…).cancel()`) und setzt im Dict einen
+Stopp-Zaun: der Container speichert danach nichts mehr. Auch der Aufruf
+eines Exports wird so abgebrochen (einen Zaun hat er nicht). Das Präfix
 `jobs/{id}/` einer auf Modal fehlgeschlagenen Analyse löscht der GC erst
 nach Modals Funktions-Timeout + 5 min (wie bei Renders), damit ein
 gerade laufender Upload nichts neu anlegt.

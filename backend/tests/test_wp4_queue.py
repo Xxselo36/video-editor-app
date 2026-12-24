@@ -594,34 +594,83 @@ def test_our_own_work_and_names_that_say_nothing_get_the_whole_lease(
                             free=True) == "queued"
 
 
+def _crashed():
+    """A process of this deploy, before it started again."""
+    who = f"local:{taskq._DEPLOY}:host.7.ab12cd:140"
+    assert taskq.left_behind(who) == "process"
+    return who
+
+
+def _wait_is_over(tid, attempt):
+    assert ts().requeue(tid, expect_states=("queued",),
+                        attempts=attempt) == "queued"
+
+
 def test_a_task_that_ends_every_process_runs_out_of_attempts(
         leader, auth_on, live_times):
-    """The same deploy, started again after a crash: each one counts, and the
-    next waits. Also if a restart had a new id: a few are free, not all."""
+    """The same deploy, started again after a crash. The first one is taken
+    over soon and counts; after that it waits for its lease, as ever."""
     job, tid = _upload_job(owner="user_a", seconds=40)
     leader.leader_since = time.monotonic()
-    crashed = f"local:{taskq._DEPLOY}:host.7.ab12cd:140"
-    assert taskq.left_behind(crashed) == "process"
-    ends = []
-    for attempt in range(1, 10):
-        who = BEFORE_THE_DEPLOY if attempt <= 5 else crashed
-        _left_by(tid, attempt, who, 50)
-        assert leader.reap_once() == 1
-        t = ts().get(tid)
-        ends.append((t.state, t.counted))
-        if t.state == "dead":
-            break
-        waits = t.run_after - time.time()
-        assert waits <= 0 if attempt <= 3 else waits > 20
-        # (The wait is over.)
-        assert ts().requeue(tid, expect_states=("queued",),
-                            attempts=attempt) == "queued"
-    # Three deploys are free; then three attempts, whoever ends them.
-    assert ends == [("queued", 1)] * 3 + [("queued", 1), ("queued", 2),
-                                          ("dead", 3)]
+    _left_by(tid, 1, _crashed(), 50)
+    assert leader.reap_once() == 1
+    t = ts().get(tid)
+    assert (t.state, t.counted, t.error_code) == ("queued", 1, "lease_expired")
+    assert t.run_after > time.time() + 20           # (30 s, then more)
+    _wait_is_over(tid, 1)
+    for attempt, ends in ((2, "queued"), (3, "dead")):
+        _left_by(tid, attempt, _crashed(), taskq.lease_s() + 1)
+        assert leader.reap_once() == 0
+        assert leader.reap_once(force=True) == 1    # (its grace is over)
+        assert ts().get(tid).state == ends
+        if ends == "queued":
+            _wait_is_over(tid, attempt)
     leader.finalize_once()
     assert store.get(job.id).status == "error"
     assert accounts.get_usage(job.id)["refunded"]
+
+
+@pytest.mark.parametrize("deploys", [False, True])
+def test_a_server_that_starts_again_and_again_gives_no_video_up(
+        leader, analysis, live_times, deploys):
+    """It runs out of memory every other minute, or has a morning full of
+    deploys: nothing of that is the video's fault."""
+    job, tid = _upload_job()
+    who = BEFORE_THE_DEPLOY if deploys else _crashed()
+    attempt = 0
+    for _start in range(12):
+        leader.leader_since = time.monotonic()
+        t = ts().get(tid)
+        if t.state == "queued":
+            _wait_is_over(tid, t.attempts)
+            attempt = t.attempts + 1
+            _left_by(tid, attempt, who, 50)
+        leader.reap_once()
+    t = ts().get(tid)
+    assert t.state == "running"
+    # (A few deploys are free, then it is as with a crash.)
+    assert (attempt, t.counted) == ((5, 2) if deploys else (2, 2))
+    # One that stays up takes it back when its lease and the grace are over.
+    assert ts().worker_claim(tid, attempt, who, -1)
+    assert leader.reap_once(force=True) == 1
+    _wait_is_over(tid, attempt)
+    _settle(leader)
+    assert store.get(job.id).status == "awaiting_review"
+
+
+def test_nobody_waits_until_the_old_calls_are_stopped(leader, live_times,
+                                                      monkeypatch):
+    """A Modal that doesn't answer takes minutes to stop each one."""
+    tids = [_upload_job()[1] for _ in range(3)]
+    for t in ts().claim_for_dispatch("ingest", 3, "L", 300, "local"):
+        assert ts().worker_claim(t.id, 1, BEFORE_THE_DEPLOY,
+                                 taskq.lease_s() - 50)
+    then = []
+    monkeypatch.setattr(task_leader, "_stop_modal", lambda t, why, settled:
+                        then.append([ts().get(i).state for i in tids]))
+    leader.leader_since = time.monotonic()
+    assert leader.reap_once() == 3
+    assert then == [["queued"] * 3] * 3
 
 
 def test_handed_out_by_a_process_that_is_gone(leader, analysis, live_times):

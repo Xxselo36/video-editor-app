@@ -227,7 +227,7 @@ class PgTaskStore:
     def modal_orphans(self, now: float, settled_since: float
                       ) -> list[taskq.Task]:
         return self._tasks(
-            f"SELECT {_COLS} FROM tasks WHERE kind = 'ingest' AND "
+            f"SELECT {_COLS} FROM tasks WHERE "
             "modal_call_id LIKE 'fc-%%' AND ((state IN ('dispatching', "
             "'running') AND locked_until < %s) OR (state IN ('failed', "
             "'dead', 'cancelled') AND coalesce(finished_at, updated_at) > "
