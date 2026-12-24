@@ -34,13 +34,6 @@ unused = "remotePatterns"
 on = 2026-12-24
 
 [[looked_at]]
-package = "sharp"
-ids = ["GHSA-f88m-g3jw-g9cj", "GHSA-rgj7-g3m4-5g8c", "GHSA-wq5f-xc86-pv6w"]
-why = "Only Next's own image service uses it, see above."
-unused = "['\"]sharp['\"]"
-on = 2026-12-24
-
-[[looked_at]]
 package = "next"
 ids = ["GHSA-vcvr-r3jv-pc5j"]
 why = "In next/og. It draws our share images: fixed texts, once, at build time (web/src/lib/shareImage.tsx)."
@@ -59,10 +52,3 @@ ids = ["GHSA-p3m5-59mp-jv5r"]
 why = "Gone with the step to Next.js 16.4 or newer."
 on = 2026-12-24
 until = 2027-01-31
-
-[[looked_at]]
-package = "postcss"
-ids = ["GHSA-6g55-p6wh-862q", "GHSA-r28c-9q8g-f849"]
-why = "Runs at build time only, on our own CSS."
-unused = "['\"]postcss['\"]"
-on = 2026-12-24
