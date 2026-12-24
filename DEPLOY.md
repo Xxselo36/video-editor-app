@@ -155,8 +155,8 @@ einem neuen Build/Deploy):
 
 | Wert | Wirkung |
 |---|---|
-| nicht gesetzt oder `1` (Default) | alle bekommen den neuen Editor (v2); `?editor=v1` schaltet einen Browser zurück |
-| `optin` | alle bekommen den alten Editor (v1); `?editor=v2` schaltet einen Browser auf v2 |
+| nicht gesetzt oder `1` (Default) | alle bekommen den neuen Editor (v2); `?editor=v1` schaltet den Tab zurück, in dem man es öffnet |
+| `optin` | alle bekommen den alten Editor (v1); `?editor=v2` schaltet den Tab auf v2, in dem man es öffnet |
 | `off` | alle bekommen v1, `?editor=` wirkt nicht (Notbremse) |
 
 ### 3.3 Deploy
@@ -2274,7 +2274,7 @@ Ein fertiges Video lässt sich wieder öffnen und neu exportieren; der
 Export im neuen Editor bleibt im Editor (Export-Blatt → Fertig-Ansicht).
 **Die Oberfläche (Export-Blatt, neue Fertig-Ansicht, „Nochmal
 bearbeiten“) gehört zum Editor v2** (`NEXT_PUBLIC_EDITOR_V2`, Default
-an, §3.2): v1-Browser (`?editor=v1`, `optin`, `off`) behalten ihren Export-Ablauf und die alte
+an, §3.2): Wer den alten Editor hat (`?editor=v1`, `optin`, `off`), behält den Export-Ablauf und die alte
 Fertig-Ansicht unverändert. **Auch serverseitig gilt jede UX11-Regel
 nur für Exporte aus dem v2-Export-Blatt** (`POST /render` mit
 `"client": "v2"`, am Job als `export_client` vermerkt): Sofort-Export,

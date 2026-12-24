@@ -43,7 +43,7 @@ async function deleteElsewhere(user: TestUser, id: string): Promise<void> {
 test.describe("deleting while Cleo works on it, accounts on", { tag: "@auth" }, () => {
   test("deleted on another device: the row goes here too", async ({ page, stub }) => {
     const user = await signedIn(page, { plan: "pro", id: "delete_elsewhere" });
-    await page.evaluate(() => localStorage.setItem("cleocuts.editor.version.v1", "v2"));
+    await page.evaluate(() => sessionStorage.setItem("cleocuts.editor.version.v1", "v2"));
     const gone = await stub.seed("analyzing", { owner: user.id, filename: "anderswo.mp4" });
     await stub.seed("review", { owner: user.id, filename: "bleibt.mp4" });
     const polls = countPolls(page);
@@ -63,7 +63,7 @@ test.describe("deleting while Cleo works on it, accounts on", { tag: "@auth" }, 
 
   test("deleted on another device: gone from the device that uploaded it too, not expired", async ({ page, stub }) => {
     const user = await signedIn(page, { plan: "pro", id: "delete_uploader" });
-    await page.evaluate(() => localStorage.setItem("cleocuts.editor.version.v1", "v2"));
+    await page.evaluate(() => sessionStorage.setItem("cleocuts.editor.version.v1", "v2"));
     const gone = await stub.seed("analyzing", { owner: user.id, filename: "hochgeladen.mp4" });
     await stub.seed("review", { owner: user.id, filename: "bleibt.mp4" });
     // This device uploaded it: it is in this device's own list as well.
@@ -84,7 +84,7 @@ test.describe("deleting while Cleo works on it, accounts on", { tag: "@auth" }, 
 
   test("deleted on another device while this tab was hidden: gone when it comes back, not expired", async ({ page, stub }) => {
     const user = await signedIn(page, { plan: "pro", id: "delete_hidden" });
-    await page.evaluate(() => localStorage.setItem("cleocuts.editor.version.v1", "v2"));
+    await page.evaluate(() => sessionStorage.setItem("cleocuts.editor.version.v1", "v2"));
     const gone = await stub.seed("analyzing", { owner: user.id, filename: "versteckt.mp4" });
     await stub.seed("review", { owner: user.id, filename: "bleibt.mp4" });
     await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`${JOBS}:${user.id}`, JSON.stringify([job(gone.id, "versteckt.mp4")])]);
@@ -103,7 +103,7 @@ test.describe("deleting while Cleo works on it, accounts on", { tag: "@auth" }, 
 
   test("the last one deleted on the visit's first screen: the page stays and says so", async ({ page, stub }) => {
     const user = await signedIn(page, { plan: "pro", id: "delete_last" });
-    await page.evaluate(() => localStorage.setItem("cleocuts.editor.version.v1", "v2"));
+    await page.evaluate(() => sessionStorage.setItem("cleocuts.editor.version.v1", "v2"));
     await stub.seed("analyzing", { owner: user.id, filename: "einzig.mp4" });
     await page.goto("/app");
     const row = page.getByTestId("job-card").filter({ hasText: "einzig" });

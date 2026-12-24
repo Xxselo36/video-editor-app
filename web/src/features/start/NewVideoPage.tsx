@@ -15,7 +15,7 @@
  *   (./useStartGate; accounts off: neither).
  *
  * The page is prerendered with the build's default (EDITOR_V2); the
- * browser's own choice (localStorage, ?editor=) is read after mount, so
+ * tab's own choice (?editor=) is read after mount, so
  * the first paint always matches the server's.
  */
 import dynamic from "next/dynamic";

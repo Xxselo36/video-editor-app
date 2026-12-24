@@ -111,7 +111,7 @@ const BROWSERS: Record<string, string> = {
   "cleocuts.lang": "de",
   "cleocuts.editor.tourDone.v1": "1",
   "cleocuts.config.v1": "{}",
-  "cleocuts.editor.version.v1": "v2",
+  "cleocuts.captions.engine.v1": "v2",
 };
 const fill = (s: MemoryStorage, all: Record<string, string>) => Object.entries(all).forEach(([k, v]) => s.setItem(k, v));
 
