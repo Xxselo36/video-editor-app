@@ -2,13 +2,13 @@
  * One tab, one person after the other (a shared computer; E2E_MODE=auth
  * E2E_EDITOR_V2=1). Whoever signs in after somebody else finds nothing of
  * them, not for a moment: neither the video they had picked, nor an upload
- * of theirs, nor what was open; and isn't asked whether to leave the page.
- * Whoever signs in again finds everything as it was. (Test auth signs in
- * and out as Clerk does: within the page.)
+ * of theirs, running or interrupted, nor what was open; and isn't asked
+ * whether to leave the page. Whoever signs in again finds everything as it
+ * was. (Test auth signs in and out as Clerk does: within the page.)
  */
 import type { Page } from "@playwright/test";
 import { testUserHeader } from "../src/components/auth/testUser";
-import { chooseFile, jobCard, startGo } from "./support/app";
+import { chooseFile, jobCard, seedResume, startGo } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, test, testAccount, type Stub } from "./support/fixtures";
 
@@ -135,6 +135,27 @@ test("an upload on its way: it goes on for whoever signs in again, and ends for 
   expect(await watched.seen(), "its name was on the page").toBe(false);
   expect(watched.asked).toEqual([]);
   for (const id of [first.id, next]) expect(await projects(stub, id)).toEqual([]);
+});
+
+test("an upload that was interrupted is offered to the account it belongs to", TAG, async ({ page }) => {
+  const first = await signedIn(page);
+  const next = nextOne();
+  const card = page.getByTestId("start-resume");
+  const upload = () => page.locator('a[href="/app/new"]').filter({ visible: true }).first().click();
+  await seedResume(page, NAME, { owner: first.id });
+  await page.goto("/app/new");
+  await expect(card).toContainText(NAME, { timeout: 30_000 });
+  await signOut(page);
+  const watched = await watch(page);
+  await signIn(page, next);
+  await expect(page.getByTestId("upload-dropzone")).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1000); // (the records are read once the card is there)
+  await expect(card).toHaveCount(0);
+  expect(await watched.seen(), "its name was on the page").toBe(false);
+  await signOut(page);
+  await signIn(page, first.id);
+  await upload();
+  await expect(card).toContainText(NAME, { timeout: 30_000 });
 });
 
 test("somebody signs in in another tab: this one doesn't go on with what was open", TAG, async ({ page, stub }) => {

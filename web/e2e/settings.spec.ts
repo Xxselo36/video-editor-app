@@ -11,7 +11,7 @@
 import { devices, type Page } from "@playwright/test";
 import { BETA_RETENTION_DAYS, OPERATOR, mailto } from "../src/lib/legal";
 import { expect, test } from "./support/fixtures";
-import { chooseFile, horizontalOverflow, job, JOBS, LANG_KEY, LANGS, openWithStorage, readStorage, storedJobs } from "./support/app";
+import { chooseFile, horizontalOverflow, job, JOBS, LANG_KEY, LANGS, openWithStorage, readStorage, seedResume, storedJobs } from "./support/app";
 import { API, WEB } from "./support/env";
 import { TOUR_DONE } from "./support/vorschau";
 
@@ -37,42 +37,6 @@ const colourOf = (page: Page, css: string) =>
     probe.remove();
     return c;
   }, css);
-
-/** An interrupted upload's resume record (lib/uploadResume), as a reload
- *  leaves it: New video offers to continue it. */
-async function seedResume(page: Page, name: string) {
-  await page.evaluate(
-    (name) =>
-      new Promise<void>((resolve, reject) => {
-        const req = indexedDB.open("cleocuts-uploads", 1);
-        req.onupgradeneeded = () => {
-          if (!req.result.objectStoreNames.contains("uploads")) req.result.createObjectStore("uploads", { keyPath: "fp" });
-        };
-        req.onerror = () => reject(req.error);
-        req.onsuccess = () => {
-          const tx = req.result.transaction("uploads", "readwrite");
-          const now = Date.now();
-          tx.objectStore("uploads").put({
-            v: 2,
-            fp: "m1:60000000:ab12",
-            name,
-            size: 60_000_000,
-            ticket: "t",
-            storage_key: "uploads/x.mov",
-            part_size: 16 * 1024 * 1024,
-            parts_total: 4,
-            done: [1, 2],
-            created_at: now - 600_000,
-            updated_at: now - 600_000,
-            expires_at: now + 86_400_000,
-          });
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        };
-      }),
-    name,
-  );
-}
 
 /** Resume records left in this browser. */
 const resumeRecords = (page: Page) =>
