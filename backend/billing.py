@@ -597,12 +597,15 @@ def _store(row: dict[str, Any], why: str | None = None) -> bool:
 def _ensure_account(user_id: str) -> None:
     """The account's row, made when something of Stripe's is the first we
     hear of it: but never again for an account that was deleted
-    (backend/orders.py delete_account). Its orders are still there, and
-    whoever orders has a row; the last events about its subscription come
-    after the deletion."""
+    (backend/account_deletion.py). Its orders are still there, and whoever
+    orders has a row; the last events about its subscription come after the
+    deletion."""
     if accounts.get_user(user_id) is None and contracts.orders_of(user_id):
         return
-    accounts.ensure_user(user_id)
+    try:
+        accounts.ensure_user(user_id)
+    except accounts.AccountGone:
+        pass
 
 
 def store_subscription(sub: dict[str, Any], user_id: str,

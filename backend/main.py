@@ -90,7 +90,8 @@ from contextlib import asynccontextmanager, contextmanager
 import time
 
 from fastapi import (
-    Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile,
+    BackgroundTasks, Body, Depends, FastAPI, File, Form, Header, HTTPException,
+    Request, UploadFile,
 )
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder  # noqa: E402
@@ -105,10 +106,11 @@ from backend import accounts, auth, billing, costs, db, media, observability
 # cost guard, the owner's admin API.
 from backend import access, admin_api, guard, identity  # noqa: E402
 # Phase 3, behind the billing switch: ordering, changing and ending a
-# contract, and the owner's side of it.
-from backend import (admin_accounts, admin_contracts,  # noqa: E402
-                     admin_credits, change_api, contract_api, contract_loop,
-                     orders, orders_api, stripe_setup)
+# contract, and the owner's side of it. Deleting an account isn't.
+from backend import (account_deletion, admin_accounts,  # noqa: E402
+                     admin_contracts, admin_credits, change_api, contract_api,
+                     contract_deps, contract_loop, orders, orders_api,
+                     stripe_setup)
 from backend import doc as edit_doc  # noqa: E402
 from backend import captions_v2  # noqa: E402
 from backend import font_subset  # noqa: E402
@@ -1180,6 +1182,7 @@ async def lifespan(app_: FastAPI):
               f"({auth.production()})", flush=True)
     if (billing.enabled() or stripe_setup.wanted()) and not queue:
         threading.Thread(target=billing.reconcile_loop, daemon=True).start()
+    if auth.auth_enabled() and not queue:
         threading.Thread(target=contract_loop.loop, daemon=True).start()
     yield
     if queue and _LEADER is not None:
@@ -1442,39 +1445,49 @@ def _stop_remote_analysis(job_id: str) -> bool:
         return False
 
 
-def delete_user_media(user_id: str) -> dict[str, int]:
-    """Account deletion (for later use): each of the user's jobs removed
-    like DELETE /jobs/{id} does (_delete_job: the row, jobs/{id}/ and
-    the upload in the job's store, legacy files, the proxy cache —
-    queued in media_gc in the row's transaction, so an R2 error mid-way
-    is retried, not left half-done), then every object under the user's
-    upload prefix queued the same way. Running jobs are left (their
-    worker would write again): "running" says how many — call again
-    once they have settled. Returns {"jobs", "uploads", "running"}."""
-    with _active_lock:
-        active = set(_active_jobs)
-    active |= _INFLIGHT.job_ids()
-    if taskq.enabled():
-        active |= _tasks().unsettled_job_ids()
-    out = {"jobs": 0, "uploads": 0, "running": 0}
+def delete_user_media(user_id: str, until: float | None = None
+                      ) -> dict[str, Any]:
+    """Account deletion (backend/account_deletion.py): each of the user's
+    projects goes as DELETE /jobs/{id} does it (_delete_now), also one Cleo
+    is working on, queued in media_gc in its row's transaction, so an R2
+    error is retried, not left half-done. Then everything under the user's
+    upload prefix the same way, and the uploads that were never finished:
+    their parts would lie there until the bucket's rule (r2_setup).
+
+    Until time.monotonic() reaches `until`; one that fails holds up none of
+    the others. {"jobs", "uploads": how many went, "left": something is
+    still there, call again}."""
+    out: dict[str, Any] = {"jobs": 0, "uploads": 0, "left": False}
+    failed: list[str] = []
+
+    def over() -> bool:
+        return until is not None and time.monotonic() >= until
     for one in _owner_jobs(user_id):
-        job = store.get(one.id)     # whole, one at a time
-        if job is None:
-            continue
-        if job.id in active or job.status in RUNNING_STATUSES:
-            out["running"] += 1
-            continue
-        _delete_job(job)
-        out["jobs"] += 1
+        if over():
+            return {**out, "left": True}
+        try:
+            job = store.get(one.id)     # whole, one at a time
+            if job is not None:
+                _delete_now(job)
+                out["jobs"] += 1
+        except Exception as e:
+            failed.append(type(e).__name__)
     if storage.r2_available():
         prefix = auth.upload_prefix(User(id=user_id))
+        for key, upload_id in storage.mpu_list(prefix):
+            storage.mpu_abort(key, upload_id)
+            out["uploads"] += 1
         keys = [o["key"] for o in storage.list_r2(prefix)
                 if media.gc_entry_ok(o["key"])]
         if keys:
             store.gc_add(keys, store="r2")
             for key in keys:
                 _gc_one(key, "r2")
-        out["uploads"] = len(keys)
+        out["uploads"] += len(keys)
+    if failed:
+        _log_error(f"[media] an account's deletion: {len(failed)} project(s) "
+                   f"failed ({', '.join(sorted(set(failed)))}), tried again")
+        out["left"] = True
     return out
 
 
@@ -2674,6 +2687,14 @@ def _quota_error(code: str, **extra) -> HTTPException:
 async def _api_refusal(request: Request, exc: ApiRefusal):
     return JSONResponse(errors.http_body(exc.status, exc.detail, exc.extra),
                         status_code=exc.status, headers=exc.headers)
+
+
+@app.exception_handler(accounts.AccountGone)
+async def _account_gone(request: Request, exc: accounts.AccountGone):
+    """Its deletion began while the request was on its way, or in another
+    process a moment ago (auth._refuse_gone answers the others)."""
+    return JSONResponse(errors.http_body(401, "account_deleted"),
+                        status_code=401)
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -6959,6 +6980,30 @@ def claim_jobs(payload: dict, user: User = Depends(require_user)):
             "missing": missing}
 
 
+@app.post("/me/delete")
+async def delete_me(request: Request, background: BackgroundTasks,
+                    user: User = Depends(contract_deps.signed_in)):
+    """{confirm: true} → delete the account of whoever is signed in, for
+    good, also while nothing is sold (backend/account_deletion.py): {done};
+    false: the rest goes by itself. From here on its tokens answer 401
+    account_deleted.
+
+    409 plan_running {plan, plan_name, ends_at, cancelled, withdraw,
+    withdraw_until} while a contract runs, also a cancelled one: only with
+    end_plan: true, and it ends at once, without money back. 409
+    not_deletable {reason: "owner"}. 502 bad_gateway or clerk_unavailable:
+    Stripe or Clerk doesn't answer, nothing has begun. `lang`, "de" or
+    "en": of the mail that says that the plan has ended."""
+    body = await contract_deps.json_body(request)
+    if body.get("confirm") is not True:
+        raise contract_deps.bad_field("confirm")
+    gone = await run_in_threadpool(functools.partial(
+        account_deletion.delete, user.id, lang=body.get("lang"),
+        end_plan=body.get("end_plan") is True))
+    background.add_task(account_deletion.finish, user.id)
+    return {"done": gone["done"]}
+
+
 def _require_billing() -> None:
     if not billing.enabled():
         raise HTTPException(404, "billing_disabled")
@@ -7522,7 +7567,7 @@ def admin_sentry_test(x_admin_token: str = Header(default="")):
 app.include_router(admin_api.router)
 # Orders, changes of plan, cancelling and withdrawing, and the owner's side
 # of them: 404 billing_disabled on every route while billing is off
-# (backend/contract_deps.py).
+# (backend/contract_deps.py), but for deleting an account.
 for _part in (orders_api, change_api, contract_api, admin_contracts,
               admin_credits, admin_accounts):
     app.include_router(_part.router)
@@ -7539,21 +7584,26 @@ def delete_job(job_id: str, user: User | None = Depends(current_user)):
     comes (no job any more). What a put already under way stores after
     the GC goes in a second pass (_delete_job `late`). The minutes stay
     charged, as for any delete."""
-    job = get_owned_job(job_id, user)
+    _delete_now(get_owned_job(job_id, user))
+    return {"deleted": job_id}
+
+
+def _delete_now(job: Job) -> None:
+    """Delete a project in whatever state it is: DELETE /jobs/{id} and the
+    deletion of its account (delete_user_media)."""
     late = _may_be_worked_on(job)
-    _note_deleted(job_id)
+    _note_deleted(job.id)
     try:
         _delete_job(job, late=late)
     except BaseException:
-        _forget_deleted(job_id)   # the row is still there
+        _forget_deleted(job.id)   # the row is still there
         raise
     # Waiting in line here (WP1): it leaves the line now, not when its
     # turn comes, and with it what it holds for admission (_INFLIGHT:
     # its owner's jobs in flight, the queue cap, its disk reservation).
     # (Its worker's own release follows; it is idempotent.)
-    if _ANALYZE_SLOTS.withdraw(job_id) | _RENDER_SLOTS.withdraw(job_id):
-        _INFLIGHT.release(job_id)
-    return {"deleted": job_id}
+    if _ANALYZE_SLOTS.withdraw(job.id) | _RENDER_SLOTS.withdraw(job.id):
+        _INFLIGHT.release(job.id)
 
 
 def _may_be_worked_on(job: Job) -> bool:

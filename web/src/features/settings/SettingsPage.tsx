@@ -12,7 +12,8 @@
  *   App aufs Handy  phones and tablets, not in the installed app
  *                   (./InstallGroup)
  *   Deine Daten     where the projects are remembered, how long they are
- *                   kept, and deleting all of them (./DeleteAll)
+ *                   kept, and deleting all of them (./DeleteAll) or the
+ *                   whole account (./DeleteAccount)
  *   Rechtliches     imprint, privacy, terms, with plans the ways out of a
  *                   contract: the legal footer of the other screens stays
  *                   away here (./LegalGroup)
@@ -51,7 +52,7 @@ import { AvatarButton } from "@/components/auth/AccountMenu";
 import { Icon } from "@/components/ui/Icon";
 import { LANGS, setLang, useLang, useT, type Lang } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
-import { accessOf, minutesOf } from "@/lib/access";
+import { accessOf, isOwner, minutesOf } from "@/lib/access";
 import { fmtMinutes, planName, useAuthState, useBillingConfig, useMe } from "@/lib/account";
 import { AUTH_ENABLED, CLOSED_BETA } from "@/lib/auth";
 import { BETA_RETENTION_DAYS, OPERATOR, mailto } from "@/lib/legal";
@@ -59,7 +60,7 @@ import { useStorageRule } from "@/lib/storageRule";
 import { OwnerRow } from "@/features/admin/OwnerRow";
 import { isFirstOpen, resetTour } from "@/features/editor/v2/tour/firstRun";
 import { useProjectsV2 } from "@/features/jobs/useProjectsV2";
-import { DATA_TITLE_ID, DeleteAllRowShell } from "./DeleteAllShell";
+import { DATA_TITLE_ID, DeleteAccountRow, DeleteAllRow } from "./DeleteAllShell";
 import { InstallGroup } from "./InstallGroup";
 import { LegalGroup } from "./LegalGroup";
 import { Cmd, Group, Label, type CmdId } from "./parts";
@@ -70,13 +71,6 @@ const VoiceTestDialog = dynamic(
   () => import("@/features/voice-test/VoiceTestDialog").then((m) => m.VoiceTestDialog),
   { ssr: false },
 );
-
-// "Alle meine Projekte löschen" reads the jobs store: its own chunk, the
-// row's shape meanwhile.
-const DeleteAllRow = dynamic(() => import("./DeleteAll").then((m) => m.DeleteAllRow), {
-  ssr: false,
-  loading: () => <DeleteAllRowShell />,
-});
 
 // The voice command in a label, with its quotes (French: a no-break space
 // inside them): in its own colour, and kept from a page translator (it is
@@ -230,7 +224,8 @@ function FeedbackRow() {
 /** Deine Daten: where the projects are remembered, how long they are
  *  kept (the storage rule: so long to edit from the upload, so long the
  *  finished video from the last export; while it is off, days after the
- *  last change, every change counts), and all of them at once. */
+ *  last change, every change counts), and all of them at once, or the
+ *  account with them (the owner's own stays: the server says no). */
 function DataGroup() {
   const t = useT();
   const auth = useAuthState();
@@ -279,6 +274,7 @@ function DataGroup() {
         </div>
       )}
       <DeleteAllRow />
+      {account && !isOwner(me) && <DeleteAccountRow />}
     </Group>
   );
 }

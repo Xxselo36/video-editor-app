@@ -19,6 +19,8 @@
  *             stored, the edit document (backend/doc.py) and of the recording
  *             the working copy alone. The file that was uploaded is deleted
  *             once it is analysed (backend/main.py finalize_success).
+ *   deleting  POST /me/delete (backend/account_deletion.py); the privacy
+ *             policy says what stays as proof of a contract.
  */
 import Link from "next/link";
 import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
@@ -85,6 +87,12 @@ const German = (
         und Effekte, der Stil deiner Untertitel und der Text für deinen Post.
       </li>
     </Ul>
+
+    <H>Alles löschen</H>
+    <p>
+      Dein Konto löschst du jederzeit selbst: in den Einstellungen unter „Deine Daten“. Dann sind auch alle Projekte und
+      Videos weg, und dein Tarif endet sofort. Lade vorher herunter, was du behalten willst.
+    </p>
   </>
 );
 
@@ -151,6 +159,12 @@ const English = (
         the style of your captions and the text for your post.
       </li>
     </Ul>
+
+    <H>Deleting everything</H>
+    <p>
+      You can delete your account yourself at any time: in the settings, under “Your data”. All projects and videos are
+      gone then, too, and your plan ends at once. Download what you want to keep first.
+    </p>
   </>
 );
 

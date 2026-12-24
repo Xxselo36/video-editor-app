@@ -581,6 +581,62 @@ test.describe("the users", () => {
     await expect(row.getByTestId("admin-approve")).toBeVisible();
   });
 
+  test("an account is deleted while nothing is sold, too; the owner's own can't be", PHONE, async ({ page, stub }) => {
+    const video = await stub.seed("done", { owner: testAccount("lena"), filename: "Urlaub.mp4" });
+    await openAdmin(page);
+    const lena = userRow(page, "lena");
+    const dots = lena.getByRole("button", { name: `Mehr zu ${testEmail("lena")}` });
+    await expect(page.getByTestId("admin-user-more")).toHaveCount(3); // (four accounts, one is the owner's)
+    await dots.click();
+    // Nothing of what a plan can have.
+    await expect(page.getByTestId("admin-user-menu").getByRole("button")).toHaveText(["Konto löschen"]);
+    await page.getByTestId("admin-user-menu").getByRole("button").click();
+    const asked = page.getByTestId("admin-delete-question");
+    await expect(asked).toHaveText(
+      `${testEmail("lena")} ganz löschen?Alle Projekte und Videos sind weg.` +
+        "Damit ist auch die Anmeldung weg, und die Adresse steht nicht mehr auf der Beta-Liste.AbbrechenKonto löschen",
+    );
+    await expect(asked.getByRole("button", { name: "Abbrechen" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(asked).toHaveCount(0);
+    await expect(dots).toBeFocused();
+    expect(await stub.job(video.id)).not.toBeNull();
+
+    await dots.click();
+    await page.getByTestId("admin-user-menu").getByRole("button").click();
+    await asked.getByRole("button", { name: "Konto löschen" }).click();
+    await expect(page.getByTestId("admin-toast")).toHaveText("Konto gelöscht.");
+    await expect(lena).toHaveCount(0);
+    await expect(betaRow(page, "lena")).toHaveCount(0);
+    expect(await stub.job(video.id)).toBeNull();
+  });
+
+  test("a deletion that waits for Clerk goes on by itself: until then the account says so, and nothing can be done about it", PHONE, async ({
+    page,
+    stub,
+  }) => {
+    const id = `user_${testAccount("mia")}`; // (Clerk is asked for an id like its own only.)
+    await stub.config({ users: [{ id, email: testEmail("mia") }], selling: { clerk: { down: true } } });
+    await openAdmin(page);
+    const mia = userRow(page, "mia");
+    const asked = page.getByTestId("admin-delete-question");
+    await mia.getByTestId("admin-user-more").click();
+    await page.getByTestId("admin-user-menu").getByRole("button", { name: "Konto löschen" }).click();
+    await asked.getByRole("button", { name: "Konto löschen" }).click();
+    await expect(asked.getByRole("alert")).toHaveText("Clerk antwortet gerade nicht. Es ist noch nichts gelöscht. Versuch es später noch einmal.");
+
+    await stub.config({ selling: { clerk: { down: false, keeps: true } } });
+    await asked.getByRole("button", { name: "Konto löschen" }).click();
+    await expect(page.getByTestId("admin-toast")).toHaveText("Das Konto wird gelöscht. Der Rest geht von selbst.");
+    await expect(mia).toContainText("Wird gelöscht");
+    await expect(mia.getByRole("button")).toHaveCount(0);
+
+    await stub.config({ selling: { clerk: { keeps: false } } });
+    await stub.loop(3600);
+    await page.getByRole("button", { name: "Aktualisieren" }).filter({ visible: true }).click();
+    await expect(mia).toHaveCount(0);
+  });
+
   test("by access: the buttons count and filter", TAG, async ({ page }) => {
     await openAdmin(page);
     const filter = (name: RegExp) => page.getByRole("group", { name: "Welche Nutzer" }).getByRole("button", { name });

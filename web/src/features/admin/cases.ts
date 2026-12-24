@@ -27,6 +27,7 @@ import {
   TriangleAlert,
   Undo2,
   UserSearch,
+  UserX,
   type LucideIcon,
 } from "lucide-react";
 import { translate } from "@/i18n";
@@ -89,6 +90,7 @@ const LOOKS: Record<Need, [LucideIcon, CaseView["tone"]]> = {
   order_lost: [SearchX, "danger"],
   foreign_refund: [BanknoteArrowUp, "warn"],
   dispute_lost: [Landmark, "warn"],
+  sign_in_gone: [UserX, "danger"],
   outside_change: [ArrowLeftRight, "plain"],
   charged_after_end: [BanknoteArrowUp, "plain"],
   guard_stopped: [Gauge, "danger"],
@@ -329,6 +331,16 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
       }
       break;
     }
+    case "sign_in_gone":
+      title = t("c.sign_in_gone");
+      if (has(c, "end_now")) {
+        say("c.sign_in_gone.body");
+        buttons.push(c.proposal && does("end_now", t("c.do.end"), true), c.email ? { does: "write", label: t("c.do.write") } : null, dismiss("c.do.settled"));
+      } else {
+        say("c.sign_in_gone.over");
+        buttons.push(dismiss("c.do.seen"));
+      }
+      break;
     case "refund_failed":
       title = t("c.refund_failed");
       say(c.why === "waiting" ? "c.refund_failed.waiting" : "c.refund_failed.body", undefined, { amount: cents(c.refund?.amount ?? c.amount) });
@@ -559,7 +571,7 @@ export function doneOf(c: Case, button: Pick<CaseButton, "does" | "asks">, after
       return { title: t("c.done.again"), text: t(c.why === "bounced" ? "c.done.again.back" : "c.done.again.text"), write: false };
     default: {
       if (button.asks) return { title: t("c.done.nothing"), text: t("c.done.writeNow"), write: true };
-      const goesOn = (c.needs === "foreign_refund" || c.needs === "dispute_lost") && has(c, "end_now");
+      const goesOn = (c.needs === "foreign_refund" || c.needs === "dispute_lost" || c.needs === "sign_in_gone") && has(c, "end_now");
       const ends = c.kind === "cancel" && !isOver(after, now) ? endOf(after, lang) : "";
       return { title: t("c.done.settled"), text: goesOn ? t("c.done.goesOn") : ends ? t("c.done.ends", { date: ends }) : null, write: false };
     }

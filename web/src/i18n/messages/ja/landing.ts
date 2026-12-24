@@ -68,6 +68,7 @@ export const jaLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.link": "料金を見る",
   "site.faq.delete.q": "動画は削除できますか？",
   "site.faq.delete.a": "はい。プロジェクトはいつでも削除できます。Cleoが処理中でも大丈夫です。動画と編集内容はすぐにサーバーから削除され、プロジェクトのデータも15日以内にデータベースのバックアップ（動画は含まれません）から消えます。詳しくはプライバシーポリシーをご覧ください。",
+  "site.faq.delete.account": "アカウント全体は、設定の「データについて」から削除できます。",
   "site.final.title": "次の動画は、Cleoと撮ろう。",
   "site.final.beta": "オープンベータ期間中は無料。",
   "site.final.closedBeta": "クローズドベータ：承認されたメールアドレスのみ。",

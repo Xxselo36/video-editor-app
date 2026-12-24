@@ -3,8 +3,8 @@
  * Users: every account, the most expensive first, with its access, minutes,
  * and costs against its limit; one without access is approved with a tap,
  * and who somebody is can be looked up (./UserSearch).
- * While billing is on, three dots open what else can be done for an account
- * (./AccountActions), in the row itself.
+ * Three dots open what else can be done for an account (./AccountActions),
+ * in the row itself; one that is just being deleted only says so.
  * Rows on phones and narrow windows, a table on wide ones: one of them is in
  * the page, not both. Addresses are never cut off (there is nowhere else to
  * read them) and stand in the page as text only.
@@ -41,14 +41,9 @@ function mediaQuery(media: string) {
     matches: () => query().matches,
   };
 }
-const WIDE = mediaQuery("(min-width: 1280px)");
 /** With the dots in it, a narrower table leaves the addresses no room. */
-const WIDE_WITH_DOTS = mediaQuery("(min-width: 1440px)");
-function useWide(): boolean {
-  const { store } = useDashboard();
-  const { subscribe, matches } = store.selling ? WIDE_WITH_DOTS : WIDE;
-  return useSyncExternalStore(subscribe, matches, () => false);
-}
+const WIDE = mediaQuery("(min-width: 1440px)");
+const useWide = (): boolean => useSyncExternalStore(WIDE.subscribe, WIDE.matches, () => false);
 
 /** Until when the cost brake holds the account back, or null. */
 function heldUntil({ budget }: UserRow, now: number): number | null {
@@ -137,6 +132,12 @@ function UserName({ user }: { user: UserRow }) {
 function Badges({ user, waits }: { user: UserRow; waits: boolean }) {
   const { t } = useStrings();
   const { sources } = user.access;
+  if (user.deleting)
+    return (
+      <span className={s.badge} data-kind="none">
+        {t("users.deleting")}
+      </span>
+    );
   if (sources.length)
     return sources.map((source) => (
       <span key={source} className={s.badge} data-kind={source}>
@@ -153,14 +154,14 @@ function Badges({ user, waits }: { user: UserRow; waits: boolean }) {
 /** What an account without access still needs: the owner's tap, or its own
  *  person (to open the app, to confirm the address). */
 function noAccessNote(user: UserRow, waits: boolean, t: Say): string | null {
-  if (user.access.sources.length) return null;
+  if (user.access.sources.length || user.deleting) return null;
   if (user.email && user.email_verified === false) return t("users.unverified");
   return waits ? t("users.nextOpen") : null;
 }
 
 function ApproveButton({ user, waits, state, approve }: { user: UserRow } & Approving) {
   const { t } = useStrings();
-  if (user.access.sources.length || !user.email || waits) return null;
+  if (user.access.sources.length || user.deleting || !user.email || waits) return null;
   const busy = state === "busy";
   const id = `admin-approve-${user.id}`;
   return (
@@ -214,7 +215,7 @@ type RowProps = {
   now: number;
   /** What is open at this row. */
   opened: Opened | null;
-  /** null: nothing to open here (billing is off, or it is the owner's own). */
+  /** null: nothing to open here (the owner's own, or it is going already). */
   onOpen: ((id: string, opened: Opened | null) => void) | null;
 } & Approving;
 
@@ -415,7 +416,7 @@ function Rows({ list, now, other }: { list: List; now: number; other: boolean })
   const [opened, setOpened] = useState<{ id: string; what: Opened; filter: UserFilter; q: string } | null>(null);
   if (opened && (opened.filter !== filter || opened.q !== q)) setOpened(null);
   const onOpen = useCallback((id: string, what: Opened | null) => setOpened(what && { id, what, filter, q }), [filter, q]);
-  const own = (user: UserRow) => user.id === myId || user.access.sources.includes("owner");
+  const leftAlone = (user: UserRow) => user.id === myId || user.access.sources.includes("owner") || user.deleting;
   const all = limit > USERS_FIRST;
   if (!list.users.length) {
     return <p className={cx(r.card, s.quiet)}>{t(q && !list.counts.all ? "users.notFound" : filter === "all" ? "users.nobody" : "users.nobodyHere")}</p>;
@@ -427,17 +428,15 @@ function Rows({ list, now, other }: { list: List; now: number; other: boolean })
       user={user}
       now={now}
       opened={opened?.id === user.id ? opened.what : null}
-      onOpen={store.selling && !own(user) ? onOpen : null}
+      onOpen={leftAlone(user) ? null : onOpen}
       {...approvingOf(user)}
     />
   ));
   return (
     <div className={cx(r.card, s.users)} aria-busy={other || undefined} data-testid="admin-users-list">
-      {store.selling && (
-        <span id="admin-more-word" hidden>
-          {t("users.more")}
-        </span>
-      )}
+      <span id="admin-more-word" hidden>
+        {t("users.more")}
+      </span>
       {wide ? (
         <Table>{rows}</Table>
       ) : (

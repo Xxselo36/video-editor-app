@@ -1,9 +1,9 @@
 "use client";
 /**
- * At a user's row, while billing is on: three dots that open what the owner
- * can do for this account, and in their place the form of the one picked:
- * minutes for a running plan, an export for one of its videos, or deleting
- * the account. The rows stand still while one is open.
+ * At a user's row: three dots that open what the owner can do for this
+ * account, and in their place the form of the one picked: deleting the
+ * account; while billing is on also minutes for a running plan and an export
+ * for one of its videos. The rows stand still while one is open.
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ClockPlus, CopyPlus, Ellipsis, Trash2 } from "lucide-react";
@@ -12,7 +12,7 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { TextField } from "@/components/ui/TextField";
 import { plural } from "@/lib/i18n/plural";
-import { newToken, outcomeUnknown, Refusal, refusedWith } from "@/lib/selling/ask";
+import { newToken, outcomeUnknown, refusedWith } from "@/lib/selling/ask";
 import s from "../admin.module.css";
 import f from "../contracts.module.css";
 import { deleteAccount, giveExport, giveMinutes } from "../contracts";
@@ -71,8 +71,8 @@ export function AccountActions({ user, open, onOpen }: { user: UserRow; open: Op
   return (
     <div ref={intoView} className={f.menu} data-testid="admin-user-menu">
       {/* Minutes count in a plan's month, exports for somebody who may upload. */}
-      {sources.includes("plan") && line("minutes", <Icon icon={ClockPlus} size={18} />, "users.give")}
-      {sources.length > 0 && line("export", <Icon icon={CopyPlus} size={18} />, "users.giveExport")}
+      {store.selling && sources.includes("plan") && line("minutes", <Icon icon={ClockPlus} size={18} />, "users.give")}
+      {store.selling && sources.length > 0 && line("export", <Icon icon={CopyPlus} size={18} />, "users.giveExport")}
       {line("delete", <Icon icon={Trash2} size={18} />, "users.delete", true)}
     </div>
   );
@@ -231,12 +231,11 @@ function DeleteQuestion({ user, onClose }: { user: UserRow; onClose: () => void 
     setFailed(null);
     try {
       const { done } = await deleteAccount(user.id);
-      if (done) return gone("delete.done");
-      setFailed(t("delete.running"));
+      return gone(done ? "delete.done" : "delete.goesOn");
     } catch (e) {
       if (refusedWith(e, "not_found")) return gone("delete.gone");
       if (refusedWith(e, "bad_gateway")) setFailed(t("delete.stripe"));
-      else if (refusedWith(e, "clerk_unavailable")) setFailed(t(ended(e) ? "delete.clerkEnded" : "delete.clerk"));
+      else if (refusedWith(e, "clerk_unavailable")) setFailed(t("delete.clerk"));
       else if (refusedWith(e, "not_deletable")) setFailed(t("delete.notHere"));
       // (It may be gone: pressed again, the server says so.)
       else setFailed(t(outcomeUnknown(e) ? "c.fail.unsure" : "actionFailed"));
@@ -268,7 +267,7 @@ function DeleteQuestion({ user, onClose }: { user: UserRow; onClose: () => void 
         )}
       </h3>
       <p id={`${id}-text`} className={f.body}>
-        <Unbroken>{t(user.access.sources.includes("plan") ? "delete.plan" : "delete.noPlan")}</Unbroken>
+        <Unbroken>{t(!store.selling ? "delete.data" : user.access.sources.includes("plan") ? "delete.plan" : "delete.noPlan")}</Unbroken>
       </p>
       <p className={f.body}>{t("delete.signIn")}</p>
       <Answer yes={t("users.delete")} danger busy={busy} onYes={() => void remove()} onCancel={onClose} cancelRef={cancel} />
@@ -276,7 +275,4 @@ function DeleteQuestion({ user, onClose }: { user: UserRow; onClose: () => void 
     </div>
   );
 }
-
-/** Clerk failed late: the plan is over, nothing is deleted yet. */
-const ended = (e: Refusal) => Number((e.params as { subscriptions?: number }).subscriptions ?? 0) > 0;
 

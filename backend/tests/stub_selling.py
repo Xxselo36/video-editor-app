@@ -1,8 +1,8 @@
 """The stub backend sells (stub_server.py, whose header says what a test may
 set and ask): the server's own orders, contracts, declarations and mails,
 with fakes.FakeStripe and fakes.FakeMail where Stripe and the mail service
-would be, for the whole process. Clerk is asked only when the owner deletes an
-account, and answers that it is gone.
+would be, for the whole process. Clerk is asked when an account is deleted and
+has every one until then.
 
 Customers and the owner's cases come about as real ones do, through the
 functions the routes call; made up is only their past, the day they ordered
@@ -35,8 +35,8 @@ import fakes
 from backend import main as M
 from backend import (accounts, billing, contract_deps, contract_loop,
                      contract_math, contracts, declarations, guard, identity,
-                     mailer, orders, plan_change, sale_switch, stripe_setup,
-                     stripe_store)
+                     lost_sign_ins, mailer, orders, plan_change, sale_switch,
+                     stripe_setup, stripe_store)
 from backend.auth import User
 
 # Customers in every state a page has to show → how many days ago they
@@ -74,7 +74,7 @@ _GIVE_ADDRESSES = ((orders, "place"), (orders, "pay_again"),
                    (plan_change, "place"), (billing, "portal_url"))
 # Everything of the server a Selling replaces.
 PATCHED = ((billing, "_send"), (mailer, "_send"), (identity, "_ask"),
-           (time, "time"), *_GIVE_ADDRESSES,
+           (time, "time"), (contract_loop, "loop"), *_GIVE_ADDRESSES,
            (BackgroundTask, "__init__"), (BackgroundTask, "__call__"))
 # Everything works: what a test may change of the two services.
 _STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
@@ -117,8 +117,9 @@ class Selling:
         self._new_fakes()
         billing._send = self._one_by_one(lambda: self.stripe)
         mailer._send = self._one_by_one(lambda: self.mail)
-        identity._ask = lambda user_id, method, timeout: (
-            None if self.clerk_down else {"deleted": True})
+        identity._ask = self._clerk
+        # (Rounds only when a test asks for one: /_test/loop.)
+        contract_loop.loop = lambda: None
         for module, name in _GIVE_ADDRESSES:
             setattr(module, name, self._to_ours(getattr(module, name)))
         self._after: weakref.WeakSet[BackgroundTask] = weakref.WeakSet()
@@ -154,7 +155,17 @@ class Selling:
     def _new_fakes(self) -> None:
         self.stripe, self.mail = fakes.FakeStripe(), fakes.FakeMail()
         self.stripe.sell()
-        self.clerk_down = False
+        self.clerk_down = self.clerk_keeps = False
+        self.clerk_gone: set[str] = set()
+
+    def _clerk(self, user_id: str, method: str, timeout: float
+               ) -> dict[str, Any] | None:
+        """identity._ask as Clerk answers it."""
+        if self.clerk_down or (self.clerk_keeps and method == "DELETE"):
+            return None
+        if method == "DELETE":
+            self.clerk_gone.add(user_id)
+        return {"id": user_id, "deleted": user_id in self.clerk_gone}
 
     def _one_by_one(self, fake: Callable[[], Any]) -> Callable[..., Any]:
         def send(req: Any, timeout: float) -> Any:
@@ -218,8 +229,8 @@ class Selling:
             accounts._tx(lambda conn, t=table: conn.execute(
                 f"DELETE FROM {t}"))
         accounts._tx(lambda conn: conn.execute(
-            "DELETE FROM meta WHERE key IN (?, ?) OR key LIKE ?",
-            (plan_change._COMPARED, "sale", "mail_key:%")))
+            "DELETE FROM meta WHERE key IN (?, ?, ?) OR key LIKE ?",
+            (plan_change._COMPARED, "sale", "lost_sign_ins", "mail_key:%")))
         self._new_fakes()
         self._forget()
 
@@ -229,7 +240,7 @@ class Selling:
         billing._price_cache.clear()
         billing._refresh_tried.clear()
         for module in (orders, contract_deps, mailer, stripe_setup,
-                       sale_switch):
+                       sale_switch, lost_sign_ins):
             module._reset_for_tests()
 
     def apply(self, plan: dict[str, Any]) -> dict[str, Any]:
@@ -261,6 +272,7 @@ class Selling:
             mailer._rights.write(reads=None, asked_at=None)
             mailer._look_at_key(time.time())
         self.clerk_down = plan["clerk"].get("down", self.clerk_down)
+        self.clerk_keeps = plan["clerk"].get("keeps", self.clerk_keeps)
         billing._price_cache.clear()
         if customers or cases:
             # What an account and an address may do in an hour is the
@@ -630,6 +642,15 @@ class Selling:
         self.hear()
         with self.lock:
             self.stripe.dispute_lost(self._first_invoice(contract))
+
+    def _case_sign_in_gone(self) -> None:
+        user = self._lena("sign_in_gone")
+        self._running(user, "pro", 10)
+        self.clerk_gone.add(user.id)            # by hand, in its dashboard
+        with self._while(lost_sign_ins, _knows_the_owner=lambda: True):
+            for at in (time.time() - 3600, time.time()):
+                lost_sign_ins._reset_for_tests()
+                lost_sign_ins.run_due(at, time.monotonic() + 30)
 
     @staticmethod
     def _first_invoice(contract: dict[str, Any]) -> str:

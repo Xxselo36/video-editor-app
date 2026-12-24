@@ -70,8 +70,9 @@ NEEDS = (
     "signed_out", "late", "after_change", "several", "similar", "no_contract",
     "extraordinary", "change_withdrawn", "refund_failed", "stripe_failed",
     "mail_failed", "mail_held", "not_unlocked", "order_lost",
-    "foreign_refund", "dispute_lost", "outside_change", "charged_after_end",
-    "guard_stopped", "portal_open", "price_wrong", "stripe_broken")
+    "foreign_refund", "dispute_lost", "sign_in_gone", "outside_change",
+    "charged_after_end", "guard_stopped", "portal_open", "price_wrong",
+    "stripe_broken")
 
 NAME_MAX, REASON_MAX = 100, 1000
 # The same declaration again within this time is the same one.
@@ -1260,7 +1261,7 @@ _ACTIONS = {
     "change_withdrawn": ("undo_change",), "refund_failed": ("retry",),
     "stripe_failed": ("retry",), "mail_failed": ("retry",),
     "not_unlocked": ("retry", "end_now"), "foreign_refund": ("end_now",),
-    "dispute_lost": ("end_now",)}
+    "dispute_lost": ("end_now",), "sign_in_gone": ("end_now",)}
 _RECENT_S = 90 * 86400.0
 _NOTE_MAX = 500
 
@@ -1277,7 +1278,7 @@ def _actions(row: dict[str, Any]) -> list[str]:
         got.append("end_now")
     if row["needs"] == "similar" and not _meant(row):
         got = []
-    if row["needs"] in ("foreign_refund", "dispute_lost"):
+    if row["needs"] in ("foreign_refund", "dispute_lost", "sign_in_gone"):
         contract = contracts.contract_get(row["subscription_id"])
         if contract is None or contract["ended_at"] is not None:
             got = []
@@ -1436,8 +1437,8 @@ def _proposal(row: dict[str, Any], order: dict[str, Any] | None,
         paid = ((contract["amount"] or order["amount"])
                 if (contract["period_start"] or 0) >= since else 0)
         return {"back": paid, "kept": 0, "paid": paid, "days": 0}
-    if (row["needs"] in ("extraordinary", "foreign_refund", "dispute_lost")
-            or _long_over(row)):
+    if (row["needs"] in ("extraordinary", "foreign_refund", "dispute_lost",
+                         "sign_in_gone") or _long_over(row)):
         if contract["ended_at"] or not contract["period_start"]:
             return None
         start, end = contract["period_start"], contract["period_end"]

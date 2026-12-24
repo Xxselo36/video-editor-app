@@ -136,7 +136,9 @@ def rules_broken(upload_gb: float | None = None) -> list[str]:
     out = []
     if capped(exports.exports_per_video(), EXPORTS):
         out.append("CLEO_EXPORTS_PER_VIDEO")
-    if jobs.storage_rule() == "off" or jobs.edit_days() < EDIT_DAYS:
+    # (Not "report" either: the days stand on every page then, but nothing is
+    # deleted.)
+    if jobs.storage_rule() != "on" or jobs.edit_days() < EDIT_DAYS:
         out.append("CLEO_STORAGE_RULE / CLEO_EDIT_DAYS")
     if jobs.keep_days() < KEEP_DAYS:
         out.append("CLEO_KEEP_DAYS")

@@ -68,6 +68,7 @@ export const frLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.link": "Voir les tarifs",
   "site.faq.delete.q": "Je peux supprimer mes vidéos ?",
   "site.faq.delete.a": "Oui. Supprime le projet d'une vidéo quand tu veux, même pendant que Cleo travaille encore dessus : la vidéo et tes modifications sont aussitôt effacées de nos serveurs, et les données du projet disparaissent des sauvegardes de notre base de données (qui ne contiennent aucune vidéo) sous 15\u00a0jours. Tous les détails sont dans la politique de confidentialité.",
+  "site.faq.delete.account": "Tu peux supprimer tout ton compte dans les réglages, sous «\u00a0Tes données\u00a0».",
   "site.final.title": "Filme ta prochaine vidéo avec Cleo.",
   "site.final.beta": "Gratuit pendant la bêta ouverte.",
   "site.final.closedBeta": "Bêta fermée\u00a0: réservée aux adresses e\u2011mail approuvées.",

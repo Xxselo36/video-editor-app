@@ -498,27 +498,31 @@ def test_the_running_months_money_ends_it_as_before(lena):
 # ── deleting an account in the moment of the payment ─────────────────
 
 
-def delete(lena, status=200):
+def delete(lena):
     r = lena.client.post("/admin/accounts/delete", headers=ADMIN,
                          json={"user_id": "user_a", "confirm": True})
-    assert r.status_code == status, r.text
+    assert r.status_code == 200, r.text
     return r.json()
 
 
 def test_no_subscription_runs_on_for_a_deleted_account(lena):
+    """Paid in the second in which it goes; which subscription that made,
+    we can't read for a while."""
     lena.order()
-    lena.stripe.pay(email=MAIL)
-    lena.stripe.events.clear()
-    # Stripe says that it is paid; which subscription it made, we can't
-    # read any more.
-    lena.stripe.before("GET /v1/checkout/sessions", lambda: (
-        lena.stripe.before("GET /v1/checkout/sessions",
-                           lambda: lena.stripe.fail("GET", 503))))
-    delete(lena, 502)
-    assert accounts.get_user("user_a")
-    assert delete(lena)["subscriptions"] == 1
+
+    def pays():
+        lena.stripe.pay(email=MAIL)
+        lena.stripe.events.clear()
+        lena.stripe.refuse("GET /v1/checkout/sessions", 503)
+    lena.stripe.before("/expire", pays)
+    assert delete(lena)["done"] is False
+    lena.loops()
+    assert accounts.get_user("user_a")      # not done without it
+    lena.stripe.refuse("GET /v1/checkout/sessions", 0)
     lena.loops()
     assert sub_of(lena)["status"] == "canceled"
+    assert lena.money() == (2999, 2999)     # nobody could use the plan
+    assert accounts.get_user("user_a") is None
 
 
 def test_paid_after_the_account_was_deleted(lena):

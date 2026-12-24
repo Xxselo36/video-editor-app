@@ -167,9 +167,11 @@ describe("the contracts, while billing is on", () => {
     ANSWERS["/admin/users"] = { as_of: AT, users: [{ id: "user_1" }, { id: "user_2" }], total: 2, counts: {} };
     await store.refresh();
     calls.length = 0;
+    const answered = store.users.hold(); // the question is still open at its row
     store.accountGone("user_1");
     expect(store.users.get().data?.users).toEqual([{ id: "user_2" }]);
     expect(calls.map((c) => c.path.split("?")[0]).sort()).toEqual(["/admin/beta", "/admin/overview", "/admin/users"]);
+    answered();
     ANSWERS["/admin/users"] = { as_of: AT, users: [], total: 0, counts: {} };
   });
 });

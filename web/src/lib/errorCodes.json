@@ -59,6 +59,7 @@
     "render.prepare"
   ],
   "protocol": [
+    "account_deleted",
     "already_subscribed",
     "bad_admin_token",
     "bad_format",
@@ -112,6 +113,7 @@
     "order_required",
     "parts_missing",
     "peaks_not_ready",
+    "plan_running",
     "poster_not_ready",
     "preset_not_live",
     "presign_failed",

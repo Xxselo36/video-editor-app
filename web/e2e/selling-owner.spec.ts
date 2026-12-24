@@ -94,6 +94,7 @@ const KINDS: Record<Exclude<Need, "no_contract">, [title: string, buttons: (stri
   order_lost: ["Ein Abo ohne Bestellung", ["Schon erledigt"]],
   foreign_refund: ["Link hat 5,00 € zurückgegeben", ["Weiterlaufen lassen", "Vertrag beenden"]],
   dispute_lost: ["Die Bank hat 29,99 € zurückgeholt", ["Weiterlaufen lassen", "Vertrag beenden"]],
+  sign_in_gone: ["Ein Kunde kann sich nicht mehr anmelden", ["Vertrag beenden", "E-Mail schreiben", "Schon erledigt"]],
   outside_change: ["Tarif bei Link gewechselt", ["Gesehen"]],
   charged_after_end: ["Nach dem Ende abgebucht", ["Gesehen"]],
   guard_stopped: ["Ein Konto mit Tarif wurde gestoppt", ["E-Mail schreiben", "Minuten geben", "Schon erledigt"]],
@@ -738,7 +739,7 @@ async function expectMails(stub: Stub, to: string, count: number) {
 // ── at a user's row ──────────────────────────────────────────────────
 
 test.describe("at a user's row", () => {
-  const LENA = () => `user_${testAccount("lena")}`; // Clerk's: the test sign-in's can't be deleted
+  const LENA = () => `user_${testAccount("lena")}`; // (deleting it asks Clerk)
   const LENAS = () => `${LENA()}@example.com`;
   const dots = (page: Page, email: string) => userRow(page, email).getByRole("button", { name: `Mehr zu ${email}` });
   const menu = (page: Page) => page.getByTestId("admin-user-menu");
@@ -892,7 +893,7 @@ test.describe("at a user's row", () => {
     expect((await stub.books(LENA())).stripe).toMatchObject([{ status: "canceled" }]);
   });
 
-  test("Stripe or Clerk doesn't answer: it says how far it got, and the same button finishes it", SALE, async ({ page, stub }) => {
+  test("Stripe or Clerk doesn't answer: nothing has begun, it says so, and the same button does it later", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { customers: [{ id: LENA(), state: "active" }], stripe: { down: true } });
     await dots(page, LENAS()).click();
     await menu(page).getByRole("button", { name: "Konto löschen" }).click();
@@ -904,18 +905,6 @@ test.describe("at a user's row", () => {
     await yes.click();
     await expect(asked.getByRole("alert")).toHaveText("Clerk antwortet gerade nicht. Es ist noch nichts gelöscht. Versuch es später noch einmal.");
     expect(await stub.books(LENA())).toMatchObject({ plan: "pro", stripe: [{ status: "active" }] });
-    // (Silent only once the plan was over: the stub's is silent from the start.)
-    await page.route(`${API}/admin/accounts/delete`, (route) =>
-      route.fulfill({
-        status: 502,
-        contentType: "application/json",
-        headers: { "access-control-allow-origin": WEB },
-        body: JSON.stringify({ code: "clerk_unavailable", detail: "", params: { subscriptions: 1 } }),
-      }),
-    );
-    await yes.click();
-    await expect(asked.getByRole("alert")).toHaveText("Clerk antwortet gerade nicht. Das Abo ist beendet, gelöscht ist noch nichts. Versuch es später noch einmal.");
-    await page.unrouteAll({ behavior: "wait" });
     await stub.config({ selling: { clerk: { down: false } } });
     await yes.click();
     await expect(toast(page)).toHaveText("Konto gelöscht.");
@@ -1095,6 +1084,8 @@ test("while billing is off there is nothing of it, and nothing is asked", PHONE,
   await expect(userRow(page, testEmail("lena"))).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("admin").getByRole("heading", { level: 2 })).toHaveText(["Warnungen", "Beta-Liste", "Kosten", "Videos", "Nutzer", "Umsatz"]);
   await expect(page.getByTestId("admin")).not.toContainText("Verträge");
-  await expect(page.getByTestId("admin-user-more")).toHaveCount(0);
+  // At an account there is only deleting it (admin.spec).
+  await page.getByTestId("admin-user-more").click();
+  await expect(page.getByTestId("admin-user-menu").getByRole("button")).toHaveText(["Konto löschen"]);
   expect(asked).toEqual([]);
 });

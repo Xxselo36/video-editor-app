@@ -68,6 +68,7 @@ export const koLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.link": "요금제 보기",
   "site.faq.delete.q": "내 영상을 삭제할 수 있나요?",
   "site.faq.delete.a": "네. 프로젝트는 언제든 삭제할 수 있어요. Cleo가 아직 작업 중이어도 괜찮아요. 삭제하면 영상과 편집 내용이 서버에서 바로 지워지고, 프로젝트 데이터도 15일 안에 데이터베이스 백업(영상은 들어 있지 않아요)에서 사라져요. 자세한 내용은 개인정보 처리방침에 있어요.",
+  "site.faq.delete.account": "계정 전체는 설정의 “내 데이터”에서 삭제할 수 있어요.",
   "site.final.title": "다음 영상은 Cleo와 함께 찍어 보세요.",
   "site.final.beta": "오픈 베타 기간에는 무료예요.",
   "site.final.closedBeta": "비공개 베타: 승인된 이메일 주소만 이용할 수 있어요.",

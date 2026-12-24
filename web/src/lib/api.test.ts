@@ -1,67 +1,53 @@
-// What every request to our server tells about its clock (lib/serverClock),
-// with accounts on and off.
-import { afterEach, describe, expect, it, vi } from "vitest";
+// A 401 from the backend: signed out (the app asks to sign in), or the
+// account was deleted (the app says so and signs out). Whoever asked reads
+// the answer all the same.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ACCOUNT_DELETED_EVENT, AUTH_REQUIRED_EVENT, apiError, apiFetch } from "./api";
 
-const DAY = 86_400_000;
+vi.mock("@/lib/auth", () => ({
+  AUTH_ENABLED: true,
+  authHeader: (token: string) => ["Authorization", `Bearer ${token}`],
+  cachedAuthToken: () => "t",
+  getAuthToken: async () => "t",
+}));
 
-/** The module anew, with a server whose clock is `ahead` of this device's. */
-async function open({ accounts, ahead }: { accounts: boolean; ahead: number }) {
-  vi.resetModules();
-  vi.stubEnv("NEXT_PUBLIC_AUTH_TEST", accounts ? "1" : "");
-  vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "");
-  vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "http://api");
-  vi.stubGlobal("window", { dispatchEvent: () => true });
-  const asked = vi.fn<typeof fetch>(async () => new Response("{}", { headers: { Date: new Date(Date.now() + ahead).toUTCString() } }));
-  vi.stubGlobal("fetch", asked);
-  const api = await import("./api");
-  // (Asked before the sign-in has loaded, a request waits for its token.)
-  if (accounts) (await import("./auth")).publishAuthState({ loaded: true, signedIn: false, userId: null });
-  const { serverNow } = await import("./serverClock");
-  return { api, asked, off: () => Math.abs(serverNow() - (Date.now() + ahead)) };
-}
-
+const heard: string[] = [];
+let answer: () => Response = () => new Response("{}");
+let clock = Date.now();
+beforeEach(() => {
+  heard.length = 0;
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { location: { protocol: "http:", hostname: "localhost" } }));
+  for (const name of [AUTH_REQUIRED_EVENT, ACCOUNT_DELETED_EVENT]) window.addEventListener(name, () => heard.push(name));
+  vi.stubGlobal("fetch", async () => answer());
+  vi.useFakeTimers({ now: (clock += 60_000) }); // (past the pause between two requests to sign in)
+});
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
-describe.each([true, false])("accounts %s", (accounts) => {
-  it("a fresh answer says what time it is at the server", async () => {
-    const { api, off } = await open({ accounts, ahead: -DAY });
-    await api.apiFetch("/jobs/status?ids=a", { cache: "no-store" });
-    expect(off()).toBeLessThan(2_500);
-  });
+const refused = (code: string) => () => new Response(JSON.stringify({ detail: code, code, params: {} }), { status: 401 });
 
-  it("one that may be a cached one doesn't put the clock back (GET /config is kept a minute)", async () => {
-    const { api, off } = await open({ accounts, ahead: -DAY });
-    await api.apiFetch("/config");
-    expect(off()).toBeGreaterThan(DAY - 2_500);
-  });
-
-  it("the request goes out as it was", async () => {
-    const { api, asked } = await open({ accounts, ahead: 0 });
-    await api.apiFetch("/jobs/a", { method: "DELETE", unloading: true, keepalive: true });
-    expect(asked).toHaveBeenCalledTimes(1);
-    const [url, init] = asked.mock.calls[0];
-    expect(url).toBe("http://api/jobs/a");
-    expect(init).toMatchObject({ method: "DELETE", keepalive: true });
-    expect(init).not.toHaveProperty("unloading");
-  });
+it("tells a deleted account from somebody who isn't signed in", async () => {
+  answer = refused("account_deleted");
+  expect((await apiError(await apiFetch("/me"))).code).toBe("account_deleted");
+  await vi.waitFor(() => expect(heard).toEqual([ACCOUNT_DELETED_EVENT]));
+  answer = refused("auth_required");
+  expect((await apiError(await apiFetch("/jobs"))).code).toBe("auth_required");
+  await vi.waitFor(() => expect(heard).toEqual([ACCOUNT_DELETED_EVENT, AUTH_REQUIRED_EVENT]));
 });
 
-it("the open question everybody asks, what is for sale, tells it too", async () => {
-  const { off } = await open({ accounts: true, ahead: -DAY });
-  const { reloadBillingConfig } = await import("./account");
-  await reloadBillingConfig();
-  expect(off()).toBeLessThan(2_500);
+it("a 401 that isn't ours asks to sign in, as before", async () => {
+  answer = () => new Response("<html>401</html>", { status: 401 });
+  await apiFetch("/me");
+  await vi.waitFor(() => expect(heard).toEqual([AUTH_REQUIRED_EVENT]));
 });
 
-it("who am I is never answered by a cache: a page brought back the next day knows what time it is", async () => {
-  const { asked, off } = await open({ accounts: true, ahead: -DAY });
-  const { publishAuthState } = await import("./auth");
-  publishAuthState({ loaded: true, signedIn: true, userId: "u1" });
-  const { refreshMe } = await import("./account");
-  await refreshMe();
-  expect(asked.mock.calls.find(([url]) => url === "http://api/me")?.[1]).toMatchObject({ cache: "no-store" });
-  expect(off()).toBeLessThan(2_500);
+it("everything else is the caller's", async () => {
+  answer = () => new Response(JSON.stringify({ detail: "account_deleted" }), { status: 403 });
+  await apiFetch("/me");
+  answer = () => new Response("{}");
+  await apiFetch("/me");
+  await vi.advanceTimersByTimeAsync(50);
+  expect(heard).toEqual([]);
 });

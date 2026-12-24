@@ -158,9 +158,12 @@ Test API (only this script registers it; never part of the backend):
                               "mail": {down, offline, refuse: [422,
                                     "validation_error"] | null, only_sends
                                     (the key has "Sending access")},
-                              "clerk": {down}: asked when the owner deletes an
-                                    account. Only one with an id like Clerk's
-                                    ("user_…") can be deleted,
+                              "clerk": {down, keeps (it says who is there,
+                                    but falls silent when it is to delete
+                                    somebody: a deletion that waits)}: asked
+                                    when an account with an id like Clerk's
+                                    ("user_…") is deleted; also while nothing
+                                    is sold,
                               "customers": [{id, state, plan: "pro", days}]
                                     (stub_selling.STATES: open, paid, active,
                                     ending, unpaid, smaller, asking, changed,
@@ -600,7 +603,7 @@ def _apply_phase2(plan: dict[str, Any]) -> None:
     import uuid
 
     import backend.main as M
-    from backend import access, accounts, guard, identity
+    from backend import access, accounts, gone_accounts, guard, identity
     from backend.db import ts
     from backend.jobs import store
 
@@ -616,6 +619,10 @@ def _apply_phase2(plan: dict[str, Any]) -> None:
         store._truncate_events_for_tests()
     now = time.time()
     tables = {"beta": ("beta_emails",), "users": ("usage", "users")}
+    if "users" in plan["clear"]:        # one that was deleted may come again
+        accounts._tx(lambda conn: conn.execute(
+            "DELETE FROM meta WHERE key LIKE ?", (gone_accounts.PREFIX + "%",)))
+        gone_accounts._reset_for_tests()
     for what in plan["clear"]:
         if what == "spend":
             store._truncate_spend_for_tests()
@@ -700,7 +707,7 @@ _MAIL_KNOBS = {
     "down": _is_flag, "offline": _is_flag, "only_sends": _is_flag,
     "refuse": lambda v: v is None or (
         isinstance(v, list) and [type(x) for x in v] == [int, str])}
-_CLERK_KNOBS = {"down": _is_flag}
+_CLERK_KNOBS = {"down": _is_flag, "keeps": _is_flag}
 
 
 def _check_selling(values: dict) -> dict[str, Any] | None:
@@ -720,7 +727,7 @@ def _check_selling(values: dict) -> dict[str, Any] | None:
         raise ConfigError('selling.on: true, "ready", "sandbox" or false')
     if on and not auth.auth_enabled():
         raise ConfigError("selling needs accounts: start the stub with --auth")
-    if not on and set(raw) - {"on"} and (
+    if not on and set(raw) - {"on", "clerk"} and (
             on is False or values.get("reset") or not billing.enabled()):
         raise ConfigError('selling: only with "on": true')
     env: list[tuple[str, str | None]] = []

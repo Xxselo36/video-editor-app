@@ -30,6 +30,7 @@ import {
   findUploadJob,
   findRecordMatch,
   fingerprint,
+  forgetUploadsOf,
   giveUpResumable,
   heldElsewhere,
   legacyFingerprint,
@@ -1063,5 +1064,23 @@ describe("Delete all my projects: an upload's job and giving it up for good", ()
     stop.abort();
     await expect(giving).resolves.toBe("failed");
     expect(store.has("slow")).toBe(true);
+  });
+});
+
+describe("the account is deleted", () => {
+  it("its records go, another account's of this browser stay", async () => {
+    const store = _useMemoryStoreForTests();
+    const at = (fp: string, storage_key: string) => store.set(fp, record(fp, { storage_key }));
+    at("mine", "uploads/user_2abc/1.mov");
+    at("mine too", "uploads/user_2abc/2.mov");
+    at("theirs", "uploads/user_2abcd/1.mov");
+    at("nobody's", "uploads/3.mov");
+    await forgetUploadsOf("user_2abc");
+    expect([...store.keys()]).toEqual(["theirs", "nobody's"]);
+    // An id as the server writes it into the address.
+    at("odd", "uploads/a-b-c/1.mov");
+    await forgetUploadsOf("a.b|c");
+    expect([...store.keys()]).toEqual(["theirs", "nobody's"]);
+    expect(calls).toEqual([]); // the server knows already
   });
 });

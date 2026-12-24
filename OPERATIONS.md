@@ -671,30 +671,38 @@ Datenschutzerklärung verspricht es umgehend): dort „Löschen“, oder
 `/admin/beta/remove` mit `"forget": true` — die Zeile mit der Adresse
 verschwindet, die Minuten-Buchungen behalten nur eine anonyme
 Freigabe-ID. Ein Konto der Person (falls es eins gibt) ist davon nicht
-berührt: löscht sie es in Clerk, bleiben ihre Zeile bei den Nutzern
-(mit der Adresse) und die gezählten Minuten stehen.
+berührt. Soll auch das weg, nimm „Ein Konto löschen“ (gleich unten); die
+Adresse geht dabei mit.
 
-**Ein Konto löschen, solange der Verkauf aus ist** (jemand schreibt uns;
-die Datenschutzerklärung verspricht es umgehend). Mit dem Verkauf an gilt
-„Ein Konto löschen“ unter „Verkauf und Verträge“:
+### Ein Konto löschen
 
-1. Beta-Liste: die Adresse „Löschen“ (wie oben).
-2. Clerk-Dashboard → Users → das Konto öffnen, die User-ID (`user_…`)
-   kopieren, dann das Konto löschen. Ist es dort schon weg, steht die ID
-   in der Datenbank (Railway → Postgres → Data bzw. `psql`):
-   ```sql
-   SELECT id, email FROM users WHERE lower(email) = lower('person@example.com');
-   ```
-3. In der Datenbank, mit dieser ID:
-   ```sql
-   BEGIN;
-   DELETE FROM usage WHERE user_id = 'user_…';
-   DELETE FROM meta  WHERE key = 'prefs:user_…';
-   DELETE FROM users WHERE id = 'user_…';
-   COMMIT;
-   ```
-Projekte und Kostenbuchungen laufen wie in der Datenschutzerklärung von
-selbst ab.
+Das kann jeder selbst: Einstellungen → „Deine Daten“ → „Konto löschen“.
+Schreibt dir jemand, statt den Knopf zu nehmen (die Datenschutzerklärung
+verspricht es umgehend): `/app/admin` → „Nutzer“ → die drei Punkte beim
+Konto → „Konto löschen“. Beides geht auch, solange nichts verkauft wird.
+Dein eigenes Konto lässt sich so nicht löschen.
+
+Weg sind dann das Konto mit seinen Minuten, die Anmeldung bei Clerk, die
+Adresse auf der Beta-Liste, alle Projekte und alle Videos, auch eins, an
+dem Cleo gerade arbeitet. Was für einen Tarif dabei gilt, steht unten
+bei „Verkauf und Verträge“.
+
+- **Clerk oder Stripe antwortet gerade nicht:** Das sagt die Seite, und es
+  ist noch nichts passiert. Später noch einmal.
+- **„Wird gelöscht“ steht am Konto:** Es ist schon gesperrt, und der Rest
+  geht von selbst, auch nach einem Neustart. Nichts tun.
+- **Hängt es länger als eine Stunde,** kommt einmal am Tag eine Meldung
+  (Log und Sentry): `[accounts] a deletion hangs for … h`. Dahinter steht,
+  was fehlt: `plan` wartet auf Stripe, `sign-in` auf Clerk, `videos` auf
+  den Speicher. Meist ist dort eine Störung oder ein Schlüssel falsch.
+  Sobald es wieder geht, geht auch das Löschen weiter.
+- **Nie ein Konto direkt bei Clerk löschen.** Dort geht nur die Anmeldung
+  weg: Ein Tarif läuft weiter und wird abgebucht, Projekte und Videos
+  bleiben liegen. Ist es schon passiert, nimm trotzdem den Knopf hier. Das
+  Konto steht noch bei den Nutzern.
+- **Nach dem Zurückspielen einer Sicherung** (DEPLOY.md 8.4) sind Konten
+  wieder da, die seitdem gelöscht wurden. Bei Clerk fehlen sie. Lösch sie
+  hier noch einmal.
 
 ## Verkauf und Verträge: was tun?
 
@@ -729,6 +737,7 @@ kann das Formular jeder.
 | Ein Abo ohne Bestellung (`order_lost`) | ein Abo bei Stripe, dessen Bestellung wir nicht kennen (zum Beispiel nach einem alten Backup) | Sicherung prüfen; sonst in Stripe kündigen und erstatten, dann „Schon erledigt“ |
 | Link hat … zurückgegeben (`foreign_refund`) | Link oder jemand im Stripe-Dashboard hat einen Teil erstattet, oder einen früheren Monat ganz. Der Vertrag läuft weiter | „Weiterlaufen lassen“, oder „Vertrag beenden“ mit dem Geld für die Tage, die übrig sind |
 | Die Bank hat … zurückgeholt (`dispute_lost`) | die Bank hat eine Zahlung zurückgeholt, aber nicht die für den laufenden Monat | wie bei Link |
+| Ein Kunde kann sich nicht mehr anmelden (`sign_in_gone`) | jemand hat das Konto bei Clerk von Hand gelöscht. Der Tarif läuft weiter und wird abgebucht, und der Kunde kommt nicht mehr rein, um zu kündigen. Geprüft wird stündlich, gemeldet erst, wenn es zweimal hintereinander fehlt | „Vertrag beenden“ mit dem Geld für die Tage, die übrig sind, und der Person kurz schreiben. Dann unter „Nutzer“ „Konto löschen“, das nimmt auch Projekte und Videos mit. Konten nie bei Clerk löschen, immer mit diesem Knopf |
 | Ein Konto mit Tarif wurde gestoppt (`guard_stopped`) | ein Kunde mit Tarif wurde von der Kostenbremse angehalten, oder von der Notbremse für alle | **Sofort schreiben** („E-Mail schreiben“), das versprechen die AGB: was aufgefallen ist, oder dass es an uns lag. Dann „Minuten geben“ und die Grenze anheben |
 | Tarif bei Link gewechselt (`outside_change`) | bei Link oder in Stripe gewechselt | der neue gilt schon, Vertragsmail ist raus. Steht da, dass der alte noch gilt (nicht bezahlt, oder ein Preis, den wir nicht kennen): in Stripe nachsehen |
 | Nach dem Ende abgebucht (`charged_after_end`) | nach dem Ende wurde noch ein Monat abgebucht | geht von selbst zurück, „Gesehen“ |
@@ -750,13 +759,12 @@ Punkte in der Zeile. „Minuten geben“ gibt es mit Tarif, für diesen Monat od
 den nächsten. „Export zurückgeben“ braucht den Link zum Video: Die Person
 schickt ihn dir aus der Adresszeile.
 
-**Ein Konto löschen** (jemand schreibt uns; die Datenschutzerklärung verspricht
-es umgehend): Nutzer → die drei Punkte → „Konto löschen“. Das Abo endet
-sofort, zurück geht nichts von selbst. Dann sind die Anmeldung bei Clerk, die
-Adresse auf der Beta-Liste, alle Projekte und Videos weg. Bestellungen,
-Verträge und Mails bleiben als Nachweis. Antwortet Stripe oder Clerk nicht,
-sagt die Seite, wie weit es kam, und derselbe Knopf macht später weiter; auch
-wenn Cleo dort noch an einem Video arbeitet. Dein eigenes Konto nimmt er nicht.
+**Ein Konto löschen, zu dem ein Tarif gehört** (wie es geht, steht oben unter
+„Ein Konto löschen“): Der Tarif endet sofort, zurück geht dabei nichts, und die
+Person bekommt eine Mail darüber. Will sie widerrufen und Geld zurück, trag das
+zuerst ein („Brief oder E-Mail eintragen“) und lösch danach. Widerruft jemand
+noch in seinen 14 Tagen, der selbst gelöscht hat, kommt das als „Widerruf ohne
+Anmeldung“ auf die Liste. Bestellungen, Verträge und Mails bleiben als Nachweis.
 
 **Notweg, wenn das Dashboard nicht geht** (`$A` = `https://api.cleocuts.com`):
 
@@ -780,7 +788,7 @@ heißt gesehen, gern mit `note`. Genauso per `POST`:
 | `/admin/users/search` | `{"q": "…"}` (E-Mail, Name oder Nummer; antwortet wie `/admin/users`) |
 | `/admin/credits/minutes` | `{"user_id": "user_…", "minutes": 30, "period": "now", "reason": "…"}` (`next`: im nächsten Monat) |
 | `/admin/credits/export` | `{"job_id": "…"}` |
-| `/admin/accounts/delete` | `{"user_id": "user_…", "confirm": true}`. `"done": false`: Cleo arbeitet noch an Videos, später noch einmal. 502: Stripe (`bad_gateway`) oder Clerk (`clerk_unavailable`) antwortet nicht, noch einmal versuchen. 409: das eigene Konto |
+| `/admin/accounts/delete` | `{"user_id": "user_…", "confirm": true}`. `"done": false`: Der Rest geht von selbst. 502: Stripe (`bad_gateway`) oder Clerk (`clerk_unavailable`) antwortet nicht, und es ist noch nichts passiert: später noch einmal. 409: das eigene Konto. Geht auch ohne Billing |
 
 **Den Verkauf anhalten:** Dashboard → „Verkauf“ → „Pausieren“, genauso geht er
 weiter. Laufende Verträge merken davon nichts. Steht dort „Der Verkauf steht

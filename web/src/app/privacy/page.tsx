@@ -32,8 +32,9 @@ export const generateMetadata = pageMetadata({
  * texts and ticks of their page, contracts with the buyer's name and e-mail
  * address (the billing address stays with Stripe), declarations as they were
  * typed, refunds, a copy of every mail and its files. Nothing deletes any of
- * it, also not with the account (backend/orders.py delete_account), so § 4
- * names what it is kept for and no number of days of ours.
+ * it, also not with the account (backend/account_deletion.py, which says what
+ * goes and what stays), so § 4 names what it is kept for and no number of
+ * days of ours.
  */
 
 // Build-time switches (NEXT_PUBLIC_*): the policy describes only what is
@@ -258,20 +259,20 @@ const German = (
       vorbei ist, in der Regel innerhalb von zwei Tagen danach. Du kannst ein Projekt jederzeit selbst löschen; es wird
       dann sofort von unseren Servern entfernt.{" "}
       {AUTH_ENABLED
-        ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. Kontodaten, deine gemerkten Einstellungen und die gezählten Videominuten bleiben gespeichert, bis du uns schreibst, dass wir sie löschen sollen (${OPERATOR.email}): Wir löschen sie dann umgehend, auch wenn du dein Konto schon selbst gelöscht hast.`
+        ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. Dein Konto kannst du jederzeit selbst löschen: in den Einstellungen unter „Deine Daten“. Dann löschen wir umgehend deine Anmeldung, alle Projekte und Videos, deine gemerkten Einstellungen, die gezählten Videominuten und deinen Eintrag auf der Beta-Liste.${PLANS_LIVE ? " Läuft noch ein Tarif, endet er damit." : ""} Nur die Kennung des Kontos, ohne Namen und Adresse, merken wir uns noch zwei Tage, damit nichts davon wieder auftaucht. Du kannst uns auch schreiben (${OPERATOR.email}): Dann löschen wir es für dich.`
         : "Welche Projekte deine sind, merkt sich nur dein Browser (lokaler Speicher); löschst du die Websitedaten, ist diese Liste weg – die Projekte selbst bleiben auf unserem Server, bis sie wie oben beschrieben gelöscht werden."}{" "}
       Die Verarbeitungsstatistik{AUTH_ENABLED && ", die Verarbeitungskosten je Konto"} und deine Antworten auf die Frage nach dem Export werden nach {EVENTS_KEEP_DAYS}{" "}
-      Tagen gelöscht, auch wenn du das Projekt vorher löschst; Server-Logs löschen unsere Hosting-Anbieter
+      Tagen gelöscht, auch wenn du das Projekt{AUTH_ENABLED && " oder dein Konto"} vorher löschst; Server-Logs löschen unsere Hosting-Anbieter
       automatisch, spätestens nach {SERVER_LOG_KEEP_DAYS} Tagen. Unsere Datenbank sichern wir jede Nacht. Was
       wir aus ihr löschen, steht noch bis zu {BACKUP_KEEP_DAYS} Tage in diesen Sicherungskopien und wird dann
       auch dort gelöscht; Videos sind darin nicht enthalten.
     </p>
     {AUTH_ENABLED && (
       <p className="mt-2">
-        <b>Beta-Liste.</b> Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet
-        oder du dich streichen lässt. Schreib uns dafür an <Mail address={OPERATOR.email} />: Wir löschen den Eintrag
-        dann umgehend. Mit der Adresse gehen danach keine neuen Uploads und Exporte mehr; deine Projekte bleiben, bis
-        sie wie oben beschrieben gelöscht werden.
+        <b>Beta-Liste.</b> Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet,
+        du dein Konto löschst oder dich streichen lässt. Zum Streichen schreib uns an{" "}
+        <Mail address={OPERATOR.email} />: Wir löschen den Eintrag dann umgehend. Mit der Adresse gehen danach keine
+        neuen Uploads und Exporte mehr; deine Projekte bleiben, bis sie wie oben beschrieben gelöscht werden.
       </p>
     )}
     {PLANS_LIVE && (
@@ -516,18 +517,19 @@ const English = (
       usually within two days. You can delete a project yourself at any time; it is then removed from our servers
       immediately.{" "}
       {AUTH_ENABLED
-        ? `Your list of projects is stored with your account and removed together with each project. Account data, your remembered settings and the counted minutes of video are kept until you write to us to have them deleted (${OPERATOR.email}): we then delete them without delay, even if you have already deleted your account yourself.`
+        ? `Your list of projects is stored with your account and removed together with each project. You can delete your account yourself at any time: in the settings, under “Your data”. We then delete without delay your sign-in, all projects and videos, your remembered settings, the counted minutes of video and your entry on the beta list.${PLANS_LIVE ? " A plan that is still running ends with it." : ""} Only the account's id, without name or address, we remember for two more days, so that none of it comes back. You can also write to us (${OPERATOR.email}): we then delete it for you.`
         : "Which projects are yours is kept only in your browser (local storage); clearing the site data removes that list, but the projects themselves stay on our server until they are deleted as described above."}{" "}
       The processing statistics{AUTH_ENABLED && ", the processing costs per account"} and your answers to the question after an export are deleted after{" "}
-      {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project before; our hosting providers delete server
+      {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project{AUTH_ENABLED && " or your account"} before; our hosting providers delete server
       logs automatically, after {SERVER_LOG_KEEP_DAYS} days at the latest. We back up our database every night.
       Whatever we delete from it stays in these backups for up to {BACKUP_KEEP_DAYS} days and is then deleted
       there too; they contain no videos.
     </p>
     {AUTH_ENABLED && (
       <p className="mt-2">
-        <b>Beta list.</b> An approved e-mail address stays on the list until the closed beta ends or you ask us to
-        take it off. For that, write to <Mail address={OPERATOR.email} />: we then delete the entry without delay. The
+        <b>Beta list.</b> An approved e-mail address stays on the list until the closed beta ends, you delete your
+        account or you ask us to take it off. To have it taken off, write to{" "}
+        <Mail address={OPERATOR.email} />: we then delete the entry without delay. The
         address can&apos;t be used for new uploads and exports after that; your projects stay until they are deleted
         as described above.
       </p>

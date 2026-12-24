@@ -479,7 +479,8 @@ def test_delete_local_commits_before_deleting_and_keeps_updated_at(
 def test_delete_user_media_goes_through_the_gc(r2, tmp_path, monkeypatch):
     """Minor 7: every job the way DELETE /jobs removes it (legacy files,
     the beta-era _r2_storage_key upload, the proxy cache), the user's
-    uploads/ prefix — through media_gc, so an R2 error is retried."""
+    uploads/ prefix — through media_gc, so an R2 error is retried. One
+    that is being worked on goes, too."""
     b = storage.bucket()
     beta = "uploads/user_a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp4"
     r2.put_object(Bucket=b, Key=beta, Body=b"beta")
@@ -508,8 +509,8 @@ def test_delete_user_media_goes_through_the_gc(r2, tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "delete_prefix", flaky)
     out = M.delete_user_media("user_a")
     # (the beta upload went with its job; the stray one by the prefix)
-    assert out == {"jobs": 2, "uploads": 1, "running": 1}
-    assert {j.id for j in store.list_all()} == {busy.id, other.id}
+    assert out == {"jobs": 3, "uploads": 1, "left": False}
+    assert {j.id for j in store.list_all()} == {other.id}
     assert not legacy_dir.exists()
     assert storage.head(beta) is None and storage.head(stray) is None
     # The failed delete stayed queued and goes on the next GC run.

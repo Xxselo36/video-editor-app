@@ -1,15 +1,27 @@
 "use client";
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { useT } from "@/i18n";
-import { signInHref } from "@/lib/auth";
 import { useAuthState } from "@/lib/account";
+import { DELETED_PATH, GONE_KEY, isGone } from "@/lib/accountGone";
+import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
+import { signInHref } from "@/lib/auth";
+
+/** The account was deleted: forget it here, sign out and say so. */
+function leave(): void {
+  import("@/features/settings/leaveAccount").then(
+    (m) => m.leaveAccount(),
+    () => window.location.assign(DELETED_PATH),
+  );
+}
 
 /**
  * /app/* with accounts on: signed-out visitors are sent to sign-in and
  * come back to the exact URL (so /app/edit/… reopens that project).
+ * Whose account was deleted, in this tab or in another one, goes to the
+ * page that says so instead (lib/accountGone).
  * Only mounted when AUTH_ENABLED (see app/app/layout.tsx).
  */
 export function AppGate({ children }: { children: React.ReactNode }) {
@@ -17,10 +29,27 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   const auth = useAuthState();
   const router = useRouter();
   const needsSignIn = auth.loaded && !auth.signedIn && !auth.failed;
+  // The account was deleted: the server says so, or another tab.
+  const [told, setTold] = useState(false);
+  const goodbye = told || (needsSignIn && isGone());
 
   useEffect(() => {
-    if (needsSignIn) router.replace(signInHref(window.location.href));
-  }, [needsSignIn, router]);
+    const tell = () => setTold(true);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === GONE_KEY && e.newValue) tell();
+    };
+    window.addEventListener(ACCOUNT_DELETED_EVENT, tell);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(ACCOUNT_DELETED_EVENT, tell);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (goodbye) leave();
+    else if (needsSignIn) router.replace(signInHref(window.location.href));
+  }, [goodbye, needsSignIn, router]);
 
   // Keyed by user: switching accounts must not keep the last user's
   // editor state around.
@@ -45,7 +74,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
             {t("app.errors.tryAgain")}
           </button>
         </>
-      ) : needsSignIn ? (
+      ) : needsSignIn && !goodbye ? (
         <>
           <p className="max-w-sm text-sm" style={{ color: "var(--text-body)" }}>
             {t("app.auth.signInToContinue")}

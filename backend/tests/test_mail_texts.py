@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import re
+from datetime import date
 
 import pytest
 
@@ -276,6 +277,44 @@ def test_what_was_typed_advertises_nothing(world, sold):  # noqa: F811
         assert "www.shop" not in text
     assert "<a>" not in mail.html and "evil" not in mail.subject
     assert mail.html.count("<a ") == 0
+
+
+# ── an account that is gone, and its plan with it ────────────────────
+
+
+def test_a_plan_that_ended_with_its_account(world, sold):  # noqa: F811
+    order, _ = sold
+    mail = mail_texts.account_deleted(order, "de", withdraw=True,
+                                      until=date(2026, 12, 29))
+    assert mail.subject == "Dein Konto ist gelöscht, dein Tarif ist beendet"
+    holds(mail, "dein Konto bei CleoCuts ist gelöscht, mit allen Projekten "
+                "und Videos.",
+          "Dein Tarif Pro ist damit beendet. Es wird nichts mehr abgebucht.",
+          "Deinen Vertrag kannst du noch bis zum 29. Dezember 2026 "
+          "widerrufen. Dann behalten wir nur den Anteil für die Tage, an "
+          "denen dein Tarif lief, und erstatten dir den Rest.",
+          "Das geht auf unserer Website, ohne Anmeldung. Gib dort die "
+          f"E-Mail-Adresse an, mit der du gekauft hast: {order['email']}",
+          "Vertrag widerrufen: https://cleocuts.com/withdraw",
+          "Warst du das nicht? Dann antworte auf diese E-Mail.", BYE)
+    assert 'href="https://cleocuts.com/withdraw"' in mail.html
+    # Not much more than that: nobody is asked to stay.
+    assert mail.attachments == () and "schade" not in mail.text
+
+
+def test_after_a_deletion_in_every_case_and_both_languages(  # noqa: F811
+        world, sold):
+    order, _ = sold
+    for lang, link in (("de", "ohne Anmeldung"), ("en", "without signing in")):
+        for withdraw, until in ((True, date(2026, 12, 29)), (True, None),
+                                (False, None)):
+            mail = mail_texts.account_deleted(order, lang, withdraw=withdraw,
+                                              until=until)
+            assert "{" not in mail.text and "None" not in mail.text
+            assert (link in mail.text) is withdraw
+            assert ("/withdraw" in mail.html) is withdraw
+            assert ("29" in mail.text.replace("29,99", "")) is bool(until)
+            same_words(mail)
 
 
 # ── to the owner ─────────────────────────────────────────────────────

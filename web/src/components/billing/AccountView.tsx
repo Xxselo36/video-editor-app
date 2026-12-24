@@ -1,9 +1,11 @@
 "use client";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect } from "react";
+import { ChevronRight, UserX } from "lucide-react";
 import { useLang, useT } from "@/i18n";
 import { BILLING_COPY, fmtDate, loadBillingConfig, refreshMe, useAuthState, useForSale, useMe, type Me } from "@/lib/account";
-import { accessOf, exportsPerVideo, isClosedOut, minutesOf } from "@/lib/access";
+import { accessOf, exportsPerVideo, isClosedOut, isOwner, minutesOf } from "@/lib/access";
 import { useConfig } from "@/lib/config";
 import { inMinutes } from "@/lib/i18n/inMinutes";
 import { fmtCount } from "@/lib/i18n/plural";
@@ -15,7 +17,11 @@ import { EMPTY_TINT } from "@/components/EmptyState";
 import { PageTitle } from "@/components/PageTitle";
 import { useInShell } from "@/components/shell/useShell";
 import { cx } from "@/components/ui/cx";
+import { Icon } from "@/components/ui/Icon";
 import { PHRASES } from "@/components/ui/phrases";
+import { DATA_TITLE_ID, DeleteAccountRow } from "@/features/settings/DeleteAllShell";
+import { Label } from "@/features/settings/parts";
+import s from "@/features/settings/settings.module.css";
 import { BetaBlock } from "./BetaBlock";
 import { MinutesBlock } from "./MinutesBlock";
 import { SubpageHeader } from "./SubpageHeader";
@@ -102,6 +108,27 @@ function AccessCard({ me }: { me: Me }) {
   );
 }
 
+/** "Konto löschen", last on the page: it leads to Einstellungen, where it is
+ *  done; without the app's shell there are none, and it is done here. */
+function DeleteAccount({ shell }: { shell: boolean }) {
+  const t = useT();
+  return (
+    <div className={cx(s.card, "mt-7")}>
+      {shell ? (
+        <Link href={`/app/settings#${DATA_TITLE_ID}`} className={s.row} data-testid="account-delete">
+          <span className={s.tile} aria-hidden="true">
+            <Icon icon={UserX} />
+          </span>
+          <Label name={t("app.settings.deleteAccount")} />
+          <Icon icon={ChevronRight} className={s.chev} />
+        </Link>
+      ) : (
+        <DeleteAccountRow />
+      )}
+    </div>
+  );
+}
+
 /**
  * /app/account — while plans are sold to this account the order that isn't
  * settled, its plan and its contract (features/contract/AccountPlan); in the
@@ -164,6 +191,8 @@ export function AccountView() {
       ) : (
         <AccessCard me={me} />
       )}
+
+      {(me ? !isOwner(me) : status === "error") && <DeleteAccount shell={shell} />}
     </>
   );
 

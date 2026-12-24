@@ -109,10 +109,12 @@ export function createAdminStore(selling = false) {
       void users.load();
       void overview.load();
     },
-    /** An account is gone, with its address on the beta list. */
+    /** An account is gone, with its address on the beta list; or it is
+     *  going, then the new list says so. (Not load(): the question about it
+     *  still holds the list.) */
     accountGone: (id: string) => {
       users.patch((d) => ({ ...d, users: d.users.filter((u) => u.id !== id) }));
-      void users.load();
+      void users.ask(users.get().query);
       void beta.load();
       void overview.load();
     },

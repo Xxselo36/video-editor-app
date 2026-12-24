@@ -215,9 +215,10 @@ export type StubSelling = {
   };
   /** only_sends: its key has "Sending access". */
   mail?: { down?: boolean; offline?: boolean; refuse?: [status: number, name: string] | null; only_sends?: boolean };
-  /** Asked when the owner deletes an account (only one with an id like
-   *  Clerk's can be: `user_${testAccount("lena")}`). */
-  clerk?: { down?: boolean };
+  /** Asked when an account with an id like Clerk's is deleted
+   *  (`user_${testAccount("lena")}`), also while nothing is sold. `keeps`: it
+   *  says who is there, but not that they are deleted: the deletion waits. */
+  clerk?: { down?: boolean; keeps?: boolean };
   /** Accounts by their whole id (testAccount(); signedInCustomer() does this
    *  for one), ordered `days` ago (0 to 27). */
   customers?: { id: string; state: CustomerState; plan?: PlanId; days?: number }[];

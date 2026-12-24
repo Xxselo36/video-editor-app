@@ -544,7 +544,9 @@ def test_reset_hooks_of_the_phase2_modules(monkeypatch):
         # when the settings at Stripe were looked at, what is set up there,
         # and whether the sale has started
         "backend.stripe_setup", "backend.stripe_store",
-        "backend.sale_switch"}
+        "backend.sale_switch",
+        # which accounts are going, and who couldn't be found at Clerk
+        "backend.gone_accounts", "backend.lost_sign_ins"}
 
 
 def test_beta_rows_are_gone_in_the_next_test_1():

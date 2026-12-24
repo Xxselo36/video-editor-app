@@ -270,6 +270,13 @@ export function getLocalJob(id: string): LocalJob | null {
   return locals.find((j) => j.jobId === id) ?? null;
 }
 
+/** Every project of the account this page knows of: this device's list and
+ *  the account's, as far as it was loaded. */
+export function knownJobIds(): string[] {
+  ensureLoaded();
+  return [...new Set([...locals.map((j) => j.jobId), ...(serverIds ?? []), ...remotes.keys()])];
+}
+
 function setLocals(next: LocalJob[]): void {
   locals = capLocal(next);
   persist();

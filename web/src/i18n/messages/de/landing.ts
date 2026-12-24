@@ -68,6 +68,7 @@ export const deLanding: Partial<Record<LandingKey, string>> = {
   "site.faq.price.link": "Preise ansehen",
   "site.faq.delete.q": "Kann ich meine Videos löschen?",
   "site.faq.delete.a": "Ja. Du kannst das Projekt eines Videos jederzeit löschen, auch während Cleo noch daran arbeitet. Das Video und deine Änderungen werden dann sofort von unseren Servern gelöscht; aus den Sicherungskopien unserer Datenbank (darin sind keine Videos) verschwinden die Projektdaten innerhalb von 15\u00a0Tagen. Details stehen in der Datenschutzerklärung.",
+  "site.faq.delete.account": "Dein ganzes Konto löschst du in den Einstellungen unter „Deine Daten“.",
   "site.final.title": "Filme dein nächstes Video mit Cleo.",
   "site.final.beta": "Kostenlos während der offenen Beta.",
   "site.final.closedBeta": "Geschlossene Beta: nur für freigeschaltete E\u2011Mail-Adressen.",
