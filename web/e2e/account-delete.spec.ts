@@ -112,6 +112,8 @@ test.describe("in the closed beta", BETA, () => {
     await expect(dialog(page)).toHaveCount(0);
     await expect(row(page)).toBeFocused();
     await row(page).click();
+    await expect(dialog(page)).toBeVisible();
+    await page.waitForTimeout(500); // (sooner it is the second tap of a double tap: double-tap.spec)
     await dialog(page).click({ position: { x: 5, y: 5 } });
     await expect(dialog(page)).toHaveCount(0);
     await row(page).click();
