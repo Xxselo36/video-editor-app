@@ -42,7 +42,7 @@ import { editingOver, toMsTime } from "@/features/jobs/days";
 import type { JobStatus } from "@/features/jobs/types";
 import { ErrorView } from "@/features/project/ErrorView";
 import { exportRefusal } from "@/features/project/refusals";
-import { takeRefine } from "@/features/project/nav";
+import { clearRefine, isRefine } from "@/features/project/nav";
 import { useCaptionsV2 } from "@/features/captions-ui/flag";
 import { applyRender, startRender } from "./applyRender";
 import { useExportFlow } from "@/features/editor/export/useExportFlow";
@@ -77,9 +77,10 @@ type Load =
 export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: boolean }) {
   const t = useT();
   const router = useRouter();
-  // Opened by the Vorschau's Feinschliff: taken once at mount (a reload
-  // or the next visit pushes the Vorschau).
-  const [fromRefine] = useState(() => takeRefine(jobId));
+  // Opened by the Vorschau's Feinschliff, once (a reload or the next visit
+  // pushes the Vorschau).
+  const [fromRefine] = useState(() => isRefine(jobId));
+  useEffect(clearRefine, []);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [phrases, setPhrases] = useState<Phrase[]>([]);
   const [captionPreset, setCaptionPreset] = useState("clean");

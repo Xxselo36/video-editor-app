@@ -3,7 +3,7 @@
 // export (the Vorschau's prefetch, announcement and focus). vitest runs
 // in node: sessionStorage is a stub here.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { JUST_EXPORTED_KEY, markJustExported, markRefine, takeJustExported, takeRefine } from "./nav";
+import { clearJustExported, clearRefine, isJustExported, isRefine, JUST_EXPORTED_KEY, markJustExported, markRefine } from "./nav";
 
 function memoryStorage(): Storage {
   const m = new Map<string, string>();
@@ -27,36 +27,42 @@ afterEach(() => {
 });
 
 describe("the editor's hand-off after an export", () => {
-  it("is taken once, for the job it was marked for", () => {
+  it("is there as often as the screen is drawn, until it is shown", () => {
     markJustExported("a");
     expect(sessionStorage.getItem(JUST_EXPORTED_KEY)).toBe("a");
-    expect(takeJustExported("a")).toBe(true);
-    expect(takeJustExported("a")).toBe(false);
+    expect(isJustExported("a")).toBe(true);
+    expect(isJustExported("a")).toBe(true); // (the first draft was dropped)
+    clearJustExported();
+    expect(isJustExported("a")).toBe(false);
   });
 
   it("another job's Vorschau doesn't get it, and clears it", () => {
     markJustExported("a");
-    expect(takeJustExported("b")).toBe(false);
-    expect(takeJustExported("a")).toBe(false);
+    expect(isJustExported("b")).toBe(false);
+    clearJustExported();
+    expect(isJustExported("a")).toBe(false);
   });
 
   it("nothing marked: false", () => {
-    expect(takeJustExported("a")).toBe(false);
+    expect(isJustExported("a")).toBe(false);
   });
 
-  it("blocked storage: nothing marked, nothing taken, nothing thrown", () => {
+  it("blocked storage: nothing marked, nothing thrown", () => {
     const blocked = () => {
       throw new DOMException("blocked", "SecurityError");
     };
     vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
     expect(() => markJustExported("a")).not.toThrow();
-    expect(takeJustExported("a")).toBe(false);
+    expect(isJustExported("a")).toBe(false);
+    expect(clearJustExported).not.toThrow();
   });
 
-  it("is its own mark: the refine mark neither takes nor clears it", () => {
+  it("is its own mark: the refine mark neither is it nor clears it", () => {
     markRefine("a");
+    expect(isJustExported("a")).toBe(false);
     markJustExported("a");
-    expect(takeRefine("a")).toBe(true);
-    expect(takeJustExported("a")).toBe(true);
+    expect(isRefine("a")).toBe(true);
+    clearRefine();
+    expect([isRefine("a"), isJustExported("a")]).toEqual([false, true]);
   });
 });
