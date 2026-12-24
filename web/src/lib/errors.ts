@@ -56,6 +56,7 @@ export const CAPACITY_CODES: ReadonlySet<string> = new Set([
   "server_busy",
   "server_storage_full",
   "too_many_active_jobs",
+  "too_many_requests",
   "too_many_uploads",
   "usage_limit",
 ]);

@@ -185,6 +185,14 @@ describe("upload refusals on the v2 opt-in (Oct 2026: storage full read as 'busy
     expect(describeError(tooMany, tDe)).toBe(tDe("app.errors.serverBusy"));
     expect(cardErrorText(cardError(storageFull), tDe)).toBe(tDe("app.errors.serverBusy"));
   });
+
+  it("too many requests from one address (429): busy, and the same video may go later", () => {
+    const e = new ApiError(429, "too_many_requests", { detail: "too_many_requests", code: "too_many_requests", params: {} });
+    for (const v2 of [true, false]) expect(describeError(e, tDe, { v2 })).toBe(tDe("app.errors.serverBusy"));
+    expect(REFUSAL_CODES.has("too_many_requests")).toBe(true);
+    expect(refusesVideo("too_many_requests")).toBe(false);
+    expect(unexpectedFailure("too_many_requests")).toBe(false);
+  });
 });
 
 describe("final refusals, capacity answers and unexpected failures (launch audit #20, #21)", () => {
