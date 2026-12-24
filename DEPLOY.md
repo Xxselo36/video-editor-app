@@ -1370,9 +1370,9 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
 
 ### 9.5 Wie viel eine Adresse und ein Konto auf einmal dürfen
 
-Zwei Netze, damit das Backend und die Datenbank für alle Luft behalten.
-Wer die App normal benutzt, merkt nichts davon. Beide passen so, nichts
-eintragen.
+Zwei Grenzen, damit das Backend und die Datenbank für alle schnell bleiben.
+Wer die App normal benutzt, merkt nichts davon. Eintragen musst du nichts:
+Die Werte passen.
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|

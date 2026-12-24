@@ -20,7 +20,7 @@ from typing import Any, Awaitable, Callable, Mapping
 from backend import errors
 from backend.uploads import RateLimit
 
-# Whom one address can be is unlimited; whom we remember isn't.
+# However many addresses there are, so many are remembered.
 MAX_KEYS = 20_000
 
 
