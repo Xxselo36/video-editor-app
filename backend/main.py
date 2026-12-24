@@ -308,6 +308,15 @@ def _video_too_long(light: bool = False) -> ApiRefusal:
                       max_minutes=_plain(_max_minutes(light)))
 
 
+def _picture_too_large(picture: length_cap.Picture | None) -> ApiRefusal | None:
+    """413 picture_too_large for more pixels than are taken, a frame or a
+    second (backend/length_cap.py Picture.too_large); None for any other
+    picture, also an unknown one."""
+    if picture is None or not picture.too_large:
+        return None
+    return ApiRefusal(413, "picture_too_large")
+
+
 def _cap_settings(settings: dict) -> dict:
     """settings["_max_seconds"] no higher than the cap of the job's class
     (settings[length_cap.LIGHT_KEY], set by POST /jobs)."""
@@ -2241,33 +2250,60 @@ def _to_float(value: str) -> float:
     return v if v == v else 0.0  # NaN
 
 
+# An upload is probed next to everybody's requests: ffprobe gets this much
+# memory for it (address space, KB; 300 MB are its own, a frame of 8K
+# ProRes takes it to 470), and may write this much about what is broken
+# (blocks of 512 bytes: 1 MB, thousands of lines). With more it ends, not
+# this server, and the upload goes on as one the probe couldn't read.
+_PROBE_MEMORY_KB = 800_000
+_PROBE_ERROR_BLOCKS = 2_000
+
+
+def _small(cmd: list[str]) -> list[str]:
+    """The command that runs `cmd` within these limits (and leaves no core
+    file when it ends on them)."""
+    return ["sh", "-c", f"ulimit -c 0; ulimit -f {_PROBE_ERROR_BLOCKS}; "
+            f'ulimit -v {_PROBE_MEMORY_KB} 2>/dev/null; exec "$@"', "sh", *cmd]
+
+
+def _run_small(cmd: list[str], timeout: float) -> subprocess.CompletedProcess:
+    """subprocess.run(cmd, capture_output=True, text=True) as _small. The
+    errors go through a file: that is what `ulimit -f` holds."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8",
+                                errors="replace") as said:
+        r = subprocess.run(_small(cmd), stdout=subprocess.PIPE, stderr=said,
+                           text=True, timeout=timeout)
+        if r.stderr is None:
+            said.seek(0)
+            r.stderr = said.read()
+    return r
+
+
 def _probe_duration(path: str) -> float | None:
     """Length of an upload in seconds, or None if ffprobe can't tell.
 
     Streamed WebM (MediaRecorder) has no duration in its header
     (format=duration is N/A), so fall back to the last packet timestamp.
     """
-    from src.ffmpeg_utils import get_ffprobe_path, upload_input
-    ffprobe = get_ffprobe_path()
+    from src.ffmpeg_utils import (get_ffprobe_path, last_packet_s,
+                                  upload_input)
 
-    def _run(args: list[str], timeout: float) -> str:
-        try:
-            r = subprocess.run([ffprobe, "-v", "error", *args,
-                                *upload_input(path)],
-                               capture_output=True, text=True,
-                               timeout=timeout)
-        except (OSError, subprocess.TimeoutExpired):
-            return ""
-        return r.stdout if r.returncode == 0 else ""
+    def _cmd(*args: str) -> list[str]:
+        return [get_ffprobe_path(), "-v", "error", *args, *upload_input(path)]
 
-    dur = _to_float(_run(["-show_entries", "format=duration", "-of",
-                          "default=noprint_wrappers=1:nokey=1"], 30).strip())
+    try:
+        r = _run_small(_cmd("-show_entries", "format=duration", "-of",
+                            "default=noprint_wrappers=1:nokey=1"), timeout=30)
+        dur = _to_float(r.stdout.strip()) if r.returncode == 0 else 0.0
+    except (OSError, subprocess.TimeoutExpired):
+        dur = 0.0
     if dur > 0:
         return dur
-    out = _run(["-show_entries", "packet=pts_time", "-of", "csv=p=0"], 180)
-    dur = max((_to_float(line.strip().strip(","))
-               for line in out.splitlines()), default=0.0)
-    return dur if dur > 0 else None
+    try:
+        return last_packet_s(_small(_cmd(
+            "-show_entries", "packet=pts_time", "-of", "csv=p=0")), 180) or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
 
 
 # Failure classification: backend/errors.py (shared with the task
@@ -2897,6 +2933,12 @@ def public_config() -> dict[str, Any]:
                 "max_short_side": length_cap.LIGHT_MAX_SHORT_SIDE,
                 "max_fps": length_cap.LIGHT_MAX_FPS,
             },
+            # The largest picture taken, whatever the length: pixels a
+            # frame and a second (413 picture_too_large).
+            "picture": {
+                "max_pixels": length_cap.MAX_PIXELS,
+                "max_pixels_per_second": length_cap.MAX_PIXELS_PER_S,
+            },
             # Where minutes count, an upload is charged at least this many
             # seconds (accounts.charged_seconds). 0: just its length.
             "min_charge_seconds": accounts.min_charge_seconds(),
@@ -2989,6 +3031,7 @@ _STATUS_TIMEOUT_S = 20.0
 _CONTENT_FAILURES = frozenset({
     "no_speech", "no_audio", "no_video", "video_too_short", "video_too_long",
     "unreadable_video", "audio_silent", "file_too_large", "empty_file",
+    "picture_too_large",
     "caption_characters"})
 _STATUS_LOCK = threading.Lock()
 _STATUS: dict[str, Any] = {"at": float("-inf"), "alerts": None}
@@ -3353,7 +3396,8 @@ def _length_gate(job: Job, input_path: str,
                  progress: Callable[[str, float], None]) -> dict:
     """Before the analysis: the settings to analyse with. For an upload
     accepted without a known length (POST /jobs: _measure_length) the
-    local copy is measured (packet scan) — over the cap of its class
+    local copy is measured (packet scan) — a picture larger than what is
+    taken → picture_too_large; over the cap of its class
     (the one POST /jobs's probe found, backend/length_cap.py: heavy when
     it found none) → video_too_long; metered (_charge) → charged here,
     refused quota_exceeded / no_access (subscription_required with
@@ -3368,8 +3412,12 @@ def _length_gate(job: Job, input_path: str,
     measure = bool(settings.pop("_measure_length", False))
     charge = settings.pop("_charge", None)
     undecided = bool(settings.pop(length_cap.UNDECIDED_KEY, False))
-    if undecided and length_cap.is_light(_picture(_probe_streams(input_path))):
-        settings[length_cap.LIGHT_KEY] = True
+    if measure or undecided:
+        picture = _picture(_probe_streams(input_path))
+        if picture is not None and picture.too_large:
+            raise AnalysisRefused("picture_too_large")
+        if undecided and length_cap.is_light(picture):
+            settings[length_cap.LIGHT_KEY] = True
     light = length_cap.job_is_light(settings)
     changed: dict[str, Any] = {}
     seconds: float | None = None
@@ -4846,7 +4894,8 @@ def multipart_init(payload: dict, request: Request,
     parts_total, expires_at, parts: [{part_number, url}] (the first up to
     8)}. Refuses like /uploads/presign, in the same order:
     401 / 403 no_access (the access gate) / 402, 400 size_required /
-    empty_file (size 0), 413, 429 usage_limit / 503 beta_full_today
+    empty_file (size 0), 413 (size, length, picture), 429 usage_limit /
+    503 beta_full_today
     (the cost gate: the daily spend cap, or the per-account guard), 429 /
     503 server_busy, 507, 503 without R2; then 429 too_many_uploads (+
     Retry-After) past CLEO_UPLOAD_INITS_PER_HOUR (an init that fails
@@ -4875,7 +4924,10 @@ def _multipart_init(payload: dict, request: Request, user: User | None):
         raise _empty_file()
     if _too_big(size):
         raise _file_too_large()
-    light = length_cap.is_light(_client_picture(payload))
+    picture = _client_picture(payload)
+    if (too_large := _picture_too_large(picture)) is not None:
+        raise too_large
+    light = length_cap.is_light(picture)
     if _too_long(duration, light):
         raise _video_too_long(light)
     _cost_gate(user)
@@ -5186,12 +5238,13 @@ def presign_upload_endpoint(
     left; optional `width`, `height` (pixels) and `fps` (the average
     frame rate), as the browser reads them, tell the length cap of a
     light source (backend/length_cap.py) — without them the heavy cap
-    applies.
+    applies — and a picture larger than what is taken.
 
     Before any bytes are sent it also refuses what POST /jobs would:
     an empty file (400 empty_file: `size` 0), `size` (bytes) /
     `duration` over the caps (413 file_too_large + max_gb /
-    video_too_long + max_minutes: the cap that applied), the cost gate
+    video_too_long + max_minutes: the cap that applied), a picture over
+    the largest one (413 picture_too_large), the cost gate
     (the daily spend cap: 503 beta_full_today + Retry-After; with the
     per-account guard on also 429 usage_limit), too many jobs of this user
     in flight (429 too_many_active_jobs), a full queue (503 server_busy
@@ -5221,7 +5274,10 @@ def _presign_upload(payload: dict, user: User | None,
     # One PUT: R2 refuses more than 5 GiB, so this cap is never above 5 GB.
     if _too_big(size, single_put=True):
         raise _file_too_large(single_put=True)
-    light = length_cap.is_light(_client_picture(payload))
+    picture = _client_picture(payload)
+    if (too_large := _picture_too_large(picture)) is not None:
+        raise too_large
+    light = length_cap.is_light(picture)
     if _too_long(duration, light):
         raise _video_too_long(light)
     _cost_gate(user)
@@ -5303,16 +5359,18 @@ async def create_job(
     readable length). An R2 upload whose length neither its
     header nor the client knows (streamed WebM) is accepted; the
     analysis worker measures its copy first and refuses it there
-    (error video_too_long / quota_exceeded / unreadable_video, the
-    upload deleted, nothing charged) or charges it then. Every analysis
-    stops at the length cap of its class (settings._max_seconds:
+    (error video_too_long / picture_too_large / quota_exceeded /
+    unreadable_video, the upload deleted, nothing charged) or charges it
+    then. Every analysis stops at the length cap of its class
+    (settings._max_seconds:
     CLEO_MAX_MINUTES, or CLEO_MAX_MINUTES_LIGHT for a source the probe
     found light — backend/length_cap.py).
 
     Refusals (see presign): 400 empty_file, 413 file_too_large /
-    video_too_long, 400 no_audio (the probe read the streams and none is
-    audio — before any charge), 400 unreadable_video (the probe says for
-    certain the file is no video at all), 503 beta_full_today (the daily
+    video_too_long / picture_too_large, 400 no_audio (the probe read the
+    streams and none is audio — before any charge), 400 unreadable_video
+    (the probe says for certain the file is no video at all),
+    503 beta_full_today (the daily
     spend cap, or the breaker) + Retry-After, 429 usage_limit (the
     per-account cost guard) + Retry-After, 429 too_many_active_jobs,
     503 server_busy + Retry-After, 507 server_storage_full; a form
@@ -5620,6 +5678,10 @@ async def _accept_upload(
             await run_in_threadpool(_discard_upload, input_path, storage_key)
             input_path = None
             raise ApiRefusal(400, "unreadable_video")
+        if (too_large := _picture_too_large(picture)) is not None:
+            await run_in_threadpool(_discard_upload, input_path, storage_key)
+            input_path = None
+            raise too_large
         # The length cap of the upload's class, from what the probe read
         # of its picture (unknown: heavy) — kept with the job for every
         # later check (the analysis' length gate, _max_seconds). A header
@@ -5910,19 +5972,15 @@ def _probe_streams(path: str) -> tuple[bool | None, bool | None]:
                                   other_format, upload_input)
     nothing = _Streams((None, None))
     try:
-        r = subprocess.run(
+        r = _run_small(
             [get_ffprobe_path(), "-v", "error", "-show_entries",
-             _PROBE_ENTRIES, "-of", "json", *upload_input(path)],
-            capture_output=True, text=True, timeout=30)
+             _PROBE_ENTRIES, "-of", "json", *upload_input(path)], timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return nothing
-    if r.returncode != 0:
-        if is_sound_format(other_format(r.stderr)):
-            return _Streams((True, False))
-        return nothing
-    try:
-        streams = json.loads(r.stdout or "{}").get("streams")
-    except (ValueError, AttributeError):
+    if is_sound_format(other_format(r.stderr)):
+        return _Streams((True, False))
+    streams = length_cap.streams_of(r)
+    if streams is None:
         return nothing
     return _Streams((_audio_verdict(streams), _video_verdict(streams)),
                     picture=length_cap.picture_of(streams))
@@ -6007,15 +6065,18 @@ def _probe_remote(url: str) -> tuple[float | None, bool | None, bool | None]:
     nothing = _Probed((None, None, None))
     for attempt in (1, 2):
         try:
-            r = subprocess.run(
+            r = _run_small(
                 [get_ffprobe_path(), "-v", "error", "-rw_timeout", "15000000",
                  "-show_entries", f"format=duration:{_PROBE_ENTRIES}",
-                 "-of", "json", *upload_input(url)],
-                capture_output=True, text=True, timeout=20)
+                 "-of", "json", *upload_input(url)], timeout=20)
         except (OSError, subprocess.TimeoutExpired):
             return nothing
+        streams = length_cap.streams_of(r)
         if r.returncode == 0:
             break
+        if streams is not None:     # a picture too large to decode
+            return _Probed((None, None, True),
+                           picture=length_cap.picture_of(streams))
         if not _no_media(r.stderr):
             return nothing
         if attempt == 2:
@@ -6030,7 +6091,6 @@ def _probe_remote(url: str) -> tuple[float | None, bool | None, bool | None]:
         return nothing
     fmt = data.get("format") if isinstance(data.get("format"), dict) else {}
     dur = _to_float(str(fmt.get("duration") or 0))
-    streams = data.get("streams")
     return _Probed(((dur if dur > 0 else None), _audio_verdict(streams),
                     _video_verdict(streams)),
                    picture=length_cap.picture_of(streams))
@@ -7265,7 +7325,7 @@ def admin_costs(x_admin_token: str = Header(default=""),
 # Analysis failures the video caused, not we: left out of the analysis
 # success rate (they still show under by_code).
 USER_CAUSED_CODES = frozenset({"no_speech", "no_audio", "no_video",
-                               "video_too_short"})
+                               "video_too_short", "picture_too_large"})
 # ...and unreadable_video when the worker said so (infra false: no
 # picture ffmpeg can decode, pipeline.UnusableMediaError); with infra
 # true it can be our ffmpeg failing every upload — counted, as /status

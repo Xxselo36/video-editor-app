@@ -38,6 +38,9 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   no_video: "app.errors.noVideoTrack",
   not_editable: "app.errors.notEditable",
   not_in_review: "app.notice.alreadyExporting",
+  // More pixels than are taken, a frame or a second (413; also refused
+  // before the upload: lib/uploadLimits).
+  picture_too_large: "app.errors.pictureTooLarge",
   processing_failed: "app.errors.generic",
   processing_interrupted: "app.errors.processingInterrupted",
   quota_exceeded: "app.errors.quotaExceeded",

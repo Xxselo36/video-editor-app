@@ -99,6 +99,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLarge": "이 영상은 {size}GB예요. {max}GB까지 돼요. 줄이거나 더 작게 내보내 주세요.",
   "app.errors.fileTooLargeHint": "1080p 30fps로는 한 시간이 통째로 들어가요.",
   "app.errors.fileTooLargeMax": "이 파일은 {max}GB를 넘어요. 영상을 잘라내거나 더 작게 내보내 주세요.",
+  "app.errors.pictureTooLarge": "이 영상은 해상도가 너무 높아요. 8K는 30fps까지, 4K는 120fps까지 돼요. 4K처럼 더 작게 내보내 주세요.",
   "app.errors.videoTooLong": "이 영상은 {length}분이에요. {light}분까지는 1080p 30fps만 되고, 그 외에는\u00a0{max}분까지예요. 줄이거나 나눠 주세요.",
   "app.errors.videoTooLongLight": "이 영상은 {length}분이에요.\u00a0{max}분까지 돼요. 줄이거나 나눠 주세요.",
   "app.errors.videoTooLongMax": "이 영상은 {max}분을 넘어요. 영상을 잘라내거나 여러 개로 나눠 주세요.",

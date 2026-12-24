@@ -117,6 +117,21 @@ describe("probeVideo", () => {
     });
   });
 
+  it("a picture larger than the deployment takes is refused before the upload", async () => {
+    stubElement("never");
+    const { probeVideo } = await import("./probe");
+    const { precheckUpload } = await import("@/features/upload/precheck");
+    limits = { ...LIMITS, picture: { max_pixels: 36e6, max_pixels_per_second: 1.3e9 } };
+    const at = async (width: number, height: number, fps: number) => {
+      const f = fileOf(
+        headerMovie({ duration: 60 * 600, tracks: [{ kind: "video", width, height, rotation: 0, ...sttsFor(60, fps) }, { kind: "sound" }] }),
+      );
+      return precheckUpload(f, await probeVideo(f, 60), null, false);
+    };
+    expect(await at(7680, 4320, 30)).toBeNull();
+    expect(await at(7680, 4320, 60)).toEqual({ code: "picture_too_large", params: {} });
+  });
+
   it("a file that isn't MP4 / MOV (WebM): the element's length, no picture", async () => {
     stubElement({ duration: 75, width: 1280, height: 720 });
     const { probeVideo } = await import("./probe");

@@ -99,6 +99,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLarge": "この動画は{size}\u00a0GBです。上限は{max}\u00a0GBです。短くするか、サイズを小さくして書き出してください。",
   "app.errors.fileTooLargeHint": "1080p・30fpsなら1時間分が入ります。",
   "app.errors.fileTooLargeMax": "このファイルは{max}\u00a0GBを超えています。動画を短くするか、サイズを小さくして書き出してください。",
+  "app.errors.pictureTooLarge": "この動画は解像度が高すぎます。8Kは30fpsまで、4Kは120fpsまで使えます。4Kなど、サイズを小さくして書き出してください。",
   "app.errors.videoTooLong": "この動画は{length}分です。{light}分まで使えるのは1080p・30fpsだけで、それ以外は{max}分までです。短くするか、分割してください。",
   "app.errors.videoTooLongLight": "この動画は{length}分です。上限は{max}分です。短くするか、分割してください。",
   "app.errors.videoTooLongMax": "この動画は{max}分を超えています。短くするか、いくつかに分割してください。",

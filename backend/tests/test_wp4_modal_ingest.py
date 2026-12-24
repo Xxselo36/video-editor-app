@@ -1781,13 +1781,14 @@ def test_slow_length_probe_is_ours_never_unreadable(leader, analysis,
 
 
 def test_measure_s_bounds_the_probe(monkeypatch, tmp_path):
-    import subprocess as sp
-
-    def run(args, **kw):
-        if "packet=pts_time" in args:
-            raise sp.TimeoutExpired(args, kw.get("timeout"))
-        return types.SimpleNamespace(returncode=0, stdout="N/A\n")
-    monkeypatch.setattr(sp, "run", run)
+    from src import ffmpeg_utils
+    slow = tmp_path / "ffprobe"
+    slow.write_text('#!/bin/sh\ncase "$*" in\n'
+                    '  *packet=pts_time*) echo 1.5; exec sleep 30;;\n'
+                    'esac\necho N/A\n')
+    slow.chmod(0o755)
+    monkeypatch.setattr(ffmpeg_utils, "get_ffprobe_path", lambda: str(slow))
+    monkeypatch.setattr(modal_analyze, "_PROBE_SCAN_S", 0.5)
     with pytest.raises(modal_analyze.GateError, match="timed out"):
         modal_analyze.measure_s(tmp_path / "x.webm")
 

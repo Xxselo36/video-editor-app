@@ -189,7 +189,7 @@ describe("upload refusals on the v2 opt-in (Oct 2026: storage full read as 'busy
 
 describe("final refusals, capacity answers and unexpected failures (launch audit #20, #21)", () => {
   it("a refusal of the video itself is final: another video is the way on", () => {
-    for (const code of ["no_audio", "no_video", "video_too_short", "video_too_long", "file_too_large", "unreadable_video", "empty_file"]) {
+    for (const code of ["no_audio", "no_video", "video_too_short", "video_too_long", "file_too_large", "picture_too_large", "unreadable_video", "empty_file"]) {
       expect(refusesVideo(code)).toBe(true);
       expect(CONTENT_REFUSAL_CODES.has(code)).toBe(true);
     }

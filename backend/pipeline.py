@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-from backend import errors
+from backend import errors, length_cap
 from src.ffmpeg_utils import (
     BT709_TV_ARGS,
     BT709_TV_TAGS,
@@ -34,6 +34,7 @@ from src.ffmpeg_utils import (
     scale_to_fit,
     source_colors,
     to_bt709_tv,
+    undecoded_size,
     upload_input,
 )
 
@@ -599,6 +600,14 @@ class NoVideoError(UnusableMediaError):
     code = "no_video"
 
 
+class PictureTooLargeError(UnusableMediaError):
+    """More pixels than are taken (backend/length_cap.py
+    Picture.too_large) in an upload POST /jobs couldn't look at: refused
+    here, before the work, refunded."""
+
+    code = "picture_too_large"
+
+
 class NoDecoderError(UnusableMediaError):
     """The only picture is in a codec ffmpeg knows but this build can't
     decode (EVC, JPEG XS, …), or the only sound (Apple's positional
@@ -911,16 +920,22 @@ def _pick_streams(input_path: str) -> _Picked:
     doesn't list is never picked.
 
     Raises UnusableMediaError (or a subclass) when the file is of another
-    kind (UPLOAD_FORMATS), no video decodes or the only sound doesn't, and
-    RuntimeError when ffprobe can't read the file at all."""
+    kind (UPLOAD_FORMATS), its picture is larger than what is taken
+    (backend/length_cap.py), no video decodes or the only sound doesn't,
+    and RuntimeError when ffprobe can't read the file at all."""
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error",
          "-show_entries",
-         "stream=index,id,codec_type,codec_name,width,height,channels,"
-         "sample_rate:stream_disposition",
+         f"stream=index,id,codec_name,channels,sample_rate,"
+         f"{length_cap.STREAM_FIELDS}:stream_disposition",
          "-of", "json", *upload_input(input_path)],
         capture_output=True, text=True, timeout=60,
     )
+    streams = length_cap.streams_of(r)
+    picture = length_cap.picture_of(streams)
+    if picture is not None and picture.too_large:
+        raise PictureTooLargeError(
+            "ffmpeg orientation-normalize: more pixels than are taken")
     if r.returncode != 0:
         kind = other_format(r.stderr)
         if is_sound_format(kind):
@@ -943,7 +958,7 @@ def _pick_streams(input_path: str) -> _Picked:
     mute: list[str] = []
     # a picture stream exists, decodable or not (else: an audio file)
     pictures = False
-    for st in json.loads(r.stdout or "{}").get("streams") or []:
+    for st in streams or []:
         disp = st.get("disposition") or {}
         name = str(st.get("codec_name") or "")
         known = name not in _UNNAMED
@@ -1314,7 +1329,7 @@ def _normalize_orientation(
     # alike: only tagged (TO_BT709_TV there measured 0.71 mean RGB from
     # the tonemap's own RGB where it gives 0.66).
     to_tv = (f"format=yuv420p,{BT709_TV_TAGS}" if is_hdr
-             else to_bt709_tv(source_colors(input_path)))
+             else to_bt709_tv(source_colors(input_path, upload=True)))
     vf = _normalize_vf(scale_filter, is_hdr, to_tv)
     cut = ["-t", f"{max_seconds:.3f}"] if max_seconds else []
     cfr = ["-fps_mode", "cfr", "-r", cfr_rate] if cfr_rate else _CFR_OWN_RATE
@@ -1418,6 +1433,10 @@ def _normalize_orientation(
     cmd = [*head, "-map", v_in, *a_map, "-vf", vf, *main_out]
     result = run(cmd)
     if result.returncode != 0:
+        if undecoded_size(result.stderr):
+            # (ffprobe couldn't read it, or it grows on the way.)
+            raise PictureTooLargeError(
+                "ffmpeg orientation-normalize: more pixels than are taken")
         tail = result.stderr[-800:] if result.stderr else "(no stderr)"
         raise RuntimeError(
             f"ffmpeg orientation-normalize failed (hdr={is_hdr}):\n{tail}"

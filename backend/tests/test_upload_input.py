@@ -309,7 +309,8 @@ def test_what_ffprobe_says_of_another_kind(stderr, kind, certain):
 def test_the_options_of_an_upload(src, protocols):
     assert upload_input(src) == [
         "-protocol_whitelist", protocols,
-        "-format_whitelist", ",".join(UPLOAD_FORMATS), "-i", str(src)]
+        "-format_whitelist", ",".join(UPLOAD_FORMATS),
+        "-max_pixels", "37000000", "-i", str(src)]
 
 
 # The functions that open only files we made ourselves (the normalized

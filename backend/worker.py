@@ -76,27 +76,26 @@ def default_tmp_root() -> Path:
 def probe_duration(path: str) -> float | None:
     """Length of a local file in seconds (backend/main.py
     _probe_duration: the header, else the last packet's timestamp)."""
-    from src.ffmpeg_utils import get_ffprobe_path, upload_input
-    ffprobe = get_ffprobe_path()
+    from src.ffmpeg_utils import (get_ffprobe_path, last_packet_s,
+                                  upload_input)
 
-    def _run(args: list[str], timeout: float) -> str:
-        try:
-            r = subprocess.run([ffprobe, "-v", "error", *args,
-                                *upload_input(path)],
-                               capture_output=True, text=True,
-                               timeout=timeout)
-        except (OSError, subprocess.TimeoutExpired):
-            return ""
-        return r.stdout if r.returncode == 0 else ""
+    def _cmd(*args: str) -> list[str]:
+        return [get_ffprobe_path(), "-v", "error", *args, *upload_input(path)]
 
-    dur = _to_float(_run(["-show_entries", "format=duration", "-of",
-                          "default=noprint_wrappers=1:nokey=1"], 30).strip())
+    try:
+        r = subprocess.run(_cmd("-show_entries", "format=duration", "-of",
+                                "default=noprint_wrappers=1:nokey=1"),
+                           capture_output=True, text=True, timeout=30)
+        dur = _to_float(r.stdout.strip()) if r.returncode == 0 else 0.0
+    except (OSError, subprocess.TimeoutExpired):
+        dur = 0.0
     if dur > 0:
         return dur
-    out = _run(["-show_entries", "packet=pts_time", "-of", "csv=p=0"], 180)
-    dur = max((_to_float(line.strip().strip(","))
-               for line in out.splitlines()), default=0.0)
-    return dur if dur > 0 else None
+    try:
+        return last_packet_s(_cmd("-show_entries", "packet=pts_time",
+                                  "-of", "csv=p=0"), 180) or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
 
 
 def probe_picture(path: str) -> "length_cap.Picture | None":
@@ -777,12 +776,14 @@ def _length_gate(ctx: Attempt, job: Any, input_path: str,
     measure = bool(settings.pop("_measure_length", False))
     charge = settings.pop("_charge", None)
     undecided = bool(settings.pop(length_cap.UNDECIDED_KEY, False))
-    if undecided:
+    if measure or undecided:
         picture = (length_cap.picture_of(measured[1] if len(measured) > 1
                                          else None)
                    if measured is not None
                    else _get("probe_picture")(input_path))
-        if length_cap.is_light(picture):
+        if picture is not None and picture.too_large:
+            raise AnalysisRefused("picture_too_large")
+        if undecided and length_cap.is_light(picture):
             settings[length_cap.LIGHT_KEY] = True
     # The class POST /jobs's probe found (heavy when it found none), or
     # the one just read.

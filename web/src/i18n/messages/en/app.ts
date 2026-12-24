@@ -107,6 +107,7 @@ export const enApp = {
   "app.errors.fileTooLargeHint": "In 1080p at 30\u00a0fps a whole hour fits.",
   "app.errors.fileTooLargeMax":
     "This file is larger than {max}\u00a0GB. Please trim the video or export it smaller.",
+  "app.errors.pictureTooLarge": "This video's resolution is too high. 8K works up to 30\u00a0fps, 4K up to 120\u00a0fps. Export it smaller, for example in 4K.",
   "app.errors.videoTooLong": "This video is {length}\u00a0min long. Up to {light}\u00a0min only works in 1080p at 30\u00a0fps, otherwise up to\u00a0{max}. Shorten or split it.",
   "app.errors.videoTooLongLight": "This video is {length}\u00a0min long. The limit is\u00a0{max}. Shorten or split it.",
   "app.errors.videoTooLongMax":

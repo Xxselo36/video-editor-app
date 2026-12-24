@@ -16,7 +16,7 @@ import type { ErrorParams } from "@/lib/errors";
 import type { VideoPicture } from "@/lib/mp4Header";
 
 export type UploadLimitHit = {
-  code: "file_too_large" | "video_too_long" | "video_too_short";
+  code: "file_too_large" | "picture_too_large" | "video_too_long" | "video_too_short";
   /** The refusal's params, as the backend sends them. */
   params: Record<string, number>;
 };
@@ -47,6 +47,16 @@ export function isLight(picture: VideoPicture | null | undefined, rule: LightRul
   return Math.min(picture.width, picture.height) <= rule.max_short_side && Math.floor(picture.fps + 0.5) <= rule.max_fps;
 }
 
+/** More pixels than the deployment takes, a frame or a second
+ *  (backend/length_cap.py Picture.too_large)? Not for a picture the browser
+ *  couldn't read: the server looks. */
+function pictureTooLarge(limits: Limits, picture: VideoPicture | null | undefined): boolean {
+  const max = limits.picture;
+  if (!max || !known(picture)) return false;
+  const pixels = picture.width * picture.height;
+  return pixels > max.max_pixels || pixels * picture.fps > max.max_pixels_per_second;
+}
+
 /** The length cap (seconds; null: none) of a source with this picture:
  *  the light one when GET /config has the rule and the picture is
  *  within it, else max_seconds — also for every picture the browser
@@ -66,8 +76,8 @@ export function twoLengths(limits: Limits): { light: number; other: number } | n
 }
 
 /** Which limit a file breaks, if any (same rules as the backend: decimal
- *  GB; one second of slack for how containers round a length, 0.1 s
- *  under the minimum; the length cap of the source's format,
+ *  GB; the largest picture; one second of slack for how containers round a
+ *  length, 0.1 s under the minimum; the length cap of the source's format,
  *  lengthCap). `duration` null = the browser couldn't read it; the
  *  server probes. */
 export function uploadLimitHit(
@@ -79,6 +89,7 @@ export function uploadLimitHit(
   if (size > limits.max_upload_bytes) {
     return { code: "file_too_large", params: { max_gb: plain(limits.max_upload_bytes / 1e9) } };
   }
+  if (pictureTooLarge(limits, picture)) return { code: "picture_too_large", params: {} };
   const cap = lengthCap(limits, picture);
   if (duration !== null && cap !== null && duration > cap + 1) {
     return { code: "video_too_long", params: { max_minutes: plain(cap / 60) } };
