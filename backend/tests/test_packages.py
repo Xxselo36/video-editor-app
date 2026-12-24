@@ -1,6 +1,8 @@
 """What we install is what we locked: the image, the Modal images, the tests
 and the workflows take every Python package in the exact version and with
-the hashes of backend/requirements.lock (scripts/lock-packages.sh)."""
+the hashes of backend/requirements.lock (scripts/lock-packages.sh). And a
+workflow runs somebody else's action only at a commit, and may write to the
+repository only where a release goes out."""
 from __future__ import annotations
 
 import importlib.util
@@ -181,3 +183,43 @@ def test_the_workflows_install_from_the_lock():
             assert ("--only-binary :all:" in line
                     or "--build-constraint backend/requirements.lock" in line), line
     assert seen >= 9
+
+
+def test_other_peoples_actions_are_pinned_to_a_commit():
+    """A tag can be moved to other code, a commit can't. GitHub's own
+    (actions/…) and ours (./…) are named as usual."""
+    others = []
+    for path in STEPS:
+        for ref in re.findall(r"^\s*(?:- )?uses: (.+)$", path.read_text(), re.M):
+            if not re.match(r"(actions/|github/|\./)", ref):
+                others.append(ref)
+                assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}  ?# v\d+\.\d+\.\d+",
+                                    ref), (path.name, ref)
+    assert others
+
+
+def test_the_desktop_build_checks_the_tools_it_downloads():
+    text = (GITHUB / "workflows" / "build.yml").read_text()
+    urls = re.findall(r'https://[^\s"]+/releases/download/[^\s"]+', text)
+    assert len(urls) == 2
+    for url in urls:
+        after = "\n".join(text.split(url, 1)[1].splitlines()[:2])
+        assert re.search(r'"[0-9a-f]{64}  \w+(\.\w+)?" \| sha256sum -c -$',
+                         after), url
+    [nsis] = re.findall(r"choco install .*", text)
+    assert re.search(r" --version \d+\.\d+\.\d+ ", nsis)
+
+
+def test_only_a_job_that_installs_nothing_may_write_to_the_repository():
+    yaml = pytest.importorskip("yaml")
+    writing = []
+    for path in WORKFLOWS:
+        data = yaml.safe_load(path.read_text())
+        assert "write" not in str(data["permissions"]), path.name
+        for name, job in data["jobs"].items():
+            if "write" in str(job.get("permissions", "")):
+                writing.append((path.name, name))
+                shell = "\n".join(str(s.get("run", "")) for s in job["steps"])
+                assert not re.search(r"\b(pip|npm|npx|choco|apt-get|curl|wget|python)\b",
+                                     shell), name
+    assert writing == [("build.yml", "upload"), ("build.yml", "release")]
