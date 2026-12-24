@@ -29,7 +29,7 @@ on = 2026-12-24
 [[looked_at]]
 package = "next"
 ids = ["GHSA-2xp9-vwfh-vxw4", "GHSA-2464-fhr4-w9xw", "GHSA-cjq9-62q9-8jv4"]
-why = "In Next's own image service. On Vercel that is Vercel's, and we let it fetch from no other host."
+why = "In Next's own image service, which is switched off (web/next.config.ts)."
 unused = "remotePatterns"
 on = 2026-12-24
 
@@ -49,6 +49,6 @@ on = 2026-12-24
 [[looked_at]]
 package = "next"
 ids = ["GHSA-p3m5-59mp-jv5r"]
-why = "Gone with the step to Next.js 16.4 or newer."
+why = "In server actions. The site has none: npm run bundle:budget fails on one."
+unused = "['\"]use server"
 on = 2026-12-24
-until = 2027-01-31
