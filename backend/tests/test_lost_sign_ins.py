@@ -165,21 +165,30 @@ def test_nothing_ends_while_clerk_doesnt_say(client, api, add_contract,
     assert api.subs[c["subscription_id"]]["status"] == "canceled"
 
 
+@pytest.fixture
+def odd(fake_clerk, monkeypatch):
+    """odd(user, says): about this account Clerk only says that, each time a
+    new says()."""
+    real, about = identity._send, {}
+
+    def send(req, timeout):
+        user = req.full_url.rpartition("/")[2]
+        if user in about:
+            fake_clerk.asked.append(("GET", user))
+            raise about[user]()
+        return real(req, timeout)
+    monkeypatch.setattr(identity, "_send", send)
+    return about
+
+
 @pytest.mark.parametrize("says", [
     lambda: clerk_error(400), lambda: clerk_error(422),
     lambda: clerk_error(404, b"<html>")], ids=["400", "422", "a page's 404"])
 def test_one_account_clerk_says_nothing_about(
-        add_contract, fake_clerk, owner, hours, monkeypatch, says):
+        add_contract, fake_clerk, owner, hours, odd, says):
     """It is asked about once an hour, as everybody is, and stands in nobody's
     way."""
-    real = identity._send
-
-    def send(req, timeout):
-        if req.full_url.endswith("/user_a"):
-            fake_clerk.asked.append(("GET", "user_a"))
-            raise says()
-        return real(req, timeout)
-    monkeypatch.setattr(identity, "_send", send)
+    odd["user_a"] = says
     add_contract("user_a", "pro")
     add_contract("user_b", "pro")
     fake_clerk.gone.add("user_b")
@@ -187,6 +196,27 @@ def test_one_account_clerk_says_nothing_about(
     assert [(c["needs"], c["user_id"]) for c in owner()] == [
         ("sign_in_gone", "user_b")]
     assert fake_clerk.asked.count(("GET", "user_a")) == 3
+
+
+def test_the_owners_account_can_be_that_one(add_contract, fake_clerk, owner,
+                                            hours, odd, clock):
+    """Everybody we asked about is missing, and about the owner's account
+    Clerk says nothing: it isn't known whose Clerk this is. Next hour again,
+    not every minute for ever."""
+    odd["user_owner"] = lambda: clerk_error(400)
+    add_contract("user_a", "pro")
+    fake_clerk.gone.add("user_a")
+    for _ in range(3):
+        hours()
+        for _ in range(10):
+            clock.forward(60)
+            contract_loop.run_once()
+    assert owner() == []
+    assert fake_clerk.asked == [("GET", "user_a"), ("GET", "user_owner")] * 3
+    # Another customer is there, so it is ours.
+    add_contract("user_b", "pro")
+    hours(2)
+    assert [c["user_id"] for c in owner()] == ["user_a"]
 
 
 def test_only_customers_are_asked_about_and_only_once_an_hour(

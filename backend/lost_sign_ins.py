@@ -87,9 +87,9 @@ def run_due(now: float, until: float) -> int:
 
 def _knows_the_owner() -> bool | None:
     """Everybody we asked about is missing: does this Clerk have the owner's
-    account? None: it doesn't say."""
-    says = [identity.known(uid) for uid in sorted(access.owner_ids())]
-    return True if True in says else None if None in says else False
+    account? None: nobody gets an answer now."""
+    says = [identity.ask(uid) for uid in sorted(access.owner_ids())]
+    return True if "there" in says else None if "silent" in says else False
 
 
 def _not_ours() -> None:
