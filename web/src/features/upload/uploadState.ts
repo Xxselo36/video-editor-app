@@ -56,11 +56,6 @@ export type Retry = {
   release?: () => void;
 };
 
-/** Does the browser ask before it leaves a page that uploads (uploadManager)?
- *  Not once the account is gone (features/settings/leaveAccount): its uploads
- *  need a moment to stop, and whoever then stays is stuck. */
-export const unload = { asks: true };
-
 export const retries = new Map<string, Retry>();
 /** Cancel (UX12): the abort of each running upload of this page. */
 export const controllers = new Map<string, AbortController>();

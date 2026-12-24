@@ -6,6 +6,7 @@ import { MemoryStorage } from "@/features/jobs/test-storage";
 import { DELETED_PATH, GONE_KEY, isGone } from "@/lib/accountGone";
 import { deletedPage, forgetGone, goneOf, markGone, readGone, signedInAfter } from "@/lib/accountGoneMark";
 import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
+import { unload } from "@/lib/unload";
 
 const auth = { userId: "u1" as string | null, signOut: vi.fn<(to: string) => Promise<void>>(async () => {}) };
 vi.mock("@/lib/auth", () => ({
@@ -32,9 +33,7 @@ vi.mock("@/lib/uploadResume", () => ({
   },
 }));
 const uploads = { controllers: new Map<string, AbortController>(), retries: new Map<string, unknown>(), cancelled: [] as string[] };
-const unload = { asks: true };
 vi.mock("@/features/upload/uploadState", () => ({
-  unload,
   get controllers() {
     return uploads.controllers;
   },
