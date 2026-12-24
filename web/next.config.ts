@@ -196,9 +196,16 @@ const nextConfig: NextConfig = {
   // browser bundle that import resolves to a stub, and on the server the
   // package is left to Node.
   turbopack: {
-    resolveAlias: { module: { browser: "./src/lib/captions/empty-module.ts" } },
+    resolveAlias: {
+      module: { browser: "./src/lib/captions/empty-module.ts" },
+      // @clerk/nextjs' only server action (what stands there says why).
+      "../server-actions": "./src/components/auth/noServerAction.ts",
+    },
   },
   serverExternalPackages: ["harfbuzzjs"],
+  // Our pictures are sent as they are (no page uses next/image), so Next's
+  // picture service is off: /_next/image answers 404.
+  images: { unoptimized: true },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

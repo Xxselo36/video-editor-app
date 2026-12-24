@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { BUDGETS, manifestEntryFiles, measure } from "./bundle-budget.mjs";
+import { BUDGETS, manifestEntryFiles, measure, serverActions } from "./bundle-budget.mjs";
 
 const manifest = (route, entries) =>
   `globalThis.__RSC_MANIFEST = globalThis.__RSC_MANIFEST || {};\n` +
@@ -32,6 +32,17 @@ describe("bundle budget", () => {
     const [row] = measure(dir);
     const gz = (f) => zlib.gzipSync(fs.readFileSync(path.join(dir, "static", "chunks", f)), { level: 9 }).length;
     expect(row).toEqual({ route: "/app", kb: Math.round((gz("root.js") + gz("page.js")) / 102.4) / 10, files: 2, budget: BUDGETS["/app"] });
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("names every server action of a build", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bb-"));
+    const write = (manifest) => fs.writeFileSync(path.join(dir, "server", "server-reference-manifest.json"), JSON.stringify(manifest));
+    fs.mkdirSync(path.join(dir, "server"));
+    write({ node: {}, edge: {}, encryptionKey: "k" });
+    expect(serverActions(dir)).toEqual([]);
+    write({ node: { "00ab": { workers: {}, filename: "node_modules/x/actions.js", exportedName: "clear" } }, edge: {}, encryptionKey: "k" });
+    expect(serverActions(dir)).toEqual(["clear (node_modules/x/actions.js)"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
