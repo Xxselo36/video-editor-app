@@ -117,6 +117,7 @@ from backend import font_subset  # noqa: E402
 from backend import errors  # noqa: E402
 from backend import exports  # noqa: E402
 from backend import length_cap  # noqa: E402
+from backend import limits  # noqa: E402
 from backend import storage
 from backend import taskq  # noqa: E402
 from backend import leader as task_leader  # noqa: E402
@@ -138,8 +139,10 @@ from backend.jobs import (
 from backend.pipeline import EXPORT_FORMATS, analyze_only
 from backend.security_headers import SecurityHeadersMiddleware
 
-# Media tokens (?t=) must not end up in the access log.
+# Media tokens (?t=) must not end up in the access log, nor a flood of
+# refused requests.
 auth.install_log_filter()
+limits.install_log_filter()
 
 # Error monitoring (Sentry): a no-op unless SENTRY_DSN is set.
 observability.init_sentry()
@@ -2804,6 +2807,28 @@ class _BodyLimitMiddleware:
 
 app.add_middleware(_BodyLimitMiddleware)
 
+
+# ── The ceiling of requests ──────────────────────────────────────────
+# A net in front of everything (backend/limits.py RequestCeiling): what one
+# address may ask in a minute, before the sign-in and before a body is
+# read. Somebody who edits asks 100 to 150 times a minute, and 500 times in
+# the busiest there is (saves as fast as the editor saves, a second tab, a
+# video whose every jump asks us for a piece); a full projects page takes
+# 30 to open. So 3000 are twenty to thirty people at work behind one
+# address.
+def _requests_per_min() -> float:
+    """CLEO_MAX_REQUESTS_PER_MIN (3000; 0 = no ceiling)."""
+    return max(0.0, _env_float("CLEO_MAX_REQUESTS_PER_MIN", 3000))
+
+
+# A minute's worth may come at once.
+_REQUESTS = limits.Buckets(lambda: (_requests_per_min() / 60,
+                                    _requests_per_min()))
+
+# Inside the CORS and header middlewares: the browser can read its 429.
+app.add_middleware(limits.RequestCeiling, requests=_REQUESTS,
+                   operator=lambda scope: auth.admin_request(Request(scope)))
+
 # nosniff, no-referrer, DENY, HSTS and Cross-Origin-Resource-Policy:
 # cross-origin on every response (also the body limit's 413s). The
 # frontend runs with COEP=require-corp (ffmpeg.wasm), so without CORP the
@@ -4753,7 +4778,7 @@ def _check_init_rate(user: User | None, request: Request,
         return None
     _INIT_RATE.limit = limit
     who = (f"u:{user.id}" if user is not None
-           else f"ip:{_client_ip(request)}")
+           else f"ip:{limits.network(_client_ip(request))}")
     if not _INIT_RATE.allow(who):
         raise ApiRefusal(429, "too_many_uploads",
                          headers={"Retry-After": "600"})
@@ -5136,7 +5161,7 @@ async def upload_telemetry(request: Request,
         raise ApiRefusal(400, "invalid_json")
     if not isinstance(body, dict) or not isinstance(body.get("event"), str):
         raise ApiRefusal(400, "event_required")
-    who = _uid(user) or _client_ip(request) or "-"
+    who = _uid(user) or limits.network(_client_ip(request)) or "-"
     if not _TELEMETRY.allow(who):
         raise ApiRefusal(429, "too_many_requests")
     fields = []
@@ -7550,7 +7575,7 @@ def _database_report(now: float) -> dict[str, Any]:
 
 
 @app.get("/admin/capacity")
-def admin_capacity(x_admin_token: str = Header(default="")):
+def admin_capacity(request: Request, x_admin_token: str = Header(default="")):
     """Why uploads are refused: disk total / free of CLEO_TMP_ROOT (and
     the work root), what the jobs in flight reserve, what a 10-minute
     upload of 0.5–4 GB needs and whether it fits now, the _Inflight
@@ -7558,9 +7583,17 @@ def admin_capacity(x_admin_token: str = Header(default="")):
     state, the CLEO_* limits in effect, the newest 50 upload_refused
     events with counts per code, and the database with its nightly
     backups (counts and ages). Admin only (see /admin/costs);
-    .github/workflows/ops-inspect.yml prints it."""
+    .github/workflows/ops-inspect.yml prints it.
+
+    `caller_address`: what kind of address this very request carries in
+    X-Real-IP, and which it comes from (limits.kind_of_address). Ops inspect
+    sends a made-up X-Real-IP along: "public" here says that the edge put
+    the visitor's own in its place."""
     _require_admin(x_admin_token)
-    return capacity_report()
+    peer = request.client.host if request.client else None
+    return {**capacity_report(), "caller_address": {
+        "x_real_ip": limits.kind_of_address(request.headers.get("x-real-ip")),
+        "connection": limits.kind_of_address(peer)}}
 
 
 @app.post("/admin/sentry-test")

@@ -23,7 +23,7 @@ import json
 import math
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Any
 
@@ -158,27 +158,35 @@ def read_ticket(secret: str, ticket: Any, user_id: str,
 
 
 class RateLimit:
-    """At most `limit` events per `window` seconds per key (in-process)."""
+    """At most `limit` events per `window` seconds per key (in-process).
+    Keys without an event in the window are forgotten; with more than
+    MAX_KEYS all the same, the ones whose last event is the oldest go."""
+    MAX_KEYS = 10_000
 
     def __init__(self, limit: int, window: float = 60.0) -> None:
         self.limit = limit
         self.window = window
         self._lock = threading.Lock()
-        self._events: dict[str, deque] = {}
+        # In the order of each key's last allowed event.
+        self._events: OrderedDict[str, deque] = OrderedDict()
 
     def allow(self, key: str, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
         with self._lock:
-            q = self._events.setdefault(key, deque())
+            q = self._events.get(key) or deque()
             while q and q[0] <= now - self.window:
                 q.popleft()
             if len(q) >= self.limit:
                 return False
             q.append(now)
-            if len(self._events) > 10000:  # forget idle keys
-                for k in [k for k, v in self._events.items() if not v]:
-                    del self._events[k]
-            return True
+            self._events[key] = q
+            self._events.move_to_end(key)
+            while True:
+                first = next(iter(self._events.values()))
+                idle = not first or first[-1] <= now - self.window
+                if not idle and len(self._events) <= self.MAX_KEYS:
+                    return True
+                self._events.popitem(last=False)
 
     def refund(self, key: str) -> None:
         """Take back the newest allowed event of `key` (the call it
