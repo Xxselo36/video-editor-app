@@ -1,7 +1,11 @@
 /**
  * English strings for the editors (features/editor): the v1 review
  * screen, transcript and timeline (app.review.*, app.timeline.*,
- * app.transcript.*) and the v2 editor shell (editor.*, UX7).
+ * app.transcript.*) and the v2 editor shell (editor.*, UX7). Not part of `en`
+ * (bundled with every page): the editor's page and the live captions, which
+ * the Vorschau shows, too, register them (i18n registerEnglish). What other
+ * screens say of the editor (its styles' names, "Vorschau", "Exportieren") is
+ * in ./app.ts.
  */
 export const enEditor = {
   // ── Review (editor) ─────────────────────────────────────────────────
@@ -76,13 +80,9 @@ export const enEditor = {
   "editor.undo": "Undo",
   "editor.redo": "Redo",
   "editor.formatTip": "The format is set at upload",
-  "editor.export": "Export",
-  "editor.exporting": "Exporting…",
-  "editor.exportOffline": "You're offline. You can export again once you're back online.",
   "editor.exportUnsaved": "Your latest changes aren't saved yet – check your connection and export again.",
 
   // ── Preview and player ──────────────────────────────────────────────
-  "editor.preview": "Preview",
   "editor.play": "Play",
   "editor.pause": "Pause",
   "editor.playTip": "Play / pause · Space",
@@ -251,44 +251,6 @@ export const enEditor = {
   "editor.style.savedDefault": "Saved as default",
   "editor.style.saveDefaultTip": "New videos start with this style and look",
   "editor.style.saveDefaultFailed": "Couldn't save the default. Please try again.",
-  "editor.style.preset.power": "Power",
-  "editor.style.preset.mega": "Mega",
-  "editor.style.preset.clipper": "Clipper",
-  "editor.style.preset.karaoke": "Karaoke",
-  "editor.style.preset.boxed": "Highlight Box",
-  "editor.style.preset.punch": "One Word",
-  "editor.style.preset.reveal": "Word by Word",
-  "editor.style.preset.neon": "Neon",
-  "editor.style.preset.gradient": "Sunset",
-  "editor.style.preset.elegant": "Elegant",
-  "editor.style.preset.subtitle": "Subtitle Bar",
-  "editor.style.preset.minimal": "Minimal",
-  "editor.style.preset.edge": "Color Edge",
-  "editor.style.preset.extrude": "3D",
-  "editor.style.preset.marker": "Marker",
-  "editor.style.preset.underline": "Underline",
-  "editor.style.preset.metal": "Metal",
-  "editor.style.preset.glitch": "Glitch",
-  "editor.style.preset.headline": "Headline",
-  "editor.style.preset.sticker": "Sticker",
-  "editor.style.preset.banner": "Banner",
-  "editor.style.preset.comic": "Comic",
-  "editor.style.preset.pills": "Word Pills",
-  "editor.style.preset.scribble": "Scribble",
-  "editor.style.preset.card": "Follow Along",
-  "editor.style.preset.chat": "Chat",
-  "editor.style.preset.news": "News Bar",
-  "editor.style.preset.cinema": "Cinema",
-  "editor.style.preset.lightbold": "Light & Bold",
-  "editor.style.preset.serifmix": "Serif Mix",
-  "editor.style.preset.magazine": "Magazine",
-  "editor.style.preset.script": "Script",
-  "editor.style.preset.notes": "Notes",
-  "editor.style.preset.retro": "Retro",
-  "editor.style.preset.typewriter": "Typewriter",
-  "editor.style.preset.pixel": "8-Bit",
-  "editor.style.preset.terminal": "Terminal",
-  "editor.style.preset.none": "Off",
   "editor.close": "Close",
   "editor.sheetHandle": "Resize the panel",
 
@@ -325,5 +287,4 @@ export const enEditor = {
   "editor.loading": "Opening the editor…",
   "editor.expired.title": "This project no longer exists",
   "editor.expired.text": "Projects are deleted after {days} days. Upload the video again to edit it.",
-  "editor.expired.back": "Back to projects",
 };

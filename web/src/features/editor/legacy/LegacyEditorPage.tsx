@@ -29,7 +29,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppPage } from "@/components/AppPage";
 import { Toast } from "@/components/ui/Toast";
-import { useT, type TFn } from "@/i18n";
+import { registerEnglish, useT, type TFn } from "@/i18n";
+import { enEditor } from "@/i18n/messages/en/editor";
 import { updateActiveJob } from "@/lib/activeJobs";
 import { track } from "@/lib/analytics";
 import { apiFetch, whenMediaReady } from "@/lib/api";
@@ -50,6 +51,9 @@ import type { ExportSource } from "@/features/editor/v2/EditorShell";
 import { phrasesFromSubtitlesResponse, type Phrase, type Subtitle } from "./buildPhrases";
 import { ReviewScreen } from "./ReviewScreen";
 import { usePhraseAutosave } from "./usePhraseAutosave";
+
+// Both editors' words: they come with this page and no other.
+registerEnglish(enEditor);
 
 // UX7: the v2 editor shell (its own chunk, never loaded while the flag
 // is off). Dark placeholder while the chunk loads.

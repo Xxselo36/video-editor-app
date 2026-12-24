@@ -1,7 +1,8 @@
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { LANGS, loadLang, translate, type Lang, type TFn } from "@/i18n";
+import { LANGS, loadLang, registerEnglish, translate, type Lang, type TFn } from "@/i18n";
+import { enEditor } from "@/i18n/messages/en/editor";
 import { cutRange, splitSuggestions, type OpenSuggestion } from "@/features/editor/state/cuts";
 import type { DocWord } from "@/features/editor/state/doc";
 import { EMPTY_TL_HISTORY, tlCommit, tlUndo } from "@/features/editor/timeline/history";
@@ -9,6 +10,8 @@ import type { EditorSeg } from "@/features/editor/timeline/mechanics";
 import { removedRanges } from "../../model";
 import { bulkRestoreOp, cutsModel, removedOf, takeSuggestionOp } from "../../useCuts";
 import { CutSuggestionNote, SuggestionNotes } from "./CutSuggestionNote";
+
+registerEnglish(enEditor); // (as the editor's page does)
 
 const tOf =
   (lang: Lang): TFn =>

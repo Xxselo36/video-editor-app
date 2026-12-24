@@ -35,7 +35,8 @@
 import { RotateCcw, TextSearch } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useT } from "@/i18n";
+import { registerEnglish, useT } from "@/i18n";
+import { enEditor } from "@/i18n/messages/en/editor";
 import {
   CaptionRenderer,
   captionIdOf,
@@ -120,6 +121,9 @@ declare global {
 }
 
 const TEST_HOOK = process.env.NEXT_PUBLIC_TEST_PAGES === "1";
+
+// (The Vorschau shows them, too.)
+registerEnglish(enEditor);
 
 type VideoFrameCallback = (now: number, meta: { mediaTime: number }) => void;
 type RVFCVideo = HTMLVideoElement & {
