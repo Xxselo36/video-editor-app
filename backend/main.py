@@ -4754,7 +4754,8 @@ def _client_ip(request: Request) -> str:
     """The visitor's address. The API runs behind Railway's edge, so the
     connection's peer is one of its proxies (a different one from request
     to request). The edge sets X-Real-IP to the address it saw — and
-    replaces one a client sends; X-Forwarded-For is no stable contract
+    replaces one a client sends (Ops inspect looks whether it does: GET
+    /admin/capacity caller_address); X-Forwarded-For is no stable contract
     there (it is rewritten, and internal hops that change per request can
     follow the visitor). Without X-Real-IP (a local run, the tests): the
     peer."""
