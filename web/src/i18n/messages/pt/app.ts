@@ -97,6 +97,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeHint": "Em 1080p a 30\u00a0qps cabe uma hora inteira.",
   "app.errors.fileTooLargeMax":
     "Este arquivo tem mais de {max}\u00a0GB. Corte o vídeo ou exporte em um tamanho menor.",
+  "app.errors.pictureTooLarge": "A resolução deste vídeo é alta demais. 8K vai até 30\u00a0qps, 4K até 120\u00a0qps. Exporte em um tamanho menor, por exemplo em 4K.",
   "app.errors.videoTooLong": "Este vídeo tem {length}\u00a0min. Até {light}\u00a0min só em 1080p a 30\u00a0qps; senão, até\u00a0{max}. Encurte-o ou divida-o.",
   "app.errors.videoTooLongLight": "Este vídeo tem {length}\u00a0min. O limite é\u00a0{max}. Encurte-o ou divida-o.",
   "app.errors.videoTooLongMax": "Este vídeo tem mais de {max}\u00a0minutos. Corte-o ou divida-o em partes.",

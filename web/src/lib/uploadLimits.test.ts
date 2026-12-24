@@ -54,6 +54,43 @@ describe("uploadLimitHit", () => {
   });
 });
 
+describe("the largest picture (GET /config limits.picture)", () => {
+  // As backend/length_cap.py: MAX_PIXELS a frame, MAX_PIXELS_PER_S a second.
+  const P: Limits = { ...L, picture: { max_pixels: 36e6, max_pixels_per_second: 1.3e9 } };
+  const of = (width: number, height: number, fps: number) => uploadLimitHit(1000, 60, P, { width, height, fps });
+
+  it("takes everything phones and cameras record", () => {
+    for (const [w, h, fps] of [
+      [1080, 1920, 240],
+      [2160, 3840, 120],
+      [5312, 2988, 60],
+      [3024, 3024, 60],
+      [7680, 4320, 30],
+      [8192, 4320, 30],
+      // a recording of a 6K screen
+      [6016, 3384, 60],
+    ]) {
+      expect(of(w, h, fps)).toBeNull();
+    }
+  });
+
+  it("refuses more, whatever the length", () => {
+    const no = { code: "picture_too_large", params: {} };
+    expect(of(8192, 8192, 30)).toEqual(no);
+    expect(of(12288, 6480, 24)).toEqual(no);
+    expect(of(7680, 4320, 60)).toEqual(no);
+    expect(of(3840, 2160, 240)).toEqual(no);
+    // … before its length, after the size of the file
+    expect(uploadLimitHit(1000, 99 * 60, P, { width: 7680, height: 4320, fps: 60 })).toEqual(no);
+    expect(uploadLimitHit(11e9, 60, P, { width: 7680, height: 4320, fps: 60 })?.code).toBe("file_too_large");
+  });
+
+  it("leaves a picture the browser couldn't read to the server, and a server without the rule alone", () => {
+    expect(uploadLimitHit(1000, 60, P, null)).toBeNull();
+    expect(uploadLimitHit(1000, 60, L, { width: 8192, height: 8192, fps: 30 })).toBeNull();
+  });
+});
+
 describe("the length cap by the source's format (GET /config limits.light, P1)", () => {
   // Heavy 30 min (CLEO_MAX_MINUTES), light 60 min (CLEO_MAX_MINUTES_LIGHT):
   // the short side at most 1080 px, at most 30 fps (rounded).

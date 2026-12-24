@@ -28,6 +28,10 @@ export type Limits = {
    *  way.) Missing from a backend from before it: one cap for all
    *  (lib/uploadLimits lengthCap). */
   light?: LightRule;
+  /** The largest picture taken, whatever the length: pixels a frame and a
+   *  second (the average frame rate). Missing from a server from before
+   *  the rule: it isn't checked here. */
+  picture?: { max_pixels: number; max_pixels_per_second: number };
   /** Where minutes count, an upload is charged at least this many seconds
    *  (0: just its length). Missing from a server from before the rule. */
   min_charge_seconds?: number;

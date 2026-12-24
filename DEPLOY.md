@@ -1876,9 +1876,21 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   auf dem Volume: dort `CLEO_MAX_UPLOAD_GB` passend kleiner setzen. Audiodateien (`no_video`), Videos ohne
   Ton (`no_audio`) und Clips unter `CLEO_MIN_SECONDS` (`video_too_short`)
   lehnt `POST /jobs` vor jeder Abbuchung ab, ebenso eine Datei in R2, in
-  deren ersten Bytes der Header-Probe zweimal gar kein Format erkennt
-  (`unreadable_video`: ein PDF, ein Text; ein MP4, dessen `moov` am Ende
-  nicht gelesen werden konnte, gilt nie als solche). Leere Dateien
+  deren ersten Bytes der Header-Probe zweimal kein Video-Format erkennt
+  (`unreadable_video`: ein PDF, ein Text, ein Foto; ein MP4, dessen `moov`
+  am Ende nicht gelesen werden konnte, gilt nie als solche). Video-Formate
+  sind die, die Handys, Kameras und Bildschirmrekorder schreiben (Liste
+  `UPLOAD_FORMATS` in `src/ffmpeg_utils.py`); es zählt der Inhalt der
+  Datei, nicht ihr Name. Das größte Bild: 36 Millionen Pixel je Bild und
+  1,3 Milliarden je Sekunde (`MAX_PIXELS`, `MAX_PIXELS_PER_S` in
+  `backend/length_cap.py`). 8K mit 30 und 4K mit 120 Bildern je Sekunde
+  gehen; mehr nehmen Handys und Kameras kaum auf. Darüber kommt 413
+  `picture_too_large`: schon beim Start des Uploads, wenn der Browser es
+  in der Datei gelesen hat (`limits.picture` in `GET /config`), sonst bei
+  `POST /jobs`; die Analyse sieht an ihrer eigenen Kopie noch einmal nach,
+  vor der Abbuchung. Der Header-Probe auf Railway hat höchstens 800 MB
+  Speicher; braucht eine Datei mehr, endet nur er, und die Analyse
+  entscheidet. Leere Dateien
   (0 Byte) bekommen 400 `empty_file` (vorher 413 `file_too_large`). Eine
   Datei, die der Probe nicht lesen konnte und die ffmpeg dann ungültig
   nennt („Invalid data found …“ / „moov atom not found“), endet ohne

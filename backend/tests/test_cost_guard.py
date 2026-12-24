@@ -542,7 +542,7 @@ def test_the_instant_export_is_never_refused(client, signed_in, guard, spent,
     spent("user_a", 1000.0, ago=60)
     monkeypatch.setattr(M, "_promote_spec",
                         lambda *a: True)
-    monkeypatch.setattr(exports, "out_short_side", lambda job, quality: None)
+    monkeypatch.setattr(exports, "is_own_size", lambda job, quality: True)
     job = _review_job("user_a", spec={"gen": 1, "status": "done",
                                       "at": time.time()})
     r = _render(client, job.id, a)

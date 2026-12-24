@@ -39,6 +39,7 @@ const NAMES: Record<string, AdminKey> = {
   video_too_short: "f.tooShort",
   video_too_long: "f.tooLong",
   file_too_large: "f.tooLarge",
+  picture_too_large: "f.tooManyPixels",
   empty_file: "f.empty",
   unreadable_video: "f.unreadable",
   caption_characters: "f.captionChars",

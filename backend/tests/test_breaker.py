@@ -128,7 +128,7 @@ def test_uploads_stop_at_the_level_exports_at_twice_it(
     assert len(render.calls) == 1 and len(groq.calls) == 1
     monkeypatch.setattr(M, "_promote_spec",
                         lambda *a: True)
-    monkeypatch.setattr(exports, "out_short_side", lambda job, quality: None)
+    monkeypatch.setattr(exports, "is_own_size", lambda job, quality: True)
     spec = _review_job("user_b", spec={"gen": 1, "status": "done",
                                        "at": time.time()})
     r = _render(client, spec.id, b)

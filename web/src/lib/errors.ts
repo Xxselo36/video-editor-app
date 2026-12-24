@@ -43,6 +43,7 @@ export const CONTENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "file_too_large",
   "no_audio",
   "no_video",
+  "picture_too_large",
   "unreadable_video",
   "video_too_long",
   "video_too_short",

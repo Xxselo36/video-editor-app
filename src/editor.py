@@ -85,7 +85,7 @@ from .effects import (
 )
 from .audio import AudioAnalyzer, Subtitle, AdvancedAudioAnalyzer
 from .ffmpeg_utils import (BT709_TV_ARGS, TO_BT709_TV, get_ffmpeg_path,
-                           get_ffprobe_path, outside_encode)
+                           get_ffprobe_path, outside_encode, scale_to_fit)
 from .platform_utils import get_video_codec, get_codec_params, get_subprocess_kwargs
 
 
@@ -279,8 +279,7 @@ class VideoEditor:
         import tempfile
         normalized_path = tempfile.NamedTemporaryFile(suffix='.mp4', delete=False).name
 
-        max_dimension = 1920
-        scale_filter = f"scale='if(gt(iw,ih),min({max_dimension},iw),-2)':'if(gt(ih,iw),min({max_dimension},ih),-2)'"
+        scale_filter = scale_to_fit(1920)
 
         self._report(f"  Normalizing video with FFmpeg...")
 

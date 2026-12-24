@@ -53,6 +53,10 @@ JOB_ERRORS: dict[str, str] = {
                       "Please upload a shorter one.",
     "file_too_large": "The file is larger than {max_gb} GB. "
                       "Please export it smaller.",
+    # More pixels than are taken (backend/length_cap.py MAX_PIXELS): 8K
+    # goes at 30 frames a second, 4K at 120.
+    "picture_too_large": "The video's resolution is too high. "
+                         "Please export it smaller, for example in 4K.",
     # A file of 0 bytes (multipart init / presign, POST /jobs).
     "empty_file": "This file is empty. Please choose a video file.",
     "audio_silent": "The audio is silent.",
@@ -398,13 +402,14 @@ NO_SPEECH_TEXT = "No speech detected in the video."
 NO_AUDIO_TEXTS = ("no audio track", "no audio stream", "has no audio")
 # The `code` of an upload the normalize can't use
 # (pipeline.UnusableMediaError: no picture ffmpeg can decode, the only
-# sound in a codec ffprobe doesn't name; its NoVideoError; kept when
-# rebuilt from a Modal analysis): the file's, not ours — the
-# analysis_failed event says infra false on both paths
+# sound in a codec ffprobe doesn't name; its NoVideoError and
+# PictureTooLargeError; kept when rebuilt from a Modal analysis): the
+# file's, not ours — the analysis_failed event says infra false on both
+# paths
 # (backend/worker.py _never_readable, backend/main.py
 # _analysis_failed); the minutes go back all the same. A codec this
 # ffmpeg can't decode (no_decoder) stays ours.
-UNUSABLE_MEDIA = ("unreadable_video", "no_video")
+UNUSABLE_MEDIA = ("unreadable_video", "no_video", "picture_too_large")
 # The `code` of a failed fetch of the analysis' upload when the upload
 # isn't there at all (R2's NoSuchKey, a local file gone) — not a
 # transfer to retry: every attempt would fetch nothing again. The job
@@ -419,9 +424,10 @@ def analysis_error_code(exc: BaseException, msg: str) -> str | None:
     code = getattr(exc, "code", None)
     if code == "no_speech" or msg.strip() == NO_SPEECH_TEXT:
         return "no_speech"
-    if code == "no_video":
-        # sound, no picture (pipeline.NoVideoError): an audio file
-        return "no_video"
+    if code in ("no_video", "picture_too_large"):
+        # sound, no picture (pipeline.NoVideoError): an audio file; or
+        # more picture than is taken (pipeline.PictureTooLargeError)
+        return code
     if code == UPLOAD_MISSING:
         return "processing_interrupted"
     low = msg.lower()
@@ -443,14 +449,17 @@ def analysis_error_code(exc: BaseException, msg: str) -> str | None:
 def render_error_code(exc: BaseException) -> str:
     """job.error_code of a failed render: render_timeout /
     render_unavailable when the render worker gave up
-    (pipeline.RenderUnavailableError), caption_characters when the
-    captions hold a character no font has, else render_failed."""
+    (pipeline.RenderUnavailableError), render_timeout too when drawing the
+    captions took too long here, caption_characters when they hold a
+    character no font has, else render_failed."""
     name = type(exc).__name__
     if name == "RenderUnavailableError":
         return ("render_timeout" if getattr(exc, "code", None) == "render_timeout"
                 else "render_unavailable")
     if name == "CaptionCharactersError":
         return "caption_characters"
+    if name == "CaptionTimeoutError":
+        return "render_timeout"
     return "render_failed"
 
 

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { registerCaptionFont } from "../fonts";
 import { caseText } from "../case";
-import { buildPages, layoutPage, snapPx } from "../layout";
+import { buildPages, layoutPage, MAX_WORD_CHARS, snapPx } from "../layout";
 import type { FontJson } from "../metrics";
 import { resolveStyle } from "../presets";
 import type { CaptionStyle, CaptionWord, Page } from "../types";
@@ -73,6 +73,20 @@ describe("paging rules (captions.md §4.4)", () => {
     const ws = pages.flatMap((p) => p.words.map((w) => w.source));
     expect(ws).toEqual(["mehr", "als", "100 % –", "sagt", "er", "« oui »"]);
     expect(pages[0].words.find((w) => w.source.startsWith("100"))?.emphasis).toBe(true);
+  });
+
+  it("draws no more of a word than one line can show", () => {
+    const long = (text: string, lang = "en") =>
+      buildPages(timed(text), style("power"), { W, H, lang }).flatMap((p) => p.words.map((w) => w.text));
+    // as long as a document's word gets: whole
+    expect(long(`so ${"w".repeat(200)}`)).toEqual(["SO", "W".repeat(200)]);
+    // marks that join the word before them, without an end
+    const [run] = long("a " + `${"—".repeat(200)} `.repeat(40));
+    expect(run.length).toBe(MAX_WORD_CHARS);
+    expect(run.startsWith("A\u00a0——")).toBe(true);
+    // a character in two halves (UTF-16) is never cut between them
+    const [smile] = long("a".repeat(MAX_WORD_CHARS - 1) + "𝒳");
+    expect(smile).toBe("A".repeat(MAX_WORD_CHARS - 1));
   });
 
   it("caps words per caption with the wordsPerPage override", () => {
