@@ -1079,6 +1079,11 @@ def test_a_case_of_every_kind(sells, client):
                         json={"id": cases[kind], "action": "retry"})
         assert r.status_code == 200 and r.json()["handled_at"], (kind, r.text)
     assert sells.books("case_mail_failed")["plan"] == "pro"
+    # Clerk is asked once more before the plan of a lost sign-in ends.
+    r = client.post("/admin/contracts/act", headers=owner,
+                    json={"id": cases["sign_in_gone"], "action": "end_now"})
+    assert r.status_code == 200 and r.json()["handled_at"], r.text
+    assert sells.books("case_sign_in_gone")["stripe"][0]["status"] == "canceled"
 
 
 def test_an_account_is_deleted(sells, client):

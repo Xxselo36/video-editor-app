@@ -321,7 +321,8 @@ class _Steps:
                     order_id=order["id"]))
             except mailer.MailRefused as e:
                 mailer._error(f"account_deleted can't be sent ({e})")
-        contracts.case_settled("sign_in_gone", sub_id)
+        if contract is not None:
+            lost_sign_ins.settled(contract)
         gone_accounts.note(self.user_id, contract=None, to=None, lang=None,
                            withdraw=None)
 

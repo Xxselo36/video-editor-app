@@ -3,9 +3,10 @@
  * account (backend/admin_contracts.py, admin_credits.py, admin_accounts.py).
  * They are there while billing is on, deleting an account always. Unlike
  * ./api a refusal keeps its code and field (a Refusal of lib/selling):
- * conflict (somebody was faster, or it can't be done), invalid_payload with
- * `field`, bad_gateway (Stripe doesn't answer, nothing was done). Addresses go
- * in the body, never in a URL.
+ * conflict (somebody was faster, or it can't be done), sign_in_back (nothing
+ * to end: the customer can sign in again), invalid_payload with `field`,
+ * bad_gateway or clerk_unavailable (Stripe or Clerk doesn't answer, nothing
+ * was done). Addresses go in the body, never in a URL.
  */
 import type { ApiInit } from "@/lib/api";
 import { refreshMe } from "@/lib/account";
