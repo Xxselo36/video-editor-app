@@ -7864,17 +7864,19 @@ def post_preview(job_id: str, user: User | None = Depends(current_user)):
         raise HTTPException(409, f"job not in review state (status={job.status})")
     if not job.has_mezz():
         raise HTTPException(410, "normalized video no longer on disk")
-    if _preview_fields(job)["preview_status"] == "failed":
+    fields = _preview_fields(job)
+    if fields["preview_status"] == "failed":
         # a retry: the failure no longer stops a build
         store.update(job_id, preview_error=None)
         job = store.get(job_id)
         if job is None:
             raise HTTPException(404, "job not found")
-    _build_stored_preview(job)
+        fields = _preview_fields(job)
+    if _build_stored_preview(job):
+        fields = _BUILDING
     d = job.to_dict()
     return {"preview_version": d["preview_version"],
-            "preview_segments": d["preview_segments"],
-            **_preview_fields(job)}
+            "preview_segments": d["preview_segments"], **fields}
 
 
 # Per-job ordering for timeline saves. Each /edit-segments request gets
@@ -8094,6 +8096,12 @@ def _count_build(job_id: str, step: int) -> None:
             _PREVIEW_BUILDS[job_id] = n
         else:
             _PREVIEW_BUILDS.pop(job_id, None)
+
+
+# preview_status of an answer that has just started a build. The job in it was
+# read before: a build that is over by now (it can fail at once) isn't there.
+_BUILDING: dict[str, Any] = {"preview_status": "building",
+                             "preview_error": None}
 
 
 def _preview_needed(job: Job) -> bool:
@@ -8613,7 +8621,9 @@ async def post_edit_segments(job_id: str, payload: dict,
             _start_preview_build(job_id, saved.source, saved.segments,
                                  seq=saved.seq, effects=saved.baked,
                                  rev=saved.rev)
-        fields = _preview_fields(job)
+            fields = _BUILDING
+        else:
+            fields = _preview_fields(job)
         superseded = _EDIT_SEQ.get(job_id) != saved.seq
         # From the same read as preview_version / preview_segments: the
         # preview this answer names shows exactly this save, and no
