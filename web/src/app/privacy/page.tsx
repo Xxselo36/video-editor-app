@@ -259,11 +259,12 @@ const German = (
       vorbei ist, in der Regel innerhalb von zwei Tagen danach. Du kannst ein Projekt jederzeit selbst löschen; es wird
       dann sofort von unseren Servern entfernt.{" "}
       {AUTH_ENABLED
-        ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. Dein Konto kannst du jederzeit selbst löschen: in den Einstellungen unter „Deine Daten“. Dann löschen wir umgehend deine Anmeldung, alle Projekte und Videos, deine gemerkten Einstellungen, die gezählten Videominuten und deinen Eintrag auf der Beta-Liste.${PLANS_LIVE ? " Läuft noch ein Tarif, endet er damit." : ""} Nur die Kennung des Kontos, ohne Namen und Adresse, merken wir uns noch zwei Tage, damit nichts davon wieder auftaucht. Du kannst uns auch schreiben (${OPERATOR.email}): Dann löschen wir es für dich.`
+        ? `Deine Projektliste liegt mit deinem Konto auf unserem Server und wird mit jedem Projekt gelöscht. Dein Konto kannst du jederzeit selbst löschen: in den Einstellungen unter „Deine Daten“. Dann löschen wir umgehend deine Anmeldung, alle Projekte und Videos, deine gemerkten Einstellungen, die gezählten Videominuten und deinen Eintrag auf der Beta-Liste (dazu unten mehr).${PLANS_LIVE ? " Läuft noch ein Tarif, endet er damit." : ""} Nur die Kennung des Kontos, ohne Namen und Adresse, merken wir uns noch zwei Tage, damit nichts davon wieder auftaucht. Du kannst uns auch schreiben (${OPERATOR.email}): Dann löschen wir es für dich.`
         : "Welche Projekte deine sind, merkt sich nur dein Browser (lokaler Speicher); löschst du die Websitedaten, ist diese Liste weg – die Projekte selbst bleiben auf unserem Server, bis sie wie oben beschrieben gelöscht werden."}{" "}
       Die Verarbeitungsstatistik{AUTH_ENABLED && ", die Verarbeitungskosten je Konto"} und deine Antworten auf die Frage nach dem Export werden nach {EVENTS_KEEP_DAYS}{" "}
-      Tagen gelöscht, auch wenn du das Projekt{AUTH_ENABLED && " oder dein Konto"} vorher löschst; Server-Logs löschen unsere Hosting-Anbieter
-      automatisch, spätestens nach {SERVER_LOG_KEEP_DAYS} Tagen. Unsere Datenbank sichern wir jede Nacht. Was
+      Tagen gelöscht, auch wenn du das Projekt{AUTH_ENABLED && " oder dein Konto"} vorher löschst.
+      {AUTH_ENABLED && " Löschst du dein Konto, steht bei den Kosten nicht mehr, von wem sie sind."} Server-Logs löschen unsere
+      Hosting-Anbieter automatisch, spätestens nach {SERVER_LOG_KEEP_DAYS} Tagen. Unsere Datenbank sichern wir jede Nacht. Was
       wir aus ihr löschen, steht noch bis zu {BACKUP_KEEP_DAYS} Tage in diesen Sicherungskopien und wird dann
       auch dort gelöscht; Videos sind darin nicht enthalten.
     </p>
@@ -272,7 +273,11 @@ const German = (
         <b>Beta-Liste.</b> Eine freigeschaltete E-Mail-Adresse bleibt auf der Liste, bis die geschlossene Beta endet,
         du dein Konto löschst oder dich streichen lässt. Zum Streichen schreib uns an{" "}
         <Mail address={OPERATOR.email} />: Wir löschen den Eintrag dann umgehend. Mit der Adresse gehen danach keine
-        neuen Uploads und Exporte mehr; deine Projekte bleiben, bis sie wie oben beschrieben gelöscht werden.
+        neuen Uploads und Exporte mehr; deine Projekte bleiben, bis sie wie oben beschrieben gelöscht werden. Minuten und
+        Kosten zählen je Eintrag, nicht je Konto. Nutzt inzwischen ein anderes Konto denselben Eintrag, etwa mit deiner
+        Gmail-Adresse in anderer Schreibweise, bleibt er deshalb stehen, wenn du deines löschst. Dort zählt dann höchstens
+        einen Monat lang weiter, wie viele Videominuten du verbraucht hast und was ihre Verarbeitung gekostet hat, ohne
+        Kennung deines Kontos.
       </p>
     )}
     {PLANS_LIVE && (
@@ -517,10 +522,11 @@ const English = (
       usually within two days. You can delete a project yourself at any time; it is then removed from our servers
       immediately.{" "}
       {AUTH_ENABLED
-        ? `Your list of projects is stored with your account and removed together with each project. You can delete your account yourself at any time: in the settings, under “Your data”. We then delete without delay your sign-in, all projects and videos, your remembered settings, the counted minutes of video and your entry on the beta list.${PLANS_LIVE ? " A plan that is still running ends with it." : ""} Only the account's id, without name or address, we remember for two more days, so that none of it comes back. You can also write to us (${OPERATOR.email}): we then delete it for you.`
+        ? `Your list of projects is stored with your account and removed together with each project. You can delete your account yourself at any time: in the settings, under “Your data”. We then delete without delay your sign-in, all projects and videos, your remembered settings, the counted minutes of video and your entry on the beta list (more on that below).${PLANS_LIVE ? " A plan that is still running ends with it." : ""} Only the account's id, without name or address, we remember for two more days, so that none of it comes back. You can also write to us (${OPERATOR.email}): we then delete it for you.`
         : "Which projects are yours is kept only in your browser (local storage); clearing the site data removes that list, but the projects themselves stay on our server until they are deleted as described above."}{" "}
       The processing statistics{AUTH_ENABLED && ", the processing costs per account"} and your answers to the question after an export are deleted after{" "}
-      {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project{AUTH_ENABLED && " or your account"} before; our hosting providers delete server
+      {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project{AUTH_ENABLED && " or your account"} before.
+      {AUTH_ENABLED && " Once you delete your account, the costs no longer say whose they are."} Our hosting providers delete server
       logs automatically, after {SERVER_LOG_KEEP_DAYS} days at the latest. We back up our database every night.
       Whatever we delete from it stays in these backups for up to {BACKUP_KEEP_DAYS} days and is then deleted
       there too; they contain no videos.
@@ -531,7 +537,10 @@ const English = (
         account or you ask us to take it off. To have it taken off, write to{" "}
         <Mail address={OPERATOR.email} />: we then delete the entry without delay. The
         address can&apos;t be used for new uploads and exports after that; your projects stay until they are deleted
-        as described above.
+        as described above. Minutes and costs count per entry, not per account. If another account has been using the same
+        entry since, for example with your Gmail address spelled another way, it therefore stays when you delete yours. It
+        then goes on counting, for a month at most, how many minutes of video you used and what processing them cost,
+        without your account&apos;s id.
       </p>
     )}
     {PLANS_LIVE && (

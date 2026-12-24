@@ -581,9 +581,10 @@ Nur mit `CLEO_COST_GUARD=on`. Ein Konto hat in 24 h mindestens sein
 Tagesbudget (Beta: 22,50 USD) oder in 30 Tagen sein Monatsbudget
 (45 USD) an Provider-Kosten verursacht. Die Konten einer freigegebenen
 Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes
-Konto) zählen zusammen: sie teilen sich die Minuten der Freigabe und
-ein Budget — darum kann auch ein Konto ohne eigene Kosten betroffen
-sein (Dashboard → Nutzer: dieselbe Adresse). Neue Uploads, Exporte und
+Konto, auch eins, das inzwischen gelöscht ist) zählen zusammen: sie
+teilen sich die Minuten der Freigabe und ein Budget — darum kann auch ein
+Konto ohne eigene Kosten betroffen sein (Dashboard → Nutzer: dieselbe
+Adresse). Neue Uploads, Exporte und
 Nachtranskriptionen dieses Kontos warten bis `resets_at` (die Web-App
 nennt die Uhrzeit); Bearbeiten und Herunterladen gehen weiter, Konten
 anderer Adressen merken nichts. Mit einem neuen Freigabe-Monat beginnt auch ein
@@ -685,9 +686,18 @@ Dein eigenes Konto lässt sich so nicht löschen.
 
 Weg sind dann das Konto mit seinen Minuten, die Anmeldung bei Clerk, die
 Adresse auf der Beta-Liste, alle Projekte und alle Videos, auch eins, an
-dem Cleo gerade arbeitet. Was für einen Tarif dabei gilt, steht unten
+dem Cleo gerade arbeitet. Was die Videos gekostet haben, bleibt 90 Tage in
+der Statistik, aber ohne Konto. Was für einen Tarif dabei gilt, steht unten
 bei „Verkauf und Verträge“.
 
+- **Hat zuletzt ein anderes Konto dieselbe Freigabe genutzt** (dieselbe
+  Gmail-Adresse mit Punkten oder `+…`, oder die Adresse ist zu einem anderen
+  Konto gewandert), bleibt sie auf der Liste. Minuten und Kostenlimit
+  gehören zur Freigabe, nicht zum Konto: Dort zählt weiter, was davon
+  verbraucht ist, die Minuten bis zum Ende des Freigabe-Monats, die Kosten
+  30 Tage lang, nur steht nicht mehr dabei, wessen das war. Geht die Adresse
+  ganz von der Liste, ist auch das weg. Neue Minuten vergibst nur du (oben,
+  „Minuten aufgebraucht“).
 - **Clerk oder Stripe antwortet gerade nicht:** Das sagt die Seite, und es
   ist noch nichts passiert. Später noch einmal. Bleibt es bei Clerk dabei,
   prüf `CLERK_SECRET_KEY` auf Railway: Kennt der Schlüssel unsere Konten
