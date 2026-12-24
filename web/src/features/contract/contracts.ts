@@ -4,9 +4,10 @@
  * that means. The server decides (backend/declarations.py); this names the
  * same contract before the button is pressed as the receipt does after it.
  */
+import { translate } from "@/i18n";
 import type { Me } from "@/lib/account";
 import type { DeEn } from "@/lib/i18n/deEn";
-import { contractDay, contractDayShort, unbroken } from "@/lib/selling/format";
+import { contractDay, contractDayShort, contractUntil, unbroken } from "@/lib/selling/format";
 import type { Contract, ContractFile, Order } from "@/lib/selling/types";
 import { SAY, type Say } from "./messages";
 
@@ -99,7 +100,7 @@ function meaning(me: Me, contract: Contract, file: Named & { order_id: string; u
   if (isChange(file)) {
     // Not begun: the plan there is now stays.
     if (file.order_id === contract.change?.order_id || file.order_id === me.order?.id) {
-      return say("pick.change", { after: afterChange(contract.plan_name, contractDayShort(contract.ends_at, lang), say) });
+      return say("pick.change", { after: afterChange(contract.plan_name, endOf(contract, lang), say) });
     }
     // Begun: the plan before comes back. Which one that was is only sure
     // when there was just one.
@@ -109,6 +110,10 @@ function meaning(me: Me, contract: Contract, file: Named & { order_id: string; u
   if (file.until === null) return say("pick.contractFull");
   return say(contract.changed ? "pick.contractChanged" : "pick.contract");
 }
+
+/** When it ends, to the minute ("": it doesn't). */
+export const endOf = ({ ends_at }: Pick<Contract, "ends_at">, lang: DeEn): string =>
+  contractUntil(ends_at, lang, (key, vars) => translate(lang, key, vars));
 
 /** What becomes of the plan when a change of it is taken back: it goes on, or
  *  ends when its contract does (`ends`, "": it doesn't). */
@@ -136,4 +141,18 @@ export function withdrawUntil(entries: Contract["withdraw"]): { contract?: strin
     .sort()
     .at(-1);
   return { contract: entries.find((e) => !isChange(e))?.until, change };
+}
+
+/** Until when what can be withdrawn. `today`: the viewer's own; a day that is
+ *  gone there isn't named any more (the server takes a withdrawal until it is
+ *  over west of Germany, too, so the button is still there the next morning).
+ *  null: nothing certain to say, as with an order that isn't paid yet. */
+export function withdrawNote(entries: Contract["withdraw"], lang: DeEn, today: string): string | null {
+  const say = SAY[lang];
+  const { contract, change } = withdrawUntil(entries.filter((e) => e.until === null || e.until >= today));
+  const day = (iso: string) => contractDayShort(iso, lang);
+  if (contract === null) return say("own.withdrawFull");
+  if (contract && change) return say("own.withdrawBoth", { date: day(contract), change: day(change) });
+  if (contract) return say("own.withdraw", { date: day(contract) });
+  return change ? say("own.withdrawChange", { change: day(change) }) : null;
 }

@@ -29,9 +29,10 @@ import {
   UserSearch,
   type LucideIcon,
 } from "lucide-react";
+import { translate } from "@/i18n";
 import { PLAN_ORDER, planName, type PlanId } from "@/lib/account";
 import { plural } from "@/lib/i18n/plural";
-import { contractDayShort, fmtCents, unbroken } from "@/lib/selling/format";
+import { contractDayShort, contractToday, contractUntil, fmtCents, unbroken } from "@/lib/selling/format";
 import type { DashLang } from "./entry";
 import { day, moment, ms } from "./format";
 import type { AdminKey, Say } from "./messages";
@@ -158,6 +159,15 @@ function factsOf(c: Case, words: Words, at = true): string[] {
   ].filter((x): x is string => Boolean(x));
 }
 
+/** The last day the money can go back, 14 after the German day the withdrawal
+ *  came in. Counted in days: 14 times 24 hours are another one in the two
+ *  weeks before the clocks change. */
+const payBackBy = (received: number): string => new Date(Date.parse(contractToday(received)) + PAY_BACK).toISOString();
+
+/** When the contract ends, to the minute: what the owner writes to the person
+ *  is read as it stands. */
+const endOf = ({ ends_at }: Case, lang: DashLang): string => contractUntil(ends_at, lang, (key, vars) => translate(lang, key, vars));
+
 export function viewOf(c: Case, words: Words, picked?: string): CaseView {
   const { t, lang, now } = words;
   const [icon, tone] = c.needs && Object.hasOwn(LOOKS, c.needs) ? LOOKS[c.needs] : UNKNOWN;
@@ -216,7 +226,7 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
       buttons.push(sum && sum.back > 0 ? giveBack(sum) : null, nothing());
     } else if (c.needs === "late" || !has(c, "withdraw_now")) {
       const sum = c.proposal;
-      say(over || !date ? "c.late.over" : "c.late.body", { date });
+      say(over || !date ? "c.late.over" : "c.late.body", { date: endOf(c, lang) });
       buttons.push(nothing(), sum && sum.back > 0 ? does(has(c, "withdraw_now") ? "withdraw_now" : "end_now", t("c.do.backAnyway"), true) : null);
     } else {
       const sum = sumOf(c, "withdraw_now", picked);
@@ -282,7 +292,7 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
         say("c.extraordinary.over");
         settledOnly();
       } else {
-        say(unpaidMonth(c) ? "c.extraordinary.open" : "c.extraordinary.body", { date });
+        say(unpaidMonth(c) ? "c.extraordinary.open" : "c.extraordinary.body", { date: endOf(c, lang) });
         if (c.proposal) buttons.push(does("end_now", t("c.do.endToday"), true));
         else {
           say("c.noNumbers");
@@ -399,7 +409,7 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
     lines,
     deadline:
       withDeadline && received !== null
-        ? { text: t("c.deadline", { date: contractDayShort(new Date(received + PAY_BACK).toISOString(), lang) }), soon: received + PAY_BACK - now < SOON }
+        ? { text: t("c.deadline", { date: contractDayShort(payBackBy(received), lang) }), soon: received + PAY_BACK - now < SOON }
         : null,
     choices,
     buttons: buttons.filter((b): b is CaseButton => Boolean(b)),
@@ -433,7 +443,7 @@ export function questionOf(c: Case, action: CaseAction, words: Words, picked?: s
   const sum = sumOf(c, action, picked);
   const cents = (n: number) => fmtCents(n, lang);
   const over = isOver(c, now);
-  const date = contractDayShort(c.ends_at, lang);
+  const date = endOf(c, lang);
   // (Of several contracts this one, by the server's name for it.)
   const label = action === "withdraw_now" ? orderOf(c, picked)?.label : undefined;
   const chosen = label && unbroken(label);
@@ -550,7 +560,7 @@ export function doneOf(c: Case, button: Pick<CaseButton, "does" | "asks">, after
     default: {
       if (button.asks) return { title: t("c.done.nothing"), text: t("c.done.writeNow"), write: true };
       const goesOn = (c.needs === "foreign_refund" || c.needs === "dispute_lost") && has(c, "end_now");
-      const ends = c.kind === "cancel" && !isOver(after, now) ? contractDayShort(after.ends_at, lang) : "";
+      const ends = c.kind === "cancel" && !isOver(after, now) ? endOf(after, lang) : "";
       return { title: t("c.done.settled"), text: goesOn ? t("c.done.goesOn") : ends ? t("c.done.ends", { date: ends }) : null, write: false };
     }
   }

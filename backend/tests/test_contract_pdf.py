@@ -147,7 +147,8 @@ def test_a_new_contract(operator_set):
     for sentence in (
             "CleoCuts-Vertrag: Pro, 29,99 € im Monat",
             "Kunde Zoë Łukasiewicz", "E-Mail user.a@example.com",
-            "Bestellt am 15. Dezember 2026, 10:12 Uhr. Seitdem besteht der "
+            "Bestellt am 15. Dezember 2026, 10:12 Uhr (deutsche Zeit). "
+            "Seitdem besteht der "
             "Vertrag.",
             "Tarif CleoCuts Pro, Monatsabo",
             "Preis 29,99 € im Monat, inkl. MwSt.",

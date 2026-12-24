@@ -36,6 +36,7 @@ import { apiFetch, whenMediaReady } from "@/lib/api";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { audioWarningText, cardError, warningText } from "@/lib/errors";
 import { waitForSaves } from "@/lib/pendingSaves";
+import { serverNow } from "@/lib/serverClock";
 import { editingOver, toMsTime } from "@/features/jobs/days";
 import type { JobStatus } from "@/features/jobs/types";
 import { ErrorView } from "@/features/project/ErrorView";
@@ -155,7 +156,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         // Analysing, exporting, done or failed: its project view. (Its time
         // to edit over: there too, the server exports it no more. v1's
         // sends a project in review right back here.)
-        const over = v2 && editingOver({ editUntil: toMsTime(s.edit_until) }, Date.now());
+        const over = v2 && editingOver({ editUntil: toMsTime(s.edit_until) }, serverNow());
         if (s.status !== "awaiting_review" || over) {
           router.replace(`/app/p/${jobId}`);
           return;

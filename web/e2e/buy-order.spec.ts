@@ -5,12 +5,12 @@
  * one; its page in the place of Stripe's is the stub's.
  */
 import type { Locator, Page } from "@playwright/test";
-import { contractDay, contractDayShort } from "../src/lib/selling/format";
+import { contractDay } from "../src/lib/selling/format";
 import type { OrderPage } from "../src/lib/selling/types";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail, type StubSelling } from "./support/fixtures";
-import { atStripe, meOf, moved, order, ORDER, PHONE, quiet, read, SALE, speak, visit } from "./support/selling";
+import { atStripe, endsAt, meOf, moved, order, ORDER, PHONE, quiet, read, SALE, speak, visit } from "./support/selling";
 
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const button = (page: Page) => page.getByRole("button", { name: ORDER, exact: true });
@@ -598,8 +598,8 @@ test.describe("changing the plan", () => {
       await page.goto(`/app/account/plan/${target}`);
       await expect(h1(page)).toHaveText("You can't change right now");
       const why = text
-        .replace("{ends}", contractDayShort(contract!.ends_at, "en"))
-        .replace("{next}", contractDayShort(contract!.next_payment_at, "en"));
+        .replace("{ends}", endsAt(contract!.ends_at, "en"))
+        .replace("{next}", endsAt(contract!.next_payment_at, "en"));
       await expect(page.getByRole("main")).toContainText(read(why));
       if (way === "Manage subscription") {
         await page.getByRole("button", { name: way }).click();

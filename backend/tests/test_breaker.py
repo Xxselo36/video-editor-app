@@ -19,7 +19,7 @@ import time
 import pytest
 
 import backend.main as M
-from backend import exports
+from backend import accounts, exports
 from backend import guard as G
 from backend import storage
 from backend.auth import SERVICE_USER, User
@@ -38,6 +38,14 @@ FULL = (503, "beta_full_today", {})
 def every_read(monkeypatch):
     """Each check reads the ledger again (in production: once a minute)."""
     monkeypatch.setattr(G, "_BREAKER_TTL_S", 0.0)
+
+
+def _held(r):
+    """What the breaker answers, but for the moment from which on it goes
+    again (test_days_elsewhere.py), which is still ahead."""
+    status, code, params = _answer(r)
+    assert time.time() < accounts.parse_ts(params.pop("resets_at"))
+    return status, code, params
 
 
 def _at_the_level(spent):
@@ -99,12 +107,12 @@ def test_uploads_stop_at_the_level_exports_at_twice_it(
     b = signed_in("user_b")
     _at_the_level(spent)
     for r in (_presign(client, b), _init(client, b)):
-        assert _answer(r) == FULL and r.headers["Retry-After"] == "3600"
+        assert _held(r) == FULL and r.headers["Retry-After"] == "3600"
     key = "uploads/user_b/" + "ab" * 16 + ".mp4"
     r2.put_object(Bucket=storage.bucket(), Key=key, Body=b"x" * 100)
     r = client.post("/jobs", headers=b,
                     data={"settings": "{}", "storage_key": key})
-    assert _answer(r) == FULL
+    assert _held(r) == FULL
     assert r2.list_objects_v2(Bucket=storage.bucket(),
                               Prefix=key)["KeyCount"] == 1
     assert store.list_all() == []
@@ -114,8 +122,8 @@ def test_uploads_stop_at_the_level_exports_at_twice_it(
     assert _settled(job.id, "done")
     spent("user_u", 100.0, ago=60)                             # 200
     other = _review_job("user_b")
-    assert _answer(_render(client, other.id, b)) == FULL
-    assert _answer(_span(client, other.id, headers=b)) == FULL
+    assert _held(_render(client, other.id, b)) == FULL
+    assert _held(_span(client, other.id, headers=b)) == FULL
     assert store.get(other.id).status == "awaiting_review"
     assert len(render.calls) == 1 and len(groq.calls) == 1
     monkeypatch.setattr(M, "_promote_spec",
@@ -151,7 +159,7 @@ def test_the_service_user_meets_the_breaker(client, r2, guard, spent,
     spent(SERVICE_USER.id, 50.0, ago=60)
     assert _presign(client, admin).status_code == 200
     spent("user_x", 50.0, ago=60)                              # 100
-    assert _answer(_presign(client, admin)) == FULL
+    assert _held(_presign(client, admin)) == FULL
 
 
 def test_the_breaker_is_off_at_zero(spent, every_read, monkeypatch):

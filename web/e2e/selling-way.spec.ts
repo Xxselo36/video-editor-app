@@ -8,12 +8,12 @@
  */
 import type { Page } from "@playwright/test";
 import { testUserHeader } from "../src/components/auth/testUser";
-import { contractDay, contractDayShort, fmtCents } from "../src/lib/selling/format";
+import { contractDay, contractDayShort, contractMoment, fmtCents } from "../src/lib/selling/format";
 import { CANCEL_PATH, changeHref, DATA_PATH, ORDER_PATH, orderHref, PLAN_PATH, WITHDRAW_PATH } from "../src/lib/paths";
 import { chooseFile, startGo } from "./support/app";
 import { WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail, type TestUser } from "./support/fixtures";
-import { atStripe, cancelLink, contractOf, meOf, order, PHONE, read, saleOf, speak, visit, withdrawLink } from "./support/selling";
+import { atStripe, cancelLink, contractOf, endsAt, meOf, order, PHONE, read, saleOf, speak, visit, withdrawLink } from "./support/selling";
 
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const main = (page: Page) => page.getByRole("main");
@@ -148,10 +148,10 @@ test("bought, used, changed, cancelled, over: at every step the account says wha
   await expect(h1(page)).toHaveText("Kündigung eingegangen");
   const { ends_at } = await contractOf(stub, user);
   expect(ends_at).toBe(month);
-  await expect(page.getByTestId("receipt-ends")).toHaveText(`Vertrag endet${contractDay(ends_at, "de")}`);
+  await expect(page.getByTestId("receipt-ends")).toHaveText(`Vertrag endet${contractMoment(ends_at, "de")}`);
   await visit(page, "/app/account");
-  await runs(page, "Studio", `Endet am ${day(ends_at)}`);
-  await expect(plan(page)).toContainText(`Deine Minuten gelten bis ${day(ends_at)}.`);
+  await runs(page, "Studio", `Endet am ${endsAt(ends_at)}`);
+  await expect(plan(page)).toContainText("Deine Minuten gelten, bis dein Tarif endet.");
   await expect(plan(page).getByRole("link", { name: "Tarif wechseln" })).toHaveCount(0);
 
   // Over: nothing more was charged, the contract can still be had, and a plan

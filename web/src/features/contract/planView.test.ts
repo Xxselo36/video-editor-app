@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadLang, translate, type Lang, type TFn } from "@/i18n";
+import { elsewhere, liveIn } from "@/lib/__tests__/zone";
 import type { Me } from "@/lib/account";
 import type { Contract, Order } from "@/lib/selling/types";
 import { planView } from "./planView";
 
+liveIn("Europe/Berlin");
 beforeAll(async () => {
   for (const lang of ["de", "ja"] as const) expect(await loadLang(lang)).toBe(true);
 });
@@ -70,22 +72,36 @@ describe("the plan card", () => {
     expect(view(me(), "ja")?.status).toEqual([{ text: "月額€29.99 · 次回のお支払いは1月15日" }]);
   });
 
-  it("cancelled: when it ends, until when the minutes hold, no other plan", () => {
+  it("cancelled: when it ends, to the minute; the minutes hold as long; no other plan", () => {
     const m = me({ contract: contract({ status: "ending", ends_at: NEXT, next_payment_at: null }), new_minutes: null });
     expect(view(m)).toMatchObject({
-      status: [{ text: "Endet am 15. Januar", warn: true }],
-      minutes: "Deine Minuten gelten bis 15. Januar.",
+      status: [{ text: "Endet am 15. Januar, 10:12 Uhr", warn: true }],
+      minutes: "Deine Minuten gelten, bis dein Tarif endet.",
       change: false,
       manage: "quiet",
       hint: "Kündigung zurücknehmen, Rechnungen, Zahlungsart: unter „Abo verwalten“.",
     });
   });
 
+  it("cancelled, read elsewhere: whose time it is", () => {
+    // Ordered five minutes after midnight, it is over at that minute: in Los
+    // Angeles on the afternoon before the day it names.
+    const m = me({ contract: contract({ status: "ending", ends_at: "2027-01-31T23:05:00Z", next_payment_at: null }), new_minutes: null });
+    const end = (lang: Lang) => view(m, lang)?.status[0].text;
+    expect(end("de")).toBe("Endet am 1. Februar, 00:05 Uhr");
+    const there = elsewhere("America/Los_Angeles", () => (["de", "en", "ja"] as const).map(end));
+    expect(there).toEqual([
+      "Endet am 1. Februar, 00:05 Uhr (deutsche Zeit)",
+      "Ends on 1 February, 00:05 (German time)",
+      "2月1日 00:05（ドイツ時間）に終了",
+    ]);
+  });
+
   it("cancelled for a later month: until then it is still charged, and minutes still come", () => {
     const m = me({ contract: contract({ status: "ending", ends_at: "2027-03-15T09:12:00Z" }) });
     expect(view(m)).toMatchObject({
       status: [
-        { text: "Endet am 15. März", warn: true },
+        { text: "Endet am 15. März, 10:12 Uhr", warn: true },
         { text: "29,99 € im Monat · nächste Zahlung am 15. Januar" },
       ],
       minutes: "Neue Minuten am 15. Januar",
@@ -122,13 +138,13 @@ describe("the plan card", () => {
     const change = { order_id: "o_starter", plan: "starter", plan_name: "Starter", amount: 1199, starts_at: null, minutes: 90 } as const;
     const ending = { status: "ending", ends_at: NEXT, next_payment_at: null } as const;
     expect(view(me({ contract: contract({ ...ending, change }), new_minutes: null }))).toMatchObject({
-      status: [{ text: "Endet am 15. Januar", warn: true }],
+      status: [{ text: "Endet am 15. Januar, 10:12 Uhr", warn: true }],
       undo: null,
     });
     // It ends a month later: until then the smaller one does start.
     const m = me({ contract: contract({ ...ending, ends_at: "2027-02-15T09:12:00Z", change: { ...change, starts_at: NEXT } }) });
     expect(view(m)).toMatchObject({
-      status: [{ text: "Endet am 15. Februar", warn: true }, { text: "Ab 15. Januar: Starter, 11,99 € im Monat" }],
+      status: [{ text: "Endet am 15. Februar, 10:12 Uhr", warn: true }, { text: "Ab 15. Januar: Starter, 11,99 € im Monat" }],
       undo: "o_starter",
     });
   });
@@ -138,7 +154,7 @@ describe("the plan card", () => {
     const withdrawal = { order_id: "o_pro", received_at: AT, ends: true };
     const hint = (m: Me) => view(m)?.hint;
     const m = me({ contract: contract({ ...ending, withdrawal }), new_minutes: null });
-    expect(view(m)?.status).toEqual([{ text: "Endet am 15. Januar", warn: true }]);
+    expect(view(m)?.status).toEqual([{ text: "Endet am 15. Januar, 10:12 Uhr", warn: true }]);
     expect(hint(m)).toBe("Rechnungen und Zahlungsart: unter „Abo verwalten“.");
     const cancelled = me({ contract: contract({ ...ending, withdrawal: { ...withdrawal, ends: false } }) });
     expect(hint(cancelled)).toMatch(/^Kündigung zurücknehmen/);

@@ -499,7 +499,7 @@ def test_a_withdrawn_change_is_being_checked(lena):
 def test_a_late_withdrawal_is_being_checked(lena, signed_in):
     """Nothing is charged any more, but nobody has cancelled."""
     order = lena.buy()
-    lena.clock.set(at(30))
+    lena.clock.set(at(31))
     if signed_in:
         assert lena.say("withdraw")["code"] == "check"
     else:
@@ -511,7 +511,7 @@ def test_a_late_withdrawal_is_being_checked(lena, signed_in):
     got = lena.me()["contract"]
     assert got["status"] == "ending"
     assert got["withdrawal"] == {
-        "order_id": order, "received_at": accounts.iso(at(30)), "ends": True}
+        "order_id": order, "received_at": accounts.iso(at(31)), "ends": True}
     assert got["withdraw"] == []
     # She cancels as well: now somebody has.
     lena.say("cancel")
@@ -540,7 +540,7 @@ def test_cancelled_then_withdrawn_late(lena):
     lena.buy()
     lena.clock.set(at(20))
     lena.say("cancel")
-    lena.clock.set(at(30))
+    lena.clock.set(at(31))
     lena.say("withdraw")
     got = lena.me()["contract"]
     assert (got["status"], got["withdrawal"]["ends"]) == ("ending", False)
@@ -571,7 +571,8 @@ def test_a_smaller_plan_withdrawn_after_cancelling(lena):
     assert (effect["code"], effect["ends_at"]) == (
         "change_undone", "2027-01-15T09:12:00Z")
     assert ("Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am "
-            "15. Januar 2027.") in lena.mail.last().text
+            "15. Januar 2027, 10:12 Uhr (deutsche Zeit).") in (
+                lena.mail.last().text)
     assert "läuft weiter" not in lena.mail.last().text
     lena.loops(1)
     assert lena.renew() is None
@@ -588,7 +589,8 @@ def test_a_smaller_plan_that_began_undone_after_cancelling(lena):
     lena.say("cancel")
     lena.act("change_withdrawn", "undo_change")
     assert ("Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am "
-            "15. Februar 2027.") in lena.mail.last().text
+            "15. Februar 2027, 10:12 Uhr (deutsche Zeit).") in (
+                lena.mail.last().text)
     assert lena.plan() == "pro" and lena.renew() is None
 
 

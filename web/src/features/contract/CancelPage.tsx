@@ -4,7 +4,7 @@
  * one button. What was declared then stands in its place (./Receipt).
  */
 import { useDocumentTitle } from "@/components/DocumentTitle";
-import { contractToday } from "@/lib/selling/format";
+import { wishedFrom } from "@/lib/selling/format";
 import { cancelContract } from "@/lib/selling/forms";
 import { screenTitle } from "@/lib/title";
 import { CancelFields } from "./CancelFields";
@@ -37,7 +37,7 @@ function CancelForm() {
   if (it.done) return <Receipt {...it.done} />;
 
   const about = toCancel(who.me);
-  const today = contractToday();
+  const first = wishedFrom();
 
   const declare = (form: HTMLFormElement) => {
     who.typing();
@@ -45,10 +45,10 @@ function CancelForm() {
     const how = howItEnds(data);
     const by = whoIs(data);
     void it.declare(form, knownOf(who.me), {
-      found: [...wrongEnds(how, today), ...wrongWho(by, who.nameless)],
+      found: [...wrongEnds(how, first), ...wrongWho(by, who.nameless)],
       said: {
-        reason: () => wrongEnd("reason", how, today, say, lang),
-        end: () => wrongEnd("end", how, today, say, lang),
+        reason: () => wrongEnd("reason", how, first, say, lang),
+        end: () => wrongEnd("end", how, first, say, lang),
         name: () => say("name.missing"),
         email: () => say("email.invalid"),
       },
@@ -72,7 +72,7 @@ function CancelForm() {
         data-testid="cancel-form"
       >
         <Fixed label={say("contract")}>{about ? nameOf(about, lang) : say("contract.any")}</Fixed>
-        <CancelFields today={today} wrong={it.wrong} />
+        <CancelFields first={first} wrong={it.wrong} />
         <WhoFields who={who} wrong={it.wrong} emailLabel={say("cancel.email")} />
       </DeclarationForm>
       {it.failed !== null && <NotSent why={it.failed} />}

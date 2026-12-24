@@ -43,6 +43,7 @@ import {
   type UploadRecord,
 } from "@/lib/uploadResume";
 import { abortResumable, keepParts, resumableProgress, uploadResumable, uploadSingle } from "@/lib/chunkedUpload";
+import { noteAnswer, _resetServerClock } from "@/lib/serverClock";
 import { stoppedTileShowsError } from "@/features/upload/useResumable";
 import { movie, noise } from "./__tests__/mp4Fixtures";
 
@@ -182,6 +183,17 @@ describe("record lifecycle", () => {
     expect(list.map((r) => r.fp).sort()).toEqual(["a", "c"]);
     expect([...store.keys()].sort()).toEqual(["a", "c"]);
     expect(list.find((r) => r.fp === "a")?.pct).toBe(53);
+  });
+
+  it("the server's clock says when that is: on a device a day ahead an upload with 20 hours left goes on", async () => {
+    vi.stubGlobal("window", {});
+    const real = Date.now() - 86400_000;
+    noteAnswer(new Response("{}", { headers: { Date: new Date(real).toUTCString() } }), { cache: "no-store" }, Date.now());
+    store.set("a", record("a", { expires_at: real + 20 * 3600_000 }));
+    store.set("b", record("b", { expires_at: real - 1 }));
+    expect((await listResumable()).map((r) => r.fp)).toEqual(["a"]);
+    _resetServerClock();
+    vi.unstubAllGlobals();
   });
 
   it("doesn't list an upload running in this page", async () => {

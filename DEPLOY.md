@@ -696,7 +696,8 @@ Backend startet damit dort gar nicht).
 
 Neue Antworten an die Web-App: 403 `no_access`, 429 `usage_limit`
 (`scope`, `resets_at`, `Retry-After`), 402 `quota_exceeded` mit
-`resets_at`, 409 `export_limit` (`limit`); `beta_full_today` (503) heißt mit Guard `on` „Notbremse“.
+`resets_at`, 409 `export_limit` (`limit`); `beta_full_today` (503, mit
+`resets_at`) heißt mit Guard `on` „Notbremse“.
 `GET /me` trägt zusätzlich `access`, `admin` und — auch ohne Billing —
 `minutes`.
 
@@ -920,7 +921,7 @@ nach 24 Stunden.
 | `CLEO_OPERATOR_NAME`, `CLEO_OPERATOR_STREET`, `CLEO_OPERATOR_CITY`, `CLEO_OPERATOR_PHONE`, `CLEO_OPERATOR_EMAIL` | dein Name, Straße und Hausnummer, PLZ und Ort, Telefon, Support-Adresse. Sie stehen auf der Bestellseite, in den AGB, in der Widerrufsbelehrung und in jeder Mail. **Genau gleich ins Impressum** (`web/src/lib/legal.ts`) | Platzhalter in [Klammern]; mit einem Live-Schlüssel kein Verkauf (Grund `operator`) |
 | `CLEO_OPERATOR_HOURS` | wann jemand ans Telefon geht | „Mo bis Fr 10 bis 12 Uhr“ |
 | `CLEO_SALE_PAUSED` | `1` = keine neuen Bestellungen und Wechsel, egal was der Schalter im Dashboard sagt. Kündigen, Widerrufen, Mails und Erstattungen laufen weiter | der Schalter im Dashboard gilt |
-| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet | `0` = keine Pause |
+| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet. Am Tag, den die Seite nennt, geht es wieder | `0` = keine Pause |
 | `CLEO_CHECKOUT_TERMS_BOX` | `0` = das Häkchen über Stripes Knopf weglassen. Mit Häkchen braucht Stripe den AGB-Link in den öffentlichen Angaben | Häkchen an |
 | `CLEO_CONTRACT_NOTICE_TO` | wohin die Nachricht geht, wenn auf der Vertragsliste etwas Neues steht | erste Adresse aus `CLEO_OWNER_EMAILS` |
 | `CLEO_GUARD_DAY_FACTOR_PAID` | Kostenbremse je Tag für Konten mit Tarif (US-Dollar je Tarifminute sind 0,10 mal dieser Wert) | `1.1` |
@@ -1323,7 +1324,7 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
+| `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `resets_at`: ab wann es wieder geht, `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high`, und der GitHub-Kosten-Check nimmt dieselbe Schwelle (außer das Repo-Secret `COST_ALERT_USD_PER_DAY` nennt eine eigene). `0` = aus (der GitHub-Check prüft dann gegen 10) |
 | `CLEO_ENV` | leer | `production`: zählt als Produktion, auch wenn die Railway-Umgebung anders heißt (sonst: `RAILWAY_ENVIRONMENT_NAME=production`, setzt Railway selbst). Empfohlen, auf Railway setzen |
 
@@ -2300,7 +2301,7 @@ ein (vorher sein Standard „clean“); am Job selbst ändert sich nichts.
 |---|---|---|
 | `CLEO_EXPORTS_PER_VIDEO` | `3` | so oft lässt sich ein Video exportieren, danach 409 `export_limit` (unten). Nur `0` schaltet die Grenze aus; ein Wert, der keine solche Zahl ist, zählt als 3 |
 | `CLEO_MAX_RENDERS_PER_USER` | `1` | gleichzeitige Exporte pro Konto (mit Konten); mehr → 429 `too_many_renders` („Bitte warte …“). `0` = aus |
-| `CLEO_MAX_RENDERS_PER_JOB_DAY` | `20` | gestartete Exporte pro Video in 24 h → 429 `render_limit`. Wo die Export-Grenze greift, sind es Grenze + 5 (also 8; das erreichen nur Exporte, die scheitern), ein niedrigerer Wert der Variable gilt auch dort. `0` = aus |
+| `CLEO_MAX_RENDERS_PER_JOB_DAY` | `20` | gestartete Exporte pro Video in 24 h → 429 `render_limit` (mit `resets_at`: ab wann es wieder geht). Wo die Export-Grenze greift, sind es Grenze + 5 (also 8; das erreichen nur Exporte, die scheitern), ein niedrigerer Wert der Variable gilt auch dort. `0` = aus |
 | `CLEO_MAX_RENDER_QUEUE` | `200` | wartende Exporte, darüber 503 `server_busy` + Retry-After (ohne Task-Warteschlange, Abschnitt 11: `50`). `0` = aus |
 | `CLEO_SPECULATIVE_RENDER` | aus | `1`: Sofort-Export (unten) |
 | `CLEO_SPEC_WORKERS` | `1` | gleichzeitige Vorab-Renders (eigener Pool, nie ein Kunden-Slot) |
@@ -2441,7 +2442,9 @@ Für alle Pläne gleich:
 - **Niemand verliert Zeit:** ein Projekt, das beim Einschalten schon da
   ist, behält das spätere von beiden Daten — dem bisher zugesagten (letzte
   Änderung + 14/30/90 Tage je Plan) und dem neuen.
-- **Es gilt der gezeigte Tag, nicht die Minute.** Wiederöffnen und
+- **Es gilt der gezeigte Tag, nicht die Minute.** Beide Daten haben eine
+  Stunde Zugabe, damit 30 Tage auch dann 30 sind, wenn im Herbst die Uhren
+  zurückgestellt werden. Wiederöffnen und
   Exportieren geht, bis dieser Tag beim Kunden vorbei ist: die App macht
   um Mitternacht seiner Zeit zu, der Server 26 Stunden nach dem Datum
   (410 `media_expired`). **Gelöscht wird erst nach 36 Stunden.** Ein

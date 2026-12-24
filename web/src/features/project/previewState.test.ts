@@ -1,7 +1,8 @@
 // The Vorschau's states from the job as GET /jobs/{id} answers it.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setExportHint } from "@/features/jobs/localJobs";
 import type { JobStatus } from "@/features/jobs/types";
+import { noteAnswer, _resetServerClock } from "@/lib/serverClock";
 import { isExport, isGone, previewStateOf, renderFailed } from "./previewState";
 
 const job = (o: Partial<JobStatus> = {}): JobStatus => ({
@@ -53,6 +54,30 @@ describe("previewStateOf", () => {
     expect(isGone(job({ ...OVER, status: "done" }), NOW)).toBe(false);
     expect(isGone(job({ status: "awaiting_review" }), NOW)).toBe(false);
     expect(previewStateOf(job({ status: "awaiting_review", has_output: true }), false, NOW)).toBe("edited");
+  });
+
+  describe("on a device whose clock is wrong", () => {
+    afterEach(() => {
+      _resetServerClock();
+      vi.unstubAllGlobals();
+    });
+
+    it("the server says what day it is: on its last day a project isn't gone, the day after it is", () => {
+      vi.stubGlobal("window", {});
+      const DAY = 86_400_000;
+      const review = (until: number) => job({ status: "awaiting_review", edit_until: until / 1000 });
+      const says = (now: number) =>
+        noteAnswer(new Response("{}", { headers: { Date: new Date(now).toUTCString() } }), { cache: "no-store" }, Date.now());
+      // Its clock is a day ahead, and it is the project's last day.
+      const today = Date.now() - DAY;
+      says(today);
+      expect(isGone(review(today))).toBe(false);
+      expect(previewStateOf({ ...review(today), has_output: true }, false)).toBe("edited");
+      // Its clock is right again, a day has gone by.
+      says(today + 2 * DAY);
+      expect(isGone(review(today))).toBe(true);
+      expect(previewStateOf({ ...review(today), has_output: true }, false)).toBe("done");
+    });
   });
 
   it("waiting for a render slot is the export when this tab started one or saw it in review", () => {

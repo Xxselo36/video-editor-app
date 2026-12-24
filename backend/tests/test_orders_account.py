@@ -75,7 +75,7 @@ def test_a_customer(client, shop, add_contract, clock, me):
     # The day after the last one: nothing to withdraw any more.
     clock.set(MON_0912 + 14 * DAY)
     assert me()["contract"]["withdraw"][0]["until"] == "2026-12-29"
-    clock.forward(days=1)
+    clock.forward(days=1.2)
     assert me()["contract"]["withdraw"] == []
 
 

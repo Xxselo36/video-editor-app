@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { liveIn } from "@/lib/__tests__/zone";
 import type { ApiInit } from "@/lib/api";
 import { approve, removeFromBeta } from "./api";
 import { blockOf, createAdminStore, holdOverview, overviewOf, partOf, USERS_FIRST } from "./store";
@@ -45,10 +46,14 @@ const ANSWERS: Record<string, unknown> = {
 };
 const answer = (path: string): Reply => ({ body: Object.entries(ANSWERS).find(([k]) => path.includes(k))?.[1] });
 
+liveIn("Europe/Berlin");
 beforeEach(() => {
   calls.length = 0;
   reply = answer;
   refreshMe.mockClear();
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("the parts of the dashboard", () => {
@@ -66,13 +71,17 @@ describe("the parts of the dashboard", () => {
   });
 
   it("ask for a few users first, and for today as it is here", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-03-28T10:00:00Z") });
     const store = createAdminStore();
     await store.refresh();
     const paths = calls.map((c) => c.path);
     expect(paths).toHaveLength(5);
-    const tz = -new Date().getTimezoneOffset() || 0;
-    expect(paths).toContain(`/admin/users?access=all&limit=${USERS_FIRST}&tz_offset_min=${tz}`);
-    expect(paths).toContain(`/admin/overview?tz_offset_min=${tz}`);
+    // By the zone's name: that night the clocks had changed, so today didn't
+    // begin where the offset of now says. (It goes along for a server that
+    // doesn't know the name.)
+    const tz = "tz=Europe%2FBerlin&tz_offset_min=120";
+    expect(paths).toContain(`/admin/users?access=all&limit=${USERS_FIRST}&${tz}`);
+    expect(paths).toContain(`/admin/overview?${tz}`);
   });
 
   it("count an answer of another shape as none", async () => {
@@ -142,15 +151,15 @@ describe("the contracts, while billing is on", () => {
 
   it("look for somebody by what the owner typed: in the body, for it is an address, and every minute anew", async () => {
     const store = createAdminStore();
-    const tz = -new Date().getTimezoneOffset() || 0;
+    const here = `tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}&tz_offset_min=${-new Date().getTimezoneOffset() || 0}`;
     const asked = () => calls.splice(0).map(({ path, init }) => [init?.method ?? "GET", path, init?.body && JSON.parse(init.body as string)]);
     await store.users.ask({ filter: "all", limit: USERS_FIRST, q: "lena@example.com" });
-    const looked = ["POST", `/admin/users/search?access=all&limit=${USERS_FIRST}&tz_offset_min=${tz}`, { q: "lena@example.com" }];
+    const looked = ["POST", `/admin/users/search?access=all&limit=${USERS_FIRST}&${here}`, { q: "lena@example.com" }];
     expect(asked()).toEqual([looked]);
     await store.users.load();
     expect(asked()).toEqual([looked]);
     await store.users.ask({ filter: "all", limit: USERS_FIRST });
-    expect(asked()).toEqual([["GET", `/admin/users?access=all&limit=${USERS_FIRST}&tz_offset_min=${tz}`, undefined]]);
+    expect(asked()).toEqual([["GET", `/admin/users?access=all&limit=${USERS_FIRST}&${here}`, undefined]]);
   });
 
   it("an account that was deleted is gone from the users, and its address from the beta list", async () => {

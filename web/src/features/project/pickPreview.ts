@@ -7,6 +7,7 @@
  * the pick. Pure; ./PreviewRoute asks.
  */
 import type { Project, ProjectState } from "@/features/jobs/projects";
+import { serverNow } from "@/lib/serverClock";
 
 /** sessionStorage: the Vorschau last opened in this tab, and when. */
 export const LAST_PREVIEW_KEY = "cleocuts.preview.last.v1";
@@ -45,8 +46,9 @@ export function parseLastPreview(raw: string | null): LastPreview | null {
   }
 }
 
-/** The Vorschau of `id` opened in this tab (PreviewScreen). */
-export function rememberPreview(id: string, now = Date.now()): void {
+/** The Vorschau of `id` opened in this tab (PreviewScreen). When: by the
+ *  clock the projects' own times go by. */
+export function rememberPreview(id: string, now = serverNow()): void {
   try {
     sessionStorage.setItem(LAST_PREVIEW_KEY, JSON.stringify({ id, at: now }));
   } catch {

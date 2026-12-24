@@ -158,7 +158,8 @@ _SAYS: dict[str, dict[str, str]] = {
         "hello": "Hallo,",
         "cancel_title": "Kündigung eingegangen",
         "withdraw_title": "Widerruf eingegangen",
-        "received_at": "Eingegangen", "moment": "{day}, {time} Uhr",
+        "received_at": "Eingegangen",
+        "moment": "{day}, {time} Uhr (deutsche Zeit)",
         "via": "Abgegeben über", "to": "Empfänger",
         "cancel_button": "„Jetzt kündigen“ auf unserer Website",
         "withdraw_button": "„Widerruf bestätigen“ auf unserer Website",
@@ -167,7 +168,8 @@ _SAYS: dict[str, dict[str, str]] = {
         "cancel_in": "deine Kündigung ist {when} eingegangen.",
         "withdraw_subject": "Dein Widerruf ist eingegangen",
         "withdraw_in": "dein Widerruf ist {when} eingegangen.",
-        "when": "am {day} um {time} Uhr", "when_day": "am {day}",
+        "when": "am {day} um {time} Uhr (deutsche Zeit)",
+        "when_day": "am {day}",
         "by": "Sie kam mit der E-Mail-Adresse {email}.",
         "by_withdraw": "Er kam mit der E-Mail-Adresse {email}.",
         "contract": "Vertrag", "any": "CleoCuts-Abo, monatlich",
@@ -204,11 +206,11 @@ _SAYS: dict[str, dict[str, str]] = {
                        "spätestens am {end}. Wir prüfen deinen Grund und "
                        "schreiben dir, ob er früher endet.",
         "check_reason": "Wir prüfen deinen Grund und schreiben dir.",
-        "order_over": "Deine Bestellung vom {day}, {time} Uhr ist beendet. "
-                      "Du hast nichts bezahlt und schuldest nichts.",
-        "order_over_unsure": "Deine Bestellung vom {day}, {time} Uhr ist "
-                             "beendet. Du schuldest nichts. Hast du gerade "
-                             "eben noch bezahlt, bekommst du alles zurück.",
+        "order_over": "Deine Bestellung vom {at} ist beendet. Du hast nichts "
+                      "bezahlt und schuldest nichts.",
+        "order_over_unsure": "Deine Bestellung vom {at} ist beendet. Du "
+                             "schuldest nichts. Hast du gerade eben noch "
+                             "bezahlt, bekommst du alles zurück.",
         "plan_goes_on": "Dein Tarif {plan} läuft weiter.",
         "plan_ends": "Dein Tarif {plan} endet am {end}.",
         "drops": "Dein Wechsel zu {plan} fällt damit weg.",
@@ -327,11 +329,11 @@ _SAYS: dict[str, dict[str, str]] = {
                        "at the latest. We check your reason and write to you "
                        "whether it ends earlier.",
         "check_reason": "We check your reason and write to you.",
-        "order_over": "Your order of {day}, {time} (German time) has ended. "
-                      "You paid nothing and owe nothing.",
-        "order_over_unsure": "Your order of {day}, {time} (German time) has "
-                             "ended. You owe nothing. If you paid just now, "
-                             "you get everything back.",
+        "order_over": "Your order of {at} has ended. You paid nothing and "
+                      "owe nothing.",
+        "order_over_unsure": "Your order of {at} has ended. You owe nothing. "
+                             "If you paid just now, you get everything "
+                             "back.",
         "plan_goes_on": "Your {plan} plan goes on.",
         "plan_ends": "Your {plan} plan ends on {end}.",
         "drops": "Your change to {plan} falls away with it.",
@@ -413,6 +415,11 @@ class _Say:
     def time(self, at: float) -> str:
         return contract_math.berlin(at).strftime("%H:%M")
 
+    def moment(self, at: float) -> str:
+        """The day and the time, and whose it is. Also of an end: a plan
+        stops at the hour it was ordered, not when that day is over."""
+        return self("moment", day=self.day(at), time=self.time(at))
+
     def money(self, cents: int) -> str:
         german = contract_texts.eur(cents)
         if self.lang == "de":
@@ -485,8 +492,7 @@ def receipt(decl: dict[str, Any]) -> tuple[str, list[tuple[str, ...]]]:
     rows = declared_rows(decl, decl["label"] or say("any"))
     return title, [
         ("h1", title),
-        ("row", say("received_at"), say("moment", day=say.day(
-            decl["received_at"]), time=say.time(decl["received_at"]))
+        ("row", say("received_at"), say.moment(decl["received_at"])
             if decl["via"] != "owner" else say.day(decl["received_at"])),
         ("row", say("via"), say("by_hand" if decl["via"] == "owner"
                                 else f"{decl['kind']}_button")),
@@ -529,7 +535,7 @@ def _old_plan(say: _Say, order: dict[str, Any], ends_at: float | None
     """What a change that came to nothing leaves behind: the plan there was,
     for as long as its contract runs."""
     plan = contract_texts.PLAN_NAMES[order["from_plan"]]
-    return (say("plan_ends", plan=plan, end=say.day(ends_at)) if ends_at
+    return (say("plan_ends", plan=plan, end=say.moment(ends_at)) if ends_at
             else say("plan_goes_on", plan=plan))
 
 
@@ -543,8 +549,7 @@ def _change_undone(say: _Say, order: dict[str, Any], ends_at: float | None
 def _order_over(say: _Say, order: dict[str, Any], numbers: dict[str, Any],
                 ends_at: float | None = None) -> list[str]:
     out = [say("order_over_unsure" if numbers.get("unsure")
-               else "order_over", day=say.day(order["ordered_at"]),
-               time=say.time(order["ordered_at"]))]
+               else "order_over", at=say.moment(order["ordered_at"]))]
     if order["from_plan"]:
         out.append(_old_plan(say, order, ends_at))
     return out
@@ -560,7 +565,7 @@ def cancellation(decl: dict[str, Any], order: dict[str, Any] | None,
     _receipt."""
     say, numbers = _Say(decl["lang"]), decl["numbers"] or {}
     effect, ends = decl["effect"], decl["ends_at"]
-    end = say.day(ends) if ends else ""
+    end = say.moment(ends) if ends else ""
     if effect == "order_over" and order:
         out = _order_over(say, order, numbers)
     elif effect == "none":
@@ -568,7 +573,7 @@ def cancellation(decl: dict[str, Any], order: dict[str, Any] | None,
     elif numbers.get("several"):
         out = _several(say, decl, numbers)
     elif numbers.get("over"):
-        out = [say("over", end=end)]
+        out = [say("over", end=say.day(ends) if ends else "")]
         if numbers.get("second_month"):
             out.append(say("second_month"))
     elif numbers.get("unpaid"):
@@ -644,10 +649,10 @@ def withdrawal(decl: dict[str, Any], order: dict[str, Any] | None,
             out.append(say("ends_unpaid" if numbers.get("unpaid")
                            else "month_over"))
         elif numbers.get("open_month"):
-            out += [say("ends_open", end=say.day(decl["ends_at"])),
+            out += [say("ends_open", end=say.moment(decl["ends_at"])),
                     say("open_month")]
         elif decl["ends_at"]:
-            out.append(say("stops", end=say.day(decl["ends_at"])))
+            out.append(say("stops", end=say.moment(decl["ends_at"])))
     return _receipt(decl, order, out, copy, stranger)
 
 

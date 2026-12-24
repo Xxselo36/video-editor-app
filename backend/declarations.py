@@ -96,8 +96,8 @@ def read_form(kind: str, body: dict[str, Any], *, signed_in: bool = False
               ) -> dict[str, Any]:
     """A form as it was sent, checked and cleaned; 400 invalid_payload names
     the field. {name, email, lang, token, order, cancel_type, reason,
-    wish}: `wish` a date from today on (German time) or None for "as soon
-    as possible".
+    wish}: `wish` a date from today on, wherever the person is, or None for
+    "as soon as possible".
 
     Refused is only what the person can put right in the form. A missing
     token or an unknown language is our own page's mistake and must not
@@ -132,12 +132,15 @@ def read_form(kind: str, body: dict[str, Any], *, signed_in: bool = False
 def _wish(end: Any) -> date | None:
     if end in (None, "", "soon"):
         return None
-    today = contract_math.day_of(time.time())
+    now = time.time()
+    # (Their own today may be yesterday in Germany: that is as soon as
+    # possible, too.)
+    first, today = contract_math.earliest_today(now), contract_math.day_of(now)
     # Stripe takes no end further away than we can promise anything for.
     last = date(today.year + 5, today.month, min(today.day, 28))
     day = _date(end)
-    if day is None or not today <= day <= last:
-        raise contract_deps.bad_field("end", min=today.isoformat(),
+    if day is None or not first <= day <= last:
+        raise contract_deps.bad_field("end", min=first.isoformat(),
                                       max=last.isoformat())
     return day
 

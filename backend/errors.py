@@ -61,10 +61,12 @@ JOB_ERRORS: dict[str, str] = {
     "server_storage_full": "Our servers are busy. "
                            "Please try again in a few minutes.",
     "server_busy": "Our servers are busy. Please try again in a few minutes.",
-    # The daily spend cap (backend/main.py _check_spend_cap): new uploads
-    # refused, exports too from twice the cap (503 + Retry-After).
-    "beta_full_today": "The beta is full for today. "
-                       "Please try again tomorrow.",
+    # The daily spend cap (backend/main.py _check_spend_cap) or the breaker:
+    # new uploads refused, exports too from twice the cap (503 +
+    # Retry-After). It counts the last 24 hours, so never "tomorrow": the
+    # params say from when on (resets_at).
+    "beta_full_today": "The beta is full right now. "
+                       "Please try again later.",
     "processing_interrupted":
         "Processing was interrupted. Please upload the video again.",
     "processing_failed": "Processing failed. Please try again.",
@@ -94,8 +96,9 @@ JOB_ERRORS: dict[str, str] = {
                             "Please wait until one is done.",
     "too_many_renders": "Too many exports in progress. "
                         "Please wait until one is done.",
-    "render_limit": "This video reached its export limit for today. "
-                    "Please try again tomorrow.",
+    # Counts the last 24 hours, too (params resets_at).
+    "render_limit": "Too many exports of this video in a short time. "
+                    "Please try again later.",
     # 409 of POST /render and /reopen with params.limit
     # (backend/exports.py): final, and the last export stays there.
     "export_limit": "This video was exported as often as it can be. The last "

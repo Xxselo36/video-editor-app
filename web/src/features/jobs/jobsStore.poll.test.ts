@@ -41,11 +41,15 @@ const pick = (j: Row, keys: string[]) => Object.fromEntries(keys.map((k) => [k, 
 const mine = (j: Row) => (j.owner ?? "u1") === asUser;
 const etagOf = (s: string) => `W/"${[...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)}"`;
 
+/** The device's clock is this much ahead of the server's (ms). */
+let deviceAhead = 0;
+
 function answer(body: unknown, init: RequestInit): Response {
   const text = JSON.stringify(body);
   const etag = etagOf(text);
-  if (new Headers(init.headers).get("If-None-Match") === etag) return new Response(null, { status: 304, headers: { ETag: etag } });
-  return new Response(text, { status: 200, headers: { ETag: etag } });
+  const headers = { ETag: etag, Date: new Date(Date.now() - deviceAhead).toUTCString() };
+  if (new Headers(init.headers).get("If-None-Match") === etag) return new Response(null, { status: 304, headers });
+  return new Response(text, { status: 200, headers });
 }
 
 async function fakeFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -169,6 +173,7 @@ beforeEach(() => {
   server.set("B", { ...READY });
   listFails = 0;
   statusHides.clear();
+  deviceAhead = 0;
 });
 afterEach(() => {
   cleanups.splice(0).forEach((f) => f?.());
@@ -714,4 +719,53 @@ it("Chrome on a phone (no page notifications) or a constructor that threw: no hi
   await vi.advanceTimersByTimeAsync(30_000);
   await flush();
   expect(statusAsked).toBe(before);
+});
+
+// ── a device whose clock is wrong ────────────────────────────────────
+
+const DAY = 86_400;
+
+it("its clock a day ahead: a project on its last day isn't gone, and one put up now is from now", async () => {
+  deviceAhead = DAY * 1000;
+  // What the server says is from its today: the last hours of B.
+  const now = Date.now() / 1000 - DAY;
+  server.set("A", { ...RUNNING, created_at: now - 10, updated_at: now });
+  server.set("B", { ...READY, created_at: now - 30 * DAY, updated_at: now - 100, expires_at: now + 3600 });
+  await open();
+  expect(rows()).toEqual(["A:processing:anderswo.mp4", "B:ready:bleibt.mp4"]);
+
+  store.addUpload("upl-1", { filename: "neu.mp4" }, {});
+  const at = store.getLocalJob("upl-1")!;
+  expect(Math.abs(at.timestamp / 1000 - now)).toBeLessThan(5);
+  // Its heartbeat stays this device's: another tab compares it with its own clock.
+  expect(Math.abs(at.upload!.lastProgressAt! - Date.now())).toBeLessThan(5_000);
+  server.set("C", { ...RUNNING, id: "C", filename: "neu.mp4", created_at: now });
+  store.uploadCreated("upl-1", "C", { filename: "neu.mp4" });
+  await flush();
+  expect(Math.abs(store.getLocalJob("C")!.startedAt! / 1000 - now)).toBeLessThan(5);
+});
+
+it("its clock a day behind: a project that is over is told so", async () => {
+  deviceAhead = -DAY * 1000;
+  const now = Date.now() / 1000 + DAY;
+  server.delete("A");
+  server.set("B", { ...READY, created_at: now - 31 * DAY, updated_at: now - 31 * DAY, expires_at: now - 3600 });
+  await open();
+  expect(rows()).toEqual(["B:expired:bleibt.mp4"]);
+});
+
+it("the clock corrected by a later answer: the list is written anew without a change of its own", async () => {
+  const now = Date.now() / 1000;
+  server.delete("A");
+  server.set("B", { ...READY, expires_at: now + 3600 });
+  await open();
+  const { noteAnswer } = await import("@/lib/serverClock");
+  let told = 0;
+  const leave = store.subscribeJobs(() => told++);
+  expect(rows()).toEqual(["B:ready:bleibt.mp4"]);
+  // Another page part's answer: it is two hours later than this device says.
+  noteAnswer(new Response("{}", { headers: { Date: new Date(Date.now() + 7_200_000).toUTCString() } }), { cache: "no-store" }, Date.now());
+  expect(told).toBeGreaterThan(0);
+  expect(rows()).toEqual(["B:expired:bleibt.mp4"]);
+  leave();
 });

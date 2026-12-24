@@ -11,11 +11,11 @@
  */
 import type { Locator, Page, Request } from "@playwright/test";
 import type { Case, Need } from "../src/features/admin/types";
-import { contractDayShort, contractToday, fmtCents } from "../src/lib/selling/format";
+import { contractDay, contractDayShort, contractToday, fmtCents } from "../src/lib/selling/format";
 import { horizontalOverflow, LANG_KEY } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail, type Stub, type StubSelling } from "./support/fixtures";
-import { PHONE, places, readable, SALE } from "./support/selling";
+import { endsAt, PHONE, places, readable, SALE } from "./support/selling";
 
 /** The answer got lost, wherever the owner's click was one that counts once. */
 const UNSURE = "Es kam keine Antwort. Ob es geklappt hat, ist noch offen. Versuch es noch einmal: Doppelt passiert nichts.";
@@ -118,7 +118,8 @@ test.describe("the contracts", () => {
     }
     // Every case says who, and what goes back and what stays to the cent.
     const { proposal, received_at } = await theCase(stub, "signed_out");
-    const deadline = contractDayShort(new Date(Date.parse(received_at) + 14 * 86_400_000).toISOString(), "de");
+    const [y, m, d] = contractToday(Date.parse(received_at)).split("-").map(Number); // 14 German days
+    const deadline = contractDayShort(new Date(Date.UTC(y, m - 1, d + 14)).toISOString(), "de");
     await expect(caseOf(page, "Widerruf ohne Anmeldung")).toContainText("lena.signed-out@example.com");
     await expect(caseOf(page, "Widerruf ohne Anmeldung")).toContainText(
       `${euros(proposal.back)} gehen zurück, ${euros(proposal.kept)} bleiben dir für ${proposal.days} Tage. Frist: ${deadline}.`,
@@ -347,7 +348,7 @@ test.describe("a case", () => {
   test("nothing goes back: a note for oneself, then a mail to write", PHONE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["late"] });
     const { ends_at, email } = await theCase(stub, "late");
-    const end = contractDayShort(ends_at, "de");
+    const end = endsAt(ends_at);
     await expect(caseOf(page, "Widerruf nach der Frist")).toContainText(`Der Vertrag endet am ${end}. Schreib der Person das kurz.`);
     await cases(page).getByRole("button", { name: "Nichts zurückgeben" }).click();
     await expect(question(page)).toContainText(`Der Vertrag endet trotzdem am ${end}.`);
@@ -707,7 +708,8 @@ test.describe("below the cases", () => {
     await form.getByLabel("E-Mail vom Kauf").fill("lena@example");
     await form.getByRole("button", { name: "Eintragen" }).click();
     await expect(form.getByRole("alert")).toHaveText([
-      "Wähl einen Tag bis heute.", "Trag den Namen ein.", "Das ist keine E-Mail-Adresse.", "Schreib kurz den Grund dazu.", "Wähle ein Datum ab heute.",
+      "Wähl einen Tag bis heute.", "Trag den Namen ein.", "Das ist keine E-Mail-Adresse.", "Schreib kurz den Grund dazu.",
+      `Wähle ein Datum ab dem ${contractDay(day(0), "de")}.`,
     ]);
     await expect(form.getByLabel("Angekommen am")).toBeFocused();
     expect(sent).toEqual([]);

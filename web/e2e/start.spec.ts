@@ -1033,8 +1033,10 @@ test("a video the server refused, on Projects: Choose another video and Remove, 
   await expect.poll(async () => (await storedJobs(page)).map((j) => j.filename)).toEqual(["mit-ton.mp4"]);
 });
 
-test("a full beta day (503 beta_full_today): said so, and Try again stays, on the strip and on Projects @editor-v2", async ({ page, stub }) => {
+test("a full beta (503 beta_full_today): said so with the time it goes again, and Try again stays, on the strip and on Projects @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
+  // (The server counts 24 hours, not the day: here it is this time tomorrow.)
+  const until = new Date(Math.ceil((Date.now() + 86_400_000) / 60_000) * 60_000);
   const posts: string[] = [];
   await page.route(`${API}/jobs`, (r) => {
     if (r.request().method() !== "POST") return r.fallback();
@@ -1042,13 +1044,17 @@ test("a full beta day (503 beta_full_today): said so, and Try again stays, on th
     return r.fulfill({
       status: 503,
       contentType: "application/json",
-      body: JSON.stringify({ detail: "beta_full_today", code: "beta_full_today", params: {} }),
+      body: JSON.stringify({ detail: "beta_full_today", code: "beta_full_today", params: { resets_at: until.toISOString() } }),
     });
   });
   await chooseFile(page, { name: "morgen.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
   await startGo(page);
   const failed = page.getByTestId("start-upload-failed");
-  const text = "The beta is full for today. Please try again tomorrow.";
+  const time = await page.evaluate(
+    (ms) => new Intl.DateTimeFormat("en", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(ms),
+    until.getTime(),
+  );
+  const text = `The beta is full right now. Please try again after ${time}.`;
   await expect(failed).toContainText(text, { timeout: 30_000 });
   // An answer, not a hiccup: asked once, not again and again.
   expect(posts).toHaveLength(1);

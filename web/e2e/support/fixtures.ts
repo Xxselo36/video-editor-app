@@ -326,6 +326,9 @@ const CLOSED_BETA = { CLEO_ACCESS_GATE: "on", CLEO_COST_GUARD: "on", CLEO_OWNER_
 export class Stub {
   /** The test changed what holds for the whole stub. */
   private changed = false;
+  /** Its clock less this computer's as the test found it, once the test has
+   *  moved it (later()). */
+  private clock: number | null = null;
 
   constructor(readonly api: APIRequestContext) {}
 
@@ -428,9 +431,23 @@ export class Stub {
    *  or was the last one. The pages of `page` live on that day too. */
   async later(days: number, page: Page): Promise<void> {
     this.changed = true;
+    this.clock ??= (await this.now()) - Date.now();
     const r = await this.api.post("/_test/later", { data: { days } });
     expect(r.ok(), `later: ${r.status()} ${await r.text()}`).toBeTruthy();
-    await page.clock.setSystemTime(((await r.json()) as { now: string }).now);
+    const { now } = (await r.json()) as { now: string };
+    await this.says(Date.parse(now) - Date.now());
+    await page.clock.setSystemTime(now);
+  }
+
+  /** What time it is at the server (ms), as its answers say. */
+  async now(): Promise<number> {
+    return Date.parse((await this.api.get("/health")).headers()["date"]);
+  }
+
+  /** Until its answers carry the time it lives in: their Date is written once
+   *  a second, and the pages go by it (src/lib/serverClock). */
+  private async says(ahead: number): Promise<void> {
+    await expect.poll(async () => Math.abs((await this.now()) - Date.now() - ahead)).toBeLessThan(60_000);
   }
 
   /** What an account has ordered, paid and got back (its whole id). */
@@ -460,7 +477,9 @@ export class Stub {
    *  is as the stub started. */
   async putBack(): Promise<void> {
     if (this.changed) await this.config({ reset: true });
+    if (this.clock !== null) await this.says(this.clock);
     this.changed = false;
+    this.clock = null;
   }
 
   /** A stub clip to upload: grid.mp4, speech.mp4, speech_land.mp4, long.webm,

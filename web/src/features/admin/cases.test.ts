@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { liveIn } from "@/lib/__tests__/zone";
 import { boughtAs, doneOf, isOver, orderOf, parseCents, questionOf, recentOf, viewOf, type CaseView, type Words } from "./cases";
 import { isStranger } from "./contracts";
 import { SAY } from "./messages";
 import { NEEDS, type Case, type Proposal } from "./types";
+
+// (When something came in is told by the owner's own clock.)
+liveIn("Europe/Berlin");
 
 const NOW = Date.parse("2026-12-23T08:12:00Z");
 const DE: Words = { t: SAY.de, lang: "de", now: NOW };
@@ -124,6 +128,23 @@ describe("a withdrawal", () => {
     expect(flat(at(9).text)).toBe("Frist: 28. Dezember.");
   });
 
+  it("until when the money has to be back: 14 days after the German day it came in, in every hour of the weeks before the clocks change", () => {
+    const by = (at: number) => flat(viewOf(kase({ received_at: new Date(at).toISOString() }), DE).deadline!.text);
+    // 14 times 24 hours are another day there: this one came in at 23:30.
+    expect(by(Date.parse("2027-03-16T22:30:00Z"))).toBe("Frist: 30. März.");
+    const berlin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
+    const words = new Intl.DateTimeFormat("de", { timeZone: "UTC", day: "numeric", month: "long" });
+    const wrong: string[] = [];
+    for (const from of [Date.UTC(2027, 2, 12, 0, 30), Date.UTC(2027, 9, 15, 0, 30)]) {
+      for (let at = from; at < from + 18 * 86_400_000; at += 3_600_000) {
+        const [y, m, d] = berlin.format(at).split("-").map(Number);
+        const right = `Frist: ${words.format(Date.UTC(y, m - 1, d + 14))}.`;
+        if (by(at) !== right) wrong.push(`${new Date(at).toISOString()}: ${by(at)} instead of ${right}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it("gives everything back when nothing may be kept, and says so of one day", () => {
     const all = { ...SEVEN_DAYS, back: 2999, kept: 0, days: 0 };
     expect(see(kase({ proposal: all })).text).toContain("29,99 € gehen zurück, alles, was bezahlt wurde. Frist:");
@@ -141,7 +162,7 @@ describe("a withdrawal", () => {
     const late = kase({ needs: "late", via: "account" });
     expect(see(late)).toEqual({
       title: "Widerruf nach der Frist",
-      text: "Die 14 Tage sind vorbei, du musst nichts zurückgeben. Der Vertrag endet am 15. Januar. Schreib der Person das kurz.",
+      text: "Die 14 Tage sind vorbei, du musst nichts zurückgeben. Der Vertrag endet am 15. Januar, 10:12 Uhr. Schreib der Person das kurz.",
       buttons: ["Nichts zurückgeben", "Trotzdem zurückgeben"],
       does: ["dismiss?", "withdraw_now?"],
     });
@@ -247,7 +268,7 @@ describe("a cancellation", () => {
     const c = cancelled({ needs: "extraordinary", via: "account", effect: "ends_latest", declared: { type: "extraordinary", reason, end: "soon" }, proposal: DAYS_LEFT });
     expect(viewOf(c, DE).quote).toBe(reason);
     expect(see(c)).toMatchObject({
-      text: "Der Vertrag endet am 15. Januar. Hat die Person recht, beende ihn heute und gib die restlichen Tage zurück.",
+      text: "Der Vertrag endet am 15. Januar, 10:12 Uhr. Hat die Person recht, beende ihn heute und gib die restlichen Tage zurück.",
       buttons: ["Heute beenden", "Erst am 15. Januar"],
     });
     const asked = questionOf(c, "end_now", DE);
@@ -415,7 +436,7 @@ describe("the question before money moves", () => {
   it("asks before nothing goes back, and says when the contract ends", () => {
     const asked = questionOf(kase(), "dismiss", DE);
     expect(asked).toMatchObject({ title: "Nichts zurückgeben?", field: { kind: "note" }, sum: [] });
-    expect(flat(asked.text)).toBe("Der Vertrag endet trotzdem am 15. Januar. Schreib der Person danach kurz, warum.");
+    expect(flat(asked.text)).toBe("Der Vertrag endet trotzdem am 15. Januar, 10:12 Uhr. Schreib der Person danach kurz, warum.");
     expect(questionOf(kase({ ended_at: "2026-12-20T09:00:00Z" }), "dismiss", DE).text).toContain("ist schon zu Ende");
   });
 });
@@ -448,7 +469,7 @@ describe("afterwards", () => {
   it("says how the contract stands when nothing was done", () => {
     const quiet = (c: Case) => doneOf(c, { does: "dismiss" }, { ...c, actions: [] }, 0, DE);
     expect(quiet(own({ needs: "foreign_refund", actions: ["end_now", "dismiss"] }))).toEqual({ title: "Erledigt", text: "Der Vertrag läuft weiter.", write: false });
-    expect(flat(quiet(cancelled()).text!)).toBe("Der Vertrag endet am 15. Januar.");
+    expect(flat(quiet(cancelled()).text!)).toBe("Der Vertrag endet am 15. Januar, 10:12 Uhr.");
     expect(quiet(own({ needs: "portal_open" })).text).toBeNull();
   });
 

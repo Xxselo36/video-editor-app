@@ -634,7 +634,7 @@ def test_phase2_seeding_is_what_the_backend_reads(saved_env, capsys):
     assert abs(user["last_seen_at"] - (now - 3 * 86400)) < 60
     assert abs(user["created_at"] - (now - 9 * 86400)) < 60
     assert store.spend_sum(now - 86400) == pytest.approx(3.5)
-    assert admin_api.costs_block(time.time(), 0)["last_24h"] == {
+    assert admin_api.costs_block(time.time())["last_24h"] == {
         "providers": 12.5, "railway_est": 0.25, "owner": 0.0, "tests": 9.0}
     assert access.is_owner(User(id="e2e_owner", email="e2e-owner@example.com",
                                 email_verified=True))

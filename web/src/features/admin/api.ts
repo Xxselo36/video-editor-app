@@ -38,11 +38,17 @@ const post = (body: unknown): ApiInit => ({
   body: JSON.stringify(body),
 });
 
-/** Minutes east of UTC here: "today" starts at the reader's midnight. */
-const tz = () => -new Date().getTimezoneOffset() || 0;
+/** Where the reader is: "today" starts at their midnight, by the zone's name
+ *  also on a day the clocks change. Minutes east of UTC for a server that
+ *  doesn't know the name. */
+const here = () =>
+  new URLSearchParams({
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
+    tz_offset_min: String(-new Date().getTimezoneOffset() || 0),
+  });
 
 export const getOverview = async (signal: AbortSignal) =>
-  dated<Overview>(await ask(`/admin/overview?tz_offset_min=${tz()}`, { signal }), "warnings", "unavailable");
+  dated<Overview>(await ask(`/admin/overview?${here()}`, { signal }), "warnings", "unavailable");
 
 export const getBeta = async (signal: AbortSignal) => dated<BetaList>(await ask("/admin/beta", { signal }), "emails");
 
@@ -58,7 +64,7 @@ export type UsersQuery = { filter: UserFilter; limit: number; q?: string };
 export const USERS_MAX = 500;
 
 export const getUsers = async ({ filter, limit, q }: UsersQuery, signal: AbortSignal) => {
-  const which = `access=${filter}&limit=${limit}&tz_offset_min=${tz()}`;
+  const which = `access=${filter}&limit=${limit}&${here()}`;
   return dated<Users>(await (q ? ask(`/admin/users/search?${which}`, { ...post({ q }), signal }) : ask(`/admin/users?${which}`, { signal })), "users");
 };
 

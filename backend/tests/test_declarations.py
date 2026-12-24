@@ -137,8 +137,10 @@ def test_cancel_as_soon_as_possible(world, add_contract):
     [mail] = world.mail.sent
     assert (mail.to, mail.subject) == (LENA,
                                        "Deine Kündigung ist eingegangen")
-    assert "am 22. Dezember 2026 um 10:12 Uhr eingegangen" in mail.text
-    assert "Dein Vertrag endet am 15. Januar 2027." in mail.text
+    assert ("am 22. Dezember 2026 um 10:12 Uhr (deutsche Zeit) eingegangen"
+            in mail.text)
+    assert ("Dein Vertrag endet am 15. Januar 2027, 10:12 Uhr (deutsche "
+            "Zeit).") in mail.text
     # The month is over: nothing more is charged.
     world.clock.set(JAN_15 + 60)
     assert world.stripe.renew(contract["subscription_id"]) is None
@@ -179,7 +181,8 @@ def test_cancel_for_good_cause(world, add_contract):
     assert open_needs() == ["extraordinary"]
     text = world.mail.last().text
     assert "Grund: Kein Ton mehr." in text
-    assert "endet spätestens am 15. Januar 2027. Wir prüfen" in text
+    assert ("endet spätestens am 15. Januar 2027, 10:12 Uhr (deutsche Zeit). "
+            "Wir prüfen") in text
 
 
 def test_the_earlier_end_stays(world, add_contract):
@@ -205,7 +208,8 @@ def test_cancel_before_the_payment(world, add_order):
     after = contracts.order_get(order["id"])
     assert (after["state"], after["end_reason"]) == ("closed", "cancelled")
     assert after["next_at"] and world.shut == [order["id"]]
-    assert ("Deine Bestellung vom 15. Dezember 2026, 09:12 Uhr ist beendet. "
+    assert ("Deine Bestellung vom 15. Dezember 2026, 09:12 Uhr (deutsche "
+            "Zeit) ist beendet. "
             "Du hast nichts bezahlt und schuldest nichts."
             ) in world.mail.last().text
     assert open_needs() == [] and row["state"] == "applied"
@@ -402,7 +406,7 @@ def test_the_last_day_and_the_day_after(world, add_contract):
     contract = add_contract()
     assert orders.last_day(order_of(contract)).isoformat() == (
         "2026-12-29")
-    world.clock.set(at(30, 9))
+    world.clock.set(at(30, 11))         # past noon: over on Hawaii, too
     got, row = withdraw()
     assert got["effect"]["code"] == "check"
     assert got["effect"]["ends_at"] == "2027-01-15T09:12:00Z"
@@ -412,9 +416,9 @@ def test_the_last_day_and_the_day_after(world, add_contract):
     text = world.mail.last().text
     assert "Diese E-Mail bestätigt nur den Eingang." in text
     assert "endet spätestens am 15. Januar 2027" in text
-    # Late in the evening of the last day is in time (German time).
+    # On the last evening in Lisbon it is the 30th here: in time.
     other = add_contract("user_b", at=BUY)
-    world.clock.set(at(29, 22))
+    world.clock.set(at(29, 23))
     got, _ = withdraw("user_b", email="user.b@example.com")
     assert got["effect"]["code"] == "refund"
     assert fresh(other)["ended_at"]
@@ -764,7 +768,7 @@ def test_signed_in_with_another_address_typed(world, add_contract):
     ("cancel", {"type": "maybe"}, "type"),
     ("cancel", {"type": "extraordinary"}, "reason"),
     ("cancel", {"type": "extraordinary", "reason": "x" * 1001}, "reason"),
-    ("cancel", {"end": "2026-12-14"}, "end"),
+    ("cancel", {"end": "2026-12-13"}, "end"),
     ("cancel", {"end": "31.12.2026"}, "end"),
     ("cancel", {"end": "2099-01-01"}, "end"),
     ("cancel", {"end": 7}, "end"),
@@ -780,12 +784,13 @@ def test_the_field_that_is_wrong(world, client, kind, body, field):
     assert contracts.cases(False) == []
 
 
-def test_today_by_german_clocks_is_a_day_to_end(world):
+def test_today_is_a_day_to_end_wherever_it_is_today(world):
     world.clock.set(at(15, 23))         # 16 December, 00:12 in Germany
     form = {"name": "L", "email": LENA}
-    assert declarations.read_form("cancel", {**form, "end": "2026-12-16"})
+    for today in ("2026-12-16", "2026-12-15"):      # the 15th in Lisbon
+        assert declarations.read_form("cancel", {**form, "end": today})
     with pytest.raises(HTTPException):
-        declarations.read_form("cancel", {**form, "end": "2026-12-15"})
+        declarations.read_form("cancel", {**form, "end": "2026-12-14"})
 
 
 def test_a_mistake_of_our_page_keeps_nobody(world, client):

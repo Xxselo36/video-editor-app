@@ -12,7 +12,8 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   already_rendering: "app.notice.alreadyExporting",
   audio_silent: "app.audio.silent",
   auth_required: "app.errors.signInRequired",
-  // The open beta's daily capacity is used up (503): tomorrow, not never.
+  // What the beta may use in 24 hours is used up (503): not for good, and not
+  // "until tomorrow" (lib/errors says from when on: UNTIL_KEYS).
   beta_full_today: "app.errors.betaFullToday",
   // 409s of POST /jobs/{id}/reopen (UX11): running, or a failed analysis
   busy: "app.errors.busy",
@@ -54,6 +55,13 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
   usage_limit: "app.errors.usageLimit",
   video_too_long: "app.errors.videoTooLongMax",
   video_too_short: "app.errors.videoTooShort",
+};
+
+/** Full for now, where the server says from when on it goes again (params
+ *  resets_at): with {time}. */
+export const UNTIL_KEYS: Record<string, MessageKey> = {
+  beta_full_today: "app.errors.betaFullUntil",
+  render_limit: "app.errors.renderLimitUntil",
 };
 
 /** Codes the browser itself gives a failure (no server answer to go by). */

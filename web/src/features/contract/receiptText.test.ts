@@ -46,11 +46,11 @@ describe("the receipt of a cancellation", () => {
   it("names the end first, then what was declared, by the German clock", () => {
     const d = cancelled(effect("ends", ENDS));
     expect(rows(d)).toEqual([
-      ["Vertrag endet", "15. Januar 2027"],
+      ["Vertrag endet", "15. Januar 2027, 10:12 Uhr (deutsche Zeit)"],
       ["Vertrag", "CleoCuts Pro, bestellt am 15. Dezember 2026"],
       ["Art", "Ordentlich, so bald wie möglich"],
       ["Name", "Lena Beispiel"],
-      ["Eingegangen", "22. Dezember 2026, 14:32 Uhr, über „Jetzt kündigen“"],
+      ["Eingegangen", "22. Dezember 2026, 14:32 Uhr (deutsche Zeit), über „Jetzt kündigen“"],
     ]);
     expect(receiptRows(d, "de").filter((r) => r.strong).map((r) => r.id)).toEqual(["ends"]);
     // A day never breaks over two lines.
@@ -68,7 +68,7 @@ describe("the receipt of a cancellation", () => {
       ["Vertrag", "CleoCuts Pro, bestellt am 15. Dezember 2026"],
       ["Art", "Außerordentlich, aus wichtigem Grund, zum 1. Februar 2027"],
       ["Grund", "Ich kann es nicht nutzen."],
-      ["Eingegangen", "22. Dezember 2026, 14:32 Uhr, über „Jetzt kündigen“"],
+      ["Eingegangen", "22. Dezember 2026, 14:32 Uhr (deutsche Zeit), über „Jetzt kündigen“"],
     ]);
   });
 
@@ -96,7 +96,7 @@ describe("the receipt of a cancellation", () => {
       "Dein Vertrag ist beendet. Es wird nichts mehr abgebucht.",
     ]);
     expect(next(cancelled(effect("ends_latest", ENDS), { type: "extraordinary" }))).toEqual([
-      "Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am 15. Januar 2027.",
+      "Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am 15. Januar 2027, 10:12 Uhr (deutsche Zeit).",
       "Wir prüfen deinen Grund und schreiben dir an lena@example.com.",
     ]);
     expect(next(cancelled(effect("in_mail")))).toEqual(["Wann dein Vertrag endet, steht in der E-Mail."]);
@@ -107,10 +107,10 @@ describe("the receipt of a cancellation", () => {
     const over = (unsure: boolean | null) => cancelled(effect("order_over", { unsure }));
     const known = { orderedAt: "2026-12-15T09:12:00Z" };
     expect(next(over(false), known)).toEqual([
-      "Deine Bestellung vom 15. Dezember 2026, 10:12 Uhr ist beendet. Du hast nichts bezahlt und schuldest nichts.",
+      "Deine Bestellung vom 15. Dezember 2026, 10:12 Uhr (deutsche Zeit) ist beendet. Du hast nichts bezahlt und schuldest nichts.",
     ]);
     expect(next(over(true), known)).toEqual([
-      "Deine Bestellung vom 15. Dezember 2026, 10:12 Uhr ist beendet. Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
+      "Deine Bestellung vom 15. Dezember 2026, 10:12 Uhr (deutsche Zeit) ist beendet. Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
     ]);
     expect(next(over(null))).toEqual([
       "Deine Bestellung ist beendet. Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
@@ -125,7 +125,7 @@ describe("the receipt of a withdrawal", () => {
       ["Erklärung", "„Ich widerrufe diesen Vertrag.“"],
       ["Vertrag", "CleoCuts Pro, bestellt am 15. Dezember 2026"],
       ["Name", "Lena Beispiel"],
-      ["Eingegangen", "22. Dezember 2026, 14:32 Uhr"],
+      ["Eingegangen", "22. Dezember 2026, 14:32 Uhr (deutsche Zeit)"],
     ]);
   });
 
@@ -160,16 +160,16 @@ describe("the receipt of a withdrawal", () => {
     ]);
     // In a contract that ends the plan doesn't go on.
     expect(next(withdrawn(effect("change_undone", ENDS), CHANGE), PRO)).toEqual([
-      "Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am 15. Januar 2027.",
+      "Dein Wechsel zu Starter ist widerrufen. Dein Tarif Pro endet am 15. Januar 2027, 10:12 Uhr (deutsche Zeit).",
     ]);
     expect(next(withdrawn(effect("change_undone", ENDS), CHANGE))).toEqual([
-      "Dein Wechsel zu Starter ist widerrufen. Dein Tarif endet am 15. Januar 2027.",
+      "Dein Wechsel zu Starter ist widerrufen. Dein Tarif endet am 15. Januar 2027, 10:12 Uhr (deutsche Zeit).",
     ]);
     const check = "Wir prüfen deinen Widerruf und schreiben dir an lena@example.com.";
     expect(next(withdrawn(effect("check"), CHANGE), { plan: "Studio" })).toEqual([`${check} Bis dahin läuft Studio weiter.`]);
     expect(next(withdrawn(effect("check", ENDS)), PRO)).toEqual([
       check,
-      "Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am 15. Januar 2027.",
+      "Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am 15. Januar 2027, 10:12 Uhr (deutsche Zeit).",
     ]);
     // Signed out nothing else is said, whatever there is.
     expect(next(withdrawn(effect("in_mail"), { contract: "CleoCuts-Abo, monatlich" }), PRO)).toEqual([check]);

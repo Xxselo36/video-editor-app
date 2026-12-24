@@ -428,4 +428,62 @@ describe("what a row shows", () => {
     expect(ago(3 * 86_400)).toBe("vor 3 Tagen");
     expect(ago(5 * 60, "en")).toBe("5 min. ago");
   });
+
+  describe("relativeTime from 24 hours on: the viewer's own days, not blocks of 24 hours", () => {
+    const at = (month: number, day: number, h = 12, min = 0) => new Date(2026, month - 1, day, h, min).getTime();
+    // (Some of the browser's words come with no-break spaces.)
+    const say = (then: number, now: number, lang = "de") => relativeTime(then, lang, now, "gerade eben").replace(/\u00a0/g, " ");
+
+    it("yesterday is the day before, however long ago", () => {
+      // Tuesday 23:46, a project from Monday 10:46 (37 hours); Wednesday
+      // 08:00, one from Monday 22:00 (34 hours).
+      expect(say(at(12, 21, 10, 46), at(12, 22, 23, 46))).toBe("gestern");
+      expect(say(at(12, 21, 22), at(12, 23, 8))).toBe("vorgestern");
+      expect(say(at(12, 21, 22), at(12, 23, 8), "en")).toBe("2 days ago");
+      // Under 24 hours it stays hours, also past midnight.
+      expect(say(at(12, 22, 23, 50), at(12, 23, 8))).toBe("vor 8 Std.");
+    });
+
+    it("every hour of a week, and of the nights the clocks change: the word names the day it was", () => {
+      const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+      const words = [null, "gestern", "vorgestern"];
+      for (const from of [at(12, 20, 0), new Date(2027, 2, 27).getTime(), new Date(2027, 9, 30).getTime()]) {
+        for (let h = 0; h < 7 * 24; h += 1) {
+          const now = from + h * 3_600_000;
+          for (let back = 24; back <= 96; back++) {
+            const then = now - back * 3_600_000;
+            const days = Math.round((midnight(now) - midnight(then)) / 86_400_000);
+            const right = days === 0 ? "heute" : (words[days] ?? `vor ${days} Tagen`);
+            expect(say(then, now), `${new Date(then)} on ${new Date(now)}`).toBe(right);
+          }
+        }
+      }
+    });
+
+    it("a month only once a whole one has gone by: never last month on the 31st for the 1st", () => {
+      expect(say(at(12, 1), at(12, 31, 18))).toBe("vor 30 Tagen");
+      expect(say(at(12, 1), at(12, 31, 18), "en")).toBe("30 days ago");
+      const feb1 = new Date(2027, 1, 1, 12).getTime();
+      expect(say(at(12, 31), feb1)).toBe("vor 1 Monat");
+      expect(say(at(12, 19), feb1)).toBe("vor 1 Monat");
+      expect(say(at(11, 30), feb1)).toBe("vor 2 Monaten");
+      expect(say(at(12, 19), feb1, "en")).toBe("1 mo. ago");
+      expect(say(new Date(2027, 0, 31, 12).getTime(), new Date(2027, 1, 28, 12).getTime())).toBe("vor 28 Tagen");
+    });
+
+    it("a moment still to come (a clock a little apart) is just now, never \"in 2 min.\"", () => {
+      expect(say(at(12, 23, 12, 2), at(12, 23))).toBe("gerade eben");
+      expect(say(at(12, 24), at(12, 23))).toBe("gerade eben");
+    });
+  });
+
+  it("when it was put up: at the pick, but not after the server had it (this device's clock ran ahead)", () => {
+    const made = (timestamp: number, created_at: number | null) =>
+      buildProject("j1", local("j1", { timestamp }), row({ created_at: created_at && created_at / 1000 }), { now: NOW }).createdAt;
+    expect(made(NOW - 90_000, NOW - 5_000)).toBe(NOW - 90_000); // the upload took a while
+    expect(made(NOW + 86_400_000, NOW - 5_000)).toBe(NOW - 5_000);
+    expect(made(NOW - 90_000, null)).toBe(NOW - 90_000);
+    expect(made(0, NOW - 5_000)).toBe(NOW - 5_000); // (an old entry without a time)
+    expect(buildProject("j1", undefined, row({ created_at: (NOW - 5_000) / 1000 }), { now: NOW }).createdAt).toBe(NOW - 5_000);
+  });
 });

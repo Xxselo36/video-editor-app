@@ -87,7 +87,7 @@ export function EnterForm({ onClose, onEntered }: { onClose: () => void; onEnter
         spellCheck={false}
         error={it.wrong.email}
       />
-      {kind === "cancel" && <CancelFields today={today} wrong={it.wrong} />}
+      {kind === "cancel" && <CancelFields first={today} wrong={it.wrong} />}
     </PlaceForm>
   );
 }
