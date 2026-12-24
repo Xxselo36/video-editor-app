@@ -1281,10 +1281,11 @@ def _do_due(order: dict[str, Any], now: float) -> None:
 def late_case(order: dict[str, Any], now: float) -> None:
     """Paid for an hour, or a change of plan for longer than that, and not
     started: on the owner's list, once. It takes the place of the row about
-    its mail (mailer.deliver): this one can give the money back, too."""
+    its mail (mailer.deliver): this one can give the money back, too. Not
+    for an account that is being deleted: that gives it back by itself."""
     def _do(conn: Any) -> bool:
-        if (contracts.order_get(order["id"], conn) or order)["state"] != (
-                "paid"):
+        if ((contracts.order_get(order["id"], conn) or order)["state"]
+                != "paid" or gone_accounts.in_tx(conn, order["user_id"])):
             return False
         contracts.mails_settled(order["id"], conn)
         return contracts.case_add(

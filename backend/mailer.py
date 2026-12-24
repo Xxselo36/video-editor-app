@@ -30,8 +30,9 @@ not, they are tried again every hour; the case comes once and is settled
 when the mail goes out. What hasn't started after a week is paid back
 (orders.GIVE_BACK_S).
 
-A mail about an order that ended before it went out is dropped, or whose
-account is being deleted: what it would say is no longer so.
+A mail about an order that ended before it went out is dropped: what it
+would say is no longer so. While its account is being deleted it waits for
+that end (or for the refusal: account_deletion._begin).
 
 Taken isn't arrived. What became of the two mails with the notice the loop
 asks the service itself, for three days (_follow; GET /emails/{id},
@@ -280,13 +281,16 @@ def deliver(mail_id: str) -> str:
         return _state(mail_id)
     if mail["kind"] in _NEED_OPERATOR:
         order = contracts.order_get(mail["order_id"])
-        if order is not None and (order["state"] == "closed" or
-                                  gone_accounts.get(order["user_id"])):
+        if order is not None and order["state"] == "closed":
             contracts.mail_move(mail_id, "sending", "dropped", next_at=None,
                                 locked_until=None)
             contracts.cases_settled("mail_failed", order_id=order["id"],
                                     mail_id=mail_id)
             return "dropped"
+        if order is not None and gone_accounts.get(order["user_id"]):
+            contracts.mail_move(mail_id, "sending", "queued",
+                                next_at=now + 60.0, locked_until=None)
+            return "queued"
     answer = _post(mail)
     now = time.time()
     if answer.verdict == "accepted":

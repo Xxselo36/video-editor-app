@@ -14,7 +14,8 @@ import time
 
 import pytest
 
-from backend import accounts, billing, contracts, mailer, orders, refunds
+from backend import (accounts, billing, contracts, gone_accounts, mailer,
+                     orders, refunds)
 from fakes import PRICES
 from test_selling_edges import lena, month_over, needs, stranger, sub_of  # noqa: F401
 from test_selling_flow import ADMIN, MAIL, at
@@ -856,21 +857,39 @@ def test_nothing_starts_once_the_account_goes(  # noqa: F811
     contract mail could get out: it stays here, and she has all of her money
     back as she was told."""
     lena.buy()
-    hours(lena, 3)
     fake_clerk.says["GET"] = lambda: setattr(lena.stripe, "down", True)
     assert lena.post("/me/delete", {"confirm": True, "end_plan": True,
                                     "started": False}) == {"done": False}
     fake_clerk.says.clear()
     contract_refused(False)
-    lena.loops(40)
+    hours(lena, 2)
     order = order_of(lena)
     assert (order["state"], order["notice_at"]) == ("paid", None)
+    # (The mail was refused before she went. That the plan doesn't start is
+    # no case for the owner: it won't.)
+    assert [c["needs"] for c in lena.cases()] == ["mail_failed"]
     lena.stripe.down = False
     lena.loops(40)
     assert accounts.get_user("user_a") is None and lena.cases() == []
     assert lena.money() == (2999, 2999)
     assert [m for m in lena.mails() if m.startswith("Dein CleoCuts")] == []
     assert "Er war noch nicht gestartet" in lena.mail.last().text
+
+
+def test_a_refused_deletion_costs_nobody_their_contract(  # noqa: F811
+        lena, contract_refused):
+    """She pays in the very second in which another tab deletes the account,
+    and that is refused, for now there is a plan. The contract mail whose
+    turn came in between goes out all the same."""
+    lena.buy()
+    contract_refused(False)
+    lena.clock.forward(3600)
+    waits, = contracts.mails_due(time.time(), kinds=("contract",))
+    gone_accounts.begin("user_a", time.time(), next_at=time.time() + 60)
+    assert mailer.deliver(waits["id"]) == "queued"
+    gone_accounts.forget("user_a")
+    lena.loops(2)
+    assert lena.plan() == "pro" and lena.money() == (2999, 0)
 
 
 def test_so_does_a_change_that_never_started(lena, hangs):  # noqa: F811
