@@ -3,7 +3,8 @@
  * cloud, without a sound track, a photo with a video's name, one of
  * several dropped at once, or copied only in part. Each used to look like
  * something else (a lost connection, an endless "Preparing video…", a
- * refusal after gigabytes had gone up) or like nothing at all.
+ * refusal after gigabytes had gone up) or like nothing at all. And one whose
+ * picture is larger than what is taken.
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -130,6 +131,31 @@ test("without a sound track, or a photo named like a video: refused before a byt
   await expect(error).toHaveText("That's not a video. Pick a video file.", { timeout: 15_000 });
   await expect(screen(page)).toHaveAttribute("data-screen", "pick");
   expect(sent).toEqual([]);
+});
+
+test("a picture larger than phones and cameras record: refused before a byte goes up", TAG, async ({ page, stub }) => {
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET" && (r.url().includes("/uploads/") || r.url() === `${API}/jobs`)) sent.push(r.url());
+  });
+  // What the file's header says of its size: width and height of the video's sample entry.
+  const take = async (width: number, height: number) => {
+    const bytes = Buffer.from(await stub.media("grid.mp4"));
+    const entry = bytes.indexOf("avc1", bytes.indexOf("stsd"));
+    bytes.writeUInt16BE(width, entry + 28);
+    bytes.writeUInt16BE(height, entry + 30);
+    return { name: "take.mp4", mimeType: "video/mp4", buffer: bytes };
+  };
+  await openWithStorage(page, "/app/new");
+  await chooseFile(page, await take(8192, 8192));
+  await expect(page.getByTestId("start-pick-error")).toHaveText(
+    "This video's resolution is too high. 8K works up to 30\u00a0fps, 4K up to 120\u00a0fps. Export it smaller, for example in 4K.",
+    { timeout: 15_000 },
+  );
+  await expect(screen(page)).toHaveAttribute("data-screen", "pick");
+  expect(sent).toEqual([]);
+  await chooseFile(page, await take(7680, 4320));
+  await expect(screen(page)).toHaveAttribute("data-screen", "style", { timeout: 20_000 });
 });
 
 /** Until `page.evaluate(() => (window.__cloud = false))` no read of a file
