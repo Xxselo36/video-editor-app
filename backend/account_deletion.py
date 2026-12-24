@@ -202,13 +202,25 @@ def _begin(user_id: str, end_plan: bool, unstarted: bool, lang: str,
     gone_accounts.begin(user_id, now, next_at=now + _FIRST_LOOK_S,
                         **_to_confirm(user_id, lang))
     plan = _to_ask(user_id, end_plan, unstarted)
-    if plan is not None:
+    if plan is not None and gone_accounts.forget(
+            user_id, unless=lambda conn: _goes_back(conn, user_id)):
         # Paid in this second, or started. Whoever stores a payment asks for
         # the row after the contract is there (orders._paid), we the other
         # way round: one of us sees the other. (From here on none starts:
         # orders.unlock.)
-        gone_accounts.forget(user_id)
         raise contract_deps.refuse(409, "plan_running", **plan)
+
+
+def _goes_back(conn: Any, user_id: str) -> bool:
+    """Have we both seen the other, and was the payment faster? Then all of
+    it goes back (orders._money_back), there won't be a plan to ask about,
+    and the account goes on going. Under the account's lock: a payment that
+    is slower finds that the deletion was refused, and is good."""
+    contract = contracts.contract_of(user_id, conn)
+    if contract is None:
+        return True
+    order = contracts.order_get(contract["order_id"], conn)
+    return order is not None and order["state"] == "closed"
 
 
 def _to_confirm(user_id: str, lang: str) -> dict[str, Any]:

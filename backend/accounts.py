@@ -942,9 +942,16 @@ def _user_row(row: Any) -> dict[str, Any]:
     return d
 
 
-def is_going(user_id: str) -> bool:
-    """Is there no such account any more, or its deletion under way?"""
-    return get_user(user_id) is None or gone_accounts.get(user_id) is not None
+def is_going(user_id: str, conn: Any = None) -> bool:
+    """Is there no such account any more, or its deletion under way?
+    `conn`: asked in the caller's transaction; with the account's lock it
+    stays so until that is through."""
+    if conn is None:
+        return (get_user(user_id) is None
+                or gone_accounts.get(user_id) is not None)
+    return (conn.execute("SELECT 1 FROM users WHERE id = ?",
+                         (user_id,)).fetchone() is None
+            or gone_accounts.in_tx(conn, user_id) is not None)
 
 
 def get_user(user_id: str) -> dict[str, Any] | None:

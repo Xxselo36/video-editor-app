@@ -836,10 +836,10 @@ def _paid(order: dict[str, Any], session: dict[str, Any],
     if fresh["session_over"]:
         return                  # another worker was here in the meantime
     if (fresh["state"] == "closed" or contract["ended_at"] is not None
-            or accounts.is_going(user_id)):
+            or accounts.is_going(user_id)) and _money_back(
+            fresh, sub_id, facts, "late_payment"):
         # (No account any more: it was deleted while this was paid, and
         # nobody could use or cancel the plan.)
-        _money_back(fresh, sub_id, facts, "late_payment")
         return
     if _has_other_plan(user_id, sub_id):
         _money_back(fresh, sub_id, facts, "double_order")
@@ -1175,14 +1175,22 @@ _LINK_LIVES_S = 120 * 86400.0
 
 
 def _money_back(order: dict[str, Any], sub_id: str,
-                facts: billing.InvoiceFacts, reason: str) -> None:
+                facts: billing.InvoiceFacts, reason: str) -> bool:
     """Paid, but the order is over ("late_payment") or another contract
     runs ("double_order"): everything goes back. Written down first, then
     the subscription ends, then the refund goes. Nothing is granted and no
     contract mail goes out. Repeated in full until all of it is done
-    (session_over)."""
-    def _do(conn: Any) -> dict[str, Any] | None:
+    (session_over). False when it is a good order after all: another worker
+    made it one, or only the account was going, and that has just been
+    refused (account_deletion._goes_back)."""
+    def _do(conn: Any) -> tuple[bool, dict[str, Any] | None]:
         contracts.lock_tx(conn, user_id=order["user_id"], sub_id=sub_id)
+        fresh = contracts.order_get(order["id"], conn) or order
+        contract = contracts.contract_get(sub_id, conn) or {}
+        if (reason == "late_payment" and fresh["state"] == "open"
+                and contract.get("ended_at") is None
+                and not accounts.is_going(order["user_id"], conn)):
+            return False, None
         contracts.order_move(order["id"], "open", "closed", conn=conn,
                              end_reason=("double_order" if reason ==
                                          "double_order" else "contract_over"))
@@ -1191,12 +1199,14 @@ def _money_back(order: dict[str, Any], sub_id: str,
             subscription_id=sub_id, invoice_id=facts.id,
             paid_amount=facts.amount_paid, paid_currency=facts.currency,
             next_at=time.time() + 60.0)
-        return got and refunds.plan_tx(
+        if got is None:
+            return False, None
+        return True, refunds.plan_tx(
             conn, order=got, amount=facts.amount_paid, reason=reason,
             wait=True)
-    refund = accounts._tx(_do)
-    if (contracts.order_get(order["id"]) or {}).get("state") != "closed":
-        return                  # it became a good order in the meantime
+    goes_back, refund = accounts._tx(_do)
+    if not goes_back:
+        return False
     billing.end_now(sub_id, reason)
     if refund is not None:
         refunds.release(refund["id"])
@@ -1205,6 +1215,7 @@ def _money_back(order: dict[str, Any], sub_id: str,
     print(f"[orders] {order['id']} was paid after it was over: "
           f"{facts.amount_paid} {facts.currency} go back ({reason})",
           flush=True)
+    return True
 
 
 # ── hooks ────────────────────────────────────────────────────────────

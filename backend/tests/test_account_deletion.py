@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import threading
 import time
 import urllib.error
 
@@ -13,7 +14,7 @@ import pytest
 
 from backend import (account_deletion, accounts, billing, contract_loop,
                      contracts, gone_accounts, identity, main as M, mailer,
-                     plan_change, prefs, storage)
+                     orders, plan_change, prefs, storage)
 from backend.auth import User, media_token, upload_prefix
 from backend.jobs import store
 from conftest import _reset_phase2_modules, add_sub, clerk_error
@@ -823,6 +824,65 @@ def test_paid_right_after_it_began(client, shop, api, click, go, fake_clerk,
     [o] = contracts.orders_of("user_a")
     assert [r["amount"] for r in contracts.refunds_of(o["id"])] == [2999]
     assert [r["amount"] for r in api.refunds.values()] == [2999]
+    assert contracts.cases() == []
+
+
+@pytest.mark.parametrize("stops_at, ends", [
+    # Stripe's event has seen that the account goes, and nothing more yet.
+    ((orders, "_money_back"), "plan"),
+    # The same, and then the order is cancelled in another tab.
+    ((orders, "_money_back"), "cancelled"),
+    # That the money goes back is written down, the subscription still runs.
+    ((billing, "end_now"), "money")])
+def test_a_deletion_and_a_payment_see_each_other(
+        client, shop, api, click, go, bearer, loop, monkeypatch, stops_at,
+        ends):
+    """The payment comes in right after the deletion has begun, and the
+    deletion looks at it while its event is at work. One of them gives way,
+    never both: they have their plan, or the account goes with all of the
+    money. Not a refused deletion ("you have a plan") whose plan is taken
+    away a moment later."""
+    click()
+    where, name = stops_at
+    begin, real = gone_accounts.begin, getattr(where, name)
+    there, on = threading.Event(), threading.Event()
+    event = threading.Thread(target=lambda: deliver(client, api))
+
+    def _stops(*args, **kwargs):
+        if not there.is_set():          # (the event is the first)
+            there.set()
+            assert on.wait(20)
+        return real(*args, **kwargs)
+
+    def _begin(*args, **fields):
+        row = begin(*args, **fields)
+        api.pay()
+        event.start()
+        assert there.wait(20)
+        return row
+    monkeypatch.setattr(gone_accounts, "begin", _begin)
+    monkeypatch.setattr(where, name, _stops)
+    r = go()
+    if ends == "cancelled":
+        [o] = contracts.orders_of("user_a")
+        contracts.order_move(o["id"], "open", "closed",
+                             end_reason="cancelled", next_at=time.time())
+    on.set()
+    event.join(20)
+    loop(5)
+    [sub] = api.subs.values()
+    back = [x["amount"] for x in api.refunds.values()]
+    if ends != "money":
+        assert refusal(r)[:2] == (409, "plan_running")
+        assert gone_accounts.get("user_a") is None
+        me = client.get("/me", headers=bearer()).json()
+        assert (me["plan"], sub["status"], back) == (
+            ("pro", "active", []) if ends == "plan" else
+            (None, "canceled", [2999]))
+    else:
+        assert r.status_code == 200, r.text
+        assert (sub["status"], back) == ("canceled", [2999])
+        assert accounts.get_user("user_a") is None
     assert contracts.cases() == []
 
 

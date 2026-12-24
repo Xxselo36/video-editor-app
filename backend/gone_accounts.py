@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 PREFIX = "gone:"
@@ -161,12 +162,22 @@ def _put(conn: Any, user_id: str, row: dict[str, Any]) -> None:
                  (PREFIX + user_id, json.dumps(row, sort_keys=True)))
 
 
-def forget(user_id: str) -> None:
+def forget(user_id: str, unless: Callable[[Any], bool] | None = None
+           ) -> bool:
+    """The account doesn't go after all, or nothing of it can come any more.
+    `unless(conn)`, asked under the account's lock: then it stays written
+    down, and False."""
     from backend import accounts
-    accounts._tx(lambda conn: conn.execute(
-        "DELETE FROM meta WHERE key = ?", (PREFIX + user_id,)),
-        lock_key=f"user:{user_id}")
+
+    def _do(conn: Any) -> bool:
+        if unless is not None and unless(conn):
+            return False
+        conn.execute("DELETE FROM meta WHERE key = ?", (PREFIX + user_id,))
+        return True
+    if not accounts._tx(_do, lock_key=f"user:{user_id}"):
+        return False
     _learn(user_id, False)
+    return True
 
 
 def due(now: float) -> list[dict[str, Any]]:
