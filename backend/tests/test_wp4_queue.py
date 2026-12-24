@@ -1599,7 +1599,9 @@ def test_no_export_goes_to_a_modal_that_is_away(leader, client, monkeypatch,
     if fallback:
         assert leader.dispatch_once()["render"] == 3
         go.set()
-        return _settle(leader)
+        _settle(leader)
+        assert {j.status for j in store.list_all()} == {"done"}
+        return
     assert leader.dispatch_once()["render"] == 0
     assert ts().position(store.list_all()[0].id)[1] == "capacity"
     ts().update_breaker("modal", lambda b: taskq.Breaker(
