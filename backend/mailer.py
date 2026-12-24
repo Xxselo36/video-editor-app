@@ -272,9 +272,12 @@ def enqueue_tx(conn: Any, kind: str, to: str, mail: Mail, *, key: str,
 def deliver(mail_id: str) -> str:
     """Send a queued mail now. What it is afterwards: "accepted", "queued"
     (it will be tried again), "sending" (somebody else is at it),
-    "dropped" or "failed". Never raises for what the service says."""
+    "dropped" or "failed". Never raises for what the service says. In a page
+    that has no time left for it (billing.in_a_hurry) it stays queued: the
+    loop sends it within a minute."""
     now = time.time()
-    if not billing.enabled() or not configured():
+    if (not billing.enabled() or not configured()
+            or not billing.patience(TIMEOUT_S)):
         return _state(mail_id)
     mail = contracts.mail_claim(mail_id, now, LOCK_S)
     if mail is None:

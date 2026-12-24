@@ -121,10 +121,15 @@ _SIGNATURE_TOLERANCE_S = 300
 
 _SYNC_EVERY_S = 3600
 # GET /me re-reads stale subscriptions from Stripe: at most once per this
-# many seconds per subscription (successful or not), with a short
-# timeout — /me gates the editor's media token.
+# many seconds per subscription (successful or not), and a page waits no
+# longer than this for all that it asks — /me gates the editor's media token.
 _REFRESH_EVERY_S = 300
 _REFRESH_TIMEOUT_S = 5.0
+# With less than this left of it no further call is worth it.
+_LEAST_S = 1.0
+# How many pages wait for Stripe at one time. Each holds one of the server's
+# 40 threads; the others are for everybody who doesn't wait for it.
+LOOKS_AT_ONCE = 8
 # reconcile: pages of 100 subscriptions at most (10 000 subscriptions).
 _RECONCILE_PAGES = 100
 # catch_up: how far back without a last time (as long as Stripe itself
@@ -412,8 +417,11 @@ def _stripe_request(method: str, path: str,
         url += ("&" if "?" in url else "?") + _form_encode(params)
     req = urllib.request.Request(url, data=data, method=method,
                                  headers=headers)
+    wait = patience(timeout)
+    if not wait:
+        raise BillingProviderError(0, "no time left")
     try:
-        out = json.loads(_send(req, patience(timeout)) or b"{}")
+        out = json.loads(_send(req, wait) or b"{}")
     except urllib.error.HTTPError as e:
         if e.code == 401 and not strange:
             _guarded("the key", stripe_setup.look_again)
@@ -433,24 +441,46 @@ def request_key(what: str, own_id: str, attempt: int = 1) -> str:
     return f"cleo-{what}-{own_id}-{attempt}"
 
 
-# The longest a call may take in this request, whatever it was given.
-_patience: ContextVar[float] = ContextVar("patience", default=float("inf"))
+# When the page that waits for this has waited long enough (monotonic).
+_enough: ContextVar[float] = ContextVar("enough", default=float("inf"))
+_looks = threading.BoundedSemaphore(LOOKS_AT_ONCE)
 
 
 @contextmanager
 def in_a_hurry() -> Iterator[None]:
-    """A page waits for this (GET /me gates the editor's media token): no
-    call to Stripe or the mail service (mailer._post) takes longer than
-    _REFRESH_TIMEOUT_S."""
-    before = _patience.set(_REFRESH_TIMEOUT_S)
+    """A page waits for this: all that is asked in here, of Stripe and of the
+    mail service (mailer.deliver), has _REFRESH_TIMEOUT_S together, however
+    many calls it is. What there is no time for counts as not answered, or
+    stays in the outbox: the minute loop goes on with it."""
+    before = _enough.set(min(_enough.get(),
+                             time.monotonic() + _REFRESH_TIMEOUT_S))
     try:
         yield
     finally:
-        _patience.reset(before)
+        _enough.reset(before)
+
+
+@contextmanager
+def a_look() -> Iterator[bool]:
+    """Around what a page asks of Stripe, in a hurry: may it? False when
+    LOOKS_AT_ONCE others are at it: then it says what our own copy says, at
+    once. Else a crowd that comes back from paying would, while Stripe is
+    slow, keep even those waiting who have ordered nothing."""
+    if not _looks.acquire(blocking=False):
+        yield False
+        return
+    try:
+        with in_a_hurry():
+            yield True
+    finally:
+        _looks.release()
 
 
 def patience(timeout: float) -> float:
-    return min(timeout, _patience.get())
+    """How long a call may take: `timeout`, or what the page has left of its
+    time; 0.0 when that isn't worth a call any more."""
+    left = _enough.get() - time.monotonic()
+    return min(timeout, left) if left >= _LEAST_S else 0.0
 
 
 def _send(req: urllib.request.Request, timeout: float) -> bytes:
@@ -820,9 +850,9 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
 
     Runs inside GET /me, so it is cheap to call: each subscription is
     tried at most every _REFRESH_EVERY_S (_REFRESH_UNPAID_S) whether the
-    call worked or not (a failure bumps no `updated_at`), with a short
-    timeout, and a Stripe outage pauses all refreshes for
-    _REFRESH_EVERY_S."""
+    call worked or not (a failure bumps no `updated_at`), only while few
+    others are at it and for a short time (a_look), and a Stripe outage
+    pauses all refreshes for _REFRESH_EVERY_S."""
     now = time.time() if now is None else now
     if silent(now):
         return
@@ -844,26 +874,32 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
         if (min(synced, tried) < every
                 or not (passed or synced > _SYNC_EVERY_S)):
             continue
-        with _refresh_lock:
-            _refresh_tried[sub["id"]] = now
-        try:
-            started = time.time()
-            row = _sub_row(fetch_subscription(
-                sub["id"], timeout=_REFRESH_TIMEOUT_S), user_id, started)
-            _sync_known(row, sub)
-            cur = accounts.get_subscription(sub["id"]) or sub
-            if accounts.grants_access(cur, now) and _period_stale(cur, now):
-                refresh_period(sub["id"], timeout=_REFRESH_TIMEOUT_S)
-        except (BillingProviderError, KeyError, TypeError,
-                AttributeError) as e:
-            print(f"[billing] refresh of a subscription failed: {_code(e)}",
-                  flush=True)
-            if isinstance(e, BillingProviderError) and (
-                    e.status == 0 or e.status >= 500):
-                # Stripe unreachable: don't wait for the others (or for
-                # other users' subscriptions) too.
-                note_silence(now)
+        with a_look() as may:
+            if not may or not _read_again(sub, user_id, now):
                 break
+
+
+def _read_again(sub: dict[str, Any], user_id: str, now: float) -> bool:
+    """One subscription for refresh_user. False when Stripe can't be
+    reached: don't wait for the others (or for other users' subscriptions)
+    too."""
+    with _refresh_lock:
+        _refresh_tried[sub["id"]] = now
+    try:
+        started = time.time()
+        row = _sub_row(fetch_subscription(sub["id"]), user_id, started)
+        _sync_known(row, sub)
+        cur = accounts.get_subscription(sub["id"]) or sub
+        if accounts.grants_access(cur, now) and _period_stale(cur, now):
+            refresh_period(sub["id"])
+    except (BillingProviderError, KeyError, TypeError, AttributeError) as e:
+        print(f"[billing] refresh of a subscription failed: {_code(e)}",
+              flush=True)
+        if isinstance(e, BillingProviderError) and (
+                e.status == 0 or e.status >= 500):
+            note_silence(now)
+            return False
+    return True
 
 
 def reconcile(now: float | None = None) -> int:

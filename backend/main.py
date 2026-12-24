@@ -6876,8 +6876,9 @@ def me(user: User | None = Depends(current_user)):
             on = False
             out["billing"].update(enabled=False, reason="testers_only")
     if on:
-        billing.refresh_user(user.id)
-        billing._guarded("me", lambda: orders.look_again(user.id))
+        with billing.in_a_hurry():      # both together, whatever they ask
+            billing.refresh_user(user.id)
+            billing._guarded("me", lambda: orders.look_again(user.id))
     ent = accounts.entitlement(user.id, email)
     if on:
         sub = (ent.subscription if ent and ent.subscription

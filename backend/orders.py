@@ -606,19 +606,25 @@ def _unpaid(order_id: str) -> bool:
 
 def _look(order: dict[str, Any]) -> None:
     """Read an unsettled order at Stripe, at most every few seconds. Who
-    asks while another request is at it waits for the same answer. Raises
-    BillingProviderError while Stripe doesn't answer."""
-    mine, look = _turn(order["id"])
-    if not mine:
-        look.wait(billing.patience(15.0))
-        return
-    from backend import plan_change
-    try:
-        (sync if order["kind"] == "new" else plan_change.settle)(order["id"])
-        if order["state"] == "paid":
-            mailer.unlock(order["id"])
-    finally:
-        look.set()
+    asks while another request is at it waits for the same answer. For a
+    page: in a hurry and a few at a time (billing.a_look), else it says what
+    is stored; the loop does the rest. Raises BillingProviderError while
+    Stripe doesn't answer."""
+    with billing.a_look() as may:
+        if not may:
+            return
+        mine, look = _turn(order["id"])
+        if not mine:
+            look.wait(billing.patience(15.0))
+            return
+        from backend import plan_change
+        try:
+            (sync if order["kind"] == "new"
+             else plan_change.settle)(order["id"])
+            if order["state"] == "paid":
+                mailer.unlock(order["id"])
+        finally:
+            look.set()
 
 
 def _looked_up(order: dict[str, Any]) -> dict[str, Any]:
@@ -633,14 +639,12 @@ def look_again(user_id: str) -> None:
     """GET /me: an order that isn't settled, read from Stripe before anything
     is said about it: the event about its payment may be lost, and whatever
     page somebody opens asks GET /me. As billing.refresh_user does it for
-    what runs: in a hurry, and not again for a minute after there was no
-    answer."""
+    what runs: not again for a minute after there was no answer."""
     order, now = contracts.order_pending(user_id), time.time()
     if order is None or billing.silent(now, _SILENT_S):
         return
     try:
-        with billing.in_a_hurry():
-            _look(order)
+        _look(order)
     except billing.BillingProviderError as e:
         print(f"[orders] an order couldn't be read again: Stripe {e.status}",
               flush=True)

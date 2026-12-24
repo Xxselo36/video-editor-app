@@ -230,6 +230,8 @@ class _Clock:
     (+1 ms at least per call), so the order of the stamps always shows
     which call came first."""
 
+    monotonic = staticmethod(time.monotonic)
+
     def __init__(self):
         self.t = 0.0
 
