@@ -357,6 +357,16 @@ export function useBillingEnabled(): boolean {
   return useForSale() === true;
 }
 
+/** The selling pages don't exist for this visitor: nothing is for sale to
+ *  them. Also when nobody can tell (the server is down) and the build itself
+ *  doesn't sell; where it does, a contract must always be easy to end. */
+export function useNothingForSale(): boolean {
+  const forSale = useForSale();
+  const failed = useBillingLoadFailed();
+  const { status } = useMe();
+  return forSale === false || (!BILLING_COPY && forSale === null && (failed || status === "error"));
+}
+
 // ── The customer portal ───────────────────────────────────────────────
 /** The portal URL is signed and expires — always fetch a fresh one. */
 export async function openPortal(): Promise<void> {

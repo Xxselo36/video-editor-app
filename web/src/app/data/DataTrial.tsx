@@ -9,15 +9,14 @@
 import dynamic from "next/dynamic";
 import { notFound } from "next/navigation";
 import { BarePage } from "@/features/contract/frame";
-import { useBillingLoadFailed, useForSale } from "@/lib/account";
+import { useForSale, useNothingForSale } from "@/lib/account";
 
 const DataText = dynamic(() => import("./DataText").then((m) => m.DataText), { ssr: false });
 
 export function DataTrial() {
   const forSale = useForSale();
-  const failed = useBillingLoadFailed();
+  if (useNothingForSale()) notFound();
   if (forSale) return <DataText />;
-  if (forSale === false || failed) notFound();
   return (
     <BarePage>
       <div aria-busy="true">

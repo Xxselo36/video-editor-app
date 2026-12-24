@@ -3,7 +3,7 @@
  * /app/account/plan: changing the plan, in two steps. First the list of plans,
  * in the app shell; then (/app/account/plan/[plan]) the order page of the
  * change, outside it (./Frame says why). For whom plans are for sale; nobody
- * else finds such a page.
+ * else finds such a page, signed out neither (components/auth/AppGate).
  */
 import { useEffect } from "react";
 import { notFound, useRouter } from "next/navigation";
@@ -18,7 +18,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
-import { refreshMe, useForSale, useMe } from "@/lib/account";
+import { refreshMe, useForSale, useMe, useNothingForSale } from "@/lib/account";
 import { ACCOUNT_PATH } from "@/lib/paths";
 import { blockedBy } from "@/lib/selling/wayToPay";
 import { CantChange } from "./CantChange";
@@ -32,7 +32,7 @@ export function ChangeRoute({ plan: asked }: { plan?: string }) {
   const t = useT();
   const forSale = useForSale();
   const plan = planOf(asked);
-  if (forSale === false) notFound();
+  if (useNothingForSale()) notFound();
   if (forSale === null) return <SaleUnknown />;
   if (plan) return <OrderView key={plan} plan={plan} change crumb={t("app.account.changePlan")} />;
   return (

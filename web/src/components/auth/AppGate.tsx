@@ -1,14 +1,15 @@
 "use client";
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { notFound, usePathname, useRouter } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { useT } from "@/i18n";
-import { useAuthState } from "@/lib/account";
+import { useAuthState, useBillingLoadFailed, useForSale, useNothingForSale } from "@/lib/account";
 import { GONE_KEY, isGone } from "@/lib/accountGone";
 import { deletedPage } from "@/lib/accountGoneMark";
 import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
 import { signInHref } from "@/lib/auth";
+import { PLAN_PATH } from "@/lib/paths";
 
 /** The account was deleted: forget it here, sign out and say so. */
 function leave(): void {
@@ -25,7 +26,8 @@ function leave(): void {
  * /app/* with accounts on: signed-out visitors are sent to sign-in and
  * come back to the exact URL (so /app/edit/… reopens that project).
  * Whose account was deleted, in this tab or in another one, goes to the
- * page that says so instead (lib/accountGone).
+ * page that says so instead (lib/accountGone). And a page for whom plans are
+ * for sale isn't there while nothing is: nobody signs in to be told so.
  * Only mounted when AUTH_ENABLED (see app/app/layout.tsx).
  */
 export function AppGate({ children }: { children: React.ReactNode }) {
@@ -36,6 +38,12 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   // The account was deleted: the server says so, or another tab.
   const [told, setTold] = useState(false);
   const goodbye = told || (needsSignIn && isGone());
+  const selling = usePathname().startsWith(PLAN_PATH);
+  const nothing = useNothingForSale();
+  const forSale = useForSale();
+  const failed = useBillingLoadFailed();
+  const unknown = forSale === null && !failed;
+  const toSignIn = needsSignIn && !goodbye && !(selling && (nothing || unknown));
 
   useEffect(() => {
     const tell = () => setTold(true);
@@ -52,12 +60,13 @@ export function AppGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (goodbye) leave();
-    else if (needsSignIn) router.replace(signInHref(window.location.href));
-  }, [goodbye, needsSignIn, router]);
+    else if (toSignIn) router.replace(signInHref(window.location.href));
+  }, [goodbye, toSignIn, router]);
 
   // Keyed by user: switching accounts must not keep the last user's
   // editor state around.
   if (auth.signedIn) return <Fragment key={auth.userId ?? ""}>{children}</Fragment>;
+  if (needsSignIn && !goodbye && selling && nothing) notFound();
 
   return (
     <main
@@ -78,7 +87,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
             {t("app.errors.tryAgain")}
           </button>
         </>
-      ) : needsSignIn && !goodbye ? (
+      ) : toSignIn ? (
         <>
           <p className="max-w-sm text-sm" style={{ color: "var(--text-body)" }}>
             {t("app.auth.signInToContinue")}

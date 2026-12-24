@@ -240,6 +240,23 @@ test.describe("in the closed beta", BETA, () => {
     await elsewhere.close();
   });
 
+  test("whoever still has an account isn't told that it is deleted: that page leads into the app", async ({ page, stub }) => {
+    await approved(page, stub);
+    const said: string[] = [];
+    page.on("console", (m) => said.push(m.text()));
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.body?.innerText.includes("ist gelöscht")) console.log("it was said");
+      }).observe(document, { childList: true, subtree: true });
+    });
+    for (const path of ["/deleted", "/deleted?plan=1"]) {
+      await visit(page, path);
+      await expect(page).toHaveURL(/\/app(\/new)?$/, { timeout: 30_000 }); // (without projects a phone goes on to the upload)
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 30_000 });
+    }
+    expect(said).not.toContain("it was said"); // (not for a moment either)
+  });
+
   test("the account page leads there; the owner's own account isn't offered", async ({ page, stub }) => {
     await approved(page, stub);
     await visit(page, "/app/account");

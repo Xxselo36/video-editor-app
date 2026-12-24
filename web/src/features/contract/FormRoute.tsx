@@ -5,7 +5,7 @@
  *
  * Both open for anybody, signed in or not, while the server sells; without
  * plans there is no such page, and while only testers can buy nobody else
- * finds one (lib/account useForSale). A sign-in or a GET /me that doesn't come
+ * finds one (lib/account useNothingForSale). A sign-in or a GET /me that doesn't come
  * only leaves the fields empty: once it is late (lib/selling/waysOut) the form
  * is there all the same.
  * Where the build itself says that plans are sold, it is there even when
@@ -27,6 +27,7 @@ import {
   useBillingLoadFailed,
   useForSale,
   useMe,
+  useNothingForSale,
 } from "@/lib/account";
 import { getAuthState } from "@/lib/auth";
 import { deEn, type DeEn } from "@/lib/i18n/deEn";
@@ -58,7 +59,7 @@ function useFormGate(): Gate {
   const late = useLate();
   const [open, setOpen] = useState(false);
 
-  if (forSale === false) notFound();
+  if (useNothingForSale()) notFound();
   const sells = forSale ?? (BILLING_COPY && (failed || late));
   const known = auth.signedIn ? me !== null || status === "error" : auth.loaded || auth.failed;
   // Once there, a form stays: something may be typed in it.
