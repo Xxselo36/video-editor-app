@@ -21,6 +21,7 @@ export const hiDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.planWaits": "आपका प्लान अभी शुरू नहीं हुआ है। तब यह खत्म हो जाएगा और आपके पूरे पैसे वापस मिलेंगे।",
   "app.settings.deleteAccount.cancel": "इसके बजाय इसे कैंसिल करने पर यह {date} तक चलेगा।",
   "app.settings.deleteAccount.cancelOpen": "इसके बजाय इसे कैंसिल करने पर यह चुकाए गए महीने के आखिर तक चलेगा।",
+  "app.settings.deleteAccount.cancelUnpaid": "इसके बजाय इसे कैंसिल करने पर भी यह तुरंत खत्म हो जाएगा। आपका अकाउंट और प्रोजेक्ट बने रहेंगे।",
   "app.settings.deleteAccount.cancelled": "आप इसे पहले ही कैंसिल कर चुके हैं: यह {date} तक चलेगा।",
   "app.settings.deleteAccount.withdraw": "आप {date} तक कॉन्ट्रैक्ट से पीछे भी हट सकते हैं। तब आपको पैसे वापस मिलेंगे।",
   "app.settings.deleteAccount.withdrawOpen": "आप कॉन्ट्रैक्ट से पीछे भी हट सकते हैं। तब आपको पैसे वापस मिलेंगे।",

@@ -21,6 +21,8 @@ export type RunningPlan = {
    *  (`cancelled`); null while a payment is open. */
   ends_at: string | null;
   cancelled: boolean;
+  /** This month isn't paid: cancelled instead, it ends at once as well. */
+  unpaid: boolean;
   /** It can still be withdrawn, until that day (null: the days to do so
    *  haven't begun). */
   withdraw: boolean;
@@ -31,11 +33,14 @@ export type RunningPlan = {
  *  says when it is asked (409 plan_running). */
 export function runningPlan(contract: Contract | null | undefined): RunningPlan | null {
   if (!contract) return null;
-  const days = contract.withdraw.map((it) => it.until);
+  // (Not a change that hasn't begun: it ends with the account, and what was
+  // paid for it goes back.)
+  const days = contract.withdraw.filter((it) => it.order_id !== contract.change?.order_id).map((it) => it.until);
   return {
     started: contract.active_at !== null,
     ends_at: contract.ends_at ?? contract.next_payment_at,
     cancelled: contract.ends_at !== null,
+    unpaid: contract.status === "unpaid",
     withdraw: days.length > 0,
     withdraw_until: days.includes(null) ? null : (days as string[]).sort().at(-1) ?? null,
   };

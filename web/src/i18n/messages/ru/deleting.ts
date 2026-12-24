@@ -21,6 +21,7 @@ export const ruDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.planWaits": "Твой тариф ещё не начался. Он закончится, и вернутся все деньги.",
   "app.settings.deleteAccount.cancel": "Если вместо этого отменить его, до {date} он ещё будет работать.",
   "app.settings.deleteAccount.cancelOpen": "Если вместо этого отменить его, он будет работать до конца оплаченного месяца.",
+  "app.settings.deleteAccount.cancelUnpaid": "Если вместо этого отменить его, он тоже закончится сразу. Аккаунт и проекты останутся.",
   "app.settings.deleteAccount.cancelled": "Он уже отменён, но до {date} ещё работает.",
   "app.settings.deleteAccount.withdraw": "До {date} можно ещё отказаться от договора. Тогда деньги вернутся.",
   "app.settings.deleteAccount.withdrawOpen": "Можно ещё отказаться от договора. Тогда деньги вернутся.",

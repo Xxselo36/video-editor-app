@@ -21,6 +21,7 @@ export const jaDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.planWaits": "プランはまだ始まっていません。プランは終了し、お支払い分は全額返金されます。",
   "app.settings.deleteAccount.cancel": "代わりに解約すると、{date}まで使えます。",
   "app.settings.deleteAccount.cancelOpen": "代わりに解約すると、支払い済みの月の終わりまで使えます。",
+  "app.settings.deleteAccount.cancelUnpaid": "代わりに解約しても、プランはすぐに終了します。アカウントとプロジェクトは残ります。",
   "app.settings.deleteAccount.cancelled": "すでに解約済みで、{date}まで使えます。",
   "app.settings.deleteAccount.withdraw": "{date}までは契約を撤回することもできます。その場合は返金があります。",
   "app.settings.deleteAccount.withdrawOpen": "契約を撤回することもできます。その場合は返金があります。",

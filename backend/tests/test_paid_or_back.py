@@ -69,6 +69,21 @@ def test_paid_and_cancelled_before_we_heard_of_it(lena, told):  # noqa: F811
     lena.settled()
 
 
+def test_a_month_nobody_paid_ends_at_once_either_way(lena):  # noqa: F811
+    """Whoever deletes their account then isn't told that the plan would run
+    on if they cancelled it instead: it wouldn't."""
+    from backend import account_deletion
+    lena.buy()
+    assert account_deletion.running_plan("user_a")["unpaid"] is False
+    month_over(lena, paid=False)
+    plan = account_deletion.running_plan("user_a")
+    assert (plan["unpaid"], plan["ends_at"]) == (True, None)
+    lena.say("cancel")
+    lena.loops(1)
+    assert lena.plan() is None
+    assert account_deletion.running_plan("user_a") is None
+
+
 def test_paid_and_withdrawn_too_late(lena, told):  # noqa: F811
     """The 14 days are over: we look at it. Until then nothing of what is
     paid may get lost."""

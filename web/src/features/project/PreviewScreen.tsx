@@ -85,7 +85,7 @@ import { useMediaReady, useMediaUrl } from "@/lib/api";
 import { fmtLength } from "@/lib/clock";
 import { sentences } from "@/lib/i18n/sentences";
 import { formatPct } from "@/lib/percent";
-import { describeError, jobErrorText } from "@/lib/errors";
+import { describeError, jobErrorText, RENDER_FAILURES } from "@/lib/errors";
 import { isHandheld } from "@/lib/installOffer";
 import { hasPendingSaves } from "@/lib/pendingSaves";
 import { useIsDesktop } from "@/lib/useIsDesktop";
@@ -147,9 +147,6 @@ const OPEN_ID = "preview-open-refine";
 const REFINE_ID = "preview-refine";
 const WHY_ID = "preview-open-why";
 const EXPORTS_ID = "preview-exports";
-// The render failures Exportieren tries again ("your edits are saved");
-// another code says what it is (the rule of the editor's export sheet).
-const RENDER_FAILURES = new Set(["render_failed", "render_unavailable", "render_timeout"]);
 
 /** Another tab's copies (the storage event): read once they stop changing for this long. */
 const STORAGE_CHECK_MS = 250;

@@ -64,7 +64,8 @@ def running_plan(user_id: str) -> dict[str, Any] | None:
     first; None when there is none. {plan, plan_name, started: else all that
     was paid for it goes back (contracts.never_started_tx); ends_at: its last
     moment if it is cancelled instead (or is already), None while a payment
-    is open; cancelled; withdraw: can it still be withdrawn; withdraw_until:
+    is open; cancelled; unpaid: this month isn't paid, and cancelled instead it
+    ends at once as well; withdraw: can it still be withdrawn; withdraw_until:
     that day, None while the 14 days haven't begun}."""
     contract = _running(user_id)
     if contract is None:
@@ -76,6 +77,7 @@ def running_plan(user_id: str) -> dict[str, Any] | None:
             "started": contract["active_at"] is not None,
             "ends_at": view.get("ends_at") or view.get("next_payment_at"),
             "cancelled": contract["ends_at"] is not None,
+            "unpaid": view.get("status") == "unpaid",
             "withdraw": until is not None,
             "withdraw_until": None if until == _OPEN else until}
 

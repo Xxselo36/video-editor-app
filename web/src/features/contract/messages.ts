@@ -118,6 +118,7 @@ export const en = {
   "own.pdf": "Contract as PDF",
   "own.pdfOf": "Contract as PDF, ordered on {date}",
   "own.cancel": "At any time. Your plan runs to the end of the paid month.",
+  "own.cancelUnpaid": "At any time. Your plan then ends at once, because the current month isn't paid.",
   "own.cancelled": "Cancelled. Your plan runs until {date}.",
   // (Paid, and its plan hasn't started: nothing runs yet.)
   "own.cancelWaits": "At any time. After that, nothing more is charged.",
@@ -241,6 +242,7 @@ export const de: ContractMessages = {
   "own.pdf": "Vertragstext als PDF",
   "own.pdfOf": "Vertragstext als PDF, bestellt am {date}",
   "own.cancel": "Jederzeit. Dein Tarif läuft bis zum Ende des bezahlten Monats.",
+  "own.cancelUnpaid": "Jederzeit. Dein Tarif endet dann sofort, denn der laufende Monat ist nicht bezahlt.",
   "own.cancelled": "Gekündigt. Dein Tarif läuft bis {date}.",
   "own.cancelWaits": "Jederzeit. Danach wird nichts mehr abgebucht.",
   "own.cancelledWaits": "Gekündigt. Es wird nichts mehr abgebucht.",

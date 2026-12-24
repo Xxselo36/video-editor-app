@@ -21,6 +21,7 @@ export const trDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.planWaits": "Planın henüz başlamadı. O zaman sona erer ve paranın tamamını geri alırsın.",
   "app.settings.deleteAccount.cancel": "Bunun yerine iptal edersen {date} tarihine kadar sürer.",
   "app.settings.deleteAccount.cancelOpen": "Bunun yerine iptal edersen ödenen ayın sonuna kadar sürer.",
+  "app.settings.deleteAccount.cancelUnpaid": "Bunun yerine iptal edersen o da hemen sona erer. Hesabın ve projelerin kalır.",
   "app.settings.deleteAccount.cancelled": "Zaten iptal ettin: {date} tarihine kadar sürüyor.",
   "app.settings.deleteAccount.withdraw": "{date} tarihine kadar cayma hakkın da var. O zaman para iadesi alırsın.",
   "app.settings.deleteAccount.withdrawOpen": "Cayma hakkın da var. O zaman para iadesi alırsın.",

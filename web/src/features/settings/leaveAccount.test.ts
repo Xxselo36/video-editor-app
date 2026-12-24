@@ -32,7 +32,9 @@ vi.mock("@/lib/uploadResume", () => ({
   },
 }));
 const uploads = { controllers: new Map<string, AbortController>(), retries: new Map<string, unknown>(), cancelled: [] as string[] };
+const unload = { asks: true };
 vi.mock("@/features/upload/uploadState", () => ({
+  unload,
   get controllers() {
     return uploads.controllers;
   },
@@ -149,7 +151,9 @@ describe("what this browser keeps about the account", () => {
     const [running, starting] = [new AbortController(), new AbortController()];
     uploads.controllers.set("upl-1", running).set("upl-starting", starting);
     uploads.retries.set("upl-failed", {});
+    unload.asks = true;
     await leaveAccount();
+    expect(unload.asks).toBe(false); // (whether to leave the page, while they wind down)
     expect(uploads.cancelled).toEqual(["upl-1", "upl-starting", "upl-failed"]);
     expect(starting.signal.aborted).toBe(true);
   });

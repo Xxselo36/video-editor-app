@@ -194,7 +194,11 @@ function OtherWays({ plan }: { plan: RunningPlan }) {
           t("app.settings.deleteAccount.cancelled", { date: end })
         ) : (
           <>
-            {end ? t("app.settings.deleteAccount.cancel", { date: end }) : t("app.settings.deleteAccount.cancelOpen")}
+            {plan.unpaid
+              ? t("app.settings.deleteAccount.cancelUnpaid")
+              : end
+                ? t("app.settings.deleteAccount.cancel", { date: end })
+                : t("app.settings.deleteAccount.cancelOpen")}
             <WayOut href={CANCEL_PATH} lang={page}>
               {WAYS_OUT[page].cancel}
             </WayOut>

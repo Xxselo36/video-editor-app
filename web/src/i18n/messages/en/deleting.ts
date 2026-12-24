@@ -26,6 +26,7 @@ export const enDeleting = {
   "app.settings.deleteAccount.planWaits": "Your plan hasn't started yet. It then ends, and you get all your money back.",
   "app.settings.deleteAccount.cancel": "If you cancel it instead, it runs until {date}.",
   "app.settings.deleteAccount.cancelOpen": "If you cancel it instead, it runs to the end of the paid month.",
+  "app.settings.deleteAccount.cancelUnpaid": "If you cancel it instead, it ends at once, too. Your account and your projects stay.",
   "app.settings.deleteAccount.cancelled": "You have already cancelled it: it runs until {date}.",
   "app.settings.deleteAccount.withdraw": "You can still withdraw until {date}. Then you get money back.",
   "app.settings.deleteAccount.withdrawOpen": "You can still withdraw. Then you get money back.",

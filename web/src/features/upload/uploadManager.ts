@@ -52,6 +52,7 @@ import {
   setAwaitingGo,
   setPaywall,
   setThumbWhenReady,
+  unload,
   type EndHow,
   type Retry,
 } from "./uploadState";
@@ -232,7 +233,7 @@ function onClickCapture(e: Event): void {
   if ((e.target as Element | null)?.closest?.("a[download]")) downloadClickAt = Date.now();
 }
 function onBeforeUnload(e: BeforeUnloadEvent): void {
-  if (!running.size || Date.now() - downloadClickAt < 1000) return;
+  if (!running.size || !unload.asks || Date.now() - downloadClickAt < 1000) return;
   e.preventDefault();
   e.returnValue = "";
 }
@@ -266,6 +267,7 @@ export async function startUpload(
   // the moment it opens.
   const tempId = uploadCard(file, settings, preset, source, thumb, lastUsed);
   running.set(fk, tempId);
+  unload.asks = true;
   guardUnload();
   // Awaiting go until the gate opens (the record says so too: other
   // tabs). A failure keeps the mark; giving the upload up drops it

@@ -44,7 +44,7 @@ import type { MessageKey } from "@/i18n/messages/en";
 import { fmtMinutes } from "@/lib/account";
 import { fmtLength } from "@/lib/clock";
 import { getConfig } from "@/lib/config";
-import { describeError, refusesVideo, unexpectedFailure } from "@/lib/errors";
+import { describeError, refusesVideo, RENDER_FAILURES, unexpectedFailure } from "@/lib/errors";
 import { OPERATOR } from "@/lib/legal";
 import { plural } from "@/lib/i18n/plural";
 import { formatPct } from "@/lib/percent";
@@ -402,7 +402,10 @@ export function ProjectRow({
         return p.state === "processing" && !uploadsHere ? t("app.projects.canClose") : null;
       case "ready":
       case "edited":
-        if (p.renderFailed) return t("app.card.renderFailedNote");
+        if (p.renderFailed)
+          return !p.errorCode || RENDER_FAILURES.has(p.errorCode)
+            ? t("app.card.renderFailedNote")
+            : describeError({ code: p.errorCode, params: p.errorParams }, t, { v2: true });
         return p.state === "edited" ? t("app.projects.badge.edited") : null;
       default:
         return null;

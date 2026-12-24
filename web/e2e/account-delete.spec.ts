@@ -392,6 +392,31 @@ test.describe("while plans are sold", SALE, () => {
     expect(await page.evaluate(() => sessionStorage.getItem("e2e.failed"))).toBeNull();
   });
 
+  test("a month that isn't paid: cancelled instead, the plan ends at once as well, and nothing says otherwise", async ({ page, stub }) => {
+    await signedInCustomer(page, stub, "unpaid");
+    await speak(page, "de");
+    await visit(page, "/app/account");
+    await expect(page.getByTestId("account-contract")).toContainText("Dein Tarif endet dann sofort, denn der laufende Monat ist nicht bezahlt.", { timeout: 30_000 });
+    await settings(page);
+    await row(page).click();
+    const other = plan(page).getByRole("listitem").first();
+    await expect(other).toHaveText("Kündigst du ihn stattdessen, endet er auch sofort. Dein Konto und deine Projekte bleiben.Verträge hier kündigen");
+    await other.getByRole("link").click();
+    await page.getByRole("button", { name: "Jetzt kündigen" }).click();
+    await expect(page.getByRole("main")).toContainText("Dein Vertrag ist beendet. Es wird nichts mehr abgebucht.", { timeout: 30_000 });
+  });
+
+  test("a smaller plan is booked: the last day to withdraw is the running plan's, as the server says it", async ({ page, stub }) => {
+    const user = await signedInCustomer(page, stub, "smaller", { days: 3 });
+    await speak(page, "de");
+    const refused = await stub.api.post("/me/delete", { headers: { "X-Test-User": user.header }, data: { confirm: true } });
+    expect(refused.status()).toBe(409);
+    const { params } = await refused.json();
+    await settings(page);
+    await row(page).click();
+    await expect(plan(page).getByRole("listitem").last()).toContainText(`Widerrufen kannst du noch bis zum ${day(params.withdraw_until)}. Dann bekommst du Geld zurück.`);
+  });
+
   test("a plan the page didn't know of: the server says so, nothing is deleted before the second yes", async ({ page, stub }) => {
     const user = await signedIn(page, { email: testEmail() });
     await speak(page, "de");

@@ -21,6 +21,7 @@ export const itDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.planWaits": "Il tuo piano non è ancora partito. Finisce e ricevi indietro tutti i soldi.",
   "app.settings.deleteAccount.cancel": "Se invece lo disdici, resta attivo fino al {date}.",
   "app.settings.deleteAccount.cancelOpen": "Se invece lo disdici, resta attivo fino alla fine del mese pagato.",
+  "app.settings.deleteAccount.cancelUnpaid": "Se invece lo disdici, finisce subito anche così. Il tuo account e i tuoi progetti restano.",
   "app.settings.deleteAccount.cancelled": "L’hai già disdetto: resta attivo fino al {date}.",
   "app.settings.deleteAccount.withdraw": "Puoi anche recedere fino al {date}. In quel caso ricevi soldi indietro.",
   "app.settings.deleteAccount.withdrawOpen": "Puoi anche recedere. In quel caso ricevi soldi indietro.",

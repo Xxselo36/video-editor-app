@@ -29,7 +29,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT, type TFn } from "@/i18n";
-import { jobErrorText } from "@/lib/errors";
+import { jobErrorText, RENDER_FAILURES } from "@/lib/errors";
 import type { JobStatus } from "@/features/jobs/types";
 import { useWatchWhileHidden } from "@/features/jobs/watchWhileHidden";
 import { markJustExported } from "@/features/project/nav";
@@ -40,7 +40,6 @@ import { exportRefusal, refusedAsStale, refusedForGood } from "@/features/projec
 export type ExportPhase = "closed" | "confirm" | "saving" | "rendering" | "done" | "failed";
 
 const POLL_MS = 1500;
-const RENDER_FAILURES = new Set(["render_failed", "render_unavailable", "render_timeout"]);
 /** Failed at a character no caption font has: the same export fails again. */
 const SAME_AGAIN = "caption_characters";
 /** A message in the UI language of the moment. */

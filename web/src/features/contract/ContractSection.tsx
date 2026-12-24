@@ -66,7 +66,7 @@ export function ContractSection({ me }: { me: Me }) {
                 ? contract.active_at
                   ? say("own.cancelled", { date: endOf(contract, lang) })
                   : say("own.cancelledWaits")
-                : say(contract.active_at ? "own.cancel" : "own.cancelWaits")}
+                : say(!contract.active_at ? "own.cancelWaits" : contract.status === "unpaid" ? "own.cancelUnpaid" : "own.cancel")}
             </p>
           )}
         </div>

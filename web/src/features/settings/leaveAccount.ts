@@ -15,7 +15,7 @@ import { forgetUploadsOf } from "@/lib/uploadResume";
 import { forgetJobs, knownJobIds } from "@/features/jobs/jobsStore";
 import { isUploadId } from "@/features/jobs/projects";
 import { PENDING_KEY, PREFS_KEY } from "@/features/start/captionDefault";
-import { controllers, retries } from "@/features/upload/uploadState";
+import { controllers, retries, unload } from "@/features/upload/uploadState";
 
 let leaving: Promise<void> | null = null;
 let withPlan = false;
@@ -79,6 +79,7 @@ export async function forgetAccount(userId: string | null): Promise<void> {
 }
 
 async function stopUploads(): Promise<void> {
+  unload.asks = false;
   const running = new Set([...controllers.keys(), ...retries.keys()]);
   if (!running.size) return;
   const { cancelUpload } = await import("@/features/upload/uploadControls");

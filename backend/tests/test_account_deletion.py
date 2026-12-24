@@ -136,7 +136,7 @@ def test_a_running_plan_is_asked_about_first(client, go, api, add_contract,
     c = add_contract("user_a", "pro")
     plan = {"plan": "pro", "plan_name": "Pro", "started": True,
             "ends_at": "2027-01-15T09:12:00Z", "cancelled": False,
-            "withdraw": True, "withdraw_until": "2026-12-29"}
+            "unpaid": False, "withdraw": True, "withdraw_until": "2026-12-29"}
     assert refusal(go()) == (409, "plan_running", plan)
     # Only a clear yes ends it.
     assert refusal(go(end_plan="yes")) == (409, "plan_running", plan)

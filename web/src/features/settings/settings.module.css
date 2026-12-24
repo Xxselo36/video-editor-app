@@ -339,11 +339,12 @@ button.row:disabled .name {
 
 /* The dialog's text (./DeleteAccount) scrolls while the buttons below it
    stay: a hairline above them for as long as there is more of it. The cover
-   moves with the text and lies over the line at its end. */
+   moves with the text and lies over the line at its end: with room on both
+   sides of it, for a box may end between two pixels (an Android phone's). */
 .more {
   background:
-    linear-gradient(var(--surface-1), var(--surface-1)) bottom / 100% 2px no-repeat local,
-    linear-gradient(var(--border-hover), var(--border-hover)) bottom / 100% 1px no-repeat scroll;
+    linear-gradient(var(--surface-1), var(--surface-1)) bottom / 100% 6px no-repeat local,
+    linear-gradient(var(--border-hover), var(--border-hover)) bottom 2px left 0 / 100% 1px no-repeat scroll;
 }
 
 .note {

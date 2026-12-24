@@ -21,6 +21,7 @@ export const koDeleting: Partial<Record<DeletingKey, string>> = {
   "app.settings.deleteAccount.planWaits": "요금제가 아직 시작되지 않았어요. 요금제는 끝나고, 낸 돈은 모두 돌려받아요.",
   "app.settings.deleteAccount.cancel": "대신 해지하면 {date}까지 쓸 수 있어요.",
   "app.settings.deleteAccount.cancelOpen": "대신 해지하면 결제한 달이 끝날 때까지 쓸 수 있어요.",
+  "app.settings.deleteAccount.cancelUnpaid": "대신 해지해도 요금제는 바로 끝나요. 계정과 프로젝트는 그대로 남아요.",
   "app.settings.deleteAccount.cancelled": "이미 해지했어요. {date}까지 쓸 수 있어요.",
   "app.settings.deleteAccount.withdraw": "{date}까지는 계약을 철회할 수도 있어요. 그러면 돈을 돌려받아요.",
   "app.settings.deleteAccount.withdrawOpen": "계약을 철회할 수도 있어요. 그러면 돈을 돌려받아요.",

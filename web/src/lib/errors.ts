@@ -274,6 +274,10 @@ export function cardErrorText(card: CardFailure, t: TFn): string {
   return describeError({ ...legacy, refunded: legacy.refunded ?? card.refunded }, t);
 }
 
+/** The failures of an export that trying again may mend ("your edits are
+ *  saved"); any other says itself what it is. */
+export const RENDER_FAILURES: ReadonlySet<string> = new Set(["render_failed", "render_unavailable", "render_timeout"]);
+
 /** A job card's note, translated: a cancel that came too late (the job
  *  was made already), else the render-failed note (`noteCode`
  *  "render_failed", or its English sentence). */

@@ -14,7 +14,7 @@
  */
 import type { Page } from "@playwright/test";
 import { expect, test, type Stub } from "./support/fixtures";
-import { chooseFile, openWithStorage } from "./support/app";
+import { chooseFile, JOBS, openWithStorage } from "./support/app";
 import { fixWord, openRefine, openVorschau, TOUR_DONE, vorschau } from "./support/vorschau";
 
 const TAG = { tag: ["@editor-v2", "@safari"] };
@@ -148,6 +148,11 @@ test("an export that stopped at a character says which, and doesn't offer the sa
   // The project's own page says it, too.
   await page.goto(`/app/p/${job.id}`);
   await expect(vorschau(page).getByTestId("preview-failed")).toContainText(iso([...HEBREW].join(" ")), { timeout: 30_000 });
+  // So does its row in the list, which doesn't say to try again either.
+  await openWithStorage(page, "/app", { ...V2, [JOBS]: [{ jobId: job.id, filename: "wort.mp4", timestamp: Date.now() }] });
+  const listed = page.locator("#main").getByText(`Our captions can't show “${iso([...HEBREW].join(" "))}”. Change the word or hide it.`);
+  await expect(listed).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("#main")).not.toContainText("Try again");
 });
 
 test("a video in Thai: no captions, said in the editor and on its page, and it exports", TAG, async ({ page, stub }) => {
