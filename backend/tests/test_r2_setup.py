@@ -413,11 +413,13 @@ def test_r2_setup_workflow_shape():
     assert wf["concurrency"]["group"] == "r2-setup"
     (job,) = wf["jobs"].values()
     assert 0 < job["timeout-minutes"] <= 30
-    # boto3 / botocore pinned like backend/requirements.txt.
-    req = (REPO / "backend" / "requirements.txt").read_text()
+    # boto3 / botocore in the server's version, from the checked-out lock.
     install = next(s for s in job["steps"] if s.get("id") == "install")
-    for pin in re.findall(r"^(boto(?:3|core)[^\s#]*)", req, flags=re.M):
-        assert f'"{pin}"' in install["run"]
+    assert install["run"].endswith(
+        "-c backend/requirements.lock boto3 botocore modal")
+    checkout = next(s for s in job["steps"]
+                    if s.get("uses", "").startswith("actions/checkout@"))
+    assert "backend" in checkout["with"]["sparse-checkout"].split()
 
 
 def test_r2_setup_workflow_keeps_secrets_out_of_scripts():

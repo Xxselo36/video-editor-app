@@ -57,7 +57,7 @@ jobs:
       - uses: actions/setup-python@v5
         if: steps.creds.outputs.ok == 'true'
         with:
-          python-version: '3.12'
+          python-version: '3.13'   # backend/requirements.lock's
 
       - name: Diagnose
         if: steps.creds.outputs.ok == 'true' && inputs.diagnose
@@ -79,9 +79,10 @@ jobs:
         run: |
           # botocore: what render_r2 answers but a missing mezz (a 403;
           # a render_r2 deployed before fetch_render_source answers the
-          # 404 too) is botocore's (see ops-watch.yml). modal 1.4 is the
-          # first client whose `app logs` takes --since, -n and --source.
-          pip install -q "modal>=1.4,<2" "botocore>=1.43,<1.44"
+          # 404 too) is botocore's (see ops-watch.yml). `modal app logs`
+          # takes --since, -n and --source from modal 1.4 on.
+          pip install -q --require-hashes --only-binary :all: \
+            -c backend/requirements.lock modal botocore
           modal app list 2>&1 | head -20
           modal container list 2>&1 | head -20
           app_logs() {  # $1: app | system, $2: lines kept; then options
@@ -116,7 +117,8 @@ jobs:
         # deploy render_burn_concat alone and say so. The backend falls
         # back to render_burn_concat while render_r2 is missing.
         run: |
-          pip install "modal>=1.0,<2"
+          pip install --require-hashes --only-binary :all: \
+            -c backend/requirements.lock modal
           # A failed listing is not "no secret": deploying without
           # render_r2 would take it down while the API may use it.
           if ! secrets=$(modal secret list --json); then

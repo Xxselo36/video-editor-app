@@ -29,7 +29,7 @@ Einrichten (einmalig, ca. 10 Min, UptimeRobot):
 An UptimeRobot gehen nur diese drei öffentlichen URLs, keine
 Nutzerdaten.
 
-**Zweite Linie: drei GitHub-Actions-Workflows.** Sie kosten praktisch
+**Zweite Linie: vier GitHub-Actions-Workflows.** Sie kosten praktisch
 nichts (GitHub Actions ist für öffentliche Repos gratis) und prüfen, was
 der externe Monitor nicht sieht (kann Modal noch rendern?). Wenn etwas
 kaputt ist, **schlägt der Workflow fehl und GitHub schickt dir eine
@@ -52,8 +52,9 @@ eines Schritts im Klartext ins Log, maskiert werden nur Secrets.
 | **Ops watch** → Job *Spend in the last 24 h* (`.github/scripts/cost_guard.py`) | wie *Modal can render* | Verarbeitungskosten der letzten 24 h laut `/admin/costs` | Summe > `CLEO_SPEND_ALERT_USD_PER_DAY` von Railway (Standard **10 USD**; ein Repo-Secret `COST_ALERT_USD_PER_DAY` geht vor), oder der Check kann nicht laufen |
 | **Ops watch** → Job *What the server reports* | wie *Modal can render* | `GET https://api.cleocuts.com/status` | die Antwort nennt Codes (was tun: „/status-Codes“ unten) oder kommt nicht. Zweite Linie zum Keyword-Monitor oben |
 | **Deploy Modal render**, *diagnose* angehakt (`.github/workflows/modal-deploy.yml`) | nur manuell | App-Status, Fehlerzeilen aus den Modal-Logs (Job-IDs darin als `<id>` maskiert), dann derselbe Probe wie oben | Probe schlägt fehl |
+| **Package watch** (`.github/workflows/package-watch.yml`, `.github/scripts/known_holes.py`) | einmal pro Woche (Montag früh) | ob ein Paket, das wir ausliefern (Server, Modal, Website), eine bekannte Sicherheitslücke hat | eine Lücke noch nicht in `.github/known-holes.toml` erklärt ist, oder eine der beiden Datenbanken (OSV, npm) nicht antwortet |
 
-Alle drei kannst du jederzeit von Hand starten: **Actions → Workflow
+Alle vier kannst du jederzeit von Hand starten: **Actions → Workflow
 wählen → Run workflow**.
 
 ## Wie funktionieren die Checks?
@@ -144,7 +145,7 @@ Damit die Mails sicher **bei dir** landen:
 
 1. **Actions → Uptime → „···“ (oben rechts) → Disable workflow**, dann
    **Enable workflow**. Ab jetzt bist du der Empfänger.
-2. Dasselbe für **Actions → Ops watch**.
+2. Dasselbe für **Actions → Ops watch** und **Actions → Package watch**.
 3. **GitHub → Settings → Notifications** (github.com/settings/notifications)
    → Abschnitt **System → Actions**: „Email“ einschalten und
    **„Only notify for failed workflows“** anhaken. Optional „GitHub
@@ -396,6 +397,16 @@ Der Text der Annotation sagt, was fehlt:
   gestört; sonst den aktuellen Stand deployen.
 - **not configured / misconfigured**: Secret `CLEO_ADMIN_TOKEN` fehlt,
   oder das Secret `COST_ALERT_USD_PER_DAY` ist keine positive Zahl.
+
+### Known hole in a package
+
+Ein Paket, das wir ausliefern, hat eine bekannte Lücke, die noch niemand
+angesehen hat. Name und Nummer stehen in der Meldung, die Beschreibung
+unter `https://osv.dev/<Nummer>`. Am einfachsten gibst du die Meldung
+Claude. Betrifft uns die Lücke: Paket anheben („Pakete anheben“ unten) und
+ausliefern. Betrifft sie uns nicht: mit Grund in
+`.github/known-holes.toml` eintragen. **Package watch could not run**: nur
+eine Störung, den Run wiederholen.
 
 ## Uploads abgelehnt? ("Ops inspect")
 
@@ -990,6 +1001,25 @@ Dahinter stehen Aufrufe, Fehler, Dauer und Kosten. Ein Modell wird nur
 gewechselt, wenn es bei `commands` und `cleanup` mindestens so viel
 findet wie das heutige und nicht mehr Schaden macht. Ein Lauf kostet
 etwa 1 $ bei Anthropic, bei `max_usd` hört er auf.
+
+## Pakete anheben
+
+Server, Modal und Tests installieren genau die Versionen aus
+`backend/requirements.lock`, mit Prüfsumme. Von selbst wird nichts mehr
+neuer. Was wir brauchen, steht weiter in `backend/requirements.txt`.
+
+1. Ein Befehl: `scripts/lock-packages.sh pillow` hebt dieses Paket an,
+   `scripts/lock-packages.sh --all` alle (nur auf Versionen, die seit
+   einer Woche draußen sind). Steht eine Version in `requirements.txt`
+   fest (`==`), dort ändern und den Befehl ohne Namen starten.
+2. Ein Testlauf: Pull Request öffnen, der Workflow **Backend** testet mit
+   den neuen Versionen. Ist er grün, mergen: Railway und Modal bauen neu.
+
+`--all` etwa alle drei Monate, sonst nur, wenn **Package watch** etwas
+meldet. Mit `--all` auch Node anheben, das die Untertitel zeichnet
+(`NODE_VERSION` und `NODE_SHA256` in `backend/modal_render.py`): das prüft
+**Package watch** nicht. Für die Website: Version in `web/package.json`
+ändern, in `web/` `npm install`, der Workflow **Web** testet.
 
 ## Was kosten die Checks?
 

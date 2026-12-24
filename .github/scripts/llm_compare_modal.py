@@ -11,12 +11,17 @@ from __future__ import annotations
 import modal
 
 SCRIPTS = "/app/.github/scripts"
+LOCK = "/opt/cleo-requirements.lock"
 
 app = modal.App("cleocuts-llm-compare")
 image = (
     modal.Image.debian_slim(python_version="3.13")
-    # the same version as the analysis (backend/modal_render.py)
-    .pip_install("anthropic==0.111.0")
+    # the same version as the analysis, installed the same way
+    # (backend/modal_render.py)
+    .add_local_file("backend/requirements.lock", LOCK, copy=True)
+    .pip_install("pip==26.3.1")
+    .pip_install("anthropic", extra_options="--require-hashes "
+                 f"--only-binary :all: -c {LOCK}")
     .add_local_dir("src", remote_path="/app/src", ignore=["**/__pycache__"])
     .add_local_dir("backend", remote_path="/app/backend",
                    ignore=["captions/**", "**/__pycache__", "tests/**"])

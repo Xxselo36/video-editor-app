@@ -188,12 +188,13 @@ def test_long_recordings_go_out_in_parts_or_at_once(compare):
 
 
 def test_the_modal_run_has_all_it_needs(compare):
-    """The image holds the versions of the analysis and the two files."""
+    """The image holds the version of the analysis (both take it from the
+    server's lock: test_packages.py) and the two files."""
     wrapper = (SCRIPTS / "llm_compare_modal.py").read_text()
     render = (SCRIPTS.parents[1] / "backend" / "modal_render.py").read_text()
-    pin = next(line.strip(' ",') for line in render.splitlines()
-               if '"anthropic==' in line)
-    assert f'"{pin}"' in wrapper
+    for image in (wrapper, render):
+        assert '"backend/requirements.lock", LOCK' in image
+        assert '"anthropic",' in image
     assert 'from_name("cleocuts-ai")' in wrapper and "from_name(\"cleocuts-ai\")" in render
     for name in ("llm_compare.py", "llm_compare_texts.py"):
         assert name in wrapper and (SCRIPTS / name).exists()

@@ -1,0 +1,54 @@
+# Security advisories on packages that we ship which we have looked at, and
+# why they don't concern us. Package watch (.github/scripts/known_holes.py,
+# once a week) reports every other one.
+#
+#   unused   what our code must not hold for the reason to be right (a
+#            regular expression): once it does, the advisory counts as new
+#   until    for what waits for an update: after that day it counts as new
+#
+# When the package has been raised past an advisory, the run says that its
+# id can go from here.
+
+# ── backend/requirements.lock ──
+
+[[looked_at]]
+package = "pillow"
+ids = ["GHSA-rr9w-vmjp-9cg9"]
+why = "In ImageMath, which we don't use."
+unused = "ImageMath"
+on = 2026-12-24
+
+# ── web/ ──
+
+[[looked_at]]
+package = "next"
+ids = ["GHSA-p293-qw3h-jr36"]
+why = "Servers on Windows only."
+on = 2026-12-24
+
+[[looked_at]]
+package = "next"
+ids = ["GHSA-2xp9-vwfh-vxw4", "GHSA-2464-fhr4-w9xw", "GHSA-cjq9-62q9-8jv4"]
+why = "In Next's own image service. On Vercel that is Vercel's, and we let it fetch from no other host."
+unused = "remotePatterns"
+on = 2026-12-24
+
+[[looked_at]]
+package = "next"
+ids = ["GHSA-vcvr-r3jv-pc5j"]
+why = "In next/og. It draws our share images: fixed texts, once, at build time (web/src/lib/shareImage.tsx)."
+on = 2026-12-24
+
+[[looked_at]]
+package = "next"
+ids = ["GHSA-673q-mjm6-r5xr"]
+why = "In 'use cache', which we don't use."
+unused = "['\"]use cache"
+on = 2026-12-24
+
+[[looked_at]]
+package = "next"
+ids = ["GHSA-p3m5-59mp-jv5r"]
+why = "Gone with the step to Next.js 16.4 or newer."
+on = 2026-12-24
+until = 2027-01-31
