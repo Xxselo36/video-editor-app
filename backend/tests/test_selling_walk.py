@@ -8,7 +8,9 @@ works again for a while; then the books have to be right:
   Stripe belongs to a contract that grants its plan, and what was paid for
   a plan that never started, or after the end, is back;
 - of a contract that is over nothing can be paid any more;
-- nothing hangs: no order, declaration, refund or mail waits for ever.
+- nothing hangs: no order, declaration, refund or mail waits for ever;
+- when she deletes her account on the way, all of that holds as well, and
+  nobody makes it anew.
 
 CLEO_WALKS=2000 walks more of them, CLEO_WALKS_FROM=2000 others.
 """
@@ -41,6 +43,7 @@ class Walk(Customer):
         super().__init__(client, shop, clock, bearer, "in_order")
         self.rng, self.log = random.Random(seed), []
         self.card_works = 0.7       # how often a new month can be charged
+        self.gone = False           # her account, by her own hand
 
     def try_(self, method, path, body=None):
         r = self.client.request(method, path, headers=self._bearer(),
@@ -163,8 +166,10 @@ class Walk(Customer):
 
     def do_trouble(self):
         what = self.rng.choice(("stripe", "mail", "refused", "void", "lose",
-                                "fail", "fine", "fine"))
+                                "fail", "back", "fine", "fine"))
         self.log.append(f"trouble: {what}")
+        if self.mail.sent:          # does her last mail arrive?
+            self.mail.became("bounced" if what == "back" else "delivered")
         self.stripe.down = what == "stripe"
         self.mail.down = what == "mail"
         self.mail.refuse = ((422, "validation_error") if what == "refused"
@@ -205,8 +210,25 @@ class Walk(Customer):
             self.stripe.renew(next(iter(self.stripe.subs)), paid=False)
             self.hear()
 
+    def leave(self):
+        """She deletes her account, plan and all: nothing has begun while
+        Stripe is out, so she tries again."""
+        for _ in range(4):
+            if self.try_("POST", "/me/delete",
+                         {"confirm": True, "end_plan": True}):
+                break
+            self.stripe.down = False
+            self.stripe._fail.clear()
+        self.gone = True
+
+    # What goes on without her: Stripe's pages in another tab, the owner.
+    _WITHOUT_HER = ("do_pay", "do_approve", "do_old_link", "do_owner",
+                    "do_time", "do_trouble")
+
     def go(self, steps=16):
-        ways = [getattr(self, n) for n in dir(self) if n.startswith("do_")]
+        ways = [getattr(self, n) for n in (
+            self._WITHOUT_HER if self.gone else dir(self))
+            if n.startswith("do_")]
         weights = [{"do_pay": 4, "do_time": 3, "do_order": 3,
                     "do_change": 3, "do_old_link": 3}.get(w.__name__, 1)
                    for w in ways]
@@ -228,7 +250,8 @@ class Walk(Customer):
         for _ in range(12):
             self.clock.forward(3700)
             self.months()
-            self.client.get("/me", headers=self._bearer())
+            if not self.gone:       # (her sign-in is, too)
+                self.client.get("/me", headers=self._bearer())
             contract_loop.run_once()
             self.stripe.events.clear()
             # What was given up (a mail after two days) is on the owner's
@@ -294,14 +317,16 @@ def check(walk):
     assert not waiting
     keys = [m.key for m in walk.mail.sent]
     assert len(keys) == len(set(keys))
-    texts = [d for d in walk.mail.sent
-             if re.match("Dein CleoCuts-Vertrag", d.subject)]
+    # (One that came back and was sent again has a third part in its key.)
+    texts = [d for d in walk.mail.sent if d.key.count("-") == 1
+             and re.match("Dein CleoCuts-Vertrag", d.subject)]
     assert len(texts) <= len([o for o in orders if o["kind"] == "new"])
 
 
 @pytest.mark.parametrize("seed", range(FROM, FROM + WALKS))
+@pytest.mark.parametrize("leaves", [False, True], ids=["stays", "leaves"])
 def test_walk(client, shop, clock, bearer, fake_clerk, monkeypatch, capsys,
-              seed):
+              seed, leaves):
     clock.set(at(15))
     fake_clerk.set("user_a", MAIL)
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", "a" * 40)
@@ -309,9 +334,22 @@ def test_walk(client, shop, clock, bearer, fake_clerk, monkeypatch, capsys,
     walk = Walk(client, shop, clock, bearer, seed)
     try:
         walk.begin(seed % 4)
-        walk.go()
+        if leaves:
+            walk.go(walk.rng.randrange(10))
+            walk.leave()
+            walk.go(6)
+        else:
+            walk.go()
         walk.heal()
         check(walk)
+        if leaves:
+            assert accounts.get_user("user_a") is None
+            assert contracts.contract_of("user_a") is None
+            assert all(sub["status"] == "canceled"
+                       for sub in shop.stripe.subs.values())
+            assert not accounts._read("SELECT 1 FROM meta WHERE key LIKE ? "
+                                      "AND value NOT LIKE ?",
+                                      ("gone:%", '%"done_at"%'))
         # What one part keeps from stopping the others is a mistake of ours
         # all the same, unless it was Stripe's.
         said = capsys.readouterr().out
