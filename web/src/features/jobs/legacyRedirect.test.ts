@@ -1,5 +1,5 @@
 // /app?job=<id> (the editor's URL before UX5) → /app/edit/<id>, keeping
-// the v2 editor's per-browser switch (?editor=v1|v2, editor/v2/flag).
+// the switch between the editors (?editor=v1|v2, editor/v2/flag).
 import { describe, expect, it } from "vitest";
 import { legacyJobRedirect } from "./DashboardPage";
 

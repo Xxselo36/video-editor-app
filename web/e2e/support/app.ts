@@ -134,6 +134,43 @@ export async function chooseFile(page: Page, file: PickedFile | string) {
   await chooser.setFiles(file);
 }
 
+/** An interrupted upload's resume record (lib/uploadResume), as a reload
+ *  leaves it: offered on New video after the next load. `source`: the picker
+ *  its video came from; `owner`: the account that uploaded it. */
+export async function seedResume(page: Page, name: string, { source = "picker", owner }: { source?: "picker" | "any"; owner?: string } = {}) {
+  const storage_key = `uploads/${owner ? `${owner}/` : ""}x.mov`;
+  await page.evaluate(
+    (upload) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("cleocuts-uploads", 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains("uploads")) req.result.createObjectStore("uploads", { keyPath: "fp" });
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const tx = req.result.transaction("uploads", "readwrite");
+          const now = Date.now();
+          tx.objectStore("uploads").put({
+            v: 2,
+            fp: "m1:60000000:ab12",
+            size: 60_000_000,
+            ticket: "t",
+            part_size: 16 * 1024 * 1024,
+            parts_total: 4,
+            done: [1, 2],
+            created_at: now - 600_000,
+            updated_at: now - 600_000,
+            expires_at: now + 86_400_000,
+            ...upload,
+          });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { name, source, storage_key },
+  );
+}
+
 /** "Let's go" on "Choose captions": the job starts once the bytes are up
  *  (the screen then goes on to Projects by itself). */
 export async function startGo(page: Page) {

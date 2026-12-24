@@ -134,6 +134,13 @@ test.describe("server HTML", () => {
       expect(headers["content-security-policy-report-only"], path).toBeUndefined();
     }
   });
+
+  test("pictures are sent as they are: there is no service that makes others of them", async ({ request }) => {
+    const picture = "/landing/video/tile-cafe.webp";
+    expect((await request.get(picture)).headers()["content-type"]).toBe("image/webp");
+    const res = await request.get("/_next/image", { params: { url: picture, w: 640, q: 75 } });
+    expect(res.status()).toBe(404);
+  });
 });
 
 test.describe("proxy: / → /de", () => {

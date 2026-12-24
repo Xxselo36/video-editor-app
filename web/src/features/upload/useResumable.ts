@@ -1,5 +1,5 @@
 /**
- * The interrupted uploads of this browser (lib/uploadResume) for the v2
+ * The visitor's interrupted uploads (lib/uploadResume) for the v2
  * screens: the start screen's "continue" card and the Projects tile of a
  * stopped upload. One read shared by every component, re-read whenever a
  * record changes and when the page comes back (another tab may have

@@ -30,6 +30,7 @@ import {
   LIBRARY,
   openWithStorage,
   readStorage,
+  seedResume,
   startGo,
   storedJobs,
   TIP_SEEN,
@@ -58,43 +59,6 @@ async function holdUpload(page: Page): Promise<() => void> {
 }
 
 const screen = (page: Page) => page.getByTestId("start-screen");
-
-/** An interrupted upload's resume record (lib/uploadResume), as a reload
- *  leaves it: offered on New video after the next load. */
-async function seedResume(page: Page, name: string, source: "picker" | "any" = "picker") {
-  await page.evaluate(
-    ({ name, source }) =>
-      new Promise<void>((resolve, reject) => {
-        const req = indexedDB.open("cleocuts-uploads", 1);
-        req.onupgradeneeded = () => {
-          if (!req.result.objectStoreNames.contains("uploads")) req.result.createObjectStore("uploads", { keyPath: "fp" });
-        };
-        req.onerror = () => reject(req.error);
-        req.onsuccess = () => {
-          const tx = req.result.transaction("uploads", "readwrite");
-          const now = Date.now();
-          tx.objectStore("uploads").put({
-            v: 2,
-            fp: "m1:60000000:ab12",
-            name,
-            size: 60_000_000,
-            ticket: "t",
-            storage_key: "uploads/x.mov",
-            part_size: 16 * 1024 * 1024,
-            parts_total: 4,
-            done: [1, 2],
-            created_at: now - 600_000,
-            updated_at: now - 600_000,
-            expires_at: now + 86_400_000,
-            source,
-          });
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        };
-      }),
-    { name, source },
-  );
-}
 
 test("the defaults are preselected; Let’s go creates the job with them @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
@@ -1751,7 +1715,7 @@ test.describe("on an iPhone", () => {
   test("an interrupted upload picked with Pick anyway resumes with that chooser after a reload @editor-v2", async ({ page }) => {
     await openWithStorage(page, "/app/new");
     // Its resume record, as the reload left it.
-    await seedResume(page, "IMG_0046.MOV", "any");
+    await seedResume(page, "IMG_0046.MOV", { source: "any" });
     // The page's own loads done first: Playwright's Linux WebKit sometimes
     // fails a reload that cuts off a burst of them ("WebKit encountered an
     // internal error"), and logs each fetch it cuts off as a page error.
