@@ -184,6 +184,12 @@ const SYMBOL = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicato
 // Indic text).
 const EMOJI_GLUE = /[‍︎️\u{E0100}-\u{E01EF}\u{1F3FB}-\u{1F3FF}]/u;
 
+// Control characters but the white space among them, and what stands at
+// U+0091 to U+0097 in the character set of old Windows files (windows-1252):
+// text pasted from one brings them along, and nobody sees them.
+const CONTROL = /[^\P{Cc}\s]/gu;
+const WINDOWS = "‘’“”•–—";
+
 /**
  * The spoken word's face of a "font" highlight, if it differs from the
  * style's own face: the second font ensureFonts loads and stripUndrawable
@@ -227,7 +233,7 @@ export function setScript(text: string, fontId: string, lang?: string, alsoFontI
 }
 
 /**
- * `text` without the symbols no face of the caption's chain can draw
+ * `written` without the symbols no face of the caption's chain can draw
  * (emoji, pictographs, dingbats, private use …) and the joiners and
  * variation selectors around them. The editor preview and the render
  * worker (UT4) both lay out and draw only what this returns, so neither
@@ -236,15 +242,18 @@ export function setScript(text: string, fontId: string, lang?: string, alsoFontI
  * any script are never stripped: one that even the last resort lacks is
  * reported by ensureFonts as `missing`. `alsoFontId` (a
  * "font" highlight's spoken face, highlightFontId): a symbol stays only
- * if that chain draws it too, as any word may be spoken.
+ * if that chain draws it too, as any word may be spoken. Control characters
+ * become the quote, dash or bullet they were meant as (WINDOWS), or go; not
+ * counted in `removed`, for nobody misses them.
  */
 export function stripUndrawable(
-  text: string,
+  written: string,
   fontId: string,
   lang?: string,
   alsoFontId?: string,
   fallbacks?: FontFallbacks,
 ): { text: string; removed: number } {
+  const text = written.replace(CONTROL, (ch) => WINDOWS.charAt(ch.charCodeAt(0) - 0x91));
   if (!SYMBOL.test(text) && !EMOJI_GLUE.test(text)) return { text, removed: 0 };
   const chars = [...text];
   const script = wordScript(text, scriptOfLang(lang));
