@@ -447,13 +447,14 @@ _looks = threading.BoundedSemaphore(LOOKS_AT_ONCE)
 
 
 @contextmanager
-def in_a_hurry() -> Iterator[None]:
-    """A page waits for this: all that is asked in here, of Stripe and of the
-    mail service (mailer.deliver), has _REFRESH_TIMEOUT_S together, however
-    many calls it is. What there is no time for counts as not answered, or
-    stays in the outbox: the minute loop goes on with it."""
-    before = _enough.set(min(_enough.get(),
-                             time.monotonic() + _REFRESH_TIMEOUT_S))
+def in_a_hurry(since: float | None = None) -> Iterator[None]:
+    """A page waits for this, from `since` on (monotonic; None: now): all
+    that is asked in here, of Stripe and of the mail service
+    (mailer.deliver), has _REFRESH_TIMEOUT_S together, however many calls it
+    is. What there is no time for counts as not answered, or stays in the
+    outbox: the minute loop goes on with it."""
+    since = time.monotonic() if since is None else since
+    before = _enough.set(min(_enough.get(), since + _REFRESH_TIMEOUT_S))
     try:
         yield
     finally:
@@ -462,11 +463,13 @@ def in_a_hurry() -> Iterator[None]:
 
 @contextmanager
 def a_look() -> Iterator[bool]:
-    """Around what a page asks of Stripe, in a hurry: may it? False when
-    LOOKS_AT_ONCE others are at it: then it says what our own copy says, at
-    once. Else a crowd that comes back from paying would, while Stripe is
-    slow, keep even those waiting who have ordered nothing."""
-    if not _looks.acquire(blocking=False):
+    """Around what a page asks of Stripe, in a hurry: may it? False when it
+    has no time left, or LOOKS_AT_ONCE others are at it: then it says what
+    our own copy says, at once. Else a crowd that comes back from paying
+    would, while Stripe is slow, keep even those waiting who have ordered
+    nothing."""
+    if (not patience(_REFRESH_TIMEOUT_S)
+            or not _looks.acquire(blocking=False)):
         yield False
         return
     try:
