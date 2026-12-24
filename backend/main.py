@@ -2190,6 +2190,12 @@ def _hourly() -> None:
     except Exception as e:
         # The events' retention (EVENTS_KEEP_DAYS): an ERROR as the others.
         _log_error(f"[events] pruning failed: {e}")
+    try:
+        if auth.auth_enabled():
+            accounts.drop_left()
+    except Exception as e:
+        _log_error("[accounts] what deleted accounts left couldn't be "
+                   f"cleared: {type(e).__name__}")
 
 
 def _settle_lost_jobs() -> None:

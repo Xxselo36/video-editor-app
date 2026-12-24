@@ -26,7 +26,10 @@ account went.
 
 What stays: orders, contracts, declarations, refunds, mails and documents,
 which prove the contract and are the tax office's, and the subscription's
-row, by which later events of Stripe's are recognised. The log names nobody.
+row, by which later events of Stripe's are recognised. And what its videos
+cost, without its id; an entry of the beta list that another account uses, too,
+goes on counting that and its minutes (accounts.delete_user). The log names
+nobody.
 """
 from __future__ import annotations
 
@@ -348,11 +351,11 @@ class _Steps:
         gone_accounts.note(self.user_id, signed_out=True)
 
     def off_the_beta_list(self) -> None:
-        """The rows this account signed in with, and the one of its address
-        unless another account uses it (two spellings of one Gmail mailbox),
-        or nobody has confirmed it: then it can be somebody else's, whose
-        approval it is. Deleted, not only marked as removed: they hold the
-        address. Once the account is gone only what still names it: the
+        """The rows this account was the last to sign in with, and the one of
+        its address unless another account uses it (two spellings of one Gmail
+        mailbox), or nobody has confirmed it: then it can be somebody else's,
+        whose approval it is. Deleted, not only marked as removed: they hold
+        the address. Once the account is gone only what still names it: the
         owner may have let the address in again, for another account."""
         key = identity.cached(self.user_id).email_norm
         rows = [b["email_norm"] for b in accounts.beta_list()

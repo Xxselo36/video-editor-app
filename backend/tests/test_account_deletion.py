@@ -9,12 +9,13 @@ import logging
 import threading
 import time
 import urllib.error
+from types import SimpleNamespace
 
 import pytest
 
 from backend import (account_deletion, accounts, billing, contract_loop,
-                     contracts, gone_accounts, identity, main as M, mailer,
-                     orders, plan_change, prefs, storage)
+                     contracts, gone_accounts, guard, identity, main as M,
+                     mailer, orders, plan_change, prefs, storage)
 from backend.auth import User, media_token, upload_prefix
 from backend.jobs import store
 from conftest import _reset_phase2_modules, add_sub, clerk_error
@@ -434,7 +435,8 @@ class Process:
                 (accounts, "_tx"), (billing, "_send"), (identity, "_send"),
                 (mailer, "_send"), (storage, "mpu_abort"),
                 (storage, "delete_prefix"), (storage, "delete"),
-                (store, "delete"), (store, "gc_add"), (store, "gc_done")):
+                (store, "delete"), (store, "gc_add"), (store, "gc_done"),
+                (store, "spend_move")):
             monkeypatch.setattr(where, name, self._watched(where, name))
 
     def _watched(self, where, name):
@@ -552,7 +554,8 @@ def test_the_process_ends_after_any_step(client, shop, api, r2, clock,
     assert set(ended_at) == {
         "accounts._tx", "billing._send", "identity._send", "mailer._send",
         "storage.mpu_abort", "storage.delete_prefix", "storage.delete",
-        "store.delete", "store.gc_add", "store.gc_done", ""}
+        "store.delete", "store.gc_add", "store.gc_done",
+        "store.spend_move", ""}
     assert len(ended_at) > 20
 
 
@@ -1056,6 +1059,233 @@ def test_an_address_nobody_confirmed_takes_no_approval_along(
     fake_clerk.set("user_mia", "mia@example.com")
     assert client.get("/me", headers=bearer("user_mia")).json()["access"][
         "can_process"] is True
+
+
+# ── an entry of the list that another account uses, too ─────────────
+
+
+@pytest.fixture(params=["another spelling", "the address moved on"])
+def shared(request, client, auth_on, gate, guard, beta_add, fake_clerk,
+           bearer, r2, clock, go, monkeypatch):
+    """One approval, two accounts that signed in with it: user_a, who used
+    some of it, and user_b, who has the entry now. Two spellings of one
+    Gmail mailbox, or an address that user_a gave up and user_b took."""
+    gate("on")
+    guard("on")
+    monkeypatch.setenv("CLEO_UPLOAD_MODE", "multipart")
+    if request.param == "another spelling":
+        entry, first, second = ("cleo_review@gmail.com",
+                                "cleo_review+1@gmail.com",
+                                "Cleo_Review+2@googlemail.com")
+    else:
+        entry = first = second = "person@company.example"
+    beta_add(entry)
+
+    def me(user: str) -> dict:
+        r = client.get("/me", headers=bearer(user))
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def upload(user: str, minutes: float) -> tuple:
+        r = client.post("/uploads/multipart/init", headers=bearer(user),
+                        json={"filename": "a.mp4", "size": 50_000_000,
+                              "content_type": "video/mp4",
+                              "duration": minutes * 60})
+        return (200, None, {}) if r.status_code == 200 else refusal(r)
+    fake_clerk.set("user_a", first)
+    assert me("user_a")["access"]["can_process"] is True
+
+    def moves_on() -> None:
+        if first == second:
+            fake_clerk.set("user_a", "private@elsewhere.example")
+        fake_clerk.set("user_b", second)
+        assert me("user_b")["access"]["can_process"] is True
+        assert accounts.beta_get(entry)["user_id"] == "user_b"
+    return SimpleNamespace(
+        entry=entry, me=me, upload=upload, moves_on=moves_on,
+        left=lambda user="user_b": me(user)["minutes"]["remaining"])
+
+
+def named(user_id: str) -> list[str]:
+    """Where the accounts database and the cost ledger still name it."""
+    found = [table for table in (
+        "meta", "users", "usage", "beta_emails", "minute_credits")
+        if any(user_id in str(v) for row in accounts._read(
+            f"SELECT * FROM {table}") for v in dict(row).values())]
+    return found + ["spend" for row in store.spend_rows(
+        0, include_tests=True) if user_id in str(row)][:1]
+
+
+def test_what_was_used_of_an_entry_that_stays_goes_on_counting(
+        shared, spent, go, clock):
+    """The minutes and the costs are the approval's: its other account has
+    after the deletion what it had before, and nothing says any more whose
+    they were."""
+    accounts.charge("j1", "user_a", 200 * 60)
+    accounts.charge("j2", "user_a", 60 * 60)
+    accounts.refund("j2")
+    spent("user_a", 20.0, ago=3600, job_id="j1")
+    shared.moves_on()
+    accounts.charge("j3", "user_b", 40 * 60)
+    spent("user_b", 2.5, ago=60, job_id="j3")
+    day = {"scope": "day", "resets_at": accounts.iso(
+        clock.now - 3600 + DAY + 1)}
+
+    def asks() -> tuple:
+        return (shared.left(), shared.upload("user_b", 30),
+                shared.upload("user_b", 90)[1:])
+    before = asks()
+    assert before == (60.0, (429, "usage_limit", day), ("quota_exceeded", {
+        "remaining_seconds": 3600, "needed_seconds": 5400,
+        "resets_at": accounts.iso(accounts.add_months(clock.now, 1))}))
+    assert go().json() == {"done": True}
+    assert asks() == before
+    assert accounts.beta_get(shared.entry)["user_id"] == "user_b"
+    assert set(named("user_a")) == {"meta"}     # the two days (KEEP_S)
+    # The projects are gone, too: nothing leads from them to the account.
+    assert accounts.get_usage("j1") is None and accounts.get_usage("j3")
+    assert [r["job_id"] for r in store.spend_rows(0)] == [None, "j3"]
+
+
+def test_it_goes_with_the_month(shared, spent, go, clock):
+    """What no longer counts isn't kept: the minutes until their month is
+    over, the costs under the entry's name for the 30 days they count. (The
+    bookings themselves stay their 90 days, on nobody.)"""
+    clock.forward(days=20)
+    accounts.charge("j1", "user_a", 300 * 60)
+    spent("user_a", 22.5, job_id="j1")
+    shared.moves_on()
+    assert go().json() == {"done": True}
+    accounts.drop_left(clock.now)
+    assert shared.left() == 0
+    clock.forward(days=12)          # the next month of the grant
+    assert shared.left() == 300
+    accounts.drop_left(clock.now)
+    assert accounts._read("SELECT * FROM usage") == []
+    [row] = store.spend_rows(0)
+    assert guard_pct("user_b") == 50.0 and row["owner_id"]
+    clock.forward(days=19)
+    accounts.drop_left(clock.now)
+    [row] = store.spend_rows(0)
+    assert (row["owner_id"], row["usd_providers"]) == (None, 22.5)
+
+
+def guard_pct(user_id: str) -> float | None:
+    """How much of its 30 days' budget is used, as the dashboard shows it."""
+    return guard.user_spend(user_id)["month_pct"]
+
+
+@pytest.mark.parametrize("how", ["the last account goes", "the owner"])
+def test_it_goes_with_the_entry(shared, spent, go, how, clock, fake_clerk):
+    accounts.charge("j1", "user_a", 300 * 60)
+    spent("user_a", 22.5, job_id="j1")
+    shared.moves_on()
+    assert go().json() == {"done": True}
+    if how == "the owner":
+        assert accounts.beta_remove([shared.entry], forget=True)[
+            "forgotten"] == [0]
+    else:
+        assert go("user_b").json() == {"done": True}
+    assert accounts.beta_list() == []
+    assert accounts._read("SELECT * FROM usage") == []
+    assert [r["owner_id"] for r in store.spend_rows(0)] == [None]
+    # Let in again, by the owner: a new approval.
+    accounts.beta_upsert([shared.entry])
+    fake_clerk.set("user_c", accounts.beta_get(shared.entry)["email"])
+    assert shared.left("user_c") == 300
+    assert shared.upload("user_c", 30) == (200, None, {})
+
+
+def test_removed_and_let_in_again_by_the_owner(shared, spent, go, clock):
+    """New minutes from the next sign-in on, as for anybody."""
+    accounts.charge("j1", "user_a", 300 * 60)
+    shared.moves_on()
+    assert go().json() == {"done": True}
+    accounts.beta_remove([shared.entry])
+    clock.forward(days=1)
+    accounts.drop_left(clock.now)
+    assert accounts._read("SELECT * FROM usage") == []
+    accounts.beta_upsert([shared.entry])
+    assert shared.left() == 300
+
+
+def test_an_entry_that_goes_along_takes_everything(client, auth_on, gate,
+                                                   go, beta_add, bearer,
+                                                   spent):
+    """The usual case: nobody else uses it. What the videos cost stays
+    booked, on nobody."""
+    gate("on")
+    beta_add("lena@example.com")
+    assert client.get("/me", headers=bearer()).status_code == 200
+    accounts.charge("j1", "user_a", 60)
+    spent("user_a", 1.5, job_id="j1")
+    assert go().json() == {"done": True}
+    assert accounts.beta_list() == []
+    assert accounts._read("SELECT * FROM usage") == []
+    [row] = store.spend_rows(0)
+    assert (row["owner_id"], row["job_id"], row["usd_providers"]) == (
+        None, None, 1.5)
+    assert named("user_a") == ["meta"]
+
+
+def test_costs_without_minutes_stay_with_the_entry(shared, spent, go):
+    """The account spent something, but never drew minutes on the approval
+    (exports of projects it took over from the open beta): that counted
+    against the budget they share, and goes on counting."""
+    spent("user_a", 22.5)
+    shared.moves_on()
+    before = shared.upload("user_b", 30)
+    assert before[:2] == (429, "usage_limit")
+    assert go().json() == {"done": True}
+    assert shared.upload("user_b", 30) == before
+    assert named("user_a") == ["meta"]
+
+
+def test_a_booking_that_comes_after_it(client, auth_on, go, spent, loop):
+    """A stage that was still running books when it ends: that doesn't name
+    the account for long either."""
+    assert go().json() == {"done": True}
+    spent("user_a", 0.3, job_id="j1")
+    loop(61)
+    assert [r["owner_id"] for r in store.spend_rows(0)] == [None]
+
+
+def test_the_process_ends_between_the_two_ledgers(shared, spent, loop,
+                                                  monkeypatch):
+    """The costs have moved to the entry, the minutes not yet: the next one
+    goes on from there, and the entry counts what it counted all along."""
+    accounts.charge("j1", "user_a", 200 * 60)
+    spent("user_a", 22.5, job_id="j1")
+    shared.moves_on()
+    before = shared.left(), guard_pct("user_b")
+    move = store.spend_move
+
+    def _then_ends(*args):
+        move(*args)
+        raise Killed
+    with monkeypatch.context() as process:
+        process.setattr(store, "spend_move", _then_ends)
+        with pytest.raises(Killed):
+            account_deletion.delete("user_a", end_plan=True)
+    assert accounts.get_usage("j1")["user_id"] == "user_a"
+    assert (shared.left(), guard_pct("user_b")) == before
+    loop(5)
+    assert (shared.left(), guard_pct("user_b")) == before
+    assert named("user_a") == ["meta"]
+
+
+def test_the_dashboard_counts_accounts_not_entries(shared, spent, go,
+                                                   monkeypatch):
+    """What an entry goes on counting is no account over its budget, also
+    while the gate only looks on (there everybody has an allowance)."""
+    accounts.charge("j1", "user_a", 60 * 60)
+    spent("user_a", 22.5, job_id="j1")
+    shared.moves_on()
+    assert guard.snapshot()["users_at_limit"] == 2
+    assert go().json() == {"done": True}
+    monkeypatch.setenv("CLEO_ACCESS_GATE", "shadow")
+    snap = guard.snapshot()
+    assert (snap["users_at_limit"], snap["users_over_half"]) == (1, 1)
 
 
 # ── the owner's button ───────────────────────────────────────────────
