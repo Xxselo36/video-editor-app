@@ -339,6 +339,12 @@ die nur auf einem anderen Gerät angelegt wurden, tauchen also nicht
 auf. Abos und Minuten bleiben in der DB und gelten wieder, sobald
 Accounts wieder an sind.
 
+Geht der Code auf eine Version von vor Ende Dezember 2026 zurück und sind
+schon Verträge verkauft, lass gleich danach diese Zeile einmal in der
+Datenbank laufen, sonst hängt die alte Version an Mails fest, die längst
+raus sind, und schickt keine neue mehr:
+`UPDATE mails SET next_at = NULL WHERE state IN ('accepted', 'returned');`
+
 ### 7.2 Variablen
 
 **Clerk (Backend)**
