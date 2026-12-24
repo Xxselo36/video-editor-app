@@ -29,6 +29,7 @@ const kase = (over: Partial<Case> = {}): Case => ({
   effect: "check",
   state: "applied",
   refund: null,
+  start_by: null,
   amount: null,
   why: null,
   receipt_held: false,
@@ -276,12 +277,34 @@ describe("what the server noticed itself", () => {
     expect(see({ ...c, why: "waiting" }).text).toContain("10,06 € hängen seit zwei Stunden fest.");
   });
 
-  it("paid without a plan: all of it goes back, asked first", () => {
-    const c = own({ needs: "not_unlocked", proposal: { back: 2999, kept: 0, paid: 2999, days: 0 }, actions: ["retry", "end_now", "dismiss"] });
+  const waits = (over: Partial<Case>) =>
+    own({ needs: "not_unlocked", start_by: "2026-12-29T09:12:00Z", actions: ["retry", "end_now", "dismiss"], ...over });
+
+  it("paid without a plan: all of it goes back, asked first, and by itself in the end", () => {
+    const c = waits({ proposal: { back: 2999, kept: 0, paid: 2999, days: 0 } });
     expect(see(c)).toMatchObject({ buttons: ["Noch einmal versuchen", "29,99 € zurückgeben", "Schon erledigt"], does: ["retry", "end_now?", "dismiss"] });
+    expect(see(c).text).toContain("Klappt es bis 29. Dezember nicht, geht das Geld von selbst zurück.");
     const asked = questionOf(c, "end_now", DE);
-    expect(asked).toMatchObject({ field: null, sum: [], text: expect.stringContaining("schreib der Person kurz") });
+    expect(asked).toMatchObject({ field: null, sum: [], text: expect.stringContaining("Der Vertrag endet sofort.") });
     expect([flat(asked.title), flat(asked.yes(null))]).toEqual(["29,99 € zurückgeben?", "29,99 € zurückgeben"]);
+    // The server writes to the person.
+    expect(asked.text).toContain("die Person bekommt eine E-Mail");
+    expect(doneOf(c, { does: "end_now", asks: true }, c, 2999, DE)).toMatchObject({ text: "Der Vertrag ist beendet. Die E-Mail an lena@example.com ist unterwegs.", write: false });
+  });
+
+  it("a paid change that doesn't start: only the change goes, the plan stays", () => {
+    const c = waits({ plan: "studio", proposal: { back: 4967, kept: 0, paid: 4967, days: 0, plan: "pro" } });
+    const asked = questionOf(c, "end_now", DE);
+    expect(asked.text).toContain("Nur der Wechsel fällt weg, Pro läuft weiter.");
+    expect(asked.text).not.toContain("Vertrag endet");
+    expect(doneOf(c, { does: "end_now", asks: true }, c, 4967, DE)).toMatchObject({ text: "Die E-Mail an lena@example.com ist unterwegs.", write: false });
+  });
+
+  it("an invoice of an ended contract that Stripe keeps open", () => {
+    const c = own({ needs: "invoice_open", actions: ["retry", "dismiss"], ended_at: "2026-12-20T09:00:00Z" });
+    expect(see(c)).toMatchObject({ title: "Eine alte Rechnung lässt sich noch bezahlen", buttons: ["Noch einmal versuchen", "Schon erledigt"], does: ["retry", "dismiss"] });
+    expect(see(c).text).toContain("Storniere sie dort.");
+    expect(doneOf(c, { does: "retry" }, c, 0, DE)).toEqual({ title: "Erledigt", text: null, write: false });
   });
 
   it("an account the cost brake stopped: an e-mail and minutes, as far as we can", () => {

@@ -1261,6 +1261,9 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         proposal = billing._guarded(
             "proposal", lambda: _proposal(row, order, contract))
     user = accounts.get_user(row["user_id"]) if row["user_id"] else None
+    from backend import orders
+    # What never started: another plan than the contract's.
+    waits = order if row["needs"] == "not_unlocked" else None
     return {
         "id": row["id"], "kind": row["kind"], "needs": row["needs"],
         "via": row["via"], "received_at": accounts.iso(row["received_at"]),
@@ -1270,8 +1273,8 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         or (order or {}).get("email"),
         "buyer": _buyer(order, contract),
         "contract": mail_texts.label(order) if order else None,
-        "plan": (contract or {}).get("plan") or (order or {}).get("plan")
-        or n.get("plan"),
+        "plan": (waits or contract or {}).get("plan")
+        or (order or {}).get("plan") or n.get("plan"),
         "ends_at": accounts.iso(row["ends_at"]
                                 or (contract or {}).get("ends_at")),
         "ended_at": accounts.iso((contract or {}).get("ended_at")),
@@ -1282,6 +1285,7 @@ def _case_row(row: dict[str, Any]) -> dict[str, Any]:
         "refund": {"state": refund["state"], "amount": refund["amount"],
                    "currency": refund["currency"],
                    "failure": refund["failure"]} if refund else None,
+        "start_by": accounts.iso(orders.start_by(waits)),
         "amount": n.get("amount"), "why": n.get("why") or row["last_error"],
         "receipt_held": bool(n.get("held")),
         "proposal": proposal, "actions": actions,
@@ -1351,7 +1355,10 @@ def _proposal(row: dict[str, Any], order: dict[str, Any] | None,
         return None
     if row["needs"] == "not_unlocked":       # nothing was ever given
         paid = order["paid_amount"] or 0
-        return {"back": paid, "kept": 0, "paid": paid, "days": 0}
+        return {"back": paid, "kept": 0, "paid": paid, "days": 0,
+                # (Of a change only that falls away: this one goes on.)
+                **({} if order["kind"] == "new"
+                   else {"plan": order["from_plan"]})}
     n = row["numbers"] or {}
     if n.get("open_month"):
         # What is paid of the new month goes back whole, by itself.

@@ -4,8 +4,8 @@ three mails" with decisions.md 2.1).
     order_received   at the click, for the payment page
     contract         after the payment, before the plan starts
     plan_change      the same for a change of plan
-    not_started      paid for a week, and none of those two got out: the
-                     money goes back
+    not_started      paid, and none of those two got out: it is over, and
+                     the money goes back
     cancellation     a cancellation arrived
     withdrawal       a withdrawal arrived ("eingegangen", never
                      "bestätigt")
@@ -148,8 +148,9 @@ def plan_change(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
 
 
 def not_started(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
-    """Nothing started for a week, because the contract didn't get out: it is
-    over, and all that was paid for it comes back (orders.GIVE_BACK_S)."""
+    """Nothing started, because the contract didn't get out, and now it is
+    over: after a week (orders.GIVE_BACK_S), or sooner by the owner's button.
+    All that was paid for it comes back."""
     T = contract_texts
     first = quoted((contract.get("buyer_name") or "").split(" ")[0])
     name, new = T.PLAN_NAMES[order["plan"]], order["kind"] == "new"
@@ -161,8 +162,8 @@ def not_started(order: dict[str, Any], contract: dict[str, Any]) -> Mail:
         "dein Geld zurück", [
             ("p", f"Hallo {first}," if first else "Hallo,"),
             ("p", f"{what} vom {at} ist bezahlt, konnte aber nicht starten: "
-                  "Die E-Mail mit deinem Vertrag ging eine Woche lang nicht "
-                  "raus, und ohne sie fangen wir nicht an."),
+                  "Die E-Mail mit deinem Vertrag ging nicht raus, und ohne "
+                  "sie fangen wir nicht an."),
             ("p", "Deshalb haben wir den Vertrag beendet. Es wird nichts mehr "
                   "abgebucht." if new else
                   "Deshalb haben wir den Wechsel zurückgenommen. Dein Tarif "
