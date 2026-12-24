@@ -8,8 +8,8 @@
  *   "optin" v1 for everyone; `?editor=v2` switches this tab to v2.
  *   "off"   v1: nothing changes, `?editor=` does nothing.
  * Any other value counts as "off".
- * The choice holds for the tab it was made in (sessionStorage): a link must
- * not change anybody's app for good.
+ * The choice holds for the tab it was made in (sessionStorage): every other
+ * one, and the next visit, has the build's own.
  */
 import { useState } from "react";
 
