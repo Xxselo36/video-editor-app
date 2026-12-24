@@ -37,7 +37,10 @@
 }
 .groupTitle {
   margin: 0;
-  scroll-margin-top: 16px;
+  /* The account page leads to a group: the browser jumps there while the
+     screen still rises its last 8 px (phase-fade), which are gone then. */
+  --scroll-air: 16px;
+  scroll-margin-top: var(--scroll-air);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;

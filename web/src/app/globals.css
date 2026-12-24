@@ -197,9 +197,10 @@ html[data-uploading] {
    * both bars. A margin of the screen's content, not the page's scroll
    * padding: the bars' own buttons (the top bar's ⋯) are in view where
    * they are, the page doesn't jump to them. ("Untertitel wählen" keeps
-   * its own scroll padding, below: its sticky strip and go bar too.) */
+   * its own scroll padding, below: its sticky strip and go bar too.)
+   * --scroll-air: more room than 8 px, for a title a link leads to. */
   html:has([data-app-shell]):not(:has([data-screen="style"])) #main * {
-    scroll-margin-top: calc(var(--app-topbar) + 8px);
+    scroll-margin-top: calc(var(--app-topbar) + var(--scroll-air, 8px));
     scroll-margin-bottom: calc(var(--app-tabbar) + 8px);
   }
   html:has([data-app-shell]) [data-site-footer] {
