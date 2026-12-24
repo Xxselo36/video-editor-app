@@ -550,6 +550,18 @@ test.describe("a case", () => {
     expect((await stub.books("case_late")).stripe).toMatchObject([{ status: "active", back: 0 }]);
   });
 
+  test("a customer who can sign in again: nothing ends, and it says why", PHONE, async ({ page, stub }) => {
+    await sellAndOpen(page, stub, { cases: ["sign_in_gone"], clerk: { down: true } });
+    await cases(page).getByRole("button", { name: "Vertrag beenden" }).click();
+    await question(page).getByTestId("admin-yes").click();
+    await expect(question(page).getByRole("alert")).toHaveText("Clerk antwortet gerade nicht. Es ist nichts passiert, versuch es später noch einmal.");
+    await stub.config({ selling: { clerk: { down: false, back: true } } });
+    await question(page).getByTestId("admin-yes").click();
+    await expect(toast(page)).toHaveText("Das Konto ist bei Clerk wieder da, der Kunde kann sich anmelden. Der Vertrag läuft weiter, du musst nichts tun.");
+    await expect(page.getByTestId("admin-contracts-none")).toBeVisible();
+    expect(await stub.books("case_sign_in_gone")).toMatchObject({ plan: "pro", stripe: [{ status: "active", back: 0 }] });
+  });
+
   test("a second tap does nothing twice", SALE, async ({ page, stub }) => {
     await sellAndOpen(page, stub, { cases: ["signed_out", "charged_after_end"] });
     const sent: string[] = [];

@@ -1079,11 +1079,32 @@ def test_a_case_of_every_kind(sells, client):
                         json={"id": cases[kind], "action": "retry"})
         assert r.status_code == 200 and r.json()["handled_at"], (kind, r.text)
     assert sells.books("case_mail_failed")["plan"] == "pro"
-    # Clerk is asked once more before the plan of a lost sign-in ends.
+    # And the plan of somebody who can't sign in any more ends.
     r = client.post("/admin/contracts/act", headers=owner,
                     json={"id": cases["sign_in_gone"], "action": "end_now"})
     assert r.status_code == 200 and r.json()["handled_at"], r.text
     assert sells.books("case_sign_in_gone")["stripe"][0]["status"] == "canceled"
+
+
+def test_a_sign_in_that_is_back(sells, client):
+    """Clerk is asked once more first."""
+    os.environ["CLEO_OWNER_EMAILS"] = "e2e-owner@example.com"
+    owner = {"X-Test-User": "e2e_owner;email=e2e-owner@example.com"}
+    case = _sell(sells, on=True, cases=["sign_in_gone"])["cases"]["sign_in_gone"]
+    # (Whoever is signed in is known from the first request on.)
+    assert len(client.get("/admin/contracts", headers=owner).json()["cases"]) == 1
+
+    def end() -> tuple[int, str | None]:
+        r = client.post("/admin/contracts/act", headers=owner,
+                        json={"id": case, "action": "end_now"})
+        return r.status_code, r.json().get("code")
+
+    _sell(sells, clerk={"down": True})
+    assert end() == (502, "clerk_unavailable")
+    _sell(sells, clerk={"down": False, "back": True})
+    assert end() == (409, "sign_in_back")
+    assert sells.books("case_sign_in_gone")["stripe"][0]["status"] == "active"
+    assert client.get("/admin/contracts", headers=owner).json()["cases"] == []
 
 
 def test_an_account_is_deleted(sells, client):
