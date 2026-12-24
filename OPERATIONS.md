@@ -996,8 +996,10 @@ neuer. Was wir brauchen, steht weiter in `backend/requirements.txt`.
    den neuen Versionen. Ist er grün, mergen: Railway und Modal bauen neu.
 
 `--all` etwa alle drei Monate, sonst nur, wenn **Package watch** etwas
-meldet. Für die Website: Version in `web/package.json` ändern, in `web/`
-`npm install`, der Workflow **Web** testet.
+meldet. Mit `--all` auch Node anheben, das die Untertitel zeichnet
+(`NODE_VERSION` und `NODE_SHA256` in `backend/modal_render.py`): das prüft
+**Package watch** nicht. Für die Website: Version in `web/package.json`
+ändern, in `web/` `npm install`, der Workflow **Web** testet.
 
 ## Was kosten die Checks?
 

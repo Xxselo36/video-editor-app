@@ -67,9 +67,10 @@ render_volume = modal.Volume.from_name(
 )
 VOLUME_MOUNT = "/vol"
 
-# Node for the UT4 caption layer (the version the tests run on).
-NODE_VERSION = "22.22.2"
-NODE_SHA256 = "88fd1ce767091fd8d4a99fdb2356e98c819f93f3b1f8663853a2dee9b438068a"
+# Node for the UT4 caption layer (the version the tests run on; the sum is
+# nodejs.org's, dist/v…/SHASUMS256.txt).
+NODE_VERSION = "22.24.0"
+NODE_SHA256 = "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2"
 CAPTIONS_ROOT = "/opt/cleo-captions"
 
 # The Python packages: pip_install names them, the server's own lock
