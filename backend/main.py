@@ -81,7 +81,7 @@ import tempfile
 import threading
 import uuid
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
@@ -2965,18 +2965,32 @@ async def get_config():
                         headers={"Cache-Control": "public, max-age=60"})
 
 
-# One thread: a hung DB makes checks queue up and time out (not ready)
-# instead of piling up threads.
-_READY_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ready")
+class _OneCheck:
+    """A check anybody may ask for, as often as they like: one runs at a
+    time, on a thread of its own, and whoever asks meanwhile gets that
+    one's answer. A hung database makes checks time out instead of piling
+    up."""
+
+    def __init__(self, name: str) -> None:
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=name)
+        self._running: Future | None = None
+
+    async def ask(self, check: Callable[[], Any], timeout: float) -> Any:
+        # (On the event loop: nothing comes between the look and the start.)
+        if self._running is None or self._running.done():
+            self._running = self._pool.submit(check)
+        return await asyncio.wait_for(asyncio.shield(
+            asyncio.wrap_future(self._running)), timeout)
+
+
+_READY_CHECK = _OneCheck("ready")
 
 
 @app.get("/ready")
 async def ready():
     """Readiness: the job DB answers a trivial query within 2 s."""
-    loop = asyncio.get_running_loop()
     try:
-        await asyncio.wait_for(loop.run_in_executor(_READY_POOL, store.ping),
-                               timeout=2.0)
+        await _READY_CHECK.ask(store.ping, 2.0)
     except asyncio.TimeoutError:
         return JSONResponse({"status": "not_ready", "reason": "db_timeout"},
                             status_code=503)
@@ -3016,9 +3030,8 @@ _CONTENT_FAILURES = frozenset({
     "caption_characters"})
 _STATUS_LOCK = threading.Lock()
 _STATUS: dict[str, Any] = {"at": float("-inf"), "alerts": None}
-# One thread, as /ready: a hung database makes checks time out
-# (status_error) instead of piling up threads.
-_STATUS_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="status")
+# As /ready: a hung database makes them time out (status_error).
+_STATUS_CHECK = _OneCheck("status")
 
 
 def _analyses_failing(now: float) -> bool:
@@ -3163,11 +3176,8 @@ async def public_status():
     # due refresh takes the status thread.
     body = _status_cached()
     if body is None:
-        loop = asyncio.get_running_loop()
         try:
-            body = await asyncio.wait_for(
-                loop.run_in_executor(_STATUS_POOL, status_report),
-                timeout=_STATUS_TIMEOUT_S)
+            body = await _STATUS_CHECK.ask(status_report, _STATUS_TIMEOUT_S)
         except Exception as e:  # a hung database, a check that broke
             print(f"[status] no answer: {type(e).__name__}", flush=True)
             body = _status_body(["status_error"])
@@ -3185,46 +3195,37 @@ CAPTION_PRESETS = [
     "clean", "classic", "clipper", "highlight",
     "flash", "punch", "elegant", "subtle", "none",
 ]
-# Sizes the web app asks for (page.tsx) and the route's default.
+# The sizes they are drawn in: those the web app asks for and the route's
+# default. Any other request gets the nearest of them.
 _CAPTION_SIZES = ((320, 110), (200, 72), (240, 90), (280, 100))
-_CAPTION_CACHE_MAX = 64
-_caption_png: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+_caption_png: dict[tuple[str, int, int], bytes] = {}
 _caption_lock = threading.Lock()
 
 
-def _caption_cached(key: tuple[str, int, int]) -> bytes | None:
-    with _caption_lock:
-        png = _caption_png.get(key)
-        if png is not None:
-            _caption_png.move_to_end(key)
-        return png
+def _caption_size(w: int, h: int) -> tuple[int, int]:
+    return min(_CAPTION_SIZES, key=lambda s: abs(s[0] - w) + abs(s[1] - h))
 
 
 def _render_caption_png(preset: str, w: int, h: int) -> bytes:
-    """PNG bytes of one preview, kept in an LRU of _CAPTION_CACHE_MAX."""
+    """PNG bytes of one preview, drawn once: whoever asks for it while it
+    is being drawn waits for that one."""
     key = (preset, w, h)
-    png = _caption_cached(key)
-    if png is not None:
-        return png
-    from src import caption_preview as cp
-    img = cp.render_caption_preview(preset, size=(w, h))
-    # src.caption_preview keeps every image it ever rendered; w/h come
-    # from the (public) query string, so keep only our bounded cache.
-    getattr(cp, "_CACHE", {}).pop((preset, (w, h)), None)
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    png = buf.getvalue()
     with _caption_lock:
-        _caption_png[key] = png
-        _caption_png.move_to_end(key)
-        while len(_caption_png) > _CAPTION_CACHE_MAX:
-            _caption_png.popitem(last=False)
-    return png
+        png = _caption_png.get(key)
+        if png is None:
+            from src import caption_preview as cp
+            img = cp.render_caption_preview(preset, size=(w, h))
+            # (src.caption_preview keeps the images as well.)
+            getattr(cp, "_CACHE", {}).pop((preset, (w, h)), None)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            png = _caption_png[key] = buf.getvalue()
+        return png
 
 
 def _prerender_caption_previews() -> None:
-    """Startup: fill the cache with every preset at the web app's sizes,
-    so requests never wait for PIL."""
+    """Startup: every preset in every size, so that no request has to wait
+    for its picture."""
     try:
         for w, h in _CAPTION_SIZES:
             for preset in CAPTION_PRESETS:
@@ -3237,11 +3238,10 @@ def _prerender_caption_previews() -> None:
 async def caption_preview(preset: str, w: int = 280, h: int = 100):
     if preset not in CAPTION_PRESETS:
         raise HTTPException(404, "unknown caption preset")
-    w = max(80, min(800, w))
-    h = max(40, min(400, h))
-    png = _caption_cached((preset, w, h))
+    size = _caption_size(w, h)
+    png = _caption_png.get((preset, *size))
     if png is None:
-        png = await run_in_threadpool(_render_caption_png, preset, w, h)
+        png = await run_in_threadpool(_render_caption_png, preset, *size)
     return Response(
         content=png,
         media_type="image/png",

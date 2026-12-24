@@ -43,11 +43,12 @@ import time
 import unicodedata
 from dataclasses import asdict
 from datetime import date, datetime, timezone
+from functools import lru_cache
 from typing import Any, Callable
 
 from backend import (accounts, billing, contract_deps, contract_math,
                      contract_pdf, contracts, identity, lost_sign_ins,
-                     mail_texts, mailer, refunds)
+                     mail_texts, mailer, operator_data, refunds)
 from backend.auth import User
 
 KINDS = ("cancel", "withdraw")
@@ -1002,6 +1003,14 @@ def _receipt_token(decl_id: str) -> str:
     return f"{decl_id}.{mark.hexdigest()[:40]}"
 
 
+@lru_cache(maxsize=128)
+def _receipt_file(title: str, blocks: tuple[tuple[str, ...], ...], lang: str,
+                  who: str) -> bytes:
+    """Made once, however often it is opened. `who` is in the file, so it is
+    part of the key."""
+    return contract_pdf.render(title, blocks, lang=lang)
+
+
 def receipt(token: Any) -> dict[str, Any]:
     """GET /contract/receipt: {filename, content} of the PDF about one
     declaration: what was typed, date and time, nothing we know beyond
@@ -1023,7 +1032,8 @@ def receipt(token: Any) -> dict[str, Any]:
     day = contract_math.day_of(decl["received_at"]).isoformat()
     return {"filename": f"CleoCuts-{names[decl['kind'], decl['lang']]}-"
                         f"{day}.pdf",
-            "content": contract_pdf.render(title, blocks, lang=decl["lang"])}
+            "content": _receipt_file(title, tuple(blocks), decl["lang"],
+                                     operator_data.operator().name)}
 
 
 # ── what Stripe has to do ────────────────────────────────────────────

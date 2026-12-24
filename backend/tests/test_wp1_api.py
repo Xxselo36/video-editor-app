@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import struct
 import threading
 import time
 from pathlib import Path
@@ -566,22 +567,33 @@ def test_health_and_ready(client, monkeypatch):
     time.sleep(0.6)  # let the single ready thread finish
 
 
-def test_caption_previews_are_cached(client, monkeypatch):
+def test_caption_previews_are_drawn_once_each(client, monkeypatch):
+    """There are four sizes; whatever else is asked for gets the nearest of
+    them, and no request is worth a picture of its own."""
     from src import caption_preview as cp
-    calls = []
+    drawn = []
     real = cp.render_caption_preview
-    monkeypatch.setattr(cp, "render_caption_preview",
-                        lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr(cp, "render_caption_preview", lambda preset, size: (
+        drawn.append((preset, size)) or real(preset, size=size)))
     M._caption_png.clear()
-    for _ in range(3):
-        r = client.get("/caption-previews/clipper.png", params={"w": 321,
-                                                                 "h": 111})
+
+    def size_of(w, h):
+        r = client.get("/caption-previews/clipper.png",
+                       params={"w": w, "h": h})
         assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
-    assert len(calls) == 1
-    assert ("clipper", (321, 111)) not in getattr(cp, "_CACHE", {})
-    for i in range(M._CAPTION_CACHE_MAX + 5):
-        M._render_caption_png("none", 100 + i, 50)
-    assert len(M._caption_png) == M._CAPTION_CACHE_MAX
+        return struct.unpack(">II", r.content[16:24])
+    # what the web app asks for comes as it is asked for
+    assert size_of(320, 110) == (320, 110) and size_of(240, 90) == (240, 90)
+    for w, h, got in ((321, 111, (320, 110)), (777, 333, (320, 110)),
+                      (10**9, 1, (320, 110)), (-5, -5, (200, 72)),
+                      (281, 99, (280, 100)), (250, 80, (240, 90))):
+        assert size_of(w, h) == got
+    r = client.get("/caption-previews/clipper.png")
+    assert struct.unpack(">II", r.content[16:24]) == (280, 100)
+    for i in range(50):
+        size_of(80 + i, 40 + i)
+    assert sorted(drawn) == sorted(("clipper", s) for s in M._CAPTION_SIZES)
+    assert not any(k[0] == "clipper" for k in getattr(cp, "_CACHE", {}))
 
 
 # ── upload deleted right after normalization ─────────────────────────
