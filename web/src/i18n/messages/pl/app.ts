@@ -139,9 +139,21 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "Ten film jest dłuższy niż liczba minut, które zostały ci w tym okresie.",
   "app.paywall.seePlans": "Zobacz plany",
   "app.paywall.close": "Nie teraz",
+  "app.paywall.unpaidBody": "Gdy będzie opłacone, twój plan ruszy i prześlesz swój film.",
+  "app.paywall.checkingBody": "Jeśli płatność już poszła, twój plan ruszy sam. Nie płać drugi raz.",
+  "app.paywall.startingBody": "Mamy twoją płatność. Spróbuj ponownie za chwilę.",
+  "app.paywall.saveBody":
+    "Mamy twoją płatność, ale e-mail z umową utknął. Zapisz ją jako PDF na swoim koncie i zacznij od razu.",
+  "app.paywall.startedTitle": "Twój plan działa",
+  "app.paywall.startedBody": "Wybierz film jeszcze raz i gotowe.",
+  "app.paywall.toAccount": "Przejdź do konta",
   "app.billing.minutesLeft": "Zostało {n} min w tym okresie",
   "app.billing.betaMinutesLeft": "Zostało {left} z {total} min w becie",
   "app.billing.choosePlan": "Wybierz plan, aby przesyłać",
+  "app.billing.orderUnpaid": "Twoje zamówienie nie jest jeszcze opłacone",
+  "app.billing.orderChecking": "Sprawdzamy twoją płatność",
+  "app.billing.orderStarting": "Twój plan zaraz ruszy",
+  "app.billing.orderSave": "Zapisz umowę, a twój plan ruszy",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "Konto",

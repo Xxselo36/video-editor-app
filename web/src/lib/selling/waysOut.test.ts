@@ -22,7 +22,7 @@ const OUT = auth({ signedIn: false });
 const file = (days: number): ContractFile => ({ order_id: "o_1", label: "CleoCuts Pro", ordered_at: daysAgo(days) });
 const order = (state: Order["state"]): Order => ({
   id: "o_2", kind: "new", state, plan: "pro", plan_name: "Pro", amount: 2999, due: 2999, currency: "EUR",
-  ordered_at: daysAgo(0), pay_until: null, effective_at: null, notice: null, mail: null, texts: null,
+  ordered_at: daysAgo(0), pay_until: null, effective_at: null, notice: null, mail: null, start_by: null, back: null, unpaid: false, texts: null,
 });
 const contract = (withdraw: Contract["withdraw"]): Contract => ({
   order_id: "o_1", plan_order_id: "o_1", plan: "pro", plan_name: "Pro", amount: 2999, currency: "EUR", status: "active",

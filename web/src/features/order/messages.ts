@@ -48,19 +48,26 @@ export const en = {
   // ── the card in the account ──
   "checking.title": "We're checking your payment",
   "checking.text": "This takes a moment. There is nothing you need to do.",
+  "checking.long": "This is taking longer than usual. Your plan starts by itself, don't pay again.",
+  "checking.unsure": "This is taking longer than usual. If you have already paid, it goes on by itself. Don't pay again.",
   "waiting.title": "We have your payment",
   "waiting.text": "We're sending your contract to {email}. Your plan starts as soon as that email is out.",
   "file.title": "Save your contract",
   "file.text":
     "We have your payment, but the email with your contract is stuck. Save it here as a PDF and your plan starts right away.",
   "file.button": "Save contract",
-  "file.wait": "You can also wait. As soon as the email is out, it starts by itself.",
+  "file.wait":
+    "You can also wait. As soon as the email is out, it starts by itself. If that doesn't work by {date}, you get your money back.",
   "done.title": "Your {plan} plan is running",
   "done.text":
     "You have {minutes}\u00a0minutes until {date}. Your contract is in your email and further down in your account.",
   "done.textFile": "You have {minutes}\u00a0minutes until {date}. Your contract is further down in your account, too.",
   "late.title": "This order had already ended",
   "late.text": "You owe nothing. If you paid just now, you get everything back.",
+  "back.title": "Your plan couldn't start",
+  "back.text": "The email with your contract didn't get out. So the contract has ended, and you get {amount} back.",
+  "back.change": "The email with your contract didn't get out. Your {plan} plan goes on, and you get {amount} back.",
+  "back.after": "Depending on your bank that takes one to two weeks. Before you try again, check your email address: {email}",
   "approve.title": "Your change is waiting for the payment",
   "approve.text":
     "{amount} is due today for {plan}; usually only your bank's approval is missing. If that doesn't happen by {until}, your plan stays {old} and you owe nothing for the change.",
@@ -114,18 +121,25 @@ export const de: OrderMessages = {
   // ── die Karte im Konto ──
   "checking.title": "Wir prüfen deine Zahlung",
   "checking.text": "Das dauert einen Moment. Du musst nichts tun.",
+  "checking.long": "Das dauert gerade länger. Dein Tarif startet von selbst, bezahl nicht noch einmal.",
+  "checking.unsure": "Das dauert gerade länger. Hast du schon bezahlt, geht es von selbst weiter. Bezahl nicht noch einmal.",
   "waiting.title": "Deine Zahlung ist da",
   "waiting.text": "Wir schicken dir gerade deinen Vertrag an {email}. Sobald die E-Mail raus ist, startet dein Tarif.",
   "file.title": "Speichere deinen Vertrag",
   "file.text":
     "Deine Zahlung ist da, aber die E-Mail mit dem Vertrag hängt gerade. Speichere ihn hier als PDF, dann startet dein Tarif sofort.",
   "file.button": "Vertrag speichern",
-  "file.wait": "Du kannst auch warten. Sobald die E-Mail raus ist, startet er von selbst.",
+  "file.wait":
+    "Du kannst auch warten. Sobald die E-Mail raus ist, startet er von selbst. Klappt das bis {date} nicht, bekommst du dein Geld zurück.",
   "done.title": "Dein Tarif {plan} läuft",
   "done.text": "Du hast {minutes}\u00a0Minuten bis {date}. Deinen Vertrag findest du in deinen E-Mails und unten im Konto.",
   "done.textFile": "Du hast {minutes}\u00a0Minuten bis {date}. Deinen Vertrag findest du auch unten im Konto.",
   "late.title": "Diese Bestellung war schon beendet",
   "late.text": "Du schuldest nichts. Hast du gerade eben noch bezahlt, bekommst du alles zurück.",
+  "back.title": "Dein Tarif konnte nicht starten",
+  "back.text": "Die E-Mail mit deinem Vertrag ging nicht raus. Deshalb ist der Vertrag beendet, und du bekommst {amount} zurück.",
+  "back.change": "Die E-Mail mit deinem Vertrag ging nicht raus. Dein Tarif {plan} läuft weiter, und du bekommst {amount} zurück.",
+  "back.after": "Das dauert je nach Bank ein bis zwei Wochen. Bevor du es noch einmal versuchst, prüf deine E-Mail-Adresse: {email}",
   "approve.title": "Dein Wechsel wartet auf die Zahlung",
   "approve.text":
     "Für {plan} sind heute {amount} fällig, meist fehlt nur die Freigabe deiner Bank. Passiert das bis {until} nicht, bleibt dein Tarif {old} und du schuldest für den Wechsel nichts.",

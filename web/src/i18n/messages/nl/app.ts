@@ -139,9 +139,21 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "Deze video is langer dan het aantal minuten dat je deze periode nog over hebt.",
   "app.paywall.seePlans": "Abonnementen bekijken",
   "app.paywall.close": "Niet nu",
+  "app.paywall.unpaidBody": "Zodra die betaald is, start je abonnement en kun je je video uploaden.",
+  "app.paywall.checkingBody": "Heb je al betaald, dan start je abonnement vanzelf. Betaal niet nog een keer.",
+  "app.paywall.startingBody": "Je betaling is binnen. Probeer het zo nog eens.",
+  "app.paywall.saveBody":
+    "Je betaling is binnen, maar de e-mail met je contract blijft hangen. Sla het als pdf op in je account, dan kun je meteen beginnen.",
+  "app.paywall.startedTitle": "Je abonnement loopt",
+  "app.paywall.startedBody": "Kies je video nog een keer, dan begint het.",
+  "app.paywall.toAccount": "Naar je account",
   "app.billing.minutesLeft": "Nog {n} min over deze periode",
   "app.billing.betaMinutesLeft": "Nog {left} van {total} bètaminuten",
   "app.billing.choosePlan": "Kies een abonnement om te uploaden",
+  "app.billing.orderUnpaid": "Je bestelling is nog niet betaald",
+  "app.billing.orderChecking": "We controleren je betaling",
+  "app.billing.orderStarting": "Je abonnement start zo",
+  "app.billing.orderSave": "Sla je contract op, dan start je abonnement",
 
   // ── Accountpagina (/app/account) ─────────────────────────────────────
   "app.account.title": "Account",

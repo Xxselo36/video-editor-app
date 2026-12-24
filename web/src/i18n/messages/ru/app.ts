@@ -138,9 +138,21 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "Это видео длиннее, чем минуты, оставшиеся у тебя в этом периоде.",
   "app.paywall.seePlans": "Посмотреть тарифы",
   "app.paywall.close": "Не сейчас",
+  "app.paywall.unpaidBody": "Как только он будет оплачен, тариф начнётся и ты сможешь загрузить видео.",
+  "app.paywall.checkingBody": "Если оплата уже прошла, тариф начнётся сам. Не плати ещё раз.",
+  "app.paywall.startingBody": "Оплата пришла. Попробуй ещё раз через минуту.",
+  "app.paywall.saveBody":
+    "Оплата пришла, но письмо с договором застряло. Сохрани договор в аккаунте как PDF и начинай сразу.",
+  "app.paywall.startedTitle": "Твой тариф работает",
+  "app.paywall.startedBody": "Выбери видео ещё раз, и начнём.",
+  "app.paywall.toAccount": "В аккаунт",
   "app.billing.minutesLeft": "Осталось {n} мин в этом периоде",
   "app.billing.betaMinutesLeft": "Осталось {left} из {total} мин беты",
   "app.billing.choosePlan": "Выбери тариф, чтобы загружать видео",
+  "app.billing.orderUnpaid": "Твой заказ ещё не оплачен",
+  "app.billing.orderChecking": "Проверяем твою оплату",
+  "app.billing.orderStarting": "Твой тариф вот-вот начнётся",
+  "app.billing.orderSave": "Сохрани договор, и тариф начнётся",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "Аккаунт",

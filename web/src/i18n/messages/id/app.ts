@@ -139,9 +139,21 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "Video ini lebih panjang dari sisa menitmu di periode ini.",
   "app.paywall.seePlans": "Lihat paket",
   "app.paywall.close": "Nanti saja",
+  "app.paywall.unpaidBody": "Begitu dibayar, paketmu dimulai dan kamu bisa mengunggah videomu.",
+  "app.paywall.checkingBody": "Kalau kamu sudah membayar, paketmu mulai sendiri. Jangan bayar lagi.",
+  "app.paywall.startingBody": "Pembayaranmu sudah masuk. Coba lagi sebentar lagi.",
+  "app.paywall.saveBody":
+    "Pembayaranmu sudah masuk, tapi email berisi kontrakmu tersangkut. Simpan sebagai PDF di akunmu, lalu kamu bisa langsung mulai.",
+  "app.paywall.startedTitle": "Paketmu sudah aktif",
+  "app.paywall.startedBody": "Pilih videomu sekali lagi, lalu mulai.",
+  "app.paywall.toAccount": "Ke akunmu",
   "app.billing.minutesLeft": "Sisa {n} menit di periode ini",
   "app.billing.betaMinutesLeft": "Sisa {left} dari {total} menit beta",
   "app.billing.choosePlan": "Pilih paket untuk mengunggah",
+  "app.billing.orderUnpaid": "Pesananmu belum dibayar",
+  "app.billing.orderChecking": "Kami sedang memeriksa pembayaranmu",
+  "app.billing.orderStarting": "Paketmu segera dimulai",
+  "app.billing.orderSave": "Simpan kontrakmu, lalu paketmu dimulai",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "Akun",

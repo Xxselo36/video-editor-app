@@ -4,8 +4,11 @@ import type { Contract, Order } from "@/lib/selling/types";
 import { cardOf, started, type Visit } from "./cardState";
 
 const TEXTS = { title: "", text: "", pay: "", other: "", note: "" };
-const order = (kind: Order["kind"], state: Order["state"], more: Partial<Order> = {}) =>
-  ({ id: "o_1", kind, state, plan: "pro", texts: kind === "new" && state === "open" ? TEXTS : null, mail: null, ...more }) as Order;
+/** An open one is one Stripe has just called unpaid, unless `more` says no. */
+const order = (kind: Order["kind"], state: Order["state"], more: Partial<Order> = {}) => {
+  const unpaid = state === "open" && more.unpaid !== false;
+  return { id: "o_1", kind, state, plan: "pro", texts: unpaid && kind === "new" ? TEXTS : null, mail: null, back: null, ...more, unpaid } as Order;
+};
 const me = (contract: Partial<Contract> | null = null, named: Order | null = null) =>
   ({ auth_enabled: true, contract, order: named }) as Me;
 const RUNS = me({ plan: "pro", active_at: "2026-12-15T09:12:00Z" });
@@ -16,11 +19,24 @@ describe("the card of a new plan", () => {
   it("doesn't ask for money that may be on its way", () => {
     const open = order("new", "open");
     expect(cardOf(null, visit({ back: true, asked: false }))).toBe("checking");
-    expect(cardOf(open, visit({ back: true }))).toBe("checking");
-    expect(cardOf(open, visit({ back: true, long: true }))).toBe("open");
     expect(cardOf(open, visit())).toBe("open");
+    // Not on the visit that came back from paying, whatever Stripe says and
+    // however long it takes: nobody pays twice because of us.
+    for (const long of [false, true]) expect(cardOf(open, visit({ back: true, long }))).toBe("checking");
+    // Stripe doesn't answer us, or the money is on its way.
+    for (const back of [false, true]) {
+      expect(cardOf(order("new", "open", { unpaid: false }), visit({ back, long: true }))).toBe("checking");
+      expect(cardOf(order("upgrade", "open", { unpaid: false }), visit({ back, long: true }))).toBe("checking");
+    }
     // Stripe's page is still being made.
     expect(cardOf(order("new", "open", { texts: null }), visit())).toBe("checking");
+  });
+
+  it("says that the money comes back when it was paid and never started, on every visit", () => {
+    for (const asked of [false, true]) {
+      expect(cardOf(order("new", "closed", { back: 2999 }), visit({ asked }))).toBe("back");
+      expect(cardOf(order("upgrade", "closed", { back: 4677 }), visit({ asked, me: RUNS }))).toBe("back");
+    }
   });
 
   it("doesn't check for ever what the account knows already", () => {

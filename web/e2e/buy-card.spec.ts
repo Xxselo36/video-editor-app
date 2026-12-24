@@ -58,7 +58,10 @@ test("the contract's mail is stuck: saved as a file, the plan starts at once", P
   await expect(title(page)).toHaveText("We have your payment");
   await page.clock.runFor(21_000);
   await expect(title(page)).toHaveText("Save your contract");
-  await expect(card(page)).toContainText("You can also wait. As soon as the email is out, it starts by itself.");
+  const by = read(contractDayShort((await meOf(stub, { header })).order!.start_by, "en"));
+  await expect(card(page)).toContainText(
+    `You can also wait. As soon as the email is out, it starts by itself. If that doesn't work by ${by}, you get your money back.`,
+  );
 
   // A download that breaks off starts nothing.
   await page.route("**/contract.pdf", (route) => route.abort());
@@ -122,7 +125,7 @@ test("back from Stripe with a sign-in that hiccups: it asks again, and never che
   await expect(plan(page)).toHaveText("Pro");
 });
 
-test("back from Stripe before the server knows: it checks, and after a minute says what it knows", SALE, async ({ page, stub }) => {
+test("back from Stripe before the server knows: it checks, and never asks for the money again", SALE, async ({ page, stub }) => {
   await stub.selling();
   await signedInCustomer(page, stub, "open", { plan: "pro" });
   await page.clock.install();
@@ -130,6 +133,11 @@ test("back from Stripe before the server knows: it checks, and after a minute sa
   await expect(title(page)).toHaveText("We're checking your payment");
   await expect(card(page).getByRole("button")).toHaveCount(0);
   await page.clock.runFor(61_000);
+  await expect(card(page)).toContainText("This is taking longer than usual. Your plan starts by itself, don't pay again.");
+  await expect(title(page)).toHaveText("We're checking your payment");
+  await expect(card(page).getByRole("button")).toHaveCount(0);
+  // Nobody has paid it: the next visit says so, as Stripe does.
+  await reload(page);
   await expect(title(page)).toHaveText("Bestellt, noch nicht bezahlt");
   await expect(card(page).getByRole("button", { name: "Jetzt bezahlen" })).toBeVisible();
 });

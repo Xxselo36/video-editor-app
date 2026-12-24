@@ -87,6 +87,8 @@ export const en = {
     "You can still finish projects you have started, until their date. The 3 exports per video are already paid for.",
   "next.videos": "Finished videos stay for 90 days after the last export.",
   "next.over": "Your contract has ended. Nothing more is charged.",
+  "next.notStarted":
+    "Nothing more is charged. Your plan isn't running yet, because the email with your contract isn't out. If it doesn't start by {date}, you get back everything you paid.",
   "next.endsLatest": "Nothing more is charged. Your plan ends on {date} at the latest.",
   "next.checkReason": "We check your reason and write to you at {email}.",
   "next.inMail": "Your contract's end date is in the email.",
@@ -115,6 +117,9 @@ export const en = {
   "own.pdfOf": "Contract as PDF, ordered on {date}",
   "own.cancel": "At any time. Your plan runs to the end of the paid month.",
   "own.cancelled": "Cancelled. Your plan runs until {date}.",
+  // (Paid, and its plan hasn't started: nothing runs yet.)
+  "own.cancelWaits": "At any time. After that, nothing more is charged.",
+  "own.cancelledWaits": "Cancelled. Nothing more is charged.",
   "own.withdraw": "Until {date}. Money back, minus the days until today.",
   "own.withdrawFull": "You get the full price back.",
   "own.withdrawBoth": "The contract until {date}, the change until {change}.",
@@ -203,6 +208,8 @@ export const de: ContractMessages = {
     "Angefangene Projekte kannst du bis zu ihrem Datum noch fertig machen. Die 3\u00a0Exporte pro Video sind schon bezahlt.",
   "next.videos": "Fertige Videos bleiben 90\u00a0Tage nach dem letzten Export.",
   "next.over": "Dein Vertrag ist beendet. Es wird nichts mehr abgebucht.",
+  "next.notStarted":
+    "Es wird nichts mehr abgebucht. Dein Tarif läuft noch nicht, weil die E-Mail mit deinem Vertrag noch nicht raus ist. Startet er bis zum {date} nicht, bekommst du alles zurück, was du bezahlt hast.",
   "next.endsLatest": "Es wird nichts mehr abgebucht. Dein Tarif endet spätestens am {date}.",
   "next.checkReason": "Wir prüfen deinen Grund und schreiben dir an {email}.",
   "next.inMail": "Wann dein Vertrag endet, steht in der E-Mail.",
@@ -232,6 +239,8 @@ export const de: ContractMessages = {
   "own.pdfOf": "Vertragstext als PDF, bestellt am {date}",
   "own.cancel": "Jederzeit. Dein Tarif läuft bis zum Ende des bezahlten Monats.",
   "own.cancelled": "Gekündigt. Dein Tarif läuft bis {date}.",
+  "own.cancelWaits": "Jederzeit. Danach wird nichts mehr abgebucht.",
+  "own.cancelledWaits": "Gekündigt. Es wird nichts mehr abgebucht.",
   "own.withdraw": "Noch bis {date}. Geld zurück, minus die Tage bis heute.",
   "own.withdrawFull": "Du bekommst den vollen Preis zurück.",
   "own.withdrawBoth": "Den Vertrag noch bis {date}, den Wechsel bis {change}.",

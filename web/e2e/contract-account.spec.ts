@@ -191,6 +191,8 @@ test("an order that isn't paid, or whose plan hasn't started, isn't shown as a p
   await openKnown(page, "/app/account", { signedIn: true });
   await expect(files(page)).toHaveCount(1); // the contract is there already
   await expect(own(page)).toContainText("Du bekommst den vollen Preis zurück.");
+  await expect(own(page)).toContainText("Jederzeit. Danach wird nichts mehr abgebucht.");
+  await expect(own(page)).not.toContainText("Dein Tarif läuft");
   await expect(plan(page)).toHaveCount(0);
   // Its mail hasn't gone out: with the file it starts all the same.
   await Promise.all([page.waitForEvent("download"), files(page).click()]);

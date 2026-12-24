@@ -147,6 +147,7 @@ let meInflight: { gen: number; promise: Promise<Me | null> } | null = null;
 let meRetry: ReturnType<typeof setTimeout> | null = null;
 let meFailures = 0;
 let meGeneration = 0;
+let meAt = 0;
 
 export function useMe(): MeState {
   return useSyncExternalStore(meStore.subscribe, meStore.get, () => ME_OFF);
@@ -156,6 +157,10 @@ export function useMe(): MeState {
 export function getMe(): Me | null {
   return meStore.get().me;
 }
+
+/** How old that answer is: some of it only holds for a moment (whether an
+ *  order is paid). */
+export const meAgeMs = (): number => Date.now() - meAt;
 
 /** The server asks Clerk again for an address it couldn't read after 60 s
  *  (backend/identity.py LOOKUP_BACKOFF_S). */
@@ -202,6 +207,7 @@ async function loadMe(gen: number): Promise<Me | null> {
     }
     if (gen !== meGeneration) return null; // signed out / switched meanwhile
     meFailures = 0;
+    meAt = Date.now();
     meStore.set({ status: "ready", me });
     setMediaAccess(me.media_token ?? null, true);
     if (me.access?.identity_unknown) askAgainIn(WHO_AGAIN_MS);

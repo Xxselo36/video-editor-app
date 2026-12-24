@@ -137,9 +137,21 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "Este vídeo é mais longo do que os minutos que você ainda tem neste período.",
   "app.paywall.seePlans": "Ver planos",
   "app.paywall.close": "Agora não",
+  "app.paywall.unpaidBody": "Assim que for pago, seu plano começa e você pode enviar seu vídeo.",
+  "app.paywall.checkingBody": "Se você já pagou, seu plano começa sozinho. Não pague de novo.",
+  "app.paywall.startingBody": "Recebemos seu pagamento. Tente de novo em um instante.",
+  "app.paywall.saveBody":
+    "Recebemos seu pagamento, mas o e-mail com seu contrato está travado. Salve em PDF na sua conta e comece na hora.",
+  "app.paywall.startedTitle": "Seu plano está ativo",
+  "app.paywall.startedBody": "Escolha seu vídeo mais uma vez e pronto.",
+  "app.paywall.toAccount": "Ir para sua conta",
   "app.billing.minutesLeft": "{n} min restantes neste período",
   "app.billing.betaMinutesLeft": "Restam {left} de {total} minutos do beta",
   "app.billing.choosePlan": "Escolha um plano para enviar",
+  "app.billing.orderUnpaid": "Seu pedido ainda não foi pago",
+  "app.billing.orderChecking": "Estamos verificando seu pagamento",
+  "app.billing.orderStarting": "Seu plano começa em instantes",
+  "app.billing.orderSave": "Salve seu contrato e seu plano começa",
 
   // ── app: account page ──
   "app.account.title": "Conta",

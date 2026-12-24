@@ -52,6 +52,9 @@ const order = (over: Partial<Order>): Order => ({
   effective_at: null,
   notice: null,
   mail: null,
+  start_by: null,
+  back: null,
+  unpaid: false,
   texts: null,
   ...over,
 });

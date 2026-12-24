@@ -64,8 +64,10 @@ export function ContractSection({ me }: { me: Me }) {
           {contract && (
             <p className={a.note}>
               {contract.status === "ending" && !withdrawn
-                ? say("own.cancelled", { date: contractDayShort(contract.ends_at, lang) })
-                : say("own.cancel")}
+                ? contract.active_at
+                  ? say("own.cancelled", { date: contractDayShort(contract.ends_at, lang) })
+                  : say("own.cancelledWaits")
+                : say(contract.active_at ? "own.cancel" : "own.cancelWaits")}
             </p>
           )}
         </div>

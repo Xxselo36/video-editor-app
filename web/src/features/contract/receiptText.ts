@@ -60,6 +60,8 @@ export function whatNext({ kind, received_at, declared, effect }: Declared, know
       const reason = declared.type === "extraordinary" ? [say("next.checkReason", { email })] : [];
       // (By the server's clock: the device's may be wrong.)
       if ((toMs(effect.ends_at) ?? 0) <= (toMs(received_at) ?? 0)) return [say("next.over"), ...reason];
+      // Paid, and there is nothing yet to go on with.
+      if (effect.start_by && !effect.later) return [say("next.notStarted", { date: contractDay(effect.start_by, lang) }), ...reason];
       return [say(effect.later ? "next.later" : "next.asBefore"), say("next.projects"), say("next.videos"), ...reason];
     }
     case "ends_latest":
