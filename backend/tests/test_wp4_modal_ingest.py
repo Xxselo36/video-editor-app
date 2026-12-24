@@ -1362,15 +1362,15 @@ def test_lease_kept_while_modal_works_and_fence_cancels(leader, analysis,
 # ── orphans: calls nobody waits for ──────────────────────────────────
 
 
-def _orphan(fake, r2, attempts_left=True):
-    """A task whose worker died mid-analysis (a Railway restart): its
+def _orphan(fake, r2, who="dead-worker", lease_s=0.01):
+    """A task whose worker (`who`) died mid-analysis (a Railway restart): its
     lease ran out, its Modal call (hanging) still runs."""
     job, tid = _r2_upload_job(r2)
     fake.plan = ["hang"]
     call = fake.module.Function.from_name("cleocuts-render",
                                           "analyze_r2").spawn(job_id=job.id)
     [t] = ts().claim_for_dispatch("ingest", 1, "old-leader", 0.01, "modal")
-    assert ts().worker_claim(tid, t.attempts, "dead-worker", 0.01)
+    assert ts().worker_claim(tid, t.attempts, who, lease_s)
     assert ts().mark_spawned(tid, t.attempts, call.object_id)
     time.sleep(0.05)
     return job, tid, call
@@ -1387,6 +1387,27 @@ def test_reaper_stops_the_call_of_an_expired_lease(leader, modal_on, r2):
     assert not modal_analyze.newer(fence, f"{tid}:2")
     t = ts().get(tid)
     assert t.state == "queued" and t.modal_call_id is None
+
+
+def test_after_a_deploy_the_next_attempt_runs_within_a_minute(
+        leader, analysis, modal_on, r2, monkeypatch):
+    """The new server doesn't wait for the old one's lease and its own grace:
+    the call that nobody waits for is stopped, the analysis starts again."""
+    for name in ("CLEO_TASK_HEARTBEAT_S", "CLEO_TASK_LEASE_S",
+                 "CLEO_TASK_RETRY_BACKOFF_S"):
+        monkeypatch.delenv(name, raising=False)
+    job, tid, call = _orphan(modal_on, r2,
+                             who="local:0d5e1f3a-old:host.7.ab12cd:140",
+                             lease_s=taskq.lease_s() - 50)
+    modal_on.plan = ["ok"]
+    leader.leader_since = time.monotonic()
+    assert leader.reap_once() == 1
+    assert modal_on.cancelled_ids == [call.object_id]
+    assert modal_on.data[modal_analyze.fence_key(job.id)] == f"{tid}:1:stop"
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts, t.counted) == ("succeeded", 2, 1)
+    assert store.get(job.id).status == "awaiting_review"
 
 
 def test_settled_task_stops_its_call_and_delays_the_prefix_gc(

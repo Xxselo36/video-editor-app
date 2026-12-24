@@ -1939,7 +1939,9 @@ schließt fertige/fehlgeschlagene Tasks ab (**Finalizer**: Job-Status,
 Erstattung/True-up, Medien-GC, Metrik-Event). Ein Deploy oder Absturz
 mitten in einer Analyse oder einem Render verliert den Job nicht mehr:
 er läuft nach dem Neustart erneut (höchstens 3 gezählte Versuche, danach
-Fehler + Erstattung bzw. zurück in den Editor wie heute).
+Fehler + Erstattung bzw. zurück in den Editor wie heute). Was der alte
+Server in der Hand hatte, beginnt der neue nach etwa einer Minute von
+vorn. Ein Deploy kostet dabei keinen Versuch, ein Absturz schon.
 
 **Nach dem Merge ist die Queue aus** (Phase P0): ohne die Variable läuft
 exakt der bisherige Weg (WP1). Für Nutzer ändert sich auch mit Queue
@@ -1970,7 +1972,7 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_TASK_RETRY_BACKOFF_S` | `30,120,600` | Wartezeit vor Versuch 2, 3, … |
 | `CLEO_TASK_LEASE_S` / `CLEO_TASK_HEARTBEAT_S` | 180 / 30 | ohne Heartbeat so lange → Reaper holt den Task zurück |
 | `CLEO_START_TIMEOUT_S` | 300 | verteilt, aber von keinem Worker übernommen → zurück |
-| `CLEO_REAPER_GRACE_S` | 200 | nach Übernahme der Führung so lange nichts zurückholen (laufende Worker bekommen eine volle Lease) |
+| `CLEO_REAPER_GRACE_S` | 200 | nach Übernahme der Führung so lange nichts zurückholen (laufende Worker bekommen eine volle Lease). Ausnahme: was der Server davor in der Hand hatte, sobald ein Heartbeat fehlt |
 | `CLEO_PRIORITY_OFFSETS_S` | `{"studio":-120,"pro":-60,"starter":0,"service":600}` | Vorrang als Zeitgutschrift (Kosten-/Lasttests weichen 10 min) |
 | `CLEO_GROQ_ASH_BUDGET` | 160000 | geschätzte Groq-Audio-Sekunden pro Stunde, darüber warten Analysen. Ein Video zählt doppelt (Groq hört es zweimal), eines mit beim Upload gewählter Sprache einfach |
 | `CLEO_PROVIDER_HOLD_S` | 7200 | so lange wartet eine Analyse, wenn Groq oder Modal nichts annimmt oder die Platte voll ist, dann Fehler + Erstattung. Gezählt ab dem Beginn des Ausfalls (kam das Video später: ab dem Upload) und bis der Dienst wieder ein Video bedient hat, bis zu 20 min länger, solange gerade eines nachfragt; die Zeit in der eigenen Schlange zählt nicht |

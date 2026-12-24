@@ -528,6 +528,136 @@ def test_reaper_waits_out_its_grace(leader):
     assert ts().get(tid).state == "running"
 
 
+@pytest.fixture
+def live_times(monkeypatch):
+    """The times of the real server (the other tests here hurry)."""
+    for name in ("CLEO_TASK_HEARTBEAT_S", "CLEO_TASK_RETRY_BACKOFF_S",
+                 "CLEO_TASK_LEASE_S", "CLEO_START_TIMEOUT_S",
+                 "CLEO_REAPER_GRACE_S"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _left_by(tid, attempt, who, silent_s):
+    """The task in the hands of `who`, last heard of `silent_s` ago."""
+    assert ts().claim_for_dispatch("ingest", 1, "L", 300, "local")
+    assert ts().worker_claim(tid, attempt, who, taskq.lease_s() - silent_s)
+
+
+BEFORE_THE_DEPLOY = "local:0d5e1f3a-old:host.7.ab12cd:140"
+
+
+def test_what_a_deploy_interrupted_starts_again_at_once(
+        leader, analysis, auth_on, live_times):
+    """Railway ends the old server without waiting. Its videos stood still
+    for the lease and the new leader's grace: four minutes."""
+    job, tid = _upload_job(owner="user_a", seconds=40)
+    _left_by(tid, 1, BEFORE_THE_DEPLOY, 50)
+    leader.leader_since = time.monotonic()          # just took over
+    assert leader.reap_once() == 1
+    t = ts().get(tid)
+    assert (t.state, t.error_code, t.modal_call_id) == (
+        "queued", taskq.INTERRUPTED, None)
+    assert t.run_after <= time.time() and t.counted == 1
+    _settle(leader)
+    t = ts().get(tid)
+    assert (t.state, t.attempts, t.counted) == ("succeeded", 2, 1)
+    assert store.get(job.id).status == "awaiting_review"
+    assert len(_events("analysis_done")) == 1
+    assert not accounts.get_usage(job.id)["refunded"]
+
+
+def test_nobody_is_taken_over_before_a_heartbeat_is_missing(leader,
+                                                            live_times):
+    _job, tid = _upload_job()
+    leader.leader_since = time.monotonic()
+    _left_by(tid, 1, BEFORE_THE_DEPLOY, 40)
+    assert leader.reap_once() == 0
+    assert ts().get(tid).state == "running"
+    # It is alive, and says so just before it is taken: it keeps the task.
+    assert ts().worker_claim(tid, 1, BEFORE_THE_DEPLOY, taskq.lease_s() - 50)
+    [stale] = ts().expired(time.time() + taskq.lease_s() - 45)
+    assert ts().heartbeat(tid, 1, taskq.lease_s())
+    assert not leader._take_back(ts(), stale, time.time() + taskq.lease_s()
+                                 - 45, "x", free=True)
+    assert ts().get(tid).state == "running"
+    assert leader.reap_once() == 0
+
+
+def test_our_own_work_and_names_that_say_nothing_get_the_whole_lease(
+        leader, live_times):
+    _job, tid = _upload_job()
+    leader.leader_since = time.monotonic()
+    for attempt, who in enumerate((worker.local_call_id(), "fc-1", "w"), 1):
+        _left_by(tid, attempt, who, 170)
+        assert leader.reap_once() == 0, who
+        assert ts().requeue(tid, expect_states=("running",), attempts=attempt,
+                            free=True) == "queued"
+
+
+def test_a_task_that_ends_every_process_runs_out_of_attempts(
+        leader, auth_on, live_times):
+    """The same deploy, started again after a crash: each one counts, and the
+    next waits. Also if a restart had a new id: a few are free, not all."""
+    job, tid = _upload_job(owner="user_a", seconds=40)
+    leader.leader_since = time.monotonic()
+    crashed = f"local:{taskq._DEPLOY}:host.7.ab12cd:140"
+    assert taskq.left_behind(crashed) == "process"
+    ends = []
+    for attempt in range(1, 10):
+        who = BEFORE_THE_DEPLOY if attempt <= 5 else crashed
+        _left_by(tid, attempt, who, 50)
+        assert leader.reap_once() == 1
+        t = ts().get(tid)
+        ends.append((t.state, t.counted))
+        if t.state == "dead":
+            break
+        waits = t.run_after - time.time()
+        assert waits <= 0 if attempt <= 3 else waits > 20
+        # (The wait is over.)
+        assert ts().requeue(tid, expect_states=("queued",),
+                            attempts=attempt) == "queued"
+    # Three deploys are free; then three attempts, whoever ends them.
+    assert ends == [("queued", 1)] * 3 + [("queued", 1), ("queued", 2),
+                                          ("dead", 3)]
+    leader.finalize_once()
+    assert store.get(job.id).status == "error"
+    assert accounts.get_usage(job.id)["refunded"]
+
+
+def test_handed_out_by_a_process_that_is_gone(leader, analysis, live_times):
+    """Ended between handing a task out and its worker's first word."""
+    job, tid = _upload_job()
+    leader.leader_since = time.monotonic()
+    old = "leader:0d5e1f3a-old:host.7.ab12cd:ff00ff"
+    assert ts().claim_for_dispatch("ingest", 1, old,
+                                   taskq.start_timeout_s() - 40, "local")
+    assert leader.reap_once() == 0
+    assert ts().requeue(tid, expect_states=("dispatching",), attempts=1,
+                        free=True) == "queued"
+    assert ts().claim_for_dispatch("ingest", 1, old,
+                                   taskq.start_timeout_s() - 50, "local")
+    assert leader.reap_once() == 1
+    _settle(leader)
+    assert store.get(job.id).status == "awaiting_review"
+
+
+def test_every_deploy_has_its_name(monkeypatch):
+    mine = worker.local_call_id()
+    assert taskq.left_behind(mine) is None
+    assert taskq.left_behind(task_leader.Leader(
+        M._QueueOps(periodic=False)).id) is None
+    # The next deploy, and the same one started again.
+    monkeypatch.setattr(taskq, "_PROCESS", "host.7.ffffff")
+    assert taskq.left_behind(mine) == "process"
+    monkeypatch.setattr(taskq, "_DEPLOY", "0d5e1f3a-new")
+    assert taskq.left_behind(mine) == "deploy"
+    assert taskq.left_behind(worker.local_call_id()) is None
+    # A name of the version before this one.
+    assert taskq.left_behind("local:6f3c0b2a9d1e:7:140020334420096") == "deploy"
+    assert [taskq.left_behind(x) for x in (None, "", "w", "fc-01ABC", "a:b:c:d")
+            ] == [None] * 5
+
+
 def test_worker_dies_every_time_analysis_dead_and_refunded_once(
         leader, auth_on):
     job, tid = _upload_job(owner="user_a", seconds=40)

@@ -18,7 +18,9 @@ the others:
               (SKIP LOCKED), the spawn outside the transaction — the
               `local` executor: a thread of this process running
               backend/worker.py — and the queue positions.
-  reaper      every 15 s, once the leader has led CLEO_REAPER_GRACE_S:
+  reaper      every 15 s: what the process before this one had in hand
+              when it ended (a deploy, a crash) → requeue once a heartbeat
+              is missing. Once the leader has led CLEO_REAPER_GRACE_S:
               leases that ran out (a worker that died, a dispatch nobody
               claimed) → requeue with backoff, or dead; tasks held by an
               outage for longer than their hold (CLEO_PROVIDER_HOLD_S, an
@@ -37,7 +39,6 @@ from __future__ import annotations
 
 import math
 import os
-import socket
 import threading
 import time
 import uuid
@@ -263,8 +264,7 @@ class Leader:
         # default all. The tests use it to leave analyses queued, like
         # the WP1 path's stubbed analysis thread.
         self.kinds = kinds or (lambda: KINDS)
-        self.id = name or (f"leader:{socket.gethostname()}:{os.getpid()}:"
-                           f"{uuid.uuid4().hex[:6]}")
+        self.id = name or taskq.holder("leader", uuid.uuid4().hex[:6])
         self._lock = lock
         self._stop = threading.Event()
         self._leading = threading.Event()
@@ -704,36 +704,70 @@ class Leader:
         """Requeue (or bury) tasks whose lease ran out, and give up tasks
         held longer than their hold. Not within CLEO_REAPER_GRACE_S of
         taking over (unless force): running workers get a full lease to
-        heartbeat again. Returns how many tasks it moved."""
+        heartbeat again; what the process before this one left behind is
+        taken over at once. Returns how many tasks it moved."""
+        ts = jobs.task_store()
+        moved = self._take_over(ts)
         since = self.leader_since
         if not force and (since is None or time.monotonic() - since
                           < taskq.reaper_grace_s()):
-            return 0
-        ts = jobs.task_store()
-        moved = 0
+            return moved
         now = time.time()
         for t in ts.expired(now):
             what = ("never claimed by a worker" if t.state == "dispatching"
                     else "no heartbeat")
-            # Its Modal call (if any) has nobody waiting for it any more;
-            # the id goes with the requeue.
-            _stop_modal(t, "lease expired", settled=False)
-            new = ts.requeue(
-                t.id, expect_states=("dispatching", "running"),
-                attempts=t.attempts,
-                delay_s=taskq.retry_backoff_s(t.counted),
-                error_code="lease_expired",
-                last_error=f"lease expired ({what}; {t.locked_by})",
-                expired_before=now)
-            if new is None:
-                continue
-            moved += 1
-            line = (f"[reaper] task {t.id} ({t.kind} of job {t.job_id}, "
-                    f"attempt {t.attempts}/{t.max_attempts}): lease expired "
-                    f"({what}) → {new}")
-            (_log_error if new == "dead" else _log)(line)
+            moved += self._take_back(ts, t, now, f"lease expired ({what})")
         moved += self._expire_held(ts, now)
         return moved
+
+    def _take_over(self, ts: Any) -> int:
+        """Start again what the process before this one had in hand. Every
+        deploy ends one in the middle of its work; nobody goes on with that,
+        and its lease and our grace would keep the video standing for four
+        minutes. Once a heartbeat is missing, to be sure (were it alive
+        after all, the fence would stop it). A deploy costs no attempt; a
+        crash does, for the task itself may be the reason."""
+        lease = {"dispatching": taskq.start_timeout_s(),
+                 "running": taskq.lease_s()}
+        # (locked_until is the last word of whoever has it, plus the lease.)
+        heard = time.time() - 1.5 * taskq.heartbeat_s()
+        n = 0
+        for t in ts.expired(heard + max(lease.values())):
+            whose = taskq.left_behind(t.locked_by)
+            if whose is None:
+                continue
+            # (Not for ever: a task that ends every process must run out of
+            # attempts, whatever Railway calls the next one.)
+            free = (whose == "deploy"
+                    and t.max_attempts < 2 * taskq.max_attempts())
+            n += self._take_back(ts, t, heard + lease[t.state], (
+                "a deploy ended the process that had it" if whose == "deploy"
+                else "the process that had it is gone"), free=free)
+        return n
+
+    def _take_back(self, ts: Any, t: taskq.Task, before: float, why: str,
+                   free: bool = False) -> bool:
+        """`t` goes back to the queue (or is dead, after its last attempt),
+        unless its lease is good beyond `before` by now. `free`: at once,
+        and it costs no attempt."""
+        if t.locked_until is None or t.locked_until >= before:
+            return False
+        # Its Modal call (if any) has nobody waiting for it any more;
+        # the id goes with the requeue.
+        _stop_modal(t, why, settled=False)
+        new = ts.requeue(
+            t.id, expect_states=("dispatching", "running"),
+            attempts=t.attempts,
+            delay_s=0.0 if free else taskq.retry_backoff_s(t.counted),
+            free=free,
+            error_code=taskq.INTERRUPTED if free else "lease_expired",
+            last_error=f"{why}; {t.locked_by}", expired_before=before)
+        if new is None:
+            return False
+        line = (f"[reaper] task {t.id} ({t.kind} of job {t.job_id}, "
+                f"attempt {t.attempts}/{t.max_attempts}): {why} → {new}")
+        (_log_error if new == "dead" else _log)(line)
+        return True
 
     def _outages(self, ts: Any, now: float
                  ) -> Iterator[tuple[str, str, float, Callable | None]]:

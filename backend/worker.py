@@ -44,7 +44,6 @@ import math
 import os
 import random
 import shutil
-import socket
 import subprocess
 import threading
 import time
@@ -531,8 +530,7 @@ class ProgressWriter:
 
 
 def local_call_id() -> str:
-    return (f"local:{socket.gethostname()}:{os.getpid()}:"
-            f"{threading.get_ident()}")
+    return taskq.holder("local", threading.get_ident())
 
 
 class Attempt:
