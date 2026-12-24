@@ -16,7 +16,7 @@ import pytest
 from backend import (account_deletion, accounts, billing, contract_loop,
                      contracts, gone_accounts, guard, identity, main as M,
                      mailer, orders, plan_change, prefs, storage)
-from backend.auth import User, media_token, upload_prefix
+from backend.auth import User, download_tokens, media_token, upload_prefix
 from backend.jobs import store
 from conftest import _reset_phase2_modules, add_sub, clerk_error
 from fakes import deliver, post_event
@@ -643,6 +643,7 @@ def test_a_deletion_that_hangs_is_heard(whole, go, fake_clerk, loop, caplog,
 def test_an_open_page_doesnt_bring_it_back(whole, go, client, bearer):
     """Its token is good for another minute, and it goes on asking."""
     media = media_token("user_a")
+    [file] = download_tokens("user_a", ["aaaaaaaaaaaa"]).values()
     assert client.get("/me", headers=bearer("user_a")).status_code == 200
     go(end_plan=True)
 
@@ -653,9 +654,9 @@ def test_an_open_page_doesnt_bring_it_back(whole, go, client, bearer):
             r = client.request(method, path, headers=bearer("user_a"),
                                json={"confirm": True})
             assert refusal(r) == (401, "account_deleted", {}), path
-        assert refusal(client.get(
-            f"/jobs/aaaaaaaaaaaa/proxy-video?t={media}")) == (
-            401, "account_deleted", {})
+        for path in (f"proxy-video?t={media}", f"download?t={file}"):
+            assert refusal(client.get(f"/jobs/aaaaaaaaaaaa/{path}")) == (
+                401, "account_deleted", {}), path
         assert accounts.get_user("user_a") is None
     asks()
     # Another process, or this one after a deploy, knows it as well.

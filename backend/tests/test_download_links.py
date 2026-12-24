@@ -8,10 +8,15 @@ ignored. ?as=url says where the file is instead, for the page's fetch()
 bucket is redirect-tainted, which the bucket's CORS rules refuse): the
 presigned R2 GET itself, or with local media this route's own URL. The
 Projects tiles' rows carry the generation (renders_ok) for their menu's
-download link."""
+download link. With accounts the address of a file to take away carries the
+project's own token (download_token), good for that project's files alone."""
 from __future__ import annotations
 
+import time
 from urllib.parse import parse_qs, unquote, urlsplit
+
+import pytest
+from fastapi.routing import APIRoute
 
 import backend.main as M
 from backend import auth, media, storage
@@ -235,3 +240,120 @@ def test_the_tiles_rows_carry_the_export_generation(client, auth_on, bearer):
     assert {r["id"]: r["renders_ok"] for r in rows} == {job.id: 3, fresh.id: 0}
     tiles = client.get("/jobs?fields=summary", headers=bearer("user_a")).json()
     assert {r["id"]: r["renders_ok"] for r in tiles} == {job.id: 3, fresh.id: 0}
+
+
+# ── the project's own token (accounts on) ────────────────────────────
+
+CUES = {"v": 1, "units": [["Hallo", 0.0, 1.0]], "clips": [[0.0, 2.0, 1.0]],
+        "offset_ms": 0.0}
+# What one takes away of a project. Everything else is for the page.
+FILES = ("download", "captions.srt", "captions.vtt")
+
+
+@pytest.fixture
+def finished(client, r2, auth_on, bearer, monkeypatch):
+    """finished(owner): a project after its export, and the token the web app
+    puts into the addresses of its files (lib/api fileUrl)."""
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+
+    def _make(owner="user_a"):
+        job, _ = _r2_job(r2, owner)
+        store.update(job.id, export_captions=CUES)
+        answer = client.get(f"/jobs/{job.id}", headers=bearer(owner)).json()
+        return job, answer.get("download_token") or auth.media_token(owner)
+    return _make
+
+
+def test_a_download_address_opens_the_files_of_its_project_only(client,
+                                                                finished):
+    job, t = finished()
+    for params in ({}, {"format": "1:1"}, {"format": "hook_1"},
+                   {"format": "primary", "name": "v2", "v": 2}):
+        r = _get(client, job.id, t=t, **params)
+        assert r.status_code == 307, (params, r.text)
+    r = _get(client, job.id, **{"as": "url"}, t=t)
+    assert (r.status_code, set(r.json())) == (200, {"url", "name"})
+    for route in FILES[1:]:
+        r = _get(client, job.id, route, t=t)
+        assert r.status_code == 200 and "Hallo" in r.text, route
+    # Every other address of the project, and the files of another one.
+    others = {r.path for r in M.app.routes if isinstance(r, APIRoute)
+              and "GET" in r.methods and "{job_id}" in r.path}
+    others -= {"/jobs/{job_id}/" + route for route in FILES}
+    assert {"/jobs/{job_id}", "/jobs/{job_id}/proxy-video",
+            "/jobs/{job_id}/watch", "/jobs/{job_id}/poster"} <= others
+    for path in sorted(others):
+        path = path.replace("{job_id}", job.id).replace("{name}", "a.woff2")
+        assert "{" not in path
+        r = client.get(path, params={"t": t}, follow_redirects=False)
+        assert r.status_code == 401, (path, r.text)
+    another, _ = finished()
+    for route in FILES:
+        assert _get(client, another.id, route, t=t).status_code == 401, route
+
+
+def test_the_accounts_token_opens_them_too(client, finished):
+    """An address from before, or one of a page that is still open."""
+    job, _ = finished()
+    t = auth.media_token("user_a")
+    assert _get(client, job.id, t=t).status_code == 307
+    for route in (*FILES[1:], "proxy-video"):
+        assert _get(client, job.id, route, t=t).status_code in (200, 307)
+
+
+def test_a_download_address_is_good_on_its_day_and_the_next(client, finished):
+    job, t = finished()
+    now = time.time()
+
+    def token(days_ago: int) -> str:
+        return auth.download_tokens("user_a", [job.id],
+                                    now - days_ago * 86400)[job.id]
+    assert t in (token(0), token(-1))       # (midnight during the test)
+    assert _get(client, job.id, t=token(1)).status_code == 307
+    assert _get(client, job.id, t=token(2)).status_code == 401
+    assert _get(client, job.id, t=t[:-1]).status_code == 401
+    # Another account's for this project: not its owner's.
+    theirs = auth.download_tokens("user_b", [job.id])[job.id]
+    assert _get(client, job.id, t=theirs).status_code == 404
+
+
+def test_and_until_the_project_is_deleted(client, bearer, finished):
+    job, t = finished()
+    assert client.delete(f"/jobs/{job.id}",
+                         headers=bearer("user_a")).status_code in (200, 204)
+    for route in FILES:
+        assert _get(client, job.id, route, t=t).status_code == 404, route
+
+
+def test_who_gets_it(client, bearer, finished, monkeypatch):
+    """The owner, with the project, its status row (a page left open renews
+    it from there) and the full list, once there is a finished video. Not the
+    service user: the header lets it in."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "admin-token")
+    job, t = finished()
+    fresh = store.create(None, {}, owner_id="user_a")
+    status = f"/jobs/status?ids={job.id},{fresh.id}"
+
+    def given(headers: dict) -> list[dict]:
+        answers = [
+            [client.get(f"/jobs/{i}", headers=headers).json()
+             for i in (job.id, fresh.id)],
+            client.get(status, headers=headers).json()["jobs"],
+            client.get("/jobs", headers=headers).json()]
+        return [{row["id"]: row.get("download_token") for row in rows}
+                for rows in answers]
+    assert given(bearer("user_a")) == [{job.id: t, fresh.id: None}] * 3
+    assert given({"X-Admin-Token": "admin-token"}) == [
+        {job.id: None, fresh.id: None}] * 3
+    # The same all day: an unchanged answer stays an empty 304.
+    first = client.get(status, headers=bearer("user_a"))
+    again = client.get(status, headers={
+        **bearer("user_a"), "If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304
+
+
+def test_without_accounts_there_is_none(client, no_r2, tmp_path):
+    job = _local_job(tmp_path)
+    assert "download_token" not in client.get(f"/jobs/{job.id}").json()
+    [row] = client.get(f"/jobs/status?ids={job.id}").json()["jobs"]
+    assert "download_token" not in row

@@ -5,7 +5,7 @@
  * UX11 revives it as the project's Done view.
  */
 import { useT } from "@/i18n";
-import { mediaUrl, useMediaUrl } from "@/lib/api";
+import { fileUrl, useMediaUrl } from "@/lib/api";
 import { EXPORT_FORMAT_OPTIONS } from "@/features/start/presets.legacy";
 
 export type HookClip = {
@@ -18,6 +18,7 @@ export type HookClip = {
 
 export function DoneView({
   jobId,
+  downloadToken,
   outputs,
   socialCaption,
   socialHashtags,
@@ -25,6 +26,7 @@ export function DoneView({
   onReset,
 }: {
   jobId: string;
+  downloadToken: string | undefined;
   outputs: string[];
   socialCaption: string;
   socialHashtags: string[];
@@ -114,7 +116,7 @@ export function DoneView({
           .map((f) => (
             <a
               key={f}
-              href={mediaUrl(jobId, "download", { format: f })}
+              href={fileUrl(jobId, "download", downloadToken, { format: f })}
               download
               className={`rounded-xl px-5 py-3 text-center font-semibold ${
                 f === "primary"
@@ -144,7 +146,7 @@ export function DoneView({
               return (
                 <a
                   key={h.key}
-                  href={mediaUrl(jobId, "download", { format: h.key })}
+                  href={fileUrl(jobId, "download", downloadToken, { format: h.key })}
                   download
                   className="block rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-3 hover:border-[var(--brand)]"
                 >

@@ -133,6 +133,9 @@ export type ExportFields = {
   downloads?: { format: string; bytes: number | null }[];
   /** The download's file name per format ({slug}_cleocuts_{aspect}.mp4). */
   download_names?: Record<string, string>;
+  /** In the addresses of the project's files (lib/api fileUrl); missing:
+   *  accounts off, no finished video, or a server from before it. */
+  download_token?: string;
   /** The primary's frame: "9:16", "16:9" or "original". */
   output_aspect?: string | null;
   social_caption_edited?: string | null;

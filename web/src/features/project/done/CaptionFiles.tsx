@@ -10,11 +10,11 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
 import { track } from "@/lib/analytics";
-import { mediaUrl } from "@/lib/api";
+import { fileUrl } from "@/lib/api";
 import type { JobStatus } from "@/features/jobs/types";
 import s from "../preview.module.css";
 
-export function CaptionFiles({ job }: { job: Pick<JobStatus, "id" | "has_captions_file"> }) {
+export function CaptionFiles({ job }: { job: Pick<JobStatus, "id" | "has_captions_file" | "download_token"> }) {
   const t = useT();
   if (!job.has_captions_file) return null;
   return (
@@ -25,7 +25,7 @@ export function CaptionFiles({ job }: { job: Pick<JobStatus, "id" | "has_caption
         {(["srt", "vtt"] as const).map((kind) => (
           <a
             key={kind}
-            href={mediaUrl(job.id, `captions.${kind}`)}
+            href={fileUrl(job.id, `captions.${kind}`, job.download_token)}
             download
             onClick={() => track("srt_downloaded", { kind })}
             className={cx(s.chip, PRESS)}

@@ -108,6 +108,9 @@ export type RemoteJob = {
   updatedAt: number | null;
   /** The export's generation (renders_ok): in its download link. */
   rendersOk: number;
+  /** The token in its download link (lib/api fileUrl); null: the answer has
+   *  none (GET /jobs?fields=summary: no row has the link; accounts off). */
+  downloadToken: string | null;
   /** GET /jobs/{id}/poster has a frame (the analysis made one). */
   hasPoster: boolean;
   /** Length of the video the saved timeline makes (s); null until known. */
@@ -170,6 +173,8 @@ export type Project = {
   updatedAt: number | null;
   /** RemoteJob.rendersOk (0 until the server said). */
   rendersOk: number;
+  /** RemoteJob.downloadToken. */
+  downloadToken: string | null;
   /** RemoteJob.hasPoster. */
   hasPoster: boolean;
   /** What a row shows as the length: the cut video's (RemoteJob
@@ -229,6 +234,7 @@ export function remoteFrom(raw: Record<string, unknown> | JobStatusRow): RemoteJ
     renderFailed: status === "awaiting_review" && Boolean(errorCode || str(r.error)),
     updatedAt: toMsTime(r.updated_at),
     rendersOk: num(r.renders_ok) ?? 0,
+    downloadToken: str(r.download_token),
     hasPoster: Boolean(r.has_poster),
     outputSeconds: num(r.output_seconds) && (r.output_seconds as number) > 0 ? (r.output_seconds as number) : null,
   };
@@ -335,6 +341,7 @@ export function buildProject(
     renderFailed: r?.renderFailed ?? false,
     updatedAt: r?.updatedAt ?? null,
     rendersOk: r?.rendersOk ?? 0,
+    downloadToken: r?.downloadToken ?? null,
     hasPoster: r?.hasPoster ?? false,
     length: r && state === "exported" && editingOver(r, opts.now) ? finishedLength(r) : (r?.outputSeconds ?? r?.duration ?? null),
     note: local?.note ?? null,
