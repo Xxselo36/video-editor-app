@@ -149,8 +149,7 @@ const config: PlaywrightTestConfig = {
       use: { ...devices["iPhone 15"] },
     },
     {
-      // … and with plans for sale (E2E_MODE=selling): in CI beside desktop
-      // and pixel7 in the one selling entry.
+      // … and with plans for sale (E2E_MODE=selling).
       name: "iphone-selling",
       grep: /^(?=.*@selling\b)(?=.*@safari\b)/,
       use: { ...devices["iPhone 15"] },

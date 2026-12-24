@@ -9,7 +9,7 @@ import type { Locator, Page } from "@playwright/test";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testEmail } from "./support/fixtures";
-import { cancelLink, openKnown, PHONE, SALE, signIn, speak, tappable, visit, withdrawLink } from "./support/selling";
+import { cancelLink, openKnown, PHONE, phoneFont, SALE, signIn, speak, tappable, visit, withdrawLink } from "./support/selling";
 
 const footer = (page: Page) => page.locator("footer");
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -152,6 +152,7 @@ test.describe("while plans are sold", () => {
   });
 
   test("they come without moving anything", SALE, async ({ page }) => {
+    await phoneFont(page); // (so many lines are kept free)
     for (const path of ["/", "/imprint", "/sign-in"]) {
       let answer = () => {};
       const later = new Promise<void>((r) => (answer = r));

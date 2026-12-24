@@ -10,7 +10,7 @@ import type { OrderPage } from "../src/lib/selling/types";
 import { horizontalOverflow } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, signedIn, signedInCustomer, test, testAccount, testEmail, type StubSelling } from "./support/fixtures";
-import { atStripe, endsAt, meOf, moved, order, ORDER, PHONE, quiet, read, SALE, speak, visit } from "./support/selling";
+import { atStripe, endsAt, meOf, moved, order, ORDER, PHONE, phoneFont, quiet, read, SALE, speak, visit } from "./support/selling";
 
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const button = (page: Page) => page.getByRole("button", { name: ORDER, exact: true });
@@ -244,6 +244,7 @@ test("loaded for one plan, they lead on to every other one, and back to the list
 });
 
 test("what is ordered and the button are on one screen, also of a small phone", PHONE, async ({ page, stub }) => {
+  await phoneFont(page);
   await stub.selling();
   /** Safari with its bars on an iPhone 15 and an iPhone SE of the third
    *  generation, Chrome on a small Android phone. */

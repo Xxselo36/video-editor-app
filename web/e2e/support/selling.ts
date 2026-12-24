@@ -46,6 +46,18 @@ export const endsAt = (at: string | null, lang: "de" | "en" = "de"): string =>
 
 // ── in the browser ───────────────────────────────────────────────────
 
+/** Every page opened after this is set as wide as on a phone: SF Pro (iPhone)
+ *  has Inter's widths, Roboto (Android) about Liberation Sans'. A Linux
+ *  without either falls back to DejaVu Sans (GitHub's machines), wider than any
+ *  phone's face: what is said of a phone's screen isn't measured with that. */
+export async function phoneFont(page: Page) {
+  await page.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('* { font-family: Inter, "Liberation Sans", Arial, sans-serif !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+}
+
 /** Nothing has loaded for a moment: also what the router asks for ahead. */
 export async function quiet(page: Page) {
   await page.waitForLoadState("networkidle"); // (this happens once: what came after it)

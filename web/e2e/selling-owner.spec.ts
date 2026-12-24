@@ -15,7 +15,7 @@ import { contractDay, contractDayShort, contractToday, fmtCents } from "../src/l
 import { horizontalOverflow, LANG_KEY } from "./support/app";
 import { API, WEB } from "./support/env";
 import { expect, OWNER, signedIn, test, testAccount, testEmail, type Stub, type StubSelling } from "./support/fixtures";
-import { endsAt, PHONE, places, readable, SALE } from "./support/selling";
+import { endsAt, PHONE, phoneFont, places, readable, SALE } from "./support/selling";
 
 /** The answer got lost, wherever the owner's click was one that counts once. */
 const UNSURE = "Es kam keine Antwort. Ob es geklappt hat, ist noch offen. Versuch es noch einmal: Doppelt passiert nichts.";
@@ -143,6 +143,7 @@ test.describe("the contracts", () => {
   });
 
   test("with nothing to do it says so, and the page below doesn't move when that arrives", PHONE, async ({ page, stub }) => {
+    await phoneFont(page); // (so many lines are kept free)
     let answer = () => {};
     const held = new Promise<void>((go) => (answer = go));
     await page.route((url) => isContracts(url), async (route) => {

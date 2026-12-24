@@ -20,6 +20,7 @@ import {
   endsAt,
   meOf,
   PHONE,
+  phoneFont,
   places,
   reload,
   SALE,
@@ -737,6 +738,7 @@ test("nothing jumps at the first tap", PHONE, async ({ page, stub }) => {
 });
 
 test("zoomed in as far as a browser goes, every word of a receipt stays whole", SALE, async ({ page, stub }) => {
+  await phoneFont(page);
   await signedInCustomer(page, stub, "active", { days: 7 });
   await speak(page, "de");
   await visit(page, "/cancel");

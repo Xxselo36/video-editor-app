@@ -300,7 +300,7 @@ test("the owner starts the sale: before that he alone sees plans, paused nobody 
   await open(page, { forSale: true, user: testAccount(OWNER.id), ways: NEITHER });
   expect((await call(page, "getOrderPage", "pro")).plan).toBe("pro");
   const sale = async () => (await stub.admin<{ sale: Sale }>("/admin/overview")).sale;
-  expect(await sale()).toEqual({ mode: "live", state: "ready", started: false, missing: [], since: null });
+  expect(await sale()).toEqual({ mode: "live", state: "ready", started: false, missing: [], hints: [], since: null });
   expect(await call(page, "setSale", true)).toMatchObject({ state: "open", missing: [] });
 
   await signedIn(page, { email: testEmail() });
