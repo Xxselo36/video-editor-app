@@ -18,16 +18,23 @@ import { PENDING_KEY, PREFS_KEY } from "@/features/start/captionDefault";
 import { controllers, retries } from "@/features/upload/uploadState";
 
 let leaving: Promise<void> | null = null;
-let planEnded = false;
+let withPlan = false;
 
-/** `plan`: one ended with the account. Once, however many tell of it. */
-export function leaveAccount({ plan = false }: { plan?: boolean } = {}): Promise<void> {
-  markGone({ id: getAuthState().userId, plan });
-  planEnded ||= plan;
+/** The dialog is about to have the account deleted: does a plan end with it?
+ *  Said before the server is asked, for its answer needn't be the first to
+ *  tell: from the deletion's first step on, anything else this page asks for
+ *  is refused as "account deleted". */
+export function planEndsToo(ends: boolean): void {
+  withPlan = ends;
+}
+
+/** Once, however many tell of it. */
+export function leaveAccount(): Promise<void> {
+  markGone({ id: getAuthState().userId, plan: withPlan });
   if (!leaving) {
     leaving = leave().finally(() => {
       leaving = null;
-      planEnded = false;
+      withPlan = false;
     });
     // So that the app here doesn't take it for a session that has ended
     // (AppGate), also where the mark found no room.
@@ -39,7 +46,7 @@ export function leaveAccount({ plan = false }: { plan?: boolean } = {}): Promise
 async function leave(): Promise<void> {
   // (Signed out already: another tab was faster.)
   await within(3_000, forgetAccount(getAuthState().userId ?? readGone()?.id ?? null));
-  const to = planEnded || readGone()?.plan ? `${DELETED_PATH}?plan=1` : DELETED_PATH;
+  const to = withPlan || readGone()?.plan ? `${DELETED_PATH}?plan=1` : DELETED_PATH;
   // Clerk goes there itself. The session it would end may be gone already,
   // with the account: when it can't, we go.
   await within(5_000, signOutTo(to));

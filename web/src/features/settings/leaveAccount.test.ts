@@ -84,7 +84,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const leaveAccount = async (opts?: { plan?: boolean }) => (await import("./leaveAccount")).leaveAccount(opts);
+/** `plan`: the dialog has said that one ends with the account. */
+const leaveAccount = async ({ plan }: { plan?: boolean } = {}) => {
+  const page = await import("./leaveAccount");
+  if (plan !== undefined) page.planEndsToo(plan);
+  return page.leaveAccount();
+};
 const keys = (s: MemoryStorage) => Array.from({ length: s.length }, (_, i) => s.key(i)!).sort();
 
 /** What the app keeps of a person here (their lists, what the editor kept,
@@ -196,8 +201,21 @@ describe("signed out, and told", () => {
     expect(went).toHaveBeenCalledExactlyOnceWith("/deleted?plan=1");
   });
 
-  it("once, however many tell of it; who knows of the plan is heard", async () => {
-    await Promise.all([leaveAccount(), leaveAccount({ plan: true }), leaveAccount()]);
+  it("a refusal tells of it before the answer to the dialog does: the plan isn't forgotten", async () => {
+    (await import("./leaveAccount")).planEndsToo(true);
+    await leaveAccount(); // the gate's, for a request on the side
+    expect(auth.signOut).toHaveBeenCalledExactlyOnceWith("/deleted?plan=1");
+    expect(readGone()).toEqual({ id: "u1", plan: true });
+  });
+
+  it("the server said no: a deletion heard of later is another one", async () => {
+    (await import("./leaveAccount")).planEndsToo(true);
+    await leaveAccount({ plan: false });
+    expect(auth.signOut).toHaveBeenCalledExactlyOnceWith("/deleted");
+  });
+
+  it("once, however many tell of it", async () => {
+    await Promise.all([leaveAccount({ plan: true }), leaveAccount(), leaveAccount()]);
     expect(auth.signOut).toHaveBeenCalledExactlyOnceWith("/deleted?plan=1");
     // The app here is told, too: signed out isn't "please sign in" now.
     expect(told).toHaveLength(1);

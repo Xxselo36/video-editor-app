@@ -953,6 +953,8 @@ test("while billing is off there is nothing of it, and nothing is asked", PHONE,
   await expect(userRow(page, testEmail("lena"))).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("admin").getByRole("heading", { level: 2 })).toHaveText(["Warnungen", "Beta-Liste", "Kosten", "Videos", "Nutzer", "Umsatz"]);
   await expect(page.getByTestId("admin")).not.toContainText("Verträge");
-  await expect(page.getByTestId("admin-user-more")).toHaveCount(0);
+  // At an account there is only deleting it (admin.spec).
+  await page.getByTestId("admin-user-more").click();
+  await expect(page.getByTestId("admin-user-menu").getByRole("button")).toHaveText(["Konto löschen"]);
   expect(asked).toEqual([]);
 });

@@ -173,7 +173,8 @@ test.describe("the closed beta: an account nobody approved", () => {
     const access = page.getByTestId("account-access");
     await expect(access).toHaveAttribute("data-access", "none");
     await expect(access).toContainText("This account isn't in the beta");
-    await expect(page.getByRole("main").getByRole("link")).toHaveCount(0);
+    // Nothing leads to a plan; the one way from here is to have it deleted.
+    await expect(page.getByRole("main").getByRole("link")).toHaveText(["Delete account"]);
     await expect(page.getByRole("main")).not.toContainText(/plan|free/i);
   });
 

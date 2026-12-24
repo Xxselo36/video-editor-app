@@ -33,7 +33,7 @@ import { sentences } from "@/lib/i18n/sentences";
 import { CANCEL_PATH, WITHDRAW_PATH } from "@/lib/paths";
 import { contractDay } from "@/lib/selling/format";
 import { deleteAccount, losesBeta, runningPlan, type Asked, type RunningPlan } from "./deleteAccount";
-import { leaveAccount } from "./leaveAccount";
+import { leaveAccount, planEndsToo } from "./leaveAccount";
 import { Label } from "./parts";
 import s from "./settings.module.css";
 
@@ -86,8 +86,10 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
     runningRef.current = true;
     setAsked(null);
     setRunning(true);
+    planEndsToo(plan !== null);
     const answer = await deleteAccount({ endPlan: plan !== null, lang });
-    if (answer === "gone") return void leaveAccount({ plan: plan !== null });
+    if (answer === "gone") return void leaveAccount();
+    planEndsToo(false);
     runningRef.current = false;
     setAsked(answer);
     setRunning(false);
@@ -105,7 +107,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
     >
       {/* With a plan it is higher than a phone that lies on its side: then the
           text scrolls, and the buttons stay in sight. */}
-      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain p-5 pb-0 text-pretty">
+      <div className={cx("flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain p-5 pb-0 text-pretty", s.more)}>
         <h2 id={titleId} className="text-base font-semibold" style={{ color: "var(--text-strong)" }}>
           {t("app.settings.deleteAccount.title")}
         </h2>

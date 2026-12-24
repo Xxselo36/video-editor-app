@@ -10,6 +10,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { TEST_USER_KEY } from "../src/components/auth/testUser";
+import { ACCOUNT_DELETED_EVENT } from "../src/lib/api";
 import { contractDay } from "../src/lib/selling/format";
 import { horizontalOverflow, jobCard, LANGS } from "./support/app";
 import { API, WEB } from "./support/env";
@@ -298,11 +299,22 @@ test.describe("while plans are sold", SALE, () => {
     expect(requests).toEqual([]);
     expect(await contracts(stub, user.id)).toEqual([{ status: "active", back: 0 }]);
 
+    // The server has done it, and something else on the page hears of it
+    // before the dialog has its answer: nothing is said less for that.
     await settings(page);
     await row(page).click();
     const before = (await stub.mails(user.email)).length;
+    let done!: () => void;
+    const deleted = new Promise<void>((go) => (done = go));
+    await page.route(`${API}/me/delete`, async (route) => {
+      await route.fetch();
+      done(); // (its answer never comes)
+    });
     await yes(page).click();
+    await deleted;
+    await page.evaluate((name) => window.dispatchEvent(new CustomEvent(name)), ACCOUNT_DELETED_EVENT);
     await told(page, { withPlan: true });
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     expect(requests).toEqual([{ confirm: true, end_plan: true, lang: "de" }]);
     expect(await contracts(stub, user.id)).toEqual([{ status: "canceled", back: 0 }]);
     await gone(stub, user);
