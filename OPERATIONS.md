@@ -579,7 +579,9 @@ schon am Ende sind); `0` schaltet die Grenze ab. Für dich gilt sie nicht.
 
 Nur mit `CLEO_COST_GUARD=on`. Ein Konto hat in 24 h mindestens sein
 Tagesbudget (Beta: 22,50 USD) oder in 30 Tagen sein Monatsbudget
-(45 USD) an Provider-Kosten verursacht. Die Konten einer freigegebenen
+(45 USD) an Provider-Kosten verursacht. Eine Analyse, die scheitert,
+zählt mit jedem Versuch mit: ihre Minuten gehen zurück, die Rechenzeit
+hat sie gekostet. Die Konten einer freigegebenen
 Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes
 Konto) zählen zusammen: sie teilen sich die Minuten der Freigabe und
 ein Budget — darum kann auch ein Konto ohne eigene Kosten betroffen
