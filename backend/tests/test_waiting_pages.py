@@ -188,14 +188,14 @@ def test_a_crowd_comes_back_from_paying(lena, server, fake_clerk,  # noqa: F811
     try:
         for t in threads:
             t.start()
-        was = None
-        while was != (len(asking), len(said)):  # until everybody is there
-            was = len(asking), len(said)
-            time.sleep(0.5)
+        end = time.monotonic() + 20         # until everybody is there
+        while (len(asking) + len(said) < len(crowd)
+               and time.monotonic() < end):
+            time.sleep(0.05)
         ask("user_x", timeout=10.0)
         assert said.pop("user_x")["order"] is None
-        assert was == (billing.LOOKS_AT_ONCE,
-                       len(crowd) - billing.LOOKS_AT_ONCE)
+        assert (len(asking), len(said)) == (
+            billing.LOOKS_AT_ONCE, len(crowd) - billing.LOOKS_AT_ONCE)
         # They are told no more than that: not that nobody has paid.
         assert {(got["order"]["state"], got["order"]["unpaid"])
                 for got in said.values()} == {("open", False)}
