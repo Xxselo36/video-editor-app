@@ -910,8 +910,9 @@ antwortet keine der neuen Adressen, es geht keine Mail raus und es wird
 nichts gespeichert. Der Kunde bestellt auf unserer Seite („Zahlungspflichtig
 bestellen“), bei Stripe bezahlt er nur noch. Sein Tarif startet erst, wenn
 der Maildienst die Vertragsmail angenommen hat (oder der Kunde den ganzen
-Vertrag als PDF gespeichert hat). Wer nicht bezahlt, dessen Bestellung endet
-nach 24 Stunden.
+Vertrag als PDF gespeichert hat). Klappt beides 7 Tage lang nicht, geht das
+Geld von selbst zurück. Wer nicht bezahlt, dessen Bestellung endet nach 24
+Stunden.
 
 | Variable (Railway) | Was | Ohne sie |
 |---|---|---|
@@ -961,7 +962,12 @@ aus 7.5 gelten).
    es im Dashboard und als `Stripe isn't set up yet: …` im Log; das Backend
    versucht es alle fünf Minuten wieder. Dann durchspielen: bestellen,
    zahlen, Mail mit zwei PDFs ansehen (Gmail und iCloud), Tarif rauf mit und
-   ohne Bankfreigabe, runter, widerrufen, kündigen, erstatten.
+   ohne Bankfreigabe, runter, widerrufen, kündigen, erstatten. Und einmal
+   einen Wechsel nach oben ohne Bankfreigabe stehen lassen und das Abo in
+   Stripe sofort beenden: Ein paar Minuten später darf dort keine Rechnung
+   der Person mehr offen sein. Sonst erlaubt Managed Payments das Stornieren
+   nicht (die Doku sagt es nicht), und solche Rechnungen kommen als Fall
+   „Eine alte Rechnung lässt sich noch bezahlen“ ins Dashboard.
    Alle anderen merken davon nichts: Sie sehen weder Preise noch Tarife,
    ihr `GET /me` sagt weiter `billing.enabled: false` (`reason`
    `testers_only`). Nur wer die Schnittstelle selbst aufruft, findet in
