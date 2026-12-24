@@ -24,6 +24,12 @@ happens then:
                                   case for the owner
     48 hours without success      failed, and a case
 
+Those two mails are never given up while their order waits for them
+(waited_for): somebody has paid, and nothing starts without them. Refused or
+not, they are tried again every hour; the case comes once and is settled
+when the mail goes out. What hasn't started after a week is paid back
+(orders.GIVE_BACK_S).
+
 A mail about an order that ended before it went out is dropped: what it
 would say is no longer so.
 
@@ -77,9 +83,12 @@ _REPEAT_S = (20.0, 60.0, 300.0, 900.0, 1800.0)
 _HOURLY_S = 3600.0
 # How many mails one run of the loop sends.
 _PER_RUN = 20
+# "In a moment" is no longer true of a mail after this long, nor of one that
+# isn't tried again before.
+_SOON_S = 600.0
 
 KINDS = ("order_received", "contract", "plan_change", "cancellation",
-         "withdrawal", "account_deleted", "owner_notice")
+         "withdrawal", "account_deleted", "not_started", "owner_notice")
 # These carry the withdrawal notice: the order may be unlocked once the
 # service has taken them.
 NOTICE_KINDS = frozenset({"contract", "plan_change"})
@@ -274,27 +283,33 @@ def deliver(mail_id: str) -> str:
         if order is not None and order["state"] == "closed":
             contracts.mail_move(mail_id, "sending", "dropped", next_at=None,
                                 locked_until=None)
+            contracts.cases_settled("mail_failed", order_id=order["id"],
+                                    mail_id=mail_id)
             return "dropped"
     answer = _post(mail)
     now = time.time()
     if answer.verdict == "accepted":
         _accepted(mail, answer.detail, now)
         return "accepted"
-    late = now - mail["created_at"] >= GIVE_UP_S
-    if answer.verdict == "refused" or late:
-        contracts.mail_move(mail_id, "sending", "failed", next_at=None,
-                            locked_until=None, last_error=answer.detail)
-        if mail["kind"] != "owner_notice":
-            # (A notice that fails would only make the next one.)
-            contracts.case_add(
-                "mail_failed", key=f"{mail_id}:{mail['tries']}",
-                user_id=mail["user_id"], order_id=mail["order_id"],
-                numbers={"kind": mail["kind"], "mail_id": mail_id,
-                         "why": answer.detail,
-                         "declaration_id": mail["declaration_id"]})
-        _error(f"{mail['kind']} {mail_id} given up: {answer.detail}")
-        return "failed"
-    wait = (_HOURLY_S if answer.verdict == "setup"
+    refused = answer.verdict == "refused"
+    if refused or now - mail["created_at"] >= GIVE_UP_S:
+        if not waited_for(mail):
+            contracts.mail_move(mail_id, "sending", "failed", next_at=None,
+                                locked_until=None, last_error=answer.detail)
+            if not _missed_by_nobody(mail):
+                _case(mail, answer.detail, f"{mail_id}:{mail['tries']}")
+            _error(f"{mail['kind']} {mail_id} given up: {answer.detail}")
+            return "failed"
+        # On the list once, however often it fails: as this (in the place of
+        # "Bestellt", which failed before it), or already as the order that
+        # doesn't start (orders.late_case).
+        contracts.cases_settled("mail_failed", order_id=mail["order_id"],
+                                kind="order_received")
+        if (contracts.case_get("not_unlocked", mail["order_id"]) is None
+                and _case(mail, answer.detail, mail_id)):
+            _error(f"{mail['kind']} {mail_id} doesn't get out: "
+                   f"{answer.detail}, tried every hour")
+    wait = (_HOURLY_S if refused or answer.verdict == "setup"
             else max(answer.retry_after, _repeat_after(mail["tries"])))
     contracts.mail_move(mail_id, "sending", "queued", next_at=now + wait,
                         locked_until=None, last_error=answer.detail)
@@ -307,17 +322,59 @@ def deliver(mail_id: str) -> str:
     return "queued"
 
 
+def waited_for(mail: dict[str, Any]) -> bool:
+    """Does an order wait for this mail? A plan that is paid starts only with
+    it, and the time to withdraw a smaller one begins with it: until its
+    customer has the contract, or the order is over."""
+    order = (contracts.order_get(mail["order_id"])
+             if mail["kind"] in NOTICE_KINDS else None)
+    return (order is not None and order["notice_at"] is None
+            and order["state"] != "closed")
+
+
+def _missed_by_nobody(mail: dict[str, Any]) -> bool:
+    """May a mail fail without a word to the owner? A notice about the list
+    (it would only make the next one); what the account says as well, about
+    money that comes back by itself; a contract the customer has saved as a
+    file."""
+    if mail["kind"] in NOTICE_KINDS:
+        order = contracts.order_get(mail["order_id"])
+        return order is not None and order["notice_how"] == "pdf"
+    return mail["kind"] in ("owner_notice", "not_started")
+
+
+def coming(mail: dict[str, Any], now: float) -> bool:
+    """Will a mail that isn't out yet be out in a moment, as far as anybody
+    can say? Else the page offers the contract as a file."""
+    return (mail["state"] in ("queued", "sending")
+            and now - mail["created_at"] < _SOON_S
+            and (mail["next_at"] or now) - now <= _SOON_S)
+
+
+def _case(mail: dict[str, Any], why: str, key: str) -> bool:
+    return contracts.case_add(
+        "mail_failed", key=key, user_id=mail["user_id"],
+        order_id=mail["order_id"],
+        numbers={"kind": mail["kind"], "mail_id": mail["id"], "why": why,
+                 "declaration_id": mail["declaration_id"]})
+
+
 def retry(mail_id: str) -> str:
-    """The owner's button after "failed", or when it came back: once more,
-    now. The new state. One that came back goes to the address its account
-    has by then."""
+    """The owner's button: once more, now. The new state. A contract goes to
+    the address its account has by then: the old one may be why it came back,
+    or why nobody takes it."""
     mail = contracts.mail_get(mail_id)
     to = {}
-    if mail is not None and mail["state"] == "returned":
+    if mail is not None and mail["kind"] in NOTICE_KINDS and mail[
+            "state"] in _AGAIN:
         to = {"to_addr": _address_now(mail)}
-    contracts.mail_move(mail_id, ("failed", "returned"), "queued",
+    contracts.mail_move(mail_id, _AGAIN if to else "failed", "queued",
                         next_at=time.time(), last_error=None, **to)
     return deliver(mail_id)
+
+
+# What retry() sends anew; "queued": it is tried every hour (waited_for).
+_AGAIN = ("queued", "failed", "returned")
 
 
 def _address_now(mail: dict[str, Any]) -> str:
@@ -325,13 +382,17 @@ def _address_now(mail: dict[str, Any]) -> str:
     Is it still the one the mail came back from, the service holds back
     whatever goes there (its suppression list): taken off it, because
     somebody says that it works again."""
+    # (Not of one that is gone: to ask would make its row anew.)
     ident = (identity.resolve(User(id=mail["user_id"]), max_age=0.0)
-             if mail["user_id"] else identity.NO_IDENTITY)
+             if mail["user_id"] and not accounts.is_going(mail["user_id"])
+             else identity.NO_IDENTITY)
     now = address(ident.email) if ident.verified else None
-    if now is None or now == mail["to_addr"]:
-        now = mail["to_addr"]
-        _ask("DELETE", f"/suppressions/{urllib.parse.quote(now, safe='')}")
-    return now
+    if now is not None and now != mail["to_addr"]:
+        return now
+    if mail["state"] == "returned":
+        _ask("DELETE", "/suppressions/"
+             + urllib.parse.quote(mail["to_addr"], safe=""))
+    return mail["to_addr"]
 
 
 def _state(mail_id: str) -> str:
@@ -358,6 +419,11 @@ def _accepted(mail: dict[str, Any], provider_id: str, now: float) -> None:
                      else None), locked_until=None, last_error=None)
         if mail["kind"] in NOTICE_KINDS and mail["order_id"]:
             contracts.notice_tx(conn, mail["order_id"], now, "mail")
+            contracts.mails_settled(mail["order_id"], conn)
+        else:
+            contracts.cases_settled("mail_failed", conn=conn,
+                                    order_id=mail["order_id"],
+                                    mail_id=mail["id"])
     accounts._tx(_do)
     if mail["kind"] in NOTICE_KINDS and mail["order_id"]:
         unlock(mail["order_id"])
@@ -542,7 +608,7 @@ def _post(mail: dict[str, Any]) -> _Answer:
             + (f"-{mail['accepted_at']:.0f}" if mail["accepted_at"]
                else "")})
     try:
-        got = json.loads(_send(req, TIMEOUT_S))
+        got = json.loads(_send(req, billing.patience(TIMEOUT_S)))
     except urllib.error.HTTPError as e:
         return _refusal(e)
     except Exception as e:       # no connection, timed out, no JSON

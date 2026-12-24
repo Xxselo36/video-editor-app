@@ -65,6 +65,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -410,7 +413,7 @@ def _stripe_request(method: str, path: str,
     req = urllib.request.Request(url, data=data, method=method,
                                  headers=headers)
     try:
-        out = json.loads(_send(req, timeout) or b"{}")
+        out = json.loads(_send(req, patience(timeout)) or b"{}")
     except urllib.error.HTTPError as e:
         if e.code == 401 and not strange:
             _guarded("the key", stripe_setup.look_again)
@@ -428,6 +431,26 @@ def request_key(what: str, own_id: str, attempt: int = 1) -> str:
     for which of our own rows, and the how-manieth attempt (count up only
     after Stripe answered). Never anything personal."""
     return f"cleo-{what}-{own_id}-{attempt}"
+
+
+# The longest a call may take in this request, whatever it was given.
+_patience: ContextVar[float] = ContextVar("patience", default=float("inf"))
+
+
+@contextmanager
+def in_a_hurry() -> Iterator[None]:
+    """A page waits for this (GET /me gates the editor's media token): no
+    call to Stripe or the mail service (mailer._post) takes longer than
+    _REFRESH_TIMEOUT_S."""
+    before = _patience.set(_REFRESH_TIMEOUT_S)
+    try:
+        yield
+    finally:
+        _patience.reset(before)
+
+
+def patience(timeout: float) -> float:
+    return min(timeout, _patience.get())
 
 
 def _send(req: urllib.request.Request, timeout: float) -> bytes:
@@ -517,7 +540,7 @@ def _sub_status(sub: dict[str, Any]) -> tuple[Any, float | None,
         if sub.get("cancel_at_period_end") or cancel_at:
             return "cancelled", renews, cancel_at or period_end or renews
         return ("on_trial" if st == "trialing" else "active"), renews, None
-    if st in ("past_due", "unpaid", "paused"):
+    if st in contracts.UNPAID:
         return st, period_end, None
     if st == "incomplete":
         return "unpaid", period_end, None
@@ -676,6 +699,7 @@ class InvoiceFacts:
     amount: int | None          # the month's price in cents
     amount_paid: int
     currency: str
+    paid_at: float | None = None
 
 
 def invoice_facts(inv: dict[str, Any]) -> InvoiceFacts:
@@ -693,7 +717,9 @@ def invoice_facts(inv: dict[str, Any]) -> InvoiceFacts:
         plan=plan_for_price(price) if price else None,
         amount=amount if isinstance(amount, int) else None,
         amount_paid=int(inv.get("amount_paid") or 0),
-        currency=str(inv.get("currency") or "").upper())
+        currency=str(inv.get("currency") or "").upper(),
+        paid_at=accounts.parse_ts((inv.get("status_transitions") or {}
+                                   ).get("paid_at")))
 
 
 def _period_invoice(inv: dict[str, Any]) -> bool:
@@ -718,6 +744,19 @@ def refresh_period(sub_id: str, timeout: float = 15.0) -> None:
     _give_back(accounts._tx(lambda conn: _month_tx(conn, sub_id, facts)))
 
 
+def heard_all(contract: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A contract as it is, its month asked of Stripe when it is over by our
+    books: the next one can be paid, and the event about it late or lost.
+    Whoever ends, changes or undoes something about a contract asks this
+    before deciding, or the month somebody has just paid is taken for an
+    unpaid one. Raises BillingProviderError while Stripe doesn't answer."""
+    if (contract is None or contract["ended_at"] is not None
+            or (contract["period_end"] or 0) > time.time()):
+        return contract
+    refresh_period(contract["subscription_id"])
+    return contracts.contract_get(contract["subscription_id"])
+
+
 def _month_tx(conn: Any, sub_id: str, facts: InvoiceFacts) -> str | None:
     """contracts.paid_month_tx with what a paid invoice says. Money that
     came after a declared end has to go back: written down in the same
@@ -725,7 +764,8 @@ def _month_tx(conn: Any, sub_id: str, facts: InvoiceFacts) -> str | None:
     numbers. The id of that case, else None."""
     moved = contracts.paid_month_tx(
         conn, sub_id, reason=facts.reason, start=facts.start, end=facts.end,
-        plan=facts.plan, price_id=facts.price_id, amount=facts.amount)
+        plan=facts.plan, price_id=facts.price_id, amount=facts.amount,
+        paid_at=facts.paid_at)
     if moved != "after_end":
         return None
     contract = contracts.contract_get(sub_id, conn) or {}
@@ -751,24 +791,40 @@ def _period_stale(sub: dict[str, Any], now: float) -> bool:
     return not start or accounts.add_months(start, 1) <= now
 
 
+# Somebody whose payment is open and who opens the app has probably just made
+# up for it: read again this soon, not after _REFRESH_EVERY_S.
+_REFRESH_UNPAID_S = 20
+
 _refresh_lock = threading.Lock()
 _refresh_tried: dict[str, float] = {}  # subscription id → last attempt
 _REFRESH_OUTAGE = "*"  # key in _refresh_tried: Stripe last found unreachable
 
 
+def silent(now: float, for_s: float = _REFRESH_EVERY_S) -> bool:
+    """Did a page wait for Stripe in vain in the last `for_s` seconds? Then
+    the next one doesn't try."""
+    with _refresh_lock:
+        return now - _refresh_tried.get(_REFRESH_OUTAGE, 0.0) < for_s
+
+
+def note_silence(now: float) -> None:
+    with _refresh_lock:
+        _refresh_tried[_REFRESH_OUTAGE] = now
+
+
 def refresh_user(user_id: str, now: float | None = None) -> None:
     """Re-read a user's subscriptions from Stripe when the local copy
-    looks stale (renewal/end date passed, or last sync > 1 h) — covers
-    lost webhooks. Never raises; the local state is used on errors.
+    looks stale (renewal/end date passed, its paid month over, a payment
+    open, or last sync > 1 h) — covers lost webhooks. Never raises; the
+    local state is used on errors.
 
     Runs inside GET /me, so it is cheap to call: each subscription is
-    tried at most every _REFRESH_EVERY_S whether the call worked or not
-    (a failure bumps no `updated_at`), with a short timeout, and a
-    Stripe outage pauses all refreshes for _REFRESH_EVERY_S."""
+    tried at most every _REFRESH_EVERY_S (_REFRESH_UNPAID_S) whether the
+    call worked or not (a failure bumps no `updated_at`), with a short
+    timeout, and a Stripe outage pauses all refreshes for
+    _REFRESH_EVERY_S."""
     now = time.time() if now is None else now
-    with _refresh_lock:
-        outage = now - _refresh_tried.get(_REFRESH_OUTAGE, 0.0)
-    if outage < _REFRESH_EVERY_S:
+    if silent(now):
         return
     mode = accounts.test_mode()
     for sub in accounts.subscriptions_for(user_id):
@@ -779,9 +835,13 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
         synced = now - (sub.get("updated_at") or 0)
         with _refresh_lock:
             tried = now - _refresh_tried.get(sub["id"], 0.0)
-        passed = sub.get("status") != "expired" and any(
-            (sub.get(k) or now + 1) < now for k in ("renews_at", "ends_at"))
-        if (min(synced, tried) < _REFRESH_EVERY_S
+        unpaid = sub.get("status") in contracts.UNPAID
+        passed = sub.get("status") != "expired" and (
+            unpaid or bool(sub.get("period_start")) and _period_stale(
+                sub, now) or any((sub.get(k) or now + 1) < now
+                                 for k in ("renews_at", "ends_at")))
+        every = _REFRESH_UNPAID_S if unpaid else _REFRESH_EVERY_S
+        if (min(synced, tried) < every
                 or not (passed or synced > _SYNC_EVERY_S)):
             continue
         with _refresh_lock:
@@ -802,8 +862,7 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
                     e.status == 0 or e.status >= 500):
                 # Stripe unreachable: don't wait for the others (or for
                 # other users' subscriptions) too.
-                with _refresh_lock:
-                    _refresh_tried[_REFRESH_OUTAGE] = now
+                note_silence(now)
                 break
 
 
@@ -1141,6 +1200,15 @@ def session_expire(session_id: str, key: str) -> dict[str, Any]:
         {}, key=key)
 
 
+def invoices_of(sub_id: str, status: str | None = None
+                ) -> list[dict[str, Any]]:
+    """A subscription's invoices, newest first, of one status or of any
+    (docs.stripe.com/api/invoices/list)."""
+    resp = _stripe_request("GET", "/v1/invoices", {
+        "subscription": sub_id, "status": status, "limit": 100})
+    return [i for i in resp.get("data") or [] if isinstance(i, dict)]
+
+
 def void_invoice(invoice_id: str, key: str) -> dict[str, Any]:
     """Withdraw an open invoice, so that it is never collected: a change of
     plan that isn't wanted any more (this drops the pending update too), a
@@ -1148,6 +1216,51 @@ def void_invoice(invoice_id: str, key: str) -> dict[str, Any]:
     return _stripe_request(
         "POST", f"/v1/invoices/{urllib.parse.quote(invoice_id, safe='')}/void",
         {}, key=key)
+
+
+# What can still be paid, and voided (docs.stripe.com/invoicing/overview). A
+# draft can be neither: nobody has a page to pay it on.
+PAYABLE = ("open", "uncollectible")
+
+
+def void_open(sub_id: str, own_id: str, attempt: int = 1) -> list[str]:
+    """A subscription is over, but what it still had to bill can be paid on:
+    Stripe only stops collecting it (docs.stripe.com/billing/subscriptions/
+    cancel), and the page in its mails goes on taking money for a month
+    nobody gets. Voids all of it; the invoices Stripe keeps open all the
+    same (whether Managed Payments lets us, its documents don't say).
+    Raises BillingProviderError while Stripe doesn't answer."""
+    left = []
+    for inv in invoices_of(sub_id):
+        if inv.get("status") not in PAYABLE:
+            continue
+        inv_id = _obj_id(inv)
+        try:
+            void_invoice(inv_id, request_key("void", f"{own_id}-{inv_id}",
+                                             attempt))
+        except BillingProviderError as e:
+            if e.outage:
+                raise
+            if fetch_invoice(inv_id).get("status") in PAYABLE:
+                left.append(inv_id)     # (else: just paid, or void by now)
+    return left
+
+
+def paid_after_end(sub_id: str) -> None:
+    """What was paid on an ended contract's invoices after its end, or for a
+    month beyond it, goes back (_month_tx): also when the event about it got
+    lost. What is on its way back already stays as it is."""
+    contract = contracts.contract_get(sub_id)
+    if contract is None:
+        return
+    back = {r["invoice_id"] for o in contracts.orders_of(contract["user_id"])
+            if o["subscription_id"] == sub_id
+            for r in contracts.refunds_of(o["id"])}
+    for inv in invoices_of(sub_id, "paid"):
+        facts = invoice_facts(inv)
+        if facts.id not in back:
+            _give_back(accounts._tx(
+                lambda conn, f=facts: _month_tx(conn, sub_id, f)))
 
 
 @dataclass(frozen=True)

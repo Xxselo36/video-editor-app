@@ -143,7 +143,8 @@ export const en = {
   "c.refund_failed.body": "{amount} didn't arrive. Often the balance at Stripe is too low. Check there, then try again.",
   "c.refund_failed.waiting": "{amount} has been stuck for two hours. One tap and it goes.",
   "c.not_unlocked": "Paid, but the plan doesn't start",
-  "c.not_unlocked.body": "The email with the contract hasn't gone out for an hour. Check Resend, then try again.",
+  "c.not_unlocked.body":
+    "The email with the contract isn't going out. Check Resend, then try again. If it doesn't work by {date}, the money goes back by itself.",
   "c.mail_failed": "An email didn't go out",
   "c.mail_failed.body": "Maybe the address is wrong. If it fails again, reach the person another way.",
   "c.mail_failed.back": "An email came back",
@@ -173,6 +174,9 @@ export const en = {
   "c.outside_change.unknown": "CleoCuts doesn't know the new price, and the old plan still applies. Check at Stripe.",
   "c.charged_after_end": "Charged after the end",
   "c.charged_after_end.body": "{amount} goes back by itself. You don't have to do anything.",
+  "c.invoice_open": "An old invoice can still be paid",
+  "c.invoice_open.body":
+    "The contract is over, but Stripe keeps its last invoice open. Void it there. If somebody pays it all the same, the money goes back by itself.",
   "c.mail_held": "Too many forms in one day",
   "c.mail_held.body": "Somebody keeps filling in the form, mostly for fun. Each one still counts; we just don't send receipts for them any more.",
   "c.unknown": "A new case: {code}",
@@ -210,6 +214,8 @@ export const en = {
   "c.ask.back": "Refund {amount}?",
   "c.ask.back.text": "The contract ends at once. The money goes to the payment method used for buying, and the person gets an email. You can't undo this.",
   "c.ask.back.over": "The money goes to the payment method used for buying, and the person gets an email. You can't undo this.",
+  "c.ask.back.change":
+    "Only the change falls away, {old} goes on. The money goes to the payment method used for buying, and the person gets an email. You can't undo this.",
   "c.ask.change": "Back to {old}?",
   "c.ask.change.text.one": "{old} then applies again, first for {count} day that is already paid. The person gets an email. You can't undo this.",
   "c.ask.change.text.other": "{old} then applies again, first for {count} days that are already paid. The person gets an email. You can't undo this.",
@@ -757,7 +763,8 @@ export const de: AdminMessages = {
   "c.refund_failed.body": "{amount} sind nicht angekommen. Oft fehlt Guthaben bei Stripe. Schau dort nach, dann versuch es noch einmal.",
   "c.refund_failed.waiting": "{amount} hängen seit zwei Stunden fest. Ein Tipp, und sie gehen los.",
   "c.not_unlocked": "Bezahlt, aber der Tarif startet nicht",
-  "c.not_unlocked.body": "Die E-Mail mit dem Vertrag geht seit einer Stunde nicht raus. Schau bei Resend nach, dann versuch es noch einmal.",
+  "c.not_unlocked.body":
+    "Die E-Mail mit dem Vertrag geht nicht raus. Schau bei Resend nach, dann versuch es noch einmal. Klappt es bis {date} nicht, geht das Geld von selbst zurück.",
   "c.mail_failed": "Eine E-Mail ging nicht raus",
   "c.mail_failed.body": "Vielleicht stimmt die Adresse nicht. Klappt es wieder nicht, erreich die Person anders.",
   "c.mail_failed.back": "Eine E-Mail kam zurück",
@@ -787,6 +794,9 @@ export const de: AdminMessages = {
   "c.outside_change.unknown": "Den neuen Preis kennt CleoCuts nicht, es gilt weiter der alte Tarif. Schau bei Stripe nach.",
   "c.charged_after_end": "Nach dem Ende abgebucht",
   "c.charged_after_end.body": "{amount} gehen von selbst zurück. Du musst nichts tun.",
+  "c.invoice_open": "Eine alte Rechnung lässt sich noch bezahlen",
+  "c.invoice_open.body":
+    "Der Vertrag ist zu Ende, aber Stripe lässt seine letzte Rechnung offen. Storniere sie dort. Zahlt sie trotzdem jemand, geht das Geld von selbst zurück.",
   "c.mail_held": "Zu viele Formulare an einem Tag",
   "c.mail_held.body": "Jemand füllt das Formular immer wieder aus, meist aus Unfug. Jedes zählt trotzdem, nur Bestätigungen verschicken wir dafür keine mehr.",
   "c.unknown": "Ein neuer Fall: {code}",
@@ -824,6 +834,8 @@ export const de: AdminMessages = {
   "c.ask.back": "{amount} zurückgeben?",
   "c.ask.back.text": "Der Vertrag endet sofort. Das Geld geht auf das Zahlungsmittel vom Kauf, die Person bekommt eine E-Mail. Zurücknehmen kannst du das nicht.",
   "c.ask.back.over": "Das Geld geht auf das Zahlungsmittel vom Kauf, die Person bekommt eine E-Mail. Zurücknehmen kannst du das nicht.",
+  "c.ask.back.change":
+    "Nur der Wechsel fällt weg, {old} läuft weiter. Das Geld geht auf das Zahlungsmittel vom Kauf, die Person bekommt eine E-Mail. Zurücknehmen kannst du das nicht.",
   "c.ask.change": "Zurück zu {old}?",
   "c.ask.change.text.one": "Dann gilt wieder {old}, zuerst für {count} Tag, der schon bezahlt ist. Die Person bekommt eine E-Mail. Zurücknehmen kannst du das nicht.",
   "c.ask.change.text.other": "Dann gilt wieder {old}, zuerst für {count} Tage, die schon bezahlt sind. Die Person bekommt eine E-Mail. Zurücknehmen kannst du das nicht.",

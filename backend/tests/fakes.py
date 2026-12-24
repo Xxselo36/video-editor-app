@@ -140,6 +140,8 @@ class FakeStripe:
         # (approve(), expire_update()); a card that is refused.
         self.needs_approval = False
         self.card_declined = False
+        # What it tells gets lost on the way (whoever delivers looks).
+        self.unheard = False
         # What a new refund's status is ("pending": our balance is too
         # low, "failed", "requires_action", …).
         self.refund_status = "succeeded"
@@ -329,6 +331,28 @@ class FakeStripe:
             return False
         self._settle_invoice(inv)
         return True
+
+    def pay_invoice(self, invoice_id: str) -> dict:
+        """The customer pays an invoice on its own page (the link in Stripe's
+        mail, the portal): an open one, and also one Stripe has given up on
+        or whose subscription is over: only a void one has nothing to pay
+        any more (docs.stripe.com/invoicing/overview, /billing/
+        subscriptions/cancel). AssertionError when nobody can pay it."""
+        inv = self._invoice_by_id(invoice_id)
+        assert inv["status"] in ("open", "uncollectible"), (
+            f"nobody can pay it: {inv['status']}")
+        self._settle_invoice(inv)
+        sub = self.subs[inv["parent"]["subscription_details"]["subscription"]]
+        if sub["status"] in ("past_due", "unpaid"):
+            sub["status"] = "active"
+            self._note("customer.subscription.updated", sub)
+        return inv
+
+    def give_up(self, sub_id: str) -> None:
+        """All tries to charge a renewal are over and Stripe ends the
+        subscription. Its invoice stays as it is: open, only not collected
+        by itself any more."""
+        self._cancel(self.subs[sub_id])
 
     def dispute_lost(self, invoice_id: str) -> None:
         """The customer's bank took a payment back for good."""
@@ -832,7 +856,8 @@ class FakeStripe:
 
     def _settle_invoice(self, inv: dict) -> None:
         """Paid: by a payment intent of its own."""
-        inv.update(status="paid", amount_paid=inv["total"])
+        inv.update(status="paid", amount_paid=inv["total"],
+                   status_transitions={"paid_at": int(time.time())})
         self.payments[f"pi_{inv['id']}"] = inv["id"]
         sub_id = inv["parent"]["subscription_details"]["subscription"]
         line = inv["lines"]["data"][-1]
@@ -842,8 +867,10 @@ class FakeStripe:
         self._note("invoice.paid", inv)
 
     def _void(self, inv: dict) -> dict:
-        if inv["status"] != "open":
-            raise Refusal(400, "You can only pass in open invoices.")
+        # docs.stripe.com/api/invoices/void, /invoicing/overview
+        if inv["status"] not in ("open", "uncollectible"):
+            raise Refusal(400, "You can only pass in open or uncollectible "
+                               f"invoices. This one is {inv['status']}.")
         inv["status"] = "void"
         sub = self.subs[inv["parent"]["subscription_details"]["subscription"]]
         if sub["pending_update"] and sub["latest_invoice"] == inv["id"]:

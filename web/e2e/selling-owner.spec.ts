@@ -97,6 +97,7 @@ const KINDS: Record<Exclude<Need, "no_contract">, [title: string, buttons: (stri
   sign_in_gone: ["Ein Kunde kann sich nicht mehr anmelden", ["Vertrag beenden", "E-Mail schreiben", "Schon erledigt"]],
   outside_change: ["Tarif bei Link gewechselt", ["Gesehen"]],
   charged_after_end: ["Nach dem Ende abgebucht", ["Gesehen"]],
+  invoice_open: ["Eine alte Rechnung lässt sich noch bezahlen", ["Noch einmal versuchen", "Schon erledigt"]],
   guard_stopped: ["Ein Konto mit Tarif wurde gestoppt", ["E-Mail schreiben", "Minuten geben", "Schon erledigt"]],
   portal_open: ["Eine Einstellung bei Stripe fehlt", ["Schon erledigt"]],
   price_wrong: ["Studio wird gerade nicht verkauft", ["Schon erledigt"]],

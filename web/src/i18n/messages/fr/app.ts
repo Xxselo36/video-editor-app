@@ -134,9 +134,22 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "Cette vidéo dépasse les minutes qu'il te reste sur cette période.",
   "app.paywall.seePlans": "Voir les offres",
   "app.paywall.close": "Pas maintenant",
+  "app.paywall.unpaidBody": "Dès qu'elle est payée, ton offre démarre et tu peux envoyer ta vidéo.",
+  "app.paywall.checkingBody": "Si tu as déjà payé, ton offre démarre toute seule. Ne paie pas une deuxième fois.",
+  "app.paywall.startingBody": "Ton paiement est arrivé. Réessaie dans un instant.",
+  "app.paywall.saveBody":
+    "Ton paiement est arrivé, mais l'e-mail avec ton contrat est bloqué. Enregistre-le en PDF dans ton compte et tu peux commencer tout de suite.",
+  "app.paywall.startedTitle": "Ton offre est active",
+  "app.paywall.startedBody": "Choisis ta vidéo encore une fois et c'est reparti.",
+  "app.paywall.toOrder": "Vers ta commande",
+  "app.paywall.toAccount": "Vers ton compte",
   "app.billing.minutesLeft": "{n} min restantes sur cette période",
   "app.billing.betaMinutesLeft": "{left} min de bêta restantes sur {total}",
   "app.billing.choosePlan": "Choisis une offre pour envoyer tes vidéos",
+  "app.billing.orderUnpaid": "Ta commande n'est pas encore payée",
+  "app.billing.orderChecking": "Nous vérifions ton paiement",
+  "app.billing.orderStarting": "Ton offre démarre dans un instant",
+  "app.billing.orderSave": "Enregistre ton contrat et ton offre démarre",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "Compte",

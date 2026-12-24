@@ -145,9 +145,22 @@ export const enApp = {
   "app.paywall.quotaBodyUnknown": "This video is longer than the minutes you have left this period.",
   "app.paywall.seePlans": "See plans",
   "app.paywall.close": "Not now",
+  "app.paywall.unpaidBody": "Once it's paid, your plan starts and you can upload your video.",
+  "app.paywall.checkingBody": "If you have already paid, your plan starts by itself. Don't pay again.",
+  "app.paywall.startingBody": "We have your payment. Try again in a moment.",
+  "app.paywall.saveBody":
+    "We have your payment, but the email with your contract is stuck. Save it as a PDF in your account and you can start right away.",
+  "app.paywall.startedTitle": "Your plan is running",
+  "app.paywall.startedBody": "Choose your video once more and off it goes.",
+  "app.paywall.toOrder": "To your order",
+  "app.paywall.toAccount": "To your account",
   "app.billing.minutesLeft": "{n} min left this period",
   "app.billing.betaMinutesLeft": "{left} of {total} beta minutes left",
   "app.billing.choosePlan": "Choose a plan to upload",
+  "app.billing.orderUnpaid": "Your order isn't paid yet",
+  "app.billing.orderChecking": "We're checking your payment",
+  "app.billing.orderStarting": "Your plan starts in a moment",
+  "app.billing.orderSave": "Save your contract and your plan starts",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "Account",

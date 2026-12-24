@@ -112,10 +112,14 @@ ORDER_STATES = ("open", "paid", "booked", "done", "closed")
 # A renewal this close to a declared end already belongs to the time after
 # it (Stripe's own month ends are exact to the second).
 _END_SLACK_S = 3600.0
+# Stripe's words for a subscription whose renewal didn't go through.
+UNPAID = ("past_due", "unpaid", "paused")
 # How contracts end that take the paid month with them: what was uploaded
 # in it is no longer paid for, and the pause before ordering again counts
 # from here.
 UNDONE = ("withdrawn", "refunded", "dispute_lost")
+# Why a paid order was closed whose plan never started (orders.end_reason).
+NEVER_STARTED = "not_started"
 
 
 def new_id(prefix: str) -> str:
@@ -452,6 +456,15 @@ def contracts_running() -> list[dict[str, Any]]:
                    tail="ORDER BY created_at, subscription_id")
 
 
+def overdue(contract: dict[str, Any], status: str | None, at: float) -> bool:
+    """Did the payment for the month that runs at `at` fail? `status` is our
+    copy of what Stripe says of the subscription, and can be from before the
+    customer made up for it: a month we know to be paid (paid_month_tx)
+    outweighs it."""
+    return status in UNPAID and not (contract["period_end"]
+                                     and contract["period_end"] > at)
+
+
 def _sub_lock(conn: Any, sub_id: str) -> None:
     accounts._xact_lock(conn, f"sub:{sub_id}")
 
@@ -564,8 +577,8 @@ def grant_tx(conn: Any, sub_id: str, order: dict[str, Any], *, at: float,
 def paid_month_tx(conn: Any, sub_id: str, *, reason: str,
                   start: float | None, end: float | None = None,
                   plan: str | None = None, price_id: str | None = None,
-                  amount: int | None = None, now: float | None = None
-                  ) -> str:
+                  amount: int | None = None, paid_at: float | None = None,
+                  now: float | None = None) -> str:
     """A paid invoice of the subscription (billing.InvoiceFacts): the first
     one fills the empty month, a renewal moves it on: never back, so late
     and repeated events change nothing. With a renewal the plan of the
@@ -588,11 +601,14 @@ def paid_month_tx(conn: Any, sub_id: str, *, reason: str,
     if contract["ended_at"] is not None:
         # Ended before we heard of this payment (it was on its way when the
         # subscription ended). A renewal that runs past the end was for
-        # nothing. Not after Link or a bank gave the money back.
-        return ("after_end" if reason == "subscription_cycle"
+        # nothing, and so was one that was only paid after it. Not after Link
+        # or a bank gave the money back.
+        late = (end > contract["ended_at"] + _END_SLACK_S
+                or (paid_at or 0) > contract["ended_at"])
+        return ("after_end" if late and reason == "subscription_cycle"
                 and contract["end_reason"] not in ("refunded", "dispute_lost")
                 and start > (contract["period_start"] or start) + _END_SLACK_S
-                and end > contract["ended_at"] + _END_SLACK_S else "none")
+                else "none")
     if reason == "subscription_create":
         if contract["period_start"] is not None:
             return "same"
@@ -643,10 +659,12 @@ def end_tx(conn: Any, sub_id: str, *, at: float, reason: str
       * when the paid month is undone with it (UNDONE), its orders are
         closed for the same reason;
       * an order that never started is closed whatever the reason, or it
-        would keep the account from ordering again. Its money: known to
-        us ("paid") → a case for the owner, unless it goes back anyway;
-        not yet ("open") → the loop looks and gives it back
-        (orders.shut).
+        would keep the account from ordering again. Its money goes back,
+        all of it, by the loop (orders.shut, plan_change.shut): nobody pays
+        for a plan they never had. Known to us ("paid") → NEVER_STARTED,
+        not yet ("open") → it looks first;
+      * the loop sees to it that nobody can pay its last invoice any more
+        (orders.nothing_to_pay): it looks at the founding order.
 
     None when the contract was over already: the first reason stays."""
     _sub_lock(conn, sub_id)
@@ -659,17 +677,32 @@ def end_tx(conn: Any, sub_id: str, *, at: float, reason: str
         state = order["state"]
         if state == "closed" or (state == "done" and not undone):
             continue
+        if state == "paid" and not undone:
+            never_started_tx(conn, order, at=at)
+            continue
         why = (reason if undone and (state in ("paid", "done")
                                      or order["kind"] == "new")
                else "contract_over")
-        moved = order_move(order["id"], state, "closed", conn=conn,
-                           ended_at=at, end_reason=why,
-                           next_at=time.time() if state == "open" else None)
-        if moved and state == "paid" and not undone:
-            case_add("not_unlocked", key=order["id"],
-                     user_id=order["user_id"], order_id=order["id"],
-                     subscription_id=sub_id, conn=conn)
+        order_move(order["id"], state, "closed", conn=conn,
+                   ended_at=at, end_reason=why,
+                   next_at=time.time() if state == "open" else None)
+    order_note(contract["order_id"], conn=conn, where={"next_at": None},
+               next_at=time.time(), tries=0)
     return contract
+
+
+def never_started_tx(conn: Any, order: dict[str, Any], *, at: float) -> bool:
+    """A paid order is over before its plan (or its change) has started. That
+    everything goes back is written down with it: closed, and not settled
+    until that is done (session_over). It is off the owner's list. False
+    when it isn't "paid" any more."""
+    if order_move(order["id"], "paid", "closed", conn=conn, ended_at=at,
+                  end_reason=NEVER_STARTED, session_over=False, tries=0,
+                  next_at=time.time()) is None:
+        return False
+    case_settled("not_unlocked", order["id"], conn=conn)
+    mails_settled(order["id"], conn)
+    return True
 
 
 def contract_note(sub_id: str, *, conn: Any = None,
@@ -798,14 +831,28 @@ def case_settled(needs: str, key: str, *, conn: Any = None) -> bool:
         handled_at=time.time(), handled_by="system") is not None
 
 
-def cases_settled(needs: str) -> int:
-    """case_settled for every open case of this kind; how many."""
-    rows = accounts._read(
-        "SELECT id FROM declarations WHERE kind = 'case' AND needs = ? AND "
-        "handled_at IS NULL AND test_mode = ?", (needs, accounts.test_mode()))
+def cases_settled(needs: str, *, order_id: str | None = None,
+                  conn: Any = None, **numbers: Any) -> int:
+    """case_settled for every open case of this kind, or only for those of
+    an order whose numbers say the same (refund_id=…; a tuple: one of
+    these); how many."""
+    rows = _select("declarations", {
+        "kind": "case", "needs": needs, "handled_at": None,
+        "test_mode": accounts.test_mode(),
+        **({"order_id": order_id} if order_id else {})}, conn=conn)
     return sum(declaration_note(
-        row["id"], where={"handled_at": None}, handled_at=time.time(),
-        handled_by="system") is not None for row in rows)
+        row["id"], conn=conn, where={"handled_at": None},
+        handled_at=time.time(), handled_by="system") is not None
+        for row in rows if all((row["numbers"] or {}).get(k) in (
+            v if isinstance(v, tuple) else (v,)) for k, v in numbers.items()))
+
+
+def mails_settled(order_id: str, conn: Any = None) -> int:
+    """An order's contract is out, or nobody needs it any more: the rows
+    about its mails that didn't get out are off the owner's list. (A
+    receipt for a cancellation keeps its own.)"""
+    return cases_settled("mail_failed", order_id=order_id, conn=conn,
+                         kind=("order_received", "contract", "plan_change"))
 
 
 # Declarations from the public forms that fit nobody we know. Anybody can
@@ -887,11 +934,14 @@ def refunds_of(order_id: str, conn: Any = None) -> list[dict[str, Any]]:
 
 
 def refund_move(refund_id: str, frm: str | tuple[str, ...], to: str, *,
-                conn: Any = None, **fields: Any) -> dict[str, Any] | None:
-    """As order_move: the only way a refund's state changes."""
+                conn: Any = None, where: dict[str, Any] | None = None,
+                **fields: Any) -> dict[str, Any] | None:
+    """As order_move: the only way a refund's state changes. `where`: only
+    if the row still is as it says."""
     frm = (frm,) if isinstance(frm, str) else tuple(frm)
     return _in_tx(conn, lambda c: _update(
-        c, "refunds", refund_id, {"state": frm}, {"state": to, **fields}))
+        c, "refunds", refund_id, {**(where or {}), "state": frm},
+        {"state": to, **fields}))
 
 
 def refund_claim(refund_id: str, now: float, lock_s: float = 120.0

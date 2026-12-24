@@ -781,6 +781,8 @@ def test_paid_right_after_it_began(client, shop, api, click, go, fake_clerk,
     assert [s["status"] for s in api.subs.values()] == ["canceled"]
     [o] = contracts.orders_of("user_a")
     assert [r["amount"] for r in contracts.refunds_of(o["id"])] == [2999]
+    assert [r["amount"] for r in api.refunds.values()] == [2999]
+    assert contracts.cases() == []
 
 
 def test_a_payment_that_comes_after_the_deletion(client, shop, api, click):

@@ -2,23 +2,29 @@
  * Which card stands on top of the account (components/billing/OrderCard): at
  * most one, by what has become of the newest order.
  *
- *   a new plan      open     back from paying: "checking", for a minute at
- *                            most; else "Bestellt, noch nicht bezahlt"
+ *   a new plan      open     "Bestellt, noch nicht bezahlt", only when Stripe
+ *                            has just said so, and never on the visit that
+ *                            came back from paying; else "checking"
  *                   paid     "waiting" for the contract's mail; after 20 s, or
- *                            when it failed, the contract as a "file"
+ *                            when it is stuck, the contract as a "file"
  *                   done     "done", for whoever was here before it was
- *                   closed   "late": it had ended before it was paid
+ *                   closed   "back": paid, and it never started; "late": it had
+ *                            ended before it was paid
  *   a bigger plan   the same from "paid" on; before that
- *                   open     "approve": the bank wants to be asked
- *                   closed   "over", when nobody did (GET /me names it), as
- *                            long as it can be tried again
+ *                   open     "approve": the bank wants to be asked (as far as
+ *                            Stripe has just said; else "checking")
+ *                   closed   "back" as well; "over", when nobody approved it
+ *                            (GET /me names it), as long as it can be tried
+ *                            again
  *   a smaller plan  open     "changing": Stripe hasn't answered yet
+ *
+ * Who has paid is never asked to pay, nor told that they haven't.
  */
 import type { Me } from "@/lib/account";
 import type { Order } from "@/lib/selling/types";
 import { blockedBy } from "@/lib/selling/wayToPay";
 
-export type CardState = "checking" | "open" | "waiting" | "file" | "done" | "late" | "approve" | "over" | "changing";
+export type CardState = "checking" | "open" | "waiting" | "file" | "done" | "late" | "back" | "approve" | "over" | "changing";
 
 export type Visit = {
   /** They came here from paying (PAID_HREF). */
@@ -44,14 +50,15 @@ export function cardOf(order: Order | null, { back, asked, lost, long, me }: Vis
   if (kind === "downgrade") return state === "open" ? "changing" : null;
   switch (state) {
     case "open":
-      if (kind === "upgrade") return "approve";
-      return order.texts && (long || !back) ? "open" : "checking";
+      if (kind === "upgrade") return order.unpaid ? "approve" : "checking";
+      return order.texts && !back ? "open" : "checking";
     case "paid":
       return long || order.mail === "failed" ? "file" : "waiting";
     case "done":
       if (!asked) return checking ? "checking" : null;
       return started(order, me) ? "done" : "waiting";
     case "closed":
+      if (order.back) return "back";
       if (kind === "new") return asked ? "late" : null;
       return me.order?.id === order.id && me.order.state === "closed" && me.contract && !blockedBy(me) ? "over" : null;
     default:

@@ -17,6 +17,9 @@ Payments makes new subscriptions only on its own page.
     upgrade    open ──Stripe has the money──▶ paid ──notice──▶ done
     downgrade  open ──Stripe has the price──▶ booked ──renewal──▶ done
 
+A bigger plan that is paid and hasn't started after a week is undone by
+itself, for the whole amount (give_up).
+
 Stripe is asked to change a subscription once per click. When its answer
 doesn't come we never ask again on our own but look what became of it
 (settle): a charge minutes after "that didn't work" would be a surprise.
@@ -41,6 +44,8 @@ import time
 import urllib.parse
 from dataclasses import dataclass, replace
 from typing import Any
+
+from fastapi import HTTPException
 
 from backend import (accounts, billing, contract_deps, contract_math,
                      contract_texts, contracts, identity, mail_texts, mailer,
@@ -125,7 +130,8 @@ def _offer(user: User, plan: Any) -> _Offer:
     orders.refuse_sale(plan)
     try:
         sub = _read(contract["subscription_id"], contract["user_id"])
-        contract = contracts.contract_get(contract["subscription_id"])
+        contract = billing.heard_all(contracts.contract_get(
+            contract["subscription_id"]))
         if contract is None or contract["ended_at"] is not None:
             raise contract_deps.refuse(409, "no_contract")
         _refuse_blocked(contract)
@@ -241,9 +247,17 @@ def place(user: User, body: dict[str, Any]) -> dict[str, Any]:
     known = contracts.order_by_token(user.id, token)
     if known is not None:
         return _answer(_twin(known))
-    offer = _offer(user, body.get("plan"))
-    ticks = orders.check_click(offer.page, body.get("version"),
-                               body.get("ticks"))
+    try:
+        offer = _offer(user, body.get("plan"))
+        ticks = orders.check_click(offer.page, body.get("version"),
+                                   body.get("ticks"))
+    except HTTPException:
+        # The same request can arrive twice at once. What is in the way is
+        # then the other one's change, and that is the answer.
+        known = contracts.order_by_token(user.id, token)
+        if known is None:
+            raise
+        return _answer(_twin(known))
     address = orders.mail_address(user)
     contract_deps.check_orders(user.id)
     order = accounts._tx(lambda conn: _add_tx(
@@ -368,9 +382,10 @@ def settle(order_id: str) -> dict[str, Any] | None:
     if order["state"] == "open":
         sub = _read(order["subscription_id"], order["user_id"])
         if order["kind"] == "upgrade":
-            _settle_bigger(order, sub)
+            orders.heard(order_id, _settle_bigger(order, sub))
         else:
             _settle_smaller(order, sub)
+            orders.heard(order_id, False)
         order = contracts.order_get(order_id)
     if (order is not None and order["state"] == "closed"
             and order["session_over"] is None):
@@ -380,12 +395,13 @@ def settle(order_id: str) -> dict[str, Any] | None:
     return order
 
 
-def _settle_bigger(order: dict[str, Any], sub: dict[str, Any]) -> None:
+def _settle_bigger(order: dict[str, Any], sub: dict[str, Any]) -> bool:
+    """True when nobody has paid it, and somebody still can."""
     inv = _change_invoice(order)
     if inv is None:
         if time.time() - order["ordered_at"] >= LOST_S:
             _close(order, "failed")
-        return
+        return False
     status = str(inv.get("status") or "")
     if status == "open":
         gone = (not sub.get("pending_update")
@@ -397,11 +413,12 @@ def _settle_bigger(order: dict[str, Any], sub: dict[str, Any]) -> None:
             status = str(inv.get("status") or "")
         else:
             _waits(order, sub, inv)
-            return
+            return True
     if status == "paid":
         _paid(order, billing.invoice_facts(inv))
     elif status in ("void", "uncollectible"):
         _close(order, "unpaid")
+    return False
 
 
 def _waits(order: dict[str, Any], sub: dict[str, Any], inv: dict[str, Any]
@@ -658,6 +675,11 @@ def shut(order: dict[str, Any]) -> bool:
           and not _has_change(order)):
         _later(order)
         return False
+    elif (order["end_reason"] == contracts.NEVER_STARTED
+          and order["invoice_id"]):
+        # Its contract ended first, whatever ended it (contracts.end_tx).
+        accounts._tx(lambda conn: refunds.rest_tx(
+            conn, order, order["invoice_id"], order["paid_amount"] or 0))
     return _bring_back(order)
 
 
@@ -858,7 +880,8 @@ def _founding_price(order: dict[str, Any], conn: Any = None
 
 
 def undo_upgrade(order_id: str, received_at: float,
-                 declaration_id: str | None = None) -> dict[str, Any]:
+                 declaration_id: str | None = None, *,
+                 why: str = "withdrawn") -> dict[str, Any]:
     """The owner's button for a withdrawn change of plan: the old plan and
     price again. A bigger plan: first for the days that were credited; the
     change's payment back but for the days used (refunds.plan_tx, reason
@@ -867,7 +890,8 @@ def undo_upgrade(order_id: str, received_at: float,
     `next_payment_at` (when the old price is charged next) or, when the
     contract ends before, `plan_ends`.
     By hand at first (decisions.md 2.1): contracts of customers aren't
-    changed back on their own.
+    changed back on their own. But for a paid change that never started
+    (`why` contracts.NEVER_STARTED, give_up): it changed nothing yet.
 
     Everything of ours is written in one transaction; Stripe follows at
     once or, if it doesn't answer, by the minute loop (shut). Called again
@@ -891,6 +915,8 @@ def undo_upgrade(order_id: str, received_at: float,
         started = order["state"] == "done"
         if (contract is None or contract["ended_at"] is not None
                 or order["state"] not in ("paid", "done")
+                or why == contracts.NEVER_STARTED and (
+                    started or order["notice_at"] is not None)
                 or started and (contract["plan"] != order["plan"]
                                 or order["kind"] == "upgrade"
                                 and contract["period_start"]
@@ -903,11 +929,15 @@ def undo_upgrade(order_id: str, received_at: float,
             _old_plan_tx(conn, order, contract, now)
         closed = contracts.order_move(
             order_id, ("paid", "done"), "closed", conn=conn, ended_at=now,
-            end_reason="withdrawn", session_over=False, tries=0,
-            next_at=now)
+            end_reason=why, session_over=False, tries=0, next_at=now)
+        contracts.case_settled("not_unlocked", order_id, conn=conn)
+        contracts.mails_settled(order_id, conn)
+        if why == contracts.NEVER_STARTED:
+            orders.tell_back_tx(conn, closed, contract)
         refund = refunds.plan_tx(
             conn, order=closed, amount=quote["back"],
-            reason="change_withdrawn", declaration_id=declaration_id,
+            reason=("change_withdrawn" if why == "withdrawn"
+                    else "not_started"), declaration_id=declaration_id,
             wait=True) if quote["back"] else None
         return {**quote, "refund": refund and refund["id"],
                 **_goes_on(sub_id, conn)}
@@ -1228,14 +1258,30 @@ def _step(order: dict[str, Any], now: float) -> bool:
                              next_at=None)
         return False
     if order["notice_at"] is None:
+        if (now - order["paid_at"] >= orders.GIVE_BACK_S
+                and give_up(order)):
+            return True
         orders.make_papers(order["id"])
     elif unlock(order["id"]):
         return True
     if now - order["paid_at"] >= _STUCK_S:
-        contracts.case_add("not_unlocked", key=order["id"],
-                           user_id=order["user_id"], order_id=order["id"],
-                           subscription_id=order["subscription_id"], now=now)
+        orders.late_case(order, now)
     return False
+
+
+def give_up(order: dict[str, Any]) -> bool:
+    """Paid, and the change never started: after a week, or because the owner
+    says so. The old plan goes on as if nothing had been, and all that was
+    paid for the change goes back (undo_upgrade). False when it has just
+    started, or can't be undone here (changed at Stripe or Link,
+    undo_quote): that stays on the owner's list."""
+    try:
+        undo_upgrade(order["id"], time.time(), why=contracts.NEVER_STARTED)
+    except HTTPException:
+        return False
+    print(f"[contracts] change {order['id']} never started: the old plan "
+          "goes on", flush=True)
+    return True
 
 
 # ── reading Stripe ───────────────────────────────────────────────────

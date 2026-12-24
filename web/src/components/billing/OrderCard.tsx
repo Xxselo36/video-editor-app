@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, CalendarX, CircleAlert, CircleCheck, Download, FileText, Plus } from "lucide-react";
+import { BanknoteArrowDown, CalendarClock, CalendarX, CircleAlert, CircleCheck, Download, FileText, Plus } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import { cardOf, started, type CardState } from "@/features/order/cardState";
 import { useSay } from "@/features/order/messages";
@@ -18,18 +18,18 @@ import { OpenOrder } from "@/features/order/OpenOrder";
 import { useAsking, usePay } from "@/features/order/useOrder";
 import { translate } from "@/i18n";
 import { minutesOf } from "@/lib/access";
-import { fmtMinutes, planName, refreshMe, type Me } from "@/lib/account";
+import { fmtMinutes, meAgeMs, planName, refreshMe, type Me } from "@/lib/account";
 import { track } from "@/lib/analytics";
 import { PLAN_PATH } from "@/lib/paths";
 import { contractDayShort, contractMoment, fmtCents } from "@/lib/selling/format";
 import { currentOrder } from "@/lib/selling/orders";
 import type { Order } from "@/lib/selling/types";
-import { unsettled } from "@/lib/selling/wayToPay";
+import { FRESH_MS, unsettled } from "@/lib/selling/wayToPay";
 import { ActionButton, actionClass, After, ClickFailed, Message, MessageCard, Say as Sentence } from "./Message";
 import { useSaveContract } from "./useSaveContract";
 
-/** After paying it goes on by itself within seconds. Longer than this, and the
- *  bank isn't asking any more, or the mail is stuck. */
+/** After paying it goes on by itself within seconds. Longer than this, and we
+ *  don't get through to Stripe, or the mail is stuck. */
 const CHECKING_MS = 60_000;
 const WAITING_MS = 20_000;
 
@@ -56,7 +56,11 @@ export function OrderCard({ me, order: named }: { me: Me; order: Order | null })
   if (unsettled(named) && named !== before) setBefore(named);
   const known = !named && unsettled(before) && !lost ? before : named;
   // (GET /me can name a newer one, ordered in another tab.)
-  const order = heard === undefined || (unsettled(named) && named.id !== heard?.id) ? known : heard;
+  const newest = heard === undefined || (unsettled(named) && named.id !== heard?.id) ? known : heard;
+  // What it said a while ago of the payment says nothing now: they may have
+  // paid since, on another device.
+  const [old] = useState(() => meAgeMs() > FRESH_MS);
+  const order = old && heard === undefined && newest ? { ...newest, unpaid: false, texts: null } : newest;
 
   // Once: the address stays clean when it is reloaded or shared.
   useEffect(() => {
@@ -86,8 +90,10 @@ export function OrderCard({ me, order: named }: { me: Me; order: Order | null })
   useAsking(unsettled(order) || (back && !asked) || starting, hear, () => setLost(true));
 
   // How long it has been like this.
+  const visit = { back, asked, lost, me };
+  const checking = cardOf(order, { ...visit, long: false }) === "checking";
   const now = order ? `${order.id} ${order.state}` : "";
-  const patience = order?.state === "paid" ? WAITING_MS : order?.state === "open" && back ? CHECKING_MS : null;
+  const patience = order?.state === "paid" ? WAITING_MS : checking ? CHECKING_MS : null;
   const [longSince, setLongSince] = useState<string | null>(null);
   useEffect(() => {
     if (patience === null) return;
@@ -100,11 +106,16 @@ export function OrderCard({ me, order: named }: { me: Me; order: Order | null })
     currentOrder().then(hear, () => {}); // (else the next time it is asked)
   };
 
-  const state = cardOf(order, { back, asked, lost, long: longSince === now, me });
+  const long = longSince === now;
+  const state = cardOf(order, { ...visit, long });
   if (!state) return null;
   return (
     <MessageCard className="mb-4">
-      <Content state={state} order={order} me={me} onOver={lookAgain} onSaved={hear} />
+      {state === "checking" || !order ? (
+        <Working title="checking.title" text={!long ? "checking.text" : back ? "checking.long" : "checking.unsure"} />
+      ) : (
+        <Content state={state} order={order} me={me} onOver={lookAgain} onSaved={hear} />
+      )}
     </MessageCard>
   );
 }
@@ -116,18 +127,17 @@ function Content({
   onOver,
   onSaved,
 }: {
-  state: CardState;
-  order: Order | null;
+  state: Exclude<CardState, "checking">;
+  order: Order;
   me: Me;
   onOver: () => void;
   onSaved: (order: Order) => Promise<void>;
 }) {
   const { say, lang } = useSay();
-  if (state === "checking" || !order) return <Working title="checking.title" />;
   const plan = order.plan_name;
   switch (state) {
     case "changing":
-      return <Working title="changing.title" />;
+      return <Working title="changing.title" text="checking.text" />;
     case "open":
       return order.texts && <OpenOrder texts={order.texts} onOver={onOver} />;
     case "approve":
@@ -135,7 +145,7 @@ function Content({
     case "waiting":
       return (
         <Message tone="work" title={say("waiting.title")} lang={lang}>
-          <Sentence>{say("waiting.text", { email: me.user?.email ?? me.contract?.email ?? "" })}</Sentence>
+          <Sentence>{say("waiting.text", { email: emailOf(me) })}</Sentence>
         </Message>
       );
     case "file":
@@ -166,6 +176,17 @@ function Content({
           <Sentence>{say("late.text")}</Sentence>
         </Message>
       );
+    case "back": {
+      // (No button: the plan's own card below leads to the plans.)
+      const amount = fmtCents(order.back ?? 0, lang, order.currency);
+      const change = order.kind !== "new";
+      return (
+        <Message icon={BanknoteArrowDown} tone="warn" title={say(change ? "over.title" : "back.title")} lang={lang}>
+          <Sentence>{change ? say("back.change", { plan: oldPlan(me), amount }) : say("back.text", { amount })}</Sentence>
+          <After>{say("back.after", { email: emailOf(me) })}</After>
+        </Message>
+      );
+    }
     case "over":
       return (
         <Message icon={CircleAlert} tone="bad" title={say("over.title")} lang={lang}>
@@ -180,12 +201,20 @@ function Content({
 
 /** The plan that holds while a change isn't through. */
 const oldPlan = (me: Me): string => me.contract?.plan_name ?? planName(me.plan);
+/** Where the contract goes. */
+const emailOf = (me: Me): string => me.user?.email ?? me.contract?.email ?? "";
 
-function Working({ title }: { title: "checking.title" | "changing.title" }) {
+function Working({
+  title,
+  text,
+}: {
+  title: "checking.title" | "changing.title";
+  text: "checking.text" | "checking.long" | "checking.unsure";
+}) {
   const { say, lang } = useSay();
   return (
     <Message tone="work" title={say(title)} lang={lang}>
-      <Sentence>{say("checking.text")}</Sentence>
+      <Sentence>{say(text)}</Sentence>
     </Message>
   );
 }
@@ -227,7 +256,7 @@ function SaveIt({ order, onSaved }: { order: Order; onSaved: (order: Order) => P
         {saving ? said.saving : say("file.button")}
       </ActionButton>
       {failed && <ClickFailed lang={lang}>{said.failed}</ClickFailed>}
-      <After>{starting ? said.starting : say("file.wait")}</After>
+      <After>{starting ? said.starting : say("file.wait", { date: contractDayShort(order.start_by, lang) })}</After>
     </Message>
   );
 }

@@ -19,6 +19,7 @@ import {
   Gauge,
   Landmark,
   Layers,
+  Link2,
   Mail,
   MailX,
   SearchX,
@@ -93,6 +94,7 @@ const LOOKS: Record<Need, [LucideIcon, CaseView["tone"]]> = {
   sign_in_gone: [UserX, "danger"],
   outside_change: [ArrowLeftRight, "plain"],
   charged_after_end: [BanknoteArrowUp, "plain"],
+  invoice_open: [Link2, "warn"],
   guard_stopped: [Gauge, "danger"],
   portal_open: [Settings2, "danger"],
   price_wrong: [Tag, "danger"],
@@ -359,7 +361,7 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
       break;
     case "not_unlocked":
       title = t("c.not_unlocked");
-      say("c.not_unlocked.body");
+      say("c.not_unlocked.body", { date: contractDayShort(c.start_by, lang) });
       buttons.push(does("retry", t("c.do.again")), c.proposal && does("end_now", t("c.do.back", { amount: cents(c.proposal.back) }), true), dismiss("c.do.settled"));
       break;
     case "guard_stopped":
@@ -398,6 +400,11 @@ export function viewOf(c: Case, words: Words, picked?: string): CaseView {
       title = t("c.charged_after_end");
       say("c.charged_after_end.body", undefined, { amount: cents(c.amount) });
       buttons.push(dismiss("c.do.seen"));
+      break;
+    case "invoice_open":
+      title = t("c.invoice_open");
+      say("c.invoice_open.body");
+      buttons.push(does("retry", t("c.do.again")), dismiss("c.do.settled"));
       break;
     case "mail_held":
       title = t("c.mail_held");
@@ -503,15 +510,27 @@ export function questionOf(c: Case, action: CaseAction, words: Words, picked?: s
     };
   }
 
-  // Nobody declared anything: the server writes to nobody then.
+  // Nobody declared anything: the server writes to nobody then. (But for what
+  // never started: whoever paid for it hears that the money comes back.)
   const endText = t(c.kind === "case" ? "c.ask.end.textCase" : "c.ask.end.text");
-  if (action === "withdraw_now" || c.needs === "not_unlocked") {
+  if (c.needs === "not_unlocked") {
+    const old = sum?.plan;
+    return {
+      title: t("c.ask.back", { amount: cents(back) }),
+      facts,
+      text: old ? t("c.ask.back.change", { old: planName(old) }) : t("c.ask.back.text"),
+      sum: [],
+      field: null,
+      yes: () => t("c.do.back", { amount: cents(back) }),
+    };
+  }
+  if (action === "withdraw_now") {
     const giving = back > 0;
     return {
       title: giving ? t("c.ask.back", { amount: cents(back) }) : t("c.ask.end"),
       facts,
-      text: action !== "withdraw_now" || !giving ? endText : t(over ? "c.ask.back.over" : "c.ask.back.text"),
-      sum: action === "withdraw_now" ? rows("c.ask.paid") : [],
+      text: !giving ? endText : t(over ? "c.ask.back.over" : "c.ask.back.text"),
+      sum: rows("c.ask.paid"),
       field: null,
       yes: () => (giving ? t("c.do.back", { amount: cents(back) }) : t("c.do.end")),
     };
@@ -555,7 +574,7 @@ export type Done = { title: string; text: string | null; write: boolean };
 export function doneOf(c: Case, button: Pick<CaseButton, "does" | "asks">, after: Case, cents: number, words: Words): Done {
   const { t, lang, now } = words;
   const amount = fmtCents(cents, lang);
-  const [email, mailed] = [c.email ?? "", c.kind !== "case" && c.email !== null];
+  const [email, mailed] = [c.email ?? "", (c.kind !== "case" || c.needs === "not_unlocked") && c.email !== null];
   switch (button.does) {
     case "undo_change":
       return {
@@ -565,9 +584,12 @@ export function doneOf(c: Case, button: Pick<CaseButton, "does" | "asks">, after
       };
     case "withdraw_now":
     case "end_now":
+      // (Of a change that never started only that is over.)
+      if (c.needs === "not_unlocked" && c.proposal?.plan && mailed) return { title: t("c.done.back", { amount }), text: t("c.done.mail", { email }), write: false };
       if (cents > 0) return { title: t("c.done.back", { amount }), text: mailed ? t("c.done.back.text", { email }) : t("c.done.back.write"), write: !mailed };
       return { title: t("c.done.end"), text: mailed ? t("c.done.mail", { email }) : t("c.done.writeNow"), write: !mailed };
     case "retry":
+      if (c.needs === "invoice_open") return { title: t("c.done.settled"), text: null, write: false };
       return { title: t("c.done.again"), text: t(c.why === "bounced" ? "c.done.again.back" : "c.done.again.text"), write: false };
     default: {
       if (button.asks) return { title: t("c.done.nothing"), text: t("c.done.writeNow"), write: true };

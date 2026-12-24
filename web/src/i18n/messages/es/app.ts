@@ -134,9 +134,22 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "Este video dura más que los minutos que te quedan en este periodo.",
   "app.paywall.seePlans": "Ver planes",
   "app.paywall.close": "Ahora no",
+  "app.paywall.unpaidBody": "En cuanto esté pagado, tu plan empieza y puedes subir tu video.",
+  "app.paywall.checkingBody": "Si ya pagaste, tu plan empieza solo. No pagues otra vez.",
+  "app.paywall.startingBody": "Ya tenemos tu pago. Inténtalo de nuevo en un momento.",
+  "app.paywall.saveBody":
+    "Ya tenemos tu pago, pero el correo con tu contrato no sale. Guárdalo como PDF en tu cuenta y puedes empezar enseguida.",
+  "app.paywall.startedTitle": "Tu plan está activo",
+  "app.paywall.startedBody": "Elige tu video otra vez y listo.",
+  "app.paywall.toOrder": "Ir a tu pedido",
+  "app.paywall.toAccount": "Ir a tu cuenta",
   "app.billing.minutesLeft": "Te quedan {n} min en este periodo",
   "app.billing.betaMinutesLeft": "Te quedan {left} de {total} minutos de la beta",
   "app.billing.choosePlan": "Elige un plan para subir videos",
+  "app.billing.orderUnpaid": "Tu pedido aún no está pagado",
+  "app.billing.orderChecking": "Estamos comprobando tu pago",
+  "app.billing.orderStarting": "Tu plan empieza en un momento",
+  "app.billing.orderSave": "Guarda tu contrato y tu plan empieza",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "Cuenta",

@@ -1010,6 +1010,21 @@ def test_a_mail_that_comes_back_and_a_key_that_may_only_send(sells, client):
     assert hints() == []
 
 
+def test_stripes_word_gets_lost(sells, client):
+    """Paid while nothing of it reaches us: the server only finds out when it
+    asks (GET /me does)."""
+    from backend import orders
+    _sell(sells, on=True, customers=[{"id": "e2e_a", "state": "open"}],
+          stripe={"unheard": True})
+    session = orders.contracts.orders_of("e2e_a")[0]["checkout_session"]
+    sells._pay(session)
+    assert sells.books("e2e_a")["orders"][0]["state"] == "open"
+    me = client.get("/me", headers=_signed_in("e2e_a")).json()
+    assert (me["plan"], me["order"]) == ("pro", None)
+    _sell(sells, reset=True, on=True)
+    assert not sells.stripe.unheard
+
+
 def test_a_month_goes_by(sells, client):
     """Whoever goes on is charged and has new minutes, a booked smaller plan
     has begun, a cancelled one is over; with the reset it is today again."""
@@ -1048,8 +1063,8 @@ def test_a_case_of_every_kind(sells, client):
                         "withdraw_now"),
         **dict.fromkeys(("extraordinary", "foreign_refund", "dispute_lost",
                          "sign_in_gone"), "end_now"),
-        **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"),
-                        "retry"), "change_withdrawn": "undo_change",
+        **dict.fromkeys(("refund_failed", "stripe_failed", "mail_failed", "not_unlocked",
+                         "invoice_open"), "retry"), "change_withdrawn": "undo_change",
         "similar": "assign"}
     similar = next(r for r in rows if r["needs"] == "similar")
     assert [o["buyer"]["name"] for o in similar["orders"]] == ["Mia Muster"]
@@ -1058,7 +1073,8 @@ def test_a_case_of_every_kind(sells, client):
     assert _sell(sells, cases=["late", "price_wrong"])["cases"] == {
         k: cases[k] for k in ("late", "price_wrong")}
     # Everything works again: what failed goes through at the second try.
-    for kind in ("refund_failed", "stripe_failed", "mail_failed", "not_unlocked"):
+    for kind in ("refund_failed", "stripe_failed", "mail_failed", "not_unlocked",
+                 "invoice_open"):
         r = client.post("/admin/contracts/act", headers=owner,
                         json={"id": cases[kind], "action": "retry"})
         assert r.status_code == 200 and r.json()["handled_at"], (kind, r.text)

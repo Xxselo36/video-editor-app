@@ -125,7 +125,8 @@ def test_cancel_as_soon_as_possible(world, add_contract):
     assert got["effect"] == {
         "code": "ends", "ends_at": "2027-01-15T09:12:00Z", "later": False,
         "back": None, "kept": None, "price": None, "days": None,
-        "month_days": None, "currency": None, "unsure": None}
+        "month_days": None, "currency": None, "unsure": None,
+        "start_by": None}
     assert got["declared"] == {
         "name": "Lena Beispiel", "email": LENA,
         "contract": "CleoCuts Pro, bestellt am 15. Dezember 2026",
@@ -665,7 +666,8 @@ def test_signed_out_the_answer_is_always_the_same(world, client,
         assert first["effect"] == {
             "code": "in_mail", "ends_at": None, "back": None, "kept": None,
             "price": None, "days": None, "month_days": None,
-            "currency": None, "later": None, "unsure": None}
+            "currency": None, "later": None, "unsure": None,
+            "start_by": None}
         assert others == [first, first]
 
 

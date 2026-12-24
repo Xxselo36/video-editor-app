@@ -134,9 +134,22 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "यह वीडियो इस अवधि में आपके बचे हुए मिनटों से लंबा है।",
   "app.paywall.seePlans": "प्लान देखें",
   "app.paywall.close": "अभी नहीं",
+  "app.paywall.unpaidBody": "पेमेंट होते ही आपका प्लान शुरू हो जाएगा और आप अपना वीडियो अपलोड कर सकेंगे।",
+  "app.paywall.checkingBody": "अगर आप पेमेंट कर चुके हैं, तो आपका प्लान अपने आप शुरू हो जाएगा। दोबारा पेमेंट न करें।",
+  "app.paywall.startingBody": "आपका पेमेंट मिल गया है। थोड़ी देर में फिर कोशिश करें।",
+  "app.paywall.saveBody":
+    "आपका पेमेंट मिल गया है, लेकिन कॉन्ट्रैक्ट वाला ईमेल अटक गया है। उसे अपने अकाउंट में PDF के रूप में सेव करें और तुरंत शुरू करें।",
+  "app.paywall.startedTitle": "आपका प्लान चालू है",
+  "app.paywall.startedBody": "अपना वीडियो एक बार फिर चुनें और शुरू करें।",
+  "app.paywall.toOrder": "अपने ऑर्डर पर जाएँ",
+  "app.paywall.toAccount": "अपने अकाउंट पर जाएँ",
   "app.billing.minutesLeft": "इस अवधि में {n} मिनट बचे",
   "app.billing.betaMinutesLeft": "बीटा के {total} में से {left} मिनट बचे",
   "app.billing.choosePlan": "अपलोड करने के लिए प्लान चुनें",
+  "app.billing.orderUnpaid": "आपके ऑर्डर का पेमेंट अभी बाकी है",
+  "app.billing.orderChecking": "हम आपका पेमेंट चेक कर रहे हैं",
+  "app.billing.orderStarting": "आपका प्लान थोड़ी देर में शुरू होगा",
+  "app.billing.orderSave": "अपना कॉन्ट्रैक्ट सेव करें, आपका प्लान शुरू हो जाएगा",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "अकाउंट",

@@ -1137,17 +1137,20 @@ def get_subscription(sub_id: str) -> dict[str, Any] | None:
     return dict(rows[0]) if rows else None
 
 
-def subscriptions_for(user_id: str) -> list[dict[str, Any]]:
+def subscriptions_for(user_id: str, conn: Any = None
+                      ) -> list[dict[str, Any]]:
     """Newest first by when the provider created them. Not by
     `updated_at` or `ls_updated_at`: those are bumped by every re-sync
     (with Stripe ls_updated_at is the API read time), so the order (and
-    the subscription GET /me shows) would flip with each refresh."""
+    the subscription GET /me shows) would flip with each refresh.
+    `conn`: read in this transaction."""
+    sql = f"SELECT * FROM subscriptions WHERE user_id = ? {_SUBS_ORDER}"
+    if conn is not None:
+        return [dict(r) for r in conn.execute(sql, (user_id,)).fetchall()]
     pre = _PRELOAD.get()
     if pre is not None:
         return [dict(r) for r in pre.subs.get(user_id, ())]
-    rows = _read("SELECT * FROM subscriptions WHERE user_id = ? "
-                 f"{_SUBS_ORDER}", (user_id,))
-    return [dict(r) for r in rows]
+    return [dict(r) for r in _read(sql, (user_id,))]
 
 
 def _granted(sub: dict[str, Any], now: float | None = None
@@ -1351,14 +1354,14 @@ def _plan_entitlement(user_id: str, ident: identity.Identity,
                        subscription=best)
 
 
-def open_subscription(user_id: str, now: float | None = None
-                      ) -> dict[str, Any] | None:
+def open_subscription(user_id: str, now: float | None = None,
+                      conn: Any = None) -> dict[str, Any] | None:
     """A subscription in the configured mode that still grants access or
     can resume billing (paused, unpaid) — mapped to a plan or not, comp
     user or not. A new checkout then would mean paying twice; plan
     changes, resuming and card updates go through the portal instead."""
     mode = test_mode()
-    subs = [s for s in subscriptions_for(user_id)
+    subs = [s for s in subscriptions_for(user_id, conn)
             if bool(s.get("test_mode")) == mode]
     for sub in subs:
         if grants_access(sub, now):
@@ -1546,7 +1549,9 @@ def renewals(ent: Entitlement, now: float | None = None) -> dict[str, float]:
     """When new minutes come, by where from: "beta" (the next grant month)
     and "plan" (the next paid one). A source that brings none any more is
     missing: the grant in its last month, a plan that was cancelled to the
-    end of its month or whose payment is open; and both for the owner."""
+    end of its month or whose payment is open; and both for the owner. So is
+    a day that has gone by without any: a paid change of plan hangs, or
+    Stripe doesn't answer, and nobody can say when."""
     out: dict[str, float] = {}
     if ent.unlimited:
         return out
@@ -1560,7 +1565,8 @@ def renewals(ent: Entitlement, now: float | None = None) -> dict[str, float]:
         over = sub.get("contract_ends_at") or (
             sub.get("ends_at") if sub.get("status") == "cancelled" else None)
         if (sub.get("status") != "past_due"
-                and not ends_with_month(over, end)):
+                and not ends_with_month(over, end)
+                and end > (time.time() if now is None else now) - 86400.0):
             out["plan"] = end
     return out
 

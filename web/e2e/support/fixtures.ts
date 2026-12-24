@@ -214,6 +214,8 @@ export type StubSelling = {
   stripe?: {
     down?: boolean;
     offline?: boolean;
+    /** What it tells our webhook gets lost. */
+    unheard?: boolean;
     /** A bigger plan waits for the bank's approval. */
     needs_approval?: boolean;
     card_declined?: boolean;

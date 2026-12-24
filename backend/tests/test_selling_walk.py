@@ -5,7 +5,9 @@ works again for a while; then the books have to be right:
 - of no payment more went back than was paid;
 - whoever has a plan was sent the contract (or saved the PDF) before;
 - nobody pays for a plan they don't have: a subscription that runs at
-  Stripe belongs to a contract that grants its plan;
+  Stripe belongs to a contract that grants its plan, and what was paid for
+  a plan that never started, or after the end, is back;
+- of a contract that is over nothing can be paid any more;
 - nothing hangs: no order, declaration, refund or mail waits for ever.
 
 CLEO_WALKS=2000 walks more of them, CLEO_WALKS_FROM=2000 others.
@@ -38,6 +40,7 @@ class Walk(Customer):
     def __init__(self, client, shop, clock, bearer, seed) -> None:
         super().__init__(client, shop, clock, bearer, "in_order")
         self.rng, self.log = random.Random(seed), []
+        self.card_works = 0.7       # how often a new month can be charged
 
     def try_(self, method, path, body=None):
         r = self.client.request(method, path, headers=self._bearer(),
@@ -85,6 +88,22 @@ class Walk(Customer):
                     self.log.append("bank says no")
                 return
 
+    def open_invoices(self, sub_id=None):
+        return [i for of in ([self.stripe.invoices.get(sub_id, [])] if sub_id
+                             else self.stripe.invoices.values()) for i in of
+                if i["status"] in ("open", "uncollectible")]
+
+    def do_old_link(self):
+        """She pays a month whose charge had failed, with the link in
+        Stripe's mail: in time, or when the contract is long over."""
+        for inv in self.open_invoices():
+            sub = self.stripe.subs[
+                inv["parent"]["subscription_details"]["subscription"]]
+            if not sub["pending_update"]:
+                self.stripe.pay_invoice(inv["id"])
+                self.log.append(f"paid {inv['id']}, {sub['status']}")
+                return
+
     def say_(self, kind):
         orders = contracts.orders_of("user_a")
         more = ({"order": self.rng.choice(orders)["id"]}
@@ -118,7 +137,7 @@ class Walk(Customer):
                                 f"{r.status_code}")
 
     def do_time(self):
-        days = self.rng.choice((0.02, 0.5, 1, 3, 7))
+        days = self.rng.choice((0.02, 0.5, 1, 3, 7, 16, 31))
         self.log.append(f"{days} days")
         self.clock.forward(days=days)
         self.months()
@@ -134,15 +153,23 @@ class Walk(Customer):
             while (sub["status"] in ("active", "trialing", "past_due") and
                    sub["items"]["data"][0]["current_period_end"]
                    <= self.clock.now):
-                self.stripe.renew(sub_id)
-                self.log.append("a month is over")
+                if sub["status"] == "past_due":     # for a whole month
+                    self.stripe.give_up(sub_id)
+                    self.log.append("Stripe gives up")
+                    break
+                works = self.rng.random() < self.card_works
+                self.stripe.renew(sub_id, paid=works)
+                self.log.append(f"a month is over, the card works: {works}")
 
     def do_trouble(self):
-        what = self.rng.choice(("stripe", "mail", "lose", "fail", "fine",
-                                "fine"))
+        what = self.rng.choice(("stripe", "mail", "refused", "void", "lose",
+                                "fail", "fine", "fine"))
         self.log.append(f"trouble: {what}")
         self.stripe.down = what == "stripe"
         self.mail.down = what == "mail"
+        self.mail.refuse = ((422, "validation_error") if what == "refused"
+                            else None)
+        self.stripe.refuse("/void", 400 if what == "void" else 0)
         if what == "lose":
             self.stripe.lose(self.rng.choice(STRIPE_CALLS))
         if what == "fail":
@@ -162,10 +189,27 @@ class Walk(Customer):
                     self.stripe.events.append(event)
                     break
 
+    def begin(self, how):
+        """0: with nothing. 1: with a contract, perhaps a change of it. 2:
+        paid, and the contract mail is refused. 3: a month the card didn't
+        work for."""
+        if how == 2:
+            self.mail.refuse = (422, "validation_error")
+        if how:
+            self.buy(self.rng.choice(PLANS))
+        if how == 1:
+            self.clock.forward(days=self.rng.choice((0, 3, 7)))
+            self.do_change()
+        if how == 3:
+            self.clock.forward(days=31)
+            self.stripe.renew(next(iter(self.stripe.subs)), paid=False)
+            self.hear()
+
     def go(self, steps=16):
         ways = [getattr(self, n) for n in dir(self) if n.startswith("do_")]
         weights = [{"do_pay": 4, "do_time": 3, "do_order": 3,
-                    "do_change": 3}.get(w.__name__, 1) for w in ways]
+                    "do_change": 3, "do_old_link": 3}.get(w.__name__, 1)
+                   for w in ways]
         for _ in range(steps):
             self.rng.choices(ways, weights)[0]()
             self.hear()
@@ -176,6 +220,8 @@ class Walk(Customer):
 
     def heal(self):
         self.stripe.down = self.mail.down = False
+        self.mail.refuse, self.card_works = None, 1.0
+        self.stripe.refuse("/void", 0)
         self.stripe._fail.clear()
         self.stripe._lose.clear()
         self.stripe.events.clear()
@@ -196,11 +242,18 @@ class Walk(Customer):
 
 def check(walk):
     stripe = walk.stripe
-    for of in stripe.invoices.values():
+    orders = contracts.orders_of("user_a")
+    unused = {o["invoice_id"] for o in orders
+              if o["paid_at"] and not o["active_at"]}
+    for sub_id, of in stripe.invoices.items():
+        ended = contracts.contract_get(sub_id)["ended_at"]
+        assert not ended or not walk.open_invoices(sub_id)
         for inv in (i for i in of if i["amount_paid"]):
             paid, back = stripe._paid(stripe._intent_of(inv["id"]))
             assert back <= paid
-    orders = contracts.orders_of("user_a")
+            late = ended and inv["status_transitions"]["paid_at"] > ended
+            if inv["id"] in unused or late:
+                assert back == paid, inv["id"]
     live = {s: sub for s, sub in stripe.subs.items()
             if sub["status"] != "canceled"}
     assert len(live) <= 1, "charged twice every month"
@@ -255,10 +308,7 @@ def test_walk(client, shop, clock, bearer, fake_clerk, monkeypatch, capsys,
     monkeypatch.setenv("CLEO_CONTRACT_NOTICE_TO", "owner@example.com")
     walk = Walk(client, shop, clock, bearer, seed)
     try:
-        if seed % 2:            # half of them have a contract already
-            walk.buy(walk.rng.choice(PLANS))
-            clock.forward(days=walk.rng.choice((0, 3, 7)))
-            walk.do_change()
+        walk.begin(seed % 4)
         walk.go()
         walk.heal()
         check(walk)

@@ -59,10 +59,20 @@ export type Order = {
   effective_at: string | null;
   /** How the customer got the contract, null: not yet. */
   notice: "mail" | "pdf" | null;
-  /** Where the mail with it is, null before there is one. */
+  /** Where the mail with it is, null before there is one. "failed": it isn't
+   *  out in a moment, though it is tried on and on. */
   mail: "queued" | "accepted" | "failed" | null;
+  /** Of a paid one: it starts by then, or everything goes back. */
+  start_by: string | null;
+  /** Of a closed one: the cents that go back because it was paid and never
+   *  started. */
+  back: number | null;
+  /** Stripe has just said that nobody has paid an open one. Without that it
+   *  may be paid (Stripe doesn't answer us, the money is on its way): then
+   *  nobody is told that it isn't, nor asked to pay. */
+  unpaid: boolean;
   /** "Bestellt, noch nicht bezahlt" in the server's words, only for a new
-   *  contract that is so. */
+   *  contract that is so (`unpaid`). */
   texts: { title: string; text: string; pay: string; other: string; note: string } | null;
 };
 
@@ -126,9 +136,10 @@ export type Contract = {
 export type MeSelling = {
   /** Has clicked "Zahlungspflichtig bestellen" once (./waysOut). */
   legal_buttons: boolean;
-  /** The order that isn't settled (open, paid); or, `closed`, a bigger plan
-   *  nobody approved in time: it ended by itself, without a mail, and is
-   *  named for three days. */
+  /** The order that isn't settled (open, paid), as Stripe says it stands; or,
+   *  `closed`, one that ended by itself: a bigger plan nobody approved in time
+   *  (named for three days), or what was paid and never started (`back`, for
+   *  two weeks). */
   order: Order | null;
   /** The running contract, also one that hasn't started. */
   contract: Contract | null;
@@ -233,6 +244,9 @@ export type Declared = {
     /** order_over: somebody may have paid a moment ago (then all of it comes
      *  back); false: nothing was paid. */
     unsure: boolean | null;
+    /** ends: paid, and the plan hasn't started. It does by then, or all of the
+     *  money comes back. */
+    start_by: string | null;
   };
 };
 

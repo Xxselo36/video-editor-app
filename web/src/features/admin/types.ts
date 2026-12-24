@@ -249,6 +249,7 @@ export const NEEDS = [
   "sign_in_gone",
   "outside_change",
   "charged_after_end",
+  "invoice_open",
   "guard_stopped",
   "portal_open",
   "price_wrong",
@@ -277,7 +278,8 @@ export type Proposal = {
   month_days?: number | null;
   paid?: number;
   price?: number;
-  /** undo_change: the plan that holds again, for this many days first. */
+  /** undo_change: the plan that holds again, for this many days first; end_now
+   *  of a change that never started: the plan that goes on. */
   plan?: PlanId;
   credit_days?: number;
   currency?: string;
@@ -312,6 +314,8 @@ export type Case = {
     currency: string;
     failure: string | null;
   } | null;
+  /** Paid and not started: by then it does, or all of it goes back. */
+  start_by: string | null;
   /** What was paid or given back past us. */
   amount: number | null;
   why: string | null;

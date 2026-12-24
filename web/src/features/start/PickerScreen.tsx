@@ -71,7 +71,6 @@ export function PickerScreen({ onPick }: { onPick: (id: PresetId) => void }) {
           // beta", which only the open beta (accounts off) says.
           <Link
             href={minutesHint.href}
-            lang={minutesHint.lang}
             className="mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium transition-opacity hover:opacity-80"
             style={{
               background: "var(--surface-2)",

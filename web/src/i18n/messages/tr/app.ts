@@ -134,9 +134,22 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.paywall.quotaBodyUnknown": "Bu video, bu dönem kalan dakikalarından daha uzun.",
   "app.paywall.seePlans": "Planları gör",
   "app.paywall.close": "Şimdi değil",
+  "app.paywall.unpaidBody": "Ödendiği anda planın başlar ve videonu yükleyebilirsin.",
+  "app.paywall.checkingBody": "Ödemeyi yaptıysan planın kendiliğinden başlar. Tekrar ödeme yapma.",
+  "app.paywall.startingBody": "Ödemen ulaştı. Birazdan tekrar dene.",
+  "app.paywall.saveBody":
+    "Ödemen ulaştı ama sözleşmenin olduğu e-posta takıldı. Hesabında PDF olarak kaydet ve hemen başla.",
+  "app.paywall.startedTitle": "Planın çalışıyor",
+  "app.paywall.startedBody": "Videonu bir kez daha seç, sonra başlıyor.",
+  "app.paywall.toOrder": "Siparişine git",
+  "app.paywall.toAccount": "Hesabına git",
   "app.billing.minutesLeft": "Bu dönem {n} dk kaldı",
   "app.billing.betaMinutesLeft": "{total} beta dakikasından {left} kaldı",
   "app.billing.choosePlan": "Yüklemek için bir plan seç",
+  "app.billing.orderUnpaid": "Siparişin henüz ödenmedi",
+  "app.billing.orderChecking": "Ödemeni kontrol ediyoruz",
+  "app.billing.orderStarting": "Planın birazdan başlıyor",
+  "app.billing.orderSave": "Sözleşmeni kaydet, planın başlasın",
 
   // ── Account page (/app/account) ─────────────────────────────────────
   "app.account.title": "Hesap",

@@ -77,9 +77,9 @@ PATCHED = ((billing, "_send"), (mailer, "_send"), (identity, "_ask"),
            (time, "time"), (contract_loop, "loop"), *_GIVE_ADDRESSES,
            (BackgroundTask, "__init__"), (BackgroundTask, "__call__"))
 # Everything works: what a test may change of the two services.
-_STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
-                 "card_declined": False, "refund_status": "succeeded",
-                 "_refuse": {}}
+_STRIPE_WORKS = {"down": False, "offline": False, "unheard": False,
+                 "needs_approval": False, "card_declined": False,
+                 "refund_status": "succeeded", "_refuse": {}}
 _MAIL_WORKS = {"down": False, "offline": False, "refuse": None,
                "only_sends": False}
 
@@ -286,9 +286,13 @@ class Selling:
         """Everything that happened at Stripe since the last time reaches the
         webhook, in order, with what that makes happen there. What isn't
         taken (Stripe or the mail service is down) comes again next time,
-        as at Stripe. The types that were taken."""
+        as at Stripe; while it is `unheard`, nothing does. The types that
+        were taken."""
         self._settle()
         told, left = [], []
+        if self.stripe.unheard:
+            with self.lock:
+                self.stripe.events.clear()
         while billing.enabled():
             with self.lock:
                 if not self.stripe.events:
@@ -676,6 +680,18 @@ class Selling:
             conn, sub_id, contract["period_end"]))
         with self.lock:
             self.stripe.renew(sub_id)
+
+    def _case_invoice_open(self) -> None:
+        """Stripe gave up charging a renewal and ended the subscription, but
+        won't withdraw its invoice."""
+        sub_id = self._running(self._lena("invoice_open"), "pro",
+                               at=self._a_month_ago(21))["subscription_id"]
+        with self.lock:
+            open_one = self.stripe.renew(sub_id, paid=False)["id"]
+            self.stripe.give_up(sub_id)
+        self.hear()
+        with self._while(self.stripe, _refuse={f"{open_one}/void": 400}):
+            orders.nothing_to_pay(contracts.contract_get(sub_id)["order_id"])
 
     def _case_guard_stopped(self) -> None:
         user = self._lena("guard_stopped")

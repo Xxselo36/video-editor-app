@@ -274,7 +274,12 @@ def test_where_our_mails_go(shop, fake_clerk):
 def test_an_order_as_the_browser_gets_it(shop):
     order = open_order(at=1_797_325_920.0, checkout_session="cs_secret",
                        pay_url="https://checkout.stripe.com/secret")
+    # Unpaid as far as we know, and maybe paid: only Stripe can say it.
     got = orders.public(order)
+    assert (got["unpaid"], got["texts"]) == (False, None)
+    orders.heard(order["id"], True)
+    got = orders.public(order)
+    assert got["unpaid"] is True
     assert got["texts"]["title"] == "Bestellt, noch nicht bezahlt"
     assert {k: got[k] for k in ("id", "kind", "state", "plan_name", "amount",
                                 "due", "ordered_at", "pay_until", "notice",
@@ -290,7 +295,8 @@ def test_an_order_as_the_browser_gets_it(shop):
         key="c", order_id=order["id"]))
     paid = contracts.order_move(order["id"], "open", "paid")
     assert orders.public(paid)["mail"] == "queued"
-    assert orders.public(paid)["texts"] is None
+    assert (orders.public(paid)["unpaid"], orders.public(paid)["texts"]) == (
+        False, None)
     assert orders.public(None) is None
 
 

@@ -13,6 +13,7 @@ const effect = (code: Effect, over: Partial<Declared["effect"]> = {}): Declared[
   currency: null,
   later: null,
   unsure: null,
+  start_by: null,
   ...over,
 });
 const cancelled = (fx: Declared["effect"], over: Partial<Declared["declared"]> = {}): Declared => ({
@@ -91,6 +92,13 @@ describe("the receipt of a cancellation", () => {
     expect(next(cancelled(effect("ends", { ...ENDS, later: true })))[0]).toBe(
       "Bis dahin nutzt du alles wie bisher und zahlst wie bisher. Danach wird nichts mehr abgebucht.",
     );
+    // Paid, but not started: there is nothing to go on with until then.
+    const waits = { ...ENDS, start_by: "2026-12-29T09:12:00Z" };
+    expect(next(cancelled(effect("ends", waits)))).toEqual([
+      "Es wird nichts mehr abgebucht. Dein Tarif läuft noch nicht, weil die E-Mail mit deinem Vertrag noch nicht raus ist. " +
+        "Startet er bis zum 29. Dezember 2026 nicht, bekommst du alles zurück, was du bezahlt hast.",
+    ]);
+    expect(next(cancelled(effect("ends", waits)), {}, "en")[0]).toMatch(/If it doesn't start by 29 December 2026, you get back everything you paid\.$/);
     // The month wasn't paid: it ended the moment the declaration came.
     expect(next(cancelled(effect("ends", { ends_at: "2026-12-22T13:32:00Z" })))).toEqual([
       "Dein Vertrag ist beendet. Es wird nichts mehr abgebucht.",
