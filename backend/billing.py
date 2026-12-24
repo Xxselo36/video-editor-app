@@ -65,6 +65,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -409,7 +412,7 @@ def _stripe_request(method: str, path: str,
     req = urllib.request.Request(url, data=data, method=method,
                                  headers=headers)
     try:
-        out = json.loads(_send(req, timeout) or b"{}")
+        out = json.loads(_send(req, patience(timeout)) or b"{}")
     except urllib.error.HTTPError as e:
         if e.code == 401 and not strange:
             _guarded("the key", stripe_setup.look_again)
@@ -427,6 +430,26 @@ def request_key(what: str, own_id: str, attempt: int = 1) -> str:
     for which of our own rows, and the how-manieth attempt (count up only
     after Stripe answered). Never anything personal."""
     return f"cleo-{what}-{own_id}-{attempt}"
+
+
+# The longest a call may take in this request, whatever it was given.
+_patience: ContextVar[float] = ContextVar("patience", default=float("inf"))
+
+
+@contextmanager
+def in_a_hurry() -> Iterator[None]:
+    """A page waits for this (GET /me gates the editor's media token): no
+    call to Stripe or the mail service (mailer._post) takes longer than
+    _REFRESH_TIMEOUT_S."""
+    before = _patience.set(_REFRESH_TIMEOUT_S)
+    try:
+        yield
+    finally:
+        _patience.reset(before)
+
+
+def patience(timeout: float) -> float:
+    return min(timeout, _patience.get())
 
 
 def _send(req: urllib.request.Request, timeout: float) -> bytes:
@@ -773,6 +796,18 @@ _refresh_tried: dict[str, float] = {}  # subscription id → last attempt
 _REFRESH_OUTAGE = "*"  # key in _refresh_tried: Stripe last found unreachable
 
 
+def silent(now: float, for_s: float = _REFRESH_EVERY_S) -> bool:
+    """Did a page wait for Stripe in vain in the last `for_s` seconds? Then
+    the next one doesn't try."""
+    with _refresh_lock:
+        return now - _refresh_tried.get(_REFRESH_OUTAGE, 0.0) < for_s
+
+
+def note_silence(now: float) -> None:
+    with _refresh_lock:
+        _refresh_tried[_REFRESH_OUTAGE] = now
+
+
 def refresh_user(user_id: str, now: float | None = None) -> None:
     """Re-read a user's subscriptions from Stripe when the local copy
     looks stale (renewal/end date passed, its paid month over, a payment
@@ -785,9 +820,7 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
     timeout, and a Stripe outage pauses all refreshes for
     _REFRESH_EVERY_S."""
     now = time.time() if now is None else now
-    with _refresh_lock:
-        outage = now - _refresh_tried.get(_REFRESH_OUTAGE, 0.0)
-    if outage < _REFRESH_EVERY_S:
+    if silent(now):
         return
     mode = accounts.test_mode()
     for sub in accounts.subscriptions_for(user_id):
@@ -825,8 +858,7 @@ def refresh_user(user_id: str, now: float | None = None) -> None:
                     e.status == 0 or e.status >= 500):
                 # Stripe unreachable: don't wait for the others (or for
                 # other users' subscriptions) too.
-                with _refresh_lock:
-                    _refresh_tried[_REFRESH_OUTAGE] = now
+                note_silence(now)
                 break
 
 

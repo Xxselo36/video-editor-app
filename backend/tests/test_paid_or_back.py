@@ -9,10 +9,12 @@ fake Stripe, never of our own rows.
 from __future__ import annotations
 
 import json
+import threading
+import time
 
 import pytest
 
-from backend import accounts, billing, contracts, mailer, refunds
+from backend import accounts, billing, contracts, mailer, orders, refunds
 from fakes import PRICES
 from test_selling_edges import lena, month_over, needs, stranger, sub_of  # noqa: F401
 from test_selling_flow import ADMIN, MAIL, at
@@ -653,6 +655,19 @@ def test_stripe_gave_up_and_the_old_link_is_dead(lena, status):  # noqa: F811
     lena.settled()
 
 
+def test_also_the_page_of_a_change_nobody_approved(lena):  # noqa: F811
+    lena.buy()
+    lena.stripe.needs_approval = True
+    assert lena.change("studio")["order"]["state"] == "open"
+    assert len(payable(lena)) == 1
+    lena.stripe.give_up(sub_of(lena)["id"])
+    lena.events()
+    lena.loops()
+    assert payable(lena) == []
+    assert lena.plan() is None and lena.money() == (2999, 0)
+    lena.settled()
+
+
 def test_also_when_the_account_is_deleted(lena):  # noqa: F811
     """That ends the subscription, not its last invoice."""
     inv = overdue(lena, paid=False)
@@ -779,3 +794,130 @@ def test_an_ordinary_end_asks_once(lena):  # noqa: F811
     hours(lena, 48)
     assert not [c for c in lena.stripe.calls if c.path == "/v1/invoices"]
     lena.settled()
+
+
+# ── nobody who has paid is told that they haven't ────────────────────
+
+
+@pytest.fixture
+def asks(monkeypatch):
+    """Every page may ask Stripe, however soon after the last."""
+    monkeypatch.setattr(orders, "_ASK_EVERY_S", 0.0)
+
+
+def paid_unheard(lena):  # noqa: F811
+    """She pays on Stripe's page, and its word about it gets lost."""
+    lena.stripe.pay(email=MAIL)
+    lena.stripe.events.clear()
+
+
+def is_open(order, unpaid):
+    """An order as the browser gets it: open, and does it say that nobody
+    has paid? Only then there is anything to say about it."""
+    assert order["state"] == "open" and bool(order["texts"]) is unpaid
+    assert order["unpaid"] is unpaid
+
+
+def test_every_page_finds_out_that_it_is_paid(lena, asks):  # noqa: F811
+    """Not at the next full hour, and not only in the account: whatever she
+    opens asks GET /me first."""
+    lena.order()
+    paid_unheard(lena)
+    me = lena.me()
+    assert (me["plan"], me["order"]) == ("pro", None)
+    assert me["minutes"]["remaining"] == 240
+    assert lena.mails()[-1] == "Dein CleoCuts-Vertrag"
+
+
+def test_while_stripe_is_silent_nobody_says_unpaid(lena, asks):  # noqa: F811
+    lena.order()
+    is_open(lena.current(), True)
+    paid_unheard(lena)
+    for silence in ("down", "offline"):
+        setattr(lena.stripe, silence, True)
+        for asked in (lambda: lena.me()["order"], lena.current):
+            is_open(asked(), False)
+        setattr(lena.stripe, silence, False)
+        billing._refresh_tried.clear()          # a minute later
+    assert lena.me()["plan"] == "pro"
+
+
+def test_the_money_is_on_its_way(lena, asks):  # noqa: F811
+    """Stripe's page is done, and the bank takes its time."""
+    lena.order()
+    session = lena.stripe.pay(email=MAIL)
+    session["payment_status"] = "unpaid"
+    lena.events()
+    for asked in (lambda: lena.me()["order"], lena.current):
+        is_open(asked(), False)
+    session["payment_status"] = "paid"
+    assert lena.me()["plan"] == "pro"
+
+
+def test_approved_and_not_heard_of(lena, asks):  # noqa: F811
+    """The same for a bigger plan the bank wanted to be asked about."""
+    lena.buy()
+    lena.stripe.needs_approval = True
+    lena.change("studio")
+    assert lena.me()["order"]["unpaid"] is lena.current()["unpaid"] is True
+    lena.stripe.approve(sub_of(lena)["id"])
+    lena.stripe.events.clear()
+    lena.stripe.down = True
+    assert lena.me()["order"]["unpaid"] is lena.current()["unpaid"] is False
+    lena.stripe.down = False
+    billing._refresh_tried.clear()
+    assert lena.me()["plan"] == "studio"
+
+
+def test_a_silent_stripe_keeps_no_page_waiting(lena, asks,  # noqa: F811
+                                               monkeypatch):
+    """GET /me gates the editor's media token: it waits 5 seconds at the
+    most, once a minute."""
+    lena.order()
+    waited = []
+
+    def send(req, timeout):
+        waited.append(timeout)
+        raise TimeoutError
+    monkeypatch.setattr(billing, "_send", send)
+    for _ in range(3):
+        is_open(lena.me()["order"], False)
+    assert waited == [5.0]
+    lena.clock.forward(61)
+    lena.me()
+    assert waited == [5.0, 5.0]
+
+
+def test_two_pages_at_once_know_the_same(lena):  # noqa: F811
+    """The order page and GET /me ask in the same moment: Stripe is asked
+    once, and neither says that it doesn't know."""
+    lena.order()
+    orders._reset_for_tests()
+    n, start, got = len(lena.stripe.calls), threading.Barrier(2), {}
+
+    def slow():
+        time.sleep(0.3)
+
+    def ask(name, what):
+        start.wait(5)
+        got[name] = what()
+    lena.stripe.before("GET /v1/checkout/sessions/", slow)
+    both = [threading.Thread(target=ask, args=a) for a in (
+        ("me", lambda: lena.me()["order"]), ("current", lena.current))]
+    for t in both:
+        t.start()
+    for t in both:
+        t.join(20)
+    is_open(got["me"], True)
+    is_open(got["current"], True)
+    assert len(lena.stripe.calls) == n + 1
+
+
+def test_an_old_answer_is_no_answer(lena, asks, monkeypatch):  # noqa: F811
+    """Unpaid a quarter of an hour ago says nothing about now."""
+    lena.order()
+    is_open(lena.current(), True)
+    was = time.monotonic
+    monkeypatch.setattr(orders.time, "monotonic", lambda: was() + 900)
+    lena.stripe.down = True
+    is_open(lena.current(), False)

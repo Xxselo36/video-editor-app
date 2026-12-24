@@ -455,7 +455,7 @@ def _post(mail: dict[str, Any]) -> _Answer:
         "Idempotency-Key":
             f"{mail['id']}-{hashlib.sha256(data).hexdigest()[:16]}"})
     try:
-        got = json.loads(_send(req, TIMEOUT_S))
+        got = json.loads(_send(req, billing.patience(TIMEOUT_S)))
     except urllib.error.HTTPError as e:
         return _refusal(e)
     except Exception as e:       # no connection, timed out, no JSON

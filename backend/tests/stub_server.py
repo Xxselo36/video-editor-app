@@ -149,8 +149,10 @@ Test API (only this script registers it; never part of the backend):
                                     "mail", without STRIPE_PRICE_PRO that
                                     plan is},
                               "stripe": {down, offline (true: no call gets an
-                                    answer), needs_approval (a bigger plan
-                                    waits for the bank), card_declined,
+                                    answer), unheard (true: what it tells the
+                                    webhook gets lost), needs_approval (a
+                                    bigger plan waits for the bank),
+                                    card_declined,
                                     refund_status: "succeeded" | "pending" |
                                     "failed", refuse: {"POST /v1/refunds":
                                     500, …}: a part of such a call → its
@@ -689,8 +691,8 @@ def _is_flag(value: Any) -> bool:
 
 # How the two services may be told to behave (fakes.FakeStripe, FakeMail).
 _STRIPE_KNOBS = {
-    "down": _is_flag, "offline": _is_flag, "needs_approval": _is_flag,
-    "card_declined": _is_flag,
+    "down": _is_flag, "offline": _is_flag, "unheard": _is_flag,
+    "needs_approval": _is_flag, "card_declined": _is_flag,
     "refund_status": lambda v: v in ("succeeded", "pending", "failed"),
     "refuse": lambda v: isinstance(v, dict) and all(
         type(status) is int for status in v.values())}

@@ -139,6 +139,8 @@ class FakeStripe:
         # (approve(), expire_update()); a card that is refused.
         self.needs_approval = False
         self.card_declined = False
+        # What it tells gets lost on the way (whoever delivers looks).
+        self.unheard = False
         # What a new refund's status is ("pending": our balance is too
         # low, "failed", "requires_action", …).
         self.refund_status = "succeeded"

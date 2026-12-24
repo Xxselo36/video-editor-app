@@ -76,9 +76,9 @@ PATCHED = ((billing, "_send"), (mailer, "_send"), (identity, "_ask"),
            (time, "time"), *_GIVE_ADDRESSES,
            (BackgroundTask, "__init__"), (BackgroundTask, "__call__"))
 # Everything works: what a test may change of the two services.
-_STRIPE_WORKS = {"down": False, "offline": False, "needs_approval": False,
-                 "card_declined": False, "refund_status": "succeeded",
-                 "_refuse": {}}
+_STRIPE_WORKS = {"down": False, "offline": False, "unheard": False,
+                 "needs_approval": False, "card_declined": False,
+                 "refund_status": "succeeded", "_refuse": {}}
 _MAIL_WORKS = {"down": False, "offline": False, "refuse": None}
 
 
@@ -269,9 +269,13 @@ class Selling:
         """Everything that happened at Stripe since the last time reaches the
         webhook, in order, with what that makes happen there. What isn't
         taken (Stripe or the mail service is down) comes again next time,
-        as at Stripe. The types that were taken."""
+        as at Stripe; while it is `unheard`, nothing does. The types that
+        were taken."""
         self._settle()
         told, left = [], []
+        if self.stripe.unheard:
+            with self.lock:
+                self.stripe.events.clear()
         while billing.enabled():
             with self.lock:
                 if not self.stripe.events:

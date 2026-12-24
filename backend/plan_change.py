@@ -382,9 +382,10 @@ def settle(order_id: str) -> dict[str, Any] | None:
     if order["state"] == "open":
         sub = _read(order["subscription_id"], order["user_id"])
         if order["kind"] == "upgrade":
-            _settle_bigger(order, sub)
+            orders.heard(order_id, _settle_bigger(order, sub))
         else:
             _settle_smaller(order, sub)
+            orders.heard(order_id, False)
         order = contracts.order_get(order_id)
     if (order is not None and order["state"] == "closed"
             and order["session_over"] is None):
@@ -394,12 +395,13 @@ def settle(order_id: str) -> dict[str, Any] | None:
     return order
 
 
-def _settle_bigger(order: dict[str, Any], sub: dict[str, Any]) -> None:
+def _settle_bigger(order: dict[str, Any], sub: dict[str, Any]) -> bool:
+    """True when nobody has paid it, and somebody still can."""
     inv = _change_invoice(order)
     if inv is None:
         if time.time() - order["ordered_at"] >= LOST_S:
             _close(order, "failed")
-        return
+        return False
     status = str(inv.get("status") or "")
     if status == "open":
         gone = (not sub.get("pending_update")
@@ -411,11 +413,12 @@ def _settle_bigger(order: dict[str, Any], sub: dict[str, Any]) -> None:
             status = str(inv.get("status") or "")
         else:
             _waits(order, sub, inv)
-            return
+            return True
     if status == "paid":
         _paid(order, billing.invoice_facts(inv))
     elif status in ("void", "uncollectible"):
         _close(order, "unpaid")
+    return False
 
 
 def _waits(order: dict[str, Any], sub: dict[str, Any], inv: dict[str, Any]

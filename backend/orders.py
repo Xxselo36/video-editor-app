@@ -265,10 +265,13 @@ def public(order: dict[str, Any] | None) -> dict[str, Any] | None:
     the stored page. `notice`: how the customer got the contract ("mail" /
     "pdf"); `mail`: where the mail with it is (_mail_state); `start_by`: a
     paid order starts by then, or everything goes back; `back`: the cents
-    that go back because it never started; `texts`: the sentences of
-    "Bestellt, noch nicht bezahlt" while that is so."""
+    that go back because it never started; `unpaid`: Stripe has just said
+    that nobody has paid an open one, and `texts` the sentences of "Bestellt,
+    noch nicht bezahlt" while that is so. An open order without that may be
+    paid: nobody is told that it isn't."""
     if order is None:
         return None
+    unpaid = order["state"] == "open" and _unpaid(order["id"])
     return {
         "id": order["id"], "kind": order["kind"], "state": order["state"],
         "plan": order["plan"],
@@ -283,9 +286,10 @@ def public(order: dict[str, Any] | None) -> dict[str, Any] | None:
         "start_by": accounts.iso(start_by(order)),
         "back": (order["paid_amount"] if order["end_reason"]
                  == contracts.NEVER_STARTED else None),
+        "unpaid": unpaid,
         "texts": (contract_texts.open_order(
                       order["plan"], order["ordered_at"], order["pay_until"])
-                  if order["state"] == "open" and order["kind"] == "new"
+                  if unpaid and order["kind"] == "new"
                   and order["pay_until"] else None),
     }
 
@@ -477,6 +481,7 @@ def _to_payment(order: dict[str, Any]) -> dict[str, Any]:
         session = billing.create_checkout(order)
         paying = {"checkout_session": str(session["id"]),
                   "pay_url": str(session["url"])}
+        heard(order["id"], _standing(session) == "open")
     except (billing.BillingProviderError, KeyError, TypeError) as e:
         # (never the message: Stripe's answer about a page that carries the
         # customer's address)
@@ -533,8 +538,12 @@ def send_received(order_id: str) -> None:
 
 # ── the order in the account ─────────────────────────────────────────
 
-# How often the page after Stripe may make us ask Stripe about one order.
+# How often pages may make us ask Stripe about one order.
 _ASK_EVERY_S = 5.0
+# How long its "nobody has paid" holds: until the next page asks. And how long
+# GET /me doesn't ask again after it had no answer.
+_KNOWN_S = 10.0
+_SILENT_S = 60.0
 # How long an order that is settled still counts as the current one.
 _SETTLED_S = 15 * 60.0
 # A bigger plan nobody approved in time ends by itself and without a mail:
@@ -543,30 +552,90 @@ _SETTLED_S = 15 * 60.0
 _LAPSED_S = 3 * 86400.0
 _BACK_S = 14 * 86400.0
 _asked_lock = threading.Lock()
-_asked: dict[str, float] = {}       # order id → monotonic time
+# order id → when it was asked about (monotonic), and whether that is over
+_asked: dict[str, tuple[float, threading.Event]] = {}
+# order id → when Stripe answered (monotonic), and whether nobody had paid
+_heard: dict[str, tuple[float, bool]] = {}
 
 
-def _may_ask(order_id: str) -> bool:
+def _turn(order_id: str) -> tuple[bool, threading.Event]:
+    """(may this request ask Stripe, that look): else somebody has just
+    asked, or is at it."""
     now = time.monotonic()
     with _asked_lock:
-        for old in [k for k, at in _asked.items() if now - at > 60.0]:
+        for old in [k for k, (at, _) in _asked.items() if now - at > 60.0]:
             del _asked[old]
-        if now - _asked.get(order_id, float("-inf")) < _ASK_EVERY_S:
-            return False
-        _asked[order_id] = now
-        return True
+        at, look = _asked.get(order_id) or (float("-inf"), None)
+        if look is not None and now - at < _ASK_EVERY_S:
+            return False, look
+        look = threading.Event()
+        _asked[order_id] = now, look
+        return True, look
+
+
+def heard(order_id: str, unpaid: bool) -> None:
+    """Stripe has just said how an open order stands (sync, plan_change.
+    settle). `unpaid`: nobody has paid it. Else it is paid or over, or the
+    money is on its way."""
+    now = time.monotonic()
+    with _asked_lock:
+        for old in [k for k, (at, _) in _heard.items() if now - at > 60.0]:
+            del _heard[old]
+        _heard[order_id] = now, unpaid
+
+
+def _unpaid(order_id: str) -> bool:
+    """Has nobody paid it, as Stripe said when it was asked last, a moment
+    ago? False when it didn't answer then: we don't know."""
+    now = time.monotonic()
+    with _asked_lock:
+        asked = _asked.get(order_id, (float("-inf"),))[0]
+        at, unpaid = _heard.get(order_id, (float("-inf"), False))
+    return unpaid and at >= asked and now - at < _KNOWN_S
+
+
+def _look(order: dict[str, Any]) -> None:
+    """Read an unsettled order at Stripe, at most every few seconds. Who
+    asks while another request is at it waits for the same answer. Raises
+    BillingProviderError while Stripe doesn't answer."""
+    mine, look = _turn(order["id"])
+    if not mine:
+        look.wait(billing.patience(15.0))
+        return
+    from backend import plan_change
+    try:
+        (sync if order["kind"] == "new" else plan_change.settle)(order["id"])
+        if order["state"] == "paid":
+            mailer.unlock(order["id"])
+    finally:
+        look.set()
 
 
 def _looked_up(order: dict[str, Any]) -> dict[str, Any]:
-    """The order after a look at Stripe, at most every few seconds; as it
-    is stored while Stripe doesn't answer."""
-    if order["state"] in contracts.PENDING and _may_ask(order["id"]):
-        from backend import plan_change
-        part = sync if order["kind"] == "new" else plan_change.settle
-        billing._guarded("orders", lambda: part(order["id"]))
-        if order["state"] == "paid":
-            mailer.unlock(order["id"])
+    """The order after a look at Stripe; as it is stored while Stripe
+    doesn't answer."""
+    if order["state"] in contracts.PENDING:
+        billing._guarded("orders", lambda: _look(order))
     return contracts.order_get(order["id"]) or order
+
+
+def look_again(user_id: str) -> None:
+    """GET /me: an order that isn't settled, read from Stripe before anything
+    is said about it: the event about its payment may be lost, and whatever
+    page somebody opens asks GET /me. As billing.refresh_user does it for
+    what runs: in a hurry, and not again for a minute after there was no
+    answer."""
+    order, now = contracts.order_pending(user_id), time.time()
+    if order is None or billing.silent(now, _SILENT_S):
+        return
+    try:
+        with billing.in_a_hurry():
+            _look(order)
+    except billing.BillingProviderError as e:
+        print(f"[orders] an order couldn't be read again: Stripe {e.status}",
+              flush=True)
+        if e.status == 0 or e.status >= 500:
+            billing.note_silence(now)
 
 
 def current(user_id: str) -> dict[str, Any] | None:
@@ -720,6 +789,7 @@ def sync(order_id: str) -> dict[str, Any] | None:
     started = time.time()
     session = billing.session_get(order["checkout_session"])
     standing = _standing(session)
+    heard(order_id, standing == "open")
     if standing == "paid":
         _paid(order, session, started)
     elif standing == "over":
@@ -1646,3 +1716,4 @@ def _error(line: str) -> None:
 def _reset_for_tests() -> None:
     with _asked_lock:
         _asked.clear()
+        _heard.clear()

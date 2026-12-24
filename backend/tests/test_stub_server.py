@@ -973,6 +973,21 @@ def test_customers_in_every_state(sells, client, capsys):
     assert "@" not in capsys.readouterr().out
 
 
+def test_stripes_word_gets_lost(sells, client):
+    """Paid while nothing of it reaches us: the server only finds out when it
+    asks (GET /me does)."""
+    from backend import orders
+    _sell(sells, on=True, customers=[{"id": "e2e_a", "state": "open"}],
+          stripe={"unheard": True})
+    session = orders.contracts.orders_of("e2e_a")[0]["checkout_session"]
+    sells._pay(session)
+    assert sells.books("e2e_a")["orders"][0]["state"] == "open"
+    me = client.get("/me", headers=_signed_in("e2e_a")).json()
+    assert (me["plan"], me["order"]) == ("pro", None)
+    _sell(sells, reset=True, on=True)
+    assert not sells.stripe.unheard
+
+
 def test_a_month_goes_by(sells, client):
     """Whoever goes on is charged and has new minutes, a booked smaller plan
     has begun, a cancelled one is over; with the reset it is today again."""
