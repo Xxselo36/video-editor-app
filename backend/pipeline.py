@@ -3708,6 +3708,19 @@ def _remove_modal_folder(vol, folder: str) -> bool:
     return True
 
 
+def _note_call(call: Any, on_spawned: Callable[[str], None] | None) -> None:
+    """`on_spawned` with the call's id: whoever comes after this process can
+    stop it. Never fails the work."""
+    call_id = getattr(call, "object_id", None)
+    if on_spawned is None or not call_id:
+        return
+    try:
+        on_spawned(str(call_id))
+    except Exception as e:
+        print(f"[modal] noting a render's call failed: "
+              f"{errors.failure_summary(e)}", flush=True)
+
+
 def _cancel_modal_call(call) -> bool:
     """Stop a failed attempt's call, so it can't keep writing into the
     folder the next attempt renders into. True if Modal confirmed."""
@@ -4821,6 +4834,7 @@ def render_to_keys(
     captions: dict[str, Any] | None = None,
     out_short: int | None = None,
     on_started: Callable[[], None] | None = None,
+    on_spawned: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Render job `job_id` (generation `gen`) from its mezz object into
     keys under `out_prefix`, both in `store` (the job's, media.store_of).
@@ -4838,7 +4852,7 @@ def render_to_keys(
     size, as before.
 
     `on_started` hears that Modal has started render_r2, long before the
-    end (_await_modal_call)."""
+    end (_await_modal_call); `on_spawned` the id of each call to it."""
     import functools
     from backend import media
 
@@ -4865,6 +4879,7 @@ def render_to_keys(
                 output_formats=settings.get("output_formats") or [],
                 hooks=hooks, _stage=_stage, cancel_check=cancel_check,
                 mezz_bytes=mezz_bytes, on_started=on_started,
+                on_spawned=on_spawned,
                 **({"captions": captions} if captions else {}),
                 **({"out_short": int(out_short)} if out_short else {}))
         except _RenderR2Missing as e:
@@ -4954,6 +4969,7 @@ def _try_modal_render_r2(
     captions: dict[str, Any] | None = None,
     out_short: int | None = None,
     on_started: Callable[[], None] | None = None,
+    on_spawned: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """render_r2 on Modal: reads the mezz from R2, writes every output
     under `out_prefix`, returns their keys and sizes. Same policy as
@@ -5007,6 +5023,7 @@ def _try_modal_render_r2(
                     # Only for an export below the mezz's quality (720p
                     # of a 1080p video): deploy Modal before the API.
                     **({"out_short": int(out_short)} if out_short else {}))
+                _note_call(call, on_spawned)
                 result = _await_modal_call(fn, call, t0, deadline_s,
                                            len(segments), _stage,
                                            cancel_check, on_started)

@@ -22,7 +22,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import socket
 import threading
+import uuid
 from dataclasses import dataclass, field, fields
 from typing import Any, Callable
 
@@ -207,6 +209,30 @@ def reaper_grace_s() -> float:
     nothing for this long — running workers get a full lease to
     heartbeat again after a database or leader outage."""
     return max(0.0, _float("CLEO_REAPER_GRACE_S", 200.0))
+
+
+# Who has a task in hand (tasks.locked_by): "<role>:<deploy>:<process>:<which>".
+# A new process reads from it what the one before it left behind. (Railway
+# gives every deploy an id, and a restart after a crash keeps it.)
+_DEPLOY = _env("RAILWAY_DEPLOYMENT_ID").replace(":", "-") or "-"
+_PROCESS = (f"{socket.gethostname()}.{os.getpid()}.{uuid.uuid4().hex[:6]}"
+            ).replace(":", "-")
+
+
+def holder(role: str, which: object) -> str:
+    return f"{role}:{_DEPLOY}:{_PROCESS}:{which}"
+
+
+def left_behind(locked_by: str | None) -> str | None:
+    """Who had this task, if it was a process before this one: "deploy" (of
+    another deploy) or "process" (of this one, before it started again).
+    None: this process has it, or somebody whose name says nothing."""
+    parts = (locked_by or "").split(":")
+    if len(parts) != 4 or parts[0] not in ("leader", "local"):
+        return None
+    if parts[1] != _DEPLOY:
+        return "deploy"
+    return "process" if parts[2] != _PROCESS else None
 
 
 def provider_hold_s() -> float:

@@ -36,7 +36,8 @@ attempt settled without its waiting thread — the reaper (lease ran
 out: a restart, a hang), the finalizer (task dead / failed), the job
 deleted, the boot pass of a new leader — cancels that call and writes a
 stop fence (stop_task / stop_job / stop_orphans), so the container
-exits before its next upload.
+exits before its next upload. An export's call (render_r2, stored the
+same way) is stopped by the same four; it has no fence.
 
 Settings (Railway → Variables; defaults fit):
   CLEO_MODAL_ANALYZE_DEADLINE_S_BASE / _PER_S / _PER_GB / _MAX
@@ -56,6 +57,9 @@ from typing import Any, Callable
 from backend import costs, errors, media, modal_analyze, storage, taskq
 
 KINDS = ("ingest",)
+# Whose tasks know their Modal call (tasks.modal_call_id): also an export's,
+# whose task runs in the local executor and its rendering on Modal.
+CALLS = ("ingest", "render")
 APP = "cleocuts-render"
 FUNCTION = "analyze_r2"
 # backend/modal_render.py analyze_r2 timeout= (Modal's hard cap).
@@ -164,12 +168,12 @@ def job_eligible(job: Any) -> bool:
     return eligible(media.store_of(job), job.source_ref(), input_path)
 
 
-def stop_call(job_id: str, call_id: str | None, fence: str,
+def stop_call(job_id: str, call_id: str | None, fence: str | None,
               why: str) -> bool:
-    """Stop a Modal analysis nobody waits for any more: the stop fence
-    `fence` (modal_analyze.stop_token) — the container stores nothing
-    after it — then cancel the call. Best effort; True if `call_id` is a
-    Modal call."""
+    """Cancel a Modal call nobody waits for any more. An analysis gets the
+    stop fence `fence` (modal_analyze.stop_token) before: its container
+    stores nothing after it. None: an export's. Best effort; True if
+    `call_id` is a Modal call."""
     if not is_modal_call(call_id):
         return False
     try:
@@ -177,12 +181,13 @@ def stop_call(job_id: str, call_id: str | None, fence: str,
     except ImportError:
         return False
     try:
-        d = modal.Dict.from_name(modal_analyze.CHANNEL,
-                                 create_if_missing=True)
-        key = modal_analyze.fence_key(job_id)
-        cur = d.get(key)
-        if not modal_analyze.newer(cur, fence):
-            d.put(key, fence)
+        if fence is not None:
+            d = modal.Dict.from_name(modal_analyze.CHANNEL,
+                                     create_if_missing=True)
+            key = modal_analyze.fence_key(job_id)
+            cur = d.get(key)
+            if not modal_analyze.newer(cur, fence):
+                d.put(key, fence)
     except Exception as e:
         _log(f"[modal] stop fence for job {job_id} failed: "
              f"{type(e).__name__}: {e}")
@@ -191,7 +196,8 @@ def stop_call(job_id: str, call_id: str | None, fence: str,
     except Exception as e:
         _log(f"[modal] cancelling {call_id} (job {job_id}) failed: "
              f"{type(e).__name__}: {e}")
-    _log(f"[modal] analysis {call_id} of job {job_id} stopped ({why})")
+    _log(f"[modal] {'export' if fence is None else 'analysis'} {call_id} "
+         f"of job {job_id} stopped ({why})")
     return True
 
 
@@ -199,9 +205,11 @@ def stop_task(t: Any, why: str, settled: bool) -> bool:
     """stop_call for a task's stored call: `settled` (dead / failed /
     cancelled: every attempt of it) or only its current attempt (a lease
     that ran out — the next attempt's own fence still wins)."""
-    if getattr(t, "kind", None) not in KINDS:
+    kind = getattr(t, "kind", None)
+    if kind not in CALLS:
         return False
-    fence = (modal_analyze.stop_token(t.id) if settled
+    fence = (None if kind == "render"
+             else modal_analyze.stop_token(t.id) if settled
              else modal_analyze.stop_token(t.id, t.attempts))
     return stop_call(t.job_id, t.modal_call_id, fence, why)
 
@@ -215,18 +223,18 @@ def stop_job(ts: Any, job_id: str) -> bool:
     except Exception:
         return False
     for t in tasks:
-        if t.kind in KINDS and is_modal_call(t.modal_call_id) and t.state in (
+        if t.kind in CALLS and is_modal_call(t.modal_call_id) and t.state in (
                 "dispatching", "running", "failed", "dead"):
-            stopped = stop_call(job_id, t.modal_call_id,
-                                modal_analyze.stop_token(), "job deleted"
+            fence = None if t.kind == "render" else modal_analyze.stop_token()
+            stopped = stop_call(job_id, t.modal_call_id, fence, "job deleted"
                                 ) or stopped
     return stopped
 
 
 def stop_orphans(ts: Any) -> int:
-    """A new leader's boot pass: stop the stored calls of ingest tasks
-    no longer leased (lease ran out, or settled within Modal's function
-    timeout). Returns how many."""
+    """A new leader's boot pass: stop the stored calls of tasks no longer
+    leased (lease ran out, or settled within Modal's function timeout).
+    Returns how many."""
     now = time.time()
     n = 0
     for t in ts.modal_orphans(now, now - FUNCTION_TIMEOUT_S - 300.0):
@@ -235,7 +243,7 @@ def stop_orphans(ts: Any) -> int:
                                     else "lease ran out"), settled):
             n += 1
     if n:
-        _log(f"[modal] boot: stopped {n} orphaned analysis call(s)")
+        _log(f"[modal] boot: stopped {n} orphaned call(s)")
     return n
 
 

@@ -415,6 +415,33 @@ def test_a_legacy_preview_file_is_only_its_own_version(client, tmp_path):
 
 # ── failures reach the client, logs have numbers only (be-preview-4) ─
 
+def test_a_build_that_is_over_at_once_is_still_answered_as_building(
+        client, tmp_path, monkeypatch):
+    """The job in the answer was read before the build that the request
+    started: over by then, it is neither shown nor failed in there. The
+    answer said "stale", as if none were on its way."""
+    job = _review_job(tmp_path)
+    real = M._start_preview_build
+
+    def fails(*a, **k):
+        raise RuntimeError("ffmpeg preview-cut failed")
+
+    def at_once(*a, **k):
+        real(*a, **k)
+        assert M._settle_preview_builds(10)
+    monkeypatch.setattr(M, "_rebuild_preview", fails)
+    monkeypatch.setattr(M, "_start_preview_build", at_once)
+    rev = store.get(job.id).edit_rev
+    save = _save(client, job.id, [{"start": 0, "end": 3}], base_rev=rev, rev=rev + 1)
+    for answer in (save, client.post(f"/jobs/{job.id}/preview")):
+        assert answer.status_code == 200, answer.text
+        body = answer.json()
+        assert (body["preview_status"], body["preview_error"]) == ("building", None)
+        # and whoever asks again reads how it ended
+        j = client.get(f"/jobs/{job.id}").json()
+        assert (j["preview_status"], j["preview_error"]) == ("failed", "encode_failed")
+
+
 def test_a_failed_rebuild_is_reported_and_logged_without_text(
         client, tmp_path, monkeypatch, capsys):
     job = _review_job(tmp_path)
