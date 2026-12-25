@@ -91,6 +91,15 @@ def test_a_phrase_begins_and_ends_with_its_sound():
     assert raw[0]["start"] == 0.72          # (its own list)
 
 
+def test_a_long_word_begins_with_its_sound():
+    """The model begins the first word half a second late: a long one is
+    longer than that, before a short one something else is heard."""
+    x = sound(room(5, (1, 4, -20)))
+    for word, start in ((" Naturwissenschaftler", 1.0), (" Der", 1.52)):
+        got = word_times.settle(W((word, 1.4, 1.96), (" und", 1.96, 2.2)), x)
+        assert times(got)[0] == (start, 2.08)
+
+
 def test_a_word_put_before_the_pause_opens_the_sentence_after_it():
     x = sound(room(9, (1, 2, -20), (5, 6.5, -20)))
     got = word_times.settle(

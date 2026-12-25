@@ -196,8 +196,10 @@ def _words(segments: list[Any]) -> list[dict[str, Any]]:
 def _new(found: list[Any], more: list[Any]) -> list[Any]:
     """What the second look really adds: no segment that repeats itself or
     where the model hears nobody (over music, noise and breath it writes
-    "äh, äh, äh" then), and none whose words stand beside it already. Their
-    times were off, so their sound seemed to have no words."""
+    "äh, äh, äh" then); no single word, for out of its sentence it makes
+    "Please." of half a "cut" and stands between "Cleo" and it; and none
+    whose words stand beside it already. Their times were off, so their
+    sound seemed to have no words."""
     from bisect import bisect_left
     from difflib import SequenceMatcher
 
@@ -212,6 +214,8 @@ def _new(found: list[Any], more: list[Any]) -> list[Any]:
         if not s.words or s.no_speech_prob >= 0.6 or s.compression_ratio > 2.4:
             continue
         mine = plain(s.words)
+        if len(mine) < 3 and mine[0] != "cleo":
+            continue
         at = bisect_left(said, s.words[0].start, key=lambda w: w.start)
         near = said[max(0, at - len(mine) - 2):at + len(mine) + 2]
         same = SequenceMatcher(None, plain(near), mine,
@@ -219,7 +223,7 @@ def _new(found: list[Any], more: list[Any]) -> list[Any]:
         if same.size * 2 > len(mine):
             first, last = s.words[same.b], s.words[same.b + same.size - 1]
             # (a sentence said twice stands further off than it is long)
-            if (len(mine) <= 3 or abs(near[same.a].start - first.start)
+            if (len(mine) < 4 or abs(near[same.a].start - first.start)
                     < last.end - first.start):
                 continue
         out.append(s)

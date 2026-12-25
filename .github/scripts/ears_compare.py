@@ -453,7 +453,8 @@ class Own:
         segs, _info = self.batched.transcribe(
             audio, clip_timestamps=clips, batch_size=8,
             **{**common, "language": language})
-        # (over music and noise it repeats itself, and says it heard nobody)
+        # (over music and noise it repeats itself, and says it heard nobody;
+        # the service leaves out more: backend/modal_ears.py _new)
         more = heard_words(s for s in segs if s.no_speech_prob < 0.6)
         print(f"   again: {len(clips)} clips, "
               f"{sum(c['end'] - c['start'] for c in clips):.1f} s, "

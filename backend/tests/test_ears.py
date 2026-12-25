@@ -602,8 +602,9 @@ def test_what_the_model_skipped_is_heard_once_more(service, monkeypatch):
     first = [_segment(" Eins. Vier.", Words((" Eins.", 0.0, 0.5, 0.9),
                                             (" Vier.", 9.0, 9.5, 0.9))),
              _segment(" Ende.", Words((" Ende.", 14.0, 14.5, 0.9)))]
-    again = [_segment(" Zwei drei.", Words((" Zwei", 3.0, 3.5, 0.9),
-                                           (" drei.", 3.5, 4.0, 0.9))),
+    again = [_segment(" Zwei und drei.", Words(
+                 (" Zwei", 3.0, 3.5, 0.9), (" und", 3.5, 3.7, 0.9),
+                 (" drei.", 3.7, 4.0, 0.9))),
              _segment(" Äh, äh, äh.", Words((" Äh,", 11.0, 11.1, 0.9)), 0.94)]
     asked = []
 
@@ -619,8 +620,8 @@ def test_what_the_model_skipped_is_heard_once_more(service, monkeypatch):
         {"start": a + 1, "end": b} for a, b in passages])
     out = service.hear(_flac(), None, "prompt")
     assert [[w["word"] for w in s["words"]] for s in out["segments"]] == [
-        ["Eins."], ["Zwei", "drei."], ["Vier."], ["Ende."]]
-    assert out["text"] == "Eins. Zwei drei. Vier. Ende."
+        ["Eins."], ["Zwei", "und", "drei."], ["Vier."], ["Ende."]]
+    assert out["text"] == "Eins. Zwei und drei. Vier. Ende."
     assert [s["id"] for s in out["segments"]] == [0, 1, 2, 3]
     one, two = asked
     assert two["clip_timestamps"] == [{"start": 1.5, "end": 5.5},
@@ -657,6 +658,7 @@ def test_a_second_look_adds_only_what_was_not_there(service):
         _spoken("Äh, äh.", 7, nobody=0.94),                     # nobody
         _spoken("beliebtere Option für", 8),                    # there
         _spoken("option", 8.5),
+        _spoken("Please.", 1.4),                # (half a word)
         _spoken("Option für Menschen, die planen", 8),
         _segment("", None)]) == [command, new, twice]
 

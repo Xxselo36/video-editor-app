@@ -57,6 +57,10 @@ TAIL_S = 0.2
 # how far a word may reach on to the end of it or to the next word.
 BACK_S = 0.35
 ON_S = 0.45
+# A long first word may reach back further: nobody says
+# "Naturwissenschaftler" in half a second, and what stays uncovered before it
+# would be cut as an "äh", the first half of the word with it.
+LETTER_S = 0.06
 # A word with less than this share before the end of a sound was not said
 # in it (the last words of 580 sentences: 0.62 and more; first words of
 # the next sentence: 0.5 and less).
@@ -261,7 +265,8 @@ def _fit(words: list[dict], sound: Sound,
             k = np.searchsorted(sound.ends, to, "right") - 1
             b = max(b, float(sound.ends[k])) if k >= 0 else b
         s, e = max(w["start"], a), min(w["end"], b)
-        if first and w["start"] - a < BACK_S:
+        if first and w["start"] - a < max(BACK_S, LETTER_S * len(_text(w))
+                                          - (w["end"] - w["start"])):
             s = a
         if last and b - w["end"] < ON_S:
             e = b
