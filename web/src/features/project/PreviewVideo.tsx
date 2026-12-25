@@ -1,11 +1,21 @@
 "use client";
 /**
  * The Vorschau's video before the export (PR2, plan D13; mockup
- * docs/mockups/start/4-vorschau): the server's cut of the stored
- * timeline (GET /preview-video?v=, no captions) in the Vorschau's player
- * (ExportedVideo.tsx), with the export's captions drawn over it by the
- * editor's caption layer, read-only: what Fertigstellen renders.
+ * docs/mockups/start/4-vorschau), in its player (ExportedVideo.tsx), with
+ * the export's captions drawn over it by the editor's caption layer,
+ * read-only: what Fertigstellen renders.
  *
+ * - The proxy (GET /proxy-video: the whole video, small), played along the
+ *   stored timeline by the editor's own player (lib/editPlayback): cuts,
+ *   order, speed, volume, fades. Nothing is built for it, so a change made
+ *   in the editor is there at once, and one stored meanwhile (another
+ *   device) comes in as it plays.
+ * - The way out, for a job without a proxy this player can play
+ *   (proxyPlays.ts playsProxy) or one that failed here (`onProxyFailed`:
+ *   useJobPoll then asks for it): the server's cut of the stored timeline
+ *   (GET /preview-video?v=, no captions).
+ * - A file that doesn't load is tried again by itself (lib/videoRetry);
+ *   meanwhile the frame is busy and says so.
  * - Captions (player.ts previewCaptions): the doc as the editor shows it
  *   (docFetch withRenderStyle), its words mapped through the stored
  *   clips (edit_segments) as in the editor's preview mode. A project on
@@ -13,8 +23,8 @@
  *   captions come with the export; one in a language without captions
  *   says that (captions-ui/noCaptions). A film that was copied only in
  *   part says so before either.
- * - Each segment plays at its clip's speed, as in the editor (the file
- *   has the clips' volume and fades, not their speed).
+ * - Each segment of the server's preview plays at its clip's speed, as in
+ *   the editor (the file has the clips' volume and fades, not their speed).
  * - Only a preview that shows the stored timeline plays (jobPoll
  *   previewOutdated), in review and while Fertigstellen runs: while the
  *   server builds it (in review the page's poll asks for it) the frame
@@ -34,15 +44,18 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useT } from "@/i18n";
-import { useMediaUrl } from "@/lib/api";
+import { mediaUrl, useMediaUrl } from "@/lib/api";
+import { buildPlan, EditPlayer } from "@/lib/editPlayback";
 import { audioWarningText } from "@/lib/errors";
 import { useIsDesktop } from "@/lib/useIsDesktop";
+import { retryVideo, type VideoRetry } from "@/lib/videoRetry";
 import CaptionLayer from "@/features/captions-ui/CaptionLayer";
 import { useCaptionsV2 } from "@/features/captions-ui/flag";
 import { videoToSource } from "@/features/captions-ui/interim";
 import type { MissingWord } from "@/features/captions-ui/missing";
 import { noCaptionsText } from "@/features/captions-ui/noCaptions";
-import { previewSpeedAt } from "@/features/editor/session/previewSync";
+import { previewSpeedAt, previewTimeOf, proxyGrid } from "@/features/editor/session/previewSync";
+import { playsProxy } from "@/features/editor/session/proxyPlays";
 import { fetchDoc, withRenderStyle, type Fetched } from "@/features/editor/state/docFetch";
 import { createDocStore } from "@/features/editor/state/store";
 import { removedOf } from "@/features/editor/v2/useCuts";
@@ -54,9 +67,14 @@ import s from "./player.module.css";
 
 /** Read-only: no undo steps. */
 const NO_EDIT = () => false;
-/** The preview file plays the clips back to back: no proxy clip to name. */
-const NO_SEG = () => null;
 const NO_SEGS: [number, number][] = [];
+
+/** EditPlayer's gain ramp around a jump (ms), as in the editor. */
+const SEEK_RAMP_MS = 15;
+/** The proxy failed this often in a row: it can't be played here. */
+const PROXY_TRIES = 2;
+/** The server's preview failed this often in a row: the note says so (the tries go on). */
+const PREVIEW_TRIES = 4;
 
 type Shown = { v: number; segs: [number, number][] };
 
@@ -64,6 +82,8 @@ export default function PreviewVideo({
   job,
   settled,
   failed,
+  proxyFailed,
+  onProxyFailed,
   onMissing,
 }: {
   job: JobStatus;
@@ -71,6 +91,9 @@ export default function PreviewVideo({
   settled: number;
   /** useJobPoll's: the preview of the stored timeline couldn't be built. */
   failed: boolean;
+  /** useJobPoll's: the proxy can't be played here, and who hears that. Stable. */
+  proxyFailed: boolean;
+  onProxyFailed: () => void;
   /** The caption layer's: words no caption font can draw. Stable. */
   onMissing: (words: readonly MissingWord[]) => void;
 }) {
@@ -80,6 +103,13 @@ export default function PreviewVideo({
   const playback = usePlayback(videoRef);
   const optIn = useCaptionsV2();
   const phone = !useIsDesktop();
+
+  // The proxy, or the server's preview: decided anew only while it stands
+  // (a server may say it has a proxy after an update).
+  const wantsProxy = !proxyFailed && playsProxy(job) && !!job.edit_segments?.length;
+  const [onProxy, setOnProxy] = useState(wantsProxy);
+  if (onProxy !== wantsProxy && (proxyFailed || !playback.playing)) setOnProxy(wantsProxy);
+  const proxySrc = useMediaUrl(job.id, "proxy-video");
 
   // The preview on screen and the segments its time maps through (null:
   // none shows the stored timeline yet); a change waits while it plays.
@@ -91,7 +121,7 @@ export default function PreviewVideo({
   const current = (): Shown | null => (behind ? null : { v: version, segs: job.preview_segments ?? NO_SEGS });
   const [shown, setShown] = useState(current);
   if ((shown?.v ?? null) !== (behind ? null : version) && !playback.playing) setShown(current());
-  const src = useMediaUrl(job.id, "preview-video", { v: shown?.v ?? version });
+  const previewSrc = useMediaUrl(job.id, "preview-video", { v: shown?.v ?? version });
   const poster = useMediaUrl(job.id, "poster");
 
   // The doc as stored: read again once the editor's last saves settled
@@ -132,12 +162,100 @@ export default function PreviewVideo({
   const duration = job.duration ?? 0;
   const removed = useMemo(() => removedOf(editSegs, duration), [editSegs, duration]);
   const segs = shown?.segs ?? NO_SEGS;
-  const toSource = useCallback((time: number) => videoToSource(time, "preview", segs, duration), [segs, duration]);
+  const toSource = useCallback(
+    (time: number) => videoToSource(time, onProxy ? "proxy" : "preview", segs, duration),
+    [onProxy, segs, duration],
+  );
 
-  // Each segment at its clip's speed (useEditSession's preview mode, preview-5).
+  // The proxy along the stored timeline: the editor's player.
+  const playerRef = useRef<EditPlayer | null>(null);
+  const fadeRef = useRef<HTMLDivElement>(null);
+  const segRef = useRef<string | null>(null);
+  const playingSeg = useCallback(() => segRef.current, []);
+  const progress = useCallback(() => playerRef.current?.progress() ?? 0, []);
+  const { fps, proxy_fps } = job;
+  const grid = useMemo(() => proxyGrid({ fps, proxy_fps }), [fps, proxy_fps]);
+  const plan = useMemo(() => buildPlan(editSegs, duration), [editSegs, duration]);
+  const planned = useRef(plan);
+  useEffect(() => {
+    const v = videoRef.current;
+    // (only once the element has its src: loading one resets it)
+    if (!v || !onProxy || !proxySrc) return;
+    const player = new EditPlayer(v, {
+      onSegment: (id) => {
+        segRef.current = id;
+      },
+      fadeEl: fadeRef.current,
+      seekRampMs: SEEK_RAMP_MS,
+      ...grid,
+    });
+    player.setPlan(planned.current);
+    playerRef.current = player;
+    return () => {
+      player.destroy();
+      playerRef.current = null;
+      segRef.current = null;
+    };
+  }, [onProxy, proxySrc, grid]);
+  useEffect(() => {
+    if (planned.current === plan) return;
+    planned.current = plan;
+    const player = playerRef.current;
+    const v = videoRef.current;
+    if (!player || !v) return;
+    player.setPlan(plan);
+    // Not played yet: still at the start of the edit, the new one's.
+    if (v.paused && !v.played.length && plan.length) player.seek(plan[0].start, plan[0].id);
+  }, [plan]);
+
+  // A file that didn't load or broke off: tried again by itself, back
+  // where it was (source time; the file may be another one by then).
+  const [lost, setLost] = useState<"trying" | "failed" | null>(null);
+  const retryRef = useRef<VideoRetry | null>(null);
+  const now = useRef({ onProxy, shown, toSource });
+  useEffect(() => {
+    now.current = { onProxy, shown, toSource };
+  });
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
+    let at: number | null = null;
+    const retry = retryVideo(v, {
+      url: () => {
+        const { onProxy, shown } = now.current;
+        if (onProxy) return mediaUrl(job.id, "proxy-video");
+        return shown ? mediaUrl(job.id, "preview-video", { v: shown.v }) : null;
+      },
+      failed: (n, time) => {
+        const { onProxy, toSource } = now.current;
+        at ??= toSource(time);
+        setLost(!onProxy && n >= PREVIEW_TRIES ? "failed" : "trying");
+        if (!onProxy || n < PROXY_TRIES) return;
+        onProxyFailed();
+        return false;
+      },
+      back: () => {
+        setLost(null);
+        const { onProxy, shown } = now.current;
+        const source = at ?? 0;
+        at = null;
+        if (onProxy) playerRef.current?.seek(source, segRef.current);
+        else v.currentTime = previewTimeOf(source, shown?.segs ?? NO_SEGS) ?? 0;
+      },
+    });
+    retryRef.current = retry;
+    return () => {
+      retry.stop();
+      retryRef.current = null;
+    };
+  }, [job.id, onProxyFailed]);
+  const playNow = useCallback(() => retryRef.current?.now(true), []);
+
+  // Each segment of the server's preview at its clip's speed
+  // (useEditSession's preview mode, preview-5).
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || onProxy) return;
     const apply = () => {
       const want = Math.min(16, Math.max(0.0625, previewSpeedAt(segs, editSegs, v.currentTime)));
       if (Math.abs(v.playbackRate - want) > 1e-3) v.playbackRate = want;
@@ -159,26 +277,39 @@ export default function PreviewVideo({
       cancelAnimationFrame(raf);
       for (const e of events) v.removeEventListener(e, e === "play" ? onPlay : apply);
     };
-  }, [editSegs, segs]);
+  }, [onProxy, editSegs, segs]);
 
+  const src = onProxy ? proxySrc : shown ? previewSrc : null;
+  const held =
+    (onProxy || shown) && lost !== "failed"
+      ? lost
+        ? "building"
+        : undefined
+      : lost === "failed" || gaveUp
+        ? "failed"
+        : "building";
   return (
     <Player
       videoRef={videoRef}
       playback={playback}
-      src={shown ? src : null}
+      src={src}
       poster={job.has_poster ? (poster ?? undefined) : undefined}
       wide={isWide(job)}
       kind="preview"
-      held={shown ? undefined : gaveUp ? "failed" : "building"}
+      held={held}
+      onHeldPlay={playNow}
+      joins={onProxy}
+      progress={onProxy ? progress : undefined}
+      fadeRef={fadeRef}
       overlay={
-        store && shown ? (
+        store && (onProxy || shown) ? (
           <CaptionLayer
             videoRef={videoRef}
             doc={store}
             apply={NO_EDIT}
             editSegs={editSegs}
             toSource={toSource}
-            playingSeg={NO_SEG}
+            playingSeg={playingSeg}
             removed={removed}
             phone={phone}
             readOnly

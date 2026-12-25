@@ -66,7 +66,7 @@ export function ProjectPage({ jobId }: { jobId: string }) {
   return v2 ? <Vorschau {...poll} /> : <LegacyProject {...poll} />;
 }
 
-function Vorschau({ load, setJob, settled, previewFailed, failures, refresh }: JobPoll) {
+function Vorschau({ load, setJob, settled, previewFailed, proxyFailed, onProxyFailed, failures, refresh }: JobPoll) {
   const t = useT();
   const router = useRouter();
   const now = useNow(60_000);
@@ -93,7 +93,14 @@ function Vorschau({ load, setJob, settled, previewFailed, failures, refresh }: J
         </Loading>
       ) : (
         <div data-testid="project" data-status={load.job.status}>
-          <PreviewScreen job={load.job} setJob={setJob} settled={settled} previewFailed={previewFailed} />
+          <PreviewScreen
+            job={load.job}
+            setJob={setJob}
+            settled={settled}
+            previewFailed={previewFailed}
+            proxyFailed={proxyFailed}
+            onProxyFailed={onProxyFailed}
+          />
         </div>
       )}
     </AppPage>
