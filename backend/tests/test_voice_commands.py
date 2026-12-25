@@ -145,6 +145,10 @@ COMMANDS = [
     ("dash-token", [("Cleo", 4.0, 4.25), ("-", 4.25, 4.35), ("cut.", 4.35, 4.6)], "restart"),
     ("chloe", [("Chloe", 4.0, 4.3), ("cut.", 4.3, 4.6)], "restart"),
     ("leo", [("Leo,", 4.0, 4.3), ("cut.", 4.3, 4.6)], "restart"),
+    # how a softly spoken "Cleo" is written in German
+    ("theo", [("Theo", 4.0, 4.3), ("cut.", 4.3, 4.6)], "restart"),
+    ("teo-keep", [("Teo", 4.0, 4.3), ("keep.", 4.3, 4.6)], "keep"),
+    ("theo-start", [("Theo", 4.0, 4.3), ("Start.", 4.3, 4.6)], "start"),
     ("cleo-apostrophe", [("Cleo's", 4.0, 4.3), ("cut.", 4.3, 4.6)], "restart"),
 ]
 AFTER = [("Neuer", 5.5, 5.8), ("Satz.", 5.8, 6.2)]
@@ -154,6 +158,20 @@ AFTER = [("Neuer", 5.5, 5.8), ("Satz.", 5.8, 6.2)]
 def test_commands_said_as_a_sentence_are_found(cid, cmd, expect):
     _cuts, events = scene(START + TAKE + cmd + AFTER)
     assert [t for (t, s, e) in events if s >= 3.9][:1] == [expect], events
+
+
+def test_theo_is_a_name_unless_the_taught_word_follows():
+    # ("gut" and "nochmal" stand for "cut" after a "Cleo", not after a name)
+    for word in ("gut.", "nochmal.", "fertig.", "behalten."):
+        _cuts, events = scene(START + TAKE + [("Theo,", 4.0, 4.3), (word, 4.3, 4.6)] + AFTER)
+        assert [t for t, s, _e in events if s >= 3.9] == [], word
+    _cuts, events = scene(START + TAKE + [
+        ("Theo", 4.0, 4.3), ("keep", 4.3, 4.5), ("trying,", 4.5, 4.9)] + AFTER)
+    assert [t for t, s, _e in events if s >= 3.9] == []
+    pairs = stopgo(TAKE + [("Theo", 21.0, 21.3), ("stop.", 21.3, 21.6),
+                           ("Falsch.", 22.0, 22.5), ("Theo", 23.0, 23.3), ("go.", 23.3, 23.5),
+                           ("Richtig.", 24.0, 24.5)])
+    assert [p.kind for p in pairs] == ["pair"]
 
 
 def _said(*tokens, at=19.0, step=0.25, gap=0.0):

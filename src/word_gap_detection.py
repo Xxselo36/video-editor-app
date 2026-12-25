@@ -24,6 +24,7 @@ def find_word_gap_cuts(
     speech_ranges: list[tuple[float, float]] | None = None,
     min_gap_seconds: float = 0.25,
     keep_edge_pad: float = 0.03,
+    max_gap_seconds: float = 2.0,
 ) -> list[tuple[float, float, float]]:
     """Find gaps between consecutive Whisper words that likely contain
     untranscribed audible content.
@@ -36,6 +37,9 @@ def find_word_gap_cuts(
             content, not real silence).
         min_gap_seconds: gap size below which we don't cut. Real
             speech has natural micro-pauses of 100-300ms.
+        max_gap_seconds: a longer gap full of sound is no filler but
+            speech that Whisper left out (it skips a sentence now and
+            then): it stays in the video, without a text.
         keep_edge_pad: how much space to keep around each real word.
             Cut range is (word_end + pad, next_word_start - pad).
 
@@ -65,7 +69,7 @@ def find_word_gap_cuts(
         gap_start = words[i]["end"]
         gap_end = words[i + 1]["start"]
         gap = gap_end - gap_start
-        if gap < min_gap_seconds:
+        if not min_gap_seconds <= gap <= max_gap_seconds:
             continue
         # The gap must fall inside a speech range (audible content).
         # If it falls in a silence-detected region, that's a real
