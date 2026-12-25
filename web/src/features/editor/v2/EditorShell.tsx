@@ -86,6 +86,8 @@ export type EditorShellProps = {
   duration: number;
   /** The frame rate of the video (GET /jobs/{id} fps): the trim frame grid. */
   fps?: number | null;
+  /** …and its proxy's own (proxy_fps): what the player joins clips on. */
+  proxyFps?: number | null;
   /** UX7b: the timeline sprite's meta (GET /jobs/{id} filmstrip; null: none yet). */
   filmstrip?: FilmstripMeta | null;
   /** UX10: hands over the render payload's builder (the page calls it on export). */
@@ -164,6 +166,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
     savedSegments: props.savedSegments,
     editRev: props.editRev,
     fps: props.fps,
+    proxyFps: props.proxyFps,
     onConflict: (mine) => onTimelineConflict.current(mine),
     previewSegments: props.previewSegments,
     previewVersion: props.previewVersion,

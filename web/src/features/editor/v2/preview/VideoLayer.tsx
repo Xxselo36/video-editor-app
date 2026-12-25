@@ -136,10 +136,10 @@ export function VideoLayer({
   poster?: string | null;
 }) {
   const t = useT();
-  const { videoRef, fadeRef, holdRef, videoSrc, mode, onVideoError, togglePlay, previewStale, previewError, retryPreview } = session;
+  const { videoRef, fadeRef, holdRef, videoSrc, mode, togglePlay, previewStale, previewError, retryPreview } = session;
   const buffering = usePlayhead(store, selBuffering);
   // the first frame of the cut, not black, before playback (owner, iPhone)
-  const still = useFirstFrame(videoRef, firstFrameTime(mode, session.editSegs), poster);
+  const still = useFirstFrame(videoRef, firstFrameTime(mode, session.editSegs, session.grid), poster);
   return (
     <>
       <video
@@ -148,9 +148,6 @@ export function VideoLayer({
         data-playback={mode}
         data-testid="editor-video"
         className={s.video}
-        // The proxy can't be played after all (gone, codec): fall back to
-        // the server-built preview (session).
-        onError={onVideoError}
         onClick={togglePlay}
         playsInline
         poster={still.poster}
@@ -176,7 +173,8 @@ export function VideoLayer({
           as the render fades burned-in subtitles too. */}
       <div ref={fadeRef} aria-hidden className={s.fade} />
       {/* Preview mode: until the file on screen is the edit (not only while
-          a save is open), and a rebuild that failed says so (Retry). */}
+          a save is open), and a rebuild that failed says so (Retry). Both
+          modes: while a file that didn't load is tried again. */}
       {mode !== "proxy" && previewError ? (
         <button
           type="button"

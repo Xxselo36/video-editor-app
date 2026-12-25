@@ -84,6 +84,11 @@ Test API (only this script registers it; never part of the backend):
                              proxy-video plays
                      "probe-none"  not reported, proxy-video 404
                      "real"  the backend's own answer (R2 mode: 307)
+              fps, proxy_fps (review seeds, e.g. 60 and 30: a video of 60
+                             fps whose proxy has every second frame — the
+                             stub's clips are 30 fps, so they are that
+                             proxy; proxy_fps left out: a job or a server
+                             from before it)
               peaks: "redirect"  /peaks answers a 307 to another origin
                              (the R2 redirect the editor's fetch can't
                              follow); default: peaks.bin of the clip
@@ -1268,6 +1273,10 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             d["has_proxy"] = False
         elif mode in ("probe", "probe-none"):
             d.pop("has_proxy", None)   # a backend from before the proxy
+        if cfg(self.id).get("fps"):
+            d.pop("proxy_fps", None)
+            if cfg(self.id).get("proxy_fps"):
+                d["proxy_fps"] = cfg(self.id)["proxy_fps"]
         return d
 
     J.Job.to_dict = to_dict
@@ -1536,9 +1545,12 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
             size = opts["video_size"]
             store.update(job.id, video_size=list(size) if size else None,
                          source_size=list(size) if size else None)
+        if opts.get("fps"):
+            store.update(job.id, mezz_fps=float(opts["fps"]))
         if opts.get("spec") == "ready" and store.get(job.id).status == "awaiting_review":
             seed_spec(job.id, clip or "grid", orientation)
         set_cfg(job.id, proxy=opts.get("proxy") or proxy, render=opts.get("render") or "ok",
+                fps=opts.get("fps"), proxy_fps=opts.get("proxy_fps"),
                 peaks=opts.get("peaks"), span=opts.get("span"),
                 render_seconds=opts.get("render_seconds"), slow_rebuild=opts.get("slow_rebuild"),
                 clip=clip or "grid", orientation=orientation)

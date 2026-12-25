@@ -72,14 +72,19 @@ export type JobStatus = {
   // The rebuild of the preview for the stored timeline (a backend that
   // builds it in the background): building / ready / failed / stale.
   preview_status?: "ready" | "building" | "failed" | "stale";
-  // GET /jobs/{id}/proxy-video exists: the editor plays it and applies
-  // the edit itself (lib/editPlayback). Missing = unknown, probed.
+  // GET /jobs/{id}/proxy-video exists: the editor and the Vorschau play
+  // it and apply the edit themselves (lib/editPlayback) when its rate
+  // lets them (session/proxyPlays.ts). Missing = unknown, probed.
   has_proxy?: boolean;
+  /** The proxy's own frame rate: a video faster than 30 fps has one with
+   *  every n-th of its frames. Missing (a job analysed before, a server
+   *  from before): the video's rate, `fps`. */
+  proxy_fps?: number | null;
   /** UT5: GET /jobs/{id}/poster (the first kept frame) answers. */
   has_poster?: boolean;
   caption_preset?: string | null;
-  // The frame rate of the video the editor plays and the renders cut
-  // (the mezz, UT3): the v2 editor's trim frame grid (UX10).
+  // The video's own frame rate, what the renders cut (the mezz, UT3):
+  // the v2 editor's trim frame grid (UX10).
   fps?: number | null;
   // The v2 timeline's thumbnail sprite (GET /jobs/{id}/filmstrip): n
   // tiles of tileW × tileH px, tile i the frame at i · interval s (UX7b).

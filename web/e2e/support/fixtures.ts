@@ -50,6 +50,11 @@ export type SeedOptions = {
    *  on: has_proxy true; probe: has_proxy not reported, proxy plays;
    *  probe-none: not reported, proxy-video 404; real: the backend's own. */
   proxy?: "off" | "on" | "probe" | "probe-none" | "real";
+  /** The video's frame rate, e.g. 60, and its proxy's own, 30 (the stub's
+   *  clips are such a proxy); without proxy_fps: a job from before it,
+   *  whose proxy is as fast as the video (too fast for the players). */
+  fps?: number;
+  proxy_fps?: number;
   /** "characters": the export stops at a Hebrew word no caption font can
    *  draw (error_code caption_characters). */
   render?: "ok" | "fail" | "characters";
