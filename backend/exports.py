@@ -49,6 +49,8 @@ import time
 import unicodedata
 from typing import Any, Callable, Iterable
 
+from backend.doc import MAX_WORD_TEXT
+
 DAY_S = 86400.0
 # Bonus clips only from videos at least this long (output seconds).
 HOOKS_MIN_OUTPUT_S = 90.0
@@ -146,6 +148,11 @@ def recent_renders(times: Iterable[Any] | None, now: float | None = None) -> lis
 # The times a caption unit may have, in seconds: a day either way — far
 # past any video, far from where milliseconds stop being numbers.
 MAX_UNIT_TIME_S = DAY_S
+# The longest text of one caption, as a saved sentence's (main.py
+# post_phrases), and of a word in it, as an edit doc's: more of either is
+# off the frame, or too small to see, and every letter is drawn.
+MAX_UNIT_TEXT = 2000
+_LONG_WORD = re.compile(r"\S{%d}(?=\S)" % MAX_WORD_TEXT)
 _SURROGATE = re.compile("[\ud800-\udfff]")
 
 
@@ -166,10 +173,18 @@ def storable_text(text: str) -> str:
     return text
 
 
+def unit_text(text: str) -> str:
+    """A caption unit's text as it is saved and drawn: its storable_text,
+    up to MAX_UNIT_TEXT, a word over MAX_WORD_TEXT in pieces of that size
+    (as the editor cuts it: web/src/features/editor/state/doc.ts
+    wordTokens)."""
+    return _LONG_WORD.sub(r"\g<0> ", storable_text(text)[:MAX_UNIT_TEXT])
+
+
 def clean_units(units: Iterable[dict]) -> list[dict]:
-    """The caption units with their storable_text: one half emoji would
+    """The caption units with their unit_text: one half emoji would
     fail the export once its video is made (_digest)."""
-    return [{**u, "text": storable_text(str(u.get("text") or ""))}
+    return [{**u, "text": unit_text(str(u.get("text") or ""))}
             for u in units]
 
 
@@ -448,6 +463,11 @@ def cut_by(removed: Iterable[Any] | None) -> Callable[[dict], bool] | None:
     return cut
 
 
+def _lasts(words: list[dict]) -> bool:
+    """Is a unit of these words on for longer than MIN_UNIT_S?"""
+    return float(words[-1]["end"]) - float(words[0]["start"]) > MIN_UNIT_S
+
+
 def doc_units(words: Iterable[dict] | None,
               removed: list[tuple[float, float]] | None = None) -> list[dict]:
     """The caption units the v2 editor sends for an unedited doc — the
@@ -501,18 +521,16 @@ def doc_units(words: Iterable[dict] | None,
             else:
                 groups.append([sw[i]])
                 i += 1
-        k = 0
-        while k < len(groups) and len(groups) > 1:
-            g = groups[k]
-            if float(g[-1]["end"]) - float(g[0]["start"]) > MIN_UNIT_S:
-                k += 1
-                continue
-            if k + 1 < len(groups):
-                groups[k:k + 2] = [g + groups[k + 1]]
-            else:
-                groups[k - 1:k + 1] = [groups[k - 1] + g]
-                k -= 1
+        units: list[list[dict]] = []
         for g in groups:
+            if not units or _lasts(units[-1]):
+                units.append(g)
+            else:
+                units[-1].extend(g)
+        while len(units) > 1 and not _lasts(units[-1]):
+            short = units.pop()
+            units[-1].extend(short)
+        for g in units:
             out.append({"start": g[0]["start"], "end": g[-1]["end"],
                         "text": " ".join(str(w.get("text") or "").strip() for w in g),
                         "original_start": g[0]["start"],
@@ -805,7 +823,8 @@ DEFAULT_QUALITY = "1080"
 # A video a little under a quality still offers it (a 1072 px phone
 # frame is 1080p).
 _QUALITY_SLACK = 0.9
-# A job analysed before video_size: its mezz is at most 1080p.
+# A job analysed before video_size: what it offers. (Its mezz is at most
+# 1080p, or a square one of any size.)
 _UNKNOWN_SHORT = 1080
 # 4K was a quality for a while: a page from then gets 1080p, not an error.
 _QUALITY_ALIASES = {"720p": "720", "1080p": "1080", "2160": "1080",
@@ -852,12 +871,21 @@ def pick_quality(job: Any, requested: Any) -> str:
     return q if q in offered else offered[-1]
 
 
+def is_own_size(job: Any, quality: str | None) -> bool:
+    """Is `quality` the mezz's own size, so that a video already rendered
+    at that size (the speculative one) will do? A mezz of unknown size
+    counts as 1080p."""
+    px = QUALITIES.get(quality or "")
+    return px is None or px >= (video_short_side(job) or _UNKNOWN_SHORT)
+
+
 def out_short_side(job: Any, quality: str | None) -> int | None:
     """The short side (px) the render scales the export down to for
     `quality`; None: the mezz's own size (no scaling; also every export
-    from before the choice)."""
+    from before the choice). For a mezz of unknown size the quality's own:
+    the render only ever scales down."""
     px = QUALITIES.get(quality or "")
     if px is None:
         return None
-    short = video_short_side(job) or _UNKNOWN_SHORT
-    return px if px < short else None
+    short = video_short_side(job)
+    return px if short is None or px < short else None

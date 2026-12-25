@@ -20,7 +20,11 @@ When on:
   * <video>/<img>/<a> can't send headers, so the media routes also take
     `?t=<media token>` (GET /me hands it out): HMAC of the user id and
     the UTC day, valid that day and the next, so a player's src never
-    changes during an editing session.
+    changes during an editing session. An address of a file to take away
+    (/download, the caption files) is one that people copy and pass on: it
+    carries the project's own token (`download_token`, with the project in
+    GET /jobs/{id}, GET /jobs and GET /jobs/status), which has the project
+    in the HMAC and is good for its files alone.
 
 The dependencies are async: they run on the event loop instead of
 taking one of the 40 threadpool tokens per request, so a starved
@@ -469,6 +473,17 @@ async def require_user(request: Request) -> User:
 
 async def media_user(request: Request) -> User | None:
     """current_user, or the `t` media token for <video>/<img>/<a> URLs."""
+    return await _media_user(request)
+
+
+async def download_user(job_id: str, request: Request) -> User | None:
+    """media_user for the files one takes away of a project (/download, the
+    caption files): `t` may also be this project's download token."""
+    return await _media_user(request, job_id)
+
+
+async def _media_user(request: Request,
+                      job_id: str | None = None) -> User | None:
     if not auth_enabled():
         return None
     user = _admin_user(request) or _test_user(request)
@@ -480,7 +495,7 @@ async def media_user(request: Request) -> User | None:
                 raise
     if user is None and request.query_params.get("t"):
         # The media secret may have to be read from the accounts DB.
-        user = await run_in_threadpool(_media_token_user, request)
+        user = await run_in_threadpool(_media_token_user, request, job_id)
     if user is None:
         raise _auth_required()
     await _refuse_gone(user)
@@ -494,10 +509,13 @@ def _window(now: float | None = None) -> int:
     return int((time.time() if now is None else now) // _MEDIA_WINDOW_S)
 
 
-def _media_sig(user_id: str, window: int) -> str:
-    key = accounts.media_secret().encode()
-    msg = f"u={user_id}&w={window}".encode()
-    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+def _media_sig(user_id: str, window: int, job_id: str | None = None,
+               key: str | None = None) -> str:
+    msg = f"u={user_id}&w={window}"
+    if job_id is not None:
+        msg = f"download={job_id}&{msg}"
+    return hmac.new((key or accounts.media_secret()).encode(), msg.encode(),
+                    hashlib.sha256).hexdigest()
 
 
 def media_token(user_id: str, now: float | None = None) -> str:
@@ -507,8 +525,22 @@ def media_token(user_id: str, now: float | None = None) -> str:
     return f"{user_id}.{w}.{_media_sig(user_id, w)}"
 
 
-def verify_media_token(token: str, now: float | None = None) -> str | None:
-    """User id of a valid media token (issued today or yesterday)."""
+def download_tokens(user_id: str, job_ids: list[str],
+                    now: float | None = None) -> dict[str, str]:
+    """{job id: the token in the addresses of its files}: a media token
+    that opens these files of this project and nothing else
+    (download_user)."""
+    if not job_ids:
+        return {}
+    w, key = _window(now), accounts.media_secret()
+    return {job_id: f"{user_id}.{w}.{_media_sig(user_id, w, job_id, key)}"
+            for job_id in job_ids}
+
+
+def verify_media_token(token: str, now: float | None = None,
+                       job_id: str | None = None) -> str | None:
+    """User id of a valid media token (issued today or yesterday); with
+    `job_id` also of that project's download token."""
     try:
         user_id, w_str, sig = token.rsplit(".", 2)
         w = int(w_str)
@@ -516,17 +548,20 @@ def verify_media_token(token: str, now: float | None = None) -> str | None:
         return None
     if not user_id or w not in (_window(now), _window(now) - 1):
         return None
-    if not hmac.compare_digest(sig.encode("latin-1", "replace"),
-                               _media_sig(user_id, w).encode()):
+    given, key = sig.encode("latin-1", "replace"), accounts.media_secret()
+    if not any(hmac.compare_digest(
+            given, _media_sig(user_id, w, of, key).encode())
+            for of in {None, job_id}):      # None: the account's
         return None
     return user_id
 
 
-def _media_token_user(request: Request) -> User | None:
+def _media_token_user(request: Request,
+                      job_id: str | None = None) -> User | None:
     token = request.query_params.get("t")
     if not token:
         return None
-    user_id = verify_media_token(token)
+    user_id = verify_media_token(token, job_id=job_id)
     if user_id is None:
         raise _auth_required()
     return User(id=user_id)

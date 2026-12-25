@@ -974,7 +974,9 @@ EVENTS_KEEP_DAYS = 90.0
 # the owner's dashboard read it, by owner and time. Next to job_events'
 # "spend" rows, which GET /admin/costs and the daily spend cap read.
 # Providers (Groq + Claude + Modal) apart from the Railway estimate,
-# which never counts towards a limit. Text ids (uuid4 hex): a backup or
+# which never counts towards a limit. owner_id: NULL for an anonymous
+# project and once the account was deleted, unless its approval goes on
+# counting (accounts.stand_in). Text ids (uuid4 hex): a backup or
 # the Postgres cutover copies the rows as they are (a serial would leave
 # its sequence behind). Part of backups and the cutover (backend/pg.py
 # TABLES); pruned with the events after EVENTS_KEEP_DAYS (prune_events).
@@ -1559,6 +1561,16 @@ class JobStore:
                 raise
         return True
 
+    def row_bytes(self, job_id: str) -> int:
+        """About how much the database writes at every write of this
+        project: its whole row (0: no such project). A quarter of its text:
+        that is what Postgres makes of one, which compresses it."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT length(data) FROM jobs WHERE id = ?",
+                (job_id,)).fetchone()
+        return int(row[0] or 0) // 4 if row is not None else 0
+
     def exists(self, job_id: str) -> bool:
         """Is there a row for `job_id` — readable or not (the orphan
         sweep: a row get() can't parse still owns its media)."""
@@ -1690,17 +1702,20 @@ class JobStore:
                 raise
 
     def events(self, since: float, kinds: Iterable[str] | None = None,
-               limit: int = 200_000, newest: bool = False
-               ) -> list[dict[str, Any]]:
-        """Events at or after `since` (of `kinds`), oldest first (newest
-        first with `newest`: the `limit` newest), as {at, kind, job_id,
-        data}."""
+               limit: int = 200_000, newest: bool = False,
+               job_id: str | None = None) -> list[dict[str, Any]]:
+        """Events at or after `since` (of `kinds`, of one project), oldest
+        first (newest first with `newest`: the `limit` newest), as {at,
+        kind, job_id, data}."""
         kinds = list(kinds or ())
         sql = "SELECT at, kind, job_id, data FROM job_events WHERE at >= ?"
         args: list[Any] = [float(since)]
         if kinds:
             sql += f" AND kind IN ({','.join('?' for _ in kinds)})"
             args += kinds
+        if job_id is not None:
+            sql += " AND job_id = ?"
+            args.append(job_id)
         sql += (" ORDER BY at DESC, id DESC LIMIT ?" if newest
                 else " ORDER BY at, id LIMIT ?")
         args.append(int(limit))
@@ -1813,6 +1828,31 @@ class JobStore:
         with self._lock:
             row = self._conn.execute(sql, args).fetchone()
         return float(row[0] or 0.0)
+
+    def spend_move(self, owner_id: str, to: str | None) -> int:
+        """An account was deleted: what it spent is booked on `to` from here
+        on (None: on nobody), and no longer says for which project. How many
+        bookings."""
+        return self._spend_change(
+            "UPDATE spend SET owner_id = ?, job_id = NULL WHERE "
+            "owner_id = ?", (to, owner_id))
+
+    def spend_unname(self, prefix: str, before: float) -> int:
+        """Bookings older than `before` on somebody whose id begins with
+        `prefix` are nobody's any more."""
+        return self._spend_change(
+            "UPDATE spend SET owner_id = NULL WHERE owner_id LIKE ? AND "
+            "at < ?", (prefix + "%", float(before)))
+
+    def _spend_change(self, sql: str, args: tuple) -> int:
+        with self._lock:
+            try:
+                n = self._conn.execute(sql, args).rowcount
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+            return n
 
     def _truncate_spend_for_tests(self) -> None:
         with self._lock:

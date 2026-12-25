@@ -8,8 +8,8 @@ features on through env vars, exactly like a deployment would.
 Run from the repo root:
     python -m pytest backend/tests -q        (one process)
     python backend/tests/parallel.py         (as many as there are cores, as CI)
-(needs fastapi, httpx, PyJWT[crypto] and the pipeline deps of
-backend/requirements.txt; no network, no API keys.)
+(needs backend/requirements.txt and requirements-dev.txt, which says how
+to get the versions that the server runs on; no network, no API keys.)
 
 Database: SQLite by default. CLEO_TEST_DB=postgres runs the whole suite
 on Postgres instead — an embedded server (pip install pgserver, plus
@@ -326,6 +326,8 @@ _FEATURE_ENV = (
     "CLEO_COST_GUARD", "CLEO_GUARD_USD_PER_MIN", "CLEO_GUARD_DAY_FACTOR",
     "CLEO_GUARD_DAY_CEILING", "CLEO_GUARD_MONTH_FACTOR",
     "CLEO_GUARD_MONTH_CEILING", "CLEO_BREAKER_USD_PER_DAY",
+    # The ceilings of requests and of what saves write: the defaults.
+    "CLEO_MAX_REQUESTS_PER_MIN", "CLEO_SAVE_MB_PER_MIN",
     # How long a project is kept: the plan rule unless a test switches the
     # storage rule on (clean_state).
     "CLEO_STORAGE_RULE", "CLEO_EDIT_DAYS", "CLEO_KEEP_DAYS",
@@ -428,9 +430,14 @@ def clean_state(monkeypatch):
     accounts._TEST_PLANS.clear()
     billing._price_cache.clear()
     billing._refresh_tried.clear()
-    for limiter in (M._INIT_RATE, M._CLAIM_RATE, M._REFUSAL_EVENTS):
+    for limiter in (M._INIT_RATE, M._CLAIM_RATE, M._REFUSAL_EVENTS,
+                    M._FEEDBACK_RATE, M._FEEDBACK_ALL, M._PREFS_RATE,
+                    M._FONT_RATE, M._SPAN_BLIND):
         with limiter._lock:
             limiter._events.clear()
+    for ceiling in (M._REQUESTS, M._SAVES, M._SAVES_ALL):
+        ceiling.clear()
+    M._UNWRITTEN._told.clear()
     # What this process read of the spend ledger (the daily spend cap)
     # and GET /status's checks: each test reads its own.
     M._SPEND.update(at=float("-inf"), usd=None, error=False, state="open")

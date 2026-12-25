@@ -14,6 +14,7 @@ import shutil
 import platform
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from functools import lru_cache
 
@@ -126,6 +127,118 @@ def filter_complex_args(graph: str, work_dir=None):
     return ["-/filter_complex", path], path
 
 
+# ── A file from outside ──────────────────────────────────────────────
+# What an upload may be, by ffmpeg's names of the formats: the files that
+# phones, cameras and screen recorders write (backend/uploads.py
+# VIDEO_EXTS, web features/start/videoExts), each with its own picture and
+# sound inside. ffmpeg goes by a file's content, whatever its name says.
+UPLOAD_FORMATS = (
+    "mov",                      # mp4, mov, m4v, qt, 3gp, 3g2, f4v, insv, lrv
+    "matroska",                 # mkv, webm
+    "avi",                      # avi, divx
+    "mpegts",                   # ts, mts, m2ts, m2t, tod
+    "mpeg",                     # mpg, mpeg, vob, mod
+    "asf",                      # wmv, asf
+    "flv", "live_flv",          # live_flv: as nginx's rtmp module records it
+    "ogg", "mxf", "dv",
+    "hevc", "h264", "mpegvideo",    # a bare stream: a picture without sound
+)
+# The ways ffmpeg may read it: from the disk, or from its own address.
+_UPLOAD_PROTOCOLS = {"https": "https,tls,tcp", "http": "http,tcp"}
+# The largest picture taken, in pixels a frame: 8K, also the cinema kind
+# (8192 x 4320: 35.4 million). backend/length_cap.py refuses a video over
+# it; ffmpeg itself decodes none that is clearly over it (it counts a row
+# up to the next 64 px: hence a little more).
+UPLOAD_MAX_PIXELS = 36_000_000
+_DECODED_PIXELS = UPLOAD_MAX_PIXELS + 1_000_000
+# Formats of sound alone: such a file is no video, and we can say so.
+_SOUND_FORMATS = frozenset({
+    "aac", "ac3", "aiff", "amr", "amrnb", "amrwb", "ape", "au", "caf",
+    "dts", "eac3", "flac", "mp3", "tta", "w64", "wav", "wv"})
+# "[mp3 @ 0x55d1…] Format not on whitelist 'mov,…'"
+_OTHER_FORMAT = re.compile(r"^\[(\S+) @ [^\]\n]*\] Format not on whitelist ",
+                           re.M)
+_TOO_MANY_PIXELS = re.compile(
+    r"Picture size (\d+)x(\d+) exceeds specified max pixel count")
+
+
+def upload_input(src) -> list[str]:
+    """The ffmpeg / ffprobe arguments that open `src`, an upload (a path,
+    or its presigned address): one of UPLOAD_FORMATS, nothing is read but
+    `src` itself, and no picture over _DECODED_PIXELS is decoded. Every
+    call that may get an upload opens it with them
+    (backend/tests/test_upload_input.py looks)."""
+    src = str(src)
+    scheme = src.partition("://")[0].lower()
+    return ["-protocol_whitelist", _UPLOAD_PROTOCOLS.get(scheme, "file"),
+            "-format_whitelist", ",".join(UPLOAD_FORMATS),
+            "-max_pixels", str(_DECODED_PIXELS), "-i", src]
+
+
+def other_format(stderr: str | None) -> str | None:
+    """What ffmpeg found an upload to be when it is none of
+    UPLOAD_FORMATS (ffmpeg's name for it, from its error text); None when
+    it said no such thing."""
+    m = _OTHER_FORMAT.search(stderr or "")
+    return m.group(1) if m else None
+
+
+def is_sound_format(name: str | None) -> bool:
+    """Is that (other_format) a format of sound alone?"""
+    return name in _SOUND_FORMATS
+
+
+def undecoded_size(stderr: str | None) -> tuple[int, int] | None:
+    """(width, height) of the largest picture ffmpeg left undecoded for
+    its size (upload_input), from its error text; None without one."""
+    sizes = [(int(w), int(h))
+             for w, h in _TOO_MANY_PIXELS.findall(stderr or "")]
+    return max(sizes, key=lambda s: s[0] * s[1], default=None)
+
+
+def last_packet_s(cmd: list[str], timeout: float) -> float:
+    """The latest time that `cmd` prints, one a line (ffprobe -show_entries
+    packet=pts_time -of csv=p=0): the length of a file whose header names
+    none. 0.0 without one, or when `cmd` fails; TimeoutExpired after
+    `timeout` seconds. The lines are read as they come and none is kept: a
+    small file can hold millions of packets."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True,
+                         **get_subprocess_kwargs())
+    late = threading.Event()
+
+    def stop() -> None:
+        late.set()
+        p.kill()
+    timer = threading.Timer(timeout, stop)
+    timer.daemon = True
+    timer.start()
+    last = 0.0
+    try:
+        with p:
+            for line in p.stdout:
+                try:
+                    at = float(line.strip().strip(","))
+                except ValueError:
+                    continue            # "N/A"
+                if last < at < float("inf"):
+                    last = at
+    finally:
+        timer.cancel()
+    if late.is_set():
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    return last if p.returncode == 0 else 0.0
+
+
+def scale_to_fit(long_side: int) -> str:
+    """The filter that brings a picture's long side down to `long_side` px
+    (never up): its shape kept, both sides even, as H.264 needs them. A
+    square counts as landscape: with -2 for both sides ffmpeg would leave
+    it as large as it is."""
+    return (f"scale=w='if(gte(iw,ih),trunc(min({long_side},iw)/2)*2,-2)':"
+            f"h='if(gte(iw,ih),-2,trunc(min({long_side},ih)/2)*2)'")
+
+
 # ── The colour every video encode writes ──────────────────────────────
 # H.264 as players expect it: 8-bit 4:2:0, limited ("tv") range, BT.709
 # matrix, and tagged so (range, matrix, primaries, transfer) - the
@@ -198,17 +311,17 @@ def untagged_matrix(width: int, height: int) -> str:
     return "bt601" if sd else "bt709"
 
 
-def source_colors(path) -> dict | None:
+def source_colors(path, upload: bool = False) -> dict | None:
     """{pix_fmt, color_range, color_space, color_transfer, width, height}
     of the first video stream (to_bt709_tv's input), or None when
-    ffprobe can't tell."""
+    ffprobe can't tell. `upload`: `path` is one (upload_input)."""
     import json
     try:
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-select_streams", "v:0",
              "-show_entries", ("stream=pix_fmt,color_range,color_space,"
                                "color_transfer,width,height"),
-             "-of", "json", str(path)],
+             "-of", "json", *(upload_input(path) if upload else [str(path)])],
             capture_output=True, text=True, timeout=30, check=False,
             **get_subprocess_kwargs())
         st = (json.loads(r.stdout or "{}").get("streams") or [None])[0]

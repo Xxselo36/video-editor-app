@@ -52,11 +52,11 @@ import {
   setAwaitingGo,
   setPaywall,
   setThumbWhenReady,
-  unload,
   type EndHow,
   type Retry,
 } from "./uploadState";
 import { isMobile } from "@/features/start/ios";
+import { unload } from "@/lib/unload";
 import { holdUploadLock } from "@/lib/uploadLock";
 
 export {

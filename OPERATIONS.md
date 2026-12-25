@@ -29,7 +29,7 @@ Einrichten (einmalig, ca. 10 Min, UptimeRobot):
 An UptimeRobot gehen nur diese drei öffentlichen URLs, keine
 Nutzerdaten.
 
-**Zweite Linie: drei GitHub-Actions-Workflows.** Sie kosten praktisch
+**Zweite Linie: vier GitHub-Actions-Workflows.** Sie kosten praktisch
 nichts (GitHub Actions ist für öffentliche Repos gratis) und prüfen, was
 der externe Monitor nicht sieht (kann Modal noch rendern?). Wenn etwas
 kaputt ist, **schlägt der Workflow fehl und GitHub schickt dir eine
@@ -52,8 +52,9 @@ eines Schritts im Klartext ins Log, maskiert werden nur Secrets.
 | **Ops watch** → Job *Spend in the last 24 h* (`.github/scripts/cost_guard.py`) | wie *Modal can render* | Verarbeitungskosten der letzten 24 h laut `/admin/costs` | Summe > `CLEO_SPEND_ALERT_USD_PER_DAY` von Railway (Standard **10 USD**; ein Repo-Secret `COST_ALERT_USD_PER_DAY` geht vor), oder der Check kann nicht laufen |
 | **Ops watch** → Job *What the server reports* | wie *Modal can render* | `GET https://api.cleocuts.com/status` | die Antwort nennt Codes (was tun: „/status-Codes“ unten) oder kommt nicht. Zweite Linie zum Keyword-Monitor oben |
 | **Deploy Modal render**, *diagnose* angehakt (`.github/workflows/modal-deploy.yml`) | nur manuell | App-Status, Fehlerzeilen aus den Modal-Logs (Job-IDs darin als `<id>` maskiert), dann derselbe Probe wie oben | Probe schlägt fehl |
+| **Package watch** (`.github/workflows/package-watch.yml`, `.github/scripts/known_holes.py`) | einmal pro Woche (Montag früh) | ob ein Paket, das wir ausliefern (Server, Modal, Website), eine bekannte Sicherheitslücke hat | eine Lücke noch nicht in `.github/known-holes.toml` erklärt ist, oder eine der beiden Datenbanken (OSV, npm) nicht antwortet |
 
-Alle drei kannst du jederzeit von Hand starten: **Actions → Workflow
+Alle vier kannst du jederzeit von Hand starten: **Actions → Workflow
 wählen → Run workflow**.
 
 ## Wie funktionieren die Checks?
@@ -144,7 +145,7 @@ Damit die Mails sicher **bei dir** landen:
 
 1. **Actions → Uptime → „···“ (oben rechts) → Disable workflow**, dann
    **Enable workflow**. Ab jetzt bist du der Empfänger.
-2. Dasselbe für **Actions → Ops watch**.
+2. Dasselbe für **Actions → Ops watch** und **Actions → Package watch**.
 3. **GitHub → Settings → Notifications** (github.com/settings/notifications)
    → Abschnitt **System → Actions**: „Email“ einschalten und
    **„Only notify for failed workflows“** anhaken. Optional „GitHub
@@ -192,12 +193,12 @@ Redeploy).
 |---|---|---|
 | `spend_high` | Die Verarbeitung der letzten 24 h hat mindestens `CLEO_SPEND_ALERT_USD_PER_DAY` gekostet (Railway-Variable, Standard **10 USD**; Kosten-Tests nicht mitgezählt). Mit `CLEO_COST_GUARD=on`: die Provider-Kosten (Groq, Claude, Modal; deine eigenen mitgezählt, die Railway-Schätzung nicht) — dann die Variable auf **50** | wie „Spend above COST_ALERT_USD_PER_DAY“ unten: `/admin/costs` **lokal** ansehen. Erwartetes Wachstum: Variable anheben (dann neu deployen) |
 | `spend_cap` | Der Tagesdeckel ist erreicht (siehe **„Tagesdeckel für Ausgaben“** unten): neue Uploads bekommen 503 `beta_full_today` („Die Beta ist gerade voll“, und ab wann es wieder geht), ab dem doppelten Deckel auch neue Exporte. Was schon läuft, läuft zu Ende. Mit `CLEO_COST_GUARD=on` heißt der Code: die **Notbremse** hat ausgelöst (siehe „Geschlossene Beta (Phase 2)“ unten) | `/admin/costs` lokal ansehen: Missbrauch (ein Absender, viele Uploads) oder echtes Wachstum? Der Deckel löst sich von selbst, sobald die Ausgaben der letzten 24 h darunter fallen. Ist er zu knapp: `CLEO_SPEND_CAP_USD_PER_DAY` auf Railway anheben und neu deployen (`0` schaltet ihn aus, nur im Notfall) |
-| `analyses_failing` | In den letzten 24 h sind mindestens 3 Analysen aus **unseren** Gründen gescheitert, und das sind mehr als 20 % der beendeten (nicht mitgezählt: Kosten-Tests und Dateien, die nichts taugen: `no_audio`, `no_video`, `no_speech`, `unreadable_video`, zu kurz/zu lang; scheitert ffmpeg aus **unseren** Gründen, heißt das auch `unreadable_video` und zählt mit) | **Ops inspect** starten: „analyses and renders“ zeigt die Fehlercodes. `analyze_unavailable` / `modal_failed` → Modal (siehe die Modal-Alarme unten, `modal app logs cleocuts-render` **lokal**), `transcription_unavailable` → Groq, `processing_interrupted` → Neustarts / `→ dead` im Railway-Log. Kam es nach einem Deploy: den letzten guten Stand wieder deployen |
+| `analyses_failing` | In den letzten 24 h sind mindestens 3 Analysen aus **unseren** Gründen gescheitert, und das sind mehr als 20 % der beendeten (nicht mitgezählt: Kosten-Tests und Dateien, die nichts taugen: `no_audio`, `no_video`, `no_speech`, `unreadable_video`, `picture_too_large`, zu kurz/zu lang; scheitert ffmpeg aus **unseren** Gründen, heißt das auch `unreadable_video` und zählt mit) | **Ops inspect** starten: „analyses and renders“ zeigt die Fehlercodes. `analyze_unavailable` / `modal_failed` → Modal (siehe die Modal-Alarme unten, `modal app logs cleocuts-render` **lokal**), `transcription_unavailable` → Groq, `processing_interrupted` → Neustarts / `→ dead` im Railway-Log. Kam es nach einem Deploy: den letzten guten Stand wieder deployen |
 | `breaker_open` | Ein Dienst nimmt nichts an: Groq lehnt ab, bei Anthropic ist das Ausgabenlimit erreicht oder das Guthaben leer, oder Modal ist weg (ein offener Breaker der Warteschlange, seit 10 min nur Absagen, oder nach einem Ausfall bekommt niemand eine Antwort). Alles wartet und läuft von selbst weiter: Analysen bis zu 2 h auf Groq und Modal (danach Fehler + Erstattung) und 30 min auf Anthropic (danach ohne LLM-Schritte), Exporte bis zu 30 min auf Modal (danach zurück in den Editor). Renders laufen ohne Hooks/Post-Text, solange Anthropic fehlt | **Vor Ablauf dieser Zeit beheben, dann geht kein Video verloren.** **Ops inspect** → „task queue now“ zeigt, welcher (`open`, `refusing` oder `half_open`); dann die passende Zeile unter „Task-Warteschlange“ unten (Groq-Kontingent, Anthropic Console → Billing und Limits, Modal → „Modal spend limit reached“) |
 | `backup_stale` | Nur mit Postgres: seit 36 h kein nächtlicher Dump in R2 (oder noch nie, oder R2 fehlt) | Railway-Log nach `[backup] Postgres backup FAILED` durchsuchen (ERROR, nennt den Grund); in der Railway-Shell `python -m backend.pg_backup run`; R2-Zugang/Bucket prüfen (DEPLOY.md 8.4) |
 | `anthropic_key` | `ANTHROPIC_API_KEY` fehlt auf Railway oder Anthropic lehnt ihn ab (401/403): **jeder Export kommt ohne Post-Text und Hashtags**, keine Bonus-Clips | Anthropic Console → API Keys → neuen Key anlegen, auf Railway eintragen, neu deployen. Denselben Key im Modal-Secret `cleocuts-ai` erneuern (die Analyse auf Modal nutzt ihn für die Text-Bereinigung; dieser Check sieht das Secret nicht) |
 | `groq_key` | `GROQ_API_KEY` fehlt auf Railway oder Groq lehnt ihn ab: die Nachtranskription im Editor und Analysen auf Railway (Rückfall, wenn Modal fehlt) scheitern | Groq-Konsole → neuen Key, auf Railway und im Modal-Secret `cleocuts-ai` eintragen, neu deployen |
-| `groq_low` | Von den Anfragen, die Groq unserem Konto in 24 h erlaubt, sind weniger als 30 % übrig (Gratis-Tarif: 100 am Tag, ein kurzes Video braucht 1 bis 2; alle 14 Minuten kommt eine zurück). Der Stand kommt aus Groqs eigener Antwort bei jeder Analyse | Wird es öfter eng: bei Groq auf „Developer“ umstellen (console.groq.com → Settings → Billing), keine Grundgebühr, wirkt sofort. Sind alle weg, warten neue Analysen bis zu 2 h (`breaker_open`), dann Abbruch und Minuten zurück |
+| `groq_low` | Von den Anfragen, die Groq unserem Konto in 24 h erlaubt, sind weniger als 30 % übrig (Gratis-Tarif: 100 am Tag, ein kurzes Video braucht 1 bis 2; alle 14 Minuten kommt eine zurück). Der Stand kommt aus Groqs eigener Antwort bei jeder Analyse | Wird es öfter eng: bei Groq auf „Developer“ umstellen (console.groq.com → Settings → Billing), keine Grundgebühr, wirkt sofort. Sind alle weg, warten neue Analysen bis zu 2 h (`breaker_open`), dann Abbruch und Minuten zurück. Die untere Hälfte gehört den Analysen allein: Ist mehr als die Hälfte verbraucht, transkribiert der Editor zurückgeholte Stellen erst wieder nach, wenn genug da ist (an der Stelle lässt es sich später noch einmal versuchen). Eine Freigabe, mit allen ihren Konten, darf das ohnehin höchstens 200-mal am Tag |
 | `access_config` | Die Zugangs-Schalter der geschlossenen Beta passen so nicht zusammen — meist kommt **niemand** an die Verarbeitung (auch du nicht). Den Grund nennt das Dashboard (Warnung `access_config` mit Detail) und die Startzeile im Railway-Log `[access] WARNING: access_config <detail>`: `identity_unavailable` (Gate oder Owner-Liste an, aber `CLERK_SECRET_KEY` fehlt: keine Adresse kann bestätigt werden), `identity_refused` (Clerk weist die Anfragen des Servers ab, meist ein falscher oder zurückgezogener `CLERK_SECRET_KEY`: wer noch nicht bekannt ist, kommt nicht rein, auch du nicht; der Server prüft den Schlüssel beim Start und dann stündlich, also auch bevor sich jemand anmeldet: Railway-Log `[keys] CLERK_SECRET_KEY REJECTED by clerk (401/403)`, bei einer Anmeldung `[identity] Clerk user lookup failed: HTTP 401` oder `403`; „Ops inspect“ zeigt den Stand unter „provider keys“ als `clerk`), `auth_off` (Gate `on`, aber `CLERK_ISSUER` fehlt: alle bekommen 401), `gate_invalid` (Tippfehler in `CLEO_ACCESS_GATE`, gilt als `on`), `owner_invalid` (ein Eintrag in `CLEO_OWNER_EMAILS` ist keine Adresse), `claim_until_invalid` (`CLEO_ANON_CLAIM_UNTIL` unlesbar: Übernehmen alter Projekte gesperrt) | die genannte Variable auf Railway richtigstellen und neu deployen; eilt es, `CLEO_ACCESS_GATE=shadow` (niemand wird abgewiesen) und dann in Ruhe suchen. Siehe **„Geschlossene Beta (Phase 2): was tun?“** unten |
 | `status_error` | Eine Prüfung konnte nicht laufen (meist die Datenbank) | `/ready` ansehen (Monitor „API bereit“); Railway-Log nach `[status]` durchsuchen (nennt die Prüfung und die Fehlerklasse) |
 
@@ -243,7 +244,9 @@ Upload-Starts pro Stunde und Besucher; multipart init, presign und
 die globale Warteschlange
 (`CLEO_MAX_QUEUE`) und dieser Tagesdeckel. `CLEO_MAX_ACTIVE_PER_USER`
 gilt nur für **angemeldete** Nutzer (Ops inspect schreibt „signed-in
-only“ dahinter); solange Accounts aus sind, für niemanden.
+only“ dahinter); solange Accounts aus sind, für niemanden. Nur die
+Anfragen selbst haben eine Grenze je Adresse, weit über dem, was ein
+Büro braucht: 3000 in der Minute (DEPLOY.md 9.5).
 
 Die harte Grenze bleiben die Ausgabenlimits bei Modal, Anthropic und
 Groq selbst: in den Konsolen gesetzt lassen.
@@ -395,6 +398,16 @@ Der Text der Annotation sagt, was fehlt:
 - **not configured / misconfigured**: Secret `CLEO_ADMIN_TOKEN` fehlt,
   oder das Secret `COST_ALERT_USD_PER_DAY` ist keine positive Zahl.
 
+### Known hole in a package
+
+Ein Paket, das wir ausliefern, hat eine bekannte Lücke, die noch niemand
+angesehen hat. Name und Nummer stehen in der Meldung, die Beschreibung
+unter `https://osv.dev/<Nummer>`. Am einfachsten gibst du die Meldung
+Claude. Betrifft uns die Lücke: Paket anheben („Pakete anheben“ unten) und
+ausliefern. Betrifft sie uns nicht: mit Grund in
+`.github/known-holes.toml` eintragen. **Package watch could not run**: nur
+eine Störung, den Run wiederholen.
+
 ## Uploads abgelehnt? ("Ops inspect")
 
 Jede Ablehnung der Upload-Routen (multipart init / sign / complete,
@@ -413,6 +426,10 @@ mit dem Secret `CLEO_ADMIN_TOKEN`; das Log zeigt nur Zahlen und Codes).
 | `BUSY: … server_busy without a cause` | ältere Einträge (bis Ende Dezember 2026): welche der beiden Ursachen es war, steht noch nicht dabei | nichts |
 | `SPEND CAP: … beta_full_today` | der Tagesdeckel `CLEO_SPEND_CAP_USD_PER_DAY` ist erreicht — mit `CLEO_COST_GUARD=on` die Notbremse `CLEO_BREAKER_USD_PER_DAY` | siehe „Tagesdeckel für Ausgaben“, „Geschlossene Beta (Phase 2)“ und `/status` `spend_cap` |
 | `LEAK?: …` | Upload-Plätze ohne Worker, älter als 10 min | verfallen nach `CLEO_UPLOAD_ENTRY_TTL_S` (2 h) von selbst |
+| „ceilings“: `requests: … refused` | so viele Anfragen kamen von einer Adresse über `CLEO_MAX_REQUESTS_PER_MIN` (seit dem letzten Neustart des Backends) | 0 ist normal. Viele, und eine Schule oder Firma nutzt die App: Wert anheben (DEPLOY.md 9.5). Sonst nichts tun, dafür ist die Grenze da |
+| „ceilings“: `saves: … refused` | ein Konto (oder alle zusammen) hat mehr gespeichert als `CLEO_SAVE_MB_PER_MIN` erlaubt; der Editor speichert es kurz danach | 0 ist normal. Kommt es öfter vor und beschwert sich jemand: Wert anheben |
+| „the visitor's address“: `fine: …` | Railway trägt die echte Adresse des Besuchers ein. Dafür schickt der Check eine erfundene mit und sieht nach, welche beim Backend ankommt | nichts |
+| `ADDRESS: …` | die Adresse, die das Backend sieht, ist nicht die, die Railway eintragen soll | melden: das Backend muss sie dann anders lesen (`visitor` in `backend/limits.py`, `_client_ip` in `backend/main.py`) |
 
 Mit der geschlossenen Beta stehen in den Ablehnungen auch `no_access`
 (angemeldet ohne Freigabe), `quota_exceeded` (Minuten leer) und
@@ -579,11 +596,14 @@ schon am Ende sind); `0` schaltet die Grenze ab. Für dich gilt sie nicht.
 
 Nur mit `CLEO_COST_GUARD=on`. Ein Konto hat in 24 h mindestens sein
 Tagesbudget (Beta: 22,50 USD) oder in 30 Tagen sein Monatsbudget
-(45 USD) an Provider-Kosten verursacht. Die Konten einer freigegebenen
+(45 USD) an Provider-Kosten verursacht. Eine Analyse, die scheitert,
+zählt mit jedem Versuch mit: ihre Minuten gehen zurück, die Rechenzeit
+hat sie gekostet. Die Konten einer freigegebenen
 Adresse (Gmail-Varianten mit Punkten oder `+…`, ein neu angelegtes
-Konto) zählen zusammen: sie teilen sich die Minuten der Freigabe und
-ein Budget — darum kann auch ein Konto ohne eigene Kosten betroffen
-sein (Dashboard → Nutzer: dieselbe Adresse). Neue Uploads, Exporte und
+Konto, auch eins, das inzwischen gelöscht ist) zählen zusammen: sie
+teilen sich die Minuten der Freigabe und ein Budget — darum kann auch ein
+Konto ohne eigene Kosten betroffen sein (Dashboard → Nutzer: dieselbe
+Adresse). Neue Uploads, Exporte und
 Nachtranskriptionen dieses Kontos warten bis `resets_at` (die Web-App
 nennt die Uhrzeit); Bearbeiten und Herunterladen gehen weiter, Konten
 anderer Adressen merken nichts. Mit einem neuen Freigabe-Monat beginnt auch ein
@@ -685,9 +705,18 @@ Dein eigenes Konto lässt sich so nicht löschen.
 
 Weg sind dann das Konto mit seinen Minuten, die Anmeldung bei Clerk, die
 Adresse auf der Beta-Liste, alle Projekte und alle Videos, auch eins, an
-dem Cleo gerade arbeitet. Was für einen Tarif dabei gilt, steht unten
+dem Cleo gerade arbeitet. Was die Videos gekostet haben, bleibt 90 Tage in
+der Statistik, aber ohne Konto. Was für einen Tarif dabei gilt, steht unten
 bei „Verkauf und Verträge“.
 
+- **Hat zuletzt ein anderes Konto dieselbe Freigabe genutzt** (dieselbe
+  Gmail-Adresse mit Punkten oder `+…`, oder die Adresse ist zu einem anderen
+  Konto gewandert), bleibt sie auf der Liste. Minuten und Kostenlimit
+  gehören zur Freigabe, nicht zum Konto: Dort zählt weiter, was davon
+  verbraucht ist, die Minuten bis zum Ende des Freigabe-Monats, die Kosten
+  30 Tage lang, nur steht nicht mehr dabei, wessen das war. Geht die Adresse
+  ganz von der Liste, ist auch das weg. Neue Minuten vergibst nur du (oben,
+  „Minuten aufgebraucht“).
 - **Clerk oder Stripe antwortet gerade nicht:** Das sagt die Seite, und es
   ist noch nichts passiert. Später noch einmal. Bleibt es bei Clerk dabei,
   prüf `CLERK_SECRET_KEY` auf Railway: Kennt der Schlüssel unsere Konten
@@ -934,6 +963,8 @@ nutzt, zählt weniger; an einem vollen Tag kommt jede Grenze früher.
 | Datenbank mit 5 GB | 30.000 Projekte (je 125 KB) | nichts lässt sich mehr speichern | Railway → Postgres → Volume | `CLEO_STORAGE_RULE=on`: reicht so für 1.200 Kunden. Mit `report` füllen 1.000 Kunden sie in gut fünf Wochen. Danach Volume vergrößern |
 | Groq „Developer“ | 130 Videos von 10 Minuten in der Stunde, mit gewählter Sprache 260; 1.100 bis 1.600 Kunden | Analysen warten länger | Railway-Log `[groq] audio budget` | Wochen vorher bei Groq mehr beantragen, dann `CLEO_GROQ_ASH_BUDGET` auf 80 % davon |
 | Plätze auf Modal: 20 Analysen, 40 Exporte zugleich | in der Stunde 440 Analysen und 1.800 Exporte von 10 Minuten (gerechnet, nicht ausprobiert) | je 200 warten, dann „Unsere Server sind gerade ausgelastet“ | Actions → **Ops inspect**, „task queue now“ | `CLEO_MAX_RUNNING_INGEST`, `CLEO_MAX_RUNNING_RENDER`; Modal erlaubt 250 zugleich |
+| Speichern im Editor, alle Konten zusammen: 480 MB in der Minute (viermal `CLEO_SAVE_MB_PER_MIN`) | 170 Leute, die zur selben Zeit Videos von 10 Minuten schneiden (gerechnet, nicht ausprobiert) | das Speichern kommt ein paar Sekunden später, verloren geht nichts | Actions → **Ops inspect**, „ceilings“, `saves` | Postgres-Volume vergrößern, dann den Wert verdoppeln |
+| Anfragen von einer Adresse: 3000 in der Minute (`CLEO_MAX_REQUESTS_PER_MIN`) | 20 bis 30 Leute, die hinter derselben Adresse zur selben Zeit schneiden (eine Schule, eine Firma) | die App wartet kurz und fragt noch einmal | dort, `requests` | anheben, etwa 150 für jeden |
 | Unser Server | mehrere Tausend Kunden. Nur die Vorschau von 50/60-fps-Videos rechnet er selbst: 3 bis 4 Leute, die solche gleichzeitig schneiden | die Vorschau kommt später, gespeichert ist alles | Railway → Metrics | `CLEO_REBUILD_WORKERS` (2) erhöhen, wenn Kerne frei sind |
 
 Vor dem Verkauf außerdem: Vercel auf „Pro“ (der freie Tarif erlaubt kein
@@ -970,6 +1001,25 @@ Dahinter stehen Aufrufe, Fehler, Dauer und Kosten. Ein Modell wird nur
 gewechselt, wenn es bei `commands` und `cleanup` mindestens so viel
 findet wie das heutige und nicht mehr Schaden macht. Ein Lauf kostet
 etwa 1 $ bei Anthropic, bei `max_usd` hört er auf.
+
+## Pakete anheben
+
+Server, Modal und Tests installieren genau die Versionen aus
+`backend/requirements.lock`, mit Prüfsumme. Von selbst wird nichts mehr
+neuer. Was wir brauchen, steht weiter in `backend/requirements.txt`.
+
+1. Ein Befehl: `scripts/lock-packages.sh pillow` hebt dieses Paket an,
+   `scripts/lock-packages.sh --all` alle (nur auf Versionen, die seit
+   einer Woche draußen sind). Steht eine Version in `requirements.txt`
+   fest (`==`), dort ändern und den Befehl ohne Namen starten.
+2. Ein Testlauf: Pull Request öffnen, der Workflow **Backend** testet mit
+   den neuen Versionen. Ist er grün, mergen: Railway und Modal bauen neu.
+
+`--all` etwa alle drei Monate, sonst nur, wenn **Package watch** etwas
+meldet. Mit `--all` auch Node anheben, das die Untertitel zeichnet
+(`NODE_VERSION` und `NODE_SHA256` in `backend/modal_render.py`): das prüft
+**Package watch** nicht. Für die Website: Version in `web/package.json`
+ändern, in `web/` `npm install`, der Workflow **Web** testet.
 
 ## Was kosten die Checks?
 

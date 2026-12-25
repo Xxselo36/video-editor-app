@@ -173,7 +173,9 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: fontTools (caption parity, ja subset)
         working-directory: .
-        run: python -m pip install "$(grep -E '^fonttools==' backend/requirements.txt)" "$(grep -iE '^brotli==' backend/requirements.txt || echo brotli)"
+        run: >-
+          python -m pip install --require-hashes --only-binary :all:
+          -c backend/requirements.lock fonttools brotli
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
@@ -201,7 +203,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       # pinned: the woff2 bytes depend on the fontTools and Brotli versions
-      - run: python -m pip install -r scripts/requirements-caption-fonts.txt
+      - run: >-
+          python -m pip install --require-hashes --only-binary :all:
+          -c backend/requirements-dev.lock
+          -r scripts/requirements-caption-fonts.txt
       - name: Fonts match a rebuild
         run: python scripts/build-caption-fonts.py --check
       - name: No missing glyphs

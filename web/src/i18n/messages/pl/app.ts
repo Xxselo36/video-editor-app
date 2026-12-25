@@ -100,6 +100,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeHint": "W 1080p przy 30\u00a0kl./\u2060s zmieści się cała godzina.",
   "app.errors.fileTooLargeMax":
     "Ten plik jest większy niż {max}\u00a0GB. Przytnij film albo wyeksportuj mniejszą wersję.",
+  "app.errors.pictureTooLarge": "Rozdzielczość tego filmu jest za wysoka. 8K działa do 30\u00a0kl./\u2060s, 4K do 120\u00a0kl./\u2060s. Wyeksportuj mniejszy, na przykład w 4K.",
   "app.errors.videoTooLong": "Ten film trwa {length}\u00a0min. Do {light}\u00a0min można tylko w 1080p przy 30\u00a0kl./\u2060s, w pozostałych do\u00a0{max}. Skróć go albo podziel.",
   "app.errors.videoTooLongLight": "Ten film trwa {length}\u00a0min. Limit to\u00a0{max}. Skróć go albo podziel.",
   "app.errors.videoTooLongMax":

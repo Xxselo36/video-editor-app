@@ -377,6 +377,28 @@ def test_half_an_emoji_doesnt_fail_an_export(client, render, gate, left,
     assert "world \U0001f44b." in str(cur.export_captions)
 
 
+@pytest.mark.parametrize("source", ["request", "stored"])
+def test_a_caption_has_a_length(client, render, gate, left, source):
+    """One caption is drawn up to 2000 characters, as many as a saved
+    sentence keeps, and a word in it up to 200, as a document's: a longer
+    one goes on as the next word. More would be off the frame."""
+    gate("on")
+    h = left(beta=0)
+    units = [{**UNITS[0], "text": "a" * 450 + " b"},
+             {**UNITS[1], "text": "word " * 1000},
+             {**UNITS[2], "text": "x" * 200 + " " + "y" * 199}, *UNITS[3:]]
+    job = _video(subtitles=units)
+    body = {"subtitles": units} if source == "request" else {
+        "source": "stored"}
+    assert _raw(client, job.id, h, **body).status_code == 200
+    assert _settled(job.id, "done")
+    long, much, just = [u["text"]
+                        for u in render.calls[0]["subtitles"]][:3]
+    assert long.split() == ["a" * 200, "a" * 200, "a" * 50, "b"]
+    assert much == "word " * 400
+    assert just == units[2]["text"]
+
+
 def test_with_accounts_off_such_a_request_starts_and_fails_as_before(
         client, render, texts, monkeypatch):
     """No export is counted there: 200, then back in review — only without

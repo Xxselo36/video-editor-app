@@ -349,6 +349,23 @@ test("the editor has no shell; its back goes to the Vorschau, which has", { tag:
   await expect(page.getByTestId("app-shell")).toBeVisible();
 });
 
+test("a link with ?editor=v1 opens the old app in its own tab: every other one, and the next visit, has this one", { tag: "@editor-v2" }, async ({ page, context }) => {
+  await openWithStorage(page, "/app/new?editor=v1");
+  await expect(page.getByTestId("picker")).toBeVisible();
+  // It stays the old one in this tab …
+  await page.goto("/app/new");
+  await expect(page.getByTestId("picker")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toHaveCount(0);
+  // … and is this one in another, with Settings; also where a build of before
+  // had kept the choice for good.
+  await page.evaluate(() => localStorage.setItem("cleocuts.editor.version.v1", "v1"));
+  const other = await context.newPage();
+  await other.goto("/app/settings");
+  await expect(other.getByTestId("app-shell")).toBeVisible();
+  await expect(other.getByTestId("settings")).toBeVisible();
+  await expect.poll(() => other.evaluate(() => localStorage.getItem("cleocuts.editor.version.v1"))).toBeNull();
+});
+
 test("Projects with nothing: the first screen goes on to New video, the menu shows it empty", { tag: "@editor-v2" }, async ({ page }, info) => {
   const mobile = Boolean(info.project.use.isMobile);
   await openWithStorage(page, "/app");

@@ -596,13 +596,13 @@ export async function signedInCustomer(
  * A request that really failed (refused by CORS, no connection) reads the
  * same but has a requestfailed event with the reason: it still counts
  * (pageErrors below). The same goes for a chunk a page being left still
- * asks for ("Failed to load chunk <path> from module …"): one that is
- * missing has an answer that says so. The URL such an error names, without
- * its scheme (Playwright cuts a line without a stack at its first colon),
- * else null.
+ * asks for ("Failed to load chunk <path> from module …", its name before it
+ * where nothing caught it): one that is missing has an answer that says so.
+ * The URL such an error names, without its scheme (Playwright cuts a line
+ * without a stack at its first colon), else null.
  */
 function unanswered(e: Error): string | null {
-  const chunk = /^Failed to load chunk (\/\S+) from module /.exec(e.message)?.[1];
+  const chunk = /^(?:ChunkLoadError: )?Failed to load chunk (\/\S+) from module /.exec(e.message)?.[1];
   if (chunk) return withoutScheme(WEB) + chunk;
   const first = (e.stack || e.message).split("\n")[0];
   return /(\/[^\s/]+\/\S*) due to access control checks\.$/.exec(first)?.[1] ?? null;

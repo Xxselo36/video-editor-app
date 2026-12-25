@@ -129,15 +129,16 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.13'   # backend/requirements.lock's
 
       - name: Install boto3 and the Modal client
         id: install
-        # boto3/botocore: the pin of backend/requirements.txt (the
-        # day-aligned presign the check tests relies on botocore
-        # internals); modal: the 1.x CLI (`secret create --force`,
-        # `secret list --json`), as in ops-watch.yml.
-        run: pip install -q "boto3>=1.43,<1.44" "botocore>=1.43,<1.44" "modal>=1.0,<2"
+        # As on the server (the day-aligned presign the check tests relies
+        # on botocore internals); modal: its CLI (`secret create --force`,
+        # `secret list --json`).
+        run: >-
+          pip install -q --require-hashes --only-binary :all:
+          -c backend/requirements.lock boto3 botocore modal
 
       - name: Set the bucket's CORS and lifecycle rules (admin token)
         id: bucket

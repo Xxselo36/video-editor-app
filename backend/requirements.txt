@@ -1,5 +1,12 @@
 # Web backend deps. Separate from the desktop app's requirements.txt
 # (which has customtkinter/tkinterdnd2 we don't need on a Linux server).
+#
+# This file says what we need; requirements.lock says which exact version
+# of it, and of everything that comes with it, and with which hashes. The
+# image, the Modal images, the tests and the workflows install these:
+#   pip install --require-hashes -c backend/requirements.lock \
+#       --build-constraint backend/requirements.lock -r backend/requirements.txt
+# After a change here, and to raise a version: scripts/lock-packages.sh.
 
 # ── Server framework ──
 fastapi==0.137.1
@@ -48,6 +55,9 @@ modal>=0.65.0
 
 # ── Audio / video pipeline ──
 moviepy==1.0.3
+# What pip builds moviepy with: 1.0.3 exists as source only. Named so that
+# it is in the lock, or pip would fetch the newest one, unchecked.
+setuptools
 numpy>=1.21.0
 Pillow>=9.0.0
 # Local Whisper — only used when CLEO_LOCAL_WHISPER=1 (or no GROQ_API_KEY);
@@ -60,12 +70,9 @@ scipy>=1.9.0
 # render the same frames, frame-exact and in sync
 # (backend/tests/captions/test_av_exact.py), with the options both have
 # (backend/tests/test_ffmpeg_compat.py) and the thumbnail's colours
-# (backend/tests/test_thumbnail.py). Bounded to the checked line: Modal
-# caches an image by its definition, and with a lower bound alone it kept
-# the image it had built with 0.7 (ffmpeg 7) when the earlier cap was
-# lifted, while Railway installed 0.8. The next line (a new ffmpeg major)
-# gets the same checks first: ffmpeg 9 changed a render's frame count
-# until the fixes above.
+# (backend/tests/test_thumbnail.py). Bounded to the checked line: the next
+# one (a new ffmpeg major) gets the same checks before it is locked:
+# ffmpeg 9 changed a render's frame count until the fixes above.
 imageio_ffmpeg>=0.8,<0.9
 
 # Headless OpenCV (no GUI/X11 deps) keeps the Linux image small. SmartCam's
@@ -79,7 +86,7 @@ opencv-python-headless>=4.8.0
 # Same pins as scripts/requirements-caption-fonts.txt: the subset bytes
 # (and the metric tables) depend on the fontTools and Brotli versions.
 fonttools==4.66.0
-brotli==1.2.0
+brotli==1.2.1
 
 # Process utils.
 psutil>=5.9.0

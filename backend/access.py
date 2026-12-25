@@ -590,10 +590,10 @@ class BudgetScope:
     accounts: whose provider spend — the account first, then every
               other account on its beta grant (budget_scope). The
               accounts of one approved address (its Gmail "+…" and dot
-              variants, all verified through one mailbox; an account
-              deleted and made again) share the grant's minutes, so they
-              share the budget those minutes stand for: one person, one
-              budget, however many accounts.
+              variants, all verified through one mailbox; one the address
+              moved on from; one that was deleted, by its stand-in) share
+              the grant's minutes, so they share the budget those minutes
+              stand for: one person, one budget, however many accounts.
     grant:    the running beta grant, if any: its months bound the
               budgets' windows (day_from, month_from).
     paid:     the starts of the paid months of the account's running plan,
@@ -661,18 +661,22 @@ class BudgetScope:
 def budget_scope(user_id: str, now: float | None = None) -> BudgetScope:
     """The scope of `user_id`'s budgets (BudgetScope): with a running
     beta grant, the account and the others on that grant — those that
-    drew minutes on it (accounts.grant_accounts) and those whose cached,
+    drew minutes on it (accounts.grant_accounts), those whose cached,
     verified address has its key now (key_accounts: also before their
-    first upload, e.g. with projects taken over from the open beta) —
-    and the grant, whose months bound the windows; else the account
-    alone. Cached data only, never the network."""
-    ent = accounts.entitlement(user_id, None, now)
-    shared: set[str] = set()
-    grant = None
-    if ent is not None and ent.beta is not None and not ent.unlimited:
+    first upload, e.g. with projects taken over from the open beta) and
+    what deleted ones left with it (accounts.stand_in; asked for that one,
+    the scope is the same) — and the grant, whose months bound the
+    windows; else the account alone. Cached data only, never the
+    network."""
+    grant = accounts.stood_in_for(user_id, now)
+    ent = accounts.entitlement(user_id, None, now) if grant is None else None
+    if ent is not None and not ent.unlimited:
         grant = ent.beta
+    shared: set[str] = set()
+    if grant is not None:
         shared.update(accounts.grant_accounts(grant.id))
         shared.update(key_accounts(grant.email_norm))
+        shared.add(accounts.stand_in(grant.id))
     shared.discard(user_id)
     paid = (_paid_months(user_id) if ent is not None and ent.plan
             and ent.source == "subscription" and not ent.unlimited else ())

@@ -26,6 +26,7 @@ import { signedInAfter } from "@/lib/accountGoneMark";
 import { track } from "@/lib/analytics";
 import { PROFILE_ELEMENTS } from "./clerkProfile";
 import { clerkWords } from "./clerkWords";
+import { isTheirPage } from "./onePerson";
 
 // One lazily-loaded chunk per language (English = Clerk's built-in).
 const LOADERS: Partial<Record<Lang, () => Promise<LocalizationResource>>> = {
@@ -125,28 +126,24 @@ function AuthBridge() {
   }, [clerk]);
 
   // Per-user data: plan/minutes/media token, and the beta's local
-  // projects. Declared before the effect that publishes the new user, so
-  // the previous user's media token is gone before the app remounts for
-  // the new one (AppGate keys on the user id).
-  const lastUserRef = useRef<string | null>(null);
+  // projects. Nobody but the page's own person gets any of it: when
+  // somebody else signs in, or the account is switched (Clerk
+  // multi-session), it loads anew.
   useEffect(() => {
     if (!isLoaded) return;
     if (isSignedIn && userId) {
-      // Switched accounts without signing out (Clerk multi-session):
-      // drop the previous user's /me, media token and in-flight request.
-      if (lastUserRef.current !== null && lastUserRef.current !== userId) clearMe();
-      lastUserRef.current = userId;
+      if (!isTheirPage(userId)) return;
       signedInAfter(userId);
       adoptLegacyLocalData(userId);
       void getAuthToken();
       void refreshMe();
     } else {
-      lastUserRef.current = null;
       clearMe();
     }
   }, [isLoaded, isSignedIn, userId]);
 
   useEffect(() => {
+    if (isSignedIn && userId && !isTheirPage(userId)) return;
     publishAuthState({
       loaded: isLoaded,
       signedIn: Boolean(isSignedIn),

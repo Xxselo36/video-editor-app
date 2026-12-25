@@ -62,6 +62,7 @@ const statusRow = (id: string, job: JobStatus) => ({
   preview_version: job.preview_version ?? null,
   title: job.title ?? null,
   updated_at: job.updated_at ?? null,
+  ...(job.download_token ? { download_token: job.download_token } : {}),
 });
 
 /** A weak ETag of a body (the backend's is its SHA-1). */
@@ -606,13 +607,16 @@ describe("setJob", () => {
 });
 
 describe("at rest: a look at the job's status row every REST_MS", () => {
-  it("changedSince: another state, export, preview, name or a later write; the same row: no", () => {
+  it("changedSince: another state, export, preview, name, download token or a later write; the same row: no", () => {
     const job = ready({ renders_ok: 1, title: "Morgenroutine", updated_at: 100 });
     expect(changedSince(job, statusRow("j", job))).toBe(false);
     expect(changedSince(job, { ...statusRow("j", job), status: "done" })).toBe(true);
     expect(changedSince(job, { ...statusRow("j", job), renders_ok: 2 })).toBe(true);
     expect(changedSince(job, { ...statusRow("j", job), preview_version: 2 })).toBe(true);
     expect(changedSince(job, { ...statusRow("j", job), title: "Abendroutine" })).toBe(true);
+    expect(changedSince(job, { ...statusRow("j", job), download_token: "u.2.a" })).toBe(true);
+    const signed = { ...job, download_token: "u.1.a" };
+    expect(changedSince(signed, statusRow("j", signed))).toBe(false);
     expect(changedSince(job, { ...statusRow("j", job), updated_at: 160 })).toBe(true);
     // a side without the time (a server before it): the other fields decide
     expect(changedSince(ready({ renders_ok: 1, title: "Morgenroutine" }), { ...statusRow("j", job), updated_at: 160 })).toBe(false);

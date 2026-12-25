@@ -11,11 +11,12 @@ import { ACCOUNT_DELETED_EVENT } from "@/lib/api";
 import { getAuthState, signOutTo } from "@/lib/auth";
 import { LIBRARY_KEY } from "@/lib/library";
 import { JOBS_KEY } from "@/lib/scopedStorage";
+import { unload } from "@/lib/unload";
 import { forgetUploadsOf } from "@/lib/uploadResume";
 import { forgetJobs, knownJobIds } from "@/features/jobs/jobsStore";
 import { isUploadId } from "@/features/jobs/projects";
 import { PENDING_KEY, PREFS_KEY } from "@/features/start/captionDefault";
-import { controllers, retries, unload } from "@/features/upload/uploadState";
+import { controllers, retries } from "@/features/upload/uploadState";
 
 let leaving: Promise<void> | null = null;
 let withPlan = false;

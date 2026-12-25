@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import random
+import time
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,37 @@ def test_invariants_random_edits():
             for b in out["breaks"]:
                 assert not (w["start"] < b - 1e-9 and w["end"] > b + 1e-9)
         assert len({w["id"] for w in ws}) == len(ws)
+
+
+def test_many_cuts_are_looked_up_the_same_way(monkeypatch):
+    """From _MANY_RUNS cuts on another way to the same run, also for a part
+    shown twice, one moved to the front and a word over several."""
+    for seed in range(1, 61):
+        rnd = random.Random(seed)
+        words = [{"id": f"w{i}", "text": "x", "start": (at := rnd.random() * 30),
+                  "end": at + rnd.choice([0, 0.1, 0.4, 5])} for i in range(80)]
+        clips = [{"start": (at := round(rnd.random() * 30, 2)),
+                  "end": at + rnd.choice([0.0005, 0.2, 1.5])} for _ in range(30)]
+        clips += [dict(clips[0]), {"start": clips[-1]["end"], "end": 31}]
+        monkeypatch.setattr(tm, "_MANY_RUNS", 10**9)
+        one_by_one = tm.map_to_output(clips, words, offset_ms=80)
+        monkeypatch.setattr(tm, "_MANY_RUNS", 1)
+        assert tm.map_to_output(clips, words, offset_ms=80) == one_by_one
+
+
+@pytest.mark.parametrize("clips", [
+    [(i * 0.9, i * 0.9 + 0.8) for i in range(2000)],            # cuts
+    [(i * 0.9, (i + 1) * 0.9) for i in range(2000)],            # splits
+    [(1 + i / 1000, 1.4 + i / 1000) for i in range(2000)],      # one spot
+], ids=["cuts", "splits", "one spot"])
+def test_a_long_video_is_mapped_in_no_time(clips):
+    """Thousands of words and of clips: the server does this while others
+    wait (GET /captions.srt)."""
+    words = [{"id": i, "text": "x", "start": i * 0.09, "end": i * 0.09 + 0.08}
+             for i in range(20_000)]
+    began = time.process_time()
+    tm.map_to_output(clips, words)
+    assert time.process_time() - began < 4
 
 
 def test_src_out_round_trip():

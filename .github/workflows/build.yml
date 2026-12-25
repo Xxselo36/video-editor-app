@@ -16,8 +16,10 @@ on:
           - windows
           - linux
 
+# Writing to the repository is for the two jobs at the end, which only hand
+# over what the builds made; the builds run many other people's code.
 permissions:
-  contents: write
+  contents: read
 
 env:
   PYTHON_VERSION: '3.12'
@@ -72,7 +74,10 @@ jobs:
             cp "$FFPROBE" bin/ffprobe.exe
           else
             echo "Downloading ffprobe..."
-            curl -L -o ffprobe.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+            # BtbN keeps the last build of a month for two years. Gone: take
+            # a newer one, with its line from checksums.sha256 there.
+            curl -fsSL -o ffprobe.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip
+            echo "9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14  ffprobe.zip" | sha256sum -c -
             unzip -j ffprobe.zip '*/bin/ffprobe.exe' -d bin/ || true
           fi
 
@@ -181,7 +186,7 @@ jobs:
 
       - name: Install NSIS
         run: |
-          choco install nsis -y
+          choco install nsis --version 3.13.0 -y
           echo "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Create NSIS Installer
@@ -192,12 +197,6 @@ jobs:
         with:
           name: SmartCut-Windows
           path: SmartCut-Setup.exe
-
-      - name: Upload to Release v1.0.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload v1.0.0 SmartCut-Setup.exe --repo ${{ github.repository }} --clobber
 
   # ============================================================================
   # Linux Build
@@ -451,8 +450,9 @@ jobs:
           sed -i 's/^          //' "$APPDIR/AppRun"
           chmod +x "$APPDIR/AppRun"
 
-          # Download appimagetool
+          # Download appimagetool: AppImageKit's last build (March 2023)
           wget -q "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage" -O appimagetool
+          echo "b90f4a8b18967545fda78a445b27680a1642f1ef9488ced28b65398f2be7add2  appimagetool" | sha256sum -c -
           chmod +x appimagetool
 
           # Build AppImage
@@ -475,20 +475,43 @@ jobs:
             SmartCut-Linux.AppImage
             SmartCut-Linux.tar.xz
 
+  # ============================================================================
+  # Release
+  # ============================================================================
+  # Into Release v1.0.0, from every build that worked (one can be left out).
+  upload:
+    if: >-
+      !cancelled() && (needs.build-windows.result == 'success' ||
+      needs.build-linux.result == 'success')
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
       - name: Upload to Release v1.0.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload v1.0.0 SmartCut-Linux.AppImage --repo ${{ github.repository }} --clobber || echo "AppImage upload skipped"
-          gh release upload v1.0.0 SmartCut-Linux.tar.xz --repo ${{ github.repository }} --clobber || echo "tar.xz upload skipped"
+          cd artifacts
+          if [ -d SmartCut-Windows ]; then
+            gh release upload v1.0.0 SmartCut-Windows/SmartCut-Setup.exe --repo ${{ github.repository }} --clobber
+          fi
+          if [ -d SmartCut-Linux ]; then
+            gh release upload v1.0.0 SmartCut-Linux/SmartCut-Linux.AppImage --repo ${{ github.repository }} --clobber || echo "AppImage upload skipped"
+            gh release upload v1.0.0 SmartCut-Linux/SmartCut-Linux.tar.xz --repo ${{ github.repository }} --clobber || echo "tar.xz upload skipped"
+          fi
 
-  # ============================================================================
-  # Release
-  # ============================================================================
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-windows, build-linux]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -499,7 +522,7 @@ jobs:
         run: find artifacts -type f
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: false
           prerelease: ${{ contains(github.ref, '-beta') || contains(github.ref, '-alpha') }}

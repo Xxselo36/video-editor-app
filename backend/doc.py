@@ -83,6 +83,12 @@ V1_PRESETS: dict[str, dict[str, Any]] = {
 ASPECTS = ("9:16", "16:9", "original")
 
 MAX_WORDS = 50_000
+# ... and what fits the video: nobody says more than this in a second (in
+# Chinese a character counts as a word), a short one may have some to spare.
+WORDS_PER_S = 20
+WORDS_TO_SPARE = 2000
+TEXT_PER_S = 100
+TEXT_TO_SPARE = 20_000
 MAX_PATCH_BYTES = 64 * 1024
 MAX_CAPTION_OVERRIDES = 2000
 MAX_WORD_TEXT = 200
@@ -394,11 +400,38 @@ def validate_word(w: Any) -> dict[str, Any]:
     return out
 
 
-def check_words(words: list[dict], duration: float | None = None) -> None:
-    """Count ≤ MAX_WORDS, unique ids, starts non-decreasing (the list is
+def max_words(duration: float | None, had: int = 0) -> int:
+    """The most words (or caption lines) that are kept of a video of
+    `duration` seconds; MAX_WORDS where that isn't known. A project that
+    has more already (`had`) keeps as many: they can be changed and
+    deleted, only no more added."""
+    fits = MAX_WORDS
+    if duration and duration > 0:
+        fits = min(MAX_WORDS, WORDS_TO_SPARE + int(duration * WORDS_PER_S))
+    return max(fits, had)
+
+
+def max_text(duration: float | None, had: int = 0) -> int:
+    """... and the most characters in all of them together."""
+    return (TEXT_TO_SPARE
+            + max_words(duration, had) * TEXT_PER_S // WORDS_PER_S)
+
+
+def _characters(words: list[dict]) -> int:
+    return sum(len(w["text"]) for w in words)
+
+
+def check_words(words: list[dict], duration: float | None = None,
+                before: list[dict] | None = None) -> None:
+    """No more words and characters than max_words and max_text allow a
+    list that was `before`, unique ids, starts non-decreasing (the list is
     sorted by start), inside the recording."""
-    if len(words) > MAX_WORDS:
-        raise DocError(400, "too_many_words", max=MAX_WORDS)
+    had = before or []
+    most, chars = (f(duration, len(had)) for f in (max_words, max_text))
+    if len(words) > most:
+        raise DocError(400, "too_many_words", max=most)
+    if _characters(words) > max(chars, _characters(had)):
+        raise DocError(400, "too_many_words", max_characters=chars)
     seen: set[str] = set()
     prev = -math.inf
     limit = (duration + 1.0) if duration and duration > 0 else math.inf
@@ -511,8 +544,9 @@ def apply_prepared(doc: dict, cur_rev: float, prep: dict[str, Any], *,
             new[k] = copy.deepcopy(prep[k])
     if "words" in prep:
         up, de = prep["words"]
-        new["words"] = merge_words(doc.get("words") or [], up, de)
-        check_words(new["words"], duration)
+        old = doc.get("words") or []
+        new["words"] = merge_words(old, up, de)
+        check_words(new["words"], duration, old)
     new["rev"] = prep["rev"]
     return new, prep["rev"]
 

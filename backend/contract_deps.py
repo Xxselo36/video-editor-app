@@ -25,13 +25,12 @@ and says so, it never swallows a declaration.
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from backend import auth, billing, uploads
+from backend import auth, billing, limits, uploads
 from backend.admin_api import NO_STORE, _NoStore
 from backend.auth import User
 
@@ -130,20 +129,6 @@ def sender(request: Request) -> str:
     return main._client_ip(request) or "-"
 
 
-def _network(address: str) -> str:
-    """Who an address counts as: a household or a server gets a whole /64
-    of IPv6 addresses and can take a new one for every request."""
-    try:
-        ip = ipaddress.ip_address(address.partition("%")[0])
-    except ValueError:
-        return address
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None:
-            return str(ip.ipv4_mapped)
-        return str(ipaddress.ip_network((ip, 64), strict=False))
-    return str(ip)
-
-
 def _too_many(limit: uploads.RateLimit) -> HTTPException:
     return HTTPException(429, "too_many_requests", headers={
         **NO_STORE, "Retry-After": str(int(limit.window))})
@@ -153,7 +138,7 @@ def check_sender(request: Request, user: User | None) -> None:
     """429 when this sender declared too often. Asked before the form is
     read, so it says nothing about whom it is about."""
     if not SENDERS.allow(f"u:{user.id}" if user
-                         else f"ip:{_network(sender(request))}"):
+                         else f"ip:{limits.network(sender(request))}"):
         raise _too_many(SENDERS)
 
 

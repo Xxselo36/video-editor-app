@@ -16,6 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLang, useT } from "@/i18n";
 import { apiFetch, useMediaUrl } from "@/lib/api";
 import { sentences } from "@/lib/i18n/sentences";
+import { unload } from "@/lib/unload";
 import { adjustedWordIds, followCaptionKeys } from "@/features/captions-ui/adjusted";
 import { useCaptionsV2 } from "@/features/captions-ui/flag";
 import { missingText, NOTHING_MISSING, sameMissing, type MissingWord } from "@/features/captions-ui/missing";
@@ -530,6 +531,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
   useEffect(() => {
     if (!unsafeToLeave) return;
     const warn = (e: BeforeUnloadEvent) => {
+      if (!unload.asks) return;
       e.preventDefault();
       e.returnValue = "";
     };

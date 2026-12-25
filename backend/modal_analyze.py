@@ -368,11 +368,11 @@ def _probe_s(path: Path) -> float | None:
     imported: it pulls in the job store)."""
     import subprocess
     try:
-        from src.ffmpeg_utils import get_ffprobe_path
+        from src.ffmpeg_utils import get_ffprobe_path, upload_input
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-show_entries",
              "format=duration", "-of", "default=noprint_wrappers=1:nokey=1",
-             str(path)], capture_output=True, text=True, timeout=30)
+             *upload_input(path)], capture_output=True, text=True, timeout=30)
         value = float(r.stdout.strip()) if r.returncode == 0 else 0.0
     except Exception:
         return None
@@ -385,36 +385,29 @@ def measure_s(path: Path) -> float | None:
     can't tell. A probe that runs out of time raises GateError (ours,
     retried) — slowness is never "unreadable"."""
     import subprocess
-    from src.ffmpeg_utils import get_ffprobe_path
-    ffprobe = get_ffprobe_path()
+    from src.ffmpeg_utils import (get_ffprobe_path, last_packet_s,
+                                  upload_input)
 
-    def _run(args: list[str], timeout: float) -> str:
-        try:
-            r = subprocess.run([ffprobe, "-v", "error", *args, str(path)],
-                               capture_output=True, text=True,
-                               timeout=timeout)
-        except subprocess.TimeoutExpired as e:
-            raise GateError(f"length probe timed out after {timeout:.0f} s"
-                            ) from e
-        except OSError as e:
-            raise GateError(f"length probe failed: {e}") from e
-        return r.stdout if r.returncode == 0 else ""
+    def _cmd(*args: str) -> list[str]:
+        return [get_ffprobe_path(), "-v", "error", *args, *upload_input(path)]
 
-    def _num(text: str) -> float:
+    try:
+        r = subprocess.run(_cmd("-show_entries", "format=duration", "-of",
+                                "default=noprint_wrappers=1:nokey=1"),
+                           capture_output=True, text=True,
+                           timeout=_PROBE_HEADER_S)
         try:
-            return float(text)
+            dur = float(r.stdout) if r.returncode == 0 else 0.0
         except ValueError:
-            return 0.0
-
-    dur = _num(_run(["-show_entries", "format=duration", "-of",
-                     "default=noprint_wrappers=1:nokey=1"],
-                    _PROBE_HEADER_S).strip())
-    if dur > 0:
-        return dur
-    out = _run(["-show_entries", "packet=pts_time", "-of", "csv=p=0"],
-               _PROBE_SCAN_S)
-    dur = max((_num(line.strip().strip(",")) for line in out.splitlines()),
-              default=0.0)
+            dur = 0.0
+        if not dur > 0:
+            dur = last_packet_s(_cmd("-show_entries", "packet=pts_time",
+                                     "-of", "csv=p=0"), _PROBE_SCAN_S)
+    except subprocess.TimeoutExpired as e:
+        raise GateError(f"length probe timed out after {e.timeout:.0f} s"
+                        ) from e
+    except OSError as e:
+        raise GateError(f"length probe failed: {e}") from e
     return dur if dur > 0 else None
 
 

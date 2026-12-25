@@ -16,6 +16,7 @@
     "no_speech",
     "no_video",
     "not_in_review",
+    "picture_too_large",
     "processing_failed",
     "processing_interrupted",
     "quota_exceeded",

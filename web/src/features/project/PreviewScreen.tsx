@@ -126,7 +126,7 @@ import { ExportsNote } from "./ExportsNote";
 import ExportedVideo from "./ExportedVideo";
 import { useExportProgress } from "./exportProgress";
 import { unsavedOnDevice } from "./finish";
-import { markRefine, takeJustExported } from "./nav";
+import { clearJustExported, isJustExported, markRefine } from "./nav";
 import { rememberPreview } from "./pickPreview";
 import { isWide } from "./player";
 import { ProcessingFrame } from "./ProcessingView";
@@ -506,10 +506,11 @@ export default function PreviewScreen({
   // Exportieren ran while the page was open (an instant export too).
   const [finishedHere, setFinishedHere] = useState(false);
   if (!finishedHere && (state === "finishing" || finish.starting)) setFinishedHere(true);
-  // The editor's export just handed over to this screen (nav.ts, taken
-  // once): fetched ahead as if it finished here; said and focused once
-  // the screen is there (below).
-  const [handedOver] = useState(() => takeJustExported(job.id));
+  // The editor's export just handed over to this screen (nav.ts): fetched
+  // ahead as if it finished here; said and focused once the screen is
+  // there (below).
+  const [handedOver] = useState(() => isJustExported(job.id));
+  useEffect(clearJustExported, []);
   const [handOverSaid, setHandOverSaid] = useState(false);
   const local = useMemo(() => readLocalJobs().find((j) => j.jobId === job.id), [job.id]);
   // The name as the title shows it (no file extension; "" untitled): the
