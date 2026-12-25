@@ -6558,6 +6558,9 @@ _LINK_READS = limits.Buckets(lambda: (_read_mb_per_min() * 1e6 / 240,
                                       _read_mb_per_min() * 1e6 / 4))
 # What a request counts besides, whatever it finds.
 _READ_LEAST = 250_000
+# Going through a project's words in Python (a caption file; cuts that must
+# not end inside one) takes as long as reading so much more for each.
+_READ_PER_WORD = 1000
 
 
 def _whose_reads(user: User | None, job_id: str
@@ -6599,6 +6602,16 @@ def get_owned_job(job_id: str, user: User | None,
     return auth.get_owned_job(
         job_id, user, without,
         lambda job: _count_read(user, job_id, job.read_bytes))
+
+
+def _as_saved(job_id: str, user: User | None) -> Job:
+    """The project as a save of this caller's has left it, for the answer:
+    counted, but never refused, for the save is in. 404: deleted meanwhile."""
+    job = store.get(job_id, TRANSCRIPT)
+    if job is None:
+        raise HTTPException(404, "job not found")
+    _count_read(user, job_id, _READ_LEAST + job.read_bytes)
+    return job
 
 
 def _save_project(who: str | None, job_id: str,
@@ -7041,7 +7054,7 @@ def patch_job(job_id: str, payload: dict,
     _save_project(who, job_id, change)
     if refused:
         raise ApiRefusal(409, "not_editable", job_status=refused[0])
-    return JSONResponse(get_owned_job(job_id, user, TRANSCRIPT).to_dict())
+    return JSONResponse(_as_saved(job_id, user).to_dict())
 
 
 # A subset takes one to three seconds of this server's time.
@@ -9065,9 +9078,7 @@ async def post_edit_segments(job_id: str, payload: dict,
     async with _turn(user, job_id):
         saved = await run_in_threadpool(_save_edit_segments, job_id, payload,
                                         user)
-        job = await run_in_threadpool(store.get, job_id, TRANSCRIPT)
-    if job is None:
-        raise HTTPException(404, "job not found")
+        job = await run_in_threadpool(_as_saved, job_id, user)
     needed = _preview_needed(job)
     rebuilt = False
     if not saved.revs:
@@ -9079,9 +9090,7 @@ async def post_edit_segments(job_id: str, payload: dict,
             ok, superseded = await _tracked_rebuild(
                 job_id, saved.source, saved.segments, seq=saved.seq,
                 effects=saved.baked, rev=saved.rev)
-            job = await run_in_threadpool(store.get, job_id, TRANSCRIPT)
-            if job is None:
-                raise HTTPException(404, "job not found")
+            job = await run_in_threadpool(_as_saved, job_id, user)
             rebuilt = ok and job.preview_version != before
         else:
             ok = _preview_shows(job, saved.segments, saved.baked)
@@ -9390,17 +9399,13 @@ async def post_recompute_scenes(job_id: str, payload: dict,
     async with _turn(user, job_id):
         source, new_segments = await run_in_threadpool(
             _save_recomputed_scenes, job_id, payload, user)
-        job = await run_in_threadpool(store.get, job_id, TRANSCRIPT)
-    if job is None:
-        raise HTTPException(404, "job not found")
+        job = await run_in_threadpool(_as_saved, job_id, user)
     # Rebuild the preview video so the review UI reflects the new cuts
     # (not while the editor plays the proxy: _preview_needed).
     if _preview_needed(job):
         await _tracked_rebuild(job_id, source, new_segments,
                                rev=float(job.edit_rev or 0))
-        job = await run_in_threadpool(store.get, job_id, TRANSCRIPT)
-        if job is None:
-            raise HTTPException(404, "job not found")
+        job = await run_in_threadpool(_as_saved, job_id, user)
     return await run_in_threadpool(_saved_answer, job, _preview_fields(job))
 
 
@@ -9500,6 +9505,9 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         clean.sort(key=lambda x: x[1])
     except Exception as e:
         raise HTTPException(400, f"invalid events payload: {e}") from e
+    # (A command takes about as long as a word.)
+    _count_read(user, job_id, _READ_PER_WORD
+                * (len(clean) + len((job.doc or {}).get("words") or ())))
 
     # Re-apply scene semantics to compute cut ranges + kept segments.
     from src.scene_triggers import Command, heard, plan_commands
@@ -10468,10 +10476,8 @@ def _caption_file(job_id: str, user: User | None, kind: str) -> Response:
     job = get_owned_job(job_id, user, transcript_but("export_captions.units"))
     if not job.export_captions:
         raise HTTPException(409, "requested format not ready")
-    # (Finding each word's place in the finished video takes as long as
-    # reading a thousand bytes more.)
-    _count_read(user, job_id,
-                1000 * len(job.export_captions.get("units") or ()))
+    _count_read(user, job_id, _READ_PER_WORD
+                * len(job.export_captions.get("units") or ()))
     cues = exports.caption_cues(job.export_captions)
     body = exports.to_srt(cues) if kind == "srt" else exports.to_vtt(cues)
     name = exports.download_name(job.title or job.filename, "primary", None,

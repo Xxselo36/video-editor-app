@@ -69,6 +69,7 @@ ASKED = {
     "all of them": ("GET", "/jobs?fields=summary", None),
     "their state": ("GET", "/jobs/status?ids={id}", None),
     "a save": ("POST", "/jobs/{id}/edit-segments", SAVED),
+    "its commands": ("POST", "/jobs/{id}/recompute-scenes", {"events": []}),
     "an export": ("POST", "/jobs/{id}/render", {"subtitles": "none"}),
 }
 
@@ -98,6 +99,20 @@ def test_whoever_has_read_his_share_waits_and_goes_on(
     # … and he goes on when he was told to.
     now[0] += wait
     assert ask(mine, "user_a").status_code != 429
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("PATCH", "", {"title": "Anders"}), ("POST", "/edit-segments", SAVED),
+    ("POST", "/recompute-scenes", {"events": []}),
+    ("POST", "/social-caption", {"text": "Anders"})])
+def test_a_save_that_is_in_is_not_refused(client, auth_on, bearer, now,
+                                          method, path, body):
+    """However much it read, it is answered as ever. The next one waits."""
+    job_id, me = _in_review(), bearer("user_a")
+    M._READS.spend("user_a", M._READS.rate()[1] - 10)
+    codes = [client.request(method, f"/jobs/{job_id}{path}", json=body,
+                            headers=me).status_code for _ in range(2)]
+    assert codes == [200, 429]
 
 
 def test_one_share_for_all_projects_of_an_account(client, auth_on, bearer,
@@ -337,9 +352,10 @@ def test_it_counts_by_how_much_is_read(counts):
     # nothing new; what it writes counts there (test_save_limits.py).
     whole = counts(long, "words saved")
     assert whole > 2.5
-    for what in ("words refused", "lines saved", "the same lines again",
-                 "clips saved"):
+    for what in ("words refused", "lines saved", "the same lines again"):
         assert counts(long, what) == pytest.approx(whole, rel=0.2), what
+    # The timeline's is answered with the project: one look more.
+    assert counts(long, "clips saved") == pytest.approx(whole + look, rel=0.1)
 
 
 def test_a_caption_file_counts_by_its_captions(counts):
@@ -352,6 +368,13 @@ def test_a_caption_file_counts_by_its_captions(counts):
     whole = counts(job, "a file to take away")
     store.update(job, export_captions={**file, "units": file["units"][:10]})
     assert 12 < whole - counts(job, "a file to take away") < 14
+
+
+def test_commands_count_by_the_words_they_go_through(counts):
+    """None of their cuts may end inside a word: all of them are looked
+    at."""
+    job = _hour()
+    assert counts(job, "its commands") > 12 + counts(job, "clips saved")
 
 
 # ── nobody who works meets it ────────────────────────────────────────
@@ -376,9 +399,11 @@ def test_an_hour_of_hard_work_in_three_windows_is_far_below(counts):
     job = _hour()
     opened = sum(counts(job, what) * n for what, n in {
         "the project": 6, "its document": 3, "its captions": 1}.items())
-    saved = counts(job, "words saved")
-    _an_hour_of({saved: 2 * (50 + 50 + 21), counts(job, "the project"): 42}
-                if TEST_DB == "postgres" else {saved: 50 + 50 + 21})
+    words, clips = counts(job, "words saved"), counts(job, "clips saved")
+    look = counts(job, "the project")
+    # (100 saves of words and lines, 21 of the timeline, 42 looks.)
+    _an_hour_of({words: 200, clips: 42, look: 42} if TEST_DB == "postgres"
+                else {words: 100, clips: 21})
     # Opening all of them at once, with a projects page full of them.
     M._READS.clear()
     M._READS.spend("user_a", (3 * opened + 25 * 2) * 1e6, 0.0)
