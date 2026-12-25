@@ -27,6 +27,13 @@ on:
         type: choice
         options: [any, local, modal]
         default: any
+      ears:
+        description: >-
+          Who writes down what is said in these videos (server = whoever
+          does it for everybody: CLEO_EARS)
+        type: choice
+        options: [server, groq, own]
+        default: server
       caption_engine:
         description: Ask for this caption engine at render (e.g. v2; empty = server default)
         required: false
@@ -85,4 +92,5 @@ jobs:
           KEEP_JOBS: ${{ inputs.keep_jobs }}
           CAPTION_ENGINE: ${{ inputs.caption_engine }}
           EXPECT_EXECUTOR: ${{ inputs.ingest_executor }}
+          EARS: ${{ inputs.ears }}
         run: python .github/scripts/cost_test.py "$RUNS"
