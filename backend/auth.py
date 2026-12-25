@@ -70,6 +70,7 @@ import os
 import re
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -107,12 +108,14 @@ class User:
     the access decisions read the Clerk Backend API's answer instead.
     `by_link`: known by a project's own token alone (download_user), which
     may be anybody its owner gave the address of a file to: where from
-    (limits.visitor)."""
+    (limits.visitor). `at_his`: the owner himself is signed in there, too
+    (_SIGNED_IN_AT)."""
     id: str
     email: str | None = None
     is_service: bool = False
     email_verified: bool | None = None
     by_link: str | None = None
+    at_his: bool = False
 
 
 SERVICE_USER = User(id="svc:admin", is_service=True)
@@ -466,6 +469,20 @@ async def _refuse_gone(user: User) -> None:
         raise HTTPException(401, "account_deleted")
 
 
+# Where accounts were signed in: (account, limits.visitor), those not seen for
+# longest forgotten first. A player and a download link have the project's
+# token alone, the owner's as anybody else's; this tells his apart.
+_SIGNED_IN_AT: OrderedDict[tuple[str, str], None] = OrderedDict()
+
+
+def _note_where(user: User, request: Request) -> None:
+    where = (user.id, limits.visitor(request.scope) or "-")
+    _SIGNED_IN_AT[where] = None
+    _SIGNED_IN_AT.move_to_end(where)
+    while len(_SIGNED_IN_AT) > limits.MAX_KEYS:
+        _SIGNED_IN_AT.popitem(last=False)
+
+
 async def current_user(request: Request) -> User | None:
     """The caller. None only while auth is off (anonymous, as before
     accounts); otherwise a verified user or 401 auth_required (401
@@ -477,6 +494,7 @@ async def current_user(request: Request) -> User | None:
     if user is None:
         raise _auth_required()
     await _refuse_gone(user)
+    _note_where(user, request)      # (always on the event loop: no lock)
     return user
 
 
@@ -597,7 +615,9 @@ def _media_token_user(request: Request,
         raise _auth_required()
     if verify_media_token(token, key=key) is not None:
         return User(id=user_id)
-    return User(id=user_id, by_link=limits.visitor(request.scope) or "-")
+    where = limits.visitor(request.scope) or "-"
+    return User(id=user_id, by_link=where,
+                at_his=(user_id, where) in _SIGNED_IN_AT)
 
 
 # ── who asks, in front of everything ─────────────────────────────────

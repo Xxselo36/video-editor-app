@@ -172,6 +172,32 @@ def test_who_was_given_an_address_uses_up_nothing_of_the_owners(
     assert M._LINK_READS.rate()[0] == M._READS.rate()[0] / 2
 
 
+def test_the_owner_plays_and_saves_his_video_while_others_use_up_its_address(
+        client, auth_on, bearer, monkeypatch, now):
+    """His player and his downloads have the same address, and nothing else
+    to say who asks: he is known by where he is signed in."""
+    monkeypatch.setenv("CLEO_READ_MB_PER_MIN", "12")
+    job_id = _in_review()
+    home, me = {"X-Real-IP": "198.51.100.7"}, bearer("user_a")
+    token = client.get(f"/jobs/{job_id}", headers={**me, **home}
+                       ).json()["download_token"]
+
+    def opened(path, at):
+        return client.get(f"/jobs/{job_id}/{path}?t={token}", headers=at,
+                          follow_redirects=False).status_code
+    for i in range(60):
+        last = opened("watch", {"X-Real-IP": f"203.0.113.{i % 6}"})
+    assert last == 429
+    for path in ("watch", "download", "captions.srt"):
+        assert opened(path, home) != 429
+    # Somebody else's sign-in is none of the owner's, and at one address no
+    # more can be read than at any other.
+    away = {"X-Real-IP": "198.51.100.8"}
+    client.get("/jobs", headers={**bearer("user_b"), **away})
+    assert opened("watch", away) == 429
+    assert [opened("watch", home) for _ in range(20)][-1] == 429
+
+
 def test_what_is_asked_for_in_vain_counts_too(client, auth_on, bearer,
                                               counted):
     theirs = _in_review("user_b")
