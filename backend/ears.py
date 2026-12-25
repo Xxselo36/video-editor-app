@@ -11,7 +11,7 @@ passage in the editor (backend/span_transcribe.py).
 
 A Listener is that choice for one piece of work. An analysis makes one
 before it has the sound: it takes a GPU machine about ten seconds to get
-ready, so it is woken (expect) when the sound is about that far away.
+ready, so it is woken (mezz_in) when the sound is about that far away.
 Earlier would be paid for nothing.
 
 The API's setting travels with each analysis (modal_analyze.FORWARD_ENV);
@@ -27,7 +27,8 @@ import time
 from contextvars import ContextVar
 from typing import Any, Callable, Iterator
 
-from backend import costs, errors, whisper_groq
+# (backend/costs.py where it is needed: the desktop app imports this file.)
+from backend import errors, whisper_groq
 
 APP = "cleocuts-ears"
 ENGINES = ("groq", "own")
@@ -147,6 +148,7 @@ def transcribe(audio_path: str, initial_prompt: str | None = None,
     except Exception as e:
         print(f"[ears] ours failed: {errors.failure_summary(e)} — Groq "
               "steps in", flush=True)
+    from backend import costs
     costs.record_ears_failed()
     if listener.reserve is not None:
         listener.reserve()
@@ -178,6 +180,7 @@ def _ours(listener: Listener, audio_path: str, prompt: str | None,
     try:
         result = _book(_result(call, wait_s))
     except Exception:       # paid for all the same, as far as anybody knows
+        from backend import costs
         costs.record_ears(time.monotonic() - t0)
         raise
     if language:
@@ -208,6 +211,7 @@ def _result(call: Any, wait_s: float) -> dict[str, Any]:
 
 
 def _book(result: dict[str, Any]) -> dict[str, Any]:
+    from backend import costs
     paid = result.pop("paid")
     costs.record_ears(paid["s"], paid["gpu"])
     return result
