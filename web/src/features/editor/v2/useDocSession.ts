@@ -376,7 +376,7 @@ export function useDocSession(
     // lost on the reload it offers). Its rev tells.
     const res = await fetchDoc(jobId).catch(() => null);
     if (!res) return saved ? "kept" : "pending";
-    if (saved && res.rev === saver.rev) return "kept";
+    if (saved && (res.rev === saver.rev || saver.before.includes(res.rev))) return "kept";
     // the other device changed the doc too: theirs, with ours on top
     const merged = rebaseDoc(saver.known, store.getState().present, res.doc, pool);
     for (const w of res.doc.words) pool.add(w.id);

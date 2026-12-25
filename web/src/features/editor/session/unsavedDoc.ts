@@ -41,7 +41,8 @@ export { unsavedDocKey };
 export type DocCopy = {
   /** The server rev the changes were made on. */
   base: number;
-  /** Revs of this device's requests whose answer never came: the server may be at one of them. */
+  /** Other revs of this device the server may be at: of requests whose
+   *  answer never came, and what it had before `base` (docSave.ts). */
   known: number[];
   /** Words changed or added since `base`, as this device has them. */
   upsert: DocWord[];
@@ -134,6 +135,8 @@ export type DocSaverView = {
   local: EditDoc;
   /** Requests sent whose answer never came (they may have been stored). */
   unacked: readonly PatchBody[];
+  /** Revs the server had before `known.rev` (it may name one of them again). */
+  before?: readonly number[];
 };
 
 /** The copy of what the server may not have; null when it has everything. */
@@ -143,7 +146,7 @@ export function docCopyOf(s: DocSaverView, now = Date.now()): DocCopy | null {
   const gone = new Set(del);
   let style = !same(s.local.style, s.known.style);
   let format = !same(s.local.format, s.known.format);
-  const known: number[] = [];
+  const known: number[] = [...(s.before ?? [])];
   if (s.unacked.length) {
     // A request still out may have been stored: what it touched goes as
     // this device has it now (an undo since included).
