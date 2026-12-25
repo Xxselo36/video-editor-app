@@ -77,21 +77,25 @@ async function send(path: string, { unloading, ...rest }: ApiInit): Promise<Resp
   return r;
 }
 
-/** How long a read waits for its turn at most, in all. */
+/** How long a request waits for its turn at most, in all. */
 export const TURN_MAX_MS = 60_000;
 
+/** What is the same a little later. */
+const CAN_WAIT = ["GET", "DELETE"];
+
 /**
- * A request to our server. A read that came too soon (429: more was asked
- * than goes at a time; Retry-After says when it goes again) waits for its
- * turn and is asked again, so whoever loads or polls something needn't know
- * of it. What is saved or started is its sender's to send again: there may
- * be something newer by then.
+ * A request to our server. One that came too soon (429: more was asked than
+ * goes at a time; Retry-After says when it goes again) and only reads or
+ * deletes waits for its turn and is sent again, so whoever loads or polls
+ * something, or deletes many projects, needn't know of it. What is saved or
+ * started is its sender's to send again: there may be something newer by
+ * then.
  */
 export async function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
   const end = Date.now() + TURN_MAX_MS;
   for (;;) {
     const r = await send(path, init);
-    if (r.status !== 429 || (init.method ?? "GET") !== "GET") return r;
+    if (r.status !== 429 || !CAN_WAIT.includes(init.method ?? "GET")) return r;
     const wait = Number(r.headers.get("Retry-After")) * 1000;
     if (!(wait > 0) || Date.now() + wait > end) return r;
     await passed(wait, init.signal);

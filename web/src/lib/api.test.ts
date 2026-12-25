@@ -119,9 +119,17 @@ describe("a request that came too soon (429, Retry-After)", () => {
     expect(asked).toEqual([0]);
   });
 
+  it("so does what deletes something", async () => {
+    const asked = server(3);
+    const got = apiFetch("/jobs/j1", { method: "DELETE" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect((await got).status).toBe(200);
+    expect(asked).toEqual([0, 3]);
+  });
+
   it("what is saved or started is its sender's to send again", async () => {
     const asked = server(2);
-    for (const method of ["POST", "PATCH", "DELETE"]) expect((await apiFetch("/jobs/j1", { method })).status).toBe(429);
+    for (const method of ["POST", "PATCH", "PUT"]) expect((await apiFetch("/jobs/j1", { method })).status).toBe(429);
     expect(asked).toEqual([0, 0, 0]);
   });
 });
