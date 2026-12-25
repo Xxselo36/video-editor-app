@@ -238,3 +238,46 @@ def test_a_preview_cut_from_it(tmp_path):
         assert len(own) >= round((b - a) * 30) - 1
         begins += b - a
     assert packets(out) == packets(full)
+
+
+def test_a_fast_upload_from_the_analysis_to_the_way_out(client, tmp_path, monkeypatch):
+    """The real analysis and the real preview build: the project says both
+    rates and has a proxy to play; three saved cuts encode nothing; a tab
+    that knows no proxy_fps asks for the preview and gets the saved cut."""
+    from types import SimpleNamespace
+
+    import backend.main as M
+    from backend.jobs import store
+    monkeypatch.setattr(pipeline, "analyze_video", lambda video_path, **kw: SimpleNamespace(
+        segments=[(0.0, 2.0)], subtitles=[], duration=2.0, language="en",
+        scene_events=[]))
+    built = []
+    real = pipeline._ffmpeg_cuts_preview
+    monkeypatch.setattr(pipeline, "_ffmpeg_cuts_preview",
+                        lambda *a, **kw: (built.append(a[1]), real(*a, **kw))[1])
+    job_id = store.create(str(clip(tmp_path / "v.mp4", "60", 122)), {}).id
+    M._run_analyze_inner(job_id)
+    j = client.get(f"/jobs/{job_id}").json()
+    assert (j["fps"], j["proxy_fps"], j["has_proxy"], j["preview_version"]) == (
+        60.0, 30.0, True, 0)
+    job = store.get(job_id)
+    here = {k: tmp_path / f"{k}.mp4" for k in ("mezz", "proxy", "preview")}
+    for name, key in (("mezz", job.mezz_key), ("proxy", job.proxy_key)):
+        media.get_file(key, here[name], store=media.store_of(job))
+    assert_every_nth(here["proxy"], here["mezz"], 2)
+    rev = j["edit_rev"]
+    for last in (50, 60, 71):
+        r = client.post(f"/jobs/{job_id}/edit-segments", json={
+            "segments": [{"start": 21 / 60, "end": last / 60}], "base_rev": rev,
+            "rev": rev + 1})
+        assert (r.status_code, r.json()["proxy_fps"]) == (200, 30.0), r.text
+        rev += 1
+    assert M._settle_preview_builds(10) and built == []
+    assert client.post(f"/jobs/{job_id}/preview").json()["preview_status"] == "building"
+    assert M._settle_preview_builds(60) and len(built) == 1
+    job = store.get(job_id)
+    media.get_file(job.preview_key, here["preview"], store=media.store_of(job))
+    shown = frames_of(here["preview"])
+    assert [i for _, i in shown] == list(range(22, 71, 2))
+    assert [t for t, _ in shown] == pytest.approx(
+        [(i - 21) / 60 for i in range(22, 71, 2)], abs=1e-4)
