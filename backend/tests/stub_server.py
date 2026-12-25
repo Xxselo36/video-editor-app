@@ -77,8 +77,8 @@ Test API (only this script registers it; never part of the backend):
                        analysed with CLEO_PROXY_VIDEO=1 — preview_version
                        0 until GET /preview-video or POST /jobs/{id}/preview
                        builds it),
-              proxy: "off"   has_proxy false, proxy-video 404 (today's
-                             production default: CLEO_PROXY_VIDEO unset)
+              proxy: "off"   has_proxy false, proxy-video 404 (as with
+                             CLEO_PROXY_VIDEO=0)
                      "on"    has_proxy true, proxy-video plays
                      "probe" has_proxy not reported (older backend),
                              proxy-video plays
@@ -1187,9 +1187,8 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
                      or wide_source)
         clip = per_file.pop("clip", None) or ("speech" if speech_ready(120) else "grid")
         orientation = "landscape" if landscape else "portrait"
-        # As the analysis does with CLEO_PROXY_VIDEO=1 (production from
-        # round 3): no first preview for a job whose editor plays the
-        # proxy (pipeline.first_preview_wanted) — built on demand when a
+        # As the analysis does: no first preview for a job whose editor
+        # plays the proxy (pipeline.first_preview_wanted) — built on demand when a
         # player falls back. Made as before for the proxy modes of a
         # backend without proxy playback (off, probe, probe-none), or
         # when the file's config says first_preview: true.

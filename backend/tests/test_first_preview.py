@@ -1,14 +1,13 @@
-"""No first preview at analysis while the editor plays the proxy
-(CLEO_PROXY_VIDEO=1, round 3): the analysis encodes no preview/v1 — the
-editor follows the edit list on the proxy itself, and nothing else reads
-the preview (poster and filmstrip come from the proxy; renders, bonus
+"""No first preview at analysis: it encodes no preview/v1 — the editor
+and the project page play the proxy and follow the edit list on it
+themselves, and nothing else reads the preview (poster and filmstrip come from the proxy; renders, bonus
 clips and the speculative render from the mezz). A player that falls
 back to the preview (the proxy didn't play on that device) gets its
 first preview built on demand: GET /jobs/{id}/preview-video waits for
 that build and serves it, so the fallback never ends on a dead player.
 
-Without CLEO_PROXY_VIDEO, or when the proxy encode failed, the analysis
-makes the first preview exactly as before."""
+With CLEO_PROXY_VIDEO=0, or when the proxy encode failed, the analysis
+makes the first preview."""
 from __future__ import annotations
 
 import asyncio
@@ -52,7 +51,7 @@ def _store(res: dict, job_id: str = "0123456789ab") -> tuple[dict, list[str]]:
 # ── the analysis ─────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("flag,made", [("1", False), ("", True), ("0", True)])
+@pytest.mark.parametrize("flag,made", [("1", False), ("", False), ("0", True)])
 def test_proxy_playback_analysis_encodes_no_first_preview(
         tmp_path, monkeypatch, fake_transcription, cut_previews, flag, made):  # noqa: F811
     monkeypatch.setenv("CLEO_PROXY_VIDEO", flag)
@@ -114,15 +113,13 @@ def test_a_stale_preview_of_a_rerun_is_never_stored(tmp_path, monkeypatch,
     assert res["preview_path"] is None and not (job / "preview.mp4").exists()
 
 
-def test_first_preview_wanted_needs_the_flag_and_the_proxy(tmp_path, monkeypatch):
+def test_first_preview_wanted_without_the_proxy_or_switched_off(tmp_path, monkeypatch):
     proxy = tmp_path / pipeline.PROXY_NAME
     monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
-    assert pipeline.first_preview_wanted(str(proxy)) is True
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", " 1 ")
     assert pipeline.first_preview_wanted(str(proxy)) is True      # no proxy
     proxy.write_bytes(b"p")
     assert pipeline.first_preview_wanted(str(proxy)) is False
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "true")                 # only "1"
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", " 0 ")
     assert pipeline.first_preview_wanted(str(proxy)) is True
 
 
@@ -229,14 +226,15 @@ def first_builds(monkeypatch):
     return state
 
 
-def _proxy_job_without_preview(monkeypatch):
-    """A job analysed with CLEO_PROXY_VIDEO=1: proxy, no preview."""
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+def _proxy_job_without_preview(monkeypatch, fps=30.0, proxy_fps=None):
+    """A job as analysed with proxy playback: proxy, no preview."""
+    monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
     job = store.create(None, {})
     p = media.job_prefix(job.id)
     store.update(job.id, status="awaiting_review", media_store=media.backend(),
                  mezz_key=p + "mezz.mp4", proxy_key=p + "proxy.mp4",
-                 segments=[(0.5, 4.0), (5.0, 9.0)], duration=10.0)
+                 segments=[(0.5, 4.0), (5.0, 9.0)], duration=10.0,
+                 mezz_fps=fps, proxy_fps=proxy_fps)
     got = store.get(job.id)
     assert got._has_proxy() and got.preview_version == 0 and not got.preview_key
     return got
@@ -359,12 +357,12 @@ def test_the_wait_has_a_limit(client, monkeypatch, first_builds):
     job = _proxy_job_without_preview(monkeypatch)
     gate = first_builds["gate"] = threading.Event()
     t0 = time.monotonic()
+    r = _get(client, job.id, v=0)
+    assert r.status_code == 409 and time.monotonic() - t0 < 5
     # … and says so: it is on its way, look again in a moment
     assert (r.json()["code"], r.json()["preview_status"], r.json()["preview_version"]) == (
         "preview_not_ready", "building", 0)
     assert r.headers["retry-after"] == "10"
-    r = _get(client, job.id, v=0)
-    assert r.status_code == 409 and time.monotonic() - t0 < 5
     gate.set()
     end = time.monotonic() + 10
     while store.get(job.id).preview_version != 1 and time.monotonic() < end:
@@ -379,11 +377,11 @@ def test_a_failed_first_build_answers_at_once(client, monkeypatch, first_builds)
     job = _proxy_job_without_preview(monkeypatch)
     first_builds["fail"] = True
     t0 = time.monotonic()
+    r = _get(client, job.id, v=0)
+    assert r.status_code == 409 and time.monotonic() - t0 < 5
     assert (r.json()["code"], r.json()["preview_status"], r.json()["preview_error"]) == (
         "preview_not_ready", "failed", "encode_failed")
     assert "retry-after" not in r.headers
-    r = _get(client, job.id, v=0)
-    assert r.status_code == 409 and time.monotonic() - t0 < 5
     j = client.get(f"/jobs/{job.id}").json()
     assert (j["preview_status"], j["preview_error"]) == ("failed", "encode_failed")
     # no build loop: asked again, nothing is built until a Retry
@@ -515,11 +513,11 @@ def test_a_legacy_preview_keeps_the_segments_it_was_built_from(client, monkeypat
 
 def test_switching_proxy_playback_off_again_builds_the_first_preview(
         client, monkeypatch, first_builds):
-    """CLEO_PROXY_VIDEO switched off again (a rollback): a job analysed
+    """CLEO_PROXY_VIDEO=0 (a rollback): a job analysed
     without a first preview opens in preview mode — its first request
     gets the preview built — and its saves rebuild as they always did."""
     job = _proxy_job_without_preview(monkeypatch)
-    monkeypatch.delenv("CLEO_PROXY_VIDEO")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "0")
     j = client.get(f"/jobs/{job.id}").json()
     assert (j["has_proxy"], j["preview_version"], j["preview_status"]) == (False, 0, "stale")
     assert _is(_get(client, job.id, v=0), 1)
@@ -533,3 +531,51 @@ def test_switching_proxy_playback_off_again_builds_the_first_preview(
     got = store.get(job.id)
     assert (got.preview_version, got.preview_segments) == (2, [[1.0, 3.0]])
     assert _is(_get(client, job.id, v=2), 2)
+
+
+# ── what a visit costs this server ───────────────────────────────────
+
+
+def _visit(client, job_id: str) -> dict:
+    """An editor that opens the project, saves three cuts, and the project
+    page after it (its poll): the job as it reads then."""
+    client.get(f"/jobs/{job_id}")
+    rev = store.get(job_id).edit_rev
+    for end in (3.0, 3.5, 3.8):
+        r = client.post(f"/jobs/{job_id}/edit-segments", json={
+            "segments": [{"start": 1.0, "end": end}], "base_rev": rev, "rev": rev + 1})
+        assert r.status_code == 200, r.text
+        rev += 1
+        assert M._settle_preview_builds(10)
+    return client.get(f"/jobs/{job_id}").json()
+
+
+@pytest.mark.parametrize("fps,proxy_fps,encodes", [
+    (30.0, 30.0, 0),       # up to 30 fps
+    (30.0, None, 0),       # … also from before proxy_fps
+    (60.0, 30.0, 0),       # faster: its proxy has every second frame
+    (59.9401, 29.97, 0),
+    (60.0, None, 3),       # from before: a 60 fps proxy no player joins well
+    (None, None, 3),       # its rate was never measured
+])
+def test_what_a_visit_costs(client, monkeypatch, first_builds, fps, proxy_fps, encodes):
+    job = _proxy_job_without_preview(monkeypatch, fps, proxy_fps)
+    j = _visit(client, job.id)
+    assert len(first_builds["calls"]) == encodes
+    assert (j["has_proxy"], j["fps"], j.get("proxy_fps")) == (True, fps, proxy_fps)
+    assert ("proxy_fps" in j) is (proxy_fps is not None)
+
+
+def test_a_tab_that_knows_no_proxy_fps_asks_for_the_preview(client, monkeypatch,
+                                                            first_builds):
+    """A website from before plays no 60 fps project's proxy: it finds the
+    preview "stale" and asks (POST /jobs/{id}/preview), as a phone does
+    where the proxy won't play. One encode for it, not one a save."""
+    job = _proxy_job_without_preview(monkeypatch, 60.0, 30.0)
+    j = _visit(client, job.id)
+    assert (j["preview_status"], first_builds["calls"]) == ("stale", [])
+    assert client.post(f"/jobs/{job.id}/preview").json()["preview_status"] == "building"
+    assert M._settle_preview_builds(10)
+    j = client.get(f"/jobs/{job.id}").json()
+    assert (j["preview_status"], j["preview_segments"]) == ("ready", [[1.0, 3.8]])
+    assert first_builds["calls"] == [[(1.0, 3.8)]]

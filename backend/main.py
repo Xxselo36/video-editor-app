@@ -1140,7 +1140,7 @@ async def lifespan(app_: FastAPI):
           + f"; R2 {'configured' if storage.r2_available() else 'NOT configured'}"
           + f"; uploads {_upload_mode()}"
           + f"; render {os.environ.get('CLEO_MODAL_RENDER_FN') or 'render_burn_concat'}"
-          + f"; proxy-video {'on' if _proxy_video_enabled() else 'off'}"
+          + f"; proxy-video {'on' if media.proxy_playback() else 'off'}"
           + f"; orphan sweep {'on' if _orphan_sweep_enabled() else 'off'}"
           + f"; tmp {_TMP_ROOT}", flush=True)
     global _LEADER
@@ -8226,19 +8226,14 @@ def _media(job: Job, key: str, media_type: str, not_ready: str,
         raise HTTPException(409, not_ready, headers=miss_headers)
 
 
-def _proxy_video_enabled() -> bool:
-    return os.environ.get("CLEO_PROXY_VIDEO", "").strip() == "1"
-
-
 @app.get("/jobs/{job_id}/proxy-video")
 def proxy_video(job_id: str, user: User | None = Depends(media_user)):
-    """The editor proxy: the whole normalized source at ≤ 720p (seconds =
-    source seconds), which the editor plays and cuts client-side. 404
-    proxy_not_ready without one (the editor then plays preview-video),
-    and always unless CLEO_PROXY_VIDEO=1 (opt-in: client-side playback
-    from the proxy isn't switched on by the merge)."""
+    """The proxy: the whole normalized source at ≤ 720p and ≤ 30 fps
+    (seconds = source seconds), which the editor and the project page play
+    and cut client-side. 404 proxy_not_ready without one (they then play
+    preview-video), and always while CLEO_PROXY_VIDEO=0."""
     job = get_owned_job(job_id, user, TRANSCRIPT)
-    if not _proxy_video_enabled():
+    if not media.proxy_playback():
         raise HTTPException(404, "proxy_not_ready")
     if job.proxy_key:
         return _media(job, job.proxy_key, "video/mp4", "proxy_not_ready",
@@ -8284,13 +8279,13 @@ async def preview_video(job_id: str, v: str | None = None,
             and _version_of(v) in (None, int(job.preview_version or 0))):
         job = await _await_first_preview(job)
     return await run_in_threadpool(_preview_response, job, v)
-# Not there by then, others are built first: ask again after this long.
-_PREVIEW_RETRY_S = 10
 
 
 # How long GET /preview-video waits for a job's first preview, and how
 # often it looks.
 _FIRST_PREVIEW_POLL_S = 0.2
+# Not there by then, others are built first: ask again after this long.
+_PREVIEW_RETRY_S = 10
 
 
 def _first_preview_wait_s() -> float:
@@ -8640,12 +8635,13 @@ _BUILDING: dict[str, Any] = {"preview_status": "building",
 
 def _preview_needed(job: Job) -> bool:
     """Does anything need the job's cut preview rebuilt after a timeline
-    save? Not when the editor plays the proxy (CLEO_PROXY_VIDEO=1 and the
-    job has one: has_proxy) — it follows the edit list itself, and no
-    export, share or download reads preview.mp4; GET /preview-video
-    builds it then, on the first request for it (a player fallen back to
-    preview mode)."""
-    return not job._has_proxy()
+    save? Not when the editor plays the proxy (Job.plays_proxy) — it
+    follows the edit list itself, and no export, share or download reads
+    preview.mp4; GET /preview-video or POST /jobs/{id}/preview builds it
+    then, on the first request for it (a player fallen back to preview
+    mode, a tab with a website from before that plays no fast video's
+    proxy)."""
+    return not job.plays_proxy()
 
 
 def _preview_fields(job: Job) -> dict[str, Any]:

@@ -136,7 +136,7 @@ def test_single_mode_refuses_init_parts_and_sign(client, r2, monkeypatch):
         "size": 1000, "filename": "a.mp4"}).status_code == 200
 
 
-def test_proxy_video_is_opt_in(client, monkeypatch, tmp_path):
+def test_proxy_video_can_be_switched_off(client, monkeypatch, tmp_path):
     d = tmp_path / "legacy"
     d.mkdir()
     (d / "normalized.mp4").write_bytes(b"N" * 10)
@@ -144,11 +144,11 @@ def test_proxy_video_is_opt_in(client, monkeypatch, tmp_path):
     job = store.create(None, {})
     store.update(job.id, status="awaiting_review",
                  normalized_path=str(d / "normalized.mp4"))
-    monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "0")
     r = client.get(f"/jobs/{job.id}/proxy-video")
     assert (r.status_code, r.json()) == (404, {"detail": "proxy_not_ready", "code": "proxy_not_ready", "params": {}})
     assert client.get(f"/jobs/{job.id}").json()["has_proxy"] is False
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.delenv("CLEO_PROXY_VIDEO")
     assert client.get(f"/jobs/{job.id}/proxy-video").status_code == 200
     assert client.get(f"/jobs/{job.id}").json()["has_proxy"] is True
 
