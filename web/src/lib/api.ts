@@ -64,8 +64,7 @@ export async function serverFetch(path: string, init: RequestInit = {}): Promise
   return r;
 }
 
-export async function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
-  const { unloading, ...rest } = init;
+async function send(path: string, { unloading, ...rest }: ApiInit): Promise<Response> {
   if (!AUTH_ENABLED) return serverFetch(path, rest);
   // Unload saves use the cached token: an await here would let the page
   // die before the request is even sent.
@@ -75,6 +74,40 @@ export async function apiFetch(path: string, init: ApiInit = {}): Promise<Respon
   const r = await serverFetch(path, { ...rest, headers });
   if (r.status === 401) void unauthorized(r.clone());
   return r;
+}
+
+/** How long a read waits for its turn at most, in all. */
+export const TURN_MAX_MS = 60_000;
+
+/**
+ * A request to our server. A read that came too soon (429: more was asked
+ * than goes at a time; Retry-After says when it goes again) waits for its
+ * turn and is asked again, so whoever loads or polls something needn't know
+ * of it. What is saved or started is its sender's to send again: there may
+ * be something newer by then.
+ */
+export async function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
+  const end = Date.now() + TURN_MAX_MS;
+  for (;;) {
+    const r = await send(path, init);
+    if (r.status !== 429 || (init.method ?? "GET") !== "GET") return r;
+    const wait = Number(r.headers.get("Retry-After")) * 1000;
+    if (!(wait > 0) || Date.now() + wait > end) return r;
+    await passed(wait, init.signal);
+  }
+}
+
+/** `ms` later, or as soon as `signal` aborts. */
+function passed(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done);
+  });
 }
 
 /** Headers for the XHR uploads (they need progress events, so no fetch). */
