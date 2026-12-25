@@ -221,17 +221,7 @@ def measure(rec: dict, words: list[dict]) -> dict[str, Any]:
     heard = [t for w in words if not any(inside(w, c, 0.15) for c in cmds)
              for t in tokens(w["word"]) if t not in FILL]
     wrong = edits(truth, heard)
-    begin: list[float] = []
-    end: list[float] = []
-    for s in speech:
-        mine = [w for w in words if inside(w, s, 0.12)]
-        want = tokens(s["text"])
-        if not mine or not want:
-            continue
-        if norm(mine[0]["word"]) == want[0]:
-            begin.append(mine[0]["start"] - s["start"])
-        if norm(mine[-1]["word"]) == want[-1]:
-            end.append(mine[-1]["end"] - s["end"])
+    begin, end = edges(said, words)
     quiet = 0
     for a, b in zip(said, said[1:]):
         if b["start"] - a["end"] >= 0.7:
@@ -247,6 +237,35 @@ def measure(rec: dict, words: list[dict]) -> dict[str, Any]:
     ps = [w["probability"] for w in words if w.get("probability") is not None]
     out["p"] = round(statistics.mean(ps), 3) if ps else None
     return out
+
+
+def edges(said: list[dict], words: list[dict]) -> tuple[list[float], list[float]]:
+    """How far the begin of each sentence's first word and the end of its
+    last one are from the truth. Which word is which: by the text."""
+    truth = [(norm_cmd(t), i) for i, s in enumerate(said)
+             for t in tokens(s["text"])]
+    heard = [(norm_cmd(t), w) for w in words for t in tokens(w["word"])]
+    at: dict[int, dict] = {}
+    for m in SequenceMatcher(a=[t for t, _ in truth], b=[t for t, _ in heard],
+                             autojunk=False).get_matching_blocks():
+        for k in range(m.size):
+            at[m.a + k] = heard[m.b + k][1]
+    begin, end, first = [], [], 0
+    for i, s in enumerate(said):
+        n = sum(1 for _t, j in truth if j == i)
+        a, z = at.get(first), at.get(first + n - 1)
+        first += n
+        for w, key, out in ((a, "start", begin), (z, "end", end)):
+            if n and w is not None and abs(w[key] - s[key]) < 1.5:
+                out.append(w[key] - s[key])
+    return begin, end
+
+
+def norm_cmd(t: str) -> str:
+    """A command's words as they are mostly written down."""
+    return {"clio": "cleo", "kleo": "cleo", "klio": "cleo", "kat": "cut",
+            "cat": "cut", "katt": "cut", "stopp": "stop", "goh": "go",
+            "kiep": "keep"}.get(t, t)
 
 
 def spread(errors: list[float]) -> str:
@@ -300,13 +319,17 @@ def flat(segments: list[dict]) -> list[dict]:
     return [w for s in segments for w in s.get("words") or []]
 
 
-def groq(rec: dict) -> tuple[list[dict], str, float]:
+def groq(rec: dict, language: str | None = None
+         ) -> tuple[list[dict], str, float]:
+    """One request, as backend/whisper_groq.py makes it: the language found
+    by itself, or English (the second pass of an analysis)."""
     from backend import whisper_groq
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         f.write(wav_bytes(rec["audio"]))
     t = time.monotonic()
     try:
-        r = whisper_groq._transcribe_single(f.name, PROMPT, None)
+        r = whisper_groq._transcribe_single(
+            f.name, PROMPT if language is None else f"{WAKE} {DIS_EN}", language)
     finally:
         os.unlink(f.name)
     return flat(r["segments"]), r["language"], time.monotonic() - t
@@ -326,16 +349,30 @@ class Own:
     def __call__(self, audio: np.ndarray, mode: str,
                  language: str | None = None) -> tuple[list[dict], str, float]:
         t = time.monotonic()
+        kind, *more = mode.split("+")
         common = dict(language=language, word_timestamps=True, beam_size=5,
                       no_speech_threshold=0.98, initial_prompt=PROMPT)
-        if mode.startswith("batch"):
+        if "wake" in more:          # the commands in front of every window
+            common["hotwords"] = PROMPT
+        if "hot" in more:
+            common["hotwords"] = f"{DIS_EN} {DIS_DE}"
+        if "multi" in more:         # the language of every window
+            common["multilingual"] = True
+        if kind.startswith("batch"):
+            if "ts" in more:        # with the model's own times of sentences
+                common["without_timestamps"] = False
+            if "short" in more:
+                common["chunk_length"] = 15
+            pad = 200 if "pad2" in more else 400
+            gap = 1000 if "gap10" in more else 500 if "gap5" in more else 160
             segs, info = self.batched.transcribe(
-                audio, batch_size=int(mode[5:] or 8), **common)
+                audio, batch_size=int(kind[5:] or 8),
+                vad_parameters=dict(min_silence_duration_ms=gap,
+                                    speech_pad_ms=pad), **common)
         else:
             segs, info = self.model.transcribe(
                 audio, condition_on_previous_text=False,
-                hotwords=f"{DIS_EN} {DIS_DE}" if "hot" in mode else None,
-                vad_filter="vad" in mode, **common)
+                vad_filter="vad" in more, **common)
         words = [{"word": w.word, "start": float(w.start), "end": float(w.end),
                   "probability": float(w.probability)}
                  for s in segs for w in s.words or []]

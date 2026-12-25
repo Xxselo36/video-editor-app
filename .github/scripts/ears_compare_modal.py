@@ -23,6 +23,10 @@ VOICES = ("de/de_DE/thorsten/medium/de_DE-thorsten-medium",
 RECORDINGS = (("de-people", 5.0), ("en-people", 5.0), ("de-commands", 5.0),
               ("en-commands", 5.0), ("de-noise", 3.0), ("tr-people", 3.0),
               ("es-people", 3.0))
+# Which ways to run our own, and which recordings Groq hears (its requests
+# of a day are few): "one", "two" (the English pass, too) or "no".
+MODES = "seq,seq+wake,batch8,batch8+ts,batch8+gap5,batch8+ts+gap5+pad2"
+GROQ = "one"
 
 app = modal.App("cleocuts-ears-compare")
 
@@ -73,85 +77,64 @@ listener = _code(
 @app.function(image=maker, cpu=4.0, memory=4096, timeout=900,
               max_containers=7,
               secrets=[modal.Secret.from_name("cleocuts-ai")])
-def record(name: str, minutes: float) -> dict:
+def record(name: str, minutes: float, groq: str) -> dict:
     """The recording, and what Groq hears in it."""
-    import os
     import sys
     from pathlib import Path
     sys.path[:0] = [SCRIPTS, "/app"]
-    os.environ["CLEO_GROQ_DEBUG"] = "1"     # does a word have a probability?
     import ears_compare as ears
     rec = ears.recording(Path("/data"), name, minutes)
-    try:
-        rec["groq"], lang, took = ears.groq(rec)
-        print(ears.line("groq", rec, ears.measure(rec, rec["groq"]), lang, took),
-              flush=True)
-    except Exception as e:      # (its text may name the account)
-        rec["groq"] = None
-        print(f"{name}: groq failed ({type(e).__name__})", flush=True)
+    rec["heard"] = {}
+    for language in {"no": (), "one": (None,), "two": (None, "en")}[groq]:
+        if language == rec["lang"]:
+            continue
+        try:
+            words, lang, took = ears.groq(rec, language)
+            rec["heard"][f"groq {language or 'auto'}"] = words
+            print(ears.line(f"groq {language or 'auto'}", rec,
+                            ears.measure(rec, words), lang, took), flush=True)
+        except Exception as e:      # (its text may name the account)
+            print(f"{name}: groq failed ({type(e).__name__})", flush=True)
     # (it goes by way of the machine that runs this, which has no numpy)
     rec["audio"] = ears.wav_bytes(rec["audio"])
     return rec
 
 
-def _listen(recs: list[dict], modes: list[str], sent: float, gpu: str,
-            together: int = 0) -> None:
+@app.function(image=listener, gpu="A10", cpu=4.0, memory=16384, timeout=1500)
+def listen(recs: list[dict], modes: list[str], sent: float) -> dict:
+    """Every recording in every way: {recording: {way: words}}."""
     import sys
     import time
-    from concurrent.futures import ThreadPoolExecutor
     start = time.time() - sent
     sys.path[:0] = [SCRIPTS, "/app"]
     import ears_compare as ears
     recs = [{**r, "audio": ears._wav(r["audio"])} for r in recs]
-    own = ears.Own("/model", "cuda", "float16" if gpu != "T4" else "int8_float16",
-                   workers=max(1, together))
-    print(f"{gpu}: container after {start:.1f} s, model after "
-          f"{own.load_s:.1f} s more", flush=True)
+    own = ears.Own("/model", "cuda", "float16")
+    print(f"container after {start:.1f} s, model after {own.load_s:.1f} s more",
+          flush=True)
     own(recs[0]["audio"][:16_000 * 20], "seq")      # (the first one is slower)
+    out: dict = {r["name"]: {} for r in recs}
     for mode in modes:
         for rec in recs:
             words, lang, took = own(rec["audio"], mode)
-            print(ears.line(f"{gpu} {mode}", rec, ears.measure(rec, words),
-                            lang, took), flush=True)
-            if rec["groq"]:
-                print("     beside groq:", ears.beside(rec["groq"], words),
-                      flush=True)
-    if together:
-        mode, n = modes[-1], 2 * together
-        for at_once in (1, together):
-            t = time.monotonic()
-            with ThreadPoolExecutor(at_once) as pool:
-                list(pool.map(lambda i: own(recs[i % len(recs)]["audio"], mode),
-                              range(n)))
-            took = time.monotonic() - t
-            minutes = sum(recs[i % len(recs)]["minutes"] for i in range(n))
-            print(f"{gpu} {mode}: {n} recordings, {at_once} at a time: "
-                  f"{minutes * 60 / took:.0f}x", flush=True)
-
-
-@app.function(image=listener, gpu="A10", cpu=4.0, memory=16384, timeout=1500)
-def listen_a10(recs: list[dict], modes: list[str], sent: float) -> None:
-    _listen(recs, modes, sent, "A10", together=2)
-
-
-@app.function(image=listener, gpu="L4", cpu=4.0, memory=16384, timeout=1500)
-def listen_l4(recs: list[dict], modes: list[str], sent: float) -> None:
-    _listen(recs, modes, sent, "L4")
-
-
-@app.function(image=listener, gpu="T4", cpu=4.0, memory=16384, timeout=1500)
-def listen_t4(recs: list[dict], modes: list[str], sent: float) -> None:
-    _listen(recs, modes, sent, "T4")
+            out[rec["name"]][mode] = words
+            print(ears.line(mode, rec, ears.measure(rec, words), lang, took),
+                  flush=True)
+    return out
 
 
 @app.local_entrypoint()
-def main() -> None:
+def main(modes: str = MODES, groq: str = GROQ, only: str = "") -> None:
+    import json
     import time
-    recs = list(record.starmap(RECORDINGS))
-    few = [r for r in recs if r["name"] in ("de-people", "en-commands")]
-    now = time.time()
-    jobs = [listen_a10.spawn(recs, ["seq", "seqhot", "batch16", "batch8"], now),
-            listen_l4.spawn(few, ["seqhot", "batch8"], now),
-            listen_t4.spawn(few, ["batch8"], now)]
+    names = [r for r in RECORDINGS if not only or r[0] in only.split(",")]
+    recs = list(record.starmap([(n, m, groq) for n, m in names]))
+    ways = modes.split(",")
+    parts = [ways[i::2] for i in range(2) if ways[i::2]]
+    jobs = [listen.spawn(recs, part, time.time()) for part in parts]
     for job in jobs:
-        job.get()
+        for name, heard in job.get().items():
+            next(r for r in recs if r["name"] == name)["heard"].update(heard)
+    # Made-up recordings and what was heard in them, to look at closely.
+    with open("ears.json", "w") as f:
+        json.dump([{k: v for k, v in r.items() if k != "audio"} for r in recs], f)

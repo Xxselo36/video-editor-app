@@ -47,9 +47,15 @@ jobs:
           REPEAT: ${{ inputs.repeat }}
           MAX_USD: ${{ inputs.max_usd }}
         run: |
-          if [ "$STEPS" = ears ]; then
-            modal run .github/scripts/ears_compare_modal.py
+          if [[ "$STEPS" == ears* ]]; then
+            modal run .github/scripts/ears_compare_modal.py ${STEPS#ears}
           else
             modal run .github/scripts/llm_compare_modal.py \
               --steps "$STEPS" --repeat "$REPEAT" --max-usd "$MAX_USD"
           fi
+      - uses: actions/upload-artifact@v4
+        if: startsWith(inputs.steps, 'ears')
+        with:
+          name: ears
+          path: ears.json
+          retention-days: 14
