@@ -6567,7 +6567,9 @@ _READS = limits.Buckets(_read_rate(1, 1 / 4))
 # People pass the address of a finished video on (auth.download_tokens), and
 # whoever opens it must keep neither its owner waiting nor anybody else who
 # has it. So what is opened this way has stores of its own: one for each
-# address it is opened from, and one for all of an owner's.
+# address it is opened from, and one for all of an owner's. (The owner's own
+# player and downloads have the same address: from where he is signed in they
+# go on when the others have used up that one.)
 _LINK_READS_FROM = limits.Buckets(_read_rate(1 / 4, 1 / 4))
 _LINK_READS = limits.Buckets(_read_rate(1 / 2, 1 / 2))
 # What a request counts besides, whatever it finds.
@@ -6584,8 +6586,8 @@ def _whose_reads(user: User | None, job_id: str
     if user is not None and user.is_service:
         return []
     if user is not None and user.by_link:
-        return [(_LINK_READS_FROM, f"{user.id} {user.by_link}"),
-                (_LINK_READS, user.id)]
+        here = (_LINK_READS_FROM, f"{user.id} {user.by_link}")
+        return [here] if user.at_his else [here, (_LINK_READS, user.id)]
     return [(_READS, _uid(user) or f"job:{job_id}")]
 
 

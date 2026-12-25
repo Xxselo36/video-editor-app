@@ -430,6 +430,7 @@ def clean_state(monkeypatch):
     shutil.rmtree(M._TMP_ROOT / "proxy-cache", ignore_errors=True)
     auth._jwks = None
     auth._media_key = None
+    auth._SIGNED_IN_AT.clear()
     auth._session.cache_clear()
     accounts._TEST_PLANS.clear()
     billing._price_cache.clear()

@@ -174,6 +174,10 @@ FREE_PATHS = frozenset({"/health", "/ready", "/status", "/billing/webhook"})
 # counts once more for every so many bytes that arrive, up to 1 MB of them.
 BODY_BYTES = 64 * 1024
 _MOST_BODY = 1024 * 1024
+# A query is taken apart in Python on the event loop, up to 1 ms for every
+# kilobyte. The longest our own pages send has less than one (the ids of GET
+# /jobs/status).
+MAX_QUERY = 4096
 
 
 class RequestCeiling:
@@ -181,7 +185,8 @@ class RequestCeiling:
     (`requests`: Buckets keyed by visitor()), whatever they ask for and
     before anything is done for them. Over it: 429 too_many_requests with
     Retry-After, no body read. `operator(scope)`: the request carries the
-    right admin token, and isn't counted.
+    right admin token, and isn't counted. A query longer than MAX_QUERY is
+    refused in any case: 414 bad_request.
 
     A net under everything else, not a limit anybody should meet: whole
     offices and schools share one address. So once an address is over it,
@@ -190,6 +195,7 @@ class RequestCeiling:
     names, None without a valid one; asked only then."""
 
     _BODY = json.dumps(errors.http_body(429, "too_many_requests")).encode()
+    _TOO_LONG = json.dumps(errors.http_body(414, "bad_request")).encode()
 
     def __init__(self, app: Callable[..., Awaitable[None]],
                  requests: Buckets, people: Buckets,
@@ -202,7 +208,12 @@ class RequestCeiling:
         self.person = person
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or scope.get("path") in FREE_PATHS:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        if len(scope.get("query_string") or b"") > MAX_QUERY:
+            return await self._refuse(send, 414, self._TOO_LONG,
+                                      {"Connection": "close"})
+        if scope.get("path") in FREE_PATHS:
             return await self.app(scope, receive, send)
         body = 0        # what is said to come, if anything is
         for name, value in scope.get("headers") or ():
@@ -224,16 +235,22 @@ class RequestCeiling:
             if body and who is not None:
                 receive = self._counted(receive, store, who)
             return await self.app(scope, receive, send)
-        headers = {"Content-Type": "application/json",
-                   "Content-Length": str(len(self._BODY)),
-                   "Cache-Control": "no-store", **retry_after(wait)}
+        headers = retry_after(wait)
         if body > BODY_BYTES:
             # Not even taken in: what is still on its way ends here.
             headers["Connection"] = "close"
-        await send({"type": "http.response.start", "status": 429,
+        await self._refuse(send, 429, self._BODY, headers)
+
+    @staticmethod
+    async def _refuse(send, status: int, body: bytes,
+                      headers: dict[str, str]) -> None:
+        headers = {"Content-Type": "application/json",
+                   "Content-Length": str(len(body)),
+                   "Cache-Control": "no-store", **headers}
+        await send({"type": "http.response.start", "status": status,
                     "headers": [(k.lower().encode(), v.encode())
                                 for k, v in headers.items()]})
-        await send({"type": "http.response.body", "body": self._BODY})
+        await send({"type": "http.response.body", "body": body})
 
     @staticmethod
     def _counted(receive, store: Buckets, who: str):
@@ -253,8 +270,8 @@ class RequestCeiling:
 
 class FewRefusals(logging.Filter):
     """uvicorn's access log keeps so many lines a minute of requests that
-    were refused with 429: a flood of them would push out everything
-    else."""
+    were refused with 429, or with 414 for an endless address: a
+    flood of them would push out everything else."""
 
     def __init__(self, per_min: int = 60) -> None:
         super().__init__()
@@ -262,8 +279,8 @@ class FewRefusals(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        return not (isinstance(args, tuple) and args and args[-1] == 429
-                    ) or self._lines.allow("")
+        return not (isinstance(args, tuple) and args
+                    and args[-1] in (414, 429)) or self._lines.allow("")
 
 
 def install_log_filter() -> None:
