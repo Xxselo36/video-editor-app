@@ -324,8 +324,8 @@ OUR_OWN = {
         "_concat_preview", "_export_format", "_extract_hook_clip",
         "_ffmpeg_cuts_preview", "_first_audio", "_generate_thumbnail",
         "_grab_thumbnail", "_has_audio", "_image_size", "_make_proxy",
-        "_pick_best_frame", "_scale_down", "_start_time", "_video_size",
-        "centre_crop", "make_filmstrip", "make_poster"},
+        "_mezz_through", "_pick_best_frame", "_scale_down", "_square_mezz",
+        "_start_time", "_video_size", "make_filmstrip", "make_poster"},
     "backend/span_transcribe.py": {"extract_audio"},
     "backend/whisper_groq.py": {"_extract_chunk", "_probe_duration"},
 }
