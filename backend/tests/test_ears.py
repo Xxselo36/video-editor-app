@@ -499,6 +499,7 @@ def service(monkeypatch):
     times = types.ModuleType("backend.word_times")
     times.settle = lambda words, audio: [
         {**w, "start": w["start"] + 0.1, "end": w["end"] + 0.1} for w in words]
+    times.unheard = lambda words, audio: []
     monkeypatch.setitem(sys.modules, "backend.word_times", times)
     monkeypatch.setattr("backend.word_times", times, raising=False)
     mod.times = times
@@ -515,10 +516,10 @@ def service(monkeypatch):
     return mod
 
 
-def _segment(text, words):
+def _segment(text, words, nobody=0.01):
     return types.SimpleNamespace(
         text=text, words=words, avg_logprob=np.float32(-0.1),
-        compression_ratio=1.2, no_speech_prob=0.01)
+        compression_ratio=1.2, no_speech_prob=nobody)
 
 
 def _flac(seconds=1.0):
@@ -530,6 +531,42 @@ def _flac(seconds=1.0):
     return subprocess.run(
         ["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "flac", "pipe:1"],
         input=wav.getvalue(), capture_output=True, check=True).stdout
+
+
+def test_what_the_model_skipped_is_heard_once_more(service, monkeypatch):
+    first = [_segment(" Eins. Vier.", Words((" Eins.", 0.0, 0.5, 0.9),
+                                            (" Vier.", 9.0, 9.5, 0.9))),
+             _segment(" Ende.", Words((" Ende.", 14.0, 14.5, 0.9)))]
+    again = [_segment(" Zwei drei.", Words((" Zwei", 3.0, 3.5, 0.9),
+                                           (" drei.", 3.5, 4.0, 0.9))),
+             _segment(" Äh, äh, äh.", Words((" Äh,", 11.0, 11.1, 0.9)), 0.94)]
+    asked = []
+
+    def transcribe(audio, **kw):
+        asked.append(kw)
+        return (iter(again if "clip_timestamps" in kw else first),
+                types.SimpleNamespace(language="de"))
+    monkeypatch.setattr(service, "_model", lambda: types.SimpleNamespace(
+        transcribe=transcribe))
+    monkeypatch.setattr(service.times, "unheard", lambda words, audio: [
+        (w["end"], w["end"] + 5) for w in words[:2]])
+    monkeypatch.setattr(service, "voices", lambda audio, passages: [
+        {"start": a + 1, "end": b} for a, b in passages])
+    out = service.hear(_flac(), None, "prompt")
+    assert [[w["word"] for w in s["words"]] for s in out["segments"]] == [
+        ["Eins."], ["Zwei", "drei."], ["Vier."], ["Ende."]]
+    assert out["text"] == "Eins. Zwei drei. Vier. Ende."
+    assert [s["id"] for s in out["segments"]] == [0, 1, 2, 3]
+    one, two = asked
+    assert two["clip_timestamps"] == [{"start": 1.5, "end": 5.5},
+                                      {"start": 10.5, "end": 14.5}]
+    assert two["language"] == "de"
+    assert {k: v for k, v in two.items()
+            if k not in ("clip_timestamps", "language")} == {
+        k: v for k, v in one.items()
+        if k not in ("vad_parameters", "language",
+                     "language_detection_segments",
+                     "language_detection_threshold")}
 
 
 def test_the_transcript_has_the_shape_of_groqs(service):
