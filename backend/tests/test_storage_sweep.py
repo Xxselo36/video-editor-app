@@ -186,7 +186,8 @@ KEPT_FIELDS = {
     "queue_position", "render_gen", "output_keys", "thumb_key",
     "media_bytes", "media_store", "processing_warnings", "format_warning",
     "doc_rev", "mezz_fps", "mezz_cfr", "source_size", "video_size",
-    "poster_key", "filmstrip_meta", "caption_engine", "renders_ok",
+    "made_square", "poster_key", "filmstrip_meta", "caption_engine",
+    "renders_ok",
     "render_times", "social_caption_edited", "export_captions",
     "render_quality", "export_client", "promised_until", "exported_at",
     "edit_ended_at", "_extras"}
@@ -1053,8 +1054,8 @@ def test_the_sweep_ends_editing_under_a_request(both_stores, client, clock,
     real = M.get_owned_job
     swept: list = []
 
-    def read_then_swept(job_id, user):
-        got = real(job_id, user)
+    def read_then_swept(*args):
+        got = real(*args)
         if not swept:
             swept.append(1)
             clock.set(made + EDIT + GRACE)

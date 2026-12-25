@@ -1,7 +1,7 @@
 """What one visitor, one account and everybody together may ask of the
 server: the ceiling of requests in front of the API, whom an address counts
-as, the survey, the remembered choices, and what everybody may ask for
-costing next to nothing."""
+as, who goes on at a full one, the survey, the remembered choices, and what
+everybody may ask for costing next to nothing."""
 from __future__ import annotations
 
 import asyncio
@@ -9,8 +9,10 @@ import importlib.util
 import json
 import logging
 import threading
+import time
 from types import SimpleNamespace
 
+import jwt
 import pytest
 
 import backend.main as M
@@ -174,8 +176,8 @@ def test_checks_stripe_and_the_operator_are_not_counted(client, ceiling,
 
 
 def test_a_refused_request_costs_nothing(ceiling, monkeypatch):
-    """No sign-in is looked at and no body is taken in; one that is big, or
-    of unknown size, ends right there."""
+    """Nobody is signed in and no body is taken in; one that is big, or of
+    unknown size, ends right there."""
     async def no_sign_in(request):
         raise AssertionError("asked who it is")
     monkeypatch.setattr(auth, "_bearer_user", no_sign_in)
@@ -203,6 +205,28 @@ def test_a_refused_request_costs_nothing(ceiling, monkeypatch):
     assert ask(**{"Transfer-Encoding": "chunked"})[1]["connection"] == "close"
 
 
+def test_an_endless_query_is_not_taken_apart(client, ceiling, monkeypatch):
+    """That would hold the event loop for up to 1 ms a kilobyte. The longest
+    of our own pages goes through."""
+    ids = ",".join(f"{i:012x}" for i in range(50))
+    assert client.get(f"/jobs/status?ids={ids}", headers=at("198.51.100.8")
+                      ).status_code == 200
+    from starlette.requests import HTTPConnection
+
+    def taken_apart(self):
+        raise AssertionError("looked at its query")
+    monkeypatch.setattr(HTTPConnection, "query_params",
+                        property(taken_apart))
+    long = "a=&" * 2000
+    # Whatever is asked for, and before the ceiling and behind it.
+    for path in ("/jobs/a", "/jobs/a/watch", "/health", *["/config"] * 9):
+        r = client.get(f"{path}?{long}", headers=at(
+            "198.51.100.7", Origin="http://localhost:3000"))
+        assert (r.status_code, r.json()["code"]) == (414, "bad_request")
+        assert r.headers["access-control-allow-origin"]
+        M._REQUESTS.take("198.51.100.7")
+
+
 def test_a_big_body_counts_more(client, ceiling):
     """It is parsed before anybody asks who sent it."""
     ceiling(20)
@@ -215,6 +239,197 @@ def test_a_big_body_counts_more(client, ceiling):
     big = b" " * (640 * 1024) + b"{}"
     assert let_through("198.51.100.7", content=big) == 2    # each as eleven
     assert let_through("198.51.100.8", json={}) == 20
+
+
+def test_whoever_only_announces_a_body_has_asked_once(ceiling):
+    ceiling(20)
+    codes = []
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            codes.append(message["status"])
+    big = at("198.51.100.7", **{"Content-Type": "application/json",
+                                "Content-Length": str(1024 ** 2)})
+    for _ in range(21):
+        asyncio.run(M.app(scope(big, path="/uploads/presign", method="POST"),
+                          receive, send))
+    assert codes[-1] == 429 and codes.count(429) == 1
+
+
+def test_a_body_counts_as_it_arrives(ceiling):
+    """In parts or at once, of a size that was announced or not, and up to
+    1 MB of it."""
+    ceiling(100)
+
+    def counts(*parts, **headers):
+        """What a request counts of which so much arrives, in parts."""
+        M._REQUESTS.clear()
+        coming = [{"type": "http.request", "body": b" " * n,
+                   "more_body": True} for n in parts]
+        read = []
+
+        async def app(scope, receive, send):
+            while (message := await receive())["type"] == "http.request":
+                read.append(len(message["body"]))
+
+        async def receive():
+            return coming.pop(0) if coming else {"type": "http.disconnect"}
+        asyncio.run(limits.RequestCeiling(
+            app, M._REQUESTS, M._PEOPLE, lambda scope: False,
+            lambda scope: None)(scope(at("198.51.100.7", **headers),
+                                      method="POST"), receive, None))
+        assert read == list(parts)
+        return 100 - M._REQUESTS._left["198.51.100.7"][0]
+    kb, said = 1024, {"Content-Length": str(1024 ** 2)}
+    unknown = {"Transfer-Encoding": "chunked"}
+    assert counts(**said) == counts(63 * kb, **said) == 1
+    assert counts(63 * kb, 1 * kb, **said) == counts(64 * kb, **unknown) == 2
+    assert counts(*[10 * kb] * 64, **unknown) == 11
+    assert counts(*[1024 * kb] * 5, **unknown) == 17
+    assert counts() == 1
+
+
+# ── and of whoever is signed in at a full address ────────────────────
+
+
+@pytest.fixture
+def full(client, ceiling):
+    """An address that has asked for all it may."""
+    for _ in range(5):
+        assert client.get("/config", headers=at("198.51.100.7")
+                          ).status_code == 200
+    return at("198.51.100.7")
+
+
+@pytest.fixture
+def signing_in(client, auth_on, bearer):
+    """Accounts are on, and somebody has signed in already: the key that
+    tokens are checked with is there."""
+    assert client.get("/me", headers={**at("198.51.100.99"), **bearer("x")}
+                      ).status_code == 200
+    return auth_on
+
+
+def _codes(client, headers, n=7, path="/config"):
+    return [client.get(path, headers=headers, follow_redirects=False
+                       ).status_code for _ in range(n)]
+
+
+def test_whoever_is_signed_in_goes_on_at_a_full_address(client, signing_in,
+                                                        bearer, full):
+    """By a ceiling of his own, of the same size; nobody else's requests
+    count there."""
+    assert _codes(client, full) == [429] * 7
+    lena, omar = ({**full, **bearer(who)} for who in ("lena", "omar"))
+    assert _codes(client, lena) == [200] * 5 + [429] * 2
+    assert _codes(client, omar) == [200] * 5 + [429] * 2
+    r = client.get("/config", headers=lena)
+    assert r.json()["code"] == "too_many_requests"
+    assert int(r.headers["Retry-After"]) == 12
+    # What was let through isn't among the refused.
+    assert (M._REQUESTS.refused, M._PEOPLE.keys()) == (7 + 2 + 2 + 1, 2)
+    # Elsewhere, where there is room, she needs none of it.
+    assert _codes(client, {**lena, **at("198.51.100.8")}, 5) == [200] * 5
+
+
+def test_a_body_counts_for_whoever_was_let_through(client, signing_in,
+                                                   bearer, full):
+    codes = [client.post("/uploads/presign", headers={**full, **bearer()},
+                         content=b" " * (256 * 1024)).status_code
+             for _ in range(3)]
+    assert codes[0] != 429 and codes[1:] == [429] * 2
+
+
+def test_no_token_that_isnt_valid_opens_a_full_address(
+        client, signing_in, make_token, full):
+    """And nothing is fetched to find that out, and none of it kept."""
+    fetched = len(signing_in)
+    now = int(time.time())
+    good = make_token()
+    for token in ("x", "a.b.c", good[:-6] + "AAAAAA", good + ".x",
+                  make_token(exp=now - 120, iat=now - 180, nbf=now - 180),
+                  make_token(azp="https://elsewhere.example"),
+                  make_token(iss="https://elsewhere.example"),
+                  make_token(headers={"kid": "unheard-of"}),
+                  jwt.encode({"sub": "user_a"}, "k" * 32)):
+        for scheme in ("Bearer", "Basic", ""):
+            assert _codes(client, {**full, "Authorization":
+                                   f"{scheme} {token}".strip()}, 1) == [429]
+    for t in ("x", "user_a.1.2", auth.media_token("user_a", now=0),
+              auth.media_token("user_a")[:-1] + "x", "a" * 4000):
+        assert _codes(client, full, 1, f"/config?t={t}") == [429]
+    assert len(signing_in) == fetched and M._PEOPLE.keys() == 0
+    assert auth._session.cache_info().currsize == 0
+    assert _codes(client, {**full, "Authorization": f"Bearer {good}"}, 1
+                  ) == [200]
+
+
+def test_a_remembered_token_ends_with_its_sign_in(client, signing_in, bearer,
+                                                  full, monkeypatch):
+    me = {**full, **bearer()}
+    assert _codes(client, me, 1) == [200]
+    now = time.time()
+    monkeypatch.setattr(auth, "time", SimpleNamespace(
+        time=lambda: now + 60 + auth._LEEWAY_S + 1))
+    assert _codes(client, me, 1) == [429]
+
+
+def test_a_token_is_looked_at_once(client, signing_in, bearer, full,
+                                   monkeypatch):
+    seen, real = [], auth._decode
+    monkeypatch.setattr(auth, "_decode", lambda token, key: (
+        seen.append(token) or real(token, key)))
+    me = {**full, **bearer()}
+    assert _codes(client, me, 5) == [200] * 5
+    assert len(seen) == 1
+
+
+def test_the_addresses_of_media_name_who_is_signed_in(client, signing_in,
+                                                      bearer, full):
+    """<video> and <img> send no header. Whoever has a project's own token
+    may be anybody it was given to: he goes on, and not at the expense of
+    the account."""
+    job = store.create(None, {}, owner_id="user_a").id
+    mine = auth.media_token("user_a")
+    own = auth.download_tokens("user_a", [job])[job]
+    assert _codes(client, full, 7, f"/jobs/{job}/download?t={own}") == (
+        [409] * 5 + [429] * 2)
+    assert _codes(client, full, 1, f"/jobs/0123456789ab/download?t={own}"
+                  ) == [429]
+    assert _codes(client, full, 3, f"/jobs/{job}/poster?t={mine}") == (
+        [404] * 3)
+    assert _codes(client, {**full, **bearer("user_a")}) == (
+        [200] * 2 + [429] * 5)
+
+
+def test_what_would_have_to_be_asked_for_first_names_nobody(
+        client, auth_on, bearer, full, monkeypatch):
+    """No key at hand, no media secret read yet: neither is fetched while
+    everybody waits. The next request that gets through brings them."""
+    token = auth.media_token("user_a")
+    monkeypatch.setattr(auth, "_media_key", None)
+    assert _codes(client, {**full, **bearer()}, 1) == [429]
+    assert _codes(client, full, 1, f"/config?t={token}") == [429]
+    assert auth_on == []
+    assert _codes(client, {**at("198.51.100.8"), **bearer()}, 1, "/me"
+                  ) == [200]
+    assert _codes(client, {**full, **bearer()}, 1) == [200]
+    assert _codes(client, full, 1, f"/config?t={token}") == [200]
+    # Keys are fetched anew every few minutes: until then the last ones do.
+    monkeypatch.setattr(auth._jwks[1].jwk_set_cache, "lifespan", 0)
+    assert _codes(client, {**full, **bearer()}, 1) == [200]
+    assert len(auth_on) == 1
+
+
+def test_with_test_accounts_too(client, full, monkeypatch):
+    who = {**full, "X-Test-User": "lena"}
+    assert _codes(client, who, 1) == [429]      # (accounts are off)
+    monkeypatch.setenv("CLEO_AUTH_TEST", "1")
+    assert _codes(client, who) == [200] * 5 + [429] * 2
+    assert _codes(client, {**full, "X-Test-User": "le na"}, 1) == [429]
 
 
 def test_nobody_is_counted_who_cannot_be_told_apart(client, ceiling):
@@ -257,7 +472,7 @@ def test_a_flood_of_refusals_leaves_the_log_readable(caplog):
         with caplog.at_level(logging.INFO, "test.access"):
             for i in range(50):
                 log.info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:1", "GET",
-                         "/config", "1.1", 429)
+                         "/config", "1.1", 414 if i % 2 else 429)
             log.info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:1", "GET",
                      "/config", "1.1", 200)
             log.info("no request at all")
@@ -344,12 +559,15 @@ def test_the_report_names_the_ceilings(client, monkeypatch, ceiling):
     for _ in range(7):
         client.get("/config", headers=at("198.51.100.7"))
     body = client.get("/admin/capacity", headers=ADMIN).json()
-    assert body["ceilings"]["requests"] == {"refused": 2, "addresses": 1}
-    assert body["ceilings"]["saves"] == {"refused": 0, "accounts": 0}
+    assert body["ceilings"]["requests"] == {"refused": 2, "addresses": 1,
+                                            "people": 0}
+    for kind in ("saves", "reads"):
+        assert body["ceilings"][kind] == {"refused": 0, "accounts": 0}
     assert body["limits"]["CLEO_MAX_REQUESTS_PER_MIN"] == 5
     assert body["limits"]["CLEO_SAVE_MB_PER_MIN"] == 120
+    assert body["limits"]["CLEO_READ_MB_PER_MIN"] == 1200
     text = "\n".join(_ops().report(body))
-    assert "requests: 2 refused" in text
+    assert "requests: 2 refused" in text and "reads: 0 refused" in text
 
 
 # ── what anybody may ask for ─────────────────────────────────────────

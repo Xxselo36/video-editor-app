@@ -296,7 +296,10 @@ async function askBilling(): Promise<void> {
   const before = billingStore.get();
   try {
     // No token: public endpoint → no CORS preflight.
-    const r = await serverFetch("/billing/config", { cache: "no-store" });
+    let r = await serverFetch("/billing/config", { cache: "no-store" });
+    // (Too much was asked for from this address, by whomever: with a token
+    // it goes on for whoever is signed in.)
+    if (r.status === 429 && getAuthState().signedIn) r = await apiFetch("/billing/config", { cache: "no-store" });
     if (!r.ok && r.status !== 404) throw r; // (404: older backend)
     const c = r.ok ? ((await r.json()) as Partial<BillingConfig>) : {};
     const now: BillingConfig = {

@@ -78,11 +78,25 @@ describe("the largest picture (GET /config limits.picture)", () => {
     const no = { code: "picture_too_large", params: {} };
     expect(of(8192, 8192, 30)).toEqual(no);
     expect(of(12288, 6480, 24)).toEqual(no);
-    expect(of(7680, 4320, 60)).toEqual(no);
-    expect(of(3840, 2160, 240)).toEqual(no);
     // … before its length, after the size of the file
-    expect(uploadLimitHit(1000, 99 * 60, P, { width: 7680, height: 4320, fps: 60 })).toEqual(no);
-    expect(uploadLimitHit(11e9, 60, P, { width: 7680, height: 4320, fps: 60 })?.code).toBe("file_too_large");
+    expect(uploadLimitHit(1000, 99 * 60, P, { width: 8192, height: 8192, fps: 30 })).toEqual(no);
+    expect(uploadLimitHit(11e9, 60, P, { width: 8192, height: 8192, fps: 30 })?.code).toBe("file_too_large");
+  });
+
+  it("where one frame is small enough, it names the frame rate that goes (as backend/tests/test_largest_picture.py)", () => {
+    for (const [w, h, fps, goes] of [
+      [1920, 1080, 960, 240],
+      [2560, 1440, 480, 240],
+      [3840, 2160, 240, 120],
+      [4096, 2160, 240, 120],
+      [5312, 2988, 120, 60],
+      [6016, 3384, 120, 60],
+      [7680, 4320, 60, 30],
+      [8192, 4320, 59.94, 30],
+    ]) {
+      expect(of(w, h, fps), `${w} x ${h} at ${fps}`).toEqual({ code: "picture_too_large", params: { max_fps: goes } });
+      expect(of(w, h, goes)).toBeNull();
+    }
   });
 
   it("leaves a picture the browser couldn't read to the server, and a server without the rule alone", () => {

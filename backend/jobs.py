@@ -14,6 +14,7 @@ Railway that's a mounted persistent volume; locally it defaults to /tmp.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -23,9 +24,11 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import MISSING, asdict, dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Literal, NamedTuple
+from typing import (
+    Any, Callable, ClassVar, Iterable, Iterator, Literal, NamedTuple,
+)
 
 from backend import db, errors, exports, taskq
 
@@ -44,9 +47,9 @@ from backend import db, errors, exports, taskq
 #
 # storage_dates knows a project's dates under both.
 
-# What holds where CLEO_STORAGE_RULE isn't set: switching the rule on goes
+# What holds where CLEO_STORAGE_RULE isn't set: switching the rule on went
 # "off", "report", "on" (DEPLOY.md 14.1), each a deploy of its own.
-STORAGE_RULE_DEFAULT = "report"
+STORAGE_RULE_DEFAULT = "on"
 
 # Subscription plans and how long an idle project is kept (days after
 # the last change). No free tier. Override per plan with e.g.
@@ -360,6 +363,10 @@ class Job:
     # None: analysed before they were recorded (720p and 1080p).
     source_size: list[int] | None = None
     video_size: list[int] | None = None
+    # The analysis made the film's pixels square (HDV, a lens that squeezes:
+    # src/ffmpeg_utils.py pixel_shape). Such a film can be wider than 16:9:
+    # its qualities go by the frame it fills (exports.export_qualities).
+    made_square: bool = False
     # loudnorm measurement of the mezz audio {I, TP, LRA, thresh, offset}.
     audio_loudness: dict[str, Any] | None = None
     # jobs/{id}/peaks.bin: 100 Hz int8 RMS envelope (audio_analysis.py).
@@ -441,6 +448,11 @@ class Job:
     # release can't drop them. Never part of the API.
     _extras: dict[str, Any] = field(default_factory=dict, repr=False,
                                     compare=False)
+    # Of a job that a store read, not fields. row_state (get): which writing
+    # of its row that was; another write, another state. read_bytes: how much
+    # was read, the row as it is stored and what of it came here.
+    row_state: ClassVar[str | None] = None
+    read_bytes: ClassVar[int] = 0
 
     def source_ref(self) -> str | None:
         """The upload object: source_key, or where jobs from before the
@@ -1167,7 +1179,8 @@ def job_to_dict(job: Job) -> dict[str, Any]:
     of structured fields): its fields plus the unknown keys it was read
     with (job._extras), unchanged — a later release's fields survive
     this code rewriting the row."""
-    d = asdict(job)
+    # (Not asdict: that copies every word on its way to being written.)
+    d = {f.name: getattr(job, f.name) for f in fields(job)}
     extras = d.pop(_EXTRAS, None) or {}
     # Stored only once set: rows written without the task queue keep
     # exactly the keys they had before WP4.
@@ -1190,6 +1203,18 @@ SCAN_DROP = tuple(k for k in SUMMARY_DROP
                   if k not in ("settings", "segments", "costs"))
 # How many projects one query of scan() reads.
 SCAN_ROWS = 200
+
+# Nearly all of one project is its words and captions, as they were said,
+# as they are edited and as an export drew them: 2.6 MB of an hour's talk,
+# 0.1 MB without them. get(without=…) leaves them out for whoever doesn't
+# need them; "doc.words" are those of `doc`, whose style and format stay.
+TRANSCRIPT = ("subtitles", "doc.words", "edited_phrases", "render_doc",
+              "export_captions.units", "spec.export_captions")
+
+
+def transcript_but(*needed: str) -> tuple[str, ...]:
+    """TRANSCRIPT without the parts somebody needs."""
+    return tuple(k for k in TRANSCRIPT if k not in needed)
 
 
 def _list_key(job: Job) -> tuple[bool, float, str]:
@@ -1305,23 +1330,20 @@ class JobStore:
                 raise
         return job
 
-    def find_by_key(self, key: str) -> Job | None:
+    def find_by_key(self, key: str, without: Iterable[str] = ()
+                    ) -> Job | None:
         """The job created from upload `key` (see create), if it still
-        exists."""
+        exists; `without`: as get's."""
         with self._lock:
             row = self._conn.execute(
-                "SELECT j.data FROM job_keys k JOIN jobs j ON j.id = k.job_id "
-                "WHERE k.key = ?", (key,)
+                "SELECT job_id FROM job_keys WHERE key = ?", (key,)
             ).fetchone()
-        if row is None:
-            return None
-        try:
-            job = self._deserialize(row["data"])
-        except Exception:
-            return None
-        return self._with_position(job)
+        return self.get(row["job_id"], without) if row is not None else None
 
-    def get(self, job_id: str) -> Job | None:
+    def get(self, job_id: str, without: Iterable[str] = ()) -> Job | None:
+        """The job; `without`: the fields, or parts of a field ("doc.words"),
+        that aren't read (TRANSCRIPT). Such a one is not to be written
+        back."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT data FROM jobs WHERE id = ?", (job_id,)
@@ -1329,7 +1351,16 @@ class JobStore:
         if row is None:
             return None
         try:
-            job = self._deserialize(row["data"])
+            d = json.loads(row["data"])
+            for name in without:
+                field, _, part = name.partition(".")
+                if not part:
+                    d.pop(field, None)
+                elif isinstance(d.get(field), dict):
+                    d[field].pop(part, None)
+            job = job_from_dict(d)
+            job.row_state = hashlib.sha1(row["data"].encode()).hexdigest()
+            job.read_bytes = len(row["data"])
         except Exception as e:
             print(f"[jobstore] deserialize failed for {job_id}: {e}",
                   flush=True)
@@ -1429,6 +1460,7 @@ class JobStore:
             job = self._deserialize(row["data"])
         except Exception:
             return None
+        job.read_bytes = len(row["data"])
         if expect is not None and job.status not in expect:
             return None
         fields_to_update = change(job) if callable(change) else change
@@ -1468,7 +1500,8 @@ class JobStore:
     def status_many(self, job_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Scalar status fields (_STATUS_FIELDS) of several jobs in one
         query, keyed by id; missing ids are left out. The big structured
-        fields stay unparsed, so this is much cheaper than get()."""
+        fields stay unparsed, so this is much cheaper than get(). And
+        read_bytes, as Job's."""
         ids = list(dict.fromkeys(i for i in job_ids if i))
         if not ids:
             return {}
@@ -1487,7 +1520,7 @@ class JobStore:
             if not isinstance(d, dict):
                 continue
             out[r["id"]] = {k: d.get(k, defaults.get(k)) for k in _STATUS_FIELDS}
-            out[r["id"]]["id"] = r["id"]
+            out[r["id"]].update(id=r["id"], read_bytes=len(r["data"]))
         for job_id, pos in self._positions(list(out)).items():
             out[job_id]["queue_position"] = pos
         return out
@@ -1886,6 +1919,7 @@ class JobStore:
                 job = job_from_dict(d)
             except Exception:
                 continue
+            job.read_bytes = len(row["data"])
             yield job
 
     def each(self, *statuses: str,

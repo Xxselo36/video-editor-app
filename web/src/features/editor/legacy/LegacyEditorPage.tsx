@@ -143,7 +143,9 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         // A save from the last visit may still be in flight — load the
         // state the user actually left.
         await waitForSaves(jobId, 8_000);
-        const r = await apiFetch(`/jobs/${jobId}`);
+        // (Never what the browser kept of it: a tab brought back the next
+        // day would show yesterday's cut.)
+        const r = await apiFetch(`/jobs/${jobId}`, { cache: "no-store" });
         if (cancelled) return;
         if (r.status === 404) {
           updateActiveJob(jobId, cardError({ code: "media_expired" }));
@@ -171,7 +173,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         // the wait; if not, the editor sets its src once it arrives.
         if (AUTH_ENABLED) await whenMediaReady();
         let lines: Phrase[] = [];
-        const subsRes = await apiFetch(`/jobs/${jobId}/subtitles`);
+        const subsRes = await apiFetch(`/jobs/${jobId}/subtitles`, { cache: "no-cache" });
         if (subsRes.ok) {
           const sd = await subsRes.json();
           unitsRef.current = sd.subtitles ?? [];

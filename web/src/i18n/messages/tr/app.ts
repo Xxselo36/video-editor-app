@@ -102,6 +102,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeMax":
     "Bu dosya {max}\u00a0GB sınırını aşıyor. Lütfen videoyu kısalt veya daha küçük dışa aktar.",
   "app.errors.pictureTooLarge": "Bu videonun çözünürlüğü çok yüksek. 8K en fazla 30\u00a0fps, 4K en fazla 120\u00a0fps ile olur. Daha küçük dışa aktar, örneğin 4K olarak.",
+  "app.errors.tooManyFrames": "Bu videoda saniye başına kare sayısı, çözünürlüğüne göre çok yüksek. En fazla {fps}\u00a0fps ile ya da daha düşük bir çözünürlükte dışa aktar.",
   "app.errors.videoTooLong": "Bu video {length}\u00a0dk uzunluğunda. {light}\u00a0dakikaya kadar yalnızca 1080p, 30\u00a0fps ile olur, diğerlerinde en fazla\u00a0{max}. Kısalt veya parçalara böl.",
   "app.errors.videoTooLongLight": "Bu video {length}\u00a0dk uzunluğunda. Sınır\u00a0{max}\u00a0dk. Kısalt veya parçalara böl.",
   "app.errors.videoTooLongMax": "Bu video {max}\u00a0dakikadan uzun. Lütfen kısalt veya parçalara böl.",

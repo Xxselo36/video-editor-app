@@ -172,7 +172,8 @@ def test_status_rows_carry_the_poster_and_the_length(client, job_store):
 
 def test_the_status_store_reads_the_new_scalars(job_store):
     """store.status_many (SQLite JSON, Postgres jsonb_each) carries the
-    two scalars the rows need, and none of the timeline."""
+    two scalars the rows need, how much was read for them, and none of the
+    timeline."""
     job = _job(poster_key="jobs/abc/poster.jpg", segments=[(0.0, 1.25)])
     bare = _job()
     rows = job_store.status_many([job.id, bare.id])
@@ -180,7 +181,7 @@ def test_the_status_store_reads_the_new_scalars(job_store):
         "jobs/abc/poster.jpg", 1.25)
     assert (rows[bare.id]["poster_key"], rows[bare.id]["output_seconds"]) == (
         None, None)
-    assert set(rows[job.id]) == set(jobs._STATUS_FIELDS)
+    assert set(rows[job.id]) == {*jobs._STATUS_FIELDS, "read_bytes"}
     assert not {"segments", "settings", "edit_segments"} & set(rows[job.id])
 
 

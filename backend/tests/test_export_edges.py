@@ -254,8 +254,8 @@ def test_a_timeline_save_cant_slip_into_an_export(
     real = M.get_owned_job
     started: list[int] = []
 
-    def read_then_exported(job_id, user):
-        got = real(job_id, user)
+    def read_then_exported(*args):
+        got = real(*args)
         if not started:
             started.append(0)
             started[0] = _post(client, job.id, h).status_code
@@ -1056,11 +1056,11 @@ def lost_answers(monkeypatch):
                 raise Away()
             return out
 
-        def get(job_id):
+        def get(*args):
             if box["saved"] and not box["tries"] and box["reads"] > 0:
                 box["reads"] -= 1
                 raise Away()
-            return get_(job_id)
+            return get_(*args)
         monkeypatch.setattr(impl, "modify", modify)
         monkeypatch.setattr(impl, "get", get)
         return box

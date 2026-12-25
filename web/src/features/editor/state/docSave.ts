@@ -16,9 +16,14 @@
  *   at once with keepalive (the browser's keepalive budget is 64 KB;
  *   review D4), on the last acknowledged rev — never on the assumed
  *   result of a request still in flight.
- * - 409 stale_rev (another tab or device saved): state "conflict", the
- *   autosave stops and the local doc stays as it is until the editor
- *   reloads it (review F3) — nothing is overwritten silently.
+ * - 409 stale_rev at a rev this saver knows (one it had, or its own
+ *   request's): nobody else saved. The server confirms a save that changes
+ *   nothing without writing it, and names the stored rev again once it was
+ *   started anew. The save goes on from there (goOnFrom), as the
+ *   timeline's does (session/timelineSave.ts).
+ * - 409 stale_rev at any other (another tab or device saved): state
+ *   "conflict", the autosave stops and the local doc stays as it is until
+ *   the editor reloads it (review F3) — nothing is overwritten silently.
  * - Network errors and 5xx: "retrying" with backoff (and at once when
  *   the browser is back online); other refusals: "failed".
  * - What the server isn't known to have (known, local and the requests
@@ -35,6 +40,10 @@ import { diffWords, mergeWords, type DocFormat, type DocStyle, type DocWord, typ
 export const PATCH_LIMIT = 60_000;
 export const DEBOUNCE_MS = 800;
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 20_000];
+/** So many of the states the server had are kept (goOnFrom), … */
+const PAST_MAX = 20;
+/** … and a save goes on from one of them this often in a row. */
+const GO_ON_MAX = 3;
 
 export type DocSaveState = "saved" | "saving" | "retrying" | "failed" | "conflict";
 
@@ -74,9 +83,11 @@ export type DocSaverDeps = {
 
 /** A rev newer than `base` that no other tab or request picks: µs since
  *  1970 plus a random part (exact in a double; also a timestamp, which
- *  the v1 /phrases reconcile compares with, see reconcile.ts). */
+ *  the v1 /phrases reconcile compares with, see reconcile.ts). `base` may
+ *  come from a device whose clock is ahead of this one's: then up to a
+ *  second after it, by chance, too - two tabs would pick the same next one. */
 export function uniqueRev(base: number): number {
-  return Math.max(Math.floor(base) + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000));
+  return Math.max(Math.floor(base) + 1 + Math.floor(Math.random() * 1_000_000), Date.now() * 1000 + Math.floor(Math.random() * 1000));
 }
 
 const sizeOf = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
@@ -233,6 +244,10 @@ function after(base: Saved, body: PatchBody): Saved {
 
 export class DocSaver {
   private saved: Saved;
+  /** What the server had before that, the newest last … */
+  private past: Saved[] = [];
+  /** … and how often in a row a save went on from there (goOnFrom). */
+  private wentOn = 0;
   private latest: EditDoc;
   private timer: unknown = null;
   private inflight: { body: PatchBody; done: Promise<void> } | null = null;
@@ -284,6 +299,33 @@ export class DocSaver {
    *  their revs (the device copy, session/unsavedDoc.ts). */
   get unacked(): readonly PatchBody[] {
     return [...this.sent];
+  }
+  /** Revs the server had before `rev`: it may name one of them again (module doc). */
+  get before(): readonly number[] {
+    return this.past.map((s) => s.rev);
+  }
+
+  /**
+   * The server refused a request, it is at `rev`. True where this saver
+   * knows what it has there: with the next request everything changed since
+   * goes on top of that. False: another tab or device saved, and only a
+   * reload tells what (or the server names that rev whatever is sent).
+   */
+  goOnFrom(rev: number | null): boolean {
+    const had = (r: number | null) => [this.saved, ...this.past].find((s) => s.rev === r);
+    const ours = [...this.sent].find((b) => b.rev === rev);
+    const base = ours && had(ours.base_rev);
+    const at = had(rev) ?? (base && after(base, ours));
+    if (!at || this.wentOn >= GO_ON_MAX) return false;
+    this.wentOn++;
+    this.has(at);
+    return true;
+  }
+
+  /** The server is known to have `s`. */
+  private has(s: Saved) {
+    if (s.rev !== this.saved.rev) this.past = [...this.past.filter((p) => p.rev !== s.rev), this.saved].slice(-PAST_MAX);
+    this.saved = s;
   }
 
   private set(s: DocSaveState) {
@@ -415,7 +457,10 @@ export class DocSaver {
    * local doc (the editor's store adds them too: DocStore.addWords).
    */
   adopt(words: readonly DocWord[], rev: number | null): void {
-    if (rev !== null) this.saved = { ...this.saved, words: mergeWords(this.saved.words, words, []), rev };
+    if (rev !== null) {
+      this.has({ ...this.saved, words: mergeWords(this.saved.words, words, []), rev });
+      this.wentOn = 0;
+    }
     const have = new Set(this.latest.words.map((w) => w.id));
     const fresh = words.filter((w) => !have.has(w.id));
     if (fresh.length) this.latest = { ...this.latest, words: mergeWords(this.latest.words, fresh, []) };
@@ -425,6 +470,8 @@ export class DocSaver {
   reset(doc: EditDoc, rev: number): void {
     this.clear();
     this.saved = { words: doc.words, style: doc.style, format: doc.format, rev };
+    this.past = [];
+    this.wentOn = 0;
     this.latest = doc;
     this.attempt = 0;
     this.retryBody = null;
@@ -534,12 +581,16 @@ export class DocSaver {
       this.retryLater(body);
       return;
     }
-    const ok = () => {
-      this.saved = { ...after(this.saved, body), rev: body.rev };
+    const answered = () => {
       this.sent.delete(body);
       if (this.retryBody === body) this.retryBody = null;
       this.attempt = 0;
       if (this.state === "retrying") this.set("saving");
+    };
+    const ok = () => {
+      this.has(after(this.saved, body));
+      this.wentOn = 0;
+      answered();
     };
     if (r.ok) {
       ok();
@@ -563,8 +614,12 @@ export class DocSaver {
         ok();
         return;
       }
-      this.sent.delete(body);
-      if (this.retryBody === body) this.retryBody = null;
+      answered();
+      if (this.goOnFrom(serverRev)) {
+        // (a request of the page going away has no drain that goes on)
+        void this.run();
+        return;
+      }
       this.clear();
       this.set("conflict");
       return;

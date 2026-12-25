@@ -80,9 +80,9 @@ def test_what_holds_in_production_while_nothing_is_set(monkeypatch):
     """Each step of switching the rule on (DEPLOY.md 14.1) is one word in
     backend/jobs.py and here."""
     monkeypatch.setattr(jobs, "STORAGE_RULE_DEFAULT", LIVE_DEFAULT)
-    assert jobs.storage_rule() == "report"
-    monkeypatch.setenv("CLEO_STORAGE_RULE", "on")
     assert jobs.storage_rule() == "on"
+    monkeypatch.setenv("CLEO_STORAGE_RULE", "report")
+    assert jobs.storage_rule() == "report"
 
 
 def test_no_deletion_at_all_stays_no_deletion_at_all(monkeypatch, rule, clock):

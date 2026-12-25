@@ -30,6 +30,7 @@
  * ("moved"); the editor says which.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ApiTime } from "@/lib/account";
 import { apiFetch } from "@/lib/api";
 import { presetSupport } from "@/lib/captions/scripts";
 import { trackSave } from "@/lib/pendingSaves";
@@ -91,16 +92,45 @@ export type DocCopyOutcome = "restored" | "moved" | null;
 
 /**
  * words: the span got words; empty: Whisper heard none there; error:
- * failed (a retry chip); { later }: not now, nothing failed — the rate
- * limit (429, its Retry-After), another span of the job running (409
- * busy) or a save waiting for its retry: ask again after `later` ms.
+ * failed (a retry chip); { later }: not now, nothing failed — the server
+ * said when to ask again (spanRefusal), a save waits for its retry or
+ * there is no network: ask again after `later` ms. `until`: from when on
+ * it goes again, where the server knows.
  */
-export type SpanResult = "words" | "empty" | "error" | { later: number };
+export type SpanResult = "words" | "empty" | "error" | { later: number; until?: ApiTime };
 
-/** The wait a 429 / 409 busy asks for (Retry-After, seconds), in ms. */
-export function retryAfterMs(r: Pick<Response, "headers">, fallbackS: number): number {
-  const s = Number(r.headers.get("Retry-After"));
-  return Math.round(Math.min(120, Math.max(1, Number.isFinite(s) && s > 0 ? s : fallbackS)) * 1000);
+/**
+ * What the server's no to a span means. Where it names a time to ask again
+ * (Retry-After), nothing failed: soon after the rate limit, another span of
+ * the job or many saves at once; in hours when the day's requests are
+ * nearly used up (503 transcription_unavailable), the beta is full or the
+ * account had its share (429 usage_limit, with resets_at).
+ */
+export function spanRefusal(r: Pick<Response, "status" | "headers">, body: { resets_at?: unknown } | null): SpanResult {
+  const wait = Number(r.headers.get("Retry-After"));
+  if (![409, 429, 503].includes(r.status) || !(wait > 0)) return "error";
+  return { later: wait * 1000, until: typeof body?.resets_at === "string" ? body.resets_at : null };
+}
+
+/**
+ * POST /jobs/{id}/transcribe-span. An answer that got lost (a phone cuts the
+ * connection of an app that goes to the background) is asked for once more
+ * with the same request: the server may have stored the words, and says so
+ * then without transcribing again. Otherwise the next save would meet a
+ * revision nobody here knows, as if another tab had saved.
+ */
+export function askSpan(
+  jobId: string,
+  span: { start: number; end: number; base_rev: number; rev: number },
+  fetch: (path: string, init: RequestInit) => Promise<Response> = apiFetch,
+): Promise<Response> {
+  const ask = () =>
+    fetch(`/jobs/${jobId}/transcribe-span`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(span),
+    });
+  return ask().catch(ask);
 }
 
 /**
@@ -113,8 +143,9 @@ export function retryAfterMs(r: Pick<Response, "headers">, fallbackS: number): n
  */
 export type DocSync = "kept" | "merged" | "pending";
 
-/** A save still waiting for its retry (DocSaver.exclusive "busy"): ask again in this long. */
-const SAVER_BUSY_MS = 3000;
+/** A save still waiting for its retry (DocSaver.exclusive "busy"), or no
+ *  network (a laptop that just woke up): ask again in this long. */
+const SOON_MS = 3000;
 
 const NO_CAPTIONS: DocCaptions = { engine: "v1", presetsLive: null, recommended: [] };
 
@@ -376,7 +407,7 @@ export function useDocSession(
     // lost on the reload it offers). Its rev tells.
     const res = await fetchDoc(jobId).catch(() => null);
     if (!res) return saved ? "kept" : "pending";
-    if (saved && res.rev === saver.rev) return "kept";
+    if (saved && (res.rev === saver.rev || saver.before.includes(res.rev))) return "kept";
     // the other device changed the doc too: theirs, with ours on top
     const merged = rebaseDoc(saver.known, store.getState().present, res.doc, pool);
     for (const w of res.doc.words) pool.add(w.id);
@@ -392,23 +423,17 @@ export function useDocSession(
   const transcribeSpan = useCallback(
     async (start: number, end: number): Promise<SpanResult> => {
       if (!loaded || loaded === "none" || loaded.readOnly) return "error";
+      if (navigator.onLine === false) return { later: SOON_MS };
       const { saver, store, pool } = loaded;
       const out = await saver
         .exclusive(async (base): Promise<SpanResult> => {
-          const r = await apiFetch(`/jobs/${jobId}/transcribe-span`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ start, end, base_rev: base, rev: uniqueRev(base) }),
-          });
-          if (r.status === 429 || r.status === 409) {
-            const detail = ((await r.json().catch(() => null)) as { detail?: unknown } | null)?.detail;
-            // The account's fair use (usage_limit) is over for hours: no
-            // wait to sit out, a retry chip like any other no.
-            if (r.status === 429 && detail !== "usage_limit") return { later: retryAfterMs(r, 30) };
-            if (detail === "busy") return { later: retryAfterMs(r, 5) };
-            return "error";
+          const r = await askSpan(jobId, { start, end, base_rev: base, rev: uniqueRev(base) });
+          if (!r.ok) {
+            const no = (await r.json().catch(() => null)) as { detail?: unknown; rev?: unknown; resets_at?: unknown } | null;
+            // at a rev the saver knows: once more, on top of that one
+            if (no?.detail === "stale_rev" && typeof no.rev === "number" && saver.goOnFrom(no.rev)) return { later: 0 };
+            return spanRefusal(r, no);
           }
-          if (!r.ok) return "error";
           const j = (await r.json()) as { words?: unknown; rev?: unknown; changed?: unknown };
           const words = (Array.isArray(j.words) ? j.words : []).filter(
             (w): w is EditDoc["words"][number] =>
@@ -425,7 +450,7 @@ export function useDocSession(
           return words.length ? "words" : "empty";
         })
         .catch((): SpanResult => "error");
-      if (out === "busy") return { later: SAVER_BUSY_MS };
+      if (out === "busy") return { later: SOON_MS };
       return out ?? "error";
     },
     [jobId, loaded],

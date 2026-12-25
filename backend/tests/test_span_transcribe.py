@@ -185,9 +185,12 @@ def test_the_cap_is_sixty_seconds(client, groq):
 
 def test_stale_rev_and_states(client, groq):
     job = _review_job(doc_rev=5.0)
-    r = _span(client, job.id, base=4.0, rev=6.0)
-    assert (r.status_code, r.json()["detail"]) == (409, "stale_rev")
+    for base, rev in ((4.0, 6.0), (5.0, 5.0)):
+        r = _span(client, job.id, base=base, rev=rev)
+        assert (r.status_code, r.json()["detail"], r.json()["rev"]) == (
+            409, "stale_rev", 5.0)
     assert store.get(job.id).doc_rev == 5.0 and "spans" not in store.get(job.id).doc
+    assert groq.calls == []         # nothing paid for words it can't store
     done = _review_job(status="done")
     assert _span(client, done.id).json()["detail"] == "doc_read_only"
     old = store.create(None, {})
@@ -314,12 +317,26 @@ def test_the_analyses_keep_their_share_of_the_day(client, groq, limit, left,
         return
     assert (r.status_code, r.json()["code"]) == (
         503, "transcription_unavailable")
-    assert int(r.headers["Retry-After"]) == 3600
+    # Asked again once the share is back, as far as anybody knows now.
+    share = left / limit + ago / 86400
+    assert int(r.headers["Retry-After"]) == pytest.approx(
+        (S.FOR_ANALYSES - share) * 86400, abs=5)
     assert groq.calls == [] and groq.sources == []
     got = store.get(job.id)
     assert not got.doc_rev and "span_audio_s" not in (got.costs or {})
     # The owner hears of few requests only from the analyses.
     assert S.FOR_ANALYSES > M._GROQ_LOW
+
+
+def test_the_named_wait_is_long_enough(client, groq, monkeypatch):
+    from backend import main as M
+    job = _review_job()
+    _groq_said(49, ago=0)
+    wait = int(_span(client, job.id).headers["Retry-After"])
+    assert wait == pytest.approx(864, abs=2)        # one of 100, at 24 h
+    now = time.time
+    monkeypatch.setattr(M.time, "time", lambda: now() + wait)
+    assert _span(client, job.id).status_code == 200
 
 
 def test_an_answer_that_is_there_already_takes_no_request(client, groq):
@@ -338,8 +355,9 @@ def test_where_nobody_knows_what_is_left_a_number_for_all(
     from backend import main as M
     monkeypatch.setattr(M._SPAN_BLIND, "limit", 2)
     _groq_said(0, ago=86400 + 60)                 # (too long ago)
-    codes = [_span(client, _review_job().id).status_code for _ in range(3)]
-    assert codes == [200, 200, 503]
+    answers = [_span(client, _review_job().id) for _ in range(3)]
+    assert [r.status_code for r in answers] == [200, 200, 503]
+    assert answers[-1].headers["Retry-After"] == "3600"
     # Once it says something, that counts.
     _groq_said(80)
     assert _span(client, _review_job().id).status_code == 200

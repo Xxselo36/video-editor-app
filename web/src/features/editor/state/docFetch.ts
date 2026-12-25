@@ -33,7 +33,9 @@ export const isStyle = (v: unknown): v is EditDoc["style"] =>
 export type Fetched = { doc: EditDoc; rev: number; read_only: boolean; captions: DocCaptions; renderStyle: EditDoc["style"] | null };
 
 export async function fetchDoc(jobId: string): Promise<Fetched | null> {
-  const r = await apiFetch(`/jobs/${jobId}/doc`);
+  // (The browser keeps the last answer, and asks whether it still holds: a
+  // document nobody changed isn't sent again.)
+  const r = await apiFetch(`/jobs/${jobId}/doc`, { cache: "no-cache" });
   if (!r.ok) return null;
   const j = await r.json();
   if (!j || !j.doc || !Array.isArray(j.doc.words)) return null;

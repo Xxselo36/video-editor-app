@@ -529,15 +529,21 @@ def prepare_patch(payload: Any, live: list[str] | None = None) -> dict[str, Any]
     return out
 
 
+def check_rev(cur_rev: float, change: dict[str, Any]) -> None:
+    """The revision rule: a change is built on the stored rev, and its own
+    is newer. DocError 409 stale_rev (+ the stored one) otherwise."""
+    cur = float(cur_rev or 0)
+    if change["base_rev"] != cur or change["rev"] <= cur:
+        raise DocError(409, "stale_rev", rev=cur)
+
+
 def apply_prepared(doc: dict, cur_rev: float, prep: dict[str, Any], *,
                    duration: float | None = None) -> tuple[dict, float]:
     """The part of a PATCH that needs the stored doc (under the row
     lock): the revision rule, the word merge and its checks. The doc is
     copied shallowly: words are never changed in place, and its `v`
     (the rules its style follows) stays — prepare_patch refuses a `v`."""
-    cur = float(cur_rev or 0)
-    if prep["base_rev"] != cur or prep["rev"] <= cur:
-        raise DocError(409, "stale_rev", rev=cur)
+    check_rev(cur_rev, prep)
     new = dict(doc)
     for k in ("style", "format"):
         if k in prep:

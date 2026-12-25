@@ -232,6 +232,28 @@ describe("the next open: decideDocCopy", () => {
     expect(applyDocCopy(back, copy)).toBe(back);
   });
 
+  it("the server names the rev from before a save that changed nothing (confirmed, not written): back by itself, too", async () => {
+    const answers = [200, 500];
+    const saver = new DocSaver(base, 7, {
+      jobId: "j1",
+      fetch: async () => new Response("{}", { status: answers.shift() }),
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+    });
+    // the same style for the server, whose keys have another order there
+    saver.schedule({ ...base, style: { overrides: {}, presetId: "power" } });
+    await saver.flush();
+    expect(saver.status).toBe("saved");
+    expect(saver.rev).not.toBe(7);
+    saver.schedule(fixed);
+    await saver.flush();
+    const c = docCopyOf(saver, NOW)!;
+    expect(decideDocCopy(c, { doc: base, rev: 7 })).toEqual({ kind: "auto", copy: c });
+    expect(applyDocCopy(base, c).words.map((w) => w.text)).toEqual(fixed.words.map((w) => w.text));
+    // somebody else's rev is still theirs
+    expect(decideDocCopy(c, { doc: base, rev: 8 })).toEqual({ kind: "moved" });
+  });
+
   it("another tab or device saved since: the server's doc stays (moved), nothing applied by itself", () => {
     const theirs = editWord(base, "w4", "vier");
     expect(decideDocCopy(copy, { doc: theirs, rev: 12 })).toEqual({ kind: "moved" });

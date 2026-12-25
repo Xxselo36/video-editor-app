@@ -10,7 +10,7 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
-import { chooseFile, JOBS, openWithStorage } from "./support/app";
+import { chooseFile, jobCard, JOBS, openWithStorage, startGo } from "./support/app";
 import { API } from "./support/env";
 import { expect, test } from "./support/fixtures";
 import { openRefine, openVorschau, TOUR_DONE, vorschau } from "./support/vorschau";
@@ -138,12 +138,15 @@ test("a picture larger than phones and cameras record: refused before a byte goe
   page.on("request", (r) => {
     if (r.method() !== "GET" && (r.url().includes("/uploads/") || r.url() === `${API}/jobs`)) sent.push(r.url());
   });
-  // What the file's header says of its size: width and height of the video's sample entry.
-  const take = async (width: number, height: number) => {
+  // What the file's header says of its size: width and height of the video's
+  // sample entry; and of its frames a second (30), `times` as many: its clock.
+  const take = async (width: number, height: number, times = 1) => {
     const bytes = Buffer.from(await stub.media("grid.mp4"));
     const entry = bytes.indexOf("avc1", bytes.indexOf("stsd"));
     bytes.writeUInt16BE(width, entry + 28);
     bytes.writeUInt16BE(height, entry + 30);
+    const clock = bytes.lastIndexOf("mdhd", entry) + 16;
+    bytes.writeUInt32BE(bytes.readUInt32BE(clock) * times, clock);
     return { name: "take.mp4", mimeType: "video/mp4", buffer: bytes };
   };
   await openWithStorage(page, "/app/new");
@@ -153,9 +156,38 @@ test("a picture larger than phones and cameras record: refused before a byte goe
     { timeout: 15_000 },
   );
   await expect(screen(page)).toHaveAttribute("data-screen", "pick");
+  // One frame is small enough, 960 a second are too many: the frame rate.
+  await chooseFile(page, await take(1920, 1080, 32));
+  await expect(page.getByTestId("start-pick-error")).toHaveText(
+    "This video has too many frames per second for its resolution. Export it with at most 240\u00a0fps or in a lower resolution.",
+    { timeout: 15_000 },
+  );
+  await expect(screen(page)).toHaveAttribute("data-screen", "pick");
   expect(sent).toEqual([]);
   await chooseFile(page, await take(7680, 4320));
   await expect(screen(page)).toHaveAttribute("data-screen", "style", { timeout: 20_000 });
+});
+
+test("a file only the server can read has too many frames a second: its answer names the rate that goes", TAG, async ({ page, stub }) => {
+  await openWithStorage(page, "/app/new");
+  await page.route(`${API}/jobs`, (r) =>
+    r.request().method() === "POST"
+      ? r.fulfill({
+          status: 413,
+          headers: { "access-control-allow-origin": "*" },
+          json: { detail: "picture_too_large", max_fps: 30, code: "picture_too_large", params: { max_fps: 30 } },
+        })
+      : r.fallback(),
+  );
+  await chooseFile(page, { name: "schnell.webm", mimeType: "video/webm", buffer: await stub.media("portrait.webm") });
+  await startGo(page);
+  const failed = page.getByTestId("start-upload-failed");
+  const text = "This video has too many frames per second for its resolution. Export it with at most 30\u00a0fps or in a lower resolution.";
+  await expect(failed).toContainText(text, { timeout: 30_000 });
+  // Another video is the way on, the same one gets the same answer.
+  await expect(failed.getByTestId("start-another")).toBeVisible();
+  await page.goto("/app");
+  await expect(jobCard(page, "schnell.webm").getByTestId("job-card-status")).toHaveText(text);
 });
 
 /** Until `page.evaluate(() => (window.__cloud = false))` no read of a file

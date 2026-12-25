@@ -782,7 +782,8 @@ def _length_gate(ctx: Attempt, job: Any, input_path: str,
                    if measured is not None
                    else _get("probe_picture")(input_path))
         if picture is not None and picture.too_large:
-            raise AnalysisRefused("picture_too_large")
+            raise AnalysisRefused("picture_too_large",
+                                  **picture.too_large_params)
         if undecided and length_cap.is_light(picture):
             settings[length_cap.LIGHT_KEY] = True
     # The class POST /jobs's probe found (heavy when it found none), or

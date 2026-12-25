@@ -101,6 +101,7 @@ export function LegacyProject({ load }: JobPoll) {
           <LegacyDoneView
             jobId={job.id}
             downloadToken={job.download_token}
+            watchToken={job.watch_token}
             outputs={job.outputs ?? ["primary"]}
             socialCaption={job.social_caption ?? ""}
             socialHashtags={job.social_hashtags ?? []}

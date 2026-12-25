@@ -47,14 +47,20 @@ export function isLight(picture: VideoPicture | null | undefined, rule: LightRul
   return Math.min(picture.width, picture.height) <= rule.max_short_side && Math.floor(picture.fps + 0.5) <= rule.max_fps;
 }
 
+/** The usual frame rates an export offers (backend/length_cap.py). */
+const USUAL_FPS = [240, 120, 60, 30];
+
 /** More pixels than the deployment takes, a frame or a second
- *  (backend/length_cap.py Picture.too_large)? Not for a picture the browser
- *  couldn't read: the server looks. */
-function pictureTooLarge(limits: Limits, picture: VideoPicture | null | undefined): boolean {
+ *  (backend/length_cap.py Picture.too_large): the refusal, with the frame
+ *  rate that goes (`max_fps`) where one frame is small enough. null for any
+ *  other, also for one the browser couldn't read: the server looks. */
+function pictureTooLarge(limits: Limits, picture: VideoPicture | null | undefined): UploadLimitHit | null {
   const max = limits.picture;
-  if (!max || !known(picture)) return false;
+  if (!max || !known(picture)) return null;
   const pixels = picture.width * picture.height;
-  return pixels > max.max_pixels || pixels * picture.fps > max.max_pixels_per_second;
+  if (pixels <= max.max_pixels && pixels * picture.fps <= max.max_pixels_per_second) return null;
+  const goes = pixels <= max.max_pixels ? USUAL_FPS.find((fps) => pixels * fps <= max.max_pixels_per_second) : undefined;
+  return { code: "picture_too_large", params: goes ? { max_fps: goes } : {} };
 }
 
 /** The length cap (seconds; null: none) of a source with this picture:
@@ -89,7 +95,8 @@ export function uploadLimitHit(
   if (size > limits.max_upload_bytes) {
     return { code: "file_too_large", params: { max_gb: plain(limits.max_upload_bytes / 1e9) } };
   }
-  if (pictureTooLarge(limits, picture)) return { code: "picture_too_large", params: {} };
+  const tooLarge = pictureTooLarge(limits, picture);
+  if (tooLarge) return tooLarge;
   const cap = lengthCap(limits, picture);
   if (duration !== null && cap !== null && duration > cap + 1) {
     return { code: "video_too_long", params: { max_minutes: plain(cap / 60) } };

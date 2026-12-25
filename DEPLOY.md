@@ -972,10 +972,10 @@ aus 7.5 gelten).
    Sandbox: Managed Payments an, AGB-Link und Support-E-Mail eintragen,
    Schlüssel kopieren. Produkte, Preise, Webhook und Portal legt das
    Backend an.
-3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`,
-   `CLEO_STORAGE_RULE=on` (Abschnitt 14). Mit `report` startet der Verkauf
-   nicht: Die Bestellseite verspricht 30 und 90 Tage, und danach würde
-   nichts gelöscht. Die Längen (60 und 30 Minuten) gelten von selbst,
+3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`. Die
+   Speicherregel (Abschnitt 14) ist an. Mit `CLEO_STORAGE_RULE=report`
+   startet der Verkauf nicht: Die Bestellseite verspricht 30 und 90 Tage,
+   und danach würde nichts gelöscht. Die Längen (60 und 30 Minuten) gelten von selbst,
    solange `CLEO_MAX_MINUTES` und `CLEO_MAX_MINUTES_LIGHT` nichts
    Kleineres sagen.
    `CLEO_OWNER_EMAILS` steht seit der Beta; ohne sie oder
@@ -1380,20 +1380,19 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
 
 ### 9.5 Wie viel eine Adresse und ein Konto auf einmal dürfen
 
-Zwei Grenzen, damit das Backend und die Datenbank für alle schnell bleiben.
+Drei Grenzen, damit das Backend und die Datenbank für alle schnell bleiben.
 Wer die App normal benutzt, merkt nichts davon. Eintragen musst du nichts:
 Die Werte passen.
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_MAX_REQUESTS_PER_MIN` | `3000` | so viele Anfragen in der Minute nimmt das Backend von **einer Adresse** an (die des Besuchers, `X-Real-IP`; bei IPv6 ein ganzes Netz /64), egal wofür, noch vor der Anmeldung. Das sind 20 bis 30 Leute, die hinter derselben Adresse zur selben Zeit schneiden; auf einmal dürfen auch 3000 kommen. Darüber 429 `too_many_requests` mit `Retry-After`. Nicht gezählt: `/health`, `/ready`, `/status`, der Webhook von Stripe und alles mit dem richtigen Admin-Token. `0` = aus |
+| `CLEO_MAX_REQUESTS_PER_MIN` | `3000` | so viele Anfragen in der Minute nimmt das Backend von **einer Adresse** an (die des Besuchers, `X-Real-IP`; bei IPv6 ein ganzes Netz /64), egal wofür, noch vor der Anmeldung. Das sind 20 bis 30 Leute, die hinter derselben Adresse zur selben Zeit schneiden; auf einmal dürfen auch 3000 kommen. Ist eine Adresse darüber, darf jeder, der dort angemeldet ist, noch einmal so viel für sich allein: Niemand wird davon aufgehalten, wer sonst noch hinter seiner Adresse sitzt. Alle anderen bekommen 429 `too_many_requests` mit `Retry-After`. Was jemand mitschickt, zählt mit: je 64 KB, die ankommen, wie eine Anfrage mehr. Eine Adresszeile mit mehr als 4 KB hinter dem Fragezeichen schickt keine unserer Seiten: 414. Nicht gezählt: `/health`, `/ready`, `/status`, der Webhook von Stripe und alles mit dem richtigen Admin-Token. `0` = aus |
 | `CLEO_SAVE_MB_PER_MIN` | `120` | so viele MB schreibt **ein Konto** in der Minute höchstens in die Datenbank. Jedes Speichern im Editor schreibt das ganze Projekt neu: 0,1 MB bei 10 Minuten Video, 0,7 MB bei einer Stunde, höchstens 75-mal in der Minute. Darüber 429 `too_many_requests`. Alle Konten zusammen dürfen viermal so viel, darüber 503 `server_busy`. `0` = aus |
+| `CLEO_READ_MB_PER_MIN` | `1200` | so viele MB liest **ein Konto** in der Minute höchstens aus seinen Projekten: beim Öffnen, beim Speichern und wenn die App nachsieht, ob sich etwas getan hat. Mehr wäre für einen allein schon der halbe Server. Wer ein Video von einer Stunde ohne Pause schneidet und es in drei Fenstern offen hat, kommt auf höchstens 590. Darüber 429 `too_many_requests`; die App wartet und fragt von selbst noch einmal. Gibt jemand die Adresse eines fertigen Videos weiter, zählt extra, was andere damit öffnen: Ihn selbst bremst es nicht. `0` = aus |
 
 - Wird etwas abgelehnt, geht nichts verloren: Der Editor behält die
   Änderung und speichert sie kurz danach, ein Upload wartet und läuft
-  weiter.
-- Eine Schule oder Firma, in der mehr Leute zur selben Zeit schneiden:
-  `CLEO_MAX_REQUESTS_PER_MIN` anheben, etwa 150 für jeden.
+  weiter, und was geladen wird, kommt ein paar Sekunden später.
 - Ob etwas abgelehnt wurde, zeigt **Ops inspect** unter „ceilings“
   (OPERATIONS.md, „Uploads abgelehnt?“).
 
@@ -1898,9 +1897,11 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   `picture_too_large`: schon beim Start des Uploads, wenn der Browser es
   in der Datei gelesen hat (`limits.picture` in `GET /config`), sonst bei
   `POST /jobs`; die Analyse sieht an ihrer eigenen Kopie noch einmal nach,
-  vor der Abbuchung. Der Header-Probe auf Railway hat höchstens 800 MB
-  Speicher; braucht eine Datei mehr, endet nur er, und die Analyse
-  entscheidet. Leere Dateien
+  vor der Abbuchung. Ist ein einzelnes Bild klein genug und nur die
+  Bildrate zu hoch, steht in der Antwort auch `max_fps`, die höchste
+  übliche Bildrate, die in dieser Größe geht, und der Text nennt sie. Der
+  Header-Probe auf Railway hat höchstens 800 MB Speicher; braucht eine
+  Datei mehr, endet nur er, und die Analyse entscheidet. Leere Dateien
   (0 Byte) bekommen 400 `empty_file` (vorher 413 `file_too_large`). Eine
   Datei, die der Probe nicht lesen konnte und die ffmpeg dann ungültig
   nennt („Invalid data found …“ / „moov atom not found“), endet ohne
@@ -2336,12 +2337,16 @@ neue Datei. Die Web-App hängt außerdem die Export-Generation an (`v=`,
 `renders_ok`, wie bei `/watch`), der Server ignoriert sie.
 `?as=url` antwortet statt der Datei mit `{"url", "name"}` (für
 „Video sichern“, siehe CORS in 10.2).
-Mit Konten trägt eine Download-Adresse das `download_token` ihres Projekts
-(`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und `GET /jobs/status`).
-Es öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
-Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC). Player
-und Bilder nehmen weiter das `media_token` des Kontos aus `GET /me`.
-Download-Adressen mit ihm gehen, bis es abläuft.
+Mit Konten tragen die Adressen eines fertigen Videos das `download_token`
+ihres Projekts (`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und
+`GET /jobs/status`): die im Player (`/watch`) und die der Downloads. Es
+öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
+Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC).
+`GET /jobs/{id}` nennt es für den Player noch einmal als `watch_token`:
+Fehlt das, ist der Server älter als die Website (beim Deployen ein paar
+Minuten lang), und der Player nimmt wie früher das `media_token`. Der
+Editor und die Bilder nehmen immer das `media_token` des Kontos aus
+`GET /me`. Adressen von vorher, die es noch tragen, gehen, bis es abläuft.
 Code: `backend/exports.py` (Regeln), `backend/main.py` (`POST
 /jobs/{id}/reopen`, `POST /jobs/{id}/render`, `_run_spec`),
 `web/src/features/editor/export/`, `web/src/features/project/DoneView.tsx`.
@@ -2462,6 +2467,15 @@ nicht: `POST /jobs` analysiert immer in 1080p (eine höhere `resolution`
 wird dazu), und eine alte Seite, die noch einen 4K-Export anfragt, bekommt
 1080p.
 
+**Breite Pixel:** manche Kameras speichern ein Bild schmaler, als es
+gezeigt wird (HDV und AVCHD mit 1440 × 1080, DV, ein Handy mit
+anamorphem Objektiv). Die Analyse macht daraus ein normales Bild, so
+breit, wie jeder Player es zeigt; Editor, Zuschnitte, Untertitel und alle
+Exporte stimmen dann. Ein Film, der dadurch breiter ist als 16:9 (etwa
+1920 × 810), behält 1080p in der Auswahl. Bei Projekten, die vorher
+analysiert wurden, macht das der Render beim Export: dafür braucht auch
+Modal die neue Version.
+
 **Sofort-Export** (`CLEO_SPECULATIVE_RENDER=1`): direkt nach der Analyse
 rendert der Server ein Projekt, dessen erster Export v2 wäre (also mit
 `CLEO_CAPTION_ENGINE` nicht gesetzt oder `v2`), einmal vorab — auf einem eigenen kleinen Pool,
@@ -2532,7 +2546,7 @@ Für alle Pläne gleich:
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_STORAGE_RULE` | `report` (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`) | `off`: die alte Regel, 14/30/90 Tage nach der letzten Änderung. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
+| `CLEO_STORAGE_RULE` | `on` (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`) | `off`: die alte Regel, 14/30/90 Tage nach der letzten Änderung. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
 | `CLEO_EDIT_DAYS` | `30` | Tage zum Bearbeiten, ab dem Upload. Unsinn, 0 und weniger zählen als 30. Vorsicht: ein kleinerer Wert gilt sofort auch für vorhandene Projekte |
 | `CLEO_KEEP_DAYS` | `90` | Tage für das fertige Video, ab dem letzten erfolgreichen Export. Unsinn, 0 und weniger zählen als 90. Vorsicht wie oben |
 | `CLEO_RETENTION_DAYS` | leer | Notbremse für beide Regeln: `0` = kein Projekt wird je gelöscht (`GET /config` meldet dann `"storage": null`) |
@@ -2558,21 +2572,23 @@ startet das Backend neu (10.1).
    (`GET /config`, `storage`). AGB (§ 7) und Datenschutzerklärung (§ 4)
    nennen fest 30 und 90 Tage (`STORAGE_DAYS` in `web/src/lib/legal.ts`;
    wer `CLEO_EDIT_DAYS` oder `CLEO_KEEP_DAYS` ändert, ändert sie mit).
-3. **Vorgabe `report`** (jetzt, seit dem 23. Dezember 2026). Direkt nach dem
+3. **Vorgabe `report`** (erledigt, ab dem 23. Dezember 2026). Direkt nach dem
    Start und dann stündlich steht im Log eine Zeile:
    `[retention] storage rule report: would delete never_exported 3 project(s) 5123456789 bytes, editing_over 5 project(s) 9123456789 bytes, video_over 0 project(s) 0 bytes`
    — nie exportierte Projekte, die ganz gehen; exportierte, deren Aufnahme
    geht; Projekte, deren fertiges Video geht. Dieselben Zahlen druckt der
    Workflow „Ops inspect“ (Actions) unter „storage rule“, ohne Blick ins
    Log.
-4. **Zwei, drei Tage beobachten**, nicht länger: solange löscht keine
+4. **Zwei, drei Tage beobachten** (erledigt, am 25. Dezember 2026 war noch
+   nichts fällig), nicht länger: solange löscht keine
    Regel, der Speicher wächst. Die Zahlen sollen zu dem passen, was du
    erwartest (Projekte, deren Datum mehr als 36 Stunden vorbei ist), und
    die Fehlerzeile aus 14.2 soll nicht kommen. Zwei Projekte in der App
    ansehen: ein frisches, ein älteres mit späterem Datum. Prüfen, dass das
    nächtliche Backup da ist (Log `[backup] Postgres backup uploaded to
    R2: …`, 8.4).
-5. **Vorgabe `on`** (ein Wort in `backend/jobs.py`; ohne Deploy geht auch
+5. **Vorgabe `on`** (jetzt, seit dem 25. Dezember 2026; ein Wort in
+   `backend/jobs.py`, ohne Deploy geht auch
    `CLEO_STORAGE_RULE=on` auf Railway). Der erste Lauf direkt nach dem
    Start löscht das, was die letzte `report`-Zeile nannte. Log:
    `[retention] storage rule on: deleted …` (gleiche Form; nur wenn etwas

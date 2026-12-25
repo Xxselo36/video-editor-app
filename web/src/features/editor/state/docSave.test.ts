@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { diffWords, editWord, hideWords, mergeWords, setBreak, type DocWord, type EditDoc } from "./doc";
-import { DocSaver, PATCH_LIMIT, patchBodies, rebaseDoc, renameWords, serverIds, type DocSaveState, type PatchBody } from "./docSave";
+import { DocSaver, PATCH_LIMIT, patchBodies, rebaseDoc, renameWords, serverIds, uniqueRev, type DocSaveState, type PatchBody } from "./docSave";
 
 function docOf(n: number, text = (i: number) => `word${i}`): EditDoc {
   return {
@@ -30,6 +30,8 @@ function fakeServer(doc: EditDoc) {
     hold: false,
     /** Refuse an upsert of this word id (400 bad_word), like validate_word. */
     rejectId: null as string | null,
+    /** What happens on the server right after it refused a rev. */
+    after: null as (() => void) | null,
     inits: [] as RequestInit[],
   };
   const fetch = async (_path: string, init: RequestInit & { unloading?: boolean }) => {
@@ -43,8 +45,11 @@ function fakeServer(doc: EditDoc) {
     if (srv.fail === "net") throw new TypeError("offline");
     if (srv.fail === 500) return new Response("{}", { status: 500 });
     if (srv.fail === 400) return new Response(JSON.stringify({ detail: "bad_word" }), { status: 400 });
-    if (srv.fail === 409 || body.base_rev !== srv.rev || body.rev <= srv.rev)
-      return new Response(JSON.stringify({ detail: "stale_rev", rev: srv.rev }), { status: 409 });
+    if (srv.fail === 409 || body.base_rev !== srv.rev || body.rev <= srv.rev) {
+      const refused = new Response(JSON.stringify({ detail: "stale_rev", rev: srv.rev }), { status: 409 });
+      srv.after?.();
+      return refused;
+    }
     if (body.words) srv.words = mergeWords(srv.words, body.words.upsert, body.words.delete);
     for (let i = 1; i < srv.words.length; i++) if (srv.words[i].start < srv.words[i - 1].start) throw new Error("words_not_monotonic");
     srv.rev = body.rev;
@@ -176,6 +181,117 @@ describe("DocSaver", () => {
     t.edit((d) => editWord(d, "w0002", "two"));
     await t.tm.tick();
     expect(t.saver.status).toBe("conflict");
+  });
+
+  // A save that changes nothing isn't written: the server confirms its rev
+  // and remembers in memory which stored one it stands for (backend/main.py
+  // _Unwritten). Started anew, it names the stored one.
+  it("unique revs also where this device's clock is behind the one that saved last", async () => {
+    const ahead = (Date.now() + 3_600_000) * 1000; // saved by a phone an hour ahead
+    const t = setup(docOf(8), null);
+    t.srv.rev = ahead;
+    t.saver.reset(t.present, ahead);
+    t.edit((d) => editWord(d, "w0002", "two"));
+    // another tab saved on the same rev meanwhile
+    t.srv.rev = uniqueRev(ahead);
+    await t.tm.tick();
+    expect(t.saver.status).toBe("conflict");
+    expect(new Set(Array.from({ length: 50 }, () => uniqueRev(ahead))).size).toBeGreaterThan(45);
+    expect(Math.min(...Array.from({ length: 50 }, () => uniqueRev(ahead)))).toBeGreaterThan(ahead);
+  });
+
+  it("409 at a rev it had before: goes on from there, with everything changed since", async () => {
+    const t = setup(docOf(8), null);
+    t.edit((d) => editWord(d, "w0002", "two"));
+    await t.tm.tick();
+    const stored = t.srv.rev;
+    // confirmed, but not written
+    t.edit((d) => editWord(d, "w0003", "three"));
+    await t.tm.tick();
+    expect(t.saver.status).toBe("saved");
+    t.srv.rev = stored;
+    t.edit((d) => editWord(d, "w0004", "four"));
+    await t.tm.tick();
+    expect(t.states).not.toContain("conflict");
+    expect(t.saver.status).toBe("saved");
+    expect(t.srv.bodies.map((b) => b.base_rev)).toEqual([0, stored, t.srv.bodies[1].rev, stored]);
+    // Whatever it lacks of the saves in between goes along.
+    expect(t.srv.bodies[3].words!.upsert.map((w) => w.text)).toEqual(["three", "four"]);
+    expect(t.srv.words.map((w) => w.text)).toEqual(t.present.words.map((w) => w.text));
+    expect(t.saver.rev).toBe(t.srv.rev);
+    expect(t.saver.unacked).toEqual([]);
+  });
+
+  it("… but another tab's save in between is still a conflict, and stays as it is", async () => {
+    const t = setup(docOf(8), null);
+    t.edit((d) => editWord(d, "w0002", "two"));
+    await t.tm.tick();
+    const stored = t.srv.rev;
+    t.edit((d) => editWord(d, "w0003", "three"));
+    await t.tm.tick();
+    // the server back at the stored rev, and the other tab saves on it while
+    // our refused save is on its way back
+    t.srv.rev = stored;
+    const theirs = t.srv.words.map((w) => (w.id === "w0006" ? { ...w, text: "THEIRS" } : w));
+    t.srv.after = () => {
+      t.srv.after = null;
+      t.srv.words = theirs;
+      t.srv.rev = stored + 7;
+    };
+    t.edit((d) => editWord(d, "w0004", "four"));
+    await t.tm.tick();
+    expect(t.saver.status).toBe("conflict");
+    expect(t.srv.words).toEqual(theirs);
+    expect(t.srv.rev).toBe(stored + 7);
+    expect(t.srv.bodies).toHaveLength(4);
+  });
+
+  it("a server that names a known rev whatever is sent: a conflict in the end, no endless loop", async () => {
+    const t = setup(docOf(8), null);
+    t.srv.fail = 409;
+    t.edit((d) => editWord(d, "w0002", "two"));
+    await t.tm.tick();
+    expect(t.saver.status).toBe("conflict");
+    expect(t.srv.bodies.length).toBeLessThan(6);
+  });
+
+  // A page that goes away sends once more, on what the server is known to
+  // have, while a save is on the wire: one of the two is refused.
+  it.each(["the save on the wire", "the page's last request"])("back on that page, %s stored first: no conflict, both edits are in", async (which) => {
+    const doc = docOf(8);
+    const { srv, fetch } = fakeServer(doc);
+    const tm = timers();
+    const states: DocSaveState[] = [];
+    let go: () => void = () => undefined;
+    const held = new Promise<void>((r) => (go = r));
+    let n = 0;
+    const saver = new DocSaver(doc, 0, {
+      jobId: "j1",
+      // the first request: its answer, or itself, is slow
+      fetch: async (path, init) => {
+        if (n++) return fetch(path, init);
+        if (which === "the page's last request") await held;
+        const r = await fetch(path, init);
+        await held;
+        return r;
+      },
+      onState: (s) => states.push(s),
+      setTimer: tm.setTimer,
+      clearTimer: tm.clearTimer,
+    });
+    const two = editWord(doc, "w0002", "two");
+    saver.schedule(two);
+    await tm.tick();
+    const four = editWord(two, "w0004", "four");
+    saver.schedule(four);
+    expect(saver.flushUnload()).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
+    go();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(states).not.toContain("conflict");
+    expect(saver.status).toBe("saved");
+    expect(saver.unacked).toEqual([]);
+    expect(srv.words.map((w) => w.text)).toEqual(four.words.map((w) => w.text));
   });
 
   it("a word the server refuses is repaired once, the autosave carries on", async () => {

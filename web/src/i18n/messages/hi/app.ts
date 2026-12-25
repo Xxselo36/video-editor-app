@@ -101,6 +101,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeMax":
     "यह फ़ाइल {max}\u00a0GB से बड़ी है। कृपया वीडियो को ट्रिम करें या छोटे साइज़ में एक्सपोर्ट करें।",
   "app.errors.pictureTooLarge": "इस वीडियो का रिज़ॉल्यूशन बहुत ज़्यादा है। 8K 30\u00a0fps तक चलता है, 4K 120\u00a0fps तक। इसे छोटे साइज़ में एक्सपोर्ट करें, जैसे 4K में।",
+  "app.errors.tooManyFrames": "इस वीडियो में इसके रिज़ॉल्यूशन के हिसाब से प्रति सेकंड बहुत ज़्यादा फ़्रेम हैं। इसे ज़्यादा से ज़्यादा {fps}\u00a0fps पर या कम रिज़ॉल्यूशन में एक्सपोर्ट करें।",
   "app.errors.videoTooLong": "यह वीडियो {length}\u00a0मिनट लंबा है। {light}\u00a0मिनट तक सिर्फ़ 30\u00a0fps पर 1080p में हो सकता है, वरना\u00a0{max}\u00a0मिनट तक। इसे छोटा करें या बांट दें।",
   "app.errors.videoTooLongLight": "यह वीडियो {length}\u00a0मिनट लंबा है। सीमा\u00a0{max}\u00a0मिनट है। इसे छोटा करें या बांट दें।",
   "app.errors.videoTooLongMax":
