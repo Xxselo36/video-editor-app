@@ -54,7 +54,8 @@ at 30 frames a second, 4K at 120). More is refused, whatever the length:
 413 picture_too_large at the upload's start by what the browser read, at
 POST /jobs by the header probe; the length gate and the analysis
 (backend/pipeline.py _pick_streams) look again at their own copy, before
-the charge and the work.
+the charge and the work. Where one frame is small enough, it names the
+frame rate that goes with that size (Picture.too_large_params).
 """
 from __future__ import annotations
 
@@ -71,6 +72,9 @@ from src.ffmpeg_utils import (UPLOAD_MAX_PIXELS, undecoded_size,
 # a 6K screen at 60 is 1274 million.
 MAX_PIXELS = UPLOAD_MAX_PIXELS
 MAX_PIXELS_PER_S = 1_300_000_000
+# The usual frame rates an export offers, for the words of a refusal (as
+# web lib/uploadLimits.ts). The last goes with every size that is taken.
+_USUAL_FPS = (240, 120, 60, 30)
 LIGHT_MAX_SHORT_SIDE = 1080
 LIGHT_MAX_FPS = 30
 # The caps in minutes while their variables are unset.
@@ -211,6 +215,17 @@ class Picture:
         """Larger than what is taken? What isn't known passes."""
         return ((self.pixels or 0) > MAX_PIXELS
                 or (self.pixels_per_s or 0) > MAX_PIXELS_PER_S)
+
+    @property
+    def too_large_params(self) -> dict[str, int]:
+        """What the refusal says besides (its params): `max_fps`, the
+        highest usual frame rate this size goes with, where one frame is
+        small enough and only so many a second are too much."""
+        if not self.too_large or (self.pixels or 0) > MAX_PIXELS:
+            return {}
+        return {"max_fps": next(
+            (r for r in _USUAL_FPS
+             if (self.pixels or 0) * r <= MAX_PIXELS_PER_S), _USUAL_FPS[-1])}
 
 
 def is_light(picture: Picture | None) -> bool:

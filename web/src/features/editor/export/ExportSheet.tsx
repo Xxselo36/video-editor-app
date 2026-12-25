@@ -13,7 +13,8 @@
  *              (an editor left open past its last day): from the date
  *              alone, whatever is left. A word the captions can't show
  *              (`cantShow`): that and the way to it, no Export either (it
- *              could only fail)
+ *              could only fail). Footage without its text so far
+ *              (`noText`): that it gets no captions
  *   saving /   progress with the stage; "You can leave" (the project
  *   rendering  page and its card show the rest)
  *   done       only its title ("Exportiert", the success check) for the
@@ -60,6 +61,7 @@ export function ExportSheet({
   reexport,
   cantShow = null,
   onShowWord,
+  noText = false,
 }: {
   flow: ExportFlow;
   phone: boolean;
@@ -74,6 +76,8 @@ export function ExportSheet({
   cantShow?: string | null;
   /** The way to that word. */
   onShowWord?: () => void;
+  /** Footage brought back plays without its text so far: no captions there. */
+  noText?: boolean;
 }) {
   const t = useT();
   const lang = useLang();
@@ -261,6 +265,11 @@ export function ExportSheet({
                   {t("app.projects.badge.checking")}
                 </p>
               ) : null}
+              {noText && !cantShow && (
+                <p className={`${s.muted} ${s.warn}`} data-testid="export-no-text">
+                  {t("editor.exportNoText")}
+                </p>
+              )}
               {reexport && !cantShow && <p className={s.muted}>{t("app.export.previousStays")}</p>}
               {offline && <p className={`${s.muted} ${s.warn}`}>{t("editor.exportOffline")}</p>}
             </div>

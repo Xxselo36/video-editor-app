@@ -1897,9 +1897,11 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   `picture_too_large`: schon beim Start des Uploads, wenn der Browser es
   in der Datei gelesen hat (`limits.picture` in `GET /config`), sonst bei
   `POST /jobs`; die Analyse sieht an ihrer eigenen Kopie noch einmal nach,
-  vor der Abbuchung. Der Header-Probe auf Railway hat höchstens 800 MB
-  Speicher; braucht eine Datei mehr, endet nur er, und die Analyse
-  entscheidet. Leere Dateien
+  vor der Abbuchung. Ist ein einzelnes Bild klein genug und nur die
+  Bildrate zu hoch, steht in der Antwort auch `max_fps`, die höchste
+  übliche Bildrate, die in dieser Größe geht, und der Text nennt sie. Der
+  Header-Probe auf Railway hat höchstens 800 MB Speicher; braucht eine
+  Datei mehr, endet nur er, und die Analyse entscheidet. Leere Dateien
   (0 Byte) bekommen 400 `empty_file` (vorher 413 `file_too_large`). Eine
   Datei, die der Probe nicht lesen konnte und die ffmpeg dann ungültig
   nennt („Invalid data found …“ / „moov atom not found“), endet ohne
@@ -2464,6 +2466,15 @@ lädt es neu hoch.
 nicht: `POST /jobs` analysiert immer in 1080p (eine höhere `resolution`
 wird dazu), und eine alte Seite, die noch einen 4K-Export anfragt, bekommt
 1080p.
+
+**Breite Pixel:** manche Kameras speichern ein Bild schmaler, als es
+gezeigt wird (HDV und AVCHD mit 1440 × 1080, DV, ein Handy mit
+anamorphem Objektiv). Die Analyse macht daraus ein normales Bild, so
+breit, wie jeder Player es zeigt; Editor, Zuschnitte, Untertitel und alle
+Exporte stimmen dann. Ein Film, der dadurch breiter ist als 16:9 (etwa
+1920 × 810), behält 1080p in der Auswahl. Bei Projekten, die vorher
+analysiert wurden, macht das der Render beim Export: dafür braucht auch
+Modal die neue Version.
 
 **Sofort-Export** (`CLEO_SPECULATIVE_RENDER=1`): direkt nach der Analyse
 rendert der Server ein Projekt, dessen erster Export v2 wäre (also mit

@@ -81,6 +81,7 @@ export const enEditor = {
   "editor.redo": "Redo",
   "editor.formatTip": "The format is set at upload",
   "editor.exportUnsaved": "Your latest changes aren't saved yet – check your connection and export again.",
+  "editor.exportNoText": "Parts that have no text yet get no captions.",
 
   // ── Preview and player ──────────────────────────────────────────────
   "editor.play": "Play",
@@ -208,6 +209,10 @@ export const enEditor = {
   "editor.text.spanBusy": "Adding text…",
   "editor.text.spanFailed": "No text · Retry",
   "editor.text.spanRetryTip": "Transcribe this part again",
+  // Text can't be had for hours. On the chip of a passage: 40 letters at most, a phone's row
+  "editor.text.spanLater": "No text right now · Trying again later",
+  "editor.text.spanUntil": "No text until {time}",
+  "editor.text.spanLaterTip": "No text can be added right now. The editor tries again later by itself. Click to try now.",
   "editor.caption.fontLoading": "Loading font…",
   "editor.caption.ownTip": "Own size or position",
   "editor.style.recommended": "Recommended for your video",

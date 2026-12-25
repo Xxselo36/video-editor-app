@@ -101,6 +101,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeMax":
     "Dit bestand is groter dan {max}\u00a0GB. Verklein de video of exporteer hem kleiner.",
   "app.errors.pictureTooLarge": "De resolutie van deze video is te hoog. 8K kan tot 30\u00a0fps, 4K tot 120\u00a0fps. Exporteer hem kleiner, bijvoorbeeld in 4K.",
+  "app.errors.tooManyFrames": "Deze video heeft te veel beelden per seconde voor zijn resolutie. Exporteer hem met maximaal {fps}\u00a0fps of in een lagere resolutie.",
   "app.errors.videoTooLong": "Deze video duurt {length}\u00a0min. Tot {light}\u00a0min kan alleen in 1080p met 30\u00a0fps, anders tot\u00a0{max}. Kort hem in of splits hem op.",
   "app.errors.videoTooLongLight": "Deze video duurt {length}\u00a0min. De limiet is\u00a0{max}. Kort hem in of splits hem op.",
   "app.errors.videoTooLongMax":

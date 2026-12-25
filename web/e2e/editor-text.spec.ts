@@ -4,7 +4,8 @@
  * three hits, hide from captions, a forced caption break, undo, the
  * sentence fallback for jobs without an edit document, the captions-off
  * note, a second tab's save (409 stale_rev → banner, nothing
- * overwritten) and the unload flush (keepalive body < 64 KB).
+ * overwritten), a rev the editor knows (it goes on) and the unload flush
+ * (keepalive body < 64 KB).
  * Desktop and pixel7; runs against a v2 build (NEXT_PUBLIC_EDITOR_V2 unset or 1)
  * (E2E_EDITOR_V2=1). The speech clip says "Nobody waits ten seconds"
  * and "mistake" three times.
@@ -290,6 +291,27 @@ test.describe("editor v2: word-level Text tab", TAG, () => {
     await fixWord(page, "seconds", "secs");
     await expect.poll(() => savedText(stub, job.id), { timeout: 10_000 }).toContain("10 secs");
     await other.close();
+  });
+
+  test("the server names a rev from before (started anew after a save it confirmed but didn't write): the next edit is saved, no conflict", async ({
+    page,
+    stub,
+  }) => {
+    const job = await stub.seed("review_speech");
+    let confirmed = 0;
+    await page.route(new RegExp(`/jobs/${job.id}/doc$`), async (route) => {
+      if (route.request().method() !== "PATCH" || confirmed++) return route.continue();
+      const { rev } = route.request().postDataJSON() as { rev: number };
+      await route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: { rev } });
+    });
+    await openText(page, job.id);
+    await fixWord(page, "ten", "10");
+    await expect.poll(() => confirmed, { timeout: 10_000 }).toBe(1);
+    expect((await stub.doc(job.id)).rev).toBe(0);
+    await fixWord(page, "Nobody", "Noone");
+    await expect.poll(() => savedText(stub, job.id), { timeout: 10_000 }).toContain("Noone waits 10 seconds");
+    await expect(page.getByTestId("ed-conflict")).toHaveCount(0);
+    await expect(page.getByTestId("ed-save-status")).toHaveAttribute("data-state", "saved");
   });
 
   test("leaving right after an edit: the unload flush saves it (keepalive body < 64 KB)", async ({ page, stub }) => {

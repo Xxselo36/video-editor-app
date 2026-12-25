@@ -186,7 +186,8 @@ KEPT_FIELDS = {
     "queue_position", "render_gen", "output_keys", "thumb_key",
     "media_bytes", "media_store", "processing_warnings", "format_warning",
     "doc_rev", "mezz_fps", "mezz_cfr", "source_size", "video_size",
-    "poster_key", "filmstrip_meta", "caption_engine", "renders_ok",
+    "made_square", "poster_key", "filmstrip_meta", "caption_engine",
+    "renders_ok",
     "render_times", "social_caption_edited", "export_captions",
     "render_quality", "export_client", "promised_until", "exported_at",
     "edit_ended_at", "_extras"}

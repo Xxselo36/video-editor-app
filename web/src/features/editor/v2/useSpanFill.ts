@@ -24,15 +24,25 @@
  *   cuts are asked for first.
  *
  * The queue (SpanFiller): one request at a time; each span once per
- * session. A 429 (rate limit), a 409 busy or a save waiting for its
- * retry pause the queue for the wait asked ({ later }): nothing failed,
- * the span stays "busy". A real failure leaves one quiet retry chip per
- * span (no toast).
+ * session. A short wait ({ later }: the rate limit, another span running,
+ * a save waiting for its retry, no network) pauses the queue: nothing
+ * failed, the span stays "busy". A real failure leaves one quiet retry
+ * chip per span (no toast).
+ *
+ * No text for hours (a wait over SIT_OUT_MS: the day's requests are nearly
+ * used up, or the account had its share): every span that waits says so
+ * ("later", with the time where the server names one). They are asked for
+ * again by themselves once that time is over, or as soon as one of them
+ * gets through (a tap on its chip asks at once).
+ *
+ * A span that was cut again is neither shown nor asked for, until an undo
+ * or a redo brings its footage back.
  */
 import { useCallback, useEffect, useState } from "react";
 import { gapKind, type Piece } from "@/features/editor/state/cuts";
 import type { DocWord } from "@/features/editor/state/doc";
 import type { EditorSeg } from "@/features/editor/timeline/mechanics";
+import type { ApiTime } from "@/lib/account";
 import type { SpanResult } from "./useDocSession";
 
 /** Shortest span without words worth a transcription (s). */
@@ -47,10 +57,16 @@ export const MAX_SPAN_S = 59.5;
 export const MAX_AUTO = 40;
 /** note() counts for the clip change within this long (ms). */
 export const INTENT_MS = 1500;
+/** "Adding text…" sits out a wait up to this long (ms). */
+export const SIT_OUT_MS = 120_000;
+/** A longer one is looked at this often (ms): a timer stands still while
+ *  the laptop sleeps, the clock doesn't. */
+export const LOOK_MS = 60_000;
 
 type Range = { start: number; end: number };
 
-export type SpanMark = Range & { key: string; state: "busy" | "failed" };
+/** `until` (later): from when on there is text again, where the server says so. */
+export type SpanMark = Range & { key: string; state: "busy" | "failed" | "later"; until?: ApiTime };
 
 /** The source ranges the clips play, merged and sorted. */
 export function keptRanges(segs: readonly EditorSeg[]): Range[] {
@@ -192,6 +208,9 @@ export class SpanFiller {
   private marks = new Map<string, SpanMark>();
   private running = false;
   private pause: unknown = null;
+  /** When what waits for hours is asked for again (null: now), and its timer. */
+  private wakeAt: number | null = null;
+  private alarm: unknown = null;
   private stopped = false;
   private autoCount = 0;
   private readonly d: Required<SpanFillerDeps>;
@@ -224,6 +243,8 @@ export class SpanFiller {
     this.prevPieces = pieces;
     if (prev && sameRanges(prev, kept)) return; // words or labels changed, not the clips
     this.prevKept = kept;
+    if (this.marks.size) this.show();
+    if (this.wakeAt === null) this.wake(); // brought back after its time
     const intent = this.intent;
     this.intent = null;
     // the first clips of the session are the analysis' (or the last save's): nothing revealed
@@ -240,16 +261,17 @@ export class SpanFiller {
     if (queued) void this.pump();
   }
 
-  /** Ask again for a span whose request failed (its chip). */
+  /** Ask now for a span that failed or waits (its chip). */
   retry = (key: string): void => {
     const m = this.marks.get(key);
-    if (!m || m.state !== "failed") return;
-    this.enqueue({ start: m.start, end: m.end });
+    if (!m || m.state === "busy") return;
+    this.enqueue(m);
     void this.pump();
   };
 
   start(): void {
     this.stopped = false;
+    this.setAlarm();
     if (this.queue.length) void this.pump();
   }
 
@@ -257,18 +279,45 @@ export class SpanFiller {
     this.stopped = true;
     if (this.pause !== null) this.d.clearTimer(this.pause);
     this.pause = null;
+    this.setAlarm();
   }
 
-  private enqueue(span: Range) {
-    const key = keyOf(span);
-    if (!this.queue.some((q) => keyOf(q) === key)) this.queue.push(span);
-    this.mark(key, { ...span, key, state: "busy" });
+  private enqueue({ start, end }: Range) {
+    const key = keyOf({ start, end });
+    if (!this.queue.some((q) => keyOf(q) === key)) this.queue.push({ start, end });
+    this.mark(key, { start, end, key, state: "busy" });
   }
 
   private mark(key: string, m: SpanMark | null) {
     if (m) this.marks.set(key, m);
     else this.marks.delete(key);
-    this.d.onMarks([...this.marks.values()]);
+    this.show();
+  }
+
+  private show() {
+    this.d.onMarks([...this.marks.values()].filter((m) => m.state === "busy" || this.plays(m)));
+  }
+
+  /** Do the clips play enough of it to ask for? */
+  private plays(r: Range): boolean {
+    const part = (k: Range) => Math.max(0, Math.min(k.end, r.end) - Math.max(k.start, r.start));
+    return (this.prevKept ?? []).reduce((s, k) => s + part(k), 0) > MIN_GAP_S - 1e-3;
+  }
+
+  private setAlarm() {
+    if (this.alarm !== null) this.d.clearTimer(this.alarm);
+    this.alarm = null;
+    if (this.wakeAt === null || this.stopped) return;
+    const left = this.wakeAt - this.d.now();
+    this.alarm = this.d.setTimer(() => (left > LOOK_MS ? this.setAlarm() : this.wake()), Math.min(Math.max(0, left), LOOK_MS));
+  }
+
+  /** What waited for hours is asked for again. */
+  private wake() {
+    this.wakeAt = null;
+    this.setAlarm();
+    for (const m of [...this.marks.values()]) if (m.state === "later" && this.plays(m)) this.enqueue(m);
+    if (this.queue.length) void this.pump();
   }
 
   private async pump(): Promise<void> {
@@ -281,6 +330,17 @@ export class SpanFiller {
         const span = this.queue[0];
         const key = keyOf(span);
         const res = await run(span.start, span.end).catch((): SpanResult => "error");
+        if (typeof res === "object" && res.later > SIT_OUT_MS) {
+          // not for hours, whichever span asks: so it is for all that wait
+          this.wakeAt = this.d.now() + res.later;
+          this.setAlarm();
+          const waiting = [...this.marks.values()].filter((m) => m.state === "later");
+          for (const { start, end } of [...this.queue.splice(0), ...waiting]) {
+            const k = keyOf({ start, end });
+            this.mark(k, { start, end, key: k, state: "later", until: res.until });
+          }
+          return;
+        }
         if (typeof res === "object") {
           // not now (rate limit, busy): the span waits at the head, nothing failed
           this.pause = this.d.setTimer(() => {
@@ -291,6 +351,7 @@ export class SpanFiller {
         }
         this.queue.shift();
         this.mark(key, res === "error" ? { ...span, key, state: "failed" } : null);
+        if (res !== "error" && this.wakeAt !== null) this.wake(); // it goes again: the others, too
       }
     } finally {
       this.running = false;

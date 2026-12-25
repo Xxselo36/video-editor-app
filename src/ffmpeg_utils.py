@@ -239,6 +239,49 @@ def scale_to_fit(long_side: int) -> str:
             f"h='if(gte(iw,ih),-2,trunc(min({long_side},ih)/2)*2)'")
 
 
+# ── Pixels that aren't square ─────────────────────────────────────────
+# HDV and many AVCHD cameras keep 1440 x 1080 pixels for a 16:9 picture,
+# DV 720 x 576 or 720 x 480 for 4:3 and for 16:9, a phone behind an
+# anamorphic lens the squeezed picture: the file says how wide a pixel is
+# shown for its height (its sample aspect ratio) and a player stretches
+# them. scale_to_fit keeps that number; everything that goes by the
+# pixels alone (a crop, a caption, SmartCam, a thumbnail) needs them
+# square.
+
+def pixel_shape(sar: str | None) -> float:
+    """A sample aspect ratio as ffmpeg writes it ("4:3") as a number: how
+    wide a pixel is shown for its height. 1.0 for square ones - also when
+    the file doesn't say (0:1, N/A), when it is only what rounding a side
+    leaves (406:405), and for a number no camera writes."""
+    m = re.fullmatch(r"(\d+):(\d+)", str(sar or ""))
+    if not m or not int(m[1]) or not int(m[2]):
+        return 1.0
+    shape = int(m[1]) / int(m[2])
+    return shape if abs(shape - 1) > 0.02 and 0.25 <= shape <= 4 else 1.0
+
+
+def square_to_fit(long_side: int) -> str:
+    """scale_to_fit for a film whose pixels aren't square (pixel_shape):
+    after it they are. The short side of the picture as it is shown stays
+    - its rows, unless it stands: the two fields of an interlaced film
+    live in them -, the long one becomes as long as it is shown."""
+    return (f"scale=w='round(if(gte(dar,1),min(ih*dar,{long_side}),"
+            f"min(iw,{long_side}*dar))/2)*2'"
+            f":h='round(if(gte(dar,1),min(ih,{long_side}/dar),"
+            f"min(iw/dar,{long_side}))/2)*2',setsar=1")
+
+
+def square_size(width: int, height: int, shape: float,
+                long_side: int = 1920) -> tuple[int, int]:
+    """square_to_fit's size for a picture of `width` x `height` pixels of
+    that `shape`."""
+    dar = width * shape / height
+    w, h = ((min(height * dar, long_side), min(height, long_side / dar))
+            if dar >= 1 else
+            (min(width, long_side * dar), min(width / dar, long_side)))
+    return round(w / 2) * 2, round(h / 2) * 2
+
+
 # ── The colour every video encode writes ──────────────────────────────
 # H.264 as players expect it: 8-bit 4:2:0, limited ("tv") range, BT.709
 # matrix, and tagged so (range, matrix, primaries, transfer) - the

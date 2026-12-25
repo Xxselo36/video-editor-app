@@ -431,6 +431,17 @@ describe("a video over a limit: its own length or size, and what goes instead", 
     );
   });
 
+  it("too many pixels: the resolution, or where one frame is small enough the frame rate that goes", () => {
+    expect(de({ code: "picture_too_large", params: {} })).toBe(tDe("app.errors.pictureTooLarge"));
+    const e = { code: "picture_too_large", params: { max_fps: 240 } };
+    expect(de(e)).toBe(
+      "Dieses Video hat für seine Auflösung zu viele Bilder pro Sekunde. Exportiere es mit höchstens 240\u00a0fps oder in einer kleineren Auflösung.",
+    );
+    expect(en(e)).toBe("This video has too many frames per second for its resolution. Export it with at most 240\u00a0fps or in a lower resolution.");
+    // A failed upload's card says it as well.
+    expect(cardErrorText(cardError(e), tDe)).toBe(de(e));
+  });
+
   it("only the limit is known (a job's failure, a card from before): the sentence that names it alone", () => {
     expect(de({ code: "video_too_long", params: { max_minutes: 30 } })).toBe(tDe("app.errors.videoTooLongMax", { max: 30 }));
     expect(de({ code: "file_too_large", params: { max_gb: 0.5 } })).toBe(tDe("app.errors.fileTooLargeMax", { max: "0,5" }));
@@ -445,6 +456,7 @@ describe("a video over a limit: its own length or size, and what goes instead", 
         [say("video_too_long", { max_minutes: 30, length_seconds: 2520, light_minutes: 60 }), ["42", "60", "1080p", "30"]],
         [say("video_too_long", { max_minutes: 60, length_seconds: 4320 }), ["72", "60"]],
         [say("file_too_large", { max_gb: 10, size_bytes: 14e9, hour_fits: true }), ["14", "10", "1080p"]],
+        [say("picture_too_large", { max_fps: 120 }), ["120"]],
       ] as const;
       for (const [text, numbers] of said) {
         for (const n of numbers) expect(text, `${lang}: ${text}`).toContain(n);

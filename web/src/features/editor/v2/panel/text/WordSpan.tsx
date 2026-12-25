@@ -17,7 +17,8 @@
  */
 import { CornerDownRight, LoaderCircle, RotateCcw, Scissors } from "lucide-react";
 import { memo, useLayoutEffect, useRef } from "react";
-import { useT } from "@/i18n";
+import { useLang, useT } from "@/i18n";
+import { fmtWhen } from "@/lib/minutes";
 import type { Chip } from "@/features/editor/state/cuts";
 import type { DocWord } from "@/features/editor/state/doc";
 import { fmtSeconds } from "../../model";
@@ -85,10 +86,13 @@ export type RowProps = {
 
 /**
  * Backlog #20: footage brought back without words — "Adding text…" while
- * its transcription runs, then a retry chip if that failed.
+ * its transcription runs, then a retry chip if that failed. Where there is
+ * no text for hours: that, until when if the server says so; it is asked
+ * for again by itself then, or at once with a tap (useSpanFill).
  */
 function SpanChip({ chip, at, k }: { chip: Chip; at: number; k: number }) {
   const t = useT();
+  const lang = useLang();
   if (chip.span?.state === "busy") {
     return (
       <span className={s.chip} role="status" data-chip={`${at}:${k}`} data-kind="span" data-testid="ed-span-busy">
@@ -97,6 +101,8 @@ function SpanChip({ chip, at, k }: { chip: Chip; at: number; k: number }) {
       </span>
     );
   }
+  const later = chip.span?.state === "later";
+  const time = later ? fmtWhen(chip.span?.until, lang) : "";
   return (
     <button
       type="button"
@@ -104,11 +110,13 @@ function SpanChip({ chip, at, k }: { chip: Chip; at: number; k: number }) {
       data-chip={`${at}:${k}`}
       data-kind="span"
       tabIndex={-1}
-      title={t("editor.text.spanRetryTip")}
-      data-testid="ed-span-retry"
+      title={t(later ? "editor.text.spanLaterTip" : "editor.text.spanRetryTip")}
+      data-testid={later ? "ed-span-later" : "ed-span-retry"}
     >
       <RotateCcw size={10} strokeWidth={1.75} aria-hidden style={{ flexShrink: 0 }} />
-      <span>{t("editor.text.spanFailed")}</span>
+      <span>
+        {time ? t("editor.text.spanUntil", { time }) : t(later ? "editor.text.spanLater" : "editor.text.spanFailed")}
+      </span>
     </button>
   );
 }

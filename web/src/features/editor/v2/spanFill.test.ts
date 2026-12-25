@@ -7,12 +7,13 @@ import { DocSaver, type PatchBody } from "@/features/editor/state/docSave";
 import { createDocStore } from "@/features/editor/state/store";
 import type { Piece } from "@/features/editor/state/cuts";
 import type { EditorSeg } from "@/features/editor/timeline/mechanics";
-import type { SpanResult } from "./useDocSession";
+import { spanRefusal, type SpanResult } from "./useDocSession";
 import {
   addedRanges,
   coalesceSpans,
   INTENT_MS,
   keptRanges,
+  LOOK_MS,
   planSpans,
   SpanFiller,
   wordlessSpans,
@@ -266,6 +267,160 @@ describe("SpanFiller: one deliberate action asks, a bulk restore doesn't", () =>
     await settle();
     expect(x.marks()).toEqual([]);
     expect(x.calls).toHaveLength(3);
+  });
+});
+
+describe("SpanFiller: no text for hours", () => {
+  const HOUR = 3_600_000;
+  const UNTIL = "2026-12-24T15:40:00Z";
+  const FULL: SpanResult = { later: HOUR, until: null };
+  const both = restoreGap(restoreGap(SEGS, 8, 12), 2, 5);
+  const waiting = (x: ReturnType<typeof filler>) => x.marks().map((m) => [m.start, m.end, m.state]);
+  /** `ms` go by, minute by minute. */
+  const over = async (x: ReturnType<typeof filler>, ms: number) => {
+    for (; ms > 0; ms -= LOOK_MS) {
+      x.tick(LOOK_MS);
+      x.timers.shift()?.fn();
+    }
+    await settle();
+  };
+
+  it("every passage says so after one request, and is asked for by itself when the time is over", async () => {
+    const x = filler([FULL, "words", "empty"]);
+    x.f.note();
+    x.f.update(both, [], WORDS);
+    await settle();
+    expect(x.calls).toEqual([[2, 5]]);
+    expect(waiting(x)).toEqual([
+      [2, 5, "later"],
+      [8, 12, "later"],
+    ]);
+    // one alarm for all of them, and nothing goes out before
+    expect(x.timers.map((h) => h.ms)).toEqual([LOOK_MS]);
+    x.tick(LOOK_MS);
+    x.timers.shift()!.fn();
+    expect(x.timers.map((h) => h.ms)).toEqual([LOOK_MS]);
+    expect(waiting(x).map((m) => m[2])).toEqual(["later", "later"]);
+    // a laptop that slept meanwhile: the clock counts, not the timer
+    x.tick(HOUR);
+    x.timers.shift()!.fn();
+    expect(x.timers.map((h) => h.ms)).toEqual([0]);
+    x.timers.shift()!.fn();
+    expect(waiting(x).map((m) => m[2])).toEqual(["busy", "busy"]);
+    await settle();
+    expect(x.calls).toEqual([
+      [2, 5],
+      [2, 5],
+      [8, 12],
+    ]);
+    expect(x.marks()).toEqual([]);
+    expect(x.timers).toEqual([]);
+  });
+
+  it("still none then: the new time holds; until when, where the server says it", async () => {
+    const x = filler([{ later: HOUR, until: UNTIL }, { later: 2 * HOUR, until: null }]);
+    x.f.note();
+    x.f.update(restoreGap(SEGS, 8, 12), [PIECES[0]], WORDS);
+    await settle();
+    expect(x.marks()).toEqual([{ start: 8, end: 12, key: "8.000-12.000", state: "later", until: UNTIL }]);
+    await over(x, HOUR);
+    expect(x.marks()).toEqual([{ start: 8, end: 12, key: "8.000-12.000", state: "later", until: null }]);
+    expect(x.calls).toHaveLength(2);
+    await over(x, HOUR);
+    expect(x.calls).toHaveLength(2);
+    await over(x, HOUR);
+    expect(x.calls).toHaveLength(3);
+  });
+
+  it("a tap asks at once; one that gets through takes the others along", async () => {
+    const x = filler([FULL, { later: HOUR, until: UNTIL }, "words", "words"]);
+    x.f.note();
+    x.f.update(both, [], WORDS);
+    await settle();
+    x.f.retry("8.000-12.000");
+    expect(waiting(x)).toContainEqual([8, 12, "busy"]);
+    await settle();
+    expect(x.calls.at(-1)).toEqual([8, 12]);
+    expect(waiting(x).map((m) => m[2])).toEqual(["later", "later"]);
+    // the newest answer holds for both, with one alarm
+    expect(x.marks().map((m) => m.until)).toEqual([UNTIL, UNTIL]);
+    expect(x.timers).toHaveLength(1);
+    x.f.retry("8.000-12.000");
+    await settle();
+    expect(x.calls.slice(2)).toEqual([
+      [8, 12],
+      [2, 5],
+    ]);
+    expect(x.marks()).toEqual([]);
+    expect(x.timers).toEqual([]);
+  });
+
+  it("a passage that is cut again takes no request; brought back by an undo it is there again", async () => {
+    const x = filler([FULL, "words"]);
+    const restored = restoreGap(SEGS, 8, 12);
+    x.f.note();
+    x.f.update(restored, [PIECES[0]], WORDS);
+    await settle();
+    x.f.update(SEGS, PIECES, WORDS);
+    expect(x.marks()).toEqual([]);
+    x.f.update(restored, [PIECES[0]], WORDS);
+    expect(waiting(x)).toEqual([[8, 12, "later"]]);
+    x.f.update(SEGS, PIECES, WORDS);
+    await over(x, HOUR);
+    expect(x.calls).toHaveLength(1);
+    // the time is over: asked for as soon as it plays again
+    x.f.update(restored, [PIECES[0]], WORDS);
+    await settle();
+    expect(x.calls).toEqual([
+      [8, 12],
+      [8, 12],
+    ]);
+    expect(x.marks()).toEqual([]);
+  });
+
+  it("another of the queue's waits, and an editor drawn twice, change nothing about it", async () => {
+    const x = filler([FULL, { later: 5000 }, "words", "words"]);
+    x.f.note();
+    x.f.update(both, [], WORDS);
+    await settle();
+    x.f.stop();
+    expect(x.timers).toEqual([]);
+    x.tick(HOUR - 1000);
+    x.f.start();
+    expect(x.timers.map((h) => h.ms)).toEqual([1000]);
+    x.timers.shift()!.fn();
+    await settle();
+    // soon: sat out, nothing says "later"
+    expect(waiting(x).map((m) => m[2])).toEqual(["busy", "busy"]);
+    expect(x.timers.map((h) => h.ms)).toEqual([5000]);
+    x.timers.shift()!.fn();
+    await settle();
+    expect(x.marks()).toEqual([]);
+    expect(x.calls).toHaveLength(4);
+  });
+});
+
+describe("spanRefusal: what the server's no to a passage means", () => {
+  const no = (status: number, retryAfter: string | null, body: object = {}) =>
+    spanRefusal(new Response(null, { status, headers: retryAfter === null ? {} : { "Retry-After": retryAfter } }), body);
+
+  it("a named wait: asked again then, and until when where it says that", () => {
+    expect(no(429, "60", { detail: "too_many_requests" })).toEqual({ later: 60_000, until: null });
+    expect(no(409, "5", { detail: "busy" })).toEqual({ later: 5000, until: null });
+    expect(no(503, "3", { detail: "server_busy" })).toEqual({ later: 3000, until: null });
+    expect(no(503, "5184", { detail: "transcription_unavailable" })).toEqual({ later: 5_184_000, until: null });
+    const until = "2026-12-24T15:40:00Z";
+    expect(no(429, "7200", { detail: "usage_limit", scope: "day", resets_at: until })).toEqual({ later: 7_200_000, until });
+    expect(no(429, "2592000", { detail: "usage_limit", scope: "month", resets_at: until })).toEqual({ later: 2_592_000_000, until });
+  });
+
+  it("any other failed", () => {
+    expect(no(502, null, { detail: "transcription_unavailable" })).toBe("error");
+    expect(no(503, null, { detail: "transcription_unavailable" })).toBe("error");
+    expect(no(409, null, { detail: "span_limit", limit_s: 120 })).toBe("error");
+    expect(no(404, null)).toBe("error");
+    expect(no(503, "soon")).toBe("error");
+    expect(spanRefusal(new Response(null, { status: 429 }), null)).toBe("error");
   });
 });
 

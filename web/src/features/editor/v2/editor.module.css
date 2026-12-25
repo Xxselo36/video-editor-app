@@ -2051,7 +2051,14 @@
     animation: none;
   }
 }
+/* (a sentence in 14 languages: on a narrow phone it may take two lines) */
 .chip[data-kind="span"] {
+  height: auto;
+  min-height: 20px;
+  padding-block: 3px;
+  line-height: 14px;
+  text-align: start;
+  white-space: normal;
   color: var(--ed-text-3);
 }
 .chipRs {
@@ -2065,6 +2072,10 @@
 .phone .chip {
   height: 24px;
   margin: 4px 3px;
+}
+.phone .chip[data-kind="span"] {
+  height: auto;
+  min-height: 24px;
 }
 .w[data-rm="true"] {
   cursor: pointer;

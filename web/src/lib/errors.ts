@@ -197,8 +197,9 @@ function overLimitMinutes(seconds: number, max: number): number {
 
 /** Too long or too large, with what the browser that picked the video
  *  knows of it (lib/uploadLimits refusalParams): its length or size, and
- *  what goes instead. null without that (a job's failure, a card from
- *  before): the code's own message names the limit alone. */
+ *  what goes instead; or only too many frames a second for its size, and
+ *  how many go. null without that (a job's failure, a card from before):
+ *  the code's own message names the limit alone. */
 function overLimitText(code: string | null, p: ErrorParams, t: TFn, lang: string): string | null {
   const seconds = num(p.length_seconds);
   if (code === "video_too_long" && seconds !== null) {
@@ -209,6 +210,8 @@ function overLimitText(code: string | null, p: ErrorParams, t: TFn, lang: string
       ? t("app.errors.videoTooLongLight", said)
       : t("app.errors.videoTooLong", { ...said, light: fmtMinutes(light, lang) });
   }
+  const fps = num(p.max_fps);
+  if (code === "picture_too_large" && fps !== null) return t("app.errors.tooManyFrames", { fps });
   const bytes = num(p.size_bytes);
   if (code === "file_too_large" && bytes !== null) {
     return sentences(
