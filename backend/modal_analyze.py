@@ -94,8 +94,11 @@ _PROBE_SCAN_S = 900.0
 
 
 def forward_env() -> dict[str, str]:
-    """The API's values of FORWARD_ENV (what it sends with a call)."""
-    return {k: os.environ[k] for k in FORWARD_ENV if k in os.environ}
+    """The API's values of FORWARD_ENV (what it sends with a call), and
+    who writes down what is said, also where only the API can tell."""
+    from backend import ears
+    return {**{k: os.environ[k] for k in FORWARD_ENV if k in os.environ},
+            "CLEO_EARS": ears.engine()}
 
 
 def apply_env(env: dict[str, str] | None) -> None:

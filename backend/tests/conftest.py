@@ -411,6 +411,9 @@ def clean_state(monkeypatch):
     # (backend/jobs.py); the tests don't change with it.
     from backend import jobs
     monkeypatch.setattr(jobs, "STORAGE_RULE_DEFAULT", "off")
+    # Groq (or its stand-in), also where the analyses are "on Modal": our
+    # own speech recognition has its tests (test_ears.py).
+    monkeypatch.setenv("CLEO_EARS", "groq")
     if TEST_QUEUE:
         monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
         # WP1's stubbed analysis thread ends at once, so its jobs never

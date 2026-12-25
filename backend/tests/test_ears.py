@@ -145,6 +145,21 @@ def test_groq_unless_ours_is_switched_on(monkeypatch, modal, groq, value):
     assert modal.spawned == [] and listener._timer is None
 
 
+@pytest.mark.parametrize("ears_env, ingest, who", [
+    (None, "modal", "own"), ("", "modal", "own"), ("groq", "modal", "groq"),
+    (None, "local", "groq"), (None, None, "groq"), ("own", None, "own")])
+def test_ours_where_the_analyses_are_on_modal(monkeypatch, ears_env, ingest,
+                                              who):
+    """Unless CLEO_EARS says it. On a developer's machine: Groq."""
+    for k, v in (("CLEO_EARS", ears_env), ("CLEO_EXECUTOR_INGEST", ingest)):
+        monkeypatch.delenv(k, raising=False)
+        if v is not None:
+            monkeypatch.setenv(k, v)
+    assert ears.engine() == who
+    # The machine on Modal knows only what it is told.
+    assert modal_analyze.forward_env()["CLEO_EARS"] == who
+
+
 def test_the_setting_travels_with_each_analysis(monkeypatch):
     monkeypatch.setenv("CLEO_EARS", "own")
     env = modal_analyze.forward_env()

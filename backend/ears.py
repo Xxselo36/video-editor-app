@@ -2,7 +2,7 @@
 needs words — an analysis (src/audio.py, on Modal or on this box) and a
 passage in the editor (backend/span_transcribe.py).
 
-  groq  Groq does (backend/whisper_groq.py): the default
+  groq  Groq does (backend/whisper_groq.py)
   own   our own speech recognition does (backend/modal_ears.py: the same
         model on a GPU at Modal), and Groq steps in when it fails, answers
         late or gets no machine in time. Neither: GroqTranscriptionError,
@@ -14,8 +14,10 @@ before it has the sound: it takes a GPU machine about ten seconds to get
 ready, so it is woken (mezz_in) when the sound is about that far away.
 Earlier would be paid for nothing.
 
-The API's setting travels with each analysis (modal_analyze.FORWARD_ENV);
-a cost test may name the engine for its own jobs (settings `_ears`).
+Unset: own where the analyses run on Modal, too (CLEO_EXECUTOR_INGEST),
+else groq. What the API goes by travels with each analysis
+(modal_analyze.forward_env); a cost test may name the engine for its own
+jobs (settings `_ears`).
 """
 from __future__ import annotations
 
@@ -50,11 +52,13 @@ PASSAGES_AT_ONCE = 8
 
 
 def engine(name: Any = None) -> str:
-    """Who writes down: `name` if it is one, else CLEO_EARS, else Groq."""
+    """Who writes down: `name` if it is one, else CLEO_EARS, else we do
+    where the analyses run on Modal, too, and Groq anywhere else."""
     for value in (name, os.environ.get("CLEO_EARS", "").strip().lower()):
         if value in ENGINES:
             return value
-    return "groq"
+    ingest = os.environ.get("CLEO_EXECUTOR_INGEST", "").strip().lower()
+    return "own" if ingest == "modal" else "groq"
 
 
 class Listener:

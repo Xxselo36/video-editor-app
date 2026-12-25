@@ -1954,7 +1954,8 @@ def test_env_forwarding(monkeypatch):
     monkeypatch.setenv("CLEO_DISFLUENT_PROMPT", "0")
     monkeypatch.setenv("GROQ_API_KEY", "secret")
     env = modal_analyze.forward_env()
-    assert env == {"CLEO_DISFLUENT_PROMPT": "0"}     # never a key
+    assert env == {"CLEO_DISFLUENT_PROMPT": "0",
+                   "CLEO_EARS": "groq"}                # never a key
     monkeypatch.setenv("CLEO_SUSTAINED_VOWEL_CUTS", "1")
     modal_analyze.apply_env(env)                       # a warm container
     assert os.environ["CLEO_DISFLUENT_PROMPT"] == "0"
