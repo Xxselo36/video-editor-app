@@ -57,5 +57,5 @@ jobs:
         if: startsWith(inputs.steps, 'ears')
         with:
           name: ears
-          path: ears.json
+          path: ears
           retention-days: 14

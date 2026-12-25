@@ -126,6 +126,7 @@ def listen(recs: list[dict], modes: list[str], sent: float) -> dict:
 @app.local_entrypoint()
 def main(modes: str = MODES, groq: str = GROQ, only: str = "") -> None:
     import json
+    import os
     import time
     names = [r for r in RECORDINGS if not only or r[0] in only.split(",")]
     recs = list(record.starmap([(n, m, groq) for n, m in names]))
@@ -136,5 +137,9 @@ def main(modes: str = MODES, groq: str = GROQ, only: str = "") -> None:
         for name, heard in job.get().items():
             next(r for r in recs if r["name"] == name)["heard"].update(heard)
     # Made-up recordings and what was heard in them, to look at closely.
-    with open("ears.json", "w") as f:
-        json.dump([{k: v for k, v in r.items() if k != "audio"} for r in recs], f)
+    os.makedirs("ears", exist_ok=True)
+    for r in recs:
+        with open(f"ears/{r['name']}.wav", "wb") as f:
+            f.write(r.pop("audio"))
+    with open("ears/heard.json", "w") as f:
+        json.dump(recs, f)
