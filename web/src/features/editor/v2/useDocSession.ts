@@ -113,6 +113,27 @@ export function spanRefusal(r: Pick<Response, "status" | "headers">, body: { res
 }
 
 /**
+ * POST /jobs/{id}/transcribe-span. An answer that got lost (a phone cuts the
+ * connection of an app that goes to the background) is asked for once more
+ * with the same request: the server may have stored the words, and says so
+ * then without transcribing again. Otherwise the next save would meet a
+ * revision nobody here knows, as if another tab had saved.
+ */
+export function askSpan(
+  jobId: string,
+  span: { start: number; end: number; base_rev: number; rev: number },
+  fetch: (path: string, init: RequestInit) => Promise<Response> = apiFetch,
+): Promise<Response> {
+  const ask = () =>
+    fetch(`/jobs/${jobId}/transcribe-span`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(span),
+    });
+  return ask().catch(ask);
+}
+
+/**
  * After another tab or device saved (round 3): "kept" — this device's doc
  * edits are on the server and nothing else changed there (its rev is
  * ours), so nothing was reloaded; "merged" — the other device changed the
@@ -406,11 +427,7 @@ export function useDocSession(
       const { saver, store, pool } = loaded;
       const out = await saver
         .exclusive(async (base): Promise<SpanResult> => {
-          const r = await apiFetch(`/jobs/${jobId}/transcribe-span`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ start, end, base_rev: base, rev: uniqueRev(base) }),
-          });
+          const r = await askSpan(jobId, { start, end, base_rev: base, rev: uniqueRev(base) });
           if (!r.ok) {
             const no = (await r.json().catch(() => null)) as { detail?: unknown; rev?: unknown; resets_at?: unknown } | null;
             // at a rev the saver knows: once more, on top of that one
