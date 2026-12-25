@@ -2004,11 +2004,17 @@ class JobStore:
     def storage_candidates(self, before: float) -> list[str]:
         """Ids of the jobs the storage rule's sweep has to look at: not
         running, and uploaded before `before` (or without an upload time),
-        or one whose promise isn't noted yet (Job.promised_until)."""
-        return [j.id for j in self._rows(SUMMARY_DROP)
-                if j.status not in RUNNING_STATUSES
-                and (not j.created_at or j.created_at < before
-                     or j.promised_until is None)]
+        or one whose promise isn't noted yet (Job.promised_until). A row
+        SQLite can't read as JSON is among them, as in spec_running_ids."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM jobs WHERE CASE WHEN json_valid(data) THEN "
+                "json_extract(data, '$.status') NOT IN "
+                f"({','.join('?' * len(RUNNING_STATUSES))}) AND "
+                "(coalesce(json_extract(data, '$.created_at'), 0) < ? "
+                "OR json_extract(data, '$.promised_until') IS NULL) "
+                "ELSE 1 END", (*RUNNING_STATUSES, before)).fetchall()
+        return [r["id"] for r in rows]
 
     def input_paths(self) -> set[str]:
         """input_path of every job that still has one (uploads in use)."""

@@ -2147,18 +2147,26 @@ def _backfill_tick() -> None:
         print(f"[backfill] {summary}", flush=True)
 
 
+# Did the last retention sweep fail as a whole, so that nothing that had
+# expired was deleted (GET /status cleanup_failing; until one works, or a
+# restart, which sweeps again at once)?
+_SWEEP = {"failed": False}
+
+
 def _hourly() -> None:
     # The retention sweeps (projects, Modal folders, orphaned media,
     # events) and the backup fail as ERROR lines (Sentry): expired data
     # that stays, or no nightly dump, are nothing a print in the log
-    # would make anyone notice (GET /status also says backup_stale after
-    # 36 h).
+    # would make anyone notice (GET /status also says cleanup_failing, and
+    # backup_stale after 36 h).
     try:
         # The storage rule's sweep; the plan rule's while that is off.
         n = purge_expired_jobs() if sweep_storage() is None else 0
+        _SWEEP["failed"] = False
         if n:
             print(f"[retention] deleted {n} expired job(s)", flush=True)
     except Exception as e:
+        _SWEEP["failed"] = True
         _log_error(f"[retention] sweep failed: {e}")
     try:
         n = _sweep_stale_claims()
@@ -3071,7 +3079,8 @@ app.add_api_route("/ready", ready, methods=["HEAD"], include_in_schema=False)
 # checks run at most once a minute per process, the provider keys at
 # most once an hour (backend/provider_keys.py).
 STATUS_CODES = ("spend_high", "spend_cap", "analyses_failing",
-                "breaker_open", "backup_stale", "anthropic_key", "groq_key",
+                "breaker_open", "backup_stale", "cleanup_failing",
+                "anthropic_key", "groq_key",
                 "groq_low", "access_config", "status_error")
 _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
@@ -3190,6 +3199,7 @@ def status_alerts(now: float | None = None) -> list[str]:
         from backend import pg_backup
         return pg_backup.stale(now)
     check("backup_stale", backup_stale)
+    check("cleanup_failing", lambda: _SWEEP["failed"])
     keys = provider_keys.states()
     for provider in provider_keys.PROVIDERS:
         check(f"{provider}_key",
