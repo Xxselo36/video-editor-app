@@ -111,7 +111,16 @@ def modal_env(monkeypatch, tmp_path):
     monkeypatch.delenv("CLEO_LOCAL_RENDER_FALLBACK", raising=False)
     monkeypatch.delenv("CLEO_MODAL_RETRY_DELAYS", raising=False)
     sleeps: list[float] = []
-    monkeypatch.setattr(pipeline.time, "sleep", lambda s: sleeps.append(s))
+
+    class Clock:
+        """The time module as the pipeline alone has it, its sleeps noted
+        (waiting for a program to end sleeps with the same function)."""
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+        def sleep(self, s):
+            sleeps.append(s)
+    monkeypatch.setattr(pipeline, "time", Clock())
 
     def install(plan):
         fake = FakeModal(plan)
