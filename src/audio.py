@@ -557,20 +557,22 @@ class AudioAnalyzer:
             local_hotwords = f"{DISFLUENT_EN} {DISFLUENT_DE}"
 
         # Try Groq first: cloud Whisper, ~10x faster than local CPU.
-        # transcribe_via_groq_multilang returns None when Groq isn't
+        # transcribe (backend/ears.py) returns None when Groq isn't
         # configured (no GROQ_API_KEY) and raises when it failed even
         # after its retries. Local Whisper takes over in both cases only
         # if _local_whisper_allowed() (desktop / dev); on the web server
         # a Groq failure fails the job (refunded) instead.
         groq_error: Exception | None = None
+        # (backend/ears.py: on the web server our own speech recognition may
+        # come before Groq; same arguments, same result.)
         try:
-            from backend.whisper_groq import transcribe_via_groq_multilang
+            from backend.ears import transcribe
         except ImportError:  # desktop build without backend/
-            transcribe_via_groq_multilang = None
-        if transcribe_via_groq_multilang is not None:
+            transcribe = None
+        if transcribe is not None:
             try:
                 self._report("Transkribiere Audio mit Whisper (Groq)...")
-                groq_result = transcribe_via_groq_multilang(
+                groq_result = transcribe(
                     audio_path,
                     initial_prompt=groq_prompt,
                     initial_prompt_en=groq_prompt_en,

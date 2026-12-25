@@ -44,7 +44,7 @@ import sys
 
 TAGS = ("analyze", "modal", "render", "normalize", "proxy", "smartcam",
         "SmartCam/plugin", "multi-clip", "captions", "fonts", "poster",
-        "filmstrip", "thumbnail", "audio", "groq", "llm", "storage", "media",
+        "filmstrip", "thumbnail", "audio", "ears", "groq", "llm", "storage", "media",
         "effects", "hooks", "preview", "precheck")
 TAGGED = re.compile(r"^\[(?:%s)\] " % "|".join(map(re.escape, TAGS)))
 FAILURE = re.compile(

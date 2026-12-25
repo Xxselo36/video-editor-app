@@ -13,9 +13,10 @@ asks for that span alone:
    ffmpeg, CONTEXT_S of audio around it so Whisper hears whole words: a
    local file, or with R2 a ranged read over a presigned GET (ffmpeg's
    -ss before -i seeks by byte ranges; nothing is downloaded whole).
-2. It goes to Groq through backend/whisper_groq.py, with the analysis'
-   language handling (transcribe_via_groq_multilang inside
-   spoken_language(settings.spoken_language)).
+2. It goes to whoever writes down what is said (backend/ears.py: Groq,
+   or our own speech recognition and Groq as its reserve), with the
+   analysis' language handling (whisper_groq.spoken_language(
+   settings.spoken_language)).
 3. The words whose middle lies in the span — and not inside a word the
    doc already has — become doc words (backend/doc.py
    words_from_transcript: filler sounds flagged and hidden; a run that
@@ -34,20 +35,20 @@ the client may take that rev as its own.
 
 Bounded so a request thread is never held long: ffmpeg gets
 FFMPEG_TIMEOUT_S overall and, over a URL, RW_TIMEOUT_S per read; Groq
-one attempt of GROQ_TIMEOUT_S (the editor retries itself); a second
-call while one runs for the job is refused at once (main.py: 409 busy).
+one attempt of GROQ_TIMEOUT_S (the editor retries itself), ours before
+it ears.PASSAGE_WAIT_S; a second call while one runs for the job is refused at once (main.py: 409 busy).
 Nothing logged carries the presigned URL (redact()).
 
 Billing is off for this: a span transcription is never charged (no
 minutes, no credits) — its cost is a few cents of Groq per hour of
-spans. A client that loops over spans can't make that grow: each video
+spans, or a cent or two of a GPU machine per sitting. A client that loops over spans can't make that grow: each video
 may have at most its own length transcribed again (budget_s, in Groq's
 billed seconds, kept in job.costs["span_audio_s"] where no client
 writes; main.py: 409 span_limit), on top of the rate limit, the span
 cap and the daily spend cap (main.py: 503 beta_full_today from twice
 the cap, like an export). What runs out first at Groq is the number of
 requests, not the money: PER_DAY and FOR_ANALYSES below (main.py
-_check_span_requests).
+_check_span_requests, _check_groq_share).
 """
 from __future__ import annotations
 
@@ -288,11 +289,13 @@ def budget_s(duration: float | None) -> float:
 
 
 def transcribe(source: str, span: dict[str, float], language: str | None,
-               duration: float | None) -> tuple[list[dict], float]:
+               duration: float | None, listener: Any = None
+               ) -> tuple[list[dict], float]:
     """(raw words timed from the returned offset, offset) of the span of
-    `source`. Raises SpanError 503 when Groq isn't configured, 502 when
-    the call or ffmpeg failed."""
-    from backend import whisper_groq
+    `source`. `listener`: who writes it down (ears.Listener), else the
+    server's setting. Raises SpanError 503 when Groq isn't configured, 502
+    when the call or ffmpeg failed."""
+    from backend import ears, whisper_groq
     a, b = _window(span, duration)
     with tempfile.TemporaryDirectory(prefix="cleo-span-") as tmp:
         out = str(Path(tmp) / "span.m4a")
@@ -306,9 +309,10 @@ def transcribe(source: str, span: dict[str, float], language: str | None,
             print(f"[span] {redact(e)}", flush=True)
             raise SpanError(502, "transcription_unavailable") from None
         try:
-            with whisper_groq.spoken_language(language), \
-                    whisper_groq.request_policy(1, GROQ_TIMEOUT_S):
-                result = whisper_groq.transcribe_via_groq_multilang(out)
+            with (whisper_groq.spoken_language(language),
+                  whisper_groq.request_policy(1, GROQ_TIMEOUT_S),
+                  ears.listening(listener or ears.Listener(passage=True))):
+                result = ears.transcribe(out)
         except whisper_groq.GroqTranscriptionError as e:
             print(f"[span] groq failed: {redact(e)}", flush=True)
             raise SpanError(502, "transcription_unavailable") from None
