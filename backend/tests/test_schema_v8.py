@@ -43,6 +43,7 @@ def _spec(status: str) -> dict:
 
 
 def test_v8_comes_beside_an_older_container(database, monkeypatch):
+    monkeypatch.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:8])
     with monkeypatch.context() as old:
         old.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:7])
         assert database.apply_schema() == [1, 2, 3, 4, 5, 6, 7]

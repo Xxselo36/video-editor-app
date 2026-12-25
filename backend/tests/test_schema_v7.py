@@ -150,7 +150,7 @@ def test_postgres_adds_v7_beside_an_older_container(pg_server, monkeypatch):
         known = [t for t in pg.TABLES if t not in NEW]
         before = shape(database, known)
         # (v8, an index, comes with it: test_schema_v8.py.)
-        assert database.apply_schema() == [7, 8]
+        assert database.apply_schema() == [7, 8, 9]
         assert shape(database, known) == before
         assert set(shape(database, NEW)) == set(NEW)
         assert database.apply_schema() == []

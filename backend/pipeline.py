@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-from backend import errors, length_cap
+from backend import errors, length_cap, media
 from src.ffmpeg_utils import (
     BT709_TV_ARGS,
     BT709_TV_TAGS,
@@ -466,6 +466,32 @@ PROXY_NAME = "proxy.mp4"
 _PROXY_SCALE = scale_to_fit(720)
 
 
+def proxy_step(fps: float | None) -> int:
+    """n: the proxy of a video at `fps` has every n-th of its frames, the
+    first one included, each at its own time — at most 30 fps, which every
+    player joins clips on without a cut frame showing (media.PROXY_MAX_FPS:
+    48 -> 24, 50 -> 25, 59.94 -> 29.97, 60 and 120 -> 30). 1, every
+    frame: up to 30 fps, a rate that isn't known, and with proxy playback
+    off (the previews then cut from it are all anybody sees)."""
+    if not fps or not media.proxy_playback():
+        return 1
+    return max(1, math.ceil(fps / media.PROXY_MAX_FPS))
+
+
+# An output's frames each at its own time, in the source's own time steps:
+# ffmpeg rounds to whole frames of the output's rate otherwise.
+_AT_ITS_TIME = ["-fps_mode", "passthrough", "-enc_time_base", "filter"]
+
+
+def _every_nth(step: int) -> tuple[str, list[str]]:
+    """The filter that keeps every `step`-th frame, and the arguments of
+    its output: each at its time, shown for `step` frames — the last one
+    too, or the proxy would end a frame before the video."""
+    return (f"select='not(mod(n,{step}))'",
+            [*_AT_ITS_TIME, "-bsf:v",
+             f"setts=pts=PTS:dts=DTS:duration=DURATION*{step}"])
+
+
 # The mezz family (normalize without a cfr_rate, proxy, centre crop):
 # constant frame rate at the source's own rate. Named, not left to the
 # MP4 muxer's default: ffmpeg 7 made a VFR source constant-rate like
@@ -521,9 +547,14 @@ def preview_source(normalized_path: str) -> str:
     `normalized_path` when there is one, else `normalized_path` itself
     (jobs analysed before proxies existed, or a failed proxy encode).
 
-    The proxy always shows the same frames on the same timeline as the
-    normalized file it sits next to (analyze_only makes sure of that,
-    also for SmartCam), so segment times apply to both unchanged.
+    The proxy is on the timeline of the normalized file it sits next to
+    (analyze_only makes sure of that, also for SmartCam), so segment
+    times apply to both unchanged. It shows the same frames, of a video
+    faster than 30 fps every n-th (proxy_step): a preview cut from it
+    then has that rate too, with every join within one of its frames and
+    the sound to the sample. Not from the normalized file: that is up to
+    four times the work and, for an hour of 60 fps, several GB to fetch
+    first.
     """
     if not normalized_path:
         return normalized_path
@@ -531,23 +562,16 @@ def preview_source(normalized_path: str) -> str:
     return str(proxy) if proxy.is_file() else normalized_path
 
 
-def proxy_playback() -> bool:
-    """CLEO_PROXY_VIDEO=1: the editor plays the proxy and follows the
-    edit list itself (GET /jobs/{id}/proxy-video, Job.has_proxy). The
-    Modal analysis gets the API's value (modal_analyze.FORWARD_ENV)."""
-    return os.environ.get("CLEO_PROXY_VIDEO", "").strip() == "1"
-
-
 def first_preview_wanted(proxy_path: str) -> bool:
     """Does the analysis encode the first cut preview (preview/v1)? Not
-    with proxy playback once the analysis made the proxy: the editor
-    plays the proxy, and nothing else reads the preview (the poster and
-    the filmstrip come from the proxy, renders, bonus clips and the
-    speculative render from the mezz). A player that falls back to the
-    preview gets it built on demand (GET /jobs/{id}/preview-video, POST
-    /jobs/{id}/preview). Without a proxy (its encode failed) the preview
-    is all the editor can play: made as before."""
-    return not (proxy_playback() and Path(proxy_path).is_file())
+    with proxy playback once the analysis made the proxy: the editor and
+    the project page play the proxy, and nothing else reads the preview
+    (the poster and the filmstrip come from the proxy, renders, bonus
+    clips and the speculative render from the mezz). A player that falls
+    back to the preview gets it built on demand (GET /jobs/{id}/
+    preview-video, POST /jobs/{id}/preview). Without a proxy (its encode
+    failed) the preview is all there is to play: made as before."""
+    return not (media.proxy_playback() and Path(proxy_path).is_file())
 
 
 def first_preview_fields(segments: Any, stored: dict[str, Any]
@@ -1290,6 +1314,12 @@ def _normalize_orientation(
 
     `proxy_path`: also write the 720p editor proxy (PROXY_NAME) from the
     same decode — a `split` of the filtered video into a second output.
+    Of a video faster than 30 fps every n-th frame (proxy_step), taken
+    from the normalized video itself: ffmpeg decodes what it has just
+    encoded (a loopback decoder, -dec), so frame k is that file's frame
+    k * n whatever the upload's timing; an upload that may be faster and
+    has no `cfr_rate` gets none here (False: _make_proxy asks the
+    finished file for its rate).
     Returns True when the proxy was written. The proxy is optional: if
     the combined call fails, the plain normalize runs again on its own
     (returns False), so a proxy problem can never fail an analysis.
@@ -1297,7 +1327,7 @@ def _normalize_orientation(
     `cfr_rate` (web jobs, UT3 / review C8): also make the video
     constant frame rate at that rate (an ffmpeg rate like "30000/1001",
     see cfr_rate_of) — phone recordings are often VFR, and the v2 render
-    snaps cuts to the mezz's frame grid. The proxy gets the same frames.
+    snaps cuts to the mezz's frame grid.
     None (the default) keeps the source's timing as before: constant at
     the stream's own rate (r_frame_rate), every frame at its time, a
     held frame repeated (_CFR_OWN_RATE).
@@ -1349,6 +1379,13 @@ def _normalize_orientation(
     vf = _normalize_vf(scale_filter, is_hdr, to_tv)
     cut = ["-t", f"{max_seconds:.3f}"] if max_seconds else []
     cfr = ["-fps_mode", "cfr", "-r", cfr_rate] if cfr_rate else _CFR_OWN_RATE
+
+    step = 1
+    if proxy_path and cfr_rate:
+        step = proxy_step(_rate(cfr_rate))
+    elif proxy_path and proxy_step(
+            _video_rates(input_path)[1] or _MAX_REAL_FPS) > 1:
+        proxy_path = None
 
     if progress is None:
         def run(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -1416,16 +1453,29 @@ def _normalize_orientation(
         # Written under a temp name and renamed when complete, so a
         # half-written proxy is never picked up by preview_source().
         tmp_proxy = str(Path(proxy_path).with_suffix(".tmp.mp4"))
+        if step > 1:
+            every, timing = _every_nth(step)
+            first = [
+                "-map", v_in, *a_map, "-vf", vf, *main_out,
+                *_threads(), "-dec", "0:0",
+                "-filter_complex",
+                f"[dec:0]{every},{_PROXY_SCALE}[proxy]",
+            ]
+        else:
+            first = [
+                "-filter_complex",
+                f"[{v_in}]{vf},split=2[main][proxy_in];"
+                f"[proxy_in]{_PROXY_SCALE}[proxy]",
+                "-map", "[main]", *a_map,
+                *main_out,
+            ]
+            timing = cfr
         cmd = [
             *head,
-            "-filter_complex",
-            f"[{v_in}]{vf},split=2[main][proxy_in];"
-            f"[proxy_in]{_PROXY_SCALE}[proxy]",
-            "-map", "[main]", *a_map,
-            *main_out,
+            *first,
             "-map", "[proxy]", *a_map,
             *_proxy_video_args(),
-            *cfr,
+            *timing,
             *proxy_audio,
             *cut,
             "-map_chapters", "-1", "-map_metadata", "-1",
@@ -1525,6 +1575,17 @@ def cfr_rate_of(path: str) -> tuple[str, float] | None:
     return min(CFR_RATES, key=lambda r: abs(r[1] - fps))
 
 
+def _proxy_fps(proxy_path: str, mezz_fps: float | None) -> float | None:
+    """The rate of the proxy next to a mezz of `mezz_fps`: that, or the
+    n-th part of it (proxy_step), whichever the file has. None without a
+    proxy, or when either rate isn't known."""
+    if not mezz_fps or not Path(proxy_path).is_file():
+        return None
+    avg, real = _video_rates(proxy_path)
+    fps = real or avg
+    return mezz_fps / max(1, round(mezz_fps / fps)) if fps else None
+
+
 def _is_cfr(path: str, fps: float) -> bool:
     """Is `path` constant `fps`? (average and real rate agree with it)"""
     avg, real = _video_rates(path)
@@ -1555,17 +1616,23 @@ def _make_proxy(source_path: str, proxy_path: str) -> bool:
     False — and leaves no proxy behind — on failure; previews then fall
     back to the full-size file. Its audio as the browser plays it: the
     mezz's copied when every browser decodes it (_PROXY_AUDIO_COPY),
-    else AAC."""
+    else AAC. A source faster than 30 fps: every n-th frame of it
+    (proxy_step)."""
     tmp_proxy = str(Path(proxy_path).with_suffix(".tmp.mp4"))
+    step = proxy_step(_video_rates(source_path)[1])
+    scale, timing = _PROXY_SCALE, _CFR_OWN_RATE
+    if step > 1:
+        every, timing = _every_nth(step)
+        scale = f"{every},{scale}"
     codec, rate, channels = _first_audio(source_path)
     cmd = [
         get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
         *_threads(),
         "-i", source_path,
         "-map", "0:V:0", "-map", "0:a:0?",
-        "-vf", f"{_PROXY_SCALE},{_to_tv(source_path)}",
+        "-vf", f"{scale},{_to_tv(source_path)}",
         *_proxy_video_args(),
-        *_CFR_OWN_RATE,
+        *timing,
         *_audio_args(codec, rate, _PROXY_AUDIO_COPY, _PROXY_AAC, channels),
         "-map_chapters", "-1", "-map_metadata", "-1",
         "-movflags", "+faststart",
@@ -2219,7 +2286,9 @@ def _concat_preview(
             # Every frame at its own time: a constant-rate output would
             # shift each segment by up to a frame and a half against
             # the sound (no frame is added or dropped either way).
-            "-fps_mode", "passthrough",
+            # (To the file's own time step: a part of a 60 fps video can
+            # begin between two frames of its proxy.)
+            *_AT_ITS_TIME,
             *_preview_video_args(),
             *_PREVIEW_AAC,
             "-movflags", "+faststart",
@@ -2861,6 +2930,7 @@ def analyze_only(
         avg, real = _video_rates(normalized_path)
         mezz_fps = avg or real
         mezz_cfr = bool(avg and real and abs(avg - real) / real < 0.005)
+    proxy_fps = _proxy_fps(proxy_path, mezz_fps)
 
     # Loudness + peaks of the mezz audio (one decode), next to the
     # transcription: it only reads the finished mezz.
@@ -3001,7 +3071,7 @@ def analyze_only(
         Path(preview_path).unlink(missing_ok=True)
         preview_path = None
         print("[preview] first preview skipped: the editor plays the "
-              "proxy (CLEO_PROXY_VIDEO=1); built on demand", flush=True)
+              "proxy; built on demand", flush=True)
     poster_path = str(Path(output_dir) / POSTER_NAME)
     poster_ok = make_poster(preview_source(normalized_path),
                             float(segments[0][0]) if segments else 0.0,
@@ -3029,6 +3099,7 @@ def analyze_only(
         "doc": doc,
         "mezz_fps": round(mezz_fps, 4) if mezz_fps else None,
         "mezz_cfr": mezz_cfr,
+        "proxy_fps": round(proxy_fps, 4) if proxy_fps else None,
         # The upload's frame as shown and the mezz's (what every render
         # is made from: the ceiling of an export's quality, exports.py
         # export_qualities).
@@ -3070,7 +3141,7 @@ def _analysis_doc(result: Any, subtitles: list, cleaned: dict[int, str],
 
 # Job fields of an analysis result besides the ones every release wrote
 # (UT3); the doc is committed through backend.doc.commit_change.
-_ANALYSIS_FIELDS = ("mezz_fps", "mezz_cfr", "audio_loudness",
+_ANALYSIS_FIELDS = ("mezz_fps", "mezz_cfr", "proxy_fps", "audio_loudness",
                     "format_warning", "cut_suggestions", "source_size",
                     "video_size", "made_square")
 

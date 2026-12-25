@@ -21,7 +21,7 @@ def test_client_has_a_timeout_and_one_retry(monkeypatch):
     client = llm._client()
     assert client is not None
     assert client.timeout == 30.0
-    assert client.max_retries == 1
+    assert (client.max_retries, llm._MAX_RETRIES) == (0, 1)   # llm._create's
 
 
 def test_no_key_no_client(monkeypatch):

@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import threading
 import time
@@ -88,10 +89,24 @@ _clock = time.monotonic
 # every slot. 30 s per attempt and one retry: at most ~1 min per call.
 _TIMEOUT_S = 30.0
 _MAX_RETRIES = 1
+# Too busy (429: also for a sudden jump of requests far below the
+# account's limits; 529: overloaded) passes in seconds. A step of the
+# analysis waits as long as the answer's retry-after says, between
+# _BUSY_WAIT_S, and tries _BUSY_TRIES times in all: without it a video's
+# voice commands or caption corrections would be missing. Never longer
+# than _BUSY_BUDGET_S after the step began, for all its calls together:
+# an analysis is given up only after a quarter of an hour without a word
+# (executor_modal.stuck_limit). The steps of an export, which somebody
+# waits for, have the one retry of every call.
+_BUSY_TRIES = 4
+_BUSY_WAIT_S = (10.0, 60.0)
+_BUSY_BUDGET_S = 150.0
+_sleep = time.sleep
 
 
 def _client():
-    """Lazy-create the Anthropic client (_TIMEOUT_S, _MAX_RETRIES).
+    """Lazy-create the Anthropic client (_TIMEOUT_S; the tries are
+    _create's, not the SDK's).
     Returns None if no key set."""
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
@@ -99,7 +114,7 @@ def _client():
     try:
         import anthropic
         return anthropic.Anthropic(api_key=key, timeout=_TIMEOUT_S,
-                                   max_retries=_MAX_RETRIES)
+                                   max_retries=0)
     except Exception as e:
         print(f"[llm] anthropic init failed: {type(e).__name__}",
               flush=True)
@@ -110,8 +125,8 @@ def _client():
 # The task queue's worker (backend/worker.py) watches the LLM steps of
 # one task attempt through an Observer on its thread: every failed call
 # is classified (Anthropic's spend limit → the worker holds the analysis
-# and the leader opens the `anthropic` breaker; unavailable after the
-# SDK's retries → the step is left out with a warning), and in degraded
+# and the leader opens the `anthropic` breaker; unavailable after its
+# retries → the step is left out with a warning), and in degraded
 # mode (skip=True) every step is left out at once. Without an Observer —
 # the WP1 path, the desktop app — nothing here changes what a call does.
 
@@ -130,7 +145,7 @@ class LLMSpendLimit(RuntimeError):
 
 
 class LLMUnavailable(RuntimeError):
-    """Anthropic unreachable, overloaded or rate-limited after the SDK's
+    """Anthropic unreachable, overloaded or rate-limited after its
     retries."""
 
 
@@ -271,15 +286,60 @@ def _note_failure(step: str, exc: BaseException) -> None:
     logging.getLogger("backend.llm").error(line)
 
 
+def _busy(exc: BaseException) -> bool:
+    """Too many requests at this moment, no limit of the account's."""
+    return ((getattr(exc, "status_code", None) in (429, 529)
+             or type(exc).__name__ in ("RateLimitError", "OverloadedError"))
+            and classify_error(exc) == UNAVAILABLE)
+
+
+def _busy_wait(exc: BaseException, tries: int) -> float:
+    """How long to wait after `tries` busy answers: what the last one asks
+    for (retry-after, seconds), else 10, 20, 40 s; some more by chance, so
+    that those refused together don't come back together."""
+    lo, hi = _BUSY_WAIT_S
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    try:
+        wait = float(headers.get("retry-after"))
+    except (TypeError, ValueError):
+        wait = lo * 2 ** (tries - 1)
+    return min(hi, max(lo, wait) * random.uniform(1.0, 1.25))
+
+
+def _create(client, label: str, until: float | None, **request: Any) -> Any:
+    """client.messages.create, and once more a second later when the API
+    was away for a moment (UNAVAILABLE). `until` (_clock; None: somebody
+    waits for this answer): how long it may go on waiting for an API that
+    is too busy, up to _BUSY_TRIES tries in all."""
+    tries = 0
+    while True:
+        tries += 1
+        try:
+            return client.messages.create(**request)
+        except Exception as e:
+            patient = until is not None and _busy(e)
+            wait = _busy_wait(e, tries) if patient else 1.0
+            if (classify_error(e) != UNAVAILABLE
+                    or tries >= (_BUSY_TRIES if patient else 1 + _MAX_RETRIES)
+                    or patient and _clock() + wait > until):
+                raise
+            print(f"[llm] {label}: {_failure(e)}, try {tries + 1} in "
+                  f"{wait:.0f} s", flush=True)
+        _sleep(wait)
+
+
 def _ask(client, step: str, label: str, model: str, max_tokens: int,
-         system: str, content: str) -> tuple[str, str | None]:
+         system: str, content: str, until: float | None = None
+         ) -> tuple[str, str | None]:
     """One request of `step`: (the answer's text, its stop_reason), its
     cost booked. A failed one is noted (_note_failure) and answers
     ("", None): every step here goes on without its answer. One the model
-    declines goes to the model named `instead` (_SETTINGS)."""
+    declines goes to the model named `instead` (_SETTINGS). `until`: how
+    long it may wait for a busy API (_create)."""
     extra = _SETTINGS.get(model, {})
     try:
-        resp = client.messages.create(
+        resp = _create(
+            client, label, until,
             model=model,
             max_tokens=max_tokens + extra.get("room", 0),
             system=system,
@@ -304,7 +364,7 @@ def _ask(client, step: str, label: str, model: str, max_tokens: int,
     if not extra.get("instead"):
         return "", stopped
     return _ask(client, step, label, extra["instead"], max_tokens, system,
-                content)
+                content, until)
 
 
 def _extract_json(text: str) -> Any | None:
@@ -489,14 +549,15 @@ def _where_heard(tokens: list[dict], line: Any, heard: Any,
 
 
 def _command_fix_call(client, system: str, tokens: list[dict],
-                      brand: str) -> list[dict[str, Any]]:
+                      brand: str, until: float | None = None
+                      ) -> list[dict[str, Any]]:
     """One command-fix call on `tokens`: the corrections it answered, in
     its order ([] when it fails or finds none), as {start_index, end_index,
     original, corrected_to}. An answer cut at max_tokens keeps its complete
     corrections; one whose words stand nowhere near its line is left out."""
     text, stopped = _ask(client, "command_fix", "command-fix",
                          _MODEL_COMMAND_FIX, _MAX_TOKENS_COMMAND_FIX, system,
-                         _command_lines(tokens))
+                         _command_lines(tokens), until)
     parsed = _extract_json(text)
     answered = (parsed.get("corrections") or []
                 if isinstance(parsed, dict) else [])
@@ -532,13 +593,15 @@ def _command_fix_answers(client, system: str, indexed: list[dict],
     _COMMAND_FIX_PARALLEL at a time, each its own call and timeout,
     reporting to the caller's observer and cost bucket — a window not
     started within _COMMAND_FIX_BUDGET_S of the first is left out."""
+    started = _clock()
+    until = started + _BUSY_BUDGET_S
     if len(windows) == 1:
         w = windows[0]
-        return [_command_fix_call(client, system, indexed[w.lo:w.hi], brand)]
+        return [_command_fix_call(client, system, indexed[w.lo:w.hi], brand,
+                                  until)]
     from concurrent.futures import ThreadPoolExecutor
     n = len(indexed)
     obs = _observer()
-    started = _clock()
     late: list[int] = []
 
     def run(k: int) -> tuple[list[Any], dict[str, float]]:
@@ -551,10 +614,10 @@ def _command_fix_answers(client, system: str, indexed: list[dict],
         with costs.collecting(usage):
             if obs is None:
                 return _command_fix_call(client, part, indexed[w.lo:w.hi],
-                                         brand), usage
+                                         brand, until), usage
             with observing(obs):
                 return _command_fix_call(client, part, indexed[w.lo:w.hi],
-                                         brand), usage
+                                         brand, until), usage
 
     with ThreadPoolExecutor(
             max_workers=min(_COMMAND_FIX_PARALLEL, len(windows)),
@@ -761,8 +824,9 @@ phrases you changed (an empty list when none needs a fix):
               for i in range(0, len(payload), _CLEANUP_CHUNK)]
     obs = _observer()
     cleaned: dict[int, str] = {}
+    until = _clock() + _BUSY_BUDGET_S
     if len(chunks) == 1:
-        cleaned.update(_cleanup_chunk(client, system, chunks[0]))
+        cleaned.update(_cleanup_chunk(client, system, chunks[0], until))
         return cleaned
     from concurrent.futures import ThreadPoolExecutor
 
@@ -772,9 +836,9 @@ phrases you changed (an empty list when none needs a fix):
         usage: dict[str, float] = {}
         with costs.collecting(usage):
             if obs is None:
-                return _cleanup_chunk(client, system, chunk), usage
+                return _cleanup_chunk(client, system, chunk, until), usage
             with observing(obs):
-                return _cleanup_chunk(client, system, chunk), usage
+                return _cleanup_chunk(client, system, chunk, until), usage
 
     with ThreadPoolExecutor(max_workers=min(_CLEANUP_PARALLEL, len(chunks)),
                             thread_name_prefix="llm-cleanup") as pool:
@@ -784,12 +848,13 @@ phrases you changed (an empty list when none needs a fix):
     return cleaned
 
 
-def _cleanup_chunk(client, system: str, chunk: list[dict]) -> dict[int, str]:
+def _cleanup_chunk(client, system: str, chunk: list[dict],
+                   until: float | None = None) -> dict[int, str]:
     """One cleanup call: {phrase_id: cleaned_text} of the phrases of
     `chunk` the model changed; {} when it fails."""
     user_msg = json.dumps({"phrases": chunk}, ensure_ascii=False)
     text, stopped = _ask(client, "cleanup", "cleanup", _MODEL_CLEANUP,
-                         _MAX_TOKENS_CLEANUP, system, user_msg)
+                         _MAX_TOKENS_CLEANUP, system, user_msg, until)
     if stopped == "max_tokens":
         print(f"[llm] cleanup answer cut at max_tokens ({len(chunk)} phrases)"
               " — those phrases stay as transcribed", flush=True)

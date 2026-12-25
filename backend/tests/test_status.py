@@ -323,6 +323,31 @@ def test_a_stale_backup_is_an_alert(client, keys_ok, monkeypatch):
     assert _status(client) == ["backup_stale"]
 
 
+def test_a_clean_up_that_fails_is_an_alert(client, keys_ok, monkeypatch):
+    """Nothing that has expired is deleted then: said until a sweep works
+    (the owner's dashboard shows /status's codes)."""
+    from backend import admin_api
+    ran = []
+
+    def sweep():
+        ran.append(1)
+        if len(ran) == 1:
+            raise RuntimeError("canceling statement due to statement timeout")
+    monkeypatch.setattr(M, "sweep_storage", sweep)
+    monkeypatch.setattr(M, "purge_expired_jobs", lambda: 0)
+    monkeypatch.setattr(pipeline, "sweep_modal_folders", lambda: 0)
+    for quiet in ("_sweep_stale_claims", "_exports_maintenance", "_backup_tick",
+                  "_settle_lost_jobs", "check_uploads_lifecycle", "_backfill_tick"):
+        monkeypatch.setattr(M, quiet, lambda *a, **k: 0)
+    monkeypatch.setattr(M.db, "drop_sqlite_copy", lambda *a, **k: None)
+    assert _status(client) == []
+    M._hourly()
+    assert _status(client) == ["cleanup_failing"]
+    assert admin_api._WARNING_LEVELS["cleanup_failing"] == "danger"
+    M._hourly()
+    assert ran == [1, 1] and _status(client) == []
+
+
 def test_a_check_that_breaks_is_status_error(client, keys_ok, monkeypatch,
                                              capsys):
     def broken(now):

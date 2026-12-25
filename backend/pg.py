@@ -525,6 +525,17 @@ CREATE INDEX IF NOT EXISTS jobs_spec_running ON jobs (id)
     WHERE {_SPEC_RUNNING};
 """
 
+# The projects whose promise isn't noted yet (storage_candidates, every
+# hour). As v8: an index only, hardly ever a row in it. Building it holds
+# up writes to jobs, not reads, for 0.3 ms a project (1.5 s for 5,000) —
+# CONCURRENTLY would hold up the start instead, for as long as a nightly
+# backup runs beside it.
+_NO_PROMISE = "data->>'promised_until' IS NULL"
+_SCHEMA_V9 = f"""
+CREATE INDEX IF NOT EXISTS jobs_no_promise ON jobs (id)
+    WHERE {_NO_PROMISE};
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, _SCHEMA_V1),
     (2, _SCHEMA_V2),
@@ -534,6 +545,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (6, _SCHEMA_V6),
     (7, _SCHEMA_V7),
     (8, _SCHEMA_V8),
+    (9, _SCHEMA_V9),
 ]
 
 _SCHEMA_MIGRATIONS_DDL = (
@@ -1635,11 +1647,14 @@ class PgJobStore:
         return self._by_id(self._ids(sql + ")", args))
 
     def storage_candidates(self, before: float) -> list[str]:
+        # Two questions: the first from the columns, the second from its
+        # index. As one, Postgres unpacks every young project for it, at
+        # 0.5 ms each, and stops at 15 s (STATEMENT_TIMEOUT_MS).
+        idle = "SELECT id FROM jobs WHERE status <> ALL(%s) AND "
+        running = list(RUNNING_STATUSES)
         return self._ids(
-            "SELECT id FROM jobs WHERE status <> ALL(%s) AND "
-            "(created_at IS NULL OR created_at < %s "
-            "OR data->>'promised_until' IS NULL)",
-            (list(RUNNING_STATUSES), _dt(before)))
+            f"{idle}(created_at IS NULL OR created_at < %s) "
+            f"UNION {idle}{_NO_PROMISE}", (running, _dt(before), running))
 
     def input_paths(self) -> set[str]:
         with self._db.connection() as conn:

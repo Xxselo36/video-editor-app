@@ -104,7 +104,7 @@ _WARNING_LEVELS: dict[str, str] = {
     "status_error": "danger", "spend_cap": "danger",
     "breaker_open": "danger", "analyses_failing": "danger",
     "access_config": "danger", "groq_key": "danger",
-    "backup_stale": "danger",
+    "backup_stale": "danger", "cleanup_failing": "danger",
     "groq_low": "warn", "spend_high": "warn", "anthropic_key": "warn",
     "user_at_limit": "warn", "user_near_limit": "warn",
     "identity_lookup_failing": "warn", "shadow_refusals": "warn",
