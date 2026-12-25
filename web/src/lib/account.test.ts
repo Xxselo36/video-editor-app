@@ -159,6 +159,26 @@ describe("asking GET /billing/config again", () => {
     expect(server.asked).toBe(3);
     expect([account.useBillingLoadFailed(), account.useBillingConfig()?.enabled]).toEqual([false, true]);
   });
+
+  it("where too much was asked for from an address (429), whoever is signed in says who asks", async () => {
+    vi.useFakeTimers();
+    const { auth, account } = await load({ accounts: true });
+    vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "http://api");
+    vi.stubGlobal("window", {});
+    const said: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      const who = new Headers(init?.headers).get("X-Test-User");
+      said.push(who);
+      return new Response(JSON.stringify({ enabled: true }), { status: who ? 200 : 429, headers: { "Retry-After": "20" } });
+    });
+    await account.loadBillingConfig();
+    expect([said, account.useBillingConfig()]).toEqual([[null], null]);
+    auth.registerTokenGetter(async () => "lena");
+    auth.publishAuthState({ loaded: true, signedIn: true, userId: "lena" });
+    await account.loadBillingConfig();
+    expect(said).toEqual([null, null, "lena"]);
+    expect(account.useBillingConfig()?.enabled).toBe(true);
+  });
 });
 
 describe("useForSale", () => {

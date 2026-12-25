@@ -924,10 +924,12 @@ def dump_job(job: Job) -> str:
     return to_json(d)
 
 
-def load_job(text: str) -> Job:
+def load_job(text: str, parts: dict[str, str | None] | None = None) -> Job:
+    """`parts`: fields that came apart from the others (PgJobStore.get)."""
     d = from_json(text)
     if not isinstance(d, dict):
         raise ValueError("job data is not a JSON object")
+    d.update((k, from_json(v)) for k, v in (parts or {}).items() if v)
     for k in _NESTED_FIELDS - _JSON_FIELDS:  # (job_from_dict does those)
         if isinstance(d.get(k), str):
             d[k] = json.loads(d[k])
@@ -1021,20 +1023,25 @@ class PgJobStore:
                 job.queue_position = pos
         return job
 
-    def _load(self, job_id: str, text: str) -> Job | None:
+    def _load(self, job_id: str, text: str, stored: int = 0,
+              parts: dict[str, str | None] | None = None) -> Job | None:
+        """`stored`: the size of its row (pg_column_size)."""
         try:
-            return load_job(text)
+            job = load_job(text, parts)
         except Exception as e:
             print(f"[jobstore] deserialize failed for {job_id}: {e}",
                   flush=True)
             return None
+        job.read_bytes = stored + len(text) + sum(
+            len(part or "") for part in (parts or {}).values())
+        return job
 
     def _jobs(self, sql: str, args: tuple = ()) -> list[Job]:
         with self._db.connection() as conn:
             rows = conn.execute(sql, args).fetchall()
         out: list[Job] = []
-        for job_id, text in rows:
-            job = self._load(job_id, text)
+        for row in rows:        # id, data and, where it is asked for, its size
+            job = self._load(*row)
             if job is not None:
                 out.append(job)
         return out
@@ -1075,27 +1082,41 @@ class PgJobStore:
                 # The other job was deleted in between: try again.
         raise DuplicateKey(None)
 
-    def find_by_key(self, key: str) -> Job | None:
+    def find_by_key(self, key: str, without: Iterable[str] = ()
+                    ) -> Job | None:
         with self._db.connection() as conn:
             row = conn.execute(
-                "SELECT id, data FROM jobs WHERE idempotency_key = %s",
+                "SELECT id FROM jobs WHERE idempotency_key = %s",
                 (_text(key),)).fetchone()
-        if row is None:
-            return None
-        try:
-            return self._with_position(load_job(row[1]))
-        except Exception:
-            return None
+        return self.get(row[0], without) if row is not None else None
 
-    def get(self, job_id: str) -> Job | None:
+    def get(self, job_id: str, without: Iterable[str] = ()) -> Job | None:
+        """backend.jobs.JobStore.get: what is left out stays in the
+        database. A field that is read in part comes in a column of its own,
+        and the row is unpacked once for all of them (the inner SELECT):
+        both are what makes it quick."""
         if not _is_id(job_id):
             return None
+        named = [name.partition(".")[::2] for name in without]
+        parts = {field: part for field, part in named if part}
+        columns = "".join(f", nullif(data->'{field}', 'null') - '{part}'"
+                          for field, part in parts.items())
         with self._db.connection() as conn:
-            row = conn.execute("SELECT data FROM jobs WHERE id = %s",
-                               (job_id,)).fetchone()
+            row = conn.execute(
+                f"SELECT state, stored, data - %s::text[]{columns} FROM (SELECT "
+                # (Every write makes a new version of the row: another
+                # transaction, in another place.)
+                "md5(xmin::text || ctid::text) AS state, pg_column_size(data) "
+                "AS stored, data || '{}' AS data FROM jobs WHERE id = %s "
+                "OFFSET 0) AS job",
+                ([field for field, _ in named], job_id)).fetchone()
         if row is None:
             return None
-        return self._with_position(self._load(job_id, row[0]))
+        state, stored, data, *rest = row
+        job = self._load(job_id, data, stored, dict(zip(parts, rest)))
+        if job is not None:
+            job.row_state = state
+        return self._with_position(job)
 
     def update(self, job_id: str, **fields_to_update: Any) -> None:
         self._write(job_id, None, fields_to_update)
@@ -1146,11 +1167,11 @@ class PgJobStore:
             return None
         if expect is None:
             row = conn.execute(
-                "SELECT data FROM jobs WHERE id = %s FOR UPDATE",
-                (job_id,)).fetchone()
+                "SELECT data, pg_column_size(data) FROM jobs WHERE id = %s "
+                "FOR UPDATE", (job_id,)).fetchone()
         else:
             row = conn.execute(
-                "SELECT data FROM jobs WHERE id = %s "
+                "SELECT data, pg_column_size(data) FROM jobs WHERE id = %s "
                 "AND status = ANY(%s) FOR UPDATE",
                 (job_id, list(expect))).fetchone()
         if row is None:
@@ -1159,6 +1180,7 @@ class PgJobStore:
             job = load_job(row[0])
         except Exception:
             return None
+        job.read_bytes = row[1] + len(row[0])
         if expect is not None and job.status not in expect:
             return None
         fields_to_update = change(job) if callable(change) else change
@@ -1200,13 +1222,15 @@ class PgJobStore:
             return {}
         with self._db.connection() as conn:
             rows = conn.execute(
+                # (jsonb_each copies every field: the big ones go before.)
                 "SELECT id, (SELECT jsonb_object_agg(key, value) "
-                "FROM jsonb_each(data) WHERE key = ANY(%s)) "
-                "FROM jobs WHERE id = ANY(%s)",
-                (list(_STATUS_FIELDS), ids)).fetchall()
+                "FROM jsonb_each(data - %s::text[]) WHERE key = ANY(%s)), "
+                "pg_column_size(data) FROM jobs WHERE id = ANY(%s)",
+                (list(jobs.SUMMARY_DROP), list(_STATUS_FIELDS),
+                 ids)).fetchall()
         defaults = status_defaults()
         out: dict[str, dict[str, Any]] = {}
-        for job_id, text in rows:
+        for job_id, text, stored in rows:
             try:
                 d = from_json(text) if text else {}
             except ValueError:
@@ -1214,7 +1238,7 @@ class PgJobStore:
             if not isinstance(d, dict):
                 continue
             out[job_id] = {k: d.get(k, defaults.get(k)) for k in _STATUS_FIELDS}
-            out[job_id]["id"] = job_id
+            out[job_id].update(id=job_id, read_bytes=stored + len(text or ""))
         for job_id, pos in self._positions(None, list(out)).items():
             out[job_id]["queue_position"] = pos
         return out
@@ -1570,7 +1594,8 @@ class PgJobStore:
         job of the previous page. summary=True leaves the big editor
         fields out (they stay at their defaults) — enough for GET /jobs."""
         data = "data - %s::text[]" if summary else "data"
-        sql = f"SELECT id, {data} FROM jobs WHERE owner_id = %s"
+        sql = (f"SELECT id, {data}, pg_column_size(data) FROM jobs "
+               "WHERE owner_id = %s")
         args: list[Any] = [list(jobs.SUMMARY_DROP)] if summary else []
         args.append(owner_id)
         if before is not None:

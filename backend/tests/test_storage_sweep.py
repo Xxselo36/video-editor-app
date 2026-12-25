@@ -1053,8 +1053,8 @@ def test_the_sweep_ends_editing_under_a_request(both_stores, client, clock,
     real = M.get_owned_job
     swept: list = []
 
-    def read_then_swept(job_id, user):
-        got = real(job_id, user)
+    def read_then_swept(*args):
+        got = real(*args)
         if not swept:
             swept.append(1)
             clock.set(made + EDIT + GRACE)

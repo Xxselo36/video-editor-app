@@ -83,8 +83,9 @@ import uuid
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, AsyncIterator, Callable, Iterable
 from urllib.parse import urlencode
+from weakref import WeakValueDictionary
 
 from contextlib import asynccontextmanager, contextmanager
 import time
@@ -128,13 +129,14 @@ from backend import span_transcribe as span_tx  # noqa: E402
 from backend.whisper_groq import SPOKEN_LANGUAGES  # noqa: E402
 from backend import worker as task_worker  # noqa: E402
 from backend.auth import (
-    User, current_user, download_user, get_owned_job, media_user, require_user,
+    User, current_user, download_user, media_user, require_user,
 )
 from backend.jobs import (
     DEFAULT_PLAN, EDIT_GRACE_S, EVENTS_KEEP_DAYS, PLAN_RETENTION_DAYS,
-    RUNNING_STATUSES, STORAGE_GRACE_S, DuplicateKey, Job, edit_days,
-    end_of_editing, keep_days, new_job_id, retention_days, storage_answer,
-    storage_dates, storage_rule, store, timeline_seconds, was_exported,
+    RUNNING_STATUSES, STORAGE_GRACE_S, TRANSCRIPT, DuplicateKey, Job,
+    edit_days, end_of_editing, keep_days, new_job_id, retention_days,
+    storage_answer, storage_dates, storage_rule, store, timeline_seconds,
+    transcript_but, was_exported,
 )
 from backend.pipeline import EXPORT_FORMATS, analyze_only
 from backend.security_headers import SecurityHeadersMiddleware
@@ -2858,7 +2860,8 @@ app.add_middleware(_BodyLimitMiddleware)
 # the busiest there is (saves as fast as the editor saves, a second tab, a
 # video whose every jump asks us for a piece); a full projects page takes
 # 30 to open. So 3000 are twenty to thirty people at work behind one
-# address.
+# address. Once an address is over it, whoever is signed in there may ask as
+# much again for himself: nobody is held up by who else has his address.
 def _requests_per_min() -> float:
     """CLEO_MAX_REQUESTS_PER_MIN (3000; 0 = no ceiling)."""
     return max(0.0, _env_float("CLEO_MAX_REQUESTS_PER_MIN", 3000))
@@ -2867,10 +2870,12 @@ def _requests_per_min() -> float:
 # A minute's worth may come at once.
 _REQUESTS = limits.Buckets(lambda: (_requests_per_min() / 60,
                                     _requests_per_min()))
+_PEOPLE = limits.Buckets(_REQUESTS.rate)
 
 # Inside the CORS and header middlewares: the browser can read its 429.
-app.add_middleware(limits.RequestCeiling, requests=_REQUESTS,
-                   operator=lambda scope: auth.admin_request(Request(scope)))
+app.add_middleware(limits.RequestCeiling, requests=_REQUESTS, people=_PEOPLE,
+                   operator=lambda scope: auth.admin_request(Request(scope)),
+                   person=lambda scope: auth.who_asks(scope))
 
 # nosniff, no-referrer, DENY, HSTS and Cross-Origin-Resource-Policy:
 # cross-origin on every response (also the body limit's 413s). The
@@ -5134,7 +5139,7 @@ async def multipart_abort(payload: dict,
         await busy.wait()
     guard = _CREATING_KEYS[key] = asyncio.Event()
     try:
-        await run_in_threadpool(_drop_unclaimed_upload, t)
+        await run_in_threadpool(_drop_unclaimed_upload, t, user)
     except Exception as e:
         print(f"[upload] abort: completed upload not checked "
               f"({type(e).__name__})", flush=True)
@@ -5166,7 +5171,7 @@ async def multipart_job(payload: dict,
     key = t["k"]
     while (busy := _CREATING_KEYS.get(key)) is not None:
         await busy.wait()
-    job = await _settled(await run_in_threadpool(store.find_by_key, key))
+    job = await _settled(await run_in_threadpool(_made_of, key, user))
     if job is None or (job.owner_id or "") != _uid(user):
         raise ApiRefusal(404, "not_found")
     return {"id": job.id}
@@ -5186,12 +5191,12 @@ def _abort_multipart(t: dict) -> None:
         pass
 
 
-def _drop_unclaimed_upload(t: dict) -> None:
+def _drop_unclaimed_upload(t: dict, user: User | None) -> None:
     """Delete the completed upload of ticket `t` unless a job, or the
     claim of a POST /jobs (_claim_upload), holds its key."""
     from backend import storage
     size = _completed_size(t)
-    if size is None or store.find_by_key(t["k"]) is not None:
+    if size is None or _made_of(t["k"], user) is not None:
         return
     _storage_call("DeleteObject", storage.delete, t["k"])
     print(f"[upload] abort: deleted a completed upload no job holds "
@@ -5429,12 +5434,18 @@ async def create_job(
         raise
 
 
+def _created_answer(job: Job) -> JSONResponse:
+    """POST /jobs for an upload that is a project already: the first
+    answer, as the project is now."""
+    return JSONResponse({"job_id": job.id, **job.to_dict()})
+
+
 async def _create_job(file: UploadFile | None, settings: str,
                       storage_key: str | None, filename: str | None,
                       preset_id: str | None, preset_label: str | None,
                       duration: str | None, user: User | None,
                       ctx: dict[str, Any],
-                      request: Request | None = None) -> dict:
+                      request: Request | None = None) -> dict | Response:
     try:
         parsed = json.loads(settings)
     except json.JSONDecodeError:
@@ -5465,12 +5476,12 @@ async def _create_job(file: UploadFile | None, settings: str,
     try:
         # A request in another process may still be accepting it.
         existing = await _settled(
-            await run_in_threadpool(store.find_by_key, storage_key))
+            await run_in_threadpool(_made_of, storage_key, user))
         if existing is not None:
             if (user is not None and not user.is_service
                     and existing.owner_id not in (None, user.id)):
                 raise HTTPException(403, "storage_key not yours")
-            return {"job_id": existing.id, **existing.to_dict()}
+            return await run_in_threadpool(_created_answer, existing)
         return await _accept_upload(parsed, None, storage_key, filename,
                                     preset_id, preset_label, user,
                                     client_duration, ctx=ctx)
@@ -6198,7 +6209,49 @@ _SUMMARY_FIELDS = (
 )
 
 
-@app.get("/jobs")
+# ── Answers that hold a project ──────────────────────────────────────
+# A project can be long (an hour has 12 000 words), and there is one
+# process for everybody. So a route reads only what it answers with
+# (jobs.TRANSCRIPT: all the words and captions of it are left out where
+# nobody asked for them), and writes its answer as JSON itself, in its own
+# thread (JSONResponse): a dict that a route returns is taken apart value
+# by value first, in Python and on the event loop, while everybody waits.
+#
+# And what one account asks for is answered one after the other (_turn): all
+# of it needs the same core, so nobody waits longer for it, and however much
+# somebody asks for at once, everybody else's requests go in between.
+
+# Whose turn it is, for as long as somebody has it or waits for it.
+_TURNS: WeakValueDictionary[tuple, asyncio.Lock] = WeakValueDictionary()
+
+
+@asynccontextmanager
+async def _turn(user: User | None, job_id: str) -> AsyncIterator[None]:
+    """This caller's account's turn. (Whoever waits for it holds no thread.
+    By event loop, as its lock is: the server has one, the tests many.)"""
+    whose = _whose_reads(user, job_id)
+    if not whose:
+        yield
+        return
+    async with _TURNS.setdefault((asyncio.get_running_loop(), whose[0]),
+                                 asyncio.Lock()):
+        yield
+
+
+def _in_turn(known: Callable[..., Any]) -> list:
+    """For a route that reads projects, or saves one, and waits for nothing
+    else. `known`: the dependency that says who asks."""
+    async def turn(request: Request, user: User | None = Depends(known)
+                   ) -> AsyncIterator[None]:
+        async with _turn(user, request.path_params.get("job_id", "")):
+            yield
+    return [Depends(turn, scope="function")]
+
+
+_IN_TURN = _in_turn(current_user)
+
+
+@app.get("/jobs", dependencies=_in_turn(require_user))
 def list_jobs(request: Request, fields: str = "",
               user: User = Depends(require_user)):
     """The caller's projects, newest first — all of them: the Projects
@@ -6212,18 +6265,20 @@ def list_jobs(request: Request, fields: str = "",
     and an unchanged list is an empty 304. Without it: the full rows
     (_LIST_FIELDS) as before."""
     out = []
+    _may_read(user, "")
     admin = _is_admin(user)
     keys = _SUMMARY_FIELDS if fields == "summary" else _LIST_FIELDS
     if storage_rule() != "off":
         keys += ("edit_until", "keep_until")
     for job in (store.scan() if user.is_service else _owner_jobs(user.id)):
+        _count_read(user, "", job.read_bytes)
         d = job.to_dict(admin=admin)
         out.append({k: d.get(k) for k in keys})
     out.sort(key=lambda d: d["created_at"] or d["updated_at"] or 0,
              reverse=True)
     if fields != "summary":
         _add_download_tokens(out, user)
-        return out
+        return JSONResponse(out)
     raw = json.dumps(out, separators=(",", ":")).encode()
     etag = f'W/"{hashlib.sha1(raw).hexdigest()}"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
@@ -6260,7 +6315,10 @@ def _status_rows(ids: list[str], user: User | None) -> dict:
     (get_owned_job, including claiming beta jobs while
     auth.anon_claims_open()); jobs the caller can't see — or that are
     gone — are listed under "missing"."""
+    first = "".join(ids[:1])
+    _may_read(user, first)
     rows = store.status_many(ids)
+    _count_read(user, first, sum(r["read_bytes"] for r in rows.values()))
     claims_open = auth.anon_claims_open()
     jobs, missing = [], []
     for job_id in ids:
@@ -6368,7 +6426,8 @@ async def jobs_status(request: Request, ids: str = "",
                                 if i.strip()))
     if len(wanted) > _STATUS_MAX_IDS:
         raise HTTPException(400, "too_many_ids")
-    body = await run_in_threadpool(_status_rows, wanted, user)
+    async with _turn(user, "".join(wanted[:1])):
+        body = await run_in_threadpool(_status_rows, wanted, user)
     raw = json.dumps(body, separators=(",", ":")).encode()
     etag = f'W/"{hashlib.sha1(raw).hexdigest()}"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
@@ -6378,17 +6437,42 @@ async def jobs_status(request: Request, ids: str = "",
                     headers=headers)
 
 
-@app.get("/jobs/{job_id}")
+@app.get("/jobs/{job_id}", dependencies=_IN_TURN)
 def get_job(job_id: str, request: Request,
             user: User | None = Depends(current_user)):
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     out = _job_out(job, user)
     if auth.admin_request(request):
         # Admin only: is it a cost test's own job? cost_test.py's
         # --inspect / --delete refuse every other one (their ids would go
         # into a public log) — also while accounts are off.
         out["cost_test"] = bool((job.settings or {}).get("_cost_test"))
-    return out
+    return JSONResponse(out)
+
+
+# /doc and /subtitles answer from the project's row alone. So they carry the
+# row's state as their ETag, the browser asks with it by itself the next
+# time, and as long as nobody wrote the row it goes on with what it has: no
+# word is read again, nor sent. (Another start of the server may be other
+# code, which may answer otherwise.)
+_ETAG_START = uuid.uuid4().hex[:8]
+
+
+def _row_headers(job: Job) -> dict[str, str]:
+    return {"ETag": f'W/"{_ETAG_START}{job.row_state}"',
+            "Cache-Control": "private, no-cache"}
+
+
+def _unchanged(job_id: str, user: User | None,
+               request: Request) -> Response | None:
+    """304 for a caller who may see the project and has this answer about it
+    already (If-None-Match), else None."""
+    has = request.headers.get("if-none-match")
+    if not has:
+        return None
+    headers = _row_headers(get_owned_job(job_id, user, TRANSCRIPT))
+    return (Response(status_code=304, headers=headers)
+            if _etag_matches(has, headers["ETag"]) else None)
 
 
 # ── What saves may write ─────────────────────────────────────────────
@@ -6454,6 +6538,116 @@ def _count_save(who: str | None, job_id: str) -> None:
     _SAVES_ALL.spend("", size)
 
 
+# ── What reading may take ────────────────────────────────────────────
+# What a request about projects costs goes with how much of them it reads:
+# the rows as the database has them, and what of those comes here to be
+# answered with, or to be changed and written again. A megabyte of that takes
+# up to 25 ms of the one core this process has. Hence CLEO_READ_MB_PER_MIN for
+# one account: whatever it asks for and however often, that is half a core.
+# It is above what an hour's talk needs with three windows open that all
+# save and look as fast as they may (tests/test_read_limits.py). Whoever is
+# over it is told to wait, and the web app does (web/src/lib/api.ts).
+
+
+def _read_mb_per_min() -> float:
+    """CLEO_READ_MB_PER_MIN (1200; 0 = no limit)."""
+    return max(0.0, _env_float("CLEO_READ_MB_PER_MIN", 1200))
+
+
+def _read_rate(a_minute: float, at_once: float
+               ) -> Callable[[], tuple[float, float]]:
+    """These parts of a minute's worth."""
+    return lambda: (_read_mb_per_min() * 1e6 * a_minute / 60,
+                    _read_mb_per_min() * 1e6 * at_once)
+
+
+_READS = limits.Buckets(_read_rate(1, 1 / 4))
+# People pass the address of a finished video on (auth.download_tokens), and
+# whoever opens it must keep neither its owner waiting nor anybody else who
+# has it. So what is opened this way has stores of its own: one for each
+# address it is opened from, and one for all of an owner's.
+_LINK_READS_FROM = limits.Buckets(_read_rate(1 / 4, 1 / 4))
+_LINK_READS = limits.Buckets(_read_rate(1 / 2, 1 / 2))
+# What a request counts besides, whatever it finds.
+_READ_LEAST = 250_000
+# Going through a project's words in Python (a caption file; cuts that must
+# not end inside one) takes as long as reading so much more for each.
+_READ_PER_WORD = 1000
+
+
+def _whose_reads(user: User | None, job_id: str
+                 ) -> list[tuple[limits.Buckets, str]]:
+    """The stores that what this caller reads counts in, and his key in
+    each. None for the operator's own tools."""
+    if user is not None and user.is_service:
+        return []
+    if user is not None and user.by_link:
+        return [(_LINK_READS_FROM, f"{user.id} {user.by_link}"),
+                (_LINK_READS, user.id)]
+    return [(_READS, _uid(user) or f"job:{job_id}")]
+
+
+def _may_read(user: User | None, job_id: str) -> None:
+    """Asked before anything is read: 429 too_many_requests while this
+    caller's account has read its share."""
+    for reads, who in _whose_reads(user, job_id):
+        wait = reads.wait_s(who)
+        if wait:
+            raise _too_many(wait)
+    _count_read(user, job_id, _READ_LEAST)
+
+
+def _count_read(user: User | None, job_id: str, size: int) -> None:
+    """So much was read for this caller, or something else that takes as
+    long as reading it."""
+    for reads, who in _whose_reads(user, job_id):
+        reads.spend(who, size)
+
+
+def get_owned_job(job_id: str, user: User | None,
+                  without: Iterable[str] = ()) -> Job:
+    """auth.get_owned_job for a request, counted for its account."""
+    _may_read(user, job_id)
+    return auth.get_owned_job(
+        job_id, user, without,
+        lambda job: _count_read(user, job_id, job.read_bytes))
+
+
+def _made_of(key: str, user: User | None) -> Job | None:
+    """The project that the caller's upload `key` has become, counted as
+    get_owned_job. (Whose it is, the caller has to look.)"""
+    _may_read(user, key)
+    job = store.find_by_key(key, TRANSCRIPT)
+    if job is not None:
+        _count_read(user, key, job.read_bytes)
+    return job
+
+
+def _as_saved(job_id: str, user: User | None) -> Job:
+    """The project as a save of this caller's has left it, for the answer:
+    counted, but never refused, for the save is in. 404: deleted meanwhile."""
+    job = store.get(job_id, TRANSCRIPT)
+    if job is None:
+        raise HTTPException(404, "job not found")
+    _count_read(user, job_id, _READ_LEAST + job.read_bytes)
+    return job
+
+
+def _save_project(who: str | None, job_id: str,
+                  change: Callable[[Job], dict[str, Any] | None]
+                  ) -> dict[str, Any] | None:
+    """store.modify for a save (`who`: _saver), counted for its account: the
+    project is read whole for it, and written whole if anything is new."""
+    def look(cur: Job) -> dict[str, Any] | None:
+        if who is not None:
+            _READS.spend(who, cur.read_bytes)
+        return change(cur)
+    written = store.modify(job_id, look)
+    if written is not None:
+        _count_save(who, job_id)
+    return written
+
+
 class _Unwritten:
     """A save that changes nothing isn't written, and its sender is told all
     the same that its revision is in: the next one builds on it. So this
@@ -6508,12 +6702,16 @@ def _no_doc(job: Job) -> ApiRefusal:
     return ApiRefusal(404, "no_doc")
 
 
-@app.get("/jobs/{job_id}/doc")
-def get_doc(job_id: str, user: User | None = Depends(current_user)):
+@app.get("/jobs/{job_id}/doc", dependencies=_IN_TURN)
+def get_doc(job_id: str, request: Request,
+            user: User | None = Depends(current_user)):
     """{doc, rev, read_only}. 409 doc_not_ready while the analysis runs,
     404 no_doc for a job analysed before the doc existed. A transcript in a
-    script no caption font has: style "none", as its export."""
-    job = get_owned_job(job_id, user)
+    script no caption font has: style "none", as its export. An empty 304
+    while nothing has changed (_unchanged)."""
+    if (same := _unchanged(job_id, user, request)) is not None:
+        return same
+    job = get_owned_job(job_id, user, transcript_but("doc.words"))
     if job.doc is None:
         raise _no_doc(job)
     doc = job.doc
@@ -6532,9 +6730,9 @@ def get_doc(job_id: str, user: User | None = Depends(current_user)):
                 ws, ch = edit_doc.migrate_cut_words(list(cur.doc.get("words") or []))
                 return {"doc": {**cur.doc, "words": ws}} if ch else None
             store.modify(job_id, _migrate)
-    return {"doc": doc, "rev": job.doc_rev,
-            "read_only": job.status != "awaiting_review",
-            **_doc_captions(job)}
+    return JSONResponse({"doc": doc, "rev": job.doc_rev,
+                         "read_only": job.status != "awaiting_review",
+                         **_doc_captions(job)}, headers=_row_headers(job))
 
 
 def _doc_captions(job: Job) -> dict[str, Any]:
@@ -6587,12 +6785,13 @@ async def patch_doc(job_id: str, request: Request,
         payload = json.loads(raw or b"null")
     except (ValueError, UnicodeDecodeError):
         raise ApiRefusal(400, "invalid_json")
-    return await run_in_threadpool(_patch_doc, job_id, payload, user)
+    async with _turn(user, job_id):
+        return await run_in_threadpool(_patch_doc, job_id, payload, user)
 
 
 def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
     who = _saver(user, job_id)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     refusal = _doc_state_refusal(job)
     if refusal is not None:
         raise refusal
@@ -6620,8 +6819,7 @@ def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
             _UNWRITTEN.note("doc", job_id, stored, rev)
             return None
         return {"doc": doc, "doc_rev": rev}
-    if store.modify(job_id, change) is not None:
-        _count_save(who, job_id)
+    _save_project(who, job_id, change)
     if "refusal" in outcome:
         raise outcome["refusal"]
     if "rev" not in outcome:  # deleted meanwhile
@@ -6673,9 +6871,11 @@ def _check_span_requests(user: User | None) -> None:
                          headers={"Retry-After": "3600"})
 
 
-def _span_answer(doc: dict, span: dict, rev: float, changed: bool) -> dict:
-    return {"words": span_tx.words_in(doc, span["start"], span["end"]),
-            "rev": rev, "changed": changed}
+def _span_answer(doc: dict, span: dict, rev: float,
+                 changed: bool) -> JSONResponse:
+    return JSONResponse({
+        "words": span_tx.words_in(doc, span["start"], span["end"]),
+        "rev": rev, "changed": changed})
 
 
 @app.post("/jobs/{job_id}/transcribe-span")
@@ -6698,7 +6898,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     access when it starts (the access gate: 403 no_access,
     backend/access.py)."""
     who = _saver(user, job_id)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     refusal = _doc_state_refusal(job)
     if refusal is not None:
         raise refusal
@@ -6715,7 +6915,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     if not lock.acquire(blocking=False):
         raise ApiRefusal(409, "busy", headers={"Retry-After": "5"})
     try:
-        job = get_owned_job(job_id, user)
+        job = get_owned_job(job_id, user, transcript_but("doc.words"))
         refusal = _doc_state_refusal(job)
         if refusal is not None:
             raise refusal
@@ -6781,8 +6981,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
                 return None
             outcome["doc"], outcome["rev"] = doc, rev
             return {"doc": doc, "doc_rev": rev}
-        if store.modify(job_id, change) is not None:
-            _count_save(who, job_id)
+        _save_project(who, job_id, change)
         if "refusal" in outcome:
             raise outcome["refusal"]
         if "rev" not in outcome:  # deleted meanwhile
@@ -6820,7 +7019,7 @@ def _clean_title(value: Any) -> str | None:
 _TITLE_KEEP = frozenset("\u200c\u200d\ufe0f")
 
 
-@app.patch("/jobs/{job_id}")
+@app.patch("/jobs/{job_id}", dependencies=_IN_TURN)
 def patch_job(job_id: str, payload: dict,
               user: User | None = Depends(current_user)):
     """{title?, caption_style?} (at least one).
@@ -6832,7 +7031,7 @@ def patch_job(job_id: str, payload: dict,
     in review (for a doc no editor saved yet, the doc's style too).
     Returns the job."""
     who = _saver(user, job_id)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     allowed = {"caption_style", "title"}
     if set(payload) - allowed or not set(payload) & allowed:
         raise ApiRefusal(400, "unknown_field",
@@ -6871,11 +7070,10 @@ def patch_job(job_id: str, payload: dict,
                     and not cur.doc_rev and style != cur.doc.get("style")):
                 out["doc"] = {**cur.doc, "style": style}
         return out or None
-    if store.modify(job_id, change) is not None:
-        _count_save(who, job_id)
+    _save_project(who, job_id, change)
     if refused:
         raise ApiRefusal(409, "not_editable", job_status=refused[0])
-    return get_owned_job(job_id, user).to_dict()
+    return JSONResponse(_as_saved(job_id, user).to_dict())
 
 
 # A subset takes one to three seconds of this server's time.
@@ -6889,7 +7087,7 @@ def refresh_fonts(job_id: str, user: User | None = Depends(current_user)):
     debounces). → {font_subsets} (as in GET /jobs/{id}). 429
     too_many_requests (+ Retry-After) after 5 of them in a minute."""
     who = _saver(user, job_id)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, transcript_but("doc.words"))
     if job.doc is None:
         raise _no_doc(job)
     font_id = font_subset.font_for(job.doc.get("language"))
@@ -6909,7 +7107,7 @@ def refresh_fonts(job_id: str, user: User | None = Depends(current_user)):
 def job_font(job_id: str, name: str, user: User | None = Depends(media_user)):
     """A file of the job's CJK caption font subset (woff2, ttf, metrics
     json) by the name font_subsets / the metrics name it."""
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     hit = font_subset.key_of(job.font_subsets, name)
     if hit is None:
         raise HTTPException(404, "font_not_found")
@@ -6921,7 +7119,7 @@ def job_font(job_id: str, name: str, user: User | None = Depends(media_user)):
 def job_peaks(job_id: str, user: User | None = Depends(media_user)):
     """peaks.bin: the mezz audio's 100 Hz RMS envelope, one int8 per 10 ms
     (0 = −96 dBFS … 127 = full scale; `peaks` in GET /jobs/{id})."""
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if not job.peaks_key:
         raise HTTPException(404, "peaks_not_ready")
     # The body itself, also for R2 jobs (UX10): the editor fetch()es it
@@ -6961,7 +7159,7 @@ def job_poster(job_id: str, user: User | None = Depends(media_user)):
     whose poster failed): 404 poster_not_ready; its stored file missing:
     409 poster_not_ready. Both with Cache-Control: no-store, so a browser
     asks again instead of keeping the miss."""
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if not job.poster_key:
         raise HTTPException(404, "poster_not_ready",
                             headers=_POSTER_MISS_HEADERS)
@@ -7082,7 +7280,7 @@ def job_filmstrip(job_id: str, meta: int = 0,
     A job without one (from before UX7b) gets it made now: 202
     filmstrip_pending (Retry-After) until it is there; 404
     filmstrip_unavailable when it can't be made."""
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if job.filmstrip_key and job.filmstrip_meta:
         if meta:
             return JSONResponse(dict(job.filmstrip_meta),
@@ -7688,6 +7886,7 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_UPLOAD_INITS_PER_HOUR": _init_limit,
     "CLEO_MAX_REQUESTS_PER_MIN": lambda: _plain(_requests_per_min()),
     "CLEO_SAVE_MB_PER_MIN": lambda: _plain(_save_mb_per_min()),
+    "CLEO_READ_MB_PER_MIN": lambda: _plain(_read_mb_per_min()),
     "CLEO_UPLOAD_ENTRY_TTL_S": _upload_entry_ttl_s,
     "CLEO_PROXY_CACHE_GB": lambda: _gb(_proxy_cache_limit()),
     "CLEO_UPLOAD_MODE": _upload_mode,
@@ -7782,9 +7981,14 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         # accounts are remembered.
         "ceilings": {
             "requests": {"refused": _REQUESTS.refused,
-                         "addresses": _REQUESTS.keys()},
+                         "addresses": _REQUESTS.keys(),
+                         # by a ceiling of their own, at a full address
+                         "people": _PEOPLE.keys()},
             "saves": {"refused": _SAVES.refused + _SAVES_ALL.refused,
-                      "accounts": _SAVES.keys()}},
+                      "accounts": _SAVES.keys()},
+            "reads": {"refused": _READS.refused + _LINK_READS.refused
+                      + _LINK_READS_FROM.refused,
+                      "accounts": _READS.keys()}},
         "limits": limits_in_effect(),
         "limit_scope": dict(_LIMIT_SCOPE),
         "refusals": {"by_code": by_code, "recent": recent},
@@ -7889,7 +8093,7 @@ def delete_job(job_id: str, user: User | None = Depends(current_user)):
     comes (no job any more). What a put already under way stores after
     the GC goes in a second pass (_delete_job `late`). The minutes stay
     charged, as for any delete."""
-    _delete_now(get_owned_job(job_id, user))
+    _delete_now(get_owned_job(job_id, user, TRANSCRIPT))
     return {"deleted": job_id}
 
 
@@ -7936,13 +8140,18 @@ def _may_be_worked_on(job: Job) -> bool:
         return True
 
 
-@app.get("/jobs/{job_id}/subtitles")
-def get_subtitles(job_id: str, user: User | None = Depends(current_user)):
-    """Subtitles produced by analyze, for the review editor."""
-    job = get_owned_job(job_id, user)
+@app.get("/jobs/{job_id}/subtitles", dependencies=_IN_TURN)
+def get_subtitles(job_id: str, request: Request,
+                  user: User | None = Depends(current_user)):
+    """Subtitles produced by analyze, for the review editor. An empty 304
+    while nothing has changed (_unchanged)."""
+    if (same := _unchanged(job_id, user, request)) is not None:
+        return same
+    job = get_owned_job(job_id, user,
+                        transcript_but("subtitles", "edited_phrases"))
     if job.status != "awaiting_review":
         raise HTTPException(409, f"job not ready for review (status={job.status})")
-    return {
+    return JSONResponse({
         "subtitles": job.subtitles,
         "language": job.language,
         # Transcript as edited in review, if the user changed anything.
@@ -7951,7 +8160,7 @@ def get_subtitles(job_id: str, user: User | None = Depends(current_user)):
         # the v2 editor compares it with the edit doc's rev to tell a
         # newer v1 edit from an older one (UX8, web state/reconcile.ts).
         "phrases_rev": job.edited_phrases_rev or 0,
-    }
+    }, headers=_row_headers(job))
 
 
 # ── Media routes ─────────────────────────────────────────────────────
@@ -8003,7 +8212,7 @@ def proxy_video(job_id: str, user: User | None = Depends(media_user)):
     proxy_not_ready without one (the editor then plays preview-video),
     and always unless CLEO_PROXY_VIDEO=1 (opt-in: client-side playback
     from the proxy isn't switched on by the merge)."""
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if not _proxy_video_enabled():
         raise HTTPException(404, "proxy_not_ready")
     if job.proxy_key:
@@ -8044,7 +8253,7 @@ async def preview_video(job_id: str, v: str | None = None,
     has something to play. `?v=0` (the version GET /jobs/{id} names
     until then) is that first preview, v1, from then on. (Async: a
     waiting request holds no worker thread.)"""
-    job = await run_in_threadpool(get_owned_job, job_id, user)
+    job = await run_in_threadpool(get_owned_job, job_id, user, TRANSCRIPT)
     await run_in_threadpool(_build_stored_preview, job)
     if (not (job.preview_key or job.preview_path)
             and _version_of(v) in (None, int(job.preview_version or 0))):
@@ -8078,7 +8287,7 @@ async def _await_first_preview(job: Job) -> Job:
     starts a second encode after a failed one. One that a parallel
     request started meanwhile is waited for like our own."""
     async def now() -> Job:
-        got = await run_in_threadpool(store.get, job.id)
+        got = await run_in_threadpool(store.get, job.id, TRANSCRIPT)
         if got is None:
             raise HTTPException(404, "job not found")
         return got
@@ -8094,8 +8303,8 @@ async def _await_first_preview(job: Job) -> Job:
                 break   # none on its way (it failed, or the job isn't editable)
         if time.monotonic() >= end:
             break
+        # (Nothing to read before the build is over.)
         await asyncio.sleep(_FIRST_PREVIEW_POLL_S)
-        cur = await now()
     return cur
 
 
@@ -8152,7 +8361,7 @@ def post_preview(job_id: str, user: User | None = Depends(current_user)):
     ready or already being built. Answers {preview_status, preview_error,
     preview_version, preview_segments} at once."""
     who = _saver(user, job_id)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if job.status != "awaiting_review":
         raise HTTPException(409, f"job not in review state (status={job.status})")
     if not job.has_mezz():
@@ -8161,14 +8370,14 @@ def post_preview(job_id: str, user: User | None = Depends(current_user)):
         # a retry: the failure no longer stops a build
         store.update(job_id, preview_error=None)
         _count_save(who, job_id)
-        job = store.get(job_id)
+        job = store.get(job_id, TRANSCRIPT)
         if job is None:
             raise HTTPException(404, "job not found")
     fields = (_BUILDING if _build_stored_preview(job)
               else _preview_fields(job))
     d = job.to_dict()
-    return {"preview_version": d["preview_version"],
-            "preview_segments": d["preview_segments"], **fields}
+    return JSONResponse({"preview_version": d["preview_version"],
+                         "preview_segments": d["preview_segments"], **fields})
 
 
 # Per-job ordering for timeline saves. Each /edit-segments request gets
@@ -8326,7 +8535,7 @@ async def _rebuild_in_pool(job_id: str, source: str | None, segments,
         if seq is not None and _EDIT_SEQ.get(job_id) != seq:
             lock.release()
             return False, True, None
-        if _preview_shows(await _off_loop(store.get, job_id),
+        if _preview_shows(await _off_loop(store.get, job_id, TRANSCRIPT),
                           segments, effects):
             lock.release()
             return True, False, None
@@ -8886,10 +9095,10 @@ async def post_edit_segments(job_id: str, payload: dict,
         preview_status – _preview_fields ("ready" / "building" /
                          "failed" / "stale"), preview_error its code
     """
-    saved = await run_in_threadpool(_save_edit_segments, job_id, payload, user)
-    job = await run_in_threadpool(store.get, job_id)
-    if job is None:
-        raise HTTPException(404, "job not found")
+    async with _turn(user, job_id):
+        saved = await run_in_threadpool(_save_edit_segments, job_id, payload,
+                                        user)
+        job = await run_in_threadpool(_as_saved, job_id, user)
     needed = _preview_needed(job)
     rebuilt = False
     if not saved.revs:
@@ -8901,9 +9110,7 @@ async def post_edit_segments(job_id: str, payload: dict,
             ok, superseded = await _tracked_rebuild(
                 job_id, saved.source, saved.segments, seq=saved.seq,
                 effects=saved.baked, rev=saved.rev)
-            job = await run_in_threadpool(store.get, job_id)
-            if job is None:
-                raise HTTPException(404, "job not found")
+            job = await run_in_threadpool(_as_saved, job_id, user)
             rebuilt = ok and job.preview_version != before
         else:
             ok = _preview_shows(job, saved.segments, saved.baked)
@@ -8926,14 +9133,17 @@ async def post_edit_segments(job_id: str, payload: dict,
         # rebuild is on its way to replace it.
         ok = (fields["preview_status"] == "ready" and not superseded
               and _preview_shows(job, saved.segments, saved.baked))
-    out = job.to_dict()
-    out["preview_ok"] = ok
-    out["superseded"] = superseded
-    # This save made a new preview_version (False: the stored one already
-    # showed it, a newer save superseded it, or it is built later).
-    out["preview_rebuilt"] = rebuilt
-    out.update(fields)
-    return out
+    return await run_in_threadpool(_saved_answer, job, {
+        "preview_ok": ok, "superseded": superseded,
+        # This save made a new preview_version (False: the stored one
+        # already showed it, a newer save superseded it, or it is built
+        # later).
+        "preview_rebuilt": rebuilt, **fields})
+
+
+def _saved_answer(job: Job, more: dict[str, Any]) -> JSONResponse:
+    """The project as the timeline's saves answer it, and `more`."""
+    return JSONResponse({**job.to_dict(), **more})
 
 
 def _max_edit_segments() -> int:
@@ -9008,7 +9218,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
     """The quick part of /edit-segments (threadpool): validate, store the
     segments + effects (with the revision rule)."""
     who = _saver(user, job_id)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if job.status != "awaiting_review":
         raise HTTPException(
             409, f"job not in review state (status={job.status})"
@@ -9092,7 +9302,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
     # Store under the guard so the request with the highest sequence
     # number is also the one whose segments end up in the store.
     with _EDIT_GUARD:
-        written = store.modify(job_id, _save) is not None
+        written = _save_project(who, job_id, _save) is not None
         if not (written or stale or unchanged):
             _refuse_ended(job_id)
             raise HTTPException(404, "job not found")
@@ -9100,15 +9310,13 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
             raise ApiRefusal(409, "stale_rev", rev=_plain(stale["rev"]))
         seq = _EDIT_SEQ.get(job_id, 0) + 1
         _EDIT_SEQ[job_id] = seq
-    if written:
-        _count_save(who, job_id)
     return _SavedTimeline(seq, {**stored, **unchanged}.get("rev"),
                           revs is not None,
                           _job_preview_source(job), cleaned,
                           _preview_effects(effects))
 
 
-@app.post("/jobs/{job_id}/phrases")
+@app.post("/jobs/{job_id}/phrases", dependencies=_IN_TURN)
 def post_phrases(job_id: str, payload: dict,
                  user: User | None = Depends(current_user)):
     """Save the review transcript (edited text, deleted lines) so it
@@ -9118,7 +9326,7 @@ def post_phrases(job_id: str, payload: dict,
     a video of that length (doc.max_words, doc.max_text: the lines are
     made of the document's words, so it may have as many as those)."""
     who = _saver(user, job_id)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if job.status != "awaiting_review":
         raise HTTPException(
             409, f"job not in review state (status={job.status})"
@@ -9127,11 +9335,18 @@ def post_phrases(job_id: str, payload: dict,
     if not isinstance(raw, list):
         raise HTTPException(400, "phrases must be a list")
     seconds = _source_seconds(float(job.duration or 0.0), job.settings)
-    had = len((job.doc or {}).get("words") or ())
-    most, chars = (f(seconds, had)
-                   for f in (edit_doc.max_words, edit_doc.max_text))
-    if len(raw) > most:
-        raise ApiRefusal(400, "too_many_words", max=most)
+
+    def over(n: int, most: Callable[..., int]) -> int | None:
+        """The number that `n` is over, or None. (How many words the
+        document has is looked up only where that decides.)"""
+        if n <= most(seconds):
+            return None
+        doc = get_owned_job(job_id, user, transcript_but("doc.words")).doc
+        cap = most(seconds, len((doc or {}).get("words") or ()))
+        return cap if n > cap else None
+    cap = over(len(raw), edit_doc.max_words)
+    if cap is not None:
+        raise ApiRefusal(400, "too_many_words", max=cap)
     cleaned: list[dict] = []
     for p in raw:
         if not isinstance(p, dict):
@@ -9150,8 +9365,9 @@ def post_phrases(job_id: str, payload: dict,
         except (TypeError, ValueError):
             continue
         cleaned.append(item)
-    if sum(len(p["text"]) for p in cleaned) > chars:
-        raise ApiRefusal(400, "too_many_words", max_characters=chars)
+    cap = over(sum(len(p["text"]) for p in cleaned), edit_doc.max_text)
+    if cap is not None:
+        raise ApiRefusal(400, "too_many_words", max_characters=cap)
     # Saves can arrive out of order (slow network, flush on leave while
     # a debounced save is still in flight): keep the newest revision.
     # Check and write in one store.modify (row lock), so an older save
@@ -9172,10 +9388,8 @@ def post_phrases(job_id: str, payload: dict,
             _UNWRITTEN.note("phrases", job_id, stored, rev)
             return None
         return {"edited_phrases": cleaned, "edited_phrases_rev": rev}
-    if store.modify(job_id, _save) is None:
+    if _save_project(who, job_id, _save) is None:
         _refuse_ended(job_id)
-    else:
-        _count_save(who, job_id)
     if stale:
         return {"ok": True, "count": len(cleaned), "stale": True}
     return {"ok": True, "count": len(cleaned)}
@@ -9202,22 +9416,17 @@ async def post_recompute_scenes(job_id: str, payload: dict,
     "confirmed": true; every other event is the creator's own and acts
     in full (_save_recomputed_scenes).
     """
-    source, new_segments = await run_in_threadpool(
-        _save_recomputed_scenes, job_id, payload, user)
-    job = await run_in_threadpool(store.get, job_id)
-    if job is None:
-        raise HTTPException(404, "job not found")
+    async with _turn(user, job_id):
+        source, new_segments = await run_in_threadpool(
+            _save_recomputed_scenes, job_id, payload, user)
+        job = await run_in_threadpool(_as_saved, job_id, user)
     # Rebuild the preview video so the review UI reflects the new cuts
     # (not while the editor plays the proxy: _preview_needed).
     if _preview_needed(job):
         await _tracked_rebuild(job_id, source, new_segments,
                                rev=float(job.edit_rev or 0))
-        job = await run_in_threadpool(store.get, job_id)
-        if job is None:
-            raise HTTPException(404, "job not found")
-    out = job.to_dict()
-    out.update(_preview_fields(job))
-    return out
+        job = await run_in_threadpool(_as_saved, job_id, user)
+    return await run_in_threadpool(_saved_answer, job, _preview_fields(job))
 
 
 def _job_peaks(job: Job) -> list[int] | None:
@@ -9316,6 +9525,9 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
         clean.sort(key=lambda x: x[1])
     except Exception as e:
         raise HTTPException(400, f"invalid events payload: {e}") from e
+    # (A command takes about as long as a word.)
+    _count_read(user, job_id, _READ_PER_WORD
+                * (len(clean) + len((job.doc or {}).get("words") or ())))
 
     # Re-apply scene semantics to compute cut ranges + kept segments.
     from src.scene_triggers import Command, heard, plan_commands
@@ -9432,12 +9644,9 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
     # A new timeline, like a /edit-segments save: preview builds queued
     # for the one before are skipped (_rebuild_in_pool's seq check).
     with _EDIT_GUARD:
-        written = store.modify(job_id, _save) is not None
-        if not written:
+        if _save_project(who, job_id, _save) is None:
             _refuse_ended(job_id)
         _EDIT_SEQ[job_id] = _EDIT_SEQ.get(job_id, 0) + 1
-    if written:
-        _count_save(who, job_id)
     return _job_preview_source(job), new_segments
 
 
@@ -9574,6 +9783,11 @@ def _job_out(job: Job | None, user: User | None) -> dict[str, Any]:
     out.update(_export_fields(job, user))
     out.update(_preview_fields(job))
     _add_download_tokens([out], user)
+    if "download_token" in out:
+        # For the player's address (/watch), said apart: while a release is
+        # on its way the website may be newer than the server, and one from
+        # before this says nothing, and takes the account's token there.
+        out["watch_token"] = out["download_token"]
     return out
 
 
@@ -10025,13 +10239,13 @@ def _refuse_ended(job_id: str) -> None:
     """The store refused an edit or an export: 404 when the project was
     deleted meanwhile (another tab or device), 410 when it is because the
     sweep ended its editing meanwhile (jobs.editing_closed)."""
-    cur = store.get(job_id)
+    cur = store.get(job_id, TRANSCRIPT)
     if cur is None:
         raise ApiRefusal(404, "not_found")
     _refuse_past_editing(cur)
 
 
-@app.post("/jobs/{job_id}/render")
+@app.post("/jobs/{job_id}/render", dependencies=_IN_TURN)
 def post_render(job_id: str, payload: dict,
                 user: User | None = Depends(current_user)):
     """Kick off the render with (possibly edited) subtitles. Exactly one
@@ -10107,9 +10321,9 @@ def post_render(job_id: str, payload: dict,
             and exports.is_own_size(job, quality)
             and _promote_spec(job_id, exports.units_hash(
                 _stored_units(job) if stored else edited), quality, rules)):
-        out = _job_out(store.get(job_id), user)
+        out = _job_out(store.get(job_id, TRANSCRIPT), user)
         out.update(instant=True, gen=job.spec.get("gen"))
-        return out
+        return JSONResponse(out)
 
     # The abuse guards hold for every export (a request without
     # {"client": "v2"} — a script, the v1 editor — too); the other UX11
@@ -10172,7 +10386,7 @@ def post_render(job_id: str, payload: dict,
         out = _render_started(job_id, user, before)
         if pos is not None:
             out["queue_position"] = pos
-        return out
+        return JSONResponse(out)
 
     started = store.modify(job_id, start)
     if not started:
@@ -10193,7 +10407,7 @@ def post_render(job_id: str, payload: dict,
         _RENDER_SLOTS.cancel(job_id)
         raise
     _INFLIGHT.track(job_id, job.owner_id, "render", thread)
-    return _render_started(job_id, user, before)
+    return JSONResponse(_render_started(job_id, user, before))
 
 
 def _render_started(job_id: str, user: User | None,
@@ -10203,7 +10417,7 @@ def _render_started(job_id: str, user: User | None,
     prev = before.get("job")
     if prev is not None:
         _drop_stale_spec(prev)
-    cur = store.get(job_id)
+    cur = store.get(job_id, TRANSCRIPT)
     out = _job_out(cur, user)
     out.update(gen=int(cur.render_gen or 0), instant=False)
     return out
@@ -10223,10 +10437,10 @@ def reopen_job(job_id: str, user: User | None = Depends(current_user)):
     not_editable after a failed analysis, and 409 export_limit when the
     video has no export left (_ExportRules, as POST /render): nobody
     edits for nothing."""
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     _refuse_past_editing(job)
     if job.status == "awaiting_review":
-        return _job_out(job, user)
+        return JSONResponse(_job_out(job, user))
     if job.status in ("pending", "processing"):
         raise ApiRefusal(409, "busy", job_status=job.status)
     if job.status != "done":
@@ -10254,35 +10468,36 @@ def reopen_job(job_id: str, user: User | None = Depends(current_user)):
     if refused and refused[0] != "awaiting_review":
         raise ApiRefusal(409, "busy", job_status=refused[0])
     _record_event("reopened", job_id, renders_ok=int(job.renders_ok or 0))
-    return _job_out(store.get(job_id), user)
+    return JSONResponse(_job_out(store.get(job_id, TRANSCRIPT), user))
 
 
 _SOCIAL_MAX_CHARS = 5000
 
 
-@app.post("/jobs/{job_id}/social-caption")
+@app.post("/jobs/{job_id}/social-caption", dependencies=_IN_TURN)
 def save_social_caption(job_id: str, payload: dict,
                         user: User | None = Depends(current_user)):
     """{text}: the post text as the user edited it (saved only; there is
     no regenerate, review G7). Empty text goes back to the generated one."""
     who = _saver(user, job_id)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     text = payload.get("text")
     if not isinstance(text, str):
         raise HTTPException(400, "payload.text must be a string")
     text = text.replace("\r\n", "\n").strip()[:_SOCIAL_MAX_CHARS]
-    if store.modify(job.id, lambda cur: None
-                    if (cur.social_caption_edited or "") == text
-                    else {"social_caption_edited": text or None,
-                          "updated_at": cur.updated_at}) is not None:
-        _count_save(who, job_id)
+    _save_project(who, job.id, lambda cur: None
+                  if (cur.social_caption_edited or "") == text
+                  else {"social_caption_edited": text or None,
+                        "updated_at": cur.updated_at})
     return {"text": text}
 
 
 def _caption_file(job_id: str, user: User | None, kind: str) -> Response:
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, transcript_but("export_captions.units"))
     if not job.export_captions:
         raise HTTPException(409, "requested format not ready")
+    _count_read(user, job_id, _READ_PER_WORD
+                * len(job.export_captions.get("units") or ()))
     cues = exports.caption_cues(job.export_captions)
     body = exports.to_srt(cues) if kind == "srt" else exports.to_vtt(cues)
     name = exports.download_name(job.title or job.filename, "primary", None,
@@ -10295,14 +10510,14 @@ def _caption_file(job_id: str, user: User | None, kind: str) -> Response:
                              "Cache-Control": "private, no-cache"})
 
 
-@app.get("/jobs/{job_id}/captions.srt")
+@app.get("/jobs/{job_id}/captions.srt", dependencies=_in_turn(download_user))
 def captions_srt(job_id: str,
                  user: User | None = Depends(download_user)):
     """The latest export's captions as SubRip, in output time."""
     return _caption_file(job_id, user, "srt")
 
 
-@app.get("/jobs/{job_id}/captions.vtt")
+@app.get("/jobs/{job_id}/captions.vtt", dependencies=_in_turn(download_user))
 def captions_vtt(job_id: str,
                  user: User | None = Depends(download_user)):
     """The latest export's captions as WebVTT, in output time."""
@@ -10339,7 +10554,7 @@ def post_feedback(payload: dict, user: User | None = Depends(current_user)):
         raise ApiRefusal(400, "invalid_payload", field="job_id")
     if not _FEEDBACK_RATE.allow(_uid(user) or f"job:{job_id}"):
         raise _too_many(3600)
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if not was_exported(job.output_keys, job.output_path, job.renders_ok,
                         job.exported_at):
         raise HTTPException(409, "requested format not ready")
@@ -10374,7 +10589,7 @@ def download_job(request: Request, job_id: str, format: str = "primary",
     (the iPhone's "Video sichern"). `url`: the presigned R2 GET itself;
     with local media this route's own URL, relative to the API, without
     `as` and the token (fetched like any API call)."""
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     as_url = request.query_params.get("as") == "url"
     safe = "".join(c if c.isalnum() or c in "_-" else "-"
                    for c in format.replace(":", "-"))
@@ -10433,11 +10648,11 @@ def _download_name(job: Job, fmt: str) -> str:
 
 @app.get("/jobs/{job_id}/watch")
 def watch_job(job_id: str, format: str = "primary",
-              user: User | None = Depends(media_user)):
+              user: User | None = Depends(download_user)):
     """Same file as /download but without the attachment header, so
-    the Library modal can play it inline via <video src=...>. Supports
+    the page can play it inline via <video src=...>. Supports
     HTTP Range so seeking works without downloading the whole file."""
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     if job.output_keys:
         key = job.output_keys.get(format)
         if not key:
@@ -10482,7 +10697,7 @@ def job_thumbnail(job_id: str, user: User | None = Depends(media_user)):
 
 
 def _thumbnail(job_id: str, user: User | None):
-    job = get_owned_job(job_id, user)
+    job = get_owned_job(job_id, user, TRANSCRIPT)
     # Behind a per-user token once accounts are on: no shared caches.
     cache = ("private" if auth.auth_enabled() else "public") + ", max-age=86400"
     if job.thumb_key:

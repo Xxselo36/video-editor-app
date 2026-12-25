@@ -326,8 +326,10 @@ _FEATURE_ENV = (
     "CLEO_COST_GUARD", "CLEO_GUARD_USD_PER_MIN", "CLEO_GUARD_DAY_FACTOR",
     "CLEO_GUARD_DAY_CEILING", "CLEO_GUARD_MONTH_FACTOR",
     "CLEO_GUARD_MONTH_CEILING", "CLEO_BREAKER_USD_PER_DAY",
-    # The ceilings of requests and of what saves write: the defaults.
+    # The ceilings of requests, of what saves write and of what is read of
+    # projects: the defaults.
     "CLEO_MAX_REQUESTS_PER_MIN", "CLEO_SAVE_MB_PER_MIN",
+    "CLEO_READ_MB_PER_MIN",
     # How long a project is kept: the plan rule unless a test switches the
     # storage rule on (clean_state).
     "CLEO_STORAGE_RULE", "CLEO_EDIT_DAYS", "CLEO_KEEP_DAYS",
@@ -427,6 +429,8 @@ def clean_state(monkeypatch):
     shutil.rmtree(M._WORK_ROOT / "media", ignore_errors=True)
     shutil.rmtree(M._TMP_ROOT / "proxy-cache", ignore_errors=True)
     auth._jwks = None
+    auth._media_key = None
+    auth._session.cache_clear()
     accounts._TEST_PLANS.clear()
     billing._price_cache.clear()
     billing._refresh_tried.clear()
@@ -435,7 +439,8 @@ def clean_state(monkeypatch):
                     M._FONT_RATE, M._SPAN_BLIND):
         with limiter._lock:
             limiter._events.clear()
-    for ceiling in (M._REQUESTS, M._SAVES, M._SAVES_ALL):
+    for ceiling in (M._REQUESTS, M._PEOPLE, M._SAVES, M._SAVES_ALL,
+                    M._READS, M._LINK_READS, M._LINK_READS_FROM):
         ceiling.clear()
     M._UNWRITTEN._told.clear()
     # What this process read of the spend ledger (the daily spend cap)

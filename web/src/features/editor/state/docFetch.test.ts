@@ -3,12 +3,12 @@
 // live one) and the doc shown with that style.
 import { describe, expect, it, vi } from "vitest";
 
-const calls: string[] = [];
+const calls: unknown[] = [];
 let answer: () => Response = () => new Response("{}", { status: 500 });
 
 vi.mock("@/lib/api", () => ({
-  apiFetch: vi.fn(async (path: string) => {
-    calls.push(path);
+  apiFetch: vi.fn(async (path: string, init?: RequestInit) => {
+    calls.push([path, init]);
     return answer();
   }),
 }));
@@ -74,7 +74,8 @@ describe("fetchDoc", () => {
       captions: { engine: "v2", presetsLive: ["power", "mega"], recommended: ["mega"] },
       renderStyle: { presetId: "mega", overrides: { y: 0.7 } },
     });
-    expect(calls.at(-1)).toBe("/jobs/job1/doc");
+    // (Whatever the browser kept of it is asked about, never taken as it is.)
+    expect(calls.at(-1)).toEqual(["/jobs/job1/doc", { cache: "no-cache" }]);
   });
 
   it("drops a render style that isn't live (PATCH would refuse it); without a live list any style goes", async () => {

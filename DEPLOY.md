@@ -1380,20 +1380,19 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
 
 ### 9.5 Wie viel eine Adresse und ein Konto auf einmal dürfen
 
-Zwei Grenzen, damit das Backend und die Datenbank für alle schnell bleiben.
+Drei Grenzen, damit das Backend und die Datenbank für alle schnell bleiben.
 Wer die App normal benutzt, merkt nichts davon. Eintragen musst du nichts:
 Die Werte passen.
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_MAX_REQUESTS_PER_MIN` | `3000` | so viele Anfragen in der Minute nimmt das Backend von **einer Adresse** an (die des Besuchers, `X-Real-IP`; bei IPv6 ein ganzes Netz /64), egal wofür, noch vor der Anmeldung. Das sind 20 bis 30 Leute, die hinter derselben Adresse zur selben Zeit schneiden; auf einmal dürfen auch 3000 kommen. Darüber 429 `too_many_requests` mit `Retry-After`. Nicht gezählt: `/health`, `/ready`, `/status`, der Webhook von Stripe und alles mit dem richtigen Admin-Token. `0` = aus |
+| `CLEO_MAX_REQUESTS_PER_MIN` | `3000` | so viele Anfragen in der Minute nimmt das Backend von **einer Adresse** an (die des Besuchers, `X-Real-IP`; bei IPv6 ein ganzes Netz /64), egal wofür, noch vor der Anmeldung. Das sind 20 bis 30 Leute, die hinter derselben Adresse zur selben Zeit schneiden; auf einmal dürfen auch 3000 kommen. Ist eine Adresse darüber, darf jeder, der dort angemeldet ist, noch einmal so viel für sich allein: Niemand wird davon aufgehalten, wer sonst noch hinter seiner Adresse sitzt. Alle anderen bekommen 429 `too_many_requests` mit `Retry-After`. Was jemand mitschickt, zählt mit: je 64 KB, die ankommen, wie eine Anfrage mehr. Nicht gezählt: `/health`, `/ready`, `/status`, der Webhook von Stripe und alles mit dem richtigen Admin-Token. `0` = aus |
 | `CLEO_SAVE_MB_PER_MIN` | `120` | so viele MB schreibt **ein Konto** in der Minute höchstens in die Datenbank. Jedes Speichern im Editor schreibt das ganze Projekt neu: 0,1 MB bei 10 Minuten Video, 0,7 MB bei einer Stunde, höchstens 75-mal in der Minute. Darüber 429 `too_many_requests`. Alle Konten zusammen dürfen viermal so viel, darüber 503 `server_busy`. `0` = aus |
+| `CLEO_READ_MB_PER_MIN` | `1200` | so viele MB liest **ein Konto** in der Minute höchstens aus seinen Projekten: beim Öffnen, beim Speichern und wenn die App nachsieht, ob sich etwas getan hat. Mehr wäre für einen allein schon der halbe Server. Wer ein Video von einer Stunde ohne Pause schneidet und es in drei Fenstern offen hat, kommt auf höchstens 590. Darüber 429 `too_many_requests`; die App wartet und fragt von selbst noch einmal. Gibt jemand die Adresse eines fertigen Videos weiter, zählt extra, was andere damit öffnen: Ihn selbst bremst es nicht. `0` = aus |
 
 - Wird etwas abgelehnt, geht nichts verloren: Der Editor behält die
   Änderung und speichert sie kurz danach, ein Upload wartet und läuft
-  weiter.
-- Eine Schule oder Firma, in der mehr Leute zur selben Zeit schneiden:
-  `CLEO_MAX_REQUESTS_PER_MIN` anheben, etwa 150 für jeden.
+  weiter, und was geladen wird, kommt ein paar Sekunden später.
 - Ob etwas abgelehnt wurde, zeigt **Ops inspect** unter „ceilings“
   (OPERATIONS.md, „Uploads abgelehnt?“).
 
@@ -2336,12 +2335,16 @@ neue Datei. Die Web-App hängt außerdem die Export-Generation an (`v=`,
 `renders_ok`, wie bei `/watch`), der Server ignoriert sie.
 `?as=url` antwortet statt der Datei mit `{"url", "name"}` (für
 „Video sichern“, siehe CORS in 10.2).
-Mit Konten trägt eine Download-Adresse das `download_token` ihres Projekts
-(`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und `GET /jobs/status`).
-Es öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
-Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC). Player
-und Bilder nehmen weiter das `media_token` des Kontos aus `GET /me`.
-Download-Adressen mit ihm gehen, bis es abläuft.
+Mit Konten tragen die Adressen eines fertigen Videos das `download_token`
+ihres Projekts (`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und
+`GET /jobs/status`): die im Player (`/watch`) und die der Downloads. Es
+öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
+Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC).
+`GET /jobs/{id}` nennt es für den Player noch einmal als `watch_token`:
+Fehlt das, ist der Server älter als die Website (beim Deployen ein paar
+Minuten lang), und der Player nimmt wie früher das `media_token`. Der
+Editor und die Bilder nehmen immer das `media_token` des Kontos aus
+`GET /me`. Adressen von vorher, die es noch tragen, gehen, bis es abläuft.
 Code: `backend/exports.py` (Regeln), `backend/main.py` (`POST
 /jobs/{id}/reopen`, `POST /jobs/{id}/render`, `_run_spec`),
 `web/src/features/editor/export/`, `web/src/features/project/DoneView.tsx`.

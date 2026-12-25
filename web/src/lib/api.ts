@@ -5,8 +5,9 @@
  * what they were before accounts existed.
  * Auth on: API calls carry `Authorization: Bearer <Clerk JWT>`; URLs the
  * browser loads by itself (<video>, <img>, download links) can't send
- * headers, so they carry the per-user media token from GET /me (?t=),
- * a project's files to take away the project's own token (fileUrl).
+ * headers, so they carry the per-user media token from GET /me (?t=), the
+ * finished video and a project's files to take away the project's own
+ * token (fileUrl).
  */
 import { useState, useSyncExternalStore } from "react";
 import { AUTH_ENABLED, authHeader, cachedAuthToken, getAuthToken } from "@/lib/auth";
@@ -64,8 +65,7 @@ export async function serverFetch(path: string, init: RequestInit = {}): Promise
   return r;
 }
 
-export async function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
-  const { unloading, ...rest } = init;
+async function send(path: string, { unloading, ...rest }: ApiInit): Promise<Response> {
   if (!AUTH_ENABLED) return serverFetch(path, rest);
   // Unload saves use the cached token: an await here would let the page
   // die before the request is even sent.
@@ -75,6 +75,44 @@ export async function apiFetch(path: string, init: ApiInit = {}): Promise<Respon
   const r = await serverFetch(path, { ...rest, headers });
   if (r.status === 401) void unauthorized(r.clone());
   return r;
+}
+
+/** How long a request waits for its turn at most, in all. */
+export const TURN_MAX_MS = 60_000;
+
+/** What is the same a little later. */
+const CAN_WAIT = ["GET", "DELETE"];
+
+/**
+ * A request to our server. One that came too soon (429: more was asked than
+ * goes at a time; Retry-After says when it goes again) and only reads or
+ * deletes waits for its turn and is sent again, so whoever loads or polls
+ * something, or deletes many projects, needn't know of it. What is saved or
+ * started is its sender's to send again: there may be something newer by
+ * then.
+ */
+export async function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
+  const end = Date.now() + TURN_MAX_MS;
+  for (;;) {
+    const r = await send(path, init);
+    if (r.status !== 429 || !CAN_WAIT.includes(init.method ?? "GET")) return r;
+    const wait = Number(r.headers.get("Retry-After")) * 1000;
+    if (!(wait > 0) || Date.now() + wait > end) return r;
+    await passed(wait, init.signal);
+  }
+}
+
+/** `ms` later, or as soon as `signal` aborts. */
+function passed(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done);
+  });
 }
 
 /** Headers for the XHR uploads (they need progress events, so no fetch). */
@@ -205,15 +243,15 @@ export function whenMediaReady(timeoutMs = 10_000): Promise<boolean> {
 export type MediaRoute =
   | "preview-video"
   | "proxy-video"
-  | "watch"
   | "thumbnail"
   | "poster"
   | "peaks"
   | "filmstrip";
 
-/** What one takes away of a project: the finished video and its clips,
- *  the export's caption files (UX11). Their addresses: fileUrl. */
-export type FileRoute = "download" | "captions.srt" | "captions.vtt";
+/** The finished video as a page plays it (watch), and what one takes away
+ *  of a project: that video and its clips, the export's caption files
+ *  (UX11). Their addresses: fileUrl. */
+export type FileRoute = "watch" | "download" | "captions.srt" | "captions.vtt";
 
 function jobUrl(
   jobId: string,
@@ -238,12 +276,12 @@ export function mediaUrl(
 const dayOf = (token: string) => Number(token.split(".").at(-2));
 
 /**
- * The address of a file to take away. People copy it, or open it in
- * another browser: `own` is the project's download_token (GET /jobs/{id}
- * and the rows), which opens this project's files and nothing else. Good
- * on its day and the next, like the media token, which stands in for one
- * that is older (GET /me renews it, also on a page left open for days) or
- * missing (a server from before it).
+ * The address of a finished video or a file to take away. People copy it, or
+ * open it in another browser: `own` is the project's own token (download_token
+ * in GET /jobs/{id} and the rows, for a player watch_token), which opens this
+ * project's files and nothing else. Good on its day and the next, like the
+ * media token, which stands in for one that is older (GET /me renews it, also
+ * on a page left open for days) or missing (a server from before it).
  */
 export function fileUrl(
   jobId: string,
@@ -264,13 +302,28 @@ export function useMediaUrl(
   route: MediaRoute,
   query: Record<string, string | number> = {},
 ): string | null {
+  return useFrozen(keyOf(jobId, route, query), () => mediaUrl(jobId, route, query));
+}
+
+/** fileUrl for a player, frozen likewise (`own` is another one every day). */
+export function useFileUrl(
+  jobId: string,
+  route: FileRoute,
+  own: string | null | undefined,
+  query: Record<string, string | number> = {},
+): string | null {
+  return useFrozen(keyOf(jobId, route, query), () => fileUrl(jobId, route, own, query));
+}
+
+const keyOf = (jobId: string, route: string, query: Record<string, string | number>) =>
+  `${jobId}/${route}?${JSON.stringify(query)}`;
+
+/** `url()` once media URLs can be built, the same until `key` changes. */
+function useFrozen(key: string, url: () => string): string | null {
   const ready = useMediaReady();
-  const key = `${jobId}/${route}?${JSON.stringify(query)}`;
-  const [frozen, setFrozen] = useState<{ key: string; url: string } | null>(() =>
-    ready ? { key, url: mediaUrl(jobId, route, query) } : null,
-  );
+  const [frozen, setFrozen] = useState<{ key: string; url: string } | null>(() => (ready ? { key, url: url() } : null));
   if (ready && frozen?.key !== key) {
-    const next = { key, url: mediaUrl(jobId, route, query) };
+    const next = { key, url: url() };
     setFrozen(next);
     return next.url;
   }

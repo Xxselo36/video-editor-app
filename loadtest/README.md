@@ -95,8 +95,9 @@ Hinweise:
   schickt es dann nur alle 60 s; die echte Library-Last misst `--identity user`.
 - Alle Anfragen kommen von einer IP: WAF/Rate-Limits (Cloudflare, WP6) können
   429 liefern – mit `Retry-After` zählt das als beabsichtigte Ablehnung. Auch das
-  Backend selbst nimmt von einer Adresse nur 3000 Anfragen in der Minute an
-  (`CLEO_MAX_REQUESTS_PER_MIN`, DEPLOY.md 9.5; mit dem Admin-Token nicht gezählt):
+  Backend selbst nimmt von einer Adresse nur 3000 Anfragen in der Minute an, und ein
+  Konto darf nur 1200 MB in der Minute lesen (`CLEO_MAX_REQUESTS_PER_MIN`,
+  `CLEO_READ_MB_PER_MIN`, DEPLOY.md 9.5; mit dem Admin-Token beides nicht gezählt):
   für einen Lauf mit `--identity user` vorher anheben.
 
 ## GitHub Actions
