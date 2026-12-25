@@ -189,10 +189,10 @@ def _ours(listener: Listener, audio_path: str, prompt: str | None,
 
 
 def _function(name: str) -> Any:
-    """An entry of backend/modal_ears.py. (Modal's client must not wait
-    for ever while it is throttled: pipeline._bound_modal_throttling.)"""
-    from backend.pipeline import _bound_modal_throttling
-    _bound_modal_throttling()
+    """An entry of backend/modal_ears.py."""
+    # (Modal's client waits for ever while it is throttled, unless told:
+    # pipeline._bound_modal_throttling.)
+    os.environ.setdefault("MODAL_MAX_THROTTLE_WAIT", "60")
     import modal
     return modal.Function.from_name(APP, name)
 

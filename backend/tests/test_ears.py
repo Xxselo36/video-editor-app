@@ -615,3 +615,40 @@ def test_deployed_after_the_render_app():
              if "modal deploy backend/modal_ears.py" in r]
     assert own > render
     assert steps[own]["if"] == steps[render]["if"]
+
+
+# ── the tool that proves the deployed one ────────────────────────────
+
+
+def test_the_comparison_asks_the_service_as_a_video_does(own, monkeypatch,
+                                                         capsys):
+    """"Compare AI models", steps "ears --service": through backend/ears.py,
+    in a container without OpenCV, and a failure of ours is not hidden by
+    Groq."""
+    monkeypatch.syspath_prepend(str(REPO / ".github" / "scripts"))
+    fake = mock.MagicMock()
+    fake.App.return_value.function = lambda **kw: lambda f: f
+    fake.App.return_value.local_entrypoint = lambda **kw: lambda f: f
+    fake.Function = own.module.Function
+    monkeypatch.setitem(sys.modules, "modal", fake)
+    monkeypatch.setitem(sys.modules, "backend.pipeline", None)
+    spec = importlib.util.spec_from_file_location(
+        "ears_compare_modal_t",
+        REPO / ".github" / "scripts" / "ears_compare_modal.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    import ears_compare
+    rec = {"name": "en-people", "lang": "en", "minutes": 0.05, "heard": {},
+           "said": [{"kind": "speech", "text": "ours", "start": 0.7,
+                     "end": 1.0}],
+           "audio": ears_compare.wav_bytes(np.zeros(48_000, np.float32))}
+    assert [w["word"] for w in tool.ask_service(rec)] == ["ours"]
+    assert own.names == [("hear", False), ("hear", True), ("hear_now", True),
+                         ("hear_now", True)]
+    assert own.spawned[1][4] == ears_compare.PROMPT
+    out = capsys.readouterr().out
+    assert "service" in out and "wrong % 0.0" in out
+    assert "paid: 29 s and 8 s of a GPU" in out
+    own.hear = TimeoutError()
+    with pytest.raises(TimeoutError):
+        tool.ask_service(rec)
