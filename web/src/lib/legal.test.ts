@@ -65,6 +65,17 @@ describe("PROCESSORS: the transfer basis per provider (Art. 13(1)(f) GDPR)", () 
   });
 });
 
+describe("who writes down what is said (CLEO_EARS, backend/ears.py)", () => {
+  it("is said so that it is true whichever of the two does it", () => {
+    const [modal, groq] = ["Modal", "Groq"].map((n) => PROCESSORS.find((p) => p.name === n)!);
+    expect(modal.purpose.de).toMatch(/Spracherkennung \(auf Rechnern von Modal selbst oder durch Aufruf von Groq/);
+    expect(modal.purpose.en).toMatch(/speech recognition \(on Modal's own computers or by calling Groq/);
+    expect(modal.data.de).toContain("Ton");
+    expect(groq.purpose.de).toMatch(/Spracherkennung .*Reserve/);
+    expect(groq.purpose.en).toMatch(/Speech recognition .*reserve/);
+  });
+});
+
 describe("mailto", () => {
   it("is the plain address without a prefilled mail", () => {
     expect(mailto("a@example.com")).toBe("mailto:a@example.com");

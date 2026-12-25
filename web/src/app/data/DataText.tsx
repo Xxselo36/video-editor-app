@@ -14,6 +14,7 @@
  *   encrypted at rest as well, says each of them (docs.railway.com/enterprise/
  *             security, developers.cloudflare.com/r2/reference/data-security,
  *             modal.com/docs/guide/security).
+ *   kept      MODAL_KEEP_DAYS, there.
  *   formats   downloads: MP4 (GET /jobs/{id}/download), SRT and VTT
  *             (captions.srt, .vtt), the text to copy. On request: what is
  *             stored, the edit document (backend/doc.py) and of the recording
@@ -24,7 +25,7 @@
  */
 import Link from "next/link";
 import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage";
-import { DATA_TITLE, OPERATOR } from "@/lib/legal";
+import { DATA_TITLE, MODAL_KEEP_DAYS, OPERATOR } from "@/lib/legal";
 
 const German = (
   <>
@@ -42,8 +43,10 @@ const German = (
         Land nennt Cloudflare nicht.
       </li>
       <li>
-        <b>Verarbeitung:</b> Zum Auswerten und Exportieren geht dein Video an den Anbieter Modal. Seine Rechner stehen
-        in mehreren Ländern, auch in den USA. Dort ist es nur, solange gerechnet wird.
+        <b>Verarbeitung:</b>{" "}
+        Zum Auswerten und Exportieren geht dein Video an den Anbieter Modal. Seine Rechner stehen
+        in mehreren Ländern, auch in den USA. Dort ist es nur, solange gerechnet wird. Den Ton und das Transkript kann
+        Modal danach noch bis zu {MODAL_KEEP_DAYS}&nbsp;Tage aufheben, dann löscht es sie.
       </li>
     </Ul>
     <p className="mt-2">
@@ -117,8 +120,10 @@ const English = (
         country.
       </li>
       <li>
-        <b>Processing:</b> to be analysed and exported, your video goes to the provider Modal. Its computers are in
-        several countries, the USA among them. Your video is there only while they compute.
+        <b>Processing:</b>{" "}
+        to be analysed and exported, your video goes to the provider Modal. Its computers are in
+        several countries, the USA among them. Your video is there only while they compute. Modal can keep the sound and
+        the transcript for up to {MODAL_KEEP_DAYS}&nbsp;days after that, then it deletes them.
       </li>
     </Ul>
     <p className="mt-2">

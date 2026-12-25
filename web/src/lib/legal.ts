@@ -22,7 +22,6 @@
  * goes unnoticed on the page.
  */
 
-import { AUTH_ENABLED } from "@/lib/auth";
 
 export const OPERATOR = {
   /** Natural person, or the company with its legal form ("… UG (haftungsbeschränkt)"). */
@@ -63,16 +62,16 @@ export const LEGAL_DRAFT: Readonly<Record<LegalDoc, boolean>> = {
 /** "Stand" / "Last updated" of each legal text: the day what it says last
  *  changed. (With accounts on the privacy policy and the terms are texts
  *  of their own, the closed beta's: a change to only one of them sets its
- *  day alone, by AUTH_ENABLED. What the privacy policy says of paid plans
+ *  day alone, by lib/auth's AUTH_ENABLED. What the privacy policy says of paid plans
  *  is there only with them: BILLING_COPY.) */
 const NOV_30 = { de: "30. November 2026", en: "30 November 2026" };
 const DEC_22 = { de: "22. Dezember 2026", en: "22 December 2026" };
-const DEC_24 = { de: "24. Dezember 2026", en: "24 December 2026" };
+const DEC_25 = { de: "25. Dezember 2026", en: "25 December 2026" };
 export const LEGAL_UPDATED: Readonly<Record<LegalDoc, { de: string; en: string }>> = {
   imprint: NOV_30,
-  privacy: AUTH_ENABLED ? DEC_24 : DEC_22,
+  privacy: DEC_25,
   terms: DEC_22,
-  data: DEC_24,
+  data: DEC_25,
 };
 
 /** The page about the data's places by name (app/data, and the links to it). */
@@ -133,6 +132,14 @@ export const BACKUP_KEEP_DAYS = 15;
  *     (modal.com/docs/guide/security).
  */
 export const SERVER_LOG_KEEP_DAYS = 90;
+
+/**
+ * Days at most that Modal keeps what goes into a call of ours there and what
+ * comes back (modal.com/docs/guide/security, read 2026-12-25): the words of
+ * every analysis, and the sound while our own speech recognition runs there
+ * (backend/ears.py). The video goes by way of R2 and isn't among it.
+ */
+export const MODAL_KEEP_DAYS = 7;
 
 export type Localized = { de: string; en: string };
 
@@ -220,14 +227,16 @@ export const PROCESSORS: Processor[] = [
   {
     // Every upload is analysed there (CLEO_EXECUTOR_INGEST=modal,
     // backend/modal_analyze.py: pipeline.analyze_only — normalize,
-    // SmartCam, loudness, the Groq and Claude calls, poster, filmstrip),
-    // and every export is rendered there. The purpose's closing dash keeps
+    // SmartCam, loudness, the speech, the Claude calls, poster, filmstrip),
+    // and every export is rendered there. The speech is written down there,
+    // too, or by Groq (CLEO_EARS, backend/ears.py: one of the two, Groq also
+    // in the other's place): both entries are true either way. The purpose's closing dash keeps
     // to the word before it (a no-break space): no phone line starts with it.
     name: "Modal",
     company: { de: "Modal Labs, Inc., USA", en: "Modal Labs, Inc., USA" },
     purpose: {
-      de: "Rechenleistung für die Analyse jedes Uploads – Aufbereitung des Videos, automatische Erkennung der Gesichtsposition für den Bildausschnitt (SmartCam), Lautstärkemessung, Aufruf von Spracherkennung und Text-KI, Vorschaubilder\u00a0– und für das Rendern des fertigen Videos",
-      en: "Compute for the analysis of every upload — preparing the video, automatic face detection for the crop (SmartCam), loudness measurement, calls to speech recognition and the text AI, preview images\u00a0— and for rendering the finished video",
+      de: "Rechenleistung für die Analyse jedes Uploads – Aufbereitung des Videos, automatische Erkennung der Gesichtsposition für den Bildausschnitt (SmartCam), Lautstärkemessung, Spracherkennung (auf Rechnern von Modal selbst oder durch Aufruf von Groq; auch für Stellen, die du im Editor zurückholst), Aufruf der Text-KI, Vorschaubilder\u00a0– und für das Rendern des fertigen Videos",
+      en: "Compute for the analysis of every upload — preparing the video, automatic face detection for the crop (SmartCam), loudness measurement, speech recognition (on Modal's own computers or by calling Groq; also for passages you bring back in the editor), calls to the text AI, preview images\u00a0— and for rendering the finished video",
     },
     data: {
       de: "Hochgeladenes Video (Bild und Ton), Transkript, Untertiteltext, Vorschaubilder",
@@ -239,7 +248,10 @@ export const PROCESSORS: Processor[] = [
   {
     name: "Groq",
     company: { de: "Groq, Inc., USA", en: "Groq, Inc., USA" },
-    purpose: { de: "Spracherkennung (Transkript)", en: "Speech recognition (transcript)" },
+    purpose: {
+      de: "Spracherkennung (Transkript), wenn sie nicht auf Rechnern von Modal läuft, etwa als Reserve",
+      en: "Speech recognition (transcript) whenever it doesn't run on Modal's computers, for example as the reserve",
+    },
     data: { de: "Tonspur des Videos", en: "The video's audio track" },
     when: "always",
     transfer: "scc",
