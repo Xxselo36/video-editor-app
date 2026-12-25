@@ -1428,16 +1428,14 @@ def test_groq_budget_gate_holds(leader, analysis, monkeypatch):
     assert leader.dispatch_once()["ingest"] == 0     # still in the hour
 
 
-def test_a_picked_language_counts_half(client, monkeypatch):
-    """Whisper hears a video twice, unless the uploader said what is
-    spoken (backend/whisper_groq.py): then once, and it takes half of the
-    hour's budget. Also once a new leader puts it in line again."""
+def test_a_video_counts_its_length_once(client, monkeypatch):
+    """Groq hears a video once, whatever the uploader said is spoken
+    (backend/whisper_groq.py), and so much of the hour's budget it takes.
+    Also once a new leader puts it in line again."""
     monkeypatch.setattr(M, "_probe_duration", lambda p: 600.0)
-    assert [taskq.est_audio_s(600.0, said) for said in (
-        None, "", "auto", "xx", "de", "en")] == [1220.0] * 4 + [610.0] * 2
-    assert [taskq.est_audio_s(s, "de") for s in (0, 1, 300.2, None)] == [
-        0.0, 6.0, 311.0, 0.0]
-    for said, est in (("auto", 1220.0), ("de", 610.0)):
+    assert [taskq.est_audio_s(s) for s in (600.0, 0, 1, 300.2, None)] == [
+        610.0, 0.0, 6.0, 311.0, 0.0]
+    for said, est in (("auto", 610.0), ("de", 610.0)):
         r = client.post("/jobs", data={
             "settings": '{"spoken_language": "%s"}' % said},
             files={"file": ("clip.mp4", b"x" * 64, "video/mp4")})
